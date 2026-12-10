@@ -41,11 +41,9 @@ function resolveTemplatesInValue(value: unknown, llmArgs: Record<string, unknown
 	if (typeof value === 'string') return resolveTemplatesInString(value, llmArgs);
 	if (Array.isArray(value)) return value.map((v) => resolveTemplatesInValue(v, llmArgs));
 	if (value !== null && typeof value === 'object') {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value)) {
-			out[k] = resolveTemplatesInValue(v, llmArgs);
-		}
-		return out;
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [k, resolveTemplatesInValue(v, llmArgs)]),
+		);
 	}
 	return value;
 }
@@ -134,7 +132,7 @@ function lookupJsonPath(root: Record<string, unknown>, dottedPath: string): unkn
 	let cur: unknown = root;
 	for (const seg of segments) {
 		if (cur === null || cur === undefined) return undefined;
-		if (typeof cur !== 'object') return undefined;
+		if (typeof cur !== 'object' || !Object.hasOwn(cur, seg)) return undefined;
 		cur = (cur as Record<string, unknown>)[seg];
 	}
 	return cur;
@@ -191,10 +189,12 @@ function sanitizeExecutionLogValue(value: unknown, seen = new WeakSet<object>())
 	if (seen.has(value)) return CIRCULAR_VALUE;
 	seen.add(value);
 
-	const sanitized: Record<string, unknown> = {};
-	for (const [key, item] of Object.entries(value)) {
-		sanitized[key] = isSensitiveKey(key) ? REDACTED_VALUE : sanitizeExecutionLogValue(item, seen);
-	}
+	const sanitized = Object.fromEntries(
+		Object.entries(value).map(([key, item]) => [
+			key,
+			isSensitiveKey(key) ? REDACTED_VALUE : sanitizeExecutionLogValue(item, seen),
+		]),
+	);
 
 	seen.delete(value);
 	return sanitized;

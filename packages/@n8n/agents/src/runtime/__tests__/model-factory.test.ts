@@ -301,23 +301,26 @@ vi.mock('@ai-sdk/minimax', () => ({
 }));
 
 vi.mock('@ai-sdk/amazon-bedrock', () => ({
-	createAmazonBedrock:
-		(opts?: {
-			apiKey?: string;
-			region?: string;
-			accessKeyId?: string;
-			secretAccessKey?: string;
-			sessionToken?: string;
-		}) =>
-		(model: string) => ({
+	createAmazonBedrock: (opts?: {
+		apiKey?: string;
+		region?: string;
+		accessKeyId?: string;
+		secretAccessKey?: string;
+		sessionToken?: string;
+	}) => {
+		const describe = (model: string) => ({
 			provider: 'aws-bedrock',
 			modelId: model,
 			apiKey: opts?.apiKey,
 			region: opts?.region,
 			accessKeyId: opts?.accessKeyId,
 			secretAccessKey: opts?.secretAccessKey,
+			sessionToken: opts?.sessionToken,
 			specificationVersion: 'v3',
-		}),
+		});
+		// The chat path calls the factory result; the embedding path reads `embeddingModel`
+		return Object.assign(describe, { embeddingModel: describe });
+	},
 }));
 
 vi.mock('@ai-sdk/google-vertex/anthropic', () => ({
@@ -1642,6 +1645,57 @@ describe('createEmbeddingModel', () => {
 		expect(model.provider).toBe('openai');
 		expect(model.modelId).toBe('text-embedding-3-small');
 		expect(model.apiKey).toBe('sk-test');
+	});
+
+	// n8n always names a credential: the resolver returns an object, empty at the least
+	it.each(['bedrock', 'amazon'])(
+		'should give %s embeddings a value for every field the SDK reads from the environment',
+		(prefix) => {
+			const model = createEmbeddingModel(
+				`${prefix}/amazon.titan-embed-text-v2:0`,
+				{},
+			) as unknown as Record<string, unknown>;
+
+			expect(model).toMatchObject({
+				provider: 'aws-bedrock',
+				apiKey: '',
+				accessKeyId: '',
+				secretAccessKey: '',
+			});
+			// Not key material, and a caller may leave it to AWS_REGION
+			expect(model.region).toBeUndefined();
+		},
+	);
+
+	// A caller of this package that names no credential has none to protect, so taking
+	// the SDK's own lookup away from it would only break it
+	it('should leave the Bedrock SDK its own lookup when no options are given', () => {
+		const model = createEmbeddingModel('bedrock/amazon.titan-embed-text-v2:0') as unknown as Record<
+			string,
+			unknown
+		>;
+
+		expect(model.provider).toBe('aws-bedrock');
+		expect(model.apiKey).toBeUndefined();
+		expect(model.accessKeyId).toBeUndefined();
+		expect(model.secretAccessKey).toBeUndefined();
+	});
+
+	it('should carry the resolved Bedrock credential through unchanged', () => {
+		const model = createEmbeddingModel('bedrock/amazon.titan-embed-text-v2:0', {
+			region: 'eu-central-1',
+			accessKeyId: 'AKIAEXAMPLE',
+			secretAccessKey: 'secret',
+			sessionToken: 'session',
+		}) as unknown as Record<string, unknown>;
+
+		expect(model).toMatchObject({
+			apiKey: '',
+			region: 'eu-central-1',
+			accessKeyId: 'AKIAEXAMPLE',
+			secretAccessKey: 'secret',
+			sessionToken: 'session',
+		});
 	});
 
 	it('should pass baseURL through to OpenAI-compatible embedding providers', () => {

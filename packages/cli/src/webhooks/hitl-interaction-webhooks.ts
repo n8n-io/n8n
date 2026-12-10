@@ -53,15 +53,25 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 	/** Runs after the callback is verified and confirmed resumable, before the shared resume. */
 	protected beforeResume(_req: WaitingWebhookRequest): void {}
 
-	/** Checks that the reference is authentic and the execution exists and is still resumable. */
+	/**
+	 * Checks that the reference was minted by the wait the execution is in, and that the
+	 * execution is still resumable.
+	 */
 	private async validate(parsed: ExecutionBoundHitlCallbackReference): Promise<ValidationResult> {
-		if (!verifyHitlCallbackReference(parsed, this.instanceSettings.hmacSignatureSecret)) {
-			// Don't reveal whether the execution id exists.
-			return { ok: false, status: 404 };
-		}
-
 		const execution = await this.getExecution(parsed.executionId);
 		if (!execution) return { ok: false, status: 404 };
+
+		const waiting = execution.data.executionData?.nodeExecutionStack[0];
+		const waitId = waiting?.metadata?.approvalWaitId;
+		// Answer like a missing execution, so a bad reference learns nothing about the run.
+		if (
+			!waiting ||
+			!waitId ||
+			waiting.node.name !== execution.data.resultData.lastNodeExecuted ||
+			!verifyHitlCallbackReference(parsed, waitId, this.instanceSettings.hmacSignatureSecret)
+		) {
+			return { ok: false, status: 404 };
+		}
 
 		if (
 			execution.status === 'running' ||
@@ -75,9 +85,8 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 			return { ok: false, status: 409 };
 		}
 
-		const lastNodeExecuted = execution.data.resultData.lastNodeExecuted as string;
 		const workflow = this.createWorkflow(execution.workflowData);
-		const node = workflow.getNode(lastNodeExecuted);
+		const node = workflow.getNode(waiting.node.name);
 		if (!node) return { ok: false, status: 404 };
 
 		return { ok: true, value: { execution, executionId: parsed.executionId, node } };
