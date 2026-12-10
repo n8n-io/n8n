@@ -144,15 +144,17 @@ onMounted(loadUsage);
 				size="small"
 				:class="$style.projectFilter"
 			/>
-			<N8nSelect2
-				:model-value="periodDays"
-				:items="periodItems"
-				size="small"
-				:aria-label="i18n.baseText('instanceAi.usage.period.label')"
-				:class="$style.period"
-				data-test-id="assistant-usage-period"
-				@update:model-value="onPeriodChange"
-			/>
+			<!-- The select puts its class on the trigger, and its outer element is full width. -->
+			<div :class="$style.period">
+				<N8nSelect2
+					:model-value="periodDays"
+					:items="periodItems"
+					size="small"
+					:aria-label="i18n.baseText('instanceAi.usage.period.label')"
+					data-test-id="assistant-usage-period"
+					@update:model-value="onPeriodChange"
+				/>
+			</div>
 		</div>
 
 		<div v-if="isLoading && !usage">
