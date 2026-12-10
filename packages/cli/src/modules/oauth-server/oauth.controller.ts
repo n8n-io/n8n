@@ -1,4 +1,9 @@
-import { InvalidRequestError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import {
+	InvalidClientError,
+	InvalidRequestError,
+	OAuthError,
+	ServerError,
+} from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { clientRegistrationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/register.js';
 import { revocationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/revoke.js';
@@ -15,14 +20,22 @@ import {
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { AuthenticationService, type SurfaceId } from '@n8n/inbound-auth';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Response, Request, RequestHandler, Router } from 'express';
 import { z } from 'zod/v4';
 
-import { UrlService } from '@n8n/backend-services';
-import { type ProtectedResource, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
+import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
+import { EventService, UrlService } from '@n8n/backend-services';
+import {
+	type ProtectedResource,
+	ProtectedResourceRegistry,
+	advertisedScopesOf,
+} from '@n8n/backend-services/auth';
 
+import { OAuthClientCredentialsService } from './oauth-client-credentials.service';
 import { OAuthServerLocalAuthorizationServer } from './oauth-local-authorization-server';
+import type { OAuthFlowOutcome } from './oauth-server.events';
 import { OAuthServerConfig } from './oauth-server.config';
 import { OAuthServerService } from './oauth-server.service';
 import { buildOAuthClientLimitReachedMessage } from './oauth.errors';
@@ -33,6 +46,36 @@ const globalConfig = Container.get(GlobalConfig);
 const oauthServerConfig = Container.get(OAuthServerConfig);
 const logger = Container.get(Logger);
 const urlService = Container.get(UrlService);
+const clientCredentialsService = Container.get(OAuthClientCredentialsService);
+const eventService = Container.get(EventService);
+
+/**
+ * Records the outcome of each client registration as an OAuth flow step. Consumers keep only
+ * the steps of their own resources, from the `resource` the client sent.
+ */
+const trackRegisterStep: RequestHandler = (req, res, next) => {
+	const resourceUrl =
+		isRecord(req.body) && typeof req.body.resource === 'string' ? req.body.resource : undefined;
+	res.on('finish', () => {
+		const outcome: OAuthFlowOutcome =
+			res.statusCode >= 200 && res.statusCode < 300
+				? 'ok'
+				: res.statusCode === 503
+					? 'limit_reached'
+					: 'error';
+		// Telemetry only. A throw in a `finish` handler is an uncaught exception.
+		try {
+			eventService.emit('oauth-flow-step', {
+				step: 'register',
+				outcome,
+				...(resourceUrl !== undefined && { resourceUrl }),
+			});
+		} catch (error) {
+			logger.warn('Could not record an OAuth flow step', { error: ensureError(error).message });
+		}
+	});
+	next();
+};
 
 /**
  * Surfaces that authenticate through the inbound-auth pipeline advertise the trusted sources
@@ -47,8 +90,9 @@ const PIPELINE_SURFACES: ReadonlySet<SurfaceId> = new Set<SurfaceId>([
 /**
  * Pre-check guard for the unauthenticated DCR endpoint. Short-circuits with
  * a structured `server_error` response when the instance is at the
- * registered-client cap. Returns HTTP 503 because limit exhaustion is a
- * temporary capacity condition, not an internal failure.
+ * registered-client cap and no unconsented client can be deleted to make
+ * room. Returns HTTP 503 because limit exhaustion is a temporary capacity
+ * condition, not an internal failure.
  *
  * The post-insert rollback in `enforceClientLimit` throws
  * `OAuthClientLimitReachedError` (a `ServerError` subclass) so the SDK
@@ -57,7 +101,7 @@ const PIPELINE_SURFACES: ReadonlySet<SurfaceId> = new Set<SurfaceId>([
  * an identical body.
  */
 const oauthClientLimitGuard: RequestHandler = async (_req, res, next) => {
-	if (await oauthServerService.isClientLimitReached()) {
+	if (!(await oauthServerService.hasRoomForNewClient())) {
 		const limit = globalConfig.endpoints.mcpMaxRegisteredClients;
 		logger.warn('OAuth client registration rejected: instance limit reached (pre-check)', {
 			limit,
@@ -154,6 +198,92 @@ const logTokenFailures: RequestHandler = (req, res, next) => {
 	next();
 };
 
+const ClientCredentialRequestSchema = z.object({
+	grant_type: z.literal('client_credentials'),
+	client_id: z.string().optional(),
+	client_secret: z.string().optional(),
+	scope: z.string().optional(),
+	resource: z.string().optional(),
+});
+
+/**
+ * The client-credentials grant for the client of a service account. The SDK
+ * token handler does not offer this grant. A request for another grant, and
+ * each request while the feature is off, goes on to the SDK router.
+ */
+const clientCredentialsGrant: RequestHandler = async (req, res, next) => {
+	if (req.method !== 'POST') {
+		next();
+		return;
+	}
+	const body = isRecord(req.body) ? req.body : {};
+	if (body.grant_type !== 'client_credentials' || !isServiceAccountsFeatureEnabled()) {
+		next();
+		return;
+	}
+
+	// RFC 6749 section 5.1 requires both headers on a token response.
+	res.setHeader('Cache-Control', 'no-store');
+	res.setHeader('Pragma', 'no-cache');
+
+	const parseResult = ClientCredentialRequestSchema.safeParse(body);
+
+	if (!parseResult.success) {
+		res
+			.status(400)
+			.json(new InvalidRequestError('Invalid client credentials request').toResponseObject());
+		return;
+	}
+	const { client_id: bodyClientId, client_secret: bodyClientSecret } = parseResult.data;
+
+	// A header with the Basic scheme is the authentication method, also when it does not parse.
+	const usesBasic = /^Basic(\s|$)/i.test(req.headers.authorization ?? '');
+	const basic = usesBasic
+		? OAuthHelpers.basicAuthCredentials(req.headers.authorization)
+		: undefined;
+
+	// RFC 6749 section 2.3: a client uses one authentication method for each request.
+	if (
+		usesBasic &&
+		(bodyClientSecret !== undefined ||
+			(bodyClientId !== undefined && bodyClientId !== basic?.clientId))
+	) {
+		res
+			.status(400)
+			.json(new InvalidRequestError('Use one client authentication method').toResponseObject());
+		return;
+	}
+
+	try {
+		const loginResult = await clientCredentialsService.login({
+			clientId: usesBasic ? basic?.clientId : bodyClientId,
+			clientSecret: usesBasic ? basic?.clientSecret : bodyClientSecret,
+			scope: parseResult.data.scope,
+			resource: parseResult.data.resource,
+		});
+
+		res.json(loginResult);
+	} catch (error) {
+		// `logTokenFailures` logs each refusal. An error of another kind needs its own line.
+		if (!(error instanceof OAuthError)) {
+			logger.error('OAuth client credentials login failed', { error });
+		}
+		const oauthError =
+			error instanceof OAuthError ? error : new ServerError('Internal Server Error');
+		if (oauthError instanceof InvalidClientError && usesBasic)
+			res.setHeader('WWW-Authenticate', 'Basic realm="n8n"');
+		res
+			.status(
+				oauthError instanceof InvalidClientError
+					? 401
+					: oauthError instanceof ServerError
+						? 500
+						: 400,
+			)
+			.json(oauthError.toResponseObject());
+	}
+};
+
 // Built once and mounted under both the legacy `/mcp-oauth/*` paths (existing
 // DCR clients hold them in their stored discovery metadata) and the neutral
 // `/oauth/*` paths that future, non-MCP protected resources will advertise.
@@ -176,7 +306,7 @@ const sharedEndpointRouters = (basePath: '/mcp-oauth' | '/oauth'): StaticRouterM
 		path: `${basePath}/register`,
 		router: registerRouter,
 		skipAuth: true,
-		middlewares: [oauthClientLimitGuard],
+		middlewares: [trackRegisterStep, oauthClientLimitGuard],
 		ipRateLimit: createIpRateLimit(
 			oauthServerConfig.rateLimitRegister,
 			5 * Time.minutes.toMilliseconds,
@@ -196,7 +326,7 @@ const sharedEndpointRouters = (basePath: '/mcp-oauth' | '/oauth'): StaticRouterM
 		path: `${basePath}/token`,
 		router: tokenRouter,
 		skipAuth: true,
-		middlewares: [logTokenFailures],
+		middlewares: [logTokenFailures, clientCredentialsGrant],
 		ipRateLimit: createIpRateLimit(
 			oauthServerConfig.rateLimitToken,
 			5 * Time.minutes.toMilliseconds,
@@ -405,8 +535,9 @@ export class OAuthController {
 			authorization_servers: authorizationServers,
 		};
 
-		if (resource.scopes.length > 0) {
-			metadata.scopes_supported = resource.scopes;
+		const advertisedScopes = await advertisedScopesOf(resource);
+		if (advertisedScopes.length > 0) {
+			metadata.scopes_supported = advertisedScopes;
 		}
 
 		return metadata;

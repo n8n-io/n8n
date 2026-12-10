@@ -24,8 +24,8 @@ const workflow = (
 	sharedWithProjects: sharedWith.map(project),
 });
 
-const PROJECT_SKILL = { instanceSkill: false, availableToMCP: false };
-const MCP_SKILL = { instanceSkill: false, availableToMCP: true };
+const PROJECT_SKILL = { availableToMCP: false };
+const MCP_SKILL = { availableToMCP: true };
 const HUB_PROJECT_SKILL = { ...PROJECT_SKILL, projectId: 'p1' };
 
 describe('getSkillWorkflowNotes', () => {
@@ -55,26 +55,26 @@ describe('getSkillWorkflowNotes', () => {
 			['unpublished'],
 		],
 		[
-			'an instance skill',
-			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE)]),
-			{ instanceSkill: true, availableToMCP: false },
-			['instanceAccess'],
-		],
-		[
 			'MCP with a production trigger',
 			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE), node(WEBHOOK_NODE_TYPE)]),
 			MCP_SKILL,
 			[],
 		],
 		[
+			'MCP with only the agent trigger, which MCP also runs',
+			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE)]),
+			MCP_SKILL,
+			[],
+		],
+		[
 			'MCP with only a manual trigger',
-			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE), node(MANUAL_TRIGGER_NODE_TYPE)]),
+			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, true), node(MANUAL_TRIGGER_NODE_TYPE)]),
 			MCP_SKILL,
 			['mcpTrigger'],
 		],
 		[
 			'MCP with a disabled production trigger',
-			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE), node(WEBHOOK_NODE_TYPE, true)]),
+			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, true), node(WEBHOOK_NODE_TYPE, true)]),
 			MCP_SKILL,
 			['mcpTrigger'],
 		],

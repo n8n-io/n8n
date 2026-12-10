@@ -1,7 +1,6 @@
 import type { ContextCueEntry } from '@n8n/agents';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { LockNamespace, LockService, Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
 import { UserRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -34,10 +33,15 @@ import type { AgentBackgroundJob } from '../entities/agent-background-job.entity
 import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import { AgentRepository } from '../repositories/agent.repository';
+import { canUseSystemAgent } from '../system-agents/system-agent-access';
+import { SystemAgentExecutionService } from '../system-agents/system-agent-execution.service';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import {
 	integrationTypeFromMemoryResourceId,
 	userIdFromDraftChatMemoryResourceId,
 	userIdFromProductionChatMemoryResourceId,
+	userIdFromSystemChatMemoryResourceId,
 } from '../utils/agent-memory-scope';
 
 export const WAKE_DEBOUNCE_MS = 5_000;
@@ -69,17 +73,16 @@ export class AgentWakeService {
 		private readonly lockService: LockService,
 		private readonly publisher: Publisher,
 		private readonly instanceSettings: InstanceSettings,
-		private readonly agentsConfig: AgentsConfig,
 		private readonly logger: Logger,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly planService: AgentPlanService,
+		private readonly systemAgents: SystemAgentRegistry,
+		private readonly systemAgentExecution: SystemAgentExecutionService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
 
 	async requestWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
 				command: 'wake-agent-background-job',
@@ -92,14 +95,10 @@ export class AgentWakeService {
 
 	@OnPubSubEvent('wake-agent-background-job', { instanceType: 'main' })
 	handleWakeRelay({ threadId }: { threadId: string }): void {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		this.scheduleLocal(threadId);
 	}
 
 	async drainUnconsumed(): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail();
 
 		for (const threadId of threadIds) this.scheduleLocal(threadId);
@@ -111,6 +110,12 @@ export class AgentWakeService {
 
 	async onParentTurnFinished(threadId: string): Promise<void> {
 		this.failures.delete(threadId);
+		const pending = await this.jobRepository.findWakeableUnconsumed(threadId);
+		if (
+			pending.length === 0 &&
+			(await this.jobRepository.findUnconsumedSettledApprovals({ threadId })).length === 0
+		)
+			return;
 		await this.requestWake(threadId);
 	}
 
@@ -125,7 +130,6 @@ export class AgentWakeService {
 		resourceId: string,
 		sentCueIds: ReadonlySet<string> = new Set(),
 	): Promise<ContextCueEntry[]> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return [];
 		if (this.activeWakes.has(threadId)) return [];
 
 		const [pending, stopIds] = await Promise.all([
@@ -181,8 +185,6 @@ export class AgentWakeService {
 	}
 
 	async attemptWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		try {
 			await this.lockService.withLease(
 				LockNamespace.KNOWN_LOCKS,
@@ -200,6 +202,9 @@ export class AgentWakeService {
 
 		// The Stop report describes the state that Stop left. Wakes on its thread run after it.
 		if (pendingStops.some((stop) => stop.threadId === threadId)) return;
+
+		// A decision can settle before its originating turn releases the thread.
+		await this.backgroundJobService.reconcileSettledApprovals({ threadId, signal });
 
 		// The report delivers the results of captured jobs. Late results wake as usual.
 		const owned = new Set(pendingStops.map((stop) => stop.pause.id));
@@ -250,6 +255,17 @@ export class AgentWakeService {
 			return;
 		}
 
+		const systemAgent = this.systemAgents.get(first.parentAgentId);
+		if (systemAgent) {
+			try {
+				await this.deliverToSystemAgent(systemAgent, jobs, threadId);
+				this.failures.delete(threadId);
+			} catch {
+				this.recordFailure(threadId, generation);
+			}
+			return;
+		}
+
 		const ids = jobs.map((job) => job.id);
 		// The claim persists before the agent starts, so recovery on any main can tell
 		// that the agent received these results, also after a restart.
@@ -261,6 +277,8 @@ export class AgentWakeService {
 			const { running, suspendedCheckpoint } = await this.conversationState.inspect(
 				first.parentAgentId,
 				threadId,
+				{},
+				{ includeBackground: false },
 			);
 			if (running || suspendedCheckpoint !== null) return;
 			await this.runWake(agent, identity, jobs, threadId, first.parentResourceId, signal, {
@@ -298,6 +316,44 @@ export class AgentWakeService {
 			// Log only that the wake failed.
 			this.recordFailure(threadId, generation);
 		}
+	}
+
+	/**
+	 * Queues the results as a hidden message on the thread of a system agent.
+	 * The message queue starts the turn, also when a turn runs now.
+	 */
+	private async deliverToSystemAgent(
+		provider: SystemAgentProvider,
+		jobs: AgentBackgroundJob[],
+		threadId: string,
+	): Promise<void> {
+		const first = jobs[0];
+		const ids = jobs.map((job) => job.id);
+		const userId = userIdFromSystemChatMemoryResourceId(first.parentResourceId);
+		const user = userId ? await this.userRepository.findByIdWithRole(userId) : null;
+		const thread =
+			user && !user.disabled
+				? await this.threadRepository.findOwnedById(provider.agentId, user.id, threadId)
+				: null;
+
+		if (user && thread && (await canUseSystemAgent(provider, user, thread.projectId))) {
+			const message = provider.formatBackgroundJobsMessage
+				? await provider.formatBackgroundJobsMessage({ user, thread, jobs })
+				: formatWakeMessage(jobs);
+			if (message !== undefined) {
+				await this.systemAgentExecution.sendMessage({
+					agentId: provider.agentId,
+					user,
+					threadId,
+					message,
+					hidden: true,
+					// The queue refuses a second message for the same results.
+					messageId: `background-jobs:${ids.toSorted().join(',')}`,
+				});
+			}
+		}
+		// The results of a user who can no longer use the thread are dropped: nobody can read them.
+		await this.backgroundJobService.markMailConsumed(threadId, ids, Boolean(first.pauseRequestId));
 	}
 
 	private async releaseClaim(threadId: string, wakeAttemptId: string): Promise<void> {

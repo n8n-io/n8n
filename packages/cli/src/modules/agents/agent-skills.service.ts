@@ -5,6 +5,7 @@ import {
 	type AgentSkill,
 	type AgentSkillMutationResponse,
 	type SkillCreateMethod,
+	type SkillTelemetryContext,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { ProjectScopeService } from '@n8n/backend-services';
@@ -32,6 +33,7 @@ import {
 import { AgentDefinitionService } from './agent-definition.service';
 import { AgentSaveCompletionService } from './agent-save-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import type { Agent } from './entities/agent.entity';
 import { composeJsonConfig } from './json-config/agent-config-composition';
 import type { AgentSkillRefs } from './json-config/agent-document';
@@ -66,6 +68,7 @@ export class AgentSkillsService {
 		private readonly transactionRunner: TransactionRunner,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly definitionService: AgentDefinitionService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/** The skills of the agent draft, keyed by skill id: the versions that the draft runs. */
@@ -118,6 +121,7 @@ export class AgentSkillsService {
 		context: AgentMutationTelemetryContext,
 		availableTo: AgentSkillAvailability = 'project',
 		method?: SkillCreateMethod,
+		telemetry?: SkillTelemetryContext,
 	): Promise<AgentSkillMutationResponse> {
 		const { results } = await this.createSkillsBatch(
 			agentId,
@@ -126,6 +130,7 @@ export class AgentSkillsService {
 			context,
 			availableTo,
 			method,
+			telemetry,
 		);
 		return results[0];
 	}
@@ -137,6 +142,7 @@ export class AgentSkillsService {
 		context: AgentMutationTelemetryContext,
 		availableTo: AgentSkillAvailability = 'project',
 		method?: SkillCreateMethod,
+		telemetry?: SkillTelemetryContext,
 	): Promise<{ results: AgentSkillMutationResponse[]; saved: Agent; skillRefs: AgentSkillRefs }> {
 		if (skills.length === 0) {
 			throw new UserError('At least one skill is required.');
@@ -193,10 +199,11 @@ export class AgentSkillsService {
 
 		this.logger.debug('Created and attached agent skills', { agentId, projectId, skillIds: ids });
 		await this.skillService.trackCreated(
-			context.user.id,
+			context.user,
 			ids,
 			telemetrySourceOf(context),
 			telemetryMethodOf(context, method),
+			telemetry,
 		);
 
 		return {
@@ -320,6 +327,10 @@ export class AgentSkillsService {
 				await this.agentSkillRefs.setAvailability(entity, skillId, nextAvailability, ctx, {
 					...moveOptions,
 					nameAfterMove: updated.name,
+					contentAfterMove: {
+						instructions: updated.instructions,
+						references: updated.references ?? [],
+					},
 				});
 			}
 			if (pinned) {
@@ -349,16 +360,22 @@ export class AgentSkillsService {
 			context.pushRef,
 		);
 		const fresh = (await this.agentRepository.findByIdAndProjectId(entity.id, projectId)) ?? entity;
-		await this.saveCompletion.bodySaved(
-			buildAgentMutationEvent(
-				fresh,
-				await this.agentSkillRefs.refsForDraft(fresh, {}),
+		const nextSkillRefs = await this.agentSkillRefs.refsForDraft(fresh, {});
+		const mutationEvent = buildAgentMutationEvent(fresh, nextSkillRefs, projectId, context, [
+			'skills',
+		]);
+		if (pinned) {
+			mutationEvent.draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+				agentId,
 				projectId,
-				context,
-				['skills'],
-			),
-			context.pushRef,
-		);
+				userId: context.user.id,
+				surface: context.modifiedBy,
+				origin: 'skill_edit_unpin',
+				previousSkillRefs: skillRefs,
+				nextSkillRefs,
+			});
+		}
+		await this.saveCompletion.bodySaved(mutationEvent, context.pushRef);
 
 		if (saved.created) {
 			await this.skillService.trackUpdated(

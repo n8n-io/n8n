@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-insights",
-  "version": "0.12.0",
+  "version": "1.6.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.vite.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -35,7 +35,6 @@
     "@vueuse/core": "catalog:frontend",
     "chart.js": "catalog:frontend",
     "dateformat": "^3.0.3",
-    "element-plus": "catalog:frontend",
     "lodash": "catalog:",
     "pinia": "catalog:frontend",
     "vue": "catalog:frontend",

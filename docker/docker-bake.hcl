@@ -5,15 +5,15 @@
 # each pin a plain string: the podman path of scripts/dockerize-n8n.mjs reads
 # them as text. To change n8nio/base or n8nio/node-pc, read docker/AGENTS.md.
 
-variable "NODE_VERSION" { default = "26.13.0" }
+variable "NODE_VERSION" { default = "26.14.0" }
 
 # n8nio/base builds on these. The tag of each base is the Node version of its
 # DHI ref. The Node 24 base supplies the 1.x runtime image.
 variable "DHI_REF" {
-  default = "dhi.io/node:26.13.0-alpine3.24-dev@sha256:3e61a81f5d83780aff01cb2d8f2251698bf3fe7d522bef71a9656fa93333b504"
+  default = "dhi.io/node:26.14.0-alpine3.24-dev@sha256:e6dc88b47aa160ead48c1c0cf4975a03bc7b83dd38ca443603c9fd17f28f3d86"
 }
 variable "DEBIAN_DHI_REF" {
-  default = "dhi.io/node:26.13.0-debian13-dev@sha256:6c7e2d41ac2cad140e61f765740708f5ab19ac3e734b3d56e029923cb11be4fd"
+  default = "dhi.io/node:26.14.0-debian13-dev@sha256:4625f13a07e66c9fde6cdc55c6d4f664dfdcd4071bf1139e3d863b9a39bed2cb"
 }
 variable "NODE_22_DHI_REF" {
   default = "dhi.io/node:22.23.4-alpine3.24-dev@sha256:6074fc885bbf6a1c707d16189076cd2b9d989095abfc4f3f973dac93455bdae5"
@@ -23,27 +23,30 @@ variable "NODE_24_DHI_REF" {
 }
 
 variable "BUILDER_IMAGE" {
-  default = "node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216"
+  default = "node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f"
 }
 variable "DEBIAN_BUILDER_IMAGE" {
-  default = "node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072"
+  default = "node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389"
 }
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
-  default = "n8nio/base:26.13.0-c86615646b167060211ad428f021f59099b62284@sha256:02079402e2a7f33a41e8bf8943a2f6a08b45fd7a749abafaa20ef44bf4b6fd76"
+  default = "n8nio/base:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe@sha256:b5b43379e9fbacfa20e3d79a6702b620ff8b913cb2bf9c30249cbb20aacc24d0"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
-  default = "n8nio/base:26.13.0-debian-b81d2d875b7643cee7242f234b8d853cbea3ad58@sha256:4ba00ab3af5b3925b03e76f7211dfbb150addf21b60702ce9d463f52d6105a75"
+  default = "n8nio/base:26.14.0-debian-b520711e7c14b300ec7c612b0857387da7b039fe@sha256:6a37eaeecc4c355125d64119afd0d1bfb42f4a5fe6494a468cb2db9894faf3ca"
 }
 
 # Published by build-node-pc-image.yml on master. The n8n image compiles native
 # addons in these images and copies their compiled Node onto RUNTIME_IMAGE.
 variable "N8N_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72-dev@sha256:2bb25015cc92814809410aaab21ad5696a901a2f58c9bce6ed5faeafe4fd5f15"
+  default = "n8nio/node-patched:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:6ac32112298ef7051fac14e50e2e2691a9581a44fdc9b1685864955e66232c9a"
+}
+variable "N8N_DEBIAN_BUILDER_IMAGE" {
+  default = "n8nio/node-patched:26.14.0-debian-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:df654be691722be9e23694f49f17c67a378a84615a581ab4149738cd48f4f733"
 }
 variable "PC_BUILDER_IMAGE" {
-  default = "n8nio/node-pc:26.13.0-c191db3de7f8187af3f35a59c2a1ca6833c66afc-dev@sha256:c1ff9dd826920453d5ab67cb3daaa4b3efb5270cf45d65b7f393bee7c4ff1857"
+  default = "n8nio/node-pc:26.14.0-b520711e7c14b300ec7c612b0857387da7b039fe-dev@sha256:c6340af770dcf449abb171195714c5adbe0b6ba48eb00a792ec0c244780884c8"
 }
 
 # Input of n8nio/node-patched for the 1.x image.
@@ -54,6 +57,9 @@ variable "NODE_24_VERSION" { default = "24.22.3" }
 variable "ALPINE_IMAGE" {
   default = "alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a"
 }
+variable "DEBIAN_IMAGE" {
+  default = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+}
 variable "PYTHON_IMAGE" {
   default = "python:3.13.18-alpine3.24@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8"
 }
@@ -63,7 +69,7 @@ variable "DEBIAN_PYTHON_IMAGE" {
   default = "python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50"
 }
 variable "DISTROLESS_BASE_IMAGE" {
-  default = "gcr.io/distroless/cc-debian13:latest@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44"
+  default = "gcr.io/distroless/cc-debian13:latest@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0"
 }
 
 variable "N8N_VERSION" { default = "snapshot" }
@@ -143,7 +149,7 @@ target "n8n-debian" {
   dockerfile = "docker/images/n8n/Dockerfile.debian"
   tags       = tags(N8N_DEBIAN_TAGS, "${IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
   args = {
-    BUILDER_IMAGE = DEBIAN_BUILDER_IMAGE
+    BUILDER_IMAGE = N8N_DEBIAN_BUILDER_IMAGE
     RUNTIME_IMAGE = DEBIAN_RUNTIME_IMAGE
   }
 }
@@ -225,7 +231,7 @@ target "node-pc" {
   target     = "dev"
   args = {
     NODE_VERSION               = NODE_VERSION
-    ALPINE_IMAGE               = ALPINE_IMAGE
+    BASE_IMAGE                 = ALPINE_IMAGE
     ENABLE_POINTER_COMPRESSION = "true"
   }
   tags = ["n8nio/node-pc:${NODE_VERSION}-dev"]
@@ -248,6 +254,15 @@ target "node-patched-26" {
     ENABLE_POINTER_COMPRESSION = "false"
   }
   tags = ["n8nio/node-patched:${NODE_VERSION}-dev"]
+}
+
+target "node-patched-26-debian" {
+  inherits = ["node-patched-26"]
+  args = {
+    BASE_IMAGE = DEBIAN_IMAGE
+    BUILD_OS   = "debian"
+  }
+  tags = ["n8nio/node-patched:${NODE_VERSION}-debian-dev"]
 }
 
 group "default" { targets = ["n8n", "runners"] }

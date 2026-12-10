@@ -31,11 +31,11 @@ describe('WorkflowsPublicController', () => {
 			workflowService,
 			mock(), // enterpriseWorkflowService
 			mock(), // eventService
-			mock(), // globalConfig
 			mock(), // tagService
 			mock(), // redactionEnforcementService
 			mock(), // workflowDependencyQueryService
 			mock(), // workflowExecutionService
+			mock(), // workflowPublicationStatusService
 		);
 	});
 

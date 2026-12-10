@@ -35,12 +35,10 @@ const bindingIcons: Record<AppBlueprintBinding['kind'], IconName> = {
 	agent: 'robot',
 };
 
-// The user only edits the title. The server makes the namespace unique,
-// and apps are only available in their project.
+// The user only edits the title. The server makes the namespace unique.
 const editedBlueprint = computed<AppBlueprint>(() => ({
 	name: name.value.trim(),
 	namespace: props.blueprint.namespace,
-	visibility: 'project',
 	description: props.blueprint.description,
 	theme: props.blueprint.theme,
 	...(props.blueprint.bindings ? { bindings: props.blueprint.bindings } : {}),
@@ -79,7 +77,7 @@ function cancel() {
 		data-test-id="instance-ai-app-blueprint"
 	>
 		<header :class="$style.header">
-			<N8nIcon icon="layout-template" size="medium" />
+			<N8nIcon icon="app-window" size="medium" />
 			<N8nText size="medium" color="text-dark" bold>
 				{{ i18n.baseText('instanceAi.appBlueprint.title') }}
 			</N8nText>

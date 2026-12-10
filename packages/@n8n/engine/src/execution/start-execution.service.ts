@@ -4,7 +4,7 @@ import {
 	createNodeLabeler,
 	deriveLoops,
 	findTriggerNode,
-	getDescendantNodeIds,
+	getTriggerReachableNodeIds,
 	GraphValidationError,
 	validateExecutableGraph,
 	type StoredWorkflowGraph,
@@ -12,7 +12,7 @@ import {
 	type WorkflowLoop,
 } from '../graph';
 import type { LifecycleEventSubscription } from '../lifecycle-events';
-import type { OrchestrationMessage, WorkQueue } from '../queue';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../queue';
 import type { ResponseExpectation } from '../response-channel';
 import {
 	ExecutionNotFoundError,
@@ -107,7 +107,7 @@ export class StartExecutionService {
 		private readonly admittance: AdmittanceService,
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
-		private readonly workQueue: WorkQueue<OrchestrationMessage>,
+		private readonly workQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly validateGraph: (graph: WorkflowGraph) => void = validateExecutableGraph,
 	) {}
 
@@ -270,7 +270,7 @@ function toStoredGraph(graph: WorkflowGraph, seededSteps: SeededSteps): StoredWo
 function validateSeededSteps(graph: WorkflowGraph, seededSteps: SeededSteps): void {
 	// The graph was validated first, so the trigger exists.
 	const trigger = findTriggerNode(graph);
-	const reachable = new Set(trigger ? getDescendantNodeIds(graph, trigger.id) : []);
+	const reachable = getTriggerReachableNodeIds(graph);
 	const loops = deriveLoops(graph);
 	const loopMemberIds = union(loops.map((loop) => loop.memberIds));
 	const name = createNodeLabeler(graph);

@@ -164,31 +164,6 @@ describe('useExpressionEditor', () => {
 		});
 	});
 
-	test('surfaces deprecated $getPairedItem as an error segment', async () => {
-		mockResolveExpression();
-
-		const {
-			expressionEditor: { segments },
-		} = await renderExpressionEditor({
-			editorValue: '{{ $getPairedItem }}',
-			extensions: [n8nLang()],
-		});
-
-		await waitFor(() => {
-			expect(toValue(segments.resolvable)).toEqual([
-				{
-					error: expect.any(Error),
-					from: 0,
-					kind: 'resolvable',
-					resolvable: '{{ $getPairedItem }}',
-					resolved: '[$getPairedItem is deprecated and will be removed]',
-					state: 'invalid',
-					to: 20,
-				},
-			]);
-		});
-	});
-
 	test('render [empty] when expression evaluates to an empty string', async () => {
 		mockResolveExpression().mockReturnValueOnce('');
 
@@ -628,8 +603,12 @@ describe('useExpressionEditor', () => {
 	});
 
 	describe('credential modal expression resolution', () => {
-		test('should use resolveWithoutWorkflow when credentials modal is open, even with active node', async () => {
+		test('should evaluate in the active engine when credentials modal is open, even with active node', async () => {
 			const resolveWithoutWorkflowSpy = vi.spyOn(Expression, 'resolveWithoutWorkflow');
+			const resolveStandalone = vi.fn().mockResolvedValue('***');
+			const withStandaloneResolverSpy = vi
+				.spyOn(Expression, 'withStandaloneResolver')
+				.mockImplementation(async (fn) => await fn(resolveStandalone));
 			const resolveExpressionMock = mockResolveExpression();
 			vi.spyOn(completionUtils, 'isCredentialsModalOpen').mockReturnValueOnce(true);
 
@@ -651,10 +630,12 @@ describe('useExpressionEditor', () => {
 				expect(resolvable[0].state).toBe('valid');
 			});
 
-			expect(resolveWithoutWorkflowSpy).toHaveBeenCalledWith(
+			expect(withStandaloneResolverSpy).toHaveBeenCalled();
+			expect(resolveStandalone).toHaveBeenCalledWith(
 				"{{ $secrets.awsSecretsManager['cred'] }}",
 				secretsData,
 			);
+			expect(resolveWithoutWorkflowSpy).not.toHaveBeenCalled();
 			expect(resolveExpressionMock).not.toHaveBeenCalled();
 		});
 

@@ -32,6 +32,16 @@ import {
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
 import { UrlService } from '@n8n/backend-services';
+import { z } from 'zod';
+
+// A malformed optional field is dropped, so that the balance still loads.
+const walletResponseSchema = z.object({
+	budget: z.number(),
+	balance: z.number(),
+	hasEverToppedUp: z.boolean().catch(false),
+	state: z.enum(['healthy', 'running_low', 'empty']).optional().catch(undefined),
+	autoTopUpEnabled: z.boolean().optional().catch(undefined),
+});
 
 interface GatewayTokenResponse {
 	token: string;
@@ -385,7 +395,7 @@ export class AiGatewayService {
 		path: string;
 		body?: unknown;
 		userId: string;
-		attribution: AiGatewayRequestAttribution;
+		attribution?: AiGatewayRequestAttribution;
 		mapErrorResponse?: (response: AiGatewayErrorResponse) => Error;
 		/** The request fails when no response arrives within this time. */
 		timeoutMs?: number;
@@ -397,7 +407,7 @@ export class AiGatewayService {
 		const baseUrl = this.requireBaseUrl();
 		const token = await this.getOrFetchToken(userId, timeoutMs);
 		const gatewayPath = `${AiGatewayService.GATEWAY_PATH_PREFIX}/${provider}`;
-		const url = this.buildGatewayUrl(baseUrl, gatewayPath, attribution);
+		const url = this.buildGatewayUrl(baseUrl, gatewayPath, attribution ?? {});
 		return await this.gatewayRequest<T>({
 			method,
 			url: `${url}${path}`,
@@ -487,15 +497,11 @@ export class AiGatewayService {
 	}
 
 	private parseWalletResponse(data: unknown): AiGatewayWalletResponse {
-		const d = data as { budget?: unknown; balance?: unknown; hasEverToppedUp?: unknown };
-		if (typeof d.budget !== 'number' || typeof d.balance !== 'number') {
+		const parsed = walletResponseSchema.safeParse(data);
+		if (!parsed.success) {
 			throw new UserError('Gateway credits returned an invalid wallet response.');
 		}
-		return {
-			budget: d.budget,
-			balance: d.balance,
-			hasEverToppedUp: d.hasEverToppedUp === true,
-		};
+		return parsed.data;
 	}
 
 	/**

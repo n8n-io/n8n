@@ -7,17 +7,43 @@ import { defineComponent, h, nextTick, ref, shallowRef } from 'vue';
 import { EditorView } from '@codemirror/view';
 import { SUPPORTED_WORKFLOW_TOOL_TRIGGERS } from '@n8n/api-types';
 
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import {
+	agentsEventBus,
+	WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY,
+	type AgentWorkflowPublishHelpRequest,
+} from '@/features/agents/agents.eventBus';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import WorkflowToolConfigContent from '../components/WorkflowToolConfigContent.vue';
 import WorkflowToolInputs from '../components/WorkflowToolInputs.vue';
 import AgentToolConfigForm from '../components/AgentToolConfigForm.vue';
 import type { WorkflowToolRef } from '../types';
+import type { AgentHitlContext } from '../components/agent-hitl.types';
+
+const { routeState, instanceAiReadyRef } = vi.hoisted(() => ({
+	routeState: {
+		name: '' as string,
+		params: {} as Record<string, string>,
+		query: {},
+		meta: {},
+	},
+	instanceAiReadyRef: { value: false },
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiReady: () => ({
+		get value() {
+			return instanceAiReadyRef.value;
+		},
+	}),
+}));
 
 vi.mock('vue-router', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
 	return {
 		...actual,
-		useRoute: () => ({ params: {}, query: {}, meta: {} }),
+		useRoute: () => routeState,
 		useRouter: () => ({
 			resolve: ({ params }: { params: { workflowId: string } }) => ({
 				href: `/workflow/${params.workflowId}`,
@@ -35,8 +61,8 @@ vi.mock('@n8n/i18n', async (importOriginal) => {
 
 // Element Plus' select is unusable in jsdom, so only the select/option pair is
 // swapped for click-driven stubs; every other design-system export stays real.
-vi.mock('@n8n/design-system', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/design-system/legacy')>();
 	const { defineComponent, inject, provide } = await import('vue');
 
 	return {
@@ -92,14 +118,33 @@ function workflow(
 
 const renderComponent = createComponentRenderer(WorkflowToolConfigContent);
 
-function renderForm(initialRef: WorkflowToolRef) {
+function renderForm(
+	initialRef: WorkflowToolRef,
+	approvalContext?: AgentHitlContext,
+	withGuardrails = false,
+) {
 	const form = ref<InstanceType<typeof AgentToolConfigForm>>();
 	const onConfirm = vi.fn();
 	const render = createComponentRenderer(
 		defineComponent({
 			setup: () => () =>
 				h('div', [
-					h(AgentToolConfigForm, { ref: form, data: { toolRef: initialRef, onConfirm } }),
+					h(AgentToolConfigForm, {
+						ref: form,
+						data: {
+							toolRef: initialRef,
+							onConfirm,
+							...(approvalContext ? { projectId: 'project-1', approvalContext } : {}),
+							...(withGuardrails && {
+								onRemove: vi.fn(),
+								guardrails: {
+									getGuardrails: () => [],
+									getTools: () => [],
+									onUpdateGuardrails: vi.fn(),
+								},
+							}),
+						},
+					}),
 					h('button', { onClick: () => form.value?.confirm() }, 'Save'),
 				]),
 		}),
@@ -134,8 +179,65 @@ function lastEmit(emitted: (event: string) => unknown[] | undefined, event: stri
 describe('WorkflowToolConfigContent', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		routeState.name = '';
+		routeState.params = {};
+		instanceAiReadyRef.value = false;
 		createTestingPinia({ stubActions: false });
 		setProjectWorkflows([workflow('Notify Sales'), workflow('Invoice Sender')]);
+	});
+
+	it('does not render the warning notice banner and places Workflow before When to use this workflow', () => {
+		const { queryByTestId, getByTestId } = renderComponent({ props: { initialRef: createRef() } });
+
+		expect(queryByTestId('agent-workflow-tool-target-notice')).toBeNull();
+
+		const target = getByTestId('agent-workflow-tool-target');
+		const description = getByTestId('agent-workflow-tool-description');
+		const advanced = getByTestId('agent-workflow-tool-advanced');
+
+		expect(
+			target.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(
+			description.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it('keeps workflow Advanced in Parameters and puts approval below guardrails', async () => {
+		mockedStore(useSettingsStore).isAgentModuleActive = vi.fn().mockReturnValue(true);
+		const { getByTestId, getByRole, container } = renderForm(
+			createRef({ requireApproval: true }),
+			{ getConfig: () => null, saveConfiguration: vi.fn() },
+			true,
+		);
+		const toggle = getByTestId('agent-tool-approval-toggle');
+		const destination = container.querySelector<HTMLElement>(
+			'[data-testid="agent-approval-route"]',
+		)!;
+		const advanced = getByTestId('agent-workflow-tool-advanced');
+		const guardrails = container.querySelector('[data-testid="agent-tool-guardrails-section"]');
+
+		expect(advanced).toBeVisible();
+		expect(toggle).not.toBeVisible();
+		expect(advanced).toHaveAttribute('aria-expanded', 'false');
+		await fireEvent.click(advanced);
+		expect(getByTestId('agent-workflow-tool-all-outputs')).toBeVisible();
+
+		await fireEvent.keyDown(getByRole('tab', { name: 'agents.builder.guardrails.title' }), {
+			key: 'Enter',
+		});
+		expect(advanced).not.toBeVisible();
+		expect(guardrails).toBeVisible();
+		expect(toggle).toBeVisible();
+		expect(destination).toContainElement(toggle);
+		expect(guardrails?.nextElementSibling).toContainElement(destination);
+
+		await fireEvent.click(toggle);
+		expect(container.querySelector('[data-testid="agent-review-add"]')).not.toBeInTheDocument();
+		await fireEvent.keyDown(getByRole('tab', { name: 'nodeSettings.parameters' }), {
+			key: 'Enter',
+		});
+		expect(getByTestId('agent-workflow-tool-all-outputs')).toBeVisible();
 	});
 
 	it('emits valid=true when target, name and description are set', () => {
@@ -401,6 +503,70 @@ describe('WorkflowToolConfigContent', () => {
 
 		expect(await findByTestId('agent-workflow-tool-target-unpublished')).toBeTruthy();
 		expect(queryByTestId('agent-workflow-tool-target-unusable')).toBeNull();
+		expect(queryByTestId('agent-workflow-tool-target-unpublished-fix-with-assistant')).toBeNull();
+	});
+
+	it('requests assistant help when Fix with Assistant is clicked for an unpublished workflow in the standalone builder', async () => {
+		routeState.name = AGENT_BUILDER_VIEW;
+		routeState.params = { projectId: 'project-1', agentId: 'agent-1' };
+		instanceAiReadyRef.value = true;
+		setProjectWorkflows([workflow('Notify Sales', { id: 'wf-42', activeVersionId: null })]);
+
+		const onAccepted = vi.fn();
+		const handleMock = vi.fn(async () => {
+			received[0].onAccepted?.();
+			return true;
+		});
+		const received: AgentWorkflowPublishHelpRequest[] = [];
+		const onRequest = (request: AgentWorkflowPublishHelpRequest) => {
+			received.push(request);
+			request.handle = handleMock;
+		};
+		agentsEventBus.on('workflowPublishHelpRequested', onRequest);
+
+		try {
+			const { findByTestId } = renderComponent({
+				props: { initialRef: createRef() },
+				global: { provide: { [WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY]: onAccepted } },
+			});
+
+			const askButton = await findByTestId(
+				'agent-workflow-tool-target-unpublished-fix-with-assistant',
+			);
+			await fireEvent.click(askButton);
+
+			expect(received).toHaveLength(1);
+			expect(received[0]).toMatchObject({
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				workflow: { id: 'wf-42', name: 'Notify Sales' },
+			});
+			expect(handleMock).toHaveBeenCalledOnce();
+			expect(onAccepted).toHaveBeenCalledOnce();
+		} finally {
+			agentsEventBus.off('workflowPublishHelpRequested', onRequest);
+		}
+	});
+
+	it('hides Fix with Assistant when Instance AI is not ready', async () => {
+		routeState.name = AGENT_BUILDER_VIEW;
+		routeState.params = { projectId: 'project-1', agentId: 'agent-1' };
+		instanceAiReadyRef.value = false;
+		setProjectWorkflows([workflow('Notify Sales', { id: 'wf-42', activeVersionId: null })]);
+
+		const { findByTestId, queryByTestId } = renderComponent({
+			props: { initialRef: createRef() },
+		});
+
+		await findByTestId('agent-workflow-tool-target-unpublished');
+		expect(queryByTestId('agent-workflow-tool-target-unpublished-fix-with-assistant')).toBeNull();
+	});
+
+	it('opens Advanced for a workflow configured to return all outputs', () => {
+		const { getByTestId } = renderForm(createRef({ allOutputs: true }));
+
+		expect(getByTestId('agent-workflow-tool-advanced')).toHaveAttribute('aria-expanded', 'true');
+		expect(getByTestId('agent-workflow-tool-all-outputs')).toBeVisible();
 	});
 
 	describe('workflow input bindings', () => {
@@ -422,7 +588,10 @@ describe('WorkflowToolConfigContent', () => {
 			};
 			const view = renderForm(createRef({ inputs }));
 			await view.findByTestId('agent-workflow-tool-target-unpublished');
-			await fireEvent.click(view.getByTestId('agent-workflow-tool-advanced'));
+			expect(view.getByTestId('agent-workflow-tool-advanced')).toHaveAttribute(
+				'aria-expanded',
+				'true',
+			);
 			const field = await view.findByTestId('agent-workflow-tool-input-request');
 			expect(within(field).getByRole('textbox')).toHaveValue('Please review this request');
 			await fireEvent.click(view.getByRole('button', { name: 'Save' }));
@@ -482,7 +651,7 @@ describe('WorkflowToolConfigContent', () => {
 			});
 
 			const field = await findByTestId('agent-workflow-tool-input-botName');
-			await fireEvent.click(getByTestId('agent-workflow-tool-advanced'));
+			expect(getByTestId('agent-workflow-tool-advanced')).toHaveAttribute('aria-expanded', 'true');
 			expect(within(field).getByRole('textbox')).toHaveValue('Jarvis');
 		});
 
@@ -590,7 +759,10 @@ describe('WorkflowToolConfigContent', () => {
 			view.unmount();
 			const reopened = renderForm(saved);
 			await reopened.findByTestId('agent-workflow-tool-inputs');
-			await fireEvent.click(reopened.getByTestId('agent-workflow-tool-advanced'));
+			expect(reopened.getByTestId('agent-workflow-tool-advanced')).toHaveAttribute(
+				'aria-expanded',
+				'true',
+			);
 			expect(
 				within(reopened.getByTestId('agent-workflow-tool-input-query')).getByRole('textbox'),
 			).toHaveValue('Input guidance');
@@ -628,7 +800,10 @@ describe('WorkflowToolConfigContent', () => {
 					.fn()
 					.mockRejectedValue(new Error('offline'));
 				const failedLoad = renderForm(createRef({ inputs }));
-				await fireEvent.click(failedLoad.getByTestId('agent-workflow-tool-advanced'));
+				expect(failedLoad.getByTestId('agent-workflow-tool-advanced')).toHaveAttribute(
+					'aria-expanded',
+					'true',
+				);
 				await failedLoad.findByText('agents.toolConfig.workflow.inputs.loadError');
 				await fireEvent.click(failedLoad.getByRole('button', { name: 'Save' }));
 				expect(failedLoad.onConfirm).toHaveBeenCalledWith(expect.objectContaining({ inputs }));

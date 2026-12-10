@@ -1,9 +1,11 @@
 import { mockInstance } from '@n8n/backend-test-utils';
+import type { GlobalConfig } from '@n8n/config';
 import { UUID_V7_PATTERN } from '@n8n/constants';
 import { ConflictError, NotFoundError, NotImplementedError, UserError } from '@n8n/errors';
 import type {
 	INode,
 	INodeExecutionData,
+	INodeType,
 	IPinData,
 	IRunData,
 	ITaskData,
@@ -20,6 +22,7 @@ import { mock } from 'vitest-mock-extended';
 import type { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { ResumableExecution } from '@/interfaces';
 import { EngineV2LifecycleSubscriptions } from '@/modules/engine-v2/lifecycle-events/engine-lifecycle-event-subscriptions';
+import type { NodeTypes } from '@/node-types';
 import {
 	EngineDidNotAdmitError,
 	type EngineDataPlaneProxyService,
@@ -46,6 +49,8 @@ const MANUAL_TRIGGER = node('trigger-id', 'When clicking Execute', 'n8n-nodes-ba
 const WEBHOOK_TRIGGER = node('webhook-id', 'Webhook', 'n8n-nodes-base.webhook');
 const SCHEDULE_TRIGGER = node('schedule-id', 'Schedule Trigger', 'n8n-nodes-base.scheduleTrigger');
 const SET_NODE = node('set-id', 'Edit Fields', 'n8n-nodes-base.set');
+const ERROR_TRIGGER_TYPE = 'n8n-nodes-base.errorTrigger';
+const ERROR_TRIGGER = node('error-trigger-id', 'Error Trigger', ERROR_TRIGGER_TYPE);
 
 function workflow(overrides: Partial<IWorkflowBase> = {}): IWorkflowBase {
 	return {
@@ -134,12 +139,55 @@ function triggerRunData(
 	};
 }
 
+/** What `WorkflowExecutionService.executeErrorWorkflow` hands the dispatcher. */
+function errorRunData(
+	settings: IWorkflowBase['settings'] = { engineType: 'v2' },
+): IWorkflowExecutionDataProcess {
+	const item = {
+		execution: { id: 'failed-exec', error: { message: 'boom' }, mode: 'trigger' },
+		workflow: { id: 'failed-wf', name: 'Failed' },
+	};
+	const parentExecution = {
+		executionId: 'failed-exec',
+		workflowId: 'failed-wf',
+		shouldResume: false,
+	};
+	return {
+		executionMode: 'error',
+		workflowData: workflow({
+			id: 'error-wf',
+			nodes: [ERROR_TRIGGER, SET_NODE],
+			connections: {
+				[ERROR_TRIGGER.name]: {
+					main: [[{ node: SET_NODE.name, type: NodeConnectionTypes.Main, index: 0 }]],
+				},
+			},
+			settings,
+		}),
+		executionData: createRunExecutionData({
+			executionData: {
+				nodeExecutionStack: [
+					{
+						node: ERROR_TRIGGER,
+						data: { main: [[{ json: item }]] },
+						source: null,
+						metadata: { parentExecution },
+					},
+				],
+			},
+			parentExecution,
+		}),
+		projectId: 'project-1',
+	};
+}
+
 describe('EngineV2Dispatcher', () => {
 	const proxy = mock<EngineDataPlaneProxyService>();
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const pushRegistry = mock<EngineV2PushRegistry>();
 	const payloadFiles = mock<EngineV2PayloadFiles>();
 	const manualRunPlanner = mock<EngineV2ManualRunPlanner>();
+	const nodeTypes = mock<NodeTypes>();
 	const lifecycleSubscriptions = mockInstance(EngineV2LifecycleSubscriptions);
 
 	let dispatcher: EngineV2Dispatcher;
@@ -147,17 +195,25 @@ describe('EngineV2Dispatcher', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		lifecycleSubscriptions.subscribe.mockResolvedValue(undefined);
+		lifecycleSubscriptions.hasListener.mockReturnValue(false);
 		proxy.isAvailable.mockReturnValue(true);
 		proxy.startExecution.mockResolvedValue({ executionId: 'dp-uuid' });
 		payloadFiles.claimForExecution.mockResolvedValue(undefined);
 		payloadFiles.discard.mockResolvedValue(undefined);
 		manualRunPlanner.applies.mockReturnValue(false);
+		// `clearAllMocks` keeps an implementation that a test set. Each test starts
+		// with node types that declare no annotation.
+		nodeTypes.getByNameAndVersion.mockImplementation(() =>
+			mock<INodeType>({ description: { properties: [] } }),
+		);
 		dispatcher = new EngineV2Dispatcher(
 			proxy,
 			credentialsPermissionChecker,
 			pushRegistry,
 			payloadFiles,
 			manualRunPlanner,
+			nodeTypes,
+			mock<GlobalConfig>({ nodes: { errorTriggerType: ERROR_TRIGGER_TYPE } }),
 		);
 	});
 
@@ -195,6 +251,26 @@ describe('EngineV2Dispatcher', () => {
 			expect(dispatcher.handlesWorkflow(workflow({ settings: {} }), 'webhook')).toBe(false);
 			expect(dispatcher.handlesWorkflow(workflow(), 'trigger')).toBe(true);
 			expect(dispatcher.handlesWorkflow(workflow({ settings: {} }), 'trigger')).toBe(false);
+		});
+
+		it('routes an error run of a workflow that opted into engine v2', () => {
+			expect(dispatcher.routesToEngineV2(errorRunData())).toBe(true);
+		});
+
+		it('does not route an error run of a workflow on engine v1', () => {
+			expect(dispatcher.routesToEngineV2(errorRunData({ engineType: 'v1' }))).toBe(false);
+		});
+
+		it('does not route an error run on an instance without the data plane client', () => {
+			proxy.isAvailable.mockReturnValue(false);
+
+			expect(dispatcher.routesToEngineV2(errorRunData())).toBe(false);
+		});
+
+		it('still routes a manual run on an instance without the data plane client', () => {
+			proxy.isAvailable.mockReturnValue(false);
+
+			expect(dispatcher.routesToEngineV2(runData())).toBe(true);
 		});
 
 		it('does not route a polled run, which hands `run` its own execution row', () => {
@@ -254,18 +330,48 @@ describe('EngineV2Dispatcher', () => {
 			},
 		);
 
-		it('subscribes to lifecycle events for a run with a push ref', async () => {
-			await dispatcher.start(runData({ pushRef: 'push-1' }));
+		it.each([
+			['no caller id', { minted: false, listened: false }],
+			['a caller id that nobody listens to', { minted: true, listened: false }],
+			['a caller id with a listener', { minted: true, listened: true }],
+		])(
+			'subscribes to lifecycle events for a run with a push ref and %s',
+			async (_name, { minted, listened }) => {
+				const callerId = minted ? createExecutionIdV2() : undefined;
+				lifecycleSubscriptions.hasListener.mockImplementation((id) => listened && id === callerId);
+
+				const executionId = await dispatcher.start(
+					runData({ pushRef: 'push-1', engineV2ExecutionId: callerId }),
+				);
+
+				expect(proxy.startExecution).toHaveBeenCalledWith(
+					expect.objectContaining({ lifecycleEventSubscription: { kind: 'all' } }),
+				);
+				expect(lifecycleSubscriptions.subscribe).toHaveBeenCalledWith(executionId);
+			},
+		);
+
+		it('requests lifecycle events for a run with a listener and without a push ref', async () => {
+			const executionId = createExecutionIdV2();
+			lifecycleSubscriptions.hasListener.mockImplementation((id) => id === executionId);
+
+			await dispatcher.start(runData({ engineV2ExecutionId: executionId }));
 
 			expect(proxy.startExecution).toHaveBeenCalledWith(
 				expect.objectContaining({ lifecycleEventSubscription: { kind: 'all' } }),
 			);
+			expect(pushRegistry.register).not.toHaveBeenCalled();
+			expect(lifecycleSubscriptions.subscribe).not.toHaveBeenCalled();
 		});
 
 		it.each([
 			['a manual run without a push ref', runData()],
 			['an active trigger run', triggerRunData()],
 			['a webhook run', webhookRunData()],
+			[
+				'a webhook run with a caller id that nobody listens to',
+				webhookRunData(undefined, { engineV2ExecutionId: createExecutionIdV2() }),
+			],
 		])('does not subscribe to lifecycle events for %s', async (_name, data) => {
 			await dispatcher.start(data);
 
@@ -352,6 +458,33 @@ describe('EngineV2Dispatcher', () => {
 			expect(graph.edges).toEqual([
 				{ from: MANUAL_TRIGGER.id, to: SET_NODE.id, outputIndex: 0, inputIndex: 0 },
 			]);
+		});
+
+		it('marks a node as idempotent when its node type declares that annotation', async () => {
+			nodeTypes.getByNameAndVersion.mockImplementation((type) =>
+				mock<INodeType>({
+					description: {
+						properties: [],
+						annotations: type === SET_NODE.type ? { idempotent: true } : undefined,
+					},
+				}),
+			);
+
+			await dispatcher.start(runData());
+
+			const { graph } = proxy.startExecution.mock.calls[0][0];
+			expect(graph.nodes.find(({ id }) => id === SET_NODE.id)).toMatchObject({ idempotent: true });
+		});
+
+		it('leaves a node unmarked when its node type is not known', async () => {
+			nodeTypes.getByNameAndVersion.mockImplementation(() => {
+				throw new Error('Unrecognized node type');
+			});
+
+			await dispatcher.start(runData());
+
+			const { graph } = proxy.startExecution.mock.calls[0][0];
+			expect(graph.nodes.find(({ id }) => id === SET_NODE.id)).not.toHaveProperty('idempotent');
 		});
 
 		it('converts only the branch of the selected manual trigger', async () => {
@@ -569,6 +702,121 @@ describe('EngineV2Dispatcher', () => {
 				await dispatcher.start(triggerRunData());
 
 				expect(pushRegistry.register).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('an error run', () => {
+			it('starts a production run in the project of the failed workflow, with no user', async () => {
+				const executionId = await dispatcher.start(errorRunData());
+
+				expect(proxy.startExecution).toHaveBeenCalledWith(
+					expect.objectContaining({
+						executionId,
+						workflowId: 'error-wf',
+						mode: 'production',
+						callerContext: { hostMode: 'error', userId: undefined, projectId: 'project-1' },
+					}),
+				);
+			});
+
+			it('roots the graph at the Error Trigger and passes the error item as its output', async () => {
+				const data = errorRunData();
+				await dispatcher.start(data);
+
+				const { graph, triggerOutputs } = proxy.startExecution.mock.calls[0][0];
+				expect(graph.nodes[0]).toEqual(
+					expect.objectContaining({ id: ERROR_TRIGGER.id, type: 'trigger' }),
+				);
+				expect(triggerOutputs).toEqual(
+					data.executionData?.executionData?.nodeExecutionStack[0].data.main,
+				);
+			});
+
+			it('sends no link to the failed execution, which a caller over HTTP cannot set', async () => {
+				await dispatcher.start(errorRunData());
+
+				expect(proxy.startExecution.mock.calls[0][0]).not.toHaveProperty('errorSource');
+			});
+		});
+
+		describe('resolveErrorWorkflowOnFailure', () => {
+			const expected = () => proxy.startExecution.mock.calls[0][0].resolveErrorWorkflowOnFailure;
+			const withErrorTrigger = (data: IWorkflowExecutionDataProcess) => {
+				data.workflowData.nodes.push(ERROR_TRIGGER);
+				return data;
+			};
+			const namingErrorWorkflow = (data: IWorkflowExecutionDataProcess, errorWorkflow: string) => {
+				data.workflowData.settings = { ...data.workflowData.settings, errorWorkflow };
+				return data;
+			};
+
+			it('is true for a production run whose settings name an error workflow', async () => {
+				await dispatcher.start(namingErrorWorkflow(triggerRunData(), 'error-wf'));
+
+				expect(expected()).toBe(true);
+			});
+
+			it('is true for a production run of a workflow with its own Error Trigger', async () => {
+				await dispatcher.start(withErrorTrigger(webhookRunData()));
+
+				expect(expected()).toBe(true);
+			});
+
+			it('is false for a production run with no error workflow', async () => {
+				await dispatcher.start(triggerRunData());
+
+				expect(expected()).toBe(false);
+			});
+
+			it.each(['DEFAULT', '={{ $json.id }}'])(
+				'is false for a setting that names no workflow (%s)',
+				async (errorWorkflow) => {
+					await dispatcher.start(namingErrorWorkflow(triggerRunData(), errorWorkflow));
+
+					expect(expected()).toBe(false);
+				},
+			);
+
+			it('is false for a manual run, as v1 starts no error workflow for one', async () => {
+				await dispatcher.start(namingErrorWorkflow(runData(), 'error-wf'));
+
+				expect(expected()).toBe(false);
+			});
+
+			it('is false for a run whose caller suppressed the error workflow', async () => {
+				const data = namingErrorWorkflow(triggerRunData(), 'error-wf');
+				data.suppressErrorWorkflow = true;
+
+				await dispatcher.start(data);
+
+				expect(expected()).toBe(false);
+			});
+
+			it('reads the suppression kept in the manual data of the run', async () => {
+				const data = namingErrorWorkflow(triggerRunData(), 'error-wf');
+				data.executionData!.manualData = { suppressErrorWorkflow: true };
+
+				await dispatcher.start(data);
+
+				expect(expected()).toBe(false);
+			});
+
+			it('is true for an error run whose settings name another workflow', async () => {
+				await dispatcher.start(errorRunData({ engineType: 'v2', errorWorkflow: 'other-wf' }));
+
+				expect(expected()).toBe(true);
+			});
+
+			it('is false for an error run whose settings name the error workflow itself', async () => {
+				await dispatcher.start(errorRunData({ engineType: 'v2', errorWorkflow: 'error-wf' }));
+
+				expect(expected()).toBe(false);
+			});
+
+			it('is false for an error run that relies on its own Error Trigger', async () => {
+				await dispatcher.start(errorRunData());
+
+				expect(expected()).toBe(false);
 			});
 		});
 

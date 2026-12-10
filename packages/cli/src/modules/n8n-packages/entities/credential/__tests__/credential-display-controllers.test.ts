@@ -1,16 +1,9 @@
-import type { SerializedCredentialData } from '@n8n/api-types';
 import type { INodeProperties } from 'n8n-workflow';
 
-import { mock } from 'vitest-mock-extended';
-
-import type { CredentialTypes } from '@/credential-types';
-
 import {
-	dropUnconfirmedCredentialData,
 	findDisplayControllers,
 	isConfirmedControllerValue,
 	keepConfirmedCredentialData,
-	resolveCredentialProperties,
 } from '../credential-display-controllers';
 import { postgresLikeCredentialType } from './postgres-like-credential-type';
 
@@ -218,131 +211,6 @@ describe('isConfirmedControllerValue', () => {
 	});
 });
 
-describe('resolveCredentialProperties', () => {
-	function typesFrom(
-		definitions: Record<string, { extends?: string[]; properties: INodeProperties[] }>,
-	) {
-		const credentialTypes = mock<CredentialTypes>();
-		credentialTypes.recognizes.mockImplementation((name) => name in definitions);
-		credentialTypes.getByName.mockImplementation((name) => ({
-			name,
-			displayName: name,
-			...definitions[name],
-		}));
-		return credentialTypes;
-	}
-
-	const field = (name: string, label: string): INodeProperties => ({
-		displayName: label,
-		name,
-		type: 'string',
-		default: '',
-	});
-
-	it('returns undefined for a type that this instance does not know', () => {
-		expect(resolveCredentialProperties(typesFrom({}), 'unknown')).toBeUndefined();
-	});
-
-	it('lets a field of the type replace a parent field of the same name', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				parent: { properties: [field('shared', 'Parent'), field('onlyParent', 'Parent')] },
-				child: { extends: ['parent'], properties: [field('shared', 'Child')] },
-			}),
-			'child',
-		);
-
-		expect(properties?.map(({ name, displayName }) => `${name}:${displayName}`).sort()).toEqual([
-			'onlyParent:Parent',
-			'shared:Child',
-		]);
-	});
-
-	it('merges several parents in the order of `extends`, like the credential runtime', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				grandparent: { properties: [field('shared', 'Grandparent')] },
-				first: { extends: ['grandparent'], properties: [] },
-				second: { properties: [field('shared', 'Second')] },
-				child: { extends: ['first', 'second'], properties: [] },
-			}),
-			'child',
-		);
-
-		expect(properties?.find(({ name }) => name === 'shared')?.displayName).toBe('Second');
-	});
-
-	it('keeps the own fields of a root type, even when they are marked doNotInherit', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				root: {
-					properties: [
-						{ ...field('jweEnabled', 'Own'), doNotInherit: true },
-						field('plain', 'Own'),
-					],
-				},
-			}),
-			'root',
-		);
-
-		expect(properties?.map(({ name }) => name).sort()).toEqual(['jweEnabled', 'plain']);
-	});
-
-	it('skips a doNotInherit field of a parent, like the credential runtime', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				parent: {
-					properties: [
-						{ ...field('jweEnabled', 'Parent'), doNotInherit: true },
-						field('plain', 'P'),
-					],
-				},
-				child: { extends: ['parent'], properties: [] },
-			}),
-			'child',
-		);
-
-		expect(properties?.map(({ name }) => name)).toEqual(['plain']);
-	});
-
-	it.each([
-		[
-			'throws',
-			() => {
-				throw new Error('load failed');
-			},
-		],
-		['returns nothing', () => undefined],
-	])('treats a type as unknown when loading it %s', (_label, load) => {
-		const credentialTypes = mock<CredentialTypes>();
-		credentialTypes.recognizes.mockReturnValue(true);
-		credentialTypes.getByName.mockImplementation(load as () => never);
-
-		expect(resolveCredentialProperties(credentialTypes, 'broken')).toBeUndefined();
-	});
-
-	it('skips a parent that this instance does not know', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({ child: { extends: ['missing'], properties: [field('own', 'Own')] } }),
-			'child',
-		);
-
-		expect(properties?.map(({ name }) => name)).toEqual(['own']);
-	});
-
-	it('terminates on a cycle in `extends`', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				a: { extends: ['b'], properties: [field('a', 'A')] },
-				b: { extends: ['a'], properties: [field('b', 'B')] },
-			}),
-			'a',
-		);
-
-		expect(properties?.map(({ name }) => name).sort()).toEqual(['a', 'b']);
-	});
-});
-
 describe('keepConfirmedCredentialData', () => {
 	const EXPRESSION = '={{ $secrets.ca }}';
 
@@ -384,71 +252,5 @@ describe('keepConfirmedCredentialData', () => {
 
 		expect(data).toEqual({ caCertificate: EXPRESSION });
 		expect(dropped.sort()).toEqual(['allowUnauthorizedCerts', 'ssl']);
-	});
-});
-
-describe('dropUnconfirmedCredentialData', () => {
-	const EXPRESSION = '={{ $secrets.ca }}';
-
-	function knownPostgres() {
-		const credentialTypes = mock<CredentialTypes>();
-		credentialTypes.recognizes.mockReturnValue(true);
-		credentialTypes.getByName.mockReturnValue(postgresLikeCredentialType);
-		return credentialTypes;
-	}
-
-	const file = (data?: SerializedCredentialData) => ({
-		id: 'c1',
-		name: 'Postgres',
-		type: 'postgres',
-		...(data ? { data } : {}),
-	});
-
-	it('returns the credential as it is when nothing is dropped', () => {
-		const credential = file({ caCertificate: EXPRESSION, ssl: 'require' });
-
-		expect(dropUnconfirmedCredentialData(credential, knownPostgres())).toEqual({
-			credential,
-			dropped: [],
-		});
-	});
-
-	it('returns a credential without data as it is', () => {
-		expect(dropUnconfirmedCredentialData(file(), knownPostgres())).toEqual({
-			credential: file(),
-			dropped: [],
-		});
-	});
-
-	it('removes the dropped values, names the fields, and marks the data as incomplete', () => {
-		const result = dropUnconfirmedCredentialData(
-			file({ caCertificate: EXPRESSION, password: 'plain-secret' }),
-			knownPostgres(),
-		);
-
-		expect(result).toEqual({
-			credential: { ...file({ caCertificate: EXPRESSION }), dataIsComplete: false },
-			dropped: ['password'],
-		});
-	});
-
-	it('omits data when every value is dropped', () => {
-		const { credential, dropped } = dropUnconfirmedCredentialData(
-			file({ password: 'plain-secret' }),
-			knownPostgres(),
-		);
-
-		expect(credential).not.toHaveProperty('data');
-		expect(dropped).toEqual(['password']);
-	});
-
-	it('drops every plain value when the credential type is not known', () => {
-		const { credential, dropped } = dropUnconfirmedCredentialData(
-			file({ caCertificate: EXPRESSION, ssl: 'require' }),
-			mock<CredentialTypes>(),
-		);
-
-		expect(credential.data).toEqual({ caCertificate: EXPRESSION });
-		expect(dropped).toEqual(['ssl']);
 	});
 });

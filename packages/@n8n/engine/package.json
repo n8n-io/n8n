@@ -1,6 +1,6 @@
 {
   "name": "@n8n/engine",
-  "version": "0.30.0",
+  "version": "1.6.0",
   "description": "n8n workflow execution engine (v2)",
   "scripts": {
     "clean": "rimraf dist .turbo compiled",
@@ -49,7 +49,7 @@
     "@types/jsonwebtoken": "catalog:",
     "@types/pg": "^8.15.6",
     "@types/supertest": "^6.0.3",
-    "ioredis": "5.3.2",
+    "ioredis": "catalog:",
     "n8n-containers": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

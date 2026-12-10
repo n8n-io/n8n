@@ -31,6 +31,7 @@ export const AGENT_N8N_CHAT_SEARCH_MAX_LENGTH = 128;
 
 export const AGENT_TOOLS_MODAL_KEY = 'agentToolsModal';
 export const AGENT_TOOL_CONFIG_MODAL_KEY = 'agentToolConfigModal';
+export const AGENT_GUARDRAIL_MODAL_KEY = 'agentGuardrailModal';
 export const AGENT_SKILL_MODAL_KEY = 'agentSkillModal';
 export const AGENT_TASK_MODAL_KEY = 'agentTaskModal';
 export const AGENT_SUB_AGENTS_MODAL_KEY = 'agentSubAgentsModal';
@@ -109,6 +110,8 @@ export const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
  * pending agent id, and out of the URL, for the same reason.
  */
 export const PENDING_AGENT_STARTER_STATE = 'instanceAiPendingAgentStarter';
+
+export const PENDING_ASSISTANT_HANDOFF_STATE = 'agentBuilderPendingAssistantHandoff';
 
 /** The channel modal row and view type of scheduled tasks. It is not a channel platform. */
 export const AGENT_SCHEDULE_VIEW_TYPE = 'schedule';

@@ -14,7 +14,6 @@ import {
 	AuthRolesService,
 	DeploymentKeyRepository,
 	ExecutionRepository,
-	FoldStepRegistry,
 	SettingsRepository,
 } from '@n8n/db';
 import { Command } from '@n8n/decorators';
@@ -216,9 +215,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 			scopedLogger.debug('Starting main instance in scaling mode');
 			scopedLogger.debug(`Host ID: ${this.instanceSettings.hostId}`);
 
-			if (process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true') {
-				this.needsCodeExecution = false;
-			}
+			this.needsCodeExecution = false;
 		}
 
 		await super.init();
@@ -314,11 +311,8 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		Container.get(PushProxy).registerProvider(Container.get(Push));
 
-		// The step needs cli services, so cli registers it for the ledger module to run.
-		const { WorkflowStatisticsFoldStep } = await import(
-			'@/services/workflow-statistics.fold-step.js'
-		);
-		Container.get(FoldStepRegistry).register(Container.get(WorkflowStatisticsFoldStep));
+		// Registered before the modules init, so the ledger module sees every fold step.
+		await this.registerFoldSteps();
 
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 

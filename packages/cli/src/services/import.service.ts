@@ -1,3 +1,4 @@
+import { isValidSourceWorkflowId } from '@n8n/api-types';
 import { Logger, safeJoinPath } from '@n8n/backend-common';
 import type { TagEntity, ICredentialsDb, User } from '@n8n/db';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@n8n/db';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { DataSource, EntityManager, In, type EntityMetadata } from '@n8n/typeorm';
 import { createReadStream } from 'fs';
 import { readdir, readFile } from 'fs/promises';
@@ -76,20 +78,22 @@ export class ImportService {
 
 	private dbTags: TagEntity[] = [];
 
+	// Postgres uses SET LOCAL so the setting ends with the import transaction, also when the
+	// import returns early. A session-level SET would stay on a connection that a pooler shares.
 	private foreignKeyCommands: Record<'enable' | 'disable', Record<string, string>> = {
 		disable: {
 			sqlite: 'PRAGMA defer_foreign_keys = ON;',
 			'sqlite-pooled': 'PRAGMA defer_foreign_keys = ON;',
 			'sqlite-memory': 'PRAGMA defer_foreign_keys = ON;',
-			postgres: 'SET session_replication_role = replica;',
-			postgresql: 'SET session_replication_role = replica;',
+			postgres: 'SET LOCAL session_replication_role = replica;',
+			postgresql: 'SET LOCAL session_replication_role = replica;',
 		},
 		enable: {
 			sqlite: 'PRAGMA defer_foreign_keys = OFF;',
 			'sqlite-pooled': 'PRAGMA defer_foreign_keys = OFF;',
 			'sqlite-memory': 'PRAGMA defer_foreign_keys = OFF;',
-			postgres: 'SET session_replication_role = ORIGIN;',
-			postgresql: 'SET session_replication_role = ORIGIN;',
+			postgres: 'SET LOCAL session_replication_role = ORIGIN;',
+			postgresql: 'SET LOCAL session_replication_role = ORIGIN;',
 		},
 	};
 
@@ -161,6 +165,13 @@ export class ImportService {
 				existingOwnerProjects =
 					await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds);
 			}
+		}
+
+		const invalidIds = workflowIds.filter(
+			(id) => !existingWorkflowIds.has(id) && !isValidSourceWorkflowId(id),
+		);
+		if (invalidIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidIds.join(', ')}`);
 		}
 
 		const violations: WorkflowImportViolations[] = [];

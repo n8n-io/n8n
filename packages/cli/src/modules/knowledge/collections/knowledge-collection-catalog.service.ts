@@ -5,8 +5,8 @@ import type {
 	KnowledgeCollectionListResponse,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
-import { ProjectScopeService } from '@n8n/backend-services';
-import { isUniqueConstraintError, ProjectRepository, type User } from '@n8n/db';
+import { EventService, ProjectScopeService } from '@n8n/backend-services';
+import { isUniqueConstraintError, ProjectRepository, TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
@@ -15,8 +15,12 @@ import { customAlphabet } from 'nanoid';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { KnowledgeCollection } from '../entities';
+import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
+import { separateDatabaseContent } from '../files/knowledge-file-store';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
+import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import {
 	KnowledgeCollectionRepository,
 	type KnowledgeCollectionSummary,
@@ -48,6 +52,11 @@ export class KnowledgeCollectionCatalogService {
 		private readonly availabilityService: KnowledgeAvailabilityService,
 		private readonly projectRepository: ProjectRepository,
 		private readonly projectScopeService: ProjectScopeService,
+		private readonly fileCleanupService: KnowledgeFileCleanupService,
+		private readonly eventService: EventService,
+		private readonly fileRepository: KnowledgeCollectionFileRepository,
+		private readonly transactions: TransactionRunner,
+		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
 	) {}
 
 	async create(
@@ -168,14 +177,45 @@ export class KnowledgeCollectionCatalogService {
 	}
 
 	/**
+	 * Deletes the collection, its file rows and the stored content of its files.
 	 * A missing collection, or one of another project, also answers success and
 	 * nothing is deleted, as the delete of a missing knowledge file does.
 	 */
 	async delete(user: User, projectId: string, collectionId: string): Promise<{ success: true }> {
 		await this.assertCanAccessProject(user, projectId, 'agent:update');
 
-		// The stored file bytes stay for now (see the cascade note in the module AGENTS.md).
-		await this.collectionRepository.deleteSharedInProject(collectionId, projectId, {});
+		const { agentIds, filesStoredOutsideDatabase } = await this.transactions.run(
+			{},
+			async (ctx) => {
+				const collectionExists = await this.collectionRepository.lockSharedInProject(
+					collectionId,
+					projectId,
+					ctx,
+				);
+				if (!collectionExists) {
+					return { agentIds: [], filesStoredOutsideDatabase: [] };
+				}
+
+				// Read before the delete: the database cascade removes the agent links.
+				const agentIds = await this.collectionRepository.findAgentIds(collectionId, ctx);
+				const files = await this.fileRepository.findStorageReferencesByCollectionId(
+					collectionId,
+					ctx,
+				);
+				const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
+				await this.fileRepository.deleteDatabaseContent(databaseKeys, ctx);
+				await this.collectionRepository.deleteSharedInProject(collectionId, projectId, ctx);
+
+				return { agentIds, filesStoredOutsideDatabase };
+			},
+		);
+
+		// After the delete, so a runtime rebuilt in between does not keep the collection.
+		if (agentIds.length > 0) {
+			this.eventService.emit('knowledge-collection-deleted', { agentIds });
+		}
+
+		await this.fileCleanupService.deleteStoredFiles(filesStoredOutsideDatabase, { collectionId });
 
 		return { success: true };
 	}
@@ -299,7 +339,12 @@ export class KnowledgeCollectionCatalogService {
 			listableProjectIds ?? 'all',
 			{},
 		);
-		const data = summaries.map(toDto);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection(
+			summaries.map(({ collection }) => collection.id),
+		);
+		const data = summaries.map((summary) =>
+			toDto(summary, agentCounts.get(summary.collection.id) ?? 0),
+		);
 
 		return { count: data.length, data };
 	}
@@ -346,7 +391,8 @@ export class KnowledgeCollectionCatalogService {
 			throw new NotFoundError('Knowledge collection not found');
 		}
 
-		return toDto(summary);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection([collectionId]);
+		return toDto(summary, agentCounts.get(collectionId) ?? 0);
 	}
 
 	private nameTakenError() {
@@ -354,13 +400,10 @@ export class KnowledgeCollectionCatalogService {
 	}
 }
 
-function toDto({
-	collection,
-	homeProject,
-	fileCount,
-	totalFileSizeBytes,
-	agentCount,
-}: KnowledgeCollectionSummary): KnowledgeCollectionDto {
+function toDto(
+	{ collection, homeProject, fileCount, totalFileSizeBytes }: KnowledgeCollectionSummary,
+	agentCount: number,
+): KnowledgeCollectionDto {
 	return {
 		id: collection.id,
 		name: collection.name,

@@ -1,6 +1,4 @@
-import { UnexpectedError } from '@n8n/errors';
-
-import { isWrappableError, WrappedExecutionError } from './errors/WrappedExecutionError';
+import { isWrappableError, UnexpectedError, WrappedExecutionError } from '@n8n/errors';
 
 export function throwExecutionError(error: unknown): never {
 	if (error instanceof Error) {

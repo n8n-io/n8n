@@ -253,14 +253,30 @@ export class CanvasPage extends BasePage {
 	}
 
 	async setWorkflowName(name: string): Promise<void> {
-		await this.clickByTestId('inline-edit-preview');
-		await this.fillByTestId('inline-edit-input', name);
+		// A folder page already shows an inline edit for the folder name.
+		// A page-level preview click renames that folder.
+		// The workflow name input then stays hidden.
+		const nameField = this.page.getByTestId('workflow-name-input');
+		const input = nameField.getByTestId('inline-edit-input');
+		// A workflow id change cancels edit mode. Open the field again until the input stays visible.
+		await expect(async () => {
+			if (!(await input.isVisible())) {
+				await nameField.getByTestId('inline-edit-preview').click({ timeout: 2_000 });
+			}
+			await expect(input).toBeVisible({ timeout: 1_000 });
+		}).toPass({ timeout: 20_000 });
+		await input.fill(name);
 	}
 
 	async saveNewWorkflow(name = 'Test Workflow'): Promise<void> {
+		// Wait for the editor to initialize so autosave can observe the name change.
+		await this.waitForCanvasReady();
 		const saved = this.waitForSaveWorkflowCompleted();
 		await this.setWorkflowName(name);
-		await this.page.getByTestId('inline-edit-input').press('Enter');
+		await this.page
+			.getByTestId('workflow-name-input')
+			.getByTestId('inline-edit-input')
+			.press('Enter');
 		await saved;
 	}
 
@@ -272,7 +288,6 @@ export class CanvasPage extends BasePage {
 	 */
 	async importWorkflow(fixtureKey: string, workflowName: string) {
 		await this.clickByTestId('workflow-menu');
-		await this.clickByTestId('workflow-menu-item-import');
 
 		const [fileChooser] = await Promise.all([
 			this.page.waitForEvent('filechooser'),
@@ -285,35 +300,9 @@ export class CanvasPage extends BasePage {
 		await this.page.getByTestId('inline-edit-input').press('Enter');
 	}
 
-	// Import workflow locators
-	getImportURLInput(): Locator {
-		return this.page.getByTestId('workflow-url-import-input');
-	}
-
 	// Import workflow actions
 	async clickWorkflowMenu(): Promise<void> {
 		await this.clickByTestId('workflow-menu');
-	}
-
-	async clickImportFromURL(): Promise<void> {
-		await this.clickByTestId('workflow-menu-item-import');
-		await this.clickByTestId('workflow-menu-item-import-from-url');
-	}
-
-	async fillImportURLInput(url: string): Promise<void> {
-		await this.getImportURLInput().fill(url);
-	}
-
-	async clickConfirmImportURL(): Promise<void> {
-		await this.clickByTestId('confirm-workflow-import-url-button');
-	}
-
-	async clickCancelImportURL(): Promise<void> {
-		await this.clickByTestId('cancel-workflow-import-url-button');
-	}
-
-	async clickOutsideModal(): Promise<void> {
-		await this.page.locator('body').click({ position: { x: 0, y: 0 } });
 	}
 
 	async publishWorkflow(): Promise<void> {
@@ -645,6 +634,14 @@ export class CanvasPage extends BasePage {
 
 	canvasBody(): Locator {
 		return this.page.getByTestId('canvas');
+	}
+
+	getMinimap(): Locator {
+		return this.page.getByTestId('canvas-minimap');
+	}
+
+	getBackgroundPatternDots(): Locator {
+		return this.page.locator('.vue-flow__background pattern circle');
 	}
 
 	toggleFocusPanelButton(): Locator {

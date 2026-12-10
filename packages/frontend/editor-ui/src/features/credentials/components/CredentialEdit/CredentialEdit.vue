@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { useCredentialDescriptionsExperiment } from '@/experiments/credentialDescriptions/useCredentialDescriptionsExperiment';
 import { useAgentAssistantCredentialHelp } from '@/features/agents/composables/useAgentAssistantCredentialHelp';
-import { TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE } from '@/features/credentials/templatedAuth.utils';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 
 import type { IUpdateInformation, NewCredentialsModal } from '@/Interface';
@@ -35,12 +33,14 @@ import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
 import { useCredentialsStore } from '../../credentials.store';
 import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	hasOAuthTokenData,
 	isOAuthTokenDataSet,
 	openOAuthPopup,
 	waitForOAuthCallback,
-} from '../../composables/oauthCallback';
+	type OAuthFlowOutcome,
+} from '@/features/credentials/composables/oauthCallback';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -103,8 +103,6 @@ type Props = {
 
 /** All a new credential needs of its owning project: where to save it, and what to call it in the toast. */
 type CredentialHomeProject = { id: string; name?: string | null };
-
-const { isEnabled: credentialDescriptionsEnabled } = useCredentialDescriptionsExperiment();
 
 const props = withDefaults(defineProps<Props>(), { mode: 'new', activeId: undefined });
 
@@ -321,7 +319,6 @@ watch(currentCredential, (credential) => {
 
 const canEditDescription = computed(
 	() =>
-		credentialDescriptionsEnabled.value &&
 		!isEditingManagedCredential.value &&
 		(isNewCredential.value
 			? credentialPermissions.value.create
@@ -367,7 +364,7 @@ const sidebarItems = computed(() => {
 		},
 		...(isInstanceCredential.value ||
 		modalOptions.value?.destination ||
-		(credentialDescriptionsEnabled.value && isEditingManagedCredential.value)
+		isEditingManagedCredential.value
 			? []
 			: [
 					{
@@ -376,16 +373,11 @@ const sidebarItems = computed(() => {
 						position: 'top',
 					} satisfies IMenuItem,
 				]),
-		...(credentialDescriptionsEnabled.value ||
-		credentialTypeName.value !== TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE
-			? [
-					{
-						id: 'details',
-						label: i18n.baseText('credentialEdit.credentialEdit.details'),
-						position: 'top',
-					} satisfies IMenuItem,
-				]
-			: []),
+		{
+			id: 'details',
+			label: i18n.baseText('credentialEdit.credentialEdit.details'),
+			position: 'top',
+		} satisfies IMenuItem,
 	];
 
 	return menuItems;
@@ -402,11 +394,7 @@ const defaultCredentialTypeName = computed(() => {
 });
 
 const showSaveButton = computed(() => {
-	if (
-		isQuickConnectMode.value ||
-		(credentialDescriptionsEnabled.value && isEditingManagedCredential.value)
-	)
-		return false;
+	if (isQuickConnectMode.value || isEditingManagedCredential.value) return false;
 	const hasPermission = credentialPermissions.value.create ?? credentialPermissions.value.update;
 	if (!hasPermission) return false;
 	return true;
@@ -416,14 +404,7 @@ const credentialHasDependents = computed(
 	() => !!credentialId.value && hasDependencies(credentialId.value, 'credential'),
 );
 
-const showHeaderSaveButton = computed(
-	() =>
-		showSaveButton.value &&
-		!!credentialType.value &&
-		(credentialDescriptionsEnabled.value ||
-			activeTab.value === 'connection' ||
-			activeTab.value === 'sharing'),
-);
+const showHeaderSaveButton = computed(() => showSaveButton.value && !!credentialType.value);
 
 const showSharingContent = computed(() => activeTab.value === 'sharing' && !!credentialType.value);
 
@@ -1467,7 +1448,8 @@ async function oAuthCredentialAuthorize() {
 		oauthTokenData: null as unknown as CredentialInformation,
 	};
 
-	const handleOAuthResult = (successfullyConnected: boolean) => {
+	const handleOAuthResult = (outcome: Exclude<OAuthFlowOutcome, { status: 'aborted' }>) => {
+		const successfullyConnected = outcome.status === 'success';
 		const trackProperties: ITelemetryTrackProperties = {
 			credential_type: credentialTypeName.value,
 			workflow_id: telemetryWorkflowId.value || null,
@@ -1512,6 +1494,13 @@ async function oAuthCredentialAuthorize() {
 			if (closeOnSave.value) {
 				closeDialog();
 			}
+		} else if (outcome.status === 'error') {
+			const errorMessage = getOAuthCallbackErrorMessage(outcome.errorCode);
+			toast.showMessage({
+				title: i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'),
+				...(errorMessage ? { message: errorMessage } : {}),
+				type: 'error',
+			});
 		}
 	};
 
@@ -1536,9 +1525,9 @@ async function oAuthCredentialAuthorize() {
 
 	// A superseded or unmounted flow must not report a result: its telemetry
 	// and UI side effects would describe a flow the user is no longer running.
-	if (outcome === 'aborted') return;
+	if (outcome.status === 'aborted') return;
 
-	handleOAuthResult(outcome === 'success');
+	handleOAuthResult(outcome);
 }
 
 async function onDisconnectMyConnection(): Promise<void> {
@@ -1774,10 +1763,7 @@ const { width } = useElementSize(credNameRef);
 				<div :class="$style.credentialDialog" data-test-id="editCredential-modal">
 					<template v-if="!loading">
 						<div :class="$style.container" data-test-id="credential-edit-dialog">
-							<div
-								v-if="credentialDescriptionsEnabled || !isEditingManagedCredential"
-								:class="$style.sidebar"
-							>
+							<div :class="$style.sidebar">
 								<N8nMenuItem
 									v-for="item in sidebarItems"
 									:key="item.id"
@@ -1811,6 +1797,7 @@ const { width } = useElementSize(credNameRef);
 									</template>
 								</N8nCallout>
 								<RestrictedTypeCallout
+									telemetry-source="credential_edit"
 									v-if="credentialTypeRestriction"
 									surface="credential"
 									:type-name="credentialType.displayName"

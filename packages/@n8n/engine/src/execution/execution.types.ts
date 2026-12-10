@@ -19,12 +19,16 @@ export type ExecutionStatus =
  */
 export const LIVE_EXECUTION_STATUSES = ['running', 'waiting'] as const;
 
+export type LiveExecutionStatus = (typeof LIVE_EXECUTION_STATUSES)[number];
+
 export function isLiveExecutionStatus(status: ExecutionStatus): boolean {
 	return (LIVE_EXECUTION_STATUSES as readonly ExecutionStatus[]).includes(status);
 }
 
 /** Ended for good. Every other status is `queued` or live. */
 export const ENDED_EXECUTION_STATUSES = ['completed', 'failed', 'cancelled'] as const;
+
+export type EndedExecutionStatus = (typeof ENDED_EXECUTION_STATUSES)[number];
 
 export function isEndedExecutionStatus(status: ExecutionStatus): boolean {
 	return (ENDED_EXECUTION_STATUSES as readonly ExecutionStatus[]).includes(status);
@@ -94,6 +98,16 @@ export const STEP_STATUSES = [
 ] as const;
 
 export type StepStatus = (typeof STEP_STATUSES)[number];
+
+/**
+ * Why a step row exists. A `graph` step runs a node of the graph. A `spawned`
+ * step runs an action that its declaring step declared in a round. Only graph
+ * steps follow from the graph, so the completion count, fail-fast and planning
+ * read graph steps only.
+ */
+export const STEP_KINDS = ['graph', 'spawned'] as const;
+
+export type StepKind = (typeof STEP_KINDS)[number];
 
 /**
  * A settled step has reached a terminal state: its status and outputs are

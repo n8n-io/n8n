@@ -1,17 +1,22 @@
 import { UnexpectedError } from '../common';
 import {
 	deriveLoops,
-	findTriggerNode,
-	getDescendantNodeIds,
 	getSuccessorNodeIds,
+	getTriggerReachableNodeIds,
 	type GraphNode,
 } from '../graph';
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
 import type { EngineLogger } from '../logging';
 import type { ExecutionResponseSender } from '../response-channel';
-import type { OrchestrationMessage, StepMessage, StepSettledEvent, WorkQueue } from '../queue';
+import type {
+	OrchestrationMessage,
+	StepMessage,
+	StepSettledEvent,
+	WorkQueuePublisher,
+} from '../queue';
 import type { CancelExecutionService } from './cancel-execution.service';
 import { countExpectedSettledSteps } from './completion';
+import type { ErrorWorkflowStarter } from './error-workflow-starter';
 import { isMissingExecution, type ExecutionRecord, type ExecutionStore } from './execution-store';
 import {
 	isLiveExecutionStatus,
@@ -24,6 +29,7 @@ import {
 } from './execution.types';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { decideSuccessors, decisionKeys } from './settlement';
+import { refreshLiveStatusAndAnnounceWait } from './step-events';
 import { StepNotFoundError, type StepRecord, type StepStore } from './step-store';
 import {
 	collectSubExecutionResult,
@@ -48,12 +54,13 @@ export class StepSettledHandler {
 	constructor(
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
-		private readonly stepQueue: WorkQueue<StepMessage>,
-		private readonly orchestrationQueue: WorkQueue<OrchestrationMessage>,
+		private readonly stepQueue: WorkQueuePublisher<StepMessage>,
+		private readonly orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 		private readonly responseSender: ExecutionResponseSender,
 		private readonly cancelExecution: CancelExecutionService,
 		private readonly logger: EngineLogger,
+		private readonly errorWorkflowStarter: ErrorWorkflowStarter,
 	) {}
 
 	async handle(event: StepSettledEvent): Promise<void> {
@@ -122,7 +129,7 @@ export class StepSettledHandler {
 		if (step.status === 'completed' || step.status === 'skipped') {
 			// a failure elsewhere may still have its settled event queued behind
 			// this one, so it must end the execution here, before planning
-			if (await this.stepStore.hasFailedSteps(execution.id)) {
+			if (await this.stepStore.hasFailedGraphSteps(execution.id)) {
 				await this.failExecution(execution, step, node);
 				return;
 			}
@@ -136,7 +143,11 @@ export class StepSettledHandler {
 
 		// If this call just finished the execution, it is no longer live, and the
 		// refresh leaves it alone.
-		await this.executionStore.refreshLiveStatus(execution.id);
+		await refreshLiveStatusAndAnnounceWait(
+			this.executionStore,
+			this.lifecycleEventPublisherFactory,
+			execution,
+		);
 	}
 
 	private async executionIsGone(executionId: string): Promise<boolean> {
@@ -170,16 +181,18 @@ export class StepSettledHandler {
 				});
 			}
 			await this.cancelExecution.cancelSubExecutions(execution.id);
+			// Last, and it never throws, so it cannot hold up the work above.
+			await this.errorWorkflowStarter.startAfterFailure(execution.id);
 		}
 	}
 
 	/**
 	 * The error to report for a failed execution: the failed step that settled
-	 * first, as the read path reports it. Not the step that ended the run,
-	 * because parallel branches can fail in any order.
+	 * first, as the read path and the error workflow report it. Not the step
+	 * that ended the run, because parallel branches can fail in any order.
 	 */
 	private async failureOf(execution: ExecutionRecord): Promise<StepError> {
-		const [failed] = await this.stepStore.loadFailedSteps(execution.id);
+		const [failed] = await this.stepStore.loadFailedGraphSteps(execution.id);
 		return failed?.error ?? { name: 'Error', message: `Execution ${execution.id} failed` };
 	}
 
@@ -194,7 +207,7 @@ export class StepSettledHandler {
 			execution.id,
 			exitSourcesInto(execution.graph, loops, candidates),
 		);
-		const steps = await this.stepStore.loadStepSummariesByKeys(
+		const steps = await this.stepStore.loadGraphStepSummariesByKeys(
 			execution.id,
 			decisionKeys(execution.graph, loops, step, terminalIterations),
 		);
@@ -217,7 +230,7 @@ export class StepSettledHandler {
 		// returned, so it isn't announced twice either.
 		// If we crash after creating the steps but before announcing them, the
 		// reconciler re-announces them.
-		const created = await this.stepStore.createSteps(execution.id, [
+		const created = await this.stepStore.createGraphSteps(execution.id, [
 			...toQueue.map((key) => ({ ...key, status: 'queued' as const })),
 			...toSeed.map((key) => ({
 				...key,
@@ -281,10 +294,10 @@ export class StepSettledHandler {
 		// to compare against yet.
 		if (expected === undefined) return;
 
-		const settled = await this.stepStore.countSettledSteps(execution.id);
+		const settled = await this.stepStore.countSettledGraphSteps(execution.id);
 		if (settled < expected) return;
 
-		const failed = await this.stepStore.hasFailedSteps(execution.id);
+		const failed = await this.stepStore.hasFailedGraphSteps(execution.id);
 		const finished = await this.executionStore.finishExecution(
 			execution.id,
 			failed ? 'failed' : 'completed',
@@ -308,7 +321,7 @@ export class StepSettledHandler {
 								status: 'completed',
 								result: collectSubExecutionResult(
 									execution.graph,
-									await this.stepStore.loadStepsByNodeIds(
+									await this.stepStore.loadGraphStepsByNodeIds(
 										execution.id,
 										terminalNodeIds(execution.graph),
 									),
@@ -316,7 +329,10 @@ export class StepSettledHandler {
 							},
 				);
 			}
-			if (failed) await this.cancelExecution.cancelSubExecutions(execution.id);
+			if (failed) {
+				await this.cancelExecution.cancelSubExecutions(execution.id);
+				await this.errorWorkflowStarter.startAfterFailure(execution.id);
+			}
 		}
 	}
 
@@ -366,13 +382,13 @@ export class StepSettledHandler {
 	}
 
 	private reachableNodeIds(execution: ExecutionRecord): Set<string> {
-		const trigger = findTriggerNode(execution.graph);
-		if (!trigger) {
+		const reachable = getTriggerReachableNodeIds(execution.graph);
+		if (reachable.size === 0) {
 			// The start boundary rejects triggerless graphs, so this execution
 			// should never have been created.
 			throw new UnexpectedError(`Execution ${execution.id} has no trigger node in its graph`);
 		}
-		return new Set([trigger.id, ...getDescendantNodeIds(execution.graph, trigger.id)]);
+		return reachable;
 	}
 }
 

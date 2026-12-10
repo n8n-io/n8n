@@ -3,7 +3,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import * as usersApi from '@n8n/rest-api-client/api/users';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { WorkflowListResource } from '@/Interface';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useFoldersStore } from '@/features/core/folders/folders.store';
@@ -27,6 +27,7 @@ import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/ready
 import { useEmptyStateDetection } from '@/features/workflows/readyToRun/composables/useEmptyStateDetection';
 import { useAgentListStore } from '@/features/agents/agentList.store';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 vi.mock('@/features/collaboration/projects/projects.api');
 vi.mock('@n8n/rest-api-client/api/users');
@@ -535,11 +536,16 @@ describe('WorkflowsView', () => {
 					"8 workflows won't execute: restricted node",
 				);
 
+				mockTrack.mockClear();
 				await userEvent.click(getByTestId('wont-execute-callout-clear'));
 				await waitAllPromises();
 
 				expect(router.currentRoute.value.query).toStrictEqual({});
 				expect(queryByTestId('wont-execute-callout')).not.toBeInTheDocument();
+				expect(mockTrack).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CHANGED_WILL_NOT_EXECUTE_FILTER,
+					{ selected_causes: [] },
+				);
 			});
 
 			it('should not show the callout when no workflow matches', async () => {
@@ -727,6 +733,30 @@ describe('Folders', () => {
 		await waitAllPromises();
 
 		expect(getByTestId('folder-breadcrumbs-actions')).toBeInTheDocument();
+	});
+
+	it('should keep the folder name in edit mode after the breadcrumb rename action', async () => {
+		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
+		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.currentProject = {
+			id: '1',
+			name: 'Project 1',
+			type: 'team',
+			scopes: ['folder:update'],
+		} as Project;
+		foldersStore.breadcrumbsCache = { f1: { id: 'f1', name: 'Folder 1' } };
+		await router.push('/1/folders/f1');
+
+		const { getByTestId, queryByTestId, unmount } = renderComponent({ pinia });
+		await waitAllPromises();
+
+		await userEvent.click(getByTestId('folder-breadcrumbs-actions'));
+		await userEvent.click(getByTestId('action-rename'));
+
+		await waitFor(() => expect(queryByTestId('action-rename')).not.toBeInTheDocument());
+		expect(getByTestId('inline-edit-input')).toHaveFocus();
+		unmount();
 	});
 
 	it('refreshes the current project after a folder is created', async () => {

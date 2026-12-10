@@ -1,7 +1,11 @@
-import { isSafeObjectKey, type RedactionFloor } from '@n8n/api-types';
+import {
+	isGeneratedWorkflowId,
+	isValidSourceWorkflowId,
+	type RedactionFloor,
+} from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService, CredentialsFinderService, loginIdOf } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
+import { WorkflowsConfig } from '@n8n/config';
 import type { EntityManager, User, Project, Folder, OperationContext } from '@n8n/db';
 import {
 	ProjectRepository,
@@ -12,6 +16,7 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import type { Scope } from '@n8n/permissions';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
@@ -48,6 +53,11 @@ export interface WorkflowCreateBatchContext {
 	project: Project;
 	allowedCredentialIds: Set<string>;
 	checkedCredentialIds: Set<string>;
+	/**
+	 * Referenced ids that a package import leaves unresolved, and that no credential has. Each
+	 * create checks its own ids again and removes an id that a credential now has.
+	 */
+	missingCredentialIds: Set<string>;
 	credentialResolutionCache: WorkflowHelpers.ReplaceInvalidCredentialsCache;
 	redactionFloor: RedactionFloor;
 	autoExposeNewWorkflows: boolean;
@@ -63,7 +73,6 @@ export class WorkflowCreationService {
 		private readonly externalHooks: ExternalHooks,
 		private readonly projectService: ProjectService,
 		private readonly eventService: EventService,
-		private readonly globalConfig: GlobalConfig,
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly licenseState: LicenseState,
 		private readonly projectRepository: ProjectRepository,
@@ -81,7 +90,34 @@ export class WorkflowCreationService {
 		private readonly nodeGroupRulesFlagGate: NodeGroupRulesFlagGate,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowEngineDefaults: WorkflowEngineDefaults,
+		private readonly workflowsConfig: WorkflowsConfig,
 	) {}
+
+	/**
+	 * Returns the credentials in `credentialIds` that `user` may save in a new workflow.
+	 * In a team project, this ignores instance-wide grants, as a run does.
+	 * Owners and admins are implicit team project members, so they keep access.
+	 */
+	private async findCredentialIdsUserMaySave(
+		credentialIds: string[],
+		user: User,
+		project: Pick<Project, 'type'>,
+	): Promise<Set<string>> {
+		const scopes: Scope[] = ['credential:read'];
+		return project.type === 'team'
+			? await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
+					credentialIds,
+					user,
+					scopes,
+					{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true },
+				)
+			: await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
+					credentialIds,
+					user,
+					scopes,
+					{ excludeSeeOnlyRoles: true },
+				);
+	}
 
 	async prepareBatchContext(
 		user: User,
@@ -89,6 +125,11 @@ export class WorkflowCreationService {
 		parentFolderIds: string[],
 		workflows: WorkflowEntity[],
 		credentialBindings: ReadonlyMap<string, string>,
+		/**
+		 * Credential ids that a package import leaves unresolved. A node can reference one of them
+		 * while this instance holds no credential with the id.
+		 */
+		allowMissingCredentialIds: ReadonlySet<string> = new Set(),
 	): Promise<WorkflowCreateBatchContext> {
 		const project = await this.projectService.getProjectWithScope(user, projectId, [
 			'workflow:create',
@@ -127,20 +168,44 @@ export class WorkflowCreationService {
 		const [redactionFloor, autoExposeNewWorkflows, accessibleCredentialIds] = await Promise.all([
 			this.readActiveRedactionFloor(),
 			this.readAutoExposeNewWorkflows(),
-			this.credentialsFinderService.findCredentialIdsWithScopeForUser(credentialIdsToCheck, user, [
-				'credential:read',
-			]),
+			this.findCredentialIdsUserMaySave(credentialIdsToCheck, user, project),
 		]);
-		const allowedCredentialIds = new Set([...validatedCredentialIds, ...accessibleCredentialIds]);
+		const unresolvedCredentialIds = credentialIdsToCheck.filter((id) =>
+			allowMissingCredentialIds.has(id),
+		);
+		const missingCredentialIds =
+			unresolvedCredentialIds.length > 0
+				? await this.enterpriseWorkflowService.findMissingCredentialIds(unresolvedCredentialIds)
+				: [];
+		const allowedCredentialIds = new Set([
+			...validatedCredentialIds,
+			...accessibleCredentialIds,
+			...missingCredentialIds,
+		]);
 
 		return {
 			project,
 			allowedCredentialIds,
 			checkedCredentialIds: new Set([...validatedCredentialIds, ...referencedCredentialIds]),
+			missingCredentialIds: new Set(missingCredentialIds),
 			credentialResolutionCache: new Map(),
 			redactionFloor,
 			autoExposeNewWorkflows,
 		};
+	}
+
+	private assertPresetIdAllowed(id: string, source: WorkflowActionSource) {
+		// A package import keeps the id of the source instance, which can be a legacy or UUID id.
+		if (source === 'import' || this.workflowsConfig.allowCustomIds) {
+			if (!isValidSourceWorkflowId(id)) throw new BadRequestError('Invalid workflow id');
+			return;
+		}
+
+		if (!isGeneratedWorkflowId(id)) {
+			throw new BadRequestError(
+				'Custom workflow ids are disabled. Remove the id, or set N8N_WORKFLOWS_ALLOW_CUSTOM_IDS=true.',
+			);
+		}
 	}
 
 	async createWorkflow(
@@ -157,6 +222,8 @@ export class WorkflowCreationService {
 			source?: WorkflowActionSource;
 			versionName?: string;
 			versionDescription?: string;
+			/** For a caller that fills the workflow in a following update, which writes the first real version. */
+			skipHistoryVersion?: boolean;
 			batchContext?: WorkflowCreateBatchContext;
 		} = {},
 		ctx: OperationContext = {},
@@ -172,13 +239,11 @@ export class WorkflowCreationService {
 			source = 'ui',
 			versionName,
 			versionDescription,
+			skipHistoryVersion = false,
 			batchContext,
 		} = options;
 
-		// Callers can preset the id, so every create path applies the REST workflow id rule.
-		if (newWorkflow.id && !isSafeObjectKey(newWorkflow.id)) {
-			throw new BadRequestError('Invalid workflow id');
-		}
+		if (newWorkflow.id) this.assertPresetIdAllowed(newWorkflow.id, source);
 
 		// Ensure workflow is created as inactive
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -190,7 +255,7 @@ export class WorkflowCreationService {
 
 		await validateEntity(newWorkflow);
 
-		if (tagIds?.length && !this.globalConfig.tags.disabled) {
+		if (tagIds?.length) {
 			newWorkflow.tags = await this.tagRepository.findMany(tagIds);
 		}
 
@@ -216,11 +281,21 @@ export class WorkflowCreationService {
 			throw new BadRequestError(message);
 		}
 
+		const absentCredentialIds = batchContext
+			? await this.refreshMissingCredentialIds(newWorkflow, batchContext)
+			: undefined;
+
 		await WorkflowHelpers.replaceInvalidCredentials(
 			newWorkflow,
 			effectiveProjectId,
 			batchContext?.credentialResolutionCache,
+			batchContext?.missingCredentialIds,
 		);
+
+		// The resolution can put an id on a reference that had none, so check the new ids too.
+		if (batchContext) {
+			await this.refreshMissingCredentialIds(newWorkflow, batchContext, absentCredentialIds);
+		}
 
 		WorkflowHelpers.addNodeIds(newWorkflow);
 		WorkflowHelpers.resolveNodeWebhookIds(newWorkflow, this.nodeTypes);
@@ -260,12 +335,11 @@ export class WorkflowCreationService {
 					(id) => !batchContext.checkedCredentialIds.has(id),
 				);
 				if (uncheckedIds.length > 0) {
-					const accessibleIds =
-						await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
-							uncheckedIds,
-							user,
-							['credential:read'],
-						);
+					const accessibleIds = await this.findCredentialIdsUserMaySave(
+						uncheckedIds,
+						user,
+						project,
+					);
 					for (const id of uncheckedIds) batchContext.checkedCredentialIds.add(id);
 					for (const id of accessibleIds) batchContext.allowedCredentialIds.add(id);
 				}
@@ -274,11 +348,7 @@ export class WorkflowCreationService {
 				batchContext?.allowedCredentialIds ??
 				(credentialIds.size === 0
 					? new Set<string>()
-					: await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
-							[...credentialIds],
-							user,
-							['credential:read'],
-						));
+					: await this.findCredentialIdsUserMaySave([...credentialIds], user, project));
 
 			try {
 				this.enterpriseWorkflowService.validateCredentialPermissionsToUser(
@@ -383,17 +453,19 @@ export class WorkflowCreationService {
 
 				await transactionManager.save<SharedWorkflow>(newSharedWorkflow);
 
-				await this.workflowHistoryService.saveVersion(
-					user,
-					workflow,
-					workflow.id,
-					autosaved,
-					source,
-					transactionManager,
-					versionName || versionDescription
-						? { name: versionName, description: versionDescription }
-						: undefined,
-				);
+				if (!skipHistoryVersion) {
+					await this.workflowHistoryService.saveVersion(
+						user,
+						workflow,
+						workflow.id,
+						autosaved,
+						source,
+						transactionManager,
+						versionName || versionDescription
+							? { name: versionName, description: versionDescription }
+							: undefined,
+					);
+				}
 
 				return await this.workflowFinderService.findWorkflowForUser(
 					workflow.id,
@@ -414,7 +486,7 @@ export class WorkflowCreationService {
 			throw new InternalServerError('Failed to save workflow');
 		}
 
-		if (tagIds && !this.globalConfig.tags.disabled && savedWorkflow.tags) {
+		if (tagIds && savedWorkflow.tags) {
 			savedWorkflow.tags = this.tagService.sortByRequestOrder(savedWorkflow.tags, {
 				requestOrder: tagIds,
 			});
@@ -437,6 +509,44 @@ export class WorkflowCreationService {
 		});
 
 		return savedWorkflow;
+	}
+
+	/**
+	 * Checks again that the allowed credential ids of this workflow are absent. The batch read
+	 * them once, before the first write. An id that a credential has now leaves the allowance, so
+	 * it gets the same resolution and access check as every other credential reference.
+	 *
+	 * @param absentIds the ids that an earlier call for this workflow found absent.
+	 * @returns the ids that this create found absent.
+	 */
+	private async refreshMissingCredentialIds(
+		workflow: WorkflowEntity,
+		batchContext: WorkflowCreateBatchContext,
+		absentIds: ReadonlySet<string> = new Set(),
+	): Promise<ReadonlySet<string>> {
+		const { missingCredentialIds } = batchContext;
+		if (missingCredentialIds.size === 0) return absentIds;
+
+		const { ids } = this.enterpriseWorkflowService.collectCredentialReferences(workflow);
+		const candidateIds = [...ids].filter(
+			(id) => missingCredentialIds.has(id) && !absentIds.has(id),
+		);
+		if (candidateIds.length === 0) return absentIds;
+
+		const stillMissingIds = new Set(
+			await this.enterpriseWorkflowService.findMissingCredentialIds(candidateIds),
+		);
+		const existingIds = candidateIds.filter((id) => !stillMissingIds.has(id));
+		for (const id of existingIds) {
+			missingCredentialIds.delete(id);
+			batchContext.allowedCredentialIds.delete(id);
+			// An unchecked id gets the access check of this create.
+			batchContext.checkedCredentialIds.delete(id);
+		}
+		// The cache holds these references as authored. Clear it so that they resolve again.
+		if (existingIds.length > 0) batchContext.credentialResolutionCache.clear();
+
+		return new Set([...absentIds, ...stillMissingIds]);
 	}
 
 	private async findParentFolderInProjectOrFail(

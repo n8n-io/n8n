@@ -129,9 +129,8 @@ describe('CollectionModal', () => {
 			String(KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH),
 		);
 		expect(modal).toHaveTextContent('Agents read this to decide when to search the collection.');
-		expect(modal).toHaveTextContent(
-			'Every agent in this project can use the collection. You can share it with other projects later.',
-		);
+		expect(modal).toHaveTextContent('Every agent in this project can use the collection.');
+		expect(modal).not.toHaveTextContent('You can share it with other projects later.');
 		expect(getByTestId('collection-modal-submit')).toHaveTextContent('Create collection');
 		expect(getByTestId('collection-modal-cancel')).toHaveTextContent('Cancel');
 	});
@@ -151,6 +150,34 @@ describe('CollectionModal', () => {
 			'Personal project',
 			'Support team',
 		]);
+	});
+
+	it('filters the projects by the name that the user types', async () => {
+		const { getByTestId } = renderModal({ props: { open: true }, pinia });
+
+		const items = await getDropdownItems(getByTestId('collection-project-select'));
+		await userEvent.keyboard('supp');
+
+		await waitFor(() =>
+			expect(
+				Array.from(items)
+					.filter((item) => (item as HTMLElement).style.display !== 'none')
+					.map((item) => item.textContent?.trim()),
+			).toEqual(['Support team']),
+		);
+	});
+
+	it('says so when no project matches the search', async () => {
+		const { getByTestId } = renderModal({ props: { open: true }, pinia });
+
+		await getDropdownItems(getByTestId('collection-project-select'));
+		await userEvent.keyboard('zzz');
+
+		await waitFor(() =>
+			expect(document.querySelector('.el-select-dropdown__empty')).toHaveTextContent(
+				'No projects match your search',
+			),
+		);
 	});
 
 	it('shows the required errors when the user submits an empty form', async () => {

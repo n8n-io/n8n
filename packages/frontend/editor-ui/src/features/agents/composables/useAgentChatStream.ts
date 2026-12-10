@@ -8,17 +8,20 @@ import { isRecord } from '@n8n/utils/is-record';
 import type {
 	AgentBuilderOpenSuspension,
 	AgentChatMessagesResponse,
+	AgentChatMode,
 	AgentChatQueueItem,
 	AgentPersistedMessageDto,
 	AgentSseEvent,
 	AgentTokenUsage,
 	CancellationResumeData,
+	GuardrailRouteFailureReason,
 } from '@n8n/api-types';
 import {
 	AGENT_CHAT_ERROR_CODES,
 	applyForwardedChildChunk,
 	APPROVAL_TOOL_NAME,
 	emptyChildTrace,
+	toolCallSimulationSchema,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { convertFileToBinaryData, resolveFileMimeType } from '@/app/utils/fileUtils';
@@ -56,6 +59,10 @@ import { getMessageThinkingSegments } from '@/features/ai/shared/agentsChat/thin
 import type { ChatMessage, ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
 import { CHAT_MESSAGE_ROLE, CHAT_MESSAGE_STATUS, TOOL_CALL_STATE } from '../constants';
 import { summariseToolCall } from '@/features/ai/shared/agentsChat/interactiveSummary';
+import {
+	isToolInputValidationError,
+	settleRejectedToolInputs,
+} from '@/features/ai/shared/agentsChat/toolInputValidation';
 import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
 import {
 	readStreamedToolCatalogTarget,
@@ -95,12 +102,21 @@ export interface UseAgentChatStreamParams {
 	 * between channels.
 	 */
 	channel?: Ref<AgentChatChannel>;
+	/**
+	 * Preview chat execution mode when safe testing is enabled (`'test'` runs
+	 * simulated; `'live'` runs against real services). Omitted when safe testing
+	 * is disabled so the request body stays unchanged.
+	 */
+	chatMode?: Ref<AgentChatMode | undefined>;
 	onHistoryLoaded?: (count: number) => void;
 	onSessionCreated?: (sessionId: string) => void;
 	onUsageUpdated?: (update: AgentUsageUpdate) => void;
 	/** The agent is no longer available in n8n Chat (unpublished before send, or mid-run/resume). */
 	onAgentUnavailable?: () => void;
-	/** Builder preview shows the budget stop and alert cards. Other chats ignore them. */
+	/**
+	 * Builder preview shows the budget stop and alert cards, and the callout of a
+	 * guardrail review that did not reach a reviewer. Other chats ignore them.
+	 */
 	budgetCards?: boolean;
 	/** Card types of the chat host. The stream maps suspended tool calls with them. */
 	interactionExtensions?: readonly AgentsChatInteractionExtension[];
@@ -242,6 +258,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		acknowledgedSessionId = sessionId;
 		params.onSessionCreated?.(sessionId);
 	}
+	/** The server creates a client-minted session with its first message. Before that, any read gets a 404. */
+	function isUncreatedNewSession(): boolean {
+		const sessionId = params.continueSessionId?.value;
+		return params.newSession?.value === true && !!sessionId && sessionId !== acknowledgedSessionId;
+	}
 	/**
 	 * Set when the backend rejects the stream because the agent itself is
 	 * misconfigured (missing instructions / model / credential). Cleared when the
@@ -318,10 +339,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			clearTimeout(retryTimer);
 			if (!isStreamOpen.value && streamAtStart === streamVersion) {
 				const history = restoreBudgetNotices(
-					applyOpenSuspensions(
-						convertDbMessages(dbMessages, extensions),
-						openSuspensions,
-						extensions,
+					restoreGuardrailNotices(
+						applyOpenSuspensions(
+							convertDbMessages(dbMessages, extensions),
+							openSuspensions,
+							extensions,
+						),
 					),
 				);
 				// A new session's history holds its first message only after its run starts.
@@ -434,6 +457,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			const wasLoadingHistory = isLoadingHistory.value;
 			isLoadingHistory.value = true;
 			messages.value = [...older, ...messages.value];
+			// The older page was settled alone. A retry on a newer page can make its rejected calls quiet.
+			settleRejectedToolInputs(messages.value);
 			isLoadingHistory.value = wasLoadingHistory;
 			olderMessagesCursor.value = envelope.nextCursor ?? null;
 			hasLoadedOlderPages = true;
@@ -468,6 +493,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	async function loadHistory(): Promise<void> {
 		if (historyLoaded.value) return;
+		if (isUncreatedNewSession()) {
+			historyLoaded.value = true;
+			params.onHistoryLoaded?.(0);
+			return;
+		}
 		isLoadingHistory.value = true;
 		isRecovering.value = true;
 		const queue = refreshQueue();
@@ -683,6 +713,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	function refresh() {
 		retryCount = 0;
 		clearTimeout(retryTimer);
+		// Push updates still refresh: they prove that the session exists.
+		if (isUncreatedNewSession()) {
+			isRecovering.value = false;
+			return;
+		}
 		refreshHistoryFromPush();
 	}
 	watch(
@@ -846,6 +881,67 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			});
 		}
 		forTarget.set(key, entry);
+	}
+
+	/**
+	 * The last assistant message of the running turn: the cursor, or else the
+	 * last assistant message after the most recent user message. Undefined when
+	 * the turn has no assistant message yet.
+	 */
+	function findLastAssistantOfTurn(session: StreamSession): ChatMessage | undefined {
+		if (session.current) return session.current;
+		for (let index = messages.value.length - 1; index >= 0; index--) {
+			const message = messages.value[index];
+			if (message.role === CHAT_MESSAGE_ROLE.USER) return undefined;
+			if (message.role === CHAT_MESSAGE_ROLE.ASSISTANT) return message;
+		}
+		return undefined;
+	}
+
+	function attachGuardrailNotice(
+		session: StreamSession,
+		code: string,
+		reason: GuardrailRouteFailureReason,
+	): void {
+		// The notice arrives while a tool runs, after `finish-step` cleared the cursor.
+		// Minting a bubble here would split the tool run and the final answer.
+		const msg = findLastAssistantOfTurn(session) ?? ensureCurrent(session);
+		const notices = msg.guardrailNotices ?? [];
+		if (notices.some((notice) => notice.code === code && notice.reason === reason)) return;
+		msg.guardrailNotices = [...notices, { id: crypto.randomUUID(), code, reason }];
+	}
+
+	/**
+	 * Review-failed callouts are live-stream only, like budget cards, and a
+	 * history read replaces the transcript. Carry them from the messages being
+	 * replaced onto the persisted message of the same execution. A callout whose
+	 * turn has no persisted assistant message yet is dropped.
+	 */
+	function restoreGuardrailNotices(next: ChatMessage[]): ChatMessage[] {
+		const byExecution = new Map<string, NonNullable<ChatMessage['guardrailNotices']>>();
+		for (const message of messages.value) {
+			if (!message.guardrailNotices?.length || message.executionId === undefined) continue;
+			const merged = byExecution.get(message.executionId) ?? [];
+			for (const notice of message.guardrailNotices) {
+				if (!merged.some((item) => item.code === notice.code && item.reason === notice.reason)) {
+					merged.push(notice);
+				}
+			}
+			byExecution.set(message.executionId, merged);
+		}
+		if (byExecution.size === 0) return next;
+
+		const restored = next.map((message) => ({ ...message }));
+		for (let index = restored.length - 1; index >= 0; index--) {
+			const message = restored[index];
+			if (message.role !== CHAT_MESSAGE_ROLE.ASSISTANT || message.executionId === undefined)
+				continue;
+			const notices = byExecution.get(message.executionId);
+			if (!notices) continue;
+			message.guardrailNotices = notices;
+			byExecution.delete(message.executionId);
+		}
+		return restored;
 	}
 
 	/**
@@ -1095,7 +1191,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			!msg.content &&
 			(msg.toolCalls?.length ?? 0) === 0 &&
 			getMessageThinkingSegments(msg).length === 0 &&
-			!msg.budgetNotices?.length
+			!msg.budgetNotices?.length &&
+			!msg.guardrailNotices?.length
 		);
 	}
 
@@ -1132,6 +1229,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				getMessageInteractives(msg).filter((interactive) => interactive.resolvedAt !== undefined),
 			);
 		}
+		settleRejectedToolInputs(messages.value);
 	}
 
 	/**
@@ -1173,7 +1271,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			settleOpenReasoning(session);
 			if (session.current) markMessageSuccessIfSettled(session.current);
 			session.current = undefined;
-			messages.value.push(...convertDbMessages([event.message], extensions));
+			messages.value.push(
+				...convertDbMessages([event.message], extensions).map((message) =>
+					message.role === 'user' ? { ...message, continuesRun: true } : message,
+				),
+			);
 		}
 	}
 
@@ -1389,8 +1491,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (found) {
 					const toolResultEvent = event as typeof event & { canceled?: boolean };
 					found.tc.output = event.output;
+					// A schema rejection goes back to the model, which can retry: a failed attempt, not a failure.
+					const inputRejected =
+						event.isError === true && isToolInputValidationError(found.tc.tool, event.output);
+					if (inputRejected) found.tc.inputRejected = true;
 					const failed =
-						event.isError ||
+						(event.isError && !inputRejected) ||
 						isFailedDelegateOutput(found.tc.tool, event.output) ||
 						isPolicyRefusedToolOutput(event.output);
 					found.tc.state = failed
@@ -1399,6 +1505,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							? TOOL_CALL_STATE.CANCELLED
 							: TOOL_CALL_STATE.DONE;
 					found.tc.canceled = toolResultEvent.canceled === true;
+					if (event.simulation !== undefined) {
+						const parsedSimulation = toolCallSimulationSchema.safeParse(event.simulation);
+						if (parsedSimulation.success) {
+							found.tc.simulation = parsedSimulation.data;
+						}
+					}
+					settleRejectedToolInputs(messages.value);
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
 					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
@@ -1507,6 +1620,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				}
 				break;
 			}
+			case 'guardrail-notice': {
+				if (params.budgetCards) {
+					attachGuardrailNotice(session, event.code, event.reason);
+				}
+				break;
+			}
 			case 'warning': {
 				// Non-fatal run warning (e.g. an MCP server was unavailable, so its
 				// tools were skipped). The run continues; surfaced as a callout.
@@ -1556,6 +1675,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							content: event.message,
 							toolCalls: [],
 							status: CHAT_MESSAGE_STATUS.ERROR,
+							errorNotice: true,
 						}),
 					);
 				}
@@ -1702,6 +1822,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				}
 			}
 		}
+		settleRejectedToolInputs(messages.value);
 	}
 
 	type StreamOutcome = 'completed' | 'failed' | 'aborted' | 'busy' | 'detached';
@@ -1854,6 +1975,9 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			body.messageId = userMessage?.id;
 			if (newSession) body.newSession = true;
 		}
+		if (channel.value === 'chat' && params.chatMode?.value) {
+			body.mode = params.chatMode.value;
+		}
 		if (clientContext) body.clientContext = clientContext;
 		if (files?.length) {
 			body.attachments = await Promise.all(
@@ -1968,6 +2092,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				role: 'user',
 				content: text,
 				status: 'success',
+				continuesRun: true,
 				createdAt: Date.now(),
 			});
 		}

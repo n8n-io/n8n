@@ -3,10 +3,11 @@ import { Logger } from '@n8n/backend-common';
 import { UserRepository } from '@n8n/db';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { ErrorReporter } from 'n8n-core';
 import type { IWorkflowSettings, Workflow } from 'n8n-workflow';
 
-import { parseWorkflowMessage } from './collaboration.message';
+import { parseWorkflowMessage, workflowMessageSchema } from './collaboration.message';
 import type {
 	WorkflowClosedMessage,
 	WorkflowOpenedMessage,
@@ -28,6 +29,10 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import { AccessService } from '@/services/access.service';
 
 const OPEN_WORKFLOW_CHECK_BATCH_SIZE = 100;
+
+const KNOWN_MESSAGE_TYPES = new Set<string>(
+	workflowMessageSchema.options.map((schema) => schema.shape.type.value),
+);
 
 /**
  * Service for managing collaboration feature between users. E.g. keeping
@@ -57,12 +62,17 @@ export class CollaborationService {
 					return;
 				}
 
+				const messageType =
+					isRecord(event.msg) &&
+					typeof event.msg.type === 'string' &&
+					KNOWN_MESSAGE_TYPES.has(event.msg.type)
+						? event.msg.type
+						: undefined;
+
 				this.errorReporter.error(
 					new UnexpectedError('Error handling CollaborationService push message', {
 						extra: {
-							msg: event.msg,
-							userId: event.userId,
-							pushRef: event.pushRef,
+							...(messageType !== undefined && { messageType }),
 						},
 						cause: error,
 					}),

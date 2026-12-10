@@ -1,4 +1,8 @@
-import { WORKFLOWS_IN_SKILLS_ENABLED_VARIANT, WORKFLOWS_IN_SKILLS_FLAG } from '@n8n/api-types';
+import {
+	type SkillVersionNote,
+	WORKFLOWS_IN_SKILLS_ENABLED_VARIANT,
+	WORKFLOWS_IN_SKILLS_FLAG,
+} from '@n8n/api-types';
 import { PostHogClient } from '@n8n/backend-services';
 import {
 	createTeamProject,
@@ -17,9 +21,10 @@ import { randomUUID } from 'node:crypto';
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
+import { SkillVersion } from '../../database/entities/skill-version.entity';
 import { SkillRepository } from '../../database/repositories/skill.repository';
 import { SkillService } from '../../services/skill.service';
-import { createSkill } from '../../testing';
+import { createSkill, createSkillVersion } from '../../testing';
 import { linkSkill } from '../test-utils/skill-source-fixtures';
 
 import { createAgent } from '@test-integration/db/agents';
@@ -430,6 +435,7 @@ describe('SkillsController', () => {
 				version: 2,
 				createdBy: expect.objectContaining({ id: editorUser.id }),
 				createdAt: expect.any(String),
+				versionNote: null,
 				isLatest: true,
 			});
 			expect(list.data[1].isLatest).toBe(false);
@@ -448,10 +454,67 @@ describe('SkillsController', () => {
 
 			const { body: first } = await viewer.get(`/skills/${id}/versions/1`).expect(200);
 
-			expect(first.data).toMatchObject({ version: 1, skill: { instructions: 'Be brief.' } });
+			expect(first.data).toMatchObject({
+				version: 1,
+				versionNote: null,
+				skill: { instructions: 'Be brief.' },
+			});
 			await viewer.get(`/skills/${id}/versions/3`).expect(404);
 			await viewer.get(`/skills/${id}/versions/0`).expect(400);
 			await viewer.get(`/skills/${id}/versions/latest`).expect(400);
+		});
+
+		it.each<{ kind: string; note: SkillVersionNote }>([
+			{ kind: 'imported', note: { system: { type: 'imported' } } },
+			{
+				kind: 'preservation',
+				note: { system: { type: 'import-kept-current', previousVersion: 1 } },
+			},
+			{ kind: 'user-only', note: { user: 'Adjusted the tone.' } },
+			{
+				kind: 'automatic and user',
+				note: { user: 'Reviewed the import.', system: { type: 'imported' } },
+			},
+		])('returns $kind notes separately from version content', async ({ note }) => {
+			const { id, versionId: firstVersionId } = await createSkill({
+				projectId: project.id,
+				content: body,
+			});
+			const { versionId } = await createSkillVersion(id, body);
+			const versions = Container.get(DataSource).getRepository(SkillVersion);
+			await versions.update(versionId, { versionNote: note });
+			const stored = await versions.findOneByOrFail({ id: versionId });
+
+			const { body: list } = await viewer.get(`/skills/${id}/versions`).expect(200);
+			const { body: detail } = await viewer.get(`/skills/${id}/versions/2`).expect(200);
+
+			expect(list.data).toEqual([
+				{
+					id: versionId,
+					version: 2,
+					createdBy: null,
+					createdAt: expect.any(String),
+					versionNote: note,
+					isLatest: true,
+				},
+				{
+					id: firstVersionId,
+					version: 1,
+					createdBy: null,
+					createdAt: expect.any(String),
+					versionNote: null,
+					isLatest: false,
+				},
+			]);
+			expect(detail.data).toEqual({
+				id: versionId,
+				version: 2,
+				createdBy: null,
+				createdAt: expect.any(String),
+				versionNote: note,
+				skill: body,
+			});
+			expect(await versions.findOneByOrFail({ id: versionId })).toEqual(stored);
 		});
 
 		it('hides the versions of a skill the user cannot see', async () => {
@@ -1090,6 +1153,145 @@ describe('SkillsController', () => {
 				.send({ scope: 'instance', skill })
 				.expect(400);
 			expect(refused.message).toContain('Workflow "missingWorkflow1"');
+		});
+	});
+
+	describe('workflows only in project skills', () => {
+		beforeEach(() => {
+			postHog.getFeatureFlagForInstance.mockImplementation(async (flag) =>
+				flag === WORKFLOWS_IN_SKILLS_FLAG ? WORKFLOWS_IN_SKILLS_ENABLED_VARIANT : false,
+			);
+		});
+
+		it('refuses a workflow mention in a new instance skill', async () => {
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+
+			const { body: refused } = await owner
+				.post('/skills')
+				.send({
+					scope: 'instance',
+					skill: {
+						...body,
+						name: 'Global with workflow',
+						instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+					},
+				})
+				.expect(400);
+
+			expect(refused.message).toBe(
+				'Workflows can be added only to project scoped skills. Remove the workflows from this skill, or save it in a project.',
+			);
+		});
+
+		it('refuses with 409 to make a project skill with workflows global, and keeps its scope', async () => {
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: {
+					...body,
+					name: 'Project with workflow',
+					instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+				},
+			});
+
+			const { body: refused } = await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'instance', baseSkillHash: skillHash })
+				.expect(409);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(refused.message).toBe('Remove the workflows from this skill to make it global.');
+			expect(read.body.data).toMatchObject({ scope: 'project', projectId: project.id });
+		});
+
+		it('refuses with 409 to move a project skill with workflows to another project', async () => {
+			const other = await createTeamProject('Other team');
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: {
+					...body,
+					name: 'Project with workflow',
+					instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+				},
+			});
+
+			const { body: refused } = await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'project', projectId: other.id, baseSkillHash: skillHash })
+				.expect(409);
+
+			expect(refused.message).toBe(
+				'Remove the workflows from this skill to move it to another project.',
+			);
+		});
+
+		it('moves a skill to another project when the same save adds a workflow of that project', async () => {
+			const other = await createTeamProject('Destination team');
+			const workflow = await createWorkflow({ name: 'Destination report' }, other);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: { ...body, name: 'Moves with destination workflow' },
+			});
+
+			await owner
+				.patch(`/skills/${id}`)
+				.send({
+					scope: 'project',
+					projectId: other.id,
+					instructions: `Run [Destination report](n8n://workflow/${workflow.id}).`,
+					baseSkillHash: skillHash,
+				})
+				.expect(200);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(read.body.data).toMatchObject({ scope: 'project', projectId: other.id });
+		});
+
+		it('moves a skill with workflows to the project that owns all of them', async () => {
+			const other = await createTeamProject('Owning team');
+			const workflow = await createWorkflow({ name: 'Moved report' }, other);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: {
+					...body,
+					name: 'Follows its workflow',
+					instructions: `Run [Moved report](n8n://workflow/${workflow.id}).`,
+				},
+			});
+
+			await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'project', projectId: other.id, baseSkillHash: skillHash })
+				.expect(200);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(read.body.data).toMatchObject({ scope: 'project', projectId: other.id });
+		});
+
+		it('makes a skill global when the same save removes its workflows', async () => {
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: {
+					...body,
+					name: 'Project with workflow',
+					instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+				},
+			});
+
+			await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'instance', instructions: 'Be brief.', baseSkillHash: skillHash })
+				.expect(200);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(read.body.data).toMatchObject({ scope: 'instance', projectId: null });
 		});
 	});
 

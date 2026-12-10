@@ -22,7 +22,6 @@ export interface KnowledgeCollectionSummary {
 	homeProject: Pick<Project, 'id' | 'name' | 'type'>;
 	fileCount: number;
 	totalFileSizeBytes: number;
-	agentCount: number;
 }
 
 class KnowledgeCollectionTable extends BaseRepository<KnowledgeCollection> {
@@ -256,6 +255,28 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
+	 * Returns false when the project has no shared collection with this id. On PostgreSQL,
+	 * it also locks the collection until the transaction ends, so an upload or a new agent
+	 * link to it waits. SQLite runs one write transaction at a time, so it needs no lock.
+	 * Call it inside a transaction.
+	 */
+	async lockSharedInProject(
+		id: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const manager = this.table.managerFor(ctx);
+		const isPostgres = manager.connection.options.type === 'postgres';
+		const collection = await manager.findOne(KnowledgeCollection, {
+			select: { id: true },
+			where: { id, projectId, kind: 'shared' },
+			lock: isPostgres ? { mode: 'pessimistic_write' } : undefined,
+		});
+
+		return collection !== null;
+	}
+
+	/**
 	 * Deletes nothing when the project has no shared collection with this id.
 	 * The database cascade deletes the file, vector store, share and agent link rows too.
 	 */
@@ -281,11 +302,10 @@ export class KnowledgeCollectionRepository {
 			return [];
 		}
 
-		// The three reads do not depend on each other.
-		const [homeProjects, fileTotals, agentCounts] = await Promise.all([
+		// The two reads do not depend on each other.
+		const [homeProjects, fileTotals] = await Promise.all([
 			this.findHomeProjects(projectIds, manager),
 			this.findFileTotals(collectionIds, ctx),
-			this.findAgentCounts(collectionIds, manager),
 		]);
 
 		return collections.flatMap((collection) => {
@@ -303,7 +323,6 @@ export class KnowledgeCollectionRepository {
 					homeProject,
 					fileCount: files?.fileCount ?? 0,
 					totalFileSizeBytes: files?.totalFileSizeBytes ?? 0,
-					agentCount: agentCounts.get(collection.id) ?? 0,
 				},
 			];
 		});
@@ -354,21 +373,5 @@ export class KnowledgeCollectionRepository {
 				{ fileCount: Number(row.fileCount), totalFileSizeBytes: Number(row.totalFileSizeBytes) },
 			]),
 		);
-	}
-
-	/** PostgreSQL returns COUNT as a string, so it goes through `Number`. */
-	private async findAgentCounts(
-		collectionIds: string[],
-		manager: EntityManager,
-	): Promise<Map<string, number>> {
-		const rows = await manager
-			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
-			.select('dependency.knowledgeCollectionId', 'collectionId')
-			.addSelect('COUNT(*)', 'agentCount')
-			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
-			.groupBy('dependency.knowledgeCollectionId')
-			.getRawMany<{ collectionId: string; agentCount: number | string }>();
-
-		return new Map(rows.map((row) => [row.collectionId, Number(row.agentCount)]));
 	}
 }

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env, Nested } from '../decorators';
 import { positiveIntSchema } from '../schemas';
@@ -199,7 +199,12 @@ export class EndpointsConfig {
 	@Env('N8N_ENDPOINT_FORM_WAIT')
 	formWaiting: string = 'form-waiting';
 
-	/** Path segment for webhook endpoints. */
+	/**
+	 * Path segment for webhook endpoints. Don't use the same value as another
+	 * endpoint path, such as the public API path, or a value that another path
+	 * starts with. Letter case doesn't matter. If the paths overlap, n8n logs a
+	 * warning at startup and requests to one of the paths fail with a 404.
+	 */
 	@Env('N8N_ENDPOINT_WEBHOOK')
 	webhook: string = 'webhook';
 
@@ -228,12 +233,12 @@ export class EndpointsConfig {
 	mcpBuilderEnabled: boolean = true;
 
 	/**
-	 * Force-enable MCP Apps support (the iframe UI attached to MCP tools).
-	 * Acts as an operator-level override of the PostHog experiment.
-	 * Cannot force-disable: setting this to `false` falls back to PostHog.
+	 * Whether MCP clients can show an interactive workflow preview when they
+	 * build a workflow through the MCP server. Set to false to return the
+	 * workflow without the preview.
 	 */
 	@Env('N8N_MCP_APPS_ENABLED')
-	mcpAppsEnabled: boolean = false;
+	mcpAppsEnabled: boolean = true;
 
 	/** Maximum number of OAuth clients that can be registered for MCP. */
 	@Env('N8N_MCP_MAX_REGISTERED_CLIENTS')

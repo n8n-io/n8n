@@ -16,6 +16,7 @@ const GENERIC_ISSUE_KEYS: Record<AgentConfigValidationIssue['code'], BaseTextKey
 };
 
 const SPECIFIC_ISSUE_KEYS: Record<string, BaseTextKey> = {
+	'humanReview.incompatible_reference': 'agents.hitl.validation.incompatibleWorkflow',
 	'subAgent.missing_reference':
 		'agents.builder.validation.issue.subAgent.missingReference' as BaseTextKey,
 	'subAgent.incompatible_reference':
@@ -24,6 +25,8 @@ const SPECIFIC_ISSUE_KEYS: Record<string, BaseTextKey> = {
 		'agents.builder.validation.issue.skillWorkflow.missingReference' as BaseTextKey,
 	'skill.missing_reference':
 		'agents.builder.validation.issue.skill.missingReference' as BaseTextKey,
+	'guardrail.missing_reference':
+		'agents.builder.validation.issue.guardrail.missingReference' as BaseTextKey,
 	'task.invalid_value': 'agents.builder.validation.issue.task.invalidValue' as BaseTextKey,
 	'tool.workflow.missing_reference':
 		'agents.builder.validation.issue.tool.workflow.missingReference' as BaseTextKey,
@@ -38,6 +41,13 @@ const SPECIFIC_ISSUE_KEYS: Record<string, BaseTextKey> = {
 };
 
 const REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
+	no_decision_trigger: 'agents.hitl.validation.noDecisionTrigger',
+	review_not_published:
+		'agents.builder.validation.issue.guardrail.review.notPublished' as BaseTextKey,
+	review_no_decision_trigger:
+		'agents.builder.validation.issue.guardrail.review.noDecisionTrigger' as BaseTextKey,
+	review_channel_unsupported:
+		'agents.builder.validation.issue.guardrail.review.channelUnsupported' as BaseTextKey,
 	incompatible_nodes:
 		'agents.builder.validation.issue.tool.workflow.incompatibleNodes' as BaseTextKey,
 	no_supported_trigger:
@@ -52,6 +62,8 @@ export function resolveAgentValidationIssueMessageKey(
 	issue: AgentConfigValidationIssue,
 ): BaseTextKey {
 	const { kind, toolType } = issue.capability;
+	if (kind === 'humanReview' && issue.reason === 'not_published')
+		return 'agents.hitl.validation.unpublishedWorkflow';
 	return (
 		(skillWorkflowIdOfIssue(issue)
 			? SPECIFIC_ISSUE_KEYS[`skillWorkflow.${issue.code}`]

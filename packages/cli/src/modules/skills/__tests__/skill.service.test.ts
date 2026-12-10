@@ -5,7 +5,7 @@ import {
 	type ListSkillsQueryDto,
 } from '@n8n/api-types';
 import { Person, type User } from '@n8n/db';
-import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -47,11 +47,44 @@ describe('SkillService', () => {
 		links,
 		skillSyncGate,
 		workflowsInSkillsGate,
+		sharedWorkflows,
 		service,
 	} = createSkillServices();
 	const user = mock<User>({ id: 'user-1' });
 
 	beforeEach(async () => await resetSkillMocks({ skills, usage, txRunner, links, skillSyncGate }));
+
+	it('checks instance write settings before trusted Skill writes', async () => {
+		const {
+			service: protectedService,
+			instanceWriteAccess,
+			txRunner: protectedTxRunner,
+		} = createSkillServices();
+		instanceWriteAccess.setReadOnly(true);
+		const target = { projectId: PROJECT };
+
+		await expect(
+			protectedService.createTrusted({
+				target,
+				skill: { name: 'Guide', description: 'A guide', instructions: 'Follow the guide.' },
+				source: 'ui',
+				createdById: user.id,
+			}),
+		).rejects.toThrow(ForbiddenError);
+		await expect(
+			protectedService.saveTrusted('skill_a', { baseSkillHash: 'hash' }, user.id),
+		).rejects.toThrow(ForbiddenError);
+		await expect(protectedService.moveTrusted('skill_a', target, undefined)).rejects.toThrow(
+			ForbiddenError,
+		);
+		await expect(
+			protectedService.setAssistantAvailability('skill_a', true, target),
+		).rejects.toThrow(ForbiddenError);
+		await expect(protectedService.setMcpAvailability('skill_a', true, target)).rejects.toThrow(
+			ForbiddenError,
+		);
+		expect(protectedTxRunner.run).not.toHaveBeenCalled();
+	});
 
 	describe('createTrusted', () => {
 		it('creates the skill with an id in the agent skill format', async () => {
@@ -775,6 +808,20 @@ describe('SkillService', () => {
 			expect(skills.deleteSkill).toHaveBeenCalledWith('skill_a', TX_CTX);
 		});
 
+		it('uses the transaction for every read after a deletion was authorized', async () => {
+			skills.findLatestSaved.mockResolvedValue(
+				new Map([['skill_a', versionRow(skillRow('skill_a'), 1)]]),
+			);
+			const checked = (await service.findLatest(['skill_a'])).get('skill_a')!;
+			skills.findLatestSaved.mockClear();
+			await service.deleteChecked(checked, TX_CTX);
+			expect(access.requireAccess).not.toHaveBeenCalled();
+			expect(skills.findLatestSaved).toHaveBeenCalledWith(['skill_a'], TX_CTX);
+			expect(skills.findByIds).toHaveBeenCalledWith(['skill_a'], TX_CTX);
+			expect(links.isLinked).toHaveBeenCalledWith('skill_a', TX_CTX);
+			expect(skills.deleteSkill).toHaveBeenCalledWith('skill_a', TX_CTX);
+		});
+
 		it('refuses while agents use the skill, and names only the agents the user may read', async () => {
 			await givenUsers();
 			projectScope.getProjectIds.mockResolvedValue([PROJECT]);
@@ -1067,6 +1114,239 @@ describe('SkillService', () => {
 			await service.update(user, 'skill_a', { name: 'New name', baseSkillHash: 'hash' });
 
 			expect(checkMentions).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('workflows only in project skills', () => {
+		const withMention = 'Run [Report](n8n://workflow/wf1).';
+		const instanceMessage =
+			'Workflows can be added only to project scoped skills. Remove the workflows from this skill, or save it in a project.';
+
+		function givenStored(projectId: string | null, instructions: string) {
+			const skill = skillRow('skill_a', { projectId });
+			const latest = versionRow(skill, 2, { instructions });
+			skills.findByIds.mockResolvedValue([skill]);
+			skills.findLatestSaved.mockResolvedValue(new Map([['skill_a', latest]]));
+			skills.nextVersionNumber.mockResolvedValue(3);
+			skills.insertSavedVersion.mockResolvedValue('new-version-id');
+			return getSkillHash(toAgentSkill(latest));
+		}
+
+		beforeEach(() => workflowsInSkillsGate.isEnabled.mockResolvedValue(true));
+
+		it('createTrusted refuses a workflow mention in an instance skill', async () => {
+			await expectError(
+				service.createTrusted({
+					target: { projectId: null },
+					skill: { name: 'n', description: 'd', instructions: withMention },
+					source: 'ui',
+					createdById: user.id,
+				}),
+				UserError,
+				instanceMessage,
+			);
+			expect(skills.createSkill).not.toHaveBeenCalled();
+		});
+
+		it('createTrusted keeps a workflow mention in a project skill', async () => {
+			await service.createTrusted({
+				target: { projectId: PROJECT },
+				skill: { name: 'n', description: 'd', instructions: withMention },
+				source: 'ui',
+				createdById: user.id,
+			});
+
+			expect(skills.createSkill).toHaveBeenCalled();
+		});
+
+		it('createTrusted keeps a workflow mention in an instance skill while the flag is off', async () => {
+			workflowsInSkillsGate.isEnabled.mockResolvedValue(false);
+
+			await service.createTrusted({
+				target: { projectId: null },
+				skill: { name: 'n', description: 'd', instructions: withMention },
+				source: 'ui',
+				createdById: user.id,
+			});
+
+			expect(skills.createSkill).toHaveBeenCalled();
+		});
+
+		it('saveTrusted refuses new content with a workflow mention in an instance skill', async () => {
+			const baseSkillHash = givenStored(null, 'Use short sentences.');
+
+			await expectError(
+				service.saveTrusted('skill_a', { baseSkillHash, instructions: withMention }, user.id),
+				UserError,
+				instanceMessage,
+			);
+			expect(skills.insertSavedVersion).not.toHaveBeenCalled();
+		});
+
+		it('saveTrusted refuses a workflow mention in a reference file of an instance skill', async () => {
+			const baseSkillHash = givenStored(null, 'Use short sentences.');
+
+			await expectError(
+				service.saveTrusted(
+					'skill_a',
+					{ baseSkillHash, references: [{ path: 'references/a.md', content: withMention }] },
+					user.id,
+				),
+				UserError,
+				instanceMessage,
+			);
+		});
+
+		it('saveTrusted keeps a workflow mention in a project skill', async () => {
+			const baseSkillHash = givenStored(PROJECT, 'Use short sentences.');
+
+			const result = await service.saveTrusted(
+				'skill_a',
+				{ baseSkillHash, instructions: withMention },
+				user.id,
+			);
+
+			expect(result.created).toBe(true);
+		});
+
+		it.each([
+			[null, 'Remove the workflows from this skill to make it global.'],
+			['p2', 'Remove the workflows from this skill to move it to another project.'],
+		])(
+			'moveTrusted refuses with a conflict to move a project skill with workflows to %s',
+			async (targetProjectId, message) => {
+				givenStored('p1', withMention);
+
+				await expectError(
+					service.moveTrusted('skill_a', { projectId: targetProjectId }, undefined),
+					ConflictError,
+					message,
+				);
+				expect(skills.updateTarget).not.toHaveBeenCalled();
+			},
+		);
+
+		it('moveTrusted moves a skill when the target project owns every mentioned workflow', async () => {
+			givenStored('p1', withMention);
+			sharedWorkflows.isOwnerOfAllWorkflows.mockResolvedValue(true);
+
+			await service.moveTrusted('skill_a', { projectId: 'p2' }, undefined);
+
+			expect(sharedWorkflows.isOwnerOfAllWorkflows).toHaveBeenCalledWith('p2', ['wf1'], TX_CTX);
+			expect(skills.updateTarget).toHaveBeenCalledWith('skill_a', { projectId: 'p2' }, TX_CTX);
+		});
+
+		it('moveTrusted refuses a move when the target project does not own every mentioned workflow', async () => {
+			givenStored('p1', 'Use short sentences.');
+			sharedWorkflows.isOwnerOfAllWorkflows.mockResolvedValue(false);
+
+			await expectError(
+				service.moveTrusted(
+					'skill_a',
+					{ projectId: 'p2' },
+					undefined,
+					{},
+					{
+						contentAfterMove: { instructions: `${withMention} Then [Other](n8n://workflow/wf2).` },
+					},
+				),
+				ConflictError,
+				'Remove the workflows from this skill to move it to another project.',
+			);
+			expect(sharedWorkflows.isOwnerOfAllWorkflows).toHaveBeenCalledWith(
+				'p2',
+				['wf1', 'wf2'],
+				TX_CTX,
+			);
+			expect(skills.updateTarget).not.toHaveBeenCalled();
+		});
+
+		it('moveTrusted checks the content that the same request saves', async () => {
+			givenStored('p1', withMention);
+
+			await service.moveTrusted(
+				'skill_a',
+				{ projectId: null },
+				undefined,
+				{},
+				{ contentAfterMove: { instructions: 'Use short sentences.' } },
+			);
+
+			expect(skills.updateTarget).toHaveBeenCalledWith('skill_a', { projectId: null }, TX_CTX);
+		});
+
+		it('moveTrusted refuses a move when the same request adds a workflow', async () => {
+			givenStored('p1', 'Use short sentences.');
+
+			await expectError(
+				service.moveTrusted(
+					'skill_a',
+					{ projectId: null },
+					undefined,
+					{},
+					{ contentAfterMove: { references: [{ path: 'references/a.md', content: withMention }] } },
+				),
+				ConflictError,
+				'Remove the workflows from this skill to make it global.',
+			);
+		});
+
+		it('moveTrusted lets an instance skill move into a project with new workflow mentions', async () => {
+			givenStored(null, 'Use short sentences.');
+
+			await service.moveTrusted(
+				'skill_a',
+				{ projectId: 'p1' },
+				undefined,
+				{},
+				{
+					contentAfterMove: { instructions: withMention },
+				},
+			);
+
+			expect(skills.updateTarget).toHaveBeenCalledWith('skill_a', { projectId: 'p1' }, TX_CTX);
+		});
+
+		it('moveTrusted lets a project skill with workflows move while the flag is off', async () => {
+			workflowsInSkillsGate.isEnabled.mockResolvedValue(false);
+			givenStored('p1', withMention);
+
+			await service.moveTrusted('skill_a', { projectId: null }, undefined);
+
+			expect(skills.updateTarget).toHaveBeenCalled();
+		});
+
+		it('update passes the content of the save to the move', async () => {
+			const skill = skillRow('skill_a', { projectId: PROJECT });
+			vi.spyOn(access, 'requireAccess').mockResolvedValue(skill);
+			vi.spyOn(access, 'resolveCreateTarget').mockResolvedValue({ projectId: null });
+			vi.spyOn(access, 'assertCanMove').mockResolvedValue({ projectId: PROJECT });
+			projectScope.getProjectIds.mockResolvedValue(null);
+			const move = vi.spyOn(service, 'moveTrusted').mockResolvedValue(undefined);
+			const content = toAgentSkill(versionRow(skill, 2));
+			vi.spyOn(service, 'saveTrusted').mockResolvedValue({
+				created: false,
+				versionId: 'skill_a-v2',
+				version: 2,
+				skill: content,
+				followingAgentIds: [],
+			});
+
+			await service.update(user, 'skill_a', {
+				scope: 'instance',
+				instructions: 'Plain.',
+				baseSkillHash: getSkillHash(content),
+			});
+
+			expect(move).toHaveBeenCalledWith(
+				'skill_a',
+				{ projectId: null },
+				undefined,
+				TX_CTX,
+				expect.objectContaining({
+					contentAfterMove: { instructions: 'Plain.', references: undefined },
+				}),
+			);
 		});
 	});
 
@@ -1506,9 +1786,9 @@ describe('SkillService', () => {
 		it('trackCreated passes its arguments to SkillsTelemetry.created in order', async () => {
 			const refs = [{ id: 'skill_a', projectId: PROJECT }, 'skill_b'];
 
-			await service.trackCreated('user-1', refs, 'agent', 'upload');
+			await service.trackCreated(mock<User>({ id: 'user-1' }), refs, 'agent', 'upload');
 
-			expect(telemetry.created).toHaveBeenCalledWith('user-1', refs, 'agent', 'upload');
+			expect(telemetry.created).toHaveBeenCalledWith('user-1', refs, 'agent', 'upload', undefined);
 		});
 
 		it('trackUpdated passes its arguments to SkillsTelemetry.updated in order', async () => {
