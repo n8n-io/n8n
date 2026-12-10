@@ -1040,26 +1040,33 @@ function checkApprovalConfigurationReferences(
 	const configurations = new Map(
 		(config.hitlConfigurations ?? []).map((entry) => [entry.id, entry]),
 	);
-	for (const [index, guardrail] of (config.config?.guardrails?.tools ?? []).entries()) {
-		if (!guardrail.approvalConfigurationId) continue;
-		const configuration = configurations.get(guardrail.approvalConfigurationId);
-		if (!configuration) {
-			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
-				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
-				message: 'Select a human-review configuration of this agent',
-			});
-			continue;
-		}
-		// A channel destination has no notify-only delivery, so an approval
-		// routed there would neither block, redact, nor notify.
-		if (configuration.method === 'channel') {
-			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
-				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
-				message:
-					'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
-			});
+	const lists = [
+		['tools', config.config?.guardrails?.tools],
+		['main', config.config?.guardrails?.main],
+	] as const;
+	for (const [list, guardrails] of lists) {
+		for (const [index, guardrail] of (guardrails ?? []).entries()) {
+			if (!guardrail.approvalConfigurationId) continue;
+			const path = ['config', 'guardrails', list, index, 'approvalConfigurationId'];
+			const configuration = configurations.get(guardrail.approvalConfigurationId);
+			if (!configuration) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path,
+					message: 'Select a human-review configuration of this agent',
+				});
+				continue;
+			}
+			// A channel destination has no notify-only delivery, so an approval
+			// routed there would neither block, redact, nor notify.
+			if (configuration.method === 'channel') {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path,
+					message:
+						'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
+				});
+			}
 		}
 	}
 }

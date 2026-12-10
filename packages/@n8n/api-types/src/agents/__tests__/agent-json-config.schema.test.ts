@@ -1398,6 +1398,95 @@ describe('AgentJsonConfigSchema — config.guardrails.main', () => {
 		expect(result.success).toBe(true);
 	});
 
+	it('rejects a model review guardrail whose configuration is not on the agent', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			hitlConfigurations: [
+				{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+			],
+			config: {
+				guardrails: {
+					main: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							keywords: ['secret'],
+							approvalConfigurationId: 'config-missing',
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.error.errors[0].message).toBe(
+				'Select a human-review configuration of this agent',
+			);
+		}
+	});
+
+	it('rejects a model review guardrail that points at a channel configuration', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					main: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							keywords: ['secret'],
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.error.errors[0].message).toBe(
+				'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
+			);
+		}
+	});
+
+	it('accepts a model review guardrail that points at a workflow configuration', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			hitlConfigurations: [
+				{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+			],
+			config: {
+				guardrails: {
+					main: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							keywords: ['secret'],
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(true);
+	});
+
 	it('rejects a duplicate id within guardrails.main', () => {
 		const result = AgentJsonConfigSchema.safeParse({
 			...minimalConfig,
