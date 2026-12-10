@@ -361,6 +361,9 @@ catalogs:
     '@mozilla/readability':
       specifier: ^0.6.0
       version: 0.6.0
+    '@n8n/ai-gym':
+      specifier: 0.2.0
+      version: 0.2.0
     '@n8n/sandbox-client':
       specifier: 1.5.0
       version: 1.5.0
@@ -5278,6 +5281,9 @@ importers:
       '@n8n/agents':
         specifier: workspace:*
         version: link:../@n8n/agents
+      '@n8n/ai-gym':
+        specifier: 'catalog:'
+        version: 0.2.0
       '@n8n/ai-node-sdk':
         specifier: workspace:*
         version: link:../@n8n/ai-node-sdk
@@ -14567,6 +14573,60 @@ packages:
   '@mswjs/interceptors@0.41.6':
     resolution: {integrity: sha512-qmDvJIjcNsZ6tXWy2G9yuCgMPTTn35GMA3dPpSLm7QJVpbQzYdw0ALy1bKoivXnEM3U93/OrK+/M719b+fg84Q==}
     engines: {node: '>=18'}
+
+  '@n8n/ai-gym-darwin-arm64@0.2.0':
+    resolution: {integrity: sha512-exXLI2NxbVfDVYJfzv2rGi/GxhPGd47XMeEOxyrNJc6bV8lCO0BJ8JL3cdtDzeXsdpbIPTDrKdaT27Zno4IW9w==}
+    engines: {node: '>=20.0.0'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@n8n/ai-gym-darwin-x64@0.2.0':
+    resolution: {integrity: sha512-i5g5NhRr3OiYNSkRllOLGRVybAW/9eb3RAleIDH0mO9HKb4/4r4QM8twp9joAAjd9RifkcBKDU5JFKtqFUgqWg==}
+    engines: {node: '>=20.0.0'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@n8n/ai-gym-freebsd-arm64@0.2.0':
+    resolution: {integrity: sha512-KaiZHlCHFBQ+aSwAcx04PixkNBeCh6H1LwAcEzmN0raaJS8DPlRM+tJbRx1uAec1fwBs09ypZUsW3TzI2CdmWw==}
+    engines: {node: '>=20.0.0'}
+    cpu: [arm64]
+    os: [freebsd]
+
+  '@n8n/ai-gym-freebsd-x64@0.2.0':
+    resolution: {integrity: sha512-orO6PFuZZR+Pwe7DvZFGE+6mEQzeXcDJTPGZa7jfeHtI4gdpygCYgO0u/dvn2VuNeh2K6PI1kV+Hos4rxN77iA==}
+    engines: {node: '>=20.0.0'}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@n8n/ai-gym-linux-arm64@0.2.0':
+    resolution: {integrity: sha512-JMfo1AVksFUfZq2rZa7OXuY+aEeky6RrHBVO4yjgNR/egEA5YSw7v/5Gj8yJPOJgYZXfWSmuGmRikdETkdB/5A==}
+    engines: {node: '>=20.0.0'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@n8n/ai-gym-linux-x64@0.2.0':
+    resolution: {integrity: sha512-r7RTBPs26DuahkvA9WQBROm0YCcpSPp+Xehk5MTXFwX+PYXE8UrX9FvkfDBjU7ebCkBRKg0ZRTk9lT2SQ5/RRA==}
+    engines: {node: '>=20.0.0'}
+    cpu: [x64]
+    os: [linux]
+
+  '@n8n/ai-gym-win32-arm64@0.2.0':
+    resolution: {integrity: sha512-7V2A2BUiBU+ENkh4tSQApp7gmV/AhlqN04WDYK/7PyfctGVPC0UepMayExUAkcBwgodMnYBfHlp9LVJrh0vB3w==}
+    engines: {node: '>=20.0.0'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@n8n/ai-gym-win32-x64@0.2.0':
+    resolution: {integrity: sha512-MnUAygSJg1y/jzk1OLgW/aWqqOwhPSgnfMWPET+FNAnxJBcINtDyOJXlvJZ6GgKle2uvRiYCr1cy50zyRlR6Mg==}
+    engines: {node: '>=20.0.0'}
+    cpu: [x64]
+    os: [win32]
+
+  '@n8n/ai-gym@0.2.0':
+    resolution: {integrity: sha512-PkbmNa3TXa6zuco+8BdH7IBBH6YOB2mA+Ps++DTJSCt8BS0ExLrEHkdqIEALzDyb98/4VlUOcE8QhtMsMLR1DA==}
+    engines: {node: '>=20.0.0'}
+    cpu: [x64, arm64]
+    os: [darwin, linux, win32, freebsd]
 
   '@n8n/sandbox-client@1.5.0':
     resolution: {integrity: sha512-NxUgN1ObnkFW3EeIvMNLtsdk8EG8MqBeFlhomeUUtH3Wrydcv79crOoRKxSMmdTtLCWEf5QgqKLLrMR2HTg4Dg==}
@@ -33426,6 +33486,41 @@ snapshots:
       is-node-process: 1.2.0
       outvariant: 1.4.3
       strict-event-emitter: 0.5.1
+
+  '@n8n/ai-gym-darwin-arm64@0.2.0':
+    optional: true
+
+  '@n8n/ai-gym-darwin-x64@0.2.0':
+    optional: true
+
+  '@n8n/ai-gym-freebsd-arm64@0.2.0':
+    optional: true
+
+  '@n8n/ai-gym-freebsd-x64@0.2.0':
+    optional: true
+
+  '@n8n/ai-gym-linux-arm64@0.2.0':
+    optional: true
+
+  '@n8n/ai-gym-linux-x64@0.2.0':
+    optional: true
+
+  '@n8n/ai-gym-win32-arm64@0.2.0':
+    optional: true
+
+  '@n8n/ai-gym-win32-x64@0.2.0':
+    optional: true
+
+  '@n8n/ai-gym@0.2.0':
+    optionalDependencies:
+      '@n8n/ai-gym-darwin-arm64': 0.2.0
+      '@n8n/ai-gym-darwin-x64': 0.2.0
+      '@n8n/ai-gym-freebsd-arm64': 0.2.0
+      '@n8n/ai-gym-freebsd-x64': 0.2.0
+      '@n8n/ai-gym-linux-arm64': 0.2.0
+      '@n8n/ai-gym-linux-x64': 0.2.0
+      '@n8n/ai-gym-win32-arm64': 0.2.0
+      '@n8n/ai-gym-win32-x64': 0.2.0
 
   '@n8n/sandbox-client@1.5.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:

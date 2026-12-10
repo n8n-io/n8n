@@ -18,17 +18,73 @@ const slackProperties: INodeProperties[] = [
 		typeOptions: { password: true },
 		default: '',
 	},
+	{
+		displayName: 'Signature Secret',
+		name: 'signatureSecret',
+		type: 'string',
+		typeOptions: { password: true },
+		default: '',
+	},
 	{ displayName: 'Region', name: 'region', type: 'string', default: 'eu' },
 ];
 
-function setup() {
+function setup(worldValues?: ConstructorParameters<typeof TestRunCredentialsHelper>[1]) {
 	const inner = mock<ICredentialsHelper>();
 	inner.getCredentialsProperties.mockReturnValue(slackProperties);
 	inner.getDecrypted.mockResolvedValue({ accessToken: 'xoxb-real-token' });
-	return { inner, helper: new TestRunCredentialsHelper(inner) };
+	return { inner, helper: new TestRunCredentialsHelper(inner, worldValues) };
+}
+
+async function slackCredentials(helper: TestRunCredentialsHelper) {
+	return await helper.getDecrypted(
+		mock<IWorkflowExecuteAdditionalData>(),
+		{ id: 'cred-1', name: 'Slack' },
+		'slackApi',
+		'manual',
+	);
 }
 
 describe('TestRunCredentialsHelper', () => {
+	it('uses the signature secret of the test world, so the node accepts the events of the world', async () => {
+		const worldValues = vi.fn(async () => ({ signatureSecret: 'secret-of-the-world' }));
+		const { inner, helper } = setup(worldValues);
+
+		const credentials = await slackCredentials(helper);
+
+		expect(worldValues).toHaveBeenCalledWith('slackApi');
+		expect(credentials.signatureSecret).toBe('secret-of-the-world');
+		// The other secrets stay placeholders, and the stored credential stays unread.
+		expect(credentials.accessToken).toBe('<access-token>');
+		expect(inner.getDecrypted).not.toHaveBeenCalled();
+	});
+
+	it('keeps the placeholder when the world has no value for the credential type', async () => {
+		const { helper } = setup(async () => undefined);
+
+		const credentials = await slackCredentials(helper);
+
+		expect(credentials.signatureSecret).toBe('<signature-secret>');
+	});
+
+	it('keeps the placeholders when the world fails to answer', async () => {
+		const { helper } = setup(async () => {
+			throw new Error('the tenant is gone');
+		});
+
+		const credentials = await slackCredentials(helper);
+
+		expect(credentials.signatureSecret).toBe('<signature-secret>');
+		expect(credentials.accessToken).toBe('<access-token>');
+	});
+
+	it('ignores a world value for a field that the credential type does not have', async () => {
+		const { helper } = setup(async () => ({ webhookUrl: 'https://example.com/hook' }));
+
+		const credentials = await slackCredentials(helper);
+
+		expect(credentials).not.toHaveProperty('webhookUrl');
+	});
+
 	it('builds credentials from the type with placeholder secrets and never decrypts', async () => {
 		const { inner, helper } = setup();
 

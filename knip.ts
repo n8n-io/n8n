@@ -75,6 +75,8 @@ const config: KnipConfig = {
 				'sqlite3',
 				// docker/kafka-native-smoke-check.mjs requires it from the n8n install under test.
 				'@confluentinc/kafka-javascript',
+				// docker/ai-gym-native-smoke-check.mjs resolves it from the n8n install under test.
+				'@n8n/ai-gym',
 				// The generate-sbom script runs the cdxgen binary; the package is not installed here.
 				'@cyclonedx/cdxgen',
 				// conventional-changelog loads the preset by name.
@@ -96,8 +98,6 @@ const config: KnipConfig = {
 				'@n8n/ai-node-sdk',
 				// psl is loaded with a dynamic import, which knip does not link to @types.
 				'@types/psl',
-				// Not a dependency yet: the eval deployment installs the AI Gym package.
-				'@n8n/ai-gym',
 			],
 		}),
 		'packages/@n8n/backend-services': pkg({

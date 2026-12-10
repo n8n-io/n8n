@@ -29,7 +29,12 @@ import { nodeSimulationGap } from './non-http-node-types';
 import { SafeTestingFlagGate } from './safe-testing-flag-gate';
 import { SimulationBackendRegistry } from './simulation-backend-registry';
 import { SimulationSession } from './simulation-session';
-import type { SimulatedAgent, SimulatedTool, SimulationWorld } from './tool-simulation.contracts';
+import {
+	type SimulatedAgent,
+	type SimulatedTool,
+	type SimulationWorld,
+	SimulatorUnavailableError,
+} from './tool-simulation.contracts';
 
 export interface OpenSimulationInput {
 	user: User;
@@ -318,7 +323,10 @@ export class SimulationSessionService {
 					firstMessage: input.message,
 				});
 			} catch (error) {
-				unavailableDetail = 'The simulator could not start.';
+				unavailableDetail =
+					error instanceof SimulatorUnavailableError
+						? error.message
+						: 'The simulator could not start.';
 				this.logger.warn('[SafeTesting] Failed to open a simulated world', {
 					agentId: input.agentId,
 					error: error instanceof Error ? error.message : String(error),

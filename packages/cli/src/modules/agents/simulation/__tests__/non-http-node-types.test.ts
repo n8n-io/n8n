@@ -17,6 +17,7 @@ describe('nodeSimulationGap', () => {
 		'n8n-nodes-base.ssh',
 		'n8n-nodes-base.code',
 		'n8n-nodes-base.function',
+		'n8n-nodes-base.functionItem',
 		'n8n-nodes-base.aiTransform',
 		'n8n-nodes-base.executeCommand',
 		'n8n-nodes-base.readWriteFile',

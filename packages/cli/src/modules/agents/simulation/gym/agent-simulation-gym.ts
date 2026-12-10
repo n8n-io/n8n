@@ -8,11 +8,21 @@ import { Service } from '@n8n/di';
  * tenant accepts and signs the request itself, so no stored secret reaches it.
  */
 export interface AgentSimulationGym {
+	/**
+	 * Resolves when the Gym can serve requests. Rejects when it cannot run on this instance, for
+	 * example when its native addon does not load.
+	 */
+	ready(): Promise<void>;
+
 	/** The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`. */
 	vendorForNodeType(nodeType: string): Promise<string | undefined>;
 
-	/** The Gym vendor that serves a host, for example `slack` for `slack.com`. */
-	vendorForHost(host: string): Promise<string | undefined>;
+	/**
+	 * The Gym vendor that serves a host, for example `slack` for `slack.com`. When more than one
+	 * vendor has the host, `nodeType` is the node that sends the request and selects its own vendor.
+	 * `undefined` when no vendor, or no single vendor, serves the host for that node.
+	 */
+	vendorForHost(host: string, nodeType?: string): Promise<string | undefined>;
 
 	/** Opens an empty tenant. Each test chat world gets its own. */
 	openTenant(id: string): Promise<AgentSimulationGymTenant>;
@@ -56,6 +66,12 @@ export interface AgentSimulationGymTenant {
 		request: GymRequest,
 		options?: { signal?: AbortSignal },
 	): Promise<GymResponse | undefined>;
+
+	/**
+	 * The secret this tenant signs a vendor's events with, for example Slack's signing secret.
+	 * `undefined` when the vendor has none.
+	 */
+	signingSecret(vendor: string): Promise<string | undefined>;
 
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;

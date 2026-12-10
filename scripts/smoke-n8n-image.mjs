@@ -145,6 +145,7 @@ const IMAGE_SCRIPT_CHECKS = [
 	['kafka native binding loads in image', 'kafka-native-smoke-check.mjs'],
 	['Edit Image native bindings and fonts work in image', 'edit-image-native-smoke-check.mjs'],
 	['native addons work and no build toolchain in image', 'native-addons-smoke-check.mjs'],
+	['AI Gym native addon loads in image', 'ai-gym-native-smoke-check.mjs'],
 ];
 const EXPECTED_PNPM_VERSION = (
 	await fs.readJson(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../package.json'))

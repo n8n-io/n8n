@@ -1,4 +1,5 @@
 import type { ToolCallEvidence, ToolTestCapability, ToolTestKind } from '@n8n/api-types';
+import { OperationalError } from '@n8n/errors';
 
 import type { ToolActionMode } from './tool-action-classifier';
 
@@ -13,7 +14,10 @@ export interface SimulationBackend {
 	/** Which of the agent's tools this backend can serve. Called before a run. */
 	describeTools(agent: SimulatedAgent): Promise<ToolTestCapability[]>;
 
-	/** A test chat gets a new world after a restart or an expired cache. */
+	/**
+	 * A test chat gets a new world after a restart or an expired cache. Throw
+	 * `SimulatorUnavailableError` to tell the user why no world can open.
+	 */
 	openWorld(input: OpenWorldInput): Promise<SimulationWorld>;
 
 	/**
@@ -49,7 +53,19 @@ export interface SimulationWorld {
 	readonly backend: SimulationBackendId;
 
 	handleRequest(request: OutboundRequest, call: ToolCallContext): Promise<SimulatedReply>;
+
+	/**
+	 * Values the world sets in the credential that n8n builds for a credential type, for example
+	 * the secret the world signs its Slack events with. The values are never stored secrets.
+	 */
+	credentialValues?(credentialType: string): Promise<Record<string, string> | undefined>;
 }
+
+/**
+ * The backend cannot open a world on this instance. The test chat shows the message to the user
+ * as the detail of each blocked call.
+ */
+export class SimulatorUnavailableError extends OperationalError {}
 
 /** What a tool would have sent. Auth headers and secret-like values are removed. */
 export type OutboundRequest =

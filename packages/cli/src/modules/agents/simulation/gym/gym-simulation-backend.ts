@@ -5,15 +5,16 @@ import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 
-import type {
-	OpenWorldInput,
-	OutboundRequest,
-	SimulatedAgent,
-	SimulatedReply,
-	SimulatedTool,
-	SimulationBackend,
-	SimulationWorld,
-	ToolCallContext,
+import {
+	type OpenWorldInput,
+	type OutboundRequest,
+	type SimulatedAgent,
+	type SimulatedReply,
+	type SimulatedTool,
+	type SimulationBackend,
+	type SimulationWorld,
+	SimulatorUnavailableError,
+	type ToolCallContext,
 } from '../tool-simulation.contracts';
 import {
 	type AgentSimulationGym,
@@ -32,6 +33,15 @@ const HTTP_REQUEST_NODE_TYPES = new Set([
 const PER_REQUEST_KINDS = new Set<SimulatedTool['kind']>(['workflow']);
 
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
+
+/**
+ * Credential types with a field for the secret that the service signs its events with. The
+ * trigger node of the service checks an event against this field.
+ */
+const SIGNING_SECRET_FIELDS: Record<string, { vendor: string; field: string }> = {
+	slackApi: { vendor: 'slack', field: 'signatureSecret' },
+	slackOAuth2Api: { vendor: 'slack', field: 'signatureSecret' },
+};
 
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
@@ -56,16 +66,27 @@ export class GymSimulationBackend implements SimulationBackend {
 
 	async describeTools(agent: SimulatedAgent): Promise<ToolTestCapability[]> {
 		const gym = this.gymProvider.get();
-		if (!gym) {
+		const unavailable = gym ? await this.loadFailure(gym) : GYM_MISSING;
+		if (!gym || unavailable) {
 			return agent.tools.map((tool) => ({
 				toolName: tool.toolName,
 				kind: tool.kind,
 				testability: 'blocked',
 				reason: 'simulator_unavailable',
-				detail: GYM_MISSING,
+				detail: unavailable,
 			}));
 		}
 		return await Promise.all(agent.tools.map(async (tool) => await this.describeTool(gym, tool)));
+	}
+
+	/** The detail to show when the Gym cannot run on this instance. The Gym logs the cause. */
+	private async loadFailure(gym: AgentSimulationGym): Promise<string | undefined> {
+		try {
+			await gym.ready();
+			return undefined;
+		} catch {
+			return GYM_NOT_LOADED;
+		}
 	}
 
 	private async describeTool(
@@ -89,6 +110,8 @@ export class GymSimulationBackend implements SimulationBackend {
 	async openWorld({ testChatId }: OpenWorldInput): Promise<SimulationWorld> {
 		const gym = this.gymProvider.get();
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
+		const unavailable = await this.loadFailure(gym);
+		if (unavailable) throw new SimulatorUnavailableError(unavailable);
 		// A new world after a restart must not reuse a tenant a previous world held.
 		const tenant = await gym.openTenant(`agent-test-${testChatId}-${randomUUID()}`);
 		this.tenants.set(tenant.id, tenant);
@@ -96,13 +119,40 @@ export class GymSimulationBackend implements SimulationBackend {
 			worldId: tenant.id,
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, tenant, request, call),
+			credentialValues: async (credentialType) =>
+				await this.credentialValues(tenant, credentialType),
 		};
 	}
 
+	/**
+	 * A tool waits for these values before it sends a request. So a Gym that fails or never
+	 * settles gives no value: the credential keeps its placeholder and the tool call goes on.
+	 */
+	private async credentialValues(
+		tenant: AgentSimulationGymTenant,
+		credentialType: string,
+	): Promise<Record<string, string> | undefined> {
+		const signing = SIGNING_SECRET_FIELDS[credentialType];
+		if (!signing || !this.isOpen(tenant)) return undefined;
+		try {
+			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor));
+			// closeWorld can run while the tenant looks up the secret.
+			if (!secret || !this.isOpen(tenant)) return undefined;
+			return { [signing.field]: secret };
+		} catch (error) {
+			this.logger.warn('The test world gave no credential value', {
+				credentialType,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
+	}
+
+	/** The world is closed at once. A tenant that never settles cannot hold the end of the run. */
 	async closeWorld(worldId: string): Promise<void> {
 		const tenant = this.tenants.get(worldId);
 		this.tenants.delete(worldId);
-		await tenant?.close();
+		if (tenant) await beforeDeadline(tenant.close());
 	}
 
 	private isOpen(tenant: AgentSimulationGymTenant): boolean {
@@ -113,7 +163,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		gym: AgentSimulationGym,
 		tenant: AgentSimulationGymTenant,
 		request: OutboundRequest,
-		{ signal, actionMode }: ToolCallContext,
+		{ signal, actionMode, nodeType }: ToolCallContext,
 	): Promise<SimulatedReply> {
 		// A stopped run neither starts nor waits for a reply. The session then blocks the call.
 		if (signal?.aborted) throw stoppedError();
@@ -146,7 +196,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
 		const gymSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
 		try {
-			vendor = await untilSettled(gym.vendorForHost(host), signal, deadline.signal);
+			vendor = await untilSettled(gym.vendorForHost(host, nodeType), signal, deadline.signal);
 			if (signal?.aborted) throw stoppedError();
 			// closeWorld can run while the Gym looks up the vendor.
 			if (!this.isOpen(tenant)) return WORLD_CLOSED;
@@ -217,6 +267,9 @@ export class GymSimulationBackend implements SimulationBackend {
 
 const GYM_MISSING = 'No module provides the test world.';
 
+const GYM_NOT_LOADED =
+	'The test world did not load on this instance. The server log shows the cause.';
+
 const WORLD_CLOSED: SimulatedReply = {
 	outcome: 'unavailable',
 	detail: 'The test world is closed.',
@@ -244,6 +297,17 @@ function unsupportedTool(tool: SimulatedTool, detail: string): ToolTestCapabilit
 
 function stoppedError() {
 	return new OperationalError('The test run was stopped.');
+}
+
+/** Waits for the Gym for the time of one call at most. */
+async function beforeDeadline<T>(work: Promise<T>): Promise<T> {
+	const deadline = new AbortController();
+	const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
+	try {
+		return await untilSettled(work, undefined, deadline.signal);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**

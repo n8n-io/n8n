@@ -31,6 +31,7 @@ on:
       - 'scripts/dockerize-n8n.mjs'
       - 'scripts/smoke-n8n-image.mjs'
       - 'package.json'
+      - '.github/scripts/docker/ai-gym-native-smoke-check.mjs'
       - '.github/scripts/docker/edit-image-native-smoke-check.mjs'
       - '.github/scripts/docker/kafka-native-smoke-check.mjs'
       - '.github/scripts/docker/native-addons-smoke-check.mjs'
