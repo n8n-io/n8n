@@ -27,7 +27,13 @@ describeGroup('controls: the harness reports a broken fence', () => {
 			const found = violations(run.history);
 			report(scenario, run, found);
 
-			expect(found.map((violation) => violation.rule)).toContain('write-after-claim');
+			const [{ stalledWrite }] = run.events;
+			expect(found).toContainEqual(
+				expect.objectContaining({
+					rule: 'write-after-claim',
+					detail: expect.stringMatching(`^write ${stalledWrite} `),
+				}),
+			);
 		});
 	}
 });
