@@ -64,6 +64,21 @@ describe('fromOidcSettings', () => {
 			'http://idp.internal/.well-known/openid-configuration',
 		);
 	});
+
+	it('keeps a custom https metadata URL whose scheme is not lower case', () => {
+		const config = parse({
+			...settings,
+			discoveryEndpoint: 'HTTPS://IdP.example.com/custom/metadata',
+		});
+
+		expect(config.authentication.discovery).toEqual({
+			mode: 'manual',
+			metadataUrl: 'https://idp.example.com/custom/metadata',
+		});
+		expect(config['sso-login']?.oidc?.discoveryEndpoint).toBe(
+			'HTTPS://IdP.example.com/custom/metadata',
+		);
+	});
 });
 
 describe('toOidcSettings', () => {

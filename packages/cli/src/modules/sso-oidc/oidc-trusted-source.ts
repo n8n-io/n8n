@@ -7,15 +7,14 @@ import type { TrustedSourceConfigInput, TrustedSourceConfigLatest } from '@n8n/i
  * the provider can later be shared with other surfaces without carrying SSO-specific rules.
  */
 export function fromOidcSettings(settings: OidcConfigDto): TrustedSourceConfigInput {
+	const metadataUrl = httpsUrl(settings.discoveryEndpoint);
 	return {
 		version: 3,
 		authentication: {
 			type: 'oauth2',
 			// The trusted-source schema requires https for a metadata URL. The SSO page also accepts an
 			// internal http provider, so such a source falls back to discovery from its issuer.
-			discovery: settings.discoveryEndpoint.startsWith('https://')
-				? { mode: 'manual', metadataUrl: settings.discoveryEndpoint }
-				: { mode: 'auto' },
+			discovery: metadataUrl ? { mode: 'manual', metadataUrl } : { mode: 'auto' },
 			keys: { kind: 'jwks-uri' },
 		},
 		surfaces: { 'sso-login': { audiences: [settings.clientId] } },
@@ -33,6 +32,15 @@ export function fromOidcSettings(settings: OidcConfigDto): TrustedSourceConfigIn
 			},
 		},
 	};
+}
+
+/**
+ * The URL with its scheme and host in lower case when it is https, because the metadata URL check
+ * is case-sensitive. `undefined` for any other URL.
+ */
+function httpsUrl(value: string): string | undefined {
+	const url = URL.parse(value);
+	return url?.protocol === 'https:' ? url.href : undefined;
 }
 
 /** The OIDC settings a source holds, or `undefined` when it has no OIDC login. */

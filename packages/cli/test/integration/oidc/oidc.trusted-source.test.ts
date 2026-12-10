@@ -40,6 +40,7 @@ const settings = (overrides: Partial<OidcConfigDto> = {}): OidcConfigDto => ({
 	authenticationContextClassReference: [],
 	additionalScopes: '',
 	rpInitiatedLogoutEnabled: false,
+	emailVerifiedRequired: true,
 	...overrides,
 });
 
@@ -85,6 +86,7 @@ describe('OIDC settings as a trusted source', () => {
 		expect(source.config['sso-login']).toEqual({
 			oidc: {
 				enabled: true,
+				emailVerifiedRequired: true,
 				discoveryEndpoint: settings().discoveryEndpoint,
 				clientId: 'sso-client',
 				clientSecret: 'sso-secret',

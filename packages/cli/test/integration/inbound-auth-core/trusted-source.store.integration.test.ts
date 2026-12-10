@@ -843,6 +843,20 @@ describe('TrustedSourceStore (integration)', () => {
 			expect(await rows.count()).toBe(0);
 		});
 
+		it('keeps the committed source when the cache invalidation fails afterwards', async () => {
+			const warn = vi.spyOn(Container.get(Logger), 'warn');
+			vi.spyOn(cacheService, 'deleteMany').mockRejectedValueOnce(new Error('redis down'));
+
+			await save();
+
+			const row = await byIssuer();
+			expect(row).toMatchObject({ name: 'SSO (OIDC)', managedBy: 'admin' });
+			expect(warn).toHaveBeenCalledWith(
+				'SSO trusted source written but the cache could not be invalidated',
+				expect.objectContaining({ id: row.id }),
+			);
+		});
+
 		describe('admin writes to the source that holds the login', () => {
 			it('lets an update change the rest of the config and keeps the login', async () => {
 				await save();
