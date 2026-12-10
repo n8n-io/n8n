@@ -1,0 +1,35 @@
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.test.ts
+  s_dfe3f914c8bb46::t_511236f3c2ac22 150,156,163,165,167
+packages/cli/src/node-catalog/__tests__/node-catalog.service.test.ts
+  s_dfe3f914c8bb46::t_511236f3c2ac22 84
+packages/@n8n/constants/src/nodes.ts
+  s_dfe3f914c8bb46::t_511236f3c2ac22 45
+packages/cli/src/node-catalog/module-gated-node-types.ts
+  s_dfe3f914c8bb46::t_511236f3c2ac22 5,19,46
+packages/cli/src/modules/agents/approval/README.md
+  s_dfe3f914c8bb46::t_511236f3c2ac22 11
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.ts
+  s_dfe3f914c8bb46::t_511236f3c2ac22 10,113
+packages/cli/src/node-catalog/__tests__/module-gated-node-types.test.ts
+  s_dfe3f914c8bb46::t_511236f3c2ac22 15,17,23,33
+packages/@n8n/config/src/configs/agents.config.ts
+  s_dfe3f914c8bb46::t_511236f3c2ac22 1,17,25,27-30,83-85,91
+packages/@n8n/config/src/configs/__tests__/agents.config.test.ts
+  s_dfe3f914c8bb46::t_511236f3c2ac22 50,56-59,62-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a99e5ea63409a79705bbe77cfb4ce3fa6053e17",
+  "prompts": {},
+  "sessions": {
+    "s_dfe3f914c8bb46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a177de-1655-75e1-b502-74f6cb945148",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 10542
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHoldReplay.test.ts
+  h_8a472ace01776f 82-95,195-196,266-269,306-314,317,322,328-343,345,347
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentHeldActionsTray.vue
+  h_8a472ace01776f 19,123-126,128-132
+packages/frontend/editor-ui/src/features/agents/components/chatMode/heldActions.ts
+  h_8a472ace01776f 5,92-97,204,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9f01bdec8096fcfa67d17dd0ee53d214f955f03f",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

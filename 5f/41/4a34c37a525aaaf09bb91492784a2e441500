@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session-binding.test.ts
+  h_8a472ace01776f 758-780
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 149-151,154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f414a34c37a525aaaf09bb91492784a2e441500",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

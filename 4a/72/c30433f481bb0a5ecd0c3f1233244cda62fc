@@ -1,0 +1,29 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_4a494bfdece475::t_bdca855aba37bc 12405-12406
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  s_4a494bfdece475::t_1f9851f447f6cc 30,300-303,315-316,319,418,424,427,430,477-501,507-508,541-543,780,783,785,799-800,805-806,808-815,821,829
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_4a494bfdece475::t_3c53db2bcafbd9 20,306-314
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  s_4a494bfdece475::t_b81722c02b664f 146-149
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_4a494bfdece475::t_0d4b290937a2cc 1727-1742,1744-1760,1765,1770,1878,1887,1898,1927-1928,1931-1933,1935-1937,1948,2002,2013-2014,2032,2038,2051,2073-2074,2076-2081,2124-2126,2132,2142,2146,2408-2410,2412
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_4a494bfdece475::t_59972103a64d76 42,389,393-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4a72c30433f481bb0a5ecd0c3f1233244cda62fc",
+  "prompts": {},
+  "sessions": {
+    "s_4a494bfdece475": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64240406-7a90-4cf7-9a1d-31fa1cac357e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
