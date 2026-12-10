@@ -36,8 +36,6 @@ export async function initializeExpressionEngine(
 let quickJsEngineStart: Promise<void> | undefined;
 
 async function startQuickJsEngine(): Promise<void> {
-<<<<<<< HEAD
-=======
 	// Record the selected engine before the bundle loads so a failed import does
 	// not leave the legacy evaluator in place for non-native expressions.
 	Expression.setExpressionEngine('quickjs');
@@ -45,7 +43,6 @@ async function startQuickJsEngine(): Promise<void> {
 	// simple previews still work when the import or WASM start fails.
 	Expression.setNativeEvaluation(true);
 
->>>>>>> 528a88a4 (fix(core, editor): Remove the legacy expression fallback in the editor (#47084))
 	// The bridge needs the runtime bundle as a string: the browser has no
 	// node:fs to read it from disk. Imported here rather than at module scope so
 	// the ~470KB asset is only fetched when the engine is enabled. The

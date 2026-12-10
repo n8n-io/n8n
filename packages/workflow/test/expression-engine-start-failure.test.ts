@@ -1,12 +1,20 @@
+import type { ObservabilityProvider } from '@n8n/expression-runtime';
+import { EXPRESSION_METRICS } from '@n8n/expression-runtime';
+import { mock } from 'vitest-mock-extended';
+
+import { ExpressionEngineError } from '../src/errors';
 import { Expression } from '../src/expression';
 
 describe('Expression.initExpressionEngine', () => {
 	beforeEach(async () => {
 		await Expression.disposeExpressionEngine();
+		Expression.setNativeEvaluation(false);
 	});
 
 	afterAll(async () => {
 		await Expression.disposeExpressionEngine();
+		Expression.setNativeEvaluation(false);
+		Expression.setExpressionEngine('legacy');
 	});
 
 	it('does not publish an active evaluator or fall back to legacy when the runtime bundle does not load', async () => {
@@ -42,9 +50,6 @@ describe('Expression.initExpressionEngine', () => {
 		expect(thrown).toMatchObject({ reason: 'not_started' });
 	});
 
-<<<<<<< HEAD
-	it('fails loudly on Node when an engine is recorded but never started', async () => {
-=======
 	it('keeps native evaluation on when the engine fails to start', async () => {
 		const observability = mock<ObservabilityProvider>({
 			metrics: { counter: vi.fn(), gauge: vi.fn(), histogram: vi.fn() },
@@ -81,20 +86,50 @@ describe('Expression.initExpressionEngine', () => {
 	});
 
 	it('fails loudly when an engine is recorded but never started', async () => {
->>>>>>> 528a88a4 (fix(core, editor): Remove the legacy expression fallback in the editor (#47084))
 		await Expression.disposeExpressionEngine();
 		// What base-command does for a command that should never evaluate an
 		// expression: record the engine without starting one, so an unexpected
 		// evaluation is reported instead of silently served by `new Function`.
 		Expression.setExpressionEngine('quickjs');
 
-		expect(() =>
+		let thrown: unknown;
+		try {
 			new Expression('UTC').resolveSimpleParameterValue('={{ 1 + 1 }}', {
 				$json: {},
 				$thisRunIndex: 0,
 				$thisItemIndex: 0,
-			} as never),
-		).toThrow('has not been initialized');
+			} as never);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(ExpressionEngineError);
+		expect(thrown).toMatchObject({
+			message: expect.stringContaining('has not been initialized'),
+			reason: 'not_started',
+		});
+
+		Expression.setExpressionEngine('legacy');
+	});
+
+	it('throws ExpressionEngineError when native declines an expression and the engine did not start', async () => {
+		await Expression.disposeExpressionEngine();
+		Expression.setExpressionEngine('quickjs');
+		Expression.setNativeEvaluation(true);
+
+		let thrown: unknown;
+		try {
+			new Expression('UTC').resolveSimpleParameterValue('={{ (() => 1)() }}', {
+				$json: {},
+				$thisRunIndex: 0,
+				$thisItemIndex: 0,
+			} as never);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(ExpressionEngineError);
+		expect(thrown).toMatchObject({ reason: 'not_started' });
 
 		Expression.setExpressionEngine('legacy');
 	});

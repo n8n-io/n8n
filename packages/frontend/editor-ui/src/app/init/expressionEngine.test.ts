@@ -1,8 +1,6 @@
 import { Expression } from 'n8n-workflow';
 import { initializeExpressionEngine } from '@/app/init/expressionEngine';
 
-<<<<<<< HEAD
-=======
 const { expressionMock } = vi.hoisted(() => ({
 	expressionMock: {
 		initExpressionEngine: vi.fn(),
@@ -12,9 +10,8 @@ const { expressionMock } = vi.hoisted(() => ({
 	},
 }));
 
->>>>>>> 528a88a4 (fix(core, editor): Remove the legacy expression fallback in the editor (#47084))
 vi.mock('n8n-workflow', () => ({
-	Expression: { initExpressionEngine: vi.fn(), getActiveImplementation: vi.fn(() => 'legacy') },
+	Expression: expressionMock,
 }));
 
 vi.mock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => ({
@@ -24,11 +21,8 @@ vi.mock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => ({
 describe('initializeExpressionEngine', () => {
 	beforeEach(() => {
 		vi.mocked(Expression.initExpressionEngine).mockClear();
-<<<<<<< HEAD
-=======
 		vi.mocked(Expression.setExpressionEngine).mockClear();
 		vi.mocked(Expression.setNativeEvaluation).mockClear();
->>>>>>> 528a88a4 (fix(core, editor): Remove the legacy expression fallback in the editor (#47084))
 		vi.mocked(Expression.getActiveImplementation).mockReturnValue('legacy');
 	});
 
@@ -51,11 +45,8 @@ describe('initializeExpressionEngine', () => {
 		await initializeExpressionEngine('legacy');
 
 		expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
-<<<<<<< HEAD
-=======
 		expect(Expression.setExpressionEngine).not.toHaveBeenCalled();
 		expect(Expression.setNativeEvaluation).not.toHaveBeenCalled();
->>>>>>> 528a88a4 (fix(core, editor): Remove the legacy expression fallback in the editor (#47084))
 	});
 
 	// initializeCore and the login hook both call this on an authenticated boot.
@@ -99,8 +90,6 @@ describe('initializeExpressionEngine', () => {
 		await initializeExpressionEngine(undefined);
 
 		expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
-<<<<<<< HEAD
-=======
 		expect(Expression.setExpressionEngine).not.toHaveBeenCalled();
 		expect(Expression.setNativeEvaluation).not.toHaveBeenCalled();
 	});
@@ -126,6 +115,5 @@ describe('initializeExpressionEngine', () => {
 			}));
 			vi.resetModules();
 		}
->>>>>>> 528a88a4 (fix(core, editor): Remove the legacy expression fallback in the editor (#47084))
 	});
 });
