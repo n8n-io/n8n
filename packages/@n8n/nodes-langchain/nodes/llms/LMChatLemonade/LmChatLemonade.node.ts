@@ -9,6 +9,7 @@ import {
 
 import type { LemonadeApiCredentialsType } from '../../../credentials/LemonadeApi.credentials';
 
+import { bearerAuthHeaders, getOpenAiClientIdentity, guardedFetch } from '@utils/host-env-guard';
 import { getConnectionHintNoticeField } from '@utils/sharedFields';
 
 import { lemonadeModel, lemonadeOptions, lemonadeDescription } from '../LMLemonade/description';
@@ -91,7 +92,9 @@ export class LmChatLemonade implements INodeType {
 
 		// Build configuration object like official OpenAI node
 		const configuration: any = {
-			baseURL: credentials.baseUrl,
+			baseURL: credentials.baseUrl || 'http://localhost:8000/api/v1',
+			fetch: guardedFetch(bearerAuthHeaders(credentials.apiKey)),
+			...getOpenAiClientIdentity(),
 		};
 
 		// Add custom headers if API key is provided

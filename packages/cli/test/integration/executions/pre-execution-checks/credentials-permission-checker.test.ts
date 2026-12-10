@@ -1,5 +1,7 @@
 import {
+	createTeamProject,
 	getPersonalProject,
+	linkUserToProject,
 	randomCredentialPayload as randomCred,
 	testDb,
 	mockInstance,
@@ -83,13 +85,13 @@ beforeAll(async () => {
 	);
 });
 
+afterAll(async () => {
+	await testDb.terminate();
+});
+
 describe('check()', () => {
 	beforeEach(async () => {
 		await testDb.truncate(['WorkflowEntity', 'CredentialsEntity']);
-	});
-
-	afterAll(async () => {
-		await testDb.terminate();
 	});
 
 	test('should allow if workflow has no creds', async () => {
@@ -243,6 +245,58 @@ describe('check()', () => {
 
 		await expect(
 			permissionChecker.check(workflowEntity.id, workflowEntity.nodes),
+		).resolves.not.toThrow();
+	});
+});
+
+describe('checkForUser()', () => {
+	beforeEach(async () => {
+		await testDb.truncate(['WorkflowEntity', 'CredentialsEntity']);
+	});
+
+	const nodeWithCredential = (credential: { id: string; name: string }): INode => ({
+		id: uuid(),
+		name: 'Action Network',
+		type: 'n8n-nodes-base.actionNetwork',
+		parameters: {},
+		typeVersion: 1,
+		position: [0, 0],
+		credentials: { actionNetworkApi: { id: credential.id, name: credential.name } },
+	});
+
+	describe('credential of a team project', () => {
+		const setUp = async (role: 'project:viewer' | 'project:editor') => {
+			const teamProject = await createTeamProject(undefined, owner);
+			await linkUserToProject(member, teamProject, role);
+			const credential = await saveCredential(randomCred(), { project: teamProject });
+			return [nodeWithCredential(credential)];
+		};
+
+		test('should deny a project viewer', async () => {
+			const nodes = await setUp('project:viewer');
+
+			await expect(permissionChecker.checkForUser(member.id, nodes)).rejects.toThrow();
+		});
+
+		test('should allow a project editor', async () => {
+			const nodes = await setUp('project:editor');
+
+			await expect(permissionChecker.checkForUser(member.id, nodes)).resolves.not.toThrow();
+		});
+	});
+
+	test('should allow a credential shared with the user', async () => {
+		const credential = await saveCredential(randomCred(), { user: owner });
+		await Container.get(SharedCredentialsRepository).save(
+			Container.get(SharedCredentialsRepository).create({
+				projectId: memberPersonalProject.id,
+				credentialsId: credential.id,
+				role: 'credential:user',
+			}),
+		);
+
+		await expect(
+			permissionChecker.checkForUser(member.id, [nodeWithCredential(credential)]),
 		).resolves.not.toThrow();
 	});
 });

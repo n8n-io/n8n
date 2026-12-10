@@ -1,4 +1,3 @@
-import get from 'lodash/get';
 import set from 'lodash/set';
 import unset from 'lodash/unset';
 import { NodeConnectionTypes, deepCopy, safeRegex } from 'n8n-workflow';
@@ -9,6 +8,9 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
+
+import { getOwnValue } from '@utils/utilities';
+
 interface IRenameKey {
 	currentKey: string;
 	newKey: string;
@@ -175,7 +177,7 @@ export class RenameKeys implements INodeType {
 				// Ignore all which do not have all the values set or if the new key is equal to the current key
 				return;
 			}
-			value = get(item.json, key.currentKey);
+			value = getOwnValue(item.json, key.currentKey);
 			if (value === undefined) {
 				return;
 			}

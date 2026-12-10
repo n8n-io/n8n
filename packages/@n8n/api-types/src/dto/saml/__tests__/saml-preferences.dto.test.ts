@@ -49,6 +49,19 @@ describe('SamlPreferences', () => {
 					relayState: 'https://example.com/relay',
 				},
 			},
+			{
+				name: 'email verification settings',
+				request: {
+					mapping: {
+						email: 'user@example.com',
+						firstName: 'John',
+						lastName: 'Doe',
+						userPrincipalName: 'johndoe',
+						emailVerified: 'http://schemas.example.com/claims/emailverified',
+					},
+					emailVerifiedRequired: true,
+				},
+			},
 		])('should validate $name', ({ request }) => {
 			const result = SamlPreferences.safeParse(request);
 			expect(result.success).toBe(true);
@@ -108,6 +121,13 @@ describe('SamlPreferences', () => {
 				},
 				expectedErrorPath: ['mapping', 'email'],
 			},
+			{
+				name: 'invalid emailVerifiedRequired',
+				request: {
+					emailVerifiedRequired: 'yes',
+				},
+				expectedErrorPath: ['emailVerifiedRequired'],
+			},
 		])('should fail validation for $name', ({ request, expectedErrorPath }) => {
 			const result = SamlPreferences.safeParse(request);
 
@@ -142,6 +162,7 @@ describe('SamlPreferences', () => {
 				expect(result.data?.authnRequestsSigned).toBe(false);
 				expect(result.data?.wantAssertionsSigned).toBe(true);
 				expect(result.data?.wantMessageSigned).toBe(true);
+				expect(result.data?.emailVerifiedRequired).toBeUndefined();
 				expect(result.data?.acsBinding).toBe('post');
 				expect(result.data?.signatureConfig).toEqual({
 					prefix: 'ds',

@@ -7,6 +7,7 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import { azureAuthHeaders, getOpenAiClientIdentity, guardedFetch } from '@utils/host-env-guard';
 import { getProxyAgent } from '@utils/httpProxyAgent';
 import { logWrapper } from '@utils/logWrapper';
 import { getConnectionHintNoticeField } from '@utils/sharedFields';
@@ -155,6 +156,8 @@ export class EmbeddingsAzureOpenAi implements INodeType {
 				? `${credentials.endpoint}/openai/deployments`
 				: undefined,
 			configuration: {
+				fetch: guardedFetch(azureAuthHeaders({ apiKey: credentials.apiKey })),
+				...getOpenAiClientIdentity(),
 				fetchOptions: {
 					dispatcher: getProxyAgent(
 						credentials.endpoint ?? `https://${credentials.resourceName}.openai.azure.com`,

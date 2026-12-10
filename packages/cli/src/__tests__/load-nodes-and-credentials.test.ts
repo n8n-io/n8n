@@ -55,6 +55,24 @@ describe('LoadNodesAndCredentials', () => {
 			const result = instance.resolveIcon('package1', '/icons/package1/../../../etc/passwd');
 			expect(result).toBeUndefined();
 		});
+
+		it('keeps percent-encoded dot segments literal', () => {
+			const result = instance.resolveIcon(
+				'package1',
+				'/icons/package1/dist/%2e%2e/%2e%2e/icon.svg',
+			);
+			expect(result).toBe('/icons/package1/dist/%2e%2e/%2e%2e/icon.svg');
+		});
+
+		it('resolves the path without the query string', () => {
+			const result = instance.resolveIcon('package1', '/icons/package1/dist/x.svg?v=1');
+			expect(result).toBe('/icons/package1/dist/x.svg');
+		});
+
+		it('resolves the path without the fragment', () => {
+			const result = instance.resolveIcon('package1', '/icons/package1/dist/x.svg#v1');
+			expect(result).toBe('/icons/package1/dist/x.svg');
+		});
 	});
 
 	describe('convertNodeToAiTool', () => {

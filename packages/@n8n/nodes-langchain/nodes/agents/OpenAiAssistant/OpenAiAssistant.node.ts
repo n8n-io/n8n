@@ -10,7 +10,13 @@ import type {
 } from 'n8n-workflow';
 import { OpenAI as OpenAIClient } from 'openai';
 
-import { getConnectedTools } from '@utils/helpers';
+import { getConnectedTools, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	guardedFetch,
+	organizationHeaders,
+} from '@utils/host-env-guard';
 import { getTracingConfig } from '@utils/tracing';
 
 import { formatToOpenAIAssistantTool } from './utils';
@@ -345,10 +351,15 @@ export class OpenAiAssistant implements INodeType {
 				}
 
 				const client = new OpenAIClient({
-					apiKey: credentials.apiKey as string,
+					apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 					maxRetries: options.maxRetries ?? 2,
 					timeout: options.timeout ?? 10000,
-					baseURL: options.baseURL,
+					baseURL: options.baseURL || 'https://api.openai.com/v1',
+					...getOpenAiClientIdentity(credentials.organizationId),
+					fetch: guardedFetch({
+						...bearerAuthHeaders(credentials.apiKey),
+						...organizationHeaders(credentials.organizationId),
+					}),
 				});
 				let agent;
 				const nativeToolsParsed: OpenAIToolType = nativeTools.map((tool) => ({ type: tool }));

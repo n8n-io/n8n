@@ -2,22 +2,24 @@ import type { SamlPreferences } from '@n8n/api-types';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
 import { SettingsRepository } from '@n8n/db';
-import type { UserRepository, Settings, User } from '@n8n/db';
+import type { AuthIdentityRepository, UserRepository, Settings, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import axios from 'axios';
 import type express from 'express';
 import type { HttpProxyAgent } from 'http-proxy-agent';
 import type { HttpsProxyAgent } from 'https-proxy-agent';
-import { mock } from 'jest-mock-extended';
+import { mock, type MockProxy } from 'jest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 import type { IdentityProviderInstance, ServiceProviderInstance } from 'samlify';
 
 import { SAML_PREFERENCES_DB_KEY } from '../constants';
 import { InvalidSamlMetadataUrlError } from '../errors/invalid-saml-metadata-url.error';
 import { InvalidSamlMetadataError } from '../errors/invalid-saml-metadata.error';
+import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
 import { SamlValidator } from '../saml-validator';
 
 import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import type { EventService } from '@/events/event.service';
 import { Publisher } from '@/scaling/pubsub/publisher.service';
 import { UrlService } from '@/services/url.service';
 import * as samlHelpers from '@/sso.ee/saml/saml-helpers';
@@ -153,7 +155,9 @@ describe('SamlService', () => {
 	let instanceSettings: InstanceSettings;
 	let globalConfig: GlobalConfig;
 	let userRepository: UserRepository;
+	let authIdentityRepository: MockProxy<AuthIdentityRepository>;
 	let provisioningService: ProvisioningService;
+	let eventService: MockProxy<EventService>;
 	const validator = new SamlValidator(mock());
 	const logger = mockLogger();
 
@@ -195,6 +199,9 @@ describe('SamlService', () => {
 		});
 		provisioningService = mock<ProvisioningService>();
 		userRepository = mock<UserRepository>();
+		authIdentityRepository = mock<AuthIdentityRepository>();
+		authIdentityRepository.findByProviderIdWithUser.mockResolvedValue(null);
+		eventService = mock<EventService>();
 		globalConfig = mock<GlobalConfig>({
 			sso: { saml: { loginEnabled: false } },
 			endpoints: { rest: 'rest' },
@@ -214,6 +221,8 @@ describe('SamlService', () => {
 			settingsRepository,
 			instanceSettings,
 			provisioningService,
+			authIdentityRepository,
+			eventService,
 		);
 		// Mock GlobalConfig container access
 		Container.set(require('@n8n/config').GlobalConfig, globalConfig);
@@ -443,14 +452,168 @@ describe('SamlService', () => {
 				],
 			} as any;
 			jest.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue(samlAttributes);
-			jest.spyOn(userRepository, 'findOne').mockResolvedValue(mockUser);
+			authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({ user: mockUser } as any);
 
 			const loginResult = await samlService.handleSamlLogin(mock<express.Request>(), 'post');
 
+			expect(authIdentityRepository.findByProviderIdWithUser).toHaveBeenCalledWith(
+				samlAttributes.userPrincipalName,
+				'saml',
+			);
+			expect(userRepository.findOne).not.toHaveBeenCalled();
 			expect(loginResult).toEqual({
 				authenticatedUser: mockUser,
 				attributes: samlAttributes,
 				onboardingRequired: false,
+			});
+		});
+
+		describe('identity hit whose user has another email', () => {
+			const identityUser = { id: '123', email: 'foo@bar.com', authIdentities: [] } as any;
+			let updateUserSpy: jest.SpyInstance;
+
+			const loginWithEmail = async (email: string) => {
+				jest.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
+					email,
+					firstName: 'Foo',
+					lastName: 'Bar',
+					userPrincipalName: 'foo-upn',
+				});
+				return await samlService.handleSamlLogin(mock<express.Request>(), 'post');
+			};
+
+			beforeEach(() => {
+				authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({
+					user: identityUser,
+				} as any);
+				updateUserSpy = jest.spyOn(samlHelpers, 'updateUserFromSamlAttributes');
+			});
+
+			it('still resolves the user by the identity and reports the email conflict', async () => {
+				const loginResult = await loginWithEmail('Other@bar.com');
+
+				expect(loginResult.authenticatedUser).toBe(identityUser);
+				expect(userRepository.findOne).not.toHaveBeenCalled();
+				expect(updateUserSpy).not.toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
+					userId: '123',
+					providerId: 'foo-upn',
+				});
+				expect(eventService.emit).toHaveBeenCalledWith('user-login-email-conflict', {
+					user: identityUser,
+					authenticationMethod: 'saml',
+					assertedEmail: 'other@bar.com',
+				});
+			});
+
+			it('does not report a conflict when the emails differ only in case', async () => {
+				const loginResult = await loginWithEmail('Foo@Bar.com');
+
+				expect(loginResult.authenticatedUser).toBe(identityUser);
+				expect(logger.warn).not.toHaveBeenCalled();
+				expect(eventService.emit).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('linking an existing user by email', () => {
+			const samlAttributes = {
+				email: 'foo@bar.com',
+				firstName: 'Foo',
+				lastName: 'Bar',
+				userPrincipalName: 'foo-upn',
+			};
+			const existingUser = { id: '123', email: 'foo@bar.com', authIdentities: [] } as any;
+			let updateUserSpy: jest.SpyInstance;
+			let createUserSpy: jest.SpyInstance;
+
+			const setEmailVerifiedRequired = () => {
+				type PrivatePrefs = { _samlPreferences: SamlPreferences };
+				(samlService as unknown as PrivatePrefs)._samlPreferences.emailVerifiedRequired = true;
+			};
+
+			const loginWith = async (emailVerified?: string) => {
+				jest
+					.spyOn(samlService, 'getAttributesFromLoginResponse')
+					.mockResolvedValue({ ...samlAttributes, emailVerified });
+				return await samlService.handleSamlLogin(mock<express.Request>(), 'post');
+			};
+
+			beforeEach(() => {
+				jest.spyOn(userRepository, 'findOne').mockResolvedValue(existingUser);
+				updateUserSpy = jest
+					.spyOn(samlHelpers, 'updateUserFromSamlAttributes')
+					.mockResolvedValue(existingUser);
+				createUserSpy = jest.spyOn(samlHelpers, 'createUserFromSamlAttributes');
+			});
+
+			it('links the user when the response carries no verification attribute', async () => {
+				const loginResult = await loginWith(undefined);
+
+				expect(loginResult.authenticatedUser).toBe(existingUser);
+				expect(updateUserSpy).toHaveBeenCalledWith(
+					existingUser,
+					expect.objectContaining(samlAttributes),
+				);
+			});
+
+			it('does not link the user when the identity provider marks the email as not verified', async () => {
+				await expect(loginWith('false')).rejects.toThrow(SamlEmailNotVerifiedError);
+
+				expect(updateUserSpy).not.toHaveBeenCalled();
+				expect(createUserSpy).not.toHaveBeenCalled();
+				expect(provisioningService.provisionInstanceRoleForUser).not.toHaveBeenCalled();
+			});
+
+			it('does not link the user when verification is required and the attribute is absent', async () => {
+				setEmailVerifiedRequired();
+
+				await expect(loginWith(undefined)).rejects.toThrow(
+					'Email address is not verified by the identity provider',
+				);
+
+				expect(updateUserSpy).not.toHaveBeenCalled();
+			});
+
+			it('does not link the user when verification is required and the value is unknown', async () => {
+				setEmailVerifiedRequired();
+
+				await expect(loginWith('maybe')).rejects.toThrow(SamlEmailNotVerifiedError);
+
+				expect(updateUserSpy).not.toHaveBeenCalled();
+			});
+
+			it('links the user when verification is required and the identity provider verified the email', async () => {
+				setEmailVerifiedRequired();
+
+				const loginResult = await loginWith(' True ');
+
+				expect(loginResult.authenticatedUser).toBe(existingUser);
+				expect(updateUserSpy).toHaveBeenCalled();
+			});
+
+			it('does not link a user that already has another SAML identity when verification is required', async () => {
+				setEmailVerifiedRequired();
+				jest.spyOn(userRepository, 'findOne').mockResolvedValue({
+					...existingUser,
+					authIdentities: [{ providerType: 'saml', providerId: 'another-upn' }],
+				});
+
+				await expect(loginWith(undefined)).rejects.toThrow(SamlEmailNotVerifiedError);
+
+				expect(updateUserSpy).not.toHaveBeenCalled();
+			});
+
+			it('still creates a new user when verification is required and no user has the email', async () => {
+				setEmailVerifiedRequired();
+				jest.spyOn(userRepository, 'findOne').mockResolvedValue(null);
+				jest.spyOn(ssoHelpers, 'isSsoJustInTimeProvisioningEnabled').mockReturnValue(true);
+				const newUser = { id: '456', firstName: 'Foo', lastName: 'Bar' } as any;
+				createUserSpy.mockResolvedValue(newUser);
+
+				const loginResult = await loginWith(undefined);
+
+				expect(loginResult.authenticatedUser).toBe(newUser);
+				expect(updateUserSpy).not.toHaveBeenCalled();
 			});
 		});
 
@@ -540,7 +703,7 @@ describe('SamlService', () => {
 				],
 			} as any;
 			jest.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue(samlAttributes);
-			jest.spyOn(userRepository, 'findOne').mockResolvedValue(mockUser);
+			authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({ user: mockUser } as any);
 
 			await samlService.handleSamlLogin(mock<express.Request>(), 'post');
 

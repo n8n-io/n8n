@@ -9,6 +9,7 @@ import { DateTime, Duration, Interval, Settings } from 'luxon';
 import { augmentArray, augmentObject } from './augment-object';
 import { AGENT_LANGCHAIN_NODE_TYPE, SCRIPTING_NODE_TYPES } from './constants';
 import { ExpressionError, type ExpressionErrorOptions } from './errors/expression.error';
+import { toParameterAdditionalKeys } from './expressions/expression-helpers';
 import { getGlobalState } from './global-state';
 import { NodeConnectionTypes } from './interfaces';
 import type {
@@ -261,6 +262,17 @@ export class WorkflowDataProxy {
 		};
 	}
 
+	private parameterAdditionalKeysCache?: IWorkflowDataProxyAdditionalKeys;
+
+	/**
+	 * Node parameters are author-owned. Their expressions resolve without the keys
+	 * only a node description may read, whatever keys the outer expression runs with.
+	 */
+	private get parameterAdditionalKeys() {
+		this.parameterAdditionalKeysCache ??= toParameterAdditionalKeys(this.additionalKeys);
+		return this.parameterAdditionalKeysCache;
+	}
+
 	/**
 	 * Returns a proxy which allows to query parameter data of a given node
 	 *
@@ -335,7 +347,7 @@ export class WorkflowDataProxy {
 						that.activeNodeName,
 						that.connectionInputData,
 						that.mode,
-						that.additionalKeys,
+						that.parameterAdditionalKeys,
 						that.executeData,
 						false,
 						{},

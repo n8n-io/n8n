@@ -1,7 +1,7 @@
 import type { SharedCredentials, User } from '@n8n/db';
 import { CredentialsEntity, CredentialsRepository, SharedCredentialsRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { hasGlobalScope } from '@n8n/permissions';
+import { hasGlobalScope, RESOURCES } from '@n8n/permissions';
 import type { CredentialSharingRole, ProjectRole, Scope } from '@n8n/permissions';
 // eslint-disable-next-line n8n-local-rules/misplaced-n8n-typeorm-import
 import type { EntityManager, FindOptionsWhere } from '@n8n/typeorm';
@@ -9,6 +9,14 @@ import type { EntityManager, FindOptionsWhere } from '@n8n/typeorm';
 import { In } from '@n8n/typeorm';
 
 import { RoleService } from '@/services/role.service';
+
+const VISIBILITY_SCOPES: ReadonlySet<Scope> = new Set(['credential:read', 'credential:list']);
+
+// Every credential scope that is more than seeing. A project role that holds
+// none of these is see-only and cannot use a credential.
+const CREDENTIAL_USE_SCOPES: Scope[] = RESOURCES.credential
+	.map((op) => `credential:${op}` as const)
+	.filter((scope) => !VISIBILITY_SCOPES.has(scope));
 
 @Service()
 export class CredentialsFinderService {
@@ -78,12 +86,18 @@ export class CredentialsFinderService {
 	 * This also returns `credentials.shared` which is useful for constructing
 	 * all scopes the user has for the credential using `RoleService.addScopes`.
 	 **/
-	async findCredentialsForUser(user: User, scopes: Scope[]) {
+	async findCredentialsForUser(
+		user: User,
+		scopes: Scope[],
+		{ excludeSeeOnlyRoles = false }: { excludeSeeOnlyRoles?: boolean } = {},
+	) {
 		let where: FindOptionsWhere<CredentialsEntity> = { isGlobal: false };
 
 		if (!hasGlobalScope(user, scopes, { mode: 'allOf' })) {
 			const [projectRoles, credentialRoles] = await Promise.all([
-				this.roleService.rolesWithScope('project', scopes),
+				excludeSeeOnlyRoles
+					? this.projectRolesThatMayUseCredentials(scopes)
+					: this.roleService.rolesWithScope('project', scopes),
 				this.roleService.rolesWithScope('credential', scopes),
 			]);
 			where = {
@@ -112,6 +126,23 @@ export class CredentialsFinderService {
 		}
 
 		return credentials;
+	}
+
+	/**
+	 * Returns the project roles with all `scopes` that can also use a credential.
+	 * A see-only role (project viewer) can read a credential but not use it.
+	 * Credential sharing roles are not filtered: `credential:user` holds only
+	 * `credential:read`, and a credential shared with a project is usable there.
+	 */
+	private async projectRolesThatMayUseCredentials(scopes: Scope[]): Promise<string[]> {
+		const [roles, ...rolesPerUseScope] = await Promise.all([
+			this.roleService.rolesWithScope('project', scopes),
+			...CREDENTIAL_USE_SCOPES.map(
+				async (scope) => await this.roleService.rolesWithScope('project', scope),
+			),
+		]);
+		const rolesThatMayUse = new Set(rolesPerUseScope.flat());
+		return roles.filter((role) => rolesThatMayUse.has(role));
 	}
 
 	/** Get a credential if it has been shared with a user */

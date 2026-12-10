@@ -11,7 +11,14 @@ import type { ClientOptions } from 'openai';
 
 import { logWrapper } from '@utils/logWrapper';
 
+import { getRequiredApiKey } from '@utils/helpers';
 import { getProxyAgent } from '@utils/httpProxyAgent';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	guardedFetch,
+	organizationHeaders,
+} from '@utils/host-env-guard';
 import { getConnectionHintNoticeField } from '@utils/sharedFields';
 
 import { assertOpenAiCredentialAllowsUrl } from '../../vendors/OpenAi/helpers/credentials';
@@ -247,23 +254,29 @@ export class EmbeddingsOpenAi implements INodeType {
 			options.timeout = undefined;
 		}
 
-		const configuration: ClientOptions = {};
+		const configuration: ClientOptions = {
+			...getOpenAiClientIdentity(credentials.organizationId),
+			fetch: guardedFetch({
+				...bearerAuthHeaders(credentials.apiKey),
+				...organizationHeaders(credentials.organizationId),
+			}),
+		};
 		if (options.baseURL) {
 			assertOpenAiCredentialAllowsUrl(this.getNode(), credentials, options.baseURL);
 			configuration.baseURL = options.baseURL;
 		} else if (credentials.url) {
 			configuration.baseURL = credentials.url as string;
+		} else {
+			configuration.baseURL = 'https://api.openai.com/v1';
 		}
 
-		if (configuration.baseURL) {
-			configuration.fetchOptions = {
-				dispatcher: getProxyAgent(configuration.baseURL ?? 'https://api.openai.com/v1'),
-			};
-		}
+		configuration.fetchOptions = {
+			dispatcher: getProxyAgent(configuration.baseURL),
+		};
 
 		const embeddings = new OpenAIEmbeddings({
 			model: this.getNodeParameter('model', itemIndex, 'text-embedding-3-small') as string,
-			apiKey: credentials.apiKey as string,
+			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			...options,
 			configuration,
 		});

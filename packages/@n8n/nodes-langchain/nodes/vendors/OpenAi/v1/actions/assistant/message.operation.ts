@@ -19,7 +19,13 @@ import {
 import { OpenAI as OpenAIClient } from 'openai';
 
 import { promptTypeOptions } from '@utils/descriptions';
-import { getConnectedTools, getPromptInputByType } from '@utils/helpers';
+import { getConnectedTools, getPromptInputByType, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	guardedFetch,
+	organizationHeaders,
+} from '@utils/host-env-guard';
 import { getTracingConfig } from '@utils/tracing';
 
 import { assertOpenAiCredentialAllowsUrl } from '../../../helpers/credentials';
@@ -183,13 +189,18 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		assertOpenAiCredentialAllowsUrl(this.getNode(), credentials, options.baseURL);
 	}
 
-	const baseURL = (options.baseURL ?? credentials.url) as string;
+	const baseURL = (options.baseURL || credentials.url || 'https://api.openai.com/v1') as string;
 
 	const client = new OpenAIClient({
-		apiKey: credentials.apiKey as string,
+		apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 		maxRetries: options.maxRetries ?? 2,
 		timeout: options.timeout ?? 10000,
 		baseURL,
+		...getOpenAiClientIdentity(credentials.organizationId),
+		fetch: guardedFetch({
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+		}),
 		fetchOptions: {
 			dispatcher: getProxyAgent(baseURL),
 		},

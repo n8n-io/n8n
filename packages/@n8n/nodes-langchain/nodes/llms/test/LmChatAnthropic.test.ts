@@ -112,6 +112,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -146,6 +148,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -180,6 +184,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -215,6 +221,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -256,6 +264,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -299,6 +309,8 @@ describe('LmChatAnthropic', () => {
 						temperature: undefined,
 					},
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -359,6 +371,8 @@ describe('LmChatAnthropic', () => {
 			expect(MockedChatAnthropic).toHaveBeenCalledWith(
 				expect.objectContaining({
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},
@@ -400,6 +414,8 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						authToken: null,
+						fetch: expect.any(Function),
 						fetchOptions: {
 							dispatcher: {},
 						},

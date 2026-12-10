@@ -7,6 +7,7 @@ import {
 	compareItems,
 	flattenKeys,
 	fuzzyCompare,
+	getOwnValue,
 	getResolvables,
 	keysToLowercase,
 	removeTrailingSlash,
@@ -411,4 +412,35 @@ describe('addExecutionHints', () => {
 		);
 		expect(context.addExecutionHints).toHaveBeenCalledWith(selectHint);
 	});
+});
+
+describe('getOwnValue', () => {
+	const data = { a: { b: [1, { c: 'x' }] }, 'a.b': 'flat', empty: null };
+
+	it('should return own values for dot paths', () => {
+		expect(getOwnValue(data, 'a.b[1].c')).toBe('x');
+		expect(getOwnValue(data, 'empty')).toBeNull();
+	});
+
+	it('should return own values for single keys when dot notation is disabled', () => {
+		expect(getOwnValue(data, 'a.b', true)).toBe('flat');
+		expect(getOwnValue(data, 'empty', true)).toBeNull();
+	});
+
+	it.each([
+		'constructor',
+		'constructor.prototype',
+		'a.toString',
+		'a.b.length.toFixed',
+		'__proto__',
+	])('should return undefined for inherited members with dot notation (%s)', (path) => {
+		expect(getOwnValue(data, path)).toBeUndefined();
+	});
+
+	it.each(['constructor', 'toString', '__proto__'])(
+		'should return undefined for inherited members when dot notation is disabled (%s)',
+		(key) => {
+			expect(getOwnValue(data, key, true)).toBeUndefined();
+		},
+	);
 });

@@ -1,6 +1,8 @@
 import { ChatAnthropic } from '@langchain/anthropic';
 import type { LLMResult } from '@langchain/core/outputs';
+import { getRequiredApiKey } from '@utils/helpers';
 import { getProxyAgent } from '@utils/httpProxyAgent';
+import { getAnthropicClientIdentity, guardedFetch } from '@utils/host-env-guard';
 import { getConnectionHintNoticeField } from '@utils/sharedFields';
 import {
 	NodeConnectionTypes,
@@ -271,7 +273,7 @@ export class LmChatAnthropic implements INodeType {
 			headerName?: string;
 			headerValue?: string;
 		}>('anthropicApi');
-		const baseURL = credentials.url ?? 'https://api.anthropic.com';
+		const baseURL = credentials.url || 'https://api.anthropic.com';
 		const version = this.getNode().typeVersion;
 		const modelName =
 			version >= 1.3
@@ -324,9 +326,13 @@ export class LmChatAnthropic implements INodeType {
 		}
 
 		const clientOptions: {
+			fetch?: typeof fetch;
+			authToken?: null;
 			fetchOptions?: { dispatcher: any };
 			defaultHeaders?: Record<string, string>;
 		} = {
+			// Explicit values for every option the SDK would otherwise read from the host environment.
+			...getAnthropicClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(baseURL),
 			},
@@ -344,9 +350,13 @@ export class LmChatAnthropic implements INodeType {
 			};
 			customHeaderName = credentials.headerName;
 		}
+		clientOptions.fetch = guardedFetch({
+			'x-api-key': credentials.apiKey,
+			...clientOptions.defaultHeaders,
+		});
 
 		const model = new ChatAnthropic({
-			anthropicApiKey: credentials.apiKey,
+			anthropicApiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			model: modelName,
 			anthropicApiUrl: baseURL,
 			maxTokens: options.maxTokensToSample,

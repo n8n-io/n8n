@@ -911,6 +911,7 @@ describe('CredentialsPermissionChecker', () => {
 			expect(credentialsFinderService.findCredentialsForUser).toHaveBeenCalledWith(
 				expect.objectContaining({ id: userId }),
 				['credential:read'],
+				{ excludeSeeOnlyRoles: true },
 			);
 		});
 

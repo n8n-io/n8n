@@ -7,7 +7,9 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import { getRequiredApiKey } from '@utils/helpers';
 import { getProxyAgent } from '@utils/httpProxyAgent';
+import { bearerAuthHeaders, getOpenAiClientIdentity, guardedFetch } from '@utils/host-env-guard';
 import { getConnectionHintNoticeField } from '@utils/sharedFields';
 
 import type { OpenAICompatibleCredential } from '../../../types/types';
@@ -224,15 +226,18 @@ export class LmChatVercelAiGateway implements INodeType {
 			responseFormat?: 'text' | 'json_object';
 		};
 
+		const baseURL = credentials.url || 'https://ai-gateway.vercel.sh/v1';
 		const configuration: ClientOptions = {
-			baseURL: credentials.url,
+			baseURL,
+			fetch: guardedFetch(bearerAuthHeaders(credentials.apiKey)),
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
-				dispatcher: getProxyAgent(credentials.url),
+				dispatcher: getProxyAgent(baseURL),
 			},
 		};
 
 		const model = new ChatOpenAI({
-			apiKey: credentials.apiKey,
+			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			model: modelName,
 			...options,
 			timeout: options.timeout ?? 60000,
