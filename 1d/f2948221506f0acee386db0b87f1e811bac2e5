@@ -1,0 +1,21 @@
+packages/nodes-base/nodes/N8n/test/v2/node/workflow.test.ts
+  s_77adb3c1dad32d::t_6e142dd69dceb5 244-279
+packages/nodes-base/nodes/N8n/v2/PublicApiError.ts
+  s_77adb3c1dad32d::t_581ee54b26f3ba 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1df2948221506f0acee386db0b87f1e811bac2e5",
+  "prompts": {},
+  "sessions": {
+    "s_77adb3c1dad32d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbd56318-8a02-443c-bedf-eb74af5e8bdd",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
