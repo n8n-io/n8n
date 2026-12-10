@@ -56,7 +56,9 @@ export function notIncludedNote(
 		: '';
 }
 
-/** Toast body for a selection promote. A warning keeps the toast open. */
+const MERGE_REQUEST_TOAST_DURATION_MS = 10_000;
+
+/** Toast body for a selection promote. Warnings keep the toast open. A merge request link uses a longer duration. */
 export function promoteSuccessToast(
 	result: PromoteOutcome,
 	text: {
@@ -69,7 +71,7 @@ export function promoteSuccessToast(
 		/** Empty when the Promote left out no dependency. */
 		notIncluded: string;
 	},
-): { message: string | VNode; duration?: 0 } {
+): { message: string | VNode; duration?: number } {
 	const warnings = result.warnings ?? [];
 	const mergeRequestUrl = httpUrl(result.review?.webUrl);
 	if (!mergeRequestUrl && warnings.length === 0) {
@@ -88,7 +90,7 @@ export function promoteSuccessToast(
 				h('div', warningNodes(warning, text.reviewNotRecorded, text.mergeRequest)),
 			),
 		]),
-		...(warnings.length > 0 ? { duration: 0 } : {}),
+		duration: warnings.length > 0 ? 0 : MERGE_REQUEST_TOAST_DURATION_MS,
 	};
 }
 

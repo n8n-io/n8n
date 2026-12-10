@@ -49,15 +49,14 @@ describe('usePromotionOutcome', () => {
 			type: 'success',
 			message: 'Pushed to main.',
 		});
-		expect(options.duration).not.toBe(0);
-		expect(typeof options.duration === 'number' ? options.duration : 1).toBeGreaterThan(0);
+		expect(options.duration).toBeUndefined();
 
 		useToast().clearAllStickyNotifications();
 		expect(handle.close).not.toHaveBeenCalled();
 	});
 
 	// Regression test for LIGO-1652: the promote result success toast stays open until the user closes it.
-	it('auto-dismisses the success toast when a merge request is opened', () => {
+	it('auto-dismisses the success toast after 10 seconds when a merge request is opened', () => {
 		const { showPromoted } = usePromotionOutcome();
 
 		showPromoted(
@@ -74,6 +73,7 @@ describe('usePromotionOutcome', () => {
 		expect(options).toMatchObject({
 			title: 'Changes promoted',
 			type: 'success',
+			duration: 10_000,
 		});
 
 		const { message } = options;
@@ -83,10 +83,6 @@ describe('usePromotionOutcome', () => {
 			'href',
 			'https://gitlab.example/mr/3',
 		);
-
-		// `duration: 0` turns off ElNotification auto-dismiss and keeps the toast open until closed.
-		expect(options.duration).not.toBe(0);
-		expect(typeof options.duration === 'number' ? options.duration : 1).toBeGreaterThan(0);
 
 		useToast().clearAllStickyNotifications();
 		expect(handle.close).not.toHaveBeenCalled();
