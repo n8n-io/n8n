@@ -9521,13 +9521,16 @@ importers:
 
   packages/modules/model-usage/backend:
     dependencies:
+      '@n8n/config':
+        specifier: workspace:*
+        version: link:../../../@n8n/config
       '@n8n/decorators':
         specifier: workspace:*
         version: link:../../../@n8n/decorators
-    devDependencies:
       '@n8n/di':
         specifier: workspace:*
         version: link:../../../@n8n/di
+    devDependencies:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
