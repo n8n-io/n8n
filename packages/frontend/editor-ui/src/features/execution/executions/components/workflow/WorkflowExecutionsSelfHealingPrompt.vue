@@ -71,7 +71,7 @@ function onSetUpClick() {
 	<N8nCallout
 		v-if="isVisible"
 		theme="secondary"
-		icon="shield"
+		icon="shield-check"
 		:class="$style.prompt"
 		data-test-id="executions-self-healing-prompt"
 	>
