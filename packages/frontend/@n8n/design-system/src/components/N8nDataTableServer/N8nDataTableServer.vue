@@ -97,6 +97,11 @@ const props = withDefaults(
 		allSelected?: boolean;
 		/** The noun for the rows in the select-all row, such as "node" and "nodes". */
 		itemNoun?: { one: string; other: string };
+		/**
+		 * The `data-attr` of the select-all button, so analytics can identify it. While the button
+		 * clears the selection, it gets the same name with `-clear`.
+		 */
+		selectAllDataAttr?: string;
 		pageSizes?: number[];
 		/**
 		 * Render the pager. Set this to false when the screen loads more rows itself.
@@ -679,6 +684,7 @@ const selectAllRow = computed(() => {
 			allSelected: true,
 			status: t('dataTable.selectAll.allSelected', { count: total, noun: nounFor(total) }),
 			action: t('selectedItemsInfo.clearSelection'),
+			dataAttr: props.selectAllDataAttr ? `${props.selectAllDataAttr}-clear` : undefined,
 		};
 	}
 
@@ -691,6 +697,7 @@ const selectAllRow = computed(() => {
 			{ count: pageCount, noun: nounFor(pageCount) },
 		),
 		action: t('dataTable.selectAll.selectAll', { count: total, noun: nounFor(total) }),
+		dataAttr: props.selectAllDataAttr,
 	};
 });
 
@@ -818,6 +825,7 @@ async function onSelectAllAction() {
 										type="button"
 										class="select-all-action"
 										data-test-id="data-table-select-all-action"
+										:data-attr="selectAllRow.dataAttr"
 										@click="onSelectAllAction"
 									>
 										{{ selectAllRow.action }}

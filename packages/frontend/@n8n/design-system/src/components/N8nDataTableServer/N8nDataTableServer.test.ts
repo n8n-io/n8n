@@ -1004,6 +1004,32 @@ describe('N8nDataTableServer', () => {
 			);
 		});
 
+		it('marks each action of the select-all row for analytics with the name that the screen gives', async () => {
+			const { rerender } = renderTable({
+				selection: pageIds,
+				selectAllCount: 10,
+				selectAllDataAttr: 'people-select-all',
+			});
+			const action = screen.getByTestId('data-table-select-all-action');
+			expect(action).toHaveAttribute('data-attr', 'people-select-all');
+
+			await rerender({ selection: [...pageIds, ...otherPageIds] });
+
+			expect(action).toHaveTextContent('Clear selection');
+			expect(action).toHaveAttribute('data-attr', 'people-select-all-clear');
+		});
+
+		it('gives the select-all action no analytics name when the screen gives none', async () => {
+			const { rerender } = renderTable({ selection: pageIds, selectAllCount: 10 });
+			const action = screen.getByTestId('data-table-select-all-action');
+			expect(action).not.toHaveAttribute('data-attr');
+
+			await rerender({ selection: [...pageIds, ...otherPageIds] });
+
+			expect(action).toHaveTextContent('Clear selection');
+			expect(action).not.toHaveAttribute('data-attr');
+		});
+
 		it('uses the all-selected state of the screen when it gives one', () => {
 			// Two selected rows are hidden by a search, so the count alone would say that all are selected.
 			renderTable({
