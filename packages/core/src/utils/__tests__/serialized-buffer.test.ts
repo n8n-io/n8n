@@ -319,6 +319,16 @@ describe('user data that resembles a serialized buffer', () => {
 		expect(JSON.stringify(serializeBuffers(payload))).toBe('{"id":7}');
 	});
 
+	it('does not apply toJSON to the value it returns', () => {
+		const first: unknown[] & { toJSON?: () => unknown } = [];
+		const second: unknown[] & { toJSON?: () => unknown } = [];
+		first.toJSON = () => second;
+		second.toJSON = () => first;
+
+		expect(JSON.stringify([first])).toBe('[[]]');
+		expect(JSON.stringify(serializeBuffers([first]))).toBe(JSON.stringify([first]));
+	});
+
 	it('applies toJSON on arrays before reading their items', () => {
 		const payload: number[] & { toJSON?: () => unknown } = [1, 2];
 		payload.toJSON = () => ({ replaced: true });

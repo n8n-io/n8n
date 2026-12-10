@@ -96,6 +96,7 @@ function walkNested(
 	transform: (candidate: unknown) => unknown,
 	seen: WeakMap<object, BudgetCache>,
 	path: WeakSet<object>,
+	applyToJSON = true,
 ): WalkResult {
 	const transformed = transform(value);
 	if (transformed !== value) return { value: transformed, truncated: false };
@@ -104,19 +105,26 @@ function walkNested(
 	// stopped at least as early, so it is valid for any path with at least this much left; a path
 	// with more left must look deeper.
 	const budget = MAX_BUFFER_NESTING_DEPTH - depth;
-	const cached = cachedForBudget(seen.get(value as object), budget);
+	// A walk that skips this value's own `toJSON` must not reuse, or be reused by, a walk
+	// that applies it: they are different results for the same (container, budget).
+	const cacheKey = applyToJSON ? budget : -budget - 1;
+	const cached = cachedForBudget(seen.get(value as object), cacheKey);
 	if (cached) return cached;
 
 	// JSON.stringify replaces an object or array with the result of its `toJSON` before
 	// reading any property. Walking the original would evaluate getters `toJSON`
 	// deliberately excludes.
 	if (
+		applyToJSON &&
 		(Array.isArray(value) || isObjectLiteral(value)) &&
 		typeof (value as { toJSON?: unknown }).toJSON === 'function'
 	) {
 		const jsonValue = (value as { toJSON: () => unknown }).toJSON();
 		if (jsonValue !== value) {
-			const mapped = walkNested(jsonValue, depth, transform, seen, path);
+			// `toJSON` is applied once per value: the result it returns is serialized as-is,
+			// so its own `toJSON` must not run again (which could bounce forever between two
+			// objects that return each other).
+			const mapped = walkNested(jsonValue, depth, transform, seen, path, false);
 			// A walk that found no buffer leaves the payload untouched, so keep the original
 			// object rather than replacing it with a copy of its `toJSON` result.
 			return {
@@ -131,7 +139,7 @@ function walkNested(
 		const result = { value, truncated: isContainer };
 		if (isContainer) {
 			const cache = seen.get(value as object) ?? new Map();
-			cache.set(0, result);
+			cache.set(cacheKey, result);
 			seen.set(value as object, cache);
 		}
 		return result;
@@ -147,8 +155,8 @@ function walkNested(
 	// Register this (container, budget) pair before descending so a shared subtree is walked
 	// once per budget.
 	const cache = seen.get(value as object) ?? new Map();
-	if (cache.get(budget) === IN_PROGRESS) return { value, truncated: true };
-	cache.set(budget, IN_PROGRESS);
+	if (cache.get(cacheKey) === IN_PROGRESS) return { value, truncated: true };
+	cache.set(cacheKey, IN_PROGRESS);
 	seen.set(value as object, cache);
 
 	let result: unknown[] | Record<string, unknown> | undefined;
@@ -173,7 +181,7 @@ function walkNested(
 
 	path.delete(value as object);
 	const walkResult: WalkResult = { value: result ?? value, truncated };
-	cache.set(budget, walkResult);
+	cache.set(cacheKey, walkResult);
 	return walkResult;
 }
 
