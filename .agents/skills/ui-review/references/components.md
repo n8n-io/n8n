@@ -21,6 +21,7 @@ Guidance on constructing, using, and building components, particularly from N8n\
 | A clickable `<div>` or button toggles a local `expanded` ref. The component has its own animation and no keyboard or ARIA support. | Use `N8nCollapsiblePanel` or `N8nAnimatedCollapsibleContent`. |
 | A `<div>` or `ElTag` copies badge styles. | Use `N8nBadge`. |
 | Menu from `DropdownMenuRoot`, `DropdownMenuContent`, and other reka-ui parts. It repeats portal, z-index, dismiss, and focus logic. | Use `N8nDropdownMenu`, `N8nContextMenu`, or `N8nActionDropdown`. |
+| An action (button, `N8nDropdownMenuItem`, or other interactive element) is in the `#footer` slot of `N8nDropdownMenu`. Keyboard users cannot reach it in a searchable menu. | Put the action in `items` as a menu item. Make it the last item, with `divided: true`. Do not put raw buttons in the menu. Use `#footer` only for static content. In a filtered menu, add the action after the filter. |
 | Uses `<table>` or `ElTable` with its own sticky header, sort, and cell styles. | Use `N8nDataTableServer` or `N8nDatatable`. |
 | Using `ElDialog` or `ElDrawer`. | Use `N8nDialog` for dialogs. |
 | Using `<input>` with its own focus, border, and clear-button styles. | Use `N8nInput` with prefix and clear slots. |

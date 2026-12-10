@@ -12,7 +12,11 @@ import InstanceAiThreadList from '../InstanceAiThreadList.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
 import { useInstanceAiStore } from '../../instanceAi.store';
 import { useAssistantAgentThreadsStore } from '../../assistantAgent/assistantAgentThreads.store';
-import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '../../constants';
+import {
+	INSTANCE_AI_THREAD_VIEW,
+	INSTANCE_AI_THREADS_VIEW,
+	INSTANCE_AI_VIEW,
+} from '../../constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -284,6 +288,41 @@ describe('InstanceAiThreadList', () => {
 		expect(rows[0].querySelector('a')).toBeNull();
 		expect(rows[0]).toHaveAttribute('role', 'menuitem');
 		expect(queryByTestId('instance-ai-view-all-threads')).not.toBeInTheDocument();
+	});
+
+	it('opens all threads from the "View all" menu item with the keyboard', async () => {
+		const user = userEvent.setup();
+		const { getByPlaceholderText, getByTestId, emitted } = await renderList();
+		const searchInput = getByPlaceholderText('Search conversations');
+
+		expect(getByTestId('instance-ai-view-all-threads')).toHaveAttribute('role', 'menuitem');
+
+		searchInput.focus();
+		await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+		await vi.waitFor(() => {
+			expect(searchInput).toHaveAttribute(
+				'aria-activedescendant',
+				getByTestId('instance-ai-view-all-threads').id,
+			);
+		});
+		await user.keyboard('{Enter}');
+
+		expect(routerPush).toHaveBeenCalledWith({ name: INSTANCE_AI_THREADS_VIEW });
+		expect(emitted().close).toHaveLength(1);
+	});
+
+	it('shows a "Retry" menu item after a page fails and loads the page again on select', async () => {
+		const store = mockedStore(useInstanceAiStore);
+		store.threadHistory = { ...store.threadHistory, hasMore: true, error: true };
+		const { findByTestId, getByRole } = await renderList({ props: { navigate: false } });
+		store.loadThreadHistoryPage.mockClear();
+
+		const retry = await findByTestId('instance-ai-thread-list-retry');
+		expect(retry).toHaveAttribute('role', 'menuitem');
+		await userEvent.click(retry);
+
+		expect(store.loadThreadHistoryPage).toHaveBeenCalledTimes(1);
+		expect(getByRole('menu')).toBeInTheDocument();
 	});
 
 	it('emits select instead of navigating when a row is clicked with navigate false', async () => {

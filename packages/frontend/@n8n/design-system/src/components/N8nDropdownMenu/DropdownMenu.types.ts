@@ -226,7 +226,10 @@ export interface DropdownMenuSlots<T = string, D = never> {
 	loading?: () => void;
 	/** Custom empty state when no items */
 	empty?: () => void;
-	/** Content rendered after the item list (e.g. info notices) */
+	/**
+	 * Static content rendered after the item list, such as info notices.
+	 * Keyboard navigation does not reach this slot. Put actions in `items` as the last item.
+	 */
 	footer?: () => void;
 	/** Icon or content before the search input (default: search icon) */
 	'search-prefix'?: () => void;

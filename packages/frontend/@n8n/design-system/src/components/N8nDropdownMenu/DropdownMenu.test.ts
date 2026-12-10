@@ -830,7 +830,7 @@ describe('N8nDropdownMenu', () => {
 					searchable: true,
 				},
 				slots: {
-					footer: '<button data-test-id="dropdown-footer">Load more</button>',
+					footer: '<p data-test-id="dropdown-footer">Some results are hidden</p>',
 				},
 			});
 
@@ -895,6 +895,40 @@ describe('N8nDropdownMenu', () => {
 			});
 			await waitFor(() => {
 				expect(document.querySelector('[role="menu"]')).not.toBeInTheDocument();
+			});
+		});
+
+		it('should reach an action in the last item with ArrowDown and select it with Enter', async () => {
+			const items: DropdownMenuItemProps[] = [
+				...createItems(2),
+				{ id: 'create', label: 'Create', divided: true },
+			];
+
+			const wrapper = render(DropdownMenu, {
+				props: { items, modelValue: true, searchable: true },
+			});
+
+			const searchInput = await waitFor(() => {
+				const input = document.querySelector<HTMLInputElement>('input[type="text"]');
+				if (!input) throw new Error('Search input not found');
+				return input;
+			});
+
+			searchInput.focus();
+			await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+
+			const action = await wrapper.findByRole('menuitem', { name: 'Create' });
+			await waitFor(() => {
+				expect(searchInput).toHaveAttribute('aria-activedescendant', action.id);
+			});
+
+			await userEvent.keyboard('{ArrowDown}');
+			expect(searchInput).toHaveAttribute('aria-activedescendant', action.id);
+
+			await userEvent.keyboard('{Enter}');
+
+			await waitFor(() => {
+				expect(wrapper.emitted('select')).toEqual([['create']]);
 			});
 		});
 
