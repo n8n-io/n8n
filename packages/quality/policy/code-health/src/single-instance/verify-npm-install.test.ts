@@ -26,9 +26,6 @@ function attributedCopy(requiredBy: string | null, range: string | null) {
 }
 
 describe('expectedNpmDuplicateReason', () => {
-<<<<<<< HEAD
-	it('allows the exact known form-data origins', () => {
-=======
 	it('allows the exact Zod origins in the release install', () => {
 		expect(
 			expectedNpmDuplicateReason({
@@ -45,7 +42,6 @@ describe('expectedNpmDuplicateReason', () => {
 	});
 
 	it('rejects form-data duplicates even from the previously allowed origins', () => {
->>>>>>> 0b5feee2 (ci: Apply the workspace form-data pin in the release checker (#46679))
 		expect(
 			expectedNpmDuplicateReason({
 				name: 'form-data',
