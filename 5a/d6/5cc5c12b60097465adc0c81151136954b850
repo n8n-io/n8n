@@ -1,0 +1,34 @@
+packages/quality/testing/playwright/services/browser-id.ts
+  s_700a419120e6cd::t_0ab03644b6bf43 5-7,12-24,27-33,49-50,52-62,71
+  s_700a419120e6cd::t_a9619740c95b43 25-26
+packages/quality/testing/playwright/services/api-helper.ts
+  s_700a419120e6cd::t_aae8f2b03d8e98 22,111-112,114-115
+  s_700a419120e6cd::t_a9619740c95b43 77-78
+packages/quality/testing/playwright/utils/benchmark/instance-ai-driver.ts
+  s_700a419120e6cd::t_aae8f2b03d8e98 239,257,268
+packages/quality/testing/playwright/fixtures/session.ts
+  s_700a419120e6cd::t_aae8f2b03d8e98 5,49-52,55,58
+packages/quality/testing/playwright/services/browser-id.test.ts
+  s_700a419120e6cd::t_a9619740c95b43 4
+  s_700a419120e6cd::t_8877be5136ee2e 5,7,9-19,22-31,47-58,65-69,72-73,75,79,83-84,86,88,92,94,104,106
+packages/quality/testing/playwright/tests/smoke/smoke-client.ts
+  s_700a419120e6cd::t_aae8f2b03d8e98 10,207-209,233,242
+packages/quality/testing/playwright/services/agent-api-helper.ts
+  s_700a419120e6cd::t_aae8f2b03d8e98 243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ad65cc5c12b60097465adc0c81151136954b850",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
