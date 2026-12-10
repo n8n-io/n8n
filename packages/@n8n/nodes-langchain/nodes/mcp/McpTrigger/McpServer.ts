@@ -213,19 +213,16 @@ export class McpServer {
 			);
 			const message = jsonParse(rawBody);
 			messageId = MessageParser.getRequestId(message);
-			if (isToolCall && checkAdmission) {
-				const admission = await checkAdmission();
-				if (!admission.allowed) {
-					resp.status(202).send('Accepted');
-					return {
-						wasToolCall: false,
-						messageId,
-						relaySessionId: sessionId,
-						refusalMessage: admission.message,
-					};
-				}
-			}
+			const admission = isToolCall && checkAdmission ? await checkAdmission() : undefined;
 			resp.status(202).send('Accepted');
+			if (admission && !admission.allowed) {
+				return {
+					wasToolCall: false,
+					messageId,
+					relaySessionId: sessionId,
+					refusalMessage: admission.message,
+				};
+			}
 			return {
 				wasToolCall: isToolCall,
 				toolCallInfo,
