@@ -1,5 +1,5 @@
 import type { CredentialTypes } from '@/credential-types';
-import { UserError } from '@n8n/errors';
+import { BadRequestError, UserError } from '@n8n/errors';
 import type { InstanceSettings } from 'n8n-core';
 import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
@@ -21,6 +21,7 @@ import {
 	canonicalizeManifest,
 	DerivedPackageReader,
 	derivePackage,
+	freezeDerivedPackage,
 	type DerivedPackageHeader,
 	type RequirementExtractors,
 } from '../derived-package';
@@ -104,7 +105,7 @@ function dataTableNode(id: string): INode {
 	};
 }
 
-function executeWorkflowNode(workflowId: string): INode {
+function executeWorkflowNode(workflowId: string, cachedResultName?: string): INode {
 	return {
 		id: `exec-${workflowId}`,
 		name: 'Execute Workflow',
@@ -112,7 +113,12 @@ function executeWorkflowNode(workflowId: string): INode {
 		typeVersion: 1,
 		position: [0, 0],
 		parameters: {
-			workflowId: { __rl: true, mode: 'list', value: workflowId },
+			workflowId: {
+				__rl: true,
+				mode: 'list',
+				value: workflowId,
+				...(cachedResultName !== undefined ? { cachedResultName } : {}),
+			},
 		},
 	};
 }
@@ -386,7 +392,7 @@ describe('derivePackage', () => {
 		]);
 	});
 
-	it('omits the name of a referenced workflow that has no file', () => {
+	it('omits the name of a referenced workflow that has no file, even when a node keeps one', () => {
 		const manifest = derivePackage(
 			emptyInventory({
 				workflows: [
@@ -394,7 +400,7 @@ describe('derivePackage', () => {
 						id: 'Y',
 						name: 'Y',
 						path: 'projects/p1/workflows/y/workflow.json',
-						content: workflowContent({ nodes: [executeWorkflowNode('sub-1')] }),
+						content: workflowContent({ nodes: [executeWorkflowNode('sub-1', 'Helper')] }),
 					}),
 				],
 			}),
@@ -542,5 +548,234 @@ describe('DerivedPackageReader', () => {
 		expect(result?.manifest.projects).toEqual([
 			{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
 		]);
+	});
+
+	describe('cache', () => {
+		const files = () =>
+			filesOf({
+				'manifest.json': { packageFormatVersion: '1' },
+				'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+			});
+
+		const countManifestReads = (source: GitCommitPackageReader) => {
+			const readFile = vi.spyOn(source, 'readFile');
+			return () => readFile.mock.calls.filter(([entry]) => entry === 'manifest.json').length;
+		};
+
+		it('reads a source once for one cache key and returns a frozen package', async () => {
+			const first = new GitCommitPackageReader(files());
+			const listEntries = vi.spyOn(first, 'listEntries');
+
+			const a = await reader.read(first, { cacheKey: 'sha-1:package' });
+			const b = await reader.read(new GitCommitPackageReader(new Map()), {
+				cacheKey: 'sha-1:package',
+			});
+
+			expect(b).toBe(a);
+			expect(listEntries).toHaveBeenCalled();
+			listEntries.mockClear();
+			await reader.read(first, { cacheKey: 'sha-1:package' });
+			expect(listEntries).not.toHaveBeenCalled();
+			expect(Object.isFrozen(a?.manifest.projects)).toBe(true);
+		});
+
+		it('caches a source without a package', async () => {
+			await reader.read(new GitCommitPackageReader(new Map()), { cacheKey: 'sha-2:package' });
+
+			expect(
+				await reader.read(new GitCommitPackageReader(files()), { cacheKey: 'sha-2:package' }),
+			).toBeNull();
+		});
+
+		it('reads the source again without a cache key', async () => {
+			const a = await reader.read(new GitCommitPackageReader(files()));
+			const b = await reader.read(new GitCommitPackageReader(files()));
+
+			expect(b).not.toBe(a);
+			expect(Object.isFrozen(a?.manifest)).toBe(false);
+		});
+
+		it('derives a commit once, and its reader gives the derived manifest', async () => {
+			const branchFiles = files();
+			branchFiles.set(
+				'manifest.json',
+				Buffer.from(JSON.stringify({ packageFormatVersion: '1', projects: [] })),
+			);
+
+			const a = await reader.readCommit({ commitSha: 'sha-3', files: branchFiles });
+			const b = await reader.readCommit({ commitSha: 'sha-3', files: new Map() });
+
+			expect(b.manifest).toBe(a.manifest);
+			expect(b.inventory).toBe(a.inventory);
+			expect(await a.reader.readManifest()).toBe(a.manifest);
+			expect(a.manifest.projects).toEqual([
+				{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
+			]);
+		});
+
+		it('skips the file read of a commit that it derived before', async () => {
+			const readFiles = vi.fn(async () => files());
+
+			const a = await reader.readAtCommit('sha-5', readFiles);
+			const b = await reader.readAtCommit('sha-5', readFiles);
+
+			expect(b).toBe(a);
+			expect(readFiles).toHaveBeenCalledTimes(1);
+		});
+
+		it('reads the files of a commit once for concurrent calls', async () => {
+			const readFiles = vi.fn(async () => files());
+
+			const [a, b] = await Promise.all([
+				reader.readAtCommit('sha-6', readFiles),
+				reader.readAtCommit('sha-6', readFiles),
+			]);
+
+			expect(b).toBe(a);
+			expect(readFiles).toHaveBeenCalledTimes(1);
+		});
+
+		it('throws for a commit without a package', async () => {
+			const read = reader.readCommit({ commitSha: 'sha-4', files: new Map() });
+			await expect(read).rejects.toThrow(BadRequestError);
+			await expect(read).rejects.toThrow(
+				'The remote branch has no exported package to import. Promote to it first.',
+			);
+		});
+
+		it('shares one read between concurrent calls for one cache key', async () => {
+			const source = new GitCommitPackageReader(files());
+			const manifestReads = countManifestReads(source);
+
+			const [a, b] = await Promise.all([
+				reader.read(source, { cacheKey: 'concurrent:package' }),
+				reader.read(source, { cacheKey: 'concurrent:package' }),
+			]);
+
+			expect(b).toBe(a);
+			expect(manifestReads()).toBe(1);
+		});
+
+		it('reads the source again after a concurrent read fails', async () => {
+			const broken = new GitCommitPackageReader(filesOf({ 'manifest.json': 'not json {' }));
+
+			await expect(
+				Promise.all([
+					reader.read(broken, { cacheKey: 'failed:package' }),
+					reader.read(broken, { cacheKey: 'failed:package' }),
+				]),
+			).rejects.toThrow('manifest.json is not valid JSON');
+
+			expect(
+				await reader.read(new GitCommitPackageReader(files()), { cacheKey: 'failed:package' }),
+			).not.toBeNull();
+		});
+
+		it('keeps at most 16 packages', async () => {
+			const first = new GitCommitPackageReader(files());
+			await reader.read(first, { cacheKey: 'lru-0' });
+			for (let i = 1; i <= 16; i++) {
+				await reader.read(new GitCommitPackageReader(files()), { cacheKey: `lru-${i}` });
+			}
+			const manifestReads = countManifestReads(first);
+
+			await reader.read(first, { cacheKey: 'lru-0' });
+
+			expect(manifestReads()).toBe(1);
+		});
+
+		it('does not keep a package whose files take more than 128 MB', async () => {
+			const large = files();
+			// The cache weighs the byte length of each file. A real 128 MB buffer is too slow for a unit test.
+			Object.defineProperty(large.get('manifest.json'), 'byteLength', {
+				value: 128 * 1024 * 1024 + 1,
+			});
+			const source = new GitCommitPackageReader(large);
+			const manifestReads = countManifestReads(source);
+
+			await reader.read(source, { cacheKey: 'large:package' });
+			await reader.read(source, { cacheKey: 'large:package' });
+
+			expect(manifestReads()).toBe(2);
+		});
+
+		it('reads a package again after 15 minutes without a read', async () => {
+			const source = new GitCommitPackageReader(files());
+			const manifestReads = countManifestReads(source);
+			await reader.read(source, { cacheKey: 'ttl:package' });
+			// The cache keeps the current time for 1 ms.
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			const start = performance.now();
+			const now = vi.spyOn(performance, 'now').mockReturnValue(start + 15 * 60 * 1000 + 1);
+
+			try {
+				await reader.read(source, { cacheKey: 'ttl:package' });
+			} finally {
+				now.mockRestore();
+			}
+
+			expect(manifestReads()).toBe(2);
+		});
+	});
+
+	it('throws a UserError that names the file for a workflow nested too deeply', async () => {
+		// JSON.stringify overflows at this depth too, so build the file text directly.
+		const depth = 20_000;
+		const parameters = `${'{"nested":'.repeat(depth)}"={{ $vars.deep }}"${'}'.repeat(depth)}`;
+		const node = `{"id":"deep","name":"Deep","type":"n8n-nodes-base.set","typeVersion":1,"position":[0,0],"parameters":${parameters}}`;
+		const workflow = `{"id":"w1","name":"Deep","nodes":[${node}],"connections":{},"parentFolderId":null,"isArchived":false}`;
+
+		const read = reader.read(
+			new GitCommitPackageReader(
+				filesOf({
+					'manifest.json': { packageFormatVersion: '1' },
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/alpha-p1/workflows/deep-w1/workflow.json': workflow,
+				}),
+			),
+		);
+
+		await expect(read).rejects.toThrow(UserError);
+		await expect(read).rejects.toThrow(
+			'projects/alpha-p1/workflows/deep-w1/workflow.json is nested too deeply',
+		);
+	});
+});
+
+describe('freezeDerivedPackage', () => {
+	it('throws a UserError that names the file for a workflow too deep to freeze', () => {
+		let value: Record<string, unknown> = {};
+		for (let depth = 0; depth < 200_000; depth++) value = { nested: value };
+		const workflow = inventoryWorkflow({
+			id: 'w1',
+			name: 'Deep',
+			path: 'projects/p/workflows/deep-w1/workflow.json',
+		});
+		workflow.content.settings = value;
+
+		expect(() =>
+			freezeDerivedPackage({
+				inventory: emptyInventory({ workflows: [workflow] }),
+				manifest: { packageFormatVersion: '1', sourceN8nVersion: '1', sourceId: 'i' },
+			}),
+		).toThrow('projects/p/workflows/deep-w1/workflow.json is nested too deeply');
+	});
+
+	it('throws a UserError that names the file for a credential too deep to freeze', () => {
+		let value: Record<string, unknown> = {};
+		for (let depth = 0; depth < 200_000; depth++) value = { nested: value };
+		const path = 'projects/p/credentials/deep-c1/credential.json';
+		const credential = { path, projectId: 'p', credential: { id: 'c1', data: value } };
+
+		const freeze = () =>
+			freezeDerivedPackage({
+				inventory: emptyInventory({
+					credentials: [credential as unknown as PackageDirectoryInventory['credentials'][number]],
+				}),
+				manifest: { packageFormatVersion: '1', sourceN8nVersion: '1', sourceId: 'i' },
+			});
+
+		expect(freeze).toThrow(UserError);
+		expect(freeze).toThrow(`Package file at ${path} is nested too deeply to read.`);
 	});
 });

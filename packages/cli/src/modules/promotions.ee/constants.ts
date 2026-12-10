@@ -1,5 +1,7 @@
 import { PROMOTION_BRANCH_PREFIX } from '@n8n/api-types';
 
+import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
+
 export { PROMOTION_BRANCH_PREFIX };
 
 /** Comment embedded in generated SSH keys (visible when added as a deploy key). */
@@ -14,6 +16,9 @@ export const GIT_DEFAULT_COMMIT_EMAIL = 'n8n@example.com';
  * at the root untouched, and scopes cleanup to a single directory.
  */
 export const PACKAGE_SUBFOLDER = 'n8n';
+
+/** The repository path of the package manifest. */
+export const PACKAGE_MANIFEST_PATH = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 
 // Timeouts that bound how long a stalled Git operation can hang. Transport-level
 // limits (SSH, HTTP) fire first based on real network inactivity; the process
@@ -42,3 +47,7 @@ export const GIT_COMMAND_STALL_TIMEOUT_MS = 60_000;
 export const STALE_GIT_LOCK_AGE_MS = 10 * 60_000;
 
 export const GIT_READ_CONCURRENCY = 4;
+
+/** The error of an Apply read when the branch holds no package. */
+export const NO_APPLY_PACKAGE_MESSAGE =
+	'The remote branch has no exported package to import. Promote to it first.';
