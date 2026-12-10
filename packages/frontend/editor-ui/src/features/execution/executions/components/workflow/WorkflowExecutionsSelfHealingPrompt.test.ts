@@ -127,6 +127,11 @@ describe('WorkflowExecutionsSelfHealingPrompt', () => {
 			() => {},
 			{ covered: true, configurationId: 7, openFixCount: 0 },
 		],
+		[
+			'the workflow has an open fix',
+			() => {},
+			{ covered: false, configurationId: 7, openFixCount: 1 },
+		],
 		['self-healing is off', () => setSelfHealingAvailability({ setting: false }), undefined],
 		[
 			'the user cannot configure self-healing in the project',

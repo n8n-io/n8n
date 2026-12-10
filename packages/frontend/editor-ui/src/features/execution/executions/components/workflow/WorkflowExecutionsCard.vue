@@ -14,7 +14,10 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { toDayMonth, toTime } from '@/app/utils/formatters/dateFormatter';
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
 import EngineBadge from '@/app/components/EngineBadge.vue';
-import { getExecutionEngine } from '@/features/execution/executions/executions.utils';
+import {
+	getExecutionEngine,
+	getSelfHealingBadgeLabel,
+} from '@/features/execution/executions/executions.utils';
 import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import {
 	N8nActionDropdown,
@@ -42,7 +45,7 @@ const locale = useI18n();
 
 const executionHelpers = useExecutionHelpers();
 const settingsStore = useSettingsStore();
-const { hasExecutionFix } = useSelfHealingStatus();
+const { getExecutionStatus } = useSelfHealingStatus();
 
 const isAdvancedExecutionFilterEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
@@ -69,6 +72,7 @@ const executionUIDetails = computed<IExecutionUIData>(() =>
 );
 const isActive = computed(() => props.execution.id === route.params.executionId);
 const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.execution));
+const fixOutcome = computed(() => getExecutionStatus(props.execution.id)?.outcome);
 
 onMounted(() => {
 	emit('mounted', props.execution.id);
@@ -158,11 +162,11 @@ function onRetryMenuItemSelect(action: string): void {
 					</N8nText>
 				</div>
 				<N8nBadge
-					v-if="hasExecutionFix(execution.id)"
+					v-if="fixOutcome"
 					:class="$style.fixReady"
-					data-test-id="execution-fix-ready-badge"
+					data-test-id="execution-self-healing-badge"
 				>
-					{{ locale.baseText('executionsList.selfHealing.fixReady') }}
+					{{ getSelfHealingBadgeLabel(fixOutcome) }}
 				</N8nBadge>
 				<div v-if="execution.mode === 'retry'">
 					<N8nText :color="isActive ? 'text-dark' : 'text-base'" size="small">

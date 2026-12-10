@@ -24,7 +24,11 @@ import {
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import EngineBadge from '@/app/components/EngineBadge.vue';
-import { getExecutionEngine } from '@/features/execution/executions/executions.utils';
+import {
+	getExecutionEngine,
+	getSelfHealingBadgeLabel,
+} from '@/features/execution/executions/executions.utils';
+import type { SelfHealingResultOutcome } from '@n8n/api-types';
 type Command = 'viewFix' | 'fixWithAssistant' | 'retrySaved' | 'retryOriginal' | 'delete';
 
 const emit = defineEmits<{
@@ -49,8 +53,8 @@ const props = withDefaults(
 		isCloudDeployment?: boolean;
 		/** True when the user can open the Assistant. The menu offers it only for failed executions. */
 		canFixWithAssistant?: boolean;
-		/** True when self-healing has a fix ready for this execution. */
-		hasFix?: boolean;
+		/** The outcome of the open self-healing result for this execution, if there is one. */
+		fixOutcome?: SelfHealingResultOutcome;
 	}>(),
 	{
 		selected: false,
@@ -86,10 +90,11 @@ const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.e
 const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
 	const items: Array<DropdownMenuItemProps<Command>> = [];
 	const canFix = props.canFixWithAssistant && errorStatuses.includes(props.execution.status);
-	const hasLeadItem = props.hasFix || canFix;
+	const hasFix = props.fixOutcome !== undefined;
+	const hasLeadItem = hasFix || canFix;
 
-	// A ready fix replaces "Fix with Assistant", so the two never show together.
-	if (props.hasFix) {
+	// A self-healing result replaces "Fix with Assistant", so the two never show together.
+	if (hasFix) {
 		items.push({
 			id: 'viewFix',
 			label: locale.baseText('executionsList.selfHealing.viewFix'),
@@ -311,8 +316,8 @@ async function handleActionItemClick(commandData: Command) {
 					/>
 					<N8nIcon v-else size="medium" :icon="statusRender.icon" :color="statusRender.color" />
 					{{ statusRender.label }}
-					<N8nBadge v-if="hasFix" data-test-id="execution-fix-ready-badge">
-						{{ locale.baseText('executionsList.selfHealing.fixReady') }}
+					<N8nBadge v-if="fixOutcome" data-test-id="execution-self-healing-badge">
+						{{ getSelfHealingBadgeLabel(fixOutcome) }}
 					</N8nBadge>
 				</div>
 			</N8nTooltip>

@@ -65,7 +65,7 @@ const pageRedirectionHelper = usePageRedirectionHelper();
 const assistantReady = useInstanceAiReady();
 const { fixWithAssistant } = useFixExecutionWithAssistant('executions_list');
 const { openInboxFix } = useSelfHealingEntry();
-const { fetchExecutionStatuses, hasExecutionFix, getExecutionStatus } = useSelfHealingStatus();
+const { fetchExecutionStatuses, getExecutionStatus } = useSelfHealingStatus();
 
 const autoRefresh = computed({
 	get: () => executionsStore.autoRefresh,
@@ -480,7 +480,7 @@ const goToUpgrade = () => {
 							:concurrency-cap="settingsStore.concurrency"
 							:is-cloud-deployment="settingsStore.isCloudDeployment"
 							:can-fix-with-assistant="assistantReady"
-							:has-fix="hasExecutionFix(execution.id)"
+							:fix-outcome="getExecutionStatus(execution.id)?.outcome"
 							data-test-id="global-execution-list-item"
 							@stop="stopExecution"
 							@delete="deleteExecution"

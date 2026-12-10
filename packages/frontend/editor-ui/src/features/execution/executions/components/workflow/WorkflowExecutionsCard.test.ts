@@ -72,6 +72,7 @@ const renderComponent = createComponentRenderer(WorkflowExecutionsCard, {
 describe('WorkflowExecutionsCard', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ initialState }));
+		clearSelfHealingStatusCache();
 	});
 
 	test.each([
@@ -381,13 +382,13 @@ describe('WorkflowExecutionsCard', () => {
 		});
 	});
 
-	test('shows the fix ready badge only for an execution with a fix', async () => {
-		clearSelfHealingStatusCache();
+	test('labels the self-healing badge by the result outcome', async () => {
 		setSelfHealingAvailability();
 		getExecutionSelfHealingStatuses.mockResolvedValue({
 			'1': { resultId: 'res-1', projectId: 'proj-1', workflowId: 'wf-1', outcome: 'fix_ready' },
+			'2': { resultId: 'res-2', projectId: 'proj-1', workflowId: 'wf-1', outcome: 'needs_you' },
 		});
-		await useSelfHealingStatus().fetchExecutionStatuses(['1', '2']);
+		await useSelfHealingStatus().fetchExecutionStatuses(['1', '2', '3']);
 		const renderCard = (id: string) =>
 			renderComponent({
 				props: {
@@ -396,10 +397,15 @@ describe('WorkflowExecutionsCard', () => {
 				},
 			});
 
-		const withFix = renderCard('1');
-		expect(withFix.getByTestId('execution-fix-ready-badge')).toHaveTextContent('Fix ready');
-		withFix.unmount();
-		expect(renderCard('2').queryByTestId('execution-fix-ready-badge')).not.toBeInTheDocument();
+		const fixReady = renderCard('1');
+		expect(fixReady.getByTestId('execution-self-healing-badge')).toHaveTextContent('Fix ready');
+		fixReady.unmount();
+		const needsYou = renderCard('2');
+		expect(needsYou.getByTestId('execution-self-healing-badge')).toHaveTextContent(
+			'Needs attention',
+		);
+		needsYou.unmount();
+		expect(renderCard('3').queryByTestId('execution-self-healing-badge')).not.toBeInTheDocument();
 	});
 
 	test('displays the local time zone label in the execution start timestamp', () => {

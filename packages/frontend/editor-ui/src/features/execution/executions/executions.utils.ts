@@ -42,6 +42,7 @@ import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionSt
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { i18n } from '@n8n/i18n';
+import type { SelfHealingResultOutcome } from '@n8n/api-types';
 import { h, type FunctionalComponent } from 'vue';
 import NodeExecutionErrorMessage from '@/app/components/NodeExecutionErrorMessage.vue';
 import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
@@ -259,6 +260,15 @@ export function getExecutionEngine(executionId: string): WorkflowEngineType {
 /** Self-healing and the Assistant offer fixes only for executions with these statuses. */
 export function isFailedExecutionStatus(status: ExecutionStatus): boolean {
 	return status === 'error' || status === 'crashed';
+}
+
+/** Labels an open self-healing result with the same words as the Inbox. */
+export function getSelfHealingBadgeLabel(outcome: SelfHealingResultOutcome): string {
+	return i18n.baseText(
+		outcome === 'needs_you'
+			? 'executionsList.selfHealing.needsAttention'
+			: 'executionsList.selfHealing.fixReady',
+	);
 }
 
 export function executionRetryMessage(executionStatus: ExecutionStatus):

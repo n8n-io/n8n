@@ -436,7 +436,7 @@ describe('GlobalExecutionsList', () => {
 				},
 			});
 
-			await waitFor(() => expect(getAllByTestId('execution-fix-ready-badge')).toHaveLength(1));
+			await waitFor(() => expect(getAllByTestId('execution-self-healing-badge')).toHaveLength(1));
 			expect(getExecutionSelfHealingStatuses).toHaveBeenCalledWith(expect.anything(), [
 				'exec-fixed',
 				'exec-crashed',

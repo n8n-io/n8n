@@ -2307,6 +2307,7 @@
 	"executionsList.selfHealing.tooltip.title": "Try self-healing",
 	"executionsList.selfHealing.tooltip.description": "When a workflow fails, the Assistant investigates and suggests a fix for you to review.",
 	"executionsList.selfHealing.fixReady": "Fix ready",
+	"executionsList.selfHealing.needsAttention": "Needs attention",
 	"executionsList.selfHealing.viewFix": "View fix",
 	"executionsList.selfHealing.setupPrompt.text": "Get fixes for failed workflows.",
 	"executionsList.selfHealing.setupPrompt.link": "Set up self-healing",

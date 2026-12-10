@@ -33,7 +33,8 @@ const isVisible = computed(
 		!isDismissed.value &&
 		canConfigure(project.value) &&
 		status.value !== undefined &&
-		!status.value.covered,
+		!status.value.covered &&
+		status.value.openFixCount === 0,
 );
 
 watch(
@@ -101,6 +102,7 @@ function onSetUpClick() {
 
 <style lang="scss" module>
 .prompt {
-	margin: var(--spacing--sm) var(--spacing--md) 0 0;
+	margin-block-start: var(--spacing--sm);
+	margin-inline-end: var(--spacing--md);
 }
 </style>

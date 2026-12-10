@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { WAIT_INDEFINITELY, type ExecutionSummary } from 'n8n-workflow';
+import type { SelfHealingResultOutcome } from '@n8n/api-types';
 import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { setActivePinia } from 'pinia';
@@ -157,7 +158,7 @@ describe('GlobalExecutionsListItem', () => {
 			status: ExecutionSummary['status'],
 			canFixWithAssistant: boolean,
 			execution: Partial<ExecutionSummary> = {},
-			hasFix = false,
+			fixOutcome?: SelfHealingResultOutcome,
 		) =>
 			renderComponent({
 				props: {
@@ -169,7 +170,7 @@ describe('GlobalExecutionsListItem', () => {
 					} as ExecutionSummary,
 					workflowPermissions: { execute: true },
 					canFixWithAssistant,
-					hasFix,
+					fixOutcome,
 				},
 			});
 
@@ -188,7 +189,7 @@ describe('GlobalExecutionsListItem', () => {
 					true,
 				);
 
-				expect(queryByTestId('execution-fix-ready-badge')).not.toBeInTheDocument();
+				expect(queryByTestId('execution-self-healing-badge')).not.toBeInTheDocument();
 				await fireEvent.click(getByTestId('execution-actions-menu'));
 				expect(getAllByRole('menuitem')[0]).toHaveAttribute(
 					'data-test-id',
@@ -244,22 +245,28 @@ describe('GlobalExecutionsListItem', () => {
 			},
 		);
 
-		it('replaces Fix with Assistant with a badge and View fix when a fix is ready', async () => {
-			const { getByTestId, emitted } = renderWithStatus('error', true, {}, true);
+		it.each([
+			['fix_ready', 'Fix ready'],
+			['needs_you', 'Needs attention'],
+		] as const)(
+			'replaces Fix with Assistant with View fix for a %s result',
+			async (outcome, label) => {
+				const { getByTestId, emitted } = renderWithStatus('error', true, {}, outcome);
 
-			expect(getByTestId('execution-fix-ready-badge')).toHaveTextContent('Fix ready');
-			await fireEvent.click(getByTestId('execution-actions-menu'));
-			expect(renderedMenu()).toEqual([
-				'view-fix',
-				'separator',
-				'retry-saved',
-				'retry-original',
-				'delete',
-			]);
+				expect(getByTestId('execution-self-healing-badge')).toHaveTextContent(label);
+				await fireEvent.click(getByTestId('execution-actions-menu'));
+				expect(renderedMenu()).toEqual([
+					'view-fix',
+					'separator',
+					'retry-saved',
+					'retry-original',
+					'delete',
+				]);
 
-			await fireEvent.click(getByTestId('execution-view-fix-dropdown-item'));
-			expect(emitted().viewFix).toEqual([[expect.objectContaining({ id: '123' })]]);
-		});
+				await fireEvent.click(getByTestId('execution-view-fix-dropdown-item'));
+				expect(emitted().viewFix).toEqual([[expect.objectContaining({ id: '123' })]]);
+			},
+		);
 	});
 
 	it('should show formatted start date with the local time zone label', () => {
