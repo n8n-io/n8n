@@ -292,13 +292,18 @@ it.each([
 it.each([
 	['project', source, 'Origin'],
 	['global', { ...source, projectId: null, projectName: null, projectType: null }, 'Global'],
+	[
+		'personal project',
+		{ ...source, projectName: 'Ada Lovelace <ada@example.com>', projectType: 'personal' },
+		'Ada Lovelace',
+	],
 ] as const)(
 	'shows the current %s scope without offering it as a destination',
 	async (_kind, currentSource, label) => {
 		const pinia = createTestingPinia();
 		const view = render({ pinia, props: { source: currentSource } });
 		expect(view.getByTestId('skill-source-move-dialog')).toHaveTextContent(
-			`acme/skills" is currently in ${label}`,
+			`acme/skills" is currently in ${label}.`,
 		);
 		await userEvent.click(view.getByTestId('source-move-scope'));
 		expect(view.queryByRole('option', { name: label })).not.toBeInTheDocument();

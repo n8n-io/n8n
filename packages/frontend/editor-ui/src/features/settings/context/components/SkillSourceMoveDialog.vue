@@ -31,7 +31,7 @@ import { I18nT } from 'vue-i18n';
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { useSkillsStore } from '../skills.store';
-import { parseScope, PROJECT_SCOPE_PREFIX } from '../skills.utils';
+import { parseScope, PROJECT_SCOPE_PREFIX, useSkillScopeDisplay } from '../skills.utils';
 
 const props = defineProps<{
 	open: boolean;
@@ -74,10 +74,15 @@ const destinationLabel = computed(
 	() => scopeItems.value.find(({ value }) => value === scope.value)?.label ?? scope.value,
 );
 /** The label of the scope the source is in now, for the move message. */
-const currentScopeLabel = computed(() =>
-	props.source.projectId
-		? (props.source.projectName ?? '')
-		: i18n.baseText('settings.context.skills.scope.instance'),
+const { scopeDisplay } = useSkillScopeDisplay();
+const currentScopeLabel = computed(
+	() =>
+		scopeDisplay({
+			scope: props.source.projectId ? 'project' : 'instance',
+			projectId: props.source.projectId,
+			projectName: props.source.projectName,
+			projectType: props.source.projectType,
+		}).label,
 );
 const credentialItems = computed(() => [
 	{ value: NONE, label: i18n.baseText('settings.context.skills.moveSource.credential.none') },

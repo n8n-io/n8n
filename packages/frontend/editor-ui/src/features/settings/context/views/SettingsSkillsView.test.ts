@@ -1761,7 +1761,6 @@ describe('SettingsSkillsView', () => {
 		/** The move picker is the project picker of the workflow move modal. */
 		async function pickPersonalProject(view: Awaited<ReturnType<typeof openMove>>) {
 			const picker = view.getByTestId('project-sharing-select');
-			await userEvent.click(picker);
 			const items = await getDropdownItems(picker);
 			const item = [...items].find((el) => el.querySelector('p')?.textContent?.trim() === 'Me');
 			expect(item).toBeDefined();

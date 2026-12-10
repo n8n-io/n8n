@@ -49,7 +49,6 @@ function setup(overrides: Record<string, unknown> = {}) {
 
 async function select(view: ReturnType<typeof setup>, label: string) {
 	const picker = view.getByTestId('project-sharing-select');
-	await userEvent.click(picker);
 	const items = await getDropdownItems(picker);
 	const item = [...items].find((el) => el.querySelector('p')?.textContent?.trim() === label);
 	expect(item).toBeDefined();
