@@ -16,12 +16,12 @@ vi.mock('@n8n/i18n', () => ({
 vi.mock('@n8n/design-system', () => ({
 	N8nIconButton: { template: '<button />' },
 	N8nTooltip: { template: '<span :title="content"><slot /></span>', props: ['content'] },
-	N8nActionToggle: {
-		name: 'N8nActionToggle',
+	N8nActionDropdown: {
+		name: 'N8nActionDropdown',
 		template:
-			'<div data-testid="stub-action-toggle" :data-actions="JSON.stringify(actions)" @click="$emit(\'action\', actions[0]?.value)" />',
-		props: ['actions', 'placement'],
-		emits: ['action'],
+			'<div data-testid="stub-action-dropdown" :data-items="JSON.stringify(items)" @click="$emit(\'select\', items[0]?.id)" />',
+		props: ['items', 'placement'],
+		emits: ['select'],
 	},
 	N8nText: {
 		name: 'N8nText',
@@ -113,7 +113,7 @@ describe('AgentVersionListItem', () => {
 			},
 		});
 
-		await wrapper.findComponent({ name: 'N8nActionToggle' }).trigger('click');
+		await wrapper.findComponent({ name: 'N8nActionDropdown' }).trigger('click');
 
 		const emitted = wrapper.emitted('action');
 		expect(emitted).toBeTruthy();
@@ -128,7 +128,7 @@ describe('AgentVersionListItem', () => {
 			},
 		});
 
-		expect(wrapper.find('[data-testid="stub-action-toggle"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="stub-action-dropdown"]').exists()).toBe(false);
 	});
 	it('shows the saved name and description while marking the current draft', () => {
 		const wrapper = mount(AgentVersionListItem, {

@@ -200,6 +200,21 @@ describe('InstanceAiModelService', () => {
 			const headers = await headersSentByAnthropicClient();
 			expect(headers.get('x-n8n-feature')).toBeNull();
 		});
+
+		it('gives the client the headers of an endpoint config', async () => {
+			settingsService.resolveModelConfig.mockResolvedValue({
+				kind: 'endpoint',
+				id: 'anthropic/claude-x',
+				url: '',
+				headers: { 'x-team': 'platform' },
+			});
+
+			await service.resolveAgentModelConfig(fakeUser);
+
+			expect(createAnthropic).toHaveBeenCalledWith(
+				expect.objectContaining({ headers: { 'x-team': 'platform' } }),
+			);
+		});
 	});
 
 	describe('isProxyEnabled', () => {
@@ -441,6 +456,13 @@ describe('InstanceAiModelService', () => {
 					location: 'global',
 					clientEmail: 'svc@acme.iam.gserviceaccount.com',
 					privateKey: 'private-key',
+				},
+			],
+			[
+				{
+					kind: 'aws-bedrock' as const,
+					id: 'aws-bedrock/us.anthropic.claude-opus-4-8' as const,
+					region: 'us-east-1',
 				},
 			],
 			[{ provider: 'anthropic.messages', modelId: 'claude-opus-5-5' }],

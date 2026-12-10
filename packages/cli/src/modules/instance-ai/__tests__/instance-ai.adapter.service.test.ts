@@ -112,7 +112,6 @@ import type { InstanceContextService } from '../instance-context.service';
 import { ENGINE_V2_CALL_TIMEOUT_MS } from '../instance-ai-execution-wait';
 
 import {
-	extractExecutionOutcome,
 	extractExecutionResult,
 	extractExecutionDebugInfo,
 	extractNodeOutput,
@@ -374,14 +373,13 @@ describe('extractExecutionResult', () => {
 	it('maps "canceled" status to "error", with a message when the run recorded no error', async () => {
 		const execution = asExecution(makeExecution({ status: 'canceled' }));
 
-		const { result, telemetryError } = await extractExecutionOutcome(execution);
+		const result = await extractExecutionResult(execution);
 
 		expect(result).toMatchObject({
 			status: 'error',
 			error: 'Execution was cancelled',
 			cancelled: true,
 		});
-		expect(telemetryError).toBe('Execution was cancelled');
 	});
 
 	it('keeps the error that a canceled run recorded', async () => {
@@ -2057,8 +2055,9 @@ import type {
 	OrchestrationContext,
 } from '@n8n/instance-ai';
 
+import { trace } from '@opentelemetry/api';
+import { OtelTestProvider } from '@/modules/otel/__tests__/support/otel-test-provider';
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
-import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
 import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
@@ -3218,6 +3217,7 @@ function createWorkflowAdapterForTests(overrides?: {
 	};
 	const mockWorkflowHistoryService = {
 		getVersion: vi.fn(),
+		updateVersionForUser: vi.fn(),
 	};
 	const mockEnterpriseWorkflowService = {
 		preventTampering: vi.fn(async (data: unknown) => data),
@@ -4723,6 +4723,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 	});
 
@@ -4752,6 +4753,7 @@ describe('createWorkflowAdapter', () => {
 
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -4776,6 +4778,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5296,7 +5299,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-new',
-			{ skipArchived: true },
+			{ skipArchived: true, source: 'n8n-ai' },
 		);
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5362,6 +5365,7 @@ describe('createWorkflowAdapter', () => {
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 				skipArchived: true,
+				source: 'n8n-ai',
 			});
 		});
 
@@ -5392,7 +5396,19 @@ describe('createWorkflowAdapter', () => {
 		});
 	});
 
-	it('unarchives a workflow', async () => {
+	it('archives a workflow as the Assistant', async () => {
+		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
+
+		await adapter.archive('wf-1');
+
+		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'user-1' }),
+			'wf-1',
+			{ skipArchived: true, source: 'n8n-ai' },
+		);
+	});
+
+	it('unarchives a workflow as the Assistant', async () => {
 		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
 
 		await adapter.unarchive('wf-1');
@@ -5400,6 +5416,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.unarchive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-1',
+			{ source: 'n8n-ai' },
 		);
 	});
 
@@ -5740,6 +5757,22 @@ describe('license-gated features', () => {
 			const { adapter } = createWorkflowAdapterForTests({ namedVersionsLicensed: false });
 
 			expect(adapter.updateVersion).toBeUndefined();
+		});
+
+		it('names the version as the Assistant', async () => {
+			const { adapter, mockWorkflowHistoryService, mockUser } = createWorkflowAdapterForTests({
+				namedVersionsLicensed: true,
+			});
+
+			await adapter.updateVersion?.('wf-1', 'v1', { name: 'Release' });
+
+			expect(mockWorkflowHistoryService.updateVersionForUser).toHaveBeenCalledWith(
+				mockUser,
+				'wf-1',
+				'v1',
+				{ name: 'Release' },
+				'n8n-ai',
+			);
 		});
 	});
 
@@ -6161,8 +6194,6 @@ function createRunAdapterForTests(
 		queueMode?: boolean;
 		allowSendingParameterValues?: boolean;
 		nodeTypes?: NodeTypesProxy;
-		/** Off for an instance that must not send content. Defaults to a Cloud instance below Enterprise. */
-		canSendTelemetryContent?: boolean;
 	},
 ) {
 	const mockWorkflowFinderService = {
@@ -6241,10 +6272,7 @@ function createRunAdapterForTests(
 		{
 			isReadOnly: vi.fn().mockReturnValue(false),
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[21],
-		{
-			canSendContentInTelemetry: () => options?.canSendTelemetryContent ?? true,
-			telemetryContent: InstanceAiSettingsService.prototype.telemetryContent,
-		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
+		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
 		mockWorkflowHistoryService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[23],
@@ -6291,9 +6319,42 @@ function createRunAdapterForTests(
 	};
 }
 
+/** Runs `fn` inside an active tool call span and returns that span once it ends. */
+async function runInToolCallSpan(fn: () => Promise<unknown>) {
+	const otel = OtelTestProvider.create({ withContextManager: true });
+	try {
+		await trace.getTracer('test').startActiveSpan('execute_tool run_workflow', async (span) => {
+			try {
+				await fn();
+			} finally {
+				span.end();
+			}
+		});
+		const [span] = otel.getFinishedSpans();
+		return span;
+	} finally {
+		await otel.shutdown();
+	}
+}
+
 describe('createExecutionAdapter run()', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('links the started execution to the active tool call span', async () => {
+		const { adapter } = createRunAdapterForTests(
+			{ id: 'wf-1', name: 'My workflow', nodes: [] },
+			{ execution: makeExecution({ status: 'success' }) },
+		);
+
+		const span = await runInToolCallSpan(async () => await adapter.run('wf-1'));
+
+		expect(span.attributes).toMatchObject({
+			'n8n.execution.id': 'exec-1',
+			'n8n.workflow.id': 'wf-1',
+		});
+		expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
 	});
 
 	it('names the trigger whose output the caller injected', async () => {
@@ -6766,37 +6827,12 @@ describe('createExecutionAdapter run()', () => {
 		});
 	});
 
-	it('tracks error status when a builder execution fails', async () => {
-		const { adapter, mockTelemetry } = createRunAdapterForTests(
-			{
-				id: 'wf-1',
-				nodes: [],
-			},
-			{
-				execution: makeExecution({ status: 'error', error: { message: 'boom' } }),
-				threadId: 'thread-1',
-			},
-		);
-
-		await adapter.run('wf-1');
-
-		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-			expect.objectContaining({
-				workflow_id: 'wf-1',
-				status: 'error',
-				error: 'boom',
-			}),
-		);
-	});
-
-	it('tracks a failed builder execution without the error text when the instance must not send content', async () => {
+	it('tracks error status without the error text when a builder execution fails', async () => {
 		const { adapter, mockTelemetry } = createRunAdapterForTests(
 			{ id: 'wf-1', nodes: [] },
 			{
 				execution: makeExecution({ status: 'error', error: { message: 'boom' } }),
 				threadId: 'thread-1',
-				canSendTelemetryContent: false,
 			},
 		);
 
@@ -6817,60 +6853,6 @@ describe('createExecutionAdapter run()', () => {
 				},
 			],
 		]);
-	});
-
-	it('scrubs secrets and PII from the tracked execution error', async () => {
-		const { adapter, mockTelemetry } = createRunAdapterForTests(
-			{ id: 'wf-1', nodes: [], connections: {}, settings: {} },
-			{
-				execution: makeExecution({
-					status: 'error',
-					error: {
-						message:
-							'Auth failed for jane.doe@example.com using sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-					},
-				}),
-				threadId: 'thread-1',
-			},
-		);
-
-		await adapter.run('wf-1');
-
-		const tracked = mockTelemetry.track.mock.calls.find(
-			([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-		);
-		expect(tracked?.[1].error).not.toContain('jane.doe@example.com');
-		expect(tracked?.[1].error).not.toContain('sk-ant-api03');
-		expect(tracked?.[1].error).toContain('[REDACTED:email]');
-		expect(tracked?.[1].error).toContain('[REDACTED:secret]');
-	});
-
-	it('keeps upstream error details out of telemetry even when the privacy setting allows them', async () => {
-		const { adapter, mockTelemetry } = createRunAdapterForTests(
-			{ id: 'wf-1', nodes: [], connections: {}, settings: {} },
-			{
-				execution: makeExecution({
-					status: 'error',
-					error: {
-						message: 'Request failed with status code 403',
-						description: 'Account 12 Ridge Road is suspended',
-					},
-				}),
-				threadId: 'thread-1',
-				allowSendingParameterValues: true,
-			},
-		);
-
-		const result = await adapter.run('wf-1');
-
-		// The agent still sees the upstream detail the operator opted into...
-		expect(result.error).toContain('Account 12 Ridge Road is suspended');
-		// ...but analytics only gets the sanitized message.
-		const tracked = mockTelemetry.track.mock.calls.find(
-			([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-		);
-		expect(tracked?.[1].error).toContain('Request failed with status code 403');
-		expect(tracked?.[1].error).not.toContain('Ridge Road');
 	});
 
 	it('tracks timeout cancellation as an error status', async () => {
@@ -6901,7 +6883,6 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
-				error: expect.stringContaining('timed out'),
 			}),
 		);
 	});
@@ -6941,7 +6922,6 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
-				error: 'Execution was cancelled',
 			}),
 		);
 	});
@@ -6967,7 +6947,6 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
-				error: 'Failed to run workflow due to missing execution data',
 			}),
 		);
 	});
@@ -7325,7 +7304,6 @@ describe('createExecutionAdapter run()', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				status: 'error',
-				error: 'Node "Schedule Trigger" uses the credential "Bot", which you cannot use',
 			}),
 		);
 	});
@@ -7352,10 +7330,9 @@ describe('createExecutionAdapter run()', () => {
 			ignoreGlobalUseScope: true,
 		});
 		expect(mockWorkflowRunner.run).not.toHaveBeenCalled();
-		// The description names the project, so telemetry gets the message only.
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-			expect.objectContaining({ status: 'error', error: message }),
+			expect.objectContaining({ status: 'error' }),
 		);
 	});
 
@@ -7961,12 +7938,17 @@ describe('createExecutionAdapter runStep()', () => {
 
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-			expect.objectContaining({
+			{
+				user_id: 'user-1',
+				thread_id: 'thread-1',
 				workflow_id: 'wf-1',
+				executed_by: 'ai',
+				pinned_node_count: 0,
 				exec_type: 'step',
 				run_kind: 'step',
 				input_mode: 'mocked',
-			}),
+				status: 'success',
+			},
 		);
 	});
 
@@ -8672,6 +8654,18 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(auditCalls).toHaveLength(1);
 		});
 
+		it('links the engine v2 execution to the active tool call span', async () => {
+			const { adapter } = createV2Harness();
+
+			const span = await runInToolCallSpan(async () => await adapter.run('wf-1'));
+
+			expect(span.attributes).toMatchObject({
+				'n8n.execution.id': V2_ID,
+				'n8n.workflow.id': 'wf-1',
+			});
+			expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
+		});
+
 		it('waits for the end of the run without polling, and reads the result from the data plane', async () => {
 			const { adapter, reader, engineV2Runs, mockActiveExecutions, mockExecutionPersistence } =
 				createV2Harness({
@@ -8894,7 +8888,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			);
 			expect(mockTelemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-				expect.objectContaining({ workflow_id: 'wf-1', status: 'error', error: failure.message }),
+				expect.objectContaining({ workflow_id: 'wf-1', status: 'error' }),
 			);
 			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
 		});
@@ -8997,7 +8991,17 @@ describe('createExecutionAdapter on engine v2', () => {
 			).rejects.toBe(failure);
 			expect(mockTelemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-				expect.objectContaining({ run_kind: 'step', status: 'error', error: failure.message }),
+				{
+					user_id: 'user-1',
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					executed_by: 'ai',
+					pinned_node_count: 0,
+					exec_type: 'step',
+					run_kind: 'step',
+					input_mode: 'mocked',
+					status: 'error',
+				},
 			);
 		});
 
@@ -9124,10 +9128,20 @@ describe('createExecutionAdapter on engine v2', () => {
 						finished: true,
 						createdAt: new Date('2026-01-01T00:00:00Z'),
 						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: new Date('2026-01-01T00:01:00Z'),
+					},
+					{
+						id: 'exec-running',
+						workflowId: 'wf-1',
+						status: 'running',
+						mode: 'manual',
+						createdAt: new Date('2026-01-01T00:00:00Z'),
+						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: null as never,
 					},
 				],
 				nextCursor: null,
-				count: 1,
+				count: 2,
 				estimated: false,
 			});
 
@@ -9137,7 +9151,14 @@ describe('createExecutionAdapter on engine v2', () => {
 				expect.objectContaining({ workflowId: 'wf-1', range: { limit: 5 } }),
 			);
 			expect(executions).toEqual([
-				expect.objectContaining({ id: V2_ID, workflowName: 'My workflow', status: 'success' }),
+				expect.objectContaining({
+					id: V2_ID,
+					workflowName: 'My workflow',
+					status: 'success',
+					startedAt: '2026-01-01T00:00:00.000Z',
+					finishedAt: '2026-01-01T00:01:00.000Z',
+				}),
+				expect.objectContaining({ id: 'exec-running', finishedAt: undefined }),
 			]);
 			expect(mockExecutionRepository.findManyByRangeQuery).not.toHaveBeenCalled();
 		});
@@ -9478,7 +9499,6 @@ describe('resolveExperimentGates', () => {
 		const getFeatureFlags = stubContainer(allEnabled);
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: true,
 			conversationHistoryEnabled: true,
 			draftWorkflowPreviewEnabled: true,
@@ -9577,7 +9597,6 @@ describe('resolveExperimentGates', () => {
 		});
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -9652,7 +9671,6 @@ describe('resolveExperimentGates', () => {
 		stubContainer({});
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -9672,7 +9690,6 @@ describe('resolveExperimentGates', () => {
 		getFeatureFlags.mockRejectedValueOnce(new Error('PostHog unreachable'));
 
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toEqual({
-			credentialDescriptionsEnabled: true,
 			configEvalsEnabled: false,
 			conversationHistoryEnabled: false,
 			draftWorkflowPreviewEnabled: false,
@@ -11392,6 +11409,27 @@ describe('createContext: appService', () => {
 		expect(result).toMatchObject({ versionId: 'v2', types: '// Generated by n8n' });
 	});
 
+	it('describes a binding as the acting user with the update scope', async () => {
+		const { bindings } = mockAppsModule(true);
+		const { context, mockUser } = createDataTableAdapterForTests({ projectId: 'project-1' });
+		const workflow = { key: 'submit', kind: 'workflow' as const, workflowId: 'w1' };
+		bindings.describeBinding.mockResolvedValue({
+			...workflow,
+			name: 'Submit form',
+			published: true,
+			input: {},
+			output: {},
+		});
+
+		const result = await context.appService?.describeBinding(workflow);
+
+		expect(mockedUserHasScopes).toHaveBeenCalledWith(mockUser, ['app:update'], false, {
+			projectId: 'project-1',
+		});
+		expect(bindings.describeBinding).toHaveBeenCalledWith(mockUser, 'project-1', workflow);
+		expect(result).toEqual({ name: 'Submit form' });
+	});
+
 	it.each([
 		{ name: 'duplicate keys', baseVersionId: null, keys: ['submit', 'submit'] },
 		{ name: 'an invalid base version', baseVersionId: 'v1', keys: ['submit'] },
@@ -11415,10 +11453,15 @@ describe('createContext: appService', () => {
 			projectId: 'project-1',
 			branchReadOnly: true,
 		});
+		const workflow = { key: 'submit', kind: 'workflow' as const, workflowId: 'w1' };
 
+		await expect(context.appService?.describeBinding(workflow)).rejects.toThrow(
+			'Cannot modify apps on a protected instance.',
+		);
 		await expect(context.appService?.setBindings(APP_ID, null, [])).rejects.toThrow(
 			'Cannot modify apps on a protected instance.',
 		);
+		expect(bindings.describeBinding).not.toHaveBeenCalled();
 		expect(bindings.setBindings).not.toHaveBeenCalled();
 	});
 

@@ -184,11 +184,11 @@ filters:
     forks: true
     paths:
       - .github/scripts/**
-      - .github/actions/ci-filter/**
+      - .github/actions/**
       - .github/ci-filters/**
-      - .github/workflows/ci-pull-requests.yml
-      - .github/workflows/ci-pr-policy-reusable.yml
-      - .github/workflows/sbom-validation-callable.yml
+      - .github/workflows/**
+      - packages/packaging/**
+      - docker/docker-bake.hcl
       - .devcontainer/codespaces/*.mjs
       - OWNERS
       - .gitignore
@@ -198,6 +198,7 @@ filters:
       - scripts/codespace-env.mjs
       - scripts/codespace-preview/**
       - scripts/format.mjs
+      - scripts/i18n/**
       - scripts/licenses/**
       - scripts/mutation-health/**
       - scripts/telemetry/**

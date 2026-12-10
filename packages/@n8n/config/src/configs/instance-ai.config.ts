@@ -1,12 +1,14 @@
 import { Time } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
+import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
-import { concurrencyLimitSchema } from '../schemas';
+import { concurrencyLimitSchema, nonnegativeIntSchema } from '../schemas';
 
 const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
 const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
+const modelApiFormatSchema = z.enum(['auto', 'responses', 'chat']);
 
 @Config
 export class InstanceAiConfig {
@@ -56,6 +58,20 @@ export class InstanceAiConfig {
 	modelApiKey: string = '';
 
 	/**
+	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex, Amazon Bedrock, or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object and an entry that isn't a valid HTTP header.
+	 */
+	@Env('N8N_INSTANCE_AI_MODEL_HEADERS')
+	modelHeaders: string = '';
+
+	/**
+	 * API format that the n8n Assistant uses for an OpenAI-format model on a custom base URL, such as a model gateway.
+	 * One of `auto`, which uses the format from Settings > Assistant and by default tries the Responses API before Chat Completions, `responses`, which uses the Responses API with no fallback, or `chat`, which uses Chat Completions.
+	 * Models that n8n always sends to Chat Completions, such as a model name with no provider prefix, stay there with every value.
+	 */
+	@Env('N8N_INSTANCE_AI_MODEL_API_FORMAT', modelApiFormatSchema)
+	modelApiFormat: z.infer<typeof modelApiFormatSchema> = 'auto';
+
+	/**
 	 * Google Cloud project ID for `google-vertex/*` and `google-vertex-anthropic/*` models.
 	 * When unset, n8n uses `GOOGLE_VERTEX_PROJECT`, then `project_id` from `N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON`.
 	 */
@@ -76,6 +92,51 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON')
 	vertexServiceAccountJson: string = '';
+
+	/**
+	 * AWS region of Amazon Bedrock for an `aws-bedrock/*` model, for example `us-east-1`.
+	 * When you set it and the other `N8N_INSTANCE_AI_BEDROCK_*` variables are complete, n8n connects to Bedrock with them instead of the model connection in Settings > Assistant.
+	 * When they're incomplete, n8n logs a warning and uses a model connection that was saved before. Without a saved connection, the model doesn't start.
+	 */
+	@Env('N8N_INSTANCE_AI_BEDROCK_REGION')
+	bedrockRegion: string = '';
+
+	/**
+	 * AWS access key ID for an `aws-bedrock/*` model. Set it together with `N8N_INSTANCE_AI_BEDROCK_SECRET_ACCESS_KEY`.
+	 * When both are unset, n8n uses the AWS identity of the host, which needs `N8N_AWS_SYSTEM_CREDENTIALS_ACCESS_ENABLED` set to `true`.
+	 */
+	@Env('N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID')
+	bedrockAccessKeyId: string = '';
+
+	/** AWS secret access key that goes with `N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID`. */
+	@Env('N8N_INSTANCE_AI_BEDROCK_SECRET_ACCESS_KEY')
+	bedrockSecretAccessKey: string = '';
+
+	/** AWS session token for temporary access keys in `N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID`. */
+	@Env('N8N_INSTANCE_AI_BEDROCK_SESSION_TOKEN')
+	bedrockSessionToken: string = '';
+
+	/**
+	 * ARN of an IAM role that n8n assumes to call Amazon Bedrock, for example `arn:aws:iam::123456789012:role/n8n-bedrock`.
+	 * n8n assumes it with the access keys, or with the AWS identity of the host when the keys are unset. A role also needs `N8N_INSTANCE_AI_BEDROCK_EXTERNAL_ID`.
+	 */
+	@Env('N8N_INSTANCE_AI_BEDROCK_ROLE_ARN')
+	bedrockRoleArn: string = '';
+
+	/** External ID that n8n sends when it assumes the role in `N8N_INSTANCE_AI_BEDROCK_ROLE_ARN`. */
+	@Env('N8N_INSTANCE_AI_BEDROCK_EXTERNAL_ID')
+	bedrockExternalId: string = '';
+
+	/** Session name that n8n uses when it assumes the role in `N8N_INSTANCE_AI_BEDROCK_ROLE_ARN`. */
+	@Env('N8N_INSTANCE_AI_BEDROCK_ROLE_SESSION_NAME')
+	bedrockRoleSessionName: string = 'n8n-session';
+
+	/**
+	 * Bedrock runtime endpoint that n8n uses instead of the default one, for example a VPC endpoint (PrivateLink).
+	 * n8n replaces `{region}` with the region. The URL must use `http` or `https` and can't contain a user name or password.
+	 */
+	@Env('N8N_INSTANCE_AI_BEDROCK_ENDPOINT')
+	bedrockEndpoint: string = '';
 
 	/** Comma-separated name=url pairs for MCP servers (e.g. "github=https://mcp.github.com/sse"). */
 	@Env('N8N_INSTANCE_AI_MCP_SERVERS')
@@ -237,6 +298,22 @@ export class InstanceAiConfig {
 	sandboxSharedVolumeEnabled: boolean = false;
 
 	/**
+	 * Whether n8n automatically downloads, verifies, and publishes the versioned shared volume to your `n8n-sandbox` service.
+	 * n8n checks every 15 minutes and publishes the volume when your service doesn't have it yet.
+	 * Takes effect only when `N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED` is `true` and your sandbox API key has permission to publish shared volumes.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PROVISIONING')
+	sandboxSharedVolumeAutoProvisioning: boolean = false;
+
+	/**
+	 * Location of the shared volume archive that n8n publishes, as an `https:` or `file:` URL, for example `file:///data/n8n-assistant-3.6.0.tar.gz`.
+	 * n8n reads the signature from the same location with `.sigstore.json` added to the path, and publishes the archive only when the signature matches this n8n version, so update it when you upgrade n8n.
+	 * When unset, n8n downloads the archive for its own CPU architecture from the GitHub release of its version.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PROVISIONING_LOCATION')
+	sandboxSharedVolumeAutoProvisioningLocation: string = '';
+
+	/**
 	 * Set to true only on a throwaway instance that runs n8n Assistant evaluations. It turns on
 	 * the evaluation API routes and lets an evaluation reset Remove Duplicates history between
 	 * scenarios. Feature flags then come only from their defaults and environment overrides.
@@ -285,6 +362,20 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_SEARXNG_URL')
 	searxngUrl: string = '';
 
+	/**
+	 * Whether the n8n Assistant can fetch pages from n8n's built-in list of about 140 documentation sites without asking the user first.
+	 * Set to false to make these sites follow the Fetch URLs permission in Settings > Assistant, like any other site.
+	 */
+	@Env('N8N_INSTANCE_AI_DEFAULT_TRUSTED_DOMAINS_ENABLED')
+	defaultTrustedDomainsEnabled: boolean = true;
+
+	/**
+	 * Comma-separated list of extra domains that the n8n Assistant can fetch pages from without asking the user first, for example `docs.example.com,wiki.example.com`.
+	 * Each domain includes its subdomains. To use only your own list, also set `N8N_INSTANCE_AI_DEFAULT_TRUSTED_DOMAINS_ENABLED` to false.
+	 */
+	@Env('N8N_INSTANCE_AI_TRUSTED_DOMAINS')
+	trustedDomains: CommaSeparatedStringArray<string> = [];
+
 	/** Conversation thread TTL in days. Threads older than this are auto-expired. 0 = no expiration. */
 	@Env('N8N_INSTANCE_AI_THREAD_TTL_DAYS')
 	threadTtlDays: number = 30;
@@ -320,6 +411,13 @@ export class InstanceAiConfig {
 	/** Enable extended thinking / reasoning for the orchestrator agent. */
 	@Env('N8N_INSTANCE_AI_THINKING_ENABLED')
 	thinkingEnabled: boolean = true;
+
+	/**
+	 * Maximum number of output tokens, thinking tokens included, for each request the n8n Assistant sends to its main model. Set to 0 to let n8n choose the limit automatically.
+	 * When the value is above the model's limit, n8n lowers it for a Claude model that it recognizes by name, and other endpoints can reject the request.
+	 */
+	@Env('N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS', nonnegativeIntSchema)
+	maxOutputTokens: number = 0;
 
 	/**
 	 * Pin every Instance AI run on this instance to one published prompt profile
@@ -396,10 +494,7 @@ export class InstanceAiConfig {
 	 * the same user. Set a few minutes on a test instance to see the reminder again without
 	 * waiting days.
 	 */
-	@Env(
-		'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES',
-		z.number({ coerce: true }).int().min(1),
-	)
+	@Env('N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES', z.coerce.number().int().min(1))
 	unpublishedWorkflowsReminderIntervalMinutes: number = 3 * 24 * 60;
 	// EOF Experiment cleanup
 }

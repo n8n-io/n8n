@@ -7,6 +7,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { setActivePinia } from 'pinia';
 import { createComponentRenderer } from '@/__tests__/render';
 import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import SettingsInstanceAiView from '../views/SettingsInstanceAiView.vue';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
@@ -1899,6 +1900,81 @@ describe('SettingsInstanceAiView', () => {
 
 			expect(setPermission).toHaveBeenCalledWith('createFolder', 'always_allow');
 			expect(save).toHaveBeenCalled();
+		});
+	});
+
+	describe('usage insights', () => {
+		const insightsSettings = {
+			summary: true,
+			dashboard: true,
+			dateRanges: [],
+			earliestDataDate: null,
+		};
+		const useInsights = () => {
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: insightsSettings,
+			};
+			settingsStore.settings.activeModules = ['insights'];
+		};
+
+		it('links to the Assistant tab of Insights', () => {
+			useInsights();
+
+			const { getByTestId } = renderComponent({
+				global: {
+					stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' } },
+				},
+			});
+
+			expect(getByTestId('n8n-agent-usage-insights-section')).toHaveTextContent(
+				'settings.n8nAgent.usageInsights.title',
+			);
+			expect(getByTestId('n8n-agent-usage-insights-link')).toHaveAttribute(
+				'data-to',
+				VIEWS.INSIGHTS_ASSISTANT,
+			);
+		});
+
+		it('hides the section when the Assistant is off', () => {
+			setModuleSettings(settingsStore, { ...defaultModuleSettings, enabled: false });
+			settingsStore.settings.activeModules = ['insights'];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when Insights is off', () => {
+			useInsights();
+			settingsStore.settings.activeModules = [];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when the license has no Insights dashboard', () => {
+			useInsights();
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: { ...insightsSettings, dashboard: false },
+			};
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section from a viewer who cannot see the usage', () => {
+			useInsights();
+			vi.mocked(hasPermission).mockImplementation(
+				(_permissionNames, options) => options?.rbac?.scope !== 'instanceAi:viewUsage',
+			);
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
 		});
 	});
 });

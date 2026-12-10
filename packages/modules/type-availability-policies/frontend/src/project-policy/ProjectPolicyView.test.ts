@@ -6,6 +6,7 @@ import type {
 import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -56,6 +57,12 @@ const mocks = vi.hoisted(() => ({
 	fetchCredentialTypeSummaries: vi.fn(),
 	showError: vi.fn(),
 	showMessage: vi.fn(),
+}));
+
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
 }));
 
 const route = reactive({
@@ -362,9 +369,7 @@ describe('ProjectPolicyView', () => {
 			const item = await openDeleteItem(view);
 
 			expect(item).toHaveAttribute('data-disabled');
-			const reason = item.querySelector('svg');
-			expect(reason).not.toBeNull();
-			await userEvent.hover(reason!);
+			await userEvent.hover(item);
 			expect(
 				await view.findByText(
 					'This project follows the instance policy. It has no policy to delete.',
@@ -1286,6 +1291,30 @@ describe('ProjectPolicyView', () => {
 			await userEvent.click(await findByTestId(`instance-policy-open-${SLACK}`));
 
 			expect(mocks.replace).toHaveBeenCalledWith({ query: { tab: 'node', details: SLACK } });
+		});
+
+		it('reports the opening with the project scope and the access that the project sets', async () => {
+			// The instance allows Slack, so a report of the instance access fails this test.
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) =>
+					access(3, kind === 'node' ? [type(SLACK, 'deny', 'project')] : CREDENTIAL_TYPES),
+			);
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(3, [DENY_SLACK]));
+			openDialog({ tab: 'node', details: SLACK });
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_TYPE_ACCESS_DIALOG,
+					{
+						kind: 'node-types',
+						type_name: SLACK,
+						source: 'link',
+						current_access: 'deny',
+						scope: 'project',
+						project_id: 'security',
+					},
+				),
+			);
 		});
 
 		it('shows the project access and usage of the node type', async () => {

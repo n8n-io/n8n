@@ -213,6 +213,7 @@ describe('WorkflowExecutionsCard', () => {
 
 	afterEach(() => {
 		vitest.useRealTimers();
+		vitest.unstubAllEnvs();
 	});
 
 	test('uses `createdAt` to calculate running time if `startedAt` is undefined', () => {
@@ -364,5 +365,29 @@ describe('WorkflowExecutionsCard', () => {
 
 			expect(queryByTestId('execution-engine-badge')).not.toBeInTheDocument();
 		});
+	});
+
+	test('displays the local time zone label in the execution start timestamp', () => {
+		vitest.stubEnv('TZ', 'Europe/Berlin');
+		vitest.useFakeTimers({
+			now: new Date('2026-10-27T12:00:00.000Z'),
+			toFake: ['Date'],
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				execution: {
+					id: '1',
+					mode: 'manual',
+					status: 'error',
+					createdAt: new Date('2026-10-27T10:20:28.000Z'),
+					startedAt: new Date('2026-10-27T10:20:28.000Z'),
+					stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
+				} as ExecutionSummary,
+				workflowPermissions: { execute: true },
+			},
+		});
+
+		expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
 	});
 });

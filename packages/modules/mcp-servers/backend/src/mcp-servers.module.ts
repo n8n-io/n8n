@@ -19,6 +19,7 @@ export class McpServersModule implements ModuleInterface {
 		const { NodeToolPort } = await import('./ports/node-tool.port.js');
 		const { TextDraftPort } = await import('./ports/text-draft.port.js');
 		const { OAuthClientNamePort } = await import('./ports/oauth-client-name.port.js');
+		const { OAuthClientUsagePort } = await import('./ports/oauth-client-usage.port.js');
 		const { RefreshTokenPort } = await import('./ports/refresh-token.port.js');
 		const { SkillPort } = await import('./ports/skill.port.js');
 		const adapters = Container.get(McpServerAdapters).resolve();
@@ -27,6 +28,7 @@ export class McpServersModule implements ModuleInterface {
 		Container.set(NodeToolPort, adapters.nodes);
 		Container.set(TextDraftPort, adapters.textDrafts);
 		Container.set(OAuthClientNamePort, adapters.clients);
+		Container.set(OAuthClientUsagePort, adapters.clientUsage);
 		Container.set(RefreshTokenPort, adapters.refreshTokens);
 		Container.set(SkillPort, adapters.skills);
 		await import('./controllers/mcp-servers.controller.js');

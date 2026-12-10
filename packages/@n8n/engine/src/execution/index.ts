@@ -8,8 +8,10 @@ export type {
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { isLiveExecutionStatus, stepKeyId } from './execution.types';
+export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
 export type {
+	ActionDeclaration,
+	ActionsDeclaration,
 	CallerContext,
 	SubExecutionOutcome,
 	SubExecutionResult,
@@ -22,6 +24,7 @@ export type {
 	StepError,
 	StepKey,
 	StepKeyId,
+	StepKind,
 	ResumeBinding,
 	ResumeCause,
 	StepSlots,
@@ -62,7 +65,10 @@ export type {
 	StaleQueuedStep,
 	StaleRunningStep,
 	StaleSettledStep,
+	GraphStepRecord,
+	SpawnedStepRecord,
 	StepRecord,
+	StepRecordBase,
 	StepStore,
 	StepSummary,
 } from './step-store';

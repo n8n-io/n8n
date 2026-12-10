@@ -1582,6 +1582,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				rulesAfter: [RULE],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 		});
 
@@ -1634,6 +1635,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				rulesAfter: [RULE],
 				shadowWarningCount: 0,
 				notLoadedWarningCount: 0,
+				blockedByInstanceWarningCount: 0,
 			});
 		});
 
@@ -1672,6 +1674,7 @@ describe('TypeAvailabilityPolicyService', () => {
 				expect.objectContaining({
 					shadowWarningCount: 1,
 					notLoadedWarningCount: 1,
+					blockedByInstanceWarningCount: 0,
 				}),
 			);
 		});
@@ -2013,6 +2016,15 @@ describe('TypeAvailabilityPolicyService', () => {
 				);
 
 				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'node-type-policy-saved',
+					expect.objectContaining({
+						projectId: PROJECT_ID,
+						shadowWarningCount: 0,
+						notLoadedWarningCount: 0,
+						blockedByInstanceWarningCount: 1,
+					}),
+				);
 			});
 
 			it('never warns at instance scope', async () => {
@@ -2152,6 +2164,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					rulesAfter: [],
 					shadowWarningCount: 0,
 					notLoadedWarningCount: 0,
+					blockedByInstanceWarningCount: 0,
 					origin: 'add-project-policy',
 				})),
 			);
