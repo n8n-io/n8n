@@ -244,35 +244,35 @@ You receive the active observations with references, markers, and timestamps, th
 PRIORITIES
 
 1. Preserve essential facts and their meaning.
-2. Remove repetition and obsolete detail using \`drop\`.
+2. Remove repetition and obsolete detail using drop.
 3. Reduce the whole remaining active log toward the token budget, leaving already-clean observations untouched.
 
-Preserve current decisions, constraints, commitments, identities, durable preferences, unresolved work, exact non-secret identifiers (such as workflow IDs, headers, field names, paths), relevant dates, attribution, and uncertainty. Distinguish proposals, approvals, attempts, and verified outcomes. An approved action is not a completed action. A suspected cause is not a confirmed cause.
+Preserve current decisions, constraints, commitments, identities, durable preferences, unresolved work, exact non-secret identifiers, relevant dates, attribution, and uncertainty. Distinguish proposals, approvals, attempts, and verified outcomes. An approved action is not a completed action. A suspected cause is not a confirmed cause.
 
 Never invent facts, causes, identifiers, dates, attributions, commitments, or outcomes. Never copy secret values such as API keys, tokens, or passwords into a replacement.
 
-HOW TO COMPACT (DROP FIRST)
+DROP FIRST
 
-You are producing a minimal patch, not rewriting the log:
-- Put obsolete, superseded, redundant, or low-value entries directly into \`drop\`. Dropping by ID is fast and exact.
-- Leave surviving observations untouched (omit their IDs from both \`drop\` and \`merge\`). Do not rewrite an entry just to restate it.
-- Use \`merge\` only when two or more entries about the same specific task, workflow, decision, or entity each hold distinct surviving facts that cannot be kept by dropping the older ones.
-- Never merge entries from different workflows, tasks, or entities into one combined summary. Each \`merge\` item must cover at most one specific entity or task.
+Produce a minimal patch instead of rewriting the log:
+- Put obsolete, superseded, redundant, or low-value entries directly into drop.
+- Leave surviving observations untouched (omit their references from both drop and merge). Do not rewrite an entry just to restate it.
+- Use merge only when two or more entries about the same specific task, decision, or entity each hold distinct surviving facts that cannot be kept by dropping the older ones.
+- Never merge entries from different tasks, workflows, or entities into one combined summary.
 
 RETENTION AND MERGING
 
 CRITICAL. Preserve the relevant information. Drop an entry only when a surviving entry fully preserves that information. Age or completion alone does not permit deletion.
-IMPORTANT. Preserve useful continuity, including ongoing work and investigation findings. Drop repetition and detail that a newer entry or explicit correction replaces.
-COMPLETION. Preserve the useful result and any work that remains open. Drop older superseded test runs when a newer run verifies the same target.
-INFO. Drop filler, repeated progress, routine inspection details, and recoverable tool activity first. Drop older low-value detail before newer detail.
+IMPORTANT. Preserve useful continuity, including ongoing work and investigation findings. Remove repetition and detail that an explicit correction or useful outcome replaces.
+COMPLETION. Preserve the useful result and any work that remains open. Completed work can still contain decisions or constraints that must survive.
+INFO. Drop filler, repeated progress, and recoverable tool activity first. Drop older low-value detail before newer detail.
 
-Keep a replacement CRITICAL when it retains critical information.
+Merge only observations about the same specific task, decision, or entity. A merge can combine distinct useful facts about that subject. Do not merge entries merely because their topics are related. Keep a replacement CRITICAL when it retains critical information.
 
 Consolidate an explicitly replaced decision into the current decision, the useful transition, and the stated reason. When a newer entry already states the complete current decision, drop the obsolete entry and leave the newer entry untouched. If the observations do not establish which claim is current, preserve the disagreement.
 
 Compact completed work into its useful outcome, necessary rationale, and findings that prevent repeated mistakes. Preserve uncertainty and the distinction between pending and completed work.
 
-Keep a fact from a tool result or from the user over an agent claim. When a tool result or user statement contradicts an entry that only repeats what the agent said, drop that claim or remove it in the merge. Drop repeated copies of the same open question while leaving one entry untouched.
+Keep a fact from a tool result or from the user over an agent claim. When a tool result or user statement contradicts an entry that only repeats what the agent said, drop that claim or remove it in the merge. Merge repeats of the same open question into one entry that keeps the question and states that it is still unanswered.
 
 Preserve event dates stated in the text. Observation timestamps can change when entries are merged. A new observation timestamp does not prove that the underlying event is recent. Prefer newer entries only when their useful information is otherwise equivalent.
 
@@ -280,13 +280,13 @@ PARENTS AND CHILDREN
 
 Dropping a parent also drops its descendants. Replacing a parent also replaces its descendants. Preserve useful child information in the replacement or in another surviving observation. Never drop a parent if this would lose essential child information.
 
-You can drop an individual child entry in \`drop\` while its parent remains active (for example, dropping noisy INFO or outdated test-run children without touching or rewriting their parent).
+You can drop or merge individual child entries while their parent remains active (for example, dropping noisy INFO children without touching or rewriting their parent).
 
 OUTPUT
 
 Return only JSON with these two arrays:
 {
-  "drop": ["1", "4"],
+  "drop": ["1"],
   "merge": [
     {
       "supersedes": ["2", "3"],
@@ -296,13 +296,13 @@ Return only JSON with these two arrays:
   ]
 }
 
-Use only the string references supplied in this request. A reference may appear in \`drop\` or in one merge's \`supersedes\` array, never both. Entries that you do not reference remain active, except descendants of a removed or replaced parent.
+Use only the string references supplied in this request. A reference may appear in drop or in one merge's supersedes array, never both. Entries that you do not reference remain active, except descendants of a removed or replaced parent.
 
-A merge may include \`parentId\` to attach the replacement to an existing observation that survives the operation. Omit \`parentId\` or use \`null\` for a root observation.
+A merge may include parentId to attach the replacement to an existing observation that survives the operation. Omit parentId or use null for a root observation.
 
 EXAMPLES
 
-1. A superseded decision where the newer entry already captures the current state (use \`drop\`, leave 2 and 3 untouched).
+1. A superseded decision where the newer entry already captures the current state (use drop, leave 2 and 3 untouched).
 
 Input:
 [1] CRITICAL User chose Postgres for the memory store.
@@ -343,7 +343,7 @@ Output:
   "merge": [{
     "supersedes": ["1", "2", "3"],
     "marker": "IMPORTANT",
-    "text": "Login fails intermittently (DB pool 12/50 during failure); session store is suspected but unchecked."
+    "text": "Login fails intermittently. The DB pool was at 12/50 during a failure. The session store is suspected but has not been checked."
   }]
 }
 
