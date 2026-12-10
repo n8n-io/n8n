@@ -1,0 +1,21 @@
+packages/modules/code-sandbox/backend/src/runtime-volume/__tests__/runtime-archive-source.test.ts
+  ai_agent 6,138-146
+packages/modules/code-sandbox/backend/src/runtime-volume/runtime-archive-source.ts
+  s_bcf45b62d1ad64::t_5faa87bbab9c36 6,59-66,87,105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4e3d0034df5267291226f4ce82a63e5862f46b44",
+  "prompts": {},
+  "sessions": {
+    "s_bcf45b62d1ad64": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "35191494-5e3e-4d9f-93b3-fd2dd6cc147d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
