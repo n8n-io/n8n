@@ -1470,7 +1470,7 @@ describe('InstanceAiEmptyView', () => {
 		expect(getByTestId('instance-ai-input-suggestions-component')).toHaveTextContent('unset');
 	});
 
-	it('swaps the n8n Chat variant A agent picker for the default suggestions when it has no agents or fails to load', async () => {
+	it('swaps the n8n Chat variant A agent picker for the normal suggestions when it has no agents or fails to load', async () => {
 		agentsN8nChatVariant.value = 'variant-a';
 
 		const { getByTestId, queryByTestId } = renderView();
@@ -2536,7 +2536,7 @@ describe('InstanceAiEmptyView', () => {
 			);
 		});
 
-		it('forces the default layout, even with the proactive starter experiment on', () => {
+		it('forces the default layout, even with the proactive starter experiment on', async () => {
 			agentsN8nChatVariant.value = 'variant-a';
 			proactiveAgentEnabled.value = true;
 
@@ -2545,6 +2545,125 @@ describe('InstanceAiEmptyView', () => {
 			expect(queryByTestId('instance-ai-proactive-starter')).not.toBeInTheDocument();
 			expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
 			expect(getByTestId('instance-ai-empty-state')).toBeInTheDocument();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(queryByTestId('instance-ai-proactive-starter')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-empty-state')).toBeInTheDocument();
+		});
+
+		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+		it('gives the slot to the taxonomy rows once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.inspirationFromTaxonomyVariant.value = 'variant';
+			experimentMocks.inspirationFromTaxonomyTreatmentEnabled.value = true;
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: { what_team_are_you_on: 'Sales' },
+			};
+
+			const { getByTestId, queryByTestId } = renderView();
+
+			expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				expect.anything(),
+			);
+			// The experiment exposure must wait too: the user has not seen the suggestions yet.
+			expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledExactlyOnceWith(true);
+			expect(queryByTestId('n8n-chat-agent-section-stub')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('6');
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v7-taxonomy',
+			);
+			expect(getByTestId('instance-ai-input-suggestions-component-name')).toHaveTextContent(
+				'TaxonomyPromptSuggestions',
+			);
+			expect(getByTestId('instance-ai-input-placeholder-key')).toHaveTextContent(
+				'experiments.instanceAiPersonalizedPromptSuggestions.input.placeholder',
+			);
+			const exposureCalls = telemetryTrack.mock.calls.filter(
+				([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+			);
+			expect(exposureCalls).toEqual([
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+					{ variant: 'variant', '$feature/142_aia_inspiration_from_taxonomy_v3': 'variant' },
+				],
+			]);
+		});
+
+		it('records taxonomy control exposure once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.inspirationFromTaxonomyVariant.value = 'control';
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: { what_team_are_you_on: 'Sales' },
+			};
+
+			const { getByTestId } = renderView();
+
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				expect.anything(),
+			);
+			expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledExactlyOnceWith(true);
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v3-workflow-preview',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				{ variant: 'control', '$feature/142_aia_inspiration_from_taxonomy_v3': 'control' },
+			);
+		});
+		// EOF Experiment cleanup
+
+		it('gives the slot to the personalized suggestions once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.personalizedPromptVariant.value = 'variant-cards';
+			experimentMocks.personalizedPromptFormat.value = 'cards';
+			experimentMocks.personalizedPromptTreatmentEnabled.value = true;
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: {
+					what_team_are_you_on: 'Sales',
+					what_do_you_automate_sales: 'Lead nurturing',
+				},
+			};
+
+			const { getByTestId } = renderView();
+
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				'Instance AI personalized prompt suggestions exposed',
+				expect.anything(),
+			);
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('4');
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v4-personalized',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				'Instance AI personalized prompt suggestions exposed',
+				{
+					variant: 'variant-cards',
+					'$feature/093_instance_ai_personalized_prompt_suggestions': 'variant-cards',
+				},
+			);
 		});
 
 		it('does not render the agent section without a variant, leaving the default suggestions in place', () => {
