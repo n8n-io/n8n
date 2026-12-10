@@ -182,5 +182,6 @@ function onRequireApproval(selected: SelectValue | undefined) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
+	margin-top: var(--spacing--2xs);
 }
 </style>
