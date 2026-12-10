@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import type { z } from 'zod/v4';
 
 export function parse<T>(schema: z.ZodType<T>, value: unknown, subject: string): T {
 	const result = schema.safeParse(value);
