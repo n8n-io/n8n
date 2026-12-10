@@ -31,7 +31,8 @@ const LOCK_SETTINGS_KEY = 'features.executionLimits';
 
 /**
  * Runs each execution limit write. It locks the settings row, reads the instance limits and
- * records the audit rows. After the commit it emits the events and reloads the limits in memory.
+ * records the audit rows. After the commit it emits the events. It reloads the limits in memory
+ * only when the write recorded an audit row.
  */
 @Service()
 export class ExecutionLimitWriter {
@@ -92,6 +93,9 @@ export class ExecutionLimitWriter {
 	}
 
 	private async announce(recorded: RecordedExecutionLimitAuditEntry[]): Promise<void> {
+		// No audit row means that no limit changed, so the limits in memory are still correct.
+		if (recorded.length === 0) return;
+
 		for (const entry of recorded) {
 			this.eventService.emit('execution-limit-audit-recorded', entry);
 		}

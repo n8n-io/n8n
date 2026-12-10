@@ -686,12 +686,15 @@ describe('ExecutionLimitsService', () => {
 				]);
 			});
 
-			it('records nothing for the same policy again, for a policy that the project does not have, and for the same project-specific limits', async () => {
+			it('records nothing and does not reload for the same policy again, for a policy that the project does not have, and for the same project-specific limits', async () => {
 				const [withPolicy, withOwn] = [await createTeamProject(), await createTeamProject()];
 				const a = await insertPolicy({ name: 'A', maxExecutions: 10 });
 				const other = await insertPolicy({ name: 'Other', maxExecutions: 10 });
 				await assignPolicyToProject(a, withPolicy.id);
 				await seedProjectSpecific(withOwn.id, 5);
+				const refreshSpy = vi.spyOn(Container.get(ExecutionLimitsSnapshot), 'refreshAfterWrite');
+				// A later test counts the reloads, so it must start with a new spy.
+				onTestFinished(() => refreshSpy.mockRestore());
 
 				await assignmentService.assignPolicyToProjects(a, [withPolicy.id], ACTOR);
 				await assignmentService.unassignPolicyFromProjects(other, [withPolicy.id], ACTOR);
@@ -702,6 +705,7 @@ describe('ExecutionLimitsService', () => {
 				);
 
 				await expectRowsAndEvents([]);
+				expect(refreshSpy).not.toHaveBeenCalled();
 			});
 
 			it('keeps the assignments of a deleted project when the row cannot be recorded', async () => {
@@ -721,7 +725,7 @@ describe('ExecutionLimitsService', () => {
 			});
 		});
 
-		it('emits one event for each row after the commit, and reloads the limits once for each write', async () => {
+		it('emits one event for each row after the commit, and reloads the limits once for each write that records a row', async () => {
 			const project = await createTeamProject();
 			const refreshSpy = vi.spyOn(Container.get(ExecutionLimitsSnapshot), 'refreshAfterWrite');
 
@@ -2601,6 +2605,40 @@ describe('ExecutionLimitsService', () => {
 			clearReports();
 
 			await assignmentService.removeProjectLimits(project.id, ACTOR);
+
+			expect(saved).toEqual([]);
+			expect(assignmentsUpdated).toEqual([
+				{
+					...ACTOR,
+					action: 'unassigned',
+					target: 'projects',
+					policyId: policy.id,
+					projectCount: 1,
+				},
+			]);
+		});
+
+		it('reports the removal from the rows that it reads under the lock', async () => {
+			const project = await createTeamProject();
+			const policy = await newPolicy();
+			await assignmentService.assignPolicyToProjects(policy.id, [project.id], ACTOR);
+			clearReports();
+			// The read before the lock sees project-specific limits that a later write replaced.
+			const staleRead = vi.spyOn(assignments(), 'findAssignmentsOfProjects').mockResolvedValueOnce([
+				{
+					policyId: UNKNOWN_POLICY_ID,
+					projectId: project.id,
+					name: null,
+					periodUnit: 'week',
+					maxExecutions: 5,
+				},
+			]);
+
+			try {
+				await assignmentService.removeProjectLimits(project.id, ACTOR);
+			} finally {
+				staleRead.mockRestore();
+			}
 
 			expect(saved).toEqual([]);
 			expect(assignmentsUpdated).toEqual([

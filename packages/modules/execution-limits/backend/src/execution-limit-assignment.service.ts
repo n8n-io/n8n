@@ -226,11 +226,11 @@ export class ExecutionLimitAssignmentService {
 		if (rows.length === 0) return;
 
 		await this.writer.commit(actor, async (ctx) => {
-			const { changes } = await this.auditProjects([projectId], ctx, async () => {
+			const { before, changes } = await this.auditProjects([projectId], ctx, async () => {
 				await this.assignmentRepository.removeAllAssignmentsOfProject(projectId, ctx);
 			});
 
-			return { result: undefined, changes, report: removedLimitsReport(rows) };
+			return { result: undefined, changes, report: removedLimitsReport(before) };
 		});
 	}
 

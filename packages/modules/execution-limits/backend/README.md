@@ -74,7 +74,8 @@ Write shared policies through `ExecutionLimitPolicyService`, and assignments and
 project-specific limits through `ExecutionLimitAssignmentService`. Each has its own
 repository. Write the instance limit through `ExecutionLimitsService`. Every write runs
 through `ExecutionLimitWriter`, which locks the settings row, reads the instance limit and adds
-the audit rows. After the commit, it reloads the limits in memory.
+the audit rows. After the commit, it reloads the limits in memory, but only when the write
+recorded an audit row.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or project-specific
