@@ -4,12 +4,12 @@ These tests run several real mains as separate processes on one Postgres databas
 
 ## Run
 
-From `packages/modules/durable-leases/backend`, with Docker running:
+From the repository root, with Docker running. The turbo task builds `@n8n/db` and the other dependencies first:
 
 ```
-pnpm test:chaos                     # shortened timings, scenarios in parallel
-CHAOS_PROFILE=gate pnpm test:chaos  # the engine settings that ship, scenarios one by one
-pnpm test:chaos -t "freeze"         # the scenarios whose name contains "freeze"
+pnpm turbo run test:chaos --filter=@n8n/backend-module-durable-leases                     # shortened timings, scenarios in parallel
+CHAOS_PROFILE=gate pnpm turbo run test:chaos --filter=@n8n/backend-module-durable-leases  # the engine settings that ship, scenarios one by one
+pnpm turbo run test:chaos --filter=@n8n/backend-module-durable-leases -- -t "freeze"      # the scenarios whose name contains "freeze"
 ```
 
 On Colima, also set `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock` and `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`.
