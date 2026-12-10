@@ -42,6 +42,10 @@ const isBlank = (value: unknown): boolean =>
 		? isBlank(value.value)
 		: typeof value === 'object' && Object.keys(value).length === 0);
 
+/** A resource locator shows as its value. The mode and the cached name do not show. */
+const unwrapLocator = (value: unknown): unknown =>
+	isResourceLocatorValue(value) ? value.value : value;
+
 /** Cuts a text at `limit`. The cut does not leave the first half of a surrogate pair. */
 const cut = (text: string, limit: number) => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
 
@@ -105,11 +109,12 @@ function formatValue(
 	// `redactDeep` from `@n8n/utils` does not fit: it also masks a boolean under a secret name,
 	// and it has no rule for password names or rows.
 	// `JSON.stringify` returns `undefined` for a value that is `undefined`.
+	const shown = unwrapLocator(value);
 	const text =
-		typeof value === 'string'
-			? value
+		typeof shown === 'string'
+			? shown
 			: String(
-					JSON.stringify(value, function (this: unknown, key: string, nested: unknown) {
+					JSON.stringify(shown, function (this: unknown, key: string, nested: unknown) {
 						const isSecret =
 							passwordNames.has(key) ||
 							(typeof nested !== 'boolean' && isSensitiveKey(key)) ||
@@ -238,7 +243,8 @@ export function collectNodeVersionChanges(
 			for (const { name, path, displayName, value } of setAside) {
 				if (isBlank(value)) continue;
 				const written = valueAtPath(builtParameters, path);
-				// A written value that the new version does not read is not a mapped value.
+				// A written value that the new version does not read is not a mapped value. The check
+				// reads one path, so a value that the model moves to another parameter is set aside.
 				const isMapped = !isBlank(written) && valueAtPath(readParameters, path) !== undefined;
 				addOutcome(() => ({
 					kind: isMapped ? 'mapped' : 'setAside',
@@ -264,19 +270,15 @@ export function collectNodeVersionChanges(
 
 			for (const { name, displayName, oldDefault, newDefault } of changedDefaults) {
 				const written = Object.hasOwn(builtParameters, name) ? builtParameters[name] : undefined;
-				if (isDeepStrictEqual(written, oldDefault)) continue;
+				const next = written === undefined ? newDefault : written;
+				// A parameter that becomes a resource locator can keep its value, for example `public`.
+				if (isDeepStrictEqual(unwrapLocator(next), unwrapLocator(oldDefault))) continue;
 				addOutcome(() => ({
 					kind: 'changedDefault',
 					parameter: shorten(name),
 					label: shorten(displayName),
 					oldValue: formatValue(oldDefault, [name], storedParameters, passwordNames, scanBudget),
-					newValue: formatValue(
-						written === undefined ? newDefault : written,
-						[name],
-						builtParameters,
-						passwordNames,
-						scanBudget,
-					),
+					newValue: formatValue(next, [name], builtParameters, passwordNames, scanBudget),
 				}));
 			}
 

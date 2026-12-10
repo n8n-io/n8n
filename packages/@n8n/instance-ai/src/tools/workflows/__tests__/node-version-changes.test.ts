@@ -75,6 +75,13 @@ const numeric = (name: string, extra: Partial<INodeProperties> = {}): INodePrope
 	...extra,
 });
 
+const locator = (name: string, value: string): INodeProperties => ({
+	displayName: name.toUpperCase(),
+	name,
+	type: 'resourceLocator',
+	default: { mode: 'list', value },
+});
+
 const collection = (name: string, options: INodeProperties[]): INodeProperties => ({
 	displayName: name.toUpperCase(),
 	name,
@@ -194,27 +201,22 @@ describe('collectNodeVersionChanges', () => {
 		it.each([
 			['omits a set-aside resource locator with no value', '', []],
 			[
-				'reports a set-aside resource locator with a value',
+				'reports the value of a set-aside resource locator',
 				'db1',
 				[
 					{
 						kind: 'setAside',
 						parameter: 'databaseId',
-						label: 'Database',
-						oldValue: '{"__rl":true,"mode":"list","value":"db1"}',
+						label: 'DATABASEID',
+						oldValue: 'db1',
 					},
 				],
 			],
 		])('%s', (_, value, outcomes) => {
-			const locator: INodeProperties = {
-				displayName: 'Database',
-				name: 'databaseId',
-				type: 'resourceLocator',
-				default: { mode: 'list', value: '' },
-			};
-
 			expect(
-				upgrade(versions([locator], []), { databaseId: { __rl: true, mode: 'list', value } }),
+				upgrade(versions([locator('databaseId', '')], []), {
+					databaseId: { __rl: true, mode: 'list', value },
+				}),
 			).toStrictEqual(outcomes);
 		});
 
@@ -319,6 +321,43 @@ describe('collectNodeVersionChanges', () => {
 				);
 
 				expect(outcomesOf(result)).toEqual([changedDefault]);
+			});
+
+			it.each<[string, INodeProperties, INodeProperties, NodeJSON['parameters']]>([
+				[
+					'the new version makes the parameter a resource locator',
+					text('schema', { default: 'public' }),
+					locator('schema', 'public'),
+					{},
+				],
+				[
+					'the built node writes the value as a resource locator',
+					text('schema', { default: 'public' }),
+					locator('schema', 'public'),
+					{ schema: { __rl: true, mode: 'list', value: 'public' } },
+				],
+				[
+					'the new version makes the parameter a text',
+					locator('schema', 'public'),
+					text('schema', { default: 'public' }),
+					{},
+				],
+			])('omits a changed default that keeps its value when %s', (_, v1, v2, built) => {
+				expect(upgrade(versions([v1], [v2]), {}, built)).toEqual([]);
+			});
+
+			it('reports the values of a resource locator whose default changed', () => {
+				expect(
+					upgrade(versions([locator('schema', 'public')], [locator('schema', 'sales')]), {}),
+				).toEqual([
+					{
+						kind: 'changedDefault',
+						parameter: 'schema',
+						label: 'SCHEMA',
+						oldValue: 'public',
+						newValue: 'sales',
+					},
+				]);
 			});
 
 			it('reports the written value when the built node sets a different value for a changed default', () => {
