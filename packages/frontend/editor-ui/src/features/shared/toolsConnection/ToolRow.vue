@@ -109,6 +109,9 @@ const installBlocked = computed(
 );
 
 const isDisabled = computed(() => Boolean(props.item.disabled));
+const addDisabledReason = computed(() =>
+	props.item.kind === 'collection' ? props.item.addDisabledReason : undefined,
+);
 // Skill rows never had an icon, so they stay icon-less in a picker that does not opt in.
 const isIconless = computed(() => props.iconless || props.item.kind === 'skill');
 // A collection row has nothing to open in the picker. Its buttons do all the work.
@@ -366,17 +369,26 @@ function handleConnect() {
 				</span>
 				<template #content>{{ item.disabledReason }}</template>
 			</N8nTooltip>
-			<N8nButton
+			<N8nTooltip
 				v-else-if="(item.kind === 'skill' || item.kind === 'collection') && !item.attached"
-				ref="addRef"
-				variant="outline"
-				size="small"
-				:aria-label="connectAriaLabel"
-				data-test-id="tools-connection-row-attach"
-				@click="handleSkillAdd"
+				as-child
+				:content="addDisabledReason"
+				:disabled="!addDisabledReason"
+				placement="top"
 			>
-				{{ connectLabel ?? i18n.baseText('generic.add') }}
-			</N8nButton>
+				<N8nButton
+					ref="addRef"
+					variant="outline"
+					size="small"
+					:disabled="!!addDisabledReason"
+					focusable-when-disabled
+					:aria-label="connectAriaLabel"
+					data-test-id="tools-connection-row-attach"
+					@click="handleSkillAdd"
+				>
+					{{ connectLabel ?? i18n.baseText('generic.add') }}
+				</N8nButton>
+			</N8nTooltip>
 			<template v-else-if="item.kind === 'skill' || item.kind === 'collection'">
 				<span :class="$style.statusMarker" data-test-id="tools-connection-row-added">
 					<N8nIcon icon="check" :size="14" :class="$style.statusIconConnected" aria-hidden="true" />

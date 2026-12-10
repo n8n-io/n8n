@@ -31,6 +31,7 @@ describe('DurableLeaseService', () => {
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
 		syncLockSeconds: 30,
+		handoverSeconds: 30,
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -171,7 +172,20 @@ describe('DurableLeaseService', () => {
 		);
 	});
 
+	it('states the smallest allowed hand-over in whole seconds, counting the renewal jitter', () => {
+		expect(() =>
+			build({
+				handoverSeconds: 25,
+				renewSeconds: 5,
+				renewJitterRatio: 0.1,
+				heldLeaseCheckTimeoutMs: 4000,
+				marginSeconds: 5,
+			}),
+		).toThrow('N8N_LEASES_HANDOVER_SECONDS must be at least 26 seconds');
+	});
+
 	it.each([
+		['a lease length above the hand-over', { leaseSeconds: 31 }, 'N8N_LEASES_LEASE_SECONDS'],
 		[
 			'a longest claim poll wait above the shortest renewal wait',
 			{ claimPollMs: 3751 },
@@ -192,12 +206,18 @@ describe('DurableLeaseService', () => {
 			{ backoffBaseSeconds: 301, backoffMaxSeconds: 300 },
 			'N8N_LEASES_BACKOFF_BASE_SECONDS',
 		],
+		[
+			'a hand-over one second below three renewal intervals plus the check timeout and the margin',
+			{ handoverSeconds: 23, renewSeconds: 5, renewJitterRatio: 0, marginSeconds: 5 },
+			'N8N_LEASES_HANDOVER_SECONDS',
+		],
 	])('refuses to build with %s and names the setting', (_name, timings, envName) => {
 		expect(() => build(timings)).toThrow(UserError);
 		expect(() => build(timings)).toThrow(envName);
 	});
 
 	it.each([
+		['a lease length equal to the hand-over', { leaseSeconds: 30 }],
 		['a longest claim poll wait equal to the shortest renewal wait', { claimPollMs: 3750 }],
 		[
 			'a claim poll equal to the renewal interval when neither wait varies',
@@ -210,6 +230,14 @@ describe('DurableLeaseService', () => {
 		[
 			'a backoff base equal to the backoff maximum',
 			{ backoffBaseSeconds: 300, backoffMaxSeconds: 300 },
+		],
+		[
+			'a hand-over equal to three renewal intervals plus the check timeout and the margin',
+			{ handoverSeconds: 24, renewSeconds: 5, renewJitterRatio: 0, marginSeconds: 5 },
+		],
+		[
+			'the default hand-over, renewal and margin',
+			{ handoverSeconds: 30, renewSeconds: 5, marginSeconds: 5 },
 		],
 	])('builds with %s', (_name, timings) => {
 		expect(() => build(timings)).not.toThrow();

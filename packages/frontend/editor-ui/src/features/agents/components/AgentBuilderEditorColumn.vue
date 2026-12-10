@@ -117,10 +117,8 @@ provideAgentPersonalisation(
 const isKnowledgeAdvancedExpanded = ref(false);
 const isMemoryViewAll = ref(false);
 const isCollectionsEnabled = useIsCollectionsEnabled();
-// Collections link to a saved agent, and the full memory list replaces the Knowledge cards.
-const showCollectionsPanel = computed(
-	() => isCollectionsEnabled.value && !props.agentUnsaved && !isMemoryViewAll.value,
-);
+// The full memory list replaces the Knowledge cards.
+const showCollectionsPanel = computed(() => isCollectionsEnabled.value && !isMemoryViewAll.value);
 
 watch(
 	() => !!props.localConfig?.vectorStores?.length,
@@ -608,6 +606,8 @@ defineExpose({ onSetupTaskAction });
 						:project-id="projectId"
 						:agent-id="agentId"
 						:agent-name="localConfig?.name"
+						:agent-unsaved="agentUnsaved"
+						:ensure-agent-persisted="ensureAgentPersisted"
 						:disabled="childrenDisabled"
 					/>
 					<AgentMemoryEntriesPanel
