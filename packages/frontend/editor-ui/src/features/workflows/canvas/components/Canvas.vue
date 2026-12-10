@@ -145,6 +145,7 @@ const emit = defineEmits<{
 	'update:logs:output-open': [open?: boolean];
 	'update:has-range-selection': [isActive: boolean];
 	'update:selected-group': [id: string | null];
+	'update:selected-nodes': [nodes: CanvasNodeOrGroup[]];
 	'click:node': [id: string, position: XYPosition];
 	'click:node:add': [id: string, handle: string];
 	'run:node': [id: string];
@@ -772,6 +773,10 @@ const selectedCanvasGroupId = computed(() => {
 	return (groupNode && parseCanvasGroupNodeId(groupNode.id)) ?? null;
 });
 watch(selectedCanvasGroupId, (id) => emit('update:selected-group', id), { immediate: true });
+
+watch(selectedNodesAndGroups, (nodes) => emit('update:selected-nodes', [...nodes]), {
+	immediate: true,
+});
 
 watch(
 	() => chatPanelStore.isOpen,

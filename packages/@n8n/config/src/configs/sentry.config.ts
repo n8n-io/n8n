@@ -1,10 +1,10 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 import { positiveIntSchema } from '../schemas';
 
 /** Schema for sample rates (0.0 to 1.0). */
-export const sampleRateSchema = z.number({ coerce: true }).min(0).max(1);
+export const sampleRateSchema = z.coerce.number().min(0).max(1);
 
 @Config
 export class SentryConfig {
@@ -43,7 +43,7 @@ export class SentryConfig {
 	 *
 	 * @default 1000
 	 */
-	@Env('N8N_SENTRY_TRACES_SLOW_SPAN_THRESHOLD_MS', z.number({ coerce: true }).int().positive())
+	@Env('N8N_SENTRY_TRACES_SLOW_SPAN_THRESHOLD_MS', z.coerce.number().int().positive())
 	tracesSlowSpanThresholdMs: number = 1000;
 
 	/**

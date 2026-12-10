@@ -554,7 +554,8 @@ function handleOpenChange(value: boolean) {
 
 					<div :class="$style.listWrapper">
 						<template v-if="isListEmpty">
-							<div :class="$style.empty" data-test-id="tools-connection-empty">
+							<slot v-if="$slots.empty && !hasActiveSearch" name="empty" />
+							<div v-else :class="$style.empty" data-test-id="tools-connection-empty">
 								<N8nText color="text-light">{{ resolvedEmptyMessage }}</N8nText>
 							</div>
 							<div v-if="isMcpCategory || showSuggestionFooter" :class="$style.suggestionRow">

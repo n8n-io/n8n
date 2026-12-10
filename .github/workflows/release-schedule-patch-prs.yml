@@ -9,6 +9,7 @@ jobs:
   create-patch-prs:
     name: Create patch release PR (${{ matrix.track }})
     strategy:
+      fail-fast: false
       matrix:
         track: [stable, beta, v1, v2]
     uses: ./.github/workflows/release-create-patch-pr.yml

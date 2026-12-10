@@ -770,32 +770,21 @@ describe.each([
 			expect(exit).toHaveBeenCalledWith(0);
 		});
 
-		it('lists the references that are missing on the source as warnings, after the dependencies', async () => {
+		it('lists no warning as a missing dependency, and counts it', async () => {
 			const shadowed = { kind: 'variable', code: 'variable-shadowed', name: 'REGION', consumers };
 			const { stdout, stderr } = await run({
 				...APPLIED_WITHOUT_DEPENDENCIES,
-				warnings: [shadowed, MISSING_ON_SOURCE],
+				warnings: [shadowed],
 			});
 
 			expect(stderr).toEqual([
-				[
-					'These dependencies are still missing on this instance:',
-					'',
-					...APPLIED_LISTS,
-					'',
-					...WARNINGS,
-					'',
-				].join('\n'),
+				['These dependencies are still missing on this instance:', '', ...APPLIED_LISTS, ''].join(
+					'\n',
+				),
 			]);
 			expect(stdout).toEqual([
-				`Applied release at commit ${SHA} to the instance with 2 warning(s).`,
+				`Applied release at commit ${SHA} to the instance with 1 warning(s).`,
 			]);
-		});
-
-		it('gives warnings alone no heading, because they are not missing dependencies', async () => {
-			const { stderr } = await run({ ...APPLIED, warnings: [MISSING_ON_SOURCE] });
-
-			expect(stderr).toEqual([[...WARNINGS, ''].join('\n')]);
 		});
 
 		it.each([

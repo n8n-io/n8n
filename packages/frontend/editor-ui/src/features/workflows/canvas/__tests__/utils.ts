@@ -32,6 +32,7 @@ import { createEventBus } from '@n8n/utils/event-bus';
 export function createCanvasNodeData({
 	id = 'node',
 	name = 'Test Node',
+	label = name,
 	subtitle = 'Test Node Subtitle',
 	type = 'test',
 	typeVersion = 1,
@@ -48,6 +49,7 @@ export function createCanvasNodeData({
 	return {
 		id,
 		name,
+		label,
 		subtitle,
 		type,
 		typeVersion,
@@ -66,13 +68,14 @@ export function createCanvasNodeElement({
 	label = 'Node',
 	position = { x: 100, y: 100 },
 	data,
-}: Partial<Omit<CanvasNode, 'data'> & { data: Partial<CanvasNodeData> }> = {}): CanvasNode {
+}: Partial<
+	Omit<CanvasNode, 'data'> & { label: string; data: Partial<CanvasNodeData> }
+> = {}): CanvasNode {
 	return {
 		id,
 		type,
-		label,
 		position,
-		data: createCanvasNodeData({ id, type, ...data }),
+		data: createCanvasNodeData({ id, type, label, ...data }),
 	};
 }
 
@@ -155,12 +158,11 @@ export function createCanvasGraphNode({
 	data,
 	...rest
 }: Partial<
-	Omit<GraphNode<CanvasNodeData>, 'data'> & { data: Partial<CanvasNodeData> }
+	Omit<GraphNode<CanvasNodeData>, 'data'> & { label: string; data: Partial<CanvasNodeData> }
 > = {}): GraphNode<CanvasNodeData> {
 	return {
 		id,
 		type,
-		label,
 		position,
 		computedPosition: { ...position, z: 0 },
 		dimensions,
@@ -173,7 +175,7 @@ export function createCanvasGraphNode({
 			target: null,
 		},
 		events: {},
-		data: createCanvasNodeData({ id, type, ...data }),
+		data: createCanvasNodeData({ id, type, label, ...data }),
 		...rest,
 	};
 }
@@ -193,10 +195,9 @@ export function createCanvasNodeProps({
 } = {}) {
 	return {
 		id,
-		label,
 		selected,
 		readOnly,
-		data: createCanvasNodeData(data),
+		data: createCanvasNodeData({ label, ...data }),
 	};
 }
 
@@ -242,7 +243,7 @@ export function createCanvasNodeProvide({
 	return {
 		[String(CanvasNodeKey)]: {
 			id: ref(props.id),
-			label: ref(props.label),
+			label: ref(props.data.label),
 			selected: ref(props.selected),
 			readOnly: ref(props.readOnly),
 			data: ref(props.data),

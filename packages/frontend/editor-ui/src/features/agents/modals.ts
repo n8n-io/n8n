@@ -14,9 +14,18 @@ import {
 	AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,
 	AGENT_VECTOR_STORES_MODAL_KEY,
 	AGENT_DUPLICATE_MODAL_KEY,
+	AGENT_MODEL_COMPARISON_MODAL_KEY,
 } from './constants';
 
 export const AGENTS_MODALS: ModalDefinition[] = [
+	{
+		key: AGENT_MODEL_COMPARISON_MODAL_KEY,
+		component: async () => await import('./components/AgentModelComparisonModal.vue'),
+		initialState: {
+			open: false,
+			data: { projectId: '', agentId: '' },
+		},
+	},
 	{
 		key: AGENT_VERSION_METADATA_MODAL_KEY,
 		component: async () => await import('./components/AgentVersionMetadataModal.vue'),

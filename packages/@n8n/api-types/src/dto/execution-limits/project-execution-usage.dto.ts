@@ -57,12 +57,15 @@ const projectUsageListItemShape = {
 export class ProjectExecutionUsageListItemDto extends Z.class(projectUsageListItemShape) {}
 
 /**
- * Read-only execution usage of one team project. Shared by the internal and the public API.
- * A project with no policy has no period to count over, so every field except `source` and
- * `projectId` is null.
+ * Read-only execution usage of one team or personal project. Shared by the internal and public
+ * API. With no policy, every field except `source` and `projectId` is null.
  */
 export class ProjectExecutionUsageDto extends Z.class({
 	...projectUsageListItemShape,
+	projectId: z.string().openapi({
+		description: 'The ID of the project.',
+		example: 'a1B2c3D4e5F6g7H8',
+	}),
 	periodUnit: usageShape.periodUnit.nullable().openapi({
 		description: `The period of the policy of the project. ${NO_POLICY}`,
 		example: 'month',
