@@ -676,6 +676,124 @@ describe('WorkflowValidationService', () => {
 			expect(result.isValid).toBe(false);
 			expect(result.error).toContain('Missing required credential: Basic Auth');
 		});
+
+		describe('when a saved node leaves out a parameter that has a default', () => {
+			// Like Gmail: the editor does not save `authentication` when it has its default value,
+			// and the credential shows only for that value.
+			const createOAuthNodeType = () => {
+				const nodeType = createMockNodeType([], []);
+				nodeType.description.properties = [
+					{
+						displayName: 'Authentication',
+						name: 'authentication',
+						type: 'options',
+						options: [
+							{ name: 'OAuth2', value: 'oAuth2' },
+							{ name: 'Service Account', value: 'serviceAccount' },
+						],
+						default: 'oAuth2',
+					},
+				];
+				nodeType.description.credentials = [
+					{
+						name: 'gmailOAuth2',
+						displayName: 'Gmail OAuth2 API',
+						required: true,
+						displayOptions: { show: { authentication: ['oAuth2'] } },
+					},
+					{
+						name: 'googleApi',
+						displayName: 'Google Service Account API',
+						required: true,
+						displayOptions: { show: { authentication: ['serviceAccount'] } },
+					},
+				];
+				return nodeType;
+			};
+
+			beforeEach(() => {
+				mockNodeTypes.getByNameAndVersion.mockImplementation(((type: string) =>
+					type === 'n8n-nodes-base.webhook'
+						? createMockNodeType([], [], true)
+						: createOAuthNodeType()) as any);
+			});
+
+			it.each([
+				{
+					label: 'rejects the node without the credential of the default',
+					credentials: undefined,
+					isValid: false,
+				},
+				{
+					label: 'accepts the node with the credential of the default',
+					credentials: { gmailOAuth2: { id: 'cred-1' } },
+					isValid: true,
+				},
+			])('$label', async ({ credentials, isValid }) => {
+				const nodes = {
+					Webhook: createNode('Webhook', 'n8n-nodes-base.webhook'),
+					Gmail: createNode('Gmail', 'n8n-nodes-base.gmail', { credentials }),
+				};
+				const connections = createConnections([['Webhook', 'Gmail']]);
+
+				const result = await service.validateForActivation(nodes, connections, mockNodeTypes);
+
+				expect(result.isValid).toBe(isValid);
+				if (!isValid) {
+					expect(result.error).toContain('Missing required credential: Gmail OAuth2 API');
+					expect(result.error).not.toContain('Google Service Account API');
+				}
+			});
+
+			it('does not require the credential of a default that is hidden', async () => {
+				const nodeType = createOAuthNodeType();
+				nodeType.description.properties = [
+					{
+						displayName: 'Resource',
+						name: 'resource',
+						type: 'options',
+						options: [
+							{ name: 'Message', value: 'message' },
+							{ name: 'Draft', value: 'draft' },
+						],
+						default: 'message',
+					},
+					{
+						...nodeType.description.properties[0],
+						displayOptions: { show: { resource: ['draft'] } },
+					},
+				];
+				mockNodeTypes.getByNameAndVersion.mockImplementation(((type: string) =>
+					type === 'n8n-nodes-base.webhook' ? createMockNodeType([], [], true) : nodeType) as any);
+				const nodes = {
+					Webhook: createNode('Webhook', 'n8n-nodes-base.webhook'),
+					Gmail: createNode('Gmail', 'n8n-nodes-base.gmail'),
+				};
+
+				const result = await service.validateForActivation(
+					nodes,
+					createConnections([['Webhook', 'Gmail']]),
+					mockNodeTypes,
+				);
+
+				expect(result).toEqual({ isValid: true });
+			});
+
+			it('does not change the parameters of the nodes it checks', async () => {
+				const nodes = {
+					Webhook: createNode('Webhook', 'n8n-nodes-base.webhook'),
+					Gmail: createNode('Gmail', 'n8n-nodes-base.gmail'),
+				};
+
+				await service.validateForActivation(
+					nodes,
+					createConnections([['Webhook', 'Gmail']]),
+					mockNodeTypes,
+				);
+
+				expect(nodes.Gmail.parameters).toEqual({});
+			});
+		});
 	});
 
 	describe('validateDynamicCredentials', () => {
