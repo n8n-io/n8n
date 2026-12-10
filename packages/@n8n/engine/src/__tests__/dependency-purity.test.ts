@@ -28,9 +28,13 @@ function collectTsFiles(dir: string): string[] {
 
 function extractImportSpecifiers(source: string): string[] {
 	const specifiers: string[] = [];
-	const regex =
+	const staticRegex =
 		/(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g;
-	for (const match of source.matchAll(regex)) {
+	for (const match of source.matchAll(staticRegex)) {
+		specifiers.push(match[1]);
+	}
+	const dynamicRegex = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+	for (const match of source.matchAll(dynamicRegex)) {
 		specifiers.push(match[1]);
 	}
 	return specifiers;

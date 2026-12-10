@@ -207,6 +207,36 @@ const removeUnexpectedSymlinks = async ({ harness, sharedSkillNames, actions }) 
 	}
 };
 
+const targetExists = async (filePath) => {
+	try {
+		await stat(filePath);
+		return true;
+	} catch (error) {
+		if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+		throw error;
+	}
+};
+
+const extractYamlDescription = (frontmatter) => {
+	const lines = frontmatter.split(/\r?\n/);
+	for (let i = 0; i < lines.length; i++) {
+		const match = /^description:\s*(.*)$/.exec(lines[i]);
+		if (!match) continue;
+		const rest = match[1].trim();
+		if (/^[>|][+-]?$/.test(rest)) {
+			const blockLines = [];
+			for (let j = i + 1; j < lines.length; j++) {
+				if (/^\s+\S/.test(lines[j])) blockLines.push(lines[j].trim());
+				else if (/^\s*$/.test(lines[j])) continue;
+				else break;
+			}
+			return blockLines.join(' ').trim();
+		}
+		return rest.replace(/^['"]|['"]$/g, '').trim();
+	}
+	return '';
+};
+
 const validateSkillMetadata = async ({ skillNames, errors }) => {
 	for (const skillName of skillNames) {
 		const skillDir = path.join(sharedSkillsDir, skillName);
@@ -221,7 +251,6 @@ const validateSkillMetadata = async ({ skillNames, errors }) => {
 
 		const fm = fmMatch[1];
 		const nameMatch = /^name:\s*(.+)$/m.exec(fm);
-		const descMatch = /^description:\s*(.+)$/m.exec(fm);
 		const expectedName = `n8n:${skillName}`;
 
 		if (!nameMatch) {
@@ -235,20 +264,22 @@ const validateSkillMetadata = async ({ skillNames, errors }) => {
 			}
 		}
 
-		if (!descMatch || !descMatch[1].trim()) {
+		if (!extractYamlDescription(fm)) {
 			errors.push(`${formatPath(skillFile)}: frontmatter missing non-empty \`description\``);
 		}
 
 		const withoutCodeBlocks = content.replace(/```[\s\S]*?```/g, '');
 		const linkRegex = /\[[^\]]+\]\(([^)#\s]+)(?:#[^)\s]*)?\)/g;
 		for (const match of withoutCodeBlocks.matchAll(linkRegex)) {
-			const target = match[1];
-			if (/^(?:https?:|mailto:|#)/.test(target)) continue;
-			if (target.startsWith('../blob/') || target.includes('<')) continue;
-			if (!target.startsWith('./') && !target.startsWith('../') && !target.endsWith('.md')) continue;
-			const resolved = path.resolve(skillDir, target);
-			if (!(await pathExists(resolved))) {
-				errors.push(`${formatPath(skillFile)}: broken relative link \`${target}\``);
+			const rawTarget = match[1];
+			if (/^(?:https?:|mailto:|#)/.test(rawTarget)) continue;
+			if (rawTarget.startsWith('../blob/') || rawTarget.includes('<')) continue;
+			const targetPath = rawTarget.split('?')[0];
+			if (!targetPath.startsWith('./') && !targetPath.startsWith('../') && !targetPath.endsWith('.md'))
+				continue;
+			const resolved = path.resolve(skillDir, targetPath);
+			if (!(await targetExists(resolved))) {
+				errors.push(`${formatPath(skillFile)}: broken relative link \`${rawTarget}\``);
 			}
 		}
 	}

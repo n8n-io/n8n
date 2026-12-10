@@ -129,6 +129,7 @@ reviews:
         - .agents/review-rules/backend/error-classes.md
         - .agents/review-rules/backend/explicit-any.md
         - .agents/review-rules/backend/lazy-load-heavy-modules.md
+        - .agents/review-rules/backend/hand-rolled-delays.md
         - .agents/review-rules/backend/license-enforcement.md
         - .agents/review-rules/testing/coverage.md
       include:

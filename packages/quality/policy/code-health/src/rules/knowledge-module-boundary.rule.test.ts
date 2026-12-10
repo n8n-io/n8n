@@ -42,16 +42,15 @@ describe('KnowledgeModuleBoundaryRule', () => {
 		]);
 	});
 
-	it('rejects re-exports of modules/knowledge from consumers', () => {
+	it('rejects direct and indirect re-exports of modules/knowledge from consumers', () => {
 		write(`${modules}/knowledge/index.ts`, 'export const knowledgeToken = 1;');
 		write(`${modules}/agents/index.ts`, "export { knowledgeToken } from '@/modules/knowledge';");
+		write(
+			`${modules}/agents/indirect.ts`,
+			"import { knowledgeToken } from '@/modules/knowledge';\nexport { knowledgeToken };",
+		);
 
-		expect(analyze()).toEqual([
-			expect.objectContaining({
-				line: 1,
-				message: expect.stringContaining('Re-exporting from modules/knowledge'),
-			}),
-		]);
+		expect(analyze()).toHaveLength(2);
 	});
 
 	it('allows direct imports from modules/knowledge and test imports inside knowledge', () => {

@@ -26,21 +26,29 @@ describe('DockerConventionsRule', () => {
 		const digest = 'a'.repeat(64);
 		write(
 			'docker/docker-bake.hcl',
-			`variable "RUNTIME_IMAGE" { default = "n8nio/base:26.13.1-abc@sha256:${digest}" }`,
+			`variable "RUNTIME_IMAGE" {\n  # default = "bad"\n  default = "n8nio/base:26.13.1-abc@sha256:${digest}"\n}`,
 		);
 		write('docker/images/n8n/Dockerfile', 'ARG RUNTIME_IMAGE\nFROM ${RUNTIME_IMAGE}\n');
+		write('docker/images/n8n-base/Dockerfile', 'ARG DHI_REF\nFROM ${DHI_REF}\n');
 
 		expect(await rule.analyze({ rootDir })).toEqual([]);
 	});
 
-	it('flags floating tags, default pin ARGs, npm rebuild, and npx node-gyp', async () => {
-		write('docker/docker-bake.hcl', 'variable "RUNTIME_IMAGE" { default = "n8nio/base:latest" }');
+	it('flags floating tags, digest-only pins, n8n-base default pin ARGs, npm rebuild, and npx node-gyp', async () => {
+		const digest = 'b'.repeat(64);
 		write(
-			'docker/images/n8n/Dockerfile',
-			'ARG RUNTIME_IMAGE=n8nio/base:latest\nRUN npm rebuild sqlite3 && npx node-gyp rebuild\n',
+			'docker/docker-bake.hcl',
+			[
+				'variable "RUNTIME_IMAGE" { default = "n8nio/base:latest" }',
+				`variable "ALPINE_IMAGE" { default = "alpine@sha256:${digest}" }`,
+			].join('\n'),
+		);
+		write(
+			'docker/images/n8n-base/Dockerfile',
+			'ARG DHI_REF=dhi.io/node:26\nRUN npm rebuild sqlite3 && npx node-gyp rebuild\n',
 		);
 
 		const violations = await rule.analyze({ rootDir });
-		expect(violations).toHaveLength(4);
+		expect(violations).toHaveLength(5);
 	});
 });

@@ -226,6 +226,7 @@ export default defineConfig({
 				'src/experiments/personalizedTemplatesV3/stores/personalizedTemplatesV3.store.ts',
 				'src/experiments/resourceCenter/stores/resourceCenter.store.ts',
 				'src/experiments/sidebarExpanded/useSidebarExpandedExperiment.ts',
+				'src/experiments/unpublishedWorkflowsReminder/composables/useUnpublishedWorkflowsReminderHandoff.ts',
 			],
 			rules: {
 				'no-restricted-globals': 'off',

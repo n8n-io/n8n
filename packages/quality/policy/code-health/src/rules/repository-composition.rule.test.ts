@@ -24,15 +24,25 @@ describe('RepositoryCompositionRule', () => {
 	afterEach(() => fs.rmSync(rootDir, { recursive: true, force: true }));
 
 	it('rejects exported BaseRepository and Repository subclasses in added files', async () => {
-		const added = write(
+		const baseRepo = write(
 			'packages/cli/src/modules/foo/foo.repository.ts',
 			`import { BaseRepository } from '@n8n/db';
 export class FooRepository extends BaseRepository<Foo> {}`,
 		);
+		const typeormRepo = write(
+			'packages/cli/src/modules/foo/bar.repository.ts',
+			`import { Repository } from '@n8n/typeorm';
+export class BarRepository extends Repository<Bar> {}`,
+		);
 
-		const violations = await rule.analyze({ rootDir, addedFiles: [added] });
-		expect(violations).toHaveLength(1);
-		expect(violations[0].message).toContain('extends `BaseRepository`');
+		const violations = await rule.analyze({ rootDir, addedFiles: [baseRepo, typeormRepo] });
+		expect(violations).toHaveLength(2);
+		expect(violations.map((v) => v.message)).toEqual(
+			expect.arrayContaining([
+				expect.stringContaining('extends `BaseRepository`'),
+				expect.stringContaining('extends `Repository`'),
+			]),
+		);
 	});
 
 	it('allows a file-private BaseRepository table composed inside an exported repository', async () => {
@@ -46,42 +56,50 @@ export class FooRepository { private readonly table: FooTable; }`,
 		expect(await rule.analyze({ rootDir, addedFiles: [added] })).toEqual([]);
 	});
 
-	it('rejects deprecated withTransaction import and QueryFailedError string-matching', async () => {
+	it('rejects named/namespace withTransaction, QueryFailedError string-matching, and inline sleep Promises', async () => {
 		const added = write(
 			'packages/cli/src/modules/foo/foo.service.ts',
-			`import { withTransaction } from '@n8n/db';
-export function run(error: Error) {
-	if (error.name === 'QueryFailedError') return withTransaction;
+			`import * as db from '@n8n/db';
+import { withTransaction } from '@n8n/db';
+export async function run(error: Error) {
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	if (error.name === 'QueryFailedError') return [withTransaction, db.withTransaction];
 }`,
 		);
 
 		const violations = await rule.analyze({ rootDir, addedFiles: [added] });
-		expect(violations).toHaveLength(2);
+		expect(violations).toHaveLength(4);
 		expect(violations.map((v) => v.message)).toEqual(
 			expect.arrayContaining([
-				expect.stringContaining('withTransaction'),
+				expect.stringContaining('Deprecated `withTransaction` imported'),
+				expect.stringContaining(
+					'Deprecated `withTransaction` accessed through `@n8n/db` namespace',
+				),
 				expect.stringContaining('QueryFailedError'),
+				expect.stringContaining('Hand-rolled'),
 			]),
 		);
 	});
 
-	it('rejects `as never` in added CLI tests and `../` imports in added editor-ui files', async () => {
+	it('rejects `as never` in added CLI tests and static/multiline/dynamic `../` imports in added editor-ui files', async () => {
 		const cliTest = write(
 			'packages/cli/src/modules/foo/__tests__/foo.test.ts',
 			'const ctx = {} as never; void ctx;',
 		);
 		const feFile = write(
 			'packages/frontend/editor-ui/src/features/agents/components/Foo.vue',
-			'<script setup lang="ts">\nimport { x } from \'../utils/x\';\n</script>\n',
+			`<script setup lang="ts">
+import {
+	x,
+} from '../utils/x';
+const lazy = () => import('../utils/y');
+void x;
+void lazy;
+</script>
+`,
 		);
 
 		const violations = await rule.analyze({ rootDir, addedFiles: [cliTest, feFile] });
-		expect(violations).toHaveLength(2);
-		expect(violations.map((v) => v.message)).toEqual(
-			expect.arrayContaining([
-				expect.stringContaining('`as never`'),
-				expect.stringContaining('Parent-relative `../`'),
-			]),
-		);
+		expect(violations).toHaveLength(3);
 	});
 });

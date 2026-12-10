@@ -14,11 +14,29 @@ function toPosix(filePath: string): string {
 	return filePath.split(path.sep).join('/');
 }
 
+function isDisallowedContinueOnError(value: boolean | string | undefined): boolean {
+	if (value === true) return true;
+	if (typeof value === 'string') {
+		const trimmed = value.trim().toLowerCase();
+		return trimmed !== '' && trimmed !== 'false';
+	}
+	return false;
+}
+
+function findJobHeaderLine(lines: string[], jobId: string): number {
+	const escaped = jobId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const pattern = new RegExp(`^\\s+${escaped}:\\s*(?:#.*)?$`);
+	for (let i = 0; i < lines.length; i++) {
+		if (pattern.test(lines[i])) return i + 1;
+	}
+	return 1;
+}
+
 /**
  * Enforces GitHub Actions workflow safety invariants:
  * - Every newly added workflow file must declare a top-level `permissions:` block.
- * - Required checks gated by `ci-filter` in `mode: validate` must not set `continue-on-error: true`
- *   on the validate step or on any job in their `needs:` list.
+ * - Required checks gated by `ci-filter` in `mode: validate` must not set `continue-on-error`
+ *   (true or expression-valued) on the gate job, the validate step, or any job in `needs:`.
  */
 export class WorkflowPermissionsRule extends BaseRule<CodeHealthContext> {
 	readonly id = 'workflow-permissions';
@@ -70,29 +88,47 @@ export class WorkflowPermissionsRule extends BaseRule<CodeHealthContext> {
 			);
 			if (!validateStep) continue;
 
-			if (validateStep.continueOnError) {
+			const jobLine = findJobHeaderLine(workflow.lines, job.id);
+
+			if (isDisallowedContinueOnError(job.continueOnError)) {
 				violations.push(
 					this.createViolation(
 						workflow.filePath,
-						findLineContaining(workflow.lines, 'continue-on-error'),
+						findLineContaining(workflow.lines, 'continue-on-error', jobLine - 1),
 						1,
-						`${workflow.relativePath} job "${job.id}" sets \`continue-on-error: true\` on its \`ci-filter\` validate step.`,
-						'Remove `continue-on-error: true` so failed required checks block merges.',
+						`${workflow.relativePath} required gate job "${job.id}" sets \`continue-on-error\`.`,
+						'Remove `continue-on-error` from the required gate job so failed checks block merges.',
+					),
+				);
+			}
+
+			if (isDisallowedContinueOnError(validateStep.continueOnError)) {
+				const stepStart = validateStep.uses
+					? findLineContaining(workflow.lines, validateStep.uses, jobLine - 1) - 1
+					: jobLine - 1;
+				violations.push(
+					this.createViolation(
+						workflow.filePath,
+						findLineContaining(workflow.lines, 'continue-on-error', stepStart),
+						1,
+						`${workflow.relativePath} job "${job.id}" sets \`continue-on-error\` on its \`ci-filter\` validate step.`,
+						'Remove `continue-on-error` so failed required checks block merges.',
 					),
 				);
 			}
 
 			for (const neededId of job.needs) {
 				const upstream = jobById.get(neededId);
-				if (!upstream?.continueOnError) continue;
+				if (!upstream || !isDisallowedContinueOnError(upstream.continueOnError)) continue;
 
+				const upstreamLine = findJobHeaderLine(workflow.lines, neededId);
 				violations.push(
 					this.createViolation(
 						workflow.filePath,
-						findLineContaining(workflow.lines, `${neededId}:`),
+						findLineContaining(workflow.lines, 'continue-on-error', upstreamLine - 1),
 						1,
-						`${workflow.relativePath} required job "${neededId}" (needed by "${job.id}") sets \`continue-on-error: true\`.`,
-						'Remove `continue-on-error: true` from required jobs.',
+						`${workflow.relativePath} required job "${neededId}" (needed by "${job.id}") sets \`continue-on-error\`.`,
+						'Remove `continue-on-error` from required jobs.',
 					),
 				);
 			}

@@ -31,9 +31,11 @@ export function collectSnakeCaseCollisions(registry: TelemetryEventRegistry): st
 	for (const domain of Object.values(registry)) {
 		for (const entry of Object.values(domain)) {
 			const tableName = toBigQueryTableName(entry.name);
-			const existing = seen.get(tableName);
-			if (existing && existing !== entry.name) {
-				collisions.push(`"${existing}" and "${entry.name}" both map to "${tableName}"`);
+			if (seen.has(tableName)) {
+				const existing = seen.get(tableName);
+				if (existing !== entry.name) {
+					collisions.push(`"${existing}" and "${entry.name}" both map to "${tableName}"`);
+				}
 			} else {
 				seen.set(tableName, entry.name);
 			}

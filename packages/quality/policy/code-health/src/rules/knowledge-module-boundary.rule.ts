@@ -24,7 +24,8 @@ function isTestFile(rootDir: string, filePath: string): boolean {
 /**
  * Enforces the knowledge module boundary:
  * - Production files in `modules/knowledge` must not import from `modules/agents`.
- * - Files outside `modules/knowledge` must not re-export symbols from `modules/knowledge`.
+ * - Files outside `modules/knowledge` must not re-export symbols from `modules/knowledge`
+ *   (directly via `export ... from` or indirectly via `import ...; export { ... }`).
  */
 export class KnowledgeModuleBoundaryRule extends BaseRule<CodeHealthContext> {
 	readonly id = 'knowledge-module-boundary';
@@ -66,23 +67,59 @@ export class KnowledgeModuleBoundaryRule extends BaseRule<CodeHealthContext> {
 				continue;
 			}
 
-			for (const exportDecl of file.getDescendantsOfKind(SyntaxKind.ExportDeclaration)) {
-				const specifierNode = exportDecl.getModuleSpecifier();
-				if (!specifierNode || !Node.isStringLiteral(specifierNode)) continue;
-
-				const specifier = specifierNode.getLiteralText();
+			// Track local bindings imported from modules/knowledge to catch indirect re-exports.
+			const knowledgeBindings = new Map<string, string>();
+			for (const imp of file.getImportDeclarations()) {
+				const specifier = imp.getModuleSpecifierValue();
 				const target = resolveLocalImport(rootDir, filePath, specifier, options);
 				if (!target || !isWithin(knowledgePath, target)) continue;
 
-				violations.push(
-					this.createViolation(
-						filePath,
-						exportDecl.getStartLineNumber(),
-						1,
-						`Re-exporting from modules/knowledge is not allowed outside the knowledge module: "${specifier}".`,
-						'Import directly from @/modules/knowledge at the consumer site instead of re-exporting it.',
-					),
-				);
+				const defaultImport = imp.getDefaultImport();
+				if (defaultImport) knowledgeBindings.set(defaultImport.getText(), specifier);
+
+				const nsImport = imp.getNamespaceImport();
+				if (nsImport) knowledgeBindings.set(nsImport.getText(), specifier);
+
+				for (const named of imp.getNamedImports()) {
+					const localName = named.getAliasNode()?.getText() ?? named.getName();
+					knowledgeBindings.set(localName, specifier);
+				}
+			}
+
+			for (const exportDecl of file.getDescendantsOfKind(SyntaxKind.ExportDeclaration)) {
+				const specifierNode = exportDecl.getModuleSpecifier();
+				if (specifierNode && Node.isStringLiteral(specifierNode)) {
+					const specifier = specifierNode.getLiteralText();
+					const target = resolveLocalImport(rootDir, filePath, specifier, options);
+					if (!target || !isWithin(knowledgePath, target)) continue;
+
+					violations.push(
+						this.createViolation(
+							filePath,
+							exportDecl.getStartLineNumber(),
+							1,
+							`Re-exporting from modules/knowledge is not allowed outside the knowledge module: "${specifier}".`,
+							'Import directly from @/modules/knowledge at the consumer site instead of re-exporting it.',
+						),
+					);
+					continue;
+				}
+
+				for (const named of exportDecl.getNamedExports()) {
+					const localName = named.getName();
+					const sourceSpec = knowledgeBindings.get(localName);
+					if (!sourceSpec) continue;
+
+					violations.push(
+						this.createViolation(
+							filePath,
+							named.getStartLineNumber(),
+							1,
+							`Indirect re-export of \`${localName}\` from modules/knowledge ("${sourceSpec}") is not allowed outside the knowledge module.`,
+							'Import directly from @/modules/knowledge at the consumer site instead of re-exporting it.',
+						),
+					);
+				}
 			}
 		}
 

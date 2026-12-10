@@ -37,15 +37,7 @@ ruleTester.run('no-restricted-sleep-definition', NoRestrictedSleepDefinitionRule
 		},
 		{
 			code: 'const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));',
-			errors: [{ messageId: 'noRestrictedSleepDefinition' }, { messageId: 'noInlineSleepPromise' }],
-		},
-		{
-			code: 'const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));',
-			errors: [{ messageId: 'noInlineSleepPromise' }],
-		},
-		{
-			code: 'async function pause() { await new Promise((resolve) => { setTimeout(() => resolve(), 50); }); }',
-			errors: [{ messageId: 'noInlineSleepPromise' }],
+			errors: [{ messageId: 'noRestrictedSleepDefinition' }],
 		},
 	],
 });
