@@ -19,7 +19,7 @@ import { ExternalHooks } from '@/external-hooks';
 import { bodyParser, corsMiddleware, rawBodyReader } from '@/middlewares';
 import { sendErrorResponse } from '@/response-helper';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
-import { findEndpointPathConflicts } from '@/utils/endpoint-path-conflicts';
+import { findEndpointPathConflicts, findRootPathConflicts } from '@/utils/endpoint-path-conflicts';
 import { createHandlebarsEngine } from '@/utils/handlebars.util';
 import { LiveWebhooks } from '@/webhooks/live-webhooks';
 import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks';
@@ -83,6 +83,10 @@ export abstract class AbstractServer {
 
 	protected testWebhooksEnabled = false;
 
+	/** The paths that the root-level controllers registered in `configure()`. */
+	// Stryker disable next-line ArrayDeclaration: a sample path here warns only when an endpoint path equals it
+	protected rootPaths: string[] = [];
+
 	private fullyReady = false;
 
 	constructor() {
@@ -118,12 +122,11 @@ export abstract class AbstractServer {
 
 		this.logger = Container.get(Logger);
 
-		this.warnAboutEndpointPathConflicts();
+		this.warnAboutEndpointPathConflicts(findEndpointPathConflicts(this.globalConfig));
 	}
 
 	/** Warn instead of failing, so an upgrade does not stop an instance that runs today. */
-	private warnAboutEndpointPathConflicts() {
-		const conflicts = findEndpointPathConflicts(this.globalConfig);
+	private warnAboutEndpointPathConflicts(conflicts: string[]) {
 		if (conflicts.length === 0) return;
 
 		this.logger.warn(
@@ -407,6 +410,9 @@ export abstract class AbstractServer {
 		this.app.use(bodyParser);
 
 		await this.configure();
+
+		// The webhook routes registered above take the requests of the controller routes under them.
+		this.warnAboutEndpointPathConflicts(findRootPathConflicts(this.globalConfig, this.rootPaths));
 
 		if (!inTest) {
 			this.logger.info(`Version: ${N8N_VERSION}`);

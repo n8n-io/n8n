@@ -39,7 +39,9 @@ mockApp.use.mockReturnValue(mockApp);
 vi.mock('express', async () => ({ __esModule: true, default: () => mockApp }));
 
 class TestServer extends AbstractServer {
-	async configure() {}
+	async configure() {
+		this.rootPaths = ['/mcp-server/http'];
+	}
 }
 
 describe('AbstractServer', () => {
@@ -251,6 +253,19 @@ describe('AbstractServer', () => {
 				'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
 					'  - N8N_PUBLIC_API_ENDPOINT="api" overlaps N8N_ENDPOINT_WEBHOOK="api"\n' +
 					'  - N8N_ENDPOINT_WEBHOOK="api" overlaps N8N_ENDPOINT_WEBHOOK_TEST="api/test"\n' +
+					'Change one of these environment variables so that no path is equal to, or starts with, another path.',
+			);
+		});
+
+		it('warns at start when a webhook-style path hides a root-level controller route', async () => {
+			globalConfig.endpoints.mcp = 'mcp-server';
+
+			await testServer.init();
+			await testServer.start();
+
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
+					'  - N8N_ENDPOINT_MCP="mcp-server" overlaps the n8n path "/mcp-server/http"\n' +
 					'Change one of these environment variables so that no path is equal to, or starts with, another path.',
 			);
 		});
