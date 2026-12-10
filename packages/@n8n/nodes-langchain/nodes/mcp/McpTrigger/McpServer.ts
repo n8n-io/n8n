@@ -361,30 +361,18 @@ export class McpServer {
 			'_listToolsRequest' in result &&
 			(result as { _listToolsRequest: boolean })._listToolsRequest;
 
-		if (isListToolsRequest) {
+		const isToolRefusal = isMcpToolRefusalRelayMarker(result);
+		if (isListToolsRequest || isToolRefusal) {
 			const transport = this.sessionManager.getTransport(sessionId);
 			if (transport && transport.transportType === 'sse' && messageId) {
-				this.logger.debug(
-					`SSE queue mode: handling relayed list tools request for session ${sessionId}`,
-				);
+				this.logger.debug(`SSE queue mode: handling relayed request for session ${sessionId}`);
 
 				const response: JSONRPCMessage = {
 					jsonrpc: '2.0',
 					id: messageId,
-					result: { tools: toolDescriptors(this.sessionManager.getTools(sessionId) ?? []) },
-				};
-				void transport.send(response);
-			}
-			return;
-		}
-
-		if (isMcpToolRefusalRelayMarker(result)) {
-			const transport = this.sessionManager.getTransport(sessionId);
-			if (transport && transport.transportType === 'sse' && messageId) {
-				const response: JSONRPCMessage = {
-					jsonrpc: '2.0',
-					id: messageId,
-					result: MessageFormatter.formatToolResult(result.message, true),
+					result: isToolRefusal
+						? MessageFormatter.formatToolResult(result.message, true)
+						: { tools: toolDescriptors(this.sessionManager.getTools(sessionId) ?? []) },
 				};
 				void transport.send(response);
 			}

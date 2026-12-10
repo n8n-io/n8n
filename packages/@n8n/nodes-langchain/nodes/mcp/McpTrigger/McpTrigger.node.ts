@@ -6,7 +6,6 @@ import {
 } from 'n8n-nodes-base/dist/utils/trusted-source';
 import type {
 	CredentialCheckResult,
-	ExecutionAdmissionResult,
 	IDataObject,
 	INodeTypeDescription,
 	IUser,
@@ -354,10 +353,10 @@ export class McpTrigger extends Node {
 					// before executing: a not-ready gate makes the CallTool handler return the
 					// connection links instead of running the workflow.
 					let gateResult: CredentialCheckResult | undefined;
-					let checkAdmission: (() => Promise<ExecutionAdmissionResult>) | undefined;
+					let checkAdmission: typeof context.checkExecutionAdmission | undefined;
 					if (MessageParser.isToolCall(req.rawBody.toString())) {
 						gateResult = credentialStatus;
-						checkAdmission = async () => await context.checkExecutionAdmission();
+						checkAdmission = () => context.checkExecutionAdmission();
 					}
 
 					const {
@@ -390,29 +389,19 @@ export class McpTrigger extends Node {
 						};
 					}
 
-					if (needsListToolsRelay && relaySessionId && messageId) {
+					if ((needsListToolsRelay || refusalMessage) && relaySessionId && messageId) {
 						const workflowData = {
-							mcpListToolsRelay: {
+							[needsListToolsRelay ? 'mcpListToolsRelay' : 'mcpErrorRelay']: {
 								sessionId: relaySessionId,
 								messageId,
-								marker: MCP_LIST_TOOLS_REQUEST_MARKER,
+								marker: needsListToolsRelay
+									? MCP_LIST_TOOLS_REQUEST_MARKER
+									: { _mcpToolRefusal: true, message: refusalMessage },
 							},
 						};
 						return {
 							noWebhookResponse: true,
 							workflowData: [[{ json: workflowData }]],
-						};
-					}
-
-					if (refusalMessage && relaySessionId && messageId) {
-						const mcpErrorRelay = {
-							sessionId: relaySessionId,
-							messageId,
-							marker: { _mcpToolRefusal: true, message: refusalMessage },
-						};
-						return {
-							noWebhookResponse: true,
-							workflowData: [[{ json: { mcpErrorRelay } }]],
 						};
 					}
 				} else {

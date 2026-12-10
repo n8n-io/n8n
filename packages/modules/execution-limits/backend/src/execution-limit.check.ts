@@ -17,17 +17,9 @@ export const EXECUTION_LIMIT_CHECK_ID = 'execution-limit';
 
 const UNKNOWN_USAGE_ALLOWS_BETWEEN_LOGS = 100;
 
-const RESET_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
-	day: 'numeric',
-	month: 'long',
-	year: 'numeric',
-	timeZone: 'UTC',
-});
-
-const RESET_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', {
-	hour: '2-digit',
-	minute: '2-digit',
-	hourCycle: 'h23',
+const RESET_FORMAT = new Intl.DateTimeFormat('en-GB', {
+	dateStyle: 'long',
+	timeStyle: 'short',
 	timeZone: 'UTC',
 });
 
@@ -119,14 +111,12 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 		}
 		if (usage.executions < max) return null;
 
-		const resetDate = usage.period.resetsAt;
-		const resetsAt = resetDate.toISOString();
-		const readableReset = `${RESET_DATE_FORMAT.format(resetDate)} at ${RESET_TIME_FORMAT.format(resetDate)} UTC`;
+		const resetsAt = usage.period.resetsAt.toISOString();
 
 		return {
 			kind: POLICY_VIOLATION_KIND.executionLimit,
 			checkId: this.id,
-			message: `The execution limit of this ${scope.type} is reached (${usage.executions} of ${max}). It resets on ${readableReset}.`,
+			message: `The execution limit of this ${scope.type} is reached (${usage.executions} of ${max}). It resets on ${RESET_FORMAT.format(usage.period.resetsAt)} UTC.`,
 			scope: scope.type,
 			...(context.projectId === null ? {} : { projectId: context.projectId }),
 			limit: max,

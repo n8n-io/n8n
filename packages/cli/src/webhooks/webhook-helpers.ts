@@ -1168,32 +1168,19 @@ export async function executeWebhook(
 
 		try {
 			await prepareExecution(
-				{
-					executionMode,
-					workflowData,
-					pinData: ['manual', 'evaluation'].includes(executionMode)
-						? workflowData.pinData
-						: undefined,
-					projectId: project?.id,
-					projectType: project?.type,
-				},
+				{ executionMode, workflowData, projectId: project?.id, projectType: project?.type },
 				true,
 			);
 			return { allowed: true };
 		} catch (e) {
 			const error = ensureError(e);
 			const cause = ensureError(PreExecuteBlockedError.unwrap(error));
-			const policyResponseError = toPublicPolicyResponseError(cause);
-			if (policyResponseError) {
-				if (cause instanceof PolicyCheckFailedError) {
-					Container.get(ErrorReporter).error(cause);
-				}
-				return { allowed: false, message: policyResponseError.message };
-			}
-			if (error instanceof PreExecuteBlockedError) {
-				return { allowed: false, message: cause.message };
-			}
-			throw error;
+			if (cause instanceof PolicyCheckFailedError) Container.get(ErrorReporter).error(cause);
+			const message =
+				toPublicPolicyResponseError(cause)?.message ??
+				(error instanceof PreExecuteBlockedError ? cause.message : undefined);
+			if (message === undefined) throw error;
+			return { allowed: false, message };
 		}
 	};
 

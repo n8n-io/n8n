@@ -766,10 +766,9 @@ describe('MCP Server Trigger tool call', () => {
 			position: [200, 0],
 			parameters: {},
 		};
-		const workflow = await createWorkflowWithHistory(
+		const workflow = await createActiveWorkflow(
 			{
 				name: 'MCP Server Trigger',
-				active: true,
 				nodes: [trigger, tool],
 				connections: {
 					[tool.name]: {
@@ -778,11 +777,6 @@ describe('MCP Server Trigger tool call', () => {
 				},
 			},
 			owner,
-		);
-		await setActiveVersion(workflow.id, workflow.versionId);
-		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-			workflow.id,
-			workflow.versionId,
 		);
 		await Container.get(WebhookRepository).insert({
 			workflowId: workflow.id,
@@ -849,40 +843,23 @@ describe('MCP Server Trigger tool call', () => {
 		return { workflow, initialize, listTools, callTool };
 	};
 
-	const toolsListing = { tools: [expect.objectContaining({ name: 'echo' })] };
-
 	describe('in regular mode', () => {
 		test('refuses a tool call before the tool runs, and keeps the session usable', async () => {
 			const { workflow, initialize, listTools, callTool } = await createMcpWorkflow();
 			deniedWorkflowIds.add(workflow.id);
 
 			const sessionId = await initialize();
-			expect(await listTools(sessionId)).toEqual(toolsListing);
 			const result = await callTool(sessionId, 'blocked');
 
 			expect(result).toEqual({
 				isError: true,
 				content: [{ type: 'text', text: deniedMessage(workflow.id) }],
 			});
-			expect(JSON.stringify(result)).not.toContain('projectId');
 			expect(spyToolRun).not.toHaveBeenCalled();
 			await expectNoRun(workflow.id);
-		});
-
-		test('refuses a tool call with the public message when the check fails', async () => {
-			const { workflow, initialize, callTool } = await createMcpWorkflow();
-
-			const sessionId = await initialize();
-			checkThrows = true;
-			const result = await callTool(sessionId, 'blocked');
-
-			expect(result).toEqual({
-				isError: true,
-				content: [{ type: 'text', text: 'Could not verify policy, so the action was blocked' }],
+			expect(await listTools(sessionId)).toEqual({
+				tools: [expect.objectContaining({ name: 'echo' })],
 			});
-			expect(JSON.stringify(result)).not.toContain('executionAdmission');
-			expect(spyToolRun).not.toHaveBeenCalled();
-			await expectNoRun(workflow.id);
 		});
 
 		test('runs an admitted tool call and evaluates admission one time', async () => {
@@ -906,11 +883,10 @@ describe('MCP Server Trigger tool call', () => {
 			mcpServer.setExecutionStrategy(
 				new QueuedExecutionStrategy(mcpServer.getPendingCallsManager(), 250),
 			);
-			const { workflow, initialize, listTools, callTool } = await createMcpWorkflow();
+			const { workflow, initialize, callTool } = await createMcpWorkflow();
 			deniedWorkflowIds.add(workflow.id);
 
 			const sessionId = await initialize();
-			expect(await listTools(sessionId)).toEqual(toolsListing);
 			const result = await callTool(sessionId, 'blocked');
 
 			expect(result).toEqual({

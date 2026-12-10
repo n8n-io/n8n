@@ -7,7 +7,7 @@ import type { ExecutionLimitsService } from '../execution-limits.service';
 import type { ExecutionUsageService } from '../execution-usage.service';
 import { periodRange } from '../execution-usage-period';
 
-const PERIOD = periodRange('month', new Date('2026-12-15T00:00:00Z'));
+const PERIOD = periodRange('month', new Date('2026-11-15T00:00:00Z'));
 const PROJECT_ID = 'project-1';
 
 const contextOf = (
@@ -110,14 +110,14 @@ describe('ExecutionLimitPolicyCheck', () => {
 			kind: 'execution-limit',
 			checkId: 'execution-limit',
 			projectId: PROJECT_ID,
-			resetsAt: '2027-01-01T00:00:00.000Z',
+			resetsAt: PERIOD.resetsAt.toISOString(),
 		};
 
 		expect(await run()).toEqual([
 			{
 				...common,
 				message:
-					'The execution limit of this project is reached (12 of 10). It resets on 1 January 2027 at 00:00 UTC.',
+					'The execution limit of this project is reached (12 of 10). It resets on 1 December 2026 at 00:00 UTC.',
 				scope: 'project',
 				limit: 10,
 				usage: 12,
@@ -127,7 +127,7 @@ describe('ExecutionLimitPolicyCheck', () => {
 			{
 				...common,
 				message:
-					'The execution limit of this instance is reached (50 of 50). It resets on 1 January 2027 at 00:00 UTC.',
+					'The execution limit of this instance is reached (50 of 50). It resets on 1 December 2026 at 00:00 UTC.',
 				scope: 'instance',
 				limit: 50,
 				usage: 50,
