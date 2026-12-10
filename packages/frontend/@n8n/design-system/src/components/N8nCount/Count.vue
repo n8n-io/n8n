@@ -27,6 +27,7 @@ defineProps<{
 	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--bold);
+	font-family: var(--font-family--monospace);
 	line-height: var(--line-height--xs);
 	/* Equal-width digits keep a single-digit count close to square. */
 	font-variant-numeric: tabular-nums;
