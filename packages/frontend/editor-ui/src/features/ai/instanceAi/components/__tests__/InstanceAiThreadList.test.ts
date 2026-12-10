@@ -595,7 +595,7 @@ describe('InstanceAiThreadList', () => {
 				agentThread('g3', '2026-01-07T00:00:00.000Z'),
 			];
 
-			const { findAllByTestId, queryAllByTestId, queryByTestId, getByText } = await renderList();
+			const { findAllByTestId, queryAllByTestId, queryByTestId, getByRole } = await renderList();
 
 			await findAllByTestId('instance-ai-agent-thread-item');
 			const rows = [
@@ -604,7 +604,10 @@ describe('InstanceAiThreadList', () => {
 			];
 			expect(rows).toHaveLength(5);
 			expect(queryByTestId('instance-ai-thread-sentinel')).toBeNull();
-			expect(getByText('View all')).toBeInTheDocument();
+			const viewAll = getByRole('menuitem', { name: 'View all' });
+			await vi.waitFor(() => {
+				expect(viewAll.querySelector('[data-icon="list"]')).toBeInTheDocument();
+			});
 		});
 
 		it('keeps an older active assistant thread visible past the top-5 cutoff', async () => {

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import type { ActionDropdownItem, DropdownMenuItemProps } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { InstanceAiThreadSummary, SystemAgentThreadSummary } from '@n8n/api-types';
@@ -514,7 +514,18 @@ function handleThreadAction(action: string, itemId: string) {
 		</template>
 
 		<template v-if="showLeadingIcons" #item-leading="{ item, ui }">
-			<RecentChatIcon :class="ui.class" :item="itemsById.get(item.id)" />
+			<RecentChatIcon
+				v-if="itemsById.has(item.id)"
+				:class="ui.class"
+				:item="itemsById.get(item.id)"
+			/>
+			<N8nIcon
+				v-else-if="item.icon?.type === 'icon'"
+				:class="ui.class"
+				:icon="item.icon.value"
+				color="text-light"
+				size="large"
+			/>
 		</template>
 
 		<template #loading>

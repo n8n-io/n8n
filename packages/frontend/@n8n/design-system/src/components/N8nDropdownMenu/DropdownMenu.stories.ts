@@ -709,6 +709,7 @@ export const SearchableRoot: Story = {
 };
 
 export const SearchableWithAction: Story = {
+	args: { items: [] },
 	parameters: {
 		docs: {
 			description: {
