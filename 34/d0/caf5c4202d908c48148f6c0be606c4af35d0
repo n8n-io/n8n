@@ -1,0 +1,19 @@
+packages/modules/promotions/frontend/src/components/PromotionReviewsSection.vue
+  s_fadf26f3815c7f::t_2cd70e2e6e4f25 185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "34d0caf5c4202d908c48148f6c0be606c4af35d0",
+  "prompts": {},
+  "sessions": {
+    "s_fadf26f3815c7f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c8b2c853-6a45-4120-9ebd-a5deb50b6af9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
