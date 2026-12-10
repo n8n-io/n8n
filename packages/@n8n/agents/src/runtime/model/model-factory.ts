@@ -841,7 +841,8 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 				...creds,
 				// An empty key stops the SDK from reading AWS_BEARER_TOKEN_BEDROCK from the process env.
 				apiKey: '',
-				// An empty base URL means the regional endpoint that the SDK builds from the region.
+				// With an empty base URL, the SDK reads `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` and
+				// `AWS_ENDPOINT_URL` from the process env, then builds the regional endpoint.
 				baseURL: creds.baseURL || undefined,
 				fetch,
 			})(model);

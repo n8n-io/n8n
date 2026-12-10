@@ -40,7 +40,22 @@ describe('DatabaseLeaseProvider', () => {
 	let sessions: ReturnType<typeof mock<LeaseSessionRepository>>;
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
 	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
+	let logger: ReturnType<typeof mock<Logger>>;
 	let provider: DatabaseLeaseProvider;
+
+	const sourceWithWorkingSync = () => {
+		const source = mock<LeaseSource>();
+		source.pageDesired.mockResolvedValue({ specs: [], nextCursor: undefined });
+		source.listDesired.mockResolvedValue([]);
+		kinds.takeSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
+		kinds.releaseSyncLock.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
+		leases.fetchKeysAfter.mockResolvedValue([]);
+		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
+		return source;
+	};
 
 	const insertedSessions = () =>
 		sessions.insertSession.mock.calls.map(([inserted]: [NewLeaseSession, unknown]) => inserted);
@@ -58,6 +73,7 @@ describe('DatabaseLeaseProvider', () => {
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
 		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
+		logger = mock<Logger>();
 		provider = new DatabaseLeaseProvider({
 			config,
 			kinds,
@@ -67,7 +83,7 @@ describe('DatabaseLeaseProvider', () => {
 			hostId: 'host-1',
 			bootId: 'boot-1',
 			clock,
-			logger: mock<Logger>(),
+			logger,
 		});
 	});
 
@@ -217,11 +233,18 @@ describe('DatabaseLeaseProvider', () => {
 		await expect(provider.sync('unknown-kind', ['a'])).rejects.toThrow(UnexpectedError);
 	});
 
-	it('rejects a sync of a registered kind without keys', async () => {
-		provider.registerSource('test-kind', mock<LeaseSource>());
+	it('pages the source on a sync of a registered kind without keys', async () => {
+		const source = sourceWithWorkingSync();
+		provider.registerSource('test-kind', source);
 		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(1000);
+		source.pageDesired.mockClear();
 
-		await expect(provider.sync('test-kind')).rejects.toThrow(UnexpectedError);
+		const syncing = expect(provider.sync('test-kind')).resolves.toBeUndefined();
+		await vi.advanceTimersByTimeAsync(1000);
+		await syncing;
+
+		expect(source.pageDesired).toHaveBeenCalledWith(undefined, 1000);
 	});
 
 	it('stops the sync of each kind on stop', async () => {
@@ -316,6 +339,41 @@ describe('DatabaseLeaseProvider', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it('passes the session events of a kind with a source to the claimer', async () => {
+		const setListener = vi.spyOn(LeaseSessionManager.prototype, 'setListener');
+		const started = vi
+			.spyOn(LeaseClaimer.prototype, 'onSessionStarted')
+			.mockImplementation(() => {});
+		const renewed = vi
+			.spyOn(LeaseClaimer.prototype, 'onSessionRenewed')
+			.mockImplementation(() => {});
+		const lost = vi.spyOn(LeaseClaimer.prototype, 'onSessionLost').mockImplementation(() => {});
+		provider.registerSource('test-kind', sourceWithWorkingSync());
+
+		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(1000);
+		const [listener] = setListener.mock.calls[0];
+		listener.onSessionRenewed('session-1');
+		listener.onSessionLost('session-1');
+
+		expect(started).toHaveBeenCalledTimes(1);
+		expect(renewed).toHaveBeenCalledWith('session-1');
+		expect(lost).toHaveBeenCalledWith('session-1');
+	});
+
+	it('runs the startup sync when the claimer throws on session start', async () => {
+		vi.spyOn(LeaseClaimer.prototype, 'onSessionStarted').mockImplementation(() => {
+			throw new Error('claimer failed');
+		});
+		const source = sourceWithWorkingSync();
+		provider.registerSource('test-kind', source);
+
+		await provider.registerHolder('test-kind', options, hold);
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(source.pageDesired).toHaveBeenCalledTimes(1);
+	});
+
 	it('lets the claimer poll for the first session of the kind', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
@@ -367,5 +425,61 @@ describe('DatabaseLeaseProvider', () => {
 		claimerStops[1]();
 		await stopping;
 		expect(stopManager).toHaveBeenCalledTimes(2);
+	});
+
+	describe('startup sync', () => {
+		it('runs one full sync of the kind when its first session starts', async () => {
+			const source = sourceWithWorkingSync();
+			provider.registerSource('test-kind', source);
+
+			await provider.registerHolder('test-kind', options, hold);
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			expect(source.pageDesired).toHaveBeenCalledWith(undefined, 1000);
+		});
+
+		it('does not run the startup sync again when the kind starts a new session', async () => {
+			const setListener = vi.spyOn(LeaseSessionManager.prototype, 'setListener');
+			const source = sourceWithWorkingSync();
+			provider.registerSource('test-kind', source);
+			await provider.registerHolder('test-kind', options, hold);
+			await vi.advanceTimersByTimeAsync(1000);
+			const [listener] = setListener.mock.calls[0];
+
+			listener.onSessionLost('session-1');
+			listener.onSessionStarted('session-2');
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+		});
+
+		it('logs a warning with the kind and still registers the kind when the startup sync fails', async () => {
+			const source = sourceWithWorkingSync();
+			source.pageDesired.mockRejectedValue(new Error('source unavailable'));
+			provider.registerSource('test-kind', source);
+
+			await expect(provider.registerHolder('test-kind', options, hold)).resolves.toBeUndefined();
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(source.pageDesired).toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Startup lease sync failed',
+				expect.objectContaining({ kind: 'test-kind' }),
+			);
+		});
+
+		it('ends the startup sync on stop without a warning while its source read never returns', async () => {
+			const source = sourceWithWorkingSync();
+			source.pageDesired.mockReturnValueOnce(new Promise(() => {}));
+			provider.registerSource('test-kind', source);
+			await provider.registerHolder('test-kind', options, hold);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+
+			await provider.stop();
+
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
 	});
 });

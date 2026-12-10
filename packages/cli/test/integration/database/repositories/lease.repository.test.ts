@@ -1347,6 +1347,35 @@ describe('LeaseRepository', () => {
 		});
 	});
 
+	describe('fetchKeysAfter', () => {
+		it('returns every stored key of the kind ordered by key when no key is given', async () => {
+			for (const key of ['c', 'a', 'd', 'b']) await insertLease(key);
+
+			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual([
+				'a',
+				'b',
+				'c',
+				'd',
+			]);
+		});
+
+		it('returns only the keys greater than the given key', async () => {
+			for (const key of ['c', 'a', 'd', 'b', 'e']) await insertLease(key);
+
+			await expect(repository.fetchKeysAfter(kind, 'b', 2, {})).resolves.toEqual(['c', 'd']);
+			await expect(repository.fetchKeysAfter(kind, 'd', 2, {})).resolves.toEqual(['e']);
+			await expect(repository.fetchKeysAfter(kind, 'e', 2, {})).resolves.toEqual([]);
+		});
+
+		it('ignores rows of another kind', async () => {
+			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
+			await leases().insert({ leaseKind: 'other-kind', key: 'a', data: {}, dataHash: 'other' });
+			await insertLease('b');
+
+			await expect(repository.fetchKeysAfter(kind, undefined, 10, {})).resolves.toEqual(['b']);
+		});
+	});
+
 	describe('boundary checks', () => {
 		it.each([0, 1.5, Number.NaN, -1, Number.POSITIVE_INFINITY])(
 			'rejects limit %s',
