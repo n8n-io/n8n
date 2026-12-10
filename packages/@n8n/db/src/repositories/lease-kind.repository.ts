@@ -129,7 +129,7 @@ export class LeaseKindRepository {
 	}
 
 	/** Moves lastFullSyncAt to now when the interval has passed; returns the time written only to the instance that moved it. */
-	async takeFullSyncTurn(
+	async setAndFetchLastFullSyncAtIfDue(
 		kind: string,
 		intervalSeconds: number,
 		ctx: OperationContext,
@@ -153,7 +153,11 @@ export class LeaseKindRepository {
 		});
 	}
 
-	async returnFullSyncTurn(kind: string, takenAt: Date, ctx: OperationContext): Promise<void> {
+	async clearLastFullSyncAtIfUnchanged(
+		kind: string,
+		takenAt: Date,
+		ctx: OperationContext,
+	): Promise<void> {
 		await this.table
 			.managerFor(ctx)
 			.createQueryBuilder()

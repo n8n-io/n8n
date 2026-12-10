@@ -219,7 +219,11 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private async runPeriodicPass(kind: string, sync: LeaseKindSync): Promise<void> {
 		let takenAt: Date | undefined;
 		try {
-			takenAt = await this.deps.kinds.takeFullSyncTurn(kind, this.deps.config.fullPassSeconds, {});
+			takenAt = await this.deps.kinds.setAndFetchLastFullSyncAtIfDue(
+				kind,
+				this.deps.config.fullPassSeconds,
+				{},
+			);
 			if (takenAt) await sync.syncAll();
 		} catch (error) {
 			if (takenAt) await this.returnFullSyncTurn(kind, takenAt);
@@ -232,7 +236,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private async returnFullSyncTurn(kind: string, takenAt: Date): Promise<void> {
 		try {
-			await this.deps.kinds.returnFullSyncTurn(kind, takenAt, {});
+			await this.deps.kinds.clearLastFullSyncAtIfUnchanged(kind, takenAt, {});
 		} catch (error) {
 			this.deps.logger.warn('Failed to hand back the full lease sync turn', { kind, error });
 		}
