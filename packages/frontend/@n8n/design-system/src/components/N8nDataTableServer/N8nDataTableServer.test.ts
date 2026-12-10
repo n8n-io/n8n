@@ -884,9 +884,11 @@ describe('N8nDataTableServer', () => {
 			expect(
 				screen.getByRole('checkbox', { name: 'Select all rows on this page' }),
 			).toBeInTheDocument();
-			expect(
-				screen.getByRole('checkbox', { name: `Select ${items[1].firstName}` }),
-			).toBeInTheDocument();
+			for (const item of items) {
+				expect(
+					screen.getByRole('checkbox', { name: `Select ${item.firstName}` }),
+				).toBeInTheDocument();
+			}
 		});
 
 		it('names each row checkbox with a generic label when the screen gives no row label', () => {
@@ -937,12 +939,22 @@ describe('N8nDataTableServer', () => {
 		});
 
 		it.each([
-			{ case: 'no row is selected', selection: [], selectAllCount: 10 },
-			{ case: 'part of the page is selected', selection: [pageIds[0]], selectAllCount: 10 },
-			{ case: 'the page holds every row', selection: pageIds, selectAllCount: 3 },
-			{ case: 'the screen gives no count', selection: pageIds, selectAllCount: undefined },
-		])('hides the select-all row when $case', ({ selection, selectAllCount }) => {
-			renderTable({ selection, selectAllCount });
+			{ case: 'no row is selected', selection: [], itemsLength: 10, selectAllCount: 10 },
+			{
+				case: 'part of the page is selected',
+				selection: [pageIds[0]],
+				itemsLength: 10,
+				selectAllCount: 10,
+			},
+			{ case: 'the page holds every row', selection: pageIds, itemsLength: 3, selectAllCount: 3 },
+			{
+				case: 'the screen gives no count',
+				selection: pageIds,
+				itemsLength: 10,
+				selectAllCount: undefined,
+			},
+		])('hides the select-all row when $case', ({ selection, itemsLength, selectAllCount }) => {
+			renderTable({ selection, itemsLength, selectAllCount });
 
 			expect(screen.queryByTestId('data-table-select-all')).not.toBeInTheDocument();
 		});
