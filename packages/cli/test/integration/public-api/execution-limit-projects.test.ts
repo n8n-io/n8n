@@ -267,10 +267,36 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		expect(await policyTable().count()).toBe(0);
 	});
 
-	test('returns 400 for a personal project on every route', async () => {
+	test('reads source none for a personal project when the personalProjects scope has no policy', async () => {
 		const personal = await getPersonalProject(owner);
 
-		expect((await agent().get(projectPath(personal.id))).statusCode).toBe(400);
+		const response = await agent().get(projectPath(personal.id));
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body).toEqual(none);
+	});
+
+	test('reads the personalProjects policy for a personal project', async () => {
+		const personal = await getPersonalProject(owner);
+		const policyId = await createPolicy({ name: 'Personal cap', maxExecutions: 25 });
+		const scope = await agent().put('/execution-limits/scopes/personalProjects').send({ policyId });
+		expect(scope.statusCode).toBe(200);
+
+		const response = await agent().get(projectPath(personal.id));
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body).toEqual({
+			source: 'policy',
+			policyId,
+			policyName: 'Personal cap',
+			periodUnit: 'month',
+			maxExecutions: 25,
+		});
+	});
+
+	test('returns 400 for a personal project on PUT and DELETE', async () => {
+		const personal = await getPersonalProject(owner);
+
 		expect(
 			(await putLimit(personal.id, { source: 'project', periodUnit: 'month', maxExecutions: 1 }))
 				.statusCode,
@@ -283,7 +309,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		const project = await createTeamProject();
 		const instance = await agent()
 			.put('/execution-limits/instance')
-			.send({ periodUnit: 'month', maxExecutions: 100, defaultProjectMaxExecutions: null });
+			.send({ periodUnit: 'month', maxExecutions: 100 });
 		expect(instance.statusCode).toBe(200);
 		await putLimit(project.id, { source: 'project', periodUnit: 'month', maxExecutions: 50 });
 
@@ -305,7 +331,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		const project = await createTeamProject();
 		await agent()
 			.put('/execution-limits/instance')
-			.send({ periodUnit: 'month', maxExecutions: 100, defaultProjectMaxExecutions: null });
+			.send({ periodUnit: 'month', maxExecutions: 100 });
 
 		const response = await putLimit(project.id, {
 			source: 'project',
@@ -315,7 +341,8 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 
 		expect(response.statusCode).toBe(400);
 		expect((await agent().get(projectPath(project.id))).body).toEqual(none);
-		expect(await policyTable().count()).toBe(0);
+		// The only policy is the instance policy that the instance limit write made.
+		expect(await policyTable().count()).toBe(1);
 	});
 
 	test.each([

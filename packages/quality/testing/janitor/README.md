@@ -167,25 +167,19 @@ janitor rules --verbose
 
 The JSON output is useful for AI agents that need to understand the rules before writing code.
 
-### Test Discovery & Orchestration
+### Test Discovery
 
-Discover test specs via AST analysis and distribute them across CI shards:
+Discover test specs via AST analysis:
 
 ```bash
 # Discover specs and worker requirements (JSON output)
 janitor discover
-
-# Distribute specs across shards (JSON output)
-janitor orchestrate --shards=14
-
-# Get specs for a single shard (0-indexed)
-janitor orchestrate --shards=14 --shard-index=0
-
-# Only include specs affected by git changes
-janitor orchestrate --shards=14 --impact
 ```
 
 Discovery detects `test.fixme()` and `test.skip()` via AST. It excludes fully skipped specs. It resolves worker requirements from `test.use()`.
+
+The janitor does not distribute specs across CI shards. See the
+[orchestration guide](../playwright/docs/ORCHESTRATION.md).
 
 ### Workspace-Wide CI Test Scoping
 
@@ -245,9 +239,13 @@ out of the hash, and a change in a dependency would replay a stale result. Only
 a job with a scoped task skips packages. A job without one (backend
 integration, DB) replays or runs every package, as it did before.
 
+Give vitest its options through env vars (`VITEST_SHARD`, `VITEST_MAX_WORKERS`),
+not through arguments after `--`. Turbo hashes those arguments into every task
+of the run, so the dependency builds miss the cache and run again.
+
 ```bash
-janitor test-run --full-task=test:unit --scoped-task=test:unit:changed \
-  --filter=n8n --only --summarize -- --shard=1/2
+VITEST_SHARD=1/2 janitor test-run --full-task=test:unit \
+  --scoped-task=test:unit:changed --filter=n8n --only --summarize
 ```
 
 **Bailout triggers (force ALL packages):** root `package.json`, and

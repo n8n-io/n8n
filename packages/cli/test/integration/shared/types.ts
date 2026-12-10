@@ -41,6 +41,7 @@ type ModuleName =
 	| 'workflow-reviews'
 	| 'type-availability-policies'
 	| 'inbound-auth-core'
+	| 'service-accounts'
 	| 'mcp-servers'
 	| 'scim'
 	| 'skills'

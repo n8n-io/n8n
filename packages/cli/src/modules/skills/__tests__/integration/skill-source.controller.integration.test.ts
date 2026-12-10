@@ -1824,11 +1824,8 @@ describe('SkillSourceController', () => {
 					const url = `${REPO}/blob/main/skills/${path}/SKILL.md`;
 					const { data } = await discover(owner, { url, scope: 'instance' });
 					expect(data.duplicate).toEqual({ kind: 'blocked', where: 'global', sourceId });
-					await connect(
-						owner,
-						{ url, scope: 'instance', skillKeys: data.skills.map(({ key }) => key) },
-						409,
-					);
+					expect(data.skills).toEqual([]);
+					await connect(owner, { url, scope: 'instance', skillKeys: ['skills/pdf'] }, 409);
 				}
 				expect(await countSources()).toBe(2);
 			},
@@ -1848,7 +1845,8 @@ describe('SkillSourceController', () => {
 				where: 'global',
 				sourceId: first.sourceId,
 			});
-			await connect(owner, { url, scope: 'instance', skillKeys: keysOf(data, ['pdf']) }, 409);
+			expect(data.skills).toEqual([]);
+			await connect(owner, { url, scope: 'instance', skillKeys: ['skills/pdf'] }, 409);
 			expect(await countSources()).toBe(1);
 		});
 

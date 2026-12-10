@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useGlobalEntityCreation } from '@/app/composables/useGlobalEntityCreation';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { sourceControlEventBus } from '@/features/integrations/sourceControl.ee/sourceControl.eventBus';
 import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { useUsersStore } from '@n8n/stores/users.store';

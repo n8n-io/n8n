@@ -1,4 +1,6 @@
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import type * as RestApiClient from '@n8n/rest-api-client';
+import { ResponseError, type ProjectListItem } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { screen, waitFor, within } from '@testing-library/vue';
@@ -17,8 +19,18 @@ const api = vi.hoisted(() => ({
 	fetchPromotionEnvironments: vi.fn<typeof PromotionsApi.fetchPromotionEnvironments>(),
 	deletePromotionEnvironment: vi.fn<typeof PromotionsApi.deletePromotionEnvironment>(),
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
+	linkProjectToPromotionEnvironment:
+		vi.fn<typeof PromotionsApi.linkProjectToPromotionEnvironment>(),
 }));
 vi.mock('../promotionsSettings.api', () => api);
+
+const projectsApi = vi.hoisted(() => ({
+	searchProjects: vi.fn<typeof RestApiClient.searchProjects>(),
+}));
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	...projectsApi,
+}));
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('vue-router', async () => ({
@@ -73,7 +85,26 @@ const shared = environment({
 	],
 });
 const spare = environment({ id: 'environment-spare', name: 'Spare', projects: [] });
-const environments = [billing, shared, spare];
+const orders = environment({
+	id: 'environment-orders',
+	name: 'Orders production',
+	direction: 'promote',
+	settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+	projects: [],
+});
+const environments = [billing, shared, spare, orders];
+const ordersLinked = { ...orders, projects: [{ id: 'project-orders', name: 'Orders' }] };
+
+const teamProject = (id: string, name: string) => ({ id, name }) as ProjectListItem;
+const teamProjects = [
+	teamProject('project-orders', 'Orders'),
+	teamProject('project-finance', 'Finance'),
+	teamProject('project-billing', 'Billing'),
+	teamProject('project-marketing', 'Marketing'),
+];
+
+const PUSH_REJECTED =
+	'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.';
 
 const renderView = createComponentRenderer(PromotionProjectEnvironmentsView);
 
@@ -90,11 +121,32 @@ const openMenu = async (name: string) => {
 	await userEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
 };
 
+const openLinkDialog = async () => {
+	await userEvent.click(
+		await screen.findByRole('button', { name: 'Link project to Orders production' }),
+	);
+	return await screen.findByTestId('promotion-project-link-dialog');
+};
+
+const projectField = () => screen.getByRole('combobox', { name: 'Project' });
+
+const selectProject = async (name: string) => {
+	await userEvent.click(projectField());
+	await userEvent.click(await screen.findByRole('option', { name }));
+};
+
+const ordersRow = () => screen.getByRole('row', { name: /Orders production/ });
+
 describe('PromotionProjectEnvironmentsView', () => {
+	beforeAll(() => {
+		Element.prototype.scrollIntoView = vi.fn();
+	});
+
 	beforeEach(() => {
 		vi.resetAllMocks();
 		createTestingPinia();
 		api.fetchPromotionEnvironments.mockResolvedValue(environments);
+		projectsApi.searchProjects.mockResolvedValue({ count: 4, data: teamProjects });
 	});
 
 	it('shows one row for each project environment with its linked projects', async () => {
@@ -108,7 +160,19 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(screen.getByRole('row', { name: /Shared staging/ })).toHaveTextContent(
 			'Finance, Marketing',
 		);
-		expect(screen.getByRole('row', { name: /Spare/ })).toHaveTextContent('Not linked');
+		expect(
+			within(screen.getByRole('row', { name: /Shared staging/ })).queryByRole('button', {
+				name: /Link project/,
+			}),
+		).not.toBeInTheDocument();
+		const spareRow = screen.getByRole('row', { name: /Spare/ });
+		expect(spareRow).toHaveTextContent('Not linked');
+		expect(
+			within(spareRow).queryByRole('button', { name: /Link project/ }),
+		).not.toBeInTheDocument();
+		expect(
+			within(ordersRow()).getByRole('button', { name: 'Link project to Orders production' }),
+		).toHaveTextContent('Link project');
 		expect(api.fetchPromotionEnvironments).toHaveBeenCalledWith(expect.anything(), {
 			scope: 'projects',
 		});
@@ -254,9 +318,154 @@ describe('PromotionProjectEnvironmentsView', () => {
 			screen.getByRole('button', { name: `Actions for ${name}` }),
 		);
 		await waitFor(() => menus.forEach((menu) => expect(menu).toBeDisabled()));
+		expect(
+			screen.getByRole('button', { name: 'Link project to Orders production' }),
+		).toBeDisabled();
 		removal.resolve(undefined);
 		await waitFor(() =>
 			expect(screen.getByRole('button', { name: 'Actions for Billing production' })).toBeEnabled(),
 		);
+	});
+
+	describe('Link project', () => {
+		it('opens the dialog with the impact text', async () => {
+			renderView();
+
+			await openLinkDialog();
+
+			expect(await screen.findByRole('note')).toHaveTextContent(
+				'If the instance Promote environment contains this project, n8n removes the project from it with a commit to its base branch.',
+			);
+		});
+
+		it('offers the team projects without a Promote project environment, also when the search hides their row', async () => {
+			renderView();
+			await screen.findByText('Spare');
+			await searchFor('Orders');
+
+			await openLinkDialog();
+			await userEvent.click(projectField());
+
+			const options = await screen.findAllByRole('option');
+			expect(options.map((option) => option.textContent?.trim())).toEqual(['Billing', 'Orders']);
+			expect(projectsApi.searchProjects).toHaveBeenCalledWith(expect.anything(), {
+				type: 'team',
+			});
+		});
+
+		it('shows the field error and sends nothing when the admin confirms without a project', async () => {
+			renderView();
+			await openLinkDialog();
+
+			await userEvent.click(screen.getByTestId('promotion-project-link-confirm'));
+
+			const error = await screen.findByText('Select a team project to link.');
+			expect(projectField()).toHaveAttribute('aria-invalid', 'true');
+			expect(projectField()).toHaveAccessibleDescription('Select a team project to link.');
+			expect(error).toBeVisible();
+			await waitFor(() => expect(projectField()).toHaveFocus());
+			await waitFor(() => expect(projectField()).toHaveAttribute('aria-expanded', 'false'));
+			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
+		});
+
+		it('links nothing when the admin selects a project and cancels', async () => {
+			renderView();
+			await openLinkDialog();
+			await selectProject('Orders');
+
+			await userEvent.click(screen.getByTestId('promotion-project-link-cancel'));
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('promotion-project-link-dialog')).not.toBeInTheDocument(),
+			);
+			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
+			expect(
+				within(ordersRow()).getByRole('button', { name: 'Link project to Orders production' }),
+			).toBeInTheDocument();
+		});
+
+		it('shows the project in the row after the link', async () => {
+			renderView();
+			await openLinkDialog();
+			await selectProject('Orders');
+			const reload = Promise.withResolvers<PromotionEnvironmentSummary[]>();
+			api.fetchPromotionEnvironments.mockReturnValue(reload.promise);
+
+			await userEvent.click(screen.getByTestId('promotion-project-link-confirm'));
+
+			expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				'environment-orders',
+				'project-orders',
+			);
+			await waitFor(() =>
+				expect(
+					screen.getByRole('button', { name: 'Link project to Orders production' }),
+				).toBeDisabled(),
+			);
+			expect(screen.getByRole('button', { name: 'Actions for Spare' })).toBeDisabled();
+			reload.resolve([billing, shared, spare, ordersLinked]);
+			expect(await within(ordersRow()).findByText('Orders')).toBeInTheDocument();
+			expect(
+				within(ordersRow()).queryByRole('button', { name: /Link project/ }),
+			).not.toBeInTheDocument();
+			expect(screen.queryByTestId('promotion-project-link-dialog')).not.toBeInTheDocument();
+		});
+
+		it('shows the server text and keeps the row unlinked when the server refuses the link', async () => {
+			api.linkProjectToPromotionEnvironment.mockRejectedValue(
+				new ResponseError(PUSH_REJECTED, { httpStatusCode: 400 }),
+			);
+			renderView();
+			await openLinkDialog();
+			await selectProject('Orders');
+
+			await userEvent.click(screen.getByTestId('promotion-project-link-confirm'));
+
+			expect(await screen.findByRole('alert')).toHaveTextContent(PUSH_REJECTED);
+			// The open dialog hides the page from the accessibility tree.
+			expect(
+				screen.getByRole('button', { name: 'Link project to Orders production', hidden: true }),
+			).toBeInTheDocument();
+
+			// Another admin can link the project in the meantime.
+			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared, spare, ordersLinked]);
+			await userEvent.click(screen.getByTestId('promotion-project-link-cancel'));
+
+			expect(await within(ordersRow()).findByText('Orders')).toBeInTheDocument();
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: 'Add project environment' })).toHaveFocus(),
+			);
+		});
+
+		it.each([
+			{
+				case: 'the project list fails to load',
+				setup: () => projectsApi.searchProjects.mockRejectedValue(new Error('Network error')),
+				reason: "Couldn't load the team projects. Close the dialog and try again.",
+			},
+			{
+				case: 'no team project is left',
+				setup: () =>
+					projectsApi.searchProjects.mockResolvedValue({
+						count: 2,
+						data: [
+							teamProject('project-finance', 'Finance'),
+							teamProject('project-marketing', 'Marketing'),
+						],
+					}),
+				reason: 'Every team project already has a Promote environment.',
+			},
+		])('disables the link when $case', async ({ setup, reason }) => {
+			setup();
+			renderView();
+			await openLinkDialog();
+
+			const confirm = screen.getByTestId('promotion-project-link-confirm');
+			await waitFor(() => expect(confirm).toHaveAccessibleDescription(reason));
+			expect(confirm).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.click(confirm);
+			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
+		});
 	});
 });

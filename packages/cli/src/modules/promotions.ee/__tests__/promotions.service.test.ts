@@ -234,6 +234,7 @@ describe('PromotionsService', () => {
 		logger.scoped.mockReturnValue(logger);
 		publisher.publishCommand.mockResolvedValue();
 		folderService.getFoldersByIds.mockResolvedValue([]);
+		resolver.findProjectIdsWithOwnEnvironment.mockResolvedValue(new Set());
 		// Projects p1 and p2 exist on this instance.
 		projectRepository.findTypesByIds.mockImplementation(async (ids) =>
 			ids.filter((id) => ['p1', 'p2'].includes(id)).map((id) => ({ id, type: 'team' as const })),
@@ -495,6 +496,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 			gitService.commitAndPush.mockResolvedValue({ commitSha: 'newsha' });
@@ -2510,19 +2512,6 @@ describe('PromotionsService', () => {
 			);
 		});
 
-		it('refuses a project-scope environment', async () => {
-			resolver.resolveForProject.mockResolvedValue(promoteInput({ scope: 'projects' }));
-			ownedByP1('w1', 'w2');
-
-			await expect(
-				service.promoteProjectSelection('p1', actor, {
-					workflowIds: ['w1', 'w2'],
-					commitMessage: 'm',
-				}),
-			).rejects.toThrow('instance environment');
-			expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
-		});
-
 		it('refuses a missing project', async () => {
 			projectRepository.findOneBy.mockResolvedValue(null);
 			ownedByP1('w1', 'w2');
@@ -2853,6 +2842,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 
 			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
@@ -3050,6 +3040,7 @@ describe('PromotionsService', () => {
 			credentials: [],
 			variables: [],
 			dataTables: [],
+			tags: [],
 		};
 		const checked = (applyCheck: PromotionApplyCheck) => ({
 			...applyCheck,
@@ -3114,6 +3105,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 			const movedConflict = async () => {
 				const result = await service.apply(ENVIRONMENT_ID, actor);
@@ -3203,6 +3195,8 @@ describe('PromotionsService', () => {
 					tagConflictPolicy: 'rename',
 					layoutConflictPolicy: 'follow-package',
 					credentialPersonalRoute: 'exclude',
+					excludedProjectIds: new Set(),
+					projectWriteScope: 'project:update',
 					ctx: {},
 				},
 				expect.any(GitCommitPackageReader),
@@ -3643,6 +3637,25 @@ describe('PromotionsService', () => {
 			);
 		});
 
+		it('stops before deleting a project when the own Apply environments cannot be read', async () => {
+			projectRepository.findTeamProjectIds.mockResolvedValue(['p1', 'p2', 'p3']);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([
+				{ id: 'p3', name: 'Gamma' },
+			] as never);
+			resolver.findProjectIdsWithOwnEnvironment
+				.mockResolvedValueOnce(new Set())
+				.mockRejectedValueOnce(new Error('Settings read failed'));
+
+			await expect(
+				service.continueApply(ENVIRONMENT_ID, actor, {
+					...request,
+					confirmDestructiveChanges: true,
+				}),
+			).rejects.toThrow('Settings read failed');
+			expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledOnce();
+			expect(projectService.deleteProject).not.toHaveBeenCalled();
+		});
+
 		it('keeps importer errors and does not reconcile projects after failure', async () => {
 			n8nPackagesService.applyPackagePlan.mockRejectedValueOnce(
 				new BadRequestError('Import blocked'),
@@ -3706,6 +3719,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			};
 			const payments = (projectId: string) => ({
 				path: 'projects/any/folders/payments/folder.json',
@@ -3868,6 +3882,7 @@ describe('PromotionsService', () => {
 						publishingPolicy: 'preserve-target-state',
 						layoutConflictPolicy: 'follow-package',
 						credentialPersonalRoute: 'exclude',
+						projectWriteScope: 'promotions:apply',
 						ctx: {},
 					},
 					expect.any(GitCommitPackageReader),

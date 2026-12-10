@@ -206,6 +206,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					matchedRuleId: 'deny-slack',
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'deny',
 				},
 				{
 					name: NOTION,
@@ -214,6 +215,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'delegate',
 				},
 				{
 					name: GMAIL,
@@ -222,6 +224,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					matchedRuleId: null,
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'allow',
 				},
 			],
 		});
@@ -255,6 +258,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 			matchedRuleId: 'delegate-notion',
 			optInAvailable: true,
 			blockedAllow: false,
+			instanceAccess: 'delegate',
 		});
 	});
 
@@ -303,6 +307,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				matchedRuleId: 'deny-gmail-tool',
 				optInAvailable: false,
 				blockedAllow: false,
+				instanceAccess: 'allow',
 			});
 		});
 
@@ -330,6 +335,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				matchedRuleId: 'deny-gmail-tool',
 				optInAvailable: false,
 				blockedAllow: false,
+				instanceAccess: 'deny',
 			});
 		});
 
@@ -346,6 +352,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				matchedRuleId: 'deny-gmail',
 				optInAvailable: false,
 				blockedAllow: false,
+				instanceAccess: 'allow',
 			});
 		});
 
@@ -376,6 +383,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				matchedRuleId: 'deny-gmail',
 				optInAvailable: false,
 				blockedAllow: false,
+				instanceAccess: 'deny',
 			});
 		});
 	});
@@ -406,6 +414,7 @@ describe('GET /projects/:projectId/credential-type-policies/project/access', () 
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'delegate',
 				},
 				{
 					name: 'slackApi',
@@ -414,6 +423,7 @@ describe('GET /projects/:projectId/credential-type-policies/project/access', () 
 					matchedRuleId: null,
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'allow',
 				},
 			],
 		});

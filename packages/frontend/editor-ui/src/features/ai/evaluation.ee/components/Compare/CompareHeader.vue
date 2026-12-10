@@ -3,7 +3,7 @@ import { N8nSpinner, N8nBadge, N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useToast } from '@n8n/composables/useToast';
 
 import type { CompareVersion } from '../../composables/useCompareData';

@@ -11,7 +11,8 @@ import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils'
 import ProjectTabs from './ProjectTabs.vue';
 import ProjectIcon from './ProjectIcon.vue';
 import { getResourcePermissions } from '@n8n/permissions';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import ProjectCreateResource from './ProjectCreateResource.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -93,7 +94,18 @@ const headerIcon = computed((): IconOrEmoji => {
 	}
 });
 
-const homeProject = computed(() => projectsStore.currentProject ?? projectsStore.personalProject);
+// On a project route, wait for that project to load instead of falling back to the personal
+// project or a stale project from the previous route.
+const homeProject = computed(() => {
+	const routeProjectId =
+		typeof route?.params?.projectId === 'string' ? route.params.projectId : undefined;
+	if (routeProjectId) {
+		return projectsStore.currentProject?.id === routeProjectId
+			? projectsStore.currentProject
+			: null;
+	}
+	return projectsStore.currentProject ?? projectsStore.personalProject;
+});
 
 const { canCreate: canCreateAgent } = useAgentPermissions(() => homeProject.value?.id);
 
@@ -160,7 +172,9 @@ const pageType = computed(() => {
 	}
 });
 
-const personalSelfHealingTab = computed((): TabOptions<string> | null => {
+type ProjectHeaderTab = TabOptions<string> & { hasPreviewBadge?: boolean };
+
+const personalSelfHealingTab = computed((): ProjectHeaderTab | null => {
 	const project = projectsStore.currentProject;
 	if (
 		pageType.value !== 'project' ||
@@ -174,12 +188,12 @@ const personalSelfHealingTab = computed((): TabOptions<string> | null => {
 	return {
 		label: i18n.baseText('selfHealing.config.heading'),
 		value: PERSONAL_SELF_HEALING_VIEW,
-		preview: true,
+		hasPreviewBadge: true,
 		to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: project.id } },
 	};
 });
 
-const customProjectTabs = computed((): Array<TabOptions<string>> => {
+const customProjectTabs = computed((): ProjectHeaderTab[] => {
 	// Only pick up tabs from active modules
 	const moduleTabs = uiStore.moduleTabs[pageType.value];
 	const activeModules = Object.keys(moduleTabs).filter(
@@ -334,6 +348,14 @@ const menu = computed(() => {
 		});
 	}
 
+	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
+		items.push({
+			value: ACTION_TYPES.AGENT,
+			label: i18n.baseText('projects.header.create.agent'),
+			disabled: createAgentButton.value.disabled,
+		});
+	}
+
 	// Add credential to menu if it's not the main button
 	if (selectedMainButtonType.value !== ACTION_TYPES.CREDENTIAL) {
 		items.push({
@@ -379,14 +401,6 @@ const menu = computed(() => {
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes)?.dataTable?.create,
-		});
-	}
-
-	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
-		items.push({
-			value: ACTION_TYPES.AGENT,
-			label: i18n.baseText('projects.header.create.agent'),
-			disabled: createAgentButton.value.disabled,
 		});
 	}
 

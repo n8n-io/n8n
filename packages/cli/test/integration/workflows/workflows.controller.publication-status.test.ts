@@ -76,8 +76,10 @@ describe('GET /workflows/:workflowId/publication-status', () => {
 
 		expect(res.body.data).toMatchObject({
 			status: 'partial',
+			versionId,
 			liveVersionId: versionId,
 			pendingVersionId: null,
+			errorMessage: 'Could not register trigger',
 			triggers: expect.arrayContaining([
 				expect.objectContaining({ nodeId: 'node-1', status: 'activated', errorMessage: null }),
 				expect.objectContaining({

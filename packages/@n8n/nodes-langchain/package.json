@@ -1,6 +1,6 @@
 {
   "name": "@n8n/n8n-nodes-langchain",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "description": "",
   "main": "index.js",
   "exports": {
@@ -18,6 +18,11 @@
       "types": "./dist/utils/custom-model-endpoint/index.d.ts",
       "import": "./dist/utils/custom-model-endpoint/index.js",
       "require": "./dist/utils/custom-model-endpoint/index.js"
+    },
+    "./aws": {
+      "types": "./dist/utils/aws/index.d.ts",
+      "import": "./dist/utils/aws/index.js",
+      "require": "./dist/utils/aws/index.js"
     },
     "./package.json": "./package.json"
   },

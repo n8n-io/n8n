@@ -648,6 +648,7 @@ describe('auto-close on source-control pull', () => {
 			mock(), // deprecatedNodesValidationService
 			mock(), // workflowIndexService
 			mock(), // moduleRegistry
+			mock(), // projectService
 		);
 	});
 

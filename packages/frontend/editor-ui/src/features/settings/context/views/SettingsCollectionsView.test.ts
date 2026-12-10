@@ -1,18 +1,26 @@
 import type { KnowledgeCollectionDto } from '@n8n/api-types';
+import type { Scope } from '@n8n/permissions';
+import type { FrontendModuleSettings } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
 
+import { createTestProject } from '@/features/collaboration/projects/__tests__/utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 
 import SettingsCollectionsView from './SettingsCollectionsView.vue';
-import { useCollectionsStore } from '../collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 const push = vi.fn();
 const showErrorMock = vi.fn();
+
+vi.mock('@/features/ai/instanceAi/instanceAiPermissions', () => ({
+	canManageInstanceAi: () => false,
+}));
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ push }),
@@ -89,6 +97,19 @@ function collection(id: string, name: string): KnowledgeCollectionDto {
 	};
 }
 
+function setSandbox(enabled: boolean) {
+	mockedStore(useSettingsStore).moduleSettings = {
+		knowledge: {
+			limits: { maxFileSizeBytes: 1, maxFilesPerUpload: 1, maxTotalSizeBytes: 1 },
+			sandboxConfigured: enabled,
+		},
+	} satisfies FrontendModuleSettings;
+}
+
+function personalProject(scopes: Scope[]) {
+	return createTestProject({ id: 'personal-1', type: 'personal', scopes });
+}
+
 function rowNames(getAllByTestId: (id: string) => HTMLElement[]) {
 	return getAllByTestId('collection-name').map((cell) => cell.textContent?.trim());
 }
@@ -118,6 +139,8 @@ async function pickRowAction(getByTestId: (id: string) => HTMLElement, action: '
 describe('SettingsCollectionsView', () => {
 	beforeEach(() => {
 		createTestingPinia();
+		mockedStore(useProjectsStore).personalProject = personalProject(['agent:read', 'agent:update']);
+		setSandbox(true);
 		push.mockClear();
 		showErrorMock.mockClear();
 	});
@@ -134,6 +157,27 @@ describe('SettingsCollectionsView', () => {
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'false');
 	});
 
+	it.each([
+		{ sandbox: 'not configured', configured: false, callout: true },
+		{ sandbox: 'configured', configured: true, callout: false },
+	])(
+		'keeps the collections and the create action with the sandbox $sandbox, and shows the callout: $callout',
+		async ({ configured, callout }) => {
+			setSandbox(configured);
+			const collectionsStore = mockedStore(useCollectionsStore);
+			collectionsStore.collections = [collection('c1', 'Customer support')];
+			collectionsStore.count = 1;
+
+			const { getAllByTestId, getByTestId, queryByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(collectionsStore.fetchCollections).toHaveBeenCalled();
+			expect(rowNames(getAllByTestId)).toEqual(['Customer support']);
+			expect(getByTestId('collections-create-button')).toHaveTextContent('Create collection');
+			expect(queryByTestId('collections-sandbox-callout') !== null).toBe(callout);
+		},
+	);
+
 	it('goes back to the Context page', async () => {
 		const { getByText } = renderView();
 
@@ -148,6 +192,34 @@ describe('SettingsCollectionsView', () => {
 		await userEvent.click(getByTestId('collections-create-button'));
 
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'true');
+	});
+
+	it('hides both create buttons from a user who cannot edit agents in any project', async () => {
+		const projectsStore = mockedStore(useProjectsStore);
+		// A Chat User is a viewer in their own personal project.
+		projectsStore.personalProject = personalProject(['agent:read', 'agent:list']);
+		projectsStore.myProjects = [
+			{ id: 'team-1', name: 'Support team', type: 'team', scopes: ['agent:read'] },
+		] as ProjectListItem[];
+
+		const { getByTestId, queryByTestId } = renderView();
+		await new Promise(process.nextTick);
+
+		expect(getByTestId('collections-empty-state')).toHaveTextContent('No collections yet');
+		expect(queryByTestId('collections-create-button')).toBeNull();
+		expect(queryByTestId('collections-empty-create-button')).toBeNull();
+	});
+
+	it('shows the create button to a user who can edit agents only in a team project', () => {
+		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.personalProject = personalProject(['agent:read', 'agent:list']);
+		projectsStore.myProjects = [
+			{ id: 'team-1', name: 'Support team', type: 'team', scopes: ['agent:read', 'agent:update'] },
+		] as ProjectListItem[];
+
+		const { getByTestId } = renderView();
+
+		expect(getByTestId('collections-create-button')).toHaveTextContent('Create collection');
 	});
 
 	it('closes the dialog and opens the new collection after a create', async () => {
@@ -201,7 +273,7 @@ describe('SettingsCollectionsView', () => {
 		expect(getByTestId('collections-table')).toContainElement(emptyState);
 		expect(emptyState).toHaveTextContent('No collections yet');
 		expect(emptyState).toHaveTextContent(
-			'A collection is a set of files and vector stores many agents can search. Change it once and every agent gets the update.',
+			'A collection is a set of files many agents can search. Change it once and every agent gets the update.',
 		);
 
 		await userEvent.click(getByTestId('collections-empty-create-button'));

@@ -7,6 +7,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentKnowledgeDependency, KnowledgeCollection } from '@/modules/knowledge/entities';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 
@@ -63,7 +64,7 @@ describe('knowledge collection file routes', () => {
 			.attach('files', Buffer.from(content), { filename, contentType: 'text/plain' });
 	}
 
-	it('uploads, lists and deletes a file, with its stored bytes', async () => {
+	it('uploads, lists, reads and deletes a file, with its stored bytes', async () => {
 		const uploadResponse = await upload(editor, 'guide.txt', 'hello');
 
 		expect(uploadResponse.status).toBe(200);
@@ -80,6 +81,12 @@ describe('knowledge collection file routes', () => {
 		const listResponse = await server.authAgentFor(viewer).get(filesPath()).expect(200);
 		expect(listResponse.body.data).toEqual({ count: 1, totalSizeBytes: 5, data: [file] });
 
+		const contentResponse = await server
+			.authAgentFor(viewer)
+			.get(`${filesPath()}/${file.id}/content`)
+			.expect(200);
+		expect(contentResponse.body.data).toEqual({ content: 'hello', truncated: false });
+
 		const deleteResponse = await server
 			.authAgentFor(editor)
 			.delete(`${filesPath()}/${file.id}`)
@@ -88,6 +95,22 @@ describe('knowledge collection file routes', () => {
 		expect(await binaryData.countBy({ sourceId: file.id })).toBe(0);
 		const emptyList = await server.authAgentFor(viewer).get(filesPath()).expect(200);
 		expect(emptyList.body.data).toEqual({ count: 0, totalSizeBytes: 0, data: [] });
+	});
+
+	it('reads the first 1 MB of a longer file, cut at a line break', async () => {
+		const line = `${'x'.repeat(99)}\n`;
+		const uploaded = await upload(editor, 'rows.csv', line.repeat(11_000));
+		expect(uploaded.status).toBe(200);
+		const [file] = uploaded.body.data;
+
+		const response = await server
+			.authAgentFor(viewer)
+			.get(`${filesPath()}/${file.id}/content`)
+			.expect(200);
+
+		expect(response.body.data.truncated).toBe(true);
+		// 10,485 whole lines of 100 bytes fit in 1 MiB (1,048,576 bytes).
+		expect(response.body.data.content).toBe(line.repeat(10_485).slice(0, -1));
 	});
 
 	it('refuses a file name that the collection already has', async () => {
@@ -111,6 +134,7 @@ describe('knowledge collection file routes', () => {
 
 	it('answers 403 to a user outside the home project', async () => {
 		await server.authAgentFor(outsider).get(filesPath()).expect(403);
+		await server.authAgentFor(outsider).get(`${filesPath()}/any-file/content`).expect(403);
 		await server.authAgentFor(outsider).delete(`${filesPath()}/any-file`).expect(403);
 		await server.authAgentFor(outsider).get(`${collectionPath()}/agents`).expect(403);
 	});
@@ -121,6 +145,7 @@ describe('knowledge collection file routes', () => {
 		const otherPath = collectionPath(otherProject.id);
 
 		await server.authAgentFor(editor).get(`${otherPath}/files`).expect(404);
+		await server.authAgentFor(editor).get(`${otherPath}/files/any-file/content`).expect(404);
 		await server.authAgentFor(editor).delete(`${otherPath}/files/any-file`).expect(404);
 		await server.authAgentFor(editor).get(`${otherPath}/agents`).expect(404);
 		expect((await upload(editor, 'guide.txt', 'hello', `${otherPath}/files`)).status).toBe(404);
@@ -142,6 +167,7 @@ describe('knowledge collection file routes', () => {
 
 		await server.authAgentFor(editor).get(privatePath).expect(404);
 		await server.authAgentFor(editor).get(`${privatePath}/files`).expect(404);
+		await server.authAgentFor(editor).get(`${privatePath}/files/any-file/content`).expect(404);
 		await server.authAgentFor(editor).delete(`${privatePath}/files/any-file`).expect(404);
 		await server.authAgentFor(editor).get(`${privatePath}/agents`).expect(404);
 		expect((await upload(editor, 'guide.txt', 'hello', `${privatePath}/files`)).status).toBe(404);
@@ -167,15 +193,17 @@ describe('knowledge collection file routes', () => {
 		}
 	});
 
-	it('answers 404 for a missing collection, and when collections are off', async () => {
+	it('answers 404 for a missing collection or file, and when collections are off', async () => {
 		await server
 			.authAgentFor(editor)
 			.get(`/projects/${project.id}/knowledge/collections/missing/files`)
 			.expect(404);
+		await server.authAgentFor(viewer).get(`${filesPath()}/missing-file/content`).expect(404);
 
 		Container.get(KnowledgeConfig).collectionsEnabled = false;
 
 		await server.authAgentFor(editor).get(filesPath()).expect(404);
+		await server.authAgentFor(editor).get(`${filesPath()}/any-file/content`).expect(404);
 	});
 
 	it('lists the agents that use the collection', async () => {
@@ -192,5 +220,44 @@ describe('knowledge collection file routes', () => {
 		expect(response.body.data).toEqual([
 			{ id: agent.id, name: 'Support agent', projectId: project.id },
 		]);
+	});
+
+	it('leaves out an archived agent from the agents and the count, until it is unarchived', async () => {
+		const active = await createAgent({ name: 'Support agent', projectId: project.id });
+		const archived = await createAgent({
+			name: 'Old agent',
+			projectId: project.id,
+			isArchived: true,
+		});
+		await Container.get(DataSource)
+			.getRepository(AgentKnowledgeDependency)
+			.insert([
+				{ agentId: active.id, knowledgeCollectionId: collectionId },
+				{ agentId: archived.id, knowledgeCollectionId: collectionId },
+			]);
+
+		const readAgentsAndCount = async () => {
+			const agents = await server
+				.authAgentFor(viewer)
+				.get(`${collectionPath()}/agents`)
+				.expect(200);
+			const collection = await server.authAgentFor(viewer).get(collectionPath()).expect(200);
+			return { agents: agents.body.data, agentCount: collection.body.data.agentCount };
+		};
+
+		expect(await readAgentsAndCount()).toEqual({
+			agents: [{ id: active.id, name: 'Support agent', projectId: project.id }],
+			agentCount: 1,
+		});
+
+		await Container.get(AgentRepository).setArchived(archived.id, false);
+
+		expect(await readAgentsAndCount()).toEqual({
+			agents: [
+				{ id: archived.id, name: 'Old agent', projectId: project.id },
+				{ id: active.id, name: 'Support agent', projectId: project.id },
+			],
+			agentCount: 2,
+		});
 	});
 });

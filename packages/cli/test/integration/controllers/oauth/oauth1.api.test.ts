@@ -2,6 +2,7 @@ import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { response as Response } from 'express';
+import { Cipher } from 'n8n-core';
 import nock from 'nock';
 
 import { CredentialsHelper } from '@/credentials-helper';
@@ -359,6 +360,27 @@ describe('OAuth1 API', () => {
 					error: expect.objectContaining({ message: 'The OAuth callback state is invalid!' }),
 				}),
 			);
+		});
+
+		it('rejects an OAuth1 callback state with no cache entry without reading its data', async () => {
+			const renderSpy = renderCallback();
+			const decryptSpy = vi.spyOn(Container.get(Cipher), 'decryptV2');
+			const data = Container.get(Cipher).encryptWithInstanceKey(
+				JSON.stringify({ cid: credential.id, origin: 'static-credential', userId: owner.id }),
+			);
+			const state = Buffer.from(
+				JSON.stringify({ token: 'forged-token', createdAt: Date.now(), data }),
+			).toString('base64');
+
+			await testServer.authlessAgent
+				.get('/oauth1-credential/callback')
+				.query({ oauth_token: 'request_token', oauth_verifier: 'verifier', state })
+				.expect(200);
+
+			expect(decryptSpy).not.toHaveBeenCalled();
+			expect(renderSpy).toHaveBeenLastCalledWith('oauth-error-callback', {
+				error: { message: 'The OAuth callback state is invalid!' },
+			});
 		});
 	});
 });
