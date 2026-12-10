@@ -39,8 +39,8 @@ export interface ModelUsage {
 	units?: ModelUsageUnits;
 	startedAt?: Date;
 	finishedAt: Date;
-	/** `llm` when a model client reports the call, `http` when a captured HTTP response does. */
-	subType?: 'llm' | 'http';
+	/** The capture point that saw the call. For diagnostics only, not shown to users. */
+	capturedBy?: 'langchain' | 'ai-sdk' | 'http';
 	/** The credential of this call. It wins over the credential of the scope. */
 	credential?: ModelUsageCredential;
 }
