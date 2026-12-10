@@ -1,26 +1,26 @@
 import { isRecord } from '@n8n/utils/is-record';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import type { LlmCallContext, LlmUsageSink } from './types';
+import type { ModelCallContext, ModelUsageSink } from './types';
 
-interface LlmUsageState {
-	sink: LlmUsageSink | undefined;
-	contextStorage: AsyncLocalStorage<LlmCallContext>;
+interface ModelUsageState {
+	sink: ModelUsageSink | undefined;
+	contextStorage: AsyncLocalStorage<ModelCallContext>;
 }
 
 // One state for the process. The package has an ES and a CommonJS build, so a process can load
 // two copies of this file. `Symbol.for` gives every copy the same key, so they share the sink.
-const STATE_KEY = Symbol.for('n8n.ai-utilities.llm-usage');
+const STATE_KEY = Symbol.for('n8n.ai-utilities.model-usage');
 
-function isLlmUsageState(value: unknown): value is LlmUsageState {
+function isModelUsageState(value: unknown): value is ModelUsageState {
 	return isRecord(value) && value.contextStorage instanceof AsyncLocalStorage;
 }
 
-function getState(): LlmUsageState {
+function getState(): ModelUsageState {
 	const existing: unknown = Reflect.get(globalThis, STATE_KEY);
-	if (isLlmUsageState(existing)) return existing;
+	if (isModelUsageState(existing)) return existing;
 
-	const state: LlmUsageState = { sink: undefined, contextStorage: new AsyncLocalStorage() };
+	const state: ModelUsageState = { sink: undefined, contextStorage: new AsyncLocalStorage() };
 	Reflect.set(globalThis, STATE_KEY, state);
 	return state;
 }
@@ -31,10 +31,10 @@ const state = getState();
 export const callContextStorage = state.contextStorage;
 
 /** Turns capture on (a sink) or off (`undefined`). The host sets it once at startup. */
-export function setLlmUsageSink(value: LlmUsageSink | undefined): void {
+export function setModelUsageSink(value: ModelUsageSink | undefined): void {
 	state.sink = value;
 }
 
-export function getLlmUsageSink(): LlmUsageSink | undefined {
+export function getModelUsageSink(): ModelUsageSink | undefined {
 	return state.sink;
 }

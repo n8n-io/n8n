@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 
 import { normalizeProvider } from './providers';
-import { callContextStorage, getLlmUsageSink } from './state';
-import type { LlmCallContext, LlmUsage, LlmUsageRecord } from './types';
-import { LLM_USAGE_UNITS, type LlmUsageUnits } from './units';
+import { callContextStorage, getModelUsageSink } from './state';
+import type { ModelCallContext, ModelUsage, ModelUsageRecord } from './types';
+import { MODEL_USAGE_UNITS, type ModelUsageUnits } from './units';
 
 /** IDs that LangChain (`run-`) and the AI SDK (`aitxt-`) invent when the provider sends none. */
 const LIBRARY_GENERATED_ID = /^(run-|aitxt-)/;
@@ -14,7 +14,11 @@ const LIBRARY_GENERATED_ID = /^(run-|aitxt-)/;
  * the call. The model and token counts are part of it, because some local servers (Ollama)
  * reuse a small set of response IDs. Without a response ID, a time-ordered UUID.
  */
-function callId(provider: string, providerResponseId: string | undefined, usage: LlmUsage): string {
+function callId(
+	provider: string,
+	providerResponseId: string | undefined,
+	usage: ModelUsage,
+): string {
 	if (!providerResponseId) return uuidv7();
 	const parts = [provider, providerResponseId, usage.model, usage.inputTokens, usage.outputTokens];
 	return createHash('sha256').update(parts.join(':')).digest('hex');
@@ -32,30 +36,30 @@ const unitQuantity = (value: unknown) =>
 	typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
 /** Keeps the known units only, so a record never carries a name the storage does not know. */
-function unitQuantities(units: LlmUsageUnits): LlmUsageUnits {
-	const quantities: LlmUsageUnits = {};
-	for (const unit of LLM_USAGE_UNITS) {
+function unitQuantities(units: ModelUsageUnits): ModelUsageUnits {
+	const quantities: ModelUsageUnits = {};
+	for (const unit of MODEL_USAGE_UNITS) {
 		if (units[unit] !== undefined) quantities[unit] = unitQuantity(units[unit]);
 	}
 	return quantities;
 }
 
 /**
- * Builds the record of one LLM call: one provider name, no library-made IDs, valid counts, and
+ * Builds the record of one model call: one provider name, no library-made IDs, valid counts, and
  * the call ID. Pure, so a host that delivers records itself builds the same record as
- * `reportLlmUsage`. Returns `undefined` for usage it cannot read. Never throws.
+ * `reportModelUsage`. Returns `undefined` for usage it cannot read. Never throws.
  */
-export function createLlmUsageRecord(
-	usage: LlmUsage,
-	context: LlmCallContext,
-): LlmUsageRecord | undefined {
+export function createModelUsageRecord(
+	usage: ModelUsage,
+	context: ModelCallContext,
+): ModelUsageRecord | undefined {
 	try {
 		const provider = normalizeProvider(usage.provider);
 		const providerResponseId =
 			usage.providerResponseId && !LIBRARY_GENERATED_ID.test(usage.providerResponseId)
 				? usage.providerResponseId
 				: undefined;
-		const counted: LlmUsage = {
+		const counted: ModelUsage = {
 			...usage,
 			provider,
 			providerResponseId,
@@ -75,13 +79,13 @@ export function createLlmUsageRecord(
 	}
 }
 
-/** Sends one LLM call to the sink. `context` overrides the scope context. Never throws. */
-export function reportLlmUsage(usage: LlmUsage, context?: LlmCallContext): void {
-	const sink = getLlmUsageSink();
+/** Sends one model call to the sink. `context` overrides the scope context. Never throws. */
+export function reportModelUsage(usage: ModelUsage, context?: ModelCallContext): void {
+	const sink = getModelUsageSink();
 	if (!sink) return;
 
 	const scope = context ?? callContextStorage.getStore() ?? { callerType: 'unknown' };
-	const record = createLlmUsageRecord(usage, scope);
+	const record = createModelUsageRecord(usage, scope);
 	if (!record) return;
 
 	try {

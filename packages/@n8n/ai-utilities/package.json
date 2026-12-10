@@ -57,6 +57,9 @@
       ],
       "model-discovery": [
         "dist/esm/model-discovery/index.d.ts"
+      ],
+      "model-usage": [
+        "dist/esm/model-usage/index.d.ts"
       ]
     }
   },
@@ -150,6 +153,11 @@
       "types": "./dist/esm/model-discovery/index.d.ts",
       "import": "./dist/esm/model-discovery/index.js",
       "require": "./dist/cjs/model-discovery/index.js"
+    },
+    "./model-usage": {
+      "types": "./dist/esm/model-usage/index.d.ts",
+      "import": "./dist/esm/model-usage/index.js",
+      "require": "./dist/cjs/model-usage/index.js"
     },
     "./*": "./*"
   },

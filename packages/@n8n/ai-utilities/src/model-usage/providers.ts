@@ -1,7 +1,7 @@
 import { isRecord } from '@n8n/utils/is-record';
 import type { INodeCredentials } from 'n8n-workflow';
 
-import type { LlmUsageCredential } from './types';
+import type { ModelUsageCredential } from './types';
 
 /**
  * Provider names that client libraries report, mapped to the host IDs of the model catalog.
@@ -22,7 +22,7 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The host of each LLM credential type. Many providers answer in the OpenAI format, so a
+ * The host of each model credential type. Many providers answer in the OpenAI format, so a
  * node's credential names the provider better than the response does.
  */
 const PROVIDER_BY_CREDENTIAL: Readonly<Record<string, string>> = {
@@ -55,7 +55,7 @@ export function normalizeProvider(name: string): string {
 	return Object.hasOwn(PROVIDER_ALIASES, lower) ? PROVIDER_ALIASES[lower] : lower;
 }
 
-/** The provider that a node credential type belongs to, when it is an LLM credential. */
+/** The provider that a node credential type belongs to, when it is a model credential. */
 export function providerFromCredential(credentialType: string | undefined): string | undefined {
 	if (credentialType === undefined || !Object.hasOwn(PROVIDER_BY_CREDENTIAL, credentialType)) {
 		return undefined;
@@ -63,25 +63,25 @@ export function providerFromCredential(credentialType: string | undefined): stri
 	return PROVIDER_BY_CREDENTIAL[credentialType];
 }
 
-/** The provider of the first LLM credential among a node's credential types. */
+/** The provider of the first model credential among a node's credential types. */
 export function providerFromCredentials(credentialTypes: string[]): string | undefined {
 	return credentialTypes.map(providerFromCredential).find((provider) => provider !== undefined);
 }
 
 /**
  * The node credential that pays for a call: the slot of `credentialType` when the caller knows
- * it, else the node's only LLM credential. Undefined when the choice is not clear.
+ * it, else the node's only model credential. Undefined when the choice is not clear.
  */
 export function credentialFromNode(
 	credentials: INodeCredentials | undefined,
 	credentialType?: string,
-): LlmUsageCredential | undefined {
+): ModelUsageCredential | undefined {
 	if (!credentials) return undefined;
 
 	let slotType = credentialType;
 	if (slotType === undefined) {
-		const llmSlotTypes = Object.keys(credentials).filter((type) => providerFromCredential(type));
-		if (llmSlotTypes.length === 1) slotType = llmSlotTypes[0];
+		const modelSlotTypes = Object.keys(credentials).filter((type) => providerFromCredential(type));
+		if (modelSlotTypes.length === 1) slotType = modelSlotTypes[0];
 	}
 	const slot =
 		slotType !== undefined && Object.hasOwn(credentials, slotType)
@@ -93,7 +93,7 @@ export function credentialFromNode(
 }
 
 /** Checks a credential that arrives untyped, such as one that a host sets on a model config. */
-export function isLlmUsageCredential(value: unknown): value is LlmUsageCredential {
+export function isModelUsageCredential(value: unknown): value is ModelUsageCredential {
 	if (!isRecord(value)) return false;
 	return (
 		typeof value.id === 'string' ||
