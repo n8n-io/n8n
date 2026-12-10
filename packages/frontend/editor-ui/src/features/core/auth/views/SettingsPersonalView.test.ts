@@ -634,7 +634,6 @@ describe('SettingsPersonalView', () => {
 	test.each([
 		['Default', ROLE.Default, false, 'Default role for new users'],
 		['Member', ROLE.Member, false, 'Create and manage own workflows and credentials'],
-		// IAM-2064: assert the full admin tooltip text, including the space after "workflows,"
 		[
 			'Admin',
 			ROLE.Admin,
