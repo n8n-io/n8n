@@ -15,14 +15,11 @@ import type { KnowledgeConfig } from '../../knowledge.config';
  */
 export function makeKnowledgeAvailabilityService({
 	isSandboxEnabled = true,
-	hasSandboxConnection = true,
 	isKnowledgeActive = true,
 	collectionsFlag = true,
 	collectionsOverride = false,
 }: {
 	isSandboxEnabled?: boolean;
-	/** Whether the selected sandbox provider has a connection. */
-	hasSandboxConnection?: boolean;
 	isKnowledgeActive?: boolean;
 	/** What PostHog answers for the collections flag. */
 	collectionsFlag?: boolean | string;
@@ -31,10 +28,7 @@ export function makeKnowledgeAvailabilityService({
 } = {}): KnowledgeAvailabilityService {
 	return new KnowledgeAvailabilityService(
 		mock<ModuleRegistry>({ isActive: (name) => name === 'knowledge' && isKnowledgeActive }),
-		mock<SandboxSettingsService>({
-			isAgentSandboxEnabled: () => isSandboxEnabled,
-			isAgentSandboxConfigured: async () => isSandboxEnabled && hasSandboxConnection,
-		}),
+		mock<SandboxSettingsService>({ isAgentSandboxEnabled: () => isSandboxEnabled }),
 		mock<PostHogClient>({
 			getFeatureFlagForInstance: async (flag) =>
 				flag === KNOWLEDGE_COLLECTIONS_FLAG ? collectionsFlag : undefined,

@@ -21,35 +21,6 @@ describe('KnowledgeAvailabilityService', () => {
 		},
 	);
 
-	it.each([
-		{ isKnowledgeActive: true, isSandboxEnabled: true, hasSandboxConnection: true, expected: true },
-		{
-			isKnowledgeActive: true,
-			isSandboxEnabled: true,
-			hasSandboxConnection: false,
-			expected: false,
-		},
-		{
-			isKnowledgeActive: true,
-			isSandboxEnabled: false,
-			hasSandboxConnection: true,
-			expected: false,
-		},
-		{
-			isKnowledgeActive: false,
-			isSandboxEnabled: true,
-			hasSandboxConnection: true,
-			expected: false,
-		},
-	])(
-		'reports a configured sandbox ($expected) for the module $isKnowledgeActive, the switch $isSandboxEnabled and a connection $hasSandboxConnection',
-		async ({ expected, ...inputs }) => {
-			const availability = makeKnowledgeAvailabilityService(inputs);
-
-			expect(await availability.isSandboxConfigured()).toBe(expected);
-		},
-	);
-
 	describe('isCollectionsEnabled', () => {
 		it.each([
 			{ collectionsFlag: true, isKnowledgeActive: true, collectionsEnabled: true },

@@ -15,7 +15,8 @@ import {
 	SharedKnowledgeCollection,
 } from '../entities';
 import { KnowledgeFileStore } from '../files/knowledge-file-store';
-import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import { SandboxSettingsService } from '@/services/sandbox-settings.service';
+
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeModule } from '../knowledge.module';
 
@@ -30,10 +31,28 @@ describe('KnowledgeModule', () => {
 	});
 
 	describe('settings()', () => {
+		// The registry calls settings() during the init of the module, before it counts as active.
+		it.each([true, false])(
+			'reports the sandbox state %s while the module is not active yet',
+			async (sandboxConfigured) => {
+				Container.set(KnowledgeConfig, mock<KnowledgeConfig>({ collectionsEnabled: false }));
+				Container.set(
+					SandboxSettingsService,
+					mock<SandboxSettingsService>({
+						isAgentSandboxConfigured: async () => sandboxConfigured,
+					}),
+				);
+
+				await expect(new KnowledgeModule().settings()).resolves.toMatchObject({
+					sandboxConfigured,
+				});
+			},
+		);
+
 		it('exposes the configured upload limits in bytes and counts, the collections override and the sandbox state', async () => {
 			Container.set(
-				KnowledgeAvailabilityService,
-				mock<KnowledgeAvailabilityService>({ isSandboxConfigured: async () => false }),
+				SandboxSettingsService,
+				mock<SandboxSettingsService>({ isAgentSandboxConfigured: async () => false }),
 			);
 			Container.set(
 				KnowledgeConfig,

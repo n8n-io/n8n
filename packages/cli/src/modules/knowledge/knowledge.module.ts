@@ -18,7 +18,7 @@ export class KnowledgeModule implements ModuleInterface {
 	 */
 	async settings() {
 		const { KnowledgeConfig } = await import('./knowledge.config.js');
-		const { KnowledgeAvailabilityService } = await import('./knowledge-availability.service.js');
+		const { SandboxSettingsService } = await import('@/services/sandbox-settings.service.js');
 		const config = Container.get(KnowledgeConfig);
 
 		return {
@@ -28,7 +28,9 @@ export class KnowledgeModule implements ModuleInterface {
 				maxTotalSizeBytes: config.maxTotalSizeBytes,
 			},
 			collectionsEnabled: config.collectionsEnabled,
-			sandboxConfigured: await Container.get(KnowledgeAvailabilityService).isSandboxConfigured(),
+			// Not `KnowledgeAvailabilityService`: the registry calls this during init, before the
+			// module counts as active, so its module check would always answer false here.
+			sandboxConfigured: await Container.get(SandboxSettingsService).isAgentSandboxConfigured(),
 		} satisfies FrontendModuleSettings['knowledge'];
 	}
 

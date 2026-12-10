@@ -39,14 +39,6 @@ export class KnowledgeAvailabilityService {
 		return this.isModuleActive() && this.sandboxSettingsService.isAgentSandboxEnabled();
 	}
 
-	/** File knowledge is on and the sandbox has a connection, so an agent can search files now. */
-	async isSandboxConfigured(): Promise<boolean> {
-		return (
-			this.isFileKnowledgeEnabled() &&
-			(await this.sandboxSettingsService.isAgentSandboxConfigured())
-		);
-	}
-
 	/**
 	 * Whether collections are on: the module is active, and the operator override
 	 * or the instance flag is on. The flag is read for the instance because
