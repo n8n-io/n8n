@@ -30,7 +30,7 @@ import SkillSourceHealth from './SkillSourceHealth.vue';
 import { PREFERENCES_PAGE_SIZES } from '../context.constants';
 import { useSkillDeleteRule } from '../skills.utils';
 
-type SkillAction = 'edit' | 'timeline' | 'download' | 'stopSyncing' | 'delete';
+type SkillAction = 'edit' | 'timeline' | 'download' | 'move' | 'stopSyncing' | 'delete';
 
 type SourceAction =
 	| 'checkNow'
@@ -62,6 +62,7 @@ const emit = defineEmits<{
 	open: [skill: SkillListItem];
 	timeline: [skill: SkillListItem];
 	download: [skill: SkillListItem];
+	move: [skill: SkillListItem];
 	toggleSource: [sourceId: string];
 	checkSource: [source: SkillSourceListItem];
 	moveSource: [source: SkillSourceListItem];
@@ -108,6 +109,17 @@ function actionsFor(skill: SkillListItem): Array<ActionDropdownItem<SkillAction>
 			label: i18n.baseText('settings.context.skills.actions.download'),
 			icon: 'download',
 		},
+		// A synced skill moves with its source. A move takes the skill out of its scope, so it
+		// needs the delete permission there.
+		...(skill.canDelete && !skill.sourceId
+			? [
+					{
+						id: 'move' as const,
+						label: i18n.baseText('settings.context.skills.actions.move'),
+						icon: 'folder' as const,
+					},
+				]
+			: []),
 		// Only a synced skill that the user may stop syncing.
 		...(skill.canStopSyncing
 			? [
@@ -134,6 +146,7 @@ function onAction(skill: SkillListItem, action: SkillAction) {
 	if (action === 'edit') emit('open', skill);
 	else if (action === 'timeline') emit('timeline', skill);
 	else if (action === 'download') emit('download', skill);
+	else if (action === 'move') emit('move', skill);
 	else if (action === 'stopSyncing') emit('stopSyncing', skill);
 	else emit('delete', skill);
 }

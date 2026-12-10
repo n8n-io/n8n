@@ -186,8 +186,9 @@ const projectIcon = computed<IconOrEmoji>(() => {
 
 	if (project?.type === ProjectTypes.Personal) {
 		return { type: 'icon', value: 'user' };
-	} else if (project?.type === ProjectTypes.Team) {
-		return isIconOrEmoji(project.icon) ? project.icon : defaultIcon;
+	} else if (project && isIconOrEmoji(project.icon)) {
+		// Team projects, and items such as the instance scope in the skill move dialog.
+		return project.icon;
 	}
 
 	return defaultIcon;

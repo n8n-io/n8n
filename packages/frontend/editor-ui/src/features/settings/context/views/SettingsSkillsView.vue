@@ -85,12 +85,14 @@ import {
 import { AGENT_SKILL_MODAL_KEY } from '@/features/agents/constants';
 import { isSkillNameTakenError } from '@/features/agents/utils/agentSkill';
 import { exportAgentSkill } from '@/features/agents/utils/agentSkillExport';
+import { useSkillWorkflowScopeRule } from '@/features/agents/composables/useSkillWorkflowScopeRule';
 import type {
 	AgentSkillConfirmFailure,
 	AgentSkillModalData,
 	AgentSkillModalScopeOption,
 } from '@/features/agents/components/AgentSkillModal.vue';
 
+import SkillMoveDialog from '../components/SkillMoveDialog.vue';
 import SkillSourceMoveDialog from '../components/SkillSourceMoveDialog.vue';
 import SkillSourceUpdatesDialog from '../components/SkillSourceUpdatesDialog.vue';
 import SkillSourceConnectDialog, {
@@ -243,6 +245,15 @@ function onCatalogSelect(entry: SkillCatalogEntry) {
 }
 
 const movingSource = ref<SkillSourceListItem | null>(null);
+/** The skill that the row Move action opened, with what its move dialog needs. */
+const movingSkill = ref<{
+	detail: SkillDetail;
+	currentScope: string;
+	destinations: AgentSkillModalScopeOption[];
+	blockedReasons: Map<string, string>;
+} | null>(null);
+const skillMoveBusy = ref(false);
+const { workflowScopeBlockedReasons } = useSkillWorkflowScopeRule();
 const recommendedOpen = ref(false);
 const sourceToDelete = ref<SkillSourceListItem>();
 const sourceToReplaceCredential = ref<SkillSourceListItem>();
@@ -979,6 +990,47 @@ async function onSave(
 	return undefined;
 }
 
+/** The row has no content or agent list, so the move reads the skill first. */
+async function openMoveDialog(item: Pick<SkillListItem, 'id'>) {
+	try {
+		const detail = await skillsStore.fetchSkill(item.id);
+		const currentValue = scopeValueOf(detail);
+		movingSkill.value = {
+			detail,
+			currentScope: scopeDisplay(detail).label,
+			destinations: scopeOptions.value.filter(({ value }) => value !== currentValue),
+			blockedReasons: workflowScopeBlockedReasons(
+				detail.skill,
+				currentValue,
+				scopeOptions.value.map(({ value }) => value),
+			),
+		};
+	} catch (error) {
+		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
+	}
+}
+
+/** A move is a save in the new scope that keeps the content. */
+async function onSkillMoveConfirm(scope: string) {
+	const moving = movingSkill.value;
+	if (!moving) return;
+	skillMoveBusy.value = true;
+	try {
+		const failure = await onSave(moving.detail.id, undefined, moving.detail.skillHash, scope);
+		if (failure) return;
+		movingSkill.value = null;
+		// A skill that the filters now hide already got its own message.
+		if (skillsStore.skills.some(({ id }) => id === moving.detail.id)) {
+			showMessage({
+				title: i18n.baseText('settings.context.skills.moveSkill.success'),
+				type: 'success',
+			});
+		}
+	} finally {
+		skillMoveBusy.value = false;
+	}
+}
+
 /** The list row has no content, so the download reads the latest version first. */
 async function onDownload(item: Pick<SkillListItem, 'id'>) {
 	try {
@@ -1601,6 +1653,7 @@ onMounted(async () => {
 			@open="openEditModal($event)"
 			@timeline="openEditModal($event, 'versions')"
 			@download="onDownload"
+			@move="openMoveDialog"
 			@toggle-source="onToggleSource"
 			@check-source="onCheckSource"
 			@move-source="movingSource = $event"
@@ -1665,6 +1718,18 @@ onMounted(async () => {
 			@open-installed="openEditModal({ id: $event })"
 		/>
 
+		<SkillMoveDialog
+			v-if="movingSkill"
+			:open="true"
+			:name="movingSkill.detail.name"
+			:current-scope="movingSkill.currentScope"
+			:scope-options="movingSkill.destinations"
+			:used-by="movingSkill.detail.usedBy"
+			:blocked-reasons="movingSkill.blockedReasons"
+			:moving="skillMoveBusy"
+			@update:open="!$event && !skillMoveBusy && (movingSkill = null)"
+			@confirm="onSkillMoveConfirm"
+		/>
 		<SkillSourceMoveDialog
 			v-if="skillSyncEnabled && movingSource"
 			:open="true"

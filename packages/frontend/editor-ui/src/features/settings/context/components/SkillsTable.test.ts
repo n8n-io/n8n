@@ -347,6 +347,33 @@ describe('SkillsTable', () => {
 		expect(emitted('delete')).toEqual([[row]]);
 	});
 
+	it('emits move for a skill the user may move', async () => {
+		const row = skill();
+		const { getByTestId, emitted } = render([row]);
+
+		await openActions(getByTestId('skills-table'));
+		await waitFor(() =>
+			expect(document.querySelector('[data-test-id="action-move"]')).toHaveTextContent('Move'),
+		);
+		await userEvent.click(document.querySelector('[data-test-id="action-move"]')!);
+
+		expect(emitted('move')).toEqual([[row]]);
+	});
+
+	it.each([
+		['the user cannot delete it', { canDelete: false }],
+		['a source syncs it', { source: 'github' as const, sourceId: 'src-1' }],
+	])('offers no Move when %s', async (_, overrides) => {
+		const { getByTestId } = render([skill(overrides)]);
+
+		await openActions(getByTestId('skills-table'));
+
+		await waitFor(() =>
+			expect(document.querySelector('[data-test-id="action-download"]')).toBeInTheDocument(),
+		);
+		expect(document.querySelector('[data-test-id="action-move"]')).not.toBeInTheDocument();
+	});
+
 	it('offers Stop syncing only for a synced skill the user may stop syncing', async () => {
 		const { getByTestId } = render([skill({ source: 'github', canEdit: false })]);
 

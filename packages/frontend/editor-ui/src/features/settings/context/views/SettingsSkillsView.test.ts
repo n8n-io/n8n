@@ -25,7 +25,7 @@ import type { VNode } from 'vue';
 import { mock } from 'vitest-mock-extended';
 import { nextTick, reactive, ref } from 'vue';
 
-import { getDropdownItems } from '@/__tests__/utils';
+import { clickDropdownItem, getDropdownItems } from '@/__tests__/utils';
 import { RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalData } from '@/features/agents/components/AgentSkillModal.vue';
@@ -1745,6 +1745,74 @@ describe('SettingsSkillsView', () => {
 		expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s1');
 	});
 
+	describe('move from the row menu', () => {
+		async function openMove() {
+			const view = renderView();
+			await new Promise(process.nextTick);
+			await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
+			await waitFor(() =>
+				expect(document.querySelector('[data-test-id="action-move"]')).toBeInTheDocument(),
+			);
+			await userEvent.click(document.querySelector('[data-test-id="action-move"]')!);
+			await waitFor(() => expect(view.getByTestId('skill-move-dialog')).toBeInTheDocument());
+			return view;
+		}
+
+		/** The move picker is the project picker of the workflow move modal. */
+		async function pickPersonalProject(view: Awaited<ReturnType<typeof openMove>>) {
+			const picker = view.getByTestId('project-sharing-select');
+			await userEvent.click(picker);
+			const items = await getDropdownItems(picker);
+			const item = [...items].find((el) => el.querySelector('p')?.textContent?.trim() === 'Me');
+			expect(item).toBeDefined();
+			await clickDropdownItem(item as Element);
+		}
+
+		beforeEach(() => {
+			skillsStore.skills = [skill()];
+			skillsStore.count = 1;
+		});
+
+		it('moves the skill in its move dialog without the editor and keeps its content', async () => {
+			skillsStore.fetchSkill.mockResolvedValue(detail({ scope: 'instance', usedByAgents: 0 }));
+			skillsStore.saveSkill.mockResolvedValue({
+				id: 's1',
+				versionId: 'v1',
+				version: 1,
+				created: false,
+				skill: detail().skill,
+				skillHash: 'hash-1',
+			});
+			const view = await openMove();
+
+			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+			await pickPersonalProject(view);
+			await userEvent.click(view.getByTestId('skill-move-submit'));
+
+			await waitFor(() => expect(view.queryByTestId('skill-move-dialog')).not.toBeInTheDocument());
+			const [, payload] = skillsStore.saveSkill.mock.calls[0];
+			expect(payload).toEqual(
+				expect.objectContaining({ scope: 'project', projectId: 'personal-1' }),
+			);
+			expect(payload).not.toHaveProperty('instructions');
+			expect(showMessageMock).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Skill moved', type: 'success' }),
+			);
+		});
+
+		it('keeps the dialog open when the move fails', async () => {
+			skillsStore.fetchSkill.mockResolvedValue(detail({ scope: 'instance', usedByAgents: 0 }));
+			skillsStore.saveSkill.mockRejectedValue(new Error('conflict'));
+			const view = await openMove();
+
+			await pickPersonalProject(view);
+			await userEvent.click(view.getByTestId('skill-move-submit'));
+
+			await waitFor(() => expect(showErrorMock).toHaveBeenCalled());
+			expect(view.getByTestId('skill-move-dialog')).toBeInTheDocument();
+		});
+	});
+
 	describe('download', () => {
 		async function clickDownload() {
 			const { getByTestId } = renderView();
@@ -3030,7 +3098,7 @@ describe('SettingsSkillsView', () => {
 				await openSynced();
 
 				expect(lastModalData().scopeLockedReason).toBe(
-					'Set by the source acme/skills. To move all its skills, select Change scope in the source menu. To move only this skill, stop syncing it first.',
+					'Set by the source acme/skills. To move all its skills, select Move in the source menu. To move only this skill, stop syncing it first.',
 				);
 			});
 

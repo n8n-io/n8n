@@ -4,7 +4,6 @@ import {
 	type MoveSkillSourceDto,
 	type SkillSourceCredentialOption,
 	type SkillSourceListItem,
-	type SkillListItem,
 	type SkillSourceMovePreview,
 } from '@n8n/api-types';
 import { computed, ref, useId, watch } from 'vue';
@@ -19,16 +18,19 @@ import {
 	N8nCallout,
 	N8nDialog,
 	N8nDialogBody,
+	N8nDialogDescription,
 	N8nDialogFooter,
+	N8nDialogHeader,
+	N8nDialogTitle,
 	N8nIcon,
 	N8nSelect2,
 	N8nText,
 	type SelectOptionBase,
 } from '@n8n/design-system';
+import { I18nT } from 'vue-i18n';
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { useSkillsStore } from '../skills.store';
-import SkillScopeBadge from './SkillScopeBadge.vue';
 import { parseScope, PROJECT_SCOPE_PREFIX } from '../skills.utils';
 
 const props = defineProps<{
@@ -71,15 +73,12 @@ const scopeItems = computed<SelectOptionBase[]>(() =>
 const destinationLabel = computed(
 	() => scopeItems.value.find(({ value }) => value === scope.value)?.label ?? scope.value,
 );
-const currentScope = computed<
-	Pick<SkillListItem, 'scope' | 'projectId' | 'projectName' | 'projectType' | 'projectIcon'>
->(() => ({
-	scope: props.source.projectId ? 'project' : 'instance',
-	projectId: props.source.projectId,
-	projectName: props.source.projectName,
-	projectType: props.source.projectType,
-	projectIcon: props.source.projectIcon,
-}));
+/** The label of the scope the source is in now, for the move message. */
+const currentScopeLabel = computed(() =>
+	props.source.projectId
+		? (props.source.projectName ?? '')
+		: i18n.baseText('settings.context.skills.scope.instance'),
+);
 const credentialItems = computed(() => [
 	{ value: NONE, label: i18n.baseText('settings.context.skills.moveSource.credential.none') },
 	...credentials.value.map(({ id, name }) => ({ value: id, label: name })),
@@ -213,26 +212,21 @@ function close(open: boolean) {
 </script>
 
 <template>
-	<N8nDialog
-		:open="open"
-		:header="i18n.baseText('settings.context.skills.moveSource.action')"
-		size="large"
-		data-test-id="skill-source-move-dialog"
-		@update:open="close"
-	>
+	<N8nDialog :open="open" size="large" data-test-id="skill-source-move-dialog" @update:open="close">
+		<N8nDialogHeader>
+			<N8nDialogTitle>{{
+				i18n.baseText('settings.context.skills.moveSource.title')
+			}}</N8nDialogTitle>
+		</N8nDialogHeader>
 		<N8nDialogBody :class="$style.body">
-			<div :class="$style.sourceSummary">
-				<div :class="$style.entity">
-					<N8nIcon icon="git-branch" size="medium" />
-					<N8nText :bold="true" :class="$style.entityName">{{ source.label }}</N8nText>
-				</div>
-				<div :class="$style.currentScope">
-					<N8nText size="small" color="text-light">{{
-						i18n.baseText('settings.context.skills.moveSource.currentScope')
-					}}</N8nText>
-					<SkillScopeBadge :skill="currentScope" />
-				</div>
-			</div>
+			<N8nDialogDescription>
+				<I18nT keypath="settings.context.skills.moveSource.message" scope="global">
+					<template #source>
+						<strong>{{ source.label }}</strong>
+					</template>
+					<template #scope>{{ currentScopeLabel }}</template>
+				</I18nT>
+			</N8nDialogDescription>
 			<N8nText size="small" color="text-light">{{
 				i18n.baseText('settings.context.skills.moveSource.description')
 			}}</N8nText>
@@ -243,7 +237,7 @@ function close(open: boolean) {
 					@click.prevent="focusSelect(`${scopeLabelId}-select`)"
 				>
 					<N8nText :bold="true">{{
-						i18n.baseText('settings.context.skills.connect.scope.label')
+						i18n.baseText('settings.context.skills.moveSource.destination.label')
 					}}</N8nText>
 				</label>
 				<N8nSelect2
@@ -456,7 +450,7 @@ function close(open: boolean) {
 			<N8nCallout v-if="error" theme="danger" role="alert">{{ error }}</N8nCallout>
 		</N8nDialogBody>
 		<N8nDialogFooter>
-			<N8nButton variant="ghost" :disabled="moving" @click="close(false)">{{
+			<N8nButton variant="outline" :disabled="moving" @click="close(false)">{{
 				i18n.baseText('generic.cancel')
 			}}</N8nButton>
 			<N8nButton
@@ -468,12 +462,13 @@ function close(open: boolean) {
 				>{{ i18n.baseText('settings.context.skills.moveSource.recheck') }}</N8nButton
 			>
 			<N8nButton
+				variant="solid"
 				:disabled="!canMove"
 				:loading="moving"
 				data-test-id="source-move-submit"
 				data-attr="source-move-submit"
 				@click="move"
-				>{{ i18n.baseText('settings.context.skills.moveSource.action') }}</N8nButton
+				>{{ i18n.baseText('settings.context.skills.moveSource.confirm') }}</N8nButton
 			>
 		</N8nDialogFooter>
 	</N8nDialog>
@@ -493,7 +488,6 @@ function close(open: boolean) {
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 }
-.sourceSummary,
 .conflict {
 	flex-shrink: 0;
 	border: var(--border);
@@ -501,13 +495,6 @@ function close(open: boolean) {
 	background: var(--background--surface);
 	overflow: hidden;
 }
-.sourceSummary {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--xs);
-}
-.currentScope,
 .entity,
 .entities {
 	display: flex;
@@ -515,7 +502,6 @@ function close(open: boolean) {
 	gap: var(--spacing--2xs);
 	min-width: 0;
 }
-.currentScope,
 .entities {
 	flex-wrap: wrap;
 }
