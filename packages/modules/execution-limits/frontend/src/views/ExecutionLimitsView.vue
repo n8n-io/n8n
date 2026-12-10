@@ -3,12 +3,14 @@ import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { N8nSettingsLayout, N8nSettingsPageHeader } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 
 const i18n = useI18n();
 const router = useRouter();
-const documentTitle = useDocumentTitle();
+const settingsStore = useSettingsStore();
+const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 
 function onBack() {
 	void router.push({ name: VIEWS.SECURITY_SETTINGS });

@@ -1,6 +1,7 @@
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-utils';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { fireEvent } from '@testing-library/vue';
 import { createPinia } from 'pinia';
 import ExecutionLimitsView from './ExecutionLimitsView.vue';
@@ -42,6 +43,16 @@ describe('ExecutionLimitsView', () => {
 		expect(queryByTestId('settings-page-header-docs')).not.toBeInTheDocument();
 		expect(document.title).toBe('Workflow limits - n8n');
 		expect(makeRestApiRequest).not.toHaveBeenCalled();
+	});
+
+	it('includes the release channel suffix in the document title on non-stable channels', async () => {
+		const pinia = createPinia();
+		const settingsStore = useSettingsStore(pinia);
+		settingsStore.settings.releaseChannel = 'beta';
+		renderView({ pinia });
+		await waitAllPromises();
+
+		expect(document.title).toBe('Workflow limits - n8n[BETA]');
 	});
 
 	it('returns to the Policies page when the back button is clicked', async () => {
