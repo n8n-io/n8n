@@ -16,7 +16,7 @@ const STATUS_COMMENT = 'queued, running, completed, failed or cancelled';
  * comparison. The thread ids have no foreign key: sessions can be deleted while a gold case or a report
  * stays.
  */
-export class CreateAgentGoldCaseAndComparisonTables1796802985408 implements ReversibleMigration {
+export class CreateAgentGoldCaseAndComparisonTables1796812286943 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(GOLD_CASE_TABLE)
 			.withColumns(
