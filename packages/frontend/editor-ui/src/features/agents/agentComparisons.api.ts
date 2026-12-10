@@ -3,7 +3,6 @@ import type {
 	ModelComparisonReport,
 	ModelComparisonSummary,
 	ModelRef,
-	SkippedCase,
 } from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
@@ -38,7 +37,7 @@ export const startComparison = async (
 	agentId: string,
 	input: StartComparisonInput,
 ) => {
-	return await makeRestApiRequest<{ id: string; skipped: SkippedCase[] }>(
+	return await makeRestApiRequest<{ id: string }>(
 		context,
 		'POST',
 		comparisonsPath(projectId, agentId),

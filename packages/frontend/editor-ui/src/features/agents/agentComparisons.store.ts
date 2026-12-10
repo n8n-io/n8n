@@ -2,7 +2,6 @@ import type {
 	ModelComparisonEstimate,
 	ModelComparisonReport,
 	ModelComparisonSummary,
-	SkippedCase,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { defineStore } from 'pinia';
@@ -58,7 +57,7 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		projectId: string,
 		agentId: string,
 		input: StartComparisonInput,
-	): Promise<{ id: string; skipped: SkippedCase[] }> {
+	): Promise<{ id: string }> {
 		return await comparisonsApi.startComparison(
 			rootStore.restApiContext,
 			projectId,

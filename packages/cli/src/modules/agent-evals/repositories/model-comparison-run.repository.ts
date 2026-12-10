@@ -1,3 +1,4 @@
+import type { ModelComparisonRunStatus } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
@@ -25,6 +26,18 @@ export interface NewRun {
 }
 
 export type RunPatch = Partial<Omit<RunRow, 'id' | 'comparisonId' | 'createdAt' | 'updatedAt'>>;
+
+/** A run in one of these states is over. The list and the report count progress with it. */
+export const FINISHED_RUN_STATUSES: ReadonlyArray<ModelComparisonRunStatus> = [
+	'completed',
+	'failed',
+	'cancelled',
+];
+
+export interface RunCounts {
+	total: number;
+	finished: number;
+}
 
 /** Keeps one INSERT below the bound-parameter limit of SQLite (each row has about 30 columns). */
 const INSERT_BATCH_SIZE = 50;
@@ -65,6 +78,31 @@ export class ModelComparisonRunRepository {
 
 	async update(id: string, patch: RunPatch, ctx: OperationContext = {}): Promise<void> {
 		await this.table.managerFor(ctx).update(AgentModelComparisonRun, { id }, patch);
+	}
+
+	/** The number of runs and of finished runs of each comparison, in one query. No runs: no entry. */
+	async countByComparisons(
+		comparisonIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, RunCounts>> {
+		if (comparisonIds.length === 0) return new Map();
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentModelComparisonRun, 'run')
+			.select('run.comparisonId', 'comparisonId')
+			.addSelect('COUNT(*)', 'total')
+			.addSelect('SUM(CASE WHEN run.status IN (:...finished) THEN 1 ELSE 0 END)', 'finished')
+			.where('run.comparisonId IN (:...comparisonIds)', { comparisonIds })
+			.setParameter('finished', FINISHED_RUN_STATUSES)
+			.groupBy('run.comparisonId')
+			.getRawMany<{ comparisonId: string; total: number | string; finished: number | string }>();
+		// Postgres gives the counts as strings.
+		return new Map(
+			rows.map((row) => [
+				row.comparisonId,
+				{ total: Number(row.total), finished: Number(row.finished) },
+			]),
+		);
 	}
 
 	async listByComparison(comparisonId: string, ctx: OperationContext = {}): Promise<RunRow[]> {

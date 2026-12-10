@@ -1,8 +1,9 @@
-import type { ModelRef, SkippedCase, StartModelComparisonDto } from '@n8n/api-types';
+import type { ModelRef, StartModelComparisonDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
+import { OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
+import { ConflictError, UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import pLimit from 'p-limit';
 
@@ -15,7 +16,13 @@ import {
 	type ComparisonPlan,
 	type PlannedCase,
 } from './comparison-planner.service';
-import { MAX_PARALLEL_RUNS } from './constants';
+import {
+	HEARTBEAT_INTERVAL_MS,
+	MAX_PARALLEL_RUNS,
+	MAX_RUNNING_COMPARISONS,
+	STALE_AFTER_MS,
+	STOP_TIMEOUT_MS,
+} from './constants';
 import { modelKeyOf } from './model-key';
 import { GoldCaseConversationRunner } from '../gold-case/gold-case-conversation.service';
 import { ModelComparisonRepository } from '../repositories/model-comparison.repository';
@@ -32,10 +39,16 @@ interface Job {
 	user: User;
 	projectId: string;
 	agentId: string;
+	/** The cases still have no goal when it is not stored. The job finds them first. */
 	plan: ComparisonPlan;
-	rows: RunRow[];
 	candidatesByKey: Map<string, ModelRef>;
 	signal: AbortSignal;
+}
+
+interface RunningJob {
+	controller: AbortController;
+	/** Settles when the job has ended and has written its last row. */
+	done: Promise<void>;
 }
 
 type ReadsMode = 'record' | 'replay';
@@ -49,11 +62,14 @@ const sumKnown = (values: Array<number | null>): number | null => {
  * Replays the gold cases of an agent on the baseline and the candidate models, and stores a row for
  * each run. For each case the first baseline run records its reads (they go to the real service,
  * read only, through the guard). Every other run of the case replays them in a fresh gym tenant.
- * The job runs in this process: a restart ends it, see `cleanupInterrupted`.
+ * The job runs in this process and writes a heartbeat to its comparison. A comparison with no heartbeat
+ * has no job (its instance stopped), and every instance ends such comparisons, see `sweepStale`.
  */
 @Service()
 export class ModelComparisonRunner {
-	private readonly jobs = new Map<string, AbortController>();
+	private readonly jobs = new Map<string, RunningJob>();
+
+	private sweepTimer: ReturnType<typeof setInterval> | undefined;
 
 	constructor(
 		private readonly logger: Logger,
@@ -67,14 +83,29 @@ export class ModelComparisonRunner {
 		private readonly threads: AgentExecutionThreadRepository,
 	) {}
 
-	/** Plans the comparison, stores it, and starts its job. It returns before the job ends. */
+	/**
+	 * Checks the request, stores the comparison as `queued`, and starts its job. It makes no model call:
+	 * the job finds the missing goals. It returns before the job ends.
+	 */
 	async start(
 		user: User,
 		projectId: string,
 		agentId: string,
 		input: StartModelComparisonDto,
-	): Promise<{ id: string; skipped: SkippedCase[] }> {
-		const plan = await this.planner.plan(user, projectId, agentId, input, { resolveGoals: true });
+	): Promise<{ id: string }> {
+		if (this.jobs.size >= MAX_RUNNING_COMPARISONS) {
+			throw new ConflictError(
+				'Too many model comparisons are running. Wait for one to end, then try again.',
+			);
+		}
+		// A comparison that lost its job must not block the agent.
+		await this.sweepStale();
+		if (await this.comparisons.hasUnfinished(agentId)) {
+			throw new ConflictError(
+				'This agent already has a model comparison running. Wait for it to end or cancel it.',
+			);
+		}
+		const plan = await this.planner.plan(user, projectId, agentId, input, { resolveGoals: false });
 		const comparison = await this.comparisons.create({
 			agentId,
 			projectId,
@@ -82,36 +113,95 @@ export class ModelComparisonRunner {
 			baseline: plan.baseline,
 			models: plan.candidates,
 			repeats: plan.repeats,
-			skipped: plan.skipped,
+			skipped: [],
 		});
-		const rows = await this.runs.insertMany(this.runRows(comparison.id, plan));
 		const controller = new AbortController();
-		this.jobs.set(comparison.id, controller);
-		void this.runJob({
+		const done = this.runJob({
 			comparisonId: comparison.id,
 			user,
 			projectId,
 			agentId,
 			plan,
-			rows,
 			candidatesByKey: new Map(plan.candidates.map((ref) => [modelKeyOf(ref), ref])),
 			signal: controller.signal,
 		}).finally(() => this.jobs.delete(comparison.id));
-		return { id: comparison.id, skipped: plan.skipped };
+		this.jobs.set(comparison.id, { controller, done });
+		return { id: comparison.id };
 	}
 
 	/** Aborts the job of a comparison of this agent. `false` when no such job is running. */
 	async cancel(agentId: string, id: string): Promise<boolean> {
 		if (!(await this.comparisons.find(agentId, id))) return false;
-		const controller = this.jobs.get(id);
-		if (!controller) return false;
-		controller.abort();
+		const job = this.jobs.get(id);
+		if (!job) return false;
+		job.controller.abort();
 		return true;
 	}
 
-	/** A restart ends every job. Its comparison would stay `running` for ever. */
+	/**
+	 * Aborts the job of a comparison and waits until it has written its last row, so that the rows can
+	 * be deleted. A job that does not end within `STOP_TIMEOUT_MS` does not block the caller.
+	 */
+	async stop(agentId: string, id: string): Promise<void> {
+		if (!(await this.cancel(agentId, id))) return;
+		const job = this.jobs.get(id);
+		if (!job) return;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timedOut = new Promise<true>((resolve) => {
+			timer = setTimeout(() => resolve(true), STOP_TIMEOUT_MS);
+		});
+		const result = await Promise.race([job.done.then(() => false as const), timedOut]);
+		clearTimeout(timer);
+		if (result) {
+			this.logger.warn('[ModelComparison] A cancelled job did not end in time', {
+				comparisonId: id,
+			});
+		}
+	}
+
+	/**
+	 * Ends the comparisons that have no job any more, now and then every `STALE_AFTER_MS`. A restart, or
+	 * an instance that stopped, leaves such a comparison `running`.
+	 */
 	async cleanupInterrupted(): Promise<void> {
-		await this.comparisons.markRunningAsFailed('The server restarted during the comparison.');
+		await this.sweepStale();
+		this.sweepTimer ??= setInterval(() => {
+			void this.sweepStale();
+		}, STALE_AFTER_MS);
+		this.sweepTimer.unref?.();
+	}
+
+	@OnShutdown()
+	stopSweep(): void {
+		if (this.sweepTimer) clearInterval(this.sweepTimer);
+		this.sweepTimer = undefined;
+	}
+
+	/** Never rejects. */
+	private async sweepStale(): Promise<void> {
+		try {
+			await this.comparisons.markStaleAsFailed(
+				new Date(Date.now() - STALE_AFTER_MS),
+				'The comparison stopped: the instance that ran it restarted or stopped.',
+			);
+		} catch (error) {
+			this.logger.warn('[ModelComparison] The stale comparisons could not be ended', {
+				error: getErrorMessage(error),
+			});
+		}
+	}
+
+	private startHeartbeat(comparisonId: string): ReturnType<typeof setInterval> {
+		const timer = setInterval(() => {
+			this.comparisons.touch(comparisonId).catch((error: unknown) => {
+				this.logger.warn('[ModelComparison] The heartbeat was not written', {
+					comparisonId,
+					error: getErrorMessage(error),
+				});
+			});
+		}, HEARTBEAT_INTERVAL_MS);
+		timer.unref?.();
+		return timer;
 	}
 
 	private runRows(comparisonId: string, plan: ComparisonPlan): NewRun[] {
@@ -137,9 +227,22 @@ export class ModelComparisonRunner {
 
 	/** Never rejects: a failure ends the comparison as `failed`. */
 	private async runJob(job: Job): Promise<void> {
-		const { comparisonId, plan, rows, signal } = job;
+		const { comparisonId, user, projectId, agentId, signal } = job;
+		const heartbeat = this.startHeartbeat(comparisonId);
 		try {
 			await this.comparisons.update(comparisonId, { status: 'running', startedAt: new Date() });
+			// The runs are made when the goals are known, so a skipped case has no runs.
+			const { cases, skipped } = await this.planner.resolveGoals(
+				user,
+				projectId,
+				agentId,
+				job.plan.cases,
+			);
+			if (skipped.length > 0) await this.comparisons.update(comparisonId, { skipped });
+			const plan = { ...job.plan, cases };
+			const rows = signal.aborted
+				? []
+				: await this.runs.insertMany(this.runRows(comparisonId, plan));
 			for (const planned of plan.cases) {
 				if (signal.aborted) break;
 				const caseRows = rows.filter((row) => row.goldCaseId === planned.goldCaseId);
@@ -188,6 +291,8 @@ export class ModelComparisonRunner {
 					error: getErrorMessage(cause),
 				});
 			}
+		} finally {
+			clearInterval(heartbeat);
 		}
 	}
 

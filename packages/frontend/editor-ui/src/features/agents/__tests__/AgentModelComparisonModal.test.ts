@@ -123,7 +123,7 @@ describe('AgentModelComparisonModal', () => {
 			estimatedCostUsd: 1.2,
 			skipped: [],
 		});
-		state.start.mockReset().mockResolvedValue({ id: 'cmp-1', skipped: [] });
+		state.start.mockReset().mockResolvedValue({ id: 'cmp-1' });
 		state.routerPush.mockReset();
 		state.closeModal.mockReset();
 	});

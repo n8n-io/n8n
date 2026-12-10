@@ -10,7 +10,13 @@ import type { AgentExecutionRepository } from '@/modules/agents/repositories/age
 import type { GoldCaseSource } from '../../gold-case/gold-case-source';
 import type { SessionGoalChecker } from '../../session-goal/session-goal-checker.service';
 import type { GoldCaseRepository, GoldCaseRow } from '../../repositories/gold-case.repository';
-import { MAX_REPEATS, MAX_RUNS_PER_COMPARISON, MIN_REPEATS, DEFAULT_REPEATS } from '../constants';
+import {
+	MAX_MODELS,
+	MAX_REPEATS,
+	MAX_RUNS_PER_COMPARISON,
+	MIN_REPEATS,
+	DEFAULT_REPEATS,
+} from '../constants';
 import { ModelComparisonPlanner } from '../comparison-planner.service';
 
 const { createProviderMock } = vi.hoisted(() => ({ createProviderMock: vi.fn() }));
@@ -187,6 +193,14 @@ describe('ModelComparisonPlanner', () => {
 
 		it('refuses an empty list of models', async () => {
 			await expect(plan({ models: [] })).rejects.toThrow(/at least one model/);
+		});
+
+		it('refuses more than MAX_MODELS models', async () => {
+			const models = Array.from({ length: MAX_MODELS + 1 }, (_, index) => ({
+				...CANDIDATE,
+				model: `openai/model-${index}`,
+			}));
+			await expect(plan({ models })).rejects.toThrow(`Pick at most ${MAX_MODELS} models`);
 		});
 
 		it('refuses a model that is in the list twice', async () => {

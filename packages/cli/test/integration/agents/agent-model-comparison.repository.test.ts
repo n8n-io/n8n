@@ -1,6 +1,8 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
+import { AgentModelComparison } from '@/modules/agent-evals/entities/agent-model-comparison.entity';
 import { GoldCaseRepository } from '@/modules/agent-evals/repositories/gold-case.repository';
 import { ModelComparisonRecordingRepository } from '@/modules/agent-evals/repositories/model-comparison-recording.repository';
 import { ModelComparisonRunRepository } from '@/modules/agent-evals/repositories/model-comparison-run.repository';
@@ -155,25 +157,76 @@ describe('ModelComparisonRepository', () => {
 		expect(saved?.startedAt?.toISOString()).toBe(startedAt.toISOString());
 	});
 
-	it('fails the queued and running comparisons only, and returns the count', async () => {
-		const { owner, project, agent } = await setup();
-		const queued = await create(agent.id, project.id, owner.id);
-		const running = await create(agent.id, project.id, owner.id);
-		const completed = await create(agent.id, project.id, owner.id);
-		const cancelled = await create(agent.id, project.id, owner.id);
-		await repo().update(running.id, { status: 'running' });
-		await repo().update(completed.id, { status: 'completed' });
-		await repo().update(cancelled.id, { status: 'cancelled' });
+	/** Sets the heartbeat of a comparison, as if its job last wrote it at `at`. */
+	const setHeartbeat = async (id: string, at: Date) =>
+		await Container.get(DataSource)
+			.getRepository(AgentModelComparison)
+			.update({ id }, { updatedAt: at });
 
-		const count = await repo().markRunningAsFailed('The server restarted.');
+	it('fails only the unfinished comparisons with no heartbeat since the cutoff', async () => {
+		const { owner, project, agent } = await setup();
+		const old = new Date(Date.now() - 10 * 60_000);
+		const cutoff = new Date(Date.now() - 2 * 60_000);
+		const staleQueued = await create(agent.id, project.id, owner.id);
+		const staleRunning = await create(agent.id, project.id, owner.id);
+		const liveRunning = await create(agent.id, project.id, owner.id);
+		const oldCompleted = await create(agent.id, project.id, owner.id);
+		await repo().update(staleRunning.id, { status: 'running' });
+		await repo().update(liveRunning.id, { status: 'running' });
+		await repo().update(oldCompleted.id, { status: 'completed' });
+		await setHeartbeat(staleQueued.id, old);
+		await setHeartbeat(staleRunning.id, old);
+		await setHeartbeat(oldCompleted.id, old);
+
+		const count = await repo().markStaleAsFailed(cutoff, 'The instance stopped.');
 
 		expect(count).toBeGreaterThanOrEqual(2);
 		const status = async (id: string) => (await repo().find(agent.id, id))?.status;
-		expect(await status(queued.id)).toBe('failed');
-		expect(await status(running.id)).toBe('failed');
-		expect(await status(completed.id)).toBe('completed');
-		expect(await status(cancelled.id)).toBe('cancelled');
-		expect((await repo().find(agent.id, running.id))?.error).toBe('The server restarted.');
+		expect(await status(staleQueued.id)).toBe('failed');
+		expect(await status(staleRunning.id)).toBe('failed');
+		expect(await status(liveRunning.id)).toBe('running');
+		expect(await status(oldCompleted.id)).toBe('completed');
+		expect((await repo().find(agent.id, staleRunning.id))?.error).toBe('The instance stopped.');
+	});
+
+	it('keeps a comparison whose job writes a heartbeat', async () => {
+		const { owner, project, agent } = await setup();
+		const running = await create(agent.id, project.id, owner.id);
+		await repo().update(running.id, { status: 'running' });
+		await setHeartbeat(running.id, new Date(Date.now() - 10 * 60_000));
+
+		await repo().touch(running.id);
+		await repo().markStaleAsFailed(new Date(Date.now() - 2 * 60_000), 'The instance stopped.');
+
+		expect((await repo().find(agent.id, running.id))?.status).toBe('running');
+	});
+
+	it('does not touch a finished comparison', async () => {
+		const { owner, project, agent } = await setup();
+		const completed = await create(agent.id, project.id, owner.id);
+		await repo().update(completed.id, { status: 'completed' });
+		const old = new Date('2026-01-01T00:00:00.000Z');
+		await setHeartbeat(completed.id, old);
+
+		await repo().touch(completed.id);
+
+		expect((await repo().find(agent.id, completed.id))?.updatedAt.toISOString()).toBe(
+			old.toISOString(),
+		);
+	});
+
+	it('tells whether an agent has a queued or running comparison', async () => {
+		const { owner, project, agent, other } = await setup();
+		const created = await create(agent.id, project.id, owner.id);
+
+		expect(await repo().hasUnfinished(agent.id)).toBe(true);
+		expect(await repo().hasUnfinished(other.id)).toBe(false);
+
+		await repo().update(created.id, { status: 'running' });
+		expect(await repo().hasUnfinished(agent.id)).toBe(true);
+
+		await repo().update(created.id, { status: 'cancelled' });
+		expect(await repo().hasUnfinished(agent.id)).toBe(false);
 	});
 
 	it('removes a comparison with its runs and recordings, only for its agent', async () => {
@@ -262,6 +315,50 @@ describe('ModelComparisonRunRepository', () => {
 			deviations: 2,
 		});
 		expect(listed).toHaveLength(2);
+	});
+
+	it('counts the runs and the finished runs of several comparisons in one call', async () => {
+		const { owner, project, agent } = await setup();
+		const comparisons = Container.get(ModelComparisonRepository);
+		const create = async () =>
+			await comparisons.create({
+				agentId: agent.id,
+				projectId: project.id,
+				createdBy: owner.id,
+				baseline,
+				models: [candidate],
+				repeats: 1,
+				skipped: [],
+			});
+		const [first, second, empty] = [await create(), await create(), await create()];
+		const repo = Container.get(ModelComparisonRunRepository);
+		const insert = async (comparisonId: string, count: number) =>
+			await repo.insertMany(
+				Array.from({ length: count }, (_, repeatIndex) => ({
+					comparisonId,
+					goldCaseId: null,
+					originalThreadId: 'thread-1',
+					caseTitle: 'Where is my order?',
+					modelKey: 'openai/gpt-4o@cred-1',
+					model: 'openai/gpt-4o',
+					isBaseline: false,
+					repeatIndex,
+				})),
+			);
+		const firstRuns = await insert(first.id, 5);
+		const secondRuns = await insert(second.id, 2);
+		await repo.update(firstRuns[0].id, { status: 'completed' });
+		await repo.update(firstRuns[1].id, { status: 'failed' });
+		await repo.update(firstRuns[2].id, { status: 'cancelled' });
+		await repo.update(firstRuns[3].id, { status: 'running' });
+		await repo.update(secondRuns[0].id, { status: 'completed' });
+
+		const counts = await repo.countByComparisons([first.id, second.id, empty.id]);
+
+		expect(counts.get(first.id)).toEqual({ total: 5, finished: 3 });
+		expect(counts.get(second.id)).toEqual({ total: 2, finished: 1 });
+		expect(counts.has(empty.id)).toBe(false);
+		expect(await repo.countByComparisons([])).toEqual(new Map());
 	});
 });
 

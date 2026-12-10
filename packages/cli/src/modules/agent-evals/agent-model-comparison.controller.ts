@@ -6,7 +6,6 @@ import {
 	type ModelComparisonEstimate,
 	type ModelComparisonReport,
 	type ModelComparisonSummary,
-	type SkippedCase,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Delete, Get, Post, Put, ProjectScope, RestController } from '@n8n/decorators';
@@ -90,7 +89,7 @@ export class AgentModelComparisonController {
 		req: AuthenticatedRequest<AgentParam>,
 		res: Response,
 		@Body payload: StartModelComparisonDto,
-	): Promise<{ id: string; skipped: SkippedCase[] }> {
+	): Promise<{ id: string }> {
 		await this.flagGate.assertEnabled(req.user);
 		const { projectId, agentId } = req.params;
 		const started = await this.runner.start(req.user, projectId, agentId, payload);

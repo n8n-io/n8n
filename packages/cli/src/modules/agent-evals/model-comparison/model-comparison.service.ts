@@ -4,7 +4,7 @@ import { NotFoundError } from '@n8n/errors';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
-import { buildReport, countFinishedRuns } from './comparison-report';
+import { buildReport } from './comparison-report';
 import { modelKeyOf } from './model-key';
 import { assertAgentInProject } from '../agent-access';
 import { ModelComparisonRunner } from './model-comparison-runner.service';
@@ -30,32 +30,34 @@ export class ModelComparisonService {
 		return buildReport(comparison, await this.runs.listByComparison(id));
 	}
 
-	/** One query for the runs of each comparison. The list of an agent is short. */
+	/** One query counts the runs of all comparisons. The list page polls it. */
 	async list(projectId: string, agentId: string): Promise<ModelComparisonSummary[]> {
 		await assertAgentInProject(this.agents, projectId, agentId);
 		const comparisons = await this.comparisons.listByAgent(agentId);
-		return await Promise.all(
-			comparisons.map(async (comparison) => {
-				const runs = await this.runs.listByComparison(comparison.id);
-				return {
-					id: comparison.id,
-					status: comparison.status,
-					createdAt: comparison.createdAt.toISOString(),
-					baselineModelKey: modelKeyOf(comparison.baseline),
-					modelKeys: comparison.models.map(modelKeyOf),
-					repeats: comparison.repeats,
-					totalRuns: runs.length,
-					finishedRuns: countFinishedRuns(runs),
-				};
-			}),
-		);
+		const counts = await this.runs.countByComparisons(comparisons.map(({ id }) => id));
+		return comparisons.map((comparison) => {
+			const { total, finished } = counts.get(comparison.id) ?? { total: 0, finished: 0 };
+			return {
+				id: comparison.id,
+				status: comparison.status,
+				createdAt: comparison.createdAt.toISOString(),
+				baselineModelKey: modelKeyOf(comparison.baseline),
+				modelKeys: comparison.models.map(modelKeyOf),
+				repeats: comparison.repeats,
+				totalRuns: total,
+				finishedRuns: finished,
+			};
+		});
 	}
 
-	/** Stops the job of a running comparison first. The runs and the recordings go with the row. */
+	/**
+	 * Stops the job of a running comparison and waits for it to end, so that it writes no row after the
+	 * delete. The runs and the recordings go with the row.
+	 */
 	async remove(projectId: string, agentId: string, id: string): Promise<void> {
 		await assertAgentInProject(this.agents, projectId, agentId);
 		await this.findOrThrow(agentId, id);
-		await this.runner.cancel(agentId, id);
+		await this.runner.stop(agentId, id);
 		await this.comparisons.remove(agentId, id);
 	}
 

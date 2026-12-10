@@ -14,7 +14,13 @@ import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-ex
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
 import { guardMode } from '@/modules/mcp-guard/services';
 
-import { MAX_REPEATS, MAX_RUNS_PER_COMPARISON, MIN_REPEATS, DEFAULT_REPEATS } from './constants';
+import {
+	MAX_MODELS,
+	MAX_REPEATS,
+	MAX_RUNS_PER_COMPARISON,
+	MIN_REPEATS,
+	DEFAULT_REPEATS,
+} from './constants';
 import { modelKeyOf } from './model-key';
 import { DbGoldCaseSource } from '../gold-case/gold-case-source';
 import { GoldCaseRepository, type GoldCaseRow } from '../repositories/gold-case.repository';
@@ -85,6 +91,9 @@ export class ModelComparisonPlanner {
 		if (candidates.length === 0) {
 			throw new BadRequestError('Pick at least one model to compare with.');
 		}
+		if (candidates.length > MAX_MODELS) {
+			throw new BadRequestError(`Pick at most ${MAX_MODELS} models to compare with.`);
+		}
 		const repeats = input.repeats ?? DEFAULT_REPEATS;
 		if (!Number.isInteger(repeats) || repeats < MIN_REPEATS || repeats > MAX_REPEATS) {
 			throw new BadRequestError(
@@ -119,15 +128,10 @@ export class ModelComparisonPlanner {
 		}
 		await this.assertCredentials(user, projectId, agentId, candidates);
 
+		const planned = rows.map((row) => this.toPlannedCase(row));
 		const { cases, skipped } = options.resolveGoals
-			? await this.resolveGoals(user, projectId, agentId, rows)
-			: { cases: rows.map((row) => this.toPlannedCase(row, row.goal ?? '')), skipped: [] };
-		if (cases.length === 0) {
-			const reasons = [...new Set(skipped.map(({ reason }) => reason))].slice(0, MAX_SKIP_REASONS);
-			throw new BadRequestError(
-				`No gold case to replay: no goal was found for any of them. ${reasons.join(' ')}`.trim(),
-			);
-		}
+			? await this.resolveGoals(user, projectId, agentId, planned)
+			: { cases: planned, skipped: [] };
 
 		return {
 			baseline,
@@ -174,55 +178,67 @@ export class ModelComparisonPlanner {
 		}
 	}
 
-	private toPlannedCase(row: GoldCaseRow, goal: string): PlannedCase {
+	/** The goal is the stored one, or empty until `resolveGoals` finds it. */
+	private toPlannedCase(row: GoldCaseRow): PlannedCase {
 		return {
 			goldCaseId: row.id,
 			threadId: row.threadId,
 			caseTitle: truncate(row.userMessages[0] ?? '', TITLE_LENGTH),
-			goal,
+			goal: row.goal ?? '',
 			userMessages: row.userMessages,
 		};
 	}
 
-	private async resolveGoals(
+	/**
+	 * Finds the missing goals of the cases. A case whose goal stays unknown is skipped with a reason. It
+	 * can call a model for each case, so a comparison does it in its job, not in the request. It throws a
+	 * `BadRequestError` when no case is left.
+	 */
+	async resolveGoals(
 		user: User,
 		projectId: string,
 		agentId: string,
-		rows: GoldCaseRow[],
+		planned: PlannedCase[],
 	): Promise<{ cases: PlannedCase[]; skipped: SkippedCase[] }> {
 		const limit = pLimit(GOAL_LOOKUP_PARALLELISM);
 		const outcomes = await Promise.all(
-			rows.map(
-				async (row) => await limit(async () => await this.goalOf(row, user, projectId, agentId)),
+			planned.map(
+				async (item) => await limit(async () => await this.goalOf(item, user, projectId, agentId)),
 			),
 		);
 		const cases: PlannedCase[] = [];
 		const skipped: SkippedCase[] = [];
-		rows.forEach((row, index) => {
+		planned.forEach((item, index) => {
 			const outcome = outcomes[index];
-			if ('goal' in outcome) cases.push(this.toPlannedCase(row, outcome.goal));
+			if ('goal' in outcome) cases.push({ ...item, goal: outcome.goal });
 			else {
 				skipped.push({
-					goldCaseId: row.id,
-					threadId: row.threadId,
-					caseTitle: truncate(row.userMessages[0] ?? '', TITLE_LENGTH),
+					goldCaseId: item.goldCaseId,
+					threadId: item.threadId,
+					caseTitle: item.caseTitle,
 					reason: outcome.reason,
 				});
 			}
 		});
+		if (cases.length === 0) {
+			const reasons = [...new Set(skipped.map(({ reason }) => reason))].slice(0, MAX_SKIP_REASONS);
+			throw new BadRequestError(
+				`No gold case to replay: no goal was found for any of them. ${reasons.join(' ')}`.trim(),
+			);
+		}
 		return { cases, skipped };
 	}
 
 	/** The stored goal, or the goal that the check finds in the original session (and stores). */
 	private async goalOf(
-		row: GoldCaseRow,
+		item: PlannedCase,
 		user: User,
 		projectId: string,
 		agentId: string,
 	): Promise<GoalOutcome> {
-		if (row.goal?.trim()) return { goal: row.goal };
+		if (item.goal.trim()) return { goal: item.goal };
 		const detail = await this.executionService.getThreadDetail(
-			row.threadId,
+			item.threadId,
 			projectId,
 			agentId,
 			user.id,
@@ -235,7 +251,7 @@ export class ModelComparisonPlanner {
 		});
 		const goal = result.goal?.trim();
 		if (!goal) return { reason: result.reason ?? 'No goal was found for this session.' };
-		await this.goldCases.setGoal(row.id, goal);
+		await this.goldCases.setGoal(item.goldCaseId, goal);
 		return { goal };
 	}
 

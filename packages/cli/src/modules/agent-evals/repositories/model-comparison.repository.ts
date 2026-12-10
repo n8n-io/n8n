@@ -1,7 +1,7 @@
 import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In } from '@n8n/typeorm';
+import { DataSource, In, LessThan } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
 import { AgentModelComparison } from '../entities/agent-model-comparison.entity';
@@ -25,10 +25,10 @@ export interface NewComparison {
 }
 
 export type ComparisonPatch = Partial<
-	Pick<ComparisonRow, 'status' | 'error' | 'startedAt' | 'finishedAt'>
+	Pick<ComparisonRow, 'status' | 'error' | 'startedAt' | 'finishedAt' | 'skipped'>
 >;
 
-/** A comparison that has no result yet. A restart ends its job. */
+/** A comparison that has no result yet. Its job runs in one instance, and a restart ends it. */
 const UNFINISHED: ModelComparisonStatus[] = ['queued', 'running'];
 
 @Service()
@@ -71,16 +71,37 @@ export class ModelComparisonRepository {
 		await this.table.managerFor(ctx).update(AgentModelComparison, { id }, patch);
 	}
 
-	/** Ends the comparisons whose job a restart lost. Returns how many it ended. */
-	async markRunningAsFailed(error: string, ctx: OperationContext = {}): Promise<number> {
+	/** The heartbeat of a running job: it shows that an instance still runs the comparison. */
+	async touch(id: string, ctx: OperationContext = {}): Promise<void> {
+		await this.table
+			.managerFor(ctx)
+			.update(AgentModelComparison, { id, status: In(UNFINISHED) }, { updatedAt: new Date() });
+	}
+
+	/**
+	 * Ends the unfinished comparisons with no heartbeat since `cutoff`: no instance runs their job. A
+	 * comparison that another instance runs has a recent heartbeat, so it stays. Returns how many it ended.
+	 */
+	async markStaleAsFailed(
+		cutoff: Date,
+		error: string,
+		ctx: OperationContext = {},
+	): Promise<number> {
 		const result = await this.table
 			.managerFor(ctx)
 			.update(
 				AgentModelComparison,
-				{ status: In(UNFINISHED) },
+				{ status: In(UNFINISHED), updatedAt: LessThan(cutoff) },
 				{ status: 'failed', error, finishedAt: new Date() },
 			);
 		return result.affected ?? 0;
+	}
+
+	/** `true` when the agent has a comparison that is queued or running. */
+	async hasUnfinished(agentId: string, ctx: OperationContext = {}): Promise<boolean> {
+		return await this.table
+			.managerFor(ctx)
+			.exists(AgentModelComparison, { where: { agentId, status: In(UNFINISHED) } });
 	}
 
 	/** The runs and the recordings go with it (foreign key cascade). */

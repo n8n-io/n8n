@@ -8,7 +8,10 @@ import type {
 
 import { modelKeyOf } from './model-key';
 import type { ComparisonRow } from '../repositories/model-comparison.repository';
-import type { RunRow } from '../repositories/model-comparison-run.repository';
+import {
+	FINISHED_RUN_STATUSES,
+	type RunRow,
+} from '../repositories/model-comparison-run.repository';
 
 const known = (values: Array<number | null>): number[] =>
 	values.filter((value): value is number => value !== null);
@@ -66,7 +69,7 @@ function deltaFrom(candidate: ModelAggregate, baseline: ModelAggregate): ModelAg
 
 /** Runs that are over: completed, failed or cancelled. */
 export const countFinishedRuns = (runs: RunRow[]): number =>
-	runs.filter((run) => ['completed', 'failed', 'cancelled'].includes(run.status)).length;
+	runs.filter((run) => FINISHED_RUN_STATUSES.includes(run.status)).length;
 
 const byRepeat = (a: RunRow, b: RunRow) =>
 	a.repeatIndex - b.repeatIndex || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

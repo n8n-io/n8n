@@ -49,11 +49,11 @@ describe('useAgentComparisonsStore', () => {
 
 	it('estimates and starts a comparison with the input of the user', async () => {
 		api.estimateComparison.mockResolvedValue({ cases: 2, runs: 12 });
-		api.startComparison.mockResolvedValue({ id: 'cmp-1', skipped: [] });
+		api.startComparison.mockResolvedValue({ id: 'cmp-1' });
 		const store = useAgentComparisonsStore();
 
 		expect(await store.estimate('project-1', 'agent-1', input)).toEqual({ cases: 2, runs: 12 });
-		expect(await store.start('project-1', 'agent-1', input)).toEqual({ id: 'cmp-1', skipped: [] });
+		expect(await store.start('project-1', 'agent-1', input)).toEqual({ id: 'cmp-1' });
 		expect(api.estimateComparison).toHaveBeenCalledWith(ctx, 'project-1', 'agent-1', input);
 		expect(api.startComparison).toHaveBeenCalledWith(ctx, 'project-1', 'agent-1', input);
 	});

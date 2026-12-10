@@ -43,7 +43,8 @@ export class AgentEvalsModule implements ModuleInterface {
 		// over from a previous process so they don't poll as `running` forever.
 		await runner.cleanupInterruptedRuns();
 
-		// Same for model comparisons: a restart ends their background job. The store above is set first,
+		// Same for model comparisons: a restart ends their background job. The sweep only ends comparisons
+		// with no heartbeat, so it keeps the ones that another main runs. The store above is set first,
 		// because the runner reads it when it is made.
 		const { ModelComparisonRunner } = await import(
 			'./model-comparison/model-comparison-runner.service.js'

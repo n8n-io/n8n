@@ -20,8 +20,9 @@ sequenceDiagram
     P-->>UI: cases, runs, rough cost
     UI->>API: POST model-comparisons
     API->>R: start
-    R->>P: plan (finds the goal of each case)
-    R-->>UI: 202 with the id, then the job runs
+    R->>P: plan (no goals)
+    R-->>UI: 202 with the id, the comparison is queued
+    R->>P: resolveGoals (in the job: finds the missing goals, skips the others)
     loop each gold case
         R->>C: baseline run 1, reads are recorded
         C->>S: startRecording, then saveRecording
@@ -77,9 +78,15 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
 
 - A comparison starts only if the MCP guard is on (`MCP_GUARD_HYDRATION=plan`) and the instance is not in
   queue mode. A replay must never write to a real service.
-- The runs are (1 + candidates) × repeats × cases. The limit is 200. The repeats are 1 to 5.
-- A case with no goal is skipped, and the start answer lists it. The goal comes from the session goal check
-  on the original session, and it is stored.
+- The runs are (1 + candidates) × repeats × cases. The limit is 200. The repeats are 1 to 5, and the
+  candidates are 1 to 10. The request schema caps the same limits, so a large request stops before the
+  planner.
+- An agent has at most one queued or running comparison. An instance runs at most 5 comparisons. A start
+  above a limit gets a 409.
+- The job finds the missing goals before it makes the runs, so the start request makes no model call. A
+  case with no goal is skipped, and the report lists it. The goal comes from the session goal check on the
+  original session, and it is stored.
+- A delete cancels the job and waits for it to end (at most 30 seconds) before it deletes the rows.
 - The baseline is the saved model of the agent. A candidate that is the same model with the same credential
   is refused.
 - The achieved rate is achieved runs divided by finished runs. Inconclusive and failed runs count as not
@@ -92,7 +99,11 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
   and can have side effects.
 - A replay is a real preview session. It shows in the Sessions list and in the preview chat list, with the
   title `Replay: <model> #<n>`.
-- A restart ends a running comparison and marks it failed. Its recordings stay.
+- A restart ends a running comparison. A running job writes a heartbeat to its comparison every 30
+  seconds. Every instance marks a comparison failed when it has no heartbeat for 2 minutes, so a
+  comparison that another main runs stays. The recordings of a failed comparison stay.
+- A cancel or a delete stops a job only on the instance that runs it. In multi-main, a request that
+  reaches another main does not stop the job.
 - A recording holds real data that the baseline run read. It is stored in the n8n database, like the tool
   results of a session. A recording above 8 MiB is refused.
 - The simulated user reports no usage, so its cost is not in the report. `judgeCostUsd` is the cost of the

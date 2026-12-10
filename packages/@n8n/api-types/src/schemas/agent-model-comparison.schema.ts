@@ -27,22 +27,33 @@ export class GoldCaseStateDto extends Z.class({
 // Model comparisons
 // ---------------------------------------------------------------------------
 
+/** The most runs one comparison can have: (the baseline and the candidates) x repeats x cases. */
+export const MODEL_COMPARISON_MAX_RUNS = 200;
+export const MODEL_COMPARISON_MIN_REPEATS = 1;
+export const MODEL_COMPARISON_MAX_REPEATS = 5;
+export const MODEL_COMPARISON_MAX_MODELS = 10;
+
 /** A model and the credential that runs it, as the agent settings store them. */
 export const modelRefSchema = z.object({
-	model: z.string().min(1),
-	credential: z.string().min(1),
+	model: z.string().min(1).max(255),
+	credential: z.string().min(1).max(64),
 });
 export type ModelRef = z.infer<typeof modelRefSchema>;
 
 /**
- * The limits of `models` and `repeats` are checked by the planner, so the user gets a reason and not a
- * schema error.
+ * The caps stop a large request before the planner does work for it. The planner checks the same limits
+ * and the run limit again, with a reason for the user.
  */
 export class StartModelComparisonDto extends Z.class({
-	models: z.array(modelRefSchema),
-	repeats: z.number().int().optional(),
-	/** Empty or missing: all gold cases of the agent. */
-	goldCaseIds: z.array(z.string()).optional(),
+	models: z.array(modelRefSchema).max(MODEL_COMPARISON_MAX_MODELS),
+	repeats: z
+		.number()
+		.int()
+		.min(MODEL_COMPARISON_MIN_REPEATS)
+		.max(MODEL_COMPARISON_MAX_REPEATS)
+		.optional(),
+	/** Empty or missing: all gold cases of the agent. Each case has at least two runs. */
+	goldCaseIds: z.array(z.string().max(36)).max(MODEL_COMPARISON_MAX_RUNS).optional(),
 }) {}
 
 export const modelComparisonStatusSchema = z.enum([

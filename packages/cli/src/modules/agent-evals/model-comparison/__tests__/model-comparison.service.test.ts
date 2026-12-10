@@ -83,18 +83,19 @@ describe('ModelComparisonService', () => {
 	});
 
 	describe('list', () => {
-		it('lists the comparisons of the agent with the progress of each', async () => {
+		it('lists the comparisons of the agent with the progress of each, in one count query', async () => {
 			comparisons.listByAgent.mockResolvedValue([
 				comparison('cmp-2', { status: 'running' }),
 				comparison('cmp-1'),
 			]);
-			runs.listByComparison.mockImplementation(async (id) =>
-				id === 'cmp-2' ? [run('a', 'completed'), run('b', 'running'), run('c', 'cancelled')] : [],
-			);
+			runs.countByComparisons.mockResolvedValue(new Map([['cmp-2', { total: 3, finished: 2 }]]));
 
 			const list = await service().list('project-1', 'agent-1');
 
 			expect(comparisons.listByAgent).toHaveBeenCalledWith('agent-1');
+			expect(runs.countByComparisons).toHaveBeenCalledTimes(1);
+			expect(runs.countByComparisons).toHaveBeenCalledWith(['cmp-2', 'cmp-1']);
+			expect(runs.listByComparison).not.toHaveBeenCalled();
 			expect(list).toEqual([
 				{
 					id: 'cmp-2',
@@ -121,17 +122,23 @@ describe('ModelComparisonService', () => {
 			expect(comparisons.remove).not.toHaveBeenCalled();
 		});
 
-		it('stops the job of a running comparison, then removes it', async () => {
+		it('waits for the job of a running comparison to end, then removes it', async () => {
 			comparisons.find.mockResolvedValue(comparison('cmp-1', { status: 'running' }));
 			comparisons.remove.mockResolvedValue(true);
+			let ended = false;
+			runner.stop.mockImplementation(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 10));
+				ended = true;
+			});
+			comparisons.remove.mockImplementation(async () => {
+				expect(ended).toBe(true);
+				return true;
+			});
 
 			await service().remove('project-1', 'agent-1', 'cmp-1');
 
-			expect(runner.cancel).toHaveBeenCalledWith('agent-1', 'cmp-1');
+			expect(runner.stop).toHaveBeenCalledWith('agent-1', 'cmp-1');
 			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'cmp-1');
-			expect(runner.cancel.mock.invocationCallOrder[0]).toBeLessThan(
-				comparisons.remove.mock.invocationCallOrder[0],
-			);
 		});
 	});
 
@@ -153,6 +160,7 @@ describe('ModelComparisonService', () => {
 			expect(comparisons.listByAgent).not.toHaveBeenCalled();
 			expect(comparisons.remove).not.toHaveBeenCalled();
 			expect(runner.cancel).not.toHaveBeenCalled();
+			expect(runner.stop).not.toHaveBeenCalled();
 		});
 	});
 
