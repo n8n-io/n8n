@@ -2,8 +2,8 @@
 
 Owns the `execution_ledger` table: one row when a run starts and one when it ends. It also owns
 `execution_ledger_parked`, which holds the rows that a fold step could not fold. Fold steps
-from other modules read the rows through the contract in `@n8n/db`. The module is opt-in: enable
-it with `N8N_ENABLED_MODULES=execution-ledger`.
+from other modules read the rows through the contract in `@n8n/db`. The module is enabled by
+default. Disable it with `N8N_DISABLED_MODULES=execution-ledger`.
 
 Core code records runs through the `ExecutionLedger` service in `@n8n/backend-services`. At init, the module
 binds `ExecutionLedgerRowWriter` to that service. When the module is off, the service does
@@ -40,8 +40,8 @@ counted them.
 
 ## Parked rows: replay and prune
 
-Run the CLI command with the same n8n version, database settings, and `N8N_ENABLED_MODULES`
-configuration as your main instances. For `_unreadable`, run the command only after you
+Run the CLI command with the same n8n version, database settings, `N8N_ENABLED_MODULES`, and
+`N8N_DISABLED_MODULES` configuration as your main instances. For `_unreadable`, run the command only after you
 upgrade every main instance to the new version.
 
 | Parked for | Action |
