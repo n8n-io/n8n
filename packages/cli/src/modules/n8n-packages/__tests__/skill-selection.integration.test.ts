@@ -881,7 +881,7 @@ it('reports unavailable Skills and rejects unsupported format versions', async (
 	});
 	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
 	await expect(importSkills(await archive([packaged()], '99'))).rejects.toThrow(
-		'manifest failed validation',
+		'Package format 99 is not supported. Update the destination n8n instance',
 	);
 	expect(await findSkillIds()).toEqual([]);
 });
