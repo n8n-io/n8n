@@ -8,9 +8,12 @@ import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetryContext } from '@/app/composables/useTelemetryContext';
 import { computed, onMounted, watch, useTemplateRef, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useVueFlow } from '@vue-flow/core';
 import { useActiveElement, useThrottleFn } from '@vueuse/core';
-import { type CanvasNode, CanvasNodeRenderType } from '@/features/workflows/canvas/canvas.types';
+import {
+	CanvasNodeRenderType,
+	isCanvasGroupNode,
+	type CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
 import type { INodeUi, ResizeData } from '@/Interface';
 import { N8nResizeWrapper } from '@n8n/design-system';
@@ -24,8 +27,9 @@ import { useEvaluationsLicense } from '@/features/ai/evaluation.ee/composables/u
 
 defineOptions({ name: 'FocusSidebar' });
 
-defineProps<{
+const props = defineProps<{
 	isCanvasReadOnly: boolean;
+	selectedNodes: CanvasNodeOrGroup[];
 }>();
 
 const emit = defineEmits<{
@@ -40,8 +44,6 @@ const experimentalNdvStore = useExperimentalNdvStore();
 const setupPanelStore = useSetupPanelStore();
 const telemetry = useTelemetry();
 const deviceSupport = useDeviceSupport();
-// The canvas is keyed by document, so canvases of the same workflow stay apart.
-const vueFlow = useVueFlow(workflowDocumentStore.value.documentId);
 const activeElement = useActiveElement();
 
 useTelemetryContext({ view_shown: 'focus_panel' });
@@ -88,9 +90,11 @@ const node = computed<INodeUi | undefined>(() => {
 		return resolvedParameter.value?.node;
 	}
 
-	const selected: CanvasNode | undefined = vueFlow.getSelectedNodes.value[0];
+	const selected = props.selectedNodes[0];
 
-	return selected?.data?.render.type === CanvasNodeRenderType.Default
+	return selected &&
+		!isCanvasGroupNode(selected) &&
+		selected.data?.render.type === CanvasNodeRenderType.Default
 		? (workflowDocumentStore?.value?.allNodes ?? []).find((n) => n.id === selected.id)
 		: undefined;
 });
@@ -204,6 +208,7 @@ onBeforeUnmount(() => {
 				<FocusPanel
 					v-else
 					:is-canvas-read-only="isCanvasReadOnly"
+					:selected-nodes="selectedNodes"
 					@context-menu-action="onContextMenuAction"
 				/>
 			</div>

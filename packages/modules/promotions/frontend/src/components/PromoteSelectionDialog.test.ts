@@ -14,6 +14,7 @@ const renderComponent = createComponentRenderer(PromoteSelectionDialog, {
 	props: {
 		open: true,
 		changeCount: 3,
+		environmentName: 'Production',
 		baseBranchName: 'main',
 		createBranchOnPromotion: false,
 		providerType: 'git',
@@ -25,17 +26,17 @@ describe('PromoteSelectionDialog', () => {
 		createTestingPinia();
 	});
 
-	it('names the change count and the target branch', async () => {
+	it('names the change count, the destination environment, and the target branch', async () => {
 		const { findByTestId, getByTestId, queryByTestId } = renderComponent();
 
 		const dialog = await findByTestId('promote-selection-dialog');
 		expect(dialog).toHaveTextContent('Promote 3 changes?');
 		// The dialog also holds the hidden description, so read the text of the visible body.
 		expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(
-			'This promotes the selected changes to branch main.',
+			'This promotes the selected changes to Production on branch main.',
 		);
 		expect(dialog).toHaveAccessibleDescription(
-			'This promotes the selected changes to branch main.',
+			'This promotes the selected changes to Production on branch main.',
 		);
 		expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 		expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
@@ -64,7 +65,7 @@ describe('PromoteSelectionDialog', () => {
 		const lead = "3 workflows can't be published because their dependencies can't be promoted.";
 		expect(getByTestId('promotion-unresolved-lead')).toHaveTextContent(lead);
 		expect(dialog).toHaveAccessibleDescription(
-			`This promotes the selected changes to branch main. ${lead}`,
+			`This promotes the selected changes to Production on branch main. ${lead}`,
 		);
 		expect(
 			getAllByTestId('promotion-unresolved-row').map((row) =>
@@ -142,15 +143,49 @@ describe('PromoteSelectionDialog', () => {
 		expect(emitted('confirm')).toEqual([['Route leads by region']]);
 	});
 
-	it('says that GitLab gets a merge request when promotions create a branch', async () => {
-		const { findByTestId } = renderComponent({
-			props: { createBranchOnPromotion: true, providerType: 'gitlab' },
-		});
+	it.each([
+		{
+			setup: 'Generic Git pushing directly to the base branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes the selected changes to Staging on branch release.',
+		},
+		{
+			setup: 'GitLab pushing directly to the base branch',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes the selected changes to Staging on branch release.',
+		},
+		{
+			setup: 'Generic Git creating a new branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: true,
+			expected: 'This promotes the selected changes to Staging on a new branch.',
+		},
+		{
+			setup: 'GitLab opening a merge request',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			expected:
+				'This promotes the selected changes to Staging on a new branch and opens a merge request into branch release.',
+		},
+	])(
+		'names the destination environment in the dialog body for $setup',
+		async ({ providerType, createBranchOnPromotion, expected }) => {
+			const { findByTestId } = renderComponent({
+				props: {
+					environmentName: 'Staging',
+					baseBranchName: 'release',
+					createBranchOnPromotion,
+					providerType,
+				},
+			});
 
-		expect(await findByTestId('promote-selection-dialog')).toHaveTextContent(
-			'This promotes the selected changes to a new branch and opens a merge request into branch main.',
-		);
-	});
+			const dialog = await findByTestId('promote-selection-dialog');
+			expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(expected);
+			expect(dialog).toHaveAccessibleDescription(expected);
+		},
+	);
 
 	it('confirms without a message when the field is empty or blank', async () => {
 		const { findByTestId, getByTestId, emitted } = renderComponent();
