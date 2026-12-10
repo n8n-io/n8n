@@ -24,13 +24,12 @@ import {
 	InvalidWaitDateError,
 	MalformedStepConfigError,
 	UnsupportedNodeTypeError,
-	UnsupportedOnEngineV2Error,
 	UnendingWaitError,
 	UnsupportedStepTypeError,
 	UnsupportedWaitError,
 	VmExpressionEngineRequiredError,
 } from './errors';
-import { isToolNode, toActionsDeclaration, toEngineResponse } from './engine-actions';
+import { toActionsDeclaration, toEngineResponse } from './engine-actions';
 import { isEngineRequest, isV1NodeStepConfig } from './guards';
 import { fromStepInputs, toStepOutputs } from './io';
 import { convergingSlots, itemLinks, relinkOutputItems } from './item-links';
@@ -204,10 +203,9 @@ export class V1StepExecutor implements IStepExecutor {
 
 		const response = request.continuation ? toEngineResponse(request.continuation) : undefined;
 		context.subNodeExecutionResults = response;
-		const runsTool = isToolNode(stepData.graph, request.node.id);
 
 		return await workflow.expression.withIsolate(async () => {
-			const nodeResult = await this.runNode({ nodeType, context, stepConfig, response, runsTool });
+			const nodeResult = await this.runNode({ nodeType, context, stepConfig, response });
 			if (!Array.isArray(nodeResult)) {
 				return {
 					actions: toActionsDeclaration(
@@ -275,9 +273,8 @@ export class V1StepExecutor implements IStepExecutor {
 	 * Runs the node and settles its cleanup functions.
 	 *
 	 * Cleanup errors propagate only when the node itself succeeded. A node
-	 * failure with `continueOnFail` passes the input items through as output,
-	 * or gives v1's error item for a tool call. A refusal of the shim in a tool
-	 * call still fails the step. A null result yields no output.
+	 * failure with `continueOnFail` passes the input items through as output.
+	 * A null result yields no output.
 	 * Only a node with sub-nodes may return an `EngineRequest`.
 	 */
 	private async runNode({
@@ -285,7 +282,6 @@ export class V1StepExecutor implements IStepExecutor {
 		context,
 		stepConfig,
 		response,
-		runsTool,
 	}: RunNodeParams): Promise<INodeExecutionData[][] | EngineRequest<unknown>> {
 		let result: NodeRunResult;
 		try {
@@ -326,10 +322,6 @@ export class V1StepExecutor implements IStepExecutor {
 			// before failing. This holds for continueOnFail too.
 			context.subWorkflowCalls.declaration = undefined;
 			if (!context.continueOnFail()) throw withV1ErrorDetails(result.error);
-			if (runsTool) {
-				if (result.error instanceof UnsupportedOnEngineV2Error) throw result.error;
-				return [[{ json: { error: errorMessage(result.error) } }]];
-			}
 			return [context.getInputData()];
 		}
 
@@ -362,10 +354,6 @@ export class V1StepExecutor implements IStepExecutor {
 
 		return 'Node execution failed';
 	}
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 /** A v1 error has more to tell the editor than its message; any other error crosses as it is. */

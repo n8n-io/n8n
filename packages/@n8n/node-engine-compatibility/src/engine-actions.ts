@@ -4,7 +4,6 @@ import type {
 	ActionsDeclaration,
 	Continuation,
 	JsonValue,
-	WorkflowGraph,
 } from '@n8n/engine';
 import type { EngineRequest, EngineResponse, INodeExecutionData, ITaskData } from 'n8n-workflow';
 import { jsonParse, jsonStringify, NodeConnectionTypes } from 'n8n-workflow';
@@ -12,7 +11,7 @@ import { UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 
 import { UnknownActionTargetError } from './errors';
-import { isV1Action, isV1NodeStepConfig } from './guards';
+import { isV1Action } from './guards';
 import { fromStepInputs } from './io';
 import type { SubNode, V1Action } from './types';
 import { fromV1ErrorDetails } from './v1-error-details';
@@ -52,17 +51,6 @@ function findTool(subNodes: SubNode[], name: string): SubNode | undefined {
 		if (nested) return nested;
 	}
 	return undefined;
-}
-
-/** A tool runs only as a spawned step: the converter gives it no edges. */
-export function isToolNode(graph: WorkflowGraph, nodeId: string): boolean {
-	return graph.nodes.some(
-		({ config }) =>
-			isV1NodeStepConfig(config) &&
-			(config.subNodes ?? []).some(
-				(subNode) => subNode.id === nodeId && subNode.connectionType === NodeConnectionTypes.AiTool,
-			),
-	);
 }
 
 export function toEngineResponse(continuation: Continuation): EngineResponse | undefined {

@@ -1187,7 +1187,7 @@ describe('V1WorkflowConverter', () => {
 			connectionIndex,
 			config: {
 				...baseConfig(source),
-				continueOnFail: connectionType === 'ai_tool',
+				continueOnFail: false,
 				...(subNodes && { subNodes }),
 			},
 		});
@@ -1370,7 +1370,7 @@ describe('V1WorkflowConverter', () => {
 				places,
 				label,
 				settings,
-				continueOnFail: isTool || continueOnFail,
+				continueOnFail: !isTool && continueOnFail,
 			})),
 		);
 

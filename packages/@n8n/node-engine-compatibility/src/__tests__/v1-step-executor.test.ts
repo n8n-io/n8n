@@ -1893,21 +1893,22 @@ describe('actions of a node with tools', () => {
 		});
 	});
 
-	it("returns v1's error item when the node of a tool throws", async () => {
-		const graph = agentGraph();
-		const request = stepRequest(graph, 'tool', items({ query: 'a' }));
+	it.each([
+		{ label: 'an error', toolType: 'test.alwaysFails', error: 'boom from node' },
+		{
+			label: 'a refusal of the shim',
+			toolType: 'test.runsSubWorkflow',
+			error: UnsupportedSubWorkflowCallerError,
+		},
+	])(
+		'fails a tool step when its node throws $label, so its agent gets a failed action',
+		async ({ toolType, error }) => {
+			const graph = agentGraph(undefined, toolType);
+			const request = stepRequest(graph, 'tool', items({ query: 'a' }));
 
-		const result = await testStepExecutor(graph).execute(request);
+			const execution = testStepExecutor(graph).execute(request);
 
-		expect(result.outputs).toStrictEqual([[{ json: { error: 'boom from node' } }]]);
-	});
-
-	it('fails a tool step when its node throws a refusal of the shim', async () => {
-		const graph = agentGraph(undefined, 'test.runsSubWorkflow');
-		const request = stepRequest(graph, 'tool', items({ query: 'a' }));
-
-		const execution = testStepExecutor(graph).execute(request);
-
-		await expect(execution).rejects.toThrow(UnsupportedSubWorkflowCallerError);
-	});
+			await expect(execution).rejects.toThrow(error);
+		},
+	);
 });

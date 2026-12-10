@@ -185,7 +185,6 @@ export interface RunNodeParams {
 	context: DurableWaitExecuteContext;
 	stepConfig: V1NodeStepConfig;
 	response?: EngineResponse;
-	runsTool: boolean;
 }
 
 export type V1Action = EngineResponse['actionResponses'][number]['action'];

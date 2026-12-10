@@ -470,9 +470,9 @@ function toV1NodeStepConfig(
 		nodeType: node.type,
 		typeVersion: node.typeVersion,
 		parameters: node.parameters,
-		// As in v1, the error of a tool goes back to its agent. The editor has no error settings for a tool.
+		// A tool that fails gives its agent a failed action, not the passed-through input.
 		continueOnFail:
-			isSpawnable || node.continueOnFail === true || node.onError === 'continueRegularOutput',
+			!isSpawnable && (node.continueOnFail === true || node.onError === 'continueRegularOutput'),
 	};
 	// Set only when present, so a node without them serializes without the keys.
 	if (node.alwaysOutputData === true) config.alwaysOutputData = true;
