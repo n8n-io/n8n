@@ -320,12 +320,11 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(await result.findByTestId('chip-menu-remove')).toBeDisabled();
 	});
 
-	it('shows one list without tabs, and explains collections when the project has none', async () => {
+	it('gives the picker only the All category, and explains collections when the project has none', async () => {
 		listAgentKnowledgeCollections.mockResolvedValue([]);
 		const result = await render();
 		await userEvent.click(result.getByTestId('agent-collections-add'));
 
-		// The picker shows tabs only for more than one category.
 		expect(await result.findByTestId('picker-categories')).toHaveTextContent(/^all$/);
 		const empty = await result.findByTestId('agent-collections-picker-empty');
 		expect(empty).toHaveTextContent('agents.builder.collections.picker.empty.heading');
