@@ -28,6 +28,7 @@ import { z } from 'zod';
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import { RESOURCE_EXPLORATION_UNAVAILABLE } from '../constants/resource-exploration';
 import type { ExploreResourcesParams, InstanceAiContext, NodeDescription } from '../types';
+import { createParameterResolver, resourceOperationLabel } from './nodes/operation-label';
 import { needsModelSelection } from './nodes/model-selection';
 import { pickPreferredChatModelNode } from './nodes/preferred-chat-model';
 import { addSetupPreference, type NodeWithSetupPreference } from './nodes/setup-preference';
@@ -405,16 +406,6 @@ async function handleExploreResources(context: InstanceAiContext, input: Explore
 	}
 }
 
-/** True when the property is not gated on `resource`, or is gated on the resolved one. */
-function isShownForResource(
-	property: NodeDescription['properties'][number],
-	resource: string | undefined,
-): boolean {
-	const shownFor = property.displayOptions?.show?.resource;
-	if (!Array.isArray(shownFor)) return true;
-	return resource !== undefined && shownFor.includes(resource);
-}
-
 /** Description for the 45 node types that carry no parameter worth naming (If, Filter, Sort, ...). */
 const EXECUTE_DESCRIPTION_FALLBACK = 'Single run';
 
@@ -436,27 +427,10 @@ async function buildExecuteNodeLabels(
 	}
 	const properties = description?.properties ?? [];
 
-	/**
-	 * A split node declares one `operation` property for each resource, so the same operation
-	 * value can carry a different label under another resource — only the properties shown for
-	 * the resolved resource may name it. An omitted parameter falls back to the node default at
-	 * runtime, so the prompt resolves it the same way and names the call the user really gets.
-	 */
-	const resolveParameter = (name: string, resource?: string) => {
-		const declaredBy = properties.filter(
-			(property) => property.name === name && isShownForResource(property, resource),
-		);
-		const value = input.config.parameters[name] ?? declaredBy[0]?.default;
-		if (typeof value !== 'string' || value.length === 0) return undefined;
-		const option = declaredBy
-			.flatMap((property) => property.options ?? [])
-			.find((candidate) => candidate.value === value);
-		return { value, label: option?.name ?? value };
-	};
-
-	const resource = resolveParameter('resource');
-	const operation = resolveParameter('operation', resource?.value);
-	let label = [resource?.label, operation?.label].filter(Boolean).join(' > ');
+	// An omitted parameter falls back to the node default at runtime, so the prompt resolves it
+	// the same way and names the call the user really gets.
+	const resolveParameter = createParameterResolver(properties, input.config.parameters);
+	let label = resourceOperationLabel(resolveParameter);
 	for (const name of NODE_RESOURCE_GRANT_FALLBACK_KEYS) {
 		if (label) break;
 		label = resolveParameter(name)?.label ?? '';

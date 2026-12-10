@@ -6,10 +6,15 @@ import { computed } from 'vue';
 import TypeAccessSection from './TypeAccessSection.vue';
 import { focusDialogContent } from './focusDialogContent';
 import { useRelatedTypeIndex } from './useRelatedTypeIndex';
+import { useTypeAccessDialogText } from './useTypeAccessDialogText';
 import { getCredentialRelatedTypes } from '../../related-types/relatedTypes';
 import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
 
-const { credentialType, scope } = defineProps<{ credentialType: string; scope: TypeAccessScope }>();
+const { credentialType, scope, projectName } = defineProps<{
+	credentialType: string;
+	scope: TypeAccessScope;
+	projectName?: string;
+}>();
 
 const open = defineModel<boolean>('open', { default: false });
 
@@ -17,6 +22,12 @@ const i18n = useI18n();
 const { typesLoaded, index, nodeTypeOf, credentialLabel, toSections } = useRelatedTypeIndex(scope);
 
 const credentialName = computed(() => credentialLabel(credentialType));
+
+const { title, projectNote } = useTypeAccessDialogText(
+	'credential',
+	() => credentialName.value,
+	() => projectName,
+);
 const sections = computed(() => toSections(getCredentialRelatedTypes(credentialType, index.value)));
 
 const descriptionKey = computed<BaseTextKey>(() =>
@@ -29,16 +40,15 @@ const descriptionKey = computed<BaseTextKey>(() =>
 <template>
 	<N8nDialog
 		v-model:open="open"
-		:header="
-			i18n.baseText('typeAvailabilityPolicies.credentialDialog.title', {
-				interpolate: { name: credentialName },
-			})
-		"
+		:header="title"
 		size="xlarge"
 		data-test-id="credential-type-access-dialog"
 		@open-auto-focus="focusDialogContent"
 	>
 		<N8nDialogBody :class="$style.body">
+			<N8nText v-if="projectNote" tag="p" size="small" color="text-dark">
+				{{ projectNote }}
+			</N8nText>
 			<TypeAccessSection
 				:scope="scope"
 				kind="credential"

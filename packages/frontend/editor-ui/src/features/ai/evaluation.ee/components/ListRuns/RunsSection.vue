@@ -4,7 +4,7 @@ import MetricsChart from './MetricsChart.vue';
 import TestRunsTable from './TestRunsTable.vue';
 import { N8nPagination } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';

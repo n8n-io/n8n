@@ -322,7 +322,10 @@ describe('automated release PR CI bypass', () => {
 		assertUsesPrPolicy(quality.jobs['check-n8n-node']);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
 		assertUsesPrPolicy(quality.jobs['check-do-not-merge']);
-		assert.equal(quality.jobs['required-pr-quality-checks'].if, 'always()');
+		assert.equal(
+			quality.jobs['required-pr-quality-checks'].if,
+			"always() && needs.pr-policy.result != 'skipped'",
+		);
 		assertNeedsPrPolicy(quality.jobs['required-pr-quality-checks']);
 		assert.equal(
 			stepNamed(quality, 'required-pr-quality-checks', 'Validate required checks').if,
@@ -563,10 +566,6 @@ describe('release PR verification gate', () => {
 		const verify = workflow.jobs['verify-single-instance-npm-full'];
 		const create = workflow.jobs['create-release-pr'];
 		assert.equal(resolve.outputs.sha, '${{ steps.resolve.outputs.sha }}');
-		assert.equal(
-			resolve.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with.ref,
-			'${{ inputs.base-branch }}',
-		);
 		assert.ok(verify.needs.includes('resolve-release-base'));
 		assert.ok(create.needs.includes('resolve-release-base'));
 		for (const name of ['Switch to base commit', 'Push the base branch']) {
@@ -582,6 +581,10 @@ describe('release PR verification gate', () => {
 		t.after(() => rmSync(directory, { recursive: true, force: true }));
 		const env = {
 			...process.env,
+			PATH: `${directory}:${process.env.PATH}`,
+			BASE_REF: 'release-candidate/2.x',
+			GH_RESPONSE: '',
+			GITHUB_REPOSITORY: 'n8n-io/n8n',
 			GIT_AUTHOR_NAME: 'Test User',
 			GIT_AUTHOR_EMAIL: 'test@example.com',
 			GIT_COMMITTER_NAME: 'Test User',
@@ -602,22 +605,37 @@ describe('release PR verification gate', () => {
 				env,
 				stdio: 'pipe',
 			});
-		git('init', '--initial-branch=selected-base');
+		git('init', '--initial-branch=release-candidate/2.x');
 		git('commit', '--allow-empty', '-m', 'Verified base');
 		const verifiedSha = git('rev-parse', 'HEAD');
-		runStep(stepNamed(workflow, 'resolve-release-base', 'Resolve base commit'));
+		writeFileSync(
+			join(directory, 'gh'),
+			`#!/bin/sh
+[ "$*" = 'api repos/n8n-io/n8n/commits/release-candidate%2F2.x --jq .sha' ] || exit 1
+printf '%s\\n' "$GH_RESPONSE"
+`,
+			{ mode: 0o755 },
+		);
+		const resolve = stepNamed(workflow, 'resolve-release-base', 'Resolve base commit');
+		assert.throws(() => runStep(resolve), /did not resolve to a commit SHA/);
+		env.GH_RESPONSE = verifiedSha;
+		runStep(resolve);
 		env.BASE_SHA = readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().replace(/^sha=/, '');
 		assert.equal(env.BASE_SHA, verifiedSha);
 
 		git('commit', '--allow-empty', '-m', 'Later base');
-		assert.notEqual(git('rev-parse', 'selected-base'), verifiedSha);
+		assert.notEqual(git('rev-parse', 'release-candidate/2.x'), verifiedSha);
 		runStep(stepNamed(workflow, 'create-release-pr', 'Switch to base commit'));
 		assert.equal(git('rev-parse', 'HEAD'), verifiedSha);
 
 		const remote = join(directory, 'remote.git');
 		git('init', '--bare', remote);
 		git('remote', 'add', 'origin', remote);
-		git('update-ref', 'refs/remotes/origin/selected-base', git('rev-parse', 'selected-base'));
+		git(
+			'update-ref',
+			'refs/remotes/origin/release-candidate/2.x',
+			git('rev-parse', 'release-candidate/2.x'),
+		);
 		writeFileSync(join(directory, 'version.txt'), '1.0.1');
 		runStep(stepNamed(workflow, 'create-release-pr', 'Push the base branch'));
 		assert.equal(git('--git-dir', remote, 'rev-parse', 'refs/heads/release/1.0.1'), verifiedSha);

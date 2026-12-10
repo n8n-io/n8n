@@ -25,6 +25,7 @@ import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
 import { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { afterCommit, runInTransaction } from '../after-commit';
@@ -53,6 +54,7 @@ export class SelfHealingConfigurationService {
 		private readonly ownership: SharedWorkflowRepository,
 		private readonly projectRelations: ProjectRelationRepository,
 		private readonly projects: ProjectRepository,
+		private readonly projectService: ProjectService,
 		private readonly users: UserRepository,
 		private readonly roles: RoleService,
 		private readonly roleRepository: RoleRepository,
@@ -135,13 +137,33 @@ export class SelfHealingConfigurationService {
 	}
 
 	async canConfigure(user: User, projectId: string) {
-		const [project] = await this.projects.findTypesByIds([projectId]);
-		if (project?.type !== 'personal') {
-			return await userHasScopes(user, ['project:update'], false, { projectId });
-		}
+		return (await this.canConfigureProjects(user, [projectId])).has(projectId);
+	}
 
-		const [relation] = await this.projectRelations.findByUserAndProjects(user.id, [projectId]);
-		return relation?.role.slug === PROJECT_OWNER_ROLE_SLUG;
+	/** Personal projects: only the owner. Other projects: `project:update` globally or by role. */
+	async canConfigureProjects(user: User, projectIds: string[]): Promise<Set<string>> {
+		const uniqueIds = [...new Set(projectIds)];
+		if (uniqueIds.length === 0) return new Set();
+
+		const projects = await this.projects.findTypesByIds(uniqueIds);
+		const personalIds = projects.filter((p) => p.type === 'personal').map((p) => p.id);
+		const otherIds = projects.filter((p) => p.type !== 'personal').map((p) => p.id);
+
+		const [ownRelations, updatable] = await Promise.all([
+			personalIds.length > 0
+				? this.projectRelations.findByUserAndProjects(user.id, personalIds)
+				: Promise.resolve([]),
+			otherIds.length > 0
+				? this.projectService.getProjectIdsWithScope(user, ['project:update'], otherIds)
+				: Promise.resolve([]),
+		]);
+
+		return new Set([
+			...ownRelations
+				.filter((r) => r.role.slug === PROJECT_OWNER_ROLE_SLUG)
+				.map((r) => r.projectId),
+			...updatable,
+		]);
 	}
 
 	async getStatus(user: User): Promise<SelfHealingStatusDto> {

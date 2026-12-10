@@ -8,7 +8,7 @@ import type { PolicyAssignmentRow } from './execution-limit-assignment.repositor
 import type {
 	ExecutionLimitChange,
 	ExecutionLimits,
-	ProjectLimit,
+	ProjectLimits,
 	SharedPolicyInput,
 } from './execution-limits.types';
 
@@ -63,29 +63,6 @@ export function diffLimitSettings(
 		}));
 }
 
-export function diffProjectLimits(
-	before: ProjectLimit[],
-	after: ProjectLimit[],
-): ExecutionLimitChange[] {
-	const oldValues = new Map(
-		before.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-	const newValues = new Map(
-		after.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-
-	return [...new Set([...newValues.keys(), ...oldValues.keys()])]
-		.map(
-			(projectId): ExecutionLimitChange => ({
-				projectId,
-				field: 'projectMaxExecutions',
-				oldValue: oldValues.get(projectId) ?? null,
-				newValue: newValues.get(projectId) ?? null,
-			}),
-		)
-		.filter(({ oldValue, newValue }) => oldValue !== newValue);
-}
-
 /** True when the name, the period and the maximum stay the same. */
 export function isSamePolicy(a: SharedPolicyInput, b: SharedPolicyInput): boolean {
 	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
@@ -96,6 +73,11 @@ const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
 	week: 7,
 	month: 30,
 };
+
+export function toProjectLimits(row: PolicyAssignmentRow): ProjectLimits {
+	const { policyId, name, periodUnit, maxExecutions } = row;
+	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
+}
 
 /**
  * The policy that applies to each project: the lowest daily rate when a project has several.

@@ -76,6 +76,7 @@ import {
 	applySelectionRequest,
 	ApplyPreviewService,
 	instanceApplyRequest,
+	withCreatableExpressions,
 } from './apply-preview.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import { PromotePreviewService } from './promote-preview.service';
@@ -389,6 +390,7 @@ export class PromotionsService {
 				commitSha: pushed.commitSha,
 				commitMessage: pushed.commitMessage,
 				promotionRunContents: { projectIds },
+				reviewProjectId: null,
 			})),
 		};
 	}
@@ -446,6 +448,8 @@ export class PromotionsService {
 			commitSha: string;
 			commitMessage: string;
 			promotionRunContents: PromotionRunContents;
+			/** The project whose approvers can approve the review. NULL for the whole instance. */
+			reviewProjectId: string | null;
 		},
 	): Promise<Pick<PromotedResult, 'review' | 'warnings'>> {
 		const recorded = await this.recordPromoteRun(input, actor, {
@@ -484,6 +488,7 @@ export class PromotionsService {
 			input,
 			actor,
 			{
+				projectId: push.reviewProjectId,
 				branchName: push.promotionBranchName,
 				baseBranchName: checkoutBranchName(input.config),
 				commitSha: push.commitSha,
@@ -732,6 +737,7 @@ export class PromotionsService {
 				commitSha: pushed.commitSha,
 				commitMessage: pushed.commitMessage,
 				promotionRunContents: { projectIds: [selection.projectId] },
+				reviewProjectId: selection.projectId,
 			})),
 		};
 	}
@@ -1242,10 +1248,13 @@ export class PromotionsService {
 		// every selection, so the user moves it back first.
 		const requestedWorkflowIds = new Set(requested.workflowIds);
 		const check = blockingCheck(
-			await this.applyPreviewService.check(checkedPlan, inventory, selection, {
-				...moves,
-				workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
-			}),
+			await withCreatableExpressions(
+				actor,
+				await this.applyPreviewService.check(checkedPlan, inventory, selection, {
+					...moves,
+					workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
+				}),
+			),
 		);
 		if (this.isBlocked(check, confirmations, identity)) {
 			return { status: 'blocked', ...identity, check };

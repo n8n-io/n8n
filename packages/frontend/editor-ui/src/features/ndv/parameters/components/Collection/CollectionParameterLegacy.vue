@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, computed } from 'vue';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import ParameterInputList from '../ParameterInputList.vue';
 import type { IUpdateInformation } from '@/Interface';
 
@@ -254,7 +255,11 @@ function valueChanged(parameterData: IUpdateInformation) {
 					size="small"
 					data-test-id="collection-parameter-add"
 					@update:model-value="optionSelected"
-				/>
+				>
+					<template #item-trailing="{ item, ui }">
+						<ParameterNewTag :class="ui.class" :path="`${path}.${item.value}`" />
+					</template>
+				</N8nSelect2>
 			</div>
 		</div>
 	</div>

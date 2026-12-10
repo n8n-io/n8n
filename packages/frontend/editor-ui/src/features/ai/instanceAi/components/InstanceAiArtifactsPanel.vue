@@ -3,9 +3,10 @@ import ProjectIcon from '@/features/collaboration/projects/components/ProjectIco
 import type { InstanceAiHandoffContext, TaskItem } from '@n8n/api-types';
 import {
 	isIconOrEmoji,
-	N8nHeading,
+	N8nText,
 	N8nIcon,
 	N8nIconButton,
+	N8nSpinner,
 	type IconName,
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
@@ -119,15 +120,12 @@ const tasks = computed(() => thread.currentTasks);
 const visibleTasks = computed(() => tasks.value?.tasks ?? []);
 const hasTasks = computed(() => visibleTasks.value.length > 0);
 
-const statusIconMap: Record<
-	TaskItem['status'],
-	{ icon: IconName; spin: boolean; className: string }
-> = {
-	todo: { icon: 'circle', spin: false, className: 'todoIcon' },
-	in_progress: { icon: 'spinner', spin: true, className: 'inProgressIcon' },
-	done: { icon: 'check', spin: false, className: 'doneIcon' },
-	failed: { icon: 'circle-x', spin: false, className: 'failedIcon' },
-	cancelled: { icon: 'ban', spin: false, className: 'cancelledIcon' },
+const statusIconMap: Record<TaskItem['status'], { icon: IconName; className: string }> = {
+	todo: { icon: 'circle', className: 'todoIcon' },
+	in_progress: { icon: 'spinner', className: 'inProgressIcon' },
+	done: { icon: 'check', className: 'doneIcon' },
+	failed: { icon: 'circle-x', className: 'failedIcon' },
+	cancelled: { icon: 'ban', className: 'cancelledIcon' },
 };
 
 // --- Artifacts ---
@@ -175,6 +173,10 @@ function contextEntryFor(context: InstanceAiHandoffContext): ContextEntry | unde
 	if (context.source === 'setup-panel-execute') return undefined;
 	// The workflow attachment already shows the workflow the finding is about.
 	if (context.source === 'migration-report') return undefined;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// The workflow attachment already shows the workflow the reminder is about.
+	if (context.source === 'unpublished-workflows-reminder') return undefined;
+	// EOF Experiment cleanup
 
 	if (context.source === 'agent-preview') {
 		return {
@@ -245,9 +247,9 @@ async function dismissContext(key: string) {
 			<!-- Project section -->
 			<div :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.project') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.artifactList">
@@ -280,9 +282,9 @@ async function dismissContext(key: string) {
 			<!-- Context section -->
 			<div v-if="contextEntries.length > 0" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.context.title') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.contextList">
@@ -316,9 +318,9 @@ async function dismissContext(key: string) {
 			<!-- Artifacts section -->
 			<div :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.title') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div v-if="artifacts.length > 0" :class="$style.artifactList">
@@ -332,10 +334,9 @@ async function dismissContext(key: string) {
 						@click="handleArtifactClick(artifact, $event)"
 					>
 						<span :class="$style.artifactIconWrap">
-							<N8nIcon
+							<N8nSpinner
 								v-if="buildingArtifactIds.has(artifact.id)"
-								icon="spinner"
-								spin
+								type="dots"
 								size="large"
 								:class="$style.artifactIcon"
 								data-test-id="instance-ai-artifact-building-spinner"
@@ -377,9 +378,9 @@ async function dismissContext(key: string) {
 			<!-- Tasks section -->
 			<div v-if="hasTasks" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.tasks') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.taskList">
@@ -393,10 +394,16 @@ async function dismissContext(key: string) {
 							task.status === 'cancelled' ? $style.cancelledTask : '',
 						]"
 					>
+						<N8nSpinner
+							v-if="task.status === 'in_progress'"
+							type="dots"
+							:class="$style[statusIconMap[task.status].className]"
+							size="medium"
+						/>
 						<N8nIcon
+							v-else
 							:icon="statusIconMap[task.status].icon"
 							:class="$style[statusIconMap[task.status].className]"
-							:spin="statusIconMap[task.status].spin"
 							size="medium"
 						/>
 						<span :class="$style.taskDescription" :title="task.description">{{

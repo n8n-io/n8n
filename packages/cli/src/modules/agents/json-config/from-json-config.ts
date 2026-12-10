@@ -736,6 +736,7 @@ export async function resolveModelConfig(
 		config.model,
 		config.credential,
 		credentialProvider,
+		{ responsesApiEnabled: config.config?.responsesApiEnabled },
 	);
 }
 

@@ -12,9 +12,19 @@ import type {
 	NodeParameterValue,
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeHelpers, deepCopy, isCommunityPackageName } from 'n8n-workflow';
-import { computed, inject, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	inject,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 
-import { BASE_NODE_SURVEY_URL, VIEWS } from '@/app/constants';
+import { BASE_NODE_SURVEY_URL, NodeVersionNewParameterKey } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import NDVSubConnections from '@/features/ndv/panel/components/NDVSubConnections.vue';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';
@@ -45,7 +55,11 @@ import {
 } from '@n8n/frontend-module-type-availability-policies';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
-import { getNodeVersionChoices } from '@/features/ndv/settings/nodeVersionPicker.utils';
+import {
+	getNewParameterPaths,
+	isNewParameterPath,
+	getNodeVersionChoices,
+} from '@/features/ndv/settings/nodeVersionPicker.utils';
 import { mapLegacyConnectionToCanvasConnection } from '@/features/workflows/canvas/canvas.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { importCurlEventBus } from '@/app/event-bus';
@@ -274,6 +288,28 @@ const isVersionPickerDisabled = computed(
 const versionChange = computed(() =>
 	node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined,
 );
+
+const newParameterPaths = computed(() => {
+	if (!isVersionPickerEnabled.value || !versionChange.value || !node.value || !nodeType.value) {
+		return new Set<string>();
+	}
+	// Assumes an upgrade: `fromVersion` is always passed as the older description. This holds
+	// because NodeVersionPicker disables every version below the current one. If that rule is
+	// loosened, order the two versions here, or a downgrade tags the parameters that only the
+	// older version has.
+	const { fromVersion } = versionChange.value;
+	const oldType = nodeTypesStore.getNodeType(node.value.type, fromVersion);
+	if (!oldType) return new Set<string>();
+
+	// The prefix is required: the node settings list has no prefix and must never match.
+	return new Set(
+		getNewParameterPaths(oldType, fromVersion, nodeType.value, node.value.typeVersion).map(
+			(path) => `parameters.${path}`,
+		),
+	);
+});
+
+provide(NodeVersionNewParameterKey, (path) => isNewParameterPath(newParameterPaths.value, path));
 
 const hasNewerVersion = computed(() => {
 	const { latest } = versionChoices.value;

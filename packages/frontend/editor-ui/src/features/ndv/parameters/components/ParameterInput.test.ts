@@ -2,6 +2,7 @@ import { computed, defineComponent, h, nextTick, reactive, ref, shallowRef } fro
 import { createComponentRenderer } from '@/__tests__/render';
 import {
 	ParameterSelectV2Key,
+	NodeVersionNewParameterKey,
 	ToolConfigCredentialSelectedKey,
 	ParameterInputModalContextKey,
 	WorkflowDocumentStoreKey,
@@ -421,6 +422,137 @@ describe('ParameterInput.vue', () => {
 		await userEvent.click(getByTestId('select-trigger'));
 		await userEvent.click(getByRole('option', { name: 'Kernel' }));
 		expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 0 })]);
+	});
+
+	it('shows the new tag only on a dropdown value that the node version added', async () => {
+		const { container, baseElement } = renderComponent({
+			props: {
+				path: 'parameters.resource',
+				parameter: createTestNodeProperties({
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					options: [
+						{ name: 'Message', value: 'message' },
+						{ name: 'Thread', value: 'thread' },
+					],
+					default: 'message',
+				}),
+				modelValue: 'message',
+			},
+			global: {
+				provide: {
+					[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.resource=thread',
+				},
+			},
+		});
+
+		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const [message, thread] = Array.from(
+			baseElement.querySelectorAll<HTMLElement>('[data-test-id="parameter-input-item"]'),
+		);
+		expect(within(thread).getByTestId('parameter-new-tag')).toBeInTheDocument();
+		expect(within(message).queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+	});
+
+	it('shows the new tag only on a multi-select value that the node version added', async () => {
+		const { container, baseElement } = renderComponent({
+			props: {
+				path: 'parameters.events',
+				parameter: createTestNodeProperties({
+					displayName: 'Events',
+					name: 'events',
+					type: 'multiOptions',
+					options: [
+						{ name: 'Created', value: 'created' },
+						{ name: 'Deleted', value: 'deleted' },
+					],
+					default: [],
+				}),
+				modelValue: [],
+			},
+			global: {
+				provide: {
+					[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.events=deleted',
+				},
+			},
+		});
+
+		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const tags = baseElement.querySelectorAll('[data-test-id="parameter-new-tag"]');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].closest('.list-option')).toHaveTextContent('Deleted');
+	});
+
+	test('shows the new tag on a v2 dropdown value that the node version added', async () => {
+		const { getByRole, getByTestId } = renderComponent({
+			props: {
+				path: 'parameters.resource',
+				parameter: createTestNodeProperties({
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					options: [
+						{ name: 'Message', value: 'message' },
+						{ name: 'Thread', value: 'thread' },
+					],
+					default: 'message',
+				}),
+				modelValue: 'message',
+			},
+			global: {
+				provide: {
+					[ParameterSelectV2Key as symbol]: true,
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.resource=thread',
+				},
+			},
+		});
+
+		await userEvent.click(getByTestId('select-trigger'));
+
+		const thread = getByRole('option', { name: /Thread/ });
+		const message = getByRole('option', { name: /Message/ });
+		expect(within(thread).getByTestId('parameter-new-tag')).toBeInTheDocument();
+		expect(within(message).queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+	});
+
+	test('shows the new tag on a v2 multi-select value that the node version added', async () => {
+		const { baseElement, getByTestId } = renderComponent({
+			props: {
+				path: 'parameters.events',
+				parameter: createTestNodeProperties({
+					displayName: 'Events',
+					name: 'events',
+					type: 'multiOptions',
+					options: [
+						{ name: 'Created', value: 'created' },
+						{ name: 'Deleted', value: 'deleted' },
+					],
+					default: [],
+				}),
+				modelValue: [],
+			},
+			global: {
+				provide: {
+					[ParameterSelectV2Key as symbol]: true,
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.events=deleted',
+				},
+			},
+		});
+
+		await userEvent.click(getByTestId('select-trigger'));
+
+		const tags = baseElement.querySelectorAll('[data-test-id="parameter-new-tag"]');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].closest('.list-option')).toHaveTextContent('Deleted');
 	});
 
 	describe('AI gateway action filtering', () => {

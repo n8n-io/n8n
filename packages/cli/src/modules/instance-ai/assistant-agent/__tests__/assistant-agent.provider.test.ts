@@ -24,7 +24,7 @@ import type { TelemetryProxy } from '@n8n/backend-services';
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
 import { buildThreadArtifactsBlock, buildThreadContextBlock } from '../../internal-messages';
-import { InstanceAiSettingsService } from '../../instance-ai-settings.service';
+import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
 import type { AssistantAgentFactory } from '../../turn-setup/assistant-agent.factory';
 import type {
@@ -65,11 +65,6 @@ function setup() {
 	const workspace = mock<AssistantSandboxWorkspaceSource>();
 	const settingsService = mock<InstanceAiSettingsService>();
 	settingsService.isAgentEnabled.mockReturnValue(true);
-	// A Cloud instance below the Enterprise plan, which sends reply and error text.
-	settingsService.canSendContentInTelemetry.mockReturnValue(true);
-	settingsService.telemetryContent.mockImplementation(
-		InstanceAiSettingsService.prototype.telemetryContent,
-	);
 	settingsService.getSandboxStatus.mockReturnValue({
 		provider: 'n8n-sandbox',
 	} as ReturnType<InstanceAiSettingsService['getSandboxStatus']>);
@@ -1196,7 +1191,7 @@ describe('AssistantAgentProvider', () => {
 			const scope = { thread_id: 'thread-1', runtime: 'agents' };
 			const text = (delta: string) => ({ type: 'text-delta', delta }) as never;
 
-			it('sends the reply and the run events of a completed turn', async () => {
+			it('sends the run events of a completed turn, without the reply text', async () => {
 				const { provider, telemetry } = setup();
 
 				const handle = await provider.prepareTurn(startTurn());
@@ -1204,8 +1199,8 @@ describe('AssistantAgentProvider', () => {
 				handle.onChunk?.(text('is ready.'));
 				await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
 
-				expect(telemetry.track.mock.calls).toEqual([
-					['Builder sent message', { ...scope, message: 'Your digest is ready.' }],
+				expect(telemetry.track.mock.calls).toStrictEqual([
+					['Builder sent message', scope],
 					['Builder satisfied user intent', scope],
 					[
 						'instance_ai_run_finished',
@@ -1220,7 +1215,7 @@ describe('AssistantAgentProvider', () => {
 				]);
 			});
 
-			it('sends only the text before the card of a suspended turn', async () => {
+			it('sends an intermediate message event for a suspended turn that wrote text', async () => {
 				const { provider, telemetry } = setup();
 
 				const handle = await provider.prepareTurn(startTurn());
@@ -1228,10 +1223,7 @@ describe('AssistantAgentProvider', () => {
 				await handle.onSettled?.({ executionId: 'exec-1', status: 'suspended' });
 
 				expect(telemetry.track.mock.calls).toEqual([
-					[
-						'Builder sent message',
-						{ ...scope, message: 'One question first.', is_intermediate: true },
-					],
+					['Builder sent message', { ...scope, is_intermediate: true }],
 				]);
 			});
 
@@ -1261,17 +1253,14 @@ describe('AssistantAgentProvider', () => {
 
 				expect(telemetry.track.mock.calls).toEqual([
 					['instance_ai_run_finished', { ...run, status: 'error' }],
-					[
-						'Builder generation errored',
-						{ ...run, error_message: 'No sandbox', error_source: 'exception' },
-					],
+					['Builder generation errored', { ...run, error_source: 'exception' }],
 				]);
 			});
 
 			it.each([
 				['stream', true],
 				['exception', false],
-			] as const)('sends the error of a turn that errored (%s)', async (source, inStream) => {
+			] as const)('sends no error text for a turn that errored (%s)', async (source, inStream) => {
 				const { provider, telemetry } = setup();
 				const error = new Error('Model overloaded');
 				const run = {
@@ -1285,48 +1274,9 @@ describe('AssistantAgentProvider', () => {
 				if (inStream) handle.onChunk?.({ type: 'error', error } as never);
 				await handle.onSettled?.({ executionId: 'exec-1', status: 'errored', error });
 
-				expect(telemetry.track.mock.calls).toEqual([
+				expect(telemetry.track.mock.calls).toStrictEqual([
 					['instance_ai_run_finished', { ...run, status: 'error' }],
-					[
-						'Builder generation errored',
-						{ ...run, error_message: 'Model overloaded', error_source: source },
-					],
-				]);
-			});
-
-			it('sends the reply and the error without their text when the instance must not send content', async () => {
-				const setupWithoutContent = () => {
-					const context = setup();
-					context.settingsService.canSendContentInTelemetry.mockReturnValue(false);
-					return context;
-				};
-				const run = {
-					...scope,
-					run_id: 'run-1',
-					model_id: 'anthropic/claude-sonnet',
-					user_id: user.id,
-				};
-
-				const completed = setupWithoutContent();
-				const reply = await completed.provider.prepareTurn(startTurn());
-				reply.onChunk?.(text('Your digest is ready.'));
-				await reply.onSettled?.({ executionId: 'exec-1', status: 'completed' });
-
-				const errored = setupWithoutContent();
-				const failure = await errored.provider.prepareTurn(startTurn());
-				await failure.onSettled?.({
-					executionId: 'exec-1',
-					status: 'errored',
-					error: new Error('Model overloaded'),
-				});
-
-				expect(completed.telemetry.track.mock.calls[0]).toStrictEqual([
-					'Builder sent message',
-					scope,
-				]);
-				expect(errored.telemetry.track.mock.calls[1]).toStrictEqual([
-					'Builder generation errored',
-					{ ...run, error_source: 'exception' },
+					['Builder generation errored', { ...run, error_source: source }],
 				]);
 			});
 

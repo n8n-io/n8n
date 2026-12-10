@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import {
 	EventService,
+	JwtService,
 	type WorkflowPublishedDataService,
 	type WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
@@ -27,6 +28,7 @@ import { Person, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	ResourceAdmission,
+	SYSTEM_TRUSTED_SOURCE_ID,
 	TrustedSourceStore,
 	type Refused,
 	type TrustedSource,
@@ -108,6 +110,7 @@ import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { EngineV2WebhookResponseRegistry } from '@/modules/engine-v2/webhook-response/webhook-response-registry.service';
+import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
@@ -1608,16 +1611,25 @@ describe('invokeWebhook', () => {
 
 	it.each([
 		{
-			name: 'masks an internal error',
+			name: 'masks and reports an internal error',
 			error: new Error('private details'),
 			expectedMessage: 'Workflow Webhook Error: Workflow could not be started!',
+			shouldReport: true,
 		},
 		{
-			name: 'exposes a workflow configuration error',
-			error: new WorkflowConfigurationError(workflowStartNode, new Error('bad setup')),
-			expectedMessage: 'bad setup',
+			name: 'exposes a workflow configuration error without reporting it',
+			error: new WorkflowConfigurationError(
+				workflowStartNode,
+				new Error('Unused Respond to Webhook node found in the workflow'),
+				{
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				},
+			),
+			expectedMessage: 'Unused Respond to Webhook node found in the workflow',
+			shouldReport: false,
 		},
-	])('$name', async ({ error, expectedMessage }) => {
+	])('$name', async ({ error, expectedMessage, shouldReport }) => {
 		webhookService.runWebhook.mockRejectedValue(error);
 		const responseCallback = vi.fn();
 		const responder = new WebhookResponder(responseCallback);
@@ -1634,7 +1646,7 @@ describe('invokeWebhook', () => {
 		});
 
 		expect(responseCallback).toHaveBeenCalledWith(
-			expect.objectContaining({ message: expect.stringContaining(expectedMessage) }),
+			expect.objectContaining({ message: expectedMessage }),
 			{},
 		);
 		expect(responder.hasResponded).toBe(true);
@@ -1646,6 +1658,26 @@ describe('invokeWebhook', () => {
 		expect(result.runExecutionDataChanges.resultData).toEqual(
 			expect.objectContaining({ lastNodeExecuted: 'Webhook', error: expect.any(Object) }),
 		);
+		if (shouldReport) {
+			expect(Container.get(ErrorReporter).error).toHaveBeenCalledWith(error, {
+				extra: {
+					nodeName: workflowStartNode.name,
+					nodeType: workflowStartNode.type,
+					nodeVersion: workflowStartNode.typeVersion,
+					workflowId: WORKFLOW_ID,
+				},
+			});
+		} else {
+			expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+			expect(result.runExecutionDataChanges.resultData?.error).toEqual(
+				expect.objectContaining({
+					name: 'WorkflowConfigurationError',
+					message: 'Unused Respond to Webhook node found in the workflow',
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				}),
+			);
+		}
 		expect(workflowStatisticsService.emit).not.toHaveBeenCalledWith(
 			'nodeFetchedData',
 			expect.any(Object),
@@ -2365,6 +2397,7 @@ describe('executeWebhook additional data', () => {
 			originalUrl: '/form/abc',
 			ip: '203.0.113.7',
 		}),
+		res = mock<express.Response>({ headersSent: false }),
 	) => {
 		resourceRegistry.getByResourceUrl.mockResolvedValue(undefined);
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
@@ -2419,7 +2452,7 @@ describe('executeWebhook additional data', () => {
 			undefined,
 			undefined,
 			req,
-			mock<express.Response>({ headersSent: false }),
+			res,
 			vi.fn(),
 			undefined,
 			{},
@@ -2542,11 +2575,116 @@ describe('executeWebhook additional data', () => {
 			});
 
 		/** The harness resets the registry; the resource is set after it ran. */
-		const resolveWithResource = async (req = request()) => {
-			const additionalData = await resolveAdditionalData(req);
+		const resolveWithResource = async (
+			req = request(),
+			res = mock<express.Response>({ headersSent: false }),
+		) => {
+			const additionalData = await resolveAdditionalData(req, res);
 			resourceRegistry.getByResourceUrl.mockResolvedValue(resource);
 			return additionalData;
 		};
+
+		describe('Last used of the OAuth client', () => {
+			const clientUsage = mockInstance(OAuthClientUsageService);
+			const jwtService = mockInstance(JwtService);
+
+			/** A context from n8n's own authorization server, which owns the local consents. */
+			const localContext: SecurityContext = {
+				...context,
+				subjectClaim: {
+					sourceId: SYSTEM_TRUSTED_SOURCE_ID,
+					issuer: 'https://n8n.test',
+					subject: 'user-1',
+				},
+				clientId: 'client-1',
+			};
+
+			beforeEach(() => {
+				jwtService.decodeUnverified.mockReturnValue({ jti: 'token-1' });
+			});
+
+			it('records the use of a local grant when the trigger accepts the identity', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const res = mock<express.Response>({ headersSent: false });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource(
+					request(),
+					res,
+				);
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(jwtService.decodeUnverified).toHaveBeenCalledWith('the-token');
+				expect(clientUsage.recordUseWhenServed).toHaveBeenCalledWith(res, {
+					userId: 'user-1',
+					clientId: 'client-1',
+					tokenId: 'token-1',
+					accessToken: 'the-token',
+				});
+			});
+
+			it('does not record the use of a token that the trigger does not accept', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const { validateN8nOAuth2Token } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use when the trigger accepts a different token', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('other-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				{ name: 'from an external trusted source', admitted: context },
+				{
+					name: 'without a client id',
+					admitted: { ...localContext, clientId: undefined },
+				},
+			])('does not record the use of a token $name', async ({ admitted }) => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: admitted });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use of a token without a token id', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				jwtService.decodeUnverified.mockReturnValue({});
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use of a refused token', async () => {
+				admission.admitBearer.mockResolvedValue({
+					ok: false,
+					reason: 'revoked',
+					advertised: {
+						surface: 'trigger',
+						resource: { url: RESOURCE_URL, acceptedAudiences: [RESOURCE_URL] },
+					},
+				});
+				const { validateN8nOAuth2Token } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+		});
 
 		beforeEach(() => {
 			admission.admitBearer.mockResolvedValue({ ok: true, context });

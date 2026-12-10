@@ -20,18 +20,14 @@ export const PROMOTIONS_SETTINGS_SCOPES = [
 /** The promotion settings that show as a dropdown. The project environments switch has its own row. */
 export type PromotionSelectSetting = PromotionProjectAccessSetting | 'requireApproval';
 
-/**
- * The project access settings that the Environments settings page shows. A setting shows
- * only when the capability it unlocks ships: LIGO-1476 adds `whoCanApply` and names Apply in
- * `settings.promotions.projectAccess.description`. LIGO-1475 names the reviews in
- * `settings.promotions.projectAccess.whoCanPromote.description`.
- */
+/** The project access settings that the Environments settings page shows. */
 export const PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE: readonly PromotionProjectAccessSetting[] =
-	['whoCanPromote'];
+	['whoCanPromote', 'whoCanApply'];
 
-/** The promotion review settings that Settings > Policies shows. LIGO-1475 adds `whoCanApprove`. */
+/** The promotion review settings that Settings > Policies shows. */
 export const PROMOTION_REVIEW_SETTINGS_ON_POLICIES_PAGE: readonly PromotionSelectSetting[] = [
 	'requireApproval',
+	'whoCanApprove',
 ];
 
 export const PROMOTION_PREVIEW_VIEWS = {
