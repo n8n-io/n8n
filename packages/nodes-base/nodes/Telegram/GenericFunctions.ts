@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -314,11 +315,12 @@ export function getRichMessage(
 		if (
 			(message.html !== undefined && typeof message.html !== 'string') ||
 			(message.markdown !== undefined && typeof message.markdown !== 'string') ||
-			(message.blocks !== undefined && !Array.isArray(message.blocks))
+			(message.blocks !== undefined &&
+				(!Array.isArray(message.blocks) || !message.blocks.every(isRecord)))
 		) {
 			throw new NodeOperationError(
 				this.getNode(),
-				'Use a string for html or markdown, or an array for blocks in Rich Message JSON',
+				'Use a string for html or markdown, or an array of objects for blocks in Rich Message JSON',
 				{ itemIndex: index },
 			);
 		}

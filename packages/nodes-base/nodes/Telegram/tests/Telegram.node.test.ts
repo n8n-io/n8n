@@ -1468,17 +1468,21 @@ describe('Telegram node', () => {
 			expect(apiRequestSpy).not.toHaveBeenCalled();
 		});
 
-		it.each([{ html: null }, { markdown: 42 }, { blocks: 'not-an-array' }])(
-			'rejects a rich message with an invalid content type: %j',
-			async (richMessageJson) => {
-				const values: IDataObject = { ...inlineEdit, editContentFormat: 'json', richMessageJson };
-				executeFunctionsMock.getNodeParameter.mockImplementation((key) => values[key]);
+		it.each([
+			{ html: null },
+			{ markdown: 42 },
+			{ blocks: 'not-an-array' },
+			{ blocks: [null] },
+			{ blocks: [{ type: 'divider' }, 'invalid'] },
+			{ blocks: [[]] },
+		])('rejects a rich message with an invalid content type: %j', async (richMessageJson) => {
+			const values: IDataObject = { ...inlineEdit, editContentFormat: 'json', richMessageJson };
+			executeFunctionsMock.getNodeParameter.mockImplementation((key) => values[key]);
 
-				await expect(node.execute.call(executeFunctionsMock)).rejects.toThrow(
-					'Use a string for html or markdown, or an array for blocks',
-				);
-				expect(apiRequestSpy).not.toHaveBeenCalled();
-			},
-		);
+			await expect(node.execute.call(executeFunctionsMock)).rejects.toThrow(
+				'Use a string for html or markdown, or an array of objects for blocks',
+			);
+			expect(apiRequestSpy).not.toHaveBeenCalled();
+		});
 	});
 });
