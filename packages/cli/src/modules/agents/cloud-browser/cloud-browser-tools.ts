@@ -1,6 +1,10 @@
 import { zodToJsonSchema, type BuiltTool, type InterruptibleToolContext } from '@n8n/agents';
 import {
+	agentUserActionResumeSchema,
+	agentUserActionSuspendSchema,
 	cloudBrowserHostnameApprovalSchema,
+	type AgentUserActionResumePayload,
+	type AgentUserActionSuspendPayload,
 	type CloudBrowserSessionClosedReason,
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
@@ -26,8 +30,10 @@ import type {
 	CloudBrowserSession,
 } from './cloud-browser-session-provider';
 import {
+	CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME,
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_START_SESSION_TOOL_NAME,
+	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
 } from './cloud-browser.constants';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
@@ -74,7 +80,7 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 - ${CLOUD_BROWSER_START_SESSION_TOOL_NAME} returns \`browserLocation\`: sites see the browser in \`proxyCountry\` when there is one, otherwise in \`regionCountry\`. Prices, currency, language and search results can follow that country. When the task needs another country, start a new session with proxyCountry.
 - Use browser_content to read a page. Use browser_snapshot only to find an element to click or type into.
 - Do only what the task asks. Do not submit forms, buy, send, delete or change settings unless the task asks for it.
-- Never type passwords, codes or other secrets yourself.
+- Never type passwords, codes or other secrets yourself. When a page needs a sign-in, a two-factor code, a CAPTCHA or a choice that only the user can make, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME}.
 - If a result says that no browser session is open, or that the session was closed, start a new session.`;
 
 const URL_ERROR = `${CLOUD_BROWSER_START_SESSION_TOOL_NAME} needs a URL.`;
@@ -85,6 +91,7 @@ const NO_SESSION_MESSAGE = `No browser session is open. ${START_SESSION_HINT}`;
 const SESSION_CLOSED_MESSAGES: Record<CloudBrowserSessionClosedReason, string> = {
 	idleTimeout: `The browser session was closed because no browser tool was used for ${CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS / 60_000} minutes. Its pages, sign-ins and cookies are gone. ${START_SESSION_HINT}`,
 	connectionLost: `The browser session closed unexpectedly. Its pages, sign-ins and cookies are gone. ${START_SESSION_HINT}`,
+	userControlTimeout: `The browser session was closed because the user did not give control back within ${CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS / 60_000} minutes. Its pages, sign-ins and cookies are gone. Report the task as blocked.`,
 };
 const UNSUPPORTED_RESOURCE_MESSAGE = 'The cloud browser does not support this action.';
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
@@ -93,6 +100,20 @@ const TOOL_FAILED_MESSAGE = 'The browser tool failed.';
 const RUN_CANCELLED_MESSAGE = 'The run was cancelled, so no browser session was opened.';
 const TURNED_OFF_MESSAGE =
 	'The cloud browser is no longer available, so no browser session was opened.';
+
+const REQUEST_USER_ACTION_DESCRIPTION =
+	'Ask the user to take over the browser, and wait until they give control back. ' +
+	'Use it when the page needs the user: a sign-in, a two-factor code, a CAPTCHA, or a choice that only the user can make. ' +
+	'Call it on the page where the user must act. The user sees your reason and the browser, and does the step there.';
+
+const requestUserActionInputSchema = z.object({
+	reason: z
+		.string()
+		.min(1)
+		.describe(
+			'One sentence that tells the user what to do, for example "Sign in to Ledgerly so I can create the API key."',
+		),
+});
 
 /** Each field carries the error message the model sees when it is invalid. */
 const startSessionInputSchema = z.object({
@@ -376,7 +397,50 @@ export async function createCloudBrowserTools({
 		})
 		.filter((tool) => tool !== undefined);
 
-	return [startSessionTool, ...toolkitTools];
+	const requestUserActionTool = new Tool(CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME)
+		.description(REQUEST_USER_ACTION_DESCRIPTION)
+		.input(requestUserActionInputSchema)
+		.suspend(agentUserActionSuspendSchema)
+		.resume(agentUserActionResumeSchema)
+		.handler(
+			async (
+				{ reason },
+				ctx: InterruptibleToolContext<AgentUserActionSuspendPayload, AgentUserActionResumePayload>,
+			) => {
+				const threadId = ctx.persistence?.threadId;
+				if (!threadId) throw new OperationalError(NOT_AVAILABLE_MESSAGE);
+
+				// The user gave control back. Their note is theirs, not page content, so it has its own field.
+				if (ctx.resumeData) {
+					sessions.returnControlToAgent(threadId);
+					const closedReason = sessions.closedReason(threadId);
+					if (closedReason) {
+						return { controlReturned: false, error: SESSION_CLOSED_MESSAGES[closedReason] };
+					}
+					const { note } = ctx.resumeData;
+					return {
+						controlReturned: true,
+						next: 'Call browser_snapshot to see the page, then continue.',
+						...(note && { userNote: note }),
+					};
+				}
+
+				if (!sessions.giveControlToUser(threadId)) {
+					const closedReason = sessions.closedReason(threadId);
+					throw new OperationalError(
+						closedReason ? SESSION_CLOSED_MESSAGES[closedReason] : NO_SESSION_MESSAGE,
+					);
+				}
+				// The job waits as long as the session stays open for the user.
+				return await ctx.suspend(
+					{ type: 'userAction', reason, timeoutMs: CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS },
+					{ resumeSchema: agentUserActionResumeSchema },
+				);
+			},
+		)
+		.build();
+
+	return [startSessionTool, ...toolkitTools, requestUserActionTool];
 }
 
 /**

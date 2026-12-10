@@ -14,7 +14,10 @@ import type {
 	CloudBrowserSessionProvider,
 	CloudBrowserSessionScope,
 } from './cloud-browser-session-provider';
-import { CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS } from './cloud-browser.constants';
+import {
+	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
+	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
+} from './cloud-browser.constants';
 
 /** Most entries that each page keeps for each event type, so a long session does not grow without limit. */
 const MAX_PAGE_EVENT_ENTRIES = 1000;
@@ -44,6 +47,8 @@ interface ConnectedSession {
 	windowReportedToAgent: string;
 	/** Tool calls that have not returned yet. The idle timer runs only when this is zero. */
 	pendingCalls: number;
+	/** The user has control of the browser, for example to sign in. The session then stays open longer. */
+	userInControl: boolean;
 	idleTimer?: NodeJS.Timeout;
 }
 
@@ -128,6 +133,23 @@ export class CloudBrowserSessionManager {
 
 	isHostnameAllowed(threadId: string, hostname: string): boolean {
 		return this.sessions.get(threadId)?.allowedHostnames.has(hostname) === true;
+	}
+
+	/** Gives the user control of the thread's session. Returns false when the thread has no session. */
+	giveControlToUser(threadId: string): boolean {
+		const connected = this.sessions.get(threadId);
+		if (!connected) return false;
+		connected.userInControl = true;
+		this.scheduleIdleRelease(connected);
+		return true;
+	}
+
+	/** Gives control of the thread's session back to the agent. Does nothing without a session. */
+	returnControlToAgent(threadId: string) {
+		const connected = this.sessions.get(threadId);
+		if (!connected) return;
+		connected.userInControl = false;
+		this.scheduleIdleRelease(connected);
 	}
 
 	/** How many windows the session of the thread has open. */
@@ -234,6 +256,7 @@ export class CloudBrowserSessionManager {
 				windows: [activePageId],
 				windowReportedToAgent: activePageId,
 				pendingCalls: 0,
+				userInControl: false,
 			};
 			// The connection uses this hook to clear its own state, so ours runs after it.
 			const onDisconnect = adapter.onDisconnect;
@@ -351,13 +374,18 @@ export class CloudBrowserSessionManager {
 		if (connected.pendingCalls > 0 || this.sessions.get(connected.scope.threadId) !== connected)
 			return;
 
-		connected.idleTimer = setTimeout(async () => {
-			this.logger.info('Releasing idle cloud browser session', {
-				threadId: connected.scope.threadId,
-				sessionId: connected.session.id,
-			});
-			await this.releaseBecause(connected, 'idleTimeout');
-		}, CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS);
+		const { userInControl } = connected;
+		connected.idleTimer = setTimeout(
+			async () => {
+				this.logger.info('Releasing idle cloud browser session', {
+					threadId: connected.scope.threadId,
+					sessionId: connected.session.id,
+					userInControl,
+				});
+				await this.releaseBecause(connected, userInControl ? 'userControlTimeout' : 'idleTimeout');
+			},
+			userInControl ? CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS : CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
+		);
 		// The timer alone must not keep the process running.
 		connected.idleTimer.unref();
 	}

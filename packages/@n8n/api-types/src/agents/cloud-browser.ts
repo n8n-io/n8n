@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
 /** Why the cloud browser session of a thread closed without the agent asking for it. */
-export type CloudBrowserSessionClosedReason = 'idleTimeout' | 'connectionLost';
+export type CloudBrowserSessionClosedReason =
+	| 'idleTimeout'
+	| 'connectionLost'
+	| 'userControlTimeout';
 
 /**
  * What the person who owns a thread's cloud browser session can see of it. The link lets

@@ -24,6 +24,7 @@ import { APPROVAL_EXPIRED_ERROR, hasApprovalExpired } from '../approval/approval
 import { getBackgroundApproval } from '../approval/decision-continuation';
 import { readReviewRequester, type AgentReviewRequester } from '../approval/review-requester';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
+import { isUserActionSuspendPayload } from '../integrations/agent-chat-suspension-cards';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import {
@@ -412,7 +413,13 @@ export class AgentBackgroundJobService {
 			.update(suspension.updatedAt.toISOString())
 			.digest('base64url')
 			.slice(0, 22);
-		return { ...suspension, pending, token, kind };
+		const timeoutMs = isUserActionSuspendPayload(pending.suspendPayload)
+			? pending.suspendPayload.timeoutMs
+			: undefined;
+		const expiresAt = timeoutMs
+			? new Date(Math.min(suspension.expiresAt.getTime(), Date.now() + timeoutMs))
+			: suspension.expiresAt;
+		return { ...suspension, pending, token, kind, expiresAt };
 	}
 
 	async requestPause(

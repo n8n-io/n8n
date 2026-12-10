@@ -55,6 +55,8 @@ export const agentUserActionSuspendSchema = z.object({
 	type: z.literal('userAction'),
 	/** One sentence that tells the user what to do. */
 	reason: z.string(),
+	/** How long the job waits for the user. Without it, the job waits until its checkpoint expires. */
+	timeoutMs: z.number().int().positive().optional(),
 });
 
 export type AgentUserActionSuspendPayload = z.infer<typeof agentUserActionSuspendSchema>;

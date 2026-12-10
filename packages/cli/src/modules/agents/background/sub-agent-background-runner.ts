@@ -316,14 +316,14 @@ export class SubAgentBackgroundRunner {
 			throw new UserError('This background task is not available');
 		}
 		if (Object.keys(checkpoint.pendingToolCalls).length > 0) {
-			if (!(await this.jobService.getPendingInput(job)))
-				throw new UserError('This background task cannot be resumed');
+			const pendingInput = await this.jobService.getPendingInput(job);
+			if (!pendingInput) throw new UserError('This background task cannot be resumed');
 			if (
 				!(await this.jobRepository.resumeIfPaused(
 					job.id,
 					job.pauseRequestId,
 					'suspended',
-					suspension.expiresAt,
+					pendingInput.expiresAt,
 					reservationTimeoutAt,
 				))
 			) {

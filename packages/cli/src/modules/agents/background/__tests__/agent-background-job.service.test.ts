@@ -1211,6 +1211,8 @@ describe('pending input', () => {
 	const userActionPayload = { type: 'userAction', reason: 'Sign in to Todoist.' };
 	const expiresAt = new Date('2030-01-05T00:00:00Z');
 
+	afterEach(() => vi.useRealTimers());
+
 	/** A job of a system agent, or of a project agent, whose run waits on one call with this payload. */
 	function waitFor(suspendPayload: unknown, { systemAgent = true } = {}) {
 		const context = setup();
@@ -1243,15 +1245,33 @@ describe('pending input', () => {
 		expect(input?.kind).toBe(kind);
 	});
 
-	it('suspends a job of a system agent that waits for a user action', async () => {
-		const { service, jobRepository } = waitFor(userActionPayload);
+	it.each([
+		['an approval until its checkpoint expires', approvalPayload, expiresAt],
+		[
+			'a user action without a time limit until its checkpoint expires',
+			userActionPayload,
+			expiresAt,
+		],
+		[
+			'a user action for its time limit',
+			{ ...userActionPayload, timeoutMs: 30 * 60 * 1000 },
+			new Date('2030-01-01T00:30:00Z'),
+		],
+		[
+			'a user action no longer than its checkpoint is kept',
+			{ ...userActionPayload, timeoutMs: 10 * 24 * 60 * 60 * 1000 },
+			expiresAt,
+		],
+	])('suspends a job that waits for %s', async (_, payload, deadline) => {
+		vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z'), toFake: ['Date'] });
+		const { service, jobRepository } = waitFor(payload);
 		jobRepository.findById.mockResolvedValue(makeJob());
 		jobRepository.suspendIfRunning.mockResolvedValue(true);
 
 		expect(await service.suspend('job-1')).toBe(true);
 		expect(jobRepository.suspendIfRunning).toHaveBeenCalledWith(
 			'job-1',
-			expiresAt,
+			deadline,
 			'child-run',
 			'state',
 		);

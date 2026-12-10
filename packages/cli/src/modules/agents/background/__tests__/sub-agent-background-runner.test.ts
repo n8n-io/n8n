@@ -324,6 +324,26 @@ describe('resumePaused', () => {
 		).rejects.toThrow(`This ${name} could not be resumed`);
 	});
 
+	it('lets a stopped job wait again until its pending input expires', async () => {
+		const { backgroundRunner, jobService, jobRepository, context, suspension } = prepare(true);
+		const expiresAt = new Date('2030-01-01T00:30:00Z');
+		jobService.getPendingInput.mockResolvedValue({
+			...suspension,
+			kind: 'userAction',
+			expiresAt,
+		} as NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getPendingInput']>>>);
+
+		await backgroundRunner.resumePaused(job, context, reservationTimeoutAt);
+
+		expect(jobRepository.resumeIfPaused).toHaveBeenCalledWith(
+			job.id,
+			'stop-1',
+			'suspended',
+			expiresAt,
+			reservationTimeoutAt,
+		);
+	});
+
 	it('rejects an expired checkpoint without starting replacement work', async () => {
 		const { backgroundRunner, runner, jobService, context } = prepare();
 		jobService.getCheckpoint.mockResolvedValue(undefined);
