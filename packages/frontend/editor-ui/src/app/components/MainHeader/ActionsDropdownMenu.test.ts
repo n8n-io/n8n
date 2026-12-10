@@ -3,16 +3,19 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { ref, shallowRef } from 'vue';
 import { flushPromises } from '@vue/test-utils';
+import userEvent from '@testing-library/user-event';
 import { useRoute } from 'vue-router';
 import ActionsDropdownMenu from '@/app/components/MainHeader/ActionsDropdownMenu.vue';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
+import { InstanceAiEditorCapabilityKey } from '@/app/composables/useInstanceAiEditorCapability';
 import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowSettingsCache } from '@/app/composables/useWorkflowsCache';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -37,6 +40,21 @@ vi.mock('@/app/composables/useDependencies', () => ({
 
 vi.mock('@/experiments/mcpJsonNudge/composables/useMcpJsonNudgeTrigger', () => ({
 	useMcpJsonNudgeTrigger: () => ({ gate: vi.fn() }),
+}));
+
+const instanceAiEnabled = ref(true);
+vi.mock('@/app/composables/useEditorContext', () => ({
+	useEditorContext: () => ({ instanceAi: instanceAiEnabled }),
+}));
+
+const instanceAiReady = ref(true);
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiReady: () => instanceAiReady,
+}));
+
+const trackMock = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track: trackMock }),
 }));
 
 const WORKFLOW_ID = 'test-workflow-id';
@@ -76,6 +94,17 @@ const renderComponent = createComponentRenderer(ActionsDropdownMenu, {
 	},
 });
 
+function mockWorkflowSettingsCache() {
+	vi.mocked(useWorkflowSettingsCache).mockReturnValue({
+		isCacheLoading: ref(false),
+		getMergedWorkflowSettings: vi.fn().mockResolvedValue({ suggestedActions: {} }),
+		getWorkflowSettings: vi.fn().mockResolvedValue({}),
+		ignoreSuggestedAction: vi.fn().mockResolvedValue(undefined),
+		ignoreAllSuggestedActionsForAllWorkflows: vi.fn().mockResolvedValue(undefined),
+		updateFirstActivatedAt: vi.fn().mockResolvedValue(undefined),
+	} as unknown as ReturnType<typeof useWorkflowSettingsCache>);
+}
+
 async function settle() {
 	await flushPromises();
 	// The checklist opens in a zero-delay timeout after the activation watcher runs
@@ -92,14 +121,7 @@ describe('ActionsDropdownMenu', () => {
 			workflowDocumentStoreRef.value = workflowDocumentStore;
 
 			// Fresh browser: no "first activated" marker is stored for this workflow
-			vi.mocked(useWorkflowSettingsCache).mockReturnValue({
-				isCacheLoading: ref(false),
-				getMergedWorkflowSettings: vi.fn().mockResolvedValue({ suggestedActions: {} }),
-				getWorkflowSettings: vi.fn().mockResolvedValue({}),
-				ignoreSuggestedAction: vi.fn().mockResolvedValue(undefined),
-				ignoreAllSuggestedActionsForAllWorkflows: vi.fn().mockResolvedValue(undefined),
-				updateFirstActivatedAt: vi.fn().mockResolvedValue(undefined),
-			} as unknown as ReturnType<typeof useWorkflowSettingsCache>);
+			mockWorkflowSettingsCache();
 		});
 
 		afterEach(() => {
@@ -147,6 +169,152 @@ describe('ActionsDropdownMenu', () => {
 			await loadPublishedWorkflowOn(VIEWS.WORKFLOW);
 
 			expect(suggestedActionsProps.open).toBe(true);
+		});
+	});
+
+	describe('Review with Assistant', () => {
+		const ITEM = 'workflow-menu-item-review-with-assistant';
+		const HINT = 'review-with-assistant-hint';
+
+		beforeEach(() => {
+			setActivePinia(createTestingPinia({ stubActions: false }));
+			workflowDocumentStoreRef.value = useWorkflowDocumentStore(
+				createWorkflowDocumentId(WORKFLOW_ID),
+			);
+			vi.mocked(useRoute).mockReturnValue({
+				name: VIEWS.WORKFLOW,
+				params: { workflowId: WORKFLOW_ID },
+				query: {},
+				meta: {},
+			} as unknown as ReturnType<typeof useRoute>);
+			mockWorkflowSettingsCache();
+			instanceAiEnabled.value = true;
+			instanceAiReady.value = true;
+			localStorage.clear();
+			// jsdom has no `scrollIntoView`, which the hint calls when it opens.
+			Element.prototype.scrollIntoView = vi.fn();
+		});
+
+		afterEach(() => {
+			vi.clearAllMocks();
+			Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+		});
+
+		// The editor host provides `openWorkflow`; the Assistant's artifact host does not.
+		function renderMenu({
+			isNewWorkflow = false,
+			isArchived = false,
+			capability = { openWorkflow: vi.fn() },
+		}: { isNewWorkflow?: boolean; isArchived?: boolean; capability?: object } = {}) {
+			return renderComponent({
+				props: { isNewWorkflow, isArchived },
+				global: {
+					provide: {
+						[WorkflowDocumentStoreKey as symbol]: workflowDocumentStoreRef,
+						[InstanceAiEditorCapabilityKey as symbol]: capability,
+					},
+				},
+			});
+		}
+
+		it('shows the item and the hint in the editor when the Assistant is available', async () => {
+			const { getByTestId } = renderMenu();
+			await settle();
+
+			expect(getByTestId(HINT)).toBeInTheDocument();
+
+			await userEvent.click(getByTestId('workflow-menu'));
+
+			expect(getByTestId(ITEM)).toBeInTheDocument();
+			expect(getByTestId(ITEM)).not.toHaveClass('disabled');
+		});
+
+		it.each([
+			['the Assistant is unavailable', { enabled: false, ready: true }],
+			['the Assistant is not set up', { enabled: true, ready: false }],
+			['the editor is inside the Assistant', { enabled: true, ready: true, capability: {} }],
+			['the workflow is archived', { enabled: true, ready: true, isArchived: true }],
+		])('hides the item and the hint when %s', async (_, { enabled, ready, ...menu }) => {
+			instanceAiEnabled.value = enabled;
+			instanceAiReady.value = ready;
+			const { getByTestId, queryByTestId } = renderMenu(menu);
+			await settle();
+
+			expect(queryByTestId(HINT)).not.toBeInTheDocument();
+
+			await userEvent.click(getByTestId('workflow-menu'));
+
+			expect(queryByTestId(ITEM)).not.toBeInTheDocument();
+		});
+
+		it('disables the item and hides the hint for an unsaved workflow', async () => {
+			const { getByTestId, queryByTestId } = renderMenu({ isNewWorkflow: true });
+			await settle();
+
+			expect(queryByTestId(HINT)).not.toBeInTheDocument();
+
+			await userEvent.click(getByTestId('workflow-menu'));
+
+			expect(getByTestId(ITEM)).toHaveClass('disabled');
+		});
+
+		it('opens the Assistant with a review request for the workflow', async () => {
+			const openWorkflow = vi.fn().mockResolvedValue(undefined);
+			const { getByTestId } = renderMenu({ capability: { openWorkflow } });
+			await settle();
+
+			await userEvent.click(getByTestId('workflow-menu'));
+			await userEvent.click(getByTestId(ITEM));
+
+			expect(trackMock).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_CLICKED_REVIEW_WITH_ASSISTANT,
+				{ source: 'workflow_menu', workflow_id: WORKFLOW_ID },
+			);
+			expect(openWorkflow).toHaveBeenCalledWith('workflow_menu', {
+				message:
+					'Review this workflow and list what I could improve, such as the logic, error handling and settings. Do not change anything until I say so.',
+				prefillType: 'handoff_workflow_review',
+			});
+		});
+
+		it('ignores a second click while the Assistant is still opening', async () => {
+			let finishOpening = () => {};
+			const openWorkflow = vi.fn(
+				async () => await new Promise<void>((resolve) => (finishOpening = resolve)),
+			);
+			const { getByTestId } = renderMenu({ capability: { openWorkflow } });
+			await settle();
+
+			const clickItem = async () => {
+				await userEvent.click(getByTestId('workflow-menu'));
+				await userEvent.click(getByTestId(ITEM));
+			};
+			await clickItem();
+			await clickItem();
+
+			expect(openWorkflow).toHaveBeenCalledTimes(1);
+
+			finishOpening();
+			await settle();
+			await clickItem();
+
+			expect(openWorkflow).toHaveBeenCalledTimes(2);
+		});
+
+		it('stops showing the hint after the user dismisses it', async () => {
+			const first = renderMenu();
+			await settle();
+
+			await userEvent.click(first.getByTestId(`${HINT}-got-it`));
+			await settle();
+
+			expect(first.queryByTestId(HINT)).not.toBeInTheDocument();
+			first.unmount();
+
+			const second = renderMenu();
+			await settle();
+
+			expect(second.queryByTestId(HINT)).not.toBeInTheDocument();
 		});
 	});
 });

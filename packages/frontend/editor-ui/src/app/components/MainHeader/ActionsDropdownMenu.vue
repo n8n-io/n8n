@@ -10,6 +10,7 @@ import {
 } from 'vue';
 import { N8nDropdownMenu, N8nIconButton, type DropdownMenuItemProps } from '@n8n/design-system';
 import WorkflowProductionChecklist from '@/app/components/WorkflowProductionChecklist.vue';
+import HintPopover from '@/app/components/HintPopover.vue';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
@@ -21,6 +22,7 @@ import {
 	WORKFLOW_SHARE_MODAL_KEY,
 	EnterpriseEditionFeature,
 	WORKFLOW_DESCRIPTION_MODAL_KEY,
+	LOCAL_STORAGE_REVIEW_WITH_ASSISTANT_HINT_DISMISSED,
 } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { hasPermission } from '@/app/utils/rbac/permissions';
@@ -52,6 +54,10 @@ import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store
 import { useMcpJsonNudgeTrigger } from '@/experiments/mcpJsonNudge/composables/useMcpJsonNudgeTrigger';
 import { useDependencies } from '@/app/composables/useDependencies';
 import { useDependencyMenu } from '@/app/composables/useDependencyMenu';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useEmptyCanvasGroupsFlag } from '@/features/workflows/canvas/composables/useEmptyCanvasGroupsFlag';
 import { removeEmptyCanvasGroupsFromWorkflowData } from '@/features/workflows/canvas/emptyGroup.utils';
 
@@ -95,6 +101,19 @@ const { getDependencies, fetchDependencies, fetchDependencyCounts, hasDependenci
 	useDependencies();
 const { buildDependencyMenuItems, resolveDependencyMenuId, openDependency } = useDependencyMenu();
 const emptyCanvasGroupsEnabled = useEmptyCanvasGroupsFlag();
+const { instanceAi } = useEditorContext();
+const instanceAiReady = useInstanceAiReady();
+const instanceAiCapability = useInstanceAiEditorCapability();
+const isWorkflowMenuOpen = ref(false);
+
+// Only the editor host provides `openWorkflow`, so the entry point hides inside the Assistant.
+const showReviewWithAssistant = computed(
+	() =>
+		instanceAi.value &&
+		instanceAiReady.value &&
+		!!instanceAiCapability.openWorkflow &&
+		!props.isArchived,
+);
 
 // Prefetch the lightweight counts so the menu knows whether to show the entry.
 watch(
@@ -314,6 +333,15 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		},
 	];
 
+	if (showReviewWithAssistant.value) {
+		workflowTools.unshift({
+			id: WORKFLOW_MENU_ACTIONS.REVIEW_WITH_ASSISTANT,
+			label: locale.baseText('menuActions.reviewWithAssistant'),
+			icon: { type: 'icon', value: 'n8n-assistant' },
+			disabled: props.isNewWorkflow,
+		});
+	}
+
 	if (!props.isNewWorkflow && productionChecklistRef.value?.hasActions) {
 		workflowTools.push({
 			id: WORKFLOW_MENU_ACTIONS.PRODUCTION_CHECKLIST,
@@ -368,6 +396,27 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		.map(addWorkflowMenuTestIds);
 });
 
+let isHandingOff = false;
+
+async function reviewWithAssistant() {
+	// The hand-off saves the workflow first, so a second click must not start a second thread.
+	if (isHandingOff) return;
+	isHandingOff = true;
+	workflowTelemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_CLICKED_REVIEW_WITH_ASSISTANT, {
+		source: 'workflow_menu',
+		workflow_id: props.id,
+	});
+	try {
+		await instanceAiCapability.openWorkflow?.('workflow_menu', {
+			message:
+				'Review this workflow and list what I could improve, such as the logic, error handling and settings. Do not change anything until I say so.',
+			prefillType: 'handoff_workflow_review',
+		});
+	} finally {
+		isHandingOff = false;
+	}
+}
+
 function openDescriptionAndTagsModal(): void {
 	const workflowId = getWorkflowId(props.id, route.params.workflowId);
 	if (!workflowId) return;
@@ -390,6 +439,7 @@ function openDescriptionAndTagsModal(): void {
 // Always refetch on open — cached entries may be stale (e.g. a credential
 // deleted since the last fetch)
 function onWorkflowMenuToggle(open: boolean): void {
+	isWorkflowMenuOpen.value = open;
 	if (!open || !props.id || props.isNewWorkflow) return;
 	void fetchDependencies([props.id], 'workflow');
 }
@@ -432,6 +482,10 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 		case WORKFLOW_MENU_ACTIONS.PRODUCTION_CHECKLIST: {
 			// Open after the dropdown unmounts so the floating layers do not overlap.
 			requestAnimationFrame(() => productionChecklistRef.value?.open());
+			break;
+		}
+		case WORKFLOW_MENU_ACTIONS.REVIEW_WITH_ASSISTANT: {
+			await reviewWithAssistant();
 			break;
 		}
 		case WORKFLOW_MENU_ACTIONS.VERSION_HISTORY: {
@@ -611,28 +665,39 @@ defineExpose({
 				:disable-auto-open="onExecutionsTab"
 			/>
 		</span>
-		<!-- sub-menu-max-height: ~12 rows of 32px; a longer submenu (e.g. dependencies) scrolls -->
-		<N8nDropdownMenu
-			:items="workflowMenuItems"
-			data-test-id="workflow-menu"
-			content-test-id="workflow-menu"
-			extra-popper-class="ignore-key-press-canvas"
-			placement="bottom-start"
-			max-height="var(--reka-dropdown-menu-content-available-height)"
-			:sub-menu-max-height="384"
-			@select="onWorkflowMenuSelect"
-			@update:model-value="onWorkflowMenuToggle"
+		<!-- The dropdown root renders no element, so a span anchors the hint. A comment inside the slot would become the anchor. -->
+		<HintPopover
+			:storage-key="LOCAL_STORAGE_REVIEW_WITH_ASSISTANT_HINT_DISMISSED"
+			:active="showReviewWithAssistant && !isNewWorkflow && !isWorkflowMenuOpen"
+			:title="locale.baseText('menuActions.reviewWithAssistant.hint.title')"
+			:body="locale.baseText('menuActions.reviewWithAssistant.hint.body')"
+			test-id="review-with-assistant-hint"
 		>
-			<template #trigger>
-				<N8nIconButton
-					variant="ghost"
-					size="medium"
-					icon="ellipsis"
-					icon-size="large"
-					:aria-label="locale.baseText('node.moreActions')"
-				/>
-			</template>
-		</N8nDropdownMenu>
+			<span :class="$style.hintTarget">
+				<!-- sub-menu-max-height: ~12 rows of 32px; a longer submenu (e.g. dependencies) scrolls -->
+				<N8nDropdownMenu
+					:items="workflowMenuItems"
+					data-test-id="workflow-menu"
+					content-test-id="workflow-menu"
+					extra-popper-class="ignore-key-press-canvas"
+					placement="bottom-start"
+					max-height="var(--reka-dropdown-menu-content-available-height)"
+					:sub-menu-max-height="384"
+					@select="onWorkflowMenuSelect"
+					@update:model-value="onWorkflowMenuToggle"
+				>
+					<template #trigger>
+						<N8nIconButton
+							variant="ghost"
+							size="medium"
+							icon="ellipsis"
+							icon-size="large"
+							:aria-label="locale.baseText('node.moreActions')"
+						/>
+					</template>
+				</N8nDropdownMenu>
+			</span>
+		</HintPopover>
 	</div>
 </template>
 <style lang="scss" module>
@@ -646,5 +711,8 @@ defineExpose({
 }
 .hiddenInput {
 	display: none;
+}
+.hintTarget {
+	display: flex;
 }
 </style>
