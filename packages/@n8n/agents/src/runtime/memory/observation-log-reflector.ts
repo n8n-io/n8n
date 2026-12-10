@@ -126,11 +126,20 @@ export function renderObservationLogForReflection(entries: ObservationLogEntry[]
 	}
 
 	const lines: string[] = [];
-	for (const root of roots) {
-		lines.push(renderReflectionBullet(root));
-		for (const child of childrenByParent.get(root.id) ?? []) {
-			lines.push(renderReflectionBullet(child, '  '));
+	const visited = new Set<string>();
+	const renderTree = (entry: ObservationLogEntry, indent = '') => {
+		if (visited.has(entry.id)) return;
+		visited.add(entry.id);
+		lines.push(renderReflectionBullet(entry, indent));
+		for (const child of childrenByParent.get(entry.id) ?? []) {
+			renderTree(child, `${indent}  `);
 		}
+	};
+	for (const root of roots) {
+		renderTree(root);
+	}
+	for (const entry of activeEntries) {
+		if (!visited.has(entry.id)) renderTree(entry);
 	}
 
 	return lines.join('\n');
@@ -183,7 +192,12 @@ export function normalizeObservationLogReflection(
 		drop: [...droppedIds],
 		merge: merge.map((entry) => ({
 			...entry,
-			parentId: normalizeReplacementParentId(entry.parentId, activeById, removedIds),
+			parentId: normalizeReplacementParentId(
+				entry.parentId,
+				entry.supersedes,
+				activeById,
+				removedIds,
+			),
 		})),
 	};
 }
@@ -336,11 +350,43 @@ function descendantIds(id: string, childrenByParent: Map<string, ObservationLogE
 
 function normalizeReplacementParentId(
 	parentId: string | null | undefined,
+	supersedes: string[],
 	activeById: Map<string, ObservationLogEntry>,
 	removedIds: Set<string>,
 ): string | null | undefined {
-	if (parentId === undefined || parentId === null) return parentId;
-	return activeById.has(parentId) && !removedIds.has(parentId) ? parentId : null;
+	if (parentId === null) return null;
+	if (parentId !== undefined) {
+		return activeById.has(parentId) && !removedIds.has(parentId) ? parentId : null;
+	}
+	return inferSharedSurvivingParentId(supersedes, activeById, removedIds);
+}
+
+/**
+ * When a child-only merge omits `parentId`, keep it attached if every top-level
+ * entry in `supersedes` shares the same surviving parent.
+ */
+function inferSharedSurvivingParentId(
+	supersedes: string[],
+	activeById: Map<string, ObservationLogEntry>,
+	removedIds: Set<string>,
+): string | undefined {
+	const supersededSet = new Set(supersedes);
+	let sharedParentId: string | undefined;
+	for (const id of supersedes) {
+		const entry = activeById.get(id);
+		if (!entry) continue;
+		// Skip descendants expanded from another superseded entry in the same merge.
+		if (entry.parentId && supersededSet.has(entry.parentId)) continue;
+		if (!entry.parentId || !activeById.has(entry.parentId) || removedIds.has(entry.parentId)) {
+			return undefined;
+		}
+		if (sharedParentId === undefined) {
+			sharedParentId = entry.parentId;
+		} else if (sharedParentId !== entry.parentId) {
+			return undefined;
+		}
+	}
+	return sharedParentId;
 }
 
 function readStringArray(value: unknown, fieldName: string): string[] {

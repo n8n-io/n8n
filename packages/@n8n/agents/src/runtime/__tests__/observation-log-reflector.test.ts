@@ -467,6 +467,39 @@ describe('renderObservationLogForReflection', () => {
 		expect(rendered).toContain('  * [child] COMPLETION 2026-05-12T14:31:00.000Z Plan 7');
 	});
 
+	it('renders nested descendants beyond direct children for reflector input', () => {
+		const rendered = renderObservationLogForReflection([
+			observation({
+				id: 'parent',
+				marker: 'important',
+				text: 'Release checks for workflow wf_123.',
+				createdAt: new Date('2026-05-12T14:30:00.000Z'),
+			}),
+			observation({
+				id: 'child',
+				parentId: 'parent',
+				marker: 'info',
+				text: 'Checked staging logs.',
+				createdAt: new Date('2026-05-12T14:31:00.000Z'),
+			}),
+			observation({
+				id: 'grandchild',
+				parentId: 'child',
+				marker: 'critical',
+				text: 'Deployment requires explicit user approval.',
+				createdAt: new Date('2026-05-12T14:32:00.000Z'),
+			}),
+		]);
+
+		expect(rendered).toBe(
+			[
+				'* [parent] IMPORTANT 2026-05-12T14:30:00.000Z Release checks for workflow wf_123.',
+				'  * [child] INFO 2026-05-12T14:31:00.000Z Checked staging logs.',
+				'    * [grandchild] CRITICAL 2026-05-12T14:32:00.000Z Deployment requires explicit user approval.',
+			].join('\n'),
+		);
+	});
+
 	it('renders active orphan children as top-level observations', () => {
 		const rendered = renderObservationLogForReflection([
 			{
@@ -513,6 +546,86 @@ describe('normalizeObservationLogReflection', () => {
 					marker: 'important',
 					text: 'Combined child detail',
 					parentId: parent.id,
+				},
+			],
+		});
+	});
+
+	it('preserves a surviving shared parent when a child-only merge omits parentId', () => {
+		const parent = observation({ id: 'parent', text: 'Release checks for wf_123' });
+		const childA = observation({ id: 'child-a', parentId: parent.id, marker: 'important' });
+		const grandchildA = observation({
+			id: 'grandchild-a',
+			parentId: childA.id,
+			marker: 'info',
+		});
+		const childB = observation({ id: 'child-b', parentId: parent.id, marker: 'completion' });
+		const otherParent = observation({ id: 'other-parent' });
+		const otherChild = observation({ id: 'other-child', parentId: otherParent.id });
+
+		expect(
+			normalizeObservationLogReflection(
+				[parent, childA, grandchildA, childB, otherParent, otherChild],
+				{
+					drop: [],
+					merge: [
+						{
+							supersedes: [childA.id, childB.id],
+							marker: 'critical',
+							text: 'Deployment requires approval.',
+						},
+						{
+							supersedes: [otherChild.id],
+							marker: 'important',
+							text: 'Explicitly promoted to root.',
+							parentId: null,
+						},
+					],
+				},
+			),
+		).toEqual({
+			drop: [],
+			merge: [
+				{
+					supersedes: [childA.id, grandchildA.id, childB.id],
+					marker: 'critical',
+					text: 'Deployment requires approval.',
+					parentId: parent.id,
+				},
+				{
+					supersedes: [otherChild.id],
+					marker: 'important',
+					text: 'Explicitly promoted to root.',
+					parentId: null,
+				},
+			],
+		});
+	});
+
+	it('keeps parentId undefined when a merge spans children from different parents', () => {
+		const parentA = observation({ id: 'parent-a' });
+		const childA = observation({ id: 'child-a', parentId: parentA.id });
+		const parentB = observation({ id: 'parent-b' });
+		const childB = observation({ id: 'child-b', parentId: parentB.id });
+
+		expect(
+			normalizeObservationLogReflection([parentA, childA, parentB, childB], {
+				drop: [],
+				merge: [
+					{
+						supersedes: [childA.id, childB.id],
+						marker: 'important',
+						text: 'Merged across parents.',
+					},
+				],
+			}),
+		).toEqual({
+			drop: [],
+			merge: [
+				{
+					supersedes: [childA.id, childB.id],
+					marker: 'important',
+					text: 'Merged across parents.',
 				},
 			],
 		});
