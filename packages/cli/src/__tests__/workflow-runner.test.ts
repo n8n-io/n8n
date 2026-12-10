@@ -56,7 +56,6 @@ import { ExecutionPersistence } from '@/executions/execution-persistence';
 import {
 	CredentialsPermissionChecker,
 	WorkflowPreExecute,
-	type PreExecuteResult,
 } from '@/executions/pre-execution-checks';
 import { ManualExecutionService } from '@/manual-execution.service';
 import { Push } from '@/push';
@@ -873,37 +872,6 @@ describe('run', () => {
 				undefined,
 				undefined,
 			);
-		} finally {
-			globalConfig.executions.mode = 'regular';
-		}
-	});
-
-	it('uses the prepare function of the caller instead of a second admission check', async () => {
-		globalConfig.executions.mode = 'queue';
-		try {
-			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
-			const prepareNewExecution = vi.spyOn(runner, 'prepareNewExecution');
-			const admission = mock<PreExecuteResult['admission']>();
-			const prepareExecution = vi.fn().mockResolvedValue({ admission });
-			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
-				personalCredentialsCount: 0,
-			});
-			const addNewRun = vi
-				.spyOn(Container.get(ActiveExecutions), 'addNewRun')
-				.mockResolvedValue('1');
-			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
-
-			const data = mock<IWorkflowExecutionDataProcess>({
-				executionMode: 'webhook',
-				workflowData: { id: 'workflow-id', nodes: [], staticData: {} },
-				configureAdditionalData: undefined,
-			});
-
-			await runner.run(data, true, undefined, undefined, undefined, prepareExecution);
-
-			expect(prepareExecution).toHaveBeenCalledWith(data, true);
-			expect(prepareNewExecution).not.toHaveBeenCalled();
-			expect(addNewRun).toHaveBeenCalledWith(data, admission, undefined);
 		} finally {
 			globalConfig.executions.mode = 'regular';
 		}

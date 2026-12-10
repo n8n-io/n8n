@@ -2636,7 +2636,11 @@ describe('executeWebhook additional data', () => {
 					webhookResult: {
 						noWebhookResponse: true,
 						workflowData: [
-							[{ json: { mcpErrorRelay: { sessionId: 'session-1', messageId: 'msg-1', marker } } }],
+							[
+								{
+									json: { mcpRefusalRelay: { sessionId: 'session-1', messageId: 'msg-1', marker } },
+								},
+							],
 						],
 					},
 				});

@@ -25,6 +25,7 @@ import { getConnectedTools } from '@utils/helpers';
 import { createCredentialGateTool } from './CredentialGateTool';
 import { McpServer, MCP_LIST_TOOLS_REQUEST_MARKER } from './McpServer';
 import { MessageParser } from './protocol/MessageParser';
+import { MCP_RELAY_KEYS } from './protocol/types';
 import type { CompressionResponse } from './transport';
 
 /**
@@ -356,7 +357,7 @@ export class McpTrigger extends Node {
 					let checkAdmission: typeof context.checkExecutionAdmission | undefined;
 					if (MessageParser.isToolCall(req.rawBody.toString())) {
 						gateResult = credentialStatus;
-						checkAdmission = () => context.checkExecutionAdmission();
+						checkAdmission = async () => await context.checkExecutionAdmission();
 					}
 
 					const {
@@ -391,7 +392,7 @@ export class McpTrigger extends Node {
 
 					if ((needsListToolsRelay || refusalMessage) && relaySessionId && messageId) {
 						const workflowData = {
-							[needsListToolsRelay ? 'mcpListToolsRelay' : 'mcpErrorRelay']: {
+							[needsListToolsRelay ? MCP_RELAY_KEYS.listTools : MCP_RELAY_KEYS.toolRefusal]: {
 								sessionId: relaySessionId,
 								messageId,
 								marker: needsListToolsRelay

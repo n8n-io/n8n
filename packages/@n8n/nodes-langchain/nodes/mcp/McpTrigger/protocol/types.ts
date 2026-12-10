@@ -19,6 +19,11 @@ export type { JSONRPCMessage };
 
 export const MCP_LIST_TOOLS_REQUEST_MARKER = { _listToolsRequest: true } as const;
 
+export const MCP_RELAY_KEYS = {
+	listTools: 'mcpListToolsRelay',
+	toolRefusal: 'mcpRefusalRelay',
+} as const;
+
 export interface McpToolRefusalRelayMarker {
 	_mcpToolRefusal: true;
 	message: string;

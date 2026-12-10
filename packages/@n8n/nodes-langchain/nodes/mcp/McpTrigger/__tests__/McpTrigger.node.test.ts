@@ -921,7 +921,7 @@ describe('McpTrigger', () => {
 				'tool refusal',
 				{ refusalMessage: 'The execution limit is reached' },
 				{
-					mcpErrorRelay: {
+					mcpRefusalRelay: {
 						sessionId: 'relay-session-789',
 						messageId: 'msg-456',
 						marker: { _mcpToolRefusal: true, message: 'The execution limit is reached' },

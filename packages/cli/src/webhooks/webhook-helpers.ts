@@ -252,9 +252,10 @@ async function prepareMcpQueueExecution(
 	// The worker has no access to the request, so carry the node input the trigger built
 	runData.mcpToolInput = webhookResultData.toolInput;
 
+	const { MCP_RELAY_KEYS } = await import('@n8n/n8n-nodes-langchain/mcp/core');
 	const mcpRelayValue =
 		firstItem && 'json' in firstItem
-			? (firstItem.json?.mcpListToolsRelay ?? firstItem.json?.mcpErrorRelay)
+			? (firstItem.json?.[MCP_RELAY_KEYS.listTools] ?? firstItem.json?.[MCP_RELAY_KEYS.toolRefusal])
 			: null;
 	if (!isMcpRelay(mcpRelayValue)) return false;
 
