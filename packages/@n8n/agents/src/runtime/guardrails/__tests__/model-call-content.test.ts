@@ -2,7 +2,12 @@ import type { ModelMessage } from 'ai';
 
 import { filterLlmMessages, isRuntimeMessage, markRuntimeMessage } from '../../../sdk/message';
 import { toAiMessages } from '../../model/messages';
-import { lastUserMessageText, withLastUserMessageText } from '../model-call-content';
+import { AgentMessageList } from '../../model/message-list';
+import {
+	lastUserMessageText,
+	withLastUserMessageText,
+	withStoredUserText,
+} from '../model-call-content';
 
 describe('lastUserMessageText', () => {
 	it('skips a runtime cue after the user message', () => {
@@ -63,5 +68,41 @@ describe('withLastUserMessageText', () => {
 		expect(lastUserMessageText(rewritten)).toBe('Call [phone]');
 		expect(JSON.stringify(rewritten)).toContain('Load the skill again.');
 		expect(JSON.stringify(rewritten)).not.toContain('555-0100');
+	});
+});
+
+describe('withStoredUserText', () => {
+	it('replaces the stored user text and keeps a file label and observation notes', () => {
+		const list = new AgentMessageList();
+		list.observationLogMemory = 'Remember 555-0199';
+		list.observationLogPlacement = 'message';
+		list.addInput([
+			{
+				role: 'user',
+				content: [
+					{ type: 'text', text: 'Call 555-0100' },
+					{
+						type: 'file',
+						mediaType: 'text/plain',
+						data: new Uint8Array([1]),
+						fileRef: { id: 'file-1', fileName: 'note.txt' },
+					},
+				],
+			},
+		]);
+		const storedTextParts = list.lastUserTextParts() ?? [];
+
+		const rewritten = withStoredUserText(
+			list.forLlm('base').messages,
+			storedTextParts,
+			'Call [phone]',
+		);
+		const modelCopy = JSON.stringify(rewritten);
+
+		expect(modelCopy).toContain('Call [phone]');
+		expect(modelCopy).not.toContain('555-0100');
+		expect(modelCopy).toContain('Remember 555-0199');
+		expect(modelCopy.split('File attachment')).toHaveLength(2);
+		expect(modelCopy).toContain('fileId: file-1');
 	});
 });

@@ -58,11 +58,38 @@ describe('AgentMessageList — last user message text', () => {
 
 		const after = list.inputDelta().at(-1);
 		expect(after?.id).toBe(id);
+		expect(list.lastUserMessageId()).toBe(id);
 		expect(after && 'content' in after ? after.content : []).toEqual([
 			{ type: 'text', text: 'Call [phone]' },
 			{ type: 'file', mediaType: 'text/plain', data: 'note' },
 		]);
 		expect(JSON.stringify(list.inputDelta()[0])).toContain('earlier');
+	});
+
+	it('reads the stored user text without a file label or observation notes', () => {
+		const list = new AgentMessageList();
+		list.observationLogMemory = 'Remember 555-0199';
+		list.observationLogPlacement = 'message';
+		list.addInput([
+			{
+				role: 'user',
+				content: [
+					{ type: 'text', text: 'Call 555-0100' },
+					{
+						type: 'file',
+						mediaType: 'text/plain',
+						data: new Uint8Array([1]),
+						fileRef: { id: 'file-1', fileName: 'note.txt' },
+					},
+				],
+			},
+		]);
+
+		expect(list.lastUserTextParts()).toEqual(['Call 555-0100']);
+		const modelCopy = JSON.stringify(list.forLlm('base').messages);
+		expect(modelCopy).toContain('File attachment');
+		expect(modelCopy).toContain('fileId: file-1');
+		expect(modelCopy).toContain('Remember 555-0199');
 	});
 
 	it('reads the user text when a tool-continuation reminder follows it', () => {

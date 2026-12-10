@@ -180,10 +180,11 @@ export class StreamSink implements RunOutputSink<void> {
 	 * the user already saw is persisted (and rendered on reload) rather than lost — the
 	 * turn's `newMessages` are only built once the stream completes, which an abort skips.
 	 * Text only: an unfinished tool call has no result and would render as stuck-loading
-	 * or be stripped on load. Undefined between turns / when nothing streamed yet.
+	 * or be stripped on load. Undefined between turns, when nothing streamed yet, or
+	 * while an after-model check still holds the text. That text has not been shown.
 	 */
 	getAbortSnapshot(): AgentMessage | undefined {
-		if (!this.partialText) return undefined;
+		if (this.buffering || !this.partialText) return undefined;
 		return { role: 'assistant', content: [{ type: 'text', text: this.partialText }] };
 	}
 

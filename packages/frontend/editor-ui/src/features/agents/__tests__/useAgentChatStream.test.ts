@@ -1683,6 +1683,84 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(assistants[0]?.budgetNotices).toBeUndefined();
 	});
 
+	it('does not append an older model guardrail stop when a refresh drops that turn', async () => {
+		const stoppedTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e1:user',
+				role: 'user',
+				executionId: 'e1',
+				content: [{ type: 'text', text: 'email' }],
+			},
+			{
+				id: 'e1:assistant',
+				role: 'assistant',
+				executionId: 'e1',
+				content: [],
+				guardrailStopCode: 'guardrail.pii.pii_1',
+			},
+		];
+		const secondTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e2:user',
+				role: 'user',
+				executionId: 'e2',
+				content: [{ type: 'text', text: 'later' }],
+			},
+			{
+				id: 'e2:assistant',
+				role: 'assistant',
+				executionId: 'e2',
+				content: [{ type: 'text', text: 'ok' }],
+			},
+		];
+		const thirdTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e3:user',
+				role: 'user',
+				executionId: 'e3',
+				content: [{ type: 'text', text: 'newest' }],
+			},
+			{
+				id: 'e3:assistant',
+				role: 'assistant',
+				executionId: 'e3',
+				content: [{ type: 'text', text: 'done' }],
+			},
+		];
+		const page = (
+			pageMessages: AgentPersistedMessageDto[],
+			nextCursor: string | null,
+		): AgentChatMessagesResponse => ({
+			messages: pageMessages,
+			openSuspensions: [],
+			nextCursor,
+		});
+		getTestChatMessagesMock
+			.mockResolvedValueOnce(page(secondTurn, 'cursor-1'))
+			.mockResolvedValueOnce(page(stoppedTurn, null))
+			.mockResolvedValueOnce(page([...secondTurn, ...thirdTurn], 'cursor-1'));
+
+		const hook = buildHook('thread-1');
+		await hook.loadHistory();
+		await hook.loadOlderMessages();
+
+		hook.refresh();
+		await vi.waitFor(() => expect(getChatMessagesMock).toHaveBeenCalledTimes(3));
+		await flushPromises();
+
+		expect(hook.messages.value.map((message) => message.id)).toEqual([
+			'e1:user',
+			'e1:assistant',
+			'e2:user',
+			'e2:assistant',
+			'e3:user',
+			'e3:assistant',
+		]);
+		expect(
+			hook.messages.value.filter((message) => message.guardrailStopCode === 'guardrail.pii.pii_1'),
+		).toHaveLength(1);
+	});
+
 	it('does not reinsert a budget stop card on a later history refresh', async () => {
 		getTestChatMessagesMock.mockResolvedValue({
 			messages: [

@@ -505,8 +505,41 @@ export class AgentMessageList {
 	}
 
 	/**
-	 * Replace the text of the last user message in place. The message id stays
-	 * the same, so a later save updates the stored row. Non-text parts stay.
+	 * Text parts of the last user message, in order. This is the text the
+	 * user stored. A model copy can add a file label or observation notes,
+	 * and those are not included.
+	 */
+	lastUserTextParts(): string[] | undefined {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user' || !Array.isArray(message.content)) {
+				continue;
+			}
+			return message.content.flatMap((part) =>
+				part.type === 'text' && part.text.length > 0 ? [part.text] : [],
+			);
+		}
+		return undefined;
+	}
+
+	/**
+	 * The id of the last user message. A before-model check runs once for
+	 * this id. A later step of the same message reuses that result.
+	 */
+	lastUserMessageId(): string | undefined {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user') continue;
+			return message.id;
+		}
+		return undefined;
+	}
+
+	/**
+	 * Replace the text parts of the last user message in place. The message id
+	 * stays the same, so a later save updates the stored row. File parts stay.
+	 * Pass the user's own text. A file label or observation note belongs on
+	 * the model copy only, and must not be saved here.
 	 */
 	replaceLastUserMessageText(text: string): void {
 		for (let i = this.all.length - 1; i >= 0; i--) {

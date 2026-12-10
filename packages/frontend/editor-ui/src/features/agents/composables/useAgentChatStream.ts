@@ -205,6 +205,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		string,
 		Map<string, { notices: NonNullable<ChatMessage['budgetNotices']>; source: ChatMessage }>
 	>();
+	/**
+	 * Model-guardrail stops from streams that just ended, bucketed by target,
+	 * then keyed by execution id (or message id before `done`). History stores
+	 * the code on the turn, so a refresh carries only this bucket. It must not
+	 * copy a stop from an older turn that the newest page no longer holds.
+	 */
+	const pendingGuardrailStops = new Map<
+		string,
+		Map<string, { code: string; source: ChatMessage }>
+	>();
 	let queueVersion = 0;
 	let submissionVersion = 0;
 	const activeExecutionId = ref<string | null>(null);
@@ -1011,22 +1021,34 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	}
 
 	/**
+	 * Record a model-guardrail stop from the live stream. The next history
+	 * read for this target consumes it.
+	 */
+	function rememberGuardrailStop(session: StreamSession, message: ChatMessage, code: string): void {
+		const key = session.executionId ?? message.id;
+		let forTarget = pendingGuardrailStops.get(session.target);
+		if (!forTarget) {
+			forTarget = new Map();
+			pendingGuardrailStops.set(session.target, forTarget);
+		}
+		forTarget.set(key, { code, source: message });
+	}
+
+	/**
 	 * A model-guardrail stop is attached to the live bubble, then history
-	 * replaces the transcript. Carry the code onto the replacement turn, or
-	 * keep the live bubble when the turn persisted no assistant text yet.
-	 * A code already on the replacement (from history) wins.
+	 * replaces the transcript. Carry that live code onto the replacement turn,
+	 * or keep the live bubble when the turn persisted no assistant text yet.
+	 * A code already on the replacement (from history) wins. Stops that history
+	 * already returned stay on their own turns. This read does not copy them.
 	 */
 	function restoreGuardrailStops(next: ChatMessage[]): ChatMessage[] {
-		const pending = new Map<string, { code: string; source: ChatMessage }>();
-		for (const message of messages.value) {
-			if (!message.guardrailStopCode) continue;
-			const key = message.executionId ?? message.id;
-			if (!pending.has(key)) {
-				pending.set(key, { code: message.guardrailStopCode, source: message });
-			}
-		}
-		if (pending.size === 0) return next;
+		const forTarget = pendingGuardrailStops.get(targetKey());
+		if (!forTarget || forTarget.size === 0) return next;
+		// Consume this target's bucket once. A later refresh must not insert
+		// the stop after newer turns push it off the newest page.
+		pendingGuardrailStops.delete(targetKey());
 
+		const pending = new Map(forTarget);
 		const restored = next.map((message) => ({ ...message }));
 		for (let index = restored.length - 1; index >= 0; index--) {
 			const message = restored[index];
@@ -1659,7 +1681,9 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				const code = event.guardrail?.code;
 				if (code !== undefined && parseModelGuardrailStop(code)) {
 					// A stop before any text still needs a bubble so the callout has a place.
-					ensureCurrent(session).guardrailStopCode = code;
+					const message = ensureCurrent(session);
+					message.guardrailStopCode = code;
+					rememberGuardrailStop(session, message, code);
 				} else if (params.budgetCards && code !== undefined && isBudgetStopCode(code)) {
 					attachBudgetNotice(session, code);
 				}
@@ -1752,6 +1776,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							if (!entry) continue;
 							forTarget.delete(msg.id);
 							forTarget.set(event.executionId, entry);
+						}
+					}
+					// Stops attached before `accepted` are keyed by message id.
+					const guardrailStops = pendingGuardrailStops.get(session.target);
+					if (guardrailStops) {
+						for (const msg of session.minted) {
+							const entry = guardrailStops.get(msg.id);
+							if (!entry) continue;
+							guardrailStops.delete(msg.id);
+							guardrailStops.set(event.executionId, entry);
 						}
 					}
 				}

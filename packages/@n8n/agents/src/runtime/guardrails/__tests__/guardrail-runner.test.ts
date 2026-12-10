@@ -142,6 +142,18 @@ describe('GuardrailRunner', () => {
 			expect(silent.before).toHaveBeenCalledTimes(1);
 		});
 
+		it('skips a content check that already ran and still runs a spend check', async () => {
+			const content = makeHook({ checksInput: true });
+			const spend = makeHook();
+			const ctx = { ...modelCtx };
+
+			const result = await runnerFor([content, spend]).before(ctx, { contentChecked: true });
+
+			expect(result).toBeUndefined();
+			expect(content.before).not.toHaveBeenCalled();
+			expect(spend.before).toHaveBeenCalledWith(ctx);
+		});
+
 		it('threads a before-stage redact into the context and later hooks', async () => {
 			const redact = makeHook({
 				before: vi

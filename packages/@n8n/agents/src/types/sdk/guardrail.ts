@@ -65,6 +65,13 @@ export interface GuardrailToolCallContext {
  */
 export interface ModelGuardrail {
 	/**
+	 * Set when `before` reads the user message. The loop runs these hooks
+	 * once for that message. A later step or an empty-turn retry reuses the
+	 * result. A hook that only checks spend leaves this unset, so it still
+	 * runs before every model call.
+	 */
+	checksInput?: boolean;
+	/**
 	 * Set when `after` can stop the turn or rewrite the model output.
 	 * The runner buffers the stream only for these hooks. A hook that
 	 * only records spend leaves this unset, so the reply keeps streaming.
