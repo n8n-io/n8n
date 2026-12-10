@@ -234,6 +234,13 @@ function harnessExecutor(harness: HarnessStack) {
 	const crashPoints = new Set(
 		harness.hooks.filter((h) => (h.kind ?? 'pause') === 'pause').map((h) => h.point),
 	);
+	const running = async (container: Container) =>
+		await until(
+			`${container.getName()} running`,
+			async () =>
+				(await docker('inspect', '--format', '{{.State.Running}}', container.getId())) === 'true',
+			120_000,
+		);
 	const restart = async (container: Container, how: Signal) => {
 		await signal(container, how);
 		await waitForExit(container, 120_000);
@@ -252,16 +259,22 @@ function harnessExecutor(harness: HarnessStack) {
 				await sleep(fault.forMs);
 				await freeze(container, false);
 				return;
-			case 'delay':
-				await network.delay(container, upstream(fault.to), fault.ms);
+			case 'delay': {
+				const to = upstream(fault.to);
+				await Promise.all([running(container), running(to)]);
+				await network.delay(container, to, fault.ms);
 				await sleep(fault.forMs);
 				await network.restore(container);
 				return;
-			case 'cut':
-				await network.cut(container, upstream(fault.to));
+			}
+			case 'cut': {
+				const to = upstream(fault.to);
+				await Promise.all([running(container), running(to)]);
+				await network.cut(container, to);
 				await sleep(fault.forMs);
 				await network.restore(container);
 				return;
+			}
 			case 'hook': {
 				const point = hook([container], fault.point);
 				if (crashPoints.has(fault.point)) {
