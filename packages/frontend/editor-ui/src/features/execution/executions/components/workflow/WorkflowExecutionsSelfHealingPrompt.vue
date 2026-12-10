@@ -27,18 +27,22 @@ const isDismissed = useLocalStorage(
 
 const project = computed(() => deriveHomeProject(props.workflow));
 const status = computed(() => getWorkflowStatus(props.workflow.id));
+// A configuration cannot select an archived workflow.
+const canShow = computed(
+	() => !isDismissed.value && !props.workflow.isArchived && canConfigure(project.value),
+);
 // The status is undefined until it loads, so the prompt does not flash for a covered workflow.
 const isVisible = computed(
 	() =>
-		!isDismissed.value &&
-		canConfigure(project.value) &&
+		canShow.value &&
 		status.value !== undefined &&
 		!status.value.covered &&
 		status.value.openFixCount === 0,
 );
 
+// Request the status only when the prompt can show.
 watch(
-	() => props.workflow.id,
+	() => (canShow.value ? props.workflow.id : undefined),
 	(id) => {
 		if (id) void fetchWorkflowStatuses([id]);
 	},

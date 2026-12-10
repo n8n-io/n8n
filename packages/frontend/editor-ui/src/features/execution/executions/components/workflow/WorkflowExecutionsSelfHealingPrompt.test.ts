@@ -126,13 +126,15 @@ describe('WorkflowExecutionsSelfHealingPrompt', () => {
 			'self-healing covers the workflow',
 			() => {},
 			{ covered: true, configurationId: 7, openFixCount: 0 },
+			1,
 		],
 		[
 			'the workflow has an open fix',
 			() => {},
 			{ covered: false, configurationId: 7, openFixCount: 1 },
+			1,
 		],
-		['self-healing is off', () => setSelfHealingAvailability({ setting: false }), undefined],
+		['self-healing is off', () => setSelfHealingAvailability({ setting: false }), undefined, 0],
 		[
 			'the user cannot configure self-healing in the project',
 			() => {
@@ -141,12 +143,25 @@ describe('WorkflowExecutionsSelfHealingPrompt', () => {
 				];
 			},
 			undefined,
+			0,
 		],
-	])('is hidden when %s', async (_, setup, status) => {
+	])('is hidden when %s', async (_, setup, status, statusRequests) => {
 		setup();
 		const { queryByTestId } = await renderWithStatus(status);
 
 		expect(queryByTestId('executions-self-healing-prompt')).not.toBeInTheDocument();
+		expect(getWorkflowStatusesMock).toHaveBeenCalledTimes(statusRequests);
+	});
+
+	it('is hidden and requests no status for an archived workflow', async () => {
+		getWorkflowStatusesMock.mockResolvedValue({});
+		const { queryByTestId } = renderComponent({
+			props: { workflow: { ...workflow, isArchived: true } },
+		});
+		await waitAllPromises();
+
+		expect(queryByTestId('executions-self-healing-prompt')).not.toBeInTheDocument();
+		expect(getWorkflowStatusesMock).not.toHaveBeenCalled();
 	});
 
 	it('stays hidden after the user dismisses it', async () => {
@@ -158,5 +173,7 @@ describe('WorkflowExecutionsSelfHealingPrompt', () => {
 		unmount();
 		const again = await renderWithStatus();
 		expect(again.queryByTestId('executions-self-healing-prompt')).not.toBeInTheDocument();
+		// Only the first render requested the status.
+		expect(getWorkflowStatusesMock).toHaveBeenCalledTimes(1);
 	});
 });
