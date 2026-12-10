@@ -20,10 +20,8 @@ import { validateStepContext } from './validate-step-context';
  * Safe to repeat. A spawned step is unique per declaring step, round and
  * position, so a second run creates and announces nothing.
  *
- * The engine does not check the target node of an action. A spawned step whose
- * node is not in the graph stays `running` when the step worker claims it. The
- * running-step repair cannot resolve it yet, because it also needs the node in
- * the graph. CET-1299 adds the repair of such a step.
+ * An action whose target node is not in the graph makes the handler throw
+ * before it creates any step.
  */
 export class RoundRecordedHandler {
 	constructor(
@@ -90,7 +88,7 @@ export class RoundRecordedHandler {
 
 /**
  * The target node of an action. The round row is a write from outside the type
- * system, so its shape is checked here. Whether the graph has the node is not.
+ * system, so its shape is checked here.
  */
 function actionTarget(
 	execution: ExecutionRecord,
@@ -99,11 +97,16 @@ function actionTarget(
 	position: number,
 	action: JsonValue,
 ): string {
-	if (isRecord(action) && typeof action.nodeId === 'string' && action.nodeId !== '') {
-		return action.nodeId;
+	const labelNode = createNodeLabeler(execution.graph);
+	const declared = `step ${step.id} of node ${labelNode(step.nodeId)} declared action ${position} of round ${round}`;
+	if (!isRecord(action) || typeof action.nodeId !== 'string' || action.nodeId === '') {
+		throw new UnexpectedError(`${declared} without a target node`);
 	}
-	const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
-	throw new UnexpectedError(
-		`step ${step.id} of node ${nodeLabel} declared action ${position} of round ${round} without a target node`,
-	);
+	const { nodeId } = action;
+	if (!execution.graph.nodes.some((node) => node.id === nodeId)) {
+		throw new UnexpectedError(
+			`${declared} with target node ${labelNode(nodeId)}, which is not in the graph`,
+		);
+	}
+	return nodeId;
 }

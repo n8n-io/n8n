@@ -26,6 +26,7 @@ const graph: WorkflowGraph = {
 		{ id: 'trigger', name: 'T', type: 'trigger' },
 		{ id: 'agent', name: 'Agent', type: 'v1-node' },
 		{ id: 'tool', name: 'Tool', type: 'v1-node' },
+		{ id: 'search', name: 'Search', type: 'v1-node' },
 	],
 	edges: [{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 }],
 };
@@ -33,7 +34,7 @@ const graph: WorkflowGraph = {
 const round: RoundRecord = {
 	actions: [
 		{ nodeId: 'tool', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: null },
-		{ nodeId: 'elsewhere', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+		{ nodeId: 'search', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
 	],
 	payload: { messages: ['hi'] },
 };
@@ -160,13 +161,12 @@ describe('RoundRecordedHandler', () => {
 		await handler.handle(event);
 
 		expect(stepStore.loadRound).toHaveBeenCalledExactlyOnceWith('step-agent', 1);
-		// The engine does not check the target: `elsewhere` is not in the graph.
 		expect(stepStore.createSpawnedSteps).toHaveBeenCalledExactlyOnceWith({
 			executionId: 'exec-1',
 			declaringStepId: 'step-agent',
 			iteration: 3,
 			round: 1,
-			nodeIds: ['tool', 'elsewhere'],
+			nodeIds: ['tool', 'search'],
 		});
 		expect(stepQueue.publish.mock.calls).toEqual([
 			[{ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s0' }],
@@ -311,5 +311,25 @@ describe('RoundRecordedHandler', () => {
 		);
 
 		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
+	});
+
+	it('throws, creating nothing, when an action targets a node that is not in the graph', async () => {
+		const stepStore = makeStepStore(
+			{},
+			{
+				loadRound: vi.fn().mockResolvedValue({
+					...round,
+					actions: [round.actions[0], { nodeId: 'ghost', inputs: { kind: 'raw', value: [] } }],
+				}),
+			},
+		);
+		const { handler, stepQueue } = makeHandler(stepStore);
+
+		await expect(handler.handle(event)).rejects.toThrow(
+			'step step-agent of node "Agent" declared action 1 of round 1 with target node "ghost", which is not in the graph',
+		);
+
+		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
+		expect(stepQueue.publish).not.toHaveBeenCalled();
 	});
 });

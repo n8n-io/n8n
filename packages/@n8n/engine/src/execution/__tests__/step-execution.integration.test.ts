@@ -1336,7 +1336,15 @@ describe('step execution (integration)', () => {
 			workflowId: 'wf-2',
 			status: 'running',
 			mode: 'production',
-			graph: { ...graph, seeded: [] },
+			graph: {
+				...graph,
+				nodes: [
+					...graph.nodes,
+					{ id: 'tool-a', name: 'Tool A', type: 'v1-node' },
+					{ id: 'tool-b', name: 'Tool B', type: 'v1-node' },
+				],
+				seeded: [],
+			},
 			workflow: {},
 			triggerOutputs: null,
 			callerContext: { hostMode: 'trigger' },
