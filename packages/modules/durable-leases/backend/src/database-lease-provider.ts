@@ -226,7 +226,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			);
 			if (takenAt) await sync.syncAll();
 		} catch (error) {
-			if (takenAt) await this.returnFullSyncTurn(kind, takenAt);
+			if (takenAt) await this.clearLastFullSyncAtIfUnchanged(kind, takenAt);
 			if (this.stopped) return;
 			this.deps.logger.warn('Periodic lease sync failed', { kind, error });
 		} finally {
@@ -234,11 +234,11 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		}
 	}
 
-	private async returnFullSyncTurn(kind: string, takenAt: Date): Promise<void> {
+	private async clearLastFullSyncAtIfUnchanged(kind: string, takenAt: Date): Promise<void> {
 		try {
 			await this.deps.kinds.clearLastFullSyncAtIfUnchanged(kind, takenAt, {});
 		} catch (error) {
-			this.deps.logger.warn('Failed to hand back the full lease sync turn', { kind, error });
+			this.deps.logger.warn('Failed to clear the last full lease sync time', { kind, error });
 		}
 	}
 
