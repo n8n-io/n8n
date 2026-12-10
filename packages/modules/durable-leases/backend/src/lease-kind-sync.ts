@@ -8,11 +8,12 @@ import type {
 } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
 import type { LeaseSource, LeaseSpec } from '@n8n/leases';
+import { sleep } from '@n8n/utils/sleep';
 
 import { hashLeaseData } from './lease-data-hash';
 import type { SessionClock } from './lease-session-manager';
 import { LeaseSyncLock } from './lease-sync-lock';
-import { settled, sleepUnlessAborted, track } from './promises';
+import { settled, track } from './promises';
 
 const RETRY_MIN_DELAY_MS = 1000;
 
@@ -176,7 +177,7 @@ export class LeaseKindSync {
 	private async pauseBetweenRounds(): Promise<void> {
 		const ms =
 			FULL_SYNC_MIN_PAUSE_MS + Math.random() * (FULL_SYNC_MAX_PAUSE_MS - FULL_SYNC_MIN_PAUSE_MS);
-		await sleepUnlessAborted(ms, this.abort.signal);
+		await sleep(ms, this.abort.signal).catch(() => {});
 		this.assertNotStopped();
 	}
 
