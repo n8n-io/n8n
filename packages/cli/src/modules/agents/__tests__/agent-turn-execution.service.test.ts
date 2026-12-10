@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type {
 	AgentDbMessage,
 	Agent as RuntimeAgent,
@@ -40,6 +41,7 @@ it('ends a preview turn stopped during preparation without recording an error', 
 		mock<AgentToolApprovalService>(),
 		mock<AgentKnowledgeUsageTracker>(),
 		mock<AgentSandboxFilesService>(),
+		mock<EventService>(),
 	);
 	const controller = new AbortController();
 	const turn: AgentTurnRequest = {
@@ -112,6 +114,7 @@ describe('onBeforeFinalize', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			sandboxFiles,
+			mock<EventService>(),
 		);
 		const agentInstance = mock<RuntimeAgent>();
 		agentInstance.getWorkspace.mockReturnValue(options.workspace);
@@ -440,6 +443,7 @@ describe('onSideCallUsage', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		);
 		const emptyStream = () =>
 			new ReadableStream<StreamChunk>({
@@ -561,6 +565,7 @@ describe('admitted start turns', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		);
 		const agentInstance = mock<RuntimeAgent>();
 		agentInstance.stream.mockResolvedValue({
@@ -638,6 +643,7 @@ describe('host instructions at the completing boundary', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		);
 		let handler: ExecutionOptions['onInputBoundary'];
 		const agentInstance = mock<RuntimeAgent>();
@@ -783,6 +789,8 @@ describe('run identity', () => {
 	async function runTurn(
 		turn: { type: 'start' | 'resume'; options: Record<string, unknown> },
 		config: { agentAccount?: Principal; ctx?: OperationContext },
+		recordingExtra: Record<string, unknown> = {},
+		eventService = mock<EventService>(),
 	) {
 		const executions = mock<AgentExecutionService>();
 		executions.finalizeExecution.mockResolvedValue('exec-1');
@@ -796,11 +804,17 @@ describe('run identity', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			eventService,
 		);
 		const agentInstance = mock<RuntimeAgent>();
 		agentInstance.stream.mockResolvedValue({ stream: finishedStream(), runId: 'sdk-run' } as never);
 		agentInstance.resume.mockResolvedValue({ stream: finishedStream(), runId: 'run-1' } as never);
-		const recording = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+		const recording = {
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			...recordingExtra,
+		};
 		const request = {
 			...turn,
 			input: 'hello',
@@ -851,6 +865,64 @@ describe('run identity', () => {
 		expect(options.hostContext).toEqual({
 			security: { subject: agentAccount, authMethod: 'agent-run' },
 		});
+	});
+
+	it('audits the start of a published run as the agent account', async () => {
+		const eventService = mock<EventService>();
+
+		await runTurn(
+			{ type: 'start', options: {} },
+			{ agentAccount, ctx: { requester } },
+			{ source: 'slack' },
+			eventService,
+		);
+
+		expect(eventService.emit).toHaveBeenCalledTimes(1);
+		expect(eventService.emit).toHaveBeenCalledWith('agent-run-started', {
+			serviceAccountId: 'agent-account-1',
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			runId: 'sdk-run',
+			executionId: 'exec-1',
+			source: 'slack',
+			requesterId: 'user-1',
+		});
+	});
+
+	it('audits a task run with its task and no person who asked', async () => {
+		const eventService = mock<EventService>();
+
+		await runTurn(
+			{ type: 'start', options: {} },
+			{ agentAccount },
+			{ source: 'task', taskId: 'task-1' },
+			eventService,
+		);
+
+		const [, payload] = eventService.emit.mock.calls[0];
+		expect(payload).toMatchObject({ source: 'task', taskId: 'task-1' });
+		expect(payload).not.toHaveProperty('requesterId');
+	});
+
+	it('does not audit a resumed turn again', async () => {
+		const eventService = mock<EventService>();
+
+		await runTurn(
+			{ type: 'resume', options: { runId: 'run-1', toolCallId: 'call-1' } },
+			{ agentAccount },
+			{},
+			eventService,
+		);
+
+		expect(eventService.emit).not.toHaveBeenCalled();
+	});
+
+	it('does not audit a turn without an agent account', async () => {
+		const eventService = mock<EventService>();
+
+		await runTurn({ type: 'start', options: {} }, { ctx: { requester } }, {}, eventService);
+
+		expect(eventService.emit).not.toHaveBeenCalled();
 	});
 
 	it('leaves the ctx of a turn without an agent account unchanged', async () => {

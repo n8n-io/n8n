@@ -119,6 +119,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
+			'agent-run-started': (event) => this.agentRunStarted(event),
 			'workflow-activated': (event) => this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'workflow-deactivated-by-system': (event) => this.workflowDeactivatedBySystem(event),
@@ -388,6 +389,14 @@ export class LogStreamingEventRelay extends EventRelay {
 			payload: user
 				? { ...user, ...target, ...(loginId !== undefined && { loginId }) }
 				: { userId: null, source, ...target },
+		});
+	}
+
+	private agentRunStarted({ serviceAccountId, ...run }: RelayEventMap['agent-run-started']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.agent.run.started',
+			// The agent's account acts, so it is the user of the event.
+			payload: { userId: serviceAccountId, serviceAccountId, ...run },
 		});
 	}
 
