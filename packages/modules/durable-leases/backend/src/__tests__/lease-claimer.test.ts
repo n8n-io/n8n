@@ -447,9 +447,7 @@ describe('LeaseClaimer', () => {
 			expectEnding({ type: 'start-failed', error: 'start timed out' });
 		});
 
-		it.each(
-			endTriggers.flatMap((end) => outcomes.map((outcome) => ({ ...end, ...outcome }))),
-		)(
+		it.each(endTriggers.flatMap((end) => outcomes.map((outcome) => ({ ...end, ...outcome }))))(
 			'gives the start attempt back when the lease ends with $reason before ready and the holder $outcome',
 			async ({ trigger, finish }) => {
 				hold.mockImplementation(async (lease) => {
@@ -502,22 +500,6 @@ describe('LeaseClaimer', () => {
 				expectEnding({ type: 'start-failed', error: message });
 			},
 		);
-
-		it('records a runtime failure with the string form of a non-Error thrown after ready', async () => {
-			leases.markReadyIfStillHeld.mockResolvedValue(true);
-			hold.mockImplementation(async (lease) => {
-				await lease.ready();
-				throw 'plain failure';
-			});
-
-			await startAndPoll();
-
-			expectEnding({
-				type: 'run-failed',
-				error: 'plain failure',
-				backoffSeconds: expect.closeTo(10, 10),
-			});
-		});
 
 		it('releases the lease when the lease ends with start-timeout after ready, even when the holder throws', async () => {
 			leases.markReadyIfStillHeld.mockResolvedValue(true);

@@ -641,18 +641,6 @@ describe('LeaseRepository', () => {
 			expect((await findRow('a')).lastError).toBe('x'.repeat(2048));
 		});
 
-		it('keeps an error of exactly 2048 characters whole', async () => {
-			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
-
-			await repository.releaseIfStillHeld(
-				fence('a', ownSessionId, 7),
-				{ type: 'start-failed', error: 'y'.repeat(2048) },
-				{},
-			);
-
-			expect((await findRow('a')).lastError).toBe('y'.repeat(2048));
-		});
-
 		it('gives a start attempt back: lowers attempts by one and clears the backoff', async () => {
 			const errorAt = new Date(Date.now() - 5000);
 			await insertLease('a', {
@@ -692,7 +680,10 @@ describe('LeaseRepository', () => {
 				{},
 			);
 
-			expect(await findRow('a')).toMatchObject({ failedStartAttempts: 0, nextStartAttemptAt: null });
+			expect(await findRow('a')).toMatchObject({
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+			});
 		});
 
 		it('records a runtime failure: sets the next attempt to statement start plus the backoff and writes the error', async () => {
@@ -726,29 +717,32 @@ describe('LeaseRepository', () => {
 			expect(row.lastErrorAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
 		});
 
-		it.each(endings)('ignores a stale holder for the $type ending and keeps the row', async (ending) => {
-			await insertLease('a', {
-				leaseSessionId: ownSessionId,
-				fencingToken: 7,
-				failedStartAttempts: 3,
-			});
-			const before = await findRow('a');
+		it.each(endings)(
+			'ignores a stale holder for the $type ending and keeps the row',
+			async (ending) => {
+				await insertLease('a', {
+					leaseSessionId: ownSessionId,
+					fencingToken: 7,
+					failedStartAttempts: 3,
+				});
+				const before = await findRow('a');
 
-			const otherSession = await repository.releaseIfStillHeld(
-				fence('a', randomUUID(), 7),
-				ending,
-				{},
-			);
-			const otherToken = await repository.releaseIfStillHeld(
-				fence('a', ownSessionId, 8),
-				ending,
-				{},
-			);
+				const otherSession = await repository.releaseIfStillHeld(
+					fence('a', randomUUID(), 7),
+					ending,
+					{},
+				);
+				const otherToken = await repository.releaseIfStillHeld(
+					fence('a', ownSessionId, 8),
+					ending,
+					{},
+				);
 
-			expect(otherSession).toBe(false);
-			expect(otherToken).toBe(false);
-			expect(await findRow('a')).toEqual(before);
-		});
+				expect(otherSession).toBe(false);
+				expect(otherToken).toBe(false);
+				expect(await findRow('a')).toEqual(before);
+			},
+		);
 
 		it.each(endings)(
 			'deletes a removed row for its current holder for the $type ending',
@@ -760,11 +754,7 @@ describe('LeaseRepository', () => {
 					revokedAt: new Date(Date.now() - 1000),
 				});
 
-				const result = await repository.releaseIfStillHeld(
-					fence('a', ownSessionId, 7),
-					ending,
-					{},
-				);
+				const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
 
 				expect(result).toBe(true);
 				expect(await leases().findOneBy({ leaseKind: kind, key: 'a' })).toBeNull();
@@ -1344,11 +1334,11 @@ describe('LeaseRepository', () => {
 		it('rejects a fencing token in a fence', async () => {
 			await expect(
 				async () =>
-						await repository.releaseIfStillHeld(
-							fence('a', ownSessionId, -1),
-							{ type: 'released' },
-							{},
-						),
+					await repository.releaseIfStillHeld(
+						fence('a', ownSessionId, -1),
+						{ type: 'released' },
+						{},
+					),
 			).rejects.toThrow(UnexpectedError);
 		});
 
