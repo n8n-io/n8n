@@ -340,7 +340,7 @@ describe('PoliciesLandingView', () => {
 				params: { teamProjectId: 'with-2' },
 			});
 			expect(track).toHaveBeenCalledExactlyOnceWith(
-				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_POLICY,
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
 				{ project_id: 'with-2', source: 'card' },
 			);
 		});

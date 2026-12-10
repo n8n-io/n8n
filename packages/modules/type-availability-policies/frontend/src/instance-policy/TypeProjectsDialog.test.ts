@@ -338,7 +338,7 @@ describe('TypeProjectsDialog', () => {
 		await userEvent.click(await findByText('Marketing'));
 
 		expect(track).toHaveBeenCalledExactlyOnceWith(
-			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_POLICY,
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
 			{ project_id: 'marketing', source: 'type_projects' },
 		);
 	});

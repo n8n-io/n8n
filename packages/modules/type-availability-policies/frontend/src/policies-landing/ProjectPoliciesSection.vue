@@ -56,10 +56,13 @@ const withoutPolicy = computed(() => projects.filter((project) => !project.hasPo
 const canAdd = computed(() => withoutPolicy.value.length > 0);
 
 function openProjectPolicy(projectId: string) {
-	telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_POLICY, {
-		project_id: projectId,
-		source: 'card',
-	});
+	telemetry.track(
+		TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+		{
+			project_id: projectId,
+			source: 'card',
+		},
+	);
 	void router.push({ name: PROJECT_POLICY_VIEW, params: { teamProjectId: projectId } });
 }
 </script>

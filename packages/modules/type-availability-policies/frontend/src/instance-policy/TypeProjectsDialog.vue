@@ -98,10 +98,13 @@ function onOpenProject(projectId: string) {
 		(candidate) => candidate.projectId === projectId,
 	);
 	if (!project?.hasPolicy) return;
-	telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_POLICY, {
-		project_id: projectId,
-		source: 'type_projects',
-	});
+	telemetry.track(
+		TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+		{
+			project_id: projectId,
+			source: 'type_projects',
+		},
+	);
 }
 
 const collator = new Intl.Collator();

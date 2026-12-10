@@ -345,11 +345,11 @@ describe('ProjectPoliciesOverviewView', () => {
 		});
 		expect(track.mock.calls).toEqual([
 			[
-				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_POLICY,
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
 				{ project_id: 'finance', source: 'all_projects' },
 			],
 			[
-				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_POLICY,
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
 				{ project_id: 'marketing', source: 'all_projects' },
 			],
 		]);

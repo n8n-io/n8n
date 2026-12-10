@@ -80,10 +80,13 @@ function onEdit(project: ProjectPolicySummary | null) {
 	if (!project) {
 		void router.push({ name: INSTANCE_POLICY_VIEW });
 	} else if (project.hasPolicy) {
-		telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_POLICY, {
-			project_id: project.projectId,
-			source: 'all_projects',
-		});
+		telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+			{
+				project_id: project.projectId,
+				source: 'all_projects',
+			},
+		);
 		void router.push({ name: PROJECT_POLICY_VIEW, params: { teamProjectId: project.projectId } });
 	} else {
 		dialogProjectId.value = project.projectId;
