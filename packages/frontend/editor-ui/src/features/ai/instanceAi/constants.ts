@@ -50,6 +50,9 @@ export const INSTANCE_AI_PENDING_AGENT_METADATA_KEY = 'instanceAiPendingAgentTar
 /** Every agent the model has addressed in this conversation. Mirrors `REGISTRY_METADATA_KEY` in `agent-target-binding.ts` (backend-only). */
 export const INSTANCE_AI_AGENT_BUILDER_TARGETS_METADATA_KEY = 'instanceAiAgentBuilderTargets';
 export const NEW_CONVERSATION_TITLE = 'New conversation';
+/** Opening message of a hand-off that asks the Assistant to fix a failed execution. */
+export const EXECUTION_FAILED_HANDOFF_MESSAGE =
+	'The execution failed. Look into what went wrong and help me fix it.';
 export {
 	AI_GATEWAY_MANAGED_TAG,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,

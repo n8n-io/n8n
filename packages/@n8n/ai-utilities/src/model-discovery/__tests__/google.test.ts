@@ -114,6 +114,50 @@ describe('shouldIncludeGoogleModel', () => {
 			supportedGenerationMethods: null,
 			include: false,
 		},
+		{
+			label: 'veo without methods',
+			name: 'models/veo-3.0-generate-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'aqa without methods',
+			name: 'models/aqa',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'lyria without methods',
+			name: 'models/google/lyria-3-pro-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'live model without methods',
+			name: 'models/gemini-3.5-transcribe-live',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'live translate model without methods',
+			name: 'models/gemini-3.5-live-translate-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+		{
+			label: 'native audio model without methods',
+			name: 'models/gemini-2.5-flash-native-audio-preview',
+			supportedGenerationMethods: null,
+			include: false,
+		},
+
+		// Included: "live" only as part of a longer word
+		{
+			label: 'name with "live" inside a word',
+			name: 'models/gemini-deliverance-pro',
+			supportedGenerationMethods: null,
+			include: true,
+		},
 	];
 
 	const testCasesWithAction = testCases.map((tc) => ({

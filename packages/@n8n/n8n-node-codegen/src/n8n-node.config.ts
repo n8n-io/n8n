@@ -13,7 +13,7 @@ export const N8N_NODE_CONFIG: GenerateConfig = {
 		'../../nodes-base/nodes/N8n/v2/generated/properties.generated.ts',
 	),
 	spec: {
-		ignoredHeaderParameters: ['Idempotency-Key'],
+		headerParameters: { 'Idempotency-Key': 'idempotencyKey' },
 		cursorParameter: 'cursor',
 		offsetParameter: 'offset',
 		limitParameter: 'limit',
