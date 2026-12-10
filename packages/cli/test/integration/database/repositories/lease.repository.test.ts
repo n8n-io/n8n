@@ -702,6 +702,27 @@ describe('LeaseRepository', () => {
 		);
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'locks the row without a subtransaction',
+			async () => {
+				await heldRow();
+
+				const subtransactions = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					await expect(
+						repository.lockAndCheckStillHeld(fence('a', ownSessionId, 7), ctx),
+					).resolves.toBe(true);
+					const rows: Array<{ count: number }> = await entityManagerOf(ctx.trx!).query(
+						`SELECT s.subxact_count AS count
+						FROM pg_stat_get_backend_idset() AS b(id), pg_stat_get_backend_subxact(b.id) AS s
+						WHERE pg_stat_get_backend_pid(b.id) = pg_backend_pid()`,
+					);
+					return rows[0].count;
+				});
+
+				expect(subtransactions).toBe(0);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			'ends a fenced transaction that outlives its limit and frees the row',
 			async () => {
 				const holder = await insertSession();
