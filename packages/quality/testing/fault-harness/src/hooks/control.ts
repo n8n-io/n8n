@@ -60,6 +60,8 @@ async function removeInContainer(container: Container, file: string) {
  */
 export function hook(containers: Container[], point: string) {
 	const path = (kind: string) => `${HOOK_DIR}/${point}.${kind}`;
+	const releaseFile = () =>
+		`${path('release')}.${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 	return {
 		async arm(only?: Container[]) {
 			await Promise.all(
@@ -77,7 +79,7 @@ export function hook(containers: Container[], point: string) {
 					.map(async (c) => {
 						if (!(await removeInContainer(c, path('arm'))))
 							throw new Error(`hook ${point}: disarm failed in ${c.getName()}`);
-						if (release && !(await writeInContainer(c, path('release'), String(Date.now()))))
+						if (release && !(await writeInContainer(c, releaseFile(), String(Date.now()))))
 							throw new Error(`hook ${point}: release failed in ${c.getName()}`);
 					}),
 			);
@@ -95,7 +97,7 @@ export function hook(containers: Container[], point: string) {
 		async release(container: Container): Promise<number | undefined> {
 			const started = Date.now();
 			try {
-				const ok = await writeInContainer(container, path('release'), String(started));
+				const ok = await writeInContainer(container, releaseFile(), String(started));
 				return ok ? Date.now() - started : undefined;
 			} catch {
 				return undefined;
