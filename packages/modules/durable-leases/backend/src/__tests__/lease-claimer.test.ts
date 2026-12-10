@@ -949,10 +949,10 @@ describe('LeaseClaimer', () => {
 			expect(leaseOf('a').signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
 		});
 
-		const moveToSecondSession = async () => {
+		const moveToSecondSession = async (startMs = 1000) => {
 			claimer.onSessionLost('session-1');
 			session.currentSessionId = 'session-2';
-			nowMs = 1000;
+			nowMs = startMs;
 			claimer.onSessionStarted('session-2');
 			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('b')]);
@@ -988,6 +988,17 @@ describe('LeaseClaimer', () => {
 			await beat('session-2');
 
 			expect(leaseOf('b').signal.reason).toMatchObject({ name: 'LeaseEndedError', reason: 'lost' });
+		});
+
+		it('counts the fail-safe threshold of a new session from its start', async () => {
+			await claimHeld(['a']);
+			await moveToSecondSession(FAIL_SAFE_MS + 1000);
+			leases.fetchHeldKeysAndTokens.mockRejectedValue(new Error('database unavailable'));
+			nowMs = FAIL_SAFE_MS + 2000;
+
+			await beat('session-2');
+
+			expect(leaseOf('b').signal.aborted).toBe(false);
 		});
 
 		it('starts no read for a renewal after the claimer stopped', async () => {
