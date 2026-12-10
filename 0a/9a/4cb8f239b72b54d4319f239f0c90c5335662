@@ -1,0 +1,21 @@
+packages/modules/code-sandbox/backend/src/runtime-volume/__tests__/runtime-archive-url.test.ts
+  s_bcf45b62d1ad64::t_486dcf133f75e6 41-44,46
+packages/modules/code-sandbox/backend/src/runtime-volume/runtime-archive-url.ts
+  s_bcf45b62d1ad64::t_486dcf133f75e6 60,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0a9a4cb8f239b72b54d4319f239f0c90c5335662",
+  "prompts": {},
+  "sessions": {
+    "s_bcf45b62d1ad64": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "35191494-5e3e-4d9f-93b3-fd2dd6cc147d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
