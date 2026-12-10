@@ -1,0 +1,54 @@
+packages/cli/src/modules/dynamic-credentials.ee/services/dynamic-credential-cors.service.ts
+  s_700a419120e6cd::t_33d489fa808d75 53-58
+packages/cli/src/auth/__tests__/auth.service.test.ts
+  s_700a419120e6cd::t_2e3bb043952b86 1301-1342,1346-1383
+  s_700a419120e6cd::t_7223a5887c9cd5 1616-1627
+  s_700a419120e6cd::t_19d830a3fa148b 1343-1345
+packages/cli/test/integration/dynamic-credentials.ee/cross-origin-session.api.test.ts
+  s_700a419120e6cd::t_b87c2449cf7dc4 1-119,123-127,131-167
+  s_700a419120e6cd::t_19d830a3fa148b 120-122,128-130
+packages/core/src/execution-engine/execution-context.service.ts
+  s_700a419120e6cd::t_20e8e9ec938abe 75
+  s_700a419120e6cd::t_a952003453cea0 102
+  s_700a419120e6cd::t_fae828abe488a6 79-84,91
+packages/cli/src/auth/auth.service.ts
+  s_700a419120e6cd::t_bc36b415b5eb94 443,450
+  s_700a419120e6cd::t_6120b0eba14dc7 568
+  s_700a419120e6cd::t_858c5479f4c47c 331-335
+  s_700a419120e6cd::t_a1128abc70c70d 120-125
+  s_700a419120e6cd::t_bb07756772c1b2 497-507,513,517-518
+packages/cli/src/modules/dynamic-credentials.ee/dynamic-credentials.module.ts
+  s_700a419120e6cd::t_910dbc5eb44182 39-55
+packages/core/src/execution-engine/__tests__/execution-context.service.test.ts
+  s_700a419120e6cd::t_2beadfa4a76bae 373-387
+packages/cli/src/modules/dynamic-credentials.ee/services/__tests__/dynamic-credential-web.service.test.ts
+  s_700a419120e6cd::t_21d8112429d0f8 142-144,146-147,149-157
+  s_700a419120e6cd::t_14218840d51e19 145,148
+packages/cli/src/modules/dynamic-credentials.ee/services/dynamic-credential-web.service.ts
+  s_700a419120e6cd::t_22a62bbb7df80f 50
+packages/cli/src/modules/dynamic-credentials.ee/credential-resolvers/identifiers/n8n-identifier.ts
+  s_700a419120e6cd::t_e2ff573bbe9788 227
+  s_700a419120e6cd::t_7af04c80b22c07 182
+  s_700a419120e6cd::t_c57491192fd311 33
+packages/cli/src/modules/dynamic-credentials.ee/credential-resolvers/identifiers/__tests__/n8n-identifier.test.ts
+  s_700a419120e6cd::t_f6a3df05a8d505 265-290
+  s_700a419120e6cd::t_bf38f243d57cf6 82,108,133,232,261
+packages/cli/src/modules/dynamic-credentials.ee/services/__tests__/dynamic-credential-cors.service.test.ts
+  s_700a419120e6cd::t_02f6f33504bb69 45-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "483b94ee53ef8b5ed12a5f1d18f85c93a20cf575",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
