@@ -707,24 +707,72 @@ describe('LeaseRepository', () => {
 				const holder = await insertSession();
 				await heldRow({ leaseSessionId: holder });
 
-				await expect(
-					Container.get(TransactionRunner).run({}, async (ctx) => {
-						await repository.lockAndCheckStillHeld(fence('a', holder, 7), ctx);
-						const version = await repository.readPostgresServerVersion(ctx);
-						await repository.limitFencedTransaction(
-							version !== undefined && version >= 170000
-								? { transactionTimeoutMs: 300 }
-								: { statementTimeoutMs: 300, idleInTransactionTimeoutMs: 300 },
-							ctx,
-						);
-						await sleep(3000);
-					}),
-				).rejects.toThrow();
+				let limitSet!: () => void;
+				const limitHasBeenSet = new Promise<void>((resolve) => (limitSet = resolve));
 
+				const fenced = secondaryRunner.run({}, async (ctx) => {
+					await repository.lockAndCheckStillHeld(fence('a', holder, 7), ctx);
+					const version = await repository.readPostgresServerVersion(ctx);
+					await repository.limitFencedTransaction(
+						version !== undefined && version >= 170000
+							? { transactionTimeoutMs: 1000 }
+							: { statementTimeoutMs: 1000, idleInTransactionTimeoutMs: 1000 },
+						ctx,
+					);
+					limitSet();
+					await sleep(4000);
+				});
+				const outcome = fenced.then(
+					() => 'committed',
+					() => 'ended',
+				);
+				await limitHasBeenSet;
 				await expireSession(holder);
-				expect(await claimableKeys()).toEqual(['a']);
+
+				const takenBeforeLimit = await claimableKeys();
+				await sleep(2000);
+				const takenWhileHolderSleeps = await claimableKeys();
+
+				expect(takenBeforeLimit).toEqual([]);
+				expect(takenWhileHolderSleeps).toEqual(['a']);
+				expect(await outcome).toBe('ended');
 			},
 			10_000,
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'keeps a claim off the row when a revoke and a release commit during the fence',
+			async () => {
+				const holder = await insertSession();
+				await heldRow({ leaseSessionId: holder });
+				let finishFenced!: () => void;
+				const fencedMayFinish = new Promise<void>((resolve) => (finishFenced = resolve));
+				let fenceChecked!: (held: boolean) => void;
+				const fenceHasChecked = new Promise<boolean>((resolve) => (fenceChecked = resolve));
+
+				const fenced = secondaryRunner.run({}, async (ctx) => {
+					fenceChecked(await repository.lockAndCheckStillHeld(fence('a', holder, 7), ctx));
+					await fencedMayFinish;
+				});
+				const held = await fenceHasChecked;
+				await repository.replaceDataAndRevokeHeld(
+					kind,
+					[{ key: 'a', data: { name: 'changed-a' }, dataHash: 'changed-hash-a' }],
+					{},
+				);
+				const released = await repository.releaseIfStillHeld(fence('a', holder, 7), {});
+				await expireSession(holder);
+
+				const takenDuringFence = await claimableKeys();
+				finishFenced();
+				await fenced;
+				const takenAfterFence = await claimableKeys();
+
+				expect(held).toBe(true);
+				expect(released).toBe(true);
+				expect(takenDuringFence).toEqual([]);
+				expect(takenAfterFence).toEqual(['a']);
+			},
 		);
 	});
 
