@@ -156,30 +156,6 @@ export function canonicalizeManifest(manifest: PackageManifest): PackageManifest
 	return { ...manifest, ...lists };
 }
 
-function nestedTooDeeply(filePath: string, cause: RangeError): UserError {
-	return new UserError(`Package workflow file at ${filePath} is nested too deeply to read.`, {
-		cause,
-	});
-}
-
-/**
- * Runs an extractor on each workflow. Extractors walk node parameters recursively, so a very
- * deep workflow overflows the stack. Name the file instead of a bare `RangeError`.
- */
-function extractFromWorkflows<T>(
-	workflows: PackageDirectoryInventory['workflows'],
-	extract: (workflow: PackageDirectoryInventory['workflows'][number]) => T[],
-): T[] {
-	return workflows.flatMap((workflow) => {
-		try {
-			return extract(workflow);
-		} catch (cause) {
-			if (!(cause instanceof RangeError)) throw cause;
-			throw nestedTooDeeply(workflow.path, cause);
-		}
-	});
-}
-
 function deriveRequirements(
 	inventory: PackageDirectoryInventory,
 	extractors: RequirementExtractors,
@@ -193,7 +169,7 @@ function deriveRequirements(
 	const workflowsById = new Map(inventory.workflows.map((workflow) => [workflow.id, workflow]));
 	const tagsById = new Map(inventory.tags.map(({ tag }) => [tag.id, tag]));
 
-	const credentialExtracted = extractFromWorkflows(inventory.workflows, (workflow) =>
+	const credentialExtracted = inventory.workflows.flatMap((workflow) =>
 		extractors.credential.extractFromWorkflow({
 			id: workflow.id,
 			nodes: workflow.content.nodes,
@@ -216,7 +192,7 @@ function deriveRequirements(
 		};
 	});
 
-	const dataTableExtracted = extractFromWorkflows(inventory.workflows, (workflow) =>
+	const dataTableExtracted = inventory.workflows.flatMap((workflow) =>
 		extractors.dataTable.extract({ id: workflow.id, nodes: workflow.content.nodes }),
 	);
 	const dataTables: PackageDataTableRequirement[] = [
@@ -227,7 +203,7 @@ function deriveRequirements(
 		usedBy,
 	}));
 
-	const variableExtracted = extractFromWorkflows(inventory.workflows, (workflow) =>
+	const variableExtracted = inventory.workflows.flatMap((workflow) =>
 		extractors.variable.extract({
 			id: workflow.id,
 			nodes: workflow.content.nodes,
@@ -238,7 +214,7 @@ function deriveRequirements(
 		...groupRequirementUsage(variableExtracted, ({ variableName }) => variableName),
 	].map(([name, { usedBy }]) => ({ name, usedBy }));
 
-	const workflowExtracted = extractFromWorkflows(inventory.workflows, (workflow) =>
+	const workflowExtracted = inventory.workflows.flatMap((workflow) =>
 		extractWorkflowRequirements({
 			id: workflow.id,
 			nodes: workflow.content.nodes,

@@ -543,27 +543,4 @@ describe('DerivedPackageReader', () => {
 			{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
 		]);
 	});
-
-	it('throws a UserError that names the file for a workflow nested too deeply', async () => {
-		// JSON.stringify overflows at this depth too, so build the file text directly.
-		const depth = 20_000;
-		const parameters = `${'{"nested":'.repeat(depth)}"={{ $vars.deep }}"${'}'.repeat(depth)}`;
-		const node = `{"id":"deep","name":"Deep","type":"n8n-nodes-base.set","typeVersion":1,"position":[0,0],"parameters":${parameters}}`;
-		const workflow = `{"id":"w1","name":"Deep","nodes":[${node}],"connections":{},"parentFolderId":null,"isArchived":false}`;
-
-		const read = reader.read(
-			new GitCommitPackageReader(
-				filesOf({
-					'manifest.json': { packageFormatVersion: '1' },
-					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
-					'projects/alpha-p1/workflows/deep-w1/workflow.json': workflow,
-				}),
-			),
-		);
-
-		await expect(read).rejects.toThrow(UserError);
-		await expect(read).rejects.toThrow(
-			'projects/alpha-p1/workflows/deep-w1/workflow.json is nested too deeply',
-		);
-	});
 });
