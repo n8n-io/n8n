@@ -136,7 +136,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
-| [public.oauth_access_tokens](public.oauth_access_tokens.md) | 4 |  | BASE TABLE |
+| [public.oauth_access_tokens](public.oauth_access_tokens.md) | 5 |  | BASE TABLE |
 | [public.oauth_authorization_codes](public.oauth_authorization_codes.md) | 13 |  | BASE TABLE |
 | [public.oauth_client_credential](public.oauth_client_credential.md) | 12 |  | BASE TABLE |
 | [public.oauth_clients](public.oauth_clients.md) | 11 |  | BASE TABLE |
@@ -439,6 +439,7 @@ erDiagram
 "public.migration_workflow_owner" |o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.oauth_access_tokens" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.oauth_access_tokens" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
+"public.oauth_access_tokens" }o--o| "public.oauth_client_credential" : "FOREIGN KEY (#quot;credentialId#quot;) REFERENCES oauth_client_credential(id) ON DELETE CASCADE"
 "public.oauth_authorization_codes" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.oauth_authorization_codes" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_client_credential" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
@@ -1895,6 +1896,7 @@ erDiagram
 }
 "public.oauth_access_tokens" {
   varchar clientId FK
+  uuid credentialId FK
   varchar resource
   varchar token
   uuid userId FK

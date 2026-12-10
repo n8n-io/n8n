@@ -527,6 +527,7 @@ defineExpose({ onSetupTaskAction });
 						v-if="showCollectionsPanel"
 						:project-id="projectId"
 						:agent-id="agentId"
+						:agent-name="localConfig?.name"
 						:disabled="childrenDisabled"
 					/>
 					<AgentMemoryEntriesPanel

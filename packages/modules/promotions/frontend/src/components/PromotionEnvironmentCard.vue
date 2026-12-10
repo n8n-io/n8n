@@ -84,7 +84,7 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 </script>
 
 <template>
-	<div>
+	<div :class="$style.card">
 		<N8nSettingsRow :show-divider="false">
 			<template #info>
 				<div :style="{ display: 'flex', alignItems: 'center', gap: 'var(--spacing--2xs)' }">
@@ -170,7 +170,7 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 			</template>
 		</N8nSettingsRow>
 		<!-- No info here: the buttons get the whole row, and wrap when they do not fit. -->
-		<N8nSettingsRow :show-divider="false" action-max-width="100%">
+		<N8nSettingsRow :class="$style.actionsRow" :show-divider="false" action-max-width="100%">
 			<template #action>
 				<div :class="$style.actions">
 					<N8nButton
@@ -217,6 +217,11 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 </template>
 
 <style lang="scss" module>
+.card {
+	display: flex;
+	flex-direction: column;
+}
+
 .details {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
@@ -246,6 +251,11 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 
 .connectState {
 	margin-block-start: var(--spacing--3xs);
+}
+
+// Pin the action row to the bottom of the card so side-by-side cards stay aligned.
+.actionsRow {
+	margin-block-start: auto;
 }
 
 .actions {

@@ -14,9 +14,9 @@ import chunk from 'lodash/chunk';
 import { Lease, LeaseSession } from '../entities';
 import {
 	dbClockNowLiteral,
-	dbNowLiteral,
 	dbStatementStartLiteral,
 	dbStatementStartPlusMsLiteral,
+	dbTxNowLiteral,
 } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
@@ -372,7 +372,7 @@ export class LeaseRepository {
 						"lastError" = NULL,
 						"lastErrorAt" = NULL,
 						"removedAt" = NULL,
-						"updatedAt" = ${dbNowLiteral(true)},
+						"updatedAt" = ${dbTxNowLiteral(true)},
 						"revokedAt" = CASE WHEN l."leaseSessionId" IS NULL THEN NULL ELSE COALESCE(l."revokedAt", ${dbStatementStartLiteral(true)}) END
 					FROM (VALUES ${rows.join(', ')}) AS v(key, data, hash)
 					WHERE l."leaseKind" = $1 AND l."key" = v.key

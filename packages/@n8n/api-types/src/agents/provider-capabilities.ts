@@ -262,6 +262,37 @@ export function isAzureFoundryAnthropicModel(modelId: string): boolean {
 	return provider === 'azure-openai' && model.startsWith(AZURE_FOUNDRY_ANTHROPIC_PREFIX);
 }
 
+/** Claude 3.5 and earlier take no extended thinking, and Bedrock caches no prompt for most of them. */
+const LEGACY_CLAUDE_MODEL = /claude-(?:instant|v?2|3-(?:5-)?(?:haiku|sonnet|opus))(?=[-.:]|$)/;
+
+/**
+ * Claude 3.7 or later on Amazon Bedrock. The model can be a model ID, a
+ * cross-region inference profile such as `us.anthropic.claude-…`, or an ARN
+ * that contains one of these. An application inference profile ARN does not
+ * name its model, so it does not match.
+ */
+export function isAwsBedrockAnthropicModel(modelId: string): boolean {
+	const { provider, model } = splitModelId(modelId);
+	return (
+		provider === 'aws-bedrock' &&
+		/(?:^|[./])anthropic\.claude-/.test(model) &&
+		!LEGACY_CLAUDE_MODEL.test(model)
+	);
+}
+
+/**
+ * Claude on Bedrock's Converse API. PDFs stay off: Converse takes at most five
+ * documents of 4.5 MB each in one request, so a PDF in the history could make
+ * later turns fail.
+ */
+const AWS_BEDROCK_ANTHROPIC_CAPABILITIES: ProviderCapabilities = {
+	thinking: 'budgetTokens',
+	promptCaching: true,
+	webSearch: false,
+	providerTools: [],
+	attachments: { image: true, pdf: false, audio: false },
+};
+
 export function isRoutedAnthropicModel(modelId: string): boolean {
 	return (
 		isGoogleVertexAnthropicModel(modelId) ||
@@ -295,6 +326,13 @@ function lookupCapabilityProfile(
 		if (model.startsWith('codestral-')) return undefined;
 		const underlying = getGoogleVertexUnderlyingProvider(model);
 		return underlying !== 'google-vertex' ? getOwnProviderCapabilities(underlying) : undefined;
+	}
+
+	// Other Bedrock model families keep the conservative defaults.
+	if (provider === 'aws-bedrock') {
+		return isAwsBedrockAnthropicModel(providerOrModelId)
+			? AWS_BEDROCK_ANTHROPIC_CAPABILITIES
+			: undefined;
 	}
 
 	return getOwnProviderCapabilities(provider);

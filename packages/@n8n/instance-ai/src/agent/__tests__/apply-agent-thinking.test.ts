@@ -46,6 +46,32 @@ describe('applyAgentThinking', () => {
 		});
 	});
 
+	it.each([
+		{ configured: 'high', effort: 'high' },
+		{ configured: undefined, effort: 'medium' },
+	])(
+		'enables adaptive thinking with effort $effort for Claude on Bedrock',
+		({ configured, effort }) => {
+			vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', configured);
+			const agent = new Agent('test');
+			applyAgentThinking(agent, {
+				id: 'aws-bedrock/eu.anthropic.claude-sonnet-4-6',
+				region: 'eu-west-1',
+			});
+			expect(mockAgentInstances[0]?.thinking).toHaveBeenCalledWith('aws-bedrock', {
+				mode: 'adaptive',
+				effort,
+			});
+		},
+	);
+
+	it('skips thinking for a Bedrock model that is not Claude', () => {
+		const agent = new Agent('test');
+		applyAgentThinking(agent, 'aws-bedrock/amazon.nova-pro-v1:0');
+		expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+		expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+	});
+
 	it('enables adaptive thinking with medium effort for dotted Anthropic provider IDs', () => {
 		const agent = new Agent('test');
 		applyAgentThinking(agent, 'anthropic.messages/claude-opus-4-8');
