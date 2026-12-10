@@ -116,6 +116,26 @@ describe('SandboxSettingsService', () => {
 			await expect(service.isAgentSandboxConfigured()).resolves.toBe(expected);
 		});
 
+		it('registers its credential uses itself, so an assigned credential counts before any module registers them', async () => {
+			const registered = new Set<string>();
+			instanceCredentialBroker.registerUse.mockImplementation((use) => {
+				registered.add(use.id);
+			});
+			// The real broker throws for a use that nobody registered.
+			instanceCredentialBroker.resolveForUse.mockImplementation(async (use) => {
+				if (!registered.has(use.id)) throw new Error(`Unknown instance credential use: ${use.id}`);
+				return {
+					id: 'cred-1',
+					name: 'Daytona',
+					type: 'daytonaApi',
+					data: { apiUrl: 'https://app.daytona.io/api', apiKey: 'credential-key' },
+				};
+			});
+			Object.assign(globalConfig.instanceAi, { sandboxProvider: 'daytona', daytonaApiKey: '' });
+
+			await expect(service.isAgentSandboxConfigured()).resolves.toBe(true);
+		});
+
 		it('is true for Daytona through the AI Assistant proxy', async () => {
 			Object.assign(globalConfig.instanceAi, { sandboxProvider: 'daytona', daytonaApiKey: '' });
 			aiService.isProxyEnabled.mockReturnValue(true);

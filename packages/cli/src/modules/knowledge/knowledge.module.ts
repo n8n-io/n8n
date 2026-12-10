@@ -2,6 +2,7 @@ import type { FrontendModuleSettings } from '@n8n/api-types';
 import type { EntityClass, ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { InstanceSettings } from 'n8n-core';
 
 /**
  * Shared knowledge retrieval layer: uploaded files and their retrieval, and external
@@ -18,7 +19,6 @@ export class KnowledgeModule implements ModuleInterface {
 	 */
 	async settings() {
 		const { KnowledgeConfig } = await import('./knowledge.config.js');
-		const { SandboxSettingsService } = await import('@/services/sandbox-settings.service.js');
 		const config = Container.get(KnowledgeConfig);
 
 		return {
@@ -28,10 +28,20 @@ export class KnowledgeModule implements ModuleInterface {
 				maxTotalSizeBytes: config.maxTotalSizeBytes,
 			},
 			collectionsEnabled: config.collectionsEnabled,
-			// Not `KnowledgeAvailabilityService`: the registry calls this during init, before the
-			// module counts as active, so its module check would always answer false here.
-			sandboxConfigured: await Container.get(SandboxSettingsService).isAgentSandboxConfigured(),
+			sandboxConfigured: await this.isSandboxConfigured(),
 		} satisfies FrontendModuleSettings['knowledge'];
+	}
+
+	/**
+	 * Not `KnowledgeAvailabilityService`: the registry calls `settings()` during init, before
+	 * the module counts as active, so its module check would always answer false. Only the
+	 * editor reads the answer, so other instance types skip the credential read.
+	 */
+	private async isSandboxConfigured(): Promise<boolean> {
+		if (Container.get(InstanceSettings).instanceType !== 'main') return false;
+
+		const { SandboxSettingsService } = await import('@/services/sandbox-settings.service.js');
+		return await Container.get(SandboxSettingsService).isAgentSandboxConfigured();
 	}
 
 	async init() {

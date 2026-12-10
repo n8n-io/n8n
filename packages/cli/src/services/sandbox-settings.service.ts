@@ -119,6 +119,9 @@ export class SandboxSettingsService {
 	async isAgentSandboxConfigured(): Promise<boolean> {
 		if (!this.isAgentSandboxEnabled()) return false;
 
+		// The knowledge module asks during its init, before the modules that register the uses.
+		this.registerCredentialUses();
+
 		if (this.getProvider() === 'daytona') {
 			if (this.aiService.isProxyEnabled()) return true;
 			return Boolean((await this.resolveDaytonaConfig()).apiKey);
