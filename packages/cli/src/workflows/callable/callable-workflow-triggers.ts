@@ -30,6 +30,7 @@ import { z } from 'zod';
 import {
 	fieldTypeToZod,
 	inferInputSchema,
+	isPassthroughTrigger,
 	listWorkflowInputFields,
 	type WorkflowInputFieldDef,
 } from './callable-workflow-input';
@@ -431,7 +432,16 @@ export function toCallableTriggerInputJsonSchema(
 	trigger: DetectedCallableTrigger,
 ): CallableWorkflowInputSchema {
 	if (trigger.triggerType === 'scheduleTrigger') return EMPTY_INPUT_SCHEMA;
-	if (listCallableTriggerInputFields(trigger).length === 0) return OPEN_INPUT_SCHEMA;
+	// An empty declaration is open only for passthrough triggers and for webhook,
+	// form and chat triggers, which accept arbitrary data by nature. An empty
+	// non-passthrough Execute Workflow Trigger forwards nothing, so it is closed.
+	if (
+		trigger.triggerType === 'executeWorkflow'
+			? isPassthroughTrigger(trigger.node)
+			: listCallableTriggerInputFields(trigger).length === 0
+	) {
+		return OPEN_INPUT_SCHEMA;
+	}
 	const generated: unknown = zodSchemaToJsonSchema(inferCallableTriggerInputSchema(trigger));
 	if (!isRecord(generated) || !isRecord(generated.properties)) return OPEN_INPUT_SCHEMA;
 	const { properties, required, additionalProperties } = generated;

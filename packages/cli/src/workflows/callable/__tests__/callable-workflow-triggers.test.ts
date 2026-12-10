@@ -733,6 +733,37 @@ describe('callable-workflow-triggers', () => {
 			expect(inferCallableTriggerInputSchema(trigger).safeParse({}).success).toBe(true);
 			expect(inferCallableTriggerInputSchema(trigger).safeParse(['bad']).success).toBe(false);
 		});
+
+		it('advertises an empty non-passthrough Execute Workflow Trigger as closed', () => {
+			const trigger = {
+				node: makeNode(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, 'Subworkflow', {
+					typeVersion: 1.1,
+					parameters: { inputSource: 'workflowInputs', workflowInputs: { values: [] } },
+				}),
+				triggerType: 'executeWorkflow' as const,
+			};
+			expect(listCallableTriggerInputFields(trigger)).toEqual([]);
+			expect(toCallableTriggerInputJsonSchema(trigger)).toEqual({
+				type: 'object',
+				properties: {},
+				additionalProperties: false,
+			});
+		});
+
+		it('advertises an empty passthrough Execute Workflow Trigger as open', () => {
+			const trigger = {
+				node: makeNode(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, 'Subworkflow', {
+					typeVersion: 1.1,
+					parameters: { inputSource: 'passthrough', workflowInputs: { values: [] } },
+				}),
+				triggerType: 'executeWorkflow' as const,
+			};
+			expect(listCallableTriggerInputFields(trigger)).toEqual([]);
+			expect(toCallableTriggerInputJsonSchema(trigger)).toEqual({
+				type: 'object',
+				additionalProperties: true,
+			});
+		});
 	});
 
 	describe('buildCallableTriggerPinData', () => {

@@ -46,7 +46,7 @@ import { WorkflowRunner } from '@/workflow-runner';
 import {
 	detectTriggerNode,
 	inferInputSchema,
-	listWorkflowInputFields,
+	isPassthroughTrigger,
 	validateCompatibility,
 } from '@/workflows/callable/callable-workflow-input';
 import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
@@ -233,7 +233,9 @@ export class AppWorkflowAdapter extends AppWorkflowPort {
 		if (!loaded || getWorkflowToolIncompatibilityReason(loaded.workflow) !== null) return null;
 		const { workflow, published } = loaded;
 		const trigger = detectTriggerNode(workflow);
-		const passthrough = listWorkflowInputFields(trigger.node).length === 0;
+		// Only passthrough accepts arbitrary keys. A non-passthrough trigger with an
+		// empty declaration forwards nothing, so it must not be advertised as open.
+		const passthrough = isPassthroughTrigger(trigger.node);
 		return {
 			...binding,
 			name: workflow.name,
