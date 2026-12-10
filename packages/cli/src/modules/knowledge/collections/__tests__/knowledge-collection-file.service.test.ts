@@ -205,7 +205,14 @@ describe('KnowledgeCollectionFileService', () => {
 
 			const uploaded = await service.uploadFiles({ user, projectId, collectionId, files });
 
-			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenCalledWith(files[0]);
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				1,
+				files[0],
+			);
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				2,
+				files[1],
+			);
 			expect(uploaded.map(({ file, contentHash }) => [file.fileName, contentHash])).toEqual([
 				['a.txt', 'hash-1'],
 				['b.txt', undefined],
