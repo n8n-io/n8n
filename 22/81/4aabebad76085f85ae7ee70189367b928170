@@ -1,0 +1,33 @@
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_ec13910ebe4a55::t_b40d08d2641cb5 1,9,26,32,51-52,54,103-111,154-156,168-172,180-182,195-196,496-511,513-637
+  s_ec13910ebe4a55::t_ef811d7b22b7f6 495
+  s_ec13910ebe4a55::t_d261e4ffbf3c14 512
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_ec13910ebe4a55::t_bc9acfa2d71243 2-6,28,31,42-43,64-69,94-95,147-153,155-171,176-182,184-211,226-232,234-235,238,371,407-414
+  s_ec13910ebe4a55::t_eb4921cf3c114e 172-175
+  s_ec13910ebe4a55::t_e31a16db2b4f7d 183
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  s_ec13910ebe4a55::t_bb34f35249611d 15,146-156
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_ec13910ebe4a55::t_bc9acfa2d71243 136
+packages/modules/promotions/frontend/src/promotionsSettings.api.test.ts
+  s_ec13910ebe4a55::t_bb34f35249611d 8,91-100
+packages/frontend/@n8n/i18n/src/locales/en.json
+  ai_agent 5913,5935
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "22814aabebad76085f85ae7ee70189367b928170",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
