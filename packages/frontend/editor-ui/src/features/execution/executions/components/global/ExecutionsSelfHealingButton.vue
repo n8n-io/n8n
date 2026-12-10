@@ -68,7 +68,7 @@ async function onClick() {
 			data-attr="executions-enable-self-healing"
 			@click="onClick"
 		>
-			<N8nIcon icon="shield" />
+			<N8nIcon icon="shield-check" />
 			{{ i18n.baseText('executionsList.selfHealing.enable') }}
 		</N8nButton>
 	</N8nTooltip>
