@@ -11,6 +11,8 @@ export const USAGE = `Usage: TEST_IMAGE_N8N=n8nio/n8n:<tag> pnpm chaos [--seed N
 
 const KINDS: FaultKind[] = ['kill', 'stop', 'freeze', 'delay', 'cut', 'hook'];
 
+const RESTARTS: FaultKind[] = ['kill', 'stop'];
+
 const ENGINES: Record<string, EngineMode> = { 'in-process': 'in-process', remote: 'container' };
 
 export interface ChaosArgs extends ChaosOptions {
@@ -56,7 +58,7 @@ export function parseChaosArgs(argv: string[], random = Math.random): ChaosArgs 
 			rate: { type: 'string', default: '4' },
 			workers: { type: 'string' },
 			engine: { type: 'string' },
-			kinds: { type: 'string', default: KINDS.join(',') },
+			kinds: { type: 'string' },
 			settle: { type: 'string' },
 			shrink: { type: 'boolean', default: false },
 			repeats: { type: 'string', default: '3' },
@@ -66,10 +68,6 @@ export function parseChaosArgs(argv: string[], random = Math.random): ChaosArgs 
 			help: { type: 'boolean', default: false },
 		},
 	});
-	const kinds = values.kinds.split(',').filter(Boolean) as FaultKind[];
-	const unknown = kinds.filter((kind) => !KINDS.includes(kind));
-	if (unknown.length || kinds.length === 0)
-		throw new Error(`unknown fault kind ${unknown.join(', ')}\n${USAGE}`);
 	const repeats = count('repeats', values.repeats);
 	const minFailures = count('min-failures', values['min-failures']);
 	if (minFailures > repeats) throw new Error(`--min-failures cannot exceed --repeats\n${USAGE}`);
@@ -81,6 +79,13 @@ export function parseChaosArgs(argv: string[], random = Math.random): ChaosArgs 
 		throw new Error(`--engine must be in-process or remote\n${USAGE}`);
 	if (engine && values.workers !== undefined)
 		throw new Error(`--engine runs a single main with no workers\n${USAGE}`);
+	const defaultKinds = engine === 'in-process' ? KINDS.filter((k) => !RESTARTS.includes(k)) : KINDS;
+	const kinds = (values.kinds ?? defaultKinds.join(',')).split(',').filter(Boolean) as FaultKind[];
+	const unknown = kinds.filter((kind) => !KINDS.includes(kind));
+	if (unknown.length || kinds.length === 0)
+		throw new Error(`unknown fault kind ${unknown.join(', ')}\n${USAGE}`);
+	if (engine === 'in-process' && kinds.some((kind) => RESTARTS.includes(kind)))
+		throw new Error(`--engine in-process cannot kill or stop the main\n${USAGE}`);
 	const perSecond = positive('rate', values.rate);
 	timer('rate', 1000 / perSecond);
 	return {
