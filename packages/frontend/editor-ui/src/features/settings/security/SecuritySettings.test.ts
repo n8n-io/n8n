@@ -139,6 +139,22 @@ describe('SecuritySettings', () => {
 
 			expect(queryByTestId('security-execution-limits-section')).not.toBeInTheDocument();
 		});
+
+		it('renders the Limits section after the review sections', async () => {
+			executionLimitsAccess.canRead = true;
+			getSecuritySettings.mockResolvedValue({
+				...defaultSettings,
+				workflowReviews: { enabled: false },
+			});
+			const { findByTestId, getByTestId } = renderView();
+
+			const reviewsSection = await findByTestId('security-workflow-reviews-section');
+			const limitsSection = getByTestId('security-execution-limits-section');
+
+			expect(reviewsSection.compareDocumentPosition(limitsSection)).toBe(
+				Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+		});
 	});
 
 	describe('node and credential policies', () => {

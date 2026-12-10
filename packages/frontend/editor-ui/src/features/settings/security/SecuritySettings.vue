@@ -439,6 +439,18 @@ const sharingCountText = computed(() => {
 		</N8nSettingsSection>
 
 		<N8nSettingsSection
+			v-if="state?.workflowReviews"
+			:title="i18n.baseText('settings.security.workflowReviews.title')"
+			data-test-id="security-workflow-reviews-section"
+		>
+			<WorkflowReviewsSection
+				:initial-enabled="state.workflowReviews.enabled"
+				:initial-always-required="state.workflowReviews.alwaysRequired === true"
+				:managed-by-env="isManagedByEnv"
+			/>
+		</N8nSettingsSection>
+
+		<N8nSettingsSection
 			v-if="canReadExecutionLimits"
 			:title="i18n.baseText('settings.security.executionLimits.section')"
 			data-test-id="security-execution-limits-section"
@@ -468,18 +480,6 @@ const sharingCountText = computed(() => {
 					</template>
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
-		</N8nSettingsSection>
-
-		<N8nSettingsSection
-			v-if="state?.workflowReviews"
-			:title="i18n.baseText('settings.security.workflowReviews.title')"
-			data-test-id="security-workflow-reviews-section"
-		>
-			<WorkflowReviewsSection
-				:initial-enabled="state.workflowReviews.enabled"
-				:initial-always-required="state.workflowReviews.alwaysRequired === true"
-				:managed-by-env="isManagedByEnv"
-			/>
 		</N8nSettingsSection>
 
 		<ApiKeyRateLimitsSection v-if="isRateLimitSettingsEnabled" />
