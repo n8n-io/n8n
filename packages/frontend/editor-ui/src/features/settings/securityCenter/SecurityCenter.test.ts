@@ -116,15 +116,15 @@ describe('SecurityCenter', () => {
 		expect(screen.queryByTestId('security-center-rule-git-node')).not.toBeInTheDocument();
 	});
 
-	it('should show the state of an item that NODES_INCLUDE keeps, and not count it', async () => {
+	it('should show the state of an item that OVERRIDE_SOFT_EXCLUDE keeps, and not count it', async () => {
 		vi.mocked(securityCenterApi.getSecurityRules).mockResolvedValue(
-			overview({ rules: [{ ...gitRule, state: 'keptByNodesInclude' }] }),
+			overview({ rules: [{ ...gitRule, state: 'keptByOverride' }] }),
 		);
 		renderComponent();
 
 		const gitRow = await screen.findByTestId('security-center-rule-git-node');
 		expect(within(gitRow).getByTestId('security-center-rule-state')).toHaveTextContent(
-			'Allowed by NODES_INCLUDE',
+			'Allowed by OVERRIDE_SOFT_EXCLUDE',
 		);
 		expect(screen.getByRole('tab', { name: /Workflow issues/ })).not.toHaveTextContent(/\d/);
 	});
@@ -237,11 +237,31 @@ describe('SecurityCenter', () => {
 		);
 	});
 
-	it('should show an error when the rules do not load', async () => {
-		const error = new Error('Request failed');
-		vi.mocked(securityCenterApi.getSecurityRules).mockRejectedValue(error);
+	it('should show an error with a retry instead of the empty state when the rules do not load', async () => {
+		vi.mocked(securityCenterApi.getSecurityRules)
+			.mockRejectedValueOnce(new Error('Request failed'))
+			.mockResolvedValueOnce(overview());
 		renderComponent();
 
+		expect(await screen.findByTestId('security-center-load-failed')).toBeInTheDocument();
+		expect(screen.queryByTestId('security-center-empty-workflow')).not.toBeInTheDocument();
+		expect(showError).not.toHaveBeenCalled();
+
+		await userEvent.click(screen.getByTestId('security-center-retry'));
+
+		expect(await screen.findByTestId('security-center-rule-git-node')).toBeInTheDocument();
+	});
+
+	it('should keep the rules and show a toast when a refresh fails', async () => {
+		const error = new Error('Request failed');
+		vi.mocked(securityCenterApi.refreshSecurityRules).mockRejectedValue(error);
+		renderComponent();
+		await screen.findByTestId('security-center-rule-git-node');
+
+		await userEvent.click(screen.getByTestId('security-center-refresh'));
+
 		await vi.waitFor(() => expect(showError).toHaveBeenCalledWith(error, expect.any(String)));
+		expect(screen.getByTestId('security-center-rule-git-node')).toBeInTheDocument();
+		expect(screen.queryByTestId('security-center-load-failed')).not.toBeInTheDocument();
 	});
 });

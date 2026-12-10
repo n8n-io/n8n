@@ -36,8 +36,6 @@ breaking-changes/
       migration-finding-query.service.ts  # Shapes finding table reads into the report response types
    triage/
       migration-finding-triage.service.ts # Sets the status a user picks for a finding
-   group-nodes-by-type.ts                   # Nodes grouped by type, as workflow rules expect
-   summarize-execution-statistics.ts        # Run count and last run from statistics rows
    breaking-changes.service.ts              # Detection orchestration
    breaking-changes.rule-registry.service.ts # Rule management
    breaking-changes.controller.ts           # REST API

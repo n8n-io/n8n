@@ -1,7 +1,10 @@
 import { Logger } from '@n8n/backend-common';
 import { WorkflowHistoryRepository, WorkflowRepository, type WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import type { INode } from 'n8n-workflow';
+
+import { groupNodesByType } from '@/workflows/group-nodes-by-type';
 
 import {
 	isInstanceRule,
@@ -24,17 +27,13 @@ export interface SecurityScanOutput {
 	affectedWorkflows: Map<string, ScannedWorkflowInfo>;
 }
 
-function groupNodesByType(nodes: unknown): Map<string, INode[]> {
-	const grouped = new Map<string, INode[]>();
-	if (!Array.isArray(nodes)) return grouped;
+// Stored nodes can be malformed, so the scan skips an entry without a type.
+function hasNodeType(node: unknown): node is INode {
+	return isRecord(node) && typeof node.type === 'string';
+}
 
-	for (const node of nodes as INode[]) {
-		if (typeof node?.type !== 'string') continue;
-		const list = grouped.get(node.type);
-		if (list) list.push(node);
-		else grouped.set(node.type, [node]);
-	}
-	return grouped;
+function groupValidNodesByType(nodes: unknown): Map<string, INode[]> {
+	return groupNodesByType(Array.isArray(nodes) ? nodes.filter(hasNodeType) : []);
 }
 
 /**
@@ -147,7 +146,7 @@ export class SecurityRuleScanner {
 	}
 
 	private inspect(scans: Map<string, SecurityRuleScan>, workflowId: string, nodes: unknown) {
-		const grouped = groupNodesByType(nodes);
+		const grouped = groupValidNodesByType(nodes);
 		for (const [ruleId, scan] of scans) {
 			try {
 				scan.inspectWorkflow(workflowId, grouped);

@@ -6,7 +6,7 @@ export type SecurityRuleSeverity = (typeof SECURITY_RULE_SEVERITIES)[number];
  * - `resolvedAutomatically`: the startup run found nothing to fix. A node rule then disables its node.
  * - `actionRecommended`: the item needs a fix. For a node rule, workflows use the node, so n8n blocks changes to it.
  * - `resolvedByOwner`: an owner ran the fix.
- * - `keptByNodesInclude`: the admin lists the node of the rule in `NODES_INCLUDE`, so n8n keeps it
+ * - `keptByOverride`: the admin lists the node of the rule in `OVERRIDE_SOFT_EXCLUDE`, so n8n keeps it
  *   available and does not apply the rule.
  */
 export type SecurityRuleItemState =
@@ -14,7 +14,7 @@ export type SecurityRuleItemState =
 	| 'resolvedAutomatically'
 	| 'actionRecommended'
 	| 'resolvedByOwner'
-	| 'keptByNodesInclude';
+	| 'keptByOverride';
 
 /** `workflow`: the rule checks the workflows. `instance`: the rule checks the instance itself. */
 export type SecurityRuleScope = 'workflow' | 'instance';

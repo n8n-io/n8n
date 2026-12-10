@@ -866,10 +866,6 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	}
 
 	/**
-	 * One page of workflows for the migration report scan, keyset-paged like `getIdsAfter`.
-	 * It returns only the fields the scan rules and the report read.
-	 */
-	/**
 	 * One page of workflows for the Security Center scan, keyset-paged by id, archived ones
 	 * included. With `nodeTypes`, the page holds the workflows whose draft mentions one of them as
 	 * text, and the workflows whose published version differs from the draft. It is a text match,
@@ -917,6 +913,10 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return await qb.getMany();
 	}
 
+	/**
+	 * One page of workflows for the migration report scan, keyset-paged like `getIdsAfter`.
+	 * It returns only the fields the scan rules and the report read.
+	 */
 	async findMigrationScanPage(
 		afterId: string | undefined,
 		take: number,

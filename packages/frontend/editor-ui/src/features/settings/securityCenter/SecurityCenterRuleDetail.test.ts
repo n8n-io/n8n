@@ -14,6 +14,7 @@ import SecurityCenterRuleDetailView from './SecurityCenterRuleDetail.vue';
 vi.mock('@n8n/rest-api-client/api/security-center', () => ({
 	getSecurityRule: vi.fn(),
 	fixSecurityRule: vi.fn(),
+	refreshSecurityRules: vi.fn(),
 }));
 
 const { showError, showMessage } = vi.hoisted(() => ({
@@ -182,16 +183,18 @@ describe('SecurityCenterRuleDetail', () => {
 		expect(screen.getByTestId('security-rule-fix-button')).toBeInTheDocument();
 	});
 
-	it('should explain that NODES_INCLUDE keeps the node, with no Fix', async () => {
+	it('should explain that OVERRIDE_SOFT_EXCLUDE keeps the node, with no Fix', async () => {
 		vi.mocked(securityCenterApi.getSecurityRule).mockResolvedValue(
-			createDetail({ state: 'keptByNodesInclude', fix: undefined }),
+			createDetail({ state: 'keptByOverride', fix: undefined }),
 		);
 		renderComponent({ props: { ruleId: 'git-node' } });
 
 		expect(await screen.findByTestId('security-rule-kept-by-nodes-include')).toHaveTextContent(
-			'NODES_INCLUDE',
+			'OVERRIDE_SOFT_EXCLUDE',
 		);
-		expect(screen.getByTestId('security-rule-state')).toHaveTextContent('Allowed by NODES_INCLUDE');
+		expect(screen.getByTestId('security-rule-state')).toHaveTextContent(
+			'Allowed by OVERRIDE_SOFT_EXCLUDE',
+		);
 		expect(screen.queryByTestId('security-rule-fix-button')).not.toBeInTheDocument();
 	});
 
@@ -208,7 +211,7 @@ describe('SecurityCenterRuleDetail', () => {
 		expect(screen.getByTestId('security-rule-fix-button')).toBeInTheDocument();
 	});
 
-	it('should show the rule texts and a retry when the scan fails', async () => {
+	it('should show the rule texts and a retry that scans again when the rule has no result', async () => {
 		vi.mocked(securityCenterApi.getSecurityRule)
 			.mockResolvedValueOnce(
 				createDetail({
@@ -231,6 +234,7 @@ describe('SecurityCenterRuleDetail', () => {
 		await userEvent.click(screen.getByTestId('security-rule-retry'));
 
 		expect(await screen.findByText('Deploy script')).toBeInTheDocument();
+		expect(securityCenterApi.refreshSecurityRules).toHaveBeenCalledTimes(1);
 		expect(securityCenterApi.getSecurityRule).toHaveBeenCalledTimes(2);
 	});
 

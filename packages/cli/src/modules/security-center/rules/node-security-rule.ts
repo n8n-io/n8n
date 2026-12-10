@@ -22,6 +22,15 @@ export abstract class NodeSecurityRule implements ISecurityStartupRule {
 
 	abstract getMetadata(): SecurityRuleInfo;
 
+	/**
+	 * The node and its generated tool variants. Soft exclude applies to the variants too, so the
+	 * rule counts the workflows that use the node only as an AI tool.
+	 */
+	get nodeTypes(): string[] {
+		return [this.nodeType, `${this.nodeType}Tool`, `${this.nodeType}HitlTool`];
+	}
+
+	// A text match: the node type also matches its tool variants.
 	get prefilterNodeTypes() {
 		return [this.nodeType];
 	}
@@ -34,12 +43,12 @@ export abstract class NodeSecurityRule implements ISecurityStartupRule {
 	/** Whether a node in a workflow is the node that this rule is about. */
 	matches(node: Pick<INode, 'type' | 'typeVersion'>): boolean {
 		return (
-			node.type === this.nodeType &&
+			this.nodeTypes.includes(node.type) &&
 			(this.version === undefined || node.typeVersion === this.version)
 		);
 	}
 
 	startScan(): SecurityRuleScan {
-		return scanForNodeType(this.nodeType, (node) => this.matches(node));
+		return scanForNodeType(this.nodeTypes, (node) => this.matches(node));
 	}
 }

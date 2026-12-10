@@ -22,5 +22,5 @@ export const STATE_LABEL_KEYS: Record<SecurityRuleItemState, BaseTextKey> = {
 	resolvedAutomatically: 'settings.securityCenter.state.resolvedAutomatically',
 	actionRecommended: 'settings.securityCenter.state.actionRecommended',
 	resolvedByOwner: 'settings.securityCenter.state.resolvedByOwner',
-	keptByNodesInclude: 'settings.securityCenter.state.keptByNodesInclude',
+	keptByOverride: 'settings.securityCenter.state.keptByOverride',
 };

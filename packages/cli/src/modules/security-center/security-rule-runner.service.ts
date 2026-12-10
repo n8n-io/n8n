@@ -1,6 +1,8 @@
 import { LockNamespace, LockService, Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+
 import { SecurityRuleStateRepository } from './database/repositories/security-rule-state.repository';
 import { SecurityRuleRegistry } from './security-rule-registry.service';
 import { SecurityRuleScanner } from './security-rule-scanner';
@@ -16,7 +18,22 @@ export class SecurityRuleRunner {
 		private readonly scanner: SecurityRuleScanner,
 		private readonly repository: SecurityRuleStateRepository,
 		private readonly lockService: LockService,
+		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
+
+	/**
+	 * Runs the startup rules for the module's init. A failure must not stop the startup: the rules
+	 * without a decision stay pending, run again on the next startup, and their nodes stay
+	 * available until then.
+	 */
+	async runAtStartup(): Promise<void> {
+		try {
+			// This instance loads the decisions later in its startup. The running instances must reload.
+			if (await this.runStartupRules()) await this.nodeSoftExclude.publishReload();
+		} catch (error) {
+			this.logger.error('Security rules failed to run at startup', { error });
+		}
+	}
 
 	/** Main instances only. Returns whether a rule wrote a row. */
 	async runStartupRules(): Promise<boolean> {

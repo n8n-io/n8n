@@ -92,18 +92,21 @@ export class NodeSoftExcludeService {
 			}
 		}
 
-		// An admin who lists a node in `NODES_INCLUDE` wants it, so no source can exclude or block it.
+		// An admin who lists a node in `OVERRIDE_SOFT_EXCLUDE` wants it, so no source can exclude it.
 		const allEntries = [...this.entriesBySource.values()].flat();
-		const entries = allEntries.filter(({ nodeType }) => !this.isKeptByNodesInclude(nodeType));
+		const entries = allEntries.filter(({ nodeType }) => !this.isSoftExcludeOverridden(nodeType));
 		this.state = mergeSoftExcludeEntries(entries);
 
 		const overridden = [...new Set(allEntries.map(({ nodeType }) => nodeType))].filter((type) =>
-			this.isKeptByNodesInclude(type),
+			this.isSoftExcludeOverridden(type),
 		);
 		if (overridden.length > 0) {
-			this.logger.info('NODES_INCLUDE keeps these nodes available, so they are not soft-excluded', {
-				nodeTypes: overridden,
-			});
+			this.logger.info(
+				'OVERRIDE_SOFT_EXCLUDE keeps these nodes available, so they are not soft-excluded',
+				{
+					nodeTypes: overridden,
+				},
+			);
 		}
 
 		if (entries.length > 0) {
@@ -124,7 +127,11 @@ export class NodeSoftExcludeService {
 	/** Call after a source changed its data. Reloads here and tells the other instances. */
 	async refresh() {
 		await this.reload();
+		await this.publishReload();
+	}
 
+	/** Tells the other instances to reload. For a change before this instance loads its nodes. */
+	async publishReload() {
 		const { Publisher } = await import('@n8n/backend-services');
 		// Not awaited: a disconnected Redis queues the publish, and this instance already reloaded.
 		void Container.get(Publisher)
@@ -146,9 +153,9 @@ export class NodeSoftExcludeService {
 		}
 	}
 
-	/** Whether the admin lists the node in `NODES_INCLUDE`. Soft exclude never applies to it. */
-	isKeptByNodesInclude(nodeType: string): boolean {
-		return this.nodesConfig.include.includes(nodeType);
+	/** Whether the admin lists the node in `OVERRIDE_SOFT_EXCLUDE`. Soft exclude never applies to it. */
+	isSoftExcludeOverridden(nodeType: string): boolean {
+		return this.nodesConfig.overrideSoftExclude.includes(nodeType);
 	}
 
 	isNodeExcluded(nodeType: string): boolean {

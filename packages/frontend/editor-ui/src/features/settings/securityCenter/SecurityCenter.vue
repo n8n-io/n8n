@@ -31,6 +31,7 @@ import { computed, ref } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 import TimeAgo from '@/app/components/TimeAgo.vue';
+import EmptyTab from '@/features/shared/reports/components/EmptyTab.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import SeverityTag from '@/features/settings/securityCenter/components/SeverityTag.vue';
 import { SECURITY_DOCUMENTATION_URL } from '@/features/settings/securityCenter/constants';
@@ -54,6 +55,7 @@ const canRefresh = computed(() => rbacStore.hasScope('securityCenter:manage'));
 const {
 	state: overview,
 	isLoading,
+	error: loadError,
 	execute,
 } = useAsyncState<SecurityCenterOverview | undefined, [boolean?]>(
 	async (refresh = false) => {
@@ -67,12 +69,19 @@ const {
 	},
 	undefined,
 	{
+		// Keep the rules on screen while a refresh runs, and after a failed refresh.
+		resetOnExecute: false,
 		onSuccess: (result) => {
 			// Open the tab that has items when the other one has none, as in the migration report.
 			if (result && rulesOf(result, 'workflow').length === 0 && rulesOf(result, 'instance').length)
 				currentTab.value = 'instance';
 		},
-		onError: (error) => toast.showError(error, i18n.baseText('settings.securityCenter.loadError')),
+		// Without rules on screen, the page shows the error with a retry instead.
+		onError: (error) => {
+			if (overview.value) {
+				toast.showError(error, i18n.baseText('settings.securityCenter.loadError'));
+			}
+		},
 	},
 );
 
@@ -120,6 +129,10 @@ const tabs = computed(() => [
 
 async function refresh() {
 	await execute(0, true);
+}
+
+async function retry() {
+	await execute(0, false);
 }
 
 const isExporting = ref(false);
@@ -206,7 +219,25 @@ function affectedCountLabel(rule: SecurityCenterRuleSummary) {
 			</div>
 		</div>
 
-		<N8nSettingsRowGroup v-if="isLoading">
+		<EmptyTab
+			v-if="!overview && loadError && !isLoading"
+			data-test-id="security-center-load-failed"
+		>
+			<template #title>
+				{{ i18n.baseText('settings.securityCenter.loadFailed.title') }}
+			</template>
+			<template #description>
+				{{ i18n.baseText('settings.securityCenter.loadFailed.description') }}
+			</template>
+			<N8nButton
+				variant="outline"
+				:label="i18n.baseText('settings.securityCenter.detail.retry')"
+				data-test-id="security-center-retry"
+				@click="retry"
+			/>
+		</EmptyTab>
+
+		<N8nSettingsRowGroup v-else-if="!overview">
 			<N8nSettingsRow v-for="i in 3" :key="i">
 				<template #info>
 					<N8nLoading2 variant="p" :rows="3" />

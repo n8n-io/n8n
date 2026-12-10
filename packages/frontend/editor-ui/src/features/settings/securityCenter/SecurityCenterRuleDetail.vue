@@ -22,6 +22,7 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import * as securityCenterApi from '@n8n/rest-api-client/api/security-center';
 import { useRBACStore } from '@n8n/stores/rbac.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { useAsyncState, useDebounceFn } from '@vueuse/core';
@@ -29,17 +30,19 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import EmptyTab from '@/features/settings/migrationReport/components/EmptyTab.vue';
-import HowToFixPanel from '@/features/settings/migrationReport/components/HowToFixPanel.vue';
+import EmptyTab from '@/features/shared/reports/components/EmptyTab.vue';
+import HowToFixPanel from '@/features/shared/reports/components/HowToFixPanel.vue';
 import {
 	SORT_OPTIONS,
 	sortOptionFor,
 	sortWorkflows,
 } from '@/features/settings/migrationReport/workflowSort';
 import SeverityTag from '@/features/settings/securityCenter/components/SeverityTag.vue';
+import { SECURITY_DOCUMENTATION_URL } from '@/features/settings/securityCenter/constants';
 import FixSecurityRuleModal from '@/features/settings/securityCenter/FixSecurityRuleModal.vue';
 import { useSecurityRuleFix } from '@/features/settings/securityCenter/composables/useSecurityRuleFix';
 import { STATE_LABEL_KEYS } from '@/features/settings/securityCenter/securityCenterLabels';
+import { useBannersStore } from '@/features/shared/banners/banners.store';
 
 const props = defineProps<{ ruleId: string }>();
 
@@ -47,6 +50,8 @@ const i18n = useI18n();
 const router = useRouter();
 const rootStore = useRootStore();
 const rbacStore = useRBACStore();
+const settingsStore = useSettingsStore();
+const bannersStore = useBannersStore();
 const toast = useToast();
 
 useDocumentTitle().set(i18n.baseText('settings.securityCenter'));
@@ -175,8 +180,27 @@ const showTable = computed(() =>
 	detail.value ? filteredWorkflows.value.length > 0 : isLoading.value && !loadError.value,
 );
 
+const canRescan = computed(() => rbacStore.hasScope('securityCenter:manage'));
+const isRescanning = ref(false);
+
 async function retry() {
 	await reload();
+}
+
+// The page shows the stored result. Only a rescan gives a rule without one a new chance.
+async function rescan() {
+	isRescanning.value = true;
+	try {
+		await securityCenterApi.refreshSecurityRules(rootStore.restApiContext);
+		// A rule can get a decision in the rescan, which can show or hide a banner.
+		await settingsStore.getModuleSettings();
+		bannersStore.loadSecurityRuleBanners();
+		await reload();
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.securityCenter.loadError'));
+	} finally {
+		isRescanning.value = false;
+	}
 }
 
 const pagedWorkflows = computed(() =>
@@ -233,18 +257,19 @@ function workflowUrl(workflow: AffectedWorkflow): string {
 			</N8nSettingsPageHeader>
 
 			<N8nCallout
-				v-if="detail.state === 'keptByNodesInclude'"
+				v-if="detail.state === 'keptByOverride'"
 				theme="info"
 				:class="$style.howToFix"
 				data-test-id="security-rule-kept-by-nodes-include"
 			>
-				{{ i18n.baseText('settings.securityCenter.detail.keptByNodesInclude') }}
+				{{ i18n.baseText('settings.securityCenter.detail.keptByOverride') }}
 			</N8nCallout>
 
 			<HowToFixPanel
 				v-if="detail.fix"
 				:class="$style.howToFix"
 				:recommendations="fixRecommendations"
+				:documentation-url="detail.documentationUrl ?? SECURITY_DOCUMENTATION_URL"
 				:migratable="false"
 			/>
 
@@ -310,11 +335,12 @@ function workflowUrl(workflow: AffectedWorkflow): string {
 				{{ i18n.baseText('settings.securityCenter.detail.scanFailed.description') }}
 			</template>
 			<N8nButton
+				v-if="canRescan"
 				variant="outline"
 				:label="i18n.baseText('settings.securityCenter.detail.retry')"
-				:loading="isLoading"
+				:loading="isRescanning || isLoading"
 				data-test-id="security-rule-retry"
-				@click="retry"
+				@click="rescan"
 			/>
 		</EmptyTab>
 		<EmptyTab
