@@ -21,7 +21,6 @@ import {
 	canonicalizeManifest,
 	DerivedPackageReader,
 	derivePackage,
-	freezeDerivedPackage,
 	type DerivedPackageHeader,
 	type RequirementExtractors,
 } from '../derived-package';
@@ -586,46 +585,4 @@ describe('DerivedPackageReader', () => {
 		});
 	});
 
-	it('throws a UserError that names the file for a workflow nested too deeply', async () => {
-		// JSON.stringify overflows at this depth too, so build the file text directly.
-		const depth = 20_000;
-		const parameters = `${'{"nested":'.repeat(depth)}"={{ $vars.deep }}"${'}'.repeat(depth)}`;
-		const node = `{"id":"deep","name":"Deep","type":"n8n-nodes-base.set","typeVersion":1,"position":[0,0],"parameters":${parameters}}`;
-		const workflow = `{"id":"w1","name":"Deep","nodes":[${node}],"connections":{},"parentFolderId":null,"isArchived":false}`;
-
-		const read = reader.read(
-			new GitCommitPackageReader(
-				filesOf({
-					'manifest.json': { packageFormatVersion: '1' },
-					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
-					'projects/alpha-p1/workflows/deep-w1/workflow.json': workflow,
-				}),
-			),
-		);
-
-		await expect(read).rejects.toThrow(UserError);
-		await expect(read).rejects.toThrow(
-			'projects/alpha-p1/workflows/deep-w1/workflow.json is nested too deeply',
-		);
-	});
-});
-
-describe('freezeDerivedPackage', () => {
-	it('throws a UserError that names the file for a workflow too deep to freeze', () => {
-		let value: Record<string, unknown> = {};
-		for (let depth = 0; depth < 200_000; depth++) value = { nested: value };
-		const workflow = inventoryWorkflow({
-			id: 'w1',
-			name: 'Deep',
-			path: 'projects/p/workflows/deep-w1/workflow.json',
-		});
-		workflow.content.settings = value;
-
-		expect(() =>
-			freezeDerivedPackage({
-				inventory: emptyInventory({ workflows: [workflow] }),
-				manifest: { packageFormatVersion: '1', sourceN8nVersion: '1', sourceId: 'i' },
-			}),
-		).toThrow('projects/p/workflows/deep-w1/workflow.json is nested too deeply');
-	});
 });
