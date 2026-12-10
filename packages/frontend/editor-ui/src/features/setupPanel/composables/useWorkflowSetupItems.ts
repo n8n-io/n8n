@@ -19,6 +19,7 @@ import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import {
 	listenForCredentialChanges,
 	useCredentialsStore,
+	type CredentialFetchScope,
 } from '@/features/credentials/credentials.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import { hasOAuthTokenData } from '@/features/credentials/composables/oauthCallback';
@@ -33,6 +34,13 @@ import {
 } from '@/features/setupPanel/setupPanel.utils';
 
 type OAuthConnectionStatus = 'loading' | 'connected' | 'disconnected' | 'unknown' | 'error';
+
+// The store holds one usable-credentials scope. The Assistant's credential pickers
+// fetch this scope, so a different one here would mark the rows as not loaded.
+const usableCredentialsScope = (workflowId: string): CredentialFetchScope => ({
+	workflowId,
+	forAssistant: true,
+});
 
 /**
  * A legacy credential name must be replaced with a stored credential reference.
@@ -79,7 +87,7 @@ export function useWorkflowSetupItems(
 		return (
 			id !== undefined &&
 			credentialsLoadedForWorkflow.value === id &&
-			credentialsStore.hasUsableCredentialsForScope({ workflowId: id })
+			credentialsStore.hasUsableCredentialsForScope(usableCredentialsScope(id))
 		);
 	});
 
@@ -169,7 +177,7 @@ export function useWorkflowSetupItems(
 		const id = toValue(workflowId);
 		if (id)
 			void credentialsStore
-				.fetchUsableCredentials({ workflowId: id })
+				.fetchUsableCredentials(usableCredentialsScope(id))
 				.then(() => {
 					if (toValue(workflowId) === id) credentialsLoadedForWorkflow.value = id;
 				})
@@ -420,7 +428,7 @@ export function useWorkflowSetupItems(
 	function getBoundCredential(credentialId: string | null | undefined) {
 		const id = toValue(workflowId);
 		return credentialId
-			? ((id && credentialsStore.hasUsableCredentialsForScope({ workflowId: id })
+			? ((id && credentialsStore.hasUsableCredentialsForScope(usableCredentialsScope(id))
 					? credentialsStore.getUsableCredentialById(credentialId)
 					: undefined) ?? credentialsStore.getCredentialById(credentialId))
 			: undefined;

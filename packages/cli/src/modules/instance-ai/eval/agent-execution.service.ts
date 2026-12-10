@@ -3,16 +3,23 @@ import {
 	raceWithAbort,
 	throwIfAborted,
 	type Agent as RuntimeAgent,
+	type AgentMessage,
 	type GenerateResult,
+	type MemoryTaskEvent,
+	type SideCallUsageReport,
 } from '@n8n/agents';
 import type {
 	AgentJsonConfig,
 	InstanceAiEvalAgentExecutionRequest,
 	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalAgentThreadTurn,
 	InstanceAiEvalAgentScenarioSeed,
 	InstanceAiEvalAgentSkippedFeature,
 	InstanceAiEvalAgentToolCallRecord,
 	InstanceAiEvalInterceptedRequest,
+	InstanceAiEvalAgentMemoryTask,
+	InstanceAiEvalAgentRunOptions,
+	InstanceAiEvalAgentSideCallUsage,
 } from '@n8n/api-types';
 import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -27,6 +34,7 @@ import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evalua
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
+import { EvalAgentThreadStore, planThreadTurn, type EvalAgentThread } from './agent-eval-threads';
 import { createAgentModelTurnRecorder } from './agent-model-turn-recorder';
 import { generateAgentScenarioSeed } from './agent-scenario-seed';
 import { EvalMockedCredentialsHelper } from './eval-mocked-credentials-helper';
@@ -57,8 +65,10 @@ function effectiveToolName(toolName: string, input: unknown): string {
 //   - MCP servers, the fallback web_search tool, and configured sub-agents
 //     are served by dedicated mocks/seams (see mcp-mock-fetch, web-search-mock
 //     and AgentRuntimeInstrumentation); features the mock layer can't serve
-//     yet (memory, vector stores, SSE-transport MCP, chat integrations) are
-//     pruned from a config copy and reported as `skippedFeatures`.
+//     yet (vector stores, SSE-transport MCP, chat integrations; memory unless
+//     the request keeps it) are pruned from a config copy and reported as
+//     `skippedFeatures`. Kept memory runs for real: worker models, embeddings,
+//     and the runtime's own thread history.
 // The runtime is built UNCACHED (never through AgentRuntimeCacheService) so an
 // instrumented runtime can never leak into a normal chat run.
 // ---------------------------------------------------------------------------
@@ -89,6 +99,92 @@ interface AgentRunOutput {
 	result: GenerateResult;
 	segmentToolCalls: NonNullable<GenerateResult['toolCalls']>;
 	autoApprovedToolNames: Set<string>;
+	/** A tool call suspended and was approved, so the turn ran in segments. */
+	resumed: boolean;
+}
+
+type RuntimeInstrumentation = Parameters<AgentEvaluationPreparation['buildRuntime']>[0];
+
+/**
+ * What one simulated user shares across its turns and threads: the prepared
+ * Agent, the generated seed, and the tool mocks that seed steers. The mocks
+ * record into `evidence.current`, which each turn replaces, so a turn reports
+ * only its own tool calls.
+ */
+interface EvalAgentWorld {
+	agentId: string;
+	userId: string;
+	preparation: AgentEvaluationPreparation;
+	seed: InstanceAiEvalAgentScenarioSeed;
+	instrumentation: RuntimeInstrumentation;
+	evidence: { current: AgentRunEvidence };
+	/** The prepared config keeps memory: the runtime keeps the threads. */
+	memoryOn: boolean;
+	/** Every thread of this resource so far, for the memory snapshot. */
+	threadIds: Set<string>;
+	/** The agentRun the world was prepared with, as `agentRunKey`. */
+	agentRunKey: string;
+}
+
+type AgentInput = string | AgentMessage[];
+
+/** A thread turn with memory on: the runtime loads and stores the thread itself. */
+interface MemoryTurn {
+	agentId: string;
+	persistence: { threadId: string; resourceId: string };
+	/** Wait for background memory work before responding (`awaitMemory`). */
+	awaitMemory: boolean;
+	/** Memory tasks that ended during the turn. */
+	tasks: InstanceAiEvalAgentMemoryTask[];
+}
+
+/** A terminal memory task event as the judge sees it; undefined for queued/started. */
+function endedMemoryTask(event: MemoryTaskEvent): InstanceAiEvalAgentMemoryTask | undefined {
+	const { taskKind } = event.task;
+	if (event.type === 'completed') return { taskKind, outcome: 'completed' };
+	if (event.type === 'skipped') return { taskKind, outcome: 'skipped', error: event.reason };
+	if (event.type !== 'failed') return undefined;
+	const error = event.error instanceof Error ? event.error.message : String(event.error);
+	return { taskKind, outcome: 'failed', error };
+}
+
+/** JSON with sorted object keys, so equal values give equal text. */
+function canonicalJson(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+	if (typeof value !== 'object' || value === null) return JSON.stringify(value) ?? 'null';
+	const entries = Object.entries(value)
+		.filter(([, entry]) => entry !== undefined)
+		.sort(([a], [b]) => a.localeCompare(b));
+	return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(',')}}`;
+}
+
+/** Compares memory variants: `keepMemory: false` is the same as leaving it out. */
+function agentRunKey(agentRun: InstanceAiEvalAgentRunOptions | undefined): string {
+	return canonicalJson({
+		keepMemory: agentRun?.keepMemory === true,
+		configOverrides: agentRun?.configOverrides ?? null,
+	});
+}
+
+function sideCallUsageOf(report: SideCallUsageReport): InstanceAiEvalAgentSideCallUsage {
+	return {
+		task: report.task,
+		model: report.model,
+		inputTokens: report.usage.promptTokens,
+		outputTokens: report.usage.completionTokens,
+		...(report.cost !== undefined ? { cost: report.cost } : {}),
+	};
+}
+
+/**
+ * The messages a successful turn adds to its thread. A turn that ran in
+ * segments (approvals) keeps only its final text: its segments' messages may
+ * hold a tool call without its result, which a provider rejects on replay.
+ */
+function threadMessagesOf(output: AgentRunOutput, finalText: string): AgentMessage[] {
+	if (!output.resumed) return output.result.messages;
+	if (finalText.length === 0) return [];
+	return [{ role: 'assistant', content: [{ type: 'text', text: finalText }] }];
 }
 
 /**
@@ -183,6 +279,12 @@ function extractFinalAssistantText(result: GenerateResult): string {
 
 @Service()
 export class EvalAgentExecutionService {
+	private readonly threads = new EvalAgentThreadStore<EvalAgentWorld>();
+
+	/** Resource ids with a turn in flight. One turn per simulated user at a time:
+	 *  turns share the world's evidence and the thread's history. */
+	private readonly busyResources = new Set<string>();
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly executionsConfig: ExecutionsConfig,
@@ -212,9 +314,230 @@ export class EvalAgentExecutionService {
 		if (!this.moduleRegistry.isActive('agents')) {
 			return this.errorResult('Agent eval execution requires the agents module to be active.');
 		}
+		if (options.thread)
+			return await this.executeGuardedThreadTurn(agentId, user, options, options.thread);
+		// Only a thread turn passes persistence, so a single-shot run would keep
+		// the memory config without using it.
+		if (options.agentRun?.keepMemory) {
+			return this.errorResult(
+				'agentRun.keepMemory needs a thread: send the run as a one-turn thread so memory is used',
+			);
+		}
+
+		const world = await this.createWorld(agentId, user, options, caseInput);
+		if ('error' in world) return world.error;
+		const { output } = await this.runTurn(world, world.seed.openingMessage, options);
+		return output;
+	}
+
+	/** Run a thread turn unless one is already running for its resource id. */
+	private async executeGuardedThreadTurn(
+		agentId: string,
+		user: User,
+		options: InstanceAiEvalAgentExecutionRequest,
+		turn: InstanceAiEvalAgentThreadTurn,
+	): Promise<InstanceAiEvalAgentExecutionResult> {
+		if (this.busyResources.has(turn.resourceId)) {
+			return this.errorResult(`Resource id ${turn.resourceId} has a turn already running`);
+		}
+		this.busyResources.add(turn.resourceId);
+		try {
+			return await this.executeThreadTurn(agentId, user, options, turn);
+		} finally {
+			this.busyResources.delete(turn.resourceId);
+		}
+	}
+
+	/**
+	 * One turn of a multi-turn run. With memory off, the thread's earlier
+	 * messages are replayed before the new one; with memory on, the runtime
+	 * keeps the thread (`planThreadTurn`). The world is shared by every thread
+	 * of the same resource id. A failed turn is not added to the thread.
+	 */
+	private async executeThreadTurn(
+		agentId: string,
+		user: User,
+		options: InstanceAiEvalAgentExecutionRequest,
+		turn: InstanceAiEvalAgentThreadTurn,
+	): Promise<InstanceAiEvalAgentExecutionResult> {
+		const thread = this.threads.thread(turn.threadId);
+		const refusal =
+			this.threadRefusal(agentId, user, turn, thread) ??
+			this.agentRunRefusal(turn.resourceId, options.agentRun);
+		if (refusal) return this.errorResult(refusal);
+		if (thread && turn.final && turn.message === undefined) return this.releaseThread(turn, thread);
+
+		const world = await this.resolveWorld(agentId, user, options, turn.resourceId);
+		if ('error' in world) return world.error;
+
+		const userMessage = turn.message ?? world.seed.openingMessage;
+		const plan = planThreadTurn({
+			memoryOn: world.memoryOn,
+			threadId: turn.threadId,
+			resourceId: turn.resourceId,
+			history: thread?.messages ?? [],
+			userMessage,
+		});
+		world.threadIds.add(turn.threadId);
+		const memoryTurn = plan.persistence && {
+			agentId,
+			persistence: plan.persistence,
+			awaitMemory: options.awaitMemory === true,
+			tasks: [],
+		};
+		const { output, threadMessages } = await this.runTurn(world, plan.input, options, memoryTurn);
+		const turns = (thread?.turns ?? 0) + 1;
+		if (threadMessages) {
+			const messages = plan.keepsHistory ? [...plan.input, ...threadMessages] : [];
+			this.saveThread(turn, { agentId, userId: user.id }, messages, turns);
+		}
+		// Read before a final turn drops the world, so its thread ids are still known.
+		const memory = memoryTurn && (await this.memoryState(world, memoryTurn));
+		if (threadMessages && turn.final) this.threads.dropResource(turn.resourceId);
+		const echo = { threadId: turn.threadId, resourceId: turn.resourceId, turn: turns, userMessage };
+		return { ...output, thread: echo, ...(memory ? { memory } : {}) };
+	}
+
+	/** What the Agent's memory holds for the resource after the turn. Best-effort. */
+	private async memoryState(world: EvalAgentWorld, memoryTurn: MemoryTurn) {
+		const { agentId, persistence, tasks } = memoryTurn;
+		const agentEvaluation = Container.get(AgentEvaluationService);
+		try {
+			const [stored, pendingCandidates] = await Promise.all([
+				agentEvaluation.readStoredMemory(agentId, persistence.resourceId, [...world.threadIds]),
+				agentEvaluation.pendingMemoryCandidateCount(agentId, persistence.resourceId),
+			]);
+			return { ...stored, pendingCandidates, tasks };
+		} catch (error) {
+			this.logger.warn('[EvalAgentMock] Reading the eval Agent memory failed', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
+	}
+
+	/** A final request with no message: forget the resource, run nothing. */
+	private releaseThread(
+		turn: InstanceAiEvalAgentThreadTurn,
+		thread: EvalAgentThread,
+	): InstanceAiEvalAgentExecutionResult {
+		const seed = this.threads.world(turn.resourceId)?.seed;
+		this.threads.dropResource(turn.resourceId);
+		return {
+			runId: '',
+			success: true,
+			errors: [],
+			finalText: '',
+			toolCalls: [],
+			modelTurns: [],
+			seed: seed ?? { openingMessage: '', globalContext: '', toolHints: {}, warnings: [] },
+			skippedFeatures: [],
+			mockedCredentials: [],
+			thread: {
+				threadId: turn.threadId,
+				resourceId: turn.resourceId,
+				turn: thread.turns,
+				userMessage: '',
+			},
+		};
+	}
+
+	/** The resource's world, made on its first turn. */
+	private async resolveWorld(
+		agentId: string,
+		user: User,
+		options: InstanceAiEvalAgentExecutionRequest,
+		resourceId: string,
+	): Promise<EvalAgentWorld | { error: InstanceAiEvalAgentExecutionResult }> {
+		const existing = this.threads.world(resourceId);
+		if (existing) return existing;
+		const created = await this.createWorld(agentId, user, options);
+		if (!('error' in created)) this.threads.saveWorld(resourceId, created);
+		return created;
+	}
+
+	private saveThread(
+		turn: InstanceAiEvalAgentThreadTurn,
+		owner: { agentId: string; userId: string },
+		messages: AgentMessage[],
+		turns: number,
+	): void {
+		this.threads.saveThread(turn.threadId, {
+			resourceId: turn.resourceId,
+			...owner,
+			messages,
+			turns,
+		});
+	}
+
+	/** A turn must be the next one of the thread the server holds. */
+	private turnStepRefusal(
+		turn: InstanceAiEvalAgentThreadTurn,
+		thread: EvalAgentThread | undefined,
+	): string | undefined {
+		if (!thread) {
+			return turn.expectedTurn === 1
+				? undefined
+				: `Eval thread ${turn.threadId} is unknown or expired, so turn ${String(turn.expectedTurn)} cannot continue it`;
+		}
+		const next = thread.turns + 1;
+		if (turn.expectedTurn === next) return undefined;
+		return `Eval thread ${turn.threadId} is at turn ${String(thread.turns)}, so the next turn is ${String(next)}, not ${String(turn.expectedTurn)}`;
+	}
+
+	/** A resource's world runs one memory variant: a turn must send the same agentRun. */
+	private agentRunRefusal(
+		resourceId: string,
+		agentRun: InstanceAiEvalAgentRunOptions | undefined,
+	): string | undefined {
+		const world = this.threads.world(resourceId);
+		if (!world || world.agentRunKey === agentRunKey(agentRun)) return undefined;
+		return `Resource id ${resourceId} was made with another agentRun (keepMemory, configOverrides); send the same agentRun on every turn, or use a new resource id for another variant`;
+	}
+
+	/** Why a thread turn cannot run, or undefined when it can. */
+	private threadRefusal(
+		agentId: string,
+		user: User,
+		turn: InstanceAiEvalAgentThreadTurn,
+		thread: EvalAgentThread | undefined,
+	): string | undefined {
+		const stepRefusal = this.turnStepRefusal(turn, thread);
+		if (stepRefusal) return stepRefusal;
+		if (thread && (thread.agentId !== agentId || thread.userId !== user.id)) {
+			return `Eval thread ${turn.threadId} belongs to another Agent or user`;
+		}
+		if (thread && thread.resourceId !== turn.resourceId) {
+			return `Eval thread ${turn.threadId} belongs to another resource id`;
+		}
+		if (thread && turn.message === undefined && !turn.final) {
+			return `Continuing eval thread ${turn.threadId} needs a message`;
+		}
+		const world = this.threads.world(turn.resourceId);
+		if (world && (world.agentId !== agentId || world.userId !== user.id)) {
+			return `Resource id ${turn.resourceId} was made for another Agent or user`;
+		}
+		return undefined;
+	}
+
+	/**
+	 * Prepare the Agent and generate the world its turns run in: the seed and
+	 * the tool mocks it steers. On failure, the error result to return.
+	 */
+	private async createWorld(
+		agentId: string,
+		user: User,
+		options: InstanceAiEvalAgentExecutionRequest,
+		caseInput?: string,
+	): Promise<EvalAgentWorld | { error: InstanceAiEvalAgentExecutionResult }> {
 		const { projectId } = options;
-		const prepared = await Container.get(AgentEvaluationService).prepare(user, projectId, agentId);
-		if (prepared.error !== undefined) return this.errorResult(prepared.error);
+		const prepared = await Container.get(AgentEvaluationService).prepare(
+			user,
+			projectId,
+			agentId,
+			options.agentRun,
+		);
+		if (prepared.error !== undefined) return { error: this.errorResult(prepared.error) };
 		const preparation = prepared.preparation;
 		const { config, tools: toolSummaries } = preparation;
 
@@ -240,9 +563,11 @@ export class EvalAgentExecutionService {
 			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			return this.errorResult(
-				message.startsWith('FRAMEWORK ISSUE:') ? message : `FRAMEWORK ISSUE: ${message}`,
-			);
+			return {
+				error: this.errorResult(
+					message.startsWith('FRAMEWORK ISSUE:') ? message : `FRAMEWORK ISSUE: ${message}`,
+				),
+			};
 		}
 
 		// A fixed eval case overrides the generated opening message: keep the
@@ -258,13 +583,7 @@ export class EvalAgentExecutionService {
 			nodeHints: seed.toolHints,
 		});
 
-		const toolLedger: ToolLedger = new Map();
-		const credentialHelpers: EvalMockedCredentialsHelper[] = [];
-		const recorder = createAgentModelTurnRecorder(
-			createAiProxyFetch(this.outboundHttp),
-			this.logger,
-		);
-		const evidence = { recorder, toolLedger, credentialHelpers };
+		const evidence = { current: this.newEvidence() };
 		const instrumentation = await this.createRuntimeInstrumentation(
 			config,
 			seed,
@@ -272,12 +591,43 @@ export class EvalAgentExecutionService {
 			mockHandler,
 			evidence,
 		);
-		return await this.executePreparedRuntime(
+		return {
+			agentId,
+			userId: user.id,
 			preparation,
-			instrumentation,
 			seed,
+			instrumentation,
 			evidence,
-			options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+			memoryOn: config.memory?.enabled === true,
+			threadIds: new Set(),
+			agentRunKey: agentRunKey(options.agentRun),
+		};
+	}
+
+	private newEvidence(): AgentRunEvidence {
+		return {
+			recorder: createAgentModelTurnRecorder(createAiProxyFetch(this.outboundHttp), this.logger),
+			toolLedger: new Map(),
+			credentialHelpers: [],
+		};
+	}
+
+	/** Run one turn in the world, with fresh evidence so it reports only its own calls. */
+	private async runTurn(
+		world: EvalAgentWorld,
+		input: AgentInput,
+		options: InstanceAiEvalAgentExecutionRequest,
+		memoryTurn?: MemoryTurn,
+	) {
+		const evidence = this.newEvidence();
+		world.evidence.current = evidence;
+		return await this.executePreparedRuntime(
+			world.preparation,
+			{ ...world.instrumentation, modelFetch: evidence.recorder.fetch },
+			world.seed,
+			evidence,
+			input,
+			{ timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS, memoryTurn },
 		);
 	}
 
@@ -286,8 +636,8 @@ export class EvalAgentExecutionService {
 		seed: InstanceAiEvalAgentScenarioSeed,
 		scenarioSignal: string | undefined,
 		mockHandler: EvalLlmMockHandler,
-		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
-	): Promise<Parameters<AgentEvaluationPreparation['buildRuntime']>[0]> {
+		evidence: { current: AgentRunEvidence },
+	): Promise<RuntimeInstrumentation> {
 		const pendingMcpCalls = new Map<string, McpMockToolCall[]>();
 		const mcpCallIdentity = (serverName: string, toolName: string) =>
 			JSON.stringify([serverName, toolName]);
@@ -328,6 +678,7 @@ export class EvalAgentExecutionService {
 			if (calls.length === 0) pendingMcpCalls.delete(identity);
 
 			const key = modelToolName ?? sanitizeMcpToolName(`${serverName}_${toolName}`);
+			const toolLedger = evidence.current.toolLedger;
 			let entries = toolLedger.get(key);
 			if (!entries) {
 				entries = [];
@@ -351,6 +702,7 @@ export class EvalAgentExecutionService {
 			searchHint: seed.toolHints?.web_search,
 			logger: this.logger,
 			onSearch: (args, result) => {
+				const toolLedger = evidence.current.toolLedger;
 				let entries = toolLedger.get('web_search');
 				if (!entries) {
 					entries = [];
@@ -367,7 +719,7 @@ export class EvalAgentExecutionService {
 		});
 
 		return {
-			modelFetch: recorder.fetch,
+			modelFetch: evidence.current.recorder.fetch,
 			mcpFetch: () => mcpFetch,
 			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {
 				recordSettledMcpCall(serverName, toolName, modelToolName);
@@ -379,26 +731,29 @@ export class EvalAgentExecutionService {
 					undefined,
 					this.logger,
 				);
-				credentialHelpers.push(helper);
+				evidence.current.credentialHelpers.push(helper);
 				additionalData.credentialsHelper = helper;
 				additionalData.evalLlmMockHandler = this.createRecordingMockHandler(
 					mockHandler,
 					toolContext.toolName,
-					toolLedger,
+					evidence.current.toolLedger,
 				);
 			},
 		};
 	}
 
+	/** The turn's result, and on success the messages it adds to its thread. */
 	private async executePreparedRuntime(
 		preparation: AgentEvaluationPreparation,
-		instrumentation: Parameters<AgentEvaluationPreparation['buildRuntime']>[0],
+		instrumentation: RuntimeInstrumentation,
 		seed: InstanceAiEvalAgentScenarioSeed,
 		evidence: AgentRunEvidence,
-		timeoutMs: number,
-	): Promise<InstanceAiEvalAgentExecutionResult> {
+		input: AgentInput,
+		{ timeoutMs, memoryTurn }: { timeoutMs: number; memoryTurn?: MemoryTurn },
+	): Promise<{ output: InstanceAiEvalAgentExecutionResult; threadMessages?: AgentMessage[] }> {
 		const { config, skippedFeatures } = preparation;
 		const { recorder, toolLedger, credentialHelpers } = evidence;
+		const deadline = Date.now() + timeoutMs;
 		const budgetSignal = AbortSignal.timeout(timeoutMs);
 		let agent: RuntimeAgent;
 		try {
@@ -409,38 +764,112 @@ export class EvalAgentExecutionService {
 				return runtime;
 			}, budgetSignal);
 		} catch (error) {
-			return this.errorResult(
-				this.runErrorMessage(error, budgetSignal, timeoutMs, 'Failed to build agent runtime'),
-				seed,
-				skippedFeatures,
-			);
+			return {
+				output: this.errorResult(
+					this.runErrorMessage(error, budgetSignal, timeoutMs, 'Failed to build agent runtime'),
+					seed,
+					skippedFeatures,
+				),
+			};
 		}
 
 		const maxIterations = Math.min(
 			config.config?.maxIterations ?? DEFAULT_MAX_ITERATIONS,
 			MAX_ITERATIONS_CAP,
 		);
-		let output: AgentRunOutput;
+		const sideCalls: InstanceAiEvalAgentSideCallUsage[] = [];
+		if (memoryTurn) this.observeMemoryTasks(agent, memoryTurn);
+		let run: AgentRunOutput;
+		let memoryError: string | undefined;
 		try {
-			output = await this.generateWithAutoApprovals(agent, seed.openingMessage, {
+			run = await this.generateWithAutoApprovals(agent, input, {
 				abortSignal: budgetSignal,
 				maxIterations,
+				...(memoryTurn ? { persistence: memoryTurn.persistence } : {}),
+				onSideCallUsage: (report) => {
+					sideCalls.push(sideCallUsageOf(report));
+				},
 			});
+			// Same agent, before it is closed: the next request builds a new runtime.
+			if (memoryTurn) memoryError = await this.settleMemory(agent, memoryTurn, deadline);
 		} catch (error) {
 			// Flush so the failure result carries the recorded response bodies too.
 			await recorder.flush();
-			return this.errorResult(
-				this.runErrorMessage(error, budgetSignal, timeoutMs, 'Agent run failed'),
-				seed,
-				skippedFeatures,
-				{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
-			);
+			return {
+				output: this.errorResult(
+					this.runErrorMessage(error, budgetSignal, timeoutMs, 'Agent run failed'),
+					seed,
+					skippedFeatures,
+					{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
+				),
+			};
 		} finally {
 			await recorder.flush();
 			if (budgetSignal.aborted) void this.closeRuntime(agent);
 			else await this.closeRuntime(agent);
 		}
-		return this.executionResult(output, preparation, seed, evidence);
+		const output = withTurnExtras(this.executionResult(run, preparation, seed, evidence), {
+			sideCalls,
+			memoryError,
+			// Only a turn with persistence used the memory config.
+			memoryConfig: memoryTurn ? config.memory : undefined,
+		});
+		return output.success
+			? { output, threadMessages: threadMessagesOf(run, output.finalText) }
+			: { output };
+	}
+
+	/** Record the memory tasks that end during the turn. */
+	private observeMemoryTasks(agent: RuntimeAgent, memoryTurn: MemoryTurn): void {
+		agent.memoryTaskObserver(
+			(event) => {
+				const ended = endedMemoryTask(event);
+				if (ended) memoryTurn.tasks.push(ended);
+			},
+			{ includeEpisodic: true },
+		);
+	}
+
+	/**
+	 * Wait for the turn's background memory work, so its side-call usage
+	 * reports are in. With `awaitMemory`, also check no flagged memory is left
+	 * pending (an episodic task skipped on a held lock leaves them). The reason
+	 * the next session could not rely on memory, or undefined; never a reason
+	 * without `awaitMemory`.
+	 */
+	private async settleMemory(
+		agent: RuntimeAgent,
+		memoryTurn: MemoryTurn,
+		deadline: number,
+	): Promise<string | undefined> {
+		const waitError = await this.waitForMemoryTasks(agent, deadline);
+		if (!memoryTurn.awaitMemory) return undefined;
+		const reason = waitError ?? (await this.pendingMemoryReason(memoryTurn));
+		return reason && `memory not settled: ${reason}${unfinishedMemoryTasks(memoryTurn.tasks)}`;
+	}
+
+	/** Flagged memories of the resource not yet turned into entries, or undefined. */
+	private async pendingMemoryReason({ agentId, persistence }: MemoryTurn) {
+		const agentEvaluation = Container.get(AgentEvaluationService);
+		const pending = await agentEvaluation.pendingMemoryCandidateCount(
+			agentId,
+			persistence.resourceId,
+		);
+		if (pending === 0) return undefined;
+		return `${String(pending)} flagged memories are still pending for ${persistence.resourceId}`;
+	}
+
+	/** Why the agent's background tasks did not settle in the turn budget, or undefined. */
+	private async waitForMemoryTasks(
+		agent: RuntimeAgent,
+		deadline: number,
+	): Promise<string | undefined> {
+		try {
+			await agent.waitForBackgroundTasks({ timeoutMs: Math.max(1, deadline - Date.now()) });
+			return undefined;
+		} catch (error) {
+			return error instanceof Error ? error.message : String(error);
+		}
 	}
 
 	private async closeRuntime(agent: RuntimeAgent) {
@@ -469,8 +898,13 @@ export class EvalAgentExecutionService {
 
 	private async generateWithAutoApprovals(
 		agent: RuntimeAgent,
-		openingMessage: string,
-		options: { abortSignal: AbortSignal; maxIterations: number },
+		input: AgentInput,
+		options: {
+			abortSignal: AbortSignal;
+			maxIterations: number;
+			persistence?: MemoryTurn['persistence'];
+			onSideCallUsage: (report: SideCallUsageReport) => void;
+		},
 	): Promise<AgentRunOutput> {
 		const autoApprovedToolNames = new Set<string>();
 		const segmentToolCalls: NonNullable<GenerateResult['toolCalls']> = [];
@@ -480,7 +914,7 @@ export class EvalAgentExecutionService {
 			}
 		};
 		let result = await raceWithAbort(
-			async () => await agent.generate(openingMessage, options),
+			async () => await agent.generate(input, options),
 			options.abortSignal,
 		);
 		collectToolCalls(result);
@@ -501,7 +935,7 @@ export class EvalAgentExecutionService {
 			);
 			collectToolCalls(result);
 		}
-		return { result, segmentToolCalls, autoApprovedToolNames };
+		return { result, segmentToolCalls, autoApprovedToolNames, resumed: approvals > 0 };
 	}
 
 	private executionResult(
@@ -651,6 +1085,38 @@ export class EvalAgentExecutionService {
 			),
 		};
 	}
+}
+
+/** The turn's failed and skipped memory tasks, as a suffix for "memory not settled". */
+function unfinishedMemoryTasks(tasks: InstanceAiEvalAgentMemoryTask[]): string {
+	const unfinished = tasks.filter((task) => task.outcome !== 'completed');
+	if (unfinished.length === 0) return '';
+	const listed = unfinished.map(
+		(task) => `${task.taskKind} ${task.outcome}${task.error ? `: ${task.error}` : ''}`,
+	);
+	return ` (memory tasks this turn: ${listed.join('; ')})`;
+}
+
+/** Add the turn's side-call usage and, on a thread turn with memory, the memory
+ *  config; fail the turn when memory did not settle. */
+function withTurnExtras(
+	output: InstanceAiEvalAgentExecutionResult,
+	{
+		sideCalls,
+		memoryError,
+		memoryConfig,
+	}: {
+		sideCalls: InstanceAiEvalAgentSideCallUsage[];
+		memoryError?: string;
+		memoryConfig?: AgentJsonConfig['memory'];
+	},
+): InstanceAiEvalAgentExecutionResult {
+	return {
+		...output,
+		...(memoryConfig ? { memoryConfig } : {}),
+		...(sideCalls.length > 0 ? { sideCallUsage: sideCalls } : {}),
+		...(memoryError ? { success: false, errors: [...output.errors, memoryError] } : {}),
+	};
 }
 
 // ---------------------------------------------------------------------------

@@ -15,6 +15,14 @@ describe('runFailed', () => {
 		expect(runFailed([row, { ...row, variant: 'after' }])).toBe(false);
 	});
 
+	it('fails when Playwright exits non-zero after every run passed', () => {
+		expect(runFailed([row, { ...row, exitCode: 1 }])).toBe(true);
+	});
+
+	it('fails when Playwright ends on a signal', () => {
+		expect(runFailed([row, { ...row, exitCode: null }])).toBe(true);
+	});
+
 	it('fails when an image is missing', () => {
 		expect(runFailed([row, { ...row, passed: 0, note: 'image missing' }])).toBe(true);
 	});

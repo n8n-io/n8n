@@ -12,8 +12,8 @@ import {
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
 	N8nText,
-	useMessage,
 } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, watch } from 'vue';

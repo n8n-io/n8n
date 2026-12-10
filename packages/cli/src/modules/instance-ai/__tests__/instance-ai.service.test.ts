@@ -17,7 +17,6 @@ vi.mock('@n8n/instance-ai', async () => {
 		resolvePromptProfile: profiles.resolvePromptProfile,
 		MAX_STEPS: profiles.MAX_STEPS,
 		createThreadApprovalContext: profiles.createThreadApprovalContext,
-		threadTargetsAgent: profiles.threadTargetsAgent,
 		assertInstanceAiPromptVersion: profiles.assertInstanceAiPromptVersion,
 		CONCISE_PROMPT_VERSION: profiles.CONCISE_PROMPT_VERSION,
 		SELF_HEALING_PROFILE_VERSION: profiles.SELF_HEALING_PROFILE_VERSION,
@@ -38,8 +37,11 @@ vi.mock('@n8n/instance-ai', async () => {
 		threadProvenanceMetadata: vi.fn(() => ({ thread_source: 'evals' })),
 		orchestratorAgentId: (runId: string) => `orchestrator-${runId}`,
 		deriveInstanceContextReach: profiles.deriveInstanceContextReach,
+		parseMcpServerTarget: profiles.parseMcpServerTarget,
 		WorkSummaryAccumulator: profiles.WorkSummaryAccumulator,
 		mergeInstanceContextReach: profiles.mergeInstanceContextReach,
+		deriveAssistantUsageTier: profiles.deriveAssistantUsageTier,
+		listAssistantToolsUsed: profiles.listAssistantToolsUsed,
 		suspendedInstanceContextSchema: profiles.suspendedInstanceContextSchema,
 		enrichMessageWithBackgroundTasks: profiles.enrichMessageWithBackgroundTasks,
 		patchThread: vi.fn(async () => {}),
@@ -592,6 +594,7 @@ type TerminalGuardOrderServiceInternals = {
 	finalizeCancelledSuspendedRun: (run: SuspendedRunState<User>, reason?: string) => Promise<void>;
 	runState: {
 		setPromptVersion: Mock;
+		setSetupPanelEnabled: Mock;
 		getPromptVersion: Mock;
 		getPromptConfiguration: Mock;
 		setPromptConfiguration: Mock;
@@ -726,6 +729,7 @@ function createTerminalGuardOrderService(): TerminalGuardOrderServiceInternals {
 	Object.assign(service, { agentFactory: { disconnectMcpClients: vi.fn(async () => {}) } });
 	service.runState = {
 		setPromptVersion: vi.fn(),
+		setSetupPanelEnabled: vi.fn(),
 		getPromptVersion: vi.fn(),
 		getPromptConfiguration: vi.fn(),
 		setPromptConfiguration: vi.fn(),
@@ -817,7 +821,7 @@ function stubInitialRunSurface(
 ): void {
 	Object.assign(service, {
 		adapterService: {
-			resolveExperimentGates: vi.fn(async () => ({ nodeContextEnabled: false })),
+			resolveExperimentGates: vi.fn(async () => ({})),
 		},
 		resolveContextAttachments: vi.fn(() => []),
 		createProxyRunConfig: vi.fn(async () => ({})),
@@ -1004,7 +1008,6 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				conversationHistoryEnabled: false,
 				draftWorkflowPreviewEnabled: false,
 				nodeUsageEnabled: !instanceContextEnabled,
-				nodeContextEnabled: false,
 				folderExplorationEnabled: false,
 				instanceContextEnabled,
 			}),
@@ -1358,7 +1361,6 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				draftWorkflowPreviewEnabled: false,
 				conciseStyleEnabled: concise,
 				nodeUsageEnabled: false,
-				nodeContextEnabled: false,
 				folderExplorationEnabled: true,
 				assistantSkillsEnabled: enabled,
 			}),
@@ -2573,7 +2575,7 @@ type SuspendedRunResumeServiceInternals = {
 				customText?: string;
 				skipped?: boolean;
 			}>;
-			action?: 'apply' | 'test-trigger';
+			action?: 'apply';
 			resourceDecision?: string;
 			connectedSlugs?: string[];
 		},
@@ -5283,6 +5285,38 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		);
 	});
 
+	// A main that has not run a turn for this thread (restart, multi-main) has no flag yet.
+	it('reads the setup panel flag of the user when the environment fails before the turn', async () => {
+		const service = createTerminalGuardOrderService();
+		stubInitialRunSurface(service);
+		const registry = new RunStateRegistry<User>((user) => user.id);
+		Object.assign(service.runState, {
+			setSetupPanelEnabled: registry.setSetupPanelEnabled.bind(registry),
+			hasSuspendedRun: vi.fn(() => false),
+		});
+		Object.assign(service, {
+			adapterService: {
+				resolveExperimentGates: vi.fn(async () => ({
+					setupPanelEnabled: true,
+				})),
+			},
+			createExecutionEnvironment: vi.fn(async () => {
+				throw new Error('Model resolution failed');
+			}),
+		});
+		service.finalizeRun = vi.fn(async () => {});
+		service.taskProjector = { syncFromWorkflowLoop: vi.fn(async () => {}) };
+		const flagSeenByFollowUp: boolean[] = [];
+		service.maybeStartWorkflowSetupFollowUp = vi.fn(async (_user: User, threadId: string) => {
+			flagSeenByFollowUp.push(registry.isSetupPanelEnabled(threadId));
+		});
+
+		await service.executeRun(fakeUser, 'thread-a', 'run-1', 'Hello', new AbortController());
+
+		expect(service.maybeStartWorkflowSetupFollowUp).toHaveBeenCalledTimes(1);
+		expect(flagSeenByFollowUp).toEqual([true]);
+	});
+
 	describe('after a user stop', () => {
 		const runStoppedNote = {
 			threadId: 'thread-a',
@@ -5488,7 +5522,7 @@ describe('InstanceAiService run input gates', () => {
 			formBaseUrl: 'https://acme.example.com/form',
 			tracing: { createOrchestratorResumeTraceContext: vi.fn(async () => undefined) },
 			adapterService: {
-				resolveExperimentGates: vi.fn(async () => ({ nodeContextEnabled: false })),
+				resolveExperimentGates: vi.fn(async () => ({})),
 			},
 			resolveContextAttachments: vi.fn(() => []),
 			instanceAiErrorReporter: { beginRun: vi.fn(), endRun: vi.fn() },
@@ -5512,6 +5546,7 @@ describe('InstanceAiService run input gates', () => {
 			buildOrchestratorAgentStreamOptions: vi.fn(() => ({})),
 			shouldPreserveHitlOnShutdown: vi.fn(() => true),
 			runState: {
+				setSetupPanelEnabled: vi.fn(),
 				clearActiveRun: vi.fn(),
 				hasSuspendedRun: vi.fn(() => true),
 				getActiveRun: vi.fn(() => undefined),
@@ -5622,7 +5657,12 @@ describe('InstanceAiService — user message persistence on cancel', () => {
 		memoryService: { getThreadMetadata: Mock };
 		createProxyRunConfig: Mock;
 		isRunDebugEnabled: Mock;
-		runState: { clearActiveRun: Mock; hasSuspendedRun: Mock; getActiveRun: Mock };
+		runState: {
+			setSetupPanelEnabled: Mock;
+			clearActiveRun: Mock;
+			hasSuspendedRun: Mock;
+			getActiveRun: Mock;
+		};
 		domainAccessTrackersByThread: Map<string, unknown>;
 		instanceAiErrorReporter: { beginRun: Mock; endRun: Mock };
 		taskProjector: { syncFromWorkflowLoop: Mock };
@@ -5641,6 +5681,7 @@ describe('InstanceAiService — user message persistence on cancel', () => {
 		service.isRunDebugEnabled = vi.fn(() => false);
 		// hasSuspendedRun → true short-circuits the finally's post-run scheduling
 		service.runState = {
+			setSetupPanelEnabled: vi.fn(),
 			clearActiveRun: vi.fn(),
 			hasSuspendedRun: vi.fn(() => true),
 			getActiveRun: vi.fn(() => undefined),
@@ -5655,7 +5696,7 @@ describe('InstanceAiService — user message persistence on cancel', () => {
 			getExtensionTraceContext: vi.fn(() => ({ connectionState: 'disconnected' })),
 		};
 		service.adapterService = {
-			resolveExperimentGates: vi.fn(async () => ({ nodeContextEnabled: false })),
+			resolveExperimentGates: vi.fn(async () => ({})),
 		};
 		return service;
 	}
@@ -5816,7 +5857,10 @@ describe('InstanceAiService — editor handoff context resources', () => {
 		expect(source).toMatch(
 			/resolveThreadArtifactsTurn\(\s*threadId\s*,\s*threadArtifacts\s*,\s*contextAttachments\s*,/,
 		);
-		expect(source).toMatch(/buildThreadArtifactsBlock\)?\s*\(\s*context\s*,\s*attachments\s*\)/);
+		// The message goes too, so the block can list the resources that it mentions inline.
+		expect(source).toMatch(
+			/buildThreadArtifactsBlock\)?\s*\(\s*context\s*,\s*attachments\s*,\s*message\s*\)/,
+		);
 		expect(source).toMatch(/buildThreadContextBlock\)?/);
 		expect(source).not.toContain('buildContextResourcesBlock');
 		expect(source).not.toContain('EDITOR_CONTEXT_OPEN_TAG');

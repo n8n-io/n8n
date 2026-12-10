@@ -59,11 +59,15 @@ interface Row {
 	passed: number;
 	total: number;
 	note?: 'no image' | 'image missing';
+	exitCode?: number | null;
 }
+
+const exitedBadly = (row: Row) => row.exitCode !== undefined && row.exitCode !== 0;
 
 export function runFailed(rows: Row[]): boolean {
 	return rows.some(
-		(row) => row.note === 'image missing' || (!row.note && row.passed !== row.total),
+		(row) =>
+			row.note === 'image missing' || (!row.note && (row.passed !== row.total || exitedBadly(row))),
 	);
 }
 
@@ -71,7 +75,8 @@ function formatTable(rows: Row[]): string {
 	return [
 		'scenario | variant | image | passed',
 		...rows.map(
-			(r) => `${r.name} | ${r.variant} | ${r.image} | ${r.note ?? `${r.passed}/${r.total}`}`,
+			(r) =>
+				`${r.name} | ${r.variant} | ${r.image} | ${r.note ?? `${r.passed}/${r.total}`}${exitedBadly(r) ? ` (exit ${r.exitCode})` : ''}`,
 		),
 	].join('\n');
 }
@@ -124,7 +129,7 @@ function main() {
 			const report = join(options.out, `${name}.${variant}.json`);
 			rmSync(report, { force: true });
 			console.log(`\n== ${name} ${variant} (${image}) x${total}`);
-			spawnSync(
+			const { status } = spawnSync(
 				'npx',
 				[
 					'playwright',
@@ -147,7 +152,7 @@ function main() {
 					},
 				},
 			);
-			rows.push({ name, variant, image, passed: passedInReport(report), total });
+			rows.push({ name, variant, image, passed: passedInReport(report), total, exitCode: status });
 		}
 	}
 

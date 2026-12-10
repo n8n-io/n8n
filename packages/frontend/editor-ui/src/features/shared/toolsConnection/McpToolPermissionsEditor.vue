@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nIcon, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { McpToolCategory, McpToolPermission, McpToolPermissions } from '@n8n/api-types';
 
@@ -33,7 +34,7 @@ const i18n = useI18n();
 const message = useMessage();
 const categories = ref({ ...props.modelValue.categories });
 const toolPermissions = ref({ ...props.modelValue.tools });
-const expandedCategory = ref<McpToolCategory | null>(null);
+const expandedCategories = ref<Partial<Record<McpToolCategory, boolean>>>({});
 
 watch(
 	() => props.modelValue,
@@ -47,7 +48,7 @@ watch(
 watch(
 	() => props.status,
 	(status) => {
-		if (status !== 'connected') expandedCategory.value = null;
+		if (status !== 'connected') expandedCategories.value = {};
 	},
 );
 
@@ -155,6 +156,20 @@ function hasCategoryOverrides(category: McpToolCategory): boolean {
 	);
 }
 
+function isExpanded(category: McpToolCategory): boolean {
+	return (
+		!arePermissionsDisabled.value &&
+		(expandedCategories.value[category] ??
+			(props.actor === 'agent' && hasCategoryOverrides(category)))
+	);
+}
+
+function toggleCategory(category: McpToolCategory) {
+	const expanded = !isExpanded(category);
+	if (props.actor === 'agent') expandedCategories.value[category] = expanded;
+	else expandedCategories.value = { [category]: expanded };
+}
+
 function isCategoryDisabled(tools: McpServerTool[]): boolean {
 	return arePermissionsDisabled.value || tools.length === 0;
 }
@@ -171,6 +186,7 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 		<div
 			:class="[
 				$style.permissionGroups,
+				{ [$style.joined]: !!$slots['after-permissions'] },
 				{ [$style.permissionGroupsDisabled]: arePermissionsDisabled },
 			]"
 			:data-disabled="arePermissionsDisabled || undefined"
@@ -216,17 +232,17 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 						icon-only
 						:disabled="isCategoryDisabled(group.tools)"
 						:aria-label="group.title"
-						:aria-expanded="expandedCategory === group.category"
-						@click="expandedCategory = expandedCategory === group.category ? null : group.category"
+						:aria-expanded="isExpanded(group.category)"
+						@click="toggleCategory(group.category)"
 					>
 						<N8nIcon
-							:icon="expandedCategory === group.category ? 'chevron-up' : 'chevron-down'"
+							:icon="isExpanded(group.category) ? 'chevron-up' : 'chevron-down'"
 							:size="16"
 						/>
 					</N8nButton>
 				</div>
 
-				<div v-if="expandedCategory === group.category" :class="$style.toolList">
+				<div v-if="isExpanded(group.category)" :class="$style.toolList">
 					<div v-for="tool in group.tools" :key="tool.id" :class="$style.toolRow">
 						<div :class="$style.toolSummary">
 							<N8nText size="small">{{ tool.name }}</N8nText>
@@ -257,6 +273,7 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 					</div>
 				</div>
 			</div>
+			<slot name="after-permissions" :disabled="arePermissionsDisabled" />
 		</div>
 	</div>
 </template>
@@ -286,6 +303,23 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 
 .permissionGroups {
 	gap: var(--spacing--2xs);
+}
+
+.joined {
+	gap: 0;
+	border: var(--border);
+	border-radius: var(--radius--xs);
+
+	> * + * {
+		border-top: var(--border);
+	}
+	.permissionGroup {
+		border: 0;
+		border-radius: 0;
+	}
+	.permissionGroup + .permissionGroup {
+		border-top: var(--border);
+	}
 }
 
 .permissionGroupsDisabled {

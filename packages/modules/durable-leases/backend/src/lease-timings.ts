@@ -35,3 +35,37 @@ export function assertLeaseTimings(
 		);
 	}
 }
+
+export interface ClaimSettings {
+	claimPollMs: number;
+	claimPollJitterRatio: number;
+	renewSeconds: number;
+	renewJitterRatio: number;
+	backoffBaseSeconds: number;
+	backoffMaxSeconds: number;
+}
+
+export function assertClaimSettings(settings: ClaimSettings): void {
+	const {
+		claimPollMs,
+		claimPollJitterRatio,
+		renewSeconds,
+		renewJitterRatio,
+		backoffBaseSeconds,
+		backoffMaxSeconds,
+	} = settings;
+
+	const maxClaimPollMs = Math.floor(
+		(renewSeconds * 1000 * (1 - renewJitterRatio)) / (1 + claimPollJitterRatio),
+	);
+	if (claimPollMs > maxClaimPollMs) {
+		throw new UserError(
+			`N8N_LEASES_CLAIM_POLL_MS must be at most ${maxClaimPollMs} milliseconds, which is N8N_LEASES_RENEW_SECONDS (${renewSeconds}) times 1000 times one minus N8N_LEASES_RENEW_JITTER_RATIO (${renewJitterRatio}), divided by one plus N8N_LEASES_CLAIM_POLL_JITTER_RATIO (${claimPollJitterRatio}), got ${claimPollMs}`,
+		);
+	}
+	if (backoffBaseSeconds > backoffMaxSeconds) {
+		throw new UserError(
+			`N8N_LEASES_BACKOFF_BASE_SECONDS must be at most N8N_LEASES_BACKOFF_MAX_SECONDS (${backoffMaxSeconds}), got ${backoffBaseSeconds}`,
+		);
+	}
+}

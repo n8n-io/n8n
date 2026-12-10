@@ -68,12 +68,14 @@ export function chain(
 	settings: Record<string, unknown> = {},
 ): Record<string, unknown> {
 	const placed = steps.map((step, index) => ({ ...step, position: [index * 220, 0] }));
-	const connections: Record<string, unknown> = {};
-	for (let i = 0; i + 1 < placed.length; i++) {
-		connections[placed[i].name] = {
-			main: [[{ node: placed[i + 1].name, type: 'main', index: 0 }]],
-		};
-	}
+	const connections = Object.fromEntries(
+		placed
+			.slice(0, -1)
+			.map((step, i) => [
+				step.name,
+				{ main: [[{ node: placed[i + 1].name, type: 'main', index: 0 }]] },
+			]),
+	);
 	return {
 		name: `${name} ${nanoid(6)}`,
 		nodes: placed,

@@ -52,12 +52,21 @@ const scopedTo = (file: string, target: string) => ({ file, target, method: 'han
 
 /**
  * Hooks an engine v2 chaos schedule can arm, in the container that runs the data plane.
- * The `pause` hook is a crash point: the run kills the container when a call reaches it.
+ * The `pause` hook is a crash point: the run kills the container when a call reaches it, so only the engine container gets it.
  */
 export function engineChaosHooks(engine: EngineMode): HookSpec[] {
 	const roles: Role[] = [engine === 'container' ? 'engine' : 'main'];
 	const stepStore = { file: FILES.engineStepStore, target: 'TypeOrmStepStore.prototype' };
 	const ready = scopedTo(FILES.engineStepReady, 'StepReadyHandler.prototype');
+	const crash: HookSpec = {
+		point: 'chaos-crash-after-step-complete',
+		...stepStore,
+		method: 'completeStep',
+		kind: 'pause',
+		phase: 'after',
+		scope: ready,
+		roles,
+	};
 	return [
 		{
 			point: 'chaos-fail-settled-load',
@@ -87,15 +96,7 @@ export function engineChaosHooks(engine: EngineMode): HookSpec[] {
 			scope: ready,
 			roles,
 		},
-		{
-			point: 'chaos-crash-after-step-complete',
-			...stepStore,
-			method: 'completeStep',
-			kind: 'pause',
-			phase: 'after',
-			scope: ready,
-			roles,
-		},
+		...(engine === 'container' ? [crash] : []),
 	];
 }
 
@@ -168,7 +169,7 @@ export function chaosProfile({
 		stack: { workers: 0, engine, hooks: [...hooks, ...timers] },
 		menu: {
 			targets,
-			restartTargets: targets,
+			restartTargets: engine === 'container' ? ['engine'] : [],
 			hookTargets: [engine === 'container' ? 'engine' : 'main'],
 			hookPoints: hooks.map((h) => h.point),
 			upstreams:
@@ -233,6 +234,13 @@ function harnessExecutor(harness: HarnessStack) {
 	const crashPoints = new Set(
 		harness.hooks.filter((h) => (h.kind ?? 'pause') === 'pause').map((h) => h.point),
 	);
+	const running = async (container: Container) =>
+		await until(
+			`${container.getName()} running`,
+			async () =>
+				(await docker('inspect', '--format', '{{.State.Running}}', container.getId())) === 'true',
+			120_000,
+		);
 	const restart = async (container: Container, how: Signal) => {
 		await signal(container, how);
 		await waitForExit(container, 120_000);
@@ -251,16 +259,22 @@ function harnessExecutor(harness: HarnessStack) {
 				await sleep(fault.forMs);
 				await freeze(container, false);
 				return;
-			case 'delay':
-				await network.delay(container, upstream(fault.to), fault.ms);
+			case 'delay': {
+				const to = upstream(fault.to);
+				await Promise.all([running(container), running(to)]);
+				await network.delay(container, to, fault.ms);
 				await sleep(fault.forMs);
 				await network.restore(container);
 				return;
-			case 'cut':
-				await network.cut(container, upstream(fault.to));
+			}
+			case 'cut': {
+				const to = upstream(fault.to);
+				await Promise.all([running(container), running(to)]);
+				await network.cut(container, to);
 				await sleep(fault.forMs);
 				await network.restore(container);
 				return;
+			}
 			case 'hook': {
 				const point = hook([container], fault.point);
 				if (crashPoints.has(fault.point)) {
@@ -273,8 +287,9 @@ function harnessExecutor(harness: HarnessStack) {
 						fault.forMs,
 					);
 					await point.disarm();
-					if (hit) await restart(container, 'SIGKILL');
-					return { hit };
+					const fired = hit || hitBetween(await logs(container), fault.point, armedAt, Date.now());
+					if (fired) await restart(container, 'SIGKILL');
+					return { hit: fired };
 				}
 				const armedAt = Date.now();
 				await point.arm();

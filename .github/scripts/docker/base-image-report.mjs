@@ -27,21 +27,16 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { DAILY_BRANCH, REVIEW_BRANCH, collectPullRequests } from './base-image-alerts.mjs';
+import { branchOf, collectPullRequests } from './base-image-alerts.mjs';
 import { PLATFORMS, SEVERITIES, scan } from './base-image-candidates.mjs';
 import { resolveDigest } from './base-image-chain-pr.mjs';
 
 /**
- * The release lines, and the nightly tag of the branch that each line comes
- * from. `track` is the Git tag that the release workflow moves to the version
- * of the line. v3 has no track tag, so its line is the newest 3.x version.
- * v1 is not here: the refresh does not update the 1.x branch, and v1 support
- * ends on 2027-01-31.
+ * Report the stable and beta release tracks against the master nightly.
  */
 export const LINES = [
 	{ line: 'stable', track: 'stable', nightly: 'nightly' },
 	{ line: 'beta', track: 'beta', nightly: 'nightly' },
-	{ line: 'v3', major: 3, nightly: 'v3-nightly' },
 ];
 
 const VERSION_TAG = /^n8n@(\d+)\.(\d+)\.(\d+)$/;
@@ -87,7 +82,7 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl }) {
 	for (const result of sources) {
 		if (!removes(result.platforms)) continue;
 		if (result.status === 'ready') {
-			const branch = result.autoMerge ? DAILY_BRANCH : REVIEW_BRANCH;
+			const branch = branchOf(result);
 			return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
 		}
 		if (['in-24h-gate', 'unverified', 'no-publish-time'].includes(result.status)) {
@@ -174,34 +169,21 @@ export function parseTags(output) {
 	return tags;
 }
 
-/** The versions of a line, the newest first. */
-export function versionsOf(line, tags) {
-	const commit = line.track ? tags.get(line.track) : undefined;
-	if (line.track && !commit) throw new Error(`the ${line.track} tag does not exist`);
+/** Verify the image label for the newest version on the track's commit. */
+export function resolveVersion(line, tags, { label = imageVersion } = {}) {
+	const commit = tags.get(line.track);
+	if (!commit) throw new Error(`the ${line.track} tag does not exist`);
 	const versions = [];
 	for (const [name, sha] of tags) {
+		if (sha !== commit) continue;
 		const match = VERSION_TAG.exec(name);
-		if (!match) continue;
-		const parts = match.slice(1).map(Number);
-		if (line.track ? sha === commit : parts[0] === line.major) versions.push(parts);
+		if (match) versions.push(match.slice(1).map(Number));
 	}
 	if (versions.length === 0) throw new Error(`no version tag matches the ${line.line} line`);
-	return versions
-		.sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])
-		.map((parts) => parts.join('.'));
-}
-
-/**
- * The newest version of a line that has a released image. The version label of
- * the image must match the tag. A new tag can come before its image, so a line
- * without a track tag can fall back to the version before it.
- */
-export function resolveVersion(line, tags, { label = imageVersion } = {}) {
-	const versions = versionsOf(line, tags).slice(0, line.track ? 1 : 2);
-	for (const version of versions) {
-		if (label(`n8nio/n8n:${version}`) === version) return version;
-	}
-	throw new Error(`no image of ${versions.join(' or ')} has the matching version label`);
+	const [latest] = versions.sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2]);
+	const version = latest.join('.');
+	if (label(`n8nio/n8n:${version}`) === version) return version;
+	throw new Error(`no image of ${version} has the matching version label`);
 }
 
 /** The version label of an image, or null when the tag does not exist. */

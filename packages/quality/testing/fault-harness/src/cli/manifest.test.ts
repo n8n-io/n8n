@@ -36,6 +36,10 @@ describe('manifest', () => {
 	it('rejects a scenario name that is not kebab case', () => {
 		expect(manifestSchema.safeParse({ Bad_Name: valid }).success).toBe(false);
 	});
+
+	it('rejects a manifest with no scenarios', () => {
+		expect(manifestSchema.safeParse({}).success).toBe(false);
+	});
 });
 
 describe('runnersImage', () => {
