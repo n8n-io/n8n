@@ -296,7 +296,8 @@ echo '{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnProm
 `delete` also removes the project links and the local checkout. The provider
 stays. Nothing in the Git repository changes. The open promotion reviews of the
 environment close in n8n. Their merge requests stay open on the Git host.
-Open promotion reviews that hold a linked project stop the delete.
+Open promotion reviews that hold a linked project stop the delete of a Promote
+environment.
 
 ## `promotion-environment connect` / `disconnect`
 
@@ -1245,8 +1246,8 @@ link. Another operation on the project environment also stops it.
 repository of that environment, when its base branch holds the project. n8n
 commits the removal to the base branch and pushes it, without a promotion
 branch or an approval. When the Git host rejects the push, the unlink fails and
-the link stays. Open promotion reviews of the environment that hold the project
-stop the unlink. An Apply unlink changes nothing in Git. n8n refuses the
+the link stays. Open promotion reviews of a Promote environment that hold the
+project stop the unlink. An Apply unlink changes nothing in Git. n8n refuses the
 unlink while project environments are off. Another operation on the
 environment also stops the unlink: try again when it finishes. When n8n pushed
 the commit but did not delete the link, run the command again.

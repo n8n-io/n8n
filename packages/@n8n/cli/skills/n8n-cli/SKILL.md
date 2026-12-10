@@ -368,8 +368,8 @@ Key points:
   the link. Another operation on the project environment also stops it.
 - `remove-project` with a Promote environment commits the removal of the
   project to the base branch of that environment, when it holds the project.
-  Open reviews of the environment that hold the project stop the unlink and
-  the delete of the environment. An Apply unlink changes nothing in Git. n8n
+  Open reviews of a Promote environment that hold the project stop the unlink
+  and the delete of the environment. An Apply unlink changes nothing in Git. n8n
   refuses the unlink while project environments are off. Another operation on
   the environment also stops the unlink (try again later). When n8n pushed the
   commit but did not delete the link, run the command again.
