@@ -820,12 +820,6 @@ defineExpose({ onSetupTaskAction });
 					data-testid="agent-settings-tab-content"
 				>
 					<div :class="$style.settingsCards">
-						<AgentIdentityHeader
-							v-if="canvasMode && showSection('settings')"
-							:config="effectiveConfig"
-							:disabled="childrenDisabled"
-							@update:config="onConfigUpdate"
-						/>
 						<AgentInfoPanel
 							v-if="canvasMode && !showSection('sub-agents')"
 							:config="effectiveConfig"

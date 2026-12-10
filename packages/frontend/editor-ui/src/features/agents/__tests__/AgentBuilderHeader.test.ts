@@ -65,6 +65,13 @@ vi.mock('@n8n/design-system', async () => ({
 	},
 	N8nText: { template: '<span><slot /></span>', props: ['step', 'color'] },
 	N8nIcon: { template: '<i v-bind="$attrs"></i>', props: ['icon', 'size'] },
+	N8nInlineTextEdit: {
+		name: 'N8nInlineTextEdit',
+		template:
+			'<input v-bind="$attrs" :value="modelValue" :disabled="disabled || readOnly" @change="$emit(\'update:modelValue\', $event.target.value)" />',
+		props: ['modelValue', 'placeholder', 'maxLength', 'maxWidth', 'readOnly', 'disabled'],
+		emits: ['update:modelValue'],
+	},
 	N8nButton: {
 		template:
 			'<component :is="href ? \'a\' : \'button\'" v-bind="$attrs" :href="href" :data-variant="variant" :data-icon="icon" :disabled="!href && disabled" :aria-disabled="disabled || undefined" @click="$emit(\'click\', $event)"><slot><span v-if="label">{{ label }}</span></slot></component>',
@@ -504,5 +511,18 @@ describe('AgentBuilderHeader', () => {
 			params: { projectId: 'p1', agentId: mintedAgentId },
 			state: { [PENDING_AGENT_ID_STATE]: mintedAgentId },
 		});
+	});
+
+	it('renders an inline name editor instead of the agent switcher in canvas builder mode', async () => {
+		const wrapper = mountHeader({ canvasBuilder: true });
+
+		expect(wrapper.find('[data-testid="agent-header-switcher"]').exists()).toBe(false);
+		const input = wrapper.get('[data-testid="agent-header-name-input"]');
+		expect((input.element as HTMLInputElement).value).toBe('Darwin');
+
+		wrapper
+			.getComponent({ name: 'N8nInlineTextEdit' })
+			.vm.$emit('update:modelValue', 'Triage Agent');
+		expect(wrapper.emitted('rename')).toEqual([['Triage Agent']]);
 	});
 });

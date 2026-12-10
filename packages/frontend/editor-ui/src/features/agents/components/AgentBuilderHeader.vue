@@ -16,6 +16,7 @@ import {
 	N8nDropdownMenu,
 	N8nDropdownMenuItem,
 	N8nIcon,
+	N8nInlineTextEdit,
 	N8nHoverCard,
 	N8nText,
 	useDropdownSearch,
@@ -53,12 +54,15 @@ const props = defineProps<{
 	tasks?: Array<SetupTask<SetupTaskId>>;
 	visualizing?: boolean;
 	canvasBuilder?: boolean;
+	name?: string;
+	canEdit?: boolean;
 }>();
 
 const emit = defineEmits<{
 	'header-action': [item: string];
 	visualize: [];
 	settings: [];
+	rename: [name: string];
 	'publish-ready': [ready: boolean];
 	published: [agent: AgentResource];
 	unpublished: [agent: AgentResource];
@@ -100,7 +104,14 @@ const breadcrumbItems = computed<PathItem[]>(() => [
 	...folderBreadcrumbs.value,
 ]);
 
-const agentDisplayName = computed(() => props.agent?.name ?? '…');
+const agentDisplayName = computed(() => props.name ?? props.agent?.name ?? '…');
+const isNameReadOnly = computed(() => Boolean(props.editingLocked) || props.canEdit === false);
+
+function onRename(value: string) {
+	const trimmed = value.trim();
+	if (!trimmed || trimmed === agentDisplayName.value) return;
+	emit('rename', trimmed);
+}
 
 function publishAgent() {
 	return publishButton.value?.publish();
@@ -194,7 +205,21 @@ function onMenuSelect(id: string) {
 			>
 				<template #append>
 					<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
+					<N8nInlineTextEdit
+						v-if="canvasBuilder"
+						:key="agentId"
+						:model-value="agentDisplayName"
+						:placeholder="i18n.baseText('agents.builder.agent.name.placeholder')"
+						:max-length="128"
+						max-width="100%"
+						:read-only="isNameReadOnly"
+						:disabled="isNameReadOnly"
+						:class="$style.nameInput"
+						data-testid="agent-header-name-input"
+						@update:model-value="onRename"
+					/>
 					<N8nDropdownMenu
+						v-else
 						:items="filteredSwitcherOptions"
 						placement="bottom-start"
 						data-testid="agent-header-switcher"
@@ -424,6 +449,13 @@ function onMenuSelect(id: string) {
 
 .agentSwitcherLabel {
 	max-width: 240px;
+}
+
+.nameInput {
+	color: var(--color--text--shade-1);
+	font-size: var(--font-size--sm);
+	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
+	min-width: 0;
 }
 
 .switcherFooter {
