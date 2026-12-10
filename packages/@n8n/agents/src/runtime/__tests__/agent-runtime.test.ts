@@ -2036,6 +2036,51 @@ describe('AgentRuntime — guardrails', () => {
 		expect(hook.after).not.toHaveBeenCalled();
 	});
 
+	it('stores a before-stage redaction so the next turn does not restore the original', async () => {
+		generateText.mockResolvedValue(makeGenerateSuccess('Done'));
+		const hook = makeGuardrail({
+			before: vi.fn<NonNullable<ModelGuardrail['before']>>().mockImplementation(async (ctx) => {
+				const text = String(ctx.input);
+				if (!text.includes('555-0100')) return { action: 'allow' };
+				return {
+					action: 'redact',
+					code: 'guardrail.pii',
+					value: text.replace('555-0100', '[phone]'),
+				};
+			}),
+		});
+		const memory = new InMemoryMemory();
+		// A real backend returns copies. Snapshot each save so a later in-memory
+		// edit cannot change what the next turn loads.
+		const save = memory.saveMessages.bind(memory);
+		vi.spyOn(memory, 'saveMessages').mockImplementation(async (args) => {
+			await save({ ...args, messages: structuredClone(args.messages) });
+		});
+		const runtime = new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'test',
+			memory,
+			checkpointStorage: 'memory',
+		});
+		const persistence = { threadId: 'thread-redact', resourceId: 'user-1' };
+		const guardrails = guardrailsOption(hook);
+
+		await runtime.generate('Call me at 555-0100', { guardrails, persistence });
+		await runtime.generate('What number did I give you?', { guardrails, persistence });
+
+		const sent = (call: number) => JSON.stringify(generateText.mock.calls[call]?.[0]?.messages);
+		expect(sent(0)).toContain('[phone]');
+		expect(sent(0)).not.toContain('555-0100');
+		expect(sent(1)).toContain('[phone]');
+		expect(sent(1)).not.toContain('555-0100');
+		const stored = await memory.getMessages(persistence.threadId, {
+			resourceId: persistence.resourceId,
+		});
+		expect(JSON.stringify(stored)).toContain('[phone]');
+		expect(JSON.stringify(stored)).not.toContain('555-0100');
+	});
+
 	it('ends a stream run with a finish chunk that carries the guardrail stop', async () => {
 		const hook = makeGuardrail({ before: vi.fn().mockResolvedValue(stopDecision('test.stop')) });
 		const { runtime } = createRuntime();

@@ -477,7 +477,7 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 			await orchestrator.maybeObserveMidRun(next, runOptions());
 			expect(observe).toHaveBeenCalledTimes(2);
 			// The next turn has no request of its own, so the reminder anchors the window.
-			expect(next.forLlm('base').messages).toEqual([
+			expect(next.forLlm('base').messages).toMatchObject([
 				{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
 			]);
 			expect(await store.getActiveObservationLog({ observationScopeId: THREAD_ID })).toHaveLength(

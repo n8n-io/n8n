@@ -12,6 +12,7 @@ import type {
 } from 'ai';
 
 import { getProviderQuirks, PROVIDER_QUIRKS } from './provider-quirks';
+import { markRuntimeMessage } from '../../sdk/message';
 import type { FinishReason } from '../../types';
 import type {
 	AgentMessage,
@@ -586,6 +587,15 @@ function toAssistantAiMessages(
 	return [assistantMsg, ...resultMessages];
 }
 
+/** True when `filterLlmMessages` built this user message from a runtime custom message. */
+function isConvertedRuntimeMessage(msg: Message): boolean {
+	if (!('data' in msg)) return false;
+	const data = msg.data;
+	if (typeof data !== 'object' || data === null || !('type' in data)) return false;
+	const type = data.type;
+	return typeof type === 'string' && type.startsWith('n8n:');
+}
+
 /**
  * Convert a single n8n Message to one or more AI SDK ModelMessages.
  *
@@ -618,6 +628,9 @@ function toAiMessageList(
 				.flatMap((block) => toUserAiContent(block))
 				.filter((p): p is TextPart | FilePart => p?.type === 'text' || p?.type === 'file');
 			const base: ModelMessage = { role: 'user', content: parts };
+			// Custom runtime messages are converted to user role before this step.
+			// Keep that origin so a guardrail does not read the reminder as user text.
+			if (isConvertedRuntimeMessage(msg)) markRuntimeMessage(base);
 			return [msg.providerOptions ? { ...base, providerOptions: msg.providerOptions } : base];
 		}
 

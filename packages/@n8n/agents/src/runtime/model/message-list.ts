@@ -2,7 +2,7 @@ import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { ModelMessage, SystemModelMessage } from 'ai';
 
 import { toAiMessages } from './messages';
-import { filterLlmMessages, getCreatedAt } from '../../sdk/message';
+import { filterLlmMessages, getCreatedAt, markRuntimeMessage } from '../../sdk/message';
 import { detectLoadedSkills } from '../../skills/loaded-skills';
 import type { SerializedMessageList } from '../../types/runtime/message-list';
 import type {
@@ -35,7 +35,7 @@ export const OBSERVATION_CONTINUATION_REMINDER =
 function prependNotes(messages: ModelMessage[], notes: string): void {
 	const first = messages[0];
 	if (first?.role !== 'user') {
-		messages.unshift({ role: 'user', content: notes });
+		messages.unshift(markRuntimeMessage({ role: 'user', content: notes }));
 		return;
 	}
 	const parts =
@@ -405,16 +405,20 @@ export class AgentMessageList {
 		// A masked window may be empty or start mid-exchange; anchor it with a
 		// synthetic user message so the model call stays valid.
 		if (this.observationMaskBoundary && messages[0]?.role !== 'user') {
-			messages.unshift({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER });
+			messages.unshift(
+				markRuntimeMessage({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER }),
+			);
 		}
 		const logInMessage =
 			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
 		if (logInMessage) prependNotes(messages, logInMessage);
 		if (this.toolContinuation?.ready && this.toolContinuation.instruction) {
-			messages.push({
-				role: 'user',
-				content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
-			});
+			messages.push(
+				markRuntimeMessage({
+					role: 'user',
+					content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
+				}),
+			);
 		}
 		return {
 			system: buildSystemMessages(
@@ -498,6 +502,22 @@ export class AgentMessageList {
 	 */
 	inputDelta(): AgentDbMessage[] {
 		return this.all.filter((m) => this.inputSet.has(m));
+	}
+
+	/**
+	 * Replace the text of the last user message in place. The message id stays
+	 * the same, so a later save updates the stored row. Non-text parts stay.
+	 */
+	replaceLastUserMessageText(text: string): void {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user' || !Array.isArray(message.content)) {
+				continue;
+			}
+			const nonText = message.content.filter((part) => part.type !== 'text');
+			message.content = [{ type: 'text', text }, ...nonText];
+			return;
+		}
 	}
 
 	removeInput(messageIds: readonly string[]): void {
