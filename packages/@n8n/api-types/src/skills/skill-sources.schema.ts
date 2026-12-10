@@ -127,6 +127,16 @@ const skillSourceDuplicateSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('blocked'),
 		where: z.enum(['global', 'scope']),
 		sourceId: z.string().nullable(),
+		/** True when the blocking source covers a different folder in the same repository. */
+		overlap: z.literal(true).optional(),
+		/** Display summary of the blocking source when it differs and the user can access it. */
+		existingSource: z
+			.object({
+				label: z.string(),
+				ref: z.string().nullable(),
+				path: z.string(),
+			})
+			.optional(),
 	}),
 	z.object({
 		kind: z.literal('warning'),

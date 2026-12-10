@@ -2774,11 +2774,14 @@ describe('SettingsSkillsView', () => {
 							expect.objectContaining({ focusSourceId: childLifecycleSource.id }),
 						),
 					);
-					await waitFor(() =>
-						expect(
-							document.getElementById(`skill-source-${childLifecycleSource.id}`),
-						).toHaveFocus(),
-					);
+					const targetHeader = document.getElementById(`skill-source-${childLifecycleSource.id}`);
+					const siblingHeader = document.getElementById(`skill-source-${childConfigSource.id}`);
+					await waitFor(() => expect(targetHeader).toHaveFocus());
+					expect(targetHeader?.className).toMatch(/groupFocused/);
+					expect(siblingHeader?.className).not.toMatch(/groupFocused/);
+
+					targetHeader?.blur();
+					await waitFor(() => expect(targetHeader?.className).not.toMatch(/groupFocused/));
 				},
 			);
 
