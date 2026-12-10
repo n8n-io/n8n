@@ -99,6 +99,14 @@ describe('BotMessageSettler', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it('drops messages that arrive after it was disposed', async () => {
+		const settler = new BotMessageSettler(4_000);
+		settler.dispose();
+
+		await expect(settler.settle(botMessage('Pulled'))).resolves.toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it('answers at once when it already holds the most messages it may', async () => {
 		const settler = new BotMessageSettler(4_000, 60_000, 2);
 		void settler.settle(botMessage('a', 'ts-1'));

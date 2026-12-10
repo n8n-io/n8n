@@ -30,6 +30,8 @@ interface HeldMessage {
 export class BotMessageSettler {
 	private readonly held = new Map<string, HeldMessage>();
 
+	private disposed = false;
+
 	constructor(
 		private readonly quietMs: number,
 		private readonly maxHoldMs = BOT_MESSAGE_MAX_HOLD_MS,
@@ -38,9 +40,10 @@ export class BotMessageSettler {
 
 	/**
 	 * Resolves with the newest version of the message once its edits stop, or
-	 * with `undefined` when the settler is disposed first.
+	 * with `undefined` when the settler is disposed before or while holding it.
 	 */
 	async settle(message: Message): Promise<Message | undefined> {
+		if (this.disposed) return undefined;
 		const key = heldKey(message);
 		const existing = this.held.get(key);
 		if (existing) return await existing.settled;
@@ -68,8 +71,9 @@ export class BotMessageSettler {
 		entry.timer = this.startTimer(key, Math.min(this.quietMs, entry.deadline - Date.now()));
 	}
 
-	/** Stops every timer and drops the held messages unanswered. */
+	/** Stops every timer and drops held and later messages unanswered. */
 	dispose(): void {
+		this.disposed = true;
 		for (const entry of this.held.values()) {
 			clearTimeout(entry.timer);
 			entry.resolve(undefined);
