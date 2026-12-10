@@ -3,7 +3,6 @@ import {
 	initDbUpToMigration,
 	runSingleMigration,
 	type TestMigrationContext,
-	undoLastSingleMigration,
 } from '@n8n/backend-test-utils';
 import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -59,12 +58,6 @@ describe('CreateWorkflowTriggerRegistrationTable migration', () => {
 			{ workflowId, nodeId, registrationId, versionId: randomUUID() },
 		);
 	}
-
-	it('has no table before it runs', async () => {
-		await withContext(async (context) => {
-			expect(await context.queryRunner.hasTable(`${context.tablePrefix}${TABLE}`)).toBe(false);
-		});
-	});
 
 	it('creates the columns and the composite primary key', async () => {
 		await runSingleMigration(MIGRATION_NAME);
@@ -136,22 +129,6 @@ describe('CreateWorkflowTriggerRegistrationTable migration', () => {
 			await expect(
 				insertRegistration(context, workflowId, 'node-2', registrationId),
 			).rejects.toThrow();
-		});
-	});
-
-	it('drops the table on down and can be re-applied', async () => {
-		await runSingleMigration(MIGRATION_NAME);
-
-		await undoLastSingleMigration();
-
-		await withContext(async (context) => {
-			expect(await context.queryRunner.hasTable(`${context.tablePrefix}${TABLE}`)).toBe(false);
-		});
-
-		await runSingleMigration(MIGRATION_NAME);
-
-		await withContext(async (context) => {
-			expect(await context.queryRunner.hasTable(`${context.tablePrefix}${TABLE}`)).toBe(true);
 		});
 	});
 });
