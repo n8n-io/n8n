@@ -2,6 +2,7 @@ import {
 	createTestMigrationContext,
 	initDbUpToMigration,
 	runSingleMigration,
+	undoLastSingleMigration,
 	type TestMigrationContext,
 } from '@n8n/backend-test-utils';
 import { DbConnection } from '@n8n/db';
@@ -196,6 +197,20 @@ describe('AddChangeLocaleScopeToCustomRoles Migration', () => {
 			expect(
 				await migrateRole('global:already-granted', ['user:changeLocale', 'user:changeRole']),
 			).toEqual(['user:changeLocale', 'user:changeRole']);
+		});
+	});
+
+	describe('down migration', () => {
+		it('removes the scope and each grant of it', async () => {
+			await migrateRole('global:user-manager', ['user:changeRole']);
+
+			await undoLastSingleMigration();
+			dataSource = Container.get(DataSource);
+
+			const context = createTestMigrationContext(dataSource);
+			expect(await scopesOfRole(context, 'global:user-manager')).toEqual(['user:changeRole']);
+			expect(await findScope(context, CHANGE_LOCALE)).toBeNull();
+			await context.queryRunner.release();
 		});
 	});
 });
