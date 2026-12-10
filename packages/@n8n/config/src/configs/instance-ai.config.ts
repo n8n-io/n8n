@@ -1,6 +1,7 @@
 import { Time } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
+import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
 import { concurrencyLimitSchema, nonnegativeIntSchema } from '../schemas';
 
@@ -300,6 +301,20 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_SEARXNG_URL')
 	searxngUrl: string = '';
 
+	/**
+	 * Whether the n8n Assistant can fetch pages from n8n's built-in list of about 140 documentation sites without asking the user first.
+	 * Set to false to make these sites follow the Fetch URLs permission in Settings > Assistant, like any other site.
+	 */
+	@Env('N8N_INSTANCE_AI_DEFAULT_TRUSTED_DOMAINS_ENABLED')
+	defaultTrustedDomainsEnabled: boolean = true;
+
+	/**
+	 * Comma-separated list of extra domains that the n8n Assistant can fetch pages from without asking the user first, for example `docs.example.com,wiki.example.com`.
+	 * Each domain includes its subdomains. To use only your own list, also set `N8N_INSTANCE_AI_DEFAULT_TRUSTED_DOMAINS_ENABLED` to false.
+	 */
+	@Env('N8N_INSTANCE_AI_TRUSTED_DOMAINS')
+	trustedDomains: CommaSeparatedStringArray<string> = [];
+
 	/** Conversation thread TTL in days. Threads older than this are auto-expired. 0 = no expiration. */
 	@Env('N8N_INSTANCE_AI_THREAD_TTL_DAYS')
 	threadTtlDays: number = 30;
@@ -418,10 +433,7 @@ export class InstanceAiConfig {
 	 * the same user. Set a few minutes on a test instance to see the reminder again without
 	 * waiting days.
 	 */
-	@Env(
-		'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES',
-		z.number({ coerce: true }).int().min(1),
-	)
+	@Env('N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES', z.coerce.number().int().min(1))
 	unpublishedWorkflowsReminderIntervalMinutes: number = 3 * 24 * 60;
 	// EOF Experiment cleanup
 }

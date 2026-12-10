@@ -12,7 +12,8 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/settings/context/collections.store';
@@ -39,15 +40,31 @@ vi.mock('vue-router', () => ({
 	RouterLink: vi.fn(),
 }));
 
-function file(id: string, fileName: string): KnowledgeCollectionFileDto {
+const { openAgentConfirmationModal } = vi.hoisted(() => ({
+	openAgentConfirmationModal: vi.fn(),
+}));
+vi.mock('@/features/agents/composables/useAgentConfirmationModal', () => ({
+	useAgentConfirmationModal: () => ({ openAgentConfirmationModal }),
+}));
+
+const MB = 1024 * 1024;
+
+function file(id: string, fileName: string, fileSizeBytes = 1): KnowledgeCollectionFileDto {
 	return {
 		id,
 		collectionId: 'c1',
 		fileName,
 		mimeType: 'application/pdf',
-		fileSizeBytes: 1,
+		fileSizeBytes,
 		createdAt: '2026-10-14T09:00:00.000Z',
 	};
+}
+
+/** A selected file that reports the given size without holding that many bytes. */
+function selectedFile(name: string, sizeBytes = 1) {
+	const selected = new File(['a'], name);
+	Object.defineProperty(selected, 'size', { value: sizeBytes });
+	return selected;
 }
 
 function collectionDto(overrides: Partial<KnowledgeCollectionDto> = {}): KnowledgeCollectionDto {
@@ -106,7 +123,7 @@ const setup = async ({
 
 	const rendered = renderComponent({ pinia });
 	// The cards show after the first read.
-	await screen.findByTestId('collection-files-upload-input');
+	await screen.findByRole('heading', { level: 1 });
 	return rendered;
 };
 
@@ -171,6 +188,7 @@ const descriptionField = () =>
 describe('CollectionView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		openAgentConfirmationModal.mockResolvedValue(MODAL_CONFIRM);
 	});
 
 	it('loads the files and the agents of the collection in the route', async () => {
@@ -213,6 +231,7 @@ describe('CollectionView', () => {
 		await setup();
 
 		expect(screen.getByRole('button', { name: 'Upload file' })).toBeInTheDocument();
+		expect(screen.queryByTestId('collection-files-empty')).toBeNull();
 		expect(screen.getByTestId('collection-used-by-empty')).toHaveTextContent(
 			"No agents use this collection yet. Add it from an agent's Knowledge tab.",
 		);
@@ -262,24 +281,24 @@ describe('CollectionView', () => {
 
 	it('shows the server error and adds no pill when the upload fails', async () => {
 		await setup();
-		const error = new Error('Only CSV, PDF, Markdown, and TXT files are allowed');
+		const error = new Error('A knowledge file named "a.pdf" already exists in this collection');
 		collectionsStore.uploadCollectionFiles.mockRejectedValue(error);
 
-		await selectFiles([new File(['a'], 'a.exe')]);
+		await selectFiles([new File(['a'], 'a.pdf')]);
 
 		await waitFor(() =>
-			expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.exe'),
+			expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.pdf'),
 		);
 		expect(filePills()).toHaveLength(0);
 	});
 
 	it('keeps the files that upload when another file of the selection fails', async () => {
 		await setup();
-		const error = new Error('Only CSV, PDF, Markdown, and TXT files are allowed');
+		const error = new Error('A knowledge file named "a.pdf" already exists in this collection');
 		collectionsStore.uploadCollectionFiles
 			.mockRejectedValueOnce(error)
 			.mockResolvedValueOnce([file('f2', 'Price list.pdf')]);
-		const selected = [new File(['a'], 'a.exe'), new File(['b'], 'Price list.pdf')];
+		const selected = [new File(['a'], 'a.pdf'), new File(['b'], 'Price list.pdf')];
 
 		await selectFiles(selected);
 
@@ -287,7 +306,71 @@ describe('CollectionView', () => {
 		expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected[0]]);
 		expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [selected[1]]);
 		expect(showErrorMock).toHaveBeenCalledTimes(1);
-		expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.exe');
+		expect(showErrorMock).toHaveBeenCalledWith(error, 'Could not upload a.pdf');
+	});
+
+	describe('checks before the upload', () => {
+		const setLimits = (maxTotalSizeBytes: number) => {
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes },
+				},
+			} as FrontendModuleSettings;
+		};
+
+		it('sends no request for a file over the size limit and uploads the other files', async () => {
+			await setup();
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'small.pdf')]);
+			const small = selectedFile('small.pdf', 25 * MB);
+
+			await selectFiles([selectedFile('big.pdf', 25 * MB + 1), small]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['small.pdf']));
+			expect(showErrorMock).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).toHaveBeenCalledWith(
+				expect.objectContaining({ message: 'big.pdf is larger than 25 MB.' }),
+				'File too large',
+			);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [small]);
+		});
+
+		it('sends no request for a file of a type that is not allowed and uploads the other files', async () => {
+			await setup();
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'Notes.md')]);
+			const allowed = selectedFile('Notes.md');
+
+			await selectFiles([selectedFile('setup.exe'), allowed]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['Notes.md']));
+			expect(showErrorMock).toHaveBeenCalledTimes(1);
+			expect(showErrorMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: 'setup.exe is not a CSV, PDF, Markdown, or TXT file.',
+				}),
+				'File type not supported',
+			);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledWith('p1', 'c1', [allowed]);
+		});
+
+		it('uploads no file when the selection takes the collection over the total size limit', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			setLimits(10 * MB);
+
+			await selectFiles([selectedFile('b.pdf', 3 * MB), selectedFile('c.pdf', 1 * MB + 1)]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message:
+							'These files would make the collection larger than 10 MB. Delete files from the collection or select fewer files.',
+					}),
+					'Collection limit reached',
+				),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
 	});
 
 	it('uploads no file when the selection has more files than the upload limit', async () => {
@@ -306,27 +389,113 @@ describe('CollectionView', () => {
 		expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 	});
 
-	it('removes a file from the right-click menu of its pill', async () => {
+	it('deletes a file from the right-click menu of its pill after the confirmation', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
 		collectionsStore.deleteCollectionFile.mockResolvedValue();
 
 		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from collection' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
 
+		expect(openAgentConfirmationModal).toHaveBeenCalledWith({
+			title: 'Delete Refund policy.pdf?',
+			description:
+				'Every agent that uses this collection stops finding Refund policy.pdf. This can’t be undone.',
+			confirmButtonText: 'Delete file',
+			cancelButtonText: 'Cancel',
+		});
 		expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
 		await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf']));
 	});
 
-	it('keeps the pill and shows the error when the removal fails', async () => {
+	it('keeps the file when the user cancels the confirmation', async () => {
+		await setup({ files: [file('f1', 'Refund policy.pdf')] });
+		openAgentConfirmationModal.mockResolvedValue(MODAL_CANCEL);
+
+		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await flushPromises();
+
+		expect(collectionsStore.deleteCollectionFile).not.toHaveBeenCalled();
+		expect(pillNames()).toEqual(['Refund policy.pdf']);
+	});
+
+	it('keeps the pill and shows the error when the delete fails', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf')] });
 		const error = new Error('You do not have permission to change this knowledge collection.');
 		collectionsStore.deleteCollectionFile.mockRejectedValue(error);
 
 		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from collection' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
 
 		await waitFor(() => expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String)));
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
+	});
+
+	it('offers no upload and no delete to a user without the scope', async () => {
+		await setup({ canEdit: false, files: [file('f1', 'Refund policy.pdf')] });
+
+		expect(pillNames()).toEqual(['Refund policy.pdf']);
+		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
+
+		await fireEvent.contextMenu(filePills()[0]);
+		await flushPromises();
+
+		expect(screen.queryByRole('menuitem', { name: 'Delete file' })).toBeNull();
+	});
+
+	describe('file viewer', () => {
+		it('shows the text of a file when its pill is clicked', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.getCollectionFileContent.mockResolvedValue({
+				content: 'Refunds within 30 days',
+				truncated: false,
+			});
+
+			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+
+			expect(await screen.findByText('Refunds within 30 days')).toBeInTheDocument();
+			expect(collectionsStore.getCollectionFileContent).toHaveBeenCalledWith('p1', 'c1', 'f1');
+		});
+
+		it('deletes the viewed file after the confirmation and closes the viewer', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.getCollectionFileContent.mockResolvedValue({
+				content: 'Refunds within 30 days',
+				truncated: false,
+			});
+			collectionsStore.deleteCollectionFile.mockResolvedValue();
+			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+			await screen.findByText('Refunds within 30 days');
+
+			await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
+
+			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(1);
+			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
+			await waitFor(() =>
+				expect(screen.queryByText('Refunds within 30 days')).not.toBeInTheDocument(),
+			);
+			expect(pillNames()).toEqual([]);
+		});
+
+		it('lets a user without the scope read a file, without Delete file', async () => {
+			await setup({ canEdit: false, files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.getCollectionFileContent.mockResolvedValue({
+				content: 'Refunds within 30 days',
+				truncated: false,
+			});
+
+			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+
+			expect(await screen.findByText('Refunds within 30 days')).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Delete file' })).toBeNull();
+		});
+	});
+
+	it('tells a user without the scope that the collection has no files', async () => {
+		await setup({ canEdit: false });
+
+		expect(screen.getByTestId('collection-files-empty')).toHaveTextContent('No files yet');
+		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
 	});
 
 	it('shows each agent with the name of its project', async () => {
@@ -762,6 +931,27 @@ describe('CollectionView', () => {
 			await waitFor(() => expect(screen.queryByTestId('collection-delete-dialog')).toBeNull());
 			expect(replaceMock).not.toHaveBeenCalled();
 			expect(pushMock).not.toHaveBeenCalled();
+		});
+
+		it('deletes the confirmed file from the old collection and keeps the pills of the new one', async () => {
+			const rendered = await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
+			openAgentConfirmationModal.mockReturnValue(confirmation.promise);
+			collectionsStore.deleteCollectionFile.mockResolvedValue();
+			await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 1,
+				totalSizeBytes: 0,
+				data: [file('f1', 'Refund policy.pdf')],
+			});
+			await openLegal(rendered);
+			confirmation.resolve(MODAL_CONFIRM);
+			await flushPromises();
+
+			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
+			expect(pillNames()).toEqual(['Refund policy.pdf']);
 		});
 
 		it('does not change the new collection when a rename of the old one ends', async () => {

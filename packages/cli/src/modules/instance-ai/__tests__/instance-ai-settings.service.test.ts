@@ -1,4 +1,4 @@
-import { DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
+import { ALLOWED_DOMAINS, DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
@@ -130,6 +130,8 @@ describe('InstanceAiSettingsService', () => {
 			cloudBrowserEnabled: true,
 			utilityModel: '',
 			approvalJudgeModel: '',
+			defaultTrustedDomainsEnabled: true,
+			trustedDomains: [],
 		});
 		globalConfig.deployment.type = 'default';
 		license.isEnterprisePlan.mockReturnValue(false);
@@ -479,7 +481,7 @@ describe('InstanceAiSettingsService', () => {
 					{ credentialId: 'new-cred', error: 'overwrites unavailable' },
 				);
 				expect(eventService.emit).toHaveBeenCalledWith(
-					'instance-ai-settings-updated',
+					'assistant-settings-updated',
 					expect.anything(),
 				);
 			});
@@ -3478,6 +3480,62 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
+	describe('getTrustedDomains', () => {
+		const setTrustedDomainsConfig = (
+			defaultTrustedDomainsEnabled: boolean,
+			trustedDomains: string[],
+		) => {
+			Object.assign(globalConfig.instanceAi, { defaultTrustedDomainsEnabled, trustedDomains });
+			service = createService();
+		};
+
+		it('returns the built-in list by default', () => {
+			expect(service.getTrustedDomains()).toEqual(ALLOWED_DOMAINS);
+		});
+
+		it('adds the configured domains to the built-in list', () => {
+			setTrustedDomainsConfig(true, ['wiki.example.com']);
+
+			const domains = service.getTrustedDomains();
+
+			expect(domains.has('wiki.example.com')).toBe(true);
+			expect(domains.size).toBe(ALLOWED_DOMAINS.size + 1);
+		});
+
+		it('uses only the configured domains when the built-in list is off', () => {
+			setTrustedDomainsConfig(false, [' *.Example.com ', 'https://docs.acme.io/guide']);
+
+			expect(service.getTrustedDomains()).toEqual(new Set(['example.com', 'docs.acme.io']));
+		});
+
+		it('trusts no domain when the built-in list is off and no domains are configured', () => {
+			setTrustedDomainsConfig(false, []);
+
+			expect(service.getTrustedDomains().size).toBe(0);
+		});
+
+		it('warns about entries that are not domains and drops them', () => {
+			setTrustedDomainsConfig(false, ['docs.example.com', 'a*b.example.com']);
+
+			expect(service.getTrustedDomains()).toEqual(new Set(['docs.example.com']));
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS',
+				{ entries: ['a*b.example.com'] },
+			);
+		});
+
+		it('checks the trusted domains at startup', async () => {
+			setTrustedDomainsConfig(false, ['a*b.example.com']);
+
+			await service.loadFromDb();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS',
+				{ entries: ['a*b.example.com'] },
+			);
+		});
+	});
+
 	describe('MCP tool permissions', () => {
 		beforeEach(() => {
 			aiService.isProxyEnabled.mockReturnValue(false);
@@ -3603,7 +3661,7 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
-	describe('instance-ai-settings-updated event', () => {
+	describe('assistant-settings-updated event', () => {
 		beforeEach(() => {
 			aiService.isProxyEnabled.mockReturnValue(false);
 			settingsRepository.upsert.mockResolvedValue(undefined as never);
@@ -3613,7 +3671,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ mcpAccessEnabled: false });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.any(Object),
 			);
 		});
@@ -3622,7 +3680,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ permissions: { createWorkflow: 'always_allow' } });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({ mcpSettingsChanged: false }),
 			);
 		});
@@ -3631,7 +3689,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ mcpAccessEnabled: false });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({ mcpSettingsChanged: true }),
 			);
 		});
@@ -3642,7 +3700,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({ mcpSettingsChanged: true }),
 			);
 		});
@@ -3651,7 +3709,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ mcpAccessEnabled: true });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({ mcpSettingsChanged: false }),
 			);
 		});
@@ -3664,6 +3722,161 @@ describe('InstanceAiSettingsService', () => {
 			await expect(service.updateAdminSettings({ mcpAccessEnabled: false })).resolves.toBeDefined();
 			expect(logger.warn).toHaveBeenCalledWith('Failed to apply local settings event', {
 				error: 'listener failed',
+			});
+		});
+	});
+
+	describe('assistant-admin-settings-saved event', () => {
+		// Saves that change a connection or the sandbox URL need this scope.
+		const admin = mock<User>({
+			id: 'admin-1',
+			role: { scopes: [{ slug: 'credential:manageInstance' }] },
+		});
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			settingsRepository.upsert.mockResolvedValue(undefined as never);
+		});
+
+		it('names the admin and the values that changed', async () => {
+			await service.updateAdminSettings(
+				{ mcpAccessEnabled: false, modelCredentialId: 'model-cred', modelName: 'gpt-4' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {
+					mcpAccessEnabled: { from: true, to: false },
+					modelCredentialId: { from: null, to: 'model-cred' },
+					modelName: { from: null, to: 'gpt-4' },
+				},
+				connectionsUpdated: [],
+			});
+		});
+
+		it('records a change of the model API format', async () => {
+			persistedSettingsValue = JSON.stringify({ modelApiFormat: 'auto' });
+
+			await service.updateAdminSettings({ modelApiFormat: 'chat' }, admin);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: { modelApiFormat: { from: 'auto', to: 'chat' } },
+				connectionsUpdated: [],
+			});
+		});
+
+		it('does not record the default model API format as a change when none was saved', async () => {
+			await service.updateAdminSettings({ modelApiFormat: 'auto' }, admin);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('does not emit for a save that changes nothing', async () => {
+			await service.updateAdminSettings({ mcpAccessEnabled: true }, admin);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('does not emit without a user', async () => {
+			await service.updateAdminSettings({ mcpAccessEnabled: false });
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('names the connection when a save only replaces its key', async () => {
+			persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5' });
+			instanceCredentialBroker.getAssignedCredentialId.mockImplementation(async (policy) =>
+				policy.id === 'instance-ai:model' ? 'cred-1' : null,
+			);
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: 'cred-1',
+				name: 'n8n Assistant model',
+				type: 'openAiApi',
+				data: { apiKey: 'old-key' },
+			});
+
+			await service.updateAdminSettings(
+				{ modelConnection: { type: 'openAiApi', data: { apiKey: 'new-key' } }, modelName: 'gpt-5' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {},
+				connectionsUpdated: ['model'],
+			});
+		});
+
+		it('compares with the saved settings, not a stale local copy', async () => {
+			// Another main saved this value, and this main has not reloaded yet.
+			persistedSettingsValue = JSON.stringify({ mcpAccessEnabled: false });
+
+			await service.updateAdminSettings({ mcpAccessEnabled: false }, admin);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('records a change of the token in the sandbox URL without the token', async () => {
+			persistedSettingsValue = JSON.stringify({
+				n8nSandboxServiceUrl: 'https://sandbox.example.com/api?token=old',
+			});
+
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'https://sandbox.example.com/api?token=new' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {
+					n8nSandboxServiceUrl: {
+						from: 'https://sandbox.example.com/api',
+						to: 'https://sandbox.example.com/api',
+					},
+				},
+				connectionsUpdated: [],
+			});
+		});
+
+		it('does not record a saved search choice that an env search connection overrides', async () => {
+			globalConfig.instanceAi.braveSearchApiKey = 'environment-key';
+			persistedSettingsValue = JSON.stringify({ searchDisabled: true });
+
+			await service.updateAdminSettings({ mcpAccessEnabled: false }, admin);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: { mcpAccessEnabled: { from: true, to: false } },
+				connectionsUpdated: [],
+			});
+		});
+
+		it('leaves secrets in the sandbox URL out of the event', async () => {
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'https://user:pass@sandbox.example.com/api?token=abc#frag' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {
+					n8nSandboxServiceUrl: { from: null, to: 'https://sandbox.example.com/api' },
+				},
+				connectionsUpdated: [],
 			});
 		});
 	});
@@ -3745,7 +3958,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ modelCredentialId: 'model-cred', modelName: 'gpt-4' });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({
 					credentialSelections: {
 						previous: expect.objectContaining({ modelCredentialId: null, modelName: null }),

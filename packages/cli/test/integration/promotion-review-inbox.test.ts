@@ -3,13 +3,14 @@ import { EventService } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
 import { GLOBAL_ADMIN_ROLE, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import nock from 'nock';
 import { onTestFinished, type MockInstance } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 
+import { PromotionProvider } from '@/modules/promotions.ee/database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '@/modules/promotions.ee/database/repositories/promotion-provider.repository';
 import { PromotionReviewRepository } from '@/modules/promotions.ee/database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '@/modules/promotions.ee/database/repositories/promotion-run.repository';
 import { insertTokenProvider } from '@/modules/promotions.ee/__tests__/utils/promotion-fixtures';
@@ -19,6 +20,7 @@ import { PromotionEnvironmentsService } from '@/modules/promotions.ee/promotion-
 import { PromotionReviewsService } from '@/modules/promotions.ee/promotion-reviews.service';
 import { PromotionSettingsService } from '@/modules/promotions.ee/promotion-settings.service';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import {
 	createAdmin,
 	createMember,
@@ -264,7 +266,7 @@ describe('Promotion reviews in the Inbox', () => {
 		await Container.get(PromotionRunRepository).delete({});
 		await reviewRepository.delete({});
 		await Container.get(PromotionEnvironmentRepository).delete({});
-		await Container.get(PromotionProviderRepository).delete({});
+		await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 		await testDb.truncate(['ProjectRelation', 'Project', 'User']);
 		owner = await createOwnerWithApiKey({ scopes: ['promotions:readReviews'] });
 		environmentId = await createEnvironment(
@@ -546,7 +548,7 @@ describe('Promotion reviews in the Inbox', () => {
 		expect(otherTab.status).toBe(400);
 	});
 
-	it('shows a project admin only the reviews of their projects, also through a key, keeps instance reviews with instance admins, and shows none on environments v1', async () => {
+	it('shows a project admin and a custom reviewer role only the reviews of their projects, also through a key, keeps instance reviews with instance admins, and shows none on environments v1', async () => {
 		const [projectA, projectB] = [
 			await createTeamProject('A', owner),
 			await createTeamProject('B', owner),
@@ -585,7 +587,24 @@ describe('Promotion reviews in the Inbox', () => {
 		expect(
 			(await testServer.authAgentFor(member).get(`/promotions/reviews/${ofB}/changes`)).status,
 		).toBe(404);
+
+		// A custom project role reads and approves the reviews of its project, whatever the settings say.
+		const reviewerRole = await createCustomRoleWithScopeSlugs(
+			['promotions:readReviews', 'promotions:approveReviews'],
+			{ roleType: 'project' },
+		);
+		const reviewer = await createMember();
+		await linkUserToProject(reviewer, projectB, reviewerRole.slug);
+		expect((await inbox(reviewer, { state: 'open', category: 'waiting' })).body.data.data).toEqual([
+			expect.objectContaining({ id: ofB, viewerApproval: 'allowed' }),
+		]);
+		expect((await approve(reviewer, ofA)).status).toBe(404);
 		expect(writes).toEqual([]);
+		gitlabWrites(2);
+		const approved = await approve(reviewer, ofB);
+		expect(approved.status, approved.text).toBe(200);
+		expect(await approvedById(ofB)).toBe(reviewer.id);
+		expect(await approvedById(ofA)).toBeNull();
 		expect(
 			(await testServer.publicApiAgentFor(owner).get(`/promotions/reviews/${uuidv7()}`)).status,
 		).toBe(404);

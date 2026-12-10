@@ -201,7 +201,7 @@ function withBearerAuth(fetch: FetchFn | undefined, tokenProvider: () => Promise
  * Shared builder for OpenAI-compatible HTTP providers. Prefer this over
  * `@ai-sdk/<provider>` packages that pull optional NAPI binaries or v4-only types.
  */
-function buildOpenAiCompatible(
+export function buildOpenAiCompatible(
 	name: string,
 	defaultBaseURL: string | undefined,
 	creds: OpenAiCompatibleCreds,
@@ -293,7 +293,7 @@ function buildOpenAiCompatibleChat(
  * the SDK sends full items, asks for encrypted reasoning, and drops replayed
  * reasoning that has no encrypted content, so broken sessions recover.
  */
-function statelessResponses(
+export function statelessResponses(
 	model: Parameters<typeof AiSdk.wrapLanguageModel>[0]['model'],
 ): ReturnType<typeof AiSdk.wrapLanguageModel> {
 	const { wrapLanguageModel, defaultSettingsMiddleware } = loadAi();
@@ -553,6 +553,20 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			buildOpenAiCompatible('custom', undefined, creds, model, fetch, {
 				supportsStructuredOutputs: creds.supportsStructuredOutputs,
 			}),
+	},
+	ollama: {
+		build: (creds, model, fetch) =>
+			buildOpenAiCompatible(
+				'ollama',
+				undefined,
+				{
+					...creds,
+					baseURL: ensureUrlPathSuffix(creds.baseURL ?? 'http://localhost:11434', '/v1'),
+				},
+				model,
+				fetch,
+				{ includeUsage: true, supportsStructuredOutputs: true },
+			),
 	},
 	anthropic: {
 		toolDeferral: anthropicToolDeferral,
@@ -833,14 +847,33 @@ export function createModel(
  *
  * To add a new provider, install its @ai-sdk/* package and add an entry here.
  */
+const BEDROCK_SDK = '@ai-sdk/amazon-bedrock';
+
 const EMBEDDING_PROVIDERS = {
 	openai: { pkg: '@ai-sdk/openai', factory: 'createOpenAI' },
 	google: { pkg: '@ai-sdk/google', factory: 'createGoogle' },
 	mistral: { pkg: '@ai-sdk/mistral', factory: 'createMistral' },
 	cohere: { pkg: '@ai-sdk/cohere', factory: 'createCohere' },
-	amazon: { pkg: '@ai-sdk/amazon-bedrock', factory: 'createAmazonBedrock' },
-	bedrock: { pkg: '@ai-sdk/amazon-bedrock', factory: 'createAmazonBedrock' },
+	amazon: { pkg: BEDROCK_SDK, factory: 'createAmazonBedrock' },
+	bedrock: { pkg: BEDROCK_SDK, factory: 'createAmazonBedrock' },
 } as const;
+
+/**
+ * The Bedrock SDK reads any key material left undefined from the process environment.
+ * Giving each of those fields a value keeps the resolved credential the only one that can
+ * sign the request. An empty `apiKey` leaves the provider on SigV4, which is the scheme
+ * the chat models use; `sessionToken` needs no default, because the SDK only looks it up
+ * when one of the two keys is absent. `region` is not key material and a caller may leave
+ * it to the environment, so it stays as it arrived.
+ */
+function withPinnedBedrockAuth(options: EmbeddingProviderOptions): EmbeddingProviderOptions {
+	return {
+		...options,
+		apiKey: options.apiKey ?? '',
+		accessKeyId: options.accessKeyId ?? '',
+		secretAccessKey: options.secretAccessKey ?? '',
+	};
+}
 
 type EmbeddingProvider = keyof typeof EMBEDDING_PROVIDERS;
 type EmbeddingModelId = `${EmbeddingProvider}/${string}`;
@@ -866,5 +899,12 @@ export function createEmbeddingModel(
 	const mod = require(entry.pkg) as Record<string, CreateEmbeddingProviderFn>;
 	const factory = mod[entry.factory];
 	const providerOptions = typeof options === 'string' ? { apiKey: options } : options;
-	return factory(providerOptions).embeddingModel(modelName);
+	// Only when the caller named a credential. n8n always does, because the credential
+	// resolver returns an object; a caller of this package that passes nothing has no
+	// credential to protect and keeps the SDK's own lookup.
+	const resolved =
+		entry.pkg === BEDROCK_SDK && providerOptions !== undefined
+			? withPinnedBedrockAuth(providerOptions)
+			: providerOptions;
+	return factory(resolved).embeddingModel(modelName);
 }

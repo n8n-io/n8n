@@ -329,6 +329,7 @@ import { InstanceContextService } from './instance-context.service';
 import type { InstanceContextScope } from './instance-context.service';
 import { InstanceAiMcpRegistryService } from './mcp';
 import { listNodeDiscriminators } from './node-definition-resolver';
+import { recordStartedExecution } from './tracing/execution-span';
 import { fetchAndExtract, fetchCachedPage, LRUCache } from './web-research';
 import { toWorkflowJSON } from './workflow-json';
 import { WorkflowTemplatesService } from './workflow-templates.service';
@@ -1851,7 +1852,10 @@ export class InstanceAiAdapterService {
 				assertNotReadOnly();
 				await assertWorkflowInBoundProject(workflowId);
 				await assertNotLockedByEditor(workflowId);
-				const result = await workflowService.archive(user, workflowId, { skipArchived: true });
+				const result = await workflowService.archive(user, workflowId, {
+					skipArchived: true,
+					source: 'n8n-ai',
+				});
 				if (!result) {
 					throw new WorkflowNotFoundError(workflowId);
 				}
@@ -1861,7 +1865,7 @@ export class InstanceAiAdapterService {
 			async unarchive(workflowId: string) {
 				assertNotReadOnly();
 				await assertWorkflowInBoundProject(workflowId);
-				const result = await workflowService.unarchive(user, workflowId);
+				const result = await workflowService.unarchive(user, workflowId, { source: 'n8n-ai' });
 				if (!result) {
 					throw new WorkflowNotFoundError(workflowId);
 				}
@@ -1890,7 +1894,7 @@ export class InstanceAiAdapterService {
 					return false;
 				}
 
-				await workflowService.archive(user, workflowId, { skipArchived: true });
+				await workflowService.archive(user, workflowId, { skipArchived: true, source: 'n8n-ai' });
 				await unmarkTemporary(workflowId);
 				return true;
 			},
@@ -2152,7 +2156,10 @@ export class InstanceAiAdapterService {
 						error: ensureError(error).message,
 					});
 					try {
-						const archived = await workflowService.archive(user, saved.id, { skipArchived: true });
+						const archived = await workflowService.archive(user, saved.id, {
+							skipArchived: true,
+							source: 'n8n-ai',
+						});
 						if (archived && options?.markAsAiTemporary) {
 							await unmarkTemporary(saved.id);
 						}
@@ -2393,7 +2400,13 @@ export class InstanceAiAdapterService {
 							data: { name?: string | null; description?: string | null },
 						) {
 							await assertWorkflowInBoundProject(workflowId);
-							await workflowHistoryService.updateVersionForUser(user, workflowId, versionId, data);
+							await workflowHistoryService.updateVersionForUser(
+								user,
+								workflowId,
+								versionId,
+								data,
+								'n8n-ai',
+							);
 						},
 					}
 				: {}),
@@ -2592,6 +2605,7 @@ export class InstanceAiAdapterService {
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
 				emitWorkflowExecuted(executionId);
+				recordStartedExecution(executionId, workflowId);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2610,7 +2624,10 @@ export class InstanceAiAdapterService {
 					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 						timeoutMs,
 						abortSignal,
-						onStarted: emitWorkflowExecuted,
+						onStarted: (startedId) => {
+							emitWorkflowExecuted(startedId);
+							recordStartedExecution(startedId, workflowId);
+						},
 					}),
 			);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
@@ -2689,8 +2706,10 @@ export class InstanceAiAdapterService {
 						workflowId: e.workflowId,
 						workflowName: e.workflowName ?? '',
 						status: e.status,
-						startedAt: String(e.startedAt ?? ''),
-						finishedAt: e.stoppedAt ? String(e.stoppedAt) : undefined,
+						startedAt:
+							e.startedAt instanceof Date ? e.startedAt.toISOString() : (e.startedAt ?? ''),
+						finishedAt:
+							e.stoppedAt instanceof Date ? e.stoppedAt.toISOString() : (e.stoppedAt ?? undefined),
 						mode: e.mode,
 						workflowVersionId: e.workflowVersionId ?? null,
 					}),
@@ -4123,6 +4142,11 @@ export class InstanceAiAdapterService {
 				const { bindings, renderBindingTypes } = await services('app:read');
 				const result = await bindings().getBindings(projectId, appId);
 				return { ...result, types: renderBindingTypes(result.bindings) };
+			},
+			describeBinding: async (binding) => {
+				const { bindings } = await services('app:update');
+				const described = await bindings().describeBinding(user, projectId, binding);
+				return described ? { name: described.name } : null;
 			},
 			setBindings: async (appId, baseVersionId, next) => {
 				const { bindings, renderBindingTypes } = await services('app:update');

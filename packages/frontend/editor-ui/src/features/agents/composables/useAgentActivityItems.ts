@@ -203,6 +203,7 @@ export function useAgentActivityItems(options: {
 
 	function toolStepMetadata(tc: ToolCall): string[] {
 		if (isCanceledToolCall(tc)) return [i18n.baseText('agentSessions.status.cancelled')];
+		if (tc.inputRejected) return [i18n.baseText('agents.chat.toolStep.inputRejected')];
 
 		if (isDelegateSubAgentTool(tc.tool)) {
 			return [

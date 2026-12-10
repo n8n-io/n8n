@@ -1,4 +1,4 @@
-import type { PromotionDirection } from '@n8n/api-types';
+import type { PromotionDirection, PromotionProviderType } from '@n8n/api-types';
 import { promotionProviderTypeSchema } from '@n8n/api-types';
 import { ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -43,8 +43,8 @@ export class PromotionEnvironmentResolver {
 
 	/**
 	 * A project's effective environment for one direction. Its own environment for
-	 * that direction wins; otherwise the instance environment for that direction
-	 * applies.
+	 * that direction wins while project environments are on; otherwise the instance
+	 * environment for that direction applies.
 	 */
 	async resolveForProject(
 		projectId: string,
@@ -56,7 +56,9 @@ export class PromotionEnvironmentResolver {
 			throw new BadRequestError('Only team projects can use a promotion environment');
 		}
 
-		const link = await this.linkRepository.findForProject(projectId, direction);
+		const link = (await this.promotionSettings.isProjectEnvironmentsEnabled())
+			? await this.linkRepository.findForProject(projectId, direction)
+			: null;
 		const environment =
 			link?.environment ?? (await this.environmentRepository.findInstanceEnvironment(direction));
 		if (!environment) {
@@ -65,6 +67,14 @@ export class PromotionEnvironmentResolver {
 			);
 		}
 		return await this.toOperationInput(environment, direction);
+	}
+
+	/** The instance environment for a direction, or null when the instance has none. */
+	async resolveInstanceEnvironment(
+		direction: PromotionDirection,
+	): Promise<PromotionOperationInput | null> {
+		const environment = await this.environmentRepository.findInstanceEnvironment(direction);
+		return environment ? await this.toOperationInput(environment, direction) : null;
 	}
 
 	/**
@@ -104,7 +114,7 @@ export class PromotionEnvironmentResolver {
 		if (!stored) {
 			throw new BadRequestError('The stored promotion environment cannot be read');
 		}
-		const config = await this.applyApprovalPolicy(stored);
+		const config = await this.applyApprovalPolicy(stored, providerType.data);
 
 		return Object.freeze({
 			environmentId: environment.id,
@@ -121,14 +131,21 @@ export class PromotionEnvironmentResolver {
 	}
 
 	/**
-	 * "Always required" sends every promote to a new branch. The stored setting stays as
-	 * it is, so the environment uses it again when the policy goes back to "When configured".
+	 * The instance review settings override the stored setting of a Promote environment.
+	 * Reviews off push to the base branch. "Always required" pushes to a new branch, only for
+	 * GitLab: a Generic Git provider cannot enforce a review. The stored setting stays as it is,
+	 * so the environment uses it again with "When configured".
 	 */
 	private async applyApprovalPolicy(
 		config: ResolvedPromotionConfig,
+		providerType: PromotionProviderType,
 	): Promise<ResolvedPromotionConfig> {
-		if (config.direction !== 'promote' || config.settings.createBranchOnPromotion) return config;
-		if (!(await this.promotionSettings.isApprovalAlwaysRequired())) return config;
-		return { ...config, settings: { ...config.settings, createBranchOnPromotion: true } };
+		if (config.direction !== 'promote') return config;
+		const policy = await this.promotionSettings.getReviewPolicy();
+		if (policy === 'perEnvironment') return config;
+		if (policy === 'alwaysRequired' && providerType !== 'gitlab') return config;
+		const createBranchOnPromotion = policy === 'alwaysRequired';
+		if (config.settings.createBranchOnPromotion === createBranchOnPromotion) return config;
+		return { ...config, settings: { ...config.settings, createBranchOnPromotion } };
 	}
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { assistantRuntimeSchema, publicApiClientSchema } from '../schemas';
+import { assistantRuntimeSchema, publicApiFields } from '../schemas';
 import { setupItemProperties, setupTelemetryProperties } from '../setup-properties';
 
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
@@ -128,8 +128,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			workflow_id: z.string(),
-			public_api: z.boolean(),
-			public_api_client: publicApiClientSchema.optional(),
+			...publicApiFields.shape,
 			source: z.enum(['ui', 'api', 'n8n-mcp', 'n8n-ai', 'import', 'review-approval', 'cli']),
 			private_credentials_count: z.number(),
 			private_credential_types: z.array(z.string()),

@@ -228,7 +228,7 @@ catalog:
   fastest-levenshtein: 1.0.16
   fflate: 0.8.3
   file-type: 21.3.3
-  flatted: 3.4.2
+  flatted: 3.6.1
   form-data: 4.0.6
   http-proxy-agent: 7.0.2
   https-proxy-agent: 7.0.6
@@ -257,7 +257,7 @@ catalog:
   moment-timezone: 0.6.5
   mqtt-packet: 9.0.0
   ms: 2.1.3
-  mysql2: 3.23.1
+  mysql2: 3.26.1
   nanoid: 3.3.18
   nock: 14.0.14
   nodemailer: 10.1.4
@@ -281,7 +281,7 @@ catalog:
   sanitize-html: 2.18.0
   sass-embedded: ^1.98.0
   semver: 7.7.3
-  simple-git: 4.0.2
+  simple-git: 4.1.0
   source-map-support: 0.5.21
   ssh2: 1.15.0
   stream-json: 1.9.1
@@ -322,6 +322,9 @@ catalog:
   pg-copy-streams: 7.0.0
   '@types/pg-copy-streams': 1.2.5
   '@n8n/sandbox-client': 1.5.0
+  '@sigstore/bundle': 5.0.1
+  '@sigstore/protobuf-specs': 0.5.2
+  '@sigstore/verify': 4.1.4
 
 catalogMode: strict
 
@@ -444,7 +447,7 @@ overrides:
   # Astro 7 needs Zod 4. The scoped overrides keep the backend docs site working under the pin above.
   'astro>zod': catalog:zod-v4
   '@astrojs/sitemap>zod': catalog:zod-v4
-  js-yaml: 4.3.2
+  js-yaml: 4.3.3
   katex: 0.18.2
   body-parser: 2.4.0
   glob@10: 10.5.0
@@ -476,17 +479,18 @@ overrides:
   follow-redirects: 1.16.2
   express-rate-limit: 8.2.2
   underscore: 1.13.8
-  flatted: 3.4.2
+  flatted: 3.6.1
   handlebars: 4.7.10
   path-to-regexp: 8.4.0
   path-to-regexp@<0.1.13: 0.1.13
   picomatch@2: 2.3.2
   picomatch@4: 4.0.4
   avsc: 5.7.9
-  brace-expansion@<2.1.7: 2.1.7
+  brace-expansion@<2.1.8: 2.1.8
   '@xmldom/xmldom@<0.9': 0.8.15
   yaml@<=2.8.3: 2.8.3
   axios: 'catalog:'
+  mysql2: 'catalog:'
   fast-xml-builder: 1.2.1
   fast-xml-parser: 5.7.2
   postcss@<=8.5.22: 8.5.23
@@ -499,7 +503,8 @@ overrides:
   adm-zip: 0.6.1
   ip-address@10: 10.7.6
   socks@2: 2.8.9
-  brace-expansion@5: 5.0.12
+  brace-expansion@5: 5.0.13
+  domutils@4: 4.1.0
   '@tootallnate/once@2': 2.0.1
   '@opentelemetry/exporter-prometheus@<=0.217.0': 0.217.0
   '@opentelemetry/sdk-node@<=0.217.0': 0.217.0
@@ -514,7 +519,6 @@ overrides:
   linkify-it@<=5.0.1: 5.0.2
   highlight.js@11: catalog:frontend
   jose@<6.2.9: 6.2.9
-  node-rsa: 2.0.0
   '@turbo/darwin-64@<=2.9.18': 2.9.18
   '@turbo/linux-64@<=2.9.18': 2.9.18
   '@turbo/windows-64@<=2.9.18': 2.9.18

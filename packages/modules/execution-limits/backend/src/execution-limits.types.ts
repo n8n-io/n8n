@@ -1,8 +1,9 @@
 import type {
 	ExecutionLimitPeriodUnit,
-	ExecutionLimitSettings,
+	ExecutionLimitPolicyAssignableScope,
 	ResolvedProjectLimit,
 } from '@n8n/api-types';
+import type { PublicApiCaller } from '@n8n/backend-services';
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 import type { ExecutionUsage } from './execution-usage';
@@ -19,12 +20,19 @@ export type ProjectLimits = ResolvedProjectLimit;
 /** The policy that sets a project limit. A `null` name means the own limits of the project. */
 export type LimitPolicyRef = ResolvedProjectLimit['policy'];
 
+/** The usage of one team project that has a policy, with the limits of that policy. */
+export type ProjectUsageWithPolicy = {
+	projectId: string;
+	usage: ExecutionUsage;
+	limits: ProjectLimits;
+};
+
 /**
  * The usage of one team project. A project with no policy has no period to count over, so
  * its usage and its limits are `null`.
  */
 export type ProjectUsage =
-	| { projectId: string; usage: ExecutionUsage; limits: ProjectLimits }
+	| ProjectUsageWithPolicy
 	| { projectId: string; usage: null; limits: null };
 
 /** What an admin sets on a shared policy. */
@@ -42,8 +50,11 @@ export type PageRequest = { offset: number; limit: number };
 /** One page of items, and the number of items on all pages. */
 export type Page<T> = { items: T[]; count: number };
 
-/** The scope that a write can assign a policy to. */
-export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProjects'>;
+/** The scopes that a write can assign a policy to. */
+export type AssignablePolicyScope = Extract<
+	ExecutionLimitPolicyScope,
+	ExecutionLimitPolicyAssignableScope
+>;
 
 /**
  * The limits that apply to a run of one project. `null` when that scope has no maximum.
@@ -55,12 +66,8 @@ export type ApplicableLimits = {
 	project: ProjectLimits | null;
 };
 
-export type ExecutionLimitField =
-	| keyof Pick<
-			ExecutionLimitSettings,
-			'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
-	  >
-	| 'projectMaxExecutions';
+/** The audit keeps the field names of the settings row that held the instance limit. */
+export type ExecutionLimitField = 'periodUnit' | 'instanceMaxExecutions' | 'projectMaxExecutions';
 
 export type ExecutionLimitChange = {
 	projectId: string | null;
@@ -73,3 +80,34 @@ export type RecordedExecutionLimitChange = ExecutionLimitChange & {
 	updatedBy: string | null;
 	loginId?: string;
 };
+
+export type LimitWriteActor = { userId: string; loginId?: string; publicApi: PublicApiCaller };
+
+export type SystemWriteOrigin = { userId: string | null; loginId?: string };
+
+export type LimitPolicySaved = {
+	kind: 'policySaved';
+	action: 'created' | 'updated' | 'duplicated' | 'deleted';
+	policyScope: 'shared' | 'project' | 'instance';
+	policyId: string | null;
+	periodUnit: ExecutionLimitPeriodUnit;
+	maxExecutions: number | null;
+	projectCount: number | null;
+};
+
+export type LimitAssignmentsUpdated = {
+	kind: 'assignmentsUpdated';
+	action: 'assigned' | 'unassigned';
+	target: 'projects' | Exclude<ExecutionLimitPolicyScope, 'instance'>;
+	policyId: string;
+	projectCount: number | null;
+};
+
+export type LimitWriteReport = LimitPolicySaved | LimitAssignmentsUpdated;
+
+type ReportedBy = Pick<LimitWriteActor, 'userId' | 'publicApi'>;
+
+export type ExecutionLimitPolicySavedEvent = Omit<LimitPolicySaved, 'kind'> & ReportedBy;
+
+export type ExecutionLimitAssignmentsUpdatedEvent = Omit<LimitAssignmentsUpdated, 'kind'> &
+	ReportedBy;

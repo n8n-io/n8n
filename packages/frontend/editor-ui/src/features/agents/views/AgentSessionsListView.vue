@@ -317,10 +317,12 @@ async function fixWithAssistant(thread: AgentExecutionThread) {
 	}
 }
 
-/** Only Test and Assistant sessions of this agent can continue in the preview panel. */
+/** Only Test and Assistant sessions of this agent can continue when preview can open. */
 function canOpenInPreview(thread: AgentExecutionThread): boolean {
 	return (
-		Boolean(openAgentPreview) && thread.canContinueInPreview && thread.agentId === agentId.value
+		Boolean(openAgentPreview?.canOpen.value) &&
+		thread.canContinueInPreview &&
+		thread.agentId === agentId.value
 	);
 }
 

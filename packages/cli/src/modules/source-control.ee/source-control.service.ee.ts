@@ -1,4 +1,8 @@
-import type { PullWorkFolderRequestDto, SourceControlledFile } from '@n8n/api-types';
+import {
+	isValidSourceWorkflowId,
+	type PullWorkFolderRequestDto,
+	type SourceControlledFile,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { type User } from '@n8n/db';
@@ -591,6 +595,16 @@ export class SourceControlService {
 					statusResult,
 				};
 			}
+		}
+
+		// Checked before any import, so a bad id does not leave a partial pull behind.
+		const invalidWorkflowIds = statusResult.flatMap((file) =>
+			file.type === 'workflow' && file.status === 'created' && !isValidSourceWorkflowId(file.id)
+				? [file.id]
+				: [],
+		);
+		if (invalidWorkflowIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidWorkflowIds.join(', ')}`);
 		}
 
 		// IMPORTANT: Make sure the projects and folders get processed first as the workflows depend on them
