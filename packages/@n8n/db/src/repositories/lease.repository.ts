@@ -54,6 +54,12 @@ export interface LeaseHolderFence {
 	fencingToken: number;
 }
 
+export type LeaseHoldEnding =
+	| { type: 'released' }
+	| { type: 'start-failed'; error: string }
+	| { type: 'start-given-back' }
+	| { type: 'run-failed'; error: string; backoffSeconds: number };
+
 export interface HeldLeaseToken {
 	key: string;
 	fencingToken: number;
@@ -86,6 +92,8 @@ const REPLACE_CHUNK_SIZE = 100;
 const REMOVE_CHUNK_SIZE = 500;
 
 const MARK_LOCK_TIMEOUT_MS = 2000;
+
+const LAST_ERROR_MAX_LENGTH = 2048;
 
 const isLockTimeoutError = (error: unknown): boolean => {
 	if (!(error instanceof QueryFailedError)) return false;
@@ -225,9 +233,19 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
-	/** Removes the holder when the fence matches and keeps the attempt count, so the backoff of the claim still applies; deletes the row instead when sync marked it removed. */
-	async releaseIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+	/** Removes the holder when the fence matches and writes the row as the ending decides; deletes the row instead when sync marked it removed. */
+	async releaseIfStillHeld(
+		fence: LeaseHolderFence,
+		ending: LeaseHoldEnding,
+		ctx: OperationContext,
+	): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
+		if (
+			ending.type === 'run-failed' &&
+			(!Number.isFinite(ending.backoffSeconds) || ending.backoffSeconds < 0)
+		) {
+			throw new UnexpectedError('backoffSeconds must be finite and non-negative');
+		}
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const lockQuery = manager
 				.createQueryBuilder(Lease, 'l')
@@ -250,14 +268,40 @@ export class LeaseRepository {
 					.execute();
 				return true;
 			}
-			const query = manager
-				.createQueryBuilder()
-				.update(Lease)
-				.set({ leaseSessionId: null, readyAt: null });
+			const query = manager.createQueryBuilder().update(Lease).set(this.releaseSet(ending));
 			this.whereFenceMatches(query, fence);
 			const result = await query.execute();
 			return result.affected === 1;
 		});
+	}
+
+	private releaseSet(ending: LeaseHoldEnding): QueryDeepPartialEntity<Lease> {
+		const cleared = { leaseSessionId: null, readyAt: null };
+		switch (ending.type) {
+			case 'released':
+				return cleared;
+			case 'start-failed':
+				return {
+					...cleared,
+					lastError: ending.error.slice(0, LAST_ERROR_MAX_LENGTH),
+					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
+				};
+			case 'start-given-back':
+				return {
+					...cleared,
+					failedStartAttempts: () =>
+						'CASE WHEN "failedStartAttempts" > 0 THEN "failedStartAttempts" - 1 ELSE 0 END',
+					nextStartAttemptAt: null,
+				};
+			case 'run-failed':
+				return {
+					...cleared,
+					nextStartAttemptAt: () =>
+						dbStatementStartPlusMsLiteral(this.isPostgres, ending.backoffSeconds * 1000),
+					lastError: ending.error.slice(0, LAST_ERROR_MAX_LENGTH),
+					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
+				};
+		}
 	}
 
 	/** Returns the key and token of each lease of the kind that the session holds; on Postgres the database cancels the read after `timeoutMs`. */

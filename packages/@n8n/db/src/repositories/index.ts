@@ -74,6 +74,7 @@ export {
 	type DesiredLease,
 	type HeldLeaseToken,
 	type LeaseAssignment,
+	type LeaseHoldEnding,
 	type LeaseHolderFence,
 	type StoredLeaseDigest,
 } from './lease.repository';
