@@ -501,6 +501,17 @@ describe('LeaseClaimer', () => {
 			},
 		);
 
+		it('records a fixed message and releases the lease when the holder throws a value that cannot be shown as text', async () => {
+			hold.mockRejectedValue(Object.create(null));
+
+			await startAndPoll();
+
+			expectEnding({
+				type: 'start-failed',
+				error: 'Holder failed with a value that cannot be shown as text',
+			});
+		});
+
 		it('releases the lease when the lease ends with start-timeout after ready, even when the holder throws', async () => {
 			leases.markReadyIfStillHeld.mockResolvedValue(true);
 			hold.mockImplementation(async (lease) => {

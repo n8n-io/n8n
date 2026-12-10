@@ -41,6 +41,17 @@ export interface LeaseClaimerDeps {
 	logger: Logger;
 }
 
+const UNSHOWABLE_ERROR_MESSAGE = 'Holder failed with a value that cannot be shown as text';
+
+function messageOf(error: unknown): string {
+	try {
+		if (error instanceof Error && typeof error.message === 'string') return error.message;
+		return String(error);
+	} catch {
+		return UNSHOWABLE_ERROR_MESSAGE;
+	}
+}
+
 export class LeaseClaimer implements LeaseSessionListener {
 	private readonly heldLeasesByKey = new Map<string, HeldLease>();
 
@@ -260,7 +271,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			await hold(lease);
 		} catch (error) {
 			threw = true;
-			message = error instanceof Error ? error.message : String(error);
+			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
 		try {
