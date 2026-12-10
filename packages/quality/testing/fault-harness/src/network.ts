@@ -41,7 +41,10 @@ async function inNetwork(container: Container, commands: string[]) {
 					await docker('inspect', '--format', '{{.State.Status}} {{.State.ExitCode}}', id)
 				).split(' ');
 				if (status !== 'exited' && status !== 'dead') return false;
-				if (code !== '0') throw new Error(`tc failed (${code}): ${await docker('logs', id)}`);
+				if (code !== '0') {
+					const { stdout, stderr } = await run('docker', ['logs', id]);
+					throw new Error(`tc failed (${code}): ${(stdout + stderr).trim()}`);
+				}
 				return true;
 			},
 			30_000,
