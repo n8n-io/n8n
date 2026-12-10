@@ -1,3 +1,12 @@
+## [3.6.1](https://github.com/n8n-io/n8n/compare/n8n@3.6.0...n8n@3.6.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **core:** Warn at startup when endpoint paths overlap ([#46873](https://github.com/n8n-io/n8n/issues/46873)) ([e21a27b](https://github.com/n8n-io/n8n/commit/e21a27b73d69f8a4d3a49a0c7639d0122166a0a3))
+* **editor:** Collapse resolved rules in the migration report by default ([#46703](https://github.com/n8n-io/n8n/issues/46703)) ([decb781](https://github.com/n8n-io/n8n/commit/decb781403f4e6ead783094166c150ae41125652))
+
+
 # [3.6.0](https://github.com/n8n-io/n8n/compare/n8n@3.5.0...n8n@3.6.0) (2026-12-08)
 
 
