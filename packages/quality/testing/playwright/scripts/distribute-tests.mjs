@@ -29,13 +29,12 @@
 
 import { distributeShards } from '@n8n/test-impact';
 import { execFileSync } from 'child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import { buildDistributionSpecs, filterDistributionSpecs } from './distribution-groups.mjs';
 import { getRequiredImages } from './distribution-images.mjs';
 import { buildArgs, resolveMapPath } from './select-affected-e2e.mjs';
 
@@ -200,47 +199,17 @@ function logSelectionDecision(decision) {
 }
 
 function loadMetrics(metricsPath, rootDir) {
-	const metrics = {};
-	if (!metricsPath) return metrics;
-
-	const resolved = path.isAbsolute(metricsPath) ? metricsPath : path.resolve(rootDir, metricsPath);
-	if (!existsSync(resolved)) {
-		console.error(`Warning: Metrics file not found: ${resolved}`);
-		return metrics;
-	}
-
+	if (!metricsPath) return {};
+	const file = path.resolve(rootDir, metricsPath);
 	try {
-		const raw = JSON.parse(readFileSync(resolved, 'utf8'));
-		if (raw && typeof raw === 'object' && raw.specs && typeof raw.specs === 'object') {
-			for (const [specPath, data] of Object.entries(raw.specs)) {
-				if (data && typeof data === 'object' && data.avgDuration) {
-					metrics[specPath] = data.avgDuration;
-				}
-			}
-		}
+		const { specs = {} } = JSON.parse(readFileSync(file, 'utf8'));
+		return Object.fromEntries(
+			Object.entries(specs).map(([specPath, data]) => [specPath, data?.avgDuration]),
+		);
 	} catch (error) {
-		console.error(`Warning: Failed to parse metrics file ${resolved}: ${String(error)}`);
+		console.error(`Warning: Cannot read metrics file ${file}: ${String(error)}`);
+		return {};
 	}
-	return metrics;
-}
-
-async function getOrchestration(numShards, options = {}) {
-	const { default: janitorConfig } = await import('../janitor.config.mjs');
-	const orchestration = janitorConfig.orchestration;
-	const rootDir = janitorConfig.rootDir ?? PLAYWRIGHT_DIR;
-
-	let specs = options.specs ?? [];
-	if (orchestration.specFilter) {
-		specs = specs.filter((spec) => spec.path.startsWith(orchestration.specFilter));
-	}
-	if (options.includeSpecs) {
-		const include = new Set(options.includeSpecs);
-		specs = specs.filter((spec) => include.has(spec.path));
-	}
-	specs = [...specs].sort((a, b) => a.path.localeCompare(b.path));
-
-	const metrics = loadMetrics(orchestration.metricsPath, rootDir);
-	return distributeShards(specs, numShards, metrics, orchestration);
 }
 
 function discoverSpecs(project, grepInvert) {
@@ -264,14 +233,9 @@ function discoverSpecs(project, grepInvert) {
 				stdio: ['ignore', 'ignore', 'inherit'],
 			},
 		);
-		const report = JSON.parse(readFileSync(reportPath, 'utf8'));
-		return buildDistributionSpecs(report);
+		return JSON.parse(readFileSync(reportPath, 'utf8')).specs;
 	} finally {
-		try {
-			rmSync(temp, { recursive: true, force: true });
-		} catch {
-			// best-effort
-		}
+		rmSync(temp, { recursive: true, force: true });
 	}
 }
 
@@ -338,15 +302,19 @@ if (impactMode && filesArg) {
 
 const skipEmptyOrchestration = matrixMode && orchestrateMode && impactEmpty;
 
-async function orchestrateFromPlaywright() {
-	const discoveredSpecs = discoverSpecs(project, grepInvert);
-	const runnablePaths = discoveredSpecs.map((spec) => spec.path);
-	const candidates = impactSpecs ? [...impactSpecs] : runnablePaths;
-	const selectedSpecs = filterDistributionSpecs(candidates, runnablePaths, QUARANTINE);
-	return await getOrchestration(shards, {
-		specs: discoveredSpecs,
-		includeSpecs: selectedSpecs,
-	});
+async function orchestrate() {
+	const { orchestration, rootDir } = (await import('../janitor.config.mjs')).default;
+	const specs = discoverSpecs(project, grepInvert)
+		.filter(
+			({ path: specPath }) =>
+				specPath.startsWith(orchestration.specFilter ?? '') &&
+				!QUARANTINE.has(specPath) &&
+				(!impactSpecs || impactSpecs.has(specPath)),
+		)
+		// The order of the specs changes the packing.
+		.sort((a, b) => a.path.localeCompare(b.path));
+	const metrics = loadMetrics(orchestration.metricsPath, rootDir);
+	return distributeShards(specs, shards, metrics, orchestration);
 }
 
 if (matrixMode) {
@@ -361,7 +329,7 @@ if (matrixMode) {
 		console.error('\n⏭️  No specs to run — impact selection matched 0 specs. Skipping.\n');
 		console.log(JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]));
 	} else {
-		const result = await orchestrateFromPlaywright();
+		const result = await orchestrate();
 
 		const shardsWithSpecs = result.shards;
 
@@ -414,7 +382,7 @@ if (matrixMode) {
 		console.error(`Index must be between 0 and ${shards - 1}`);
 		process.exit(1);
 	}
-	const result = await orchestrateFromPlaywright();
+	const result = await orchestrate();
 	const shard = result.shards[index];
 	if (shard) {
 		console.log(shard.specs.join('\n'));

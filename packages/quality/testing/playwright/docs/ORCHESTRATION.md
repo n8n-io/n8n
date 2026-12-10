@@ -197,10 +197,7 @@ to select the Docker images for each shard.
 ### Testing Locally
 
 ```bash
-# Janitor orchestration (generic output)
-pnpm janitor orchestrate --shards=14
-
-# CI adapter (n8n-specific output with Docker images)
+# Shard matrix with Docker images
 node scripts/distribute-tests.mjs --matrix 14 --orchestrate
 
 # Get specs for shard 0

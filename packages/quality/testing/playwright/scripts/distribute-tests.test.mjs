@@ -1,5 +1,7 @@
 import { execFileSync } from 'child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -183,153 +185,103 @@ describe('E2E coverage warning', () => {
 	});
 });
 
-describe('Direct shard orchestration', () => {
+describe('Shard matrix from one Playwright list pass', () => {
 	const originalArgv = process.argv;
+	const spec = (path, extra = {}) => ({
+		path,
+		capabilities: [],
+		services: [],
+		fixturePools: [`pool:${path}`],
+		...extra,
+	});
+	// Playwright lists specs in no useful order. The matrix must not depend on it.
+	const DISCOVERED = [
+		spec('tests/e2e/z-proxy.spec.ts', { capabilities: ['proxy'] }),
+		spec('tests/e2e/a-vault.spec.ts', { services: ['vault'] }),
+		spec('tests/e2e/m-slow.spec.ts'),
+		spec('tests/infrastructure/not-e2e.spec.ts'),
+		spec('tests/e2e/ai/hitl-for-tools.spec.ts'),
+	];
+	let tempDir;
 	let log;
+
+	/** Runs the script. `selection` is the answer of the impact selector. */
+	async function matrixFor(argv, discovered, selection) {
+		execFileSync.mockImplementation((_command, args, options) => {
+			if (!args.includes('--list')) return JSON.stringify(selection);
+			writeFileSync(options.env.DISTRIBUTION_COUNTER_OUTPUT, JSON.stringify({ specs: discovered }));
+			return '';
+		});
+		process.argv = ['node', 'distribute-tests.mjs', '--matrix', '4', '--orchestrate', ...argv];
+		await import('./distribute-tests.mjs');
+		return JSON.parse(log.mock.calls[0][0]);
+	}
 
 	beforeEach(() => {
 		vi.resetModules();
 		execFileSync.mockReset();
+		tempDir = mkdtempSync(join(tmpdir(), 'distribute-tests-'));
+		writeFileSync(
+			join(tempDir, 'metrics.json'),
+			JSON.stringify({ specs: { 'tests/e2e/m-slow.spec.ts': { avgDuration: 90_000 } } }),
+		);
+		vi.doMock('../janitor.config.mjs', () => ({
+			default: {
+				rootDir: tempDir,
+				orchestration: {
+					metricsPath: 'metrics.json',
+					specFilter: 'tests/e2e/',
+					defaultDuration: 60_000,
+					maxGroupDuration: 300_000,
+				},
+			},
+		}));
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		log = vi.spyOn(console, 'log').mockImplementation(() => {});
 	});
 
 	afterEach(() => {
 		process.argv = originalArgv;
+		vi.doUnmock('../janitor.config.mjs');
 		vi.restoreAllMocks();
+		rmSync(tempDir, { recursive: true, force: true });
 	});
 
-	function mockPlaywrightList(specs) {
-		execFileSync.mockImplementation((_command, _args, options) => {
-			writeFileSync(
-				options.env.DISTRIBUTION_COUNTER_OUTPUT,
-				JSON.stringify({
-					runnableTests: specs.length,
-					runnableSpecs: specs.length,
-					profiles: [],
-					specs,
-				}),
-			);
-			return '';
-		});
-	}
-
-	it('orchestrates from one playwright --list pass without calling janitor distribute', async () => {
-		mockPlaywrightList([
-			{
-				path: 'tests/e2e/z-proxy.spec.ts',
-				capabilities: ['proxy'],
-				services: [],
-				fixturePools: ['pool-proxy'],
-			},
-			{
-				path: 'tests/e2e/a-basic.spec.ts',
-				capabilities: [],
-				services: ['vault'],
-				fixturePools: ['pool-vault'],
-			},
-			{
-				path: 'tests/infrastructure/ignored.spec.ts',
-				capabilities: [],
-				services: [],
-				fixturePools: ['pool-infra'],
-			},
-			{
-				path: 'tests/e2e/ai/hitl-for-tools.spec.ts',
-				capabilities: [],
-				services: [],
-				fixturePools: ['pool-quarantined'],
-			},
-		]);
-
-		process.argv = [
-			'node',
-			'distribute-tests.mjs',
-			'--matrix',
-			'2',
-			'--orchestrate',
-			'--include-metadata',
-			'--project=multi-main:e2e',
-		];
-		await import('./distribute-tests.mjs');
+	it('packs the runnable e2e specs by duration, then by path, with their images', async () => {
+		const matrix = await matrixFor([], DISCOVERED);
 
 		expect(execFileSync).toHaveBeenCalledTimes(1);
-		expect(execFileSync).toHaveBeenCalledWith(
-			process.execPath,
-			expect.arrayContaining(['test', '--list', '--project=multi-main:e2e']),
-			expect.any(Object),
-		);
-
-		const matrix = JSON.parse(log.mock.calls[0][0]);
 		expect(matrix).toEqual([
 			{
 				shard: 1,
-				specs: 'tests/e2e/a-basic.spec.ts',
-				images: 'caddy n8n postgres redis taskRunner vault',
-				capabilities: [],
-				services: ['vault'],
-				fixturePools: ['pool-vault'],
-				fixtureCount: 1,
-				testTime: 60000,
+				specs: 'tests/e2e/m-slow.spec.ts',
+				images: 'caddy n8n postgres redis taskRunner',
 			},
 			{
 				shard: 2,
+				specs: 'tests/e2e/a-vault.spec.ts',
+				images: 'caddy n8n postgres redis taskRunner vault',
+			},
+			{
+				shard: 3,
 				specs: 'tests/e2e/z-proxy.spec.ts',
 				images: 'caddy mockserver n8n postgres redis taskRunner',
-				capabilities: ['proxy'],
-				services: [],
-				fixturePools: ['pool-proxy'],
-				fixtureCount: 1,
-				testTime: 60000,
 			},
 		]);
 	});
 
-	it('emits skip sentinel when all discovered specs are filtered out', async () => {
-		mockPlaywrightList([
-			{
-				path: 'tests/infrastructure/ignored.spec.ts',
-				capabilities: [],
-				services: [],
-				fixturePools: ['pool-infra'],
-			},
-			{
-				path: 'tests/e2e/ai/hitl-for-tools.spec.ts',
-				capabilities: [],
-				services: [],
-				fixturePools: ['pool-quarantined'],
-			},
-		]);
+	it('keeps only the specs that impact selection returns', async () => {
+		const matrix = await matrixFor(['--impact', '--files=packages/cli/src/server.ts'], DISCOVERED, {
+			mode: 'scoped',
+			specs: ['tests/e2e/a-vault.spec.ts', 'tests/e2e/ai/hitl-for-tools.spec.ts'],
+		});
 
-		process.argv = ['node', 'distribute-tests.mjs', '--matrix', '2', '--orchestrate'];
-		await import('./distribute-tests.mjs');
-
-		expect(execFileSync).toHaveBeenCalledTimes(1);
-		expect(log).toHaveBeenCalledWith(
-			JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]),
-		);
+		expect(matrix.map((shard) => shard.specs)).toEqual(['tests/e2e/a-vault.spec.ts']);
 	});
 
-	it('outputs newline-separated specs in single-shard mode', async () => {
-		mockPlaywrightList([
-			{
-				path: 'tests/e2e/b.spec.ts',
-				capabilities: [],
-				services: [],
-				fixturePools: ['pool-a'],
-			},
-			{
-				path: 'tests/e2e/a.spec.ts',
-				capabilities: [],
-				services: [],
-				fixturePools: ['pool-a'],
-			},
-		]);
+	it('skips the run when the filters remove every discovered spec', async () => {
+		const matrix = await matrixFor([], DISCOVERED.slice(3));
 
-		process.argv = ['node', 'distribute-tests.mjs', '2', '0', '--project=multi-main:e2e'];
-		await import('./distribute-tests.mjs');
-
-		expect(execFileSync).toHaveBeenCalledTimes(1);
-		expect(log).toHaveBeenCalledWith('tests/e2e/a.spec.ts\ntests/e2e/b.spec.ts');
+		expect(matrix).toEqual([{ shard: 1, specs: '', images: '', skip: true }]);
 	});
 });

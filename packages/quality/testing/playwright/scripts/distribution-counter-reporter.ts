@@ -103,14 +103,12 @@ export default class DistributionCounterReporter implements Reporter {
 						specs: [...profile.specs].sort(),
 					}))
 					.sort((a, b) => a.workerHash.localeCompare(b.workerHash)),
-				specs: [...specs.entries()]
-					.map(([specPath, entry]) => ({
-						path: specPath,
-						capabilities: [...entry.capabilities].sort(),
-						services: [...entry.services].sort(),
-						fixturePools: [...entry.fixturePools].sort(),
-					}))
-					.sort((a, b) => a.path.localeCompare(b.path)),
+				specs: [...specs.entries()].map(([specPath, entry]) => ({
+					path: specPath,
+					capabilities: [...entry.capabilities].sort(),
+					services: [...entry.services].sort(),
+					fixturePools: [...entry.fixturePools].sort(),
+				})),
 			}),
 		);
 	}
