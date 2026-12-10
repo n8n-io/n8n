@@ -319,6 +319,7 @@ function buildModelHook(
 			};
 		}
 		if (stages.has('after')) {
+			hook.checksOutput = true;
 			hook.after = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
 				const result = await check('model', ctx.input);
 				if (result.executionFailed) return { action: 'stop', code };
@@ -369,6 +370,7 @@ function buildModelHook(
 		};
 	}
 	if (stages.has('after')) {
+		hook.checksOutput = true;
 		hook.after = async (ctx): Promise<GuardrailModelCallDecision | undefined> => {
 			const decision = await run(
 				modelGuardrailCallId(ctx.callId, guardrail, 'after'),

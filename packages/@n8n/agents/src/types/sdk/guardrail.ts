@@ -64,6 +64,12 @@ export interface GuardrailToolCallContext {
  * an after-stage redact rewrites the model output.
  */
 export interface ModelGuardrail {
+	/**
+	 * Set when `after` can stop the turn or rewrite the model output.
+	 * The runner buffers the stream only for these hooks. A hook that
+	 * only records spend leaves this unset, so the reply keeps streaming.
+	 */
+	checksOutput?: boolean;
 	before?(ctx: GuardrailModelCallContext): Promise<GuardrailModelCallDecision | undefined>;
 	after?(
 		ctx: GuardrailModelCallContext,

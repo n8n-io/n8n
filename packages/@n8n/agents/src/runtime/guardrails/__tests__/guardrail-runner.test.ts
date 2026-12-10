@@ -5,7 +5,9 @@ import type {
 	ModelGuardrail,
 	TokenUsage,
 } from '../../../types';
+import { createBudgetGuardrail } from '../budget-guardrail';
 import { GuardrailRunner } from '../guardrail-runner';
+import { spendLedger } from './spend-ledger';
 
 const allow: GuardrailDecision = { action: 'allow' };
 const stop = (code: string): GuardrailDecision => ({ action: 'stop', code });
@@ -56,13 +58,24 @@ describe('GuardrailRunner', () => {
 	});
 
 	describe('hasAfterModelHooks', () => {
-		it('is true when any hook has an after method', () => {
-			const runner = runnerFor([makeHook({ after: vi.fn() })]);
+		it('is true when a hook can stop or redact the model output', () => {
+			const runner = runnerFor([makeHook({ checksOutput: true })]);
 			expect(runner.hasAfterModelHooks).toBe(true);
 		});
 
-		it('is false when no hook has an after method', () => {
-			const runner = runnerFor([{ before: vi.fn() }]);
+		it('is false when after only records spend', () => {
+			const runner = runnerFor([
+				createBudgetGuardrail({
+					ledger: spendLedger(),
+					sessionId: 'session-1',
+					sessionCostCapUsd: 1,
+				}),
+			]);
+			expect(runner.hasAfterModelHooks).toBe(false);
+		});
+
+		it('is false when no hook checks the model output', () => {
+			const runner = runnerFor([{ before: vi.fn(), after: vi.fn() }]);
 			expect(runner.hasAfterModelHooks).toBe(false);
 		});
 	});
@@ -173,22 +186,32 @@ describe('GuardrailRunner', () => {
 			expect(third.after).not.toHaveBeenCalled();
 		});
 
-		it('returns the redacted output and lets later hooks see it', async () => {
-			const redact = makeHook({
-				after: vi
-					.fn<NonNullable<ModelGuardrail['after']>>()
-					.mockResolvedValue({ action: 'redact', code: 'guardrail.redact', value: 'clean' }),
+		it('threads an after-stage redact into the context and later hooks', async () => {
+			const seen: unknown[] = [];
+			const first = makeHook({
+				after: vi.fn<NonNullable<ModelGuardrail['after']>>().mockImplementation(async (ctx) => {
+					seen.push(ctx.input);
+					return { action: 'redact', code: 'guardrail.pii', value: 'masked email' };
+				}),
 			});
-			const later = makeHook();
+			const second = makeHook({
+				after: vi.fn<NonNullable<ModelGuardrail['after']>>().mockImplementation(async (ctx) => {
+					seen.push(ctx.input);
+					return {
+						action: 'redact',
+						code: 'guardrail.secretKeys',
+						value: `${String(ctx.input)} and key`,
+					};
+				}),
+			});
 			const usage: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+			const ctx = { ...modelCtx };
 
-			const result = await runnerFor([redact, later]).after(modelCtx, usage);
+			const result = await runnerFor([first, second]).after(ctx, usage);
 
-			expect(result).toEqual({ redacted: 'clean' });
-			expect(later.after).toHaveBeenCalledWith(modelCtx, usage);
-			// The later hook saw the original input, not the redacted value: an
-			// after-stage redact rewrites the output the user receives, not the
-			// value later checks read.
+			expect(seen).toEqual(['hello', 'masked email']);
+			expect(result).toEqual({ redacted: 'masked email and key' });
+			expect(ctx.input).toBe('masked email and key');
 		});
 	});
 
