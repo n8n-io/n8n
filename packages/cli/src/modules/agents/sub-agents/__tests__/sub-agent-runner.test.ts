@@ -21,14 +21,17 @@ import type {
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { AiConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import { ServiceAccountRepository, type ServiceAccount, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Mocked } from 'vitest';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import { mintAgentAccessClearance } from '../../access/agent-access-mint';
+import { AgentsCredentialProvider } from '../../adapters/agents-credential-provider';
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
+import { AgentConnectionService } from '../../agent-connection.service';
 import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentMessageQueueService } from '../../agent-message-queue.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
@@ -46,6 +49,7 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
 import type { SystemAgentUsageRelay } from '../../system-agents/system-agent-usage-relay';
+import { withAgentAccount } from '../../utils/run-operation-context';
 import { SubAgentRunner } from '../sub-agent-runner';
 import type {
 	ResolvedSubAgentRuntimeSource,
@@ -685,6 +689,107 @@ describe('SubAgentRunner', () => {
 				parentAgentIdForDelegation: parentAgentId,
 			}),
 		);
+	});
+
+	describe('a published run that acts as the parent account', () => {
+		const parentAccount = { id: 'sa-parent', type: 'service' as const, role: {} as never };
+		const parentCtx = withAgentAccount({}, parentAccount);
+		let connections: Mocked<AgentConnectionService>;
+		let accounts: Mocked<ServiceAccountRepository>;
+		let parentProvider: AgentsCredentialProvider;
+
+		beforeEach(() => {
+			connections = mock<AgentConnectionService>();
+			connections.clear.mockImplementation(async (accountId, request) =>
+				mintAgentAccessClearance({
+					accountId,
+					resourceType: request.resourceType,
+					resourceIds: request.resourceIds === 'any' ? ['*'] : request.resourceIds,
+					usageKey: request.usageKey,
+				}),
+			);
+			Container.set(AgentConnectionService, connections);
+			accounts = mock<ServiceAccountRepository>();
+			accounts.findWithRoleById.mockResolvedValue(
+				mock<ServiceAccount>({ id: 'sa-child', kind: 'service', role: {} as never }),
+			);
+			Container.set(ServiceAccountRepository, accounts);
+			parentProvider = new AgentsCredentialProvider(
+				mock(),
+				projectId,
+				undefined,
+				parentAgentId,
+				parentCtx,
+				'sa-parent',
+			);
+			sourceResolver.resolveForRuntime.mockResolvedValue({
+				...runtimeSource,
+				agentServiceAccountId: 'sa-child',
+			});
+		});
+
+		it('runs the child as its own account and names the parent as the actor', async () => {
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider: parentProvider,
+				runType: 'production',
+				ctx: parentCtx,
+			});
+
+			expect(connections.clear).toHaveBeenCalledWith(
+				'sa-parent',
+				{ resourceType: 'agent', resourceIds: ['agent-1'], usageKey: 'subAgent:agent-1' },
+				parentCtx,
+			);
+			const call = reconstructionService.reconstructFromResolvedSource.mock.calls[0][0];
+			expect(call.ctx?.security).toEqual({
+				subject: expect.objectContaining({ id: 'sa-child', type: 'service' }),
+				actor: parentAccount,
+				authMethod: 'agent-run',
+			});
+			expect(call.credentialProvider).toBeInstanceOf(AgentsCredentialProvider);
+			expect(call.credentialProvider).not.toBe(parentProvider);
+			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toBe(call.ctx);
+		});
+
+		it('does not run a child that the parent has no connection to', async () => {
+			connections.clear.mockRejectedValue(
+				new UserError('This agent has no access to agent "agent-1"'),
+			);
+
+			await expect(
+				runner.run(spawnRequest, {
+					parentAgentId,
+					projectId,
+					credentialProvider: parentProvider,
+					runType: 'production',
+					ctx: parentCtx,
+				}),
+			).rejects.toThrow('no access to agent');
+
+			expect(reconstructionService.reconstructFromResolvedSource).not.toHaveBeenCalled();
+		});
+
+		it('keeps the parent context when the parent delegates to itself', async () => {
+			sourceResolver.resolveForRuntime.mockResolvedValue({
+				...runtimeSource,
+				agentServiceAccountId: 'sa-parent',
+			});
+
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider: parentProvider,
+				runType: 'production',
+				ctx: parentCtx,
+			});
+
+			expect(connections.clear).not.toHaveBeenCalled();
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ctx: parentCtx, credentialProvider: parentProvider }),
+			);
+		});
 	});
 
 	it('inherits the parent resource id as the child memory scope when provided', async () => {

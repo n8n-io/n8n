@@ -19,6 +19,15 @@ const POLICY_INTERNAL_RESTRICTION = {
 		'Only PolicyEnforcementService may mint a policy clearance. Call enforce*/evaluate* instead.',
 };
 
+// Only the connection check may mint an agent access clearance. Every other
+// file in the agents module calls `AgentConnectionService.clear` and passes the
+// clearance it gets to the operation that requires it.
+const AGENT_ACCESS_MINT_RESTRICTION = {
+	group: ['**/access/agent-access-mint', '**/access/agent-access-brand'],
+	message:
+		'Only AgentConnectionService may mint an agent access clearance. Call clear() and pass its result.',
+};
+
 const instanceAiLazyRuntimeImports = [
 	'@joplin/turndown-plugin-gfm',
 	'@mozilla/readability',
@@ -215,6 +224,20 @@ export default defineConfig(
 					],
 					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
 				},
+			],
+		},
+	},
+	{
+		files: ['./src/modules/agents/**/*.ts'],
+		ignores: [
+			'./src/modules/agents/agent-connection.service.ts',
+			'./src/modules/agents/access/**/*.ts',
+			'./src/modules/agents/**/__tests__/**/*.ts',
+		],
+		rules: {
+			'@typescript-eslint/no-restricted-imports': [
+				'error',
+				{ paths: [POLICY_INTERNAL_RESTRICTION], patterns: [AGENT_ACCESS_MINT_RESTRICTION] },
 			],
 		},
 	},

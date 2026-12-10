@@ -15,7 +15,7 @@ import type { Principal } from '@n8n/permissions';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { TtlMap } from '@/utils/ttl-map';
 
-import { AgentResourceGrantService } from './agent-resource-grant.service';
+import { AgentConnectionService } from './agent-connection.service';
 import { AgentGoalBasedFlagGate, type AgentGoalBasedFlags } from './agent-goal-based-flag-gate';
 import {
 	hashAgentSandboxPrincipal,
@@ -380,16 +380,21 @@ export class AgentRuntimeCacheService {
 		// (so credential lookups are scoped to what this user can access) and
 		// the reconstruction service (so node/workflow tools the user can't run
 		// are dropped before the runtime is built).
-		// A published run acts as the agent: it can use only the granted credentials.
-		const grants = agentAccount ? Container.get(AgentResourceGrantService) : undefined;
-		if (grants) await grants.assertRunSourceGranted(agentId, runSource);
+		// A published run acts as the agent's account: it can use only the credentials
+		// that the account owns a connection to.
+		if (agentAccount) {
+			await Container.get(AgentConnectionService).assertRunSourceConnected(
+				agentAccount.id,
+				runSource,
+			);
+		}
 		const credentialProvider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
 			user,
 			agentId,
 			ctx,
-			grants?.enforced ? async () => await grants.grantedCredentialIds(agentId) : undefined,
+			agentAccount?.id,
 		);
 		const reconstruction = this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 			runSource,

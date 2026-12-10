@@ -23,7 +23,7 @@ import type { AgentTaskSnapshotRepository } from '../repositories/agent-task-sna
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
 import type { AgentRepository } from '../repositories/agent.repository';
 import { createAgentSkillRefsService, storedSkillRefs } from './test-utils/stored-agent-config';
-import type { AgentResourceGrantService } from '../agent-resource-grant.service';
+import type { AgentConnectionService } from '../agent-connection.service';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
@@ -111,7 +111,7 @@ function makeService() {
 				agentRepository,
 				mock<TransactionRunner>(),
 				skillRefs,
-				mock<AgentResourceGrantService>(),
+				mock<AgentConnectionService>(),
 			),
 			nodeTypes,
 			workflowRepository,

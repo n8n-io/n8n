@@ -15,8 +15,8 @@ const usage = (
 ): ServiceAccountAccessResponse['canUse'][number]['usages'][number] => ({
 	usageKey,
 	usedBy,
-	grantedById: 'user-1',
-	grantedAt: '2026-12-01T00:00:00.000Z',
+	createdById: 'user-1',
+	createdAt: '2026-12-01T00:00:00.000Z',
 });
 
 const makeAccess = (
@@ -32,7 +32,7 @@ const makeAccess = (
 			resourceId: 'cred-1',
 			name: 'Slack account',
 			access: 'use',
-			source: 'grant',
+			source: 'connection',
 			usages: [usage('tool:Send message'), usage('hitl:review-1', 'draft')],
 		},
 		{
@@ -40,7 +40,7 @@ const makeAccess = (
 			resourceId: 'cred-2',
 			name: null,
 			access: 'use',
-			source: 'grant',
+			source: 'connection',
 			usages: [usage('model', 'published')],
 		},
 		{
@@ -48,8 +48,16 @@ const makeAccess = (
 			resourceId: 'wf-1',
 			name: 'Lookup order',
 			access: 'use',
-			source: 'grant',
+			source: 'connection',
 			usages: [usage('workflowTool:wf-1')],
+		},
+		{
+			resourceType: 'workflow',
+			resourceId: '*',
+			name: null,
+			access: 'use',
+			source: 'connection',
+			usages: [usage('tool:Run flow')],
 		},
 		{
 			resourceType: 'dataTable',
@@ -86,6 +94,8 @@ describe('ServiceAccountAccessPanel', () => {
 
 		const workflows = view.getByTestId('service-account-access-group-workflow');
 		expect(within(workflows).getByText('Workflow tool')).toBeInTheDocument();
+		expect(within(workflows).getByText('Any workflow in the project')).toBeInTheDocument();
+		expect(within(workflows).queryByText('Deleted resource')).toBeNull();
 		expect(within(workflows).queryByTestId('service-account-access-used-by')).toBeNull();
 
 		const dataTables = view.getByTestId('service-account-access-group-dataTable');
@@ -134,10 +144,10 @@ describe('ServiceAccountAccessPanel', () => {
 		expect(view.emitted('toggle-full-access')).toEqual([[true]]);
 	});
 
-	it('shows empty states when the account can use and owns nothing', () => {
+	it('shows the can-use empty state and hides the owns section when the account owns nothing', () => {
 		const view = renderPanel({ access: makeAccess({ canUse: [], owns: [] }), canManage: true });
 
 		expect(view.getByTestId('service-account-access-can-use-empty')).toBeInTheDocument();
-		expect(view.getByTestId('service-account-access-owns-empty')).toBeInTheDocument();
+		expect(view.queryByTestId('service-account-access-owns')).not.toBeInTheDocument();
 	});
 });

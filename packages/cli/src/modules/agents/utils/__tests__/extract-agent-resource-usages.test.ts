@@ -132,6 +132,36 @@ describe('extractAgentResourceUsages', () => {
 		).toEqual({ workflowIds: [], dataTableRefs: [], dynamic: ['dataTable'] });
 	});
 
+	it('gives a wildcard to a tool that picks its workflow at run time only when the builder allows it', () => {
+		const dynamicTool = (extra: Record<string, unknown>) => ({
+			type: 'node',
+			name: 'Run flow',
+			node: {
+				nodeType: 'n8n-nodes-base.executeWorkflow',
+				nodeTypeVersion: 1.2,
+				nodeParameters: {
+					workflowId: { __rl: true, mode: 'id', value: "={{ $fromAI('workflowId') }}" },
+				},
+			},
+			...extra,
+		});
+
+		expect(keys({ tools: [dynamicTool({})] })).toEqual([]);
+		expect(keys({ tools: [dynamicTool({ allowAnyWorkflow: true })] })).toEqual([
+			'workflow * tool:Run flow',
+		]);
+	});
+
+	it('gives an enabled sub-agent to the parent that delegates to it', () => {
+		expect(
+			keys({
+				subAgents: {
+					agents: [{ agentId: 'child-1' }, { agentId: 'child-2', enabled: false }],
+				},
+			}),
+		).toEqual(['agent child-1 subAgent:child-1']);
+	});
+
 	it('gives a workflow that a skill names to its workflow tool', () => {
 		expect(
 			keys(

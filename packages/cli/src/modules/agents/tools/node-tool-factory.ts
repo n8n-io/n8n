@@ -23,11 +23,11 @@ import { NodeTypesProviderMissingError, NodeTypesProxy } from '@n8n/backend-serv
 import { currentAgentId, currentChatId } from '../../mcp-guard/chat-scope';
 import { createNodeRequestGuard } from '../../mcp-guard/node-request-guard';
 import type { HydrationModel } from '../../mcp-guard/hydration-llm';
-import { AgentResourceGrantService } from '../agent-resource-grant.service';
+import { AgentConnectionService } from '../agent-connection.service';
 import { AgentFileBridge, FILES_INPUT_SCHEMA } from '../agent-file-bridge.service';
 import type { InstrumentToolAdditionalData } from '../evaluation/agent-evaluation.contracts';
 import { nodeToolResourceRefs, nodeToolUsageKey } from '../utils/extract-agent-resource-usages';
-import { getRunOperationContext } from '../utils/run-operation-context';
+import { agentRunAccountId, getRunOperationContext } from '../utils/run-operation-context';
 import { toPolicyRefusalResult } from './policy-refusal';
 
 type NodeToolInputSchema = JSONSchema7 | z.ZodType;
@@ -266,11 +266,11 @@ export async function resolveNodeTool(
 			const inputData = [
 				{ json: input as IDataObject, ...(inputFiles && { binary: inputFiles.binary }) },
 			];
-			// A published run acts as the agent: each resource of the tool needs a grant for this tool.
+			// A published run acts as the agent's account: each resource of the tool
+			// needs a connection of that account for this tool.
 			const runCtx = getRunOperationContext(toolCtx.hostContext);
-			if (ctx.agentId && runCtx.security?.authMethod === 'agent-run') {
-				await assertNodeToolGrants(ctx.agentId, ctx.projectId, toolSchema, runCtx);
-			}
+			const accountId = agentRunAccountId(runCtx);
+			if (accountId) await assertNodeToolConnections(accountId, ctx.projectId, toolSchema, runCtx);
 			const result = await ctx.executor.executeInline({
 				nodeType,
 				nodeTypeVersion: toolSchema.node.nodeTypeVersion,
@@ -341,24 +341,29 @@ export async function resolveNodeTool(
 
 /**
  * The credentials, the sub-workflow and the data table of a node tool need a
- * grant for this tool. A sub-workflow or data table that an expression picks
- * cannot have a grant, so the run refuses it.
+ * connection for this tool. A sub-workflow or data table that an expression
+ * picks needs the wildcard connection that the builder opts into per tool.
+ *
+ * The executor does not require the clearances yet: it is core code that
+ * serves every node run. Until it does, this check guards the call.
  */
-async function assertNodeToolGrants(
-	agentId: string,
+async function assertNodeToolConnections(
+	accountId: string,
 	projectId: string,
 	toolSchema: Extract<AgentJsonToolConfig, { type: 'node' }>,
 	runCtx: OperationContext,
 ): Promise<void> {
-	const grants = Container.get(AgentResourceGrantService);
+	const connections = Container.get(AgentConnectionService);
 	const usageKey = nodeToolUsageKey(toolSchema.name);
-	await grants.assertGrantedForUsage(
-		agentId,
-		'credential',
-		Object.values(toolSchema.node.credentials ?? {}).flatMap((ref) =>
-			typeof ref.id === 'string' ? [ref.id] : [],
-		),
-		usageKey,
+	await connections.clear(
+		accountId,
+		{
+			resourceType: 'credential',
+			resourceIds: Object.values(toolSchema.node.credentials ?? {}).flatMap((ref) =>
+				typeof ref.id === 'string' ? [ref.id] : [],
+			),
+			usageKey,
+		},
 		runCtx,
 	);
 
@@ -367,13 +372,21 @@ async function assertNodeToolGrants(
 		parameters: toolSchema.node.nodeParameters ?? {},
 	});
 	for (const resourceType of refs.dynamic) {
-		grants.assertNoDynamicResource(agentId, resourceType, usageKey);
+		await connections.clear(accountId, { resourceType, resourceIds: 'any', usageKey }, runCtx);
 	}
-	await grants.assertGrantedForUsage(agentId, 'workflow', refs.workflowIds, usageKey, runCtx);
+	await connections.clear(
+		accountId,
+		{ resourceType: 'workflow', resourceIds: refs.workflowIds, usageKey },
+		runCtx,
+	);
 	const dataTableIds: string[] = [];
 	for (const ref of refs.dataTableRefs) {
 		// A table name that matches no table keeps the name, so the check fails closed.
-		dataTableIds.push((await grants.resolveDataTableRef(projectId, ref)) ?? ref);
+		dataTableIds.push((await connections.resolveDataTableRef(projectId, ref)) ?? ref);
 	}
-	await grants.assertGrantedForUsage(agentId, 'dataTable', dataTableIds, usageKey, runCtx);
+	await connections.clear(
+		accountId,
+		{ resourceType: 'dataTable', resourceIds: dataTableIds, usageKey },
+		runCtx,
+	);
 }

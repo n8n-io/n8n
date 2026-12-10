@@ -4,7 +4,7 @@ import {
 	PROJECT_AGENT_OWNER_ROLE_SLUG,
 	PROJECT_OWNER_ROLE_SLUG,
 } from '@n8n/permissions';
-import { DataSource, Not } from '@n8n/typeorm';
+import { DataSource, In, Not, Raw } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';
@@ -16,6 +16,7 @@ import {
 	ServiceAccountDetails,
 } from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
+import { escapeLike, LIKE_ESCAPE_CLAUSE } from '../utils/escape-like';
 
 class ServiceAccountTable extends BaseRepository<ServiceAccount> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -75,6 +76,21 @@ export class ServiceAccountRepository {
 	}
 
 	/**
+	 * The id of the personal project of the account. Reads through `ctx`, so a
+	 * caller in the transaction that creates the account sees the project.
+	 */
+	async findPersonalProjectId(
+		accountId: string,
+		ctx: OperationContext = {},
+	): Promise<string | null> {
+		const project = await this.table.managerFor(ctx).findOne(Project, {
+			select: { id: true },
+			where: { type: 'personal', creatorId: accountId },
+		});
+		return project?.id ?? null;
+	}
+
+	/**
 	 * Creates the `user` row and the details row in one transaction. If one
 	 * insert fails, neither row is saved. The name must not be blank.
 	 */
@@ -111,6 +127,38 @@ export class ServiceAccountRepository {
 		return await this.table.managerFor(ctx).findAndCount(ServiceAccount, {
 			where: standaloneAccount,
 			relations: { details: { createdBy: true }, role: true },
+			order: { createdAt: 'DESC', id: 'ASC' },
+			skip,
+			take,
+		});
+	}
+
+	/**
+	 * A page of every service account, the accounts of agents included, newest
+	 * first, with role and details. `search` matches the name, case ignored:
+	 * the database folds both sides, so non-ASCII text matches on SQLite too.
+	 * `excludeIds` leaves out those accounts, so the count and the pages stay right.
+	 */
+	async findAccountsAndCount(
+		{
+			skip,
+			take,
+			search,
+			excludeIds = [],
+		}: { skip: number; take: number; search?: string; excludeIds?: string[] },
+		ctx: OperationContext = {},
+	): Promise<[ServiceAccount[], number]> {
+		const name = search
+			? Raw((column) => `LOWER(${column}) LIKE LOWER(:nameSearch) ${LIKE_ESCAPE_CLAUSE}`, {
+					nameSearch: `%${escapeLike(search)}%`,
+				})
+			: undefined;
+		return await this.table.managerFor(ctx).findAndCount(ServiceAccount, {
+			where: {
+				...(excludeIds.length > 0 && { id: Not(In(excludeIds)) }),
+				...(name && { details: { name } }),
+			},
+			relations: { details: true, role: true },
 			order: { createdAt: 'DESC', id: 'ASC' },
 			skip,
 			take,

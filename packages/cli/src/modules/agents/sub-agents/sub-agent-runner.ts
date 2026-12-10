@@ -35,7 +35,12 @@ import type {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
-import type { OperationContext, User } from '@n8n/db';
+import {
+	principalFromUser,
+	ServiceAccountRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
@@ -43,6 +48,8 @@ import { UnexpectedError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import { AgentConnectionService } from '../agent-connection.service';
+import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import {
 	type ActiveRun,
 	AgentSandboxFilesService,
@@ -58,6 +65,8 @@ import {
 import { EXECUTION_METADATA_KEY } from '../types/agent-queued-message';
 import { episodicScopeHostMetadata } from '../utils/episodic-scope-metadata';
 import { bindExecutionInput } from '../utils/execution-input';
+import { subAgentUsageKey } from '../utils/extract-agent-resource-usages';
+import { agentRunAccountId, withAgentAccount } from '../utils/run-operation-context';
 import { BACKGROUND_SUB_AGENT_METADATA_KEY } from '../background/sub-agent-background-state';
 import type { IntegrationMessageContext } from '../integrations/integration-tool-types';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
@@ -282,6 +291,57 @@ export class SubAgentRunner {
 	 * Loads a sub-agent from the project of its parent. The service account id
 	 * stays out of `runtimeSource`, so a background snapshot never saves it.
 	 */
+	/**
+	 * A published run that delegates to another agent acts as the child's own
+	 * account. The parent needs a connection to the child, the child sees only
+	 * the connections of its own account, and the parent stays visible as the
+	 * actor. A test run, a run without an account and a delegation to itself
+	 * keep the parent's `ctx` and credentials.
+	 */
+	private async delegateToChildAccount(
+		context: SubAgentRunContext,
+		childAgentId: string,
+		childAccountId: string | undefined,
+	): Promise<{ ctx: OperationContext; credentialProvider: CredentialProvider } | undefined> {
+		const parentCtx = context.ctx;
+		const parentAccountId = parentCtx ? agentRunAccountId(parentCtx) : undefined;
+		if (!parentCtx || !parentAccountId || !childAccountId || childAccountId === parentAccountId) {
+			return undefined;
+		}
+		const access = await Container.get(AgentConnectionService).clear(
+			parentAccountId,
+			{
+				resourceType: 'agent',
+				resourceIds: [childAgentId],
+				usageKey: subAgentUsageKey(childAgentId),
+			},
+			parentCtx,
+		);
+		const account = await Container.get(ServiceAccountRepository).findWithRoleById(childAccountId);
+		if (!account) {
+			throw new UnexpectedError('Agent service account not found', {
+				extra: { identityId: childAccountId },
+			});
+		}
+		const ctx = withAgentAccount(
+			parentCtx,
+			principalFromUser(account),
+			parentCtx.security?.subject,
+		);
+		if (!(context.credentialProvider instanceof AgentsCredentialProvider)) {
+			throw new UnexpectedError('A delegated run needs the agent credential provider');
+		}
+		return {
+			ctx,
+			credentialProvider: context.credentialProvider.forAgentAccount(
+				childAccountId,
+				childAgentId,
+				ctx,
+				access,
+			),
+		};
+	}
+
 	private async resolveProjectSubAgent(
 		operation: ForegroundOperation,
 		context: SubAgentRunContext,
@@ -350,6 +410,15 @@ export class SubAgentRunner {
 		const { runtimeSource, agentServiceAccountId, resolvedConfig, model } = systemAgent
 			? await this.resolveInstanceSubAgent(systemAgent, operation, context)
 			: await this.resolveProjectSubAgent(operation, context);
+		const delegated = systemAgent
+			? undefined
+			: await this.delegateToChildAccount(
+					context,
+					runtimeSource.source.sourceId,
+					agentServiceAccountId,
+				);
+		const childCtx = delegated?.ctx ?? context.ctx;
+		const credentialProvider = delegated?.credentialProvider ?? context.credentialProvider;
 
 		// A delegated run uses the same fresh id for SDK memory and its session
 		// record. A background dispatcher supplies the id itself so the job row
@@ -425,9 +494,9 @@ export class SubAgentRunner {
 				config: childConfig,
 				memoryOwnerAgentId: runtimeSource.source.sourceId,
 				projectId: context.projectId,
-				credentialProvider: context.credentialProvider,
+				credentialProvider,
 				...(model !== undefined ? { model } : {}),
-				...(context.ctx !== undefined ? { ctx: context.ctx } : {}),
+				...(childCtx !== undefined ? { ctx: childCtx } : {}),
 				toolDescriptors: runtimeSource.toolDescriptors,
 				toolCodeByName: runtimeSource.toolCodeByName,
 				skills: runtimeSource.skills,
@@ -489,7 +558,7 @@ export class SubAgentRunner {
 							reconstructed.toolRegistry,
 						),
 						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
-						...(context.ctx !== undefined ? { hostContext: context.ctx } : {}),
+						...(childCtx !== undefined ? { hostContext: childCtx } : {}),
 						...(telemetry !== undefined ? { telemetry } : {}),
 						...modelStreamStallOptions(this.aiConfig),
 						executionCounter: context.executionCounter,

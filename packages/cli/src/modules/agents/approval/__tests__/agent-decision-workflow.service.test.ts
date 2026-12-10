@@ -22,7 +22,7 @@ import type { AgentBackgroundJobService } from '../../background/agent-backgroun
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import type { AgentBackgroundJobRepository } from '../../repositories/agent-background-job.repository';
 import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
-import { AgentResourceGrantService } from '../../agent-resource-grant.service';
+import { AgentConnectionService } from '../../agent-connection.service';
 import { AgentDecisionWorkflowService } from '../agent-decision-workflow.service';
 import { encodeReviewRequester } from '../review-requester';
 
@@ -125,9 +125,9 @@ function setup(
 	};
 }
 
-// Grant checks have their own tests. Here they always pass.
+// Connection checks have their own tests. Here they always pass.
 beforeEach(() => {
-	Container.set(AgentResourceGrantService, mock<AgentResourceGrantService>());
+	Container.set(AgentConnectionService, mock<AgentConnectionService>());
 });
 
 describe('Request from agent workflow approval', () => {

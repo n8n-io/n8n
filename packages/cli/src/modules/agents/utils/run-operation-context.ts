@@ -14,13 +14,32 @@ export function createRunOperationContext(
 
 /**
  * The `ctx` of a published run: the run acts as the agent's account. The
- * person who asked stays in `requester` and is not the actor. Access checks
- * do not read this subject yet, so access does not change.
+ * person who asked stays in `requester` and is not the actor. Connection
+ * checks read this subject: a run without it gets no access.
+ *
+ * `actor` is the account of the agent that delegated to this one. A delegated
+ * run acts as its own account and names the parent as the caller.
  *
  * No sub-identity: an internal run has no access token, so it has no token id.
  */
-export function withAgentAccount(ctx: OperationContext, agentAccount: Principal): OperationContext {
-	return { ...ctx, security: { subject: agentAccount, authMethod: 'agent-run' } };
+export function withAgentAccount(
+	ctx: OperationContext,
+	agentAccount: Principal,
+	actor?: Principal,
+): OperationContext {
+	return {
+		...ctx,
+		security: {
+			subject: agentAccount,
+			authMethod: 'agent-run',
+			...(actor ? { actor } : {}),
+		},
+	};
+}
+
+/** The account that a published run acts as, or undefined for a run that has no agent subject. */
+export function agentRunAccountId(ctx: OperationContext): string | undefined {
+	return ctx.security?.authMethod === 'agent-run' ? ctx.security.subject.id : undefined;
 }
 
 /**

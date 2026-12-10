@@ -29,7 +29,7 @@ import { AgentInterruptedExecutionSweepTask } from '../agent-interrupted-executi
 import { AgentServiceAccountService } from '../agent-service-account.service';
 import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentsModule } from '../agents.module';
-import { AgentResourceGrantListener } from '../agent-resource-grant.listener';
+import { AgentConnectionListener } from '../agent-connection.listener';
 import { AgentDependencyIndexListener } from '../agent-dependency-index.listener';
 import { AgentExecutionService } from '../agent-execution.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
@@ -75,7 +75,7 @@ function setUpContainerForInit() {
 	Container.set(SandboxSettingsService, mock<SandboxSettingsService>());
 	Container.set(AgentsService, mock<AgentsService>());
 	Container.set(AgentDependencyIndexListener, mock<AgentDependencyIndexListener>());
-	Container.set(AgentResourceGrantListener, mock<AgentResourceGrantListener>());
+	Container.set(AgentConnectionListener, mock<AgentConnectionListener>());
 	Container.set(AgentExecutionService, mock<AgentExecutionService>());
 	Container.set(AgentExecutionLogStore, mock<AgentExecutionLogStore>());
 	Container.set(ExecutionDataJsonStore, mock<ExecutionDataJsonStore>());

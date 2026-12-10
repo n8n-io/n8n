@@ -855,6 +855,52 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return await this.findOne({ select: ['id', 'name'], where: { identityId } });
 	}
 
+	/** The identities of the instance agents, such as the Assistant. n8n creates them, not a builder. */
+	async findInstanceAgentIdentityIds(): Promise<string[]> {
+		const rows = await this.find({
+			select: ['identityId'],
+			where: { scope: 'instance', identityId: Not(IsNull()) },
+		});
+		return rows.flatMap(({ identityId }) => (identityId ? [identityId] : []));
+	}
+
+	/** Maps each of `identityIds` to its agent, with the home project. Instance agents have none. */
+	async findByIdentityIds(
+		identityIds: string[],
+	): Promise<
+		Map<string, { id: string; name: string; project: { id: string; name: string } | null }>
+	> {
+		const byIdentity = new Map<
+			string,
+			{ id: string; name: string; project: { id: string; name: string } | null }
+		>();
+		for (const batch of chunkIds(identityIds)) {
+			const rows = await this.createQueryBuilder('agent')
+				.select('agent.identityId', 'identityId')
+				.addSelect('agent.id', 'id')
+				.addSelect('agent.name', 'name')
+				.addSelect('project.id', 'projectId')
+				.addSelect('project.name', 'projectName')
+				.leftJoin('agent.project', 'project')
+				.where('agent.identityId IN (:...batch)', { batch })
+				.getRawMany<{
+					identityId: string;
+					id: string;
+					name: string;
+					projectId: string | null;
+					projectName: string | null;
+				}>();
+			for (const { identityId, id, name, projectId, projectName } of rows) {
+				byIdentity.set(identityId, {
+					id,
+					name,
+					project: projectId && projectName ? { id: projectId, name: projectName } : null,
+				});
+			}
+		}
+		return byIdentity;
+	}
+
 	/** Maps each of `identityIds` to the project of its agent. Instance agents have no project. */
 	async findProjectsByIdentityIds(
 		identityIds: string[],

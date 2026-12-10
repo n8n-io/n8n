@@ -55,6 +55,11 @@
 			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. Transferring it could not work anyway: a destination project may already own a scope of the same kind, which uq_type_availability_policy_scope_project rejects."
 		},
 		{
+			"name": "AgentConnection",
+			"path": "packages/cli/src/modules/agents/entities/agent-connection.entity.ts",
+			"reason": "The resources that an agent account can use. The account's personal project owns the rows and the agent config derives them, so a transfer would give the destination access it did not configure. Dropped via FK cascade; a backfill rebuilds them from the agent config."
+		},
+		{
 			"name": "ExecutionLimitPolicyAssignment",
 			"path": "packages/modules/execution-limits/backend/src/execution-limit-policy-assignment.entity.ts",
 			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. An admin assigns a policy to the destination project."

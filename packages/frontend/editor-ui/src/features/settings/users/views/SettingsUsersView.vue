@@ -3,6 +3,8 @@ import { ref, computed, onMounted } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import {
 	ROLE,
+	type ServiceAccountOverviewItem,
+	type ServiceAccountOverviewResponse,
 	type UsersListSortOptions,
 	type User,
 	USERS_LIST_SORT_OPTIONS,
@@ -19,6 +21,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { copyInviteLink } from '../invite-link.utils';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
@@ -28,6 +31,9 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import SettingsUsersTable from '../components/SettingsUsersTable.vue';
+import SettingsServiceAccountsTable from '../components/SettingsServiceAccountsTable.vue';
+import ServiceAccountAccessModal from '@/features/agents/components/ServiceAccountAccessModal.vue';
+import { getServiceAccountOverview } from '@/features/agents/composables/useAgentApi';
 import { I18nT } from 'vue-i18n';
 import { useUserRoleProvisioningStore } from '@/features/settings/sso/provisioning/composables/userRoleProvisioning.store';
 import {
@@ -38,6 +44,7 @@ import {
 	N8nInput,
 	N8nLink,
 	N8nNotice,
+	N8nTabs,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -50,6 +57,7 @@ const message = useMessage();
 const settingsStore = useSettingsStore();
 const uiStore = useUIStore();
 const usersStore = useUsersStore();
+const rootStore = useRootStore();
 const rolesStore = useRolesStore();
 const ssoStore = useSSOStore();
 const documentTitle = useDocumentTitle();
@@ -69,6 +77,72 @@ const usersTableState = ref<TableOptions>({
 	],
 });
 const showUMSetupWarning = computed(() => hasPermission(['defaultUser']));
+
+// Service accounts: the accounts of agents and the ones admins create, one list.
+type UsersTab = 'people' | 'serviceAccounts';
+const activeTab = ref<UsersTab>('people');
+const showServiceAccountsTab = computed(
+	() =>
+		(settingsStore.moduleSettings.agents?.serviceAccountsEnabled === true ||
+			settingsStore.isServiceAccountsEnabled) &&
+		hasPermission(['rbac'], { rbac: { scope: 'user:update' } }),
+);
+const tabs = computed(() => [
+	{ value: 'people', label: i18n.baseText('settings.users.tabs.people') },
+	{ value: 'serviceAccounts', label: i18n.baseText('settings.users.tabs.serviceAccounts') },
+]);
+const serviceAccountsSearch = ref('');
+const serviceAccountsTableState = ref<TableOptions>({ page: 0, itemsPerPage: 10, sortBy: [] });
+const serviceAccounts = ref<ServiceAccountOverviewResponse>({ items: [], count: 0 });
+const serviceAccountsLoading = ref(false);
+const accessAccount = ref<ServiceAccountOverviewItem | null>(null);
+const accessModalOpen = ref(false);
+
+async function loadServiceAccounts(options: TableOptions = serviceAccountsTableState.value) {
+	serviceAccountsLoading.value = true;
+	try {
+		serviceAccounts.value = await getServiceAccountOverview(rootStore.restApiContext, {
+			skip: options.page * options.itemsPerPage,
+			take: options.itemsPerPage,
+			search: serviceAccountsSearch.value.trim() || undefined,
+		});
+	} catch (error) {
+		showError(error, i18n.baseText('settings.users.serviceAccounts.load.error'));
+	} finally {
+		serviceAccountsLoading.value = false;
+	}
+}
+
+const debouncedLoadServiceAccounts = useDebounceFn(() => {
+	serviceAccountsTableState.value.page = 0;
+	void loadServiceAccounts();
+}, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+
+function onServiceAccountsSearch(value: string) {
+	serviceAccountsSearch.value = value;
+	void debouncedLoadServiceAccounts();
+}
+
+function onTabChange(tab: string) {
+	activeTab.value = tab === 'serviceAccounts' ? 'serviceAccounts' : 'people';
+	if (activeTab.value === 'serviceAccounts') void loadServiceAccounts();
+}
+
+function onViewAccess(item: ServiceAccountOverviewItem) {
+	accessAccount.value = item;
+	accessModalOpen.value = true;
+}
+
+const accessTarget = computed(() =>
+	accessAccount.value
+		? {
+				accountId: accessAccount.value.accountId,
+				name: accessAccount.value.name,
+				agentId: accessAccount.value.agent?.id ?? null,
+				projectId: accessAccount.value.agent?.project?.id ?? null,
+			}
+		: null,
+);
 
 const isInstanceRoleProvisioningEnabled = computed(
 	() => userRoleProvisioningStore.provisioningConfig?.scopesProvisionInstanceRole || false,
@@ -507,7 +581,16 @@ const onSearch = (value: string) => {
 				:title="i18n.baseText('settings.provisioningInstanceRolesHandledBySsoProvider.description')"
 			/>
 		</div>
-		<div v-if="!showUMSetupWarning" :class="$style.buttonContainer">
+		<N8nTabs
+			v-if="showServiceAccountsTab && !showUMSetupWarning"
+			:model-value="activeTab"
+			:options="tabs"
+			:class="$style.tabs"
+			show-border
+			data-test-id="settings-users-tabs"
+			@update:model-value="onTabChange"
+		/>
+		<div v-if="!showUMSetupWarning && activeTab === 'people'" :class="$style.buttonContainer">
 			<N8nInput
 				:class="$style.search"
 				:model-value="search"
@@ -539,7 +622,10 @@ const onSearch = (value: string) => {
 		<!-- If there's more than 1 user it means the account quota was more than 1 in the past. So we need to allow instance owner to be able to delete users and transfer workflows.
 		-->
 		<div
-			v-if="usersStore.usersLimitNotReached || usersStore.usersList.state.count > 1"
+			v-if="
+				activeTab === 'people' &&
+				(usersStore.usersLimitNotReached || usersStore.usersList.state.count > 1)
+			"
 			:class="$style.usersContainer"
 		>
 			<SettingsUsersTable
@@ -555,6 +641,27 @@ const onSearch = (value: string) => {
 				@action="onUsersListAction"
 			/>
 		</div>
+		<template v-if="activeTab === 'serviceAccounts'">
+			<div :class="$style.buttonContainer">
+				<N8nInput
+					:class="$style.search"
+					:model-value="serviceAccountsSearch"
+					:placeholder="i18n.baseText('settings.users.serviceAccounts.search.placeholder')"
+					clearable
+					data-test-id="service-accounts-search"
+					@update:model-value="onServiceAccountsSearch"
+				/>
+			</div>
+			<SettingsServiceAccountsTable
+				v-model:table-options="serviceAccountsTableState"
+				data-test-id="settings-service-accounts-table"
+				:data="serviceAccounts"
+				:loading="serviceAccountsLoading"
+				@update:options="loadServiceAccounts"
+				@view-access="onViewAccess"
+			/>
+			<ServiceAccountAccessModal v-model:open="accessModalOpen" :account="accessTarget" />
+		</template>
 	</div>
 </template>
 
@@ -573,6 +680,10 @@ const onSearch = (value: string) => {
 
 .search {
 	max-width: 300px;
+}
+
+.tabs {
+	margin-bottom: var(--spacing--sm);
 }
 
 .setupInfoContainer {

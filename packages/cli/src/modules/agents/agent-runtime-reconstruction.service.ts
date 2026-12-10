@@ -482,6 +482,9 @@ function buildToolGuardrailApprovalContext(
 		agentId: options.memoryOwnerAgentId,
 		projectId: options.projectId,
 		published: options.runType === 'production',
+		...(options.agentServiceAccountId
+			? { agentServiceAccountId: options.agentServiceAccountId }
+			: {}),
 		integrations: options.credentialIntegrations,
 		configurations: options.config.hitlConfigurations ?? [],
 	};

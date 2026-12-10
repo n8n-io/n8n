@@ -23,6 +23,7 @@ import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import type { WorkflowRunner } from '@/workflow-runner';
 import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 
+import { noAgentAccess } from '../../access/agent-access-clearance';
 import { AgentFileBridge } from '../../agent-file-bridge.service';
 import {
 	encodeAgentSandboxHostMetadata,
@@ -35,6 +36,7 @@ import {
 	executeWorkflow,
 	resolveWorkflowTool,
 	type WorkflowToolContext,
+	type WorkflowToolRunContext,
 } from '../workflow-tool-factory';
 
 vi.mock('@n8n/utils/sleep', () => ({ sleep: vi.fn().mockResolvedValue(undefined) }));
@@ -66,8 +68,9 @@ function buildContext(run: ReturnType<typeof vi.fn>, extras: Partial<WorkflowToo
 		activeExecutions: { has: vi.fn().mockReturnValue(false) } as unknown as ActiveExecutions,
 		projectId: 'p1',
 		executionMode: 'manual',
+		access: noAgentAccess(),
 		...extras,
-	} satisfies WorkflowToolContext;
+	} satisfies WorkflowToolContext & Pick<WorkflowToolRunContext, 'access'>;
 }
 
 describe('executeWorkflow → execution classification', () => {
@@ -83,6 +86,20 @@ describe('executeWorkflow → execution classification', () => {
 		Container.reset();
 	});
 
+	it('does not run a workflow for an agent account without a clearance for it', async () => {
+		const run = vi.fn().mockResolvedValue('exec-1');
+		const context = {
+			...buildContext(run),
+			executionMode: 'integrated',
+			runAccountId: 'sa-1',
+		} as WorkflowToolRunContext;
+
+		await expect(executeWorkflow(workflow, triggerNode, {}, context)).rejects.toThrow(
+			'Agent access clearance is for account none, not sa-1',
+		);
+		expect(run).not.toHaveBeenCalled();
+	});
+
 	it.each(['manual', 'integrated'] as const)(
 		'runs agent workflow tools as %s executions',
 		async (executionMode) => {
@@ -90,7 +107,7 @@ describe('executeWorkflow → execution classification', () => {
 			const context = {
 				...buildContext(run),
 				executionMode,
-			} as WorkflowToolContext;
+			} as WorkflowToolRunContext;
 
 			await executeWorkflow(workflow, triggerNode, { value: 1 }, context);
 
@@ -214,7 +231,7 @@ describe('executeWorkflow → execution classification', () => {
 		await executeWorkflow(workflowWithPinData, triggerNode, { input: 'live' }, {
 			...buildContext(run),
 			executionMode: 'integrated',
-		} as WorkflowToolContext);
+		} as WorkflowToolRunContext);
 
 		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
 		expect(runData.pinData).toEqual({
@@ -261,7 +278,7 @@ describe('executeWorkflow → execution classification', () => {
 			...buildContext(run),
 			activeExecutions,
 			executionMode: 'integrated',
-		} as WorkflowToolContext);
+		} as WorkflowToolRunContext);
 
 		expect(result).toEqual({
 			executionId: 'exec-1',

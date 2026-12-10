@@ -7,7 +7,7 @@ import {
 	useNodeTypeRestriction,
 } from '@n8n/frontend-module-type-availability-policies';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { extractFromAICalls, type INode } from 'n8n-workflow';
+import { DATA_TABLE_NODE_TYPES, extractFromAICalls, type INode } from 'n8n-workflow';
 import {
 	computed,
 	effectScope,
@@ -18,7 +18,11 @@ import {
 	type MaybeRefOrGetter,
 } from 'vue';
 
-import { HTTP_REQUEST_NODE_TYPE, HTTP_REQUEST_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
+import {
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	HTTP_REQUEST_NODE_TYPE,
+	HTTP_REQUEST_TOOL_NODE_TYPE,
+} from '@/app/constants/nodeTypes';
 import type { ToolSettingsTab } from '@/features/shared/toolConfig/NodeToolSettingsContent.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import {
@@ -41,6 +45,7 @@ import type {
 } from '../types';
 import AgentApprovalRouteSelect from './AgentApprovalRouteSelect.vue';
 import type { AgentHitlContext } from './agent-hitl.types';
+import AgentToolConfigAnyResourceSetting from './AgentToolConfigAnyResourceSetting.vue';
 import AgentToolConfigApprovalSetting from './AgentToolConfigApprovalSetting.vue';
 import AgentToolConfigCustomContent from './AgentToolConfigCustomContent.vue';
 import AgentToolConfigMcpApprovalSetting from './AgentToolConfigMcpApprovalSetting.vue';
@@ -154,6 +159,9 @@ const isValid = ref(false);
 const submitCount = ref(0);
 const approvalRequired = ref(false);
 const approvalRoute = ref<AgentApprovalRoute>();
+type AnyResourceType = 'workflow' | 'dataTable';
+/** Per-tool opt-in: a published run may pick any workflow or data table of the project. */
+const allowAny = ref<Record<AnyResourceType, boolean>>({ workflow: false, dataTable: false });
 watch(
 	() => props.data,
 	(data) => {
@@ -241,7 +249,9 @@ const tabs = computed(() => {
 	return [...nodeTabs.slice(0, settingsIndex), guardrailsTab, ...nodeTabs.slice(settingsIndex)];
 });
 const showTabs = computed(
-	() => !isMcpTool.value && (supportsApproval.value || guardrailsSection.value),
+	() =>
+		!isMcpTool.value &&
+		(supportsApproval.value || guardrailsSection.value || anyResourceTypes.value.length > 0),
 );
 const nodeActiveTab = computed(() =>
 	showTabs.value ? (activeTab.value === 'guardrails' ? 'params' : activeTab.value) : undefined,
@@ -251,9 +261,26 @@ watch(
 	initialToolRef,
 	(toolRef) => {
 		approvalRequired.value = Boolean(toolRef?.requireApproval);
+		allowAny.value = {
+			workflow: toolRef?.type === 'node' && toolRef.allowAnyWorkflow === true,
+			dataTable: toolRef?.type === 'node' && toolRef.allowAnyDataTable === true,
+		};
 	},
 	{ immediate: true },
 );
+
+/**
+ * The resource types that this node picks by a parameter. Only these nodes
+ * can pick one at run time, so only they show the opt-in.
+ */
+const anyResourceTypes = computed<AnyResourceType[]>(() => {
+	const nodeType = currentNode.value?.type;
+	if (nodeType === EXECUTE_WORKFLOW_NODE_TYPE) return ['workflow'];
+	if (nodeType && (DATA_TABLE_NODE_TYPES as readonly string[]).includes(nodeType)) {
+		return ['dataTable'];
+	}
+	return [];
+});
 
 watch(
 	() => mcpModalData.value?.mcpServer.toolPermissions,
@@ -326,6 +353,20 @@ const nodeParameterIssues = computed<Record<string, string[]>>(() => {
 	return issues;
 });
 
+function withAnyResourceAccess(ref: AgentJsonToolRef): AgentJsonToolRef {
+	if (ref.type !== 'node') return ref;
+	const { allowAnyWorkflow: _w, allowAnyDataTable: _t, ...rest } = ref;
+	return {
+		...rest,
+		...(anyResourceTypes.value.includes('workflow') && allowAny.value.workflow
+			? { allowAnyWorkflow: true }
+			: {}),
+		...(anyResourceTypes.value.includes('dataTable') && allowAny.value.dataTable
+			? { allowAnyDataTable: true }
+			: {}),
+	};
+}
+
 function withApprovalRequirement(ref: AgentJsonToolRef): AgentJsonToolRef {
 	if (!supportsApproval.value) {
 		const { requireApproval: _requireApproval, ...rest } = ref;
@@ -370,7 +411,7 @@ function confirm(): boolean {
 	const toolData = toolModalData.value;
 	const updatedTool = getEditedTool();
 	if (!toolData || !updatedTool) return false;
-	toolData.onConfirm(withApprovalRequirement(updatedTool));
+	toolData.onConfirm(withAnyResourceAccess(withApprovalRequirement(updatedTool)));
 	return true;
 }
 
@@ -554,6 +595,15 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 					/>
 					<N8nSettingsRowGroup v-else-if="supportsApproval" :class="$style.approvalFallback">
 						<AgentToolConfigApprovalSetting v-model="approvalRequired" :disabled="isRestricted" />
+					</N8nSettingsRowGroup>
+					<N8nSettingsRowGroup v-if="anyResourceTypes.length > 0" :class="$style.approvalFallback">
+						<AgentToolConfigAnyResourceSetting
+							v-for="resourceType in anyResourceTypes"
+							:key="resourceType"
+							v-model="allowAny[resourceType]"
+							:resource-type="resourceType"
+							:disabled="isRestricted"
+						/>
 					</N8nSettingsRowGroup>
 				</div>
 			</template>

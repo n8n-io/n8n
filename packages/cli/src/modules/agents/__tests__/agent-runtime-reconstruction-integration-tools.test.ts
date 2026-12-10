@@ -106,7 +106,7 @@ import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
-import type { AgentResourceGrantService } from '../agent-resource-grant.service';
+import type { AgentConnectionService } from '../agent-connection.service';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
@@ -311,7 +311,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			agentRepository,
 			transactionRunner,
 			skillRefs,
-			mock<AgentResourceGrantService>(),
+			mock<AgentConnectionService>(),
 		);
 		agentConfigService = new AgentConfigService(
 			logger,
@@ -417,7 +417,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AgentPublishHistoryRepository>(),
 			makeKnowledgeAvailabilityService(),
 			skillVersionTelemetry,
-			mock<AgentResourceGrantService>(),
+			mock<AgentConnectionService>(),
 		);
 		agentTestChatService = new AgentTestChatService(n8nMemory, mock<AgentChatAttachmentService>());
 		agentsService = new AgentsService(

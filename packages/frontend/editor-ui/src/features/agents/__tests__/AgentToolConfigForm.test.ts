@@ -245,6 +245,57 @@ it('uses one combined approval section for custom tools and saves its toggle and
 	wrapper.unmount();
 });
 
+describe('AgentToolConfigForm run-time resource access', () => {
+	const executeWorkflowTool = {
+		type: 'node' as const,
+		name: 'Run flow',
+		node: {
+			nodeType: 'n8n-nodes-base.executeWorkflow',
+			nodeTypeVersion: 1.2,
+			nodeParameters: {
+				workflowId: { __rl: true, mode: 'id', value: "={{ $fromAI('workflowId') }}" },
+			},
+		},
+	};
+
+	it('saves the any-workflow opt-in of an Execute Workflow tool and removes it when turned off', async () => {
+		const onConfirm = vi.fn();
+		const wrapper = renderForm({
+			toolRef: { ...executeWorkflowTool, allowAnyWorkflow: true },
+			onConfirm,
+		});
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="agent-tool-any-dataTable-toggle"]').exists()).toBe(false);
+		const toggle = wrapper.getComponent('[data-test-id="agent-tool-any-workflow-toggle"]');
+		expect(toggle.props('modelValue')).toBe(true);
+
+		expect(confirm(wrapper)).toBe(true);
+		expect(onConfirm).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'Run flow', allowAnyWorkflow: true }),
+		);
+
+		toggle.vm.$emit('update:modelValue', false);
+		await flushPromises();
+		expect(confirm(wrapper)).toBe(true);
+		expect(onConfirm.mock.calls.at(-1)?.[0]).not.toHaveProperty('allowAnyWorkflow');
+		wrapper.unmount();
+	});
+
+	it('shows no opt-in for a node that picks no workflow or data table', async () => {
+		const wrapper = renderForm({
+			toolRef: {
+				type: 'node',
+				name: 'Slack',
+				node: { nodeType: 'n8n-nodes-base.slack', nodeTypeVersion: 1, nodeParameters: {} },
+			},
+			onConfirm: vi.fn(),
+		});
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="agent-tool-any-workflow-toggle"]').exists()).toBe(false);
+		wrapper.unmount();
+	});
+});
+
 describe('AgentToolConfigForm guardrails', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();

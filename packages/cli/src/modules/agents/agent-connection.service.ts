@@ -1,9 +1,10 @@
-import type {
-	AgentJsonSkillConfig,
-	AgentSkill,
-	ServiceAccountAccessEntry,
-	ServiceAccountAccessResponse,
-	ServiceAccountOwnedResource,
+import {
+	ANY_RESOURCE_ID,
+	type AgentJsonSkillConfig,
+	type AgentSkill,
+	type ServiceAccountAccessEntry,
+	type ServiceAccountAccessResponse,
+	type ServiceAccountOwnedResource,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { CredentialsFinderService } from '@n8n/backend-services';
@@ -11,6 +12,7 @@ import { AgentsConfig } from '@n8n/config';
 import {
 	CredentialsRepository,
 	ProjectRepository,
+	ServiceAccountRepository,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
 	WorkflowRepository,
@@ -18,7 +20,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
+import { ForbiddenError, NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { findUsableMcpCredential } from '@/modules/mcp-registry/mcp-credential-access';
@@ -28,22 +30,28 @@ import { ServiceAccountService } from '@/services/service-account.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 
+import type { AgentAccessClearance, AgentAccessRequest } from './access/agent-access-clearance';
+import { mintAgentAccessClearance } from './access/agent-access-mint';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import type { AgentConnectionResourceType } from './entities/agent-connection.entity';
 import type { Agent } from './entities/agent.entity';
-import type { AgentGrantResourceType } from './entities/agent-resource-grant.entity';
 import { AgentHistoryRepository } from './repositories/agent-history.repository';
 import {
-	AgentResourceGrantRepository,
-	type AgentResourceGrantRecord,
+	AgentConnectionRepository,
+	type AgentConnectionRecord,
 	type AgentResourceUsage,
-} from './repositories/agent-resource-grant.repository';
+} from './repositories/agent-connection.repository';
 import { AgentRepository } from './repositories/agent.repository';
 import {
 	DATA_TABLE_NAME_PREFIX,
 	extractAgentResourceUsages,
 } from './utils/extract-agent-resource-usages';
 
-type GrantSource = Pick<Agent, 'id' | 'projectId' | 'schema' | 'integrations' | 'activeVersionId'>;
+/** The agent fields that decide its connections. `identityId` names its account. */
+type ConnectionSource = Pick<
+	Agent,
+	'id' | 'projectId' | 'identityId' | 'schema' | 'integrations' | 'activeVersionId'
+>;
 
 type UsedBy = ServiceAccountAccessEntry['usages'][number]['usedBy'];
 
@@ -51,7 +59,7 @@ type UsageMap = Map<string, { usage: AgentResourceUsage; usedBy: UsedBy }>;
 
 type SkillsSnapshot = { skillRefs: AgentJsonSkillConfig[]; skills: Record<string, AgentSkill> };
 
-export interface AgentResourceGrantView extends AgentResourceGrantRecord {
+export interface AgentConnectionView extends AgentConnectionRecord {
 	/** `draft`: only the draft uses it. `published`: only the published version uses it. */
 	usedBy: UsedBy;
 }
@@ -61,19 +69,26 @@ const BACKFILL_BATCH_SIZE = 100;
 const NO_SKILLS: SkillsSnapshot = { skillRefs: [], skills: {} };
 
 /**
- * Keeps the grants of an agent equal to what its draft and its published
- * version use, and answers run-time grant checks.
+ * Keeps the connections of an agent's account equal to what the agent's draft
+ * and its published version use, and answers run-time checks for the account.
  *
- * Grants follow the draft and the published version together: removing a tool
- * from the draft keeps its grant until a publish without the tool, because the
- * published version still runs it.
+ * A connection belongs to the account, not to the agent definition: the
+ * personal project of the account owns it. A run-time check therefore starts
+ * from the account that the run acts as, never from an agent id.
+ *
+ * Connections follow the draft and the published version together: removing
+ * a tool from the draft keeps its connection until a publish without the
+ * tool, because the published version still runs it.
  */
 @Service()
-export class AgentResourceGrantService {
+export class AgentConnectionService {
 	private readonly logger: Logger;
 
+	/** The personal project of an account never changes, so one lookup per account is enough. */
+	private readonly projectIdByAccount = new Map<string, string>();
+
 	constructor(
-		private readonly grantRepository: AgentResourceGrantRepository,
+		private readonly connectionRepository: AgentConnectionRepository,
 		private readonly historyRepository: AgentHistoryRepository,
 		private readonly agentRepository: AgentRepository,
 		private readonly skillRefs: AgentSkillRefsService,
@@ -81,6 +96,7 @@ export class AgentResourceGrantService {
 		private readonly credentialsRepository: CredentialsRepository,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly projectRepository: ProjectRepository,
+		private readonly serviceAccountRepository: ServiceAccountRepository,
 		private readonly sharedCredentialsRepository: SharedCredentialsRepository,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		logger: Logger,
@@ -88,22 +104,23 @@ export class AgentResourceGrantService {
 		this.logger = logger.scoped('agents');
 	}
 
-	/** Run-time checks apply only when the flag is on. Grants are written either way. */
+	/** Run-time checks apply only when the flag is on. Connections are written either way. */
 	get enforced(): boolean {
-		return this.agentsConfig.serviceAccountsEnabled && this.agentsConfig.resourceGrantsEnforced;
+		return this.agentsConfig.connectionsEnforced;
 	}
 
 	/**
-	 * Make the grants equal to the usages of the draft and the published
-	 * version. A user who adds a grant must be able to use the resource.
-	 * `publishedSchema` overrides the stored published version, for a publish
-	 * that has not been read back yet. `null` means no published version.
+	 * Make the connections of the agent's account equal to the usages of the
+	 * draft and the published version. A user who adds a connection must be
+	 * able to use the resource. `publishedSchema` overrides the stored
+	 * published version, for a publish that has not been read back yet.
+	 * `null` means no published version.
 	 *
-	 * Without a user (the startup backfill) nothing is checked: the grants only
-	 * record what the agent already uses.
+	 * Without a user (the startup backfill) nothing is checked: the connections
+	 * only record what the agent already uses.
 	 */
 	async reconcile(
-		agent: GrantSource,
+		agent: ConnectionSource,
 		actor: User | string | undefined,
 		ctx: OperationContext,
 		publishedSchema?: unknown,
@@ -111,17 +128,17 @@ export class AgentResourceGrantService {
 		const wanted = await this.computeUsages(agent, ctx, publishedSchema);
 		const user = typeof actor === 'object' ? actor : undefined;
 
-		const { added, removed } = await this.grantRepository.replaceForAgent(
-			agent.id,
+		const { added, removed } = await this.connectionRepository.replaceForProject(
+			await this.accountProjectId(agent.identityId, ctx),
 			[...wanted.values()].map(({ usage }) => usage),
 			user?.id ?? null,
 			ctx,
 		);
 
-		if (user) await this.assertActorCanUse(added, user);
+		if (user) await this.assertActorCanUse(added, user, requireProjectId(agent));
 
 		if (added.length > 0 || removed.length > 0) {
-			this.logger.debug('Agent resource grants changed', {
+			this.logger.debug('Agent connections changed', {
 				agentId: agent.id,
 				added: added.length,
 				removed: removed.length,
@@ -129,16 +146,19 @@ export class AgentResourceGrantService {
 		}
 	}
 
-	async removeAll(agentId: string, ctx: OperationContext): Promise<void> {
-		await this.grantRepository.removeForAgent(agentId, ctx);
+	async removeAll(agent: Pick<Agent, 'identityId'>, ctx: OperationContext): Promise<void> {
+		await this.connectionRepository.removeForProject(
+			await this.accountProjectId(agent.identityId, ctx),
+			ctx,
+		);
 	}
 
 	/**
-	 * Give grants to every agent that has none, for agents saved before grants
-	 * existed. An agent that uses no resources is checked again at each start,
-	 * which costs one count query.
+	 * Give connections to every agent whose account has none, for agents saved
+	 * before connections existed. An agent that uses no resources is checked
+	 * again at each start, which costs one count query.
 	 */
-	async backfillMissingGrants(): Promise<number> {
+	async backfillMissingConnections(): Promise<number> {
 		let afterId: string | null = null;
 		let filled = 0;
 		for (;;) {
@@ -149,46 +169,50 @@ export class AgentResourceGrantService {
 			if (batch.length === 0) break;
 			afterId = batch[batch.length - 1].id;
 			for (const { id } of batch) {
-				if ((await this.grantRepository.countForAgent(id, {})) > 0) continue;
 				const agent = await this.agentRepository.findById(id);
 				if (!agent) continue;
 				try {
+					const projectId = await this.accountProjectId(agent.identityId, {});
+					if ((await this.connectionRepository.countForProject(projectId, {})) > 0) continue;
 					await this.reconcile(agent, undefined, {});
-					if ((await this.grantRepository.countForAgent(id, {})) > 0) filled++;
+					if ((await this.connectionRepository.countForProject(projectId, {})) > 0) filled++;
 				} catch (error) {
-					this.logger.error('Failed to backfill agent resource grants', { agentId: id, error });
+					this.logger.error('Failed to backfill agent connections', { agentId: id, error });
 				}
 			}
 		}
 		return filled;
 	}
 
-	/** Every grant of the agent, with which version uses it. */
+	/** Every connection of the agent's account, with which version uses it. */
 	async listForAgent(
-		agent: GrantSource,
+		agent: ConnectionSource,
 		ctx: OperationContext = {},
-	): Promise<AgentResourceGrantView[]> {
-		const grants = await this.grantRepository.findForAgent(agent.id, ctx);
+	): Promise<AgentConnectionView[]> {
+		const connections = await this.connectionRepository.findForProject(
+			await this.accountProjectId(agent.identityId, ctx),
+			ctx,
+		);
 		const usages = await this.computeUsages(agent, ctx);
-		return grants.map((grant) => ({
-			...grant,
-			usedBy: usages.get(usageKeyOf(grant))?.usedBy ?? 'both',
+		return connections.map((connection) => ({
+			...connection,
+			usedBy: usages.get(usageKeyOf(connection))?.usedBy ?? 'both',
 		}));
 	}
 
 	/**
 	 * What a service account can use and what it owns. For an agent account
-	 * this adds the grants and the knowledge links of the agent.
+	 * this adds the connections and the knowledge links of the agent.
 	 */
 	async describeAccount(
 		accountId: string,
-		agent?: GrantSource,
+		agent?: ConnectionSource,
 	): Promise<ServiceAccountAccessResponse> {
 		const canUse: ServiceAccountAccessEntry[] = [];
 		const owns: ServiceAccountOwnedResource[] = [];
 
 		if (agent) {
-			canUse.push(...(await this.describeGrants(agent)));
+			canUse.push(...(await this.describeConnections(agent)));
 			canUse.push(...(await this.describeKnowledgeLinks(agent)));
 		}
 
@@ -229,9 +253,7 @@ export class AgentResourceGrantService {
 		};
 	}
 
-	async describeAccess(
-		agent: GrantSource & Pick<Agent, 'identityId'>,
-	): Promise<ServiceAccountAccessResponse> {
+	async describeAccess(agent: ConnectionSource): Promise<ServiceAccountAccessResponse> {
 		return await this.describeAccount(agent.identityId, agent);
 	}
 
@@ -316,7 +338,7 @@ export class AgentResourceGrantService {
 	/** Give the account full ownership of its personal project, or take it away. */
 	async setPersonalProjectFullAccess(
 		user: User,
-		agent: GrantSource & Pick<Agent, 'identityId'>,
+		agent: ConnectionSource,
 		fullAccess: boolean,
 	): Promise<ServiceAccountAccessResponse> {
 		await this.assertCanManageAccount(user, agent);
@@ -333,51 +355,92 @@ export class AgentResourceGrantService {
 		return await this.describeAccess(agent);
 	}
 
-	/** The credential ids that a published agent can use, through any config entry. */
-	async grantedCredentialIds(agentId: string, ctx: OperationContext = {}): Promise<Set<string>> {
-		return await this.grantRepository.findGrantedResourceIds(agentId, 'credential', undefined, ctx);
+	// ---------------------------------------------------------------------
+	// Run-time checks. Every one starts from the account that the run acts as.
+	// ---------------------------------------------------------------------
+
+	/** The credential ids that the account can use, through any config entry. For lists only. */
+	async connectedCredentialIds(
+		accountId: string,
+		ctx: OperationContext = {},
+	): Promise<Set<string>> {
+		return await this.connectionRepository.findConnectedResourceIds(
+			await this.accountProjectId(accountId, ctx),
+			'credential',
+			undefined,
+			ctx,
+		);
 	}
 
 	/**
-	 * Fail unless every resource is granted to this config entry of the agent.
-	 * A grant to another entry does not count: a tool cannot borrow the
-	 * credential of another tool.
+	 * The one run-time check. It clears a request of the account, or throws.
+	 * The operation that uses the resource requires the clearance it returns,
+	 * so a forgotten check cannot run anything: see `assertAgentAccessClearedFor`.
+	 *
+	 * A connection for another config entry does not count: a tool cannot
+	 * borrow the credential of another tool. A resource that an expression
+	 * picks needs the wildcard connection of its tool. With the flag off, the
+	 * check clears every request, so the gate exists before it is enforced.
 	 */
-	async assertGrantedForUsage(
-		agentId: string,
-		resourceType: AgentGrantResourceType,
-		resourceIds: string[],
-		usageKey: string,
+	async clear(
+		accountId: string,
+		request: AgentAccessRequest,
 		ctx: OperationContext = {},
-	): Promise<void> {
-		if (!this.enforced || resourceIds.length === 0) return;
-		const granted = await this.grantRepository.findGrantedIdsForUsage(
-			agentId,
-			resourceType,
-			resourceIds,
-			usageKey,
-			ctx,
-		);
-		const missing = resourceIds.filter((id) => !granted.has(id));
-		if (missing.length === 0) return;
-		this.logger.warn('Agent resource grant check denied a run', {
-			agentId,
+	): Promise<AgentAccessClearance> {
+		const { resourceType, usageKey } = request;
+		const resourceIds = request.resourceIds === 'any' ? [ANY_RESOURCE_ID] : request.resourceIds;
+		const cleared = { accountId, resourceType, resourceIds, usageKey };
+		if (!this.enforced || resourceIds.length === 0) return mintAgentAccessClearance(cleared);
+
+		const projectId = await this.accountProjectId(accountId, ctx);
+		const connected =
+			usageKey === undefined
+				? await this.connectionRepository.findConnectedResourceIds(
+						projectId,
+						resourceType,
+						[...resourceIds],
+						ctx,
+					)
+				: await this.connectionRepository.findConnectedIdsForUsage(
+						projectId,
+						resourceType,
+						[...resourceIds],
+						usageKey,
+						ctx,
+					);
+		const missing = resourceIds.filter((id) => !connected.has(id));
+		if (missing.length === 0) return mintAgentAccessClearance(cleared);
+
+		if (request.resourceIds === 'any') {
+			this.logger.warn('Agent connection check denied a dynamic resource', {
+				accountId,
+				resourceType,
+				usageKey,
+			});
+			throw new UserError(
+				`This agent cannot pick a ${resourceType} at run time in "${usageKey}". Select a fixed ${resourceType} in the tool, or allow any ${resourceType} of the project in the tool settings.`,
+			);
+		}
+		this.logger.warn('Agent connection check denied a run', {
+			accountId,
 			resourceType,
 			usageKey,
 			resourceIds: missing,
 		});
 		throw new UserError(
-			`This agent has no access to ${resourceType} "${missing[0]}" for "${usageKey}". A builder must add it to this tool.`,
+			usageKey === undefined
+				? `This agent has no access to ${resourceType} "${missing[0]}". A builder must add it to the agent.`
+				: `This agent has no access to ${resourceType} "${missing[0]}" for "${usageKey}". A builder must add it to this tool.`,
 		);
 	}
 
 	/**
-	 * Check every credential of a published config against the grant for its
-	 * own config entry: the model, MCP servers, vector stores, integrations and
-	 * human review channels. Tools are checked again at each call.
+	 * Check every credential of a published config against the connection for
+	 * its own config entry: the model, MCP servers, vector stores, integrations
+	 * and human review channels. Tools are checked again at each call.
 	 */
-	async assertRunSourceGranted(
-		agentId: string,
+	async assertRunSourceConnected(
+		accountId: string,
 		source: {
 			agent: Pick<Agent, 'schema' | 'integrations'>;
 			skillRefs: unknown;
@@ -395,40 +458,37 @@ export class AgentResourceGrantService {
 			if (usage.resourceType !== 'credential') continue;
 			byUsage.set(usage.usageKey, [...(byUsage.get(usage.usageKey) ?? []), usage.resourceId]);
 		}
-		for (const [usageKey, ids] of byUsage) {
-			await this.assertGrantedForUsage(agentId, 'credential', ids, usageKey);
+		for (const [usageKey, resourceIds] of byUsage) {
+			await this.clear(accountId, { resourceType: 'credential', resourceIds, usageKey });
 		}
 	}
 
-	/**
-	 * Fail for a resource that the config names with an expression. No grant
-	 * can cover a value that the model or the input picks at run time.
-	 */
-	assertNoDynamicResource(
-		agentId: string,
-		resourceType: AgentGrantResourceType,
-		usageKey: string,
-	): void {
-		if (!this.enforced) return;
-		this.logger.warn('Agent resource grant check denied a dynamic resource', {
-			agentId,
-			resourceType,
-			usageKey,
-		});
-		throw new UserError(
-			`This agent cannot pick a ${resourceType} at run time in "${usageKey}". Select a fixed ${resourceType} in the tool.`,
-		);
-	}
-
-	/** The id that a data table grant stores: the id, or the id of the table with this name. */
+	/** The id that a data table connection stores: the id, or the id of the table with this name. */
 	async resolveDataTableRef(projectId: string, ref: string): Promise<string | undefined> {
 		if (!ref.startsWith(DATA_TABLE_NAME_PREFIX)) return ref;
 		const name = ref.slice(DATA_TABLE_NAME_PREFIX.length);
 		return (await this.resolveDataTableNames(projectId, [name])).get(name);
 	}
 
+	/**
+	 * The personal project of the account, which owns its connections. Every
+	 * account has one, so a missing project is a bug and the check fails closed.
+	 */
+	private async accountProjectId(accountId: string, ctx: OperationContext): Promise<string> {
+		const cached = this.projectIdByAccount.get(accountId);
+		if (cached) return cached;
+		const projectId = await this.serviceAccountRepository.findPersonalProjectId(accountId, ctx);
+		if (!projectId) {
+			throw new UnexpectedError('Agent account has no personal project', {
+				extra: { accountId },
+			});
+		}
+		this.projectIdByAccount.set(accountId, projectId);
+		return projectId;
+	}
+
 	private async computeUsages(
-		agent: GrantSource,
+		agent: ConnectionSource,
 		ctx: OperationContext,
 		publishedSchema?: unknown,
 	): Promise<UsageMap> {
@@ -472,8 +532,8 @@ export class AgentResourceGrantService {
 		try {
 			return await read();
 		} catch (error) {
-			// Skill workflows then get no grants, and the run refuses them.
-			this.logger.warn('Could not read agent skills for resource grants', { error });
+			// Skill workflows then get no connections, and the run refuses them.
+			this.logger.warn('Could not read agent skills for connections', { error });
 			return NO_SKILLS;
 		}
 	}
@@ -495,7 +555,7 @@ export class AgentResourceGrantService {
 				continue;
 			}
 			const id = ids.get(entry.usage.resourceId.slice(DATA_TABLE_NAME_PREFIX.length));
-			// A table that does not exist gets no grant. The tool fails at run time.
+			// A table that does not exist gets no connection. The tool fails at run time.
 			if (!id) continue;
 			const usage = { ...entry.usage, resourceId: id };
 			resolved.set(usageKeyOf(usage), { ...entry, usage });
@@ -512,15 +572,15 @@ export class AgentResourceGrantService {
 			const rows = await Container.get(DataTableRepository).findNamesInProject(projectId, names);
 			return new Map(rows.map(({ id, name }) => [name, id]));
 		} catch (error) {
-			this.logger.warn('Could not resolve data table names for resource grants', { error });
+			this.logger.warn('Could not resolve data table names for connections', { error });
 			return new Map();
 		}
 	}
 
-	private async describeGrants(agent: GrantSource): Promise<ServiceAccountAccessEntry[]> {
-		const grants = await this.listForAgent(agent);
-		const idsOf = (type: AgentGrantResourceType) => [
-			...new Set(grants.filter((g) => g.resourceType === type).map((g) => g.resourceId)),
+	private async describeConnections(agent: ConnectionSource): Promise<ServiceAccountAccessEntry[]> {
+		const connections = await this.listForAgent(agent);
+		const idsOf = (type: AgentConnectionResourceType) => [
+			...new Set(connections.filter((c) => c.resourceType === type).map((c) => c.resourceId)),
 		];
 		const names = new Map<string, string>();
 		for (const { id, name } of await this.credentialsRepository.findNamesByIds(
@@ -534,23 +594,26 @@ export class AgentResourceGrantService {
 		for (const { id, name } of await this.findDataTableNames(idsOf('dataTable'))) {
 			names.set(`dataTable:${id}`, name);
 		}
+		for (const { id, name } of await this.findAgentNames(idsOf('agent'))) {
+			names.set(`agent:${id}`, name);
+		}
 
 		const byResource = new Map<string, ServiceAccountAccessEntry>();
-		for (const grant of grants) {
-			const key = `${grant.resourceType}:${grant.resourceId}`;
+		for (const connection of connections) {
+			const key = `${connection.resourceType}:${connection.resourceId}`;
 			const entry: ServiceAccountAccessEntry = byResource.get(key) ?? {
-				resourceType: grant.resourceType,
-				resourceId: grant.resourceId,
+				resourceType: connection.resourceType,
+				resourceId: connection.resourceId,
 				name: names.get(key) ?? null,
-				access: grant.access,
-				source: 'grant',
+				access: connection.access,
+				source: 'connection',
 				usages: [],
 			};
 			entry.usages.push({
-				usageKey: grant.usageKey,
-				usedBy: grant.usedBy,
-				grantedById: grant.grantedById,
-				grantedAt: grant.createdAt.toISOString(),
+				usageKey: connection.usageKey,
+				usedBy: connection.usedBy,
+				createdById: connection.createdById,
+				createdAt: connection.createdAt.toISOString(),
 			});
 			byResource.set(key, entry);
 		}
@@ -559,9 +622,11 @@ export class AgentResourceGrantService {
 
 	/**
 	 * Knowledge collections keep their own rule: a link row, and the agent's
-	 * project owns the collection. The overview shows them next to the grants.
+	 * project owns the collection. The overview shows them next to the connections.
 	 */
-	private async describeKnowledgeLinks(agent: GrantSource): Promise<ServiceAccountAccessEntry[]> {
+	private async describeKnowledgeLinks(
+		agent: ConnectionSource,
+	): Promise<ServiceAccountAccessEntry[]> {
 		try {
 			if (agent.projectId === null) return [];
 			const { KnowledgeCollectionRepository } = await import(
@@ -582,8 +647,8 @@ export class AgentResourceGrantService {
 					{
 						usageKey: 'knowledge',
 						usedBy: 'both',
-						grantedById: null,
-						grantedAt: collection.createdAt.toISOString(),
+						createdById: null,
+						createdAt: collection.createdAt.toISOString(),
 					},
 				],
 			}));
@@ -609,10 +674,48 @@ export class AgentResourceGrantService {
 		}
 	}
 
-	private async assertActorCanUse(added: AgentResourceUsage[], user: User): Promise<void> {
-		const idsOf = (type: AgentGrantResourceType) => [
-			...new Set(added.filter((u) => u.resourceType === type).map((u) => u.resourceId)),
+	private async findAgentNames(ids: string[]): Promise<Array<{ id: string; name: string }>> {
+		const names: Array<{ id: string; name: string }> = [];
+		for (const id of ids) {
+			const agent = await this.agentRepository.findById(id);
+			if (agent) names.push({ id, name: agent.name });
+		}
+		return names;
+	}
+
+	private async assertActorCanUse(
+		added: AgentResourceUsage[],
+		user: User,
+		projectId: string,
+	): Promise<void> {
+		const idsOf = (type: AgentConnectionResourceType) => [
+			...new Set(
+				added
+					.filter((u) => u.resourceType === type && u.resourceId !== ANY_RESOURCE_ID)
+					.map((u) => u.resourceId),
+			),
 		];
+		const anyOf = (type: AgentConnectionResourceType) =>
+			added.some((u) => u.resourceType === type && u.resourceId === ANY_RESOURCE_ID);
+
+		// A wildcard reaches every resource of the type in the project, so the
+		// builder needs the scope on the project, not on one resource.
+		if (
+			anyOf('workflow') &&
+			!(await userHasScopes(user, ['workflow:execute'], false, { projectId }))
+		) {
+			throw new UserError(
+				'You cannot let this agent run any workflow: you cannot run every workflow of the project.',
+			);
+		}
+		if (
+			anyOf('dataTable') &&
+			!(await userHasScopes(user, ['dataTable:read'], false, { projectId }))
+		) {
+			throw new UserError(
+				'You cannot let this agent use any data table: you cannot read every data table of the project.',
+			);
+		}
 
 		const credentialsFinder = Container.get(CredentialsFinderService);
 		for (const id of idsOf('credential')) {
@@ -637,6 +740,12 @@ export class AgentResourceGrantService {
 		for (const id of idsOf('dataTable')) {
 			if (!(await userHasScopes(user, ['dataTable:read'], false, { dataTableId: id }))) {
 				throw new UserError(`You cannot give this agent data table "${id}": you cannot read it.`);
+			}
+		}
+
+		for (const id of idsOf('agent')) {
+			if (!(await userHasScopes(user, ['agent:execute'], false, { agentId: id }))) {
+				throw new UserError(`You cannot give this agent the sub-agent "${id}": you cannot run it.`);
 			}
 		}
 	}

@@ -3,20 +3,20 @@ import { ServiceAccountRepository } from '@n8n/db';
 import { Get, GlobalScope, Param, RestController } from '@n8n/decorators';
 import { NotFoundError } from '@n8n/errors';
 
-import { AgentResourceGrantService } from './agent-resource-grant.service';
+import { AgentConnectionService } from './agent-connection.service';
 import { AgentRepository } from './repositories/agent.repository';
 
 /**
  * The access overview of any service account. An agent account also shows
- * the grants of its agent. It lives in the agents module because only agents
- * have grants today.
+ * its connections. It lives in the agents module because only agent accounts
+ * have connections today.
  */
 @RestController('/service-accounts')
 export class ServiceAccountAccessController {
 	constructor(
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 		private readonly agentRepository: AgentRepository,
-		private readonly grants: AgentResourceGrantService,
+		private readonly connections: AgentConnectionService,
 	) {}
 
 	@Get('/:accountId/access')
@@ -31,6 +31,6 @@ export class ServiceAccountAccessController {
 
 		const agentRef = await this.agentRepository.findByIdentityId(accountId);
 		const agent = agentRef ? await this.agentRepository.findById(agentRef.id) : null;
-		return await this.grants.describeAccount(accountId, agent ?? undefined);
+		return await this.connections.describeAccount(accountId, agent ?? undefined);
 	}
 }

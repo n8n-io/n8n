@@ -1,5 +1,6 @@
 import {
 	AI_GATEWAY_MANAGED_TAG,
+	ANY_RESOURCE_ID,
 	MANAGED_CREDENTIAL_TOKEN,
 	type AgentJsonConfig,
 	type AgentSkill,
@@ -13,7 +14,7 @@ import {
 	isResourceLocatorValue,
 } from 'n8n-workflow';
 
-import type { AgentResourceUsage } from '../repositories/agent-resource-grant.repository';
+import type { AgentResourceUsage } from '../repositories/agent-connection.repository';
 import {
 	extractAgentWorkflowRefs,
 	extractGuardrailCheckWorkflowIds,
@@ -35,13 +36,16 @@ export const hitlUsageKey = (configurationId: string) => `hitl:${configurationId
 /** The usage key of a guardrail check workflow. Run-time checks use the same key. */
 export const guardrailUsageKey = (workflowId: string) => `guardrail:${workflowId}`;
 
-/** A data table that a node names by its name. The grant service resolves it to an id. */
+/** The usage key of a sub-agent that the agent delegates to. Run-time checks use the same key. */
+export const subAgentUsageKey = (agentId: string) => `subAgent:${agentId}`;
+
+/** A data table that a node names by its name. The connection service resolves it to an id. */
 export const DATA_TABLE_NAME_PREFIX = 'name:';
 
 /**
  * The resources that the parameters of a node tool name. A value that is an
- * expression (including `$fromAI`) is `dynamic`: no grant can cover it, so a
- * run with grant checks on refuses the tool.
+ * expression (including `$fromAI`) is `dynamic`: only a wildcard connection,
+ * which the builder opts into per tool, can cover it.
  */
 export function nodeToolResourceRefs(node: { type: string; parameters: Record<string, unknown> }): {
 	workflowIds: string[];
@@ -83,7 +87,7 @@ function nameAt(config: unknown, path: string[]): string | undefined {
 
 /**
  * The config entry that uses a credential. A list entry is named by its `name`
- * (a tool or an MCP server), so a tool keeps its grant when the list order changes.
+ * (a tool or an MCP server), so a tool keeps its connection when the list order changes.
  */
 function credentialUsageKey(config: unknown, path: string[]): string {
 	const [head, index] = path;
@@ -103,8 +107,8 @@ function credentialUsageKey(config: unknown, path: string[]): string {
 }
 
 /**
- * Every credential, workflow and data table that an agent config uses, one
- * entry for each config entry that uses it. `config` is the composed document:
+ * Every credential, workflow, data table and sub-agent that an agent config
+ * uses, one entry for each config entry that uses it. `config` is the composed document:
  * the schema with its integrations. `skills` are the skill bodies the config
  * runs: a workflow that a skill names becomes a workflow tool at run time.
  */
@@ -164,6 +168,16 @@ export function extractAgentResourceUsages(
 		});
 	}
 
+	for (const subAgent of agentConfig.subAgents?.agents ?? []) {
+		if (subAgent.enabled === false) continue;
+		usages.push({
+			resourceType: 'agent',
+			resourceId: subAgent.agentId,
+			usageKey: subAgentUsageKey(subAgent.agentId),
+			access: 'use',
+		});
+	}
+
 	for (const tool of agentConfig.tools ?? []) {
 		if (tool.type !== 'node') continue;
 		const refs = nodeToolResourceRefs({
@@ -176,6 +190,24 @@ export function extractAgentResourceUsages(
 		}
 		for (const ref of refs.dataTableRefs) {
 			usages.push({ resourceType: 'dataTable', resourceId: ref, usageKey, access: 'use' });
+		}
+		// An expression picks the resource at run time. The builder can allow any
+		// resource of the project for this tool; that becomes a wildcard row.
+		if (refs.dynamic.includes('workflow') && tool.allowAnyWorkflow) {
+			usages.push({
+				resourceType: 'workflow',
+				resourceId: ANY_RESOURCE_ID,
+				usageKey,
+				access: 'use',
+			});
+		}
+		if (refs.dynamic.includes('dataTable') && tool.allowAnyDataTable) {
+			usages.push({
+				resourceType: 'dataTable',
+				resourceId: ANY_RESOURCE_ID,
+				usageKey,
+				access: 'use',
+			});
 		}
 	}
 

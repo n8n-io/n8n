@@ -57,7 +57,7 @@ import {
 	UserError,
 } from '@n8n/errors';
 
-import { AgentResourceGrantService } from './agent-resource-grant.service';
+import { AgentConnectionService } from './agent-connection.service';
 import { AgentDefinitionService } from './agent-definition.service';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { AgentConfigPreparationService } from './agent-config-preparation.service';
@@ -772,7 +772,7 @@ export class AgentsService {
 			projectId,
 			'Agent not found',
 		);
-		return await Container.get(AgentResourceGrantService).describeAccess(entity);
+		return await Container.get(AgentConnectionService).describeAccess(entity);
 	}
 
 	/** Move a resource that the agent's account owns to the agent's project, or delete it. */
@@ -793,9 +793,12 @@ export class AgentsService {
 			projectId,
 			'Agent not found',
 		);
-		const grants = Container.get(AgentResourceGrantService);
-		if (action === 'move') await grants.moveOwnedToProject(user, entity, resourceType, resourceId);
-		else await grants.deleteOwned(user, entity, resourceType, resourceId);
+		const connections = Container.get(AgentConnectionService);
+		if (action === 'move') {
+			await connections.moveOwnedToProject(user, entity, resourceType, resourceId);
+		} else {
+			await connections.deleteOwned(user, entity, resourceType, resourceId);
+		}
 	}
 
 	async setPersonalProjectAccess(
@@ -810,7 +813,7 @@ export class AgentsService {
 			projectId,
 			'Agent not found',
 		);
-		return await Container.get(AgentResourceGrantService).setPersonalProjectFullAccess(
+		return await Container.get(AgentConnectionService).setPersonalProjectFullAccess(
 			user,
 			entity,
 			fullAccess,

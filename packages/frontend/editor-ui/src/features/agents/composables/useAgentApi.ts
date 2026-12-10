@@ -60,6 +60,7 @@ import type {
 	AgentPublishHistoryItemDto,
 	ChatIntegrationDescriptor,
 	ServiceAccountAccessResponse,
+	ServiceAccountOverviewResponse,
 	ServiceAccountOwnedResource,
 	SkillDetail,
 	SkillListItem,
@@ -433,6 +434,18 @@ export const getServiceAccountAccess = async (
 		context,
 		'GET',
 		`/service-accounts/${encodeURIComponent(accountId)}/access`,
+	);
+
+/** The service accounts list of the users settings: every account, agent accounts included. */
+export const getServiceAccountOverview = async (
+	context: IRestApiContext,
+	query: { skip: number; take: number; search?: string },
+): Promise<ServiceAccountOverviewResponse> =>
+	await makeRestApiRequest<ServiceAccountOverviewResponse>(
+		context,
+		'GET',
+		'/service-accounts-overview',
+		query.search ? query : { skip: query.skip, take: query.take },
 	);
 
 /** Deletes a credential or workflow that the agent's service account owns. */

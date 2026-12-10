@@ -75,7 +75,12 @@ import {
 	SIMULATED_RUN_METADATA,
 	UNINSTRUMENTED_RUN_MESSAGE,
 } from './instrumented-run-guard';
-import { AgentResourceGrantService } from '../agent-resource-grant.service';
+import {
+	assertAgentAccessClearedFor,
+	noAgentAccess,
+	type AgentAccessClearance,
+} from '../access/agent-access-clearance';
+import { AgentConnectionService } from '../agent-connection.service';
 import { AgentFileBridge, FILES_INPUT_SCHEMA } from '../agent-file-bridge.service';
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { isTaskRunMemoryResourceId } from '../utils/agent-memory-scope';
@@ -88,7 +93,7 @@ import {
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { readWorkflowCaller } from '../approval/workflow-caller';
 import { workflowToolUsageKey } from '../utils/extract-agent-resource-usages';
-import { getRunOperationContext } from '../utils/run-operation-context';
+import { agentRunAccountId, getRunOperationContext } from '../utils/run-operation-context';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -231,6 +236,14 @@ export interface WorkflowToolRunContext extends WorkflowToolContext {
 	timeoutMs?: number;
 	/** Stamped onto the execution's `resultData.metadata` at creation. */
 	executionMetadata?: Record<string, string>;
+	/** The account the run acts as, from the run operation context. Unset when it acts as none. */
+	runAccountId?: string;
+	/**
+	 * The clearance of the connection check for the workflow this run executes.
+	 * `executeWorkflow` refuses to run without one that binds to `runAccountId`
+	 * and the workflow, so a call site cannot skip the check.
+	 */
+	access: AgentAccessClearance;
 }
 
 type WorkflowToolInputsConfig = NonNullable<
@@ -345,6 +358,8 @@ export async function executeWorkflow(
 		| 'instrumentToolAdditionalData'
 		| 'executionMetadata'
 		| 'timeoutMs'
+		| 'runAccountId'
+		| 'access'
 	> & { executionProjectId?: string },
 	allOutputs = false,
 	/** Sanitized tool name for eval instrumentation; set only on instrumented runs. */
@@ -354,6 +369,13 @@ export async function executeWorkflow(
 ): Promise<WorkflowToolExecutionResult> {
 	const { workflowRunner, subworkflowPolicyChecker, activeExecutions } = context;
 
+	// The connection check must have cleared this workflow for the account the
+	// run acts as. A missing or foreign clearance is a bug at the call site.
+	assertAgentAccessClearedFor(context.access, {
+		accountId: context.runAccountId,
+		resourceType: 'workflow',
+		resourceId: workflow.id,
+	});
 	context.abortSignal?.throwIfAborted();
 	await subworkflowPolicyChecker.checkForProject(workflow, context.projectId);
 	context.abortSignal?.throwIfAborted();
@@ -773,7 +795,7 @@ async function finishResult(
  */
 async function backgroundWaitingExecution(
 	result: WorkflowToolExecutionResult,
-	context: WorkflowToolRunContext,
+	context: WorkflowToolContext & Pick<WorkflowToolRunContext, 'agentRun'>,
 	ctx: WaitToolContext,
 	reference: CallableWorkflowReference,
 	allOutputs: boolean,
@@ -1189,17 +1211,21 @@ function assembleWorkflowTool(
 					context,
 					toolName,
 				);
-				// A published run acts as the agent: the workflow needs a grant for this tool.
+				// A published run acts as the agent's account: the workflow needs a
+				// connection of that account for this tool.
 				const runCtx = getRunOperationContext(ctx.hostContext);
-				if (context.agentId && current.workflow.id && runCtx.security?.authMethod === 'agent-run') {
-					await Container.get(AgentResourceGrantService).assertGrantedForUsage(
-						context.agentId,
-						'workflow',
-						[current.workflow.id],
-						workflowToolUsageKey(current.workflow.id),
-						runCtx,
-					);
-				}
+				const accountId = agentRunAccountId(runCtx);
+				const access = accountId
+					? await Container.get(AgentConnectionService).clear(
+							accountId,
+							{
+								resourceType: 'workflow',
+								resourceIds: [current.workflow.id],
+								usageKey: workflowToolUsageKey(current.workflow.id),
+							},
+							runCtx,
+						)
+					: noAgentAccess();
 				result = await executeWorkflow(
 					current.workflow,
 					current.triggerNode,
@@ -1208,6 +1234,8 @@ function assembleWorkflowTool(
 						...context,
 						agentRun: agentRunOf(context, ctx),
 						abortSignal: ctx.abortSignal,
+						runAccountId: accountId,
+						access,
 					},
 					allOutputs,
 					toolName,

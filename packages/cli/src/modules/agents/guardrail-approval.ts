@@ -17,7 +17,8 @@ import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-l
 import { isRecord } from '@n8n/utils/is-record';
 
 import { buildApprovalArgs } from './execution-recorder';
-import { AgentResourceGrantService } from './agent-resource-grant.service';
+import { noAgentAccess } from './access/agent-access-clearance';
+import { AgentConnectionService } from './agent-connection.service';
 import { executeWorkflow } from './tools/workflow-tool-factory';
 import { hitlUsageKey } from './utils/extract-agent-resource-usages';
 
@@ -27,6 +28,8 @@ export interface ToolGuardrailApprovalContext {
 	projectId: string;
 	/** Published runs execute the approval workflow's published version, integrated. */
 	published: boolean;
+	/** The account a published run acts as. Its connections decide the approval workflow. */
+	agentServiceAccountId?: string;
 	/** The agent's connected channels; a channel destination must be among them. */
 	integrations: AgentIntegrationConfig[];
 	/** The agent's human-review configurations, resolved by id at trigger time. */
@@ -163,15 +166,17 @@ export class ToolGuardrailApprovalService {
 			);
 			return notRouted('workflow_unavailable');
 		}
-		// A published run acts as the agent: the approval workflow needs a grant.
-		if (context.published) {
+		// A published run acts as the agent's account: the approval workflow
+		// needs a connection of that account.
+		const accountId = context.published ? context.agentServiceAccountId : undefined;
+		let access = noAgentAccess();
+		if (accountId) {
 			try {
-				await Container.get(AgentResourceGrantService).assertGrantedForUsage(
-					context.agentId,
-					'workflow',
-					[workflow.id],
-					hitlUsageKey(configuration.id),
-				);
+				access = await Container.get(AgentConnectionService).clear(accountId, {
+					resourceType: 'workflow',
+					resourceIds: [workflow.id],
+					usageKey: hitlUsageKey(configuration.id),
+				});
 			} catch {
 				return notRouted('workflow_unavailable');
 			}
@@ -214,6 +219,8 @@ export class ToolGuardrailApprovalService {
 				activeExecutions: this.activeExecutions,
 				projectId: context.projectId,
 				executionMode: context.published ? 'integrated' : 'manual',
+				runAccountId: accountId,
+				access,
 			},
 		).catch((error) =>
 			this.logger.warn('A guardrail approval workflow failed', {

@@ -14,10 +14,17 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
+import {
+	assertAgentAccessClearedFor,
+	type AgentAccessClearance,
+} from '../access/agent-access-clearance';
+import { AgentConnectionService } from '../agent-connection.service';
+
 import type { AiGatewayModelCredentialResolver } from '../agent-credential-provider.contracts';
 import type { AiGatewayMcpCredentialResolver } from '../json-config/mcp-client-factory';
 import type { AiGatewaySearchCredentialResolver } from '../json-config/web-search-credential';
 import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
+import { subAgentUsageKey } from '../utils/extract-agent-resource-usages';
 
 function toResolvedCredential(data: unknown): ResolvedCredential & { apiKey: string } {
 	const resolved = data !== null && typeof data === 'object' && !Array.isArray(data) ? data : {};
@@ -61,9 +68,10 @@ export class AgentsCredentialProvider
 		readonly ctx: OperationContext = {},
 		/**
 		 * Set for a published run that acts as the agent's account: the provider
-		 * then lists and resolves only the credentials granted to the agent.
+		 * then lists and resolves only the credentials that the account owns a
+		 * connection to.
 		 */
-		private readonly grantedCredentialIds?: () => Promise<Set<string>>,
+		private readonly agentAccountId?: string,
 	) {}
 
 	/**
@@ -78,7 +86,34 @@ export class AgentsCredentialProvider
 			this.user,
 			this.agentId,
 			ctx,
-			this.grantedCredentialIds,
+			this.agentAccountId,
+		);
+	}
+
+	/**
+	 * A provider for a delegated run that acts as another agent's account. The
+	 * child sees the connections of its own account, not the parent's. The
+	 * clearance proves that this account may delegate to that agent.
+	 */
+	forAgentAccount(
+		agentAccountId: string,
+		agentId: string,
+		ctx: OperationContext,
+		access: AgentAccessClearance,
+	): AgentsCredentialProvider {
+		assertAgentAccessClearedFor(access, {
+			accountId: this.agentAccountId,
+			resourceType: 'agent',
+			resourceId: agentId,
+			usageKey: subAgentUsageKey(agentId),
+		});
+		return new AgentsCredentialProvider(
+			this.credentialsService,
+			this.projectId,
+			this.user,
+			this.agentId,
+			ctx,
+			agentAccountId,
 		);
 	}
 
@@ -192,6 +227,15 @@ export class AgentsCredentialProvider
 	 * a user can never decrypt a credential they wouldn't see listed.
 	 */
 	async resolve(credentialId: string): Promise<ResolvedCredential> {
+		// A published run acts as the agent's account: the account needs a
+		// connection to the credential through some config entry.
+		if (this.agentAccountId) {
+			await Container.get(AgentConnectionService).clear(
+				this.agentAccountId,
+				{ resourceType: 'credential', resourceIds: [credentialId] },
+				this.ctx,
+			);
+		}
 		const credential = await this.findCredentialEntity(credentialId);
 
 		if (!credential) {
@@ -210,7 +254,7 @@ export class AgentsCredentialProvider
 	 */
 	async list(): Promise<CredentialListItem[]> {
 		if (this.user) {
-			const accessible = await this.filterToGranted(await this.getUserAccessibleCredentials());
+			const accessible = await this.filterToConnected(await this.getUserAccessibleCredentials());
 
 			return accessible.map((c) => ({
 				id: c.id,
@@ -220,7 +264,7 @@ export class AgentsCredentialProvider
 		}
 
 		// this fetches all credentials accessible to the project
-		const accessible = await this.filterToGranted(await this.getAllProjectAndGlobalCredentials());
+		const accessible = await this.filterToConnected(await this.getAllProjectAndGlobalCredentials());
 
 		return accessible.map((c) => ({
 			id: c.id,
@@ -237,15 +281,17 @@ export class AgentsCredentialProvider
 			if (!userAccessible.some((c) => c.id === credentialId)) return null;
 		}
 
-		const accessible = await this.filterToGranted(await this.getAllProjectAndGlobalCredentials());
+		const accessible = await this.filterToConnected(await this.getAllProjectAndGlobalCredentials());
 		return accessible.find((c) => c.id === credentialId) ?? null;
 	}
 
-	/** A published agent sees only its granted credentials, not the whole project. */
-	private async filterToGranted<T extends { id: string }>(credentials: T[]): Promise<T[]> {
-		if (!this.grantedCredentialIds) return credentials;
-		const granted = await this.grantedCredentialIds();
-		return credentials.filter((c) => granted.has(c.id));
+	/** A published agent sees only the credentials its account is connected to, not the whole project. */
+	private async filterToConnected<T extends { id: string }>(credentials: T[]): Promise<T[]> {
+		if (!this.agentAccountId) return credentials;
+		const connections = Container.get(AgentConnectionService);
+		if (!connections.enforced) return credentials;
+		const connected = await connections.connectedCredentialIds(this.agentAccountId, this.ctx);
+		return credentials.filter((c) => connected.has(c.id));
 	}
 
 	private async getUserAccessibleCredentials() {

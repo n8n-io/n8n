@@ -24,6 +24,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 }));
 vi.mock('../composables/useAgentApi', () => ({
 	getAgentAccess,
+	getServiceAccountAccess: vi.fn(),
 	deleteAgentOwnedResource,
 	moveAgentOwnedResource: vi.fn(),
 	setAgentPersonalProjectAccess,

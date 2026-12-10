@@ -131,13 +131,13 @@ export class AgentsConfig {
 	serviceAccountsEnabled: boolean = false;
 
 	/**
-	 * Whether a published agent can use only the credentials and workflows that
-	 * its tools use. When enabled, a published agent cannot use the other
-	 * credentials and workflows of its project. Set the same value on every main
-	 * and worker instance.
+	 * Whether a published agent can use only the resources that its connections
+	 * name: the credentials, workflows, data tables and sub-agents that its tools
+	 * use. When enabled, a published agent cannot use the other resources of its
+	 * project. Set the same value on every main and worker instance.
 	 */
-	@Env('N8N_AGENTS_RESOURCE_GRANTS_ENFORCED')
-	resourceGrantsEnforced: boolean = false;
+	@Env('N8N_AGENTS_CONNECTIONS_ENFORCED')
+	connectionsEnforced: boolean = false;
 
 	/**
 	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.

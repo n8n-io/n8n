@@ -4,13 +4,22 @@
  * other service accounts use the same view.
  */
 import { computed } from 'vue';
-import type {
-	ServiceAccountAccessEntry,
-	ServiceAccountAccessResponse,
-	ServiceAccountOwnedResource,
-	ServiceAccountResourceType,
+import {
+	ANY_RESOURCE_ID,
+	type ServiceAccountAccessEntry,
+	type ServiceAccountAccessResponse,
+	type ServiceAccountOwnedResource,
+	type ServiceAccountResourceType,
 } from '@n8n/api-types';
-import { N8nBadge, N8nButton, N8nCallout, N8nSwitch, N8nText } from '@n8n/design-system';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nCallout,
+	N8nIcon,
+	N8nSwitch,
+	N8nText,
+	type IconName,
+} from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
 import shared from '../styles/agent-panel.module.scss';
@@ -37,6 +46,7 @@ const RESOURCE_TYPE_ORDER: ServiceAccountResourceType[] = [
 	'credential',
 	'workflow',
 	'dataTable',
+	'agent',
 	'knowledgeCollection',
 ];
 
@@ -44,8 +54,22 @@ const RESOURCE_TYPE_TITLE_KEYS: Record<ServiceAccountResourceType, BaseTextKey> 
 	credential: 'agents.access.type.credential',
 	workflow: 'agents.access.type.workflow',
 	dataTable: 'agents.access.type.dataTable',
+	agent: 'agents.access.type.agent',
 	knowledgeCollection: 'agents.access.type.knowledgeCollection',
 };
+
+const RESOURCE_TYPE_ICONS: Record<ServiceAccountResourceType, IconName> = {
+	credential: 'key-round',
+	workflow: 'git-branch',
+	dataTable: 'database',
+	agent: 'robot',
+	knowledgeCollection: 'book-open',
+};
+
+/** A wildcard grant lets the agent reach every resource of its type at run time. */
+function isWildcard(entry: ServiceAccountAccessEntry) {
+	return entry.resourceId === ANY_RESOURCE_ID;
+}
 
 const canUseGroups = computed(() =>
 	RESOURCE_TYPE_ORDER.map((type) => ({
@@ -77,6 +101,8 @@ function usageLabel(usageKey: string): string {
 			return i18n.baseText('agents.access.usage.humanReview');
 		case 'knowledge':
 			return i18n.baseText('agents.access.usage.knowledge');
+		case 'subAgent':
+			return i18n.baseText('agents.access.usage.subAgent');
 		default:
 			return usageKey;
 	}
@@ -95,6 +121,11 @@ function sourceLabel(entry: ServiceAccountAccessEntry) {
 }
 
 function entryName(entry: ServiceAccountAccessEntry) {
+	if (entry.resourceId === ANY_RESOURCE_ID) {
+		return entry.resourceType === 'workflow'
+			? i18n.baseText('agents.access.anyWorkflow')
+			: i18n.baseText('agents.access.anyDataTable');
+	}
 	return entry.name ?? i18n.baseText('agents.access.deletedResource');
 }
 
@@ -144,12 +175,16 @@ const personalProjectHint = computed(() =>
 				:class="$style.group"
 				:data-testid="`service-account-access-group-${group.type}`"
 			>
-				<N8nText tag="h4" size="small" color="text-light" bold>{{ group.title }}</N8nText>
+				<div :class="$style.groupHeader">
+					<N8nIcon :icon="RESOURCE_TYPE_ICONS[group.type]" size="small" color="text-light" />
+					<N8nText tag="h4" size="small" color="text-light" bold>{{ group.title }}</N8nText>
+					<N8nBadge variant="subtle" :class="$style.count">{{ group.entries.length }}</N8nBadge>
+				</div>
 				<ul :class="$style.list">
 					<li
 						v-for="entry in group.entries"
 						:key="`${entry.resourceType}:${entry.resourceId}:${entry.source}`"
-						:class="$style.row"
+						:class="[$style.row, { [$style.wildcardRow]: isWildcard(entry) }]"
 						data-testid="service-account-access-entry"
 					>
 						<N8nText
@@ -192,19 +227,15 @@ const personalProjectHint = computed(() =>
 			</div>
 		</section>
 
-		<section :class="$style.section" data-testid="service-account-access-owns">
+		<section
+			v-if="access.owns.length > 0"
+			:class="$style.section"
+			data-testid="service-account-access-owns"
+		>
 			<N8nText tag="h3" size="medium" bold>
 				{{ i18n.baseText('agents.access.owns.title') }}
 			</N8nText>
-			<N8nText
-				v-if="access.owns.length === 0"
-				size="small"
-				color="text-light"
-				data-testid="service-account-access-owns-empty"
-			>
-				{{ i18n.baseText('agents.access.owns.empty') }}
-			</N8nText>
-			<ul v-else :class="$style.list">
+			<ul :class="$style.list">
 				<li
 					v-for="resource in access.owns"
 					:key="`${resource.resourceType}:${resource.resourceId}`"
@@ -281,6 +312,20 @@ const personalProjectHint = computed(() =>
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--3xs);
+	padding: var(--spacing--xs) var(--spacing--sm);
+	background: var(--background--subtle);
+	border: var(--border);
+	border-radius: var(--radius);
+}
+
+.groupHeader {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+}
+
+.count {
+	margin-left: auto;
 }
 
 .list {
@@ -304,6 +349,14 @@ const personalProjectHint = computed(() =>
 	&:last-child {
 		border-bottom: none;
 	}
+}
+
+.wildcardRow {
+	margin-inline: calc(-1 * var(--spacing--2xs));
+	padding-inline: var(--spacing--2xs);
+	border-left: var(--spacing--5xs) solid var(--color--warning);
+	background: var(--color--warning--tint-2);
+	border-radius: var(--radius--sm);
 }
 
 .name {

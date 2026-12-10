@@ -65,9 +65,13 @@ export {
 export * from './agent-interaction.schema';
 
 export type * from './task-cancellation';
-export type {
-	ServiceAccountAccessEntry,
-	ServiceAccountAccessResponse,
-	ServiceAccountOwnedResource,
-	ServiceAccountResourceType,
+export {
+	ANY_RESOURCE_ID,
+	type ServiceAccountAccessEntry,
+	type ServiceAccountAccessResponse,
+	type ServiceAccountOverviewItem,
+	type ServiceAccountOverviewProject,
+	type ServiceAccountOverviewResponse,
+	type ServiceAccountOwnedResource,
+	type ServiceAccountResourceType,
 } from './agent-access';

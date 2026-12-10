@@ -9,7 +9,10 @@ import {
 } from '@n8n/backend-test-utils';
 import { AgentsConfig } from '@n8n/config';
 import {
+	GLOBAL_AGENT_ROLE,
+	GLOBAL_MEMBER_ROLE,
 	ProjectRepository,
+	ServiceAccountRepository,
 	SharedCredentialsRepository,
 	TransactionRunner,
 	type Project,
@@ -24,14 +27,16 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { AgentsCredentialProvider } from '@/modules/agents/adapters/agents-credential-provider';
 import { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
-import { AgentResourceGrantService } from '@/modules/agents/agent-resource-grant.service';
+import { AgentConnectionService } from '@/modules/agents/agent-connection.service';
 import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
+import { AgentServiceAccountService } from '@/modules/agents/agent-service-account.service';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import { AgentValidationService } from '@/modules/agents/agent-validation.service';
-import type { Agent } from '@/modules/agents/entities/agent.entity';
+import { Agent } from '@/modules/agents/entities/agent.entity';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
-import { AgentResourceGrantRepository } from '@/modules/agents/repositories/agent-resource-grant.repository';
+import { AgentConnectionRepository } from '@/modules/agents/repositories/agent-connection.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { ServiceAccountOverviewService } from '@/modules/agents/service-account-overview.service';
 import {
 	markAgentDraftDirty,
 	saveAgentDraftFenced,
@@ -67,8 +72,26 @@ const subWorkflowTool = (name: string, workflowId: string) => ({
 	},
 });
 
+const dynamicSubWorkflowTool = (name: string, allowAnyWorkflow: boolean) => ({
+	type: 'node' as const,
+	name,
+	node: {
+		nodeType: 'n8n-nodes-base.executeWorkflow',
+		nodeTypeVersion: 1.2,
+		nodeParameters: {
+			source: 'database',
+			workflowId: { __rl: true, mode: 'id', value: "={{ $fromAI('workflowId') }}" },
+		},
+	},
+	...(allowAnyWorkflow ? { allowAnyWorkflow: true } : {}),
+});
+
 const schemaWith = (
-	tools: Array<ReturnType<typeof nodeTool> | ReturnType<typeof subWorkflowTool>>,
+	tools: Array<
+		| ReturnType<typeof nodeTool>
+		| ReturnType<typeof subWorkflowTool>
+		| ReturnType<typeof dynamicSubWorkflowTool>
+	>,
 ) => ({
 	name: 'Support',
 	model: '',
@@ -76,14 +99,14 @@ const schemaWith = (
 	tools,
 });
 
-describe('Agent resource grants', () => {
+describe('Agent connections', () => {
 	let owner: User;
 	let project: Project;
 	let slackId: string;
 	let gmailId: string;
 	let agents: AgentRepository;
-	let grants: AgentResourceGrantRepository;
-	let grantService: AgentResourceGrantService;
+	let connections: AgentConnectionRepository;
+	let connectionService: AgentConnectionService;
 	let publishService: AgentPublishService;
 	let config: AgentsConfig;
 
@@ -98,11 +121,19 @@ describe('Agent resource grants', () => {
 		});
 	};
 
-	const grantRows = async (agentId: string) =>
-		(await grants.findForAgent(agentId)).map(({ resourceId, usageKey }) => ({
-			resourceId,
-			usageKey,
-		}));
+	/** The account of an agent and the personal project that owns its connections. */
+	const accountOf = async (agentId: string) => {
+		const accountId = ((await agents.findById(agentId)) as Agent).identityId;
+		if (!accountId) throw new Error('Agent has no account');
+		const project =
+			await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(accountId);
+		return { accountId, projectId: project.id };
+	};
+
+	const connectionRows = async (agentId: string) =>
+		(await connections.findForProject((await accountOf(agentId)).projectId)).map(
+			({ resourceId, usageKey }) => ({ resourceId, usageKey }),
+		);
 
 	beforeAll(async () => {
 		mockInstance(Telemetry);
@@ -132,15 +163,14 @@ describe('Agent resource grants', () => {
 		).id;
 
 		agents = Container.get(AgentRepository);
-		grants = Container.get(AgentResourceGrantRepository);
-		grantService = Container.get(AgentResourceGrantService);
+		connections = Container.get(AgentConnectionRepository);
+		connectionService = Container.get(AgentConnectionService);
 		publishService = Container.get(AgentPublishService);
 		config = Container.get(AgentsConfig);
 	});
 
 	beforeEach(() => {
-		config.serviceAccountsEnabled = true;
-		config.resourceGrantsEnforced = true;
+		config.connectionsEnforced = true;
 	});
 
 	afterEach(async () => {
@@ -169,13 +199,36 @@ describe('Agent resource grants', () => {
 			owner,
 		);
 
-		expect(await grantRows(agent.id)).toEqual([
+		expect(await connectionRows(agent.id)).toEqual([
 			{ resourceId: slackId, usageKey: 'tool:Post update' },
 			{ resourceId: slackId, usageKey: 'tool:Reply in thread' },
 		]);
 	});
 
-	it('keeps the grant of a removed tool until a publish without it, and keeps the other tool', async () => {
+	it('saves the connections of a new agent in the transaction that creates its account', async () => {
+		const agentId = randomUUID();
+
+		await Container.get(TransactionRunner).run({}, async (ctx) => {
+			const agent = Object.assign(new Agent(), {
+				id: agentId,
+				projectId: project.id,
+				name: 'Support',
+				schema: schemaWith([nodeTool('Post update', slackId)]),
+				tools: {},
+				integrations: [],
+				versionId: randomUUID(),
+			});
+			await Container.get(AgentServiceAccountService).assignToNewAgent(agent, ctx);
+			await agents.insertNew(agent, ctx);
+			await Container.get(AgentDefinitionService).captureVersion(agent, owner, ctx);
+		});
+
+		expect(await connectionRows(agentId)).toEqual([
+			{ resourceId: slackId, usageKey: 'tool:Post update' },
+		]);
+	});
+
+	it('keeps the connection of a removed tool until a publish without it, and keeps the other tool', async () => {
 		const agent = await newAgent();
 		await saveDraft(
 			agent.id,
@@ -184,32 +237,32 @@ describe('Agent resource grants', () => {
 		);
 		await publishService.publishAgent(agent.id, project.id, owner, emitter);
 
-		// The published version still runs "Post update", so its grant stays.
+		// The published version still runs "Post update", so its connection stays.
 		await saveDraft(agent.id, schemaWith([nodeTool('Reply in thread', slackId)]), owner);
-		expect(await grantRows(agent.id)).toHaveLength(2);
-		const view = await grantService.listForAgent((await agents.findById(agent.id)) as Agent);
+		expect(await connectionRows(agent.id)).toHaveLength(2);
+		const view = await connectionService.listForAgent((await agents.findById(agent.id)) as Agent);
 		expect(view.find((g) => g.usageKey === 'tool:Post update')?.usedBy).toBe('published');
 
 		await publishService.publishAgent(agent.id, project.id, owner, emitter);
-		expect(await grantRows(agent.id)).toEqual([
+		expect(await connectionRows(agent.id)).toEqual([
 			{ resourceId: slackId, usageKey: 'tool:Reply in thread' },
 		]);
 	});
 
-	it('removes the grants of the published version on unpublish and keeps the draft grants', async () => {
+	it('removes the connections of the published version on unpublish and keeps the draft connections', async () => {
 		const agent = await newAgent();
 		await saveDraft(agent.id, schemaWith([nodeTool('Post update', slackId)]), owner);
 		await publishService.publishAgent(agent.id, project.id, owner, emitter);
 		await saveDraft(agent.id, schemaWith([]), owner);
-		expect(await grantRows(agent.id)).toHaveLength(1);
+		expect(await connectionRows(agent.id)).toHaveLength(1);
 
 		await publishService.unpublishAgent(agent.id, project.id, owner, 'user');
 
-		expect(await grantRows(agent.id)).toEqual([]);
+		expect(await connectionRows(agent.id)).toEqual([]);
 	});
 
 	describe('run-time checks', () => {
-		it('lets a tool use only the credentials granted to that tool', async () => {
+		it('lets a tool use only the credentials connected to that tool', async () => {
 			const agent = await newAgent();
 			await saveDraft(
 				agent.id,
@@ -218,21 +271,33 @@ describe('Agent resource grants', () => {
 			);
 
 			await expect(
-				grantService.assertGrantedForUsage(agent.id, 'credential', [slackId], 'tool:Post update'),
-			).resolves.toBeUndefined();
-			// The Gmail credential is granted to another tool, so this tool cannot borrow it.
+				connectionService.clear((await accountOf(agent.id)).accountId, {
+					resourceType: 'credential',
+					resourceIds: [slackId],
+					usageKey: 'tool:Post update',
+				}),
+			).resolves.toMatchObject({ resourceType: 'credential', resourceIds: [slackId] });
+			// The Gmail credential is connected to another tool, so this tool cannot borrow it.
 			await expect(
-				grantService.assertGrantedForUsage(agent.id, 'credential', [gmailId], 'tool:Post update'),
+				connectionService.clear((await accountOf(agent.id)).accountId, {
+					resourceType: 'credential',
+					resourceIds: [gmailId],
+					usageKey: 'tool:Post update',
+				}),
 			).rejects.toThrow('no access to credential');
 		});
 
 		it('allows everything when enforcement is off', async () => {
-			config.resourceGrantsEnforced = false;
+			config.connectionsEnforced = false;
 			const agent = await newAgent();
 
 			await expect(
-				grantService.assertGrantedForUsage(agent.id, 'credential', [gmailId], 'tool:Post update'),
-			).resolves.toBeUndefined();
+				connectionService.clear((await accountOf(agent.id)).accountId, {
+					resourceType: 'credential',
+					resourceIds: [gmailId],
+					usageKey: 'tool:Post update',
+				}),
+			).resolves.toMatchObject({ resourceIds: [gmailId] });
 		});
 
 		it('gives a new agent none of the project credentials', async () => {
@@ -243,14 +308,14 @@ describe('Agent resource grants', () => {
 				undefined,
 				agent.id,
 				{},
-				async () => await grantService.grantedCredentialIds(agent.id),
+				(await accountOf(agent.id)).accountId,
 			);
 
 			expect(await provider.list()).toEqual([]);
-			await expect(provider.resolve(slackId)).rejects.toThrow('not found or not accessible');
+			await expect(provider.resolve(slackId)).rejects.toThrow('no access to credential');
 		});
 
-		it('lists only the granted credentials of the project', async () => {
+		it('lists only the connected credentials of the project', async () => {
 			const agent = await newAgent();
 			await saveDraft(agent.id, schemaWith([nodeTool('Post update', slackId)]), owner);
 			const provider = new AgentsCredentialProvider(
@@ -259,7 +324,7 @@ describe('Agent resource grants', () => {
 				undefined,
 				agent.id,
 				{},
-				async () => await grantService.grantedCredentialIds(agent.id),
+				(await accountOf(agent.id)).accountId,
 			);
 
 			expect((await provider.list()).map((c) => c.id)).toEqual([slackId]);
@@ -281,8 +346,8 @@ describe('Agent resource grants', () => {
 					viewer,
 				),
 			).rejects.toThrow('you cannot use it');
-			// The failed save leaves the grants as they were.
-			expect(await grantRows(agent.id)).toEqual([
+			// The failed save leaves the connections as they were.
+			expect(await connectionRows(agent.id)).toEqual([
 				{ resourceId: slackId, usageKey: 'tool:Post update' },
 			]);
 		});
@@ -296,7 +361,9 @@ describe('Agent resource grants', () => {
 			owner,
 		);
 
-		const access = await grantService.describeAccess((await agents.findById(agent.id)) as Agent);
+		const access = await connectionService.describeAccess(
+			(await agents.findById(agent.id)) as Agent,
+		);
 
 		expect(access.enforced).toBe(true);
 		expect(access.canUse).toEqual([
@@ -322,12 +389,12 @@ describe('Agent resource grants', () => {
 			await expect(
 				saveDraft(agent.id, schemaWith([nodeTool('Send email', gmailId)]), viewer),
 			).rejects.toThrow('you cannot use it');
-			expect(await grantRows(agent.id)).toEqual([]);
+			expect(await connectionRows(agent.id)).toEqual([]);
 		});
 	});
 
 	describe('existing agents', () => {
-		it('gives grants to agents saved before grants existed', async () => {
+		it('gives connections to agents saved before connections existed', async () => {
 			const agent = await createAgent({
 				id: randomUUID(),
 				projectId: project.id,
@@ -337,18 +404,18 @@ describe('Agent resource grants', () => {
 				integrations: [],
 				versionId: randomUUID(),
 			});
-			expect(await grantRows(agent.id)).toEqual([]);
+			expect(await connectionRows(agent.id)).toEqual([]);
 
-			await grantService.backfillMissingGrants();
+			await connectionService.backfillMissingConnections();
 
-			expect(await grantRows(agent.id)).toEqual([
+			expect(await connectionRows(agent.id)).toEqual([
 				{ resourceId: slackId, usageKey: 'tool:Post update' },
 			]);
 		});
 	});
 
 	describe('personal agents', () => {
-		it('gives grants to an agent in a personal project, without the sharing license', async () => {
+		it('gives connections to an agent in a personal project, without the sharing license', async () => {
 			const personal = await getPersonalProject(owner);
 			const credentialId = (
 				await saveCredential(
@@ -360,17 +427,46 @@ describe('Agent resource grants', () => {
 
 			await saveDraft(agent.id, schemaWith([nodeTool('Post update', credentialId)]), owner);
 
-			expect(await grantRows(agent.id)).toEqual([
+			expect(await connectionRows(agent.id)).toEqual([
 				{ resourceId: credentialId, usageKey: 'tool:Post update' },
 			]);
 			await expect(
-				grantService.assertGrantedForUsage(
-					agent.id,
-					'credential',
-					[credentialId],
-					'tool:Post update',
-				),
-			).resolves.toBeUndefined();
+				connectionService.clear((await accountOf(agent.id)).accountId, {
+					resourceType: 'credential',
+					resourceIds: [credentialId],
+					usageKey: 'tool:Post update',
+				}),
+			).resolves.toMatchObject({ resourceIds: [credentialId], usageKey: 'tool:Post update' });
+		});
+	});
+
+	describe('sub-agents', () => {
+		it('gives a sub-agent to the parent that delegates to it, and not the other way', async () => {
+			const child = await newAgent();
+			const parent = await newAgent();
+			const usageKey = `subAgent:${child.id}`;
+
+			await saveDraft(
+				parent.id,
+				{ ...schemaWith([]), subAgents: { agents: [{ agentId: child.id }] } },
+				owner,
+			);
+
+			expect(await connectionRows(parent.id)).toEqual([{ resourceId: child.id, usageKey }]);
+			await expect(
+				connectionService.clear((await accountOf(parent.id)).accountId, {
+					resourceType: 'agent',
+					resourceIds: [child.id],
+					usageKey,
+				}),
+			).resolves.toMatchObject({ resourceType: 'agent', resourceIds: [child.id], usageKey });
+			await expect(
+				connectionService.clear((await accountOf(child.id)).accountId, {
+					resourceType: 'agent',
+					resourceIds: [parent.id],
+					usageKey: `subAgent:${parent.id}`,
+				}),
+			).rejects.toThrow('no access to agent');
 		});
 	});
 
@@ -381,18 +477,128 @@ describe('Agent resource grants', () => {
 
 			await saveDraft(agent.id, schemaWith([subWorkflowTool('Refund', workflow.id)]), owner);
 
-			expect(await grantRows(agent.id)).toEqual([
+			expect(await connectionRows(agent.id)).toEqual([
 				{ resourceId: workflow.id, usageKey: 'tool:Refund' },
 			]);
 			await expect(
-				grantService.assertGrantedForUsage(agent.id, 'workflow', [workflow.id], 'tool:Other'),
+				connectionService.clear((await accountOf(agent.id)).accountId, {
+					resourceType: 'workflow',
+					resourceIds: [workflow.id],
+					usageKey: 'tool:Other',
+				}),
 			).rejects.toThrow('no access to workflow');
 		});
 
-		it('refuses a sub-workflow that an expression picks', () => {
-			expect(() =>
-				grantService.assertNoDynamicResource(randomUUID(), 'workflow', 'tool:Refund'),
-			).toThrow('cannot pick a workflow at run time');
+		it('refuses a sub-workflow that an expression picks unless the tool allows any workflow', async () => {
+			const agent = await newAgent();
+			const { accountId } = await accountOf(agent.id);
+			await saveDraft(agent.id, schemaWith([dynamicSubWorkflowTool('Refund', false)]), owner);
+
+			expect(await connectionRows(agent.id)).toEqual([]);
+			await expect(
+				connectionService.clear(accountId, {
+					resourceType: 'workflow',
+					resourceIds: 'any',
+					usageKey: 'tool:Refund',
+				}),
+			).rejects.toThrow('cannot pick a workflow at run time');
+
+			await saveDraft(agent.id, schemaWith([dynamicSubWorkflowTool('Refund', true)]), owner);
+
+			expect(await connectionRows(agent.id)).toEqual([
+				{ resourceId: '*', usageKey: 'tool:Refund' },
+			]);
+			await expect(
+				connectionService.clear(accountId, {
+					resourceType: 'workflow',
+					resourceIds: 'any',
+					usageKey: 'tool:Refund',
+				}),
+			).resolves.toMatchObject({ resourceIds: ['*'], usageKey: 'tool:Refund' });
+			await expect(
+				connectionService.clear(accountId, {
+					resourceType: 'workflow',
+					resourceIds: 'any',
+					usageKey: 'tool:Other',
+				}),
+			).rejects.toThrow('cannot pick a workflow at run time');
+		});
+
+		it('does not let a builder allow any workflow when the builder cannot run every workflow', async () => {
+			const agent = await newAgent();
+			const viewer = await createMember();
+			await linkUserToProject(viewer, project, 'project:viewer');
+
+			await expect(
+				saveDraft(agent.id, schemaWith([dynamicSubWorkflowTool('Refund', true)]), viewer),
+			).rejects.toThrow('cannot run every workflow');
+			expect(await connectionRows(agent.id)).toEqual([]);
+		});
+	});
+
+	describe('service accounts overview', () => {
+		it('lists the account of an agent with its agent, and a standalone account with its projects', async () => {
+			const agent = await newAgent();
+			const { serviceAccount: bot } = await Container.get(
+				ServiceAccountRepository,
+			).createWithPersonalProject({
+				name: 'Deploy bot',
+				role: GLOBAL_MEMBER_ROLE,
+				description: 'Imports packages on every release',
+			});
+			await linkUserToProject(bot, project, 'project:editor');
+			const overview = Container.get(ServiceAccountOverviewService);
+
+			const { items } = await overview.list({ skip: 0, take: 100 });
+
+			expect(items).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						accountId: (await accountOf(agent.id)).accountId,
+						name: 'Support',
+						kind: 'agent',
+						role: 'global:agent',
+						agent: {
+							id: agent.id,
+							name: 'Support',
+							project: { id: project.id, name: project.name },
+						},
+						projects: [],
+					}),
+					expect.objectContaining({
+						accountId: bot.id,
+						name: 'Deploy bot',
+						description: 'Imports packages on every release',
+						kind: 'service',
+						role: 'global:member',
+						agent: null,
+						projects: [{ id: project.id, name: project.name }],
+					}),
+				]),
+			);
+			expect(
+				(await overview.list({ skip: 0, take: 100, search: 'DEPLOY' })).items.map(
+					({ name }) => name,
+				),
+			).toEqual(['Deploy bot']);
+		});
+
+		it('leaves out the account of an instance agent', async () => {
+			const { serviceAccount: assistant } = await Container.get(
+				ServiceAccountRepository,
+			).createWithPersonalProject({ name: 'Assistant', role: GLOBAL_AGENT_ROLE });
+			expect(await agents.insertInstanceAgent(randomUUID(), 'Assistant', assistant.id, {})).toBe(
+				true,
+			);
+
+			const { items, count } = await Container.get(ServiceAccountOverviewService).list({
+				skip: 0,
+				take: 100,
+				search: 'Assistant',
+			});
+
+			expect(items).toEqual([]);
+			expect(count).toBe(0);
 		});
 	});
 
@@ -412,13 +618,13 @@ describe('Agent resource grants', () => {
 		it('lists them and lets an admin of the agent project move them to the project', async () => {
 			const agent = (await newAgent()) as Agent;
 			const credentialId = await giveAgentACredential(agent);
-			expect((await grantService.describeAccess(agent)).owns).toEqual([
+			expect((await connectionService.describeAccess(agent)).owns).toEqual([
 				{ resourceType: 'credential', resourceId: credentialId, name: 'Agent token' },
 			]);
 
-			await grantService.moveOwnedToProject(owner, agent, 'credential', credentialId);
+			await connectionService.moveOwnedToProject(owner, agent, 'credential', credentialId);
 
-			expect((await grantService.describeAccess(agent)).owns).toEqual([]);
+			expect((await connectionService.describeAccess(agent)).owns).toEqual([]);
 			const ownerProject = await Container.get(
 				SharedCredentialsRepository,
 			).findCredentialOwningProject(credentialId);
@@ -429,9 +635,9 @@ describe('Agent resource grants', () => {
 			const agent = (await newAgent()) as Agent;
 			const credentialId = await giveAgentACredential(agent);
 
-			await grantService.deleteOwned(owner, agent, 'credential', credentialId);
+			await connectionService.deleteOwned(owner, agent, 'credential', credentialId);
 
-			expect((await grantService.describeAccess(agent)).owns).toEqual([]);
+			expect((await connectionService.describeAccess(agent)).owns).toEqual([]);
 			expect(
 				await Container.get(SharedCredentialsRepository).findCredentialOwningProject(credentialId),
 			).toBeUndefined();
@@ -444,7 +650,7 @@ describe('Agent resource grants', () => {
 			await linkUserToProject(editor, project, 'project:editor');
 
 			await expect(
-				grantService.moveOwnedToProject(editor, agent, 'credential', credentialId),
+				connectionService.moveOwnedToProject(editor, agent, 'credential', credentialId),
 			).rejects.toThrow('Only admins of the agent project');
 		});
 	});

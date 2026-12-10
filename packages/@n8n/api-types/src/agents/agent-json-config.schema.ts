@@ -448,6 +448,18 @@ export const NodeToolJsonConfigSchema = z
 		inputSchema: z.never().optional(),
 		node: NodeConfigSchema,
 		requireApproval: z.boolean().optional(),
+		allowAnyWorkflow: z
+			.boolean()
+			.optional()
+			.describe(
+				'Lets a published run pick any workflow of the project when the workflow parameter is an expression. Without it the run refuses an expression.',
+			),
+		allowAnyDataTable: z
+			.boolean()
+			.optional()
+			.describe(
+				'Lets a published run pick any data table of the project when the table parameter is an expression. Without it the run refuses an expression.',
+			),
 	})
 	.strict();
 

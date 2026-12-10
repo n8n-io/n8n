@@ -37,9 +37,11 @@ import { buildApprovalArgs } from '../execution-recorder';
 import { buildApprovalCardPayload } from '../integrations/agent-chat-suspension-cards';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import { buildToolRegistry } from '../tool-registry';
-import { AgentResourceGrantService } from '../agent-resource-grant.service';
+import { noAgentAccess } from '../access/agent-access-clearance';
+import { AgentConnectionService } from '../agent-connection.service';
 import { executeWorkflow } from '../tools/workflow-tool-factory';
 import { hitlUsageKey } from '../utils/extract-agent-resource-usages';
+import { agentRunAccountId, getRunOperationContext } from '../utils/run-operation-context';
 import { AgentChannelHitlService } from './agent-channel-hitl.service';
 import { getAgentRuntimeDefinitionHash } from '../utils/agent-config-hash';
 import { APPROVAL_EXPIRED_ERROR, hasApprovalExpired } from './approval-expiry';
@@ -329,15 +331,21 @@ export class AgentDecisionWorkflowService {
 			);
 			if (!workflow || !trigger)
 				throw new UserError('Select a workflow with an Request from agent trigger');
-			// A published run acts as the agent: a decision workflow needs a grant.
-			if (configuration.method === 'workflow' && identity.published) {
-				await Container.get(AgentResourceGrantService).assertGrantedForUsage(
-					identity.agentId,
-					'workflow',
-					[workflow.id],
-					hitlUsageKey(configuration.id),
-				);
-			}
+			// A published run acts as the agent's account: a decision workflow
+			// needs a connection of that account.
+			// A channel review runs a workflow that n8n prepares for the agent, not a
+			// project resource, so it has no connection and no account to bind to.
+			const accountId =
+				configuration.method === 'workflow'
+					? agentRunAccountId(getRunOperationContext(ctx.hostContext))
+					: undefined;
+			const access = accountId
+				? await Container.get(AgentConnectionService).clear(accountId, {
+						resourceType: 'workflow',
+						resourceIds: [workflow.id],
+						usageKey: hitlUsageKey(configuration.id),
+					})
+				: noAgentAccess();
 			if (configuration.method === 'workflow' && workflow.id === caller?.workflowId)
 				throw new UserError('A decision workflow cannot call itself');
 			const scope = decodeAgentSandboxHostMetadata(ctx.persistence.hostMetadata);
@@ -390,6 +398,8 @@ export class AgentDecisionWorkflowService {
 					projectId: identity.projectId,
 					...(configuration.method === 'channel' ? { executionProjectId: identity.projectId } : {}),
 					executionMode: identity.published ? 'integrated' : 'manual',
+					runAccountId: accountId,
+					access,
 					agentRun: {
 						...identity,
 						threadId: ctx.persistence.threadId,

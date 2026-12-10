@@ -10,7 +10,8 @@ export function createAgentCredentialProvider(
 	user?: User,
 	agentId?: string,
 	ctx?: OperationContext,
-	grantedCredentialIds?: () => Promise<Set<string>>,
+	/** The account a published run acts as. The provider then lists only its connected credentials. */
+	agentAccountId?: string,
 ): AgentsCredentialProvider {
 	return new AgentsCredentialProvider(
 		credentialsService,
@@ -18,6 +19,6 @@ export function createAgentCredentialProvider(
 		user,
 		agentId,
 		ctx,
-		grantedCredentialIds,
+		agentAccountId,
 	);
 }

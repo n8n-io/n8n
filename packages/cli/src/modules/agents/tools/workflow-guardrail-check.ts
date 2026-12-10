@@ -12,7 +12,8 @@ import { Container } from '@n8n/di';
 
 import { detectTriggerNode, inferInputSchema } from '@/workflows/callable/callable-workflow-input';
 
-import { AgentResourceGrantService } from '../agent-resource-grant.service';
+import { noAgentAccess } from '../access/agent-access-clearance';
+import { AgentConnectionService } from '../agent-connection.service';
 import { guardrailUsageKey } from '../utils/extract-agent-resource-usages';
 import { runsAsAgentAccount } from '../utils/run-operation-context';
 
@@ -65,15 +66,16 @@ export function createWorkflowGuardrailCheck(
 					`The user cannot execute the check workflow "${guardrail.workflowId}"`,
 				);
 			}
-			// A published run acts as the agent: the check workflow needs a grant.
-			if (runsAsAgentAccount(context)) {
-				await Container.get(AgentResourceGrantService).assertGrantedForUsage(
-					context.agentId,
-					'workflow',
-					[workflow.id],
-					guardrailUsageKey(guardrail.workflowId),
-				);
-			}
+			// A published run acts as the agent's account: the check workflow
+			// needs a connection of that account.
+			const accountId = runsAsAgentAccount(context) ? context.agentServiceAccountId : undefined;
+			const access = accountId
+				? await Container.get(AgentConnectionService).clear(accountId, {
+						resourceType: 'workflow',
+						resourceIds: [workflow.id],
+						usageKey: guardrailUsageKey(guardrail.workflowId),
+					})
+				: noAgentAccess();
 
 			// A guardrail check accepts the callable tool trigger and the
 			// decision trigger; body-node rules stay those of a callable run.
@@ -127,6 +129,8 @@ export function createWorkflowGuardrailCheck(
 
 			const runContext: WorkflowToolRunContext = {
 				...context,
+				runAccountId: accountId,
+				access,
 				timeoutMs: GUARDRAIL_WORKFLOW_TIMEOUT_MS,
 				// A check execution cannot re-enter the agent it guards, or each
 				// turn would run the check again before its tool calls.
