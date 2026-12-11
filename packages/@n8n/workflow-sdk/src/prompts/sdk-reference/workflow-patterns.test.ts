@@ -1,23 +1,24 @@
 import { WORKFLOW_SDK_PATTERNS } from './workflow-patterns';
 
 describe('WORKFLOW_SDK_PATTERNS', () => {
-	it('does not show empty parameter blocks for Set node examples', () => {
-		const setNodeExamples = [
-			...WORKFLOW_SDK_PATTERNS.matchAll(
-				/node\(\{\n\s+type: 'n8n-nodes-base\.set',[^\n]*[\s\S]*?\n\}\);/g,
-			),
-		];
+	it('uses fields() with non-empty mappings for Set node examples', () => {
+		const setNodeExamples = [...WORKFLOW_SDK_PATTERNS.matchAll(/n\('set@[^']+',[^\n]+/g)].map(
+			(match) => match[0],
+		);
 
 		expect(setNodeExamples.length).toBeGreaterThan(0);
-		expect(setNodeExamples.map((example) => example[0])).not.toContainEqual(
-			expect.stringContaining('parameters: {}'),
-		);
+		for (const example of setNodeExamples) {
+			expect(example).toMatch(/fields\(\{[^}]+/);
+			expect(example).not.toContain('parameters: {}');
+			expect(example).not.toContain('fields({})');
+		}
 	});
 
-	it('uses current Switch fallback syntax', () => {
+	it('uses current Switch fallback syntax with 0-based .onCase()', () => {
 		expect(WORKFLOW_SDK_PATTERNS).not.toContain('.onDefault(');
 		expect(WORKFLOW_SDK_PATTERNS).not.toMatch(/\.onCase\(['"]/);
 		expect(WORKFLOW_SDK_PATTERNS).toContain("fallbackOutput: 'extra'");
-		expect(WORKFLOW_SDK_PATTERNS).toContain('.onCase(2, archive)');
+		expect(WORKFLOW_SDK_PATTERNS).toContain('{ fallback: true }');
+		expect(WORKFLOW_SDK_PATTERNS).toContain(".onCase(2, n('noOp@1', 'Archive'))");
 	});
 });

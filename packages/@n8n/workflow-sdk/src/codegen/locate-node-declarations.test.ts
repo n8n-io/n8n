@@ -45,8 +45,8 @@ describe('locateNodeDeclarations', () => {
 		const code = `${buildImports(body)}\n\n${body}`;
 
 		expect(locateNodeDeclarations(code)).toEqual([
-			{ name: 'Start', id: 'shared', line: lineOf(code, 'trigger({') },
-			{ name: 'Second', line: lineOf(code, 'const second = node({') },
+			{ name: 'Start', id: 'shared', line: lineOf(code, "n('manualTrigger@1', 'Start'") },
+			{ name: 'Second', line: lineOf(code, "n('noOp@1', 'Second'") },
 			{ name: 'Notes', id: 'note', line: lineOf(code, 'sticky(`') },
 		]);
 	});

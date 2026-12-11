@@ -85,6 +85,28 @@ export type { AnyNode, AnyChain, AnyTrigger, NodeParameters } from './types/alia
 // Workflow builder
 export { workflow } from './workflow-builder';
 
+// Compact LLM-native builders
+export {
+	n,
+	fields,
+	when,
+	cases,
+	rl,
+	cred,
+	ph,
+	ref,
+	resolveNodeSpec,
+	formatNodeSpec,
+	type CompactAssignmentType,
+	type CompactFieldEntry,
+	type CompactConditionTuple,
+	type WhenOptions,
+	type CompactSwitchRule,
+	type CasesOptions,
+	type CompactCredentialValue,
+	type CompactNodeOptions,
+} from './workflow-builder/compact';
+
 // Node builders
 export {
 	node,

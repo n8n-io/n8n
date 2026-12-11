@@ -109,7 +109,10 @@ function locationOf(node: Node): { line?: number; column?: number } {
 }
 
 function isPlaceholderCall(node: CallExpression): boolean {
-	return node.callee.type === 'Identifier' && node.callee.name === 'placeholder';
+	return (
+		node.callee.type === 'Identifier' &&
+		(node.callee.name === 'placeholder' || node.callee.name === 'ph')
+	);
 }
 
 function isExprCall(node: CallExpression): boolean {
@@ -164,9 +167,16 @@ function rangeContains(range: SourceRange, line: number, column: number): boolea
 	return true;
 }
 
-/** Builders that put a box on the canvas: `ifElse`, `merge` and `switchCase` each
- *  call `node()` under the hood, so they draw one of their own. */
-export const CANVAS_BOX_BUILDERS = new Set(['node', 'trigger', 'ifElse', 'merge', 'switchCase']);
+/** Builders that put a box on the canvas: `n`, `ifElse`, `merge` and `switchCase` each
+ *  create a node under the hood, so they draw one of their own. */
+export const CANVAS_BOX_BUILDERS = new Set([
+	'n',
+	'node',
+	'trigger',
+	'ifElse',
+	'merge',
+	'switchCase',
+]);
 
 /** Builders that draw a box only when they build the node themselves:
  *  `splitInBatches({ version, config }, …)` does, `splitInBatches(handle, …)`
@@ -184,6 +194,13 @@ export const NON_CANVAS_SDK_FUNCTIONS = new Set([
 	'sticky',
 	'placeholder',
 	'newCredential',
+	'fields',
+	'when',
+	'cases',
+	'rl',
+	'cred',
+	'ph',
+	'ref',
 	'nextBatch',
 	'languageModel',
 	'memory',
@@ -221,21 +238,57 @@ function drawsCanvasBox(call: CallExpression): boolean {
  * count they are asked to run after saving, so it is raised here instead, while
  * the source is still theirs to edit.
  */
+const SUBNODE_PROP_KEYS = new Set([
+	'subnodes',
+	'model',
+	'memory',
+	'tools',
+	'outputParser',
+	'embedding',
+	'embeddings',
+	'vectorStore',
+	'retriever',
+	'documentLoader',
+	'textSplitter',
+	'reranker',
+]);
+
 function ungroupedCanvasIssue(ast: Program): SourceLintIssue | undefined {
 	// A handle declared and never mentioned again never reaches the canvas, so
 	// declarations and references are collected apart.
 	const declaredBoxes = new Map<string, Node>();
 	const declaratorIds = new Set<Node>();
 	const boxCalls = new Set<Node>();
+	const subnodeBoxCalls = new Set<Node>();
+	const subnodeHandles = new Set<string>();
 	const declaredInits = new Set<Node>();
 	const references = new Set<string>();
 	const groupedHandles = new Set<string>();
+	const groupedNodeNames = new Set<string>();
+	const boxCallNames = new Map<Node, string>();
 	let groupCount = 0;
 	// A member list the parser cannot read statically — a variable or a spread —
 	// would look like nothing is grouped, so the count is abandoned instead.
 	let unreadableMembers = false;
 
 	walkAst(ast, (node) => {
+		if (
+			node.type === 'Property' &&
+			!node.computed &&
+			node.key.type === 'Identifier' &&
+			SUBNODE_PROP_KEYS.has(node.key.name)
+		) {
+			// Subnodes declared with `n(...)` ride beneath their parent node and
+			// do not add top-level boxes on the canvas.
+			walkAst(node.value, (inner) => {
+				if (inner.type === 'CallExpression' && drawsCanvasBox(inner)) {
+					subnodeBoxCalls.add(inner);
+				} else if (inner.type === 'Identifier') {
+					subnodeHandles.add(inner.name);
+				}
+			});
+		}
+
 		if (node.type === 'VariableDeclarator') {
 			declaratorIds.add(node.id);
 			if (
@@ -260,6 +313,14 @@ function ungroupedCanvasIssue(ast: Program): SourceLintIssue | undefined {
 
 		if (drawsCanvasBox(node)) {
 			boxCalls.add(node);
+			if (
+				node.callee.type === 'Identifier' &&
+				node.callee.name === 'n' &&
+				node.arguments[1]?.type === 'Literal' &&
+				typeof node.arguments[1].value === 'string'
+			) {
+				boxCallNames.set(node, node.arguments[1].value);
+			}
 			return;
 		}
 
@@ -284,6 +345,8 @@ function ungroupedCanvasIssue(ast: Program): SourceLintIssue | undefined {
 		for (const member of members.elements) {
 			if (member?.type === 'Identifier') {
 				groupedHandles.add(member.name);
+			} else if (member?.type === 'Literal' && typeof member.value === 'string') {
+				groupedNodeNames.add(member.value);
 			} else {
 				unreadableMembers = true;
 			}
@@ -295,15 +358,26 @@ function ungroupedCanvasIssue(ast: Program): SourceLintIssue | undefined {
 	}
 
 	let ungrouped = 0;
-	for (const [handle] of declaredBoxes) {
-		if (references.has(handle) && !groupedHandles.has(handle)) {
+	for (const [handle, initNode] of declaredBoxes) {
+		const initName = boxCallNames.get(initNode);
+		if (
+			references.has(handle) &&
+			!groupedHandles.has(handle) &&
+			!(initName && groupedNodeNames.has(initName)) &&
+			!subnodeHandles.has(handle)
+		) {
 			ungrouped++;
 		}
 	}
 
-	// Inline `.add(node({…}))` has no handle, so it can never join a group.
+	// Inline `.add(node({…}))` has no handle, so it can only join a group by node name.
 	for (const call of boxCalls) {
-		if (!declaredInits.has(call)) {
+		const callName = boxCallNames.get(call);
+		if (
+			!declaredInits.has(call) &&
+			!subnodeBoxCalls.has(call) &&
+			!(callName && groupedNodeNames.has(callName))
+		) {
 			ungrouped++;
 		}
 	}

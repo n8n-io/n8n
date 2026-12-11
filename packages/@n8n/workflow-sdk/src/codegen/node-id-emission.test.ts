@@ -50,10 +50,12 @@ describe('node id emission', () => {
 	});
 
 	describe('when includeNodeIds is enabled', () => {
-		it('should emit the id as the first config entry, before the name', () => {
+		it('should emit the id as the first options entry', () => {
 			const code = generateWorkflowCode({ workflow: simpleWorkflow, includeNodeIds: true });
 
-			expect(code).toMatch(/config:\s*\{\s*id: 'saved-set',\s*name: 'Process'/);
+			expect(code).toMatch(
+				/n\('set@3\.4',\s*'Process',\s*\{[^}]*\},\s*\{\s*id: 'saved-set',\s*position:/,
+			);
 		});
 
 		it('should emit an id for every node that has one', () => {
@@ -234,12 +236,10 @@ describe('node id emission', () => {
 
 		it('should assign a fresh id to a node added without one', () => {
 			const code = generateWorkflowCode({ workflow: simpleWorkflow, includeNodeIds: true });
-			// Add a node that declares no id, the way an agent extends the generated source: declare
-			// it above the builder and hang it off the end of the export chain.
-			const declaration =
-				"const added = node({ type: 'n8n-nodes-base.set', version: 3.4, config: { name: 'Added' } });\n\n";
-			const withAdded = `${code.replace('const wf = workflow(', `${declaration}const wf = workflow(`).trimEnd()}\n  .to(added)\n`;
-			expect(withAdded).toContain("name: 'Added'");
+			// Add a node that declares no id, the way an agent extends the generated source:
+			// hang it off the end of the export chain.
+			const withAdded = `${code.trimEnd()}\n  .to(n('set@3.4', 'Added'))\n`;
+			expect(withAdded).toContain("'Added'");
 
 			const rebuilt = parseWorkflowCodeToBuilder(withAdded).toJSON();
 			const addedNode = rebuilt.nodes.find((n) => n.name === 'Added');

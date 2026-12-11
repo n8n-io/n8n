@@ -23,6 +23,7 @@ import {
 	allowedMethodNames,
 	getSafeJSONMethod,
 	getSafeStringMethod,
+	getSafeArrayMethod,
 	isBuiltInPrototype,
 	isBuiltInPrototypeFunction,
 	isResolvedFromBuiltInPrototype,
@@ -455,6 +456,21 @@ class SDKInterpreter {
 					this.chargeBudget(thisArg.length * count, node.loc ?? undefined);
 				}
 				return safeStringMethod(...args);
+			}
+
+			// Handle safe static array methods (e.g. ['a', 'b'].join('\n'))
+			const safeArrayMethod = getSafeArrayMethod(thisArg, methodName);
+			if (safeArrayMethod && Array.isArray(thisArg)) {
+				const args = node.arguments.map((arg) => this.evaluate(arg));
+				const sepLen = args[0] === undefined ? 1 : String(args[0]).length;
+				const estimated =
+					thisArg.reduce<number>(
+						(acc, item) => acc + (typeof item === 'string' ? item.length : 8),
+						0,
+					) +
+					Math.max(0, thisArg.length - 1) * sepLen;
+				this.chargeBudget(estimated, node.loc ?? undefined);
+				return safeArrayMethod(...args);
 			}
 
 			// Validate method name against allowlist

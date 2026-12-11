@@ -11,6 +11,7 @@ import {
 	normalizeConnections,
 	generateUniqueName,
 	type AuthoredNodeGroup,
+	type GroupMember,
 	type FromJSONOptions,
 	type WorkflowJSON,
 	type NodeInstance,
@@ -36,7 +37,7 @@ export interface ParsedWorkflow {
 	readonly pinData?: Record<string, IDataObject[]>;
 	readonly meta?: { templateId?: string; instanceId?: string; [key: string]: unknown };
 	/** Node groups reconstructed by mapping the JSON's member IDs back to node handles. */
-	readonly nodeGroups?: AuthoredNodeGroup[];
+	readonly nodeGroups?: Array<AuthoredNodeGroup<GroupMember>>;
 }
 
 /**

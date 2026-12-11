@@ -1,12 +1,11 @@
 /**
  * SDK reference content for MCP workflow builder tools.
  *
- * Imports the raw (unescaped) prompt constants from the workflow-sdk package
- * and assembles them into structured SDK reference documentation.
- * Served both as an MCP resource and via the n8n_get_workflow_sdk_reference tool.
+ * Imports the raw prompt constants from `@n8n/workflow-sdk` and assembles
+ * compact, deduplicated SDK reference documentation served both as an MCP
+ * resource and via `get_workflow_sdk_reference`.
  */
 
-import { SDK_IMPORT_STATEMENT } from '@n8n/ai-workflow-builder';
 import {
 	EXPRESSION_REFERENCE,
 	WORKFLOW_SDK_PATTERNS,
@@ -17,35 +16,22 @@ import {
 	SDK_LANGUAGE_REFERENCE,
 } from '@n8n/workflow-sdk/prompts/sdk-reference';
 
-// NOTE: CODING_GUIDELINES and DESIGN_GUIDANCE are MCP-only constants defined
-// below. They are NOT shared with the code-builder agent (which has its own
-// inline copy in its step-by-step prompt).
+const COMPACT_SDK_IMPORT =
+	"import { workflow, n, fields, when, cases, rl, ph, ref, fromAi } from '@n8n/workflow-sdk';";
 
 const CODING_GUIDELINES = `Rules:
-- Use exact parameter names and structures from the type definitions.
-- Use unique variable names — never reuse builder function names (e.g. \`node\`, \`trigger\`) as variable names
-- Use descriptive node names (Good: "Fetch Weather Data", "Check Temperature"; Bad: "HTTP Request", "Set", "If")
-- Credentials: \`credentials: { slackApi: newCredential('Slack Bot') }\` — type must match what the node expects
-- Expressions: use \`expr()\` for any \`{{ }}\` syntax  — always use single or double quotes, NOT backtick template literals
-  - e.g. \`expr('Hello {{ $json.name }}')\` or \`expr("{{ $('Node').item.json.field }}")\`
-  - For multiline expressions, use string concatenation: \`expr('Line 1\\n' + 'Line 2 {{ $json.value }}')\`
-  - WRONG: \`expr('Daily Digest - ' + $now.toFormat('MMMM d') + '\\n' + $json.output)\` — $now and $json are outside {{ }}
-  - CORRECT: \`expr('Daily Digest - {{ $now.toFormat("MMMM d") }}\\n{{ $json.output }}')\` — variables inside {{ }}
-  - WRONG: \`expr('{{ ' + JSON.stringify($('Node').all().map(i => i.json)) + ' }}')\` — $() used as JavaScript
-  - CORRECT: \`expr('{{ $("Node").all().map(i => i.json) }}')\` — $() inside {{ }} evaluated at runtime
-- Placeholders: use \`placeholder('hint')\` directly as the parameter value, not inside \`expr()\`, objects, or arrays, etc.
-- Every node MUST have an \`output\` property with sample data — following nodes depend on it for expressions
-- String quoting: When a string value contains an apostrophe, use double quotes for that string.
-  Example: \`output: [{{ text: "I've arrived" }}]\`
-- Do NOT add or edit comments. Comments are ignored and not shared with user. Use sticky(...) to provide guidance.`;
+- Use exact parameter names/structures from \`get_node_types\` and follow \`@builderHint\` annotations.
+- Give every node a descriptive name ("Fetch Weather", not "HTTP Request").
+- Use \`creds: { slackApi: 'Slack Bot' }\` (or \`['Name', 'id']\` for existing IDs).
+- Write expressions as plain \`'={{ ... }}'\` strings with all \`$json\`/\`$()\` inside \`{{ }}\`.
+- Put \`ph('hint')\` directly as the parameter value (never inside \`'={{ }}'\`; for resource locators put it in \`value\`).
+- Do not add code comments (ignored on save); use \`sticky(...)\` if user-facing notes are needed.`;
 
 const DESIGN_GUIDANCE = `Design guidance:
-- **Trace item counts**: For each connection A → B, if A returns N items, should B run N times or just once? If B doesn't need A's items (e.g., it fetches from an independent source), either set \`executeOnce: true\` on B or use parallel branches + Merge to combine results.
-- **Handling convergence after branches**: When a node receives data from multiple paths (after Switch, IF, Merge): use optional chaining \`expr('{{ $json.data?.approved ?? $json.status }}')\`, reference a node that ALWAYS runs \`expr("{{ $('Webhook').item.json.field }}")\`, or normalize data before convergence with Set nodes.
-- **Prefer dedicated integration nodes** over HTTP Request when search results show one is available.
-- **Normalize webhook payloads immediately**: Webhook data often appears under \`body\`, but clients and tests may provide fields directly on \`$json\`. Add a Set node after the webhook that uses optional chaining and defaults, e.g. \`expr('{{ $json.body?.name ?? $json.name ?? "there" }}')\`, \`expr('{{ $json.body?.email ?? $json.email ?? "" }}')\`, and \`expr('{{ $json.body?.message ?? $json.message ?? "" }}')\`.
-- **Fan out independent side effects**: For workflows that send email, notify chat, write to storage, and respond to a webhook, branch all side-effect nodes from normalized data instead of chaining them. Set \`onError: 'continueRegularOutput'\` on independent external action nodes when one failed action should not block the others.
-- **Pay attention to @builderHint annotations** in the type definitions — they provide critical guidance on how to correctly configure node parameters.`;
+- Prefer dedicated integration nodes over HTTP Request when search shows one.
+- Normalize webhook payloads immediately with a Set node using optional chaining and defaults (data may arrive under \`$json.body\` or top-level \`$json\`), e.g. \`fields({ email: '={{ $json.body?.email ?? $json.email ?? "" }}' })\`.
+- Fan out independent side effects (email, Slack, storage, webhook reply) in parallel from normalized data rather than chaining them; set \`onError: 'continueRegularOutput'\` when one failure must not block siblings.
+- At convergence after IF/Switch/Merge, use optional chaining or \`ref('AlwaysRunsNode', 'field')\`.`;
 
 /**
  * Section keys for filtered SDK reference content
@@ -62,7 +48,7 @@ export type SdkReferenceSection =
 	| 'groups'
 	| 'all';
 
-const SDK_IMPORT_SECTION = `## SDK Import Statement\n\n\`\`\`javascript\n${SDK_IMPORT_STATEMENT}\n\`\`\``;
+const SDK_IMPORT_SECTION = `## SDK Import\n\n\`\`\`ts\n${COMPACT_SDK_IMPORT}\n\`\`\``;
 
 const WORKFLOW_PATTERNS_SECTION = `## Workflow Patterns\n\n${WORKFLOW_SDK_PATTERNS}`;
 
@@ -90,6 +76,9 @@ const SECTIONS: Record<Exclude<SdkReferenceSection, 'all'>, string> = {
 
 /**
  * Get the full SDK reference content or a filtered section.
+ *
+ * `'all'` omits the duplicate `patterns_detailed` section (still accessible via
+ * `section: 'patterns_detailed'`) so MCP clients pay only once for patterns.
  */
 export function getSdkReferenceContent(section?: SdkReferenceSection): string {
 	if (section && section !== 'all' && section in SECTIONS) {
@@ -101,14 +90,9 @@ export function getSdkReferenceContent(section?: SdkReferenceSection): string {
 		'',
 		SECTIONS.import,
 		'',
-		// Language rules for the restricted SDK subset (what the AST interpreter
-		// accepts). The node-groups docs ride inside it, so this is the single
-		// place group content enters the full reference.
 		SDK_LANGUAGE_REFERENCE,
 		'',
 		SECTIONS.patterns,
-		'',
-		SECTIONS.patterns_detailed,
 		'',
 		SECTIONS.expressions,
 		'',

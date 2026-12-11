@@ -10,6 +10,16 @@ import { expr as exprFn, nodeJson as nodeJsonFn } from '../expression';
 import { isWorkflowBuilder, isWorkflowJSON } from '../typeguards';
 import type { WorkflowJSON, WorkflowBuilder } from '../types/base';
 import { workflow as workflowFn } from '../workflow-builder';
+import {
+	n as nFn,
+	fields as fieldsFn,
+	when as whenFn,
+	cases as casesFn,
+	rl as rlFn,
+	cred as credFn,
+	ph as phFn,
+	ref as refFn,
+} from '../workflow-builder/compact';
 import { nextBatch as nextBatchFn } from '../workflow-builder/control-flow-builders/next-batch';
 import { splitInBatches as splitInBatchesFn } from '../workflow-builder/control-flow-builders/split-in-batches';
 import {
@@ -562,6 +572,14 @@ function unescapeOutsideStrings(code: string): string {
  * SDK functions provided to the interpreter.
  */
 const sdkFunctions: SDKFunctions = {
+	n: nFn,
+	fields: fieldsFn,
+	when: whenFn,
+	cases: casesFn,
+	rl: rlFn,
+	cred: credFn,
+	ph: phFn,
+	ref: refFn,
 	workflow: workflowFn,
 	node: nodeFn,
 	trigger: triggerFn,
@@ -602,10 +620,77 @@ const sdkFunctions: SDKFunctions = {
  * const parsed = parseWorkflowCode(code);
  * // parsed should match originalJson
  */
+/**
+ * Strip leading top-level ES import statements at the start of the file before
+ * handing code to the AST interpreter, without ever touching strings or template literals.
+ */
+function stripTopLevelImports(code: string): string {
+	const lines = code.split(/\r?\n/);
+	let i = 0;
+	let inBlockComment = false;
+	let inImport = false;
+	let changed = false;
+	const out: string[] = [];
+
+	while (i < lines.length) {
+		const line = lines[i];
+		const trimmed = line.trim();
+
+		if (inImport) {
+			out.push('');
+			changed = true;
+			if (/from\s+['"][^'"]+['"];?\s*$/.test(trimmed)) {
+				inImport = false;
+			}
+			i++;
+			continue;
+		}
+
+		if (inBlockComment) {
+			out.push(line);
+			if (trimmed.includes('*/')) inBlockComment = false;
+			i++;
+			continue;
+		}
+
+		if (trimmed === '' || trimmed.startsWith('//')) {
+			out.push(line);
+			i++;
+			continue;
+		}
+
+		if (trimmed.startsWith('/*')) {
+			out.push(line);
+			if (!trimmed.includes('*/')) inBlockComment = true;
+			i++;
+			continue;
+		}
+
+		if (/^import\b/.test(trimmed)) {
+			out.push('');
+			changed = true;
+			if (
+				!/from\s+['"][^'"]+['"];?\s*$/.test(trimmed) &&
+				!/^import\s+['"][^'"]+['"];?\s*$/.test(trimmed)
+			) {
+				inImport = true;
+			}
+			i++;
+			continue;
+		}
+
+		// First real code statement reached — keep the rest of the file verbatim.
+		out.push(...lines.slice(i));
+		break;
+	}
+
+	return changed ? out.join('\n') : code;
+}
+
 export function parseWorkflowCode(code: string): WorkflowJSON {
 	// Pre-process: handle double-escaped JSON strings (e.g., when code was JSON.stringify'd twice)
 	// This converts literal \n to actual newlines, etc.
-	const unescapedCode = unescapeJsonEscapeSequences(code);
+	const unescapedCode = stripTopLevelImports(unescapeJsonEscapeSequences(code));
 
 	// Pre-process: escape n8n runtime variables in template literals
 	// This prevents "$today is not defined" errors when parsing Code nodes
@@ -659,7 +744,7 @@ export function parseWorkflowCode(code: string): WorkflowJSON {
  */
 export function parseWorkflowCodeToBuilder(code: string): WorkflowBuilder {
 	// Pre-process: handle double-escaped JSON strings (e.g., when code was JSON.stringify'd twice)
-	const unescapedCode = unescapeJsonEscapeSequences(code);
+	const unescapedCode = stripTopLevelImports(unescapeJsonEscapeSequences(code));
 
 	// Pre-process: escape n8n runtime variables in template literals
 	const executableCode = escapeN8nVariables(unescapedCode);

@@ -131,10 +131,8 @@ describe('get-as-code node identity', () => {
 		const code = await getAsCode();
 		// Add a node that declares no id, the way the agent extends the source: declare it above
 		// the builder and hang it off the end of the export chain.
-		const declaration =
-			"const added = node({ type: 'n8n-nodes-base.set', version: 3.4, config: { name: 'Added' } });\n\n";
-		const withAdded = `${code.replace('const wf = workflow(', `${declaration}const wf = workflow(`).trimEnd()}\n  .to(added)\n`;
-		expect(withAdded).toContain("name: 'Added'");
+		const withAdded = `${code.trimEnd()}\n  .to(n('set@3.4', 'Added'))\n`;
+		expect(withAdded).toContain("'Added'");
 
 		const rebuilt = rebuild(withAdded);
 		const addedNode = rebuilt.nodes.find((node) => node.name === 'Added');

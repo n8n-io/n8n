@@ -30,9 +30,9 @@ describe('codegen index', () => {
 
 			const code = generateWorkflowCode(json);
 
-			expect(code).toContain("const wf = workflow('test-workflow-id', 'Test Workflow')");
-			expect(code).toContain('.add(');
-			expect(code).toContain('export default wf');
+			expect(code).toContain("export default workflow('test-workflow-id', 'Test Workflow')");
+			expect(code).toContain(".to(n('manualTrigger@1', 'Trigger'))");
+			expect(code).toContain(".to(n('noOp@1', 'Process'");
 			expect(code).not.toContain('.toJSON();');
 		});
 
@@ -76,7 +76,9 @@ describe('codegen index', () => {
 
 			const code = generateWorkflowCode(json);
 
-			expect(code).toContain('iF.onTrue(true_node).onFalse(false_node)');
+			expect(code).toContain("n('if@2', 'IF'");
+			expect(code).toContain(".onTrue(n('noOp@1', 'True'");
+			expect(code).toContain(".onFalse(n('noOp@1', 'False'");
 		});
 
 		it('generates code with merge', () => {
@@ -133,8 +135,7 @@ describe('codegen index', () => {
 			const code = generateWorkflowCode(json);
 
 			// Empty string for undefined ID (preserves original for roundtrip)
-			expect(code).toContain("const wf = workflow('', 'Empty')");
-			expect(code).toContain('export default wf');
+			expect(code).toContain("export default workflow('', 'Empty')");
 			expect(code).not.toContain('.toJSON();');
 		});
 
@@ -250,7 +251,7 @@ describe('codegen index', () => {
 				const code = generateWorkflowCode(json);
 
 				expect(code).toContain("workflow('', 'Test')");
-				expect(code).toContain('trigger(');
+				expect(code).toContain("n('manualTrigger@1', 'Trigger')");
 			});
 
 			it('adds redaction comment when valuesExcluded is true', () => {

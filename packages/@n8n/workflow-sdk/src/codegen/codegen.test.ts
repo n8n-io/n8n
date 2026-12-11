@@ -146,21 +146,18 @@ describe('generateWorkflowCode', () => {
 		const code = generateWorkflowCode(json);
 
 		// Should have workflow declaration
-		expect(code).toContain("workflow('test-123', 'My Test Workflow'");
+		expect(code).toContain("export default workflow('test-123', 'My Test Workflow'");
 
 		// Should have settings
 		expect(code).toContain("timezone: 'America/New_York'");
 
-		// Should have trigger node variable declaration
-		expect(code).toContain('const schedule_Trigger = trigger({');
-		expect(code).toContain("type: 'n8n-nodes-base.scheduleTrigger'");
+		// Should have trigger node
+		expect(code).toContain("n('scheduleTrigger@1.1', 'Schedule Trigger'");
 
-		// Should have regular node variable declaration
-		expect(code).toContain('const hTTP_Request = node({');
-		expect(code).toContain("type: 'n8n-nodes-base.httpRequest'");
+		// Should have regular node
+		expect(code).toContain("n('httpRequest@4.2/GET', 'HTTP Request'");
 
 		// Should have connection chain
-		expect(code).toContain('.add(');
 		expect(code).toContain('.to(');
 	});
 
@@ -205,7 +202,7 @@ describe('generateWorkflowCode', () => {
 			},
 		};
 
-		const code = generateWorkflowCode(json);
+		const code = generateWorkflowCode({ workflow: json, format: 'verbose' });
 
 		// Expressions should be output using expr() helper, not as raw strings
 		expect(code).toContain("expr('Hello {{ $json.name }}')");
@@ -237,8 +234,8 @@ describe('generateWorkflowCode', () => {
 
 		const code = generateWorkflowCode(json);
 
-		expect(code).toContain('credentials:');
-		expect(code).toContain("slackApi: newCredential('My Slack', 'cred-123')");
+		expect(code).toContain('creds:');
+		expect(code).toContain("slackApi: ['My Slack', 'cred-123']");
 	});
 
 	it('should generate a placeholder for an AI Gateway managed credential', () => {
@@ -267,7 +264,7 @@ describe('generateWorkflowCode', () => {
 
 		const code = generateWorkflowCode(json);
 
-		expect(code).toContain("slackApi: newCredential('n8n Connect')");
+		expect(code).toContain("creds: { slackApi: 'n8n Connect' }");
 		expect(code).not.toContain('id: null');
 		expect(code).not.toContain('__aiGatewayManaged');
 	});
@@ -502,7 +499,7 @@ describe('generateWorkflowCode', () => {
 			connections: {},
 		};
 
-		const code = generateWorkflowCode(json);
+		const code = generateWorkflowCode({ workflow: json, format: 'verbose' });
 
 		// Should start with const wf = workflow(...)
 		expect(code).toMatch(/^const wf = workflow\(/);
@@ -583,16 +580,12 @@ describe('generateWorkflowCode with AI subnodes', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// Should NOT have standalone model node as .add() call
-		expect(code).not.toMatch(/\.add\(node\(\{\s*type:\s*'@n8n\/n8n-nodes-langchain\.lmChatOpenAi'/);
+		// Should NOT have standalone model node as .add()/.to() call
+		expect(code).not.toMatch(/\.(?:add|to)\(n\('ai:lmChatOpenAi/);
 
-		// Should have subnode as a variable declaration
-		expect(code).toMatch(/const \w+ = languageModel\(/);
-		expect(code).toContain("type: '@n8n/n8n-nodes-langchain.lmChatOpenAi'");
-		// Should reference the variable in subnodes config
-		expect(code).toContain('subnodes:');
-		expect(code).toMatch(/model: \w+/); // Variable reference, not inline call
-		expect(code).toContain("openAiApi: newCredential('n8n Connect')");
+		// Should inline model subnode directly in agent opts
+		expect(code).toContain("model: n('ai:lmChatOpenAi@1.2', 'OpenAI Model'");
+		expect(code).toContain("creds: { openAiApi: 'n8n Connect' }");
 		expect(code).not.toContain('id: null');
 		expect(code).not.toContain('__aiGatewayManaged');
 	});
@@ -661,22 +654,16 @@ describe('generateWorkflowCode with AI subnodes', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// Should have all subnodes as variable declarations
-		expect(code).toMatch(/const \w+ = languageModel\(/);
-		expect(code).toMatch(/const \w+ = memory\(/);
-		expect(code).toMatch(/const \w+ = tool\(/);
-		// Should reference variables in subnodes config
-		expect(code).toContain('subnodes:');
-		expect(code).toMatch(/model: \w+/); // Variable reference
-		expect(code).toMatch(/memory: \w+/); // Variable reference
-		expect(code).toMatch(/tools: \[\w+, \w+\]/); // Variable references in array
+		// Should inline subnodes directly in agent opts
+		expect(code).toContain("model: n('ai:lmChatOpenAi@1.2', 'OpenAI Model'");
+		expect(code).toContain("memory: n('ai:memoryBufferWindow@1.2', 'Buffer Memory'");
+		expect(code).toContain("tools: [n('ai:toolCode@1.1', 'Code Tool'");
+		expect(code).toContain("n('ai:toolCalculator@1', 'Calculator Tool'");
 
-		// Should NOT have standalone subnode .add() calls
-		expect(code).not.toMatch(/\.add\(node\(\{\s*type:\s*'@n8n\/n8n-nodes-langchain\.lmChatOpenAi'/);
-		expect(code).not.toMatch(/\.add\(node\(\{\s*type:\s*'@n8n\/n8n-nodes-langchain\.toolCode'/);
-		expect(code).not.toMatch(
-			/\.add\(node\(\{\s*type:\s*'@n8n\/n8n-nodes-langchain\.memoryBufferWindow'/,
-		);
+		// Should NOT have standalone subnode .add()/.to() calls
+		expect(code).not.toMatch(/\.(?:add|to)\(n\('ai:lmChatOpenAi/);
+		expect(code).not.toMatch(/\.(?:add|to)\(n\('ai:toolCode/);
+		expect(code).not.toMatch(/\.(?:add|to)\(n\('ai:memoryBufferWindow/);
 	});
 
 	it('should handle output parser subnode', () => {
@@ -721,10 +708,8 @@ describe('generateWorkflowCode with AI subnodes', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// Should have the outputParser subnode as a variable declaration
-		expect(code).toMatch(/const \w+ = outputParser\(/);
-		// Should reference the variable in subnodes config
-		expect(code).toMatch(/outputParser: \w+/); // Variable reference, not inline call
+		// Should inline outputParser subnode in agent opts
+		expect(code).toContain("outputParser: n('ai:outputParserStructured@1', 'Structured Parser'");
 	});
 
 	it('should roundtrip AI connections correctly', () => {
@@ -836,13 +821,9 @@ describe('generateWorkflowCode with AI subnodes', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// Should include the disconnected AI agent
-		expect(code).toContain('Disconnected AI Agent');
-		// Should have the model subnode as a variable declaration
-		expect(code).toMatch(/const \w+ = languageModel\(/);
-		// Should reference the variable in subnodes config
-		expect(code).toContain('subnodes:');
-		expect(code).toMatch(/model: \w+/); // Variable reference, not inline call
+		// Should include the disconnected AI agent with its model subnode
+		expect(code).toContain("n('ai:agent@1.7', 'Disconnected AI Agent'");
+		expect(code).toContain("model: n('ai:lmChatOpenAi@1.2', 'OpenAI Model'");
 	});
 
 	it('should roundtrip disconnected AI nodes correctly', () => {
@@ -947,10 +928,8 @@ describe('generateWorkflowCode with AI subnodes', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// Should have the embedding subnode as a variable declaration
-		expect(code).toMatch(/const \w+ = embedding\(/);
-		// Should reference the variable in subnodes config
-		expect(code).toMatch(/embedding: \w+/); // Variable reference, not inline call
+		// Should inline embedding subnode in vector store opts
+		expect(code).toContain("embedding: n('ai:embeddingsOpenAi@1', 'OpenAI Embeddings'");
 	});
 
 	describe('complex connection patterns', () => {
@@ -1008,14 +987,10 @@ describe('generateWorkflowCode with AI subnodes', () => {
 
 			const code = generateWorkflowCode(json);
 
-			// All nodes are variables in the variables-first format
-			expect(code).toContain('const process_A = node({');
-			expect(code).toContain('const process_B = node({');
-
-			// Should use plain array syntax for fan-out with variable references
-			expect(code).toContain('[');
-			// Both target variables should be in the array
-			expect(code).toMatch(/\.to\(\[\s*process_A,\s*process_B\s*\]\)/);
+			// Should use plain array syntax for fan-out with inline compact nodes
+			expect(code).toContain('.to([');
+			expect(code).toContain("n('code@2', 'Process A'");
+			expect(code).toContain("n('code@2', 'Process B'");
 		});
 
 		it('should roundtrip fan-out patterns correctly', () => {
@@ -1922,10 +1897,10 @@ describe('cycle detection and variable generation', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// All nodes are now variables in the variables-first format
-		expect(code).toContain('const trigger_node = trigger({');
-		expect(code).toContain('const node_A = node({');
-		expect(code).toContain('const node_B = node({');
+		// Cycle target should be declared as a variable; single-use nodes are inlined
+		expect(code).toContain("const node_A = n('set@3.4', 'Node A'");
+		expect(code).toContain(".to(n('manualTrigger@1', 'Trigger'))");
+		expect(code).toContain(".to(n('set@3.4', 'Node B'");
 
 		// Should reference the cycle target variable in the chain
 		expect(code).toContain('.to(node_A)');
@@ -1984,12 +1959,11 @@ describe('cycle detection and variable generation', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// All nodes are now variables in the variables-first format
-		expect(code).toContain('const trigger_node = trigger({');
-		expect(code).toContain('const check_Status = node({');
-		expect(code).toContain("type: 'n8n-nodes-base.if'");
-		expect(code).toContain('const done = node({');
-		expect(code).toContain('const wait = node({');
+		// Cycle target IF node should be declared as a variable; single-use nodes are inlined
+		expect(code).toContain("const check_Status = n('if@2', 'Check Status'");
+		expect(code).toContain(".to(n('manualTrigger@1', 'Trigger'))");
+		expect(code).toContain(".onTrue(n('set@3.4', 'Done'");
+		expect(code).toContain(".onFalse(n('wait@1.1', 'Wait'");
 
 		// Should reference the cycle target (IF node) in the loop back
 		expect(code).toContain('.to(check_Status)');
@@ -2044,11 +2018,11 @@ describe('cycle detection and variable generation', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// All nodes are now variables in the variables-first format
-		expect(code).toContain('const trigger_node = trigger({');
-		expect(code).toContain('const node_A = node({');
-		expect(code).toContain('const node_B = node({');
-		expect(code).toContain('const node_C = node({');
+		// Cycle target should be declared as a variable; single-use nodes are inlined
+		expect(code).toContain("const node_A = n('set@3.4', 'Node A'");
+		expect(code).toContain(".to(n('manualTrigger@1', 'Trigger'))");
+		expect(code).toContain(".to(n('set@3.4', 'Node B'");
+		expect(code).toContain(".to(n('set@3.4', 'Node C'");
 
 		// Should reference the cycle target variable at the end of the chain
 		expect(code).toContain('.to(node_A)');
@@ -2093,17 +2067,12 @@ describe('cycle detection and variable generation', () => {
 
 		const code = generateWorkflowCode(json);
 
-		// All nodes are variables in the variables-first format (regardless of cycles)
-		expect(code).toContain('const wf = workflow(');
-		expect(code).toContain('const trigger_node = trigger({');
-		expect(code).toContain('const node_1 = node({');
-		expect(code).toContain('const node_2 = node({');
-
-		// Should have proper structure
-		expect(code).toContain('export default wf');
-		expect(code).toContain('.add(trigger_node)');
-		expect(code).toContain('.to(node_1)');
-		expect(code).toContain('.to(node_2)');
+		// Non-cycle workflows in compact format inline all single-use nodes without const declarations
+		expect(code).not.toMatch(/^const /m);
+		expect(code).toContain("export default workflow('no-cycle-test', 'No Cycle')");
+		expect(code).toContain(".to(n('manualTrigger@1', 'Trigger'))");
+		expect(code).toContain(".to(n('set@3.4', 'Node 1'");
+		expect(code).toContain(".to(n('set@3.4', 'Node 2'");
 	});
 
 	it('should roundtrip a cycle workflow correctly', () => {
@@ -3248,11 +3217,9 @@ describe('Sequential polling loops', () => {
 		const code = generateWorkflowCode(json);
 
 		// Each body line is its own source line, so a scoped edit can target one key.
-		expect(code).toContain('jsonBody: expr(`{\n  "orderId": "={{ $json.order_id }}",\n');
-		// The parameters object nests under config; only the template content keeps its own indentation.
-		expect(code).toContain(
-			"    parameters: {\n      method: 'POST',\n      specifyBody: 'json',\n      jsonBody: expr(`{\n  \"orderId\"",
-		);
+		expect(code).toContain('jsonBody: `={\n  "orderId": "={{ $json.order_id }}",\n');
+		// Only the template content keeps its own indentation inside the parameters object.
+		expect(code).toContain('      specifyBody: \'json\',\n      jsonBody: `={\n  "orderId"');
 		// The CR is escaped: a raw CR inside a template literal would be normalized to LF.
 		expect(code).toContain('jsCode: `const msg = \\`Hello \\${name}\\`;\\r\n');
 

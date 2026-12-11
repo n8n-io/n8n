@@ -92,8 +92,8 @@ describe('workflows get-as-code integration', () => {
 
 		expect(result.error).toBeUndefined();
 		expect(result.code).not.toBe('');
-		expect(result.code).toContain("newCredential('Gateway credits')");
-		expect(result.code).not.toContain("newCredential('Gateway credits',");
+		expect(result.code).toContain("creds: { slackApi: 'Gateway credits' }");
+		expect(result.code).not.toContain("['Gateway credits',");
 		// The source lands in the file the workflow is already bound to, ready to build.
 		expect(files.get(filePath)).toBe(result.code);
 		expect(files.get(filePath)).toMatch(/^import \{[^}]+\} from '@n8n\/workflow-sdk';\n/);

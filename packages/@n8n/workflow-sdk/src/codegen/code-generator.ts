@@ -6,6 +6,7 @@
 
 import type { Schema } from 'n8n-workflow';
 
+import { tryFormatCasesCall, tryFormatFieldsCall, tryFormatWhenCall } from './compact-params';
 import type {
 	CompositeTree,
 	CompositeNode,
@@ -35,10 +36,12 @@ import {
 	generateDefaultNodeName,
 } from './node-type-utils';
 import { escapeString, escapeRegexChars, formatStringLiteral } from './string-utils';
-import { formatValue, formatCredentials } from './subnode-generator';
+import { formatValue, formatCredentials, formatCompactCredentials } from './subnode-generator';
 import type { SemanticGraph, SemanticNode, AiConnectionType } from './types';
 import { getVarName, getUniqueVarName } from './variable-names';
 import type { WorkflowJSON } from '../types/base';
+import { formatNodeSpec } from '../workflow-builder/compact';
+import { parseVersion } from '../workflow-builder/string-utils';
 
 /**
  * Execution context options for code generation
@@ -70,6 +73,8 @@ export interface GenerateCodeOptions extends ExecutionContextOptions {
 	includeNodeIds?: boolean;
 	/** Emit saved node positions. On by default; see `GenerateWorkflowCodeOptions`. */
 	includePositions?: boolean;
+	/** Output syntax format. Defaults to `'compact'` (LLM-optimized `n()`, `fields()`, `when()`, `cases()`). */
+	format?: 'compact' | 'verbose';
 }
 
 /**
@@ -94,6 +99,10 @@ interface GenerationContext {
 	nodesWithEmittableId?: ReadonlySet<string>;
 	/** Leave `position` out of every node, subnode, and sticky note. */
 	omitPositions?: boolean;
+	/** Emit compact LLM-native syntax (`n()`, `fields()`, `when()`, `cases()`, inline single-use nodes). */
+	compact?: boolean;
+	/** Subnodes that must be declared as top-level variables (e.g. shared across >=2 parents). */
+	requiredSubnodeVars?: ReadonlySet<string>;
 }
 
 /**
@@ -137,6 +146,133 @@ function getIndent(ctx: GenerationContext): string {
 	return '  '.repeat(ctx.indent);
 }
 
+function formatNodeParameters(
+	node: SemanticNode,
+	ctx: GenerationContext,
+	consumedKeys: readonly string[] = [],
+): string | null {
+	const rawParams = node.json.parameters;
+	if (!rawParams || Object.keys(rawParams).length === 0) return null;
+
+	const paramCtx = { ...ctx, indent: ctx.indent + (ctx.compact ? 1 : 2) };
+	const formatVal = (v: unknown) => formatValue(v, paramCtx);
+
+	if (ctx.compact && !ctx.expressionAnnotations?.size) {
+		const ver = parseVersion(node.json.typeVersion);
+		if (node.type === 'n8n-nodes-base.set') {
+			const compressed = tryFormatFieldsCall(rawParams, ver, formatVal);
+			if (compressed) return compressed;
+		} else if (node.type === 'n8n-nodes-base.if' || node.type === 'n8n-nodes-base.filter') {
+			const compressed = tryFormatWhenCall(rawParams, ver, formatVal);
+			if (compressed) return compressed;
+		} else if (node.type === 'n8n-nodes-base.switch') {
+			const compressed = tryFormatCasesCall(rawParams, ver, formatVal);
+			if (compressed) return compressed;
+		}
+
+		// Strip keys consumed by spec suffix (/resource:operation, /GET, /POST) and empty `options: {}`
+		const consumed = consumedKeys.length > 0 ? new Set(consumedKeys) : undefined;
+		const entries = Object.entries(rawParams).filter(([k, v]) => {
+			if (consumed?.has(k)) return false;
+			if (
+				k === 'options' &&
+				!node.type.toLowerCase().includes('tool') &&
+				typeof v === 'object' &&
+				v !== null &&
+				!Array.isArray(v) &&
+				Object.keys(v).length === 0
+			) {
+				return false;
+			}
+			return true;
+		});
+		if (entries.length === 0) return null;
+		const cleaned = Object.fromEntries(entries);
+		return formatValue(cleaned, paramCtx);
+	}
+
+	return formatValue(rawParams, paramCtx);
+}
+
+/**
+ * Generate a compact `n('spec', 'Name', params?, opts?)` call for any node or subnode.
+ */
+function generateCompactNodeCall(node: SemanticNode, ctx: GenerationContext): string {
+	const rawParams = node.json.parameters;
+	const { spec, consumedKeys } = formatNodeSpec(
+		node.type,
+		node.json.typeVersion,
+		!ctx.expressionAnnotations?.size ? rawParams : undefined,
+	);
+	const paramsStr = formatNodeParameters(node, ctx, consumedKeys);
+
+	const optParts: string[] = [];
+	appendNodeId(optParts, node, ctx);
+
+	if (node.json.credentials && Object.keys(node.json.credentials).length > 0) {
+		const formattedCreds = formatCompactCredentials(node.json.credentials);
+		optParts.push(`${formattedCreds.key}: ${formattedCreds.value}`);
+	}
+
+	const pos = node.json.position;
+	if (!ctx.omitPositions && pos && (pos[0] !== 0 || pos[1] !== 0)) {
+		optParts.push(`position: [${pos[0]}, ${pos[1]}]`);
+	}
+	appendNodeConfigOptions(optParts, node);
+
+	const subnodesEntries = generateSubnodeEntriesForNode(node, ctx);
+	if (subnodesEntries.length > 0) {
+		optParts.push(...subnodesEntries);
+	}
+
+	// Add execution schema output sample if available
+	const outputComments: string[] = [];
+	const nodeName = node.json.name;
+	if (nodeName && ctx.nodeSchemas?.has(nodeName)) {
+		const schema = ctx.nodeSchemas.get(nodeName)!;
+		const outputSample = schemaToOutputSample(schema, ctx.valuesExcluded);
+		if (outputSample && Object.keys(outputSample).length > 0) {
+			if (ctx.valuesExcluded) {
+				outputComments.push('// Output values redacted');
+			}
+			if (ctx.pinnedNodes?.has(nodeName)) {
+				outputComments.push('// Data is pinned. User must unpin node for real data');
+			}
+			optParts.push(`output: [${formatValue(outputSample, ctx)}]`);
+		}
+	}
+
+	const args: string[] = [`'${escapeString(spec)}'`];
+	if (node.json.name) {
+		args.push(`'${escapeString(node.json.name)}'`);
+	}
+	if (paramsStr !== null) {
+		args.push(paramsStr);
+	} else if (optParts.length > 0) {
+		args.push('{}');
+	}
+	if (optParts.length > 0) {
+		if (outputComments.length > 0) {
+			const baseIndent = getIndent(ctx);
+			const optIndent = getIndent({ ...ctx, indent: ctx.indent + 1 });
+			const formattedOpts = optParts.map((entry, i) => {
+				const isLast = i === optParts.length - 1;
+				const suffix = isLast ? '' : ',';
+				if (isLast) {
+					const prefix = outputComments.map((c) => `${optIndent}${c}\n`).join('');
+					return `${prefix}${optIndent}${entry}${suffix}`;
+				}
+				return `${optIndent}${entry}${suffix}`;
+			});
+			args.push(`{\n${formattedOpts.join('\n')}\n${baseIndent}}`);
+		} else {
+			args.push(`{ ${optParts.join(', ')} }`);
+		}
+	}
+
+	return `n(${args.join(', ')})`;
+}
+
 /**
  * Generate a subnode builder call (languageModel, tool, memory, etc.)
  * Recursively includes nested subnodes if the subnode itself has subnodes.
@@ -146,6 +282,10 @@ function generateSubnodeCall(
 	builderName: string,
 	ctx: GenerationContext,
 ): string {
+	if (ctx.compact) {
+		return generateCompactNodeCall(subnodeNode, ctx);
+	}
+
 	const parts: string[] = [];
 
 	parts.push(`type: '${subnodeNode.type}'`);
@@ -189,12 +329,9 @@ function generateSubnodeCall(
 	return `${builderName}({ ${parts.join(', ')} })`;
 }
 
-/**
- * Generate subnodes config object for a specific node (used for recursion)
- */
-function generateSubnodesConfigForNode(node: SemanticNode, ctx: GenerationContext): string | null {
+function generateSubnodeEntriesForNode(node: SemanticNode, ctx: GenerationContext): string[] {
 	if (node.subnodes.length === 0) {
-		return null;
+		return [];
 	}
 
 	// Group subnodes by connection type, tracking indices
@@ -221,31 +358,42 @@ function generateSubnodesConfigForNode(node: SemanticNode, ctx: GenerationContex
 
 		if (subnodeEntries.length === 0) continue;
 
-		const calls = subnodeEntries.map((e) => generateSubnodeCall(e.node, builderName, ctx));
+		const calls = subnodeEntries.map((e) => {
+			if (
+				ctx.compact &&
+				(ctx.requiredSubnodeVars?.has(e.node.name) || ctx.variableNodes.has(e.node.name))
+			) {
+				return getVarName(e.node.name, ctx);
+			}
+			return generateSubnodeCall(e.node, builderName, ctx);
+		});
 
 		if (AI_ALWAYS_ARRAY_TYPES.has(connType)) {
-			// Always array type (tools) - generate as array even for single item
 			entries.push(`${configKey}: [${calls.join(', ')}]`);
 		} else if (AI_OPTIONAL_ARRAY_TYPES.has(connType)) {
-			// Optional array type (model, documentLoader, etc.) - single if one, array if multiple
 			if (subnodeEntries.length === 1) {
 				entries.push(`${configKey}: ${calls[0]}`);
 			} else if (
 				connType === 'ai_languageModel' &&
 				subnodeEntries.every((e) => e.index === subnodeEntries[0].index)
 			) {
-				// Nested array: [[m1, m2]] — all at same input slot (ai_languageModel only)
 				entries.push(`${configKey}: [[${calls.join(', ')}]]`);
 			} else {
-				// Flat array: [m1, m2] — sequential indices (primary=0, fallback=1)
 				entries.push(`${configKey}: [${calls.join(', ')}]`);
 			}
 		} else {
-			// Single item type (memory, etc.)
 			entries.push(`${configKey}: ${calls[0]}`);
 		}
 	}
 
+	return entries;
+}
+
+/**
+ * Generate subnodes config object for a specific node (used for recursion)
+ */
+function generateSubnodesConfigForNode(node: SemanticNode, ctx: GenerationContext): string | null {
+	const entries = generateSubnodeEntriesForNode(node, ctx);
 	if (entries.length === 0) {
 		return null;
 	}
@@ -455,8 +603,11 @@ function generateSubnodeVariableDeclarations(ctx: GenerationContext): string[] {
 	const declarations: string[] = [];
 
 	for (const [nodeName, { node, builderName }] of ctx.subnodeVariables) {
+		if (ctx.compact && !ctx.requiredSubnodeVars?.has(nodeName)) continue;
 		const varName = getUniqueVarName(nodeName, ctx);
-		const call = generateSubnodeCallWithVarRefs(node, builderName, ctx);
+		const call = ctx.compact
+			? generateCompactNodeCall(node, ctx)
+			: generateSubnodeCallWithVarRefs(node, builderName, ctx);
 		declarations.push(`const ${varName} = ${call};`);
 	}
 
@@ -613,6 +764,13 @@ function getNodesInsideSticky(stickyNode: SemanticNode, ctx: GenerationContext):
 			nodePos[1] >= pos[1] &&
 			nodePos[1] <= pos[1] + height
 		) {
+			if (
+				ctx.compact &&
+				!ctx.variableNodes.has(nodeName) &&
+				!ctx.requiredSubnodeVars?.has(nodeName)
+			) {
+				continue;
+			}
 			const varName = ctx.nodeNameToVarName.get(nodeName);
 			if (varName) containedNodes.push(varName);
 		}
@@ -719,6 +877,10 @@ function generateMergeCall(node: SemanticNode, ctx: GenerationContext): string {
 function generateNodeCall(node: SemanticNode, ctx: GenerationContext): string {
 	if (isStickyNote(node.type)) {
 		return generateStickyCall(node, ctx);
+	}
+
+	if (ctx.compact) {
+		return generateCompactNodeCall(node, ctx);
 	}
 
 	if (isMergeType(node.type)) {
@@ -1138,7 +1300,297 @@ function generateVariableDeclarations(
 		ctx.generatedVars.add(nodeName);
 	}
 
-	return declarations.join('\n\n');
+	return declarations.join(ctx.compact ? '\n' : '\n\n');
+}
+
+/**
+ * Check whether a SplitInBatches composite at the workflow root level can use
+ * inline auto-loopback syntax:
+ * `.to(n('splitInBatches@3', ...)).onEachBatch(body).onDone(done)`
+ */
+function canInlineAutoLoopSib(
+	sib: SplitInBatchesCompositeNode,
+	nonSelfLoopRefs: ReadonlySet<string>,
+): boolean {
+	if (nonSelfLoopRefs.has(sib.sibNode.name)) return false;
+	if (!sib.loopChain) return true;
+	if (Array.isArray(sib.loopChain)) return false;
+
+	// Must be a single leaf or linear chain whose tail loops back to sib.sibNode.name
+	if (sib.loopChain.kind === 'varRef') {
+		// Bare self-loop (sib -> sib) needs explicit nextBatch
+		return false;
+	}
+	if (sib.loopChain.kind === 'chain') {
+		const nodes = sib.loopChain.nodes;
+		if (nodes.length < 2) return false;
+		const last = nodes[nodes.length - 1];
+		if (last.kind !== 'varRef' || last.nodeName !== sib.sibNode.name) return false;
+		// Ensure all earlier steps are simple leaves (no nested composites whose tail differs)
+		return nodes.slice(0, -1).every((step) => step.kind === 'leaf' && !step.errorHandler);
+	}
+	return false;
+}
+
+/**
+ * Compute the minimal set of node names that actually require top-level `const`
+ * variable declarations in compact mode. All other single-use nodes are inlined.
+ */
+function computeCompactVariables(
+	tree: CompositeTree,
+	json: WorkflowJSON,
+	graph: SemanticGraph,
+	ctx: GenerationContext,
+): {
+	variables: Map<string, SemanticNode>;
+	requiredSubnodeVars: Set<string>;
+	inlineSibNodes: WeakSet<SplitInBatchesCompositeNode>;
+} {
+	const counts = new Map<string, number>();
+	const mustBeVar = new Set<string>();
+	const bump = (name: string) => counts.set(name, (counts.get(name) ?? 0) + 1);
+
+	// Track root-level SIB nodes separately so their own loop-back varRef doesn't force a variable
+	const rootLevelSibs = new Set<SplitInBatchesCompositeNode>();
+	for (const root of tree.roots) {
+		if (root.kind === 'splitInBatches') rootLevelSibs.add(root);
+		else if (root.kind === 'chain') {
+			for (const step of root.nodes) {
+				if (step.kind === 'splitInBatches') rootLevelSibs.add(step);
+			}
+		}
+	}
+
+	const walkBranch = (
+		branch: CompositeNode | CompositeNode[] | null,
+		ignoredLoopBackTarget?: string,
+	): void => {
+		if (!branch) return;
+		if (Array.isArray(branch)) {
+			for (const b of branch) walkNode(b);
+			return;
+		}
+		walkNode(branch, ignoredLoopBackTarget);
+	};
+
+	const walkNode = (node: CompositeNode, ignoredLoopBackTarget?: string): void => {
+		switch (node.kind) {
+			case 'leaf':
+				bump(node.node.name);
+				if (node.errorHandler) walkNode(node.errorHandler);
+				break;
+			case 'varRef':
+				if (node.nodeName !== ignoredLoopBackTarget) {
+					mustBeVar.add(node.nodeName);
+				}
+				break;
+			case 'chain':
+				for (let i = 0; i < node.nodes.length; i++) {
+					const isLast = i === node.nodes.length - 1;
+					walkNode(node.nodes[i], isLast ? ignoredLoopBackTarget : undefined);
+				}
+				break;
+			case 'ifElse':
+				bump(node.ifNode.name);
+				walkBranch(node.trueBranch);
+				walkBranch(node.falseBranch);
+				if (node.errorHandler) walkNode(node.errorHandler);
+				break;
+			case 'switchCase':
+				bump(node.switchNode.name);
+				for (const c of node.cases) walkBranch(c);
+				break;
+			case 'merge':
+				bump(node.mergeNode.name);
+				for (const b of node.branches) walkNode(b);
+				break;
+			case 'splitInBatches': {
+				bump(node.sibNode.name);
+				const ignoreTarget = rootLevelSibs.has(node) ? node.sibNode.name : undefined;
+				walkBranch(node.loopChain, ignoreTarget);
+				walkBranch(node.doneChain);
+				break;
+			}
+			case 'fanOut':
+				walkNode(node.sourceNode);
+				for (const t of node.targets) walkNode(t);
+				break;
+			case 'explicitConnections':
+				for (const n of node.nodes) mustBeVar.add(n.name);
+				for (const c of node.connections) {
+					mustBeVar.add(c.sourceNode);
+					mustBeVar.add(c.targetNode);
+				}
+				break;
+			case 'multiOutput':
+				mustBeVar.add(node.sourceNode.name);
+				for (const [, target] of node.outputTargets) walkNode(target);
+				break;
+		}
+	};
+
+	for (const root of tree.roots) walkNode(root);
+	for (const conn of tree.deferredConnections) {
+		mustBeVar.add(conn.sourceNodeName);
+		mustBeVar.add(conn.targetNode.name);
+	}
+	for (const ds of tree.deferredMergeDownstreams) {
+		mustBeVar.add(ds.mergeNode.name);
+		if (ds.downstreamChain) walkNode(ds.downstreamChain);
+	}
+
+	// In compact mode, `.group()` references member nodes by name string when they
+	// don't already need a variable, avoiding redundant `const` hoisting for grouped pipelines.
+	// Nodes with duplicate names still use variable handles to disambiguate.
+	if (json.nodeGroups && json.nodeGroups.length > 0) {
+		const nameCounts = new Map<string, number>();
+		for (const n of json.nodes) {
+			if (n.name !== undefined) nameCounts.set(n.name, (nameCounts.get(n.name) ?? 0) + 1);
+		}
+		const idToName = new Map<string, string>();
+		for (const n of json.nodes) {
+			if (n.name !== undefined) idToName.set(n.id, n.name);
+		}
+		for (const g of json.nodeGroups) {
+			for (const id of g.nodeIds) {
+				const name = idToName.get(id);
+				if (name !== undefined && (nameCounts.get(name) ?? 0) > 1) {
+					mustBeVar.add(name);
+				}
+			}
+		}
+	}
+
+	// Nodes wrapped inside sticky notes must be variables
+	for (const [, node] of graph.nodes) {
+		if (!isStickyNote(node.type)) continue;
+		const pos = node.json.position ?? [0, 0];
+		const width = Number(node.json.parameters?.width) || 0;
+		const height = Number(node.json.parameters?.height) || 0;
+		if (width === 0 || height === 0) continue;
+		for (const [otherName, otherNode] of graph.nodes) {
+			if (isStickyNote(otherNode.type)) continue;
+			const otherPos = otherNode.json.position ?? [0, 0];
+			if (
+				otherPos[0] >= pos[0] &&
+				otherPos[0] <= pos[0] + width &&
+				otherPos[1] >= pos[1] &&
+				otherPos[1] <= pos[1] + height
+			) {
+				mustBeVar.add(otherName);
+			}
+		}
+	}
+
+	// Count subnode parent references — inline single-parent subnodes, hoist shared ones
+	// (or any pure subnode that must be a variable, e.g., anchored inside a sticky note).
+	const subnodeParentCounts = new Map<string, number>();
+	for (const [, node] of graph.nodes) {
+		for (const sub of node.subnodes) {
+			if (sub.subnodeName === node.name) continue;
+			subnodeParentCounts.set(sub.subnodeName, (subnodeParentCounts.get(sub.subnodeName) ?? 0) + 1);
+			// If a subnode is ALSO a main-flow node, it must be a main variable
+			if ((counts.get(sub.subnodeName) ?? 0) > 0) {
+				mustBeVar.add(sub.subnodeName);
+			}
+		}
+	}
+
+	const requiredSubnodeVars = new Set<string>();
+	for (const [subName, parentCount] of subnodeParentCounts) {
+		const isMainFlowNode = (counts.get(subName) ?? 0) > 0;
+		if (!isMainFlowNode && (parentCount >= 2 || mustBeVar.has(subName))) {
+			requiredSubnodeVars.add(subName);
+			// Keep pure subnodes out of main `variables` so they are declared FIRST
+			// in topological nested-subnode order before their parent nodes.
+			mustBeVar.delete(subName);
+		}
+	}
+
+	// Any node appearing >= 2 times must be a variable
+	for (const [name, c] of counts) {
+		if (c >= 2) mustBeVar.add(name);
+	}
+
+	// Decide which root-level SplitInBatches composites can inline with auto-loopback
+	const inlineSibNodes = new WeakSet<SplitInBatchesCompositeNode>();
+	for (const sib of rootLevelSibs) {
+		if (canInlineAutoLoopSib(sib, mustBeVar)) {
+			inlineSibNodes.add(sib);
+		} else {
+			mustBeVar.add(sib.sibNode.name);
+		}
+	}
+	// Any non-root SplitInBatches composite needs its sibNode as a variable for splitInBatches(sibVar)
+	const markNestedSibs = (node: CompositeNode): void => {
+		if (node.kind === 'leaf') {
+			if (node.errorHandler) markNestedSibs(node.errorHandler);
+		} else if (node.kind === 'splitInBatches') {
+			if (!inlineSibNodes.has(node)) mustBeVar.add(node.sibNode.name);
+			if (node.loopChain) {
+				for (const b of Array.isArray(node.loopChain) ? node.loopChain : [node.loopChain]) {
+					markNestedSibs(b);
+				}
+			}
+			if (node.doneChain) {
+				for (const b of Array.isArray(node.doneChain) ? node.doneChain : [node.doneChain]) {
+					markNestedSibs(b);
+				}
+			}
+		} else if (node.kind === 'chain') {
+			for (const s of node.nodes) markNestedSibs(s);
+		} else if (node.kind === 'ifElse') {
+			if (node.trueBranch) {
+				for (const b of Array.isArray(node.trueBranch) ? node.trueBranch : [node.trueBranch]) {
+					markNestedSibs(b);
+				}
+			}
+			if (node.falseBranch) {
+				for (const b of Array.isArray(node.falseBranch) ? node.falseBranch : [node.falseBranch]) {
+					markNestedSibs(b);
+				}
+			}
+			if (node.errorHandler) markNestedSibs(node.errorHandler);
+		} else if (node.kind === 'switchCase') {
+			for (const c of node.cases) {
+				if (c) {
+					for (const b of Array.isArray(c) ? c : [c]) markNestedSibs(b);
+				}
+			}
+		} else if (node.kind === 'fanOut') {
+			markNestedSibs(node.sourceNode);
+			for (const t of node.targets) markNestedSibs(t);
+		} else if (node.kind === 'merge') {
+			for (const b of node.branches) markNestedSibs(b);
+		} else if (node.kind === 'multiOutput') {
+			for (const [, t] of node.outputTargets) markNestedSibs(t);
+		}
+	};
+	for (const root of tree.roots) markNestedSibs(root);
+	for (const ds of tree.deferredMergeDownstreams) {
+		if (ds.downstreamChain) markNestedSibs(ds.downstreamChain);
+	}
+
+	// Preserve original declaration order from tree.variables
+	const variables = new Map<string, SemanticNode>();
+	for (const [name, node] of tree.variables) {
+		if (mustBeVar.has(name)) {
+			variables.set(name, node);
+		}
+	}
+	for (const name of mustBeVar) {
+		if (!variables.has(name) && !requiredSubnodeVars.has(name)) {
+			const node = graph.nodes.get(name);
+			if (node && !isStickyNote(node.type)) {
+				variables.set(name, node);
+			}
+		}
+	}
+
+	// Ensure ctx.nodeNameToVarName has entries for variables needed by getNodesInsideSticky
+	void ctx;
+
+	return { variables, requiredSubnodeVars, inlineSibNodes };
 }
 
 /**
@@ -1274,8 +1726,26 @@ function generateMultiOutputConnections(
 function flattenToWorkflowCalls(
 	root: CompositeNode,
 	ctx: GenerationContext,
+	inlineSibNodes?: WeakSet<SplitInBatchesCompositeNode>,
 ): Array<[string, string]> {
 	const calls: Array<[string, string]> = [];
+
+	const emitInlineSib = (method: string, sib: SplitInBatchesCompositeNode): void => {
+		const innerCtx = { ...ctx, indent: ctx.indent + 1 };
+		calls.push([method, generateCompactNodeCall(sib.sibNode, ctx)]);
+		if (sib.doneChain) {
+			calls.push(['onDone', generateBranchCode(sib.doneChain, innerCtx)]);
+		}
+		if (sib.loopChain && !Array.isArray(sib.loopChain) && sib.loopChain.kind === 'chain') {
+			// Strip the trailing varRef back to sibNode — WorkflowBuilder.onEachBatch auto-loops!
+			const bodyNodes = sib.loopChain.nodes.slice(0, -1);
+			const bodyCode =
+				bodyNodes.length === 1
+					? generateComposite(bodyNodes[0], innerCtx)
+					: generateChain({ kind: 'chain', nodes: bodyNodes }, innerCtx);
+			calls.push(['onEachBatch', bodyCode]);
+		}
+	};
 
 	if (root.kind === 'multiOutput') {
 		// Multi-output node: generate .add(sourceNode) then .add(sourceNode.output(n).to(target)) for each output
@@ -1356,6 +1826,10 @@ function flattenToWorkflowCalls(
 					// Collect nested multiOutput nodes from output targets
 					collectNestedMultiOutputs(targetComposite, nestedMultiOutputsInChain);
 				}
+			} else if (node.kind === 'splitInBatches' && inlineSibNodes?.has(node)) {
+				const method = i === 0 ? 'add' : 'to';
+				emitInlineSib(method, node);
+				collectNestedMultiOutputs(node, nestedMultiOutputsInChain);
 			} else {
 				const method = i === 0 ? 'add' : 'to';
 				const code = generateComposite(node, ctx);
@@ -1370,6 +1844,13 @@ function flattenToWorkflowCalls(
 		for (const multiOutput of nestedMultiOutputsInChain) {
 			const multiOutputCalls = generateMultiOutputConnections(multiOutput, ctx);
 			calls.push(...multiOutputCalls);
+		}
+	} else if (root.kind === 'splitInBatches' && inlineSibNodes?.has(root)) {
+		emitInlineSib('add', root);
+		const nestedMultiOutputs: MultiOutputNode[] = [];
+		collectNestedMultiOutputs(root, nestedMultiOutputs);
+		for (const multiOutput of nestedMultiOutputs) {
+			calls.push(...generateMultiOutputConnections(multiOutput, ctx));
 		}
 	} else {
 		// Single node: just .add()
@@ -1404,6 +1885,8 @@ export function generateCode(
 	graph: SemanticGraph,
 	executionContext?: GenerateCodeOptions,
 ): string {
+	const compact = executionContext?.format !== 'verbose';
+
 	const ctx: GenerationContext = {
 		indent: 0,
 		generatedVars: new Set(),
@@ -1423,7 +1906,16 @@ export function generateCode(
 			? collectNodesWithEmittableId(graph)
 			: undefined,
 		omitPositions: executionContext?.includePositions === false,
+		compact,
 	};
+
+	let inlineSibNodes: WeakSet<SplitInBatchesCompositeNode> | undefined;
+	if (compact) {
+		const computed = computeCompactVariables(tree, json, graph, ctx);
+		ctx.variableNodes = computed.variables;
+		ctx.requiredSubnodeVars = computed.requiredSubnodeVars;
+		inlineSibNodes = computed.inlineSibNodes;
+	}
 
 	// Pre-register all node variable names to detect and resolve collisions.
 	// This ensures getVarName() lookups always find the deduplicated name,
@@ -1448,8 +1940,8 @@ export function generateCode(
 	}
 
 	// Generate regular node variable declarations
-	if (tree.variables.size > 0) {
-		lines.push(generateVariableDeclarations(tree.variables, ctx));
+	if (ctx.variableNodes.size > 0) {
+		lines.push(generateVariableDeclarations(ctx.variableNodes, ctx));
 		lines.push('');
 	}
 
@@ -1459,18 +1951,37 @@ export function generateCode(
 
 	// Include settings if present
 	const settingsStr =
-		json.settings && Object.keys(json.settings).length > 0 ? `, ${formatValue(json.settings)}` : '';
+		json.settings && Object.keys(json.settings).length > 0
+			? `, ${formatValue(json.settings, compact ? { compact: true } : undefined)}`
+			: '';
 
-	// Start with workflow variable declaration
-	lines.push(`const wf = workflow('${workflowId}', '${workflowName}'${settingsStr});`);
+	const derivedId =
+		(json.name ?? '')
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '-')
+			.replace(/^-|-$/g, '') || 'workflow';
+	const useSingleArgWorkflow =
+		compact &&
+		(json.id ?? '') === derivedId &&
+		(!json.settings || Object.keys(json.settings).length === 0);
+	const workflowHeader = useSingleArgWorkflow
+		? `workflow('${workflowName}')`
+		: `workflow('${workflowId}', '${workflowName}'${settingsStr})`;
+
+	if (!compact) {
+		// Start with workflow variable declaration
+		lines.push(`const wf = ${workflowHeader};`);
+	}
 
 	// Generate each root, flattening chains to workflow-level calls
 	ctx.indent = 1;
 	const workflowCalls: string[] = [];
 	for (const root of tree.roots) {
-		const calls = flattenToWorkflowCalls(root, ctx);
+		const calls = flattenToWorkflowCalls(root, ctx, inlineSibNodes);
 		for (const [method, code] of calls) {
-			workflowCalls.push(`  .${method}(${code})`);
+			const effectiveMethod =
+				compact && workflowCalls.length === 0 && method === 'add' ? 'to' : method;
+			workflowCalls.push(`  .${effectiveMethod}(${code})`);
 		}
 	}
 
@@ -1523,31 +2034,39 @@ export function generateCode(
 		}
 	}
 
-	// Emit node group definitions. Members are referenced by node variable (the declared
-	// `const`), so a workflow → code → build round-trip preserves groups.
+	// Emit node group definitions. In compact mode, reference inline nodes by name string
+	// and pass description as a plain 3rd string arg; variable nodes still use handles.
 	if (json.nodeGroups && json.nodeGroups.length > 0) {
 		const idToNodeName = new Map<string, string>();
 		for (const node of json.nodes) {
 			if (node.name !== undefined) idToNodeName.set(node.id, node.name);
 		}
 		for (const group of json.nodeGroups) {
-			const memberVars = group.nodeIds.flatMap((id) => {
+			const memberRefs = group.nodeIds.flatMap((id) => {
 				const nodeName = idToNodeName.get(id);
-				return nodeName !== undefined ? [getVarName(nodeName, ctx)] : [];
+				if (nodeName === undefined) return [];
+				if (compact && !ctx.variableNodes.has(nodeName)) {
+					return [`'${escapeString(nodeName)}'`];
+				}
+				return [getVarName(nodeName, ctx)];
 			});
 
 			const options = group.description
-				? `, { description: '${escapeString(group.description)}' }`
+				? compact
+					? `, '${escapeString(group.description)}'`
+					: `, { description: '${escapeString(group.description)}' }`
 				: '';
 
 			workflowCalls.push(
-				`  .group('${escapeString(group.name)}', [${memberVars.join(', ')}]${options})`,
+				`  .group('${escapeString(group.name)}', [${memberRefs.join(', ')}]${options})`,
 			);
 		}
 	}
 
 	// Add workflow calls and return statement
-	lines.push('');
+	if (!compact) {
+		lines.push('');
+	}
 
 	// Add workflow-level execution status JSDoc if available
 	if (ctx.workflowStatusJSDoc) {
@@ -1559,11 +2078,12 @@ export function generateCode(
 		lines.push(jsdocLines.join('\n'));
 	}
 
+	const exportPrefix = compact ? `export default ${workflowHeader}` : 'export default wf';
 	if (workflowCalls.length > 0) {
-		lines.push('export default wf');
+		lines.push(exportPrefix);
 		lines.push(...workflowCalls);
 	} else {
-		lines.push('export default wf');
+		lines.push(exportPrefix);
 	}
 
 	return lines.join('\n');

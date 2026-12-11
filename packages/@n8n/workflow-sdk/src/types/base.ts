@@ -1125,6 +1125,9 @@ export interface ToJSONOptions {
  */
 export type GroupMember = NodeInstance<string, string, unknown>;
 
+/** Accepted member argument in `.group(name, members, ...)`: either a node handle or a node name string. */
+export type GroupMemberInput = GroupMember | string;
+
 /** Optional group settings passed as `.group()`'s third argument. */
 export type GroupOptions = {
 	/**
@@ -1139,10 +1142,10 @@ export type GroupOptions = {
  * A node group as authored: members are node handles, resolved to the emitted node
  * IDs only at serialization. `id` is present for a group carried in from JSON.
  */
-export type AuthoredNodeGroup = GroupOptions & {
+export type AuthoredNodeGroup<TMember = GroupMemberInput> = GroupOptions & {
 	id?: string;
 	name: string;
-	members: GroupMember[];
+	members: TMember[];
 };
 
 export interface WorkflowBuilder {
@@ -1181,6 +1184,16 @@ export interface WorkflowBuilder {
 	 * `.to(switchNode).onCase(0, a).onCase(1, b)`. Throws if the current node is not a Switch.
 	 */
 	onCase(index: number, target: SwitchCaseTarget): WorkflowBuilder;
+	/**
+	 * Wire the done output (output 0) of the SplitInBatches node the cursor is on.
+	 */
+	onDone(target: SplitInBatchesTarget): WorkflowBuilder;
+	/**
+	 * Wire the loop body (output 1) of the SplitInBatches node the cursor is on.
+	 * Automatically loops the tail of a linear node/chain back to the SplitInBatches
+	 * node when no explicit `nextBatch()` connection is present.
+	 */
+	onEachBatch(target: SplitInBatchesTarget): WorkflowBuilder;
 	/**
 	 * Route the error output of the node the cursor is on to `handler`, e.g.
 	 * `.to(httpNode).onError(notifyFailure).to(next)`. The cursor stays on that node,
@@ -1245,7 +1258,11 @@ export interface WorkflowBuilder {
 	 *   });
 	 * ```
 	 */
-	group(name: string, members: GroupMember[], options?: GroupOptions): WorkflowBuilder;
+	group(
+		name: string,
+		members: GroupMemberInput[],
+		options?: GroupOptions | string,
+	): WorkflowBuilder;
 
 	/**
 	 * Validate the workflow graph structure.
@@ -1314,6 +1331,7 @@ export interface FromJSONOptions {
  * Static workflow builder methods
  */
 export interface WorkflowBuilderStatic {
+	(name: string, options?: WorkflowBuilderOptions): WorkflowBuilder;
 	(id: string, name: string, options?: WorkflowSettings | WorkflowBuilderOptions): WorkflowBuilder;
 	fromJSON(json: WorkflowJSON, options?: FromJSONOptions): WorkflowBuilder;
 }

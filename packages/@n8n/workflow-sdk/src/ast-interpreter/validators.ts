@@ -10,6 +10,16 @@ import { SecurityError, UnsupportedNodeError } from './errors';
  * Allowlist of SDK functions that can be called at the top level.
  */
 export const ALLOWED_SDK_FUNCTIONS = new Set([
+	// Compact LLM-native builders
+	'n',
+	'fields',
+	'when',
+	'cases',
+	'rl',
+	'cred',
+	'ph',
+	'ref',
+
 	// Core workflow builders
 	'workflow',
 	'node',
@@ -48,6 +58,14 @@ export const ALLOWED_SDK_FUNCTIONS = new Set([
  * Only subnode builder names are auto-renameable — core builders and control flow still throw.
  */
 export const AUTO_RENAMEABLE_SDK_FUNCTIONS = new Set([
+	'n',
+	'fields',
+	'when',
+	'cases',
+	'rl',
+	'cred',
+	'ph',
+	'ref',
 	'languageModel',
 	'memory',
 	'tool',
@@ -489,6 +507,20 @@ export function getSafeStringMethod(
 	const factory = SAFE_STRING_METHODS[methodName];
 	if (!factory) return undefined;
 	return (...args: unknown[]) => factory(value, ...args);
+}
+
+/**
+ * Safe subset of array methods available in SDK code (static arrays only).
+ */
+export function getSafeArrayMethod(
+	value: unknown,
+	methodName: string,
+): ((...args: unknown[]) => unknown) | undefined {
+	if (!Array.isArray(value)) return undefined;
+	if (methodName === 'join') {
+		return (separator?: unknown) => value.join(separator === undefined ? ',' : String(separator));
+	}
+	return undefined;
 }
 
 export const SAFE_JSON_METHOD_NAMES = Object.keys(SAFE_JSON_METHODS);

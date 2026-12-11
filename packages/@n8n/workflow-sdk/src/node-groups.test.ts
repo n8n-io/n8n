@@ -366,7 +366,7 @@ describe('SDK node groups', () => {
 			const json1 = builder.toJSON();
 
 			const code = generateWorkflowCode(json1);
-			expect(code).toContain(".group('Ingestion', [fetch_data, transform])");
+			expect(code).toContain(".group('Ingestion', ['Fetch data', 'Transform'])");
 
 			const rebuilt = parseWorkflowCodeToBuilder(code);
 			rebuilt.regenerateNodeIds();
@@ -385,7 +385,7 @@ describe('SDK node groups', () => {
 
 			const code = generateWorkflowCode(builder.toJSON());
 			expect(code).toContain(
-				".group('Ingestion', [fetch_data, transform], { description: 'Pulls the CRM contacts' })",
+				".group('Ingestion', ['Fetch data', 'Transform'], 'Pulls the CRM contacts')",
 			);
 
 			const rebuilt = parseWorkflowCodeToBuilder(code);
@@ -399,7 +399,9 @@ describe('SDK node groups', () => {
 			builder.regenerateNodeIds();
 
 			const code = generateWorkflowCode(builder.toJSON());
-			expect(code).toContain("{ description: 'Bob\\'s contacts' }");
+			expect(code).toContain(
+				".group('Ingestion', ['Fetch data', 'Transform'], 'Bob\\'s contacts')",
+			);
 
 			const rebuilt = parseWorkflowCodeToBuilder(code);
 
@@ -409,7 +411,7 @@ describe('SDK node groups', () => {
 		it('emits a two-argument .group() call when the group has no description', () => {
 			const code = generateWorkflowCode(buildGroupedWorkflow().toJSON());
 
-			expect(code).toContain(".group('Ingestion', [fetch_data, transform])");
+			expect(code).toContain(".group('Ingestion', ['Fetch data', 'Transform'])");
 			expect(code).not.toContain('description:');
 		});
 	});

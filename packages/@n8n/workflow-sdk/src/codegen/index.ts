@@ -60,6 +60,8 @@ export interface GenerateWorkflowCodeOptions {
 	 * in the file invites a layout edit.
 	 */
 	includePositions?: boolean;
+	/** Output syntax format (`'compact'` default, or `'verbose'` legacy format). */
+	format?: 'compact' | 'verbose';
 }
 
 // Re-export individual functions for testing and extension
@@ -122,6 +124,7 @@ export function generateWorkflowCode(input: WorkflowJSON | GenerateWorkflowCodeO
 		pinnedNodes,
 		includeNodeIds,
 		includePositions,
+		format,
 	} = isOptionsObject(input)
 		? input
 		: {
@@ -133,6 +136,7 @@ export function generateWorkflowCode(input: WorkflowJSON | GenerateWorkflowCodeO
 				pinnedNodes: undefined,
 				includeNodeIds: undefined,
 				includePositions: undefined,
+				format: undefined,
 			};
 
 	// Phase 1: Build semantic graph
@@ -169,5 +173,6 @@ export function generateWorkflowCode(input: WorkflowJSON | GenerateWorkflowCodeO
 		pinnedNodes: pinnedNodes ? new Set(pinnedNodes) : undefined,
 		includeNodeIds,
 		includePositions,
+		format,
 	});
 }

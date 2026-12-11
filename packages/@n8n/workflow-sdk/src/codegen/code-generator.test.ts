@@ -1,7 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { generateCode, collectNestedMultiOutputs } from './code-generator';
+import {
+	generateCode,
+	collectNestedMultiOutputs,
+	type GenerateCodeOptions,
+} from './code-generator';
 import { buildCompositeTree } from './composite-builder';
 import type { MultiOutputNode } from './composite-tree';
 import { annotateGraph } from './graph-annotator';
@@ -11,11 +15,11 @@ import { ensureFixtures } from '../__tests__/fixtures-download';
 import type { WorkflowJSON } from '../types/base';
 
 // Helper to generate code from workflow JSON
-function generateFromWorkflow(json: WorkflowJSON): string {
+function generateFromWorkflow(json: WorkflowJSON, options?: GenerateCodeOptions): string {
 	const graph = buildSemanticGraph(json);
 	annotateGraph(graph);
 	const tree = buildCompositeTree(graph);
-	return generateCode(tree, json, graph);
+	return generateCode(tree, json, graph, options);
 }
 
 describe('code-generator', () => {
@@ -28,7 +32,7 @@ describe('code-generator', () => {
 					connections: {},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// Should start with const wf = workflow(...)
 				expect(code).toMatch(/^const wf = workflow\(/);
@@ -67,11 +71,8 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				expect(code).toContain("const wf = workflow('");
-				expect(code).toContain("'Single Trigger'");
-				expect(code).toContain('trigger({');
-				expect(code).toContain("type: 'n8n-nodes-base.manualTrigger'");
-				expect(code).toContain('export default wf');
+				expect(code).toContain("export default workflow('', 'Single Trigger')");
+				expect(code).toContain("n('manualTrigger@1', 'Manual Trigger')");
 			});
 
 			it('always includes config property even when empty', () => {
@@ -90,7 +91,7 @@ describe('code-generator', () => {
 					connections: {},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// config must always be present for the parser to work
 				expect(code).toContain('config:');
@@ -130,16 +131,10 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				expect(code).toContain('.to(');
-				// All nodes should be variables
-				// Note: 'process' is a reserved word, so it becomes 'process_node'
-				expect(code).toContain('const trigger_node = trigger({');
-				expect(code).toContain('const process_node = node({');
-				expect(code).toContain('const final = node({');
-				// Workflow should chain variable references
-				expect(code).toMatch(/\.add\(trigger_node\)/);
-				expect(code).toMatch(/\.to\(process_node\)/);
-				expect(code).toMatch(/\.to\(final\)/);
+				expect(code).toContain("export default workflow('', 'Linear Chain')");
+				expect(code).toContain(".to(n('manualTrigger@1', 'Trigger'))");
+				expect(code).toContain(".to(n('noOp@1', 'Process'");
+				expect(code).toContain(".to(n('noOp@1', 'Final'");
 			});
 		});
 
@@ -184,12 +179,10 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				// Should have IF node and branch variable references
-				expect(code).toContain('const iF = node({');
-				expect(code).toContain('const trueHandler = node({');
-				expect(code).toContain('const falseHandler = node({');
-				// The ifElse should use fluent API syntax
-				expect(code).toContain('iF.onTrue(trueHandler).onFalse(falseHandler)');
+				// Should use inline compact IF node and fluent API syntax
+				expect(code).toContain("n('if@2', 'IF'");
+				expect(code).toContain(".onTrue(n('noOp@1', 'TrueHandler'");
+				expect(code).toContain(".onFalse(n('noOp@1', 'FalseHandler'");
 			});
 
 			it('handles IF with null branch', () => {
@@ -223,7 +216,8 @@ describe('code-generator', () => {
 				const code = generateFromWorkflow(json);
 
 				// Should use fluent API syntax with only onTrue (no onFalse since false branch is null)
-				expect(code).toContain('iF.onTrue(trueHandler)');
+				expect(code).toContain("n('if@2', 'IF'");
+				expect(code).toContain(".onTrue(n('noOp@1', 'TrueHandler'");
 				// Should not have onFalse since false branch is null
 				expect(code).not.toContain('onFalse');
 			});
@@ -383,7 +377,7 @@ describe('code-generator', () => {
 					},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// Should use nextBatch() for loop back
 				expect(code).toContain('nextBatch(');
@@ -406,9 +400,9 @@ describe('code-generator', () => {
 						},
 						{
 							id: '2',
-							name: 'SplitInBatches',
-							type: 'n8n-nodes-base.splitInBatches',
-							typeVersion: 3,
+							name: 'LoopTarget',
+							type: 'n8n-nodes-base.noOp',
+							typeVersion: 1,
 							position: [100, 0],
 						},
 						{
@@ -420,18 +414,16 @@ describe('code-generator', () => {
 						},
 					],
 					connections: {
-						Trigger: { main: [[{ node: 'SplitInBatches', type: 'main', index: 0 }]] },
-						SplitInBatches: {
-							main: [[], [{ node: 'Process', type: 'main', index: 0 }]],
-						},
-						Process: { main: [[{ node: 'SplitInBatches', type: 'main', index: 0 }]] },
+						Trigger: { main: [[{ node: 'LoopTarget', type: 'main', index: 0 }]] },
+						LoopTarget: { main: [[{ node: 'Process', type: 'main', index: 0 }]] },
+						Process: { main: [[{ node: 'LoopTarget', type: 'main', index: 0 }]] },
 					},
 				};
 
 				const code = generateFromWorkflow(json);
 
 				// Should have a variable declaration for the cycle target
-				expect(code).toMatch(/const \w+ = /);
+				expect(code).toMatch(/const loopTarget = n\(/);
 			});
 
 			it('generates variable references', () => {
@@ -570,9 +562,7 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				expect(code).toContain("const wf = workflow('");
-				expect(code).toContain("'Empty'");
-				expect(code).toContain('export default wf');
+				expect(code).toContain("export default workflow('', 'Empty')");
 			});
 		});
 
@@ -592,11 +582,10 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				expect(code).toContain("const wf = workflow('settings-test', 'Settings Test',");
+				expect(code).toContain("export default workflow('settings-test', 'Settings Test',");
 				expect(code).toContain("timezone: 'America/New_York'");
 				expect(code).toContain("errorWorkflow: 'error-handler-123'");
 				expect(code).toContain("executionOrder: 'v1'");
-				expect(code).toContain('export default wf');
 			});
 
 			it('omits settings when empty', () => {
@@ -610,7 +599,7 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				expect(code).toContain("const wf = workflow('no-settings', 'No Settings')");
+				expect(code).toContain("export default workflow('No Settings')");
 				expect(code).not.toContain('timezone');
 			});
 
@@ -624,8 +613,7 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				expect(code).toContain("const wf = workflow('undefined-settings', 'Undefined Settings')");
-				expect(code).toContain('export default wf');
+				expect(code).toContain("export default workflow('Undefined Settings')");
 			});
 		});
 
@@ -674,7 +662,7 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				expect(code).toContain("name: 'Line1\\nLine2'");
+				expect(code).toContain("n('noOp@1', 'Line1\\nLine2')");
 			});
 
 			it('escapes single quotes in parameter values', () => {
@@ -734,7 +722,7 @@ describe('code-generator', () => {
 				const code = generateFromWorkflow(json);
 
 				// Smart quotes must be escaped for valid JS syntax
-				expect(code).toContain("name: 'When clicking");
+				expect(code).toContain("n('manualTrigger@1', 'When clicking");
 				expect(code).not.toContain('\u2018'); // No unescaped left smart quote
 				expect(code).not.toContain('\u2019'); // No unescaped right smart quote
 			});
@@ -828,7 +816,7 @@ describe('code-generator', () => {
 				const code = generateFromWorkflow(json);
 
 				// Name is always included for reliable roundtrip (parser defaults may differ from codegen)
-				expect(code).toContain("name: 'HTTP Request'");
+				expect(code).toContain("n('httpRequest@4.2', 'HTTP Request')");
 			});
 
 			it('includes name config when node name differs from default', () => {
@@ -849,7 +837,7 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				expect(code).toContain("name: 'My Custom Request'");
+				expect(code).toContain("n('httpRequest@4.2', 'My Custom Request')");
 			});
 
 			it('always includes node name for reliable roundtrip', () => {
@@ -871,7 +859,7 @@ describe('code-generator', () => {
 				const code = generateFromWorkflow(json);
 
 				// Name is always included for reliable roundtrip (parser defaults may differ from codegen)
-				expect(code).toContain("name: 'Manual Trigger'");
+				expect(code).toContain("n('manualTrigger@1', 'Manual Trigger')");
 			});
 
 			it('always includes name for composite nodes like IF (even if matching default)', () => {
@@ -912,8 +900,8 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				// IF node must always include its name in the config for roundtrip
-				expect(code).toContain("name: 'If'");
+				// IF node must always include its name for roundtrip
+				expect(code).toContain("n('if@2.2', 'If'");
 			});
 		});
 
@@ -1302,7 +1290,7 @@ describe('code-generator', () => {
 					},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// Subnode should be declared as a variable
 				expect(code).toMatch(/const openAI_Model = languageModel\(/);
@@ -1375,7 +1363,7 @@ describe('code-generator', () => {
 					},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// All subnodes should be declared as variables
 				expect(code).toMatch(/const openAI_Model = languageModel\(/);
@@ -1428,7 +1416,7 @@ describe('code-generator', () => {
 					},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// Memory subnode should be declared as a variable
 				expect(code).toMatch(/const buffer_Memory = memory\(/);
@@ -1486,7 +1474,7 @@ describe('code-generator', () => {
 					},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// Subnode variable declaration should come before workflow variable
 				const subnodeVarIndex = code.indexOf('const openAI_Model = languageModel(');
@@ -1561,19 +1549,10 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				// All subnodes should be declared as variables (including nested ones)
-				expect(code).toMatch(/const main_Model = languageModel\(/);
-				expect(code).toMatch(/const chain_Model = languageModel\(/);
-				expect(code).toMatch(/const summarization_Chain = tool\(/);
-
-				// Chain Model should be declared before Summarization Chain (since it's used by it)
-				const chainModelIndex = code.indexOf('const chain_Model = languageModel(');
-				const summarizationIndex = code.indexOf('const summarization_Chain = tool(');
-				expect(chainModelIndex).toBeLessThan(summarizationIndex);
-
-				// Summarization Chain should reference Chain Model by variable
-				// The tool() call for summarization chain should use the variable reference
-				expect(code).toMatch(/subnodes: \{ model: chain_Model \}/);
+				// All subnodes should be inlined in compact format, including nested subnodes
+				expect(code).toContain("model: n('ai:lmChatOpenAi@1', 'Main Model'");
+				expect(code).toContain("tools: [n('ai:chainSummarization@2', 'Summarization Chain'");
+				expect(code).toContain("model: n('ai:lmChatOpenAi@1', 'Chain Model'");
 			});
 
 			// Keep the old tests but update expectations
@@ -1622,7 +1601,7 @@ describe('code-generator', () => {
 					},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// Should generate subnodes config with variable reference
 				expect(code).toContain('subnodes:');
@@ -1690,7 +1669,7 @@ describe('code-generator', () => {
 					},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				// Should generate subnodes config with variable references
 				expect(code).toContain('subnodes:');
@@ -1738,7 +1717,7 @@ describe('code-generator', () => {
 					},
 				};
 
-				const code = generateFromWorkflow(json);
+				const code = generateFromWorkflow(json, { format: 'verbose' });
 
 				expect(code).toContain('subnodes:');
 				// memory() should be a variable declaration
@@ -1959,7 +1938,7 @@ describe('code-generator', () => {
 				const code = generateFromWorkflow(json);
 
 				// Verify parameters are in generated code
-				expect(code).toContain('parameters:');
+				expect(code).toContain("n('switch@3.2', 'Switch',");
 				expect(code).toContain('rules');
 				expect(code).toContain('Case1');
 
@@ -1971,10 +1950,9 @@ describe('code-generator', () => {
 				expect(switchNode).toBeDefined();
 				expect(switchNode?.type).toBe('n8n-nodes-base.switch');
 
-				// Verify parameters are preserved
+				// Verify parameters are preserved (empty options: {} is omitted in compact format)
 				expect(switchNode?.parameters).toBeDefined();
 				expect(switchNode?.parameters?.rules).toBeDefined();
-				expect(switchNode?.parameters?.options).toBeDefined();
 			});
 
 			it('preserves ifElse parameters through roundtrip', () => {
@@ -2041,7 +2019,7 @@ describe('code-generator', () => {
 				const code = generateFromWorkflow(json);
 
 				// Verify parameters are in generated code
-				expect(code).toContain('parameters:');
+				expect(code).toContain("n('if@2', 'IF',");
 				expect(code).toContain('conditions');
 
 				// Parse back to JSON
@@ -2174,8 +2152,7 @@ describe('code-generator', () => {
 				expect(code).toContain('Wait Node');
 
 				// Verify IF parameters are in generated code
-				expect(code).toContain('parameters:');
-				expect(code).toContain('conditions');
+				expect(code).toContain("when('={{ $json.status }}', 'eq', 'COMPLETED'");
 				expect(code).toContain('COMPLETED');
 
 				// Parse back to JSON
@@ -2186,10 +2163,9 @@ describe('code-generator', () => {
 				expect(ifNode).toBeDefined();
 				expect(ifNode?.type).toBe('n8n-nodes-base.if');
 
-				// Verify parameters are preserved - THIS IS THE KEY TEST
+				// Verify parameters are preserved - THIS IS THE KEY TEST (empty options: {} is omitted in compact format)
 				expect(ifNode?.parameters).toBeDefined();
 				expect(ifNode?.parameters?.conditions).toBeDefined();
-				expect(ifNode?.parameters?.options).toBeDefined();
 			});
 		});
 
@@ -2429,9 +2405,9 @@ describe('code-generator', () => {
 
 				const code = generateFromWorkflow(json);
 
-				// Merge downstream should use builder-level: .add(combine)\n  .to(process_Result)
-				// NOT nested: .add(combine.to(process_Result))
-				expect(code).toMatch(/\.add\(combine\)\s*\n\s*\.to\(process_Result\)/);
+				// Merge downstream should use builder-level: .add(combine)\n  .to(...)
+				// NOT nested: .add(combine.to(...))
+				expect(code).toMatch(/\.add\(combine\)\s*\n\s*\.to\(n\('set@3\.4', 'Process Result'/);
 				expect(code).not.toContain('.add(combine.to(');
 			});
 		});
@@ -2859,7 +2835,7 @@ describe('code-generator', () => {
 
 				// Block comment should be on line before the expression
 				expect(code).toContain('/** @example "John Doe" */');
-				expect(code).toContain("expr('{{ $json.name }}')");
+				expect(code).toContain("expressionField: '={{ $json.name }}'");
 			});
 
 			it('uses multi-line format when expression annotations are present', () => {
@@ -2891,10 +2867,9 @@ describe('code-generator', () => {
 
 				const code = generateCode(tree, json, graph, { expressionAnnotations });
 
-				// Config should be multi-line when it contains comments
-				expect(code).toMatch(/config: \{\n/);
-				// Parameters object should also be multi-line
-				expect(code).toMatch(/parameters: \{\n/);
+				// Parameters object should be multi-line when it contains comments
+				expect(code).toMatch(/n\('set@3\.4', 'Set', \{\n/);
+				expect(code).toMatch(/fields: \{\n/);
 			});
 
 			it('does not add multiple commas for nested objects with expression annotations', () => {
@@ -3006,9 +2981,9 @@ describe('code-generator', () => {
 
 				const code = generateCode(tree, json, graph, { workflowStatusJSDoc });
 
-				// JSDoc should appear before export default wf
+				// JSDoc should appear before export default workflow(...)
 				expect(code).toMatch(
-					/\/\*\*[\s\S]*@lastExecuted "Trigger"[\s\S]*@workflowExecutionStatus success[\s\S]*\*\/\s*export default wf/,
+					/\/\*\*[\s\S]*@lastExecuted "Trigger"[\s\S]*@workflowExecutionStatus success[\s\S]*\*\/\s*export default workflow\(/,
 				);
 			});
 		});

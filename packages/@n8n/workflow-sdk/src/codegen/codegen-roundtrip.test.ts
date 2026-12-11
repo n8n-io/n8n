@@ -1279,8 +1279,8 @@ export default workflow('test-id', 'Test Workflow')
 			// JSON → code
 			const code = generateWorkflowCode(inputJson);
 
-			// Code should contain placeholder() call, not raw string
-			expect(code).toContain("placeholder('Enter Slack Channel')");
+			// Code should contain compact ph() call, not raw placeholder marker string
+			expect(code).toContain("ph('Enter Slack Channel')");
 			expect(code).not.toContain('<__PLACEHOLDER_VALUE__');
 
 			// code → JSON (roundtrip)
@@ -1425,8 +1425,8 @@ export default workflow('test-id', 'Test Workflow')
 			};
 
 			const code = generateWorkflowCode(originalJson);
-			// Code should contain newCredential('Slack Bot', 'cred-abc')
-			expect(code).toContain("newCredential('Slack Bot', 'cred-abc')");
+			// Code should contain compact creds tuple for ('Slack Bot', 'cred-abc')
+			expect(code).toContain("['Slack Bot', 'cred-abc']");
 
 			const parsedJson = parseWorkflowCode(code);
 			const slackNode = parsedJson.nodes.find((n) => n.name === 'Slack');
@@ -2679,6 +2679,76 @@ describe('Codegen Roundtrip with Real Workflows', () => {
 				return value;
 			};
 
+			// Strip UI-only metadata omitted by compact codegen (condition/assignment row IDs,
+			// filter operator i18n keys, empty top-level options: {}, RL UI cache hints on
+			// populated values, and redundant Set mode: 'manual').
+			const stripUiOnlyMetadata = (value: unknown, isTopLevel = false): unknown => {
+				if (Array.isArray(value)) {
+					return value.map((item) => stripUiOnlyMetadata(item, false));
+				}
+				if (!value || typeof value !== 'object') return value;
+				const rec = value as Record<string, unknown>;
+				const out: Record<string, unknown> = {};
+				const isRl = rec.__rl === true && typeof rec.mode === 'string' && 'value' in rec;
+				const isEmptyListRl =
+					isRl && rec.mode === 'list' && (rec.value === '' || rec.value === undefined);
+				for (const [k, v] of Object.entries(rec)) {
+					if (
+						isTopLevel &&
+						k === 'options' &&
+						v &&
+						typeof v === 'object' &&
+						!Array.isArray(v) &&
+						Object.keys(v as Record<string, unknown>).length === 0
+					) {
+						continue;
+					}
+					if (isRl && (k === 'cachedResultUrl' || (!isEmptyListRl && k === 'cachedResultName'))) {
+						continue;
+					}
+					if (k === 'conditions' && v && typeof v === 'object' && !Array.isArray(v)) {
+						const filterObj = { ...(v as Record<string, unknown>) };
+						if (Array.isArray(filterObj.conditions)) {
+							filterObj.conditions = filterObj.conditions.map((c) => {
+								if (!c || typeof c !== 'object') return c;
+								const condRec = { ...(c as Record<string, unknown>) };
+								delete condRec.id;
+								if (condRec.operator && typeof condRec.operator === 'object') {
+									const opRec = { ...(condRec.operator as Record<string, unknown>) };
+									delete opRec.name;
+									delete opRec.singleValue;
+									condRec.operator = opRec;
+								}
+								if (condRec.rightValue === '') delete condRec.rightValue;
+								return condRec;
+							});
+						}
+						if (filterObj.options && typeof filterObj.options === 'object') {
+							const optRec = { ...(filterObj.options as Record<string, unknown>) };
+							if (optRec.leftValue === '') delete optRec.leftValue;
+							filterObj.options = optRec;
+						}
+						out[k] = filterObj;
+						continue;
+					}
+					if (k === 'assignments' && v && typeof v === 'object' && !Array.isArray(v)) {
+						const assignWrap = { ...(v as Record<string, unknown>) };
+						if (Array.isArray(assignWrap.assignments)) {
+							assignWrap.assignments = assignWrap.assignments.map((a) => {
+								if (!a || typeof a !== 'object') return a;
+								const aRec = { ...(a as Record<string, unknown>) };
+								delete aRec.id;
+								return aRec;
+							});
+						}
+						out[k] = assignWrap;
+						continue;
+					}
+					out[k] = stripUiOnlyMetadata(v, false);
+				}
+				return out;
+			};
+
 			// Helper function for normalizing parameters
 			const normalizeParams = (p: unknown, nodeType: string) => {
 				if (!p || typeof p !== 'object') return p;
@@ -2703,9 +2773,14 @@ describe('Codegen Roundtrip with Real Workflows', () => {
 				// Also normalize expressions (strip leading = from double-equals)
 				// Also normalize newlines in expression strings (raw \n → \\n inside quotes)
 				// since the serializer legitimately escapes raw newlines in JS string literals
-				return escapeNewlinesInExpressionStrings(
-					normalizeExpressions(normalizeResourceLocators(p)),
-				);
+				const normalized = stripUiOnlyMetadata(
+					escapeNewlinesInExpressionStrings(normalizeExpressions(normalizeResourceLocators(p))),
+					true,
+				) as Record<string, unknown>;
+				if (nodeType === 'n8n-nodes-base.set' && normalized.mode === 'manual') {
+					delete normalized.mode;
+				}
+				return Object.keys(normalized).length === 0 ? undefined : normalized;
 			};
 
 			// Helper function for filtering empty connections, orphaned connections (from non-existent nodes),

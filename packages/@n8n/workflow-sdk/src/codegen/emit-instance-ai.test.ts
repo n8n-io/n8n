@@ -31,7 +31,7 @@ describe('emit-instance-ai', () => {
 
 			expect(out).toMatch(/^import \{[^}]*\} from '@n8n\/workflow-sdk';/);
 			expect(out).toContain('workflow(');
-			expect(out).toContain('trigger(');
+			expect(out).toContain("n('manualTrigger@1', 'Manual')");
 		});
 
 		it('hoists credentials shared across multiple nodes', () => {
@@ -74,17 +74,16 @@ describe('emit-instance-ai', () => {
 
 			const out = emitInstanceAi(wf);
 
-			// Top-level const declared once
-			const declMatches = out.match(
-				/const teamSlackCred = newCredential\('Team Slack', 'cred-1'\);/g,
-			);
+			// Top-level const declared once and imported
+			const declMatches = out.match(/const teamSlackCred = cred\('Team Slack', 'cred-1'\);/g);
 			expect(declMatches).not.toBeNull();
 			expect(declMatches!.length).toBe(1);
+			expect(out).toMatch(/^import \{[^}]*\bcred\b[^}]*\} from '@n8n\/workflow-sdk';/);
 
-			// No leftover inline newCredential('Team Slack', 'cred-1') calls in nodes
-			const inlineMatches = out.match(/newCredential\('Team Slack', 'cred-1'\)/g) ?? [];
-			expect(inlineMatches.length).toBe(1); // only the const declaration
-			expect(out).toMatch(/slackApi: teamSlackCred\b/);
+			// No leftover inline ['Team Slack', 'cred-1'] tuples in nodes
+			expect(out).not.toContain("['Team Slack', 'cred-1']");
+			const refMatches = out.match(/slackApi: teamSlackCred\b/g) ?? [];
+			expect(refMatches.length).toBe(2);
 		});
 
 		it('leaves single-use credentials inline', () => {
@@ -116,7 +115,7 @@ describe('emit-instance-ai', () => {
 			const out = emitInstanceAi(wf);
 
 			expect(out).not.toMatch(/^const \w+Cred =/m);
-			expect(out).toContain("newCredential('Solo', 'one-only')");
+			expect(out).toContain("creds: { slackApi: ['Solo', 'one-only'] }");
 		});
 
 		it('treats different credential ids of the same name as distinct', () => {
@@ -161,8 +160,8 @@ describe('emit-instance-ai', () => {
 
 			// Both occur once → no hoist
 			expect(out).not.toMatch(/^const \w+Cred =/m);
-			expect(out).toContain("newCredential('Team', 'one')");
-			expect(out).toContain("newCredential('Team', 'two')");
+			expect(out).toContain("slackApi: ['Team', 'one']");
+			expect(out).toContain("slackApi: ['Team', 'two']");
 		});
 
 		it('prepends a JSDoc header when supplied', () => {
@@ -304,6 +303,9 @@ describe('emit-instance-ai', () => {
 			// Canvas geometry for host-side node placement
 			'getWorkflowNodeDimensions',
 			'resolveNodePorts',
+			// Compact spec utilities (internal / tooling helpers)
+			'resolveNodeSpec',
+			'formatNodeSpec',
 			// Plugin registration
 			'registerDefaultPlugins',
 			// Generate-types module (build-time type generation, never appears in workflows)
@@ -407,6 +409,20 @@ describe('emit-instance-ai', () => {
 			expect(callMatches.length).toBe(1); // only in const declaration
 			const refMatches = out.match(/c: tripleCred\b/g) ?? [];
 			expect(refMatches.length).toBe(3);
+		});
+
+		it('hoists shared compact creds tuples without touching non-credential arrays', () => {
+			const body = [
+				"export default workflow('w', 'W')",
+				"  .to(n('slack@2.3', 'A', { tags: ['Team', 'c-1'] }, { creds: { slackApi: ['Team', 'c-1'] } }))",
+				"  .to(n('slack@2.3', 'B', {}, { creds: { slackApi: ['Team', 'c-1'] } }))",
+			].join('\n');
+
+			const out = hoistSharedCredentials(body);
+
+			expect(out).toMatch(/^const teamCred = cred\('Team', 'c-1'\);/);
+			expect(out).toContain("tags: ['Team', 'c-1']");
+			expect(out.match(/slackApi: teamCred\b/g)).toHaveLength(2);
 		});
 	});
 });

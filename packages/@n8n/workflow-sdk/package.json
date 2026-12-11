@@ -61,7 +61,8 @@
     "create-workflows-zip": "npx tsx scripts/create-workflows-zip.ts",
     "json-to-code": "npx tsx src/cli/index.ts json-to-code",
     "code-to-json": "npx tsx src/cli/index.ts code-to-json",
-    "validate": "npx tsx src/cli/index.ts validate"
+    "validate": "npx tsx src/cli/index.ts validate",
+    "bench:efficiency": "node scripts/bench-efficiency.ts"
   },
   "main": "dist/index.js",
   "module": "src/index.ts",

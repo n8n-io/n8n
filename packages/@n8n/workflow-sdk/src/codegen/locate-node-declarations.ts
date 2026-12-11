@@ -34,11 +34,48 @@ export function locateNodeDeclarations(source: string): NodeDeclarationLocation[
 	const found: NodeDeclarationLocation[] = [];
 	walkAst(program, (node) => {
 		if (node.type !== 'CallExpression') return;
-		const head = declaredNodeHead(node);
-		if (!head) return;
-		found.push({ ...readIdentity(head), line: node.loc?.start.line ?? 0 });
+		const identity = readDeclaredNodeIdentity(node);
+		if (!identity) return;
+		found.push({ ...identity, line: node.loc?.start.line ?? 0 });
 	});
 	return found;
+}
+
+/**
+ * Extract `{ name?, id? }` from a node declaration call — either compact
+ * `n(spec, name?, params?, opts?)`, `sticky(content, nodes?, opts?)`,
+ * or verbose `node({ type, version, config: { id, name, ... } })`.
+ */
+function readDeclaredNodeIdentity(
+	call: CallExpression,
+): Pick<NodeDeclarationLocation, 'name' | 'id'> | undefined {
+	const args = call.arguments;
+	if (call.callee.type === 'Identifier' && call.callee.name === 'n') {
+		if (args.length === 0) return undefined;
+		const second = args[1];
+		let name: string | undefined;
+		let optsObj: ObjectExpression | undefined;
+		if (second && second.type !== 'SpreadElement') {
+			const maybeName = stringValue(second);
+			if (maybeName !== undefined) {
+				name = maybeName;
+				const fourth = args[3];
+				if (fourth?.type === 'ObjectExpression') optsObj = fourth;
+			} else if (second.type === 'ObjectExpression') {
+				const third = args[2];
+				if (third?.type === 'ObjectExpression') optsObj = third;
+			}
+		}
+		const id = optsObj ? stringValue(directProperty(optsObj, 'id')) : undefined;
+		return {
+			...(name !== undefined ? { name } : {}),
+			...(id !== undefined ? { id } : {}),
+		};
+	}
+
+	const head = declaredNodeHead(call);
+	if (!head) return undefined;
+	return readIdentity(head);
 }
 
 /**

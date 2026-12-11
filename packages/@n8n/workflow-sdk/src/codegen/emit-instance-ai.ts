@@ -35,6 +35,14 @@ function generateWorkflowCode(workflow: WorkflowJSON): string {
  */
 export const SDK_FUNCTIONS = [
 	'workflow',
+	'n',
+	'fields',
+	'when',
+	'cases',
+	'rl',
+	'cred',
+	'ph',
+	'ref',
 	'trigger',
 	'node',
 	'sticky',
@@ -115,28 +123,73 @@ function containsCall(body: string, fnName: string): boolean {
 }
 
 /**
- * Find every `newCredential('Name', 'id')` invocation, group by literal args,
- * and for groups with ≥2 occurrences hoist a `const xCred = newCredential(...)`
- * declaration above the workflow body and replace each occurrence with the const.
+ * Find every shared credential literal (`newCredential('Name', 'id')`, `cred('Name', 'id')`,
+ * or compact `creds: { key: ['Name', 'id'] }` tuple), group by literal args, and for groups
+ * with >=2 occurrences hoist a `const xCred = cred(...)` (or `newCredential(...)`) declaration
+ * above the workflow body and replace each occurrence with the const.
  *
  * Single-use credentials are left inline (current codegen behavior) — hoisting them
  * adds noise without readability gain.
  */
 export function hoistSharedCredentials(body: string): string {
-	// Two-arg form. Single-arg `newCredential('X')` is rare in real templates and
-	// already concise enough; deduping it provides little benefit.
-	const callPattern = /newCredential\('([^'\\]*)',\s*'([^'\\]*)'\)/g;
+	const callPattern = /(?:newCredential|cred)\('((?:[^'\\]|\\.)*)',\s*'((?:[^'\\]|\\.)*)'\)/g;
+	const credsBlockPattern = /\bcreds:\s*\{[^{}]*\}/g;
+	const tuplePattern = /\['((?:[^'\\]|\\.)*)',\s*'((?:[^'\\]|\\.)*)'\]/g;
 
-	const groups = new Map<string, { match: string; name: string; id: string; count: number }>();
+	interface CredGroup {
+		name: string;
+		id: string;
+		count: number;
+		firstIndex: number;
+		callMatches: Set<string>;
+		tupleMatches: Set<string>;
+		declarationRhs: string;
+	}
+
+	const groups = new Map<string, CredGroup>();
+	const record = (
+		name: string,
+		id: string,
+		index: number,
+		kind: 'call' | 'tuple',
+		match: string,
+	) => {
+		const key = `${name}::${id}`;
+		let group = groups.get(key);
+		if (!group) {
+			group = {
+				name,
+				id,
+				count: 0,
+				firstIndex: index,
+				callMatches: new Set(),
+				tupleMatches: new Set(),
+				declarationRhs: kind === 'call' ? match : `cred('${name}', '${id}')`,
+			};
+			groups.set(key, group);
+		}
+		group.count++;
+		if (index < group.firstIndex) group.firstIndex = index;
+		if (kind === 'call') {
+			group.callMatches.add(match);
+		} else {
+			group.tupleMatches.add(match);
+			group.declarationRhs = `cred('${name}', '${id}')`;
+		}
+	};
+
 	let m: RegExpExecArray | null;
 	while ((m = callPattern.exec(body)) !== null) {
-		const [match, name, id] = m;
-		const key = `${name}::${id}`;
-		const existing = groups.get(key);
-		if (existing) {
-			existing.count++;
-		} else {
-			groups.set(key, { match, name, id, count: 1 });
+		record(m[1], m[2], m.index, 'call', m[0]);
+	}
+
+	let blockMatch: RegExpExecArray | null;
+	while ((blockMatch = credsBlockPattern.exec(body)) !== null) {
+		const blockStart = blockMatch.index;
+		tuplePattern.lastIndex = 0;
+		let tm: RegExpExecArray | null;
+		while ((tm = tuplePattern.exec(blockMatch[0])) !== null) {
+			record(tm[1], tm[2], blockStart + tm.index, 'tuple', tm[0]);
 		}
 	}
 
@@ -147,13 +200,23 @@ export function hoistSharedCredentials(body: string): string {
 	// Hoist in stable order: by first-occurrence position in the body
 	const dedupable = Array.from(groups.values())
 		.filter((g) => g.count >= 2)
-		.sort((a, b) => body.indexOf(a.match) - body.indexOf(b.match));
+		.sort((a, b) => a.firstIndex - b.firstIndex);
 
 	for (const group of dedupable) {
 		const constName = uniqueConstName(group.name, usedNames);
-		hoists.push(`const ${constName} = ${group.match};`);
-		// Exact-string replace; the match is a literal newCredential(...) call
-		result = splitJoin(result, group.match, constName);
+		hoists.push(`const ${constName} = ${group.declarationRhs};`);
+		for (const callMatch of group.callMatches) {
+			result = splitJoin(result, callMatch, constName);
+		}
+		if (group.tupleMatches.size > 0) {
+			result = result.replace(credsBlockPattern, (block) => {
+				let updated = block;
+				for (const tupleMatch of group.tupleMatches) {
+					updated = splitJoin(updated, tupleMatch, constName);
+				}
+				return updated;
+			});
+		}
 	}
 
 	if (hoists.length === 0) return body;

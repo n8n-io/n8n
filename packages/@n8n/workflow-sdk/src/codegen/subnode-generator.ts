@@ -30,18 +30,60 @@ import type { SemanticGraph, SemanticNode, AiConnectionType } from './types';
  * Emits `newCredential('name', 'id')` for credentials with an id,
  * or `newCredential('name')` for placeholder credentials.
  */
-export function formatCredentials(credentials: unknown): string {
+/**
+ * Format credentials in compact `creds` tuple/string syntax when all entries are
+ * standard `{ name, id? }` credentials, returning `{ key: 'creds' | 'credentials', value }`.
+ */
+export function formatCompactCredentials(credentials: unknown): {
+	key: 'creds' | 'credentials';
+	value: string;
+} {
+	if (!isRecord(credentials)) {
+		return { key: 'credentials', value: formatCredentials(credentials, true) };
+	}
+	const entries: string[] = [];
+	for (const [key, value] of Object.entries(credentials)) {
+		if (!isRecord(value) || typeof value.name !== 'string') {
+			return { key: 'credentials', value: formatCredentials(credentials, true) };
+		}
+		const name = value.name;
+		const id = value.id;
+		if (id === undefined || (id === null && value.__aiGatewayManaged === true)) {
+			entries.push(`${formatKey(key)}: '${escapeString(name)}'`);
+		} else if (typeof id === 'string') {
+			entries.push(`${formatKey(key)}: ['${escapeString(name)}', '${escapeString(id)}']`);
+		} else {
+			return { key: 'credentials', value: formatCredentials(credentials, true) };
+		}
+	}
+	return { key: 'creds', value: `{ ${entries.join(', ')} }` };
+}
+
+/**
+ * Reverse-recognize a canonical auto-generated `$fromAI(...)` expression back to `fromAi(...)`.
+ */
+const FROM_AI_EXPR_RE =
+	/^=\{\{\s*\/\*n8n-auto-generated-fromAI-override\*\/\s*\$fromAI\(([^`]+)\)\s*\}\}$/;
+
+/**
+ * Reverse-recognize a simple `$('Node Name').item.json.a.b` expression back to `ref('Node Name', 'a.b')`.
+ */
+const NODE_JSON_REF_RE =
+	/^=\{\{ \$\('((?:\\.|[^'\\])+)'\)\.item\.json\.([A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*) \}\}$/;
+
+export function formatCredentials(credentials: unknown, compact = false): string {
+	const credFn = compact ? 'cred' : 'newCredential';
 	// Guard: some workflows have credentials as a string (e.g. "[REDACTED]")
 	// instead of the expected Record<string, {id?, name?}>.
 	if (typeof credentials === 'string') {
 		return `'${escapeString(credentials)}'`;
 	}
 	if (!isRecord(credentials)) {
-		return formatValue(credentials);
+		return formatValue(credentials, compact ? { compact: true } : undefined);
 	}
 	const entries = Object.entries(credentials).map(([key, value]) => {
 		if (!isRecord(value)) {
-			return `${formatKey(key)}: ${formatValue(value)}`;
+			return `${formatKey(key)}: ${formatValue(value, compact ? { compact: true } : undefined)}`;
 		}
 
 		const name = value.name;
@@ -50,13 +92,13 @@ export function formatCredentials(credentials: unknown): string {
 		if (typeof name === 'string') {
 			// Managed credentials have no persisted ID, so emit the placeholder form.
 			if (id === null && value.__aiGatewayManaged === true) {
-				return `${formatKey(key)}: newCredential('${escapeString(name)}')`;
+				return `${formatKey(key)}: ${credFn}('${escapeString(name)}')`;
 			}
 			if (id === undefined) {
-				return `${formatKey(key)}: newCredential('${escapeString(name)}')`;
+				return `${formatKey(key)}: ${credFn}('${escapeString(name)}')`;
 			}
 			if (typeof id === 'string') {
-				return `${formatKey(key)}: newCredential('${escapeString(name)}', '${escapeString(id)}')`;
+				return `${formatKey(key)}: ${credFn}('${escapeString(name)}', '${escapeString(id)}')`;
 			}
 		}
 
@@ -65,7 +107,7 @@ export function formatCredentials(credentials: unknown): string {
 			return `${formatKey(key)}: { id: '${escapeString(id)}' }`;
 		}
 		// Empty or malformed credential object — preserve as-is
-		return `${formatKey(key)}: ${formatValue(value)}`;
+		return `${formatKey(key)}: ${formatValue(value, compact ? { compact: true } : undefined)}`;
 	});
 	return `{ ${entries.join(', ')} }`;
 }
@@ -105,6 +147,8 @@ export interface FormatValueContext {
 	expressionAnnotations?: Map<string, string>;
 	/** Current indentation level for multi-line formatting */
 	indent?: number;
+	/** Emit compact LLM-native syntax: plain '={{ ... }}', ph(), rl(). */
+	compact?: boolean;
 }
 
 /**
@@ -163,11 +207,24 @@ export function formatValue(value: unknown, ctx?: FormatValueContext): string {
 		// Check for placeholder values first
 		if (isPlaceholderValue(value)) {
 			const hint = extractPlaceholderHint(value);
-			return `placeholder('${escapeString(hint)}')`;
+			const phFn = ctx?.compact ? 'ph' : 'placeholder';
+			return `${phFn}('${escapeString(hint)}')`;
 		}
 		if (value.startsWith('=')) {
-			const inner = value.slice(1);
-			const formatted = `expr(${formatStringLiteral(inner)})`;
+			let formatted: string;
+			if (ctx?.compact) {
+				const fromAiMatch = FROM_AI_EXPR_RE.exec(value);
+				const refMatch = fromAiMatch ? null : NODE_JSON_REF_RE.exec(value);
+				if (fromAiMatch && !/,\s*'string'\s*$/.test(fromAiMatch[1].trim())) {
+					formatted = `fromAi(${fromAiMatch[1].trim()})`;
+				} else if (refMatch) {
+					formatted = `ref('${refMatch[1]}', '${refMatch[2]}')`;
+				} else {
+					formatted = formatStringLiteral(value);
+				}
+			} else {
+				formatted = `expr(${formatStringLiteral(value.slice(1))})`;
+			}
 			if (ctx?.expressionAnnotations?.has(value)) {
 				const annotation = ctx.expressionAnnotations.get(value)!;
 				return `/** @example ${annotation} */\n${formatted}`;
@@ -194,8 +251,52 @@ export function formatValue(value: unknown, ctx?: FormatValueContext): string {
 		return `[${formattedElements.join(', ')}]`;
 	}
 	if (typeof value === 'object') {
-		const entries = Object.entries(value as Record<string, unknown>);
+		const record = value as Record<string, unknown>;
+		const entries = Object.entries(record);
 		if (entries.length === 0) return '{}';
+
+		// Compact Resource Locator formatting: { __rl: true, mode, value } -> rl(mode, value)
+		if (
+			ctx?.compact &&
+			record.__rl === true &&
+			typeof record.mode === 'string' &&
+			'value' in record &&
+			!containsExpressionAnnotation(record, ctx)
+		) {
+			const keepCachedName =
+				(record.mode === 'list' &&
+					(record.value === '' || record.value === undefined) &&
+					typeof record.cachedResultName === 'string') ||
+				(typeof record.cachedResultName === 'string' && record.cachedResultName.includes('{{'));
+			const keepCachedUrl =
+				typeof record.cachedResultUrl === 'string' && record.cachedResultUrl.includes('{{');
+			const otherKeys = entries.filter(
+				([k]) =>
+					k !== '__rl' &&
+					k !== 'mode' &&
+					k !== 'value' &&
+					(keepCachedUrl || k !== 'cachedResultUrl') &&
+					(keepCachedName || k !== 'cachedResultName'),
+			);
+			if (
+				otherKeys.length === 0 &&
+				(typeof record.value === 'string' || typeof record.value === 'number')
+			) {
+				return `rl('${escapeString(record.mode)}', ${formatValue(record.value, ctx)})`;
+			}
+			// Drop redundant __rl: true (re-added by normalizeResourceLocators) and cachedResultUrl
+			const stripped = entries.filter(
+				([k]) =>
+					k !== '__rl' &&
+					(keepCachedUrl || k !== 'cachedResultUrl') &&
+					(keepCachedName || k !== 'cachedResultName'),
+			);
+			const innerCtx = { ...ctx, indent: (ctx.indent ?? 0) + 1 };
+			const formattedStripped = stripped.map(
+				([k, v]) => `${formatKey(k)}: ${formatValue(v, innerCtx)}`,
+			);
+			return `{ ${formattedStripped.join(', ')} }`;
+		}
 
 		const innerCtx = ctx ? { ...ctx, indent: (ctx.indent ?? 0) + 1 } : ctx;
 		const formattedEntries = entries.map(([k, v]) => ({

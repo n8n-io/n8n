@@ -35,34 +35,32 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 		const content = getSdkReferenceContent('patterns');
 
 		expect(content).toContain(WORKFLOW_SDK_PATTERNS);
-		expect(content).toContain('<zero_item_safety>');
-		expect(content).toContain('Every IF/Filter `conditions` parameter MUST include');
+		expect(content).toContain('<if_and_switch>');
+		expect(content).toContain('cases(');
 	});
 
 	test('returns detailed workflow SDK patterns', () => {
 		const content = getSdkReferenceContent('patterns_detailed');
 
 		expect(content).toContain(WORKFLOW_PATTERNS_DETAILED);
-		expect(content).toContain('output: [{}]');
+		expect(content).toContain('<fixture_outputs>');
 	});
 
-	test('includes both workflow pattern sections in the full reference', () => {
+	test('includes canonical workflow patterns once in the full reference without duplicating patterns_detailed', () => {
 		const content = getSdkReferenceContent('all');
 
 		expect(content).toContain('## Workflow Patterns');
-		expect(content).toContain('<zero_item_safety>');
-		expect(content).toContain('## Workflow Patterns Detailed');
-		expect(content).toContain('output: [{}]');
+		expect(content).toContain('<if_and_switch>');
+		expect(content).not.toContain('## Workflow Patterns Detailed');
 	});
 
 	describe('SDK language rules in the full reference', () => {
 		test('includes the language reference', () => {
 			const content = getSdkReferenceContent('all');
 
-			expect(content).toContain('restricted subset of TypeScript');
-			expect(content).toContain('## Forbidden constructs');
-			expect(content).toContain('## Global objects are unavailable');
-			expect(content).toContain('## Where to put runtime logic');
+			expect(content).toContain('Restricted TypeScript subset');
+			expect(content).toContain('## Compact API');
+			expect(content).toContain('## Constraints & Runtime Logic');
 		});
 
 		test('embeds the groups docs exactly once', () => {

@@ -1,4 +1,4 @@
-import { isIfNodeType, isSwitchNodeType } from './constants/node-types';
+import { isIfNodeType, isSplitInBatchesType, isSwitchNodeType } from './constants/node-types';
 import type {
 	WorkflowBuilder,
 	WorkflowBuilderStatic,
@@ -9,7 +9,7 @@ import type {
 	ConnectionTarget,
 	GraphNode,
 	AuthoredNodeGroup,
-	GroupMember,
+	GroupMemberInput,
 	GroupOptions,
 	IDataObject,
 	NodeChain,
@@ -455,6 +455,51 @@ class WorkflowBuilderImpl implements WorkflowBuilder {
 		return this.branchFromCurrent(index, target, 'onCase');
 	}
 
+	onDone(target: unknown): WorkflowBuilder {
+		return this.branchFromCurrent(0, target, 'onDone');
+	}
+
+	onEachBatch(target: unknown): WorkflowBuilder {
+		const sourceKey = this._currentNode;
+		const sourceType = sourceKey ? this._nodes.get(sourceKey)?.instance.type : undefined;
+		if (!sourceType || !isSplitInBatchesType(sourceType) || !sourceKey) {
+			throw new Error(
+				'.onEachBatch() must immediately follow adding a SplitInBatches node. ' +
+					"Use it as workflow('name').to(n('splitInBatches@3', 'Loop', { batchSize: 10 })).onDone(done).onEachBatch(step).",
+			);
+		}
+
+		if (target === null || target === undefined) {
+			this._currentNode = sourceKey;
+			this._currentOutput = 0;
+			return this;
+		}
+
+		this._currentNode = sourceKey;
+		this._currentOutput = 1;
+		this.to(target);
+
+		// Auto-loop the tail back to the SplitInBatches node when the target is a
+		// simple node or linear chain that does not already loop back.
+		const tailKey = this._currentNode;
+		if (tailKey && tailKey !== sourceKey && !Array.isArray(target)) {
+			const tailGraphNode = this._nodes.get(tailKey);
+			const existingMain = tailGraphNode?.connections.get('main');
+			const hasOutgoingMain =
+				existingMain !== undefined &&
+				Array.from(existingMain.values()).some((list) => list.length > 0);
+			if (tailGraphNode && !hasOutgoingMain) {
+				const mainConns = existingMain ?? new Map<number, ConnectionTarget[]>();
+				mainConns.set(0, [{ node: sourceKey, type: 'main', index: 0 }]);
+				tailGraphNode.connections.set('main', mainConns);
+			}
+		}
+
+		this._currentNode = sourceKey;
+		this._currentOutput = 0;
+		return this;
+	}
+
 	/**
 	 * Route the error output of the node the cursor is on (the last node added via
 	 * `.to()`/`.add()`) to `handler`. The cursor stays on that node, so a following
@@ -491,21 +536,26 @@ class WorkflowBuilderImpl implements WorkflowBuilder {
 	private branchFromCurrent(
 		outputIndex: number,
 		target: unknown,
-		methodName: 'onTrue' | 'onFalse' | 'onCase',
+		methodName: 'onTrue' | 'onFalse' | 'onCase' | 'onDone',
 	): WorkflowBuilder {
 		const sourceKey = this._currentNode;
 		const sourceType = sourceKey ? this._nodes.get(sourceKey)?.instance.type : undefined;
 		const wantsSwitch = methodName === 'onCase';
+		const wantsSib = methodName === 'onDone';
 		const matches = sourceType
-			? wantsSwitch
-				? isSwitchNodeType(sourceType)
-				: isIfNodeType(sourceType)
+			? wantsSib
+				? isSplitInBatchesType(sourceType)
+				: wantsSwitch
+					? isSwitchNodeType(sourceType)
+					: isIfNodeType(sourceType)
 			: false;
 		if (!matches) {
-			const expected = wantsSwitch ? 'Switch' : 'IF';
-			const usage = wantsSwitch
-				? 'workflow.add(trigger).to(switchNode).onCase(0, a).onCase(1, b)'
-				: 'workflow.add(trigger).to(ifNode).onTrue(a).onFalse(b)';
+			const expected = wantsSib ? 'SplitInBatches' : wantsSwitch ? 'Switch' : 'IF';
+			const usage = wantsSib
+				? 'workflow.add(trigger).to(sibNode).onDone(done).onEachBatch(step)'
+				: wantsSwitch
+					? 'workflow.add(trigger).to(switchNode).onCase(0, a).onCase(1, b)'
+					: 'workflow.add(trigger).to(ifNode).onTrue(a).onFalse(b)';
 			throw new Error(
 				`.${methodName}() must immediately follow adding a ${expected} node. Use it as ${usage}.`,
 			);
@@ -580,22 +630,33 @@ class WorkflowBuilderImpl implements WorkflowBuilder {
 		return this;
 	}
 
-	group(name: string, members: GroupMember[], options?: GroupOptions): WorkflowBuilder {
-		this._nodeGroups.push({ ...options, name, members: [...members] });
+	group(
+		name: string,
+		members: GroupMemberInput[],
+		options?: GroupOptions | string,
+	): WorkflowBuilder {
+		const resolvedOptions: GroupOptions | undefined =
+			typeof options === 'string' ? { description: options } : options;
+		this._nodeGroups.push({ ...resolvedOptions, name, members: [...members] });
 		return this;
 	}
 
 	/**
 	 * Resolve each group's members to the IDs the emitted nodes will carry. Each member
-	 * handle resolves to its current map key (stable across regenerateNodeIds() via
-	 * _staleIdToKeyMap, exactly as connection targets do); the live instance under that
-	 * key holds the ID the serializer emits. Unresolvable members are dropped.
+	 * handle (or node name string) resolves to its current map key (stable across
+	 * regenerateNodeIds() via _staleIdToKeyMap); the live instance under that key holds
+	 * the ID the serializer emits. Unresolvable members are dropped.
 	 */
 	private resolveNodeGroups(): ResolvedNodeGroup[] {
 		return this._nodeGroups.map(({ members, ...group }) => {
 			const memberIds: string[] = [];
 			for (const member of members) {
-				const key = this.resolveTargetNodeName(member, this._staleIdToKeyMap);
+				const key =
+					typeof member === 'string'
+						? this._nodes.has(member)
+							? member
+							: undefined
+						: this.resolveTargetNodeName(member, this._staleIdToKeyMap);
 				const id = key ? this._nodes.get(key)?.instance.id : undefined;
 				if (id && !memberIds.includes(id)) {
 					memberIds.push(id);
@@ -1405,16 +1466,26 @@ function isWorkflowBuilderOptions(
 	return 'settings' in options || 'registry' in options;
 }
 
+function deriveWorkflowId(name: string): string {
+	return (
+		name
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '-')
+			.replace(/^-|-$/g, '') || 'workflow'
+	);
+}
+
 /**
- * Create a new workflow builder
+ * Create a new workflow builder.
+ * Supports both `workflow(name, opts?)` and `workflow(id, name, opts?)`.
  */
 function createWorkflow(
-	id: string,
-	name: string,
+	idOrName: string,
+	nameOrOptions?: string | WorkflowBuilderOptions,
 	options?: WorkflowSettings | WorkflowBuilderOptions,
 ): WorkflowBuilder {
-	if (typeof id !== 'string') {
-		const receivedId = Array.isArray(id) ? 'an array' : typeof id;
+	if (typeof idOrName !== 'string') {
+		const receivedId = Array.isArray(idOrName) ? 'an array' : typeof idOrName;
 		throw new TypeError(
 			// eslint-disable-next-line n8n-local-rules/no-interpolation-in-regular-string
 			'workflow() requires (id: string, name: string). ' +
@@ -1422,21 +1493,45 @@ function createWorkflow(
 				"Example: workflow('my-workflow-id', 'My Workflow Name')",
 		);
 	}
-	if (typeof name !== 'string') {
-		const receivedName = Array.isArray(name) ? 'an array' : typeof name;
+
+	// Single-name shorthand: workflow('My Workflow') or workflow('My Workflow', { settings: ... })
+	let id: string;
+	let name: string;
+	let resolvedOptions: WorkflowSettings | WorkflowBuilderOptions | undefined;
+
+	if (nameOrOptions === undefined) {
+		name = idOrName;
+		id = deriveWorkflowId(name);
+		resolvedOptions = options;
+	} else if (
+		typeof nameOrOptions === 'object' &&
+		nameOrOptions !== null &&
+		!Array.isArray(nameOrOptions) &&
+		isWorkflowBuilderOptions(nameOrOptions)
+	) {
+		name = idOrName;
+		id = deriveWorkflowId(name);
+		resolvedOptions = nameOrOptions;
+	} else if (typeof nameOrOptions !== 'string') {
+		const receivedName = Array.isArray(nameOrOptions) ? 'an array' : typeof nameOrOptions;
 		throw new TypeError(
 			// eslint-disable-next-line n8n-local-rules/no-interpolation-in-regular-string
 			'workflow() requires (id: string, name: string). ' +
 				`workflow() requires a string name as second argument, but received ${receivedName}. ` +
 				"Example: workflow('my-workflow-id', 'My Workflow Name')",
 		);
+	} else {
+		id = idOrName;
+		name = nameOrOptions;
+		resolvedOptions = options;
 	}
+
 	if (
-		options !== undefined &&
-		(Array.isArray(options) ||
-			(typeof options === 'object' &&
-				options !== null &&
-				('nodes' in options || 'connections' in options)))
+		resolvedOptions !== undefined &&
+		(Array.isArray(resolvedOptions) ||
+			(typeof resolvedOptions === 'object' &&
+				resolvedOptions !== null &&
+				('nodes' in resolvedOptions || 'connections' in resolvedOptions)))
 	) {
 		throw new TypeError(
 			'workflow() third argument is settings, not workflow structure. ' +
@@ -1444,19 +1539,19 @@ function createWorkflow(
 				"Example: workflow('id', 'Name').add(trigger({...})).to(node({...}))",
 		);
 	}
-	if (isWorkflowBuilderOptions(options)) {
+	if (isWorkflowBuilderOptions(resolvedOptions)) {
 		return new WorkflowBuilderImpl(
 			id,
 			name,
-			options.settings,
+			resolvedOptions.settings,
 			undefined,
 			undefined,
 			undefined,
 			undefined,
-			options.registry,
+			resolvedOptions.registry,
 		);
 	}
-	return new WorkflowBuilderImpl(id, name, options);
+	return new WorkflowBuilderImpl(id, name, resolvedOptions);
 }
 
 /**

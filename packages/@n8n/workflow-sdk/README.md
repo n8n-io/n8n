@@ -2,9 +2,9 @@
 
 # @n8n/workflow-sdk
 
-TypeScript SDK to create n8n workflows as code. You describe a workflow with `workflow()`, `trigger()`, `node()` and `.to()`. The SDK converts the code to n8n workflow JSON and validates it.
+TypeScript SDK to create n8n workflows as compact code for LLMs and automation agents. You describe a workflow with `workflow()`, `n()`, `fields()`, `when()`, `cases()`, and `.to()`. The SDK converts the code to n8n workflow JSON and validates it.
 
-SDK code is a restricted subset of TypeScript. For the full reference (builder functions, language rules, patterns, and expressions), call the `get_workflow_sdk_reference` tool of the n8n MCP server.
+SDK code is a restricted subset of TypeScript. For the full reference (compact builders, language rules, patterns, and expressions), call the `get_workflow_sdk_reference` tool of the n8n MCP server.
 
 ## Install
 
@@ -15,34 +15,21 @@ npm install @n8n/workflow-sdk
 ## Example
 
 ```typescript
-import { workflow, trigger, node } from '@n8n/workflow-sdk';
+import { workflow, n, fields } from '@n8n/workflow-sdk';
 
-const start = trigger({
-  type: 'n8n-nodes-base.manualTrigger',
-  version: 1,
-  config: { name: 'Start' },
-});
-
-const fetchPosts = node({
-  type: 'n8n-nodes-base.httpRequest',
-  version: 4.3,
-  config: {
-    name: 'Fetch Posts',
-    parameters: { method: 'GET', url: 'https://api.example.com/posts' },
-  },
-});
-
-export default workflow('example', 'Fetch posts').add(start).to(fetchPosts);
+export default workflow('Fetch posts')
+  .to(n('manualTrigger@1', 'Start'))
+  .to(n('httpRequest@4.3/GET', 'Fetch Posts', { url: 'https://api.example.com/posts' }))
+  .to(n('set@3.4', 'Format', fields({ title: '={{ $json.title }}' }, true)));
 ```
 
 ## Convert code to workflow JSON
 
-n8n reads SDK code with an AST interpreter. The code never runs. The interpreter does not accept `import` declarations, so remove the import line before you parse the code.
+n8n reads SDK code with an AST interpreter. The code never runs. `parseWorkflowCodeToBuilder` accepts complete files (including leading `import` statements).
 
 ```typescript
 import { parseWorkflowCodeToBuilder, validateWorkflowBuilder } from '@n8n/workflow-sdk';
 
-// `code` is the workflow code without its import line.
 const builder = parseWorkflowCodeToBuilder(code);
 const result = validateWorkflowBuilder(builder);
 if (!result.ok) {
