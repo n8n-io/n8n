@@ -74,7 +74,7 @@ describe('isV1NodeStepConfig', () => {
 		['a sub-node without a name', withSubNode({ name: undefined })],
 		['a sub-node with an empty name', withSubNode({ name: '' })],
 		['a sub-node with an empty connection type', withSubNode({ connectionType: '' })],
-		['a sub-node with a non-string connection type', withSubNode({ connectionType: 0 })],
+		['a sub-node with a non-string connection type', withSubNode({ connectionType: ['ai_tool'] })],
 		['a sub-node with the main connection type', withSubNode({ connectionType: 'main' })],
 		['a sub-node without a connection index', withSubNode({ connectionIndex: undefined })],
 		['a sub-node with a negative connection index', withSubNode({ connectionIndex: -1 })],
