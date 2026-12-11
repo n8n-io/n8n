@@ -1,11 +1,32 @@
 import { isLazyService, type LazyServiceDefinition, type ServiceDefinition } from './service';
 
-/** How n8n sends the token that a tenant minted for a service. */
-export interface ProviderAuth {
+/**
+ * How n8n sends the token that a tenant minted for a service: its sign-in type. The Gym reads the
+ * token from the same place. See `SIGN-IN-TYPES.md`.
+ */
+export type ProviderAuth = HeaderAuth | BasicAuth | QueryAuth;
+
+/** The token in a header, for example `Authorization: Bearer <token>` or `X-Api-Key: <token>`. */
+export interface HeaderAuth {
+	type?: 'header';
 	/** The request header that carries the token, in lower case. */
 	header: string;
-	/** The text before the token, for example `Bearer `. */
+	/** The text before the token, for example `Bearer `. Empty for a header key. */
 	prefix: string;
+}
+
+/** HTTP basic auth: `Authorization: Basic <base64 of username:token>`. */
+export interface BasicAuth {
+	type: 'basic';
+	/** The user name that n8n sends with the token, for example an email address. */
+	username: string;
+}
+
+/** The token in a query parameter of the URL, for example `?api_key=<token>`. */
+export interface QueryAuth {
+	type: 'query';
+	/** The name of the query parameter. */
+	param: string;
 }
 
 /** A service of a provider, known without loading its code. */
@@ -32,6 +53,12 @@ export interface ProviderCredentialType {
 	 * example `signatureSecret` of `slackApi`. The test world fills it with the secret of the tenant.
 	 */
 	signingSecretField?: string;
+	/**
+	 * The fields of the credential that the node builds its URL from, with the value that the test
+	 * world gives each. For example `{ domain: 'https://gym.atlassian.net' }`: the node then sends
+	 * its requests to a host of the service.
+	 */
+	urlFields?: Record<string, string>;
 }
 
 /**

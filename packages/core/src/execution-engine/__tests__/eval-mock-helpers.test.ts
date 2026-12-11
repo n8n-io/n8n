@@ -645,6 +645,72 @@ describe('eval-mock-helpers', () => {
 			const result = normalizeLegacyRequest(requestObj);
 
 			expect(result.body).toEqual({ grant_type: 'refresh_token', refresh_token: 'abc' });
+			expect(result.headers).toEqual({ 'content-type': 'application/x-www-form-urlencoded' });
+		});
+
+		it('keeps the headers of a `form` request and the content type it set', () => {
+			const withHeaders = normalizeLegacyRequest('https://api.example.com/token', {
+				method: 'POST',
+				headers: { Accept: 'application/json' },
+				form: { a: '1' },
+			});
+			const withContentType = normalizeLegacyRequest({
+				uri: 'https://api.example.com/token',
+				method: 'POST',
+				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+				form: { a: '1' },
+			});
+
+			expect(withHeaders.headers).toEqual({
+				Accept: 'application/json',
+				'content-type': 'application/x-www-form-urlencoded',
+			});
+			expect(withContentType.headers).toEqual({
+				'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+			});
+		});
+
+		it('replaces a content type that is not the form type on a `form` request', () => {
+			const result = normalizeLegacyRequest({
+				uri: 'https://api.example.com/token',
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+				form: { a: '1' },
+			});
+
+			expect(result.headers).toEqual({
+				Accept: 'application/json',
+				'content-type': 'application/x-www-form-urlencoded',
+			});
+		});
+
+		it('adds no form content type when the request has a body or multipart data', () => {
+			const withBody = normalizeLegacyRequest({
+				uri: 'https://api.example.com',
+				method: 'POST',
+				body: { a: 1 },
+				form: { b: 2 },
+			});
+			const multipart = normalizeLegacyRequest({
+				uri: 'https://api.example.com',
+				method: 'POST',
+				formData: { file: 'binary-part' },
+			});
+
+			expect(withBody.headers).toBeUndefined();
+			expect(multipart.headers).toBeUndefined();
+		});
+
+		it('adds the form content type whenever the `form` slot gives the body', () => {
+			const result = normalizeLegacyRequest({
+				uri: 'https://api.example.com',
+				method: 'POST',
+				body: null,
+				form: { a: '1' },
+			} as unknown as IRequestOptions);
+
+			expect(result.body).toEqual({ a: '1' });
+			expect(result.headers).toEqual({ 'content-type': 'application/x-www-form-urlencoded' });
 		});
 
 		it('should fold the multipart `formData` slot into body (string-uri form)', () => {

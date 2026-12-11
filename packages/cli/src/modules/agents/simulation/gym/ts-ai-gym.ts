@@ -4,7 +4,11 @@ import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 
-import type { AgentSimulationGym, AgentSimulationGymTenant } from './agent-simulation-gym';
+import type {
+	AgentSimulationGym,
+	AgentSimulationGymTenant,
+	GymCredentialFields,
+} from './agent-simulation-gym';
 import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
 
 /**
@@ -13,6 +17,7 @@ import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
  */
 interface ProviderIndex {
 	byNodeType: Map<string, string>;
+	byCredentialType: Map<string, GymCredentialFields>;
 	byHost: Map<string, string[]>;
 	byHostSuffix: Array<{ suffix: string; vendor: string }>;
 	/** The service that answers a host that several services share, whatever the node. */
@@ -58,6 +63,15 @@ export class TsAiGym implements AgentSimulationGym {
 		// Each vendor has its own world. The world of a different vendor must not answer for the node.
 		const own = nodeType ? index.byNodeType.get(nodeType) : undefined;
 		return own && candidates.includes(own) ? own : undefined;
+	}
+
+	async credentialFields(
+		credentialType: string,
+		providers?: string[],
+	): Promise<GymCredentialFields | undefined> {
+		const { index } = await this.load();
+		const fields = index.byCredentialType.get(credentialType);
+		return fields && inScope(index, fields.vendor, providers) ? fields : undefined;
 	}
 
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
@@ -125,6 +139,7 @@ function candidatesFor(index: ProviderIndex, name: string): string[] {
 function indexProviders(manifest: GymManifest): ProviderIndex {
 	const index: ProviderIndex = {
 		byNodeType: new Map(),
+		byCredentialType: new Map(),
 		byHost: new Map(),
 		byHostSuffix: [],
 		sharedHostDefaults: new Set(),
@@ -133,6 +148,13 @@ function indexProviders(manifest: GymManifest): ProviderIndex {
 	for (const provider of manifest.providers) {
 		for (const [nodeType, service] of Object.entries(provider.n8n.nodeTypes)) {
 			index.byNodeType.set(nodeType, service);
+		}
+		for (const [credentialType, declared] of Object.entries(provider.n8n.credentialTypes)) {
+			index.byCredentialType.set(credentialType, {
+				vendor: declared.service,
+				...(declared.signingSecretField ? { signingSecretField: declared.signingSecretField } : {}),
+				...(declared.urlFields ? { urlFields: { ...declared.urlFields } } : {}),
+			});
 		}
 		for (const service of provider.services) {
 			index.providerOf.set(service.slug, provider.id);

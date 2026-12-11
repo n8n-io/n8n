@@ -54,6 +54,42 @@ describe('InProcessGymTenantAdapter', () => {
 		});
 	});
 
+	it('sends basic auth with the user name that the credential names', async () => {
+		const { adapter, handler } = setup({
+			token: 'key-1',
+			type: 'basic',
+			username: 'me@example.com',
+		});
+
+		await adapter.handle('jira', request);
+
+		const basic = Buffer.from('me@example.com:key-1').toString('base64');
+		expect(handler.mock.calls[0][0].headers).toEqual({
+			'content-type': 'application/json',
+			authorization: `Basic ${basic}`,
+		});
+	});
+
+	it('sends no basic auth for a user name with a colon', async () => {
+		const { adapter, handler } = setup({ token: 'key-1', type: 'basic', username: 'a:b' });
+
+		await adapter.handle('jira', request);
+
+		expect(handler.mock.calls[0][0].headers).toEqual(request.headers);
+	});
+
+	it('puts the token in the query parameter that the credential names', async () => {
+		const { adapter, handler } = setup({ token: 'key-1', type: 'query', param: 'key' });
+
+		await adapter.handle('trello', {
+			...request,
+			url: 'https://api.trello.com/1/boards?key=x&a=1',
+		});
+
+		expect(handler.mock.calls[0][0].url).toBe('https://api.trello.com/1/boards?key=key-1&a=1');
+		expect(handler.mock.calls[0][0].headers).toEqual(request.headers);
+	});
+
 	it('does not send a request that was stopped while the credential was minted', async () => {
 		const { adapter, tenant, handler } = setup();
 		const stop = new AbortController();

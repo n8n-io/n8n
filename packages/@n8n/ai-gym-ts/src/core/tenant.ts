@@ -1,6 +1,15 @@
 import { randomBytes } from 'node:crypto';
 
-import { bearerToken, isAdminPath, json, parseTarget, textBodyBytes, withBody } from './http';
+import {
+	authToken,
+	bearerToken,
+	isAdminPath,
+	json,
+	parseTarget,
+	type RequestTarget,
+	textBodyBytes,
+	withBody,
+} from './http';
 import type { ProviderAuth } from './provider';
 import { type ServiceContext, type ServiceDefinition, unknownTenant } from './service';
 import { type ByteBudget, type SeedTemplate, TenantStore } from './store';
@@ -95,10 +104,7 @@ export class Tenant {
 			this.secrets.set(service, secret);
 		}
 		const auth = this.services.auth(service);
-		return {
-			...definition.mintCredential(this.context, token, secret),
-			...(auth ? { header: auth.header, prefix: auth.prefix } : {}),
-		};
+		return { ...definition.mintCredential(this.context, token, secret), ...signInFields(auth) };
 	}
 
 	/**
@@ -148,6 +154,12 @@ export class Tenant {
 		return this.tokens.get(token) === service;
 	}
 
+	/** The token of the request, where the sign-in type of the service puts it. */
+	requestToken(service: string, request: RequestTarget): string {
+		const auth = this.services.auth(service);
+		return auth ? authToken(request, auth) : bearerToken(request);
+	}
+
 	mintUrlToken(prefix: string): string {
 		return `${prefix}gymr_${this.key}_${randomBytes(4).toString('hex')}`;
 	}
@@ -173,7 +185,10 @@ export class Tenant {
 		if (isAdminPath(target.path)) {
 			return this.logged(service.slug, target, '', false, json(404, adminPath));
 		}
-		if (this.isForeignToken(bearerToken(target))) {
+		if (
+			this.isForeignToken(bearerToken(target)) ||
+			this.isForeignToken(this.requestToken(service.slug, target))
+		) {
 			return this.logged(service.slug, target, '', false, unknownTenant());
 		}
 		// Refuse a large text body before it is parsed.
@@ -258,6 +273,10 @@ class TenantContext implements ServiceContext {
 
 	ownsToken(service: string, token: string): boolean {
 		return this.tenant.ownsToken(service, token);
+	}
+
+	ownsRequest(service: string, request: RequestTarget): boolean {
+		return this.tenant.ownsToken(service, this.tenant.requestToken(service, request));
 	}
 
 	mintUrlToken(prefix: string): string {
@@ -394,6 +413,14 @@ class EventLog {
 		this.entityIds = [];
 		this.head = 0;
 	}
+}
+
+/** What n8n needs to sign a request in the way of the sign-in type of the service. */
+function signInFields(auth: ProviderAuth | undefined): Partial<CredentialResult> {
+	if (!auth) return {};
+	if (auth.type === 'basic') return { type: 'basic', username: auth.username };
+	if (auth.type === 'query') return { type: 'query', param: auth.param };
+	return { header: auth.header, prefix: auth.prefix };
 }
 
 /** The key of the tenant in a token that a tenant of a Gym minted. */
