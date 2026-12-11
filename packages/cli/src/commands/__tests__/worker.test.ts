@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import { CodeSandboxModule } from '@n8n/backend-module-code-sandbox';
 import { uninstallGlobalProxyAgent } from '@n8n/backend-network/testing';
 import {
 	type EventService,
@@ -14,6 +15,7 @@ import { GlobalConfig } from '@n8n/config';
 import { DbConnection, DeploymentKeyRepository } from '@n8n/db';
 import type { ExecutionRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { BinaryDataConfig, ErrorReporter } from 'n8n-core';
 import type { InstanceSettings } from 'n8n-core';
 import type { IWorkflowExecutionDataProcess } from 'n8n-workflow';
@@ -318,6 +320,31 @@ describe('Worker', () => {
 			expect(executionPersistence.updateExistingExecution.mock.invocationCallOrder[0]).toBeLessThan(
 				dbConnection.close.mock.invocationCallOrder[0],
 			);
+		});
+
+		it('should send the last code sandbox group drains after the executions ended and before the exit', async () => {
+			const codeSandboxModule = mockInstance(CodeSandboxModule);
+			const lastGroupDrains = createDeferredPromise();
+			codeSandboxModule.sendLastGroupDrains.mockReturnValueOnce(lastGroupDrains.promise);
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+			const worker = new Worker();
+			(worker as unknown as { dbConnection: DbConnection }).dbConnection = dbConnection;
+			const { codeExecution } = worker['globalConfig'];
+			codeExecution.backend = 'sandbox';
+
+			try {
+				const stopPromise = worker.stopProcess();
+				await vi.waitFor(() => expect(codeSandboxModule.sendLastGroupDrains).toHaveBeenCalled());
+				expect(activeExecutions.shutdown).toHaveBeenCalled();
+				expect(exitSpy).not.toHaveBeenCalled();
+
+				lastGroupDrains.resolve();
+				await stopPromise;
+				expect(exitSpy).toHaveBeenCalledOnce();
+			} finally {
+				exitSpy.mockRestore();
+				codeExecution.backend = 'task-runners';
+			}
 		});
 	});
 

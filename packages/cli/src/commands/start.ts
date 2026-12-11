@@ -126,6 +126,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 			await Container.get(ActiveExecutions).shutdown();
 
+			// After the executions ended, and after the in-process engine v2, which stops in a shutdown handler.
+			await this.sendLastCodeSandboxGroupDrains();
+
 			// Finally shut down Event Bus
 			await Container.get(MessageEventBus).close();
 		} catch (error) {

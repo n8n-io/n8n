@@ -659,6 +659,17 @@ export abstract class BaseCommand<F = never> {
 		}
 	}
 
+	/**
+	 * Sends the last group drains of the code sandboxes. With a code backend other than
+	 * the sandbox service, it does nothing.
+	 */
+	protected async sendLastCodeSandboxGroupDrains() {
+		if (this.globalConfig.codeExecution.backend === 'sandbox') {
+			const { CodeSandboxModule } = await import('@n8n/backend-module-code-sandbox');
+			await Container.get(CodeSandboxModule).sendLastGroupDrains();
+		}
+	}
+
 	async cleanupTestRunner() {
 		await Container.get(TestRunCleanupService).cleanupIncompleteRuns();
 	}
