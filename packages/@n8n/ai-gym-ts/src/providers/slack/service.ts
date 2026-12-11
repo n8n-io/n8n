@@ -39,7 +39,7 @@ const MAX_BLOCKS = 50;
  * implement gets a 501. Any other method gets `unknown_method`, as on Slack.
  */
 const KNOWN_FAMILIES = new Set([
-	...'admin apps assistant auth bookmarks bots calls canvases chat conversations'.split(' '),
+	...'admin api apps assistant auth bookmarks bots calls canvases chat conversations'.split(' '),
 	...'dialog dnd emoji files functions migration oauth openid pins reactions'.split(' '),
 	...'reminders rtm search stars team tooling usergroups users views workflows'.split(' '),
 ]);
@@ -360,6 +360,10 @@ function incomingWebhook(
 	const text = typeof payload.text === 'string' ? payload.text : '';
 	const blocks = payload.blocks ?? undefined;
 	if (!text && blocks === undefined) return plain(400, 'no_text');
+	if (isTooLong(context, text)) return plain(400, 'msg_too_long');
+	if (blocks !== undefined && (!Array.isArray(blocks) || blocks.length > MAX_BLOCKS)) {
+		return plain(400, 'invalid_blocks');
+	}
 	const channelRecord = context.store.get(KIND.channel, GENERAL_CHANNEL_ID);
 	if (!channelRecord) return plain(404, 'channel_not_found');
 	if (channelRecord.is_archived === true) return plain(410, 'channel_is_archived');
@@ -509,7 +513,7 @@ function renderUser(context: ServiceContext, record: StoredRecord) {
 function decodeListCursor(cursor: string | undefined): number | undefined {
 	if (!cursor) return 0;
 	const match = /^channel:(\d+)$/.exec(Buffer.from(cursor, 'base64').toString('utf8'));
-	return match ? Math.min(Number(match[1]), 10_000) : undefined;
+	return match ? Number(match[1]) : undefined;
 }
 
 const ID_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -676,7 +680,7 @@ function decodeCursor(cursor: string | undefined): number | undefined {
 	if (!cursor) return 0;
 	const decoded = Buffer.from(cursor, 'base64').toString('utf8');
 	const match = /^next_ts:(\d+)$/.exec(decoded);
-	return match ? Math.min(Number(match[1]), 10_000) : undefined;
+	return match ? Number(match[1]) : undefined;
 }
 
 function messageKey(channelId: string, ts: string): string {

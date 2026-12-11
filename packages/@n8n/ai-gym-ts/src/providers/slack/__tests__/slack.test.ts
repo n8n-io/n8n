@@ -156,6 +156,7 @@ describe('Slack', () => {
 			statusCode: 501,
 			body: { ok: false, error: 'not_implemented' },
 		});
+		await expect(api('api.test', {})).resolves.toMatchObject({ statusCode: 501 });
 		await expect(
 			call({ method: 'POST', url: 'https://hooks.slack.com/other', body: {} }),
 		).resolves.toMatchObject({ statusCode: 501 });
@@ -259,8 +260,23 @@ describe('Slack', () => {
 		it.each([
 			[{}, 400, 'no_text'],
 			['{bad', 400, 'invalid_payload'],
+			[{ text: 'x'.repeat(8_193) }, 400, 'msg_too_long'],
+			[{ blocks: 'not blocks' }, 400, 'invalid_blocks'],
+			[
+				{ text: 'x', blocks: Array.from({ length: 51 }, () => ({ type: 'divider' })) },
+				400,
+				'invalid_blocks',
+			],
 		])('answers %j with %i %s', async (body, status, text) => {
 			await expect(hook(body)).resolves.toMatchObject({ statusCode: status, body: text });
+		});
+
+		it('stores no message for a payload that it refuses', async () => {
+			await hook({ text: 'x'.repeat(8_193) });
+			await hook({ blocks: 'not blocks' });
+
+			const history = await api('conversations.history', undefined, `?channel=${GENERAL}`);
+			expect(bodyOf(history).messages).toEqual([]);
 		});
 
 		it('answers 404 no_service for a URL that is not the webhook of the tenant', async () => {
@@ -319,6 +335,27 @@ describe('Slack', () => {
 				expect(pages.map((page) => page.length)).toEqual([999, 251]);
 				expect(pages.flat()).toEqual([...posted[channel]].reverse());
 			}
+		});
+
+		it('pages past 10,000 messages to the end of the history', async () => {
+			const posted = (await postInTurns(10_050, [GENERAL]))[GENERAL];
+
+			const pages = await readAll(GENERAL, 999);
+
+			expect(pages).toHaveLength(11);
+			expect(pages.at(-1)).toHaveLength(60);
+			expect(pages.flat()).toEqual([...posted].reverse());
+		});
+
+		it('gives an empty last page for a cursor past the end', async () => {
+			await postInTurns(3, [GENERAL]);
+			const cursor = Buffer.from('next_ts:20000').toString('base64');
+
+			expect(await history(`channel=${GENERAL}&cursor=${cursor}`)).toMatchObject({
+				ok: true,
+				messages: [],
+				has_more: false,
+			});
 		});
 
 		it('gives each ts once, in strictly rising order of the writes', async () => {
