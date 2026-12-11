@@ -57,6 +57,12 @@ export interface AgentSimulationGymTenant {
 		options?: { signal?: AbortSignal },
 	): Promise<GymResponse | undefined>;
 
+	/**
+	 * The secret this tenant signs a vendor's events with, for example Slack's signing secret.
+	 * `undefined` when the vendor has none.
+	 */
+	signingSecret(vendor: string): Promise<string | undefined>;
+
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;
 }

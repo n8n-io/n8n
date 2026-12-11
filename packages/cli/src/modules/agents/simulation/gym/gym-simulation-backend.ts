@@ -33,6 +33,15 @@ const PER_REQUEST_KINDS = new Set<SimulatedTool['kind']>(['workflow']);
 
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
+/**
+ * Credential types with a field for the secret that the service signs its events with. The
+ * trigger node of the service checks an event against this field.
+ */
+const SIGNING_SECRET_FIELDS: Record<string, { vendor: string; field: string }> = {
+	slackApi: { vendor: 'slack', field: 'signatureSecret' },
+	slackOAuth2Api: { vendor: 'slack', field: 'signatureSecret' },
+};
+
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
 
@@ -96,13 +105,40 @@ export class GymSimulationBackend implements SimulationBackend {
 			worldId: tenant.id,
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, tenant, request, call),
+			credentialValues: async (credentialType) =>
+				await this.credentialValues(tenant, credentialType),
 		};
 	}
 
+	/**
+	 * A tool waits for these values before it sends a request. So a Gym that fails or never
+	 * settles gives no value: the credential keeps its placeholder and the tool call goes on.
+	 */
+	private async credentialValues(
+		tenant: AgentSimulationGymTenant,
+		credentialType: string,
+	): Promise<Record<string, string> | undefined> {
+		const signing = SIGNING_SECRET_FIELDS[credentialType];
+		if (!signing || !this.isOpen(tenant)) return undefined;
+		try {
+			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor));
+			// closeWorld can run while the tenant looks up the secret.
+			if (!secret || !this.isOpen(tenant)) return undefined;
+			return { [signing.field]: secret };
+		} catch (error) {
+			this.logger.warn('The test world gave no credential value', {
+				credentialType,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
+	}
+
+	/** The world is closed at once. A tenant that never settles cannot hold the end of the run. */
 	async closeWorld(worldId: string): Promise<void> {
 		const tenant = this.tenants.get(worldId);
 		this.tenants.delete(worldId);
-		await tenant?.close();
+		if (tenant) await beforeDeadline(tenant.close());
 	}
 
 	private isOpen(tenant: AgentSimulationGymTenant): boolean {
@@ -244,6 +280,17 @@ function unsupportedTool(tool: SimulatedTool, detail: string): ToolTestCapabilit
 
 function stoppedError() {
 	return new OperationalError('The test run was stopped.');
+}
+
+/** Waits for the Gym for the time of one call at most. */
+async function beforeDeadline<T>(work: Promise<T>): Promise<T> {
+	const deadline = new AbortController();
+	const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
+	try {
+		return await untilSettled(work, undefined, deadline.signal);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**

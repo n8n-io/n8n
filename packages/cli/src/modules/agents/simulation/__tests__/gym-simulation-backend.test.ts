@@ -35,6 +35,9 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 			if (path === '/api/broken') throw new Error('engine crashed');
 			return { statusCode: 501, headers: {}, body: {} };
 		},
+		async signingSecret(vendor: string) {
+			return vendor === 'slack' ? `signing-secret-of-${id}` : undefined;
+		},
 		async close() {
 			this.closed = true;
 		},
@@ -418,6 +421,24 @@ describe('GymSimulationBackend', () => {
 			expect(handle).not.toHaveBeenCalled();
 		});
 
+		it('closes the world when the tenant never finishes its close', async () => {
+			const { backend, gym, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'close').mockReturnValue(new Promise(() => {}));
+
+			const closed = backend.closeWorld(world.worldId);
+			const settled = expect(closed).rejects.toThrow('The test world did not answer in time.');
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+			await settled;
+			expect(vi.getTimerCount()).toBe(0);
+			await expect(world.handleRequest(post('after close'), call)).resolves.toEqual({
+				outcome: 'unavailable',
+				detail: 'The test world is closed.',
+			});
+			expect(gym.vendorForHost).not.toHaveBeenCalled();
+		});
+
 		it('waits for a slow reply that comes before the deadline', async () => {
 			const { backend, tenants } = setup();
 			const world = await backend.openWorld(openInput);
@@ -490,6 +511,79 @@ describe('GymSimulationBackend', () => {
 			await expect(backend.openWorld(openInput)).rejects.toThrow(
 				'No module provides the test world.',
 			);
+		});
+	});
+
+	describe('credential values of a world', () => {
+		it.each(['slackApi', 'slackOAuth2Api'])(
+			'gives %s the secret the tenant signs Slack events with',
+			async (credentialType) => {
+				const { backend } = setup();
+				const world = await backend.openWorld(openInput);
+
+				await expect(world.credentialValues?.(credentialType)).resolves.toEqual({
+					signatureSecret: `signing-secret-of-${world.worldId}`,
+				});
+			},
+		);
+
+		it('gives no value to a credential type without a signing secret', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.credentialValues?.('githubApi')).resolves.toBeUndefined();
+		});
+
+		it('asks the tenant for no secret after the world closes', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+			await backend.closeWorld(world.worldId);
+
+			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('gives no value when the world closes while the tenant looks up the secret', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			let answer: (secret: string) => void = () => {};
+			vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(
+				new Promise((resolve) => {
+					answer = resolve;
+				}),
+			);
+
+			const values = world.credentialValues?.('slackApi');
+			await backend.closeWorld(world.worldId);
+			answer('secret-of-a-closed-world');
+
+			await expect(values).resolves.toBeUndefined();
+		});
+
+		it('gives no value when the tenant fails', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'signingSecret').mockRejectedValue(new Error('engine crashed'));
+
+			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
+		});
+
+		it('stops waiting at the deadline when the tenant never answers', async () => {
+			vi.useFakeTimers();
+			try {
+				const { backend, tenants } = setup();
+				const world = await backend.openWorld(openInput);
+				vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(new Promise(() => {}));
+
+				const values = world.credentialValues?.('slackApi');
+				await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+				await expect(values).resolves.toBeUndefined();
+				expect(vi.getTimerCount()).toBe(0);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 	});
 });
