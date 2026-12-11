@@ -455,16 +455,6 @@ describe('Nextcloud Trigger', () => {
 			expect(error.failure).toEqual({ cause: 'configuration-invalid' });
 		});
 
-		it('reports a rejected login as a credential problem', async () => {
-			const rejected = apiError('401');
-			vi.mocked(readFolder).mockRejectedValueOnce(rejected);
-
-			const error = await failure(poll({}));
-
-			expect(error).toBe(rejected);
-			expect(error.failure).toEqual({ cause: 'credential-invalid' });
-		});
-
 		it('passes other folder errors through without a cause', async () => {
 			const rejected = apiError('500');
 			vi.mocked(readFolder).mockRejectedValueOnce(rejected);

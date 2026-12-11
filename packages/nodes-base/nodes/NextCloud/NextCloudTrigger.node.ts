@@ -136,9 +136,6 @@ export class NextCloudTrigger implements INodeType {
 					failure: { cause: 'configuration-invalid' },
 				});
 			}
-			if (error instanceof NodeApiError && error.httpCode === '401') {
-				error.failure = { cause: 'credential-invalid' };
-			}
 			throw error;
 		});
 		if (!isFolder) {
