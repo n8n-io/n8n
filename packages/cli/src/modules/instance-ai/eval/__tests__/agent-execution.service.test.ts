@@ -46,8 +46,7 @@ function mockBuildRuntime() {
 	};
 	const wrap = (value: unknown) =>
 		isRuntime(value) ? value : { agent: value, runOptions: <T>(options: T) => options };
-	const wrapReturn = (value: unknown) =>
-		value instanceof Promise ? value.then((resolved) => wrap(resolved)) : wrap(value);
+	const wrapReturn = async (value: unknown) => wrap(value instanceof Promise ? await value : value);
 
 	const resolved = buildRuntime.mockResolvedValue.bind(buildRuntime);
 	buildRuntime.mockResolvedValue = ((value: unknown) =>
@@ -57,7 +56,9 @@ function mockBuildRuntime() {
 		resolvedOnce(wrap(value))) as typeof buildRuntime.mockResolvedValueOnce;
 	const impl = buildRuntime.mockImplementation.bind(buildRuntime);
 	buildRuntime.mockImplementation = ((fn: (...args: never[]) => unknown) =>
-		impl((...args: never[]) => wrapReturn(fn(...args)))) as typeof buildRuntime.mockImplementation;
+		impl(
+			async (...args: never[]) => await wrapReturn(fn(...args)),
+		)) as typeof buildRuntime.mockImplementation;
 	const returnOnce = buildRuntime.mockReturnValueOnce.bind(buildRuntime);
 	buildRuntime.mockReturnValueOnce = ((value: unknown) =>
 		returnOnce(wrapReturn(value))) as typeof buildRuntime.mockReturnValueOnce;
@@ -648,7 +649,11 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 		const generate = vi.fn().mockResolvedValue(suspended);
 		const approve = vi.fn().mockResolvedValue(finished);
-		const runOptions = vi.fn(<T extends object>(options: T) => ({ ...options }));
+		const runOptions = vi.fn(
+			<T extends object>(options: T, _scope: { sessionId?: string; agentId: string }) => ({
+				...options,
+			}),
+		);
 		buildRuntime.mockResolvedValue({
 			agent: { generate, approve, close: vi.fn() },
 			runOptions,

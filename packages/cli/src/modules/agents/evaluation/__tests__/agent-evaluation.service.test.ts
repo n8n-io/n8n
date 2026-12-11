@@ -1,4 +1,4 @@
-import type { Agent as RuntimeAgent } from '@n8n/agents';
+import type { Agent as RuntimeAgent, ExecutionOptions, RunOptions } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
@@ -213,6 +213,7 @@ describe('AgentEvaluationService', () => {
 		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
 		if (!preparation) throw new Error('Expected evaluation preparation');
 		const scope = { sessionId: 'thread-1', agentId: 'agent-1' };
+		const turnOptions = (): RunOptions & ExecutionOptions => ({ maxIterations: 4 });
 		const toolCall = {
 			toolCallId: 'tc-1',
 			toolName: 'Slack_Tool',
@@ -227,7 +228,7 @@ describe('AgentEvaluationService', () => {
 			toolGuardrails: [{ kind: 'keywords', id: 'g1', stage: 'before', keywords: ['secret'] }],
 		});
 		const blocked = await preparation.buildRuntime({});
-		const guarded = blocked.runOptions({ maxIterations: 4 }, scope);
+		const guarded = blocked.runOptions(turnOptions(), scope);
 		expect(await guarded.guardrails?.hooks[0]?.beforeTool?.(toolCall)).toEqual({
 			action: 'stop',
 			code: 'guardrail.keywords.g1',
@@ -238,7 +239,7 @@ describe('AgentEvaluationService', () => {
 			toolRegistry: new Map(),
 			mcpServerAttributions: new Map(),
 		});
-		const plain = { maxIterations: 4 };
+		const plain = turnOptions();
 		const open = await preparation.buildRuntime({});
 		expect(open.runOptions(plain, scope)).toBe(plain);
 	});
