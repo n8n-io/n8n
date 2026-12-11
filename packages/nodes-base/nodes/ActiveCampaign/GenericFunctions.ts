@@ -82,11 +82,13 @@ export async function activeCampaignApiRequestAllItems(
 	body: IDataObject,
 	query?: IDataObject,
 	dataKey?: string,
+	paginationKey?: string,
 ): Promise<any> {
 	if (query === undefined) {
 		query = {};
 	}
-	query.limit = 100;
+	const pageLimit = 100;
+	query.limit = pageLimit;
 	query.offset = 0;
 
 	const returnData: IDataObject[] = [];
@@ -94,23 +96,46 @@ export async function activeCampaignApiRequestAllItems(
 	let responseData;
 
 	let itemsReceived = 0;
+	let total = 0;
 	do {
-		responseData = await activeCampaignApiRequest.call(this, method, endpoint, body, query);
+		responseData = await activeCampaignApiRequest.call(this, method, endpoint, body, { ...query });
 
+		if (responseData === undefined || responseData === null) {
+			break;
+		}
+
+		let pageItemsCount = 0;
 		if (dataKey === undefined) {
-			returnData.push.apply(returnData, responseData as IDataObject[]);
-			if (returnData !== undefined) {
-				itemsReceived += returnData.length;
+			if (Array.isArray(responseData)) {
+				returnData.push(...(responseData as IDataObject[]));
+				pageItemsCount = responseData.length;
+			} else {
+				returnData.push(responseData as IDataObject);
+				const pageItems = paginationKey ? responseData[paginationKey] : undefined;
+				if (Array.isArray(pageItems)) {
+					pageItemsCount = pageItems.length;
+				} else {
+					const appliedLimit = Number(responseData.meta?.page_input?.limit);
+					pageItemsCount =
+						Number.isFinite(appliedLimit) && appliedLimit > 0 ? appliedLimit : pageLimit;
+				}
 			}
 		} else {
-			returnData.push.apply(returnData, responseData[dataKey] as IDataObject[]);
-			if (responseData[dataKey] !== undefined) {
-				itemsReceived += responseData[dataKey].length;
+			const pageItems = responseData[dataKey];
+			if (Array.isArray(pageItems)) {
+				returnData.push(...(pageItems as IDataObject[]));
+				pageItemsCount = pageItems.length;
 			}
 		}
 
+		if (pageItemsCount === 0) {
+			break;
+		}
+
+		itemsReceived += pageItemsCount;
 		query.offset = itemsReceived;
-	} while (responseData.meta?.total !== undefined && responseData.meta.total > itemsReceived);
+		total = Number(responseData.meta?.total);
+	} while (Number.isFinite(total) && total > itemsReceived);
 
 	return returnData;
 }
