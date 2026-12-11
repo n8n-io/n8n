@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { runCommand } from 'citty';
 import { TEST_CONTAINER_IMAGES } from 'n8n-containers/test-containers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { stringify } from 'yaml';
+import { parse, stringify } from 'yaml';
 
 import { createCommand, destroyCommand, resetCommand } from '../src/commands/lifecycle';
 import { servicesCommand, stopCommand } from '../src/commands/running';
@@ -130,6 +130,19 @@ describe('services setting', () => {
 		expect(existsSync(env.paths.root)).toBe(false);
 		expect(readFileSync(log, 'utf8')).not.toContain(`-f ${env.paths.compose} down`);
 	});
+
+	it.each(['dedicated', 'shared'] as const)(
+		'should write the mode only when shared, round-tripping %s',
+		(mode) => {
+			const topology = parseTopology({ name: 'web', ...PRESETS.queue.topology, services: mode });
+			const file = envPaths('web').envYaml;
+			mkdirSync(dirname(file), { recursive: true });
+			saveTopology(file, topology);
+
+			expect('mode' in parse(readFileSync(file, 'utf8')).services).toBe(mode === 'shared');
+			expect(loadTopology(file)).toEqual(topology);
+		},
+	);
 
 	it('should write shared for an environment from create', async () => {
 		await runCommand(createCommand, { rawArgs: ['lite', '--preset', 'sqlite'] });
