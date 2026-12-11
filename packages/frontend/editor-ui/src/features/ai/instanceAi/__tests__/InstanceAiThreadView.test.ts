@@ -4385,7 +4385,9 @@ describe('InstanceAiThreadView', () => {
 			await flushPromises();
 			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
 
-			finishStatus({ 'wf-1': { covered: true, configurationId: 3, openFixCount: 0 } });
+			finishStatus({
+				'wf-1': { covered: true, configurationId: 3, openFixCount: 0, latestOpenFix: null },
+			});
 			await flushPromises();
 			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
 		});
@@ -4502,7 +4504,7 @@ describe('InstanceAiThreadView', () => {
 				'self-healing already covers the workflow',
 				() => {
 					vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({
-						'wf-1': { covered: true, configurationId: 3, openFixCount: 0 },
+						'wf-1': { covered: true, configurationId: 3, openFixCount: 0, latestOpenFix: null },
 					});
 				},
 			],
