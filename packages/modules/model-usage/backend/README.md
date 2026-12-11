@@ -4,7 +4,21 @@ Records each model call that the instance makes: the model, the tokens, an estim
 who made the call. Capture points in other packages will report the calls, and this module will
 receive the records, store them and serve them.
 
-The module is a shell for now. Later changes add the storage, the pricing and the endpoints.
+The module has the storage for now. Later changes add the capture, the pricing and the endpoints.
+
+## Storage
+
+The `model_usage` table has one row for each call. The migration in `@n8n/db` documents each
+column.
+
+- The key is `callId`, which the capture point computes from the call. Two capture points that
+  see the same call compute the same `callId`, so the second insert is skipped.
+- The table has no foreign keys. Rows are written in batches after the call, and the cost history
+  must outlive the workflows, projects, users and credentials that it names.
+- Some token columns are part of others. `inputTokens` includes `cacheReadTokens` and
+  `cacheWriteTokens`, `cacheWriteTokens` includes `cacheWriteLongTtlTokens`, and `outputTokens`
+  includes `reasoningTokens`. Do not add them up.
+- `ModelUsageRepository` is the only reader and writer of the table.
 
 ## Settings
 
@@ -28,6 +42,7 @@ The n8n runtime loads the module through the lazy import in
 pnpm turbo typecheck --filter=@n8n/backend-module-model-usage
 pnpm turbo lint --filter=@n8n/backend-module-model-usage
 pnpm turbo test --filter=@n8n/backend-module-model-usage
+pnpm --filter=@n8n/backend-module-model-usage test:postgres   # needs Docker
 ```
 
 Go through Turbo. It builds this package's workspace dependencies first.
