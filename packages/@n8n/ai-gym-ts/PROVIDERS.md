@@ -18,7 +18,7 @@ Each provider has the same files in `src/providers/<id>/`:
 | `world.ts` | The seed of each tenant: IDs, names and seed records. Omit it when the provider has no seed (Google Sheets). |
 | `conformance.ts` | The conformance cases: requests as the n8n node sends them. |
 | `conformance-allowed.ts` | Known differences from the golden file, each with its reason. |
-| `__tests__/golden.json` | The recorded replies of the reference implementation. Data, not code. |
+| `__tests__/golden.json` | The recorded replies of the reference implementation. Test data, not code. |
 | `__tests__/` | `conformance.test.ts` and the unit tests of the provider. |
 
 Then add the provider to `BUILT_IN_PROVIDERS` in `src/providers/registry.ts` and to
