@@ -3,10 +3,11 @@ name: n8n:context-mcp-qa
 description: >-
   Runs a live exploratory QA sweep of the instance MCP server (`/mcp-server/http`)
   against a disposable n8n built from the current checkout, using a real MCP
-  client plus bare HTTP requests for negative cases. Use when a change touches
-  MCP tools, the MCP transport, MCP settings or the MCP OAuth server, or when
-  the user asks to QA, smoke test or exploratory test the MCP server or an MCP
-  tool. Needs a built checkout and the Node version from `package.json`.
+  client plus bare HTTP requests for negative cases. Works from a described
+  scenario, a tool or area to probe, or a code change. Use when the user asks to
+  QA, smoke test or exploratory test the MCP server or an MCP tool, or when a
+  change touches MCP tools, the MCP transport, MCP settings or the MCP OAuth
+  server. Needs a built checkout and the Node version from `package.json`.
 ---
 
 # MCP exploratory QA
@@ -49,12 +50,15 @@ envelopes, `GET`/`HEAD`, no token, the newest protocol revision.
 1. **Baseline.** Run `node .agents/skills/context-mcp-qa/scripts/smoke.mjs`
    (about ten seconds). A failure here is a finding or a broken build; settle
    which before going on.
-2. **Scope.** Read the diff and the ticket. List what changed for a client:
-   tools, arguments, result shape, errors, scopes, settings, transport.
-3. **Plan scenarios** before writing code, PR-targeted ones first: the exact
-   behaviour the change claims, then its edges (empty, huge, missing,
+2. **Scope.** Start from what you were given: a described scenario, a tool or
+   area to probe, or a code change. For a change, read the diff and any
+   description that comes with it. With nothing specific, sweep the whole
+   surface. List what a client can see of it: tools, arguments, result shape,
+   errors, scopes, settings, transport.
+3. **Plan scenarios** before writing code, the given ones first: the exact
+   behaviour described or claimed, then its edges (empty, huge, missing,
    malformed, wrong type, wrong scope, disabled setting, failing node, pinned
-   data, concurrency). Add neighbours the change could have broken.
+   data, concurrency). Add neighbours that share code with it.
 4. **Write one scenario script** next to nothing in the repo: put it in a temp
    folder, import the harness by absolute path, copy the shape of `smoke.mjs`.
    Keep it small and add to it; fix a crash in place instead of rewriting.
