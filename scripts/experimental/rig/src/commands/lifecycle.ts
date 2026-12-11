@@ -5,6 +5,7 @@ import pc from 'picocolors';
 
 import {
 	describeTopology,
+	MAX_SLOT,
 	parseTopology,
 	requiredServices,
 	saveTopology,
@@ -231,7 +232,7 @@ export const createCommand = defineCommand({
 		},
 		slot: {
 			type: 'string',
-			description: 'Port slot: 0 (default ports) to 9, or auto for the lowest free slot',
+			description: `Port slot: 0 (default ports) to ${MAX_SLOT}, or auto for the lowest free slot`,
 		},
 		license: {
 			type: 'string',
