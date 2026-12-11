@@ -316,7 +316,7 @@ describe('ImportPackageRequestDto', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			const message = result.error.errors.map((issue) => issue.message).join('; ');
+			const message = result.error.issues.map((issue) => issue.message).join('; ');
 			expect(message).toContain('Unrecognized key');
 			expect(message).toContain('credential');
 		}
