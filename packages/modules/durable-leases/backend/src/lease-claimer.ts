@@ -22,6 +22,7 @@ import { track } from './promises';
 export interface LeaseClaimerDeps {
 	kind: string;
 	maxFailedStarts: number | null;
+	startTimeoutSeconds: number;
 	config: Pick<
 		LeasesConfig,
 		| 'claimPollMs'
@@ -34,6 +35,7 @@ export interface LeaseClaimerDeps {
 		| 'renewSeconds'
 		| 'renewJitterRatio'
 		| 'handoverSeconds'
+		| 'disarmGraceSeconds'
 		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
@@ -331,9 +333,24 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async runHolder(lease: HeldLease): Promise<void> {
-		const { kind, hold, leases, logger } = this.deps;
+		const { kind, hold, leases, logger, startTimeoutSeconds, config } = this.deps;
 		let threw = false;
 		let message = '';
+		const startTimer = setTimeout(() => {
+			if (!lease.isReady) lease.abort('start-timeout');
+		}, startTimeoutSeconds * 1000);
+		let graceTimer: NodeJS.Timeout | undefined;
+		const onAbort = () => {
+			graceTimer = setTimeout(() => {
+				logger.warn('Lease holder did not return after its lease ended', {
+					kind,
+					key: lease.key,
+					reason: lease.endReason,
+					disarmGraceSeconds: config.disarmGraceSeconds,
+				});
+			}, config.disarmGraceSeconds * 1000);
+		};
+		lease.signal.addEventListener('abort', onAbort, { once: true });
 		try {
 			await hold(lease);
 		} catch (error) {
@@ -341,6 +358,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
+		lease.signal.removeEventListener('abort', onAbort);
+		clearTimeout(startTimer);
+		clearTimeout(graceTimer);
 		try {
 			await leases.releaseIfStillHeld(lease.fence, this.endingOf(lease, threw, message), {});
 		} catch (error) {
