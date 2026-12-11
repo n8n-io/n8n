@@ -194,6 +194,7 @@ function renderModal({
 	existingSkillNames,
 	settings,
 	realMenu = false,
+	realEditor = false,
 	...skillRefOptions
 }: {
 	onConfirm?: AgentSkillModalData['onConfirm'];
@@ -201,6 +202,7 @@ function renderModal({
 	skillId?: string;
 	existingSkillNames?: string[];
 	realMenu?: boolean;
+	realEditor?: boolean;
 	/** Opens the modal as Settings > Context > Skills does: no agent, plus these fields. */
 	settings?: Pick<
 		AgentSkillModalData,
@@ -249,11 +251,13 @@ function renderModal({
 					props: ['keypath'],
 					template: '<span>{{ keypath }} <slot name="repo" /><slot name="source" /></span>',
 				},
-				MarkdownEditor: {
-					props: ['modelValue'],
-					emits: ['update:modelValue'],
-					template: `<textarea :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" />`,
-				},
+				MarkdownEditor: realEditor
+					? false
+					: {
+							props: ['modelValue'],
+							emits: ['update:modelValue'],
+							template: `<textarea :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" />`,
+						},
 				N8nButton: {
 					template:
 						'<button v-bind="$attrs" :disabled="disabled"><slot name="icon" /><slot /></button>',
@@ -516,6 +520,121 @@ describe('AgentSkillModal', () => {
 		);
 		await userEvent.click(getByTestId('agent-skill-file-nav-item'));
 		expect(getByTestId('agent-skill-instructions-editor')).toHaveValue('Run it.');
+	});
+
+	it('scrolls to the newly added workflow when adding from the sidebar', async () => {
+		const originalScrollIntoView = Element.prototype.scrollIntoView;
+		const scrolledTargets: Element[] = [];
+		Element.prototype.scrollIntoView = function (this: Element) {
+			scrolledTargets.push(this);
+		};
+
+		try {
+			mockedStore(usePostHog).isVariantEnabled = vi.fn(
+				(name: string, variant: string) =>
+					name === '152_workflows_in_skills' && variant === 'variant',
+			);
+			mockedStore(useWorkflowsListStore).searchWorkflows = vi
+				.fn()
+				.mockResolvedValue([{ id: 'wf2', name: 'Archive' }]);
+			const { getByTestId } = renderModal({
+				realMenu: true,
+				realEditor: true,
+				skillId: 'skill-1',
+				skill: {
+					name: 'Report',
+					description: 'Send the report',
+					instructions: 'Line 1\n\nLine 2\n\nLine 3',
+				},
+			});
+
+			await userEvent.click(getByTestId('skill-workflow-mention-button'));
+			await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }));
+
+			await waitFor(() => {
+				expect(scrolledTargets.at(-1)?.getAttribute('href')).toBe('n8n://workflow/wf2');
+			});
+		} finally {
+			Element.prototype.scrollIntoView = originalScrollIntoView;
+		}
+	});
+
+	it('scrolls to the newly added workflow inside an open markdown reference file', async () => {
+		const originalScrollIntoView = Element.prototype.scrollIntoView;
+		const scrolledTargets: Element[] = [];
+		Element.prototype.scrollIntoView = function (this: Element) {
+			scrolledTargets.push(this);
+		};
+
+		try {
+			mockedStore(usePostHog).isVariantEnabled = vi.fn(
+				(name: string, variant: string) =>
+					name === '152_workflows_in_skills' && variant === 'variant',
+			);
+			mockedStore(useWorkflowsListStore).searchWorkflows = vi
+				.fn()
+				.mockResolvedValue([{ id: 'wf2', name: 'Archive' }]);
+			const { getByTestId } = renderModal({
+				realMenu: true,
+				realEditor: true,
+				skillId: 'skill-1',
+				skill: {
+					name: 'Report',
+					description: 'Send the report',
+					instructions: 'Run it.',
+					references: [{ path: 'references/steps.md', content: 'Step one.' }],
+				},
+			});
+
+			await userEvent.click(getByTestId('agent-skill-reference-nav-item-references-steps-md'));
+			await userEvent.click(getByTestId('skill-workflow-mention-button'));
+			await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }));
+
+			await waitFor(() => {
+				expect(scrolledTargets.at(-1)?.getAttribute('href')).toBe('n8n://workflow/wf2');
+			});
+		} finally {
+			Element.prototype.scrollIntoView = originalScrollIntoView;
+		}
+	});
+
+	it('switches to SKILL.md and scrolls to the workflow when adding while a non-markdown file is open', async () => {
+		const originalScrollIntoView = Element.prototype.scrollIntoView;
+		const scrolledTargets: Element[] = [];
+		Element.prototype.scrollIntoView = function (this: Element) {
+			scrolledTargets.push(this);
+		};
+
+		try {
+			mockedStore(usePostHog).isVariantEnabled = vi.fn(
+				(name: string, variant: string) =>
+					name === '152_workflows_in_skills' && variant === 'variant',
+			);
+			mockedStore(useWorkflowsListStore).searchWorkflows = vi
+				.fn()
+				.mockResolvedValue([{ id: 'wf2', name: 'Archive' }]);
+			const { getByTestId } = renderModal({
+				realMenu: true,
+				realEditor: true,
+				skillId: 'skill-1',
+				skill: {
+					name: 'Report',
+					description: 'Send the report',
+					instructions: 'Run it.',
+					references: [{ path: 'scripts/run.py', content: 'print(1)' }],
+				},
+			});
+
+			await userEvent.click(getByTestId('agent-skill-reference-nav-item-scripts-run-py'));
+			await userEvent.click(getByTestId('skill-workflow-mention-button'));
+			await userEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }));
+
+			await waitFor(() => {
+				expect(scrolledTargets.at(-1)?.getAttribute('href')).toBe('n8n://workflow/wf2');
+			});
+		} finally {
+			Element.prototype.scrollIntoView = originalScrollIntoView;
+		}
 	});
 
 	// The Agent Skills format allows descriptions of up to 1024 characters.

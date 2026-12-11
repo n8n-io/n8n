@@ -328,4 +328,85 @@ describe('AgentSkillMarkdownEditor', () => {
 
 		expect(wrapper.findComponent(PickerStub).exists()).toBe(false);
 	});
+
+	describe('scrollToWorkflowMention', () => {
+		const originalScrollIntoView = Element.prototype.scrollIntoView;
+		const originalMatchMedia = window.matchMedia;
+
+		afterEach(() => {
+			Element.prototype.scrollIntoView = originalScrollIntoView;
+			Object.defineProperty(window, 'matchMedia', {
+				writable: true,
+				configurable: true,
+				value: originalMatchMedia,
+			});
+		});
+
+		it('scrolls smoothly to the workflow mention and moves selection to the end', async () => {
+			const scrolledTargets: Array<{ target: Element; options: unknown }> = [];
+			Element.prototype.scrollIntoView = function (
+				this: Element,
+				options?: boolean | ScrollIntoViewOptions,
+			) {
+				scrolledTargets.push({ target: this, options });
+			};
+			Object.defineProperty(window, 'matchMedia', {
+				writable: true,
+				configurable: true,
+				value: vi.fn().mockReturnValue({ matches: false }),
+			});
+
+			const { wrapper, editor } = await mountEditor({
+				modelValue: 'Intro paragraph\n\n[Weekly report](n8n://workflow/wf1)',
+			});
+			editor.commands.setTextSelection(1);
+
+			wrapper.vm.scrollToWorkflowMention('wf1');
+
+			const link = editor.view.dom.querySelector('a[href="n8n://workflow/wf1"]');
+			expect(link).not.toBeNull();
+			expect(scrolledTargets).toEqual([
+				{ target: link, options: { behavior: 'smooth', block: 'center' } },
+			]);
+			expect(editor.state.selection.from).toBe(editor.state.doc.content.size - 1);
+		});
+
+		it('scrolls to the latest occurrence when the workflow is mentioned more than once', async () => {
+			const scrolledTargets: Element[] = [];
+			Element.prototype.scrollIntoView = function (this: Element) {
+				scrolledTargets.push(this);
+			};
+
+			const { wrapper, editor } = await mountEditor({
+				modelValue:
+					'[Weekly report](n8n://workflow/wf1)\n\nMiddle\n\n[Weekly report](n8n://workflow/wf1)',
+			});
+
+			wrapper.vm.scrollToWorkflowMention('wf1');
+
+			const links = editor.view.dom.querySelectorAll('a[href="n8n://workflow/wf1"]');
+			expect(links).toHaveLength(2);
+			expect(scrolledTargets).toEqual([links[1]]);
+		});
+
+		it('uses instant scrolling when prefers-reduced-motion is enabled', async () => {
+			const scrolledOptions: unknown[] = [];
+			Element.prototype.scrollIntoView = function (options?: boolean | ScrollIntoViewOptions) {
+				scrolledOptions.push(options);
+			};
+			Object.defineProperty(window, 'matchMedia', {
+				writable: true,
+				configurable: true,
+				value: vi.fn().mockReturnValue({ matches: true }),
+			});
+
+			const { wrapper } = await mountEditor({
+				modelValue: 'Intro\n\n[Weekly report](n8n://workflow/wf1)',
+			});
+
+			wrapper.vm.scrollToWorkflowMention('wf1');
+
+			expect(scrolledOptions).toEqual([{ behavior: 'auto', block: 'center' }]);
+		});
+	});
 });

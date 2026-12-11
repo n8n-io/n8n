@@ -157,202 +157,208 @@ function testIdForPath(path: string) {
 		:aria-label="i18n.baseText('agents.builder.skills.filesNav.label')"
 		data-testid="agent-skill-file-nav"
 	>
-		<button
-			type="button"
-			:class="[$style.item, isSelected(SKILL_FILE) && $style.selected]"
-			:aria-current="isSelected(SKILL_FILE) ? 'page' : undefined"
-			data-testid="agent-skill-file-nav-item"
-			@click="emit('select', SKILL_FILE)"
-		>
-			<N8nIcon icon="file-text" :size="16" :class="$style.icon" />
-			<N8nText size="medium" :class="$style.path">{{ SKILL_FILE }}</N8nText>
-			<SkillDiffCount :count="props.changeCounts?.[SKILL_FILE]" :class="$style.count" />
-		</button>
-
-		<div :class="$style.section">
-			<div :class="$style.sectionHeader">
-				<N8nText size="small" color="text-light" :class="$style.sectionTitle">
-					{{ i18n.baseText('agents.builder.skills.references.title') }}
-				</N8nText>
-				<N8nButton
-					v-if="!props.readOnly"
-					:class="$style.addReference"
-					variant="ghost"
-					size="xsmall"
-					icon-only
-					icon="plus"
-					:disabled="props.addReferenceDisabled"
-					:aria-label="i18n.baseText('agents.builder.skills.references.add' as BaseTextKey)"
-					data-testid="agent-skill-add-reference"
-					@click="emit('add-reference')"
-				/>
-			</div>
-			<N8nText
-				v-if="references.length === 0"
-				size="small"
-				color="text-light"
-				:class="$style.sectionTitle"
+		<div :class="$style.sticky">
+			<button
+				type="button"
+				:class="[$style.item, isSelected(SKILL_FILE) && $style.selected]"
+				:aria-current="isSelected(SKILL_FILE) ? 'page' : undefined"
+				data-testid="agent-skill-file-nav-item"
+				@click="emit('select', SKILL_FILE)"
 			>
-				{{ i18n.baseText('agents.builder.skills.references.empty') }}
-			</N8nText>
-			<div
-				v-for="reference in references"
-				:key="reference.path"
-				:class="[$style.referenceRow, isSelected(reference.path) && $style.selected]"
-			>
-				<button
-					type="button"
-					:class="[$style.item, $style.reference]"
-					:aria-current="isSelected(reference.path) ? 'page' : undefined"
-					:aria-label="referenceLabel(reference.path)"
-					:data-testid="testIdForPath(reference.path)"
-					@click="emit('select', reference.path)"
-				>
-					<N8nIcon
-						:icon="isInvalid(reference.path) ? 'triangle-alert' : 'file-text'"
-						:size="16"
-						:class="[$style.icon, isInvalid(reference.path) && $style.invalidIcon]"
-						:data-testid="
-							isInvalid(reference.path) ? `${testIdForPath(reference.path)}-invalid` : undefined
-						"
-					/>
-					<N8nText size="medium" :class="$style.path">{{ reference.path }}</N8nText>
-					<span v-if="reference.change" :class="$style.count">
-						<N8nIcon
-							v-if="reference.change.status"
-							:icon="statusIcons[reference.change.status]"
-							size="small"
-							:class="
-								reference.change.status === 'added'
-									? $style.fileAdded
-									: reference.change.status === 'removed'
-										? $style.fileDeleted
-										: undefined
-							"
-							:data-testid="`${testIdForPath(reference.path)}-${reference.change.status}`"
-						/>
-						<SkillDiffCount :count="reference.change" :hide-zero="!!reference.change.status" />
-					</span>
-				</button>
-				<N8nButton
-					v-if="!props.readOnly"
-					:class="$style.removeReference"
-					variant="ghost"
-					size="xsmall"
-					icon-only
-					icon="trash-2"
-					:aria-label="i18n.baseText('agents.builder.skills.references.remove' as BaseTextKey)"
-					:data-testid="`${testIdForPath(reference.path)}-remove`"
-					@click="emit('remove-reference', reference.path)"
-				/>
-			</div>
-		</div>
+				<N8nIcon icon="file-text" :size="16" :class="$style.icon" />
+				<N8nText size="medium" :class="$style.path">{{ SKILL_FILE }}</N8nText>
+				<SkillDiffCount :count="props.changeCounts?.[SKILL_FILE]" :class="$style.count" />
+			</button>
 
-		<div v-if="workflowMentionsEnabled" :class="$style.section" data-testid="agent-skill-workflows">
-			<div :class="$style.sectionHeader">
-				<N8nText size="small" color="text-light" :class="$style.sectionTitle">
-					{{ i18n.baseText('agents.builder.skills.workflowMentions.title') }}
-				</N8nText>
-				<N8nTooltip
-					v-if="showProjectSkillsOnly"
-					as-child
-					:content="i18n.baseText('agents.builder.skills.workflowMentions.projectSkillsOnly')"
-					placement="top"
-				>
+			<div :class="$style.section">
+				<div :class="$style.sectionHeader">
+					<N8nText size="small" color="text-light" :class="$style.sectionTitle">
+						{{ i18n.baseText('agents.builder.skills.references.title') }}
+					</N8nText>
 					<N8nButton
+						v-if="!props.readOnly"
 						:class="$style.addReference"
 						variant="ghost"
 						size="xsmall"
 						icon-only
 						icon="plus"
-						disabled
-						focusable-when-disabled
-						:aria-label="i18n.baseText('agents.builder.skills.workflowMentions.add')"
-						:aria-describedby="projectSkillsOnlyId"
-						data-testid="skill-workflow-mention-disabled"
+						:disabled="props.addReferenceDisabled"
+						:aria-label="i18n.baseText('agents.builder.skills.references.add' as BaseTextKey)"
+						data-testid="agent-skill-add-reference"
+						@click="emit('add-reference')"
 					/>
-				</N8nTooltip>
-				<SkillWorkflowMentionPicker
-					v-else-if="!props.readOnly"
-					v-model:open="addWorkflowOpen"
-					mode="button"
-					:project-id="props.mentionProjectId"
-					:project-name="props.mentionProjectName"
-					:mentioned-workflow-ids="mentionedWorkflowIds"
-					@select="emit('add-workflow', $event)"
-				/>
-			</div>
-			<N8nText
-				v-if="showProjectSkillsOnly"
-				:id="projectSkillsOnlyId"
-				size="small"
-				color="text-light"
-				:class="$style.sectionTitle"
-				data-testid="agent-skill-workflows-project-only"
-			>
-				{{ i18n.baseText('agents.builder.skills.workflowMentions.projectSkillsOnly') }}
-			</N8nText>
-			<N8nText
-				v-else-if="mentionedWorkflows.length === 0"
-				size="small"
-				color="text-light"
-				:class="$style.sectionTitle"
-			>
-				{{ i18n.baseText('agents.builder.skills.workflowMentions.empty') }}
-			</N8nText>
-			<div
-				v-for="workflow in workflowRows"
-				:key="workflow.workflowId"
-				:class="[$style.item, $style.workflow]"
-				data-testid="agent-skill-workflow-item"
-			>
-				<a
-					:href="workflowUrl(workflow.workflowId)"
-					target="_blank"
-					rel="noopener"
-					:class="$style.workflowLink"
-					data-testid="agent-skill-workflow-link"
-					data-attr="agent-skill-workflow-link"
+				</div>
+				<N8nText
+					v-if="references.length === 0"
+					size="small"
+					color="text-light"
+					:class="$style.sectionTitle"
 				>
-					<N8nIcon icon="workflow" :size="16" :class="$style.icon" />
-					<N8nText size="medium" :class="$style.path">{{
-						workflow.name || workflow.workflowId
-					}}</N8nText>
-				</a>
-				<N8nTooltip v-if="workflow.notes.length > 0" as-child placement="right">
-					<template #content>
-						<p v-for="note in workflow.notes" :key="note" :class="$style.note">
-							{{ note }}
-						</p>
-					</template>
-					<span
-						:class="$style.noteIcon"
-						tabindex="0"
-						role="img"
-						:aria-label="workflow.notes.join(' ')"
-						data-testid="agent-skill-workflow-notes"
-						data-attr="agent-skill-workflow-notes"
+					{{ i18n.baseText('agents.builder.skills.references.empty') }}
+				</N8nText>
+				<div
+					v-for="reference in references"
+					:key="reference.path"
+					:class="[$style.referenceRow, isSelected(reference.path) && $style.selected]"
+				>
+					<button
+						type="button"
+						:class="[$style.item, $style.reference]"
+						:aria-current="isSelected(reference.path) ? 'page' : undefined"
+						:aria-label="referenceLabel(reference.path)"
+						:data-testid="testIdForPath(reference.path)"
+						@click="emit('select', reference.path)"
 					>
-						<N8nIcon icon="info" :size="16" />
-					</span>
-				</N8nTooltip>
-				<N8nTooltip v-if="workflow.warnings.length > 0" as-child placement="right">
-					<template #content>
-						<p v-for="warning in workflow.warnings" :key="warning" :class="$style.note">
-							{{ warning }}
-						</p>
-					</template>
-					<span
-						:class="[$style.noteIcon, $style.invalidIcon]"
-						tabindex="0"
-						role="img"
-						:aria-label="workflow.warnings.join(' ')"
-						data-testid="agent-skill-workflow-warnings"
-						data-attr="agent-skill-workflow-warnings"
+						<N8nIcon
+							:icon="isInvalid(reference.path) ? 'triangle-alert' : 'file-text'"
+							:size="16"
+							:class="[$style.icon, isInvalid(reference.path) && $style.invalidIcon]"
+							:data-testid="
+								isInvalid(reference.path) ? `${testIdForPath(reference.path)}-invalid` : undefined
+							"
+						/>
+						<N8nText size="medium" :class="$style.path">{{ reference.path }}</N8nText>
+						<span v-if="reference.change" :class="$style.count">
+							<N8nIcon
+								v-if="reference.change.status"
+								:icon="statusIcons[reference.change.status]"
+								size="small"
+								:class="
+									reference.change.status === 'added'
+										? $style.fileAdded
+										: reference.change.status === 'removed'
+											? $style.fileDeleted
+											: undefined
+								"
+								:data-testid="`${testIdForPath(reference.path)}-${reference.change.status}`"
+							/>
+							<SkillDiffCount :count="reference.change" :hide-zero="!!reference.change.status" />
+						</span>
+					</button>
+					<N8nButton
+						v-if="!props.readOnly"
+						:class="$style.removeReference"
+						variant="ghost"
+						size="xsmall"
+						icon-only
+						icon="trash-2"
+						:aria-label="i18n.baseText('agents.builder.skills.references.remove' as BaseTextKey)"
+						:data-testid="`${testIdForPath(reference.path)}-remove`"
+						@click="emit('remove-reference', reference.path)"
+					/>
+				</div>
+			</div>
+
+			<div
+				v-if="workflowMentionsEnabled"
+				:class="$style.section"
+				data-testid="agent-skill-workflows"
+			>
+				<div :class="$style.sectionHeader">
+					<N8nText size="small" color="text-light" :class="$style.sectionTitle">
+						{{ i18n.baseText('agents.builder.skills.workflowMentions.title') }}
+					</N8nText>
+					<N8nTooltip
+						v-if="showProjectSkillsOnly"
+						as-child
+						:content="i18n.baseText('agents.builder.skills.workflowMentions.projectSkillsOnly')"
+						placement="top"
 					>
-						<N8nIcon icon="triangle-alert" :size="16" />
-					</span>
-				</N8nTooltip>
+						<N8nButton
+							:class="$style.addReference"
+							variant="ghost"
+							size="xsmall"
+							icon-only
+							icon="plus"
+							disabled
+							focusable-when-disabled
+							:aria-label="i18n.baseText('agents.builder.skills.workflowMentions.add')"
+							:aria-describedby="projectSkillsOnlyId"
+							data-testid="skill-workflow-mention-disabled"
+						/>
+					</N8nTooltip>
+					<SkillWorkflowMentionPicker
+						v-else-if="!props.readOnly"
+						v-model:open="addWorkflowOpen"
+						mode="button"
+						:project-id="props.mentionProjectId"
+						:project-name="props.mentionProjectName"
+						:mentioned-workflow-ids="mentionedWorkflowIds"
+						@select="emit('add-workflow', $event)"
+					/>
+				</div>
+				<N8nText
+					v-if="showProjectSkillsOnly"
+					:id="projectSkillsOnlyId"
+					size="small"
+					color="text-light"
+					:class="$style.sectionTitle"
+					data-testid="agent-skill-workflows-project-only"
+				>
+					{{ i18n.baseText('agents.builder.skills.workflowMentions.projectSkillsOnly') }}
+				</N8nText>
+				<N8nText
+					v-else-if="mentionedWorkflows.length === 0"
+					size="small"
+					color="text-light"
+					:class="$style.sectionTitle"
+				>
+					{{ i18n.baseText('agents.builder.skills.workflowMentions.empty') }}
+				</N8nText>
+				<div
+					v-for="workflow in workflowRows"
+					:key="workflow.workflowId"
+					:class="[$style.item, $style.workflow]"
+					data-testid="agent-skill-workflow-item"
+				>
+					<a
+						:href="workflowUrl(workflow.workflowId)"
+						target="_blank"
+						rel="noopener"
+						:class="$style.workflowLink"
+						data-testid="agent-skill-workflow-link"
+						data-attr="agent-skill-workflow-link"
+					>
+						<N8nIcon icon="workflow" :size="16" :class="$style.icon" />
+						<N8nText size="medium" :class="$style.path">{{
+							workflow.name || workflow.workflowId
+						}}</N8nText>
+					</a>
+					<N8nTooltip v-if="workflow.notes.length > 0" as-child placement="right">
+						<template #content>
+							<p v-for="note in workflow.notes" :key="note" :class="$style.note">
+								{{ note }}
+							</p>
+						</template>
+						<span
+							:class="$style.noteIcon"
+							tabindex="0"
+							role="img"
+							:aria-label="workflow.notes.join(' ')"
+							data-testid="agent-skill-workflow-notes"
+							data-attr="agent-skill-workflow-notes"
+						>
+							<N8nIcon icon="info" :size="16" />
+						</span>
+					</N8nTooltip>
+					<N8nTooltip v-if="workflow.warnings.length > 0" as-child placement="right">
+						<template #content>
+							<p v-for="warning in workflow.warnings" :key="warning" :class="$style.note">
+								{{ warning }}
+							</p>
+						</template>
+						<span
+							:class="[$style.noteIcon, $style.invalidIcon]"
+							tabindex="0"
+							role="img"
+							:aria-label="workflow.warnings.join(' ')"
+							data-testid="agent-skill-workflow-warnings"
+							data-attr="agent-skill-workflow-warnings"
+						>
+							<N8nIcon icon="triangle-alert" :size="16" />
+						</span>
+					</N8nTooltip>
+				</div>
 			</div>
 		</div>
 	</nav>
@@ -364,11 +370,17 @@ function testIdForPath(path: string) {
 	box-sizing: border-box;
 	flex-shrink: 0;
 	border-right: var(--border-width) var(--border-style) var(--color--foreground);
+	background: var(--color--background--light);
+}
+
+/* Keeps the file and workflow list visible while scrolling a large skill. */
+.sticky {
+	position: sticky;
+	top: 0;
 	padding: var(--spacing--sm);
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
-	background: var(--color--background--light);
 }
 
 .section {
@@ -515,6 +527,12 @@ function testIdForPath(path: string) {
 	white-space: nowrap;
 }
 
+@container skill-editor (max-width: 480px) {
+	.sticky {
+		position: static;
+	}
+}
+
 @media (max-width: 480px) {
 	.nav {
 		width: 100%;
@@ -522,6 +540,10 @@ function testIdForPath(path: string) {
 		border-right: 0;
 		border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
 		overflow-y: auto;
+	}
+
+	.sticky {
+		position: static;
 	}
 }
 .count {
