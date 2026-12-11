@@ -51,7 +51,7 @@ export class Gym {
 	private closed = false;
 
 	constructor(options: GymOptions = {}) {
-		this.limits = withDefaults(options.limits ?? {});
+		this.limits = Object.freeze(withDefaults(options.limits ?? {}));
 		this.budget = { maxBytes: this.limits.maxBytes, usedBytes: 0 };
 	}
 
