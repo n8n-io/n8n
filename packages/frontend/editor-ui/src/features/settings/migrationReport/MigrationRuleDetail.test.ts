@@ -2059,7 +2059,7 @@ describe('MigrationRuleDetail', () => {
 
 		describe('bulk', () => {
 			const selectRow = async (workflowName: string) =>
-				await userEvent.click(within(getRow(workflowName)).getByRole('checkbox'));
+				await userEvent.click(screen.getByRole('checkbox', { name: `Select ${workflowName}` }));
 
 			it('should notify the selected owners in one request and keep the rows without an owner selected', async () => {
 				vi.mocked(breakingChangesApi.notifyFindingOwners).mockResolvedValue({

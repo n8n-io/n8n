@@ -843,7 +843,7 @@ defineExpose({ focusPageCheckbox });
 					<tbody>
 						<tr v-if="selectAllRow" class="select-all-row">
 							<td :colspan="table.getVisibleFlatColumns().length">
-								<div role="status" class="select-all" data-test-id="data-table-select-all">
+								<div class="select-all" data-test-id="data-table-select-all">
 									{{ selectAllRow.status }}
 									<!-- One button for both actions keeps the focus when the action changes. -->
 									<button
@@ -943,6 +943,16 @@ defineExpose({ focusPageCheckbox });
 				</table>
 			</div>
 		</div>
+		<!-- Screen readers often skip a live region that is added with its text, so this one stays
+		     in the page while the select-all row comes and goes. -->
+		<div
+			v-if="showSelect && selectAllCount !== undefined"
+			role="status"
+			class="select-all-status"
+			data-test-id="data-table-select-all-status"
+		>
+			{{ selectAllRow?.status }}
+		</div>
 		<div v-if="showPagination" class="table-pagination">
 			<N8nPagination
 				:page="page + 1"
@@ -963,6 +973,12 @@ defineExpose({ focusPageCheckbox });
 <style lang="scss" scoped>
 @use '../../css/mixins/motion';
 @use '../../css/mixins/focus';
+@use '../../css/mixins/utils';
+
+/* Not `N8nVisuallyHidden`: it sets aria-hidden, so screen readers would not read the region. */
+.select-all-status {
+	@include utils.utils-sr-only;
+}
 
 .n8n-data-table-server {
 	height: 100%;
