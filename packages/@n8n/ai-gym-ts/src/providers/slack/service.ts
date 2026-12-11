@@ -360,6 +360,10 @@ function incomingWebhook(
 	const text = typeof payload.text === 'string' ? payload.text : '';
 	const blocks = payload.blocks ?? undefined;
 	if (!text && blocks === undefined) return plain(400, 'no_text');
+	if (isTooLong(context, text)) return plain(400, 'msg_too_long');
+	if (blocks !== undefined && (!Array.isArray(blocks) || blocks.length > MAX_BLOCKS)) {
+		return plain(400, 'invalid_blocks');
+	}
 	const channelRecord = context.store.get(KIND.channel, GENERAL_CHANNEL_ID);
 	if (!channelRecord) return plain(404, 'channel_not_found');
 	if (channelRecord.is_archived === true) return plain(410, 'channel_is_archived');

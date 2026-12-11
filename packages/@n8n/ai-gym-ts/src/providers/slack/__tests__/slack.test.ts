@@ -260,8 +260,23 @@ describe('Slack', () => {
 		it.each([
 			[{}, 400, 'no_text'],
 			['{bad', 400, 'invalid_payload'],
+			[{ text: 'x'.repeat(8_193) }, 400, 'msg_too_long'],
+			[{ blocks: 'not blocks' }, 400, 'invalid_blocks'],
+			[
+				{ text: 'x', blocks: Array.from({ length: 51 }, () => ({ type: 'divider' })) },
+				400,
+				'invalid_blocks',
+			],
 		])('answers %j with %i %s', async (body, status, text) => {
 			await expect(hook(body)).resolves.toMatchObject({ statusCode: status, body: text });
+		});
+
+		it('stores no message for a payload that it refuses', async () => {
+			await hook({ text: 'x'.repeat(8_193) });
+			await hook({ blocks: 'not blocks' });
+
+			const history = await api('conversations.history', undefined, `?channel=${GENERAL}`);
+			expect(bodyOf(history).messages).toEqual([]);
 		});
 
 		it('answers 404 no_service for a URL that is not the webhook of the tenant', async () => {
