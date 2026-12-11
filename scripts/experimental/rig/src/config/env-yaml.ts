@@ -104,9 +104,10 @@ export const topologySchema = z
 		tunnel: tunnelSchema,
 		mail: mailSchema,
 		/**
-		 * Port slot. Slot k moves every n8n port by 1000 * k (by 1000 * (k - 25) + 772
-		 * from slot 25) and the service ports by k, so environments with different
-		 * slots can run at the same time.
+		 * Port slot, so environments with different slots can run at the same time.
+		 * Slots 0 to 24 move the n8n ports by 1000 * k, and slots 25 to 49 by
+		 * 1000 * (k - 25) + 772. The engine HTTP port moves by 10 * k, and the
+		 * service ports by k.
 		 */
 		slot: z.number().int().min(0).max(MAX_SLOT).default(0),
 		/** Profiles from ~/.config/rig/profiles, in layer order. A later profile wins. */
