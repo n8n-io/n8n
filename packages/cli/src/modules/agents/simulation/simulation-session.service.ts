@@ -366,10 +366,16 @@ export class SimulationSessionService {
 			capabilities,
 			// Runs before each turn's agent starts. Without the marker a later turn could run live.
 			markTestChat: async () => {
-				if (!(await this.threadRepository.markTestChat(input.testChatId, choice))) {
+				const saved = await this.threadRepository.markTestChat(input.testChatId, choice);
+				if (!saved) {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
 				entry.marked = true;
+				// Another main saved a different simulator first. The next turn opens a session on it.
+				if (!sameChoice(saved, choice)) {
+					this.dropSession(sessionKey(input), entry);
+					throw new UserError('This test chat changed its simulator. Send the message again.');
+				}
 			},
 		});
 		const entry: CachedSession = {
@@ -663,6 +669,10 @@ function bindingDigest(
 		// The order of the servers in the draft does not change the connections.
 		.sort();
 	return createHash('sha256').update(JSON.stringify(connections)).digest('hex');
+}
+
+function sameChoice(a: TestChatSimulatorChoice, b: TestChatSimulatorChoice): boolean {
+	return a.simulator === b.simulator && a.providers?.join(',') === b.providers?.join(',');
 }
 
 function urlOrigin(url: string): string | undefined {

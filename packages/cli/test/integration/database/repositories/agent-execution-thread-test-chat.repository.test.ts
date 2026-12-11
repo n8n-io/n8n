@@ -66,7 +66,7 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 		const thread = await createThread();
 		const gym: TestChatSimulatorChoice = { simulator: 'gym', providers: ['slack'] };
 
-		await expect(repository.markTestChat(thread.id, gym)).resolves.toBe(true);
+		await expect(repository.markTestChat(thread.id, gym)).resolves.toEqual(gym);
 		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
 			testChat: true,
 			simulator: gym,
@@ -77,8 +77,11 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 		const thread = await createThread();
 
 		await repository.markTestChat(thread.id, { simulator: 'gym' });
-		await repository.markTestChat(thread.id, llmMock);
 
+		// The later turn learns the saved simulator, not its own.
+		await expect(repository.markTestChat(thread.id, llmMock)).resolves.toEqual({
+			simulator: 'gym',
+		});
 		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
 			testChat: true,
 			simulator: { simulator: 'gym' },
@@ -97,7 +100,7 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 		});
 	});
 
-	it('reports false when the thread to mark does not exist', async () => {
-		await expect(repository.markTestChat(randomUUID(), llmMock)).resolves.toBe(false);
+	it('reports nothing when the thread to mark does not exist', async () => {
+		await expect(repository.markTestChat(randomUUID(), llmMock)).resolves.toBeUndefined();
 	});
 });

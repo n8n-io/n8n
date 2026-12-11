@@ -102,7 +102,7 @@ function setup({
 	threadRepository.findTestChatState.mockResolvedValue(
 		testChat === undefined ? undefined : { testChat, simulator: null },
 	);
-	threadRepository.markTestChat.mockResolvedValue(true);
+	threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
 	const executionRepository = mock<AgentExecutionRepository>();
 	executionRepository.hasFinishedByThread.mockResolvedValue(hasEarlierTurns);
 	const workflowRepository = mock<WorkflowRepository>();
@@ -541,6 +541,18 @@ describe('SimulationSessionService', () => {
 			expect(simulatorFlag.pick).not.toHaveBeenCalled();
 		});
 
+		it('fails the turn and drops the session when another main saved another simulator', async () => {
+			const llm = llmBackend();
+			const { service, threadRepository } = setup({ backend: llm });
+			threadRepository.markTestChat.mockResolvedValue({ simulator: 'gym' });
+			const session = await service.openForDraftRun(openInput);
+
+			await expect(session!.markTestChat()).rejects.toThrow('changed its simulator');
+
+			const next = await service.openForDraftRun(openInput);
+			expect(next).not.toBe(session);
+		});
+
 		it('blocks the tools when the backend of the simulator is not registered', async () => {
 			const { service, simulatorFlag } = setup({ backend: llmBackend() });
 			simulatorFlag.pick.mockResolvedValue({ simulator: 'gym' });
@@ -570,7 +582,7 @@ describe('SimulationSessionService', () => {
 
 	it('fails the turn when the test chat marker matches no thread', async () => {
 		const { service, threadRepository } = setup();
-		threadRepository.markTestChat.mockResolvedValue(false);
+		threadRepository.markTestChat.mockResolvedValue(undefined);
 		const session = await service.openForDraftRun(openInput);
 
 		await expect(session!.markTestChat()).rejects.toThrow('Could not mark the test chat');

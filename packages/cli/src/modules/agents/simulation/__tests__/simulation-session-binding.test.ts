@@ -115,10 +115,10 @@ function setup({ dependsOnConnections = true }: { dependsOnConnections?: boolean
 		const thread = threads.get(id);
 		return thread ? { testChat: thread.testChat, simulator: null } : undefined;
 	});
-	threadRepository.markTestChat.mockImplementation(async (id) => {
+	threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
 		const thread = threads.get(id);
 		if (thread) thread.testChat = true;
-		return thread !== undefined;
+		return thread ? simulator : undefined;
 	});
 	const executionRepository = mock<AgentExecutionRepository>();
 	executionRepository.hasFinishedByThread.mockResolvedValue(false);

@@ -778,17 +778,29 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	}
 
 	/**
-	 * Returns false when the thread does not exist. The first call saves the simulator of the
-	 * chat. A later call keeps the saved one.
+	 * Marks the thread and, in the same statement, saves the simulator of the chat if it has
+	 * none. Returns the simulator that the thread holds after the update, which is the earlier
+	 * one when another turn saved first. `undefined` when the thread does not exist.
 	 */
-	async markTestChat(threadId: string, simulator: TestChatSimulatorChoice): Promise<boolean> {
-		const result = await this.update({ id: threadId }, { testChat: true });
-		if ((result.affected ?? 0) === 0) return false;
-		await this.update(
-			{ id: threadId, testChatSimulator: IsNull() },
-			{ testChatSimulator: simulator },
-		);
-		return true;
+	async markTestChat(
+		threadId: string,
+		simulator: TestChatSimulatorChoice,
+	): Promise<TestChatSimulatorChoice | undefined> {
+		const isPostgres = this.manager.connection.options.type === 'postgres';
+		const result = await this.createQueryBuilder()
+			.update()
+			.set({
+				testChat: true,
+				testChatSimulator: () =>
+					isPostgres
+						? 'COALESCE("testChatSimulator", CAST(:simulator AS json))'
+						: 'COALESCE("testChatSimulator", :simulator)',
+			})
+			.where('id = :threadId', { threadId })
+			.setParameter('simulator', JSON.stringify(simulator))
+			.execute();
+		if ((result.affected ?? 0) === 0) return undefined;
+		return (await this.findTestChatState(threadId))?.simulator ?? undefined;
 	}
 
 	async findProjectId(threadId: string): Promise<string | null> {

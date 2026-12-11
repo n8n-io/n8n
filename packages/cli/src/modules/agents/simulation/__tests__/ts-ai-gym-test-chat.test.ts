@@ -187,8 +187,9 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
 		threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
 			const thread = threads.get(id) ?? { testChat: false, simulator: null };
-			threads.set(id, { testChat: true, simulator: thread.simulator ?? simulator });
-			return true;
+			const saved = thread.simulator ?? simulator;
+			threads.set(id, { testChat: true, simulator: saved });
+			return saved;
 		});
 		const executionRepository = mock<AgentExecutionRepository>();
 		executionRepository.hasFinishedByThread.mockResolvedValue(false);
