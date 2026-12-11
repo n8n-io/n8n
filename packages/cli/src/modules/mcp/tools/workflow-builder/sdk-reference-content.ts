@@ -16,12 +16,12 @@ import {
  * A client may still send one, so each maps to the sections that now hold its content.
  */
 const LEGACY_SECTIONS = {
-	patterns: ['nodes', 'wiring'],
-	patterns_detailed: ['nodes', 'wiring'],
-	functions: ['parameters'],
+	patterns: ['nodes', 'wiring', 'ai'],
+	patterns_detailed: ['nodes', 'wiring', 'ai'],
+	functions: ['wiring', 'parameters', 'ai'],
 	import: ['wiring'],
 	guidelines: ['nodes', 'parameters'],
-	design: ['rules'],
+	design: ['expressions', 'rules'],
 } as const satisfies Record<string, readonly WorkflowSdkGuideSection[]>;
 
 type LegacySdkReferenceSection = keyof typeof LEGACY_SECTIONS;

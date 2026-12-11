@@ -2,9 +2,10 @@
  * Workflow SDK guide for builder agents.
  *
  * One short reference. Every token here is read on every workflow build, so
- * each line must teach something an agent gets wrong without it. The language
- * limits are rendered from the interpreter tables, so that the guide cannot
- * drift from what the parser accepts.
+ * each line must teach something an agent gets wrong without it. The lists of
+ * allowed methods are rendered from the interpreter tables. The forbidden
+ * constructs are a short summary of `buildSdkLanguageReference()`, because the
+ * full tables cost too many tokens. A test checks the globals that it names.
  *
  * Consumed by the MCP `get_workflow_sdk_reference` tool. The longer references
  * (`WORKFLOW_SDK_PATTERNS`, `WORKFLOW_RULES`, ...) stay for the other consumers.

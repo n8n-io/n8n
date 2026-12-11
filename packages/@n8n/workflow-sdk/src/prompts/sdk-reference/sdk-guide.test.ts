@@ -1,5 +1,9 @@
 import { WORKFLOW_SDK_GUIDE, WORKFLOW_SDK_GUIDE_SECTIONS } from './sdk-guide';
-import { SDK_METHODS } from '../../ast-interpreter';
+import {
+	BUILDER_BLOCKED_GLOBALS,
+	SAFE_JSON_METHOD_NAMES,
+	SDK_METHODS,
+} from '../../ast-interpreter';
 import { parseWorkflowCode } from '../../codegen/parse-workflow-code';
 
 function codeBlocks(text: string): string[] {
@@ -19,6 +23,23 @@ describe('WORKFLOW_SDK_GUIDE', () => {
 	it('lists every public SDK method', () => {
 		for (const method of SDK_METHODS.filter((candidate) => candidate.public)) {
 			expect(WORKFLOW_SDK_GUIDE_SECTIONS.language).toContain(`\`.${method.name}()\``);
+		}
+	});
+
+	// The forbidden constructs are hand-written to save tokens. Check the globals against the table.
+	it('names only globals that the interpreter blocks', () => {
+		const blocked = BUILDER_BLOCKED_GLOBALS.map((global) => global.name);
+		const notAllowed = WORKFLOW_SDK_GUIDE_SECTIONS.language
+			.split('\n')
+			.find((line) => line.startsWith('- Not allowed:'));
+		const globals = notAllowed?.split('globals such as ')[1]?.split('. ')[0] ?? '';
+		const names = [...globals.matchAll(/`([\w.]+)`/g)].map((match) => match[1]);
+
+		expect(names).toContain('Math');
+		for (const name of names) {
+			const [global, method] = name.split('.');
+			expect(blocked).toContain(global);
+			if (method) expect(SAFE_JSON_METHOD_NAMES).not.toContain(method);
 		}
 	});
 

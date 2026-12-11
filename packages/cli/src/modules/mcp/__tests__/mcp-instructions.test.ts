@@ -48,8 +48,17 @@ describe('getMcpInstructions', () => {
 			});
 
 			expect(instructions).toMatch(/group/i);
-			// Points at the on-demand groups section of the SDK reference.
+			// Points at the groups section of the SDK reference.
 			expect(instructions).toContain('"groups"');
+		});
+
+		// The full SDK reference already contains every section. Asking for them again costs tokens.
+		test('does not send the client back for sections of the full SDK reference', () => {
+			const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+			expect(instructions).not.toContain('"guidelines"');
+			expect(instructions).not.toContain('"design"');
+			expect(instructions).not.toMatch(/call get_workflow_sdk_reference with section/);
 		});
 
 		test('stays intro-only when the builder is disabled', () => {

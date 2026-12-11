@@ -93,12 +93,12 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 	// Section keys from before the guide. A client may still send one.
 	describe('legacy section aliases', () => {
 		const legacySections: [SdkReferenceSection, GuideSection[]][] = [
-			['patterns', ['nodes', 'wiring']],
-			['patterns_detailed', ['nodes', 'wiring']],
-			['functions', ['parameters']],
+			['patterns', ['nodes', 'wiring', 'ai']],
+			['patterns_detailed', ['nodes', 'wiring', 'ai']],
+			['functions', ['wiring', 'parameters', 'ai']],
 			['import', ['wiring']],
 			['guidelines', ['nodes', 'parameters']],
-			['design', ['rules']],
+			['design', ['expressions', 'rules']],
 		];
 
 		test.each(legacySections)('%s returns the guide sections %j', (section, expected) => {
@@ -119,6 +119,15 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 			expect(content).toContain('switchNode.onCase(0, a).onCase(1, b)');
 		});
 
+		test('functions still returns the output, error and sub-node helpers', () => {
+			const content = getSdkReferenceContent('functions');
+
+			expect(content).toContain('classifier.output(1).to(b)');
+			expect(content).toContain('fetch.onError(alert)');
+			expect(content).toContain('nodeJson(fetchOrders');
+			expect(content).toContain('Factories: `languageModel`');
+		});
+
 		test('import still says that no import is needed', () => {
 			expect(getSdkReferenceContent('import')).toContain('No imports are needed');
 		});
@@ -128,6 +137,8 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 
 			expect(content).toContain('Zero items end a branch');
 			expect(content).toContain('executeOnce: true');
+			// Reading data after branches join, from the old design guidance.
+			expect(content).toContain('after branches join');
 		});
 	});
 
