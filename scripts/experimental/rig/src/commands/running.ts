@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineCommand } from 'citty';
 import pc from 'picocolors';
 
@@ -15,6 +16,7 @@ import { serviceAddress, servicesDown, servicesUp } from '../services/compose';
 import type { Component } from '../topology/components';
 import { validateTopology } from '../topology/validate';
 import { PrefixPrinter, printError, table, ui } from '../ui/output';
+import { isInteractive, password } from '../ui/prompt';
 import { openUrl } from '../integrations/browser';
 import { stopEverything } from './lifecycle';
 import {
@@ -507,6 +509,15 @@ export const openCommand = defineCommand({
 	},
 });
 
+/** Reads the owner password from one line of stdin, or a masked prompt. */
+async function readOwnerPassword(): Promise<string> {
+	if (!process.stdin.isTTY) return readFileSync(0, 'utf8').replace(/\r?\n$/, '');
+	if (!isInteractive()) {
+		throw new RigError('--password has no value.', 'Pipe the password to stdin.');
+	}
+	return await password('Owner password');
+}
+
 export const setupOwnerCommand = defineCommand({
 	meta: {
 		name: 'setup-owner',
@@ -516,7 +527,10 @@ export const setupOwnerCommand = defineCommand({
 	args: {
 		...envArg,
 		email: { type: 'string', description: 'Default: the saved value, or test@n8n.io' },
-		password: { type: 'string', description: 'Default: the saved value, or test' },
+		password: {
+			type: 'boolean',
+			description: 'Enter the password at a prompt, or pipe it to stdin. Default: the saved value, or test',
+		},
 		'first-name': { type: 'string', description: 'Default: the saved value, or Test' },
 		'last-name': { type: 'string', description: 'Default: the saved value, or User' },
 		restart: {
@@ -525,10 +539,16 @@ export const setupOwnerCommand = defineCommand({
 		},
 	},
 	async run({ args }) {
+		if (positionals(args).length > 0) {
+			throw new RigError(
+				'rig does not take the owner password on the command line: the shell history and the process list would keep it.',
+				`Run \`${RIG} setup-owner --password\` and enter it, or pipe it to stdin.`,
+			);
+		}
 		const env = loadEnv(args.env);
 		const credentials = ownerCredentials(env.paths, {
 			email: args.email,
-			password: args.password,
+			password: args.password ? await readOwnerPassword() : undefined,
 			firstName: args['first-name'],
 			lastName: args['last-name'],
 		});

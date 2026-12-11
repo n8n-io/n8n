@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { compareSync } from 'bcryptjs';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -9,6 +11,12 @@ import { setEnvValue } from '../src/env/secret-store';
 import { envPaths, RigEnv } from '../src/environment';
 import { RigError } from '../src/errors';
 import { DEFAULT_OWNER, OWNER_HASH_KEY, ownerCredentials, saveOwner } from '../src/runtime/owner';
+
+const BIN = join(__dirname, '..', 'bin', 'rig.mjs');
+
+function rig(args: string[], input: string) {
+	return spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', input });
+}
 
 afterEach(() => {
 	rmSync(envsDir(), { recursive: true, force: true });
@@ -131,4 +139,33 @@ describe('owner env', () => {
 		expect(compareSync('new', second)).toBe(true);
 		expect(envOf(env.reload(), 'main-1').N8N_INSTANCE_OWNER_PASSWORD_HASH).toBe(second);
 	});
+});
+
+describe('rig setup-owner', () => {
+	it('should read the password from stdin', () => {
+		const { paths } = makeEnv('piped');
+		const result = rig(
+			['setup-owner', '--env', 'piped', '--email', 'me@n8n.io', '--password', '--no-restart'],
+			'Piped1\n',
+		);
+
+		expect(result.status).toBe(0);
+		expect(ownerCredentials(paths)).toEqual({
+			...DEFAULT_OWNER,
+			email: 'me@n8n.io',
+			password: 'Piped1',
+		});
+		expect(readFileSync(paths.secrets, 'utf8')).not.toContain('Piped1');
+	}, 30_000);
+
+	it('should refuse the password on the command line', () => {
+		const { paths } = makeEnv('inline');
+
+		for (const flag of [['--password', 'pw'], ['--password=pw']]) {
+			const result = rig(['setup-owner', '--env', 'inline', ...flag, '--no-restart'], '');
+			expect(result.status).toBe(1);
+			expect(result.stderr).toContain('rig does not take the owner password on the command line');
+		}
+		expect(readFileSync(paths.secrets, 'utf8')).toBe('');
+	}, 30_000);
 });

@@ -275,7 +275,7 @@ With `owner: true` in `env.yaml`, every main gets the `N8N_INSTANCE_OWNER_*` env
 
 ```bash
 pnpm rig setup-owner                                  # turn it on for this environment, and offer a restart of the mains
-pnpm rig setup-owner --email me@n8n.io --password pw   # the same, with other credentials
+pnpm rig setup-owner --email me@n8n.io --password      # the same, with other credentials: rig asks for the password, or reads it from stdin
 pnpm rig env set RIG_OWNER_PASSWORD --secret          # change the password, then restart the mains
 ```
 
