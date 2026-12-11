@@ -378,13 +378,14 @@ Notes:
   `{ "label": "..." }`, and the server finds or creates the option with the
   value. A label that matches an existing option without case returns that
   option. An abandoned picker leaves no unused option.
-- **Archived options.** `findOrCreate` never unarchives.
-  If the matched option is archived, the server returns HTTP 400 with a
-  clear message: an admin unarchives it with `PATCH /properties/:id`. The
-  picker shows archived options as disabled, with that hint. Reason: a
-  resource editor must not revive an option that an admin removed. No
-  import unarchives anything: a member import drops the values of an
-  archived definition or option and lists them.
+- **Archived options.** `findOrCreate` never unarchives. If the matched
+  option is archived, the server returns HTTP 400 with a clear message: an
+  admin unarchives it with `PATCH /properties/:id`. The picker shows
+  archived options as disabled, with that hint (`N8nCombobox2` supports
+  disabled options, `Combobox.types.ts:14`). Reason: a resource editor must
+  not revive an option that an admin removed. No import unarchives
+  anything: a member import drops the values of an archived definition or
+  option and lists them.
 - **Tags.** `GET /rest/tags` returns all tags with no limit, as today. Move
   to a server search in phase 3.
 - **Counts.** Any count must only include resources that the user can
@@ -596,10 +597,10 @@ Option B conflict rules:
 - **Type clash.** The key has a different type on each side. The import
   drops the values of that property and lists them. The target keeps its
   own label and required flag.
-- **Archived match.** No import unarchives, and a member
-  import cannot (`property:update` is admin-only). The import drops the
-  values and lists them. A re-import applies them after an admin fixes the
-  item.
+- **Archived match.** `findOrCreate` reports an archived match and never
+  unarchives, and a member import cannot (`property:update` is admin-only).
+  An import turns the match into drop-and-list. A re-import applies the
+  values after an admin fixes the item.
 
 ### Who can create a missing definition
 
