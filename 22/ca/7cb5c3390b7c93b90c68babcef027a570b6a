@@ -1,0 +1,30 @@
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-application.integration.test.ts
+  s_49b08ab387b87a::t_27048180429f94 1806-1809
+  s_49b08ab387b87a::t_224b70e66114e1 1795,1800,1810-1820,1825,1831-1835,2302-2318
+packages/cli/src/modules/agents/repositories/agent.repository.ts
+  s_49b08ab387b87a::t_a3dea881546616 170-171,177-181
+packages/cli/src/modules/n8n-packages/engine/package-skill-snapshots.ts
+  s_49b08ab387b87a::t_a3dea881546616 147
+packages/@n8n/cli/docs/commands/package.md
+  s_49b08ab387b87a::t_d79f2b6d5f5fcb 442-447
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.agent.test.ts
+  s_49b08ab387b87a::t_224b70e66114e1 85-88
+packages/cli/src/modules/agents/agents.service.ts
+  s_49b08ab387b87a::t_a3dea881546616 695
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "22ca7cb5c3390b7c93b90c68babcef027a570b6a",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}
