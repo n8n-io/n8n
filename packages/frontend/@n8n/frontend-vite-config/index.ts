@@ -100,8 +100,9 @@ export const frontendModuleAliases = (packagesDir: string): Alias[] =>
 	expand(packagesDir, modulePackages);
 
 /**
- * `n8n-workflow` imports `astVisit` from `@n8n/tournament` for its expression sandbox. Nothing
- * declares `@n8n/tournament` as a dependency, so it cannot go in the table above.
+ * `n8n-workflow` imports `astVisit` from `@n8n/tournament` for its expression sandbox. In the
+ * frontend, only editor-ui declares `@n8n/tournament` as a dependency, so it cannot go in the
+ * table above.
  *
  * The `dist` of `@n8n/tournament` is CJS. Vite skips optimizeDeps for a linked workspace package,
  * so the dev server sends that file as it is. The browser then fails to parse a named export from

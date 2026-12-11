@@ -147,9 +147,9 @@ describe('editor-ui vite aliases', () => {
 	});
 
 	it('resolves @n8n/tournament from source', () => {
-		// `n8n-workflow` brings in this package. Nothing declares it, so it is not in
-		// `sourcePackages`. Its `dist` is CJS. The dev server gives a parse error for a named export.
-		// The build loses tree-shaking and adds approximately 397 kB.
+		// `n8n-workflow` brings in this package. In the frontend, only editor-ui declares it, so it
+		// is not in `sourcePackages`. Its `dist` is CJS. The dev server gives a parse error for a
+		// named export. The build loses tree-shaking and adds approximately 397 kB.
 		expect(resolveSpecifier('@n8n/tournament', aliases)).toBe(
 			'packages/@n8n/tournament/src/index.ts',
 		);
