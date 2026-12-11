@@ -29,7 +29,14 @@ import { nodeSimulationGap } from './non-http-node-types';
 import { SafeTestingFlagGate } from './safe-testing-flag-gate';
 import { SimulationBackendRegistry } from './simulation-backend-registry';
 import { SimulationSession } from './simulation-session';
-import type { SimulatedAgent, SimulatedTool, SimulationWorld } from './tool-simulation.contracts';
+import { SIMULATOR_BACKENDS, TestChatSimulatorFlag } from './test-chat-simulator-flag';
+import type {
+	SimulatedAgent,
+	SimulatedTool,
+	SimulationBackend,
+	SimulationWorld,
+} from './tool-simulation.contracts';
+import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 
 export interface OpenSimulationInput {
 	user: User;
@@ -83,7 +90,12 @@ export class SimulationSessionService {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly chatIntegrations: ChatIntegrationRegistry,
 		private readonly credentialsFinder: CredentialsFinderService,
+		private readonly simulatorFlag: TestChatSimulatorFlag,
 	) {}
+
+	private backendFor(choice: TestChatSimulatorChoice): SimulationBackend | undefined {
+		return this.registry.get(SIMULATOR_BACKENDS[choice.simulator]);
+	}
 
 	/**
 	 * Returns the active simulation session bound to this owner, project, agent, and test chat.
@@ -121,15 +133,20 @@ export class SimulationSessionService {
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const key = sessionKey(input);
 		// Such a world belongs to the connections of the draft, so each turn checks them again.
-		const bound = this.registry.get()?.worldDependsOnDraftConnections === true;
 		const cached = this.sessions.get(key);
+		const bound = cached
+			? this.backendFor(cached.choice)?.worldDependsOnDraftConnections === true
+			: false;
 		// A session without a world tries to open the world again on each turn.
 		const retry = cached?.session.worldId === undefined;
 		if (cached && !bound && !retry) {
 			this.sessions.touch(key);
 			// Keep the same session, so its cached runtime stays valid, but use the current tools.
 			cached.session.updateCapabilities(
-				await this.capabilitiesFor(await this.describeAgent(input.agentId, input.projectId)),
+				await this.capabilitiesFor(
+					await this.describeAgent(input.agentId, input.projectId),
+					cached.choice,
+				),
 			);
 			return cached.session;
 		}
@@ -137,8 +154,12 @@ export class SimulationSessionService {
 		const opening = this.opening.get(key);
 		if (opening) {
 			const shared = await opening;
+			const opened = this.sessions.get(key);
+			const sharedBound =
+				opened !== undefined &&
+				this.backendFor(opened.choice)?.worldDependsOnDraftConnections === true;
 			// The draft can change during the shared open, so this turn checks the binding itself.
-			if (bound && shared) return await this.openForDraftRun(input);
+			if (sharedBound && shared) return await this.openForDraftRun(input);
 			// A shared open that came back live never answers a caller that asked for a test run.
 			if (shared || !input.testRunRequested) return shared;
 			return await this.openForDraftRun(input);
@@ -170,14 +191,14 @@ export class SimulationSessionService {
 		const binding = await this.bindingFor(described.config, input.user);
 		if (binding.digest === cached.bindingDigest && this.sessions.touch(key)) {
 			cached.session.updateCapabilities(
-				await this.capabilitiesFor(withBindingGaps(described, binding)),
+				await this.capabilitiesFor(withBindingGaps(described, binding), cached.choice),
 			);
 			return cached.session;
 		}
 		// The old session leaves the cache, so a switch back to its connections opens a new world.
 		this.dropSession(key, cached);
 		// The thread keeps its marker, so the replacement still detects a removed thread.
-		return await this.createSession(input, described, cached.marked, binding);
+		return await this.createSession(input, described, cached.choice, cached.marked, binding);
 	}
 
 	/**
@@ -240,9 +261,9 @@ export class SimulationSessionService {
 
 	/** Lets the backend delete what a world holds. Never fails the turn. */
 	private async closeWorld(session: SimulationSession): Promise<void> {
-		const backend = this.registry.get();
 		const { worldId } = session;
-		if (!worldId || !backend?.closeWorld || backend.id !== session.backend) return;
+		const backend = session.backend ? this.registry.get(session.backend) : undefined;
+		if (!worldId || !backend?.closeWorld) return;
 		// `then` also catches a backend that throws before it returns a promise.
 		const closeWorld = backend.closeWorld.bind(backend);
 		await Promise.resolve()
@@ -276,10 +297,15 @@ export class SimulationSessionService {
 			}
 		}
 
+		// The flag decides only when the chat starts. Later turns, a restart and another main use
+		// the simulator that the chat saved, also when the flag changed since.
+		const choice =
+			worldless?.choice ?? thread?.simulator ?? (await this.simulatorFlag.pick(input.user));
 		// After a restart or an expired cache, a test chat gets a new world.
 		return await this.createSession(
 			input,
 			await this.describeAgent(input.agentId, input.projectId),
+			choice,
 			thread?.testChat === true,
 			undefined,
 			worldless,
@@ -289,17 +315,18 @@ export class SimulationSessionService {
 	private async createSession(
 		input: OpenSimulationInput,
 		describedAgent: DescribedAgent,
+		choice: TestChatSimulatorChoice,
 		/** True when the thread already holds the test chat marker. */
 		marked = false,
 		knownBinding?: ConnectionBinding,
 		worldless?: CachedSession,
 	): Promise<SimulationSession> {
-		const backend = this.registry.get();
+		const backend = this.backendFor(choice);
 		const binding = backend?.worldDependsOnDraftConnections
 			? (knownBinding ?? (await this.bindingFor(describedAgent.config, input.user)))
 			: undefined;
 		const described = binding ? withBindingGaps(describedAgent, binding) : describedAgent;
-		const capabilities = await this.capabilitiesFor(described);
+		const capabilities = await this.capabilitiesFor(described, choice);
 		const { agent } = described;
 		let world: SimulationWorld | undefined;
 		let unavailableDetail: string | undefined;
@@ -316,6 +343,7 @@ export class SimulationSessionService {
 						tools: agent.tools.filter((tool) => !described.hostGaps.has(tool.toolName)),
 					},
 					firstMessage: input.message,
+					...(choice.providers ? { providers: choice.providers } : {}),
 				});
 			} catch (error) {
 				unavailableDetail = 'The simulator could not start.';
@@ -338,7 +366,7 @@ export class SimulationSessionService {
 			capabilities,
 			// Runs before each turn's agent starts. Without the marker a later turn could run live.
 			markTestChat: async () => {
-				if (!(await this.threadRepository.markTestChat(input.testChatId))) {
+				if (!(await this.threadRepository.markTestChat(input.testChatId, choice))) {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
 				entry.marked = true;
@@ -349,15 +377,21 @@ export class SimulationSessionService {
 			// The binding stays in this process. The backend never receives it.
 			...(binding ? { bindingDigest: binding.digest } : {}),
 			marked,
+			choice,
 			createdAt: Date.now(),
 		};
 		this.sessions.set(sessionKey(input), entry);
 		return session;
 	}
 
-	/** Testability of each tool, before the run starts. */
-	async describeTools(agentId: string, projectId: string): Promise<ToolTestCapability[]> {
-		return await this.capabilitiesFor(await this.describeAgent(agentId, projectId));
+	/** Testability of each tool, before the run starts, with the simulator a new chat would get. */
+	async describeTools(
+		agentId: string,
+		projectId: string,
+		user: User,
+	): Promise<ToolTestCapability[]> {
+		const described = await this.describeAgent(agentId, projectId);
+		return await this.capabilitiesFor(described, await this.simulatorFlag.pick(user));
 	}
 
 	/**
@@ -506,17 +540,20 @@ export class SimulationSessionService {
 	 * before the backend sees it. The backend answers for the rest. A tool that
 	 * the backend leaves out is blocked.
 	 */
-	private async capabilitiesFor({
-		agent,
-		hostGaps,
-	}: DescribedAgent): Promise<ToolTestCapability[]> {
+	private async capabilitiesFor(
+		{ agent, hostGaps }: DescribedAgent,
+		choice: TestChatSimulatorChoice,
+	): Promise<ToolTestCapability[]> {
 		const forBackend = agent.tools.filter((tool) => !hostGaps.has(tool.toolName));
-		const backend = this.registry.get();
+		const backend = this.backendFor(choice);
 		let served = new Map<string, ToolTestCapability>();
 		let describeFailed = false;
 		if (backend && forBackend.length > 0) {
 			try {
-				const described = await backend.describeTools({ ...agent, tools: forBackend });
+				const forDescribe = { ...agent, tools: forBackend };
+				const described = choice.providers
+					? await backend.describeTools(forDescribe, { providers: choice.providers })
+					: await backend.describeTools(forDescribe);
 				served = new Map(described.map((tool) => [tool.toolName, tool]));
 			} catch (error) {
 				describeFailed = true;
@@ -575,6 +612,8 @@ interface CachedSession {
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
+	/** The simulator of the chat. It does not change for the life of the chat. */
+	choice: TestChatSimulatorChoice;
 	/** When the session opened, in milliseconds since the epoch. */
 	createdAt: number;
 }

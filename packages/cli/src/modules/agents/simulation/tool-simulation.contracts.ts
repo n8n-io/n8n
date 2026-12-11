@@ -11,7 +11,7 @@ export interface SimulationBackend {
 	readonly id: SimulationBackendId;
 
 	/** Which of the agent's tools this backend can serve. Called before a run. */
-	describeTools(agent: SimulatedAgent): Promise<ToolTestCapability[]>;
+	describeTools(agent: SimulatedAgent, scope?: SimulatorScope): Promise<ToolTestCapability[]>;
 
 	/** A test chat gets a new world after a restart or an expired cache. */
 	openWorld(input: OpenWorldInput): Promise<SimulationWorld>;
@@ -35,7 +35,13 @@ export interface SimulationBackend {
 
 export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';
 
-export interface OpenWorldInput {
+/** What the simulator of a test chat may serve. */
+export interface SimulatorScope {
+	/** The AI Gym providers of the chat, for example `['slack']`. Absent: all of them. */
+	providers?: string[];
+}
+
+export interface OpenWorldInput extends SimulatorScope {
 	/** ID of the user who runs the test chat. */
 	ownerId: string;
 	testChatId: string;

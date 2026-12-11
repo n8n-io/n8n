@@ -9,15 +9,19 @@ import { Service } from '@n8n/di';
  * secret that a world signs its events with, for example Slack's, and never a stored credential.
  */
 export interface AgentSimulationGym {
-	/** The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`. */
-	vendorForNodeType(nodeType: string): Promise<string | undefined>;
+	/**
+	 * The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`.
+	 * With `providers`, only a vendor of these providers counts.
+	 */
+	vendorForNodeType(nodeType: string, providers?: string[]): Promise<string | undefined>;
 
 	/**
 	 * The Gym vendor that serves a host, for example `slack` for `slack.com`. When more than one
 	 * vendor has the host, `nodeType` is the node that sends the request and selects its own vendor.
-	 * `undefined` when no vendor, or no single vendor, serves the host for that node.
+	 * `undefined` when no vendor, or no single vendor, serves the host for that node. With
+	 * `providers`, only a vendor of these providers counts.
 	 */
-	vendorForHost(host: string, nodeType?: string): Promise<string | undefined>;
+	vendorForHost(host: string, nodeType?: string, providers?: string[]): Promise<string | undefined>;
 
 	/** Opens an empty tenant. Each test chat world gets its own. */
 	openTenant(id: string): Promise<AgentSimulationGymTenant>;

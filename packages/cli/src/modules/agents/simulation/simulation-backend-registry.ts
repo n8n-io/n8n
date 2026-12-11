@@ -1,18 +1,21 @@
 import { Service } from '@n8n/di';
 
-import type { SimulationBackend } from './tool-simulation.contracts';
+import type { SimulationBackend, SimulationBackendId } from './tool-simulation.contracts';
 
-/** Backend for test runs, registered by another module. Without one, simulated calls are blocked. */
+/**
+ * Backends for test runs, registered by other modules. Each test chat uses the backend of its
+ * simulator. Without that backend, its simulated calls are blocked.
+ */
 @Service()
 export class SimulationBackendRegistry {
-	private backend: SimulationBackend | undefined;
+	private readonly backends = new Map<SimulationBackendId, SimulationBackend>();
 
-	/** Called once at module init, before any request, so the backend does not change at runtime. */
+	/** Called at module init, before any request, so the backends do not change at runtime. */
 	register(backend: SimulationBackend): void {
-		this.backend = backend;
+		this.backends.set(backend.id, backend);
 	}
 
-	get(): SimulationBackend | undefined {
-		return this.backend;
+	get(id: SimulationBackendId): SimulationBackend | undefined {
+		return this.backends.get(id);
 	}
 }
