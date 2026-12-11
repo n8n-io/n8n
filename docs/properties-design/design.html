@@ -233,9 +233,25 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <tr><th scope="row">Location</th><td><code>packages/cli/src/modules/asset-properties</code></td><td><code>packages/modules/asset-properties/backend</code> and <code>/frontend</code>, like <code>packages/modules/data-table/backend</code></td></tr>
     <tr><th scope="row">For</th><td>Every caller is in cli. The scope check is one direct call. No new package and no build step</td><td>The backend module guide sends new modules here. cli is the only caller, and data-table already proves each path. The frontend parts sit next to the backend parts</td></tr>
     <tr><th scope="row">Against</th><td>The guide permits a cli module only when it depends on cli code, "which should be rare". A later move to a package costs a second change</td><td>One adapter for the scope check. A new package with its own build. A static import in cli loads the package also when the module is off. A lazy import after <code>moduleRegistry.isActive('data-table')</code> is the other way</td></tr>
-    <tr><th scope="row">Workflow and Agent <code>GET</code> and <code>PATCH</code>, source control, <code>.n8np</code> packages, public API</th><td>Direct call in cli</td><td>cli → module. Data-table is the worked reference</td></tr>
-    <tr><th scope="row">Option create: the update scope on the resource</th><td>Direct <code>userHasScopes</code></td><td>Module → cli through an access adapter</td></tr>
-    <tr><th scope="row">Picker and filter bar</th><td>editor-ui shell</td><td>The shell imports the module components. The settings page uses <code>settingsPages</code> in the module descriptor</td></tr>
+  </tbody>
+</table></div>
+<h4>How each touch point reaches the code</h4>
+<p>"cli → module" means that cli imports the module package and calls it. That direction is permitted. Data-table is the worked reference.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Touch point</th><th>A: cli module</th><th>B: workspace module</th><th>Precedent for B</th></tr></thead>
+  <tbody>
+    <tr><td>Workflow GET and PATCH</td><td>Direct call in cli</td><td>cli → module</td><td>Source control imports <code>DataTableRepository</code> (<code>source-control-export.service.ee.ts:22</code>)</td></tr>
+    <tr><td>Agent GET and PATCH</td><td>Direct call. Agents is a cli module (<code>packages/cli/src/modules/agents</code>)</td><td>cli → module</td><td>Same</td></tr>
+    <tr><td>List filter</td><td><code>@n8n/db</code> helper (C)</td><td><code>@n8n/db</code> helper (C)</td><td>None needed</td></tr>
+    <tr><td>Source control import and export</td><td>Direct call</td><td>cli → module</td><td><code>source-control-import.service.ee.ts:70</code> imports from <code>@n8n/backend-module-data-table</code></td></tr>
+    <tr><td><code>.n8np</code> packages</td><td>Direct call</td><td>cli → module</td><td><code>n8n-packages/entities/data-table/data-table-importer.ts:11</code></td></tr>
+    <tr><td>User deletion with <code>transferId</code></td><td>Handler in <code>OwnershipTransferHandlerRegistry</code></td><td>Module registers in the same registry. No cli import</td><td>Same registry. Data-table registers <code>transferAll</code> only (<code>data-table.module.ts:19</code>). Properties is the first packaged module to register <code>deleteAllForUser</code></td></tr>
+    <tr><td>Permissions</td><td>Scopes in <code>@n8n/permissions</code></td><td>Same</td><td>Data-table depends on <code>@n8n/permissions</code></td></tr>
+    <tr><td>Public API</td><td>Controller in <code>public-api/v1</code></td><td>Controller in cli → module</td><td><code>data-tables.public.controller.ts:61</code></td></tr>
+    <tr><td>Option create: <code>workflow:update</code> on the resource</td><td>Direct <code>userHasScopes</code></td><td>Module → cli through an adapter</td><td>See below</td></tr>
+    <tr><td>Telemetry event map</td><td>Direct</td><td>cli imports the event map type</td><td><code>events/maps/relay.event-map.ts:2</code></td></tr>
+    <tr><td>Admin settings page</td><td>editor-ui shell</td><td><code>settingsPages</code> and <code>routes</code> in the module descriptor</td><td><code>mcp-servers.module.ts</code>, <code>log-streaming.module.ts</code></td></tr>
+    <tr><td>Picker on the workflow and Agent pages, filter bar</td><td>editor-ui shell</td><td>Shell imports the module components</td><td><code>WorkflowsView.vue:61</code> imports <code>InsightsSummary</code> from <code>@n8n/frontend-module-insights</code></td></tr>
   </tbody>
 </table></div>
 <p><b>The one call in the other direction.</b> Option create checks <code>workflow:update</code> or <code>agent:update</code> on one resource, and that check includes the sharing roles of the resource. Only <code>userHasScopes</code> in cli does it. So in B the module declares an access adapter, and cli gives the implementation in <code>modules.manifest.ts</code>. The apps module and the mcp-servers module already do this.</p>
@@ -546,7 +562,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 <h3>Only admins can create a missing definition</h3>
 <ul>
   <li><b>Source control pull.</b> It needs <code>sourceControl:pull</code>, which only the owner and admin roles hold. A pull can always create a definition.</li>
-  <li><b>Package import.</b> It runs as the caller. A member's import that needs a new definition fails the <code>property:create</code> check. Recommendation: the import drops the values of the missing definition and lists them in the result, the same as <code>TagMissingMode.DoNothing</code>.</li>
+  <li><b>Package import.</b> It runs as the caller, with a check for each entity it writes. For tags, <code>n8n-packages/engine/import-gates.ts:205</code> checks the API key scopes, and <code>entities/tag/tag-importer.ts:77</code> checks the user role with <code>hasGlobalScope</code>. A member's import that needs a new definition fails the <code>property:create</code> check. Recommendation: the import drops the values of the missing definition and lists them in the result, the same as <code>TagMissingMode.DoNothing</code>.</li>
   <li><b>Options.</b> They pass for members, because option create needs the resource update scope only.</li>
 </ul>
 <p class="plain"><b>Plain words:</b> ids are local, names travel. A workflow that leaves dev with <code>department: Finance</code> and <code>owner: ada@acme.com</code> arrives on prod with the same values. Ada must be a member on prod, or the owner value clears.</p>
