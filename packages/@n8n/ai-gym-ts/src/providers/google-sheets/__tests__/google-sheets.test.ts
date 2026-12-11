@@ -220,6 +220,16 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect((await append([['i', 'j']])).updatedRow).toBe(4);
 	});
 
+	it('refuses a range that does not parse', async () => {
+		const id = await create();
+
+		for (const range of ['Sheet1!foo bar', 'Sheet1!A1:B2x', `Sheet1!${'A'.repeat(400)}1`]) {
+			const reply = await api('GET', `${SHEETS}/${id}/values/${encodeURIComponent(range)}`);
+			expect(reply?.statusCode).toBe(400);
+			expect(bodyOf(reply).error?.message).toBe(`Unable to parse range: ${range}`);
+		}
+	});
+
 	it('narrows the bounds of a sheet when its widest row gets shorter', async () => {
 		const id = await create();
 		const at = (path: string) => `${SHEETS}/${id}${path}`;

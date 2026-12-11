@@ -6,10 +6,18 @@ export interface Range {
 	rowEnd: number;
 	colStart: number;
 	colEnd: number;
+	/** `false` when a cell of the range does not parse. Google then answers 400. */
+	valid: boolean;
 }
+
+/** Column `ZZZ`, the last one that Google Sheets has. */
+const MAX_COLUMN = 18_278;
+/** Google Sheets has at most 10 million cells, so no row is past this. */
+const MAX_ROW = 10_000_000;
 
 export function parseA1(raw: string): Range {
 	const range: Range = {
+		valid: true,
 		sheet: '',
 		hasSheet: false,
 		rowStart: 0,
@@ -44,6 +52,7 @@ export function parseA1(raw: string): Range {
 	const colon = cellPart.indexOf(':');
 	const start = parseCell(colon >= 0 ? cellPart.slice(0, colon) : cellPart);
 	const end = parseCell(colon >= 0 ? cellPart.slice(colon + 1) : cellPart);
+	if (!start || !end) return { ...range, valid: false };
 	range.rowStart = start.row;
 	range.colStart = start.col;
 	range.rowEnd = end.row;
@@ -51,12 +60,13 @@ export function parseA1(raw: string): Range {
 	return range;
 }
 
-function parseCell(raw: string): { row: number; col: number } {
-	const match = /^\$*([A-Za-z]*)\$*(\d*)$/.exec(raw.trim());
-	if (!match) return { row: 0, col: 0 };
+function parseCell(raw: string): { row: number; col: number } | undefined {
+	const match = /^\$*([A-Za-z]{0,3})\$*(\d{0,8})$/.exec(raw.trim());
+	if (!match) return undefined;
 	let col = 0;
 	for (const letter of match[1].toUpperCase()) col = col * 26 + letter.charCodeAt(0) - 64;
-	return { row: match[2] ? Number(match[2]) : 0, col };
+	const row = match[2] ? Number(match[2]) : 0;
+	return col > MAX_COLUMN || row > MAX_ROW ? undefined : { row, col };
 }
 
 function looksLikeCell(text: string): boolean {

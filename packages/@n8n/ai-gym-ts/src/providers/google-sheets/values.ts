@@ -11,7 +11,9 @@ export interface Resolved {
 }
 
 export function resolveRange(doc: Doc, raw: string): Resolved | ServiceReply {
-	const range = parseA1(decodePath(raw));
+	const decoded = decodePath(raw);
+	const range = parseA1(decoded);
+	if (!range.valid) return invalid(`Unable to parse range: ${decoded}`);
 	const sheets = sortedSheets(doc);
 	if (sheets.length === 0) return invalid('spreadsheet has no sheets');
 	if (!range.hasSheet || range.sheet === '') return { sheet: sheets[0], range };
