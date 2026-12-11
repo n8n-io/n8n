@@ -99,6 +99,8 @@ export interface ToolCallInterception {
 	tool: BuiltTool;
 	toolCallId: string;
 	input: unknown;
+	/** Aborts when the run stops. */
+	abortSignal?: AbortSignal;
 }
 
 /**
