@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, ref, type PropType } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
-import { mockedStore } from '@/__tests__/utils';
+import { clickDropdownItem, getDropdownItems, mockedStore } from '@/__tests__/utils';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -346,6 +346,15 @@ function versionCompare(version: number): HTMLElement {
 
 async function findVersionCompare(version: number) {
 	return await waitFor(() => versionCompare(version));
+}
+
+/** Picks a version in one compare select. The menu is portaled onto the body. */
+async function pickCompareVersion(testId: string, version: number) {
+	const label = `agents.builder.skills.versions.number ${version}`;
+	const options = await getDropdownItems(screen.getByTestId(testId));
+	const option = Array.from(options).find((item) => item.textContent?.includes(label));
+	if (!option) throw new Error(`No option for version ${version}`);
+	await clickDropdownItem(option);
 }
 
 // Every suite renders an open modal with fresh stores.
@@ -3923,6 +3932,14 @@ describe('Compare mode', () => {
 		expect(getSkillVersion).toHaveBeenCalledWith(expect.anything(), 'tone', 1);
 		expect(getSkillVersion).toHaveBeenCalledWith(expect.anything(), 'tone', 2);
 		expect(getByTestId('agent-skill-compare-bar')).toBeInTheDocument();
+		expect(getByTestId('agent-skill-compare-from')).toHaveAttribute(
+			'aria-label',
+			'agents.builder.skills.versions.compare.from',
+		);
+		expect(getByTestId('agent-skill-compare-to')).toHaveAttribute(
+			'aria-label',
+			'agents.builder.skills.versions.compare.to',
+		);
 		expect(getByTestId('skill-version-diff-name')).toHaveTextContent('research-sources');
 		expect(getByTestId('skill-version-diff-name')).toHaveTextContent('research-search');
 		expect(getByTestId('skill-version-diff-instructions')).not.toHaveTextContent('−');
@@ -3974,6 +3991,55 @@ describe('Compare mode', () => {
 
 		expect(queryByTestId('agent-skill-compare-bar')).not.toBeInTheDocument();
 		expect(await findByTestId('agent-skill-instructions-editor')).toBeInTheDocument();
+	});
+
+	it('updates the compared versions when the user changes either select', async () => {
+		const v3 = { name: 'research-notes', description: 'Cite the notes.', instructions: 'Read.' };
+		listSkillVersions.mockResolvedValue([
+			{ id: 'v3', version: 3, createdBy: null, createdAt: '2026-10-28T11:07:00.000Z' },
+			{ id: 'v2', version: 2, createdBy: null, createdAt: '2026-10-27T11:07:00.000Z' },
+			{ id: 'v1', version: 1, createdBy: null, createdAt: '2026-10-20T11:07:00.000Z' },
+		]);
+		getSkillVersion.mockImplementation(async (_context: unknown, _id: string, version: number) => ({
+			id: `v${version}`,
+			version,
+			createdBy: null,
+			createdAt: '2026-10-20T11:07:00.000Z',
+			skill: { 1: v1, 2: v2, 3: v3 }[version],
+		}));
+		const { findByTestId, getByTestId } = renderModal({
+			skill: v3,
+			skillId: 'tone',
+			settings: { ...settings, latestVersion: 3, initialVersionsOpen: true },
+		});
+
+		await userEvent.click(await findVersionCompare(1));
+
+		const name = await findByTestId('skill-version-diff-name');
+		expect(name).toHaveTextContent('research-sources');
+		expect(name).toHaveTextContent('research-notes');
+		expect(name).not.toHaveTextContent('research-search');
+
+		await pickCompareVersion('agent-skill-compare-to', 2);
+
+		await waitFor(() => expect(name).toHaveTextContent('research-search'));
+		expect(name).toHaveTextContent('research-sources');
+		expect(name).not.toHaveTextContent('research-notes');
+		expect(getByTestId('agent-skill-compare-to')).toHaveTextContent(
+			'agents.builder.skills.versions.number 2',
+		);
+
+		await pickCompareVersion('agent-skill-compare-from', 3);
+
+		await waitFor(() => expect(name).not.toHaveTextContent('research-sources'));
+		expect(name).toHaveTextContent('research-search');
+		expect(name).toHaveTextContent('research-notes');
+		expect(getByTestId('agent-skill-compare-from')).toHaveTextContent(
+			'agents.builder.skills.versions.number 2',
+		);
+		expect(getByTestId('agent-skill-compare-to')).toHaveTextContent(
+			'agents.builder.skills.versions.number 3',
+		);
 	});
 });
 
