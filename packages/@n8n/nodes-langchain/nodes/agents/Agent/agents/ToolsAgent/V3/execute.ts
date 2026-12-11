@@ -78,10 +78,15 @@ export async function toolsAgentExecute(
 	// EngineResponse — V3 routes tool execution through the engine, so we count
 	// `actionResponses` directly rather than relying on the optional `intermediateSteps`
 	// payload (which is only populated when `returnIntermediateSteps` is enabled).
-	// A node retry hands the engine's response in again, so count each action once.
+	// On a node retry, the engine adds each action response to the response again, so count each
+	// action once. An approval response is not a tool run: the gated tool runs in a later round.
 	const completedToolCalls =
 		(carried?.toolCallsCompleted ?? 0) +
-		new Set((response?.actionResponses ?? []).map((r) => r.action)).size;
+		new Set(
+			(response?.actionResponses ?? [])
+				.filter((r) => !r.action.metadata?.hitl)
+				.map((r) => r.action),
+		).size;
 	let failedItems = 0;
 	let iterationCount = Math.max(response?.metadata?.iterationCount ?? 0, carried?.iterations ?? 0);
 	let itemsTotal = 0;
@@ -116,7 +121,10 @@ export async function toolsAgentExecute(
 
 			// Collect requests from batch
 			if (batchRequest) {
-				requestedToolCalls += batchRequest.actions.length;
+				// A gated tool request after an approval repeats a call that the model already requested.
+				requestedToolCalls += batchRequest.actions.filter(
+					(action) => !action.metadata?.parentNodeName,
+				).length;
 				const currentIteration = batchRequest.metadata?.iterationCount;
 				if (typeof currentIteration === 'number') {
 					iterationCount = Math.max(iterationCount, currentIteration);
