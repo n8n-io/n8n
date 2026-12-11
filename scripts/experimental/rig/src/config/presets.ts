@@ -13,6 +13,10 @@ export const PRESETS = {
 		description: 'Postgres, queue mode, 2 mains, 1 worker',
 		topology: { db: 'postgres', queue: true, mains: 2, workers: 1 },
 	},
+	'queue-webhook': {
+		description: 'Postgres, queue mode, 1 main, 1 worker, 1 webhook process',
+		topology: { db: 'postgres', queue: true, workers: 1, webhooks: 1 },
+	},
 	'enginev2-local': {
 		description: 'Postgres, regular mode, 1 main, engine v2 in-process',
 		topology: { db: 'postgres', engine: 'in-process' },
