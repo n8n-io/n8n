@@ -11,6 +11,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { Author, Thread } from 'chat';
 
 import { AgentRepository } from '../../../repositories/agent.repository';
+import { isIntegrationOfType } from '../../../utils/agent-channel';
 import {
 	AgentChatIntegration,
 	type AgentChannelPreconditionContext,
@@ -172,16 +173,7 @@ export class SlackIntegration extends AgentChatIntegration {
 		if (this.usesAgentMessagingExperience(integration) && this.isConversationScopedDm(thread.id)) {
 			return;
 		}
-		if (
-			integration.type === 'slack' &&
-			integration.settings?.chatAllowlist !== undefined &&
-			!canSubscribeToSlackThread(integration, {
-				threadId: thread.id,
-				isOneToOneDm: thread.id.startsWith('slack:D'),
-			})
-		) {
-			return;
-		}
+		if (!canSubscribeToSlackThread(integration, { threadId: thread.id })) return;
 		await subscribeSlackThread(thread);
 	}
 
@@ -223,7 +215,7 @@ export class SlackIntegration extends AgentChatIntegration {
 		_sender?: VerifiedSender,
 		conversation?: ChatAccessConversation,
 	): boolean {
-		if (integration?.type !== 'slack') return false;
+		if (!isIntegrationOfType(integration, this.type)) return false;
 		return matchesChatAllowlist(integration.settings?.chatAllowlist, {
 			conversation: getSlackChatAccessConversationId(conversation),
 			identity: author.isBot ? undefined : author.userId,

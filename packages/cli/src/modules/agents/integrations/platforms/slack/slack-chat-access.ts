@@ -1,6 +1,7 @@
 import type { AgentIntegrationConfig } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { isIntegrationOfType } from '../../../utils/agent-channel';
 import { matchesChatAllowlist, type ChatAccessConversation } from '../../channel-chat-access';
 
 export function getSlackChatAccessConversationId(
@@ -17,13 +18,17 @@ export function getSlackChatAccessConversationId(
 
 export function canSubscribeToSlackThread(
 	integration: AgentIntegrationConfig | undefined,
-	conversation: ChatAccessConversation & { isOneToOneDm: boolean },
+	conversation: ChatAccessConversation & { isOneToOneDm?: boolean },
 ): boolean {
-	if (integration?.type !== 'slack' || conversation.isOneToOneDm) return true;
+	const allowlist = isIntegrationOfType(integration, 'slack')
+		? integration.settings?.chatAllowlist
+		: undefined;
+	if (allowlist === undefined) return true;
+	if (conversation.isOneToOneDm ?? conversation.threadId.startsWith('slack:D')) return true;
 
 	// An allowed identity can mention the agent in a shared space, but cannot
 	// enable automatic replies for the entire thread.
-	return matchesChatAllowlist(integration.settings?.chatAllowlist, {
+	return matchesChatAllowlist(allowlist, {
 		conversation: getSlackChatAccessConversationId(conversation),
 	});
 }
