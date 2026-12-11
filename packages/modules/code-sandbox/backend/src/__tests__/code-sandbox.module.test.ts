@@ -11,6 +11,7 @@ import { CodeSandboxBackend } from '../code-sandbox-backend';
 import { CodeSandboxClient } from '../code-sandbox-client';
 import { CodeSandboxModule } from '../code-sandbox.module';
 import { InvalidCodeSandboxConfigError } from '../errors/invalid-code-sandbox-config.error';
+import { GroupDrainBatch } from '../group-drain-batch';
 import { ScopeClient } from '../scope-client';
 
 describe('CodeSandboxModule', () => {
@@ -27,6 +28,7 @@ describe('CodeSandboxModule', () => {
 		});
 
 		Container.set(ScopeClient, mock<ScopeClient>());
+		Container.set(GroupDrainBatch, mock<GroupDrainBatch>());
 
 		await new CodeSandboxModule(mockLogger(), config).start();
 
@@ -50,6 +52,7 @@ describe('CodeSandboxModule', () => {
 		});
 		vi.resetModules();
 		Container.set(ScopeClient, mock<ScopeClient>());
+		Container.set(GroupDrainBatch, mock<GroupDrainBatch>());
 
 		await new CodeSandboxModule(mockLogger(), config).start();
 
@@ -84,6 +87,7 @@ describe('CodeSandboxModule', () => {
 		it('starts no code execution backend and no lifecycle handler, and logs no warning', async () => {
 			vi.resetModules();
 			Container.set(ScopeClient, mock<ScopeClient>());
+			Container.set(GroupDrainBatch, mock<GroupDrainBatch>());
 			const set = vi.spyOn(Container, 'set');
 			const logger = mockLogger();
 
@@ -129,6 +133,48 @@ describe('CodeSandboxModule', () => {
 				['e:019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12'],
 				expect.any(AbortSignal),
 			);
+		});
+	});
+
+	describe('last group drains', () => {
+		const config = mock<CodeSandboxConfig>({
+			url: 'https://code-sandbox.example.com',
+			apiKey: 'secret',
+			jsRuntimeVolumeUrl: '',
+		});
+		let groupDrainBatch: ReturnType<typeof mock<GroupDrainBatch>>;
+
+		beforeEach(() => {
+			groupDrainBatch = mock<GroupDrainBatch>();
+			Container.set(GroupDrainBatch, groupDrainBatch);
+			Container.set(ScopeClient, mock<ScopeClient>());
+		});
+
+		it('sends the last group drains after the start of the group drains', async () => {
+			const module = new CodeSandboxModule(mockLogger(), config);
+			module.startGroupDrains();
+
+			await module.sendLastGroupDrains();
+
+			expect(groupDrainBatch.sendLastGroups).toHaveBeenCalledOnce();
+		});
+
+		it('sends the last group drains after the full start', async () => {
+			const module = new CodeSandboxModule(mockLogger(), config);
+			await module.start();
+
+			await module.sendLastGroupDrains();
+
+			expect(groupDrainBatch.sendLastGroups).toHaveBeenCalledOnce();
+		});
+
+		it('builds no batch and sends nothing when the module did not start', async () => {
+			const get = vi.spyOn(Container, 'get');
+
+			await new CodeSandboxModule(mockLogger(), config).sendLastGroupDrains();
+
+			expect(get).not.toHaveBeenCalled();
+			expect(groupDrainBatch.sendLastGroups).not.toHaveBeenCalled();
 		});
 	});
 });
