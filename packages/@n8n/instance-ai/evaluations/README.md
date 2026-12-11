@@ -140,7 +140,7 @@ You need an n8n instance running with Instance AI enabled, a seeded owner accoun
      -H "Content-Type: application/json" \
      -d '{"owner":{"email":"nathan@n8n.io","password":"PlaywrightTest123","firstName":"Eval","lastName":"Owner"},"admin":{"email":"admin@n8n.io","password":"PlaywrightTest123","firstName":"Admin","lastName":"User"},"members":[],"chat":{"email":"chat@n8n.io","password":"PlaywrightTest123","firstName":"Chat","lastName":"User"}}'
    ```
-   The reset turns off all license features. Turn the project features and the team-project quota back on, as CI does. `--build-via-mcp` cases with seeded projects also need `projectRole:viewer`. Without team projects, the harness builds in a member's personal project, where the owner cannot use the seeded credentials or read execution output:
+   The reset turns off all license features. Turn the project features and the team-project quota back on. CI turns on the same features, except `projectRole:viewer`: only `--build-via-mcp` cases with seeded projects need it, and CI does not run them. Without team projects, the harness builds in a member's personal project, where the owner cannot use the seeded credentials or read execution output:
    ```bash
    for feature in sharing folders advancedPermissions projectRole:admin projectRole:editor projectRole:viewer; do
      curl -sf -X PATCH http://localhost:5678/rest/e2e/feature -H "Content-Type: application/json" \
