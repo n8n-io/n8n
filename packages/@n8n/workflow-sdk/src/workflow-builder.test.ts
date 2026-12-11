@@ -300,7 +300,7 @@ describe('Workflow Builder', () => {
 			);
 		});
 
-		it('should throw a clear error when an OutputSelector is passed to .add()', () => {
+		it('should wire the selected output when an OutputSelector is passed to .add().to()', () => {
 			const t = trigger({ type: 'n8n-nodes-base.webhookTrigger', version: 1, config: {} });
 			const source = node({
 				type: 'n8n-nodes-base.if',
@@ -313,11 +313,13 @@ describe('Workflow Builder', () => {
 				config: { name: 'Set' },
 			});
 
-			const wf = workflow('test-id', 'Test Workflow').add(t);
-			const misuse = source.output(0) as unknown as NodeInstance<string, string, unknown>;
-			expect(() => wf.add(misuse).to(target)).toThrow(TypeError);
-			expect(() => wf.add(misuse).to(target)).toThrow(/Cannot pass an OutputSelector to \.add\(\)/);
-			expect(() => wf.add(misuse).to(target)).toThrow(/Branch\.output\(0\)\.to\(/);
+			const wf = workflow('test-id', 'Test Workflow')
+				.add(t)
+				.to(source)
+				.add(source.output(1) as unknown as NodeInstance<string, string, unknown>)
+				.to(target);
+			const json = wf.toJSON();
+			expect(json.connections.Branch?.main?.[1]?.[0]?.node).toBe('Set');
 		});
 
 		it('should throw a clear error when an OutputSelector is passed to .to()', () => {

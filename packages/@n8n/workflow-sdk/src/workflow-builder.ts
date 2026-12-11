@@ -231,7 +231,17 @@ class WorkflowBuilderImpl implements WorkflowBuilder {
 	}
 
 	add(node: unknown): WorkflowBuilder {
-		assertNotOutputSelector(node, 'add');
+		// Support `.add(source.output(n)).to(target)` directly — add the source node
+		// (idempotently) and position the cursor on output `n` for the following `.to()`.
+		if (isOutputSelector(node)) {
+			const sourceNode = node.node;
+			const actualKey = this.addNodeWithSubnodes(this._nodes, sourceNode) ?? sourceNode.name;
+			this.addSingleNodeConnectionTargets(this._nodes, sourceNode);
+			this._pinData = this.collectPinData(sourceNode);
+			this._currentNode = actualKey;
+			this._currentOutput = node.outputIndex;
+			return this;
+		}
 
 		// Handle plain array (fan-out)
 		// This adds all targets without creating a primary connection

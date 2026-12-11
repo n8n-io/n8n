@@ -29,7 +29,7 @@ const CODING_GUIDELINES = `Rules:
 
 const DESIGN_GUIDANCE = `Design guidance:
 - Prefer dedicated integration nodes over HTTP Request when search shows one.
-- Normalize webhook payloads immediately with a Set node using optional chaining and defaults (data may arrive under \`$json.body\` or top-level \`$json\`), e.g. \`fields({ email: '={{ $json.body?.email ?? $json.email ?? "" }}' })\`.
+- Normalize webhook payloads immediately with a Set node using optional chaining and tolerant defaults (data may arrive under \`$json.body\` or top-level \`$json\`, and optional fields may be omitted), e.g. \`fields({ name: '={{ $json.body?.name ?? $json.name ?? "there" }}', email: '={{ $json.body?.email ?? $json.email ?? "" }}', message: '={{ $json.body?.message ?? $json.message ?? "" }}' })\`.
 - Fan out independent side effects (email, Slack, storage, webhook reply) in parallel from normalized data rather than chaining them; set \`onError: 'continueRegularOutput'\` when one failure must not block siblings.
 - At convergence after IF/Switch/Merge, use optional chaining or \`ref('AlwaysRunsNode', 'field')\`.`;
 

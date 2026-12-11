@@ -154,8 +154,13 @@ class SDKInterpreter {
 
 			// Check for SDK function name collisions
 			if (isAllowedSDKFunction(name)) {
-				if (isAutoRenameableSDKFunction(name)) {
-					// Auto-rename subnode variables that collide with SDK function names
+				const isCompactNInit =
+					declarator.init?.type === 'CallExpression' &&
+					declarator.init.callee.type === 'Identifier' &&
+					declarator.init.callee.name === 'n';
+				if (isAutoRenameableSDKFunction(name) || isCompactNInit) {
+					// Auto-rename variables that collide with SDK function names (subnode builders,
+					// or compact `const trigger = n(...)` declarations where legacy `trigger()` isn't used)
 					const safeName = this.generateSafeName(name);
 					const value = declarator.init ? this.evaluate(declarator.init) : undefined;
 					this.renamedVariables.set(name, safeName);

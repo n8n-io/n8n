@@ -64,7 +64,7 @@ export const createValidateWorkflowCodeTool = (
 	name: CODE_BUILDER_VALIDATE_TOOL.toolName,
 	config: {
 		description:
-			'Validate n8n Workflow SDK code. Required before creating or updating workflows from code. If you have not already read get_workflow_sdk_reference, call that first; guessing SDK syntax commonly creates invalid workflows.',
+			'Optional dry-run validation of n8n Workflow SDK code without saving. Not required before create_workflow_from_code (which validates atomically before saving); use only when asked to validate without creating or when debugging a complex graph.',
 		inputSchema: buildInputSchema(maxWorkflowCodeLength),
 		outputSchema,
 		annotations: {

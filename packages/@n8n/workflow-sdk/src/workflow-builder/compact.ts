@@ -136,6 +136,45 @@ const UNARY_OPS = new Set(['exists', 'notExists', 'empty', 'notEmpty', 'true', '
 
 const SIMPLE_DISCRIMINATOR_RE = /^[A-Za-z0-9_-]+$/;
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+const CODE_MODES = new Set(['runOnceForAllItems', 'runOnceForEachItem']);
+
+const LANGCHAIN_EXACT_NAMES = new Set([
+	'agent',
+	'anthropic',
+	'chainLlm',
+	'chainRetrievalQa',
+	'chainSummarization',
+	'chatTrigger',
+	'googleGemini',
+	'informationExtractor',
+	'mcpClientTool',
+	'mcpTrigger',
+	'openAi',
+	'sentimentAnalysis',
+	'textClassifier',
+]);
+
+const LANGCHAIN_NAME_PREFIXES = [
+	'document',
+	'embeddings',
+	'lmChat',
+	'lmOpenAi',
+	'memory',
+	'outputParser',
+	'reranker',
+	'retriever',
+	'textSplitter',
+	'tool',
+	'vectorStore',
+];
+
+function isLangchainShortName(name: string): boolean {
+	if (LANGCHAIN_EXACT_NAMES.has(name)) return true;
+	return LANGCHAIN_NAME_PREFIXES.some(
+		(prefix) =>
+			name.length > prefix.length && name.startsWith(prefix) && /[A-Z]/.test(name[prefix.length]),
+	);
+}
 
 function isHttpMethodNode(type: string): boolean {
 	return type === 'n8n-nodes-base.httpRequest' || type === 'n8n-nodes-base.httpRequestTool';
@@ -147,8 +186,9 @@ function isWebhookMethodNode(type: string): boolean {
 
 /**
  * Resolve a compact node spec like `'httpRequest@4.3'`, `'httpRequest@4.3/POST'`,
- * `'webhook@2.1/POST'`, `'ai:agent@3.1'`, or `'slack@2.3/message:post'` into its
- * full n8n node type, numeric version, and optional shorthand parameters.
+ * `'webhook@2.1/POST'`, `'emailSend@2.2/send'`, `'ai:agent@3.1'`, or
+ * `'slack@2.3/message:post'` into its full n8n node type, numeric version,
+ * and optional shorthand parameters.
  */
 export function resolveNodeSpec(spec: string): {
 	type: string;
@@ -161,7 +201,7 @@ export function resolveNodeSpec(spec: string): {
 	let coreSpec = spec;
 	let resource: string | undefined;
 	let operation: string | undefined;
-	let httpVerb: string | undefined;
+	let singleSuffix: string | undefined;
 
 	const actionMatch = /^(.+@\d+(?:\.\d+)?)\/([A-Za-z0-9_-]+):([A-Za-z0-9_-]+)$/.exec(spec);
 	if (actionMatch) {
@@ -169,10 +209,10 @@ export function resolveNodeSpec(spec: string): {
 		resource = actionMatch[2];
 		operation = actionMatch[3];
 	} else {
-		const verbMatch = /^(.+@\d+(?:\.\d+)?)\/(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.exec(spec);
-		if (verbMatch) {
-			coreSpec = verbMatch[1];
-			httpVerb = verbMatch[2];
+		const singleMatch = /^(.+@\d+(?:\.\d+)?)\/([A-Za-z0-9_-]+)$/.exec(spec);
+		if (singleMatch) {
+			coreSpec = singleMatch[1];
+			singleSuffix = singleMatch[2];
 		}
 	}
 
@@ -184,7 +224,7 @@ export function resolveNodeSpec(spec: string): {
 	if (rawType.startsWith('ai:')) {
 		type = `${AI_PREFIX}${rawType.slice(3)}`;
 	} else if (!rawType.includes('.')) {
-		type = `${BASE_PREFIX}${rawType}`;
+		type = isLangchainShortName(rawType) ? `${AI_PREFIX}${rawType}` : `${BASE_PREFIX}${rawType}`;
 	} else {
 		type = rawType;
 	}
@@ -192,11 +232,15 @@ export function resolveNodeSpec(spec: string): {
 	let defaultParams: IDataObject | undefined;
 	if (resource !== undefined && operation !== undefined) {
 		defaultParams = { resource, operation };
-	} else if (httpVerb !== undefined) {
-		if (isHttpMethodNode(type)) {
-			defaultParams = { method: httpVerb };
-		} else if (isWebhookMethodNode(type)) {
-			defaultParams = { httpMethod: httpVerb };
+	} else if (singleSuffix !== undefined) {
+		if (isHttpMethodNode(type) && HTTP_METHODS.has(singleSuffix)) {
+			defaultParams = { method: singleSuffix };
+		} else if (isWebhookMethodNode(type) && HTTP_METHODS.has(singleSuffix)) {
+			defaultParams = { httpMethod: singleSuffix };
+		} else if (type === 'n8n-nodes-base.code' && CODE_MODES.has(singleSuffix)) {
+			defaultParams = { mode: singleSuffix };
+		} else {
+			defaultParams = { operation: singleSuffix };
 		}
 	}
 

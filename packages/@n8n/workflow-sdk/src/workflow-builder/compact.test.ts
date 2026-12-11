@@ -44,6 +44,20 @@ describe('compact LLM-native SDK', () => {
 				type: '@n8n/n8n-nodes-langchain.agent',
 				version: 3.1,
 			});
+			expect(resolveNodeSpec('chatTrigger@1.4')).toEqual({
+				type: '@n8n/n8n-nodes-langchain.chatTrigger',
+				version: 1.4,
+			});
+			expect(resolveNodeSpec('emailSend@2.2/send')).toEqual({
+				type: 'n8n-nodes-base.emailSend',
+				version: 2.2,
+				defaultParams: { operation: 'send' },
+			});
+			expect(resolveNodeSpec('code@2/runOnceForAllItems')).toEqual({
+				type: 'n8n-nodes-base.code',
+				version: 2,
+				defaultParams: { mode: 'runOnceForAllItems' },
+			});
 			expect(resolveNodeSpec('@apify/n8n-nodes-apify.apify@1')).toEqual({
 				type: '@apify/n8n-nodes-apify.apify',
 				version: 1,
@@ -225,6 +239,26 @@ export default workflow('Compact Parse')
 
 			const locs = locateNodeDeclarations(code);
 			expect(locs.map((l) => l.name)).toEqual(['Start', 'Prepare', 'Notify']);
+		});
+
+		it('supports const trigger = n(...) and .add(node.output(idx)).to(...) in interpreted code', () => {
+			const code = `import { workflow, n } from '@n8n/workflow-sdk';
+
+const trigger = n('chatTrigger@1.4', 'Chat');
+const classify = n('textClassifier@1.1', 'Classify', { inputText: '={{ $json.chatInput }}' });
+
+export default workflow('Classifier Flow')
+  .to(trigger)
+  .to(classify)
+  .add(classify.output(0)).to(n('noOp@1', 'Cat A'))
+  .add(classify.output(1)).to(n('noOp@1', 'Cat B'));
+`;
+			const json = parseWorkflowCodeToBuilder(code).toJSON();
+			expect(json.nodes.find((nd) => nd.name === 'Chat')?.type).toBe(
+				'@n8n/n8n-nodes-langchain.chatTrigger',
+			);
+			expect(json.connections.Classify?.main?.[0]?.[0]?.node).toBe('Cat A');
+			expect(json.connections.Classify?.main?.[1]?.[0]?.node).toBe('Cat B');
 		});
 
 		it('roundtrips compact codegen cleanly on a multi-stage workflow', () => {
