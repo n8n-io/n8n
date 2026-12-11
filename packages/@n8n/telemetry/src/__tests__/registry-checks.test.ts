@@ -294,6 +294,25 @@ describe('TELEMETRY_EVENT', () => {
 					protocol: 'mcp',
 				},
 			},
+			{
+				name: 'a fallback because the Gym did not load',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' },
+			},
+			...(['world_store_unavailable', 'world_missing', 'world_restore_failed'] as const).map(
+				(reason) => ({
+					name: `the first request after a lost world (${reason})`,
+					payload: { ...request, served_by: 'gym', world_lost_reason: reason },
+				}),
+			),
+			{
+				name: 'a fallback after a lost world',
+				payload: {
+					...request,
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unknown_host',
+					world_lost_reason: 'world_missing',
+				},
+			},
 		])('accepts $name', ({ payload }) => {
 			expect(event.getValidationError(payload)).toBeNull();
 		});
@@ -309,6 +328,10 @@ describe('TELEMETRY_EVENT', () => {
 				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'real_call' },
 			},
 			{ name: 'an unknown served_by', payload: { ...request, served_by: 'real_service' } },
+			{
+				name: 'an unknown lost world reason',
+				payload: { ...request, served_by: 'gym', world_lost_reason: 'user_reset' },
+			},
 		])('rejects $name', ({ payload }) => {
 			expect(event.getValidationError(payload)).not.toBeNull();
 		});
