@@ -204,8 +204,8 @@ export const DraftAgentModelSchema = z.union([z.literal(''), AgentModelSchema]);
 export const NodeConfigSchema = z.object({
 	nodeType: z.string().min(1),
 	nodeTypeVersion: z.number(),
-	nodeParameters: z.record(z.unknown()).optional().default({}),
-	credentials: z.record(NodeToolCredentialSchema).optional(),
+	nodeParameters: z.record(z.string(), z.unknown()).optional().default({}),
+	credentials: z.record(z.string(), NodeToolCredentialSchema).optional(),
 });
 
 /**
@@ -465,7 +465,7 @@ export const BudgetGuardrailConfigSchema = z
 	.superRefine((budget, ctx) => {
 		if (budget.alertThresholdPercent !== undefined && budget.monthlyBudgetUsd === undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['alertThresholdPercent'],
 				message: 'Set a monthly budget to use an alert threshold',
 			});
@@ -625,7 +625,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 			for (const id of customIds) {
 				if (seen.has(id)) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						message: `Duplicate custom tool id: "${id}"`,
 					});
 				}
@@ -640,7 +640,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 			for (const skill of skills) {
 				if (seen.has(skill.id)) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						message: `Duplicate skill id: "${skill.id}"`,
 					});
 				}
@@ -649,7 +649,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 		})
 		.optional(),
 	tasks: z.array(AgentJsonTaskConfigSchema).optional(),
-	providerTools: z.record(z.record(z.unknown())).optional(),
+	providerTools: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 	integrations: z
 		.array(AgentIntegrationConfigSchema)
 		.refine(
@@ -702,7 +702,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 								const guardrail = guardrails[index];
 								if (seen.has(guardrail.id)) {
 									ctx.addIssue({
-										code: z.ZodIssueCode.custom,
+										code: 'custom',
 										path: [index, 'id'],
 										message: `Duplicate tool guardrail id: "${guardrail.id}"`,
 									});
@@ -714,11 +714,43 @@ export const AgentJsonConfigBaseSchema = z.object({
 									!guardrail.entities?.length
 								) {
 									ctx.addIssue({
-										code: z.ZodIssueCode.custom,
+										code: 'custom',
 										path: [index, 'entities'],
 										message: 'Select at least one PII entity or set type to "all"',
 									});
 								}
+<<<<<<< HEAD
+=======
+								// The workflow kind registers before-only, so an
+								// after-stage check workflow cannot run: reject the
+								// config instead of silently dropping the hook. Every
+								// other kind honors an explicit stage, so an older
+								// config saved with one stays valid.
+								if (guardrail.kind === 'workflow' && guardrail.stage === 'after') {
+									ctx.addIssue({
+										code: 'custom',
+										path: [index, 'stage'],
+										message: 'A workflow guardrail cannot run after a tool call',
+									});
+								}
+								// The approval response routes flagged content to a
+								// human-review configuration; no other response has
+								// anywhere to route it to.
+								if (guardrail.response === 'approval' && !guardrail.approvalConfigurationId) {
+									ctx.addIssue({
+										code: 'custom',
+										path: [index, 'approvalConfigurationId'],
+										message: 'Send to review requires a human-review configuration',
+									});
+								}
+								if (guardrail.response !== 'approval' && guardrail.approvalConfigurationId) {
+									ctx.addIssue({
+										code: 'custom',
+										path: [index, 'approvalConfigurationId'],
+										message: 'A human-review configuration only applies to send to review',
+									});
+								}
+>>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 							}
 						})
 						.optional(),
@@ -728,10 +760,51 @@ export const AgentJsonConfigBaseSchema = z.object({
 		.optional(),
 });
 
+<<<<<<< HEAD
+=======
+/**
+ * An approval-response guardrail routes through a human-review configuration of
+ * the same agent, so the referenced id must exist on the document and the
+ * configuration must be able to receive the flagged content. Shared by
+ * the draft and runnable schemas: a runnable or sub-agent config must not
+ * carry a dangling reference either.
+ */
+function checkApprovalConfigurationReferences(
+	config: z.infer<typeof AgentJsonConfigBaseSchema>,
+	ctx: z.RefinementCtx,
+): void {
+	const configurations = new Map(
+		(config.hitlConfigurations ?? []).map((entry) => [entry.id, entry]),
+	);
+	for (const [index, guardrail] of (config.config?.guardrails?.tools ?? []).entries()) {
+		if (!guardrail.approvalConfigurationId) continue;
+		const configuration = configurations.get(guardrail.approvalConfigurationId);
+		if (!configuration) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
+				message: 'Select a human-review configuration of this agent',
+			});
+			continue;
+		}
+		// A channel destination has no notify-only delivery, so an approval
+		// routed there would neither block, redact, nor notify.
+		if (configuration.method === 'channel') {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
+				message:
+					'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
+			});
+		}
+	}
+}
+
+>>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 export const AgentJsonConfigSchema = AgentJsonConfigBaseSchema.superRefine((config, ctx) => {
 	if (config.credential?.trim() && isDraftAgentConfig(config)) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: ['credential'],
 			message: 'A credential requires a model to be set',
 		});

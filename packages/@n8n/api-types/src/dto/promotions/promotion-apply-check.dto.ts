@@ -64,10 +64,22 @@ const promotionCredentialExpressionValueSchema: z.ZodType<PromotionCredentialExp
 			type: 'array',
 			items: promotionCredentialExpressionValueRef,
 		}),
+<<<<<<< HEAD
 		z.record(z.lazy(() => promotionCredentialExpressionValueSchema)).openapi({
 			type: 'object',
 			additionalProperties: promotionCredentialExpressionValueRef,
 		}),
+=======
+		z
+			.record(
+				z.string(),
+				z.lazy(() => promotionCredentialDataValueSchema),
+			)
+			.openapi({
+				type: 'object',
+				additionalProperties: promotionCredentialDataValueRef,
+			}),
+>>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 	])
 	.openapi(expressionValueComponentName, {
 		description:
@@ -76,7 +88,11 @@ const promotionCredentialExpressionValueSchema: z.ZodType<PromotionCredentialExp
 	});
 
 export const promotionCredentialExpressionDataSchema = z
+<<<<<<< HEAD
 	.record(promotionCredentialExpressionValueSchema)
+=======
+	.record(z.string(), promotionCredentialDataValueSchema)
+>>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 	.openapi({
 		description: 'Credential expressions.',
 	});

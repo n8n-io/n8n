@@ -46,7 +46,7 @@ export const adminTrustedSourceConfigSchema = z.unknown().transform((input, ctx)
 	const dropped = droppedKey(input, result.data);
 	if (dropped) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.unrecognized_keys,
+			code: 'unrecognized_keys',
 			keys: [dropped.key],
 			path: dropped.path,
 			message: `Unrecognized key in object: '${dropped.key}'`,
