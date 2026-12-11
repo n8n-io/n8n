@@ -445,6 +445,12 @@ export async function removeInstanceVolumes(volumes: InstanceVolumes | undefined
 		encoding: 'utf8',
 		stdio: ['ignore', 'pipe', 'ignore'],
 	});
+	if (listed.error || listed.status !== 0) {
+		throw new RigError(
+			`Could not list the volumes with ${volumes.runtime}.`,
+			'Check that the container runtime runs, then try again.',
+		);
+	}
 	const existing = new Set(listed.stdout.split('\n').map((line) => line.trim()));
 	const names = volumes.names.filter((volume) => existing.has(volume));
 	if (names.length > 0) await run(volumes.runtime, ['volume', 'rm', ...names]);

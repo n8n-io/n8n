@@ -384,6 +384,16 @@ describe('instance slots', () => {
 		expect(calls).not.toContain('rig-web_b-pgdata');
 	});
 
+	it('should fail to remove the volumes of later instances when the volumes cannot be listed again', async () => {
+		const gone = goneInstance();
+		writeCompose(gone.instanceKey, gone.topology, gone.paths);
+		fakeDocker(true, '', 'rig-web_b-pgdata\\n');
+		const volumes = instanceVolumes('web', envPaths('web'));
+		fakeDocker(true, '', null);
+
+		await expect(removeInstanceVolumes(volumes)).rejects.toThrow('Could not list the volumes');
+	});
+
 	it('should fail to list the volumes of an environment that used services without a running runtime', () => {
 		const gone = goneInstance();
 		writeCompose(gone.instanceKey, gone.topology, gone.paths);
