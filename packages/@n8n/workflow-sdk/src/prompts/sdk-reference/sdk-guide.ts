@@ -81,7 +81,7 @@ export default workflow('combine', 'Combine')
 const PARAMETERS_SECTION = `## Parameter values
 
 - Expression: \`expr('Hello {{ $json.name }}')\`. Variables only work inside \`{{ }}\`. Use single or double quotes for the string, not backticks. \`$json\`, \`$now\` and \`$('Node')\` never appear outside \`{{ }}\`.
-- User must fill it in: \`placeholder('Your API URL')\`, directly as the value. Never inside \`expr()\`, an object or an array.
+- User must fill it in: \`placeholder('Your API URL')\`, directly as the value or as the \`value\` of a resource locator. Never inside \`expr()\`, another object or an array.
 - Value from another node: \`nodeJson(fetchOrders, 'customer.email')\` is \`expr("{{ $('Fetch Orders').item.json.customer.email }}")\`.
 - Value that an AI agent supplies to a tool: \`fromAi('recipient', 'Email address of the customer')\`. Optional third argument: \`'string'\` (default), \`'number'\`, \`'boolean'\` or \`'json'\`.
 - Conditions of IF, Filter and Switch rules always have all three keys: \`{ options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' }, conditions: [{ leftValue, operator: { type, operation }, rightValue }], combinator: 'and' }\`. For \`exists\`, \`notExists\`, \`empty\`, \`notEmpty\`, \`true\` and \`false\`, leave out \`rightValue\` and add \`singleValue: true\` to the operator.

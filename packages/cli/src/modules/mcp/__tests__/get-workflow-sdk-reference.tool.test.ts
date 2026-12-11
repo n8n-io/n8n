@@ -93,8 +93,8 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 	// Section keys from before the guide. A client may still send one.
 	describe('legacy section aliases', () => {
 		const legacySections: [SdkReferenceSection, GuideSection[]][] = [
-			['patterns', ['nodes', 'wiring', 'ai']],
-			['patterns_detailed', ['nodes', 'wiring', 'ai']],
+			['patterns', ['nodes', 'wiring', 'ai', 'rules']],
+			['patterns_detailed', ['nodes', 'wiring', 'ai', 'rules']],
 			['functions', ['wiring', 'parameters', 'ai']],
 			['import', ['wiring']],
 			['guidelines', ['nodes', 'parameters']],
@@ -117,6 +117,7 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 			);
 			expect(content).toContain('ifNode.onTrue(x.to(y)).onFalse(z)');
 			expect(content).toContain('switchNode.onCase(0, a).onCase(1, b)');
+			expect(content).toContain('Zero items end a branch');
 		});
 
 		test('functions still returns the output, error and sub-node helpers', () => {

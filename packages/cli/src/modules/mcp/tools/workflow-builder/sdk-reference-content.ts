@@ -16,8 +16,8 @@ import {
  * A client may still send one, so each maps to the sections that now hold its content.
  */
 const LEGACY_SECTIONS = {
-	patterns: ['nodes', 'wiring', 'ai'],
-	patterns_detailed: ['nodes', 'wiring', 'ai'],
+	patterns: ['nodes', 'wiring', 'ai', 'rules'],
+	patterns_detailed: ['nodes', 'wiring', 'ai', 'rules'],
 	functions: ['wiring', 'parameters', 'ai'],
 	import: ['wiring'],
 	guidelines: ['nodes', 'parameters'],
