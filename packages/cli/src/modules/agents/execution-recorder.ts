@@ -21,6 +21,7 @@ import {
 } from 'n8n-workflow';
 
 import type { ToolRegistry, ToolRegistryEntry } from './tool-registry';
+import { unwrapToolCall } from './utils/unwrap-tool-call';
 
 /** Cap on child trace characters persisted per delegation. Tighter than the
  *  live forwarding budget because this is written into every parent execution row. */
@@ -768,15 +769,18 @@ export class ExecutionRecorder {
 		this.flushReasoningBuffer();
 		this.flushTextBuffer();
 
-		const recordedInput = sanitizeExecutionLogValue(input);
+		const { toolName: effectiveName, input: effectiveInput } = unwrapToolCall(name, input);
+		const recordedInput = sanitizeExecutionLogValue(effectiveInput);
 
-		const entry = this.registry.get(name);
+		const entry = this.registry.get(effectiveName);
 		// Resolve both `$fromAI(...)` placeholders and simple `={{ $json.x }}`
 		// references in nodeParameters using the LLM's args, so the timeline
 		// shows the values the node would have run with (e.g. the actual
 		// prompt text) rather than raw template strings.
 		const llmArgs =
-			input !== null && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+			effectiveInput !== null && typeof effectiveInput === 'object'
+				? (effectiveInput as Record<string, unknown>)
+				: {};
 		const resolvedNodeParameters =
 			entry?.nodeParameters !== undefined
 				? sanitizeExecutionLogRecord(resolveTemplatesInValue(entry.nodeParameters, llmArgs))
@@ -784,7 +788,7 @@ export class ExecutionRecorder {
 		this.timeline.push({
 			type: 'tool-call',
 			kind: entry?.kind ?? 'tool',
-			name,
+			name: effectiveName,
 			toolCallId,
 			input: recordedInput,
 			output: undefined as unknown,

@@ -5,6 +5,7 @@ import { Service } from '@n8n/di';
 import { getBackgroundApproval } from './approval/decision-continuation';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
 import { AgentExecutionRepository } from './repositories/agent-execution.repository';
+import { unwrapToolCall } from './utils/unwrap-tool-call';
 
 @Service()
 export class AgentConversationStateService {
@@ -61,7 +62,13 @@ export class AgentConversationStateService {
 			.flatMap((message) => ('content' in message ? message.content : []))
 			.flatMap((block) =>
 				block.type === 'tool-call' && block.state === 'resolved'
-					? [{ toolCallId: block.toolCallId, toolName: block.toolName, output: block.output }]
+					? [
+							{
+								toolCallId: block.toolCallId,
+								toolName: unwrapToolCall(block.toolName, block.input).toolName,
+								output: block.output,
+							},
+						]
 					: [],
 			);
 		return {

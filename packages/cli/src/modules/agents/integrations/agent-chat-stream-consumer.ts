@@ -4,6 +4,7 @@ import type { Logger } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 
 import type { AgentExecutionStreamChunk } from '../types/agent-steering';
+import { unwrapToolCall } from '../utils/unwrap-tool-call';
 import type { BridgeStatusHandle } from './agent-chat-integration';
 import { isIntegrationActionSuspendPayload } from './agent-chat-suspension-cards';
 import { type TextEndFn, type TextYieldFn } from './types';
@@ -113,6 +114,8 @@ interface ResponseState {
 	quietErrors: boolean;
 	/** File IDs that respond queued for the final reply, by tool call. */
 	replyFiles: Map<string, string[]>;
+	/** Unwrapped tool names by toolCallId (for `call_tool` catalog dispatch). */
+	toolCallNames: Map<string, string>;
 	/** The run stopped at a suspension. The resume sends the queued files. */
 	suspended: boolean;
 }
@@ -131,6 +134,7 @@ const createResponseState = (options: ConsumeStreamOptions): ResponseState => ({
 	fallbackError: null,
 	quietErrors: options.quietErrors === true,
 	replyFiles: new Map(),
+	toolCallNames: new Map(),
 	suspended: false,
 });
 
@@ -338,6 +342,10 @@ export class AgentChatStreamConsumer {
 						await flushStreamingPost();
 						break;
 					case 'tool-call':
+						responseState.toolCallNames.set(
+							chunk.toolCallId,
+							unwrapToolCall(chunk.toolName, chunk.input).toolName,
+						);
 						await flushStreamingPost();
 						await responseLifecycle.resumeThinking();
 						break;
@@ -366,7 +374,7 @@ export class AgentChatStreamConsumer {
 						break;
 					case 'tool-result':
 						this.noteToolResult(chunk, responseState);
-						if (this.isSilentOutcome(chunk)) {
+						if (this.isSilentOutcome(chunk, responseState)) {
 							responseState.suppressText = true;
 							// Whatever already reached the platform cannot be recalled, but
 							// text still pending can be dropped.
@@ -496,7 +504,8 @@ export class AgentChatStreamConsumer {
 	}
 
 	private noteReplyFiles(result: EarlierToolResult, state: ResponseState): void {
-		if (!(this.options.isIntegrationActionTool?.(result.toolName) ?? false)) return;
+		const toolName = state.toolCallNames.get(result.toolCallId) ?? result.toolName;
+		if (!(this.options.isIntegrationActionTool?.(toolName) ?? false)) return;
 		const fileIds = readQueuedFileIds(result.output);
 		if (fileIds.length > 0) state.replyFiles.set(result.toolCallId, fileIds);
 	}
@@ -553,8 +562,9 @@ export class AgentChatStreamConsumer {
 	 * will be sent (`do_not_respond`). Checked per tool so an arbitrary tool
 	 * returning a `silent` field cannot mute the reply.
 	 */
-	private isSilentOutcome(chunk: ToolResultChunk): boolean {
-		if (chunk.isError || !(this.options.isIntegrationActionTool?.(chunk.toolName) ?? false)) {
+	private isSilentOutcome(chunk: ToolResultChunk, state: ResponseState): boolean {
+		const toolName = state.toolCallNames.get(chunk.toolCallId) ?? chunk.toolName;
+		if (chunk.isError || !(this.options.isIntegrationActionTool?.(toolName) ?? false)) {
 			return false;
 		}
 		return isSilentActionOutput(chunk.output);
@@ -647,6 +657,12 @@ export class AgentChatStreamConsumer {
 					case 'text-delta':
 						if (!responseState.suppressText) buffer += chunk.delta;
 						break;
+					case 'tool-call':
+						responseState.toolCallNames.set(
+							chunk.toolCallId,
+							unwrapToolCall(chunk.toolName, chunk.input).toolName,
+						);
+						break;
 					case 'tool-call-suspended': {
 						responseState.suspended = true;
 						if (isIntegrationActionSuspendPayload(chunk.suspendPayload)) {
@@ -686,7 +702,7 @@ export class AgentChatStreamConsumer {
 						break;
 					case 'tool-result':
 						this.noteToolResult(chunk, responseState);
-						if (this.isSilentOutcome(chunk)) {
+						if (this.isSilentOutcome(chunk, responseState)) {
 							responseState.suppressText = true;
 							// Nothing has been posted yet in buffered mode, so the
 							// silence can be honored for already-buffered text too.

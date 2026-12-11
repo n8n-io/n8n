@@ -909,4 +909,38 @@ describe('AgentChatStreamConsumer — files queued for the final reply', () => {
 		expect(localThread.post).toHaveBeenCalledWith({ markdown: 'Here is your chart.' });
 		expect(postErrorToThread).toHaveBeenCalledWith(localThread, error, true);
 	});
+
+	it('posts queued reply files when telegram_action ran through call_tool', async () => {
+		const { consumer, postReplyFiles } = makeFilesConsumer(true);
+		const localThread = mock<Thread<unknown, unknown>>();
+
+		await consumer.consume(
+			makeStream([
+				{
+					type: 'tool-call',
+					toolCallId: 'tc-cat',
+					toolName: 'call_tool',
+					input: { tool: 'telegram_action', arguments: { action: 'respond' } },
+				},
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-cat',
+					toolName: 'call_tool',
+					output: {
+						ok: true,
+						queuedFileIds: ['file-9'],
+						note: 'The files go with your final reply.',
+					},
+				},
+				{ type: 'text-delta', id: 't-1', delta: 'Attached the report.' },
+			]),
+			localThread,
+			{ agentThreadId: 'agent-thread-1' },
+		);
+
+		expect(postReplyFiles).toHaveBeenCalledWith(
+			localThread,
+			expect.objectContaining({ fileIds: ['file-9'], caption: 'Attached the report.' }),
+		);
+	});
 });

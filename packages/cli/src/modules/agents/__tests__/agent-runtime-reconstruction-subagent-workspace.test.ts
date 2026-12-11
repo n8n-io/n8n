@@ -156,19 +156,11 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 		expect(builtAgent.workspace).toHaveBeenCalledWith(delegatedWorkspace);
 		expect(builtAgent.tool).toHaveBeenCalledWith(expect.objectContaining({ name: 'import_files' }));
 		expect(delegatedWorkspace.getInstructions()).toContain('sandbox:report.pdf');
-		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith({
-			eagerToolNames: expect.arrayContaining([
-				'workspace_read_file',
-				'import_files',
-				'load_skill',
-				'mark_session_failed',
-				'delegate_subagent',
-			]),
-		});
-		// Sub-agents get no background job tools, so their names are not eager.
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith({
-			eagerToolNames: expect.arrayContaining(['background_jobs']),
-		});
+		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
+		expect(builtAgent.deferredTool).not.toHaveBeenCalledWith(
+			expect.objectContaining({ name: 'import_files' }),
+			expect.anything(),
+		);
 	});
 
 	it('attaches the workspace without the sandbox file tools when the flag is off', async () => {
@@ -185,9 +177,6 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 		expect(builtAgent.tool).not.toHaveBeenCalledWith(
 			expect.objectContaining({ name: 'import_files' }),
 		);
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith({
-			eagerToolNames: expect.arrayContaining(['import_files']),
-		});
 	});
 
 	it('attaches no workspace for sub-agent runs without a parent handle', async () => {

@@ -3,6 +3,8 @@ import type { AgentNodeCapability, PushPayload } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import type { ExecuteAgentInvocationContext, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 
+import { unwrapToolCall } from './utils/unwrap-tool-call';
+
 type WorkflowAgentStreamEvent =
 	| { type: 'response-begin' }
 	| { type: 'response-delta'; delta: string }
@@ -104,10 +106,7 @@ export class WorkflowAgentStreamAdapter {
 				this.fail();
 				return;
 			case 'tool-call':
-				this.pendingTools.set(chunk.toolCallId, {
-					toolName: chunk.toolName,
-					input: chunk.input,
-				});
+				this.pendingTools.set(chunk.toolCallId, unwrapToolCall(chunk.toolName, chunk.input));
 				return;
 			case 'tool-execution-start':
 				await this.startCapability(chunk.toolCallId, chunk.toolName);
@@ -139,7 +138,7 @@ export class WorkflowAgentStreamAdapter {
 
 	private async startCapability(toolCallId: string, toolName: string): Promise<void> {
 		const pending = this.pendingTools.get(toolCallId);
-		const capability = capabilityFor(toolName, pending?.input);
+		const capability = capabilityFor(pending?.toolName ?? toolName, pending?.input);
 		if (!capability) return;
 
 		this.runningCapabilities.set(toolCallId, capability);
