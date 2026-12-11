@@ -378,7 +378,7 @@ Notes:
   `{ "label": "..." }`, and the server finds or creates the option with the
   value. A label that matches an existing option without case returns that
   option. An abandoned picker leaves no unused option.
-- **Archived options (lead decision).** `findOrCreate` never unarchives.
+- **Archived options.** `findOrCreate` never unarchives.
   If the matched option is archived, the server returns HTTP 400 with a
   clear message: an admin unarchives it with `PATCH /properties/:id`. The
   picker shows archived options as disabled, with that hint. Reason: a
@@ -447,7 +447,7 @@ import and the source control pull. Admins also edit options through
 
 - **A resource.** The picker and the resource write pass the workflow or
   Agent. The check is `workflow:update` or `agent:update` on it.
-- **An import (lead decision).** The check is the scope of the import
+- **An import.** The check is the scope of the import
   itself: `sourceControl:pull` for a pull, and the package import scope
   (`workflow:import` or `agent:import`) for a package. Reason: the import
   creates definitions and options before any workflow exists on the target.
@@ -596,7 +596,7 @@ Option B conflict rules:
 - **Type clash.** The key has a different type on each side. The import
   drops the values of that property and lists them. The target keeps its
   own label and required flag.
-- **Archived match (lead decision).** No import unarchives, and a member
+- **Archived match.** No import unarchives, and a member
   import cannot (`property:update` is admin-only). The import drops the
   values and lists them. A re-import applies them after an admin fixes the
   item.
@@ -651,7 +651,7 @@ the `@n8n/telemetry` registry.
 
 ### Q1. Does a `PATCH` with only `properties` make a new workflow version?
 
-No answer is decided yet. What the code does today (verified):
+No answer is decided yet. What the code does today:
 
 - **Version.** `WorkflowService.update` makes a new `versionId` only when
   `nodes`, `connections`, `nodeGroups` or a versioned setting change
