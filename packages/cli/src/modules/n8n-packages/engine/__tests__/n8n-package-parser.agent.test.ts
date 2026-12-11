@@ -82,7 +82,10 @@ describe('N8nPackageParser.getAgents', () => {
 			agent.config!.skills = [{ type: 'skill', id: 'shared' }];
 			Object.assign(agent.config!.skills[0], { futureField: true });
 			const parsed = parser.getAgents(memoryReader(fixture));
-			if (format === '3') await expect(parsed).rejects.toThrow('failed schema validation');
+			if (format === '3')
+				await expect(parsed).rejects.toThrow(
+					`Package Agent file at ${agentPath} failed schema validation.`,
+				);
 			else expect((await parsed)[0].config?.skills).toEqual([{ type: 'skill', id: 'shared' }]);
 		},
 	);

@@ -692,7 +692,7 @@ export class AgentsService {
 		revision: number,
 		ctx: OperationContext,
 	): Promise<void> {
-		const agent = await this.agentRepository.lockForVersionCapture(id, ctx);
+		const agent = await this.agentRepository.lockForEdit(id, ctx);
 		if (!agent || agent.projectId !== projectId || agent.revision !== revision) {
 			throw new ConflictError('The Agent changed after import planning. Review the import again.');
 		}
