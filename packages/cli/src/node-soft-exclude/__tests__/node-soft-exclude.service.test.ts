@@ -1,10 +1,15 @@
 import { NodesConfig } from '@n8n/config';
 import type { Logger } from '@n8n/backend-common';
+import { Container } from '@n8n/di';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+
 import { NodeSoftExcludeService } from '../node-soft-exclude.service';
 import type { NodeSoftExcludeSource, SoftExcludeEntry } from '../node-soft-exclude.types';
+
+vi.mock('@/load-nodes-and-credentials.js', () => ({ LoadNodesAndCredentials: class {} }));
 
 const reason = { message: 'Risky node', link: '/settings/security-center/rule' };
 
@@ -48,11 +53,25 @@ describe('NodeSoftExcludeService', () => {
 			expect(service.isVersionExcluded('n8n-nodes-base.git', 1.1)).toBe(false);
 		});
 
+		it('excludes a version that stored workflow JSON holds as a string', async () => {
+			await loadEntries([{ nodeType: 'n8n-nodes-base.git', version: 1, mode: 'excluded', reason }]);
+
+			expect(service.isVersionExcluded('n8n-nodes-base.git', '1' as unknown as number)).toBe(true);
+		});
+
 		it('returns the reason of a blocked node', async () => {
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', mode: 'blocked', reason }]);
 
 			expect(service.isNodeExcluded('n8n-nodes-base.git')).toBe(false);
 			expect(service.getBlockReason('n8n-nodes-base.git', 1)).toEqual(reason);
+		});
+
+		it('returns the reason of a blocked version that stored workflow JSON holds as a string', async () => {
+			await loadEntries([{ nodeType: 'n8n-nodes-base.git', version: 1, mode: 'blocked', reason }]);
+
+			expect(service.getBlockReason('n8n-nodes-base.git', '1' as unknown as number)).toEqual(
+				reason,
+			);
 		});
 
 		it('lets an excluded entry win over a blocked entry for the same node', async () => {
@@ -217,6 +236,23 @@ describe('NodeSoftExcludeService', () => {
 			const descriptions = [description('n8n-nodes-base.git', 1)];
 
 			expect(service.applyToDescriptions(descriptions)).toEqual(descriptions);
+		});
+	});
+
+	describe('reload', () => {
+		it('rebuilds the registry with the loaded entries, then releases the types again', async () => {
+			const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
+			Container.set(LoadNodesAndCredentials, loadNodesAndCredentials);
+			await loadEntries([{ nodeType: 'n8n-nodes-base.git', mode: 'excluded', reason }]);
+
+			await service.reload();
+
+			expect(service.isNodeExcluded('n8n-nodes-base.git')).toBe(true);
+			expect(loadNodesAndCredentials.postProcessLoaders).toHaveBeenCalledTimes(1);
+			expect(loadNodesAndCredentials.releaseTypes).toHaveBeenCalledTimes(1);
+			expect(loadNodesAndCredentials.releaseTypes.mock.invocationCallOrder[0]).toBeGreaterThan(
+				loadNodesAndCredentials.postProcessLoaders.mock.invocationCallOrder[0],
+			);
 		});
 	});
 });

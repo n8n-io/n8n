@@ -121,7 +121,10 @@ export class NodeSoftExcludeService {
 		await this.load();
 		// Imported lazily: `LoadNodesAndCredentials` depends on this service.
 		const { LoadNodesAndCredentials } = await import('@/load-nodes-and-credentials.js');
-		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
+		const loadNodesAndCredentials = Container.get(LoadNodesAndCredentials);
+		await loadNodesAndCredentials.postProcessLoaders();
+		// The static types file was rewritten during the rebuild, so the registry can leave memory again.
+		loadNodesAndCredentials.releaseTypes();
 	});
 
 	/** Tells the other instances to reload, after a source changed its data. */
@@ -157,9 +160,12 @@ export class NodeSoftExcludeService {
 	}
 
 	isVersionExcluded(nodeType: string, version: number): boolean {
+		const numericVersion = Number(version);
 		return (
 			this.isNodeExcluded(nodeType) ||
-			baseNodeType(nodeType).some((type) => this.state.excludedVersions.get(type)?.has(version))
+			baseNodeType(nodeType).some((type) =>
+				this.state.excludedVersions.get(type)?.has(numericVersion),
+			)
 		);
 	}
 
@@ -167,9 +173,10 @@ export class NodeSoftExcludeService {
 	getBlockReason(nodeType: string, version: number): SoftExcludeReason | undefined {
 		if (this.isVersionExcluded(nodeType, version)) return undefined;
 
+		const numericVersion = Number(version);
 		for (const type of baseNodeType(nodeType)) {
 			const reason =
-				this.state.blocked.get(type) ?? this.state.blockedVersions.get(type)?.get(version);
+				this.state.blocked.get(type) ?? this.state.blockedVersions.get(type)?.get(numericVersion);
 			if (reason) return reason;
 		}
 
