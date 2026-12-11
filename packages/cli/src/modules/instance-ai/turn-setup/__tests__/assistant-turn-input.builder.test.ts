@@ -1,19 +1,29 @@
+import { UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG } from '../../internal-messages';
 import { loadReplayedMessages, type AgentDbMessage, type BuiltMemory } from '@n8n/agents';
 import {
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
+	INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
 } from '@n8n/api-types';
 import { AI_PREFERENCES_CLEARED_BLOCK, renderAiPreferencesBlock } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import { Person, ServiceAccount, type User } from '@n8n/db';
 import type { Mock } from 'vitest';
 
 import {
 	APPROVAL_MODE_OPEN_TAG,
 	buildAppTargetsBlock,
+	buildMcpServerTargetBlock,
 	buildThreadArtifactsBlock,
 	buildThreadContextBlock,
 } from '../../internal-messages';
 import type { AssistantTurnEnvironment } from '../assistant-turn-environment.factory';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { resolveUnpublishedWorkflowsReminderHandoff } from '../../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
+
+vi.mock('../../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff', () => ({
+	resolveUnpublishedWorkflowsReminderHandoff: vi.fn(),
+}));
+// EOF Experiment cleanup
 import {
 	AssistantTurnInputBuilder,
 	OPENED_METADATA_KEY,
@@ -272,6 +282,66 @@ describe('AssistantTurnInputBuilder — resolveAppTargetsBlock', () => {
 		const block = await builder.resolveAppTargetsBlock({ appService: { getApp } }, metadata);
 
 		expect(block).toBe(buildAppTargetsBlock([{ id: first, name: 'Orders' }], true));
+	});
+});
+
+describe('AssistantTurnInputBuilder — resolveMcpServerTargetBlock', () => {
+	type Internals = {
+		resolveMcpServerTargetBlock: (
+			context: { customMcpServerService?: { getServer: Mock } },
+			metadata: Record<string, unknown>,
+		) => Promise<string>;
+	};
+
+	const builder = Object.create(AssistantTurnInputBuilder.prototype) as unknown as Internals & {
+		logger: { warn: Mock };
+	};
+	builder.logger = { warn: vi.fn() };
+	const serverId = '00000000-0000-4000-8000-000000000011';
+	const metadata = {
+		[INSTANCE_AI_MCP_SERVER_TARGET_METADATA_KEY]: {
+			serverId,
+			projectId: 'project-1',
+			name: 'Old name',
+		},
+	};
+
+	it('sends nothing when the thread works on no server', async () => {
+		const getServer = vi.fn();
+
+		expect(
+			await builder.resolveMcpServerTargetBlock({ customMcpServerService: { getServer } }, {}),
+		).toBe('');
+		expect(getServer).not.toHaveBeenCalled();
+	});
+
+	it('names the server with its current name', async () => {
+		const getServer = vi
+			.fn()
+			.mockResolvedValue({ id: serverId, projectId: 'project-1', name: 'Docs' });
+
+		const block = await builder.resolveMcpServerTargetBlock(
+			{ customMcpServerService: { getServer } },
+			metadata,
+		);
+
+		expect(getServer).toHaveBeenCalledWith({ serverId, projectId: 'project-1' });
+		expect(block).toBe(
+			buildMcpServerTargetBlock({ id: serverId, projectId: 'project-1', name: 'Docs' }),
+		);
+	});
+
+	it('sends nothing when the server is gone or the service is off', async () => {
+		const getServer = vi.fn().mockRejectedValue(new Error('Not found'));
+
+		expect(
+			await builder.resolveMcpServerTargetBlock(
+				{ customMcpServerService: { getServer } },
+				metadata,
+			),
+		).toBe('');
+		expect(await builder.resolveMcpServerTargetBlock({}, metadata)).toBe('');
+		expect(builder.logger.warn).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -740,6 +810,9 @@ async function buildOpeningTurn(
 		context?: Record<string, unknown>;
 		builder?: Record<string, unknown>;
 		environment?: Record<string, unknown>;
+		user?: User;
+		resumeReason?: string;
+		handoffContext?: Record<string, unknown>;
 	} = {},
 ) {
 	const conversationHistory = {
@@ -759,13 +832,15 @@ async function buildOpeningTurn(
 		environment,
 		{ eventBus: { publish: vi.fn() } } as never,
 		{
-			user: { id: 'user-1' } as never,
+			user: params.user ?? ({ id: 'user-1' } as never),
+			...(params.resumeReason ? { resumeReason: params.resumeReason as never } : {}),
 			threadId: 'thread-1',
 			runId: 'run-1',
 			message: params.message ?? 'Send me a daily digest of new GitHub issues',
 			fileAttachments: (params.fileAttachments ?? []) as never,
 			contextAttachments: (params.contextAttachments ?? []) as never,
 			...(params.titledByRuntime !== undefined ? { titledByRuntime: params.titledByRuntime } : {}),
+			...(params.handoffContext ? { handoffContext: params.handoffContext as never } : {}),
 		},
 	);
 	const update = memory.patchThread.mock.results[0]?.value as Promise<unknown> | undefined;
@@ -776,6 +851,120 @@ async function buildOpeningTurn(
 			conversationHistory.getPastConversationsSection.mock.calls.length > 0,
 	};
 }
+
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+describe('AssistantTurnInputBuilder — unpublished workflows reminder hand-off', () => {
+	const handoffContext = { source: 'unpublished-workflows-reminder', workflowId: 'wf-1' };
+	const resolve = vi.mocked(resolveUnpublishedWorkflowsReminderHandoff);
+
+	beforeEach(() => resolve.mockReset());
+
+	it('adds the briefing that the server built for the variant arm', async () => {
+		resolve.mockResolvedValueOnce(`${UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG}briefing`);
+
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			handoffContext,
+			environment: { unpublishedWorkflowsReminderEnabled: true },
+		});
+
+		expect(resolve).toHaveBeenCalledWith(handoffContext, expect.anything());
+		expect(fullMessage).toContain(`${UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG}briefing`);
+	});
+
+	it('uses the plain hand-off when the server finds the workflow not eligible', async () => {
+		resolve.mockResolvedValueOnce(undefined);
+
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			handoffContext,
+			environment: { unpublishedWorkflowsReminderEnabled: true },
+		});
+
+		expect(fullMessage).not.toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
+	});
+
+	it('leaves the publish helper out for users outside the variant arm', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), { handoffContext });
+
+		expect(resolve).not.toHaveBeenCalled();
+		expect(fullMessage).not.toContain(UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG);
+	});
+});
+// EOF Experiment cleanup
+
+describe('AssistantTurnInputBuilder — current user', () => {
+	const openedThread = { title: 'Existing', metadata: { [OPENED_METADATA_KEY]: true } };
+	const jakub = () =>
+		Object.assign(new Person(), {
+			id: 'user-1',
+			firstName: 'Jakub',
+			lastName: 'Kadlubiec',
+			email: 'jakub@example.com',
+			role: { displayName: 'Member' },
+		});
+
+	function projectRepository(lookup: () => Promise<unknown>) {
+		return { getPersonalProjectForUser: vi.fn(lookup) };
+	}
+
+	it('names the user and their personal project on a user turn', async () => {
+		const repository = projectRepository(async () => ({ id: 'project-1' }));
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			user: jakub(),
+			builder: { projectRepository: repository },
+		});
+
+		expect(repository.getPersonalProjectForUser).toHaveBeenCalledWith('user-1');
+		expect(fullMessage).toContain(
+			'You are talking to Jakub Kadlubiec (email: jakub@example.com, user id: `user-1`, role: Member).\nTheir personal project has the id `project-1`.',
+		);
+	});
+
+	it('still names the user when the personal project lookup fails', async () => {
+		const warn = vi.fn();
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			user: jakub(),
+			builder: {
+				projectRepository: projectRepository(async () => {
+					throw new Error('db down');
+				}),
+				logger: { warn },
+			},
+		});
+
+		expect(fullMessage).toContain('You are talking to Jakub Kadlubiec');
+		expect(fullMessage).not.toContain('personal project has the id');
+		expect(warn).toHaveBeenCalledWith('Assistant could not read the personal project of the user', {
+			userId: 'user-1',
+			error: 'db down',
+		});
+	});
+
+	it('leaves the block out of an internal follow-up', async () => {
+		const repository = projectRepository(async () => ({ id: 'project-1' }));
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			user: jakub(),
+			resumeReason: 'workflow_setup',
+			builder: { projectRepository: repository },
+		});
+
+		expect(fullMessage).not.toContain('<current-user>');
+		expect(repository.getPersonalProjectForUser).not.toHaveBeenCalled();
+	});
+
+	it('leaves the block out for a service account', async () => {
+		const repository = projectRepository(async () => ({ id: 'project-1' }));
+
+		const { fullMessage } = await buildOpeningTurn(createMemory(openedThread), {
+			user: Object.assign(new ServiceAccount(), { id: 'service-1' }),
+			builder: { projectRepository: repository },
+		});
+
+		expect(fullMessage).not.toContain('<current-user>');
+		expect(repository.getPersonalProjectForUser).not.toHaveBeenCalled();
+	});
+});
 
 describe('AssistantTurnInputBuilder — opening-turn title', () => {
 	it('titles an untitled thread from the first message and marks it opened', async () => {

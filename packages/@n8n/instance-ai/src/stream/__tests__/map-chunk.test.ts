@@ -658,7 +658,6 @@ describe('mapAgentChunkToEvent', () => {
 		const appBlueprint = {
 			name: 'Planner',
 			namespace: 'planner',
-			visibility: 'project',
 			description: 'Plan weekly tasks.',
 			theme: 'both',
 		};
@@ -683,36 +682,6 @@ describe('mapAgentChunkToEvent', () => {
 				inputType: 'app-blueprint',
 				appBlueprint,
 			},
-		});
-	});
-
-	it('maps the field errors of a reopened app blueprint', () => {
-		const appBlueprint = {
-			name: 'Planner',
-			namespace: 'planner',
-			visibility: 'project',
-			description: 'Plan weekly tasks.',
-			theme: 'both',
-		};
-
-		expect(
-			map({
-				type: 'tool-call-suspended',
-				toolCallId: 'tc-1',
-				toolName: 'create_app',
-				input: { blueprint: appBlueprint },
-				suspendPayload: {
-					requestId: 'request-2',
-					severity: 'info',
-					message: 'Review the app blueprint',
-					inputType: 'app-blueprint',
-					appBlueprint,
-					appBlueprintErrors: { namespace: 'taken' },
-				},
-			}),
-		).toMatchObject({
-			type: 'confirmation-request',
-			payload: { appBlueprint, appBlueprintErrors: { namespace: 'taken' } },
 		});
 	});
 

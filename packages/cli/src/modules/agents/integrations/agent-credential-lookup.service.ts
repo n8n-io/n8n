@@ -1,8 +1,11 @@
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
+import { CredentialsHelper } from '@/credentials-helper';
 import { CredentialsService } from '@/credentials/credentials.service';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
+
+import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
 
 /**
  * Resolves a credential through the agent's project rather than a signed-in
@@ -14,11 +17,15 @@ import type { PolicyActor } from '@/policy/policy-enforcement-backend';
  *
  * `ChatIntegrationService.decryptCredentialForProject` still resolves the same
  * way for the running channel and has not been moved here, so this is not yet
- * the only copy.
+ * the only copy. Both decrypt through `decryptAgentCredential`, so they agree on
+ * the values too.
  */
 @Service()
 export class AgentCredentialLookupService {
-	constructor(private readonly credentialsService: CredentialsService) {}
+	constructor(
+		private readonly credentialsService: CredentialsService,
+		private readonly credentialsHelper: CredentialsHelper,
+	) {}
 
 	/**
 	 * Returns the decrypted credential, or null when the user may not use it in
@@ -65,6 +72,13 @@ export class AgentCredentialLookupService {
 			);
 
 		if (!credential || credential.type !== expectedType) return null;
-		return await this.credentialsService.decryptForUse(credential, actor, projectId);
+		// Resolved as a workflow node's credential is, so a field holding an
+		// expression (e.g. an external secret) reaches the provider as its value.
+		return await decryptAgentCredential(
+			this.credentialsHelper,
+			credential,
+			{ projectId, userId: actor.kind === 'user' ? actor.user.id : undefined },
+			actor,
+		);
 	}
 }

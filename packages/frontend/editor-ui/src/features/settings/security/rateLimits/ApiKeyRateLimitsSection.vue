@@ -16,7 +16,8 @@ import {
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { PUBLIC_API_RATE_LIMITS_DOCS_URL, VIEWS } from '@/app/constants';
+import { PUBLIC_API_RATE_LIMITS_DOCS_URL } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import * as rateLimitSettingsApi from '@n8n/rest-api-client/api/public-api-rate-limit-settings';

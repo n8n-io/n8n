@@ -42,7 +42,8 @@ describe('rename_data_table_column MCP tool', () => {
 		);
 
 		expect(result.isError).toBe(true);
-		expect(result.structuredContent).toEqual({ success: false, message: 'Not found' });
+		expect(result.structuredContent).toBeUndefined();
+		expect(result.content).toEqual([{ type: 'text', text: 'Not found' }]);
 
 		expect(telemetry.track).toHaveBeenCalledWith(
 			'User called mcp tool',

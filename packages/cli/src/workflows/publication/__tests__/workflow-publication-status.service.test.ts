@@ -1,27 +1,35 @@
+import { WorkflowsConfig } from '@n8n/config';
 import {
 	UNPUBLISH_VERSION_SENTINEL,
 	type OperationContext,
 	type Transaction,
+	type User,
 	type WorkflowPublicationOutbox,
 	type WorkflowPublicationOutboxRepository,
 	type WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusRepository,
 	type WorkflowRepository,
 } from '@n8n/db';
+import { NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { UNKNOWN_FAILURE_REASON } from '@/constants';
 import { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 describe('WorkflowPublicationStatusService', () => {
 	const outboxRepository = mock<WorkflowPublicationOutboxRepository>();
 	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
 	const workflowRepository = mock<WorkflowRepository>();
+	const workflowFinderService = mock<WorkflowFinderService>();
+	const workflowsConfig = mock<WorkflowsConfig>();
 
 	const service = new WorkflowPublicationStatusService(
 		outboxRepository,
 		triggerStatusRepository,
 		workflowRepository,
+		workflowFinderService,
+		workflowsConfig,
 	);
 
 	const WORKFLOW_ID = 'wf-1';
@@ -640,5 +648,52 @@ describe('WorkflowPublicationStatusService', () => {
 				);
 			},
 		);
+	});
+
+	describe('getStatusForUser', () => {
+		const user = mock<User>();
+		const workflowHead = { versionId: 'version-1', activeVersionId: null, updatedAt: new Date() };
+
+		beforeEach(() => {
+			workflowsConfig.useWorkflowPublicationService = true;
+			workflowFinderService.findWorkflowHeadForUser.mockResolvedValue(workflowHead);
+		});
+
+		it('throws not found without reading the status when the publication service is off', async () => {
+			workflowsConfig.useWorkflowPublicationService = false;
+
+			const result = service.getStatusForUser(user, WORKFLOW_ID);
+
+			await expect(result).rejects.toThrow(NotFoundError);
+			await expect(result).rejects.toThrow('Workflow publication status is not available');
+			expect(workflowFinderService.findWorkflowHeadForUser).not.toHaveBeenCalled();
+			expect(outboxRepository.findLatestByWorkflowId).not.toHaveBeenCalled();
+		});
+
+		it('throws not found without reading the status when the user cannot read the workflow', async () => {
+			workflowFinderService.findWorkflowHeadForUser.mockResolvedValue(null);
+
+			const result = service.getStatusForUser(user, WORKFLOW_ID);
+
+			await expect(result).rejects.toThrow(NotFoundError);
+			await expect(result).rejects.toThrow(`Workflow with ID "${WORKFLOW_ID}" does not exist`);
+			expect(outboxRepository.findLatestByWorkflowId).not.toHaveBeenCalled();
+		});
+
+		it('checks the workflow:read scope and returns the status with the request details', async () => {
+			await expect(service.getStatusForUser(user, WORKFLOW_ID)).resolves.toStrictEqual({
+				status: 'not_published',
+				versionId: null,
+				liveVersionId: null,
+				pendingVersionId: null,
+				errorMessage: null,
+				triggers: [],
+			});
+			expect(workflowFinderService.findWorkflowHeadForUser).toHaveBeenCalledExactlyOnceWith(
+				WORKFLOW_ID,
+				user,
+				['workflow:read'],
+			);
+		});
 	});
 });

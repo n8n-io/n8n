@@ -1,15 +1,20 @@
-import { testDb, testModules } from '@n8n/backend-test-utils';
+import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
 import { UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
 import { createMember, createOwner } from '@test-integration/db/users';
 
 import type { InboxSourceBoundary } from '../../inbox/inbox-source.registry';
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
-import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
+import {
+	PromotionReviewRepository,
+	type PromotionReviewVisibility,
+} from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 
 let providerRepository: PromotionProviderRepository;
@@ -39,17 +44,20 @@ beforeEach(async () => {
 	await runRepository.delete({});
 	await reviewRepository.delete({});
 	await environmentRepository.delete({});
-	await providerRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate(['User']);
 	owner = await createOwner();
 	// Only one instance Promote environment may exist, so every review of a test shares it.
-	const provider = await providerRepository.insertProvider({
-		name: 'repo',
-		type: 'git',
-		authType: 'token',
-		config: { schemaVersion: 1 },
-		auth: 'encrypted-repo',
-	});
+	const provider = await providerRepository.insertProvider(
+		{
+			name: 'repo',
+			type: 'git',
+			authType: 'token',
+			config: { schemaVersion: 1 },
+			auth: 'encrypted-repo',
+		},
+		{},
+	);
 	providerId = provider.id;
 	const environment = await environmentRepository.insertEnvironment({
 		name: 'repo',
@@ -62,13 +70,18 @@ beforeEach(async () => {
 	environmentId = environment.id;
 });
 
+const ALL = { scope: 'all' } as const;
+
 let reviewCount = 0;
 
-async function insertReview(over: { id?: string; remoteReviewId?: string } = {}) {
+async function insertReview(
+	over: { id?: string; remoteReviewId?: string; projectId?: string | null } = {},
+) {
 	reviewCount += 1;
 	const review = await reviewRepository.insertReview({
 		id: over.id ?? uuidv7(),
 		environmentId,
+		projectId: over.projectId ?? null,
 		type: 'gitlab',
 		remoteReviewId: over.remoteReviewId ?? `7!${reviewCount}`,
 		createdById: owner.id,
@@ -89,6 +102,29 @@ async function insertReview(over: { id?: string; remoteReviewId?: string } = {})
 }
 
 describe('PromotionReviewRepository', () => {
+	it('lists and counts only the reviews of the visible projects', async () => {
+		const sales = await createTeamProject('Sales', owner);
+		const billing = await createTeamProject('Billing', owner);
+		const { review: salesReview } = await insertReview({ projectId: sales.id });
+		const { review: billingReview } = await insertReview({ projectId: billing.id });
+		await insertReview({ projectId: null });
+
+		const onlySales: PromotionReviewVisibility = { scope: 'projects', projectIds: [sales.id] };
+		const both: PromotionReviewVisibility = {
+			scope: 'projects',
+			projectIds: [sales.id, billing.id],
+		};
+
+		const salesRows = await reviewRepository.findForInbox({ state: 'open', limit: 10 }, onlySales);
+		expect(salesRows.map((r) => r.id)).toEqual([salesReview.id]);
+		expect(await reviewRepository.countForInbox(onlySales)).toEqual({ open: 1, closed: 0 });
+
+		const bothRows = await reviewRepository.findForInbox({ state: 'open', limit: 10 }, both);
+		expect(bothRows.map((r) => r.id).sort()).toEqual([salesReview.id, billingReview.id].sort());
+		// A review without a recorded project is never visible through a project scope.
+		expect(await reviewRepository.countForInbox(both)).toEqual({ open: 2, closed: 0 });
+	});
+
 	it('stores a new review as open with the id the caller chose', async () => {
 		const chosenReviewId = '018f6b2e-7c3a-7000-8000-0000000000aa';
 		const { review, run } = await insertReview({ id: chosenReviewId });
@@ -122,6 +158,7 @@ describe('PromotionReviewRepository', () => {
 		const review = await reviewRepository.insertReview({
 			id: uuidv7(),
 			environmentId,
+			projectId: null,
 			type: 'gitlab',
 			remoteReviewId: '9!1',
 			createdById: owner.id,
@@ -202,13 +239,13 @@ describe('PromotionReviewRepository', () => {
 			},
 		);
 
-		const openRows = await reviewRepository.findForInbox({ state: 'open', limit: 10 });
-		const closedRows = await reviewRepository.findForInbox({ state: 'closed', limit: 10 });
+		const openRows = await reviewRepository.findForInbox({ state: 'open', limit: 10 }, ALL);
+		const closedRows = await reviewRepository.findForInbox({ state: 'closed', limit: 10 }, ALL);
 
 		expect(openRows.map((r) => r.id)).toEqual([open.id]);
 		expect(openRows[0]?.environment?.id).toBe(environmentId);
 		expect(closedRows.map((r) => r.id)).toEqual([merged.id, closed.id]);
-		expect(await reviewRepository.countForInbox()).toEqual({ open: 1, closed: 2 });
+		expect(await reviewRepository.countForInbox(ALL)).toEqual({ open: 1, closed: 2 });
 	});
 
 	it('pages from each Inbox boundary when reviews share a timestamp', async () => {
@@ -220,7 +257,7 @@ describe('PromotionReviewRepository', () => {
 		await reviewRepository.update({ id: firstReviewId }, { createdAt: updatedAt });
 		await reviewRepository.update({ id: secondReviewId }, { createdAt: updatedAt });
 		const page = async (boundary?: InboxSourceBoundary) =>
-			(await reviewRepository.findForInbox({ state: 'open', limit: 10, boundary })).map(
+			(await reviewRepository.findForInbox({ state: 'open', limit: 10, boundary }, ALL)).map(
 				(r) => r.id,
 			);
 
@@ -322,6 +359,7 @@ describe('PromotionReviewRepository', () => {
 		const review = await reviewRepository.insertReview({
 			id: uuidv7(),
 			environmentId: other.id,
+			projectId: null,
 			type: 'gitlab',
 			remoteReviewId: '7!1',
 			createdById: owner.id,
@@ -334,6 +372,7 @@ describe('PromotionReviewRepository', () => {
 		await reviewRepository.insertReview({
 			id: uuidv7(),
 			environmentId,
+			projectId: null,
 			type: 'gitlab',
 			remoteReviewId: null,
 			createdById: owner.id,
@@ -341,11 +380,12 @@ describe('PromotionReviewRepository', () => {
 		await reviewRepository.insertReview({
 			id: uuidv7(),
 			environmentId,
+			projectId: null,
 			type: 'gitlab',
 			remoteReviewId: null,
 			createdById: owner.id,
 		});
 
-		expect(await reviewRepository.countForInbox()).toEqual({ open: 2, closed: 0 });
+		expect(await reviewRepository.countForInbox(ALL)).toEqual({ open: 2, closed: 0 });
 	});
 });

@@ -113,6 +113,8 @@ export interface BuildFromJsonOptions {
 	/** Executes custom tool handlers inside isolates. */
 	toolExecutor: ToolExecutor;
 	credentialProvider: CredentialProvider;
+	/** The model of the agent. It replaces the model that the config and its credential give. */
+	model?: ModelConfig;
 	/** Resolves workflow/node tool refs into BuiltTool instances. */
 	resolveTool?: ToolResolver;
 	/** Stored skill bodies keyed by skill id. Only refs present in config.skills are attached. */
@@ -215,7 +217,8 @@ export async function buildFromJson(
 	const { Agent, createRuntimeSkillRegistry } = await import('@n8n/agents');
 	const agent = new Agent(config.name);
 
-	const resolvedModelConfig = await resolveModelConfig(config, options.credentialProvider);
+	const resolvedModelConfig =
+		options.model ?? (await resolveModelConfig(config, options.credentialProvider));
 	agent.model(resolvedModelConfig);
 	if (options.modelFetch) {
 		agent.modelFetch(options.modelFetch);
@@ -337,12 +340,15 @@ function getProviderToolPrefix(toolName: string): string | undefined {
 }
 
 function buildInstructions(config: AgentJsonConfig, options: BuildFromJsonOptions): string {
-	const policies = [
+	const name = config.name.trim();
+	return [
+		name ? `Your name is ${JSON.stringify(name)}.` : undefined,
+		config.instructions.trimEnd(),
 		config.config?.webSearch?.enabled === true ? WEB_SEARCH_POLICY_INSTRUCTION : undefined,
 		options.previewChat === true ? PREVIEW_SELF_MODIFICATION_POLICY : undefined,
-	].filter((policy) => policy !== undefined);
-	if (policies.length === 0) return config.instructions;
-	return [config.instructions.trimEnd(), ...policies].join('\n\n');
+	]
+		.filter(Boolean)
+		.join('\n\n');
 }
 
 /**
@@ -682,7 +688,8 @@ async function applyMemoryFromConfig(
 		});
 	}
 
-	memory.titleGeneration({ sync: true });
+	// The run does not wait for the title: the host stores and pushes it through `onThreadTitle`.
+	memory.titleGeneration(true);
 
 	agent.memory(memory);
 }
@@ -723,7 +730,7 @@ async function resolveEpisodicMemoryJsonConfig(
 	};
 }
 
-async function resolveModelConfig(
+export async function resolveModelConfig(
 	config: AgentJsonConfig,
 	credentialProvider: CredentialProvider,
 ): Promise<ModelConfig> {
@@ -733,6 +740,7 @@ async function resolveModelConfig(
 		config.model,
 		config.credential,
 		credentialProvider,
+		{ responsesApiEnabled: config.config?.responsesApiEnabled },
 	);
 }
 

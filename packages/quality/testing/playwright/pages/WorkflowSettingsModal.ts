@@ -3,6 +3,12 @@ import type { Locator, Page } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { WorkflowMenu } from './components/WorkflowMenu';
 
+type TimeoutValue = {
+	hours: number;
+	minutes: number;
+	seconds: number;
+};
+
 export class WorkflowSettingsModal extends BasePage {
 	private readonly workflowMenu: WorkflowMenu;
 
@@ -24,8 +30,9 @@ export class WorkflowSettingsModal extends BasePage {
 	}
 
 	getErrorWorkflowList(): Locator {
-		// The select teleports the list outside the modal content.
-		return this.page.getByRole('listbox').filter({ visible: true });
+		// The select teleports the list outside the dialog. The dialog marks that
+		// list hidden from assistive tech, while it stays on screen.
+		return this.page.getByRole('listbox', { includeHidden: true }).filter({ visible: true });
 	}
 
 	getErrorWorkflowWarning(workflowName: string): Locator {
@@ -62,13 +69,88 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container.getByTestId('workflow-settings-timeout-form').locator('input').first();
 	}
 
+	/** The timeout inputs have no test ids. Their order is hours, minutes, seconds. */
+	private getTimeoutInputs(): Locator {
+		return this.container.getByTestId('workflow-settings-timeout-form').locator('input');
+	}
+
+	getTimeoutHoursInput(): Locator {
+		return this.getTimeoutInputs().nth(0);
+	}
+
+	getTimeoutMinutesInput(): Locator {
+		return this.getTimeoutInputs().nth(1);
+	}
+
+	getTimeoutSecondsInput(): Locator {
+		return this.getTimeoutInputs().nth(2);
+	}
+
+	getExecutionOrderField(): Locator {
+		return this.container.getByTestId('workflow-settings-execution-order');
+	}
+
+	getCallerPolicyField(): Locator {
+		return this.container.getByTestId('workflow-caller-policy-select');
+	}
+
+	getCallerIdsInput(): Locator {
+		return this.container.getByTestId('workflow-caller-policy-workflow-ids');
+	}
+
+	getTimeSavedInput(): Locator {
+		return this.container
+			.getByTestId('workflow-settings-time-saved-per-execution')
+			.locator('input');
+	}
+
+	/** The input of an N8nSelect shows the label of the selected option. */
+	getSelectInput(field: Locator): Locator {
+		return field.locator('input');
+	}
+
+	/**
+	 * The label of a closed N8nSelect2. The test id is the trigger, and the
+	 * trigger has no input.
+	 */
+	getSelectLabel(field: Locator): Locator {
+		return field;
+	}
+
+	/** Opens a select field and selects the option with the given label. */
+	async selectOption(field: Locator, label: string | RegExp): Promise<void> {
+		await field.click();
+		const option = this.getVisiblePopoverOption(label, { exact: true });
+		await option.click();
+		// The next select must not find this option while the list closes.
+		await option.waitFor({ state: 'hidden' });
+	}
+
+	/** The timezone list is long, so type the name to filter it first. */
+	async selectTimezone(name: string): Promise<void> {
+		await this.getTimezoneField().click();
+		await this.getSelectInput(this.getTimezoneField()).fill(name);
+		// An exact match does not select the "Default - <timezone>" option.
+		const option = this.getVisiblePopoverOption(name, { exact: true });
+		await option.click();
+		await option.waitFor({ state: 'hidden' });
+	}
+
+	async setTimeout(time: TimeoutValue): Promise<void> {
+		await this.getTimeoutHoursInput().fill(String(time.hours));
+		await this.getTimeoutMinutesInput().fill(String(time.minutes));
+		await this.getTimeoutSecondsInput().fill(String(time.seconds));
+	}
+
 	getEngineTypeSelect(): Locator {
 		return this.container.getByTestId('workflow-settings-engine-type-select');
 	}
 
 	async selectEngineType(label: string): Promise<void> {
 		await this.getEngineTypeSelect().click();
-		await this.getVisiblePopoverOption(label, { exact: true }).click();
+		// An option's name is its label, then its description. Match the label only.
+		const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		await this.getVisiblePopoverOption(new RegExp(`^${escaped}(\\s|$)`)).click();
 	}
 
 	getRedactProductionSelect(): Locator {
@@ -79,12 +161,12 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container.getByTestId('workflow-settings-redact-manual-select');
 	}
 
-	getRedactProductionInput(): Locator {
-		return this.getRedactProductionSelect().locator('input');
+	getRedactProductionCombobox(): Locator {
+		return this.getRedactProductionSelect();
 	}
 
-	getRedactManualInput(): Locator {
-		return this.getRedactManualSelect().locator('input');
+	getRedactManualCombobox(): Locator {
+		return this.getRedactManualSelect();
 	}
 
 	async hoverRedactProductionSelect(): Promise<void> {
@@ -105,7 +187,7 @@ export class WorkflowSettingsModal extends BasePage {
 		// modal's content slot, while the save button renders in the modal's
 		// footer slot — a sibling of the content, so a container-scoped lookup
 		// never matches.
-		return this.page.getByTestId('workflow-settings-save-button').getByRole('button');
+		return this.page.getByTestId('workflow-settings-save-button');
 	}
 
 	async open(): Promise<void> {

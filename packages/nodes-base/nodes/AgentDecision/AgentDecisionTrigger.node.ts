@@ -1,5 +1,5 @@
 import { Container } from '@n8n/di';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import {
 	NodeConnectionTypes,
 	NodeOperationError,
@@ -38,13 +38,13 @@ export class AgentDecisionTrigger implements INodeType {
 	};
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
-		if (!Container.get(AgentsConfig).humanReviewEnabled)
+		if (!(await isHumanReviewEnabled(Container.get(AgentsConfig))))
 			throw new NodeOperationError(this.getNode(), 'Human review is not enabled on this instance');
 		return {};
 	}
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-		if (!Container.get(AgentsConfig).humanReviewEnabled)
+		if (!(await isHumanReviewEnabled(Container.get(AgentsConfig))))
 			throw new NodeOperationError(this.getNode(), 'Human review is not enabled on this instance');
 		const items = this.getInputData();
 		if (

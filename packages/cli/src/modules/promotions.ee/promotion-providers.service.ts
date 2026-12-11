@@ -91,13 +91,16 @@ export class PromotionProvidersService {
 		);
 		await this.validateHostAccess(input.type, config, credentials);
 		const auth = await this.encryptCredentials(credentials);
-		const provider = await this.providerRepository.insertProvider({
-			name: input.name,
-			type: input.type,
-			authType: input.auth.authType,
-			config,
-			auth,
-		});
+		const provider = await this.providerRepository.insertProvider(
+			{
+				name: input.name,
+				type: input.type,
+				authType: input.auth.authType,
+				config,
+				auth,
+			},
+			{},
+		);
 		return { provider: this.toPublic(provider), publicKey: this.publicKeyOf(provider) };
 	}
 
@@ -106,7 +109,7 @@ export class PromotionProvidersService {
 	}
 
 	async list(offset: number, limit: number) {
-		const { data, count } = await this.providerRepository.listProviders({ offset, limit });
+		const { data, count } = await this.providerRepository.listProviders({ offset, limit }, {});
 		return { count, data: data.map((provider) => this.toSummary(provider)) };
 	}
 
@@ -208,6 +211,7 @@ export class PromotionProvidersService {
 					id,
 					{ config: current.config, auth: current.auth },
 					changes,
+					{},
 				);
 				if (!updated) {
 					throw new ConflictError(
@@ -215,7 +219,7 @@ export class PromotionProvidersService {
 					);
 				}
 			} else {
-				await this.providerRepository.updateProvider(id, changes);
+				await this.providerRepository.updateProvider(id, changes, {});
 			}
 		};
 		// Lock after the host access check, so the locks are held only for the write.
@@ -235,7 +239,7 @@ export class PromotionProvidersService {
 			throw new ConflictError('This provider is used by a promotion environment');
 		}
 		const deleted = await mapPromotionConflicts(
-			async () => await this.providerRepository.deleteProvider(id),
+			async () => await this.providerRepository.deleteProvider(id, {}),
 		);
 		if (!deleted) return;
 		this.eventService.emit('promotion-provider-deleted', {
@@ -250,7 +254,7 @@ export class PromotionProvidersService {
 	}
 
 	async getEntity(id: string): Promise<PromotionProvider> {
-		const provider = await this.providerRepository.findById(id);
+		const provider = await this.providerRepository.findById(id, {});
 		if (!provider) throw new NotFoundError('Promotion provider not found');
 		return provider;
 	}

@@ -1,3 +1,5 @@
+import { expectFormFieldControl } from '../../../__tests__/formField';
+
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
 import { h } from 'vue';
@@ -6,6 +8,42 @@ import { TagsInputItemDelete, TagsInputItemText, TagsInputInput } from './reka-u
 import TagsInput from './TagsInput.vue';
 
 describe('v2/components/TagsInput', () => {
+	it('should connect the field attributes and label to the input', async () => {
+		await expectFormFieldControl(TagsInput);
+	});
+
+	it.each([false, true])(
+		'should update field attributes with a custom input: %s',
+		async (customInput) => {
+			const { container, rerender } = render(TagsInput, {
+				attrs: {
+					'aria-invalid': true,
+					'aria-labelledby': 'label',
+					'aria-describedby': 'hint',
+					'aria-required': true,
+				},
+				slots: customInput
+					? { input: (slotProps: Record<string, unknown>) => h(TagsInputInput, slotProps) }
+					: undefined,
+			});
+			const input = container.querySelector('input');
+			expect(input).toHaveAttribute('aria-invalid', 'true');
+			expect(input).toHaveAttribute('aria-labelledby', 'label');
+			expect(input).toHaveAttribute('aria-describedby', 'hint');
+			expect(input).toHaveAttribute('aria-required', 'true');
+			await rerender({
+				'aria-invalid': false,
+				'aria-labelledby': 'updated-label',
+				'aria-describedby': undefined,
+				'aria-required': undefined,
+			});
+			expect(input).toHaveAttribute('aria-invalid', 'false');
+			expect(input).toHaveAttribute('aria-labelledby', 'updated-label');
+			expect(input).not.toHaveAttribute('aria-describedby');
+			expect(input).not.toHaveAttribute('aria-required');
+		},
+	);
+
 	describe('rendering', () => {
 		it('should render tags from modelValue', () => {
 			const wrapper = render(TagsInput, {
@@ -104,6 +142,27 @@ describe('v2/components/TagsInput', () => {
 
 			const root = wrapper.container.firstElementChild;
 			expect(root?.className).toContain(expected);
+		});
+
+		test.each([
+			[undefined, '12px'],
+			['mini' as const, '10px'],
+			['small' as const, '10px'],
+			['medium' as const, '10px'],
+			['large' as const, '12px'],
+			['xlarge' as const, '12px'],
+		])('size %s uses a %s remove icon', (size, width) => {
+			const wrapper = render(TagsInput, {
+				props: {
+					size,
+					modelValue: ['tag'],
+				},
+			});
+			const removeIcon = wrapper
+				.getByRole('button', { name: 'Remove tag' })
+				.querySelector('[data-icon="x"]');
+			expect(removeIcon).toHaveAttribute('width', width);
+			expect(removeIcon).toHaveAttribute('height', width);
 		});
 	});
 

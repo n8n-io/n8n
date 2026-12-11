@@ -32,6 +32,7 @@ import {
 } from '../assistantAgent/assistantAgentThreads';
 import { useAssistantAgentThreadsStore } from '../assistantAgent/assistantAgentThreads.store';
 import { assistantAnsweredQuestionsExtension } from '@/features/ai/instanceAi/assistantAgent/assistantAnsweredQuestions';
+import { assistantAutoApprovalExtension } from '@/features/ai/instanceAi/assistantAgent/assistantAutoApproval';
 import { assistantConfirmationExtension } from '../assistantAgent/assistantConfirmation';
 import {
 	ASSISTANT_PREFERENCE_CARDS,
@@ -51,6 +52,7 @@ import {
 	useAssistantAgentSetupSavedTelemetry,
 } from '../assistantAgent/useAssistantAgentSetupSavedTelemetry';
 import { useAssistantArtifactThread } from '../assistantAgent/useAssistantArtifactThread';
+import ApprovalModeSelector from '@/features/ai/instanceAi/components/ApprovalModeSelector.vue';
 import type { SuggestionSelectionPayload } from '../components/InstanceAiInput.vue';
 import InstanceAiResourceChip from '../components/InstanceAiResourceChip.vue';
 import { useAgentMutationRefresh } from '../composables/useAgentMutationRefresh';
@@ -70,7 +72,9 @@ import {
 	formatAgentPreviewContextLabel,
 } from '../instanceAi.handoffContext';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
 import { resolveAuthorship } from '../prefills';
+import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 
 const props = withDefaults(
 	defineProps<{
@@ -83,8 +87,10 @@ const props = withDefaults(
 		visible?: boolean;
 		composerHeight?: string;
 		beforeSend?: () => Promise<void>;
+		/** Centers the empty state and the composer until the new thread gets its first message. */
+		centerEmptyState?: boolean;
 	}>(),
-	{ visible: true },
+	{ visible: true, centerEmptyState: false },
 );
 
 const emit = defineEmits<{
@@ -97,7 +103,7 @@ const emit = defineEmits<{
 
 const slots = defineSlots<{
 	empty?: () => unknown;
-	'composer-start'?: () => unknown;
+	'composer-header'?: () => unknown;
 	'composer-footer'?: () => unknown;
 }>();
 
@@ -105,6 +111,7 @@ provide(ASSISTANT_AGENT_THREAD_ID, props.threadId);
 provide(ASSISTANT_AGENT_PROJECT_ID, props.subject.projectId);
 
 const i18n = useI18n();
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
 const rootStore = useRootStore();
 const settingsStore = useInstanceAiSettingsStore();
 const threadsStore = useAssistantAgentThreadsStore();
@@ -156,7 +163,16 @@ function dismissHandoff(): void {
 function onMessageAccepted({ clientContext }: { clientContext?: Record<string, unknown> }): void {
 	starterReferences = [];
 	// A newer hand-off that arrived during the send stays for the next message.
-	if (handoffContext.value && clientContext?.context === handoffContext.value) clearHandoff();
+	if (handoffContext.value && clientContext?.context === handoffContext.value) {
+		clearHandoff();
+	} else if (!handoffContext.value) {
+		clearPendingComposerDraft(props.threadId);
+	}
+}
+
+function onDraftCleared(): void {
+	messageTelemetry.setPrefill(null);
+	clearPendingComposerDraft(props.threadId);
 }
 
 /** Like the current runtime, the composer shows a pending agent preview hand-off as a chip. */
@@ -210,7 +226,8 @@ function setPrefill(prefill: InstanceAiPrefillPayload): void {
 
 function onSessionCreated(): void {
 	isNewSession.value = false;
-	void threadsStore.loadThread(props.threadId);
+	const firstMessage = panel.value?.messages.find((message) => message.role === 'user')?.content;
+	void threadsStore.loadThread(props.threadId, firstMessage || undefined);
 	emit('session-created');
 }
 
@@ -240,6 +257,12 @@ const thread = useAssistantArtifactThread({
 	},
 });
 provideArtifactThread(thread);
+useBuiltWorkflowViewedTelemetry({
+	threadId: props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isHydratingThread: () => thread.isHydratingThread,
+	runtime: 'agents',
+});
 useAgentMutationRefresh(thread);
 const buildingArtifactIds = useBuildingArtifactIds(thread);
 watch(
@@ -258,6 +281,7 @@ watch(
 const interactionExtensions = [
 	assistantConfirmationExtension,
 	assistantAnsweredQuestionsExtension,
+	assistantAutoApprovalExtension,
 	assistantPreferenceCardExtension,
 	assistantSharedFilesExtension,
 	provideAssistantArtifactCards(thread),
@@ -304,14 +328,18 @@ defineExpose({
 		mode="inline"
 		:continue-session-id="props.threadId"
 		:new-session="isNewSession"
+		:center-empty-state="props.centerEmptyState"
+		:animate-composer-move="props.centerEmptyState"
 		:agent-config="agentConfig"
 		empty-state-icon="n8n-assistant"
 		:accepted-mime-types="ASSISTANT_AGENT_ACCEPTED_MIME_TYPES"
 		agent-status="production"
 		:connected-triggers="[]"
 		channel="system"
+		:session-files-enabled="sessionFilesEnabled"
 		:client-context="clientContext"
 		:interaction-extensions="interactionExtensions"
+		:steer-open-cards="false"
 		:before-send="props.beforeSend"
 		:placeholder="props.placeholder"
 		:placeholder-preview="props.placeholderPreview"
@@ -324,7 +352,7 @@ defineExpose({
 		@session-created="onSessionCreated"
 		@message-sending="onMessageSending"
 		@stream-event="turnTelemetry.handleStreamEvent"
-		@draft-cleared="messageTelemetry.setPrefill(null)"
+		@draft-cleared="onDraftCleared"
 		@message-accepted="onMessageAccepted"
 		@update:streaming="onStreamingChange"
 	>
@@ -351,8 +379,11 @@ defineExpose({
 				@remove="dismissHandoff"
 			/>
 		</template>
-		<template v-if="slots['composer-start']" #composer-start>
-			<slot name="composer-start" />
+		<template v-if="slots['composer-header']" #composer-header>
+			<slot name="composer-header" />
+		</template>
+		<template #footer-start>
+			<ApprovalModeSelector :thread-id="props.threadId" />
 		</template>
 		<template v-if="slots['composer-footer']" #composer-footer>
 			<slot name="composer-footer" />

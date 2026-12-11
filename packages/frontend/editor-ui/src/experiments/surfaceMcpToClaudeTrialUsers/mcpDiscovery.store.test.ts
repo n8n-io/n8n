@@ -55,7 +55,7 @@ vi.mock('@n8n/stores/users.store', () => ({ useUsersStore: () => reactive(mocks.
 vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track: mocks.track }) }));
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: () => ({
-		setMcpDiscoveryEligible: mocks.setEligible,
+		setExperimentEligible: mocks.setEligible,
 		getVariant: mocks.getVariant,
 	}),
 }));
@@ -107,7 +107,7 @@ describe('MCP discovery store', () => {
 			await store.refresh();
 			expect(store.isEnabled).toBe(true);
 			expect(store.isTreatment).toBe(variant === 'variant');
-			expect(mocks.setEligible).toHaveBeenCalledWith(true);
+			expect(mocks.setEligible).toHaveBeenCalledWith(MCP_DISCOVERY_EXPERIMENT.name, true);
 			expect(mocks.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.MCP.DISCOVERY_EXPOSED,
 				expect.objectContaining({
@@ -279,7 +279,7 @@ describe('MCP discovery store', () => {
 			expect(store.state.eligibleAt).toBe(eligibleAt);
 			expect(store.isEnabled).toBe(true);
 			expect(store.shouldShowEntryPoints).toBe(variant === 'variant');
-			expect(mocks.setEligible).toHaveBeenCalledWith(true);
+			expect(mocks.setEligible).toHaveBeenCalledWith(MCP_DISCOVERY_EXPERIMENT.name, true);
 		},
 	);
 

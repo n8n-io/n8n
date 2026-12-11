@@ -12,6 +12,9 @@ import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentMemoryTraceService } from '../../agent-memory-trace.service';
 import type { AgentMessageQueueService } from '../../agent-message-queue.service';
 import type { FlushableResponse } from '../../agent-sse-stream';
+import type { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import type { CloudBrowserSessionManager } from '../../cloud-browser/cloud-browser-session-manager';
+import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import { AgentTurnAlreadyRunningError } from '../../agent-turn-already-running.error';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
@@ -41,7 +44,10 @@ function setup() {
 	const memory = mock<N8nMemory>();
 	memory.getThreadsMetadata.mockResolvedValue(new Map());
 	const executionService = mock<AgentExecutionService>();
+	executionService.findFirstMessagePreviews.mockResolvedValue(new Map());
 	const memoryTrace = mock<AgentMemoryTraceService>();
+	const backgroundJobService = mock<AgentBackgroundJobService>();
+	const cloudBrowserSessions = mock<CloudBrowserSessionManager>();
 	systemAgents.getUsableThread.mockResolvedValue(thread);
 	systemAgents.findUsableThread.mockResolvedValue(thread);
 	systemAgents.resourceIdFor.mockImplementation(({ id }) => `system-chat:${id}`);
@@ -57,6 +63,8 @@ function setup() {
 		memory,
 		executionService,
 		memoryTrace,
+		backgroundJobService,
+		cloudBrowserSessions,
 	);
 	return {
 		controller,
@@ -70,6 +78,8 @@ function setup() {
 		memory,
 		executionService,
 		memoryTrace,
+		backgroundJobService,
+		cloudBrowserSessions,
 	};
 }
 
@@ -293,7 +303,7 @@ describe('SystemAgentChatController', () => {
 			}) as AgentExecutionThread;
 
 		it('lists a page of the threads of the user with the agent as summaries', async () => {
-			const { controller, systemAgents, memory } = setup();
+			const { controller, systemAgents, memory, executionService } = setup();
 			systemAgents.listThreads.mockResolvedValue({
 				threads: [
 					listed('thread-1', '2026-10-19T10:00:00.000Z'),
@@ -302,6 +312,9 @@ describe('SystemAgentChatController', () => {
 				hasMore: false,
 			});
 			memory.getThreadsMetadata.mockResolvedValue(new Map([['thread-1', { emoji: '🤖' }]]));
+			executionService.findFirstMessagePreviews.mockResolvedValue(
+				new Map([['thread-2', 'Build a rain alert']]),
+			);
 
 			const result = await listThreads(controller, AGENT_ID, { limit: '5' });
 
@@ -312,6 +325,7 @@ describe('SystemAgentChatController', () => {
 					{
 						id: 'thread-1',
 						title: 'Chat thread-1',
+						firstMessage: null,
 						updatedAt: '2026-10-19T10:00:00.000Z',
 						projectId: 'project-1',
 						metadata: { emoji: '🤖' },
@@ -319,6 +333,7 @@ describe('SystemAgentChatController', () => {
 					{
 						id: 'thread-2',
 						title: 'Chat thread-2',
+						firstMessage: 'Build a rain alert',
 						updatedAt: '2026-10-19T09:00:00.000Z',
 						projectId: 'project-1',
 					},
@@ -394,6 +409,7 @@ describe('SystemAgentChatController', () => {
 			expect(result).toEqual({
 				id: 'thread-1',
 				title: 'First chat',
+				firstMessage: null,
 				updatedAt: '2026-10-19T10:00:00.000Z',
 				projectId: 'project-1',
 				metadata: { emoji: '🤖' },
@@ -549,7 +565,7 @@ describe('SystemAgentChatController', () => {
 				agentId: AGENT_ID,
 				resourceId: 'system-chat:user-1',
 				// Uploads, and the files that the sandbox stored for the chat.
-				sources: ['system_chat', 'sandbox'],
+				sources: ['system_chat', 'sandbox', 'tool'],
 			});
 		});
 
@@ -586,6 +602,170 @@ describe('SystemAgentChatController', () => {
 		});
 	});
 
+	describe('background jobs', () => {
+		const params = { agentId: AGENT_ID, threadId: 'thread-1' };
+
+		it('lists the background jobs of the thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			const createdAt = new Date('2026-12-08T10:00:00.000Z');
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([
+				{ id: 'job-1', title: 'Find the price', kind: 'subagent', status: 'running', createdAt },
+			] as Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>);
+
+			await expect(controller.getBackgroundJobs(request(params))).resolves.toEqual({
+				pendingTaskIds: [],
+				tasks: [
+					{
+						id: 'job-1',
+						title: 'Find the price',
+						kind: 'subagent',
+						status: 'running',
+						startedAt: createdAt.toISOString(),
+					},
+				],
+			});
+			expect(systemAgents.findUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(backgroundJobService.listCurrentGroupForThread).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+			);
+		});
+
+		it('cancels one job and returns the jobs of the thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			backgroundJobService.cancelForUser.mockResolvedValue('cancelled');
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
+
+			await expect(
+				controller.cancelBackgroundJob(request({ ...params, jobId: 'job-1' })),
+			).resolves.toEqual({ pendingTaskIds: [], tasks: [] });
+			expect(systemAgents.getThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(backgroundJobService.cancelForUser).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+				'job-1',
+			);
+		});
+
+		it('refuses a job that is not a job of the thread', async () => {
+			const { controller, backgroundJobService } = setup();
+			backgroundJobService.cancelForUser.mockResolvedValue('not-found');
+
+			const call = controller.cancelBackgroundJob(request({ ...params, jobId: 'job-1' }));
+
+			await expect(call).rejects.toThrow(NotFoundError);
+			await expect(call).rejects.toThrow('Background job not found');
+		});
+
+		describe('approval of a job', () => {
+			const answer = {
+				runId: 'background-job-job-1',
+				toolCallId: 'token-1',
+				resumeData: { approved: true },
+			};
+			const job = mock<AgentBackgroundJob>({ id: 'job-1' });
+
+			it('answers the approval that a job of the thread waits for', async () => {
+				const { controller, systemAgents, backgroundJobService } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(job);
+
+				await expect(
+					controller.resumeBackgroundJob(request(params), mock<Response>(), answer),
+				).resolves.toEqual({ resumed: true });
+				// Answering continues the work, so the user must still be able to use the thread.
+				expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(
+					AGENT_ID,
+					'thread-1',
+					'job-1',
+				);
+				expect(systemAgents.resumeBackgroundJob).toHaveBeenCalledWith({
+					user,
+					thread,
+					job,
+					toolCallId: 'token-1',
+					resumeData: { approved: true },
+				});
+			});
+
+			it.each([
+				['a job that is not a job of the thread', 'background-job-job-1', undefined],
+				// Even when a job happens to have the id that follows the prefix.
+				['a run that is not a background job', 'run-1', job],
+			])('refuses %s', async (_, runId, jobOfThread) => {
+				const { controller, systemAgents, backgroundJobService } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobOfThread);
+
+				await expect(
+					controller.resumeBackgroundJob(request(params), mock<Response>(), { ...answer, runId }),
+				).rejects.toThrow('This background approval is no longer available');
+				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('cloud browser live view of a job', () => {
+			const jobParams = { ...params, jobId: 'job-1' };
+
+			it("gives the owner the live view of the browser of the job's own thread", async () => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: 'child-thread-1' }),
+				);
+				cloudBrowserSessions.getLiveView.mockResolvedValue({
+					status: 'live',
+					liveViewUrl: 'https://live.example/view',
+				});
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLiveView(request(jobParams)),
+				).resolves.toEqual({
+					status: 'live',
+					liveViewUrl: 'https://live.example/view',
+				});
+				expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(
+					AGENT_ID,
+					'thread-1',
+					'job-1',
+				);
+				expect(cloudBrowserSessions.getLiveView).toHaveBeenCalledWith('child-thread-1', 'user-1');
+			});
+
+			it('refuses a job that is not a job of the thread', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(undefined);
+
+				const call = controller.getBackgroundJobCloudBrowserLiveView(request(jobParams));
+
+				await expect(call).rejects.toThrow(NotFoundError);
+				await expect(call).rejects.toThrow('Background job not found');
+				expect(cloudBrowserSessions.getLiveView).not.toHaveBeenCalled();
+			});
+
+			it('gives no session for a job that has no thread yet', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: null }),
+				);
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLiveView(request(jobParams)),
+				).resolves.toEqual({
+					status: 'no-session',
+				});
+				expect(cloudBrowserSessions.getLiveView).not.toHaveBeenCalled();
+			});
+		});
+
+		it('lists no jobs for a session that has no thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			systemAgents.findUsableThread.mockResolvedValue(null);
+
+			await expect(controller.getBackgroundJobs(request(params))).resolves.toEqual({ tasks: [] });
+			expect(backgroundJobService.listCurrentGroupForThread).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('session files', () => {
 		it('lists the files of a usable thread in the scope of the download route', async () => {
 			const { controller, attachments, systemAgents } = setup();
@@ -610,7 +790,7 @@ describe('SystemAgentChatController', () => {
 			expect(attachments.listForSystemAgentThread).toHaveBeenCalledWith('thread-1', {
 				agentId: AGENT_ID,
 				resourceId: 'system-chat:user-1',
-				sources: ['system_chat', 'sandbox'],
+				sources: ['system_chat', 'sandbox', 'tool'],
 			});
 		});
 
@@ -844,6 +1024,23 @@ describe('SystemAgentChatController', () => {
 			agentId: AGENT_ID,
 			threadId: 'thread-1',
 			userId: 'user-1',
+		});
+	});
+
+	it('reports the host metadata of the suspended run that a stop cancelled', async () => {
+		const { controller, systemAgents, orchestrator } = setup();
+		const suspendedHostMetadata = { assistantTurn: { runId: 'run-a' } };
+		systemAgents.findThreadIdOfRun.mockResolvedValue('thread-1');
+		systemAgents.findSuspendedHostMetadata.mockResolvedValue(suspendedHostMetadata);
+		orchestrator.cancelChatRun.mockResolvedValue(true);
+
+		await controller.cancelChatRun(request({}), mock<Response>(), AGENT_ID, 'run-1');
+
+		expect(systemAgents.reportUserStoppedTurn).toHaveBeenCalledWith({
+			agentId: AGENT_ID,
+			threadId: 'thread-1',
+			userId: 'user-1',
+			suspendedHostMetadata,
 		});
 	});
 

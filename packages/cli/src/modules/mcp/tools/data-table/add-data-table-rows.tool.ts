@@ -81,11 +81,7 @@ export const createAddDataTableRowsTool = (
 				structuredContent: output,
 			};
 		} catch (error) {
-			return trackAndReturnToolError(telemetry, telemetryPayload, error, (message) => ({
-				success: false,
-				insertedCount: 0,
-				error: message,
-			}));
+			return trackAndReturnToolError(telemetry, telemetryPayload, error);
 		}
 	},
 });

@@ -1,4 +1,5 @@
 import type { User } from '@n8n/db';
+import { isRecord } from '@n8n/utils/is-record';
 import { isTriggerNodeType, type INode, type INodeTypes } from 'n8n-workflow';
 import z from 'zod';
 
@@ -32,6 +33,12 @@ const inputSchema = {
 		.default('full')
 		.describe(
 			"Level of detail to return. 'full' (default) includes the complete workflow payload. 'execution' returns only the workflow metadata and trigger information needed to run it — prefer it when the goal is just to execute the workflow via execute_workflow.",
+		),
+	includePinData: z
+		.boolean()
+		.default(false)
+		.describe(
+			'Set to true to include the pinned output items of each node. Pinned items can be large, so request them only when you need their content.',
 		),
 } satisfies z.ZodRawShape;
 
@@ -77,6 +84,21 @@ const toActiveVersionSummary = (workflow: FoundWorkflow) => {
 	};
 };
 
+/**
+ * The write paths check only the size of stored pin data, so a workflow saved
+ * through the API or an import can hold a value that is not a list of items.
+ * Skip such values and items, so that the tool still returns the workflow.
+ */
+const toReadablePinData = (pinData: unknown) => {
+	if (!isRecord(pinData)) return {};
+	const readable: Record<string, Array<Record<string, unknown>>> = {};
+	for (const [nodeName, items] of Object.entries(pinData)) {
+		if (!Array.isArray(items)) continue;
+		readable[nodeName] = items.filter(isRecord);
+	}
+	return readable;
+};
+
 const outputSchema = workflowDetailsOutputSchema.shape satisfies z.ZodRawShape;
 
 /**
@@ -115,11 +137,13 @@ export const createWorkflowDetailsTool = (
 		handler: async ({
 			workflowId,
 			detailLevel,
+			includePinData,
 		}: {
 			workflowId: string;
 			detailLevel: WorkflowDetailsLevel;
+			includePinData: boolean;
 		}) => {
-			const parameters = { workflowId, detailLevel };
+			const parameters = { workflowId, detailLevel, includePinData };
 			const telemetryPayload: UserCalledMCPToolEventPayload = {
 				user_id: user.id,
 				tool_name: 'get_workflow_details',
@@ -137,7 +161,7 @@ export const createWorkflowDetailsTool = (
 					endpoints,
 					roleService,
 					projectService,
-					{ workflowId, detailLevel },
+					{ workflowId, detailLevel, includePinData },
 					testBaseWebhookUrl,
 					publicationStatusService,
 				);
@@ -175,7 +199,11 @@ export async function getWorkflowDetails(
 	endpoints: WebhookEndpoints,
 	roleService: RoleService,
 	projectService: ProjectService,
-	{ workflowId, detailLevel = 'full' }: { workflowId: string; detailLevel?: WorkflowDetailsLevel },
+	{
+		workflowId,
+		detailLevel = 'full',
+		includePinData = false,
+	}: { workflowId: string; detailLevel?: WorkflowDetailsLevel; includePinData?: boolean },
 	testBaseWebhookUrl: string = baseWebhookUrl,
 	publicationStatusService?: WorkflowPublicationStatusService,
 ): Promise<WorkflowDetailsResult> {
@@ -247,6 +275,12 @@ export async function getWorkflowDetails(
 		}
 	}
 
+	const pinData = toReadablePinData(workflow.pinData);
+	const pinnedItemCounts = Object.fromEntries(
+		Object.entries(pinData).map(([nodeName, items]) => [nodeName, items.length]),
+	);
+	const hasPinData = Object.keys(pinnedItemCounts).length > 0;
+
 	const publicationStatus = await publicationStatusService?.getLatestStatus(workflowId);
 	const sanitizedWorkflow: WorkflowDetailsResult['workflow'] = {
 		id: workflow.id,
@@ -270,6 +304,8 @@ export async function getWorkflowDetails(
 		description: workflow.description ?? undefined,
 		scopes,
 		canExecute,
+		...(hasPinData ? { pinnedItemCounts } : {}),
+		...(hasPinData && includePinData ? { pinData } : {}),
 		// The graph fields dominate the response size; skip them when the caller
 		// only needs enough to execute the workflow.
 		...(includeGraph

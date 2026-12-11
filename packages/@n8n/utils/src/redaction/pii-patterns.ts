@@ -13,7 +13,8 @@ export type PiiDetectionType =
 	| 'crypto-wallet'
 	| 'ip'
 	| 'mac'
-	| 'url';
+	| 'url'
+	| 'date';
 
 /**
  * A category attached to every redaction match so callers can log *what kind*
@@ -147,6 +148,65 @@ export function isCryptoWalletShape(match: string): boolean {
 	return isDistinctiveWalletShape(match) || isLegacyWalletShape(match);
 }
 
+const MONTH_NAMES_EXCEPT_MAY =
+	'[Jj]an(?:uary)?|[Ff]eb(?:ruary)?|[Mm]ar(?:ch)?|[Aa]pr(?:il)?|[Jj]une?|[Jj]uly?|[Aa]ug(?:ust)?|[Ss]ep(?:t(?:ember)?)?|[Oo]ct(?:ober)?|[Nn]ov(?:ember)?|[Dd]ec(?:ember)?|JAN|FEB|MAR|APR|MAY|JUNE?|JULY?|AUG|SEPT?|OCT|NOV|DEC';
+/** Without a year next to it, lowercase `may` is the verb. */
+const MONTH_NAME = `(?:${MONTH_NAMES_EXCEPT_MAY}|May)\\b\\.?`;
+const MONTH_NAME_BEFORE_YEAR = `(?:${MONTH_NAMES_EXCEPT_MAY}|[Mm]ay)\\b\\.?`;
+const YEAR = '(?:1[89]|20)\\d{2}';
+const ORDINAL_DAY = '\\d{1,2}(?:st|nd|rd|th)?';
+const TIME_OF_DAY =
+	'(?:[T ]\\d{1,2}:\\d{2}(?::\\d{2}(?:[.,]\\d{1,9})?)?(?:Z|[+-]\\d{2}(?::?\\d{2})?)?)?';
+
+/**
+ * Anything that looks like a calendar date: `1990-04-12` (with an optional
+ * time), `12.04.1990`, `4/12/1990`, `12 April 1990`, `April 12, 1990`,
+ * `12 Apr`, `April 1990`. Month names are English. `may` without a year
+ * needs a capital, so prose such as "it may 2x the cost" stays readable.
+ * Not matched, because machine-read values have the same shape: two-digit
+ * years (`2.10.15` is a version), compact forms (`19900412`) and dates joined
+ * to a word with `-` (`gpt-4o-mini-2024-07-18` is a model id).
+ */
+const DATE_REGEX = new RegExp(
+	// Not inside a word or joined to one with `-`, and not the tail of a longer
+	// digit chain (`1.2.12.2024`).
+	'(?<!\\w)(?<!\\w-)(?<!\\d[-/.])(?:' +
+		[
+			`${YEAR}(-|/|\\.)\\d{1,2}\\1\\d{1,2}${TIME_OF_DAY}`,
+			`\\d{1,2}(-|/|\\.\\s?)\\d{1,2}\\2${YEAR}${TIME_OF_DAY}`,
+			`${ORDINAL_DAY}\\.?(?:\\s+of)?\\s+${MONTH_NAME_BEFORE_YEAR},?\\s+${YEAR}${TIME_OF_DAY}`,
+			`${ORDINAL_DAY}\\.?(?:\\s+of)?\\s+${MONTH_NAME}`,
+			`${MONTH_NAME_BEFORE_YEAR}\\s+${ORDINAL_DAY},?\\s+${YEAR}`,
+			`${MONTH_NAME}\\s+${ORDINAL_DAY}`,
+			`${MONTH_NAME_BEFORE_YEAR},?\\s+${YEAR}`,
+		].join('|') +
+		// Not followed by more digits or another `-12`-style segment.
+		')(?!\\d)(?![-/.]\\d)',
+	'g',
+);
+
+function inRange(value: string | undefined, min: number, max: number): boolean {
+	return value === undefined || (Number(value) >= min && Number(value) <= max);
+}
+
+/** Rejects numbers that cannot be a month or a day, such as `2024-13-45`. */
+export function isPlausibleDate(match: string): boolean {
+	const numbers = match.match(/\d+/g) ?? [];
+	if (/[A-Za-z]{2}/.test(match)) {
+		// A month name: only the day can be out of range.
+		return inRange(
+			numbers.find((n) => n.length <= 2),
+			1,
+			31,
+		);
+	}
+	const [a = '', b, c] = numbers;
+	if (a.length === 4) {
+		return inRange(b, 1, 12) && inRange(c, 1, 31);
+	}
+	return (inRange(a, 1, 31) && inRange(b, 1, 12)) || (inRange(a, 1, 12) && inRange(b, 1, 31));
+}
+
 /**
  * Conservative, high-confidence PII patterns. Phone detection is best-effort:
  * only well-structured (E.164) formats are matched. New {@link PiiDetectionType}
@@ -222,8 +282,16 @@ export function createPiiPatterns(
 		},
 		url: {
 			category: 'url',
-			// Whole http(s) URL. Stops at whitespace and common trailing delimiters.
-			regex: /\bhttps?:\/\/[^\s<>"')\]}]+/g,
+			// Whole http(s) URL. Stops at whitespace and common trailing delimiters,
+			// but reads a redaction placeholder inside it as part of the URL.
+			regex: /\bhttps?:\/\/(?:\[REDACTED(?::[a-z_-]+)?\]|[^\s<>"')\]}])+/g,
+		},
+		// Broad on purpose: a date of birth has no shape of its own, so every date
+		// goes. Opt-in only, see OPT_IN_PII_CATEGORIES.
+		date: {
+			category: 'date',
+			regex: DATE_REGEX,
+			validate: isPlausibleDate,
 		},
 		...overrides,
 	};
@@ -241,13 +309,20 @@ function isIpAddress(match: string): boolean {
 export const PII_PATTERNS = createPiiPatterns();
 
 /**
- * PII categories that actually have a detection pattern today — the source of
- * truth for what redaction can detect. Any {@link PiiDetectionType} mapped to
- * `undefined` in the table (declared but not yet implemented) is excluded here.
+ * Categories that a caller must name in `detect` explicitly. `date` matches
+ * every date, which costs most callers too much readable data.
+ */
+export const OPT_IN_PII_CATEGORIES: readonly PiiDetectionType[] = ['date'];
+
+/**
+ * PII categories that actually have a detection pattern today — the default
+ * "detect everything" set. Any {@link PiiDetectionType} mapped to `undefined`
+ * in the table (declared but not yet implemented) is excluded here, and so are
+ * the {@link OPT_IN_PII_CATEGORIES}.
  */
 export const SUPPORTED_PII_CATEGORIES: PiiDetectionType[] = (
 	Object.keys(PII_PATTERNS) as PiiDetectionType[]
-).filter((type) => PII_PATTERNS[type] !== undefined);
+).filter((type) => PII_PATTERNS[type] !== undefined && !OPT_IN_PII_CATEGORIES.includes(type));
 
 /** Resolve the active pattern set for the given options. */
 export function resolvePatterns(

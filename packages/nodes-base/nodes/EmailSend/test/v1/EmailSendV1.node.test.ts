@@ -36,6 +36,7 @@ describe('Test EmailSendV1', () => {
 			helpers: {
 				assertBinaryData: vi.fn(),
 				getBinaryDataBuffer: vi.fn(),
+				getSecureEgressFilter: vi.fn(),
 			},
 			continueOnFail: vi.fn(() => false),
 		} as unknown as Mocked<IExecuteFunctions>;

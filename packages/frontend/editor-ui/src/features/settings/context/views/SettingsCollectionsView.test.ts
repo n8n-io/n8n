@@ -1,18 +1,33 @@
 import type { KnowledgeCollectionDto } from '@n8n/api-types';
+import type { Scope } from '@n8n/permissions';
+import type { FrontendModuleSettings } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
 
+import { createTestProject } from '@/features/collaboration/projects/__tests__/utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 
 import SettingsCollectionsView from './SettingsCollectionsView.vue';
-import { useCollectionsStore } from '../collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 const push = vi.fn();
+const track = vi.fn();
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 const showErrorMock = vi.fn();
+
+vi.mock('@/features/ai/instanceAi/instanceAiPermissions', () => ({
+	canManageInstanceAi: () => false,
+}));
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ push }),
@@ -29,11 +44,12 @@ vi.mock('@n8n/composables/useToast', () => ({
  * buttons that play the dialog's `saved` and `created` events back to the page.
  */
 const CollectionModalStub = {
-	props: ['open', 'collection'],
+	props: ['open', 'collection', 'telemetrySource'],
 	emits: ['saved', 'created', 'update:open'],
 	template: `
 		<div
 			data-test-id="collection-modal-stub"
+			:data-telemetry-source="telemetrySource?.source"
 			:data-open="String(open)"
 			:data-collection="collection?.id ?? ''"
 		>
@@ -65,11 +81,26 @@ const DeleteCollectionDialogStub = {
 	`,
 };
 
+/** The stub shows the collection it moves and plays its `moved` event back. */
+const MoveCollectionDialogStub = {
+	props: ['collection'],
+	emits: ['moved', 'close'],
+	template: `
+		<div data-test-id="collection-move-dialog-stub" :data-collection="collection.id">
+			<button
+				data-test-id="collection-move-dialog-stub-moved"
+				@click="$emit('moved', collection)"
+			/>
+		</div>
+	`,
+};
+
 const renderView = createComponentRenderer(SettingsCollectionsView, {
 	global: {
 		stubs: {
 			CollectionModal: CollectionModalStub,
 			DeleteCollectionDialog: DeleteCollectionDialogStub,
+			MoveCollectionDialog: MoveCollectionDialogStub,
 		},
 	},
 });
@@ -87,6 +118,19 @@ function collection(id: string, name: string): KnowledgeCollectionDto {
 		createdAt: '2026-11-01T00:00:00.000Z',
 		updatedAt: '2026-11-01T00:00:00.000Z',
 	};
+}
+
+function setSandbox(enabled: boolean) {
+	mockedStore(useSettingsStore).moduleSettings = {
+		knowledge: {
+			limits: { maxFileSizeBytes: 1, maxFilesPerUpload: 1, maxTotalSizeBytes: 1 },
+			sandboxConfigured: enabled,
+		},
+	} satisfies FrontendModuleSettings;
+}
+
+function personalProject(scopes: Scope[]) {
+	return createTestProject({ id: 'personal-1', type: 'personal', scopes });
 }
 
 function rowNames(getAllByTestId: (id: string) => HTMLElement[]) {
@@ -107,7 +151,10 @@ async function renderWithEditableRow() {
 	return { ...rendered, collectionsStore };
 }
 
-async function pickRowAction(getByTestId: (id: string) => HTMLElement, action: 'edit' | 'delete') {
+async function pickRowAction(
+	getByTestId: (id: string) => HTMLElement,
+	action: 'edit' | 'move' | 'delete',
+) {
 	await userEvent.click(getByTestId('collection-row-actions').querySelector('button')!);
 	await waitFor(() =>
 		expect(document.querySelector(`[data-test-id="action-${action}"]`)).toBeInTheDocument(),
@@ -118,8 +165,87 @@ async function pickRowAction(getByTestId: (id: string) => HTMLElement, action: '
 describe('SettingsCollectionsView', () => {
 	beforeEach(() => {
 		createTestingPinia();
+		mockedStore(useProjectsStore).personalProject = personalProject(['agent:read', 'agent:update']);
+		setSandbox(true);
+		mockedStore(useRootStore).pushRef = 'push-ref-1';
 		push.mockClear();
 		showErrorMock.mockClear();
+		track.mockClear();
+	});
+
+	describe('telemetry', () => {
+		it('tracks one view with the count of the loaded list', async () => {
+			const collectionsStore = mockedStore(useCollectionsStore);
+			collectionsStore.fetchCollections.mockImplementation(async () => {
+				collectionsStore.count = 3;
+				return { count: 3, data: [] };
+			});
+
+			renderView();
+			await new Promise(process.nextTick);
+
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.USER_VIEWED_KNOWLEDGE_COLLECTIONS,
+				{ collection_count: 3, push_ref: 'push-ref-1' },
+			);
+		});
+
+		it('tracks no view for a reload after a save', async () => {
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+			track.mockClear();
+
+			await userEvent.click(getByTestId('collection-modal-stub-saved'));
+			await new Promise(process.nextTick);
+
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks no view when the list does not load', async () => {
+			mockedStore(useCollectionsStore).fetchCollections.mockRejectedValueOnce(new Error('offline'));
+
+			renderView();
+			await new Promise(process.nextTick);
+
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks the start of a create when the user clicks the create button', async () => {
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+			track.mockClear();
+
+			await userEvent.click(getByTestId('collections-create-button'));
+
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION,
+				{ source: 'settings', push_ref: 'push-ref-1' },
+			);
+		});
+
+		it('does not track the start of a create when the user edits a collection', async () => {
+			const { getByTestId } = await renderWithEditableRow();
+			track.mockClear();
+
+			await pickRowAction(getByTestId, 'edit');
+
+			const modal = getByTestId('collection-modal-stub');
+			expect(modal).toHaveAttribute('data-open', 'true');
+			expect(modal).toHaveAttribute('data-collection', 'c1');
+			expect(track).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION,
+				expect.anything(),
+			);
+		});
+
+		it('gives the dialog the settings source for its create events', () => {
+			const { getByTestId } = renderView();
+
+			expect(getByTestId('collection-modal-stub')).toHaveAttribute(
+				'data-telemetry-source',
+				'settings',
+			);
+		});
 	});
 
 	it('shows the page header and the create button', () => {
@@ -128,11 +254,32 @@ describe('SettingsCollectionsView', () => {
 
 		expect(page).toHaveTextContent('Collections');
 		expect(page).toHaveTextContent(
-			'Reusable sets of knowledge any agent can use. Set it up once, change it in one place.',
+			'Reusable sets of knowledge for the agents in a project. Set it up once, change it in one place.',
 		);
 		expect(getByTestId('collections-create-button')).toHaveTextContent('Create collection');
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'false');
 	});
+
+	it.each([
+		{ sandbox: 'not configured', configured: false, callout: true },
+		{ sandbox: 'configured', configured: true, callout: false },
+	])(
+		'keeps the collections and the create action with the sandbox $sandbox, and shows the callout: $callout',
+		async ({ configured, callout }) => {
+			setSandbox(configured);
+			const collectionsStore = mockedStore(useCollectionsStore);
+			collectionsStore.collections = [collection('c1', 'Customer support')];
+			collectionsStore.count = 1;
+
+			const { getAllByTestId, getByTestId, queryByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(collectionsStore.fetchCollections).toHaveBeenCalled();
+			expect(rowNames(getAllByTestId)).toEqual(['Customer support']);
+			expect(getByTestId('collections-create-button')).toHaveTextContent('Create collection');
+			expect(queryByTestId('collections-sandbox-callout') !== null).toBe(callout);
+		},
+	);
 
 	it('goes back to the Context page', async () => {
 		const { getByText } = renderView();
@@ -148,6 +295,34 @@ describe('SettingsCollectionsView', () => {
 		await userEvent.click(getByTestId('collections-create-button'));
 
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'true');
+	});
+
+	it('hides both create buttons from a user who cannot edit agents in any project', async () => {
+		const projectsStore = mockedStore(useProjectsStore);
+		// A Chat User is a viewer in their own personal project.
+		projectsStore.personalProject = personalProject(['agent:read', 'agent:list']);
+		projectsStore.myProjects = [
+			{ id: 'team-1', name: 'Support team', type: 'team', scopes: ['agent:read'] },
+		] as ProjectListItem[];
+
+		const { getByTestId, queryByTestId } = renderView();
+		await new Promise(process.nextTick);
+
+		expect(getByTestId('collections-empty-state')).toHaveTextContent('No collections yet');
+		expect(queryByTestId('collections-create-button')).toBeNull();
+		expect(queryByTestId('collections-empty-create-button')).toBeNull();
+	});
+
+	it('shows the create button to a user who can edit agents only in a team project', () => {
+		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.personalProject = personalProject(['agent:read', 'agent:list']);
+		projectsStore.myProjects = [
+			{ id: 'team-1', name: 'Support team', type: 'team', scopes: ['agent:read', 'agent:update'] },
+		] as ProjectListItem[];
+
+		const { getByTestId } = renderView();
+
+		expect(getByTestId('collections-create-button')).toHaveTextContent('Create collection');
 	});
 
 	it('closes the dialog and opens the new collection after a create', async () => {
@@ -201,7 +376,7 @@ describe('SettingsCollectionsView', () => {
 		expect(getByTestId('collections-table')).toContainElement(emptyState);
 		expect(emptyState).toHaveTextContent('No collections yet');
 		expect(emptyState).toHaveTextContent(
-			'A collection is a set of files and vector stores many agents can search. Change it once and every agent gets the update.',
+			'A collection is a set of files many agents can search. Change it once and every agent gets the update.',
 		);
 
 		await userEvent.click(getByTestId('collections-empty-create-button'));
@@ -307,6 +482,18 @@ describe('SettingsCollectionsView', () => {
 
 		expect(getByTestId('collection-delete-dialog-stub')).toHaveAttribute('data-collection', 'c1');
 		expect(push).not.toHaveBeenCalled();
+	});
+
+	it('opens the move dialog for the row, and closes it after the move without a reload', async () => {
+		const { getByTestId, queryByTestId, collectionsStore } = await renderWithEditableRow();
+
+		await pickRowAction(getByTestId, 'move');
+		expect(getByTestId('collection-move-dialog-stub')).toHaveAttribute('data-collection', 'c1');
+
+		await userEvent.click(getByTestId('collection-move-dialog-stub-moved'));
+
+		expect(queryByTestId('collection-move-dialog-stub')).toBeNull();
+		expect(collectionsStore.fetchCollections).toHaveBeenCalledTimes(1);
 	});
 
 	it('closes the delete dialog and reloads the list after a delete', async () => {

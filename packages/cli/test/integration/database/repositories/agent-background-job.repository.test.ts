@@ -12,7 +12,7 @@ import { mock } from 'vitest-mock-extended';
 import { createAgent, createAgentIdentity } from '@test-integration/db/agents';
 
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
-import type { Publisher } from '@n8n/backend-services';
+import type { EventService, Publisher } from '@n8n/backend-services';
 import { AgentConversationStateService } from '@/modules/agents/agent-conversation-state.service';
 import type { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
@@ -24,6 +24,8 @@ import {
 } from '@/modules/agents/background/agent-background-job.service';
 import { APPROVAL_EXPIRED_ERROR } from '@/modules/agents/approval/approval-expiry';
 import { AgentWakeService, WAKE_DEBOUNCE_MS } from '@/modules/agents/background/agent-wake.service';
+import type { SystemAgentExecutionService } from '@/modules/agents/system-agents/system-agent-execution.service';
+import { SystemAgentRegistry } from '@/modules/agents/system-agents/system-agent-registry';
 import {
 	AGENT_BACKGROUND_WAKE_CLOSE_TAG,
 	AGENT_BACKGROUND_WAKE_OPEN_TAG,
@@ -384,6 +386,7 @@ describe('AgentBackgroundJobRepository', () => {
 			mock<AgentMessageRepository>(),
 			mock<AgentPlanRepository>(),
 			mock<AgentFileBridge>(),
+			mock<EventService>(),
 		);
 
 		if (recover) {
@@ -690,6 +693,9 @@ describe('AgentBackgroundJobRepository', () => {
 		);
 
 		expect(await repository.hasRequestedStop('parent', 'draft-chat:user-1')).toBe(true);
+		expect(await repository.findRequestedStopIds('parent', 'draft-chat:user-1')).toEqual([
+			pauseRequestId,
+		]);
 		await repository.settleIfActive(cancelled, { status: 'cancelled' });
 		expect(await repository.findWakeableUnconsumed('parent')).toEqual([]);
 		await repository.settleIfActive(completed, { status: 'completed', result: 'Done' });
@@ -699,6 +705,9 @@ describe('AgentBackgroundJobRepository', () => {
 		);
 		expect(await repository.markMailConsumed('parent', [cancelled, completed])).toBe(0);
 		expect(await repository.hasRequestedStop('parent', 'draft-chat:user-1')).toBe(true);
+		expect(await repository.findRequestedStopIds('parent', 'draft-chat:user-1')).toEqual([
+			pauseRequestId,
+		]);
 		expect(await repository.markMailConsumed('parent', [cancelled, completed], true)).toBe(2);
 		const delivered = await repository.findById(cancelled);
 
@@ -707,8 +716,11 @@ describe('AgentBackgroundJobRepository', () => {
 		expect(await repository.findById(cancelled)).toEqual(delivered);
 		expect(await repository.findWakeableUnconsumed('parent')).toEqual([]);
 		expect(await repository.hasRequestedStop('parent', 'draft-chat:user-1')).toBe(false);
+		expect(await repository.findRequestedStopIds('parent', 'draft-chat:user-1')).toEqual([]);
 		expect(await repository.hasRequestedStop('parent', 'draft-chat:other')).toBe(false);
+		expect(await repository.findRequestedStopIds('parent', 'draft-chat:other')).toEqual([]);
 		expect(await repository.hasRequestedStop('other', 'draft-chat:user-1')).toBe(false);
+		expect(await repository.findRequestedStopIds('other', 'draft-chat:user-1')).toEqual([]);
 	});
 
 	it.each([false, true])(
@@ -914,6 +926,19 @@ describe('AgentBackgroundJobRepository', () => {
 		expect((await repository.findById(olderId))?.skippedFiles).toBeNull();
 	});
 
+	it('deletes the jobs of the requested parent threads and keeps the jobs of other threads', async () => {
+		const [threadA, threadB, otherThread] = [uuid(), uuid(), uuid()];
+		const [jobA, jobB, otherJob] = [uuid(), uuid(), uuid()];
+		await insertJob({ id: jobA, parentThreadId: threadA });
+		await insertJob({ id: jobB, parentThreadId: threadB });
+		await insertJob({ id: otherJob, parentThreadId: otherThread });
+
+		await repository.deleteByParentThreadIds([threadA, threadB]);
+
+		const remaining = await repository.find({ select: ['id'] });
+		expect(remaining.map(({ id }) => id)).toEqual([otherJob]);
+	});
+
 	it('deletes old settled jobs only if their results are marked as delivered', async () => {
 		const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
 		const consumedId = uuid();
@@ -1027,10 +1052,11 @@ describe('AgentBackgroundJobRepository', () => {
 			Container.get(LockService),
 			mock<Publisher>(),
 			mock<InstanceSettings>({ isWorker: false }),
-			mock<AgentsConfig>({ backgroundTasksEnabled: true }),
 			logger,
 			jobService,
 			mock<AgentPlanService>(),
+			new SystemAgentRegistry(),
+			mock<SystemAgentExecutionService>(),
 		);
 
 		await wakeService.attemptWake('thread-1');
@@ -1096,6 +1122,7 @@ describe('AgentBackgroundJobRepository', () => {
 				mock<AgentMessageRepository>(),
 				mock<AgentPlanRepository>(),
 				mock<AgentFileBridge>(),
+				mock<EventService>(),
 			);
 
 			const planService = mock<AgentPlanService>();
@@ -1112,10 +1139,11 @@ describe('AgentBackgroundJobRepository', () => {
 				lockService,
 				publisher,
 				mock<InstanceSettings>({ isWorker: false }),
-				agentsConfig,
 				logger,
 				jobService,
 				planService,
+				new SystemAgentRegistry(),
+				mock<SystemAgentExecutionService>(),
 			);
 			Container.set(AgentWakeService, wakeService);
 

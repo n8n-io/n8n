@@ -1,18 +1,24 @@
 import {
 	NodeConnectionTypes,
+	type INodeProperties,
 	type INodeType,
 	type INodeTypeBaseDescription,
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
 import { N8N_CLIENT_HEADER, N8N_CLIENT_N8N_NODE } from '@n8n/constants';
+import { getProjectRoles } from '../shared/ProjectRoles';
 import { searchWorkflows } from '../shared/WorkflowLocator';
+import { publicApiErrorRouting } from './PublicApiError';
 import { properties } from './generated/properties.generated';
+
+const withPublicApiErrors = (property: INodeProperties): INodeProperties =>
+	property.name === 'resource' ? { ...property, routing: publicApiErrorRouting } : property;
 
 export class N8nV2 implements INodeType {
 	description: INodeTypeDescription;
 
-	methods = { listSearch: { searchWorkflows } };
+	methods = { listSearch: { searchWorkflows }, loadOptions: { getProjectRoles } };
 
 	constructor(baseDescription: INodeTypeBaseDescription) {
 		this.description = {
@@ -38,7 +44,7 @@ export class N8nV2 implements INodeType {
 					[N8N_CLIENT_HEADER]: N8N_CLIENT_N8N_NODE,
 				},
 			},
-			properties,
+			properties: properties.map(withPublicApiErrors),
 		};
 	}
 }

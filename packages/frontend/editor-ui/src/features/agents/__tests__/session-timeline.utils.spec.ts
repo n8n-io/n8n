@@ -10,6 +10,9 @@ import {
 	hitlRequestLabelKey,
 	matchesSearch,
 	isErroredToolCallTimelineItem,
+	isErroredTimelineItem,
+	timelineItemGuardrailStop,
+	timelineItemStatus,
 	matchesTimelineFilters,
 	timelineItemErrorMessage,
 	executionErrorLabel,
@@ -76,6 +79,58 @@ describe('timeline status filters', () => {
 		expect(matchesTimelineFilters(errored, new Set(['tool']))).toBe(true);
 		expect(matchesTimelineFilters(handledWorkflowError, new Set(['error']))).toBe(true);
 		expect(matchesTimelineFilters(executionError, new Set(['error']))).toBe(true);
+	});
+});
+
+describe('tool guardrail stops', () => {
+	const stopText = 'Tool call stopped by guardrail: guardrail.keywords.block-secrets';
+	const stringStop = item({
+		kind: 'tool',
+		toolOutcome: 'error',
+		toolOutput: `GuardrailStopError: ${stopText}`,
+	});
+	const objectStop = item({
+		kind: 'workflow',
+		toolOutcome: 'error',
+		toolOutput: { error: stopText },
+	});
+
+	it.each([
+		['string output', stringStop],
+		['object output', objectStop],
+	])('treats a guardrail stop as expected behavior for %s', (_name, stop) => {
+		expect(timelineItemGuardrailStop(stop)).toEqual({ kind: 'keywords', stage: 'before' });
+		expect(isErroredToolCallTimelineItem(stop)).toBe(false);
+		expect(isErroredTimelineItem(stop)).toBe(false);
+		expect(itemStatusFilterKey(stop)).toBe('guardrail');
+		expect(timelineItemStatus(stop)).toMatchObject({ kind: 'tool-guardrail', theme: 'info' });
+		expect(matchesTimelineFilters(stop, new Set(['guardrail']))).toBe(true);
+		expect(matchesTimelineFilters(stop, new Set(['error']))).toBe(false);
+		expect(matchesSearch(stop, 'guardrail', (key) => key)).toBe(true);
+	});
+
+	it('marks the result stage', () => {
+		expect(
+			timelineItemGuardrailStop(
+				item({
+					kind: 'tool',
+					toolOutcome: 'error',
+					toolOutput: 'Tool result blocked by guardrail: guardrail.pii.mask',
+				}),
+			),
+		).toEqual({ kind: 'pii', stage: 'after' });
+	});
+
+	it('keeps other tool errors as errors', () => {
+		const other = item({ kind: 'tool', toolOutcome: 'error', toolOutput: 'boom' });
+		expect(timelineItemGuardrailStop(other)).toBeUndefined();
+		expect(isErroredToolCallTimelineItem(other)).toBe(true);
+		expect(itemStatusFilterKey(other)).toBe('error');
+	});
+
+	it('ignores a stop text on a successful call', () => {
+		const success = item({ kind: 'tool', toolOutcome: 'success', toolOutput: stopText });
+		expect(timelineItemGuardrailStop(success)).toBeUndefined();
 	});
 });
 
@@ -853,6 +908,51 @@ describe('flattenExecutionsToTimelineItems', () => {
 		expect(suspension).toMatchObject({ hitlRequestType: 'approval' });
 	});
 
+	it('keeps each review request and response for one tool call in sequence', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([
+				toolCallEvent(),
+				suspensionEvent({
+					timestamp: 110,
+					suspendPayload: {
+						type: 'approval',
+						workflowId: 'first',
+						workflowExecutionId: 'first-run',
+					},
+				}),
+				hitlResponseEvent({ timestamp: 120, response: { approved: true } }),
+				suspensionEvent({
+					timestamp: 130,
+					suspendPayload: {
+						type: 'approval',
+						workflowId: 'second',
+						workflowExecutionId: 'second-run',
+					},
+				}),
+				hitlResponseEvent({ timestamp: 140, response: { approved: false } }),
+			]),
+		]);
+		expect(items.map(({ kind }) => kind)).toEqual([
+			'tool',
+			'suspension',
+			'hitl-response',
+			'suspension',
+			'hitl-response',
+		]);
+		expect(
+			items
+				.filter(({ kind }) => kind === 'hitl-response')
+				.map(({ approvalWorkflowExecutionId, hitlResponseStatus }) => ({
+					approvalWorkflowExecutionId,
+					hitlResponseStatus,
+				})),
+		).toEqual([
+			{ approvalWorkflowExecutionId: 'first-run', hitlResponseStatus: 'approved' },
+			{ approvalWorkflowExecutionId: 'second-run', hitlResponseStatus: 'declined' },
+		]);
+		expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
+	});
+
 	it('uses the persisted approval request and maps its result to an approved response', () => {
 		const items = flattenExecutionsToTimelineItems([
 			withTimeline(
@@ -909,6 +1009,68 @@ describe('flattenExecutionsToTimelineItems', () => {
 			hitlResponseStatus: 'approved',
 			hitlResponse: { approved: true },
 			hitlToolDisplayName: 'Protected action',
+		});
+	});
+
+	it.each([true, false])(
+		'maps an immediate external decision of %s to approval rows with its execution link',
+		(approved) => {
+			const items = flattenExecutionsToTimelineItems([
+				withTimeline([
+					toolCallEvent({
+						toolCallId: 'external',
+						kind: 'workflow',
+						endTime: 200,
+						success: true,
+						workflowId: 'tool',
+						workflowExecutionId: '99',
+					}),
+					suspensionEvent({
+						toolCallId: 'external',
+						suspendPayload: {
+							type: 'approval',
+							displayName: 'Protected action',
+							workflowId: 'decision',
+							workflowExecutionId: '42',
+						},
+					}),
+					hitlResponseEvent({ toolCallId: 'external', response: { approved } }),
+				]),
+			]);
+			expect(items.map((item) => item.kind)).toEqual(['workflow', 'suspension', 'hitl-response']);
+			expect(items[0]).toMatchObject({
+				workflowId: 'tool',
+				workflowExecutionId: '99',
+				activityStatus: 'completed',
+			});
+			for (const item of items.slice(1))
+				expect(item).toMatchObject({
+					hitlRequestType: 'approval',
+					approvalWorkflowId: 'decision',
+					approvalWorkflowExecutionId: '42',
+				});
+			expect(items[2].hitlResponseStatus).toBe(approved ? 'approved' : 'declined');
+		},
+	);
+
+	it('keeps a restored external workflow wait classified as an approval', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([
+				toolCallEvent(),
+				suspensionEvent({
+					suspendPayload: {
+						type: 'workflow_wait',
+						approval: true,
+						workflowId: 'decision',
+						workflowExecutionId: '42',
+					},
+				}),
+			]),
+		]);
+		expect(items[1]).toMatchObject({
+			hitlRequestType: 'approval',
+			approvalWorkflowId: 'decision',
+			approvalWorkflowExecutionId: '42',
 		});
 	});
 

@@ -19,6 +19,7 @@ import {
 import { Container } from '@n8n/di';
 import type { ApiKeyScope } from '@n8n/permissions';
 import { InstanceSettings } from 'n8n-core';
+import { onTestFinished } from 'vitest';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsService } from '@/credentials/credentials.service';
@@ -33,6 +34,7 @@ import {
 	serializedWorkflowWithCredential,
 	WIRE_VERSION_ID,
 } from '@/modules/n8n-packages/__tests__/fixtures/package-fixtures';
+import { PromotionSettingsService } from '@/modules/promotions.ee/promotion-settings.service';
 import { Telemetry } from '@/telemetry';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
 
@@ -348,6 +350,31 @@ describe('POST /n8n-packages/import-selection', () => {
 		expect(response.statusCode).toBe(403);
 		expect(emitSpy).not.toHaveBeenCalledWith('n8n-package-import-failed', expect.any(Object));
 	});
+
+	it.each([false, true])(
+		'checks workflow import access for a removal-only selection (granted: %s)',
+		async (granted) => {
+			const scopes: ApiKeyScope[] = ['skill:import', 'workflow:delete', 'project:update'];
+			if (granted) scopes.push('workflow:import');
+			const scopedOwner = await createOwnerWithApiKey({ scopes });
+			const project = await createTeamProject('P1', scopedOwner);
+			const workflow = await createWorkflow({ name: 'Selected workflow' }, project);
+			const tarBuffer = await buildProjectPackage(project.id);
+
+			const response = await testServer
+				.publicApiAgentFor(scopedOwner)
+				.post('/n8n-packages/import-selection')
+				.field('selectedProjectId', project.id)
+				.field('selectedWorkflowIds', JSON.stringify([]))
+				.field('deletedWorkflowIds', JSON.stringify([workflow.id]))
+				.attach('package', tarBuffer, 'import.n8np');
+
+			expect(response.statusCode).toBe(granted ? 200 : 403);
+			expect(await Container.get(WorkflowRepository).findOneBy({ id: workflow.id })).toMatchObject({
+				isArchived: granted,
+			});
+		},
+	);
 
 	it('rejects a non-multipart Content-Type', async () => {
 		const response = await authOwnerAgent
@@ -668,6 +695,12 @@ describe('POST /n8n-packages/import-selection project and folder scopes', () => 
 	});
 
 	it('still refuses a user who may not update the existing project', async () => {
+		// The editor may apply into the project. That must not let a package import update it.
+		const settings = Container.get(PromotionSettingsService);
+		onTestFinished(async () => {
+			await settings.update(owner, { whoCanApply: 'instanceAdmins' });
+		});
+		await settings.update(owner, { whoCanApply: 'projectAdminsAndEditors' });
 		const project = await createTeamProject('Target', owner);
 		const editor = await createMemberWithApiKey({ scopes: ['workflow:import'] });
 		await linkUserToProject(editor, project, 'project:editor');

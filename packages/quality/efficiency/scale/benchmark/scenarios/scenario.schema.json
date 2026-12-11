@@ -5,7 +5,7 @@
 			"properties": {
 				"workflowFiles": {
 					"type": "array",
-					"description": "Workflow files to import, in this order. A workflow keeps the id from its file",
+					"description": "Workflow files to import, in this order. References to an imported workflow's file id are replaced with its generated id in subsequent workflows",
 					"items": {
 						"type": "string"
 					}

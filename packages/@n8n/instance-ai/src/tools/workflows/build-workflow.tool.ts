@@ -3,6 +3,7 @@ import {
 	instanceAiApprovalDetailsSchema,
 	instanceAiApprovalResumeSchema,
 	instanceAiConfirmationSeveritySchema,
+	instanceAiNodeVersionChangesResultSchema,
 } from '@n8n/api-types';
 import { Tool } from '@n8n/agents';
 import { hasPlaceholderDeep } from '@n8n/utils/placeholder';
@@ -10,7 +11,8 @@ import { SDK_IMPORTABLE_FUNCTIONS, type WorkflowJSON } from '@n8n/workflow-sdk';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
-import { computeChatModelValidationIssues } from './chat-model-validation';
+import { computeChatModelValidationWarnings } from './chat-model-validation';
+import { collectNodeVersionChanges } from './node-version-changes';
 import { planVerificationSimulation } from './plan-verification-simulation';
 import { prepareWorkflowForSave } from './prepare-workflow-for-save';
 import {
@@ -79,7 +81,12 @@ import {
 	hasLostAllSavedNodeIds,
 	isTriggerNodeType,
 } from './workflow-json-utils';
-import { computeChangedNodeNames, downgradeUnchangedNodeBlockers } from './workflow-node-diff';
+import {
+	computeChangedNodeNames,
+	downgradeUnchangedNodeBlockers,
+	findChangedNodeSettings,
+	nodeSettingsChangedWarning,
+} from './workflow-node-diff';
 import { compileWorkflowSource } from './workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from './workflow-source-diagnostics';
 import {
@@ -571,6 +578,7 @@ const buildWorkflowOutputSchema = z.object({
 	referencedWorkflowIds: z.array(z.string()).optional(),
 	hasUnresolvedPlaceholders: z.boolean().optional(),
 	...savedWorkflowStateSchema.shape,
+	...instanceAiNodeVersionChangesResultSchema.shape,
 	grouping: groupingOutcomeSchema.optional(),
 	targetEngine: targetEngineSchema.optional(),
 	denied: z.boolean().optional(),
@@ -1252,6 +1260,14 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				};
 			}
 
+			// The list shows what the model wrote, so read it here. Two later steps can change a
+			// parameter: credential resolution, and `prepareWorkflowForSave`, which puts a stored
+			// setup value back over a placeholder. The list follows the node version picker flag.
+			const versionChanges =
+				context.nodeVersionChangesEnabled === true
+					? collectNodeVersionChanges(json, savedWorkflowSnapshot, context)
+					: {};
+
 			const credentialMap = await buildCredentialMap(context.credentialService);
 			const setupSelections = await applyPendingSetupCredentialSelections(
 				json,
@@ -1285,6 +1301,8 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				credentialMap,
 				[...preferNewCredentialTypes, ...setupSelections.unavailableCredentialTypes],
 				setupSelections.resolvedCredentialsByNode,
+				compiled.newCredentialNames,
+				binding.managedAuthSwitches,
 			);
 			for (const [nodeName, selections] of Object.entries(
 				setupSelections.resolvedCredentialsByNode,
@@ -1301,7 +1319,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 			// a chat-model node for a provider the user has no credential for gets
 			// flagged with the LLM credentials they do have. Nodes the resolver
 			// covered with n8n credits are exempt — they run as built.
-			const chatModelBlocking: ValidationWarning[] = [];
+			const chatModelWarnings: ValidationWarning[] = [];
 			for (const message of buildChatModelProviderMismatchWarnings(
 				(json.nodes ?? []).filter((node) => !node.disabled),
 				[...credentialMap.values()].flat(),
@@ -1315,22 +1333,11 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 			}
 
 			for (const node of json.nodes ?? []) {
-				if (!node.name || node.disabled) continue;
-				const chatModelIssues = await computeChatModelValidationIssues(context, node);
-				for (const messages of Object.values(chatModelIssues)) {
-					for (const message of messages) {
-						chatModelBlocking.push({
-							code: 'chat_model_validation',
-							message: `${node.name}: ${message}`,
-							nodeName: node.name,
-							severity: 'error',
-						});
-					}
-				}
+				chatModelWarnings.push(...(await computeChatModelValidationWarnings(context, node)));
 			}
 
 			const partitionedChatModelWarnings = partitionWarnings(
-				downgradeUnchangedNodeBlockers(chatModelBlocking, json, savedWorkflowSnapshot),
+				downgradeUnchangedNodeBlockers(chatModelWarnings, json, savedWorkflowSnapshot),
 			);
 			informational.push(...partitionedChatModelWarnings.informational);
 
@@ -1475,6 +1482,12 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 					});
 				}
 
+				// Runs after the save preparation, so a webhookId that it restores is not reported.
+				const settingsWarning =
+					savedWorkflowSnapshot &&
+					nodeSettingsChangedWarning(findChangedNodeSettings(json, savedWorkflowSnapshot));
+				if (settingsWarning) informational.push(settingsWarning);
+
 				const hasMockedCredentialNodes = mockResult.mockedNodeNames.length > 0;
 				const hasResolvedCredentials = Object.keys(mockResult.resolvedCredentialsByNode).length > 0;
 				// Reported by the resolver rather than inferred from the mocked types, so a
@@ -1589,6 +1602,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						sourceHash,
 						setupPending: undefined,
 						setupScope: { workItemId: scopeWorkItemId, runId, nodeNames: changedNodeNames },
+						managedAuthSwitches: mockResult.managedAuthSwitches,
 						...(setupPreferences
 							? {
 									setupPreferences: {
@@ -1678,6 +1692,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						type: 'workflow',
 						id: saved.id,
 						...(json.name ? { name: json.name } : {}),
+						change: operation === 'create' ? 'created' : 'modified',
 					});
 
 					trackWorkflowSourceBuild(context, {
@@ -1705,6 +1720,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						success: true,
 						...sourceResponseBase(binding),
 						...describeSavedPublishState(saved),
+						...versionChanges,
 						workflowId: saved.id,
 						workflowName: json.name || undefined,
 						workItemId: resolvedWorkItemId,

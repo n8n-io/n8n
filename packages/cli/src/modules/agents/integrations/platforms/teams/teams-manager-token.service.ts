@@ -1,3 +1,4 @@
+import { TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE } from '@n8n/api-types';
 import { OutboundHttp } from '@n8n/backend-network';
 import { Logger } from '@n8n/backend-common';
 import { type CredentialsEntity, CredentialsRepository } from '@n8n/db';
@@ -164,6 +165,19 @@ export class TeamsManagerTokenService {
 				suberror: stringProperty(body, 'suberror'),
 				errorDescription: stringProperty(body, 'error_description'),
 			});
+			const errorCodes: unknown = isRecord(body) ? body.error_codes : undefined;
+			if (
+				Array.isArray(errorCodes) &&
+				errorCodes.includes(TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE)
+			) {
+				throw withTeamsFailure(
+					new BadRequestError(
+						`Your organization hasn't approved n8n for ${resourceName(resource)} yet. An admin needs to approve it once. Then try again.`,
+						TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+					),
+					'admin_approval_required',
+				);
+			}
 			// `invalid_grant` is what Entra answers once the stored consent no longer
 			// matches the app registration — which is exactly what changing its
 			// permissions does. It is not a transient failure; only a fresh sign-in

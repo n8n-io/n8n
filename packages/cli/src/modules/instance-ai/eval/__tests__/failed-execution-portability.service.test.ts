@@ -233,8 +233,8 @@ describe('FailedExecutionPortabilityService', () => {
 
 	it('restores a fresh native row and verifies the exact transformed readback', async () => {
 		const envelope = makeEnvelope();
-		let createdPayload: Parameters<ExecutionPersistence['create']>[0] | undefined;
-		executionPersistence.create.mockImplementation(async (payload) => {
+		let createdPayload: Parameters<ExecutionPersistence['createRecordWithoutRun']>[0] | undefined;
+		executionPersistence.createRecordWithoutRun.mockImplementation(async (payload) => {
 			createdPayload = payload;
 			return '34';
 		});
@@ -297,7 +297,7 @@ describe('FailedExecutionPortabilityService', () => {
 		);
 		expect(restoredData.resultData.runData.Prepare[0].executionTime).toBe(5);
 		// A restored run is a copy, not a run of this instance.
-		expect(executionPersistence.create).toHaveBeenCalledWith(
+		expect(executionPersistence.createRecordWithoutRun).toHaveBeenCalledWith(
 			expect.anything(),
 			{},
 			{ skipLedger: true },
@@ -305,7 +305,7 @@ describe('FailedExecutionPortabilityService', () => {
 	});
 
 	it('compensates the native row and blob when exact readback differs', async () => {
-		executionPersistence.create.mockResolvedValue('34');
+		executionPersistence.createRecordWithoutRun.mockResolvedValue('34');
 		executionPersistence.findSingleExecution.mockResolvedValue({
 			...makeSourceExecution(),
 			id: '34',
@@ -324,7 +324,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, makeEnvelope()),
 		).rejects.toThrow('Workflow not found');
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -389,7 +389,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, envelope),
 		).rejects.toThrow();
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it('rejects an engine v2 execution id without reading the execution table', async () => {
@@ -417,7 +417,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, envelope),
 		).rejects.toThrow('runData.Fail.0 must be an object');
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it('rejects a retry-mode envelope before writing', async () => {
@@ -427,7 +427,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, envelope),
 		).rejects.toThrow('A retry execution cannot be restored');
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it('rejects run data that belongs to a parent agent run', async () => {
@@ -439,7 +439,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, envelope),
 		).rejects.toThrow('run data has a parent agent run');
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it('requires execution:read to export run data', async () => {

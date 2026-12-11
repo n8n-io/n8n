@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 import { BaseSandbox } from './base-sandbox';
 import { toShellCommand } from './shell-command';
+import type { N8nSandboxConfig } from './types';
 import { raceWithAbort } from '../../sdk/abort';
 import type {
 	AbortableOptions,
@@ -18,6 +19,7 @@ function isNotFound(error: unknown): boolean {
 }
 
 export interface N8nSandboxServiceSandboxOptions {
+	egress?: N8nSandboxConfig['egress'];
 	/** Lowercase UUID to create or reconnect to; the service generates one when omitted. */
 	id?: string;
 	/** When true, the service deletes the sandbox once it goes idle instead of stopping it. */
@@ -26,6 +28,7 @@ export interface N8nSandboxServiceSandboxOptions {
 	serviceUrl?: string;
 	timeout?: number;
 	env?: Record<string, string>;
+	volumes?: N8nSandboxConfig['volumes'];
 }
 
 /** Native agents sandbox adapter backed by the n8n sandbox service HTTP API. */
@@ -195,10 +198,27 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 
 	private async createSandbox() {
 		const existingId = this.sandboxId;
-		const creation = this.client.createSandbox({
-			id: existingId,
-			ephemeral: this.options.ephemeral,
-			egress: 'public',
+		const { volumes } = this.options;
+		const create = async (withVolumes: boolean) =>
+			await this.client.createSandbox({
+				id: existingId,
+				ephemeral: this.options.ephemeral,
+				egress: this.options.egress ?? 'public',
+				...(withVolumes && volumes?.length ? { volumes } : {}),
+			});
+		const creation = create(true).catch(async (error: unknown) => {
+			// Volumes are fixed at creation. An existing sandbox that has other
+			// volumes (or none) keeps working when the create names none.
+			if (
+				existingId &&
+				volumes?.length &&
+				error instanceof SandboxServiceError &&
+				error.status === 409 &&
+				error.reason === 'sandbox_settings_mismatch'
+			) {
+				return await create(false);
+			}
+			throw error;
 		});
 		try {
 			return await this.withLifecycleTimeout(creation);

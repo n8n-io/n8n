@@ -304,6 +304,21 @@ describe('WorkflowFinderService', () => {
 			);
 		});
 
+		it('passes isArchived through as a filter', async () => {
+			const { service, workflowRepository } = setup();
+
+			await service.findWorkflowsForUser(user, ['workflow:read'], {
+				filters: { isArchived: false },
+			});
+
+			expect(workflowRepository.getManyAndCountWithSharingSubquery).toHaveBeenCalledWith(
+				user,
+				expect.anything(),
+				expect.objectContaining({ filter: { isArchived: false } }),
+				expect.anything(),
+			);
+		});
+
 		it('passes projectId through as a filter', async () => {
 			const { service, workflowRepository, folderRepository } = setup();
 
@@ -432,6 +447,28 @@ describe('WorkflowFinderService', () => {
 			const [, , options] = workflowRepository.getManyAndCountWithSharingSubquery.mock.calls[0];
 			assert(options);
 			expect(options.sortBy).toBe('id:asc');
+		});
+
+		it('passes a requested sort through to the repository', async () => {
+			const { service, workflowRepository } = setup();
+
+			await service.findWorkflowsForUser(user, ['workflow:read'], { sortBy: 'updatedAt:desc' });
+
+			const [, , options] = workflowRepository.getManyAndCountWithSharingSubquery.mock.calls[0];
+			assert(options);
+			expect(options.sortBy).toBe('updatedAt:desc');
+		});
+
+		it('selects the sort column so the page query can order by it', async () => {
+			const { service, workflowRepository } = setup();
+
+			await service.findWorkflowsForUser(user, ['workflow:read'], {
+				sortBy: 'sourceWorkflowId:asc',
+			});
+
+			const [, , options] = workflowRepository.getManyAndCountWithSharingSubquery.mock.calls[0];
+			assert(options);
+			expect(options.select).toMatchObject({ sourceWorkflowId: true });
 		});
 
 		it('omits pinned data unless asked for it', async () => {

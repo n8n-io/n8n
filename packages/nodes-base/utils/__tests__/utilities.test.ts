@@ -7,6 +7,7 @@ import {
 	compareItems,
 	flattenKeys,
 	fuzzyCompare,
+	getOwnValue,
 	getResolvables,
 	keysToLowercase,
 	removeTrailingSlash,
@@ -444,4 +445,96 @@ describe('addExecutionHints', () => {
 		);
 		expect(context.addExecutionHints).toHaveBeenCalledWith(selectHint);
 	});
+
+	// These operations also send one query for each input item, but only Postgres has them
+	it.each(['listSchemas', 'listTables'])(
+		'should add run per item hint to Postgres %s operation',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: POSTGRES_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				false,
+			);
+			expect(context.addExecutionHints).toHaveBeenCalledWith(selectHint);
+		},
+	);
+
+	it.each(['listSchemas', 'listTables'])(
+		'should add no hint to MySQL %s operation',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: MYSQL_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				false,
+			);
+			expect(context.addExecutionHints).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(['listSchemas', 'listTables'])(
+		'should add no hint to Postgres %s operation when execute once is on',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: POSTGRES_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				true,
+			);
+			expect(context.addExecutionHints).not.toHaveBeenCalled();
+		},
+	);
+});
+
+describe('getOwnValue', () => {
+	const data = { a: { b: [1, { c: 'x' }] }, 'a.b': 'flat', empty: null };
+
+	it('should return own values for dot paths', () => {
+		expect(getOwnValue(data, 'a.b[1].c')).toBe('x');
+		expect(getOwnValue(data, 'empty')).toBeNull();
+	});
+
+	it('should return own values for single keys when dot notation is disabled', () => {
+		expect(getOwnValue(data, 'a.b', true)).toBe('flat');
+		expect(getOwnValue(data, 'empty', true)).toBeNull();
+	});
+
+	it.each([
+		'constructor',
+		'constructor.prototype',
+		'a.toString',
+		'a.b.length.toFixed',
+		'__proto__',
+	])('should return undefined for inherited members with dot notation (%s)', (path) => {
+		expect(getOwnValue(data, path)).toBeUndefined();
+	});
+
+	it.each(['constructor', 'toString', '__proto__'])(
+		'should return undefined for inherited members when dot notation is disabled (%s)',
+		(key) => {
+			expect(getOwnValue(data, key, true)).toBeUndefined();
+		},
+	);
 });

@@ -217,6 +217,23 @@ describe('TeamsManagedSetupService', () => {
 			expect(summary.reconnectRequired).toBe(true);
 		});
 
+		/** Entra answers a `.default` sign-in with the granted permissions plus `.default` itself. */
+		it.each([
+			['accepts', REQUIRED_MANAGER_SCOPES.join(' '), false],
+			['still checks', 'https://graph.microsoft.com/User.Read', true],
+		])('%s the permissions a `.default` grant lists', async (_, listed, reconnectRequired) => {
+			withManagerCredential({
+				oauthTokenData: {
+					access_token: 'token',
+					refresh_token: 'refresh-1',
+					scope: `profile openid email ${listed} https://graph.microsoft.com/.default`,
+				},
+			});
+
+			const [summary] = (await service.getSetupState(scope)).managerCredentials;
+			expect(summary.reconnectRequired).toBe(reconnectRequired);
+		});
+
 		it('accepts a granted scope that Entra returned without its resource prefix', async () => {
 			withManagerCredential({
 				oauthTokenData: {

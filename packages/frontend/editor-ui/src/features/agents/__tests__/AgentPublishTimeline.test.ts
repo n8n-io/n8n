@@ -24,6 +24,9 @@ vi.mock('@n8n/design-system', () => ({
 	N8nText: { template: '<span><slot /></span>' },
 	N8nTooltip: { template: '<div :title="content"><slot /></div>', props: ['content'] },
 	N8nButton: { template: '<button @click="$emit(\'click\')"><slot /></button>', emits: ['click'] },
+}));
+
+vi.mock('@n8n/design-system/legacy', () => ({
 	N8nLoading: { template: '<div data-testid="loading" />' },
 }));
 

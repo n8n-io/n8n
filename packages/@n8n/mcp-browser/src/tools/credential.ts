@@ -207,6 +207,25 @@ function requireCreateCredential(context: ToolContext): asserts context is ToolC
 	}
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function resolveSecret(key: string, value: unknown, captured: Map<string, string>): unknown {
+	if (isObjectRecord(value)) return resolveSecrets(value, captured);
+	if (typeof value !== 'string') {
+		throw new Error(
+			`resolveData leaf values must be strings (field names). Got ${typeof value} for key "${key}".`,
+		);
+	}
+	if (!captured.has(value)) {
+		throw new Error(
+			`resolveData references field "${value}" which was not captured. Call browser_capture_secret with field="${value}" first.`,
+		);
+	}
+	return captured.get(value);
+}
+
 /**
  * Recursively walk `resolveData`. Every leaf string value is a field name to
  * look up in `captured`. Throws if a field name is not found.
@@ -215,24 +234,9 @@ function resolveSecrets(
 	resolveData: Record<string, unknown>,
 	captured: Map<string, string>,
 ): Record<string, unknown> {
-	const result: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(resolveData)) {
-		if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-			result[key] = resolveSecrets(value as Record<string, unknown>, captured);
-		} else if (typeof value === 'string') {
-			if (!captured.has(value)) {
-				throw new Error(
-					`resolveData references field "${value}" which was not captured. Call browser_capture_secret with field="${value}" first.`,
-				);
-			}
-			result[key] = captured.get(value);
-		} else {
-			throw new Error(
-				`resolveData leaf values must be strings (field names). Got ${typeof value} for key "${key}".`,
-			);
-		}
-	}
-	return result;
+	return Object.fromEntries(
+		Object.entries(resolveData).map(([key, value]) => [key, resolveSecret(key, value, captured)]),
+	);
 }
 
 /** Deep merge two plain objects. Values from `override` win on collision. */
@@ -240,24 +244,16 @@ function deepMerge(
 	base: Record<string, unknown>,
 	override: Record<string, unknown>,
 ): Record<string, unknown> {
-	const result: Record<string, unknown> = { ...base };
-	for (const [key, overrideVal] of Object.entries(override)) {
-		const baseVal = result[key];
-		if (
-			overrideVal !== null &&
-			typeof overrideVal === 'object' &&
-			!Array.isArray(overrideVal) &&
-			baseVal !== null &&
-			typeof baseVal === 'object' &&
-			!Array.isArray(baseVal)
-		) {
-			result[key] = deepMerge(
-				baseVal as Record<string, unknown>,
-				overrideVal as Record<string, unknown>,
-			);
-		} else {
-			result[key] = overrideVal;
-		}
-	}
-	return result;
+	return Object.fromEntries([
+		...Object.entries(base),
+		...Object.entries(override).map(([key, overrideVal]) => {
+			const baseVal = Object.hasOwn(base, key) ? base[key] : undefined;
+			return [
+				key,
+				isObjectRecord(overrideVal) && isObjectRecord(baseVal)
+					? deepMerge(baseVal, overrideVal)
+					: overrideVal,
+			];
+		}),
+	]);
 }

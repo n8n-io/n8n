@@ -2,13 +2,21 @@
 import '@/zod-alias-support';
 
 import { uninstallGlobalProxyAgent } from '@n8n/backend-network/testing';
+import { CodeSandboxModule } from '@n8n/backend-module-code-sandbox';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { AuthRolesService, DbConnection, DeploymentKeyRepository } from '@n8n/db';
+import {
+	AuthRolesService,
+	DbConnection,
+	DeploymentKeyRepository,
+	FoldStepRegistry,
+	WorkflowStatisticsRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { InstanceSettings, BinaryDataConfig, ErrorReporter } from 'n8n-core';
 import http from 'node:http';
 import https from 'node:https';
 
+import { EncryptionBootstrapService } from '@/encryption/encryption-bootstrap.service';
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { Start } from '../start';
 import { WaitTracker } from '@/wait-tracker';
@@ -41,6 +49,7 @@ import {
 	RoleCacheService,
 } from '@n8n/backend-services';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
+import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 import { ShutdownService } from '@/shutdown/shutdown.service';
 import { TaskRunnerModule } from '@/task-runners/task-runner-module';
 
@@ -54,6 +63,9 @@ roleCacheService.refreshCache.mockResolvedValue(undefined);
 const deploymentKeyRepository = mockInstance(DeploymentKeyRepository);
 deploymentKeyRepository.findActiveIdentifier.mockResolvedValue(null);
 deploymentKeyRepository.seedActiveIdentifier.mockResolvedValue(undefined);
+
+const encryptionBootstrapService = mockInstance(EncryptionBootstrapService);
+encryptionBootstrapService.run.mockResolvedValue(undefined);
 
 const loadNodesAndCredentials = mockInstance(LoadNodesAndCredentials);
 loadNodesAndCredentials.init.mockResolvedValue(undefined);
@@ -91,6 +103,7 @@ const communityPackagesService = mockInstance(CommunityPackagesService);
 communityPackagesService.init.mockResolvedValue(undefined);
 const taskRunnerModule = mockInstance(TaskRunnerModule);
 taskRunnerModule.start.mockResolvedValue(undefined);
+const codeSandboxModule = mockInstance(CodeSandboxModule);
 const pollJobProvider = mockInstance(PollJobProvider);
 
 const instanceSettings = Container.get(InstanceSettings);
@@ -175,7 +188,9 @@ describe('Start - AuthRolesService initialization', () => {
 		Container.set(CommunityPackagesConfig, mockInstance(CommunityPackagesConfig));
 		Container.set(CommunityPackagesService, communityPackagesService);
 		Container.set(TaskRunnerModule, taskRunnerModule);
+		Container.set(CodeSandboxModule, codeSandboxModule);
 		Container.set(DeploymentKeyRepository, deploymentKeyRepository);
+		Container.set(EncryptionBootstrapService, encryptionBootstrapService);
 		Container.set(
 			JwtService,
 			mockInstance(JwtService, { initialize: vi.fn().mockResolvedValue(undefined) }),
@@ -185,6 +200,8 @@ describe('Start - AuthRolesService initialization', () => {
 			mockInstance(BinaryDataConfig, { initialize: vi.fn().mockResolvedValue(undefined) }),
 		);
 		Container.set(PollJobProvider, pollJobProvider);
+		Container.set(WorkflowStatisticsRepository, mockInstance(WorkflowStatisticsRepository));
+		Container.set(WorkflowStatisticsService, mockInstance(WorkflowStatisticsService));
 
 		start = new Start();
 		// @ts-expect-error - Accessing protected property for testing
@@ -261,6 +278,27 @@ describe('Start - AuthRolesService initialization', () => {
 			expect(pushProxy.registerProvider.mock.invocationCallOrder[0]).toBeLessThan(
 				initModules.mock.invocationCallOrder[0],
 			);
+		});
+
+		it('should register the workflow statistics fold step before the modules initialize', async () => {
+			setupInstanceSettings('main', false, false);
+			const initModules = vi.fn().mockImplementation(async () => {
+				const names = Container.get(FoldStepRegistry)
+					.getAll()
+					.map(({ name }) => name);
+				expect(names).toContain('workflow_statistics');
+			});
+			// @ts-expect-error - Accessing protected property for testing
+			start.moduleRegistry = { initModules };
+
+			await start.init();
+
+			expect(initModules).toHaveBeenCalledTimes(1);
+			expect(
+				Container.get(FoldStepRegistry)
+					.getAll()
+					.map(({ name }) => name),
+			).toEqual(['workflow_statistics']);
 		});
 
 		it('should register node types on the node types proxy before the modules initialize', async () => {
@@ -351,6 +389,37 @@ describe('Start - AuthRolesService initialization', () => {
 			await start.init();
 
 			expect(authRolesService.init).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe.each(['task-runners', 'sandbox'] as const)('init - %s code execution', (backend) => {
+		beforeEach(() => {
+			setupInstanceSettings('main', false, false);
+			start['globalConfig'].codeExecution.backend = backend;
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it.each([undefined, 'false', 'true'])(
+			'should skip code execution on queue mains when the legacy offload flag is %s',
+			async (offloadFlag) => {
+				start['globalConfig'].executions.mode = 'queue';
+				vi.stubEnv('OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS', offloadFlag);
+
+				await start.init();
+
+				expect(taskRunnerModule.start).not.toHaveBeenCalled();
+				expect(codeSandboxModule.start).not.toHaveBeenCalled();
+			},
+		);
+
+		it('should start only the selected code backend in regular mode', async () => {
+			await start.init();
+
+			expect(taskRunnerModule.start).toHaveBeenCalledTimes(backend === 'task-runners' ? 1 : 0);
+			expect(codeSandboxModule.start).toHaveBeenCalledTimes(backend === 'sandbox' ? 1 : 0);
 		});
 	});
 

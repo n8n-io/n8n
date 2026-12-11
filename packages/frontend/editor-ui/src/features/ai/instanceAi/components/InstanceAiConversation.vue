@@ -9,6 +9,7 @@ import {
 	shallowReactive,
 	useTemplateRef,
 	watch,
+	type ComponentPublicInstance,
 	type Ref,
 } from 'vue';
 import { storeToRefs } from 'pinia';
@@ -80,14 +81,15 @@ import InstanceAiMessage from './InstanceAiMessage.vue';
 import InstanceAiInput from './InstanceAiInput.vue';
 import InstanceAiMarkdown from './InstanceAiMarkdown.vue';
 import AttachmentPreview from './AttachmentPreview.vue';
-import InstanceAiStatusBar from './InstanceAiStatusBar.vue';
+import InstanceAiRunActivity from './InstanceAiRunActivity.vue';
 import InstanceAiConfirmationPanel from './InstanceAiConfirmationPanel.vue';
 import WorkflowBuilderUnavailableNotice from './WorkflowBuilderUnavailableNotice.vue';
 import LimitedModeNotice from './LimitedModeNotice.vue';
 import AgentSection from './AgentSection.vue';
 import { useStopBrowserTasksPrompt } from '../composables/useStopBrowserTasksPrompt';
 import { collectActiveBuilderAgents, messageHasVisibleContent } from '../builderAgents';
-import AiThinkingBlock from '../../shared/components/AiThinkingBlock.vue';
+import { AiActivityThinkingStep } from '../../shared/components/AiActivityTrace';
+import { useScrollButtonBesideHeader } from '../../shared/composables/useScrollButtonBesideHeader';
 import CreditWarningBanner from '@/features/ai/assistant/components/Agent/CreditWarningBanner.vue';
 
 const props = withDefaults(
@@ -125,7 +127,11 @@ const emit = defineEmits<{
 
 defineSlots<{
 	'above-input'?: () => unknown;
-	'composer-start'?: () => unknown;
+	/**
+	 * Content directly above the composer, or above a confirmation that replaces it.
+	 * The scroll-to-bottom button shares its line.
+	 */
+	'composer-header'?: () => unknown;
 	/** Controls to the right of the composer's add menu. */
 	'composer-controls'?: () => unknown;
 	'composer-footer'?: () => unknown;
@@ -418,7 +424,9 @@ const workflowHandoffAttachment = computed(() => {
 
 // --- Scroll management ---
 
-const scrollAreaRef = useTemplateRef<ChatScrollAreaExposed>('scrollArea');
+const scrollAreaRef = useTemplateRef<ChatScrollAreaExposed & ComponentPublicInstance>('scrollArea');
+const composerHeaderRef = useTemplateRef<HTMLElement>('composerHeader');
+const scrollAreaStyle = useScrollButtonBesideHeader(scrollAreaRef, composerHeaderRef);
 const isLoadingOlderMessages = ref(false);
 const loadOlderFailed = ref(false);
 
@@ -521,7 +529,11 @@ watch(
 
 watch([chatInputRef, pendingComposerDraft], ([input, draft]) => {
 	if (!input || !draft) return;
-	input.setPrefill({ text: draft.text, prefillType: draft.prefillType });
+	input.setPrefill({
+		text: draft.text,
+		prefillType: draft.prefillType,
+		...(draft.prefillId ? { prefillId: draft.prefillId } : {}),
+	});
 	generatedComposerDraft.value = draft.text;
 	pendingComposerDraft.value = null;
 	void nextTick(focusChatInputIfFocusIsIdle);
@@ -865,16 +877,28 @@ async function dismissComposerContextChip() {
 }
 
 function isDirty(): boolean {
-	return chatInputRef.value?.isDirty() ?? false;
+	return chatInputRef.value?.isDirty() ?? Boolean(pendingComposerDraft.value?.text.trim());
 }
 
 /**
  * Puts n8n-authored text into the composer without sending it. The host owns
- * the wording and the pre-fill tag; this just forwards to the input so the
- * submit can attribute the message correctly.
+ * the wording and the pre-fill tag; this forwards to the input so the submit
+ * can attribute the message correctly, or queues it until the input mounts.
  */
 function setPrefill(prefill: InstanceAiPrefillPayload) {
-	chatInputRef.value?.setPrefill(prefill);
+	if (chatInputRef.value) {
+		pendingComposerDraft.value = null;
+		clearPendingComposerDraft(thread.id);
+		chatInputRef.value.setPrefill(prefill);
+		return;
+	}
+	const draft: PendingComposerDraft = {
+		text: prefill.text,
+		prefillType: prefill.prefillType,
+		...(prefill.prefillId ? { prefillId: prefill.prefillId } : {}),
+	};
+	stashPendingComposerDraft(thread.id, draft);
+	pendingComposerDraft.value = draft;
 }
 
 /**
@@ -930,6 +954,7 @@ defineExpose({
 		<N8nChatScrollArea
 			ref="scrollArea"
 			:class="$style.scrollArea"
+			:style="scrollAreaStyle"
 			:loading-older="isLoadingOlderMessages"
 			@load-older="loadOlderMessages"
 		>
@@ -970,7 +995,7 @@ defineExpose({
 						role="assistant"
 						data-test-id="instance-ai-onboarding-thinking"
 					>
-						<AiThinkingBlock
+						<AiActivityThinkingStep
 							:segments="[]"
 							:active="true"
 							:activity-label="
@@ -1005,7 +1030,7 @@ defineExpose({
 						 conversation flow — below any pending questions/confirmations
 						 and not pinned above the input — so it trails the active
 						 content and scrolls away when reading back. -->
-				<InstanceAiStatusBar />
+				<InstanceAiRunActivity />
 			</div>
 
 			<!-- Extra scroll space for a host panel that overlays the messages above the input. -->
@@ -1035,6 +1060,13 @@ defineExpose({
 							@dismiss="creditBanner.dismiss()"
 						/>
 						<slot name="above-input" />
+						<div
+							v-if="$slots['composer-header']"
+							ref="composerHeader"
+							:class="$style.composerHeader"
+						>
+							<slot name="composer-header" />
+						</div>
 						<div ref="inputSwap" :class="$style.inputSwap">
 							<N8nPopover
 								:open="stopBrowserTasksPrompt.isOpen.value"
@@ -1123,18 +1155,11 @@ defineExpose({
 									@stop="handleStop"
 									@dismiss-context-chip="dismissComposerContextChip"
 								>
-									<template
-										v-if="$slots['composer-start'] && !hasFloatingConfirmation"
-										#footer-start
-									>
-										<slot name="composer-start" />
-									</template>
 									<template v-if="$slots['composer-controls']" #footer-after-menu>
 										<slot name="composer-controls" />
 									</template>
 								</InstanceAiInput>
 							</Transition>
-							<slot v-if="hasFloatingConfirmation" name="composer-start" />
 						</div>
 						<slot name="composer-footer" />
 					</div>
@@ -1213,6 +1238,12 @@ defineExpose({
 	& > * {
 		pointer-events: auto;
 	}
+}
+
+/* As wide as its content, so the scroll-to-bottom button can share its line. */
+.composerHeader {
+	display: flex;
+	align-self: flex-start;
 }
 
 .inputConstraint {

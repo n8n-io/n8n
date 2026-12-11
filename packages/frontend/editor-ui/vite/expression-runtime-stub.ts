@@ -20,6 +20,7 @@ export {
 	SecurityViolationError,
 	SyntaxError,
 	HostCallError,
+	RuntimeRestartingError,
 } from '../../../@n8n/expression-runtime/src/types';
 
 export {
@@ -51,6 +52,7 @@ export type {
 	EvaluatorConfig,
 	WorkflowData,
 	EvaluateOptions,
+	ExpressionEvaluationOutcome,
 	RuntimeBridge,
 	BridgeConfig,
 	ObservabilityProvider,

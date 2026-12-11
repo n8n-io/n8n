@@ -7,17 +7,18 @@ import type {
 	SkillSourceListItem,
 } from '@n8n/api-types';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
-	N8nDataTableServer,
 	N8nIcon,
 	N8nSpinner,
 	N8nStatusDot,
 	N8nText,
 	N8nTooltip,
 	N8nUserInfo,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
-import type { IconName, TableHeader, TableOptions } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 
@@ -38,16 +39,6 @@ type SourceAction =
 	| 'changeScope'
 	| 'replaceCredential'
 	| 'deleteSource';
-
-/** The fields of the action toggle item that this menu uses. */
-type SkillActionItem = {
-	value: SkillAction;
-	label: string;
-	icon: IconName;
-	disabled?: boolean;
-	tooltip?: string;
-	class?: string;
-};
 
 const props = defineProps<{
 	skills: SkillListItem[];
@@ -74,7 +65,10 @@ const emit = defineEmits<{
 	toggleSource: [sourceId: string];
 	checkSource: [source: SkillSourceListItem];
 	moveSource: [source: SkillSourceListItem];
+	/** Open the review of the updates of a source. */
 	reviewSource: [source: SkillSourceListItem];
+	/** Open the import of the skills of a source that are not imported yet. */
+	importNewSkills: [source: SkillSourceListItem];
 	deleteSource: [source: SkillSourceListItem];
 	replaceCredential: [source: SkillSourceListItem];
 	stopSyncing: [skill: SkillListItem];
@@ -82,18 +76,20 @@ const emit = defineEmits<{
 	'update:options': [payload: TableOptions];
 }>();
 
-const tableOptions = defineModel<TableOptions>('tableOptions', { default: () => ({}) });
+const tableOptions = defineModel<TableOptions>('tableOptions', {
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
+});
 
 const i18n = useI18n();
 const $style = useCssModule();
 const { deleteBlockedReason } = useSkillDeleteRule();
 const usersStore = useUsersStore();
 
-function actionsFor(skill: SkillListItem): SkillActionItem[] {
+function actionsFor(skill: SkillListItem): Array<ActionDropdownItem<SkillAction>> {
 	const deleteBlocked = deleteBlockedReason(skill);
 	return [
 		{
-			value: 'edit',
+			id: 'edit',
 			// A read-only skill still opens, to read it.
 			label: i18n.baseText(
 				skill.canEdit
@@ -103,12 +99,12 @@ function actionsFor(skill: SkillListItem): SkillActionItem[] {
 			icon: skill.canEdit ? 'pencil' : 'eye',
 		},
 		{
-			value: 'timeline',
+			id: 'timeline',
 			label: i18n.baseText('settings.context.skills.actions.timeline'),
 			icon: 'history',
 		},
 		{
-			value: 'download',
+			id: 'download',
 			label: i18n.baseText('settings.context.skills.actions.download'),
 			icon: 'download',
 		},
@@ -116,20 +112,20 @@ function actionsFor(skill: SkillListItem): SkillActionItem[] {
 		...(skill.canStopSyncing
 			? [
 					{
-						value: 'stopSyncing' as const,
+						id: 'stopSyncing' as const,
 						label: i18n.baseText('settings.context.skills.stopSyncing.action'),
 						icon: 'unlink' as const,
 					},
 				]
 			: []),
 		{
-			value: 'delete',
+			id: 'delete',
 			label: i18n.baseText('settings.context.skills.actions.delete'),
 			icon: 'trash-2',
 			disabled: deleteBlocked !== undefined,
 			tooltip: deleteBlocked,
 			// The shared destructive style is red only on hover, and it colors the icon too.
-			class: $style.deleteAction,
+			customClass: $style.deleteAction,
 		},
 	];
 }
@@ -226,50 +222,45 @@ function updateCount(source: SkillSourceListItem): number {
 	return source.canReview ? source.updatesAvailable + source.updatesBlocked : 0;
 }
 
-function sourceActions(source: SkillSourceListItem) {
-	const items: Array<{
-		value: SourceAction;
-		label: string;
-		icon: IconName;
-		destructive?: boolean;
-	}> = [];
+function sourceActions(source: SkillSourceListItem): Array<ActionDropdownItem<SourceAction>> {
+	const items: Array<ActionDropdownItem<SourceAction>> = [];
 	if (source.canReview) {
 		items.push({
-			value: 'reviewSkills',
+			id: 'reviewSkills',
 			label: i18n.baseText('settings.context.skills.sources.reviewSkills'),
 			icon: 'book-open',
 		});
 		items.push({
-			value: 'checkNow',
+			id: 'checkNow',
 			label: i18n.baseText('settings.context.skills.checkForUpdates.action'),
 			icon: 'refresh-cw',
 		});
 	}
 	if (source.canMove) {
 		items.push({
-			value: 'changeScope',
+			id: 'changeScope',
 			label: i18n.baseText('settings.context.skills.moveSource.action'),
 			icon: 'folder',
 		});
 	}
 	items.push({
-		value: 'openInGitHub',
+		id: 'openInGitHub',
 		label: i18n.baseText('settings.context.skills.sources.openInGitHub'),
 		icon: 'external-link',
 	});
 	if (source.canReplaceCredential) {
 		items.push({
-			value: 'replaceCredential',
+			id: 'replaceCredential',
 			label: i18n.baseText('settings.context.skills.sources.replaceCredential.action'),
 			icon: 'key-round',
 		});
 	}
 	if (source.canDelete) {
 		items.push({
-			value: 'deleteSource',
+			id: 'deleteSource',
 			label: i18n.baseText('settings.context.skills.sources.delete.action'),
 			icon: 'trash-2',
-			destructive: true,
+			variant: 'destructive',
 		});
 	}
 	return items;
@@ -277,7 +268,8 @@ function sourceActions(source: SkillSourceListItem) {
 
 function onSourceAction(source: SkillSourceListItem, action: SourceAction) {
 	if (action === 'checkNow') emit('checkSource', source);
-	else if (action === 'reviewSkills') emit('reviewSource', source);
+	// The skills of the source that are not imported, with those taken out of the "N new" count.
+	else if (action === 'reviewSkills') emit('importNewSkills', source);
 	else if (action === 'changeScope') emit('moveSource', source);
 	else if (action === 'deleteSource') emit('deleteSource', source);
 	else if (action === 'replaceCredential') emit('replaceCredential', source);
@@ -452,7 +444,7 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 						:class="$style.updateButton"
 						data-test-id="skill-group-review-new"
 						data-attr="skill-group-review-new"
-						@click.stop="emit('reviewSource', sourcesById.get(group)!)"
+						@click.stop="emit('importNewSkills', sourcesById.get(group)!)"
 					>
 						<N8nBadge variant="outline" data-test-id="skill-group-new">
 							<template #leading>
@@ -501,16 +493,21 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 			</template>
 
 			<template #[`group.actions`]="{ group }">
-				<div v-if="sourcesById.get(group)" :class="$style.actions" @click.stop>
-					<N8nActionToggle
-						:actions="sourceActions(sourcesById.get(group)!)"
+				<div
+					v-if="sourcesById.get(group)"
+					:class="$style.actions"
+					data-test-id="skill-group-actions"
+					@click.stop
+				>
+					<N8nActionDropdown
+						:items="sourceActions(sourcesById.get(group)!)"
 						:aria-label="
 							i18n.baseText('settings.context.skills.sources.actions', {
 								interpolate: { source: sourceName(group) },
 							})
 						"
-						data-test-id="skill-group-actions"
-						@action="(action: SourceAction) => onSourceAction(sourcesById.get(group)!, action)"
+						placement="bottom-end"
+						@select="(action: SourceAction) => onSourceAction(sourcesById.get(group)!, action)"
 					/>
 				</div>
 			</template>
@@ -587,11 +584,11 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 			</template>
 
 			<template #[`item.actions`]="{ item }">
-				<div :class="$style.actions" @click.stop>
-					<N8nActionToggle
-						:actions="actionsFor(item)"
-						data-test-id="skill-actions"
-						@action="(action: SkillAction) => onAction(item, action)"
+				<div :class="$style.actions" data-test-id="skill-actions" @click.stop>
+					<N8nActionDropdown
+						:items="actionsFor(item)"
+						placement="bottom-end"
+						@select="(action: SkillAction) => onAction(item, action)"
 					/>
 				</div>
 			</template>

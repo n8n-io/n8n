@@ -91,6 +91,12 @@ export class TelegramIntegration extends AgentChatIntegration {
 			'Telegram is only a backend API step and the agent does not need to be connected as a Telegram chat surface.',
 			'The Telegram operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
 		],
+		setupSteps: [
+			'Each Agent needs its own Telegram bot, so setup always creates a new credential. Telegram sends a bot’s incoming messages to one receiver only: connecting a bot that a workflow or another Agent uses moves its incoming messages to this Agent.',
+			'In Telegram, open a chat with @BotFather and send /newbot. Enter a display name, then a username that ends in "bot". BotFather replies with the bot token.',
+			'In the card, click New credential, paste the bot token as the Access Token and save.',
+			'Choose the access mode. Private lets only the listed Telegram users or usernames chat with the Agent. Public lets anyone who finds the bot chat with it. Then click Connect.',
+		],
 	};
 
 	readonly supportedComponents: readonly RichCardComponentType[] = [

@@ -191,7 +191,7 @@ const versionDescription: INodeTypeDescription = {
 					type: 'options',
 					options: [
 						{
-							name: 'Low Prioirity',
+							name: 'Low Priority',
 							value: 'LOW_PRIORITY',
 							description:
 								'Delays execution of the INSERT until no other clients are reading from the table',
@@ -205,7 +205,7 @@ const versionDescription: INodeTypeDescription = {
 					],
 					default: 'LOW_PRIORITY',
 					description:
-						'Ignore any ignorable errors that occur while executing the INSERT statement',
+						'The priority to give the INSERT statement. MySQL applies it only to storage engines with table-level locking, such as MyISAM, and not to InnoDB.',
 					displayOptions: {
 						show: {
 							'/operation': ['insert'],

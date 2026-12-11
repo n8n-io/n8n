@@ -15,7 +15,7 @@ import type { McpServerConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import type { CredentialCheckResult } from 'n8n-workflow';
+import type { CredentialCheckResult, ExecutionAdmissionResult } from 'n8n-workflow';
 import { z } from 'zod';
 
 import { createCallTool } from '../../McpClientTool/utils';
@@ -258,10 +258,13 @@ describe('McpServer', () => {
 
 		type CallToolHandler = (
 			request: { params: { name: string; arguments: Record<string, unknown> } },
-			extra: { sessionId?: string; requestId?: string },
+			extra: { sessionId?: string; requestId?: string | number },
 		) => Promise<{ isError?: boolean; content: Array<{ text: string }> }>;
 
-		async function setupSseSession(tool: ReturnType<typeof createMockTool>) {
+		async function setupSseSession(
+			tool: ReturnType<typeof createMockTool>,
+			id: string | number = requestId,
+		) {
 			const transport = createMockTransport(sessionId, 'sse');
 			const server = createMockServer();
 			const internals = mcpServer as unknown as {
@@ -277,7 +280,7 @@ describe('McpServer', () => {
 			transport.handleRequest.mockImplementation(async () => {
 				handlerResult = handler(
 					{ params: { name: tool.name, arguments: {} } },
-					{ sessionId, requestId },
+					{ sessionId, requestId: id },
 				);
 			});
 
@@ -287,14 +290,20 @@ describe('McpServer', () => {
 			};
 		}
 
-		const postToolCall = async (tool: ReturnType<typeof createMockTool>) =>
+		const postToolCall = async (
+			tool: ReturnType<typeof createMockTool>,
+			checkAdmission?: () => Promise<ExecutionAdmissionResult>,
+			resp = createMockResponse(),
+			id: string | number = requestId,
+		) =>
 			await mcpServer.handlePostMessage(
-				createMockRequestWithSessionId(
-					sessionId,
-					createValidToolCallMessage(tool.name, {}, requestId),
-				),
-				createMockResponse(),
+				createMockRequestWithSessionId(sessionId, createValidToolCallMessage(tool.name, {}, id)),
+				resp,
 				[tool],
+				undefined,
+				undefined,
+				undefined,
+				checkAdmission,
 			);
 
 		it('should keep an SSE tool call pending until the tool has finished', async () => {
@@ -369,6 +378,84 @@ describe('McpServer', () => {
 			mcpServer.handleWorkerResponse(sessionId, requestId, { ok: true });
 
 			expect((await getHandlerResult())?.isError).toBeUndefined();
+		});
+
+		describe('execution admission', () => {
+			const refusal = { allowed: false as const, message: 'The execution limit is reached' };
+			const refusalResult = { isError: true, content: [{ type: 'text', text: refusal.message }] };
+			const useQueueMode = () =>
+				mcpServer.setExecutionStrategy(
+					new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()),
+				);
+
+			it.each([
+				['direct', requestId, false],
+				['queue', requestId, true],
+				['direct', 0, false],
+			])(
+				'refuses a %s-mode tool call with id %s without running the tool',
+				async (_, id, queueMode) => {
+					const tool = createMockTool('get_weather');
+					const { getHandlerResult } = await setupSseSession(tool, id);
+					if (queueMode) useQueueMode();
+
+					const result = await postToolCall(tool, async () => refusal, undefined, id);
+
+					expect(tool.invoke).not.toHaveBeenCalled();
+					expect(await getHandlerResult()).toEqual(refusalResult);
+					expect(result.wasToolCall).toBe(false);
+					expect(mcpServer.hasPendingResponse(sessionId, String(id))).toBe(false);
+					expect(mcpServer.getPendingCallsManager().hasForSession(sessionId)).toBe(false);
+				},
+			);
+
+			it('runs a direct-mode tool call that admission allows', async () => {
+				const tool = createMockTool('get_weather', { invokeReturn: 'sunny' });
+				const { getHandlerResult } = await setupSseSession(tool);
+
+				const result = await postToolCall(tool, async () => ({ allowed: true }));
+
+				expect(tool.invoke).toHaveBeenCalled();
+				expect(await getHandlerResult()).toEqual({ content: [{ type: 'text', text: 'sunny' }] });
+				expect(result.wasToolCall).toBe(true);
+			});
+
+			it('sends a relayed refusal over the SSE transport', async () => {
+				const { transport } = await setupSseSession(createMockTool('get_weather'));
+
+				mcpServer.handleWorkerResponse(sessionId, requestId, {
+					_mcpToolRefusal: true,
+					message: refusal.message,
+				});
+
+				expect(transport.send).toHaveBeenCalledWith({
+					jsonrpc: '2.0',
+					id: requestId,
+					result: refusalResult,
+				});
+			});
+
+			describe('on a cross-main SSE session', () => {
+				beforeEach(useQueueMode);
+
+				it('accepts the POST and returns the refusal for the relay', async () => {
+					const resp = createMockResponse();
+
+					const result = await postToolCall(
+						createMockTool('get_weather'),
+						async () => refusal,
+						resp,
+					);
+
+					expect(resp.status).toHaveBeenCalledWith(202);
+					expect(result).toEqual({
+						wasToolCall: false,
+						messageId: requestId,
+						relaySessionId: sessionId,
+						refusalMessage: refusal.message,
+					});
+				});
+			});
 		});
 	});
 

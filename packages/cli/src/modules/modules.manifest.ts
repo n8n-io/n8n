@@ -28,5 +28,31 @@ export const packagedModules: PackagedModules = {
 	},
 	'execution-limits': async () => await import('@n8n/backend-module-execution-limits/module'),
 	'execution-ledger': async () => await import('@n8n/backend-module-execution-ledger/module'),
+	'mcp-servers': async () => {
+		const { McpServerAdapters } = await import('@n8n/backend-module-mcp-servers');
+		const { WorkflowToolAdapter } = await import('./mcp-servers/workflow-tool.adapter.js');
+		const { AgentToolAdapter } = await import('./mcp-servers/agent-tool.adapter.js');
+		const { NodeToolAdapter } = await import('./mcp-servers/node-tool.adapter.js');
+		const { TextDraftAdapter } = await import('./mcp-servers/text-draft.adapter.js');
+		const { OAuthClientNameAdapter } = await import('./mcp-servers/oauth-client-name.adapter.js');
+		const { OAuthClientUsageAdapter } = await import('./mcp-servers/oauth-client-usage.adapter.js');
+		const { RefreshTokenAdapter } = await import('./mcp-servers/refresh-token.adapter.js');
+		const { SkillAdapter } = await import('./mcp-servers/skill.adapter.js');
+		const { OAuthFlowStepsAdapter } = await import('./mcp-servers/oauth-flow-steps.adapter.js');
+		Container.set(McpServerAdapters, {
+			resolve: () => ({
+				workflows: Container.get(WorkflowToolAdapter),
+				agents: Container.get(AgentToolAdapter),
+				nodes: Container.get(NodeToolAdapter),
+				textDrafts: Container.get(TextDraftAdapter),
+				clients: Container.get(OAuthClientNameAdapter),
+				clientUsage: Container.get(OAuthClientUsageAdapter),
+				refreshTokens: Container.get(RefreshTokenAdapter),
+				skills: Container.get(SkillAdapter),
+				oauthFlowSteps: Container.get(OAuthFlowStepsAdapter),
+			}),
+		});
+		return await import('@n8n/backend-module-mcp-servers/module');
+	},
 	'durable-leases': async () => await import('@n8n/backend-module-durable-leases/module'),
 };

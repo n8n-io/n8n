@@ -88,7 +88,6 @@ vi.mock('@/app/composables/useEditorContext', async () => {
 			aiAssistant: computed(() => editorContextFlags.aiAssistant),
 			aiBuilder: computed(() => editorContextFlags.aiBuilder),
 			instanceAi: computed(() => editorContextFlags.instanceAi),
-			askAi: computed(() => true),
 			readOnly: computed(() => false),
 			executionSuccessToasts: computed(() => true),
 			executionErrorToasts: computed(() => true),
@@ -273,9 +272,12 @@ describe('useContextMenu', () => {
 		});
 
 		it('shows "Group nodes" disabled in read-only mode', () => {
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			const { open, actions } = useContextMenu();
-			open(mockEvent, { source: 'canvas', nodeIds: [nodes[0].id, nodes[1].id] });
+			open(mockEvent, {
+				source: 'canvas',
+				nodeIds: [nodes[0].id, nodes[1].id],
+				readOnly: true,
+			});
 
 			expect(actions.value.find((action) => action.id === 'group_nodes')?.disabled).toBe(true);
 		});
@@ -376,10 +378,14 @@ describe('useContextMenu', () => {
 		});
 
 		it('disables the mutating actions in read-only mode but keeps copy available', () => {
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			const group = workflowDocumentStore.createGroup([nodes[0].id, nodes[1].id], 'My group');
 			const { open, actions } = useContextMenu();
-			open(mockEvent, { source: 'group', groupId: group.id, nodeIds: group.nodeIds });
+			open(mockEvent, {
+				source: 'group',
+				groupId: group.id,
+				nodeIds: group.nodeIds,
+				readOnly: true,
+			});
 
 			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
 			for (const mutating of [
@@ -656,10 +662,9 @@ describe('useContextMenu', () => {
 			// Collapse state is a view preference, not workflow data — read-only
 			// must not disable these. Without a canvas-provided group view
 			// (groupViewState stays undefined) both remain enabled.
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			workflowDocumentStore.createGroup([nodes[0].id], 'My group');
 			const { open, actions } = useContextMenu();
-			open(mockEvent, { source: 'canvas', nodeIds: [] });
+			open(mockEvent, { source: 'canvas', nodeIds: [], readOnly: true });
 
 			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
 			expect(byId.expand_all_groups?.disabled).toBe(false);
@@ -1170,27 +1175,48 @@ describe('useContextMenu', () => {
 
 	describe('Read-only mode', () => {
 		it('should return the correct actions when right clicking a sticky', () => {
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			workflowDocumentStore.setScopes(['workflow:read']);
 			const { open, isOpen, actions, targetNodeIds } = useContextMenu();
 			const sticky = nodeFactory({ type: STICKY_NODE_TYPE });
 			vi.spyOn(workflowDocumentStore, 'getNodeById').mockReturnValue(sticky);
-			open(mockEvent, { source: 'node-right-click', nodeId: sticky.id });
+			open(mockEvent, { source: 'node-right-click', nodeId: sticky.id, readOnly: true });
 
 			expect(isOpen.value).toBe(true);
 			expect(actions.value).toMatchSnapshot();
 			expect(targetNodeIds.value).toEqual([sticky.id]);
 		});
 		it('should return the correct actions when right clicking a Node', () => {
-			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
 			const { open, isOpen, actions, targetNodeIds } = useContextMenu();
 			const node = nodeFactory();
 			vi.spyOn(workflowDocumentStore, 'getNodeById').mockReturnValue(node);
-			open(mockEvent, { source: 'node-right-click', nodeId: node.id });
+			open(mockEvent, { source: 'node-right-click', nodeId: node.id, readOnly: true });
 
 			expect(isOpen.value).toBe(true);
 			expect(actions.value).toMatchSnapshot();
 			expect(targetNodeIds.value).toEqual([node.id]);
+		});
+
+		// AST-2145: the Instance AI artifact embeds an editable canvas on its own
+		// route, which is not a workflow route.
+		it('keeps the mutating actions enabled on an editable canvas outside the workflow routes', () => {
+			vi.spyOn(uiStore, 'isReadOnlyView', 'get').mockReturnValue(true);
+			const node = nodeFactory();
+			nodeTypesStore.nodeTypes = {
+				[node.type]: {
+					[node.typeVersion]: {
+						name: node.type,
+						group: [],
+					} as Partial<INodeTypeDescription> as INodeTypeDescription,
+				},
+			};
+			vi.spyOn(workflowDocumentStore, 'getNodeById').mockReturnValue(node);
+			const { open, actions } = useContextMenu();
+			open(mockEvent, { source: 'node-right-click', nodeId: node.id, readOnly: false });
+
+			const byId = Object.fromEntries(actions.value.map((action) => [action.id, action]));
+			for (const id of ['toggle_activation', 'duplicate', 'rename', 'replace', 'delete']) {
+				expect(byId[id]?.disabled, id).toBe(false);
+			}
 		});
 	});
 

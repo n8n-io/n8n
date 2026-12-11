@@ -29,4 +29,13 @@ describe('frontendConfig', () => {
 
 		expect(enabledFiles).toEqual(expect.arrayContaining(['**/*.vue', '**/*.{ts,tsx}']));
 	});
+
+	it('enables the design-system removed component ban for Vue and TypeScript files', () => {
+		const ruleName = '@n8n/design-system/no-removed-components';
+		const enabledFiles = frontendConfig
+			.filter((config) => config.rules?.[ruleName] === 'error')
+			.flatMap((config) => config.files ?? []);
+
+		expect(enabledFiles).toEqual(expect.arrayContaining(['**/*.vue', '**/*.{ts,tsx}']));
+	});
 });

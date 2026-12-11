@@ -419,6 +419,7 @@ export class StreamSink implements RunOutputSink<void> {
 			aiFinishReason,
 			newMessages,
 			providerError: this.rawErrorReader?.getError(),
+			outputLimit: ctx.outputLimit,
 		});
 
 		return {

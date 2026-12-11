@@ -34,8 +34,8 @@ frontend, and extensible node-based workflow engine.
   `pnpm --filter @n8n/telemetry catalog` (`--json` for structured output). The
   registry is being adopted incrementally, so search call sites if the catalog
   has no match. The `n8n:telemetry` skill covers adding or changing events
-- When starting to work on a new ticket – create a new branch from fresh
-  master with the name specified in Linear ticket
+- For new work, branch from the latest `master` and target `master`. Use
+  maintenance branches only for approved backports.
 - When creating a new branch for a ticket in Linear - use the branch name
   suggested by Linear, **unless it is a security fix** (see Security Fix
   Hygiene below)
@@ -44,9 +44,6 @@ frontend, and extensible node-based workflow engine.
   engineer could challenge in 12 months, say so in one line and let the
   human decide. Read [docs/adr/README.md](docs/adr/README.md) before you
   write one. CI enforces its conventions
-- **Developing v3 features:** land normal feature work on `master` behind an
-  opt-in flag; introduce breaking changes only on the `3.x` branch. See
-  [.github/DEVELOPING_V3.md](.github/DEVELOPING_V3.md).
 - The AI gateway feature is **"Gateway credits"** in user-facing text (UI copy,
   error messages, prompts). Only internal identifiers, i18n keys, telemetry, and
   comments keep the historical `n8nConnect` / `n8n credits` / AI Gateway names
@@ -120,6 +117,25 @@ by default) for a fast recovery: it cleans build outputs and force-rebuilds
 (keeping `node_modules` and untracked files). If that doesn't fix your issue,
 use `pnpm reset --full`, which also wipes untracked files and reinstalls
 dependencies.
+
+### Turbo task arguments in CI
+
+Turbo hashes the arguments after `--` into every task of the run. This
+includes the `build` tasks that the named task depends on, although they do
+not receive the arguments. `turbo run test -- --shard=1/4` gives each build a
+new hash, so the test step builds again what `pnpm build` built.
+
+- Do not pass arguments after `--` to a turbo task in a workflow or a CI
+  script. This includes `janitor test-run`, which calls turbo.
+- Give the option through an environment variable. In `turbo.json`, list the
+  variable in the `env` of the tasks that read it. Use `passThroughEnv` when
+  the value must not change the hash. Do not use `globalEnv`: it changes the
+  hash of every task.
+- For Vitest, set `VITEST_SHARD` (read by `@n8n/vitest-config`) and
+  `VITEST_MAX_WORKERS` (read by Vitest, an integer).
+- To check a change, compare the `build` hashes of
+  `turbo run <task> --dry=json` and `turbo run build --dry=json`. They must be
+  equal.
 
 ### Seeding a local instance
 
@@ -196,7 +212,6 @@ The monorepo is organized into these key packages:
 
 - Each package has isolated build configuration and can be developed independently
 - Hot reload works across the full stack during development
-- Node development uses dedicated `node-dev` CLI tool
 - Workflow tests are JSON-based for integration testing
 - AI features have dedicated development workflow (`pnpm dev:ai`)
 
@@ -362,7 +377,7 @@ extends one of those layers):
 - **All UI text must use i18n** - add translations to `@n8n/i18n` package
 - **Use CSS variables directly** - never hardcode spacing as px values
 - **data-test-id must be a single value** (no spaces or multiple values)
-- Always use the `n8n:ui-design` skill in reviews
+- Always use the `n8n:ui-review` skill in reviews
 
 ### Verify changes
 
@@ -370,6 +385,9 @@ extends one of those layers):
   the package's configured tools through `pnpm exec` with explicit file paths.
   Do not append file paths to `pnpm lint`; package scripts can still check
   the whole package.
+- Before you fix a bug or add or change logic, load the `n8n:unit-testing`
+  skill, also when the request does not mention tests. It tells when a change
+  needs a unit test and how to write one.
 - Run tests that cover the changed behavior from the owning package:
   `pnpm test <test-file> --maxWorkers=1`. Or use the root wrapper:
   `pnpm agent:test --filter <package> -- <test-file> --maxWorkers=1`.

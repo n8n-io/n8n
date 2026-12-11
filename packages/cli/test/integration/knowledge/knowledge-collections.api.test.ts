@@ -1,3 +1,4 @@
+import { EventService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -7,7 +8,11 @@ import {
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { StorageConfig } from 'n8n-core';
+import type { MockInstance } from 'vitest';
 
+import { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runtime.service';
+import { Agent } from '@/modules/agents/entities/agent.entity';
 import {
 	AgentKnowledgeDependency,
 	KnowledgeCollection,
@@ -15,7 +20,9 @@ import {
 	KnowledgeVectorStore,
 	SharedKnowledgeCollection,
 } from '@/modules/knowledge/entities';
+import { KnowledgeFileStore } from '@/modules/knowledge/files/knowledge-file-store';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
+import { KnowledgeProjectDeletionRepository } from '@/modules/knowledge/repositories/knowledge-project-deletion.repository';
 
 import { createAgent } from '../shared/db/agents';
 import { createMember, createOwner } from '../shared/db/users';
@@ -207,6 +214,64 @@ describe('knowledge collection routes', () => {
 			Container.get(KnowledgeConfig).collectionsEnabled = false;
 
 			expect((await get(editor, created.id)).status).toBe(404);
+		});
+	});
+
+	describe('GET /projects/:projectId/knowledge/collections', () => {
+		async function listProject(user: User, projectId = project.id) {
+			return await server.authAgentFor(user).get(`/projects/${projectId}/knowledge/collections`);
+		}
+
+		it('lists the collections that the project owns by name, none of them used', async () => {
+			const zebra = (await create(editor, input({ name: 'Zebra' }))).body.data;
+			const billing = (await create(editor, input({ name: 'Billing' }))).body.data;
+			const otherTeam = await createTeamProject('Sales', owner);
+			const sales = (await create(owner, input({ name: 'Sales collection' }), otherTeam.id)).body
+				.data;
+			const dataSource = Container.get(DataSource);
+			// A share row alone does not give the project's agents the collection.
+			await dataSource.getRepository(SharedKnowledgeCollection).insert({
+				knowledgeCollectionId: sales.id,
+				projectId: project.id,
+				role: 'knowledgeCollection:user',
+			});
+			// Another agent of the project uses one, which a new agent does not.
+			const agent = await createAgent({ projectId: project.id });
+			await dataSource
+				.getRepository(AgentKnowledgeDependency)
+				.insert({ agentId: agent.id, knowledgeCollectionId: zebra.id });
+
+			const response = await listProject(viewer);
+
+			expect(response.status).toBe(200);
+			expect(response.body.data).toEqual([
+				{
+					id: billing.id,
+					name: 'Billing',
+					description: 'How we handle returns and refunds',
+					fileCount: 0,
+					usedByAgent: false,
+				},
+				{
+					id: zebra.id,
+					name: 'Zebra',
+					description: 'How we handle returns and refunds',
+					fileCount: 0,
+					usedByAgent: false,
+				},
+			]);
+		});
+
+		it('answers 403 to a user who is not in the project', async () => {
+			await create(editor, input());
+
+			expect((await listProject(outsider)).status).toBe(403);
+		});
+
+		it('answers 404 when collections are off', async () => {
+			Container.get(KnowledgeConfig).collectionsEnabled = false;
+
+			expect((await listProject(editor)).status).toBe(404);
 		});
 	});
 
@@ -497,9 +562,89 @@ describe('knowledge collection routes', () => {
 	});
 
 	describe('DELETE /projects/:projectId/knowledge/collections/:collectionId', () => {
+		let emit: MockInstance<EventService['emit']>;
+		let destroyKnowledgeSandbox: MockInstance<
+			AgentSandboxRuntimeService['destroyKnowledgeSandbox']
+		>;
+
+		beforeEach(() => {
+			// The test server starts the agents module, so its listener refreshes the agents for real,
+			// up to the remote sandbox delete.
+			emit = vi.spyOn(Container.get(EventService), 'emit');
+			destroyKnowledgeSandbox = vi
+				.spyOn(Container.get(AgentSandboxRuntimeService), 'destroyKnowledgeSandbox')
+				.mockResolvedValue();
+		});
+
+		afterEach(() => vi.restoreAllMocks());
+
 		async function remove(user: User, collectionId: string, projectId = project.id) {
 			return await server.authAgentFor(user).delete(collectionPath(collectionId, projectId));
 		}
+
+		async function uploadFile(collectionId: string, filename: string) {
+			const response = await server
+				.authAgentFor(editor)
+				.post(`${collectionPath(collectionId)}/files`)
+				.attach('files', Buffer.from('Refunds take five days.'), {
+					filename,
+					contentType: 'text/plain',
+				});
+
+			expect(response.status).toBe(200);
+			const [uploaded] = response.body.data as Array<{ id: string }>;
+
+			return await Container.get(DataSource)
+				.getRepository(KnowledgeFile)
+				.findOneByOrFail({ id: uploaded.id });
+		}
+
+		async function readStoredContent({ storedAt, storageKey }: KnowledgeFile) {
+			return await Container.get(KnowledgeFileStore).readAsBuffer({ storedAt, storageKey });
+		}
+
+		async function withStorageMode(mode: StorageConfig['mode'], run: () => Promise<void>) {
+			const storageConfig = Container.get(StorageConfig);
+			const previousMode = storageConfig.mode;
+			storageConfig.mode = mode;
+
+			try {
+				await run();
+			} finally {
+				storageConfig.mode = previousMode;
+			}
+		}
+
+		it('deletes the stored content of its files and keeps the content of another collection', async () => {
+			await withStorageMode('database', async () => {
+				const collection = await createCollection();
+				const otherCollection = await createCollection('Pricing');
+				const file = await uploadFile(collection.id, 'refunds.txt');
+				const otherFile = await uploadFile(otherCollection.id, 'pricing.txt');
+
+				expect(file.storedAt).toBe('db');
+				expect(await readStoredContent(file)).not.toBeNull();
+
+				expect((await remove(editor, collection.id)).status).toBe(200);
+
+				expect(await readStoredContent(file)).toBeNull();
+				expect(await readStoredContent(otherFile)).not.toBeNull();
+			});
+		});
+
+		it('deletes the stored content of its files when the content is on the filesystem', async () => {
+			await withStorageMode('filesystem', async () => {
+				const collection = await createCollection();
+				const file = await uploadFile(collection.id, 'refunds.txt');
+
+				expect(file.storedAt).toBe('fs');
+				expect(await readStoredContent(file)).not.toBeNull();
+
+				expect((await remove(editor, collection.id)).status).toBe(200);
+
+				expect(await readStoredContent(file)).toBeNull();
+			});
+		});
 
 		it('deletes the collection with the rows of its files, vector stores, shares and agent links', async () => {
 			const collection = await createCollection();
@@ -511,6 +656,8 @@ describe('knowledge collection routes', () => {
 				files.create({
 					knowledgeCollectionId: collection.id,
 					name: 'refunds.md',
+					// A key in the form of a path is a byte-store key. A `db` key is a uuid.
+					storedAt: 'fs',
 					storageKey: 'test/refunds.md',
 					mimeType: 'text/markdown',
 					fileSizeBytes: 100,
@@ -553,11 +700,25 @@ describe('knowledge collection routes', () => {
 			expect(await dataSource.getRepository(SharedKnowledgeCollection).countBy(byCollection)).toBe(
 				0,
 			);
+			// The agents that used the collection are read before the cascade removes their links.
+			expect(emit).toHaveBeenCalledWith('knowledge-collection-removed-from-agents', {
+				collectionId: collection.id,
+				agentIds: [agent.id],
+				reason: 'deleted',
+			});
+			// The agent has no file left to mirror, so its knowledge sandbox goes too, after the response.
+			await vi.waitFor(() =>
+				expect(destroyKnowledgeSandbox).toHaveBeenCalledExactlyOnceWith(project.id, agent.id),
+			);
 		});
 
 		it('answers 200 and deletes nothing for a collection of another project and for a missing one', async () => {
 			const personalProject = await getPersonalProject(editor);
 			const elsewhere = await createCollection('Pricing', personalProject.id);
+			const agent = await createAgent({ projectId: personalProject.id });
+			await Container.get(DataSource)
+				.getRepository(AgentKnowledgeDependency)
+				.insert({ agentId: agent.id, knowledgeCollectionId: elsewhere.id });
 
 			expect((await remove(editor, elsewhere.id)).status).toBe(200);
 			expect((await remove(editor, 'missing')).status).toBe(200);
@@ -566,6 +727,12 @@ describe('knowledge collection routes', () => {
 					.getRepository(KnowledgeCollection)
 					.existsBy({ id: elsewhere.id }),
 			).toBe(true);
+			// Nothing was deleted, so the agent of the other collection is not refreshed.
+			expect(emit).not.toHaveBeenCalledWith(
+				'knowledge-collection-removed-from-agents',
+				expect.anything(),
+			);
+			expect(destroyKnowledgeSandbox).not.toHaveBeenCalled();
 		});
 
 		it('answers 403 to a user who cannot update agents in the project', async () => {
@@ -580,6 +747,198 @@ describe('knowledge collection routes', () => {
 			Container.get(KnowledgeConfig).collectionsEnabled = false;
 
 			expect((await remove(editor, collection.id)).status).toBe(404);
+		});
+	});
+
+	describe('moving a collection to another project', () => {
+		let destination: Project;
+		let readOnlyProject: Project;
+		let emit: MockInstance<EventService['emit']>;
+		let destroyKnowledgeSandbox: MockInstance<
+			AgentSandboxRuntimeService['destroyKnowledgeSandbox']
+		>;
+
+		beforeEach(async () => {
+			destination = await createTeamProject('Ops', owner);
+			readOnlyProject = await createTeamProject('Finance', owner);
+			await linkUserToProject(editor, destination, 'project:editor');
+			await linkUserToProject(editor, readOnlyProject, 'project:viewer');
+
+			emit = vi.spyOn(Container.get(EventService), 'emit');
+			destroyKnowledgeSandbox = vi
+				.spyOn(Container.get(AgentSandboxRuntimeService), 'destroyKnowledgeSandbox')
+				.mockResolvedValue();
+		});
+
+		afterEach(() => vi.restoreAllMocks());
+
+		async function preview(user: User, collectionId: string, destinationProjectId: string) {
+			return await server
+				.authAgentFor(user)
+				.get(`${collectionPath(collectionId)}/transfer-preview`)
+				.query({ destinationProjectId });
+		}
+
+		async function transfer(user: User, collectionId: string, destinationProjectId: string) {
+			return await server
+				.authAgentFor(user)
+				.put(`${collectionPath(collectionId)}/transfer`)
+				.send({ destinationProjectId });
+		}
+
+		async function linkAgent(collectionId: string, name: string, projectId = project.id) {
+			const agent = await createAgent({ projectId, name });
+			await Container.get(DataSource)
+				.getRepository(AgentKnowledgeDependency)
+				.insert({ agentId: agent.id, knowledgeCollectionId: collectionId });
+			return agent;
+		}
+
+		describe('GET .../:collectionId/transfer-preview', () => {
+			it('names the agents that lose the collection, and whether the destination has the name', async () => {
+				const collection = await createCollection();
+				await createCollection('Returns playbook', destination.id);
+				const support = await linkAgent(collection.id, 'Support');
+				const archived = await linkAgent(collection.id, 'Archived');
+				await Container.get(DataSource)
+					.getRepository(Agent)
+					.update({ id: archived.id }, { isArchived: true });
+
+				const response = await preview(editor, collection.id, destination.id);
+
+				expect(response.status).toBe(200);
+				expect(response.body.data).toEqual({
+					agents: [{ id: support.id, name: 'Support', projectId: project.id }],
+					nameInUse: true,
+				});
+			});
+
+			it('answers 404 for a destination where the user cannot update agents', async () => {
+				const collection = await createCollection();
+
+				expect((await preview(editor, collection.id, readOnlyProject.id)).status).toBe(404);
+			});
+
+			it('answers 403 to a user who cannot update agents in the home project', async () => {
+				const collection = await createCollection();
+
+				expect((await preview(viewer, collection.id, destination.id)).status).toBe(403);
+			});
+		});
+
+		describe('PUT .../:collectionId/transfer', () => {
+			it('gives the collection to the destination and removes it from the agents outside it', async () => {
+				const collection = await createCollection();
+				const agent = await linkAgent(collection.id, 'Support');
+				const dataSource = Container.get(DataSource);
+				await dataSource.getRepository(KnowledgeFile).save(
+					dataSource.getRepository(KnowledgeFile).create({
+						knowledgeCollectionId: collection.id,
+						name: 'refunds.md',
+						storedAt: 'fs',
+						storageKey: 'test/refunds.md',
+						mimeType: 'text/markdown',
+						fileSizeBytes: 100,
+					}),
+				);
+
+				const response = await transfer(editor, collection.id, destination.id);
+
+				expect(response.status).toBe(200);
+				expect(response.body.data).toMatchObject({
+					id: collection.id,
+					slug: collection.slug,
+					homeProject: { id: destination.id, name: 'Ops', type: 'team' },
+					fileCount: 1,
+					agentCount: 0,
+				});
+				const byCollection = { knowledgeCollectionId: collection.id };
+				expect(
+					await dataSource
+						.getRepository(KnowledgeCollection)
+						.findOneByOrFail({ id: collection.id }),
+				).toMatchObject({ projectId: destination.id });
+				expect(
+					await dataSource.getRepository(SharedKnowledgeCollection).findBy(byCollection),
+				).toEqual([
+					expect.objectContaining({ projectId: destination.id, role: 'knowledgeCollection:owner' }),
+				]);
+				expect(await dataSource.getRepository(AgentKnowledgeDependency).countBy(byCollection)).toBe(
+					0,
+				);
+				expect(emit).toHaveBeenCalledWith('knowledge-collection-removed-from-agents', {
+					collectionId: collection.id,
+					agentIds: [agent.id],
+					reason: 'moved',
+				});
+				await vi.waitFor(() =>
+					expect(destroyKnowledgeSandbox).toHaveBeenCalledExactlyOnceWith(project.id, agent.id),
+				);
+				expect((await server.authAgentFor(editor).get(collectionPath(collection.id))).status).toBe(
+					404,
+				);
+				expect(
+					(await server.authAgentFor(editor).get(collectionPath(collection.id, destination.id)))
+						.status,
+				).toBe(200);
+			});
+
+			it('moves a collection to the personal project of the user', async () => {
+				const collection = await createCollection();
+				const personalProject = await getPersonalProject(editor);
+
+				const response = await transfer(editor, collection.id, personalProject.id);
+
+				expect(response.status).toBe(200);
+				expect(response.body.data.homeProject).toMatchObject({
+					id: personalProject.id,
+					type: 'personal',
+				});
+			});
+
+			it('refuses with 409 and changes nothing when the destination has a collection with the name', async () => {
+				const collection = await createCollection();
+				await createCollection('Returns playbook', destination.id);
+				await linkAgent(collection.id, 'Support');
+
+				expect((await transfer(editor, collection.id, destination.id)).status).toBe(409);
+				const dataSource = Container.get(DataSource);
+				expect(
+					await dataSource
+						.getRepository(KnowledgeCollection)
+						.findOneByOrFail({ id: collection.id }),
+				).toMatchObject({ projectId: project.id });
+				expect(
+					await dataSource
+						.getRepository(AgentKnowledgeDependency)
+						.countBy({ knowledgeCollectionId: collection.id }),
+				).toBe(1);
+			});
+
+			it('refuses with 400 while the destination is being deleted', async () => {
+				const collection = await createCollection();
+				await Container.get(KnowledgeProjectDeletionRepository).beginDeletion(destination.id);
+
+				expect((await transfer(editor, collection.id, destination.id)).status).toBe(400);
+			});
+
+			it('refuses with 400 a move to the home project', async () => {
+				const collection = await createCollection();
+
+				expect((await transfer(editor, collection.id, project.id)).status).toBe(400);
+			});
+
+			it('answers 404 for a destination where the user cannot update agents', async () => {
+				const collection = await createCollection();
+
+				expect((await transfer(editor, collection.id, readOnlyProject.id)).status).toBe(404);
+			});
+
+			it('answers 403 to a user who cannot update agents in the home project', async () => {
+				const collection = await createCollection();
+
+				expect((await transfer(viewer, collection.id, destination.id)).status).toBe(403);
+			});
 		});
 	});
 });

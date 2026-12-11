@@ -12,6 +12,7 @@ import {
 	applyCredentialHints,
 	applyNodeChanges,
 	buildCompletedReport,
+	findParametersWithSecrets,
 	createCredentialCache,
 	stripStaleCredentialsFromWorkflow,
 	type CredentialHintInput,
@@ -1808,6 +1809,58 @@ describe('applyNodeChanges', () => {
 // ---------------------------------------------------------------------------
 // buildCompletedReport
 // ---------------------------------------------------------------------------
+
+describe('findParametersWithSecrets', () => {
+	it('flags a URL that carries a token in its query', () => {
+		const result = findParametersWithSecrets(
+			{
+				'HTTP Request': {
+					method: 'GET',
+					url: 'https://api.apify.com/v2/acts/run?token=apify_api_AbCdEf123456GhIjKl',
+				},
+			},
+			['HTTP Request'],
+		);
+
+		expect(result).toEqual([{ nodeName: 'HTTP Request', parameterNames: ['url'] }]);
+	});
+
+	it('flags a secret nested inside a collection parameter', () => {
+		const result = findParametersWithSecrets(
+			{
+				'HTTP Request': {
+					headerParameters: {
+						parameters: [{ name: 'Authorization', value: 'Bearer abcdefghijklmnop' }],
+					},
+				},
+			},
+			['HTTP Request'],
+		);
+
+		expect(result).toEqual([{ nodeName: 'HTTP Request', parameterNames: ['headerParameters'] }]);
+	});
+
+	it('does not flag ordinary values', () => {
+		const result = findParametersWithSecrets(
+			{
+				'HTTP Request': { url: 'https://api.example.com/items?page=2', sendHeaders: true },
+				Slack: { channel: '#ops' },
+			},
+			['HTTP Request', 'Slack'],
+		);
+
+		expect(result).toEqual([]);
+	});
+
+	it('ignores nodes that were not applied', () => {
+		const result = findParametersWithSecrets(
+			{ 'HTTP Request': { url: 'https://api.example.com/run?token=abc123def456ghi789' } },
+			[],
+		);
+
+		expect(result).toEqual([]);
+	});
+});
 
 describe('buildCompletedReport', () => {
 	it('builds report from credentials and parameters', () => {
