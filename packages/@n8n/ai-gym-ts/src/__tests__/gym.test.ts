@@ -1,5 +1,12 @@
 import type { TenantStore } from '../core/store';
-import { builtInProviders, DEFAULT_LIMITS, Gym, type GymLimits, type Tenant } from '../index';
+import {
+	builtInProviders,
+	DEFAULT_LIMITS,
+	Gym,
+	type GymLimits,
+	jsonBytes,
+	type Tenant,
+} from '../index';
 
 /** The store of a tenant, which the tests fill as a service would. */
 function storeOf(tenant: Tenant): TenantStore {
@@ -79,7 +86,8 @@ describe('Gym', () => {
 		expect(storeOf(tenant).put('notes.note', 'a', { text: 'x'.repeat(60) })).toBe(false);
 		expect(storeOf(tenant).put('notes.note', 'a', { id: 'a' })).toBe(true);
 		expect(storeOf(tenant).put('notes.note', 'b', { id: 'b' })).toBe(false);
-		expect(tenant.usedBytes).toBe(storeOf(tenant).byteSize);
+		expect(tenant.usedBytes).toBe(Buffer.byteLength('a') + jsonBytes({ id: 'a' }));
+		expect(tenant.usedBytes).toBeLessThanOrEqual(50);
 	});
 
 	it('shares one byte budget between the tenants of a Gym', async () => {
