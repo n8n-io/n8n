@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import type { PromotionRepository } from '@n8n/api-types';
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
 import type { IUser } from '@n8n/rest-api-client';
@@ -5,7 +10,10 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { preprocessCSS, resolveConfig, type ResolvedConfig } from 'vite';
 import { mock } from 'vitest-mock-extended';
+import { nextTick } from 'vue';
+import { compileStyleAsync, parse } from 'vue/compiler-sfc';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
@@ -377,7 +385,56 @@ describe('PromotionEnvironmentView', () => {
 		);
 		expect(mockConfirm).not.toHaveBeenCalled();
 	});
-	it("shows the review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
+	it("shows the GitLab review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
+		getPromotionSettings.mockResolvedValue({
+			whoCanPromote: 'instanceAdmins',
+			whoCanApprove: 'instanceAdmins',
+			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
+			requireApproval: 'alwaysRequired',
+			projectEnvironments: false,
+		});
+		api.fetchPromotionEnvironment.mockResolvedValue(
+			applyEnvironment({
+				direction: 'promote',
+				provider: { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const },
+				remote: {
+					schemaVersion: 1,
+					remoteUrl: repository.remoteUrl,
+					repositoryPath: repository.fullPath,
+				},
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+			}),
+		);
+		api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+		api.fetchPromotionBranches.mockResolvedValue({ data: [], nextCursor: null });
+		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
+		await renderAt('/edit/environment-apply');
+
+		const review = await screen.findByRole('checkbox', { name: /Open a merge request in GitLab/ });
+		await waitFor(() => expect(review).toBeChecked());
+		expect(review).toBeDisabled();
+		expect(
+			screen.getByText(/Require approval is set to Always required in Promotion reviews/),
+		).toBeVisible();
+
+		await fillInput('promotion-environment-name-input', 'Staging');
+		await userEvent.click(screen.getByTestId('promotion-environment-save'));
+
+		// The stored value, so the environment uses it again when the policy goes back.
+		await waitFor(() =>
+			expect(api.updatePromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				'environment-apply',
+				expect.objectContaining({
+					name: 'Staging',
+					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+				}),
+			),
+		);
+	});
+
+	it('leaves the Generic Git review setting unlocked while approval is always required', async () => {
 		getPromotionSettings.mockResolvedValue({
 			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
@@ -392,26 +449,34 @@ describe('PromotionEnvironmentView', () => {
 				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 			}),
 		);
-		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
 		await renderAt('/edit/environment-apply');
 
 		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
-		await waitFor(() => expect(review).toBeChecked());
-		expect(review).toBeDisabled();
-		expect(screen.getByText(/Require approval is set to Always required/)).toBeVisible();
+		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
+		expect(review).not.toBeChecked();
+		expect(review).toBeEnabled();
+	});
 
-		await fillInput('promotion-environment-branch-input', 'release');
-		await userEvent.click(screen.getByTestId('promotion-environment-save'));
+	it('hides the review setting while promotion reviews are off', async () => {
+		getPromotionSettings.mockResolvedValue({
+			whoCanPromote: 'instanceAdmins',
+			whoCanApprove: 'instanceAdmins',
+			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: false,
+			requireApproval: 'alwaysRequired',
+			projectEnvironments: false,
+		});
+		api.fetchPromotionEnvironment.mockResolvedValue(
+			applyEnvironment({
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+			}),
+		);
+		await renderAt('/edit/environment-apply');
 
-		// The stored value, so the environment uses it again when the policy goes back.
+		await screen.findByTestId('promotion-environment-branch-input');
 		await waitFor(() =>
-			expect(api.updatePromotionEnvironment).toHaveBeenCalledWith(
-				expect.anything(),
-				'environment-apply',
-				expect.objectContaining({
-					settings: { schemaVersion: 1, baseBranchName: 'release', createBranchOnPromotion: false },
-				}),
-			),
+			expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull(),
 		);
 	});
 
@@ -429,6 +494,87 @@ describe('PromotionEnvironmentView', () => {
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).toBeEnabled();
 		expect(screen.queryByText(/Require approval is set to Always required/)).toBeNull();
+	});
+
+	describe('provider picker (LIGO-1663)', () => {
+		it('lists supported providers followed by upcoming providers in order and opens the dialog for supported ones', async () => {
+			await renderAt('/add/apply');
+
+			const genericGit = await screen.findByRole('button', { name: 'Generic Git' });
+			const gitlab = screen.getByRole('button', { name: 'GitLab' });
+			const providerGroup = screen.getByTestId('settings-row-group');
+			const providerNames = within(providerGroup)
+				.getAllByRole('button')
+				.map((button) => button.getAttribute('aria-label'));
+			expect(providerNames).toEqual(['Generic Git', 'GitLab', 'Bitbucket', 'GitHub', 'n8n']);
+
+			expect(genericGit).toBeVisible();
+			expect(genericGit).not.toHaveAttribute('aria-disabled');
+			expect(genericGit.querySelector('svg[data-icon="git-branch"]')).toBeTruthy();
+			expect(genericGit.querySelector('svg[data-icon="chevron-right"]')).toBeTruthy();
+			expect(gitlab).toBeVisible();
+			expect(gitlab).not.toHaveAttribute('aria-disabled');
+			expect(gitlab.querySelector('svg[data-icon="gitlab"]')).toBeTruthy();
+			expect(gitlab.querySelector('svg[data-icon="chevron-right"]')).toBeTruthy();
+
+			await userEvent.click(gitlab);
+			expect(await screen.findByRole('dialog')).toBeVisible();
+		});
+
+		it.each([
+			{
+				provider: 'Bitbucket',
+				icon: 'git-branch',
+				description: 'Connect a Bitbucket repository.',
+			},
+			{
+				provider: 'GitHub',
+				icon: 'git-branch',
+				description: 'Connect a GitHub repository.',
+			},
+			{
+				provider: 'n8n',
+				icon: 'n8n',
+				description: 'Connect to another n8n instance directly.',
+			},
+		])(
+			'shows upcoming provider $provider as a disabled option that cannot be selected',
+			async ({ provider, icon, description }) => {
+				await renderAt('/add/apply');
+
+				await screen.findByRole('button', { name: 'Generic Git' });
+
+				const option = screen.getByRole('button', { name: provider });
+				expect(option).toBeVisible();
+				expect(option).toHaveAttribute('aria-disabled', 'true');
+				expect(option).not.toHaveAttribute('tabindex');
+				expect(within(option).getByText(description)).toBeVisible();
+				expect(within(option).getByText('Coming soon')).toBeVisible();
+				expect(option.querySelector(`svg[data-icon="${icon}"]`)).toBeTruthy();
+				expect(option.querySelector('svg[data-icon="chevron-right"]')).toBeNull();
+
+				await userEvent.click(option);
+				expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+				expect(screen.queryByTestId('promotion-environment-name-input')).not.toBeInTheDocument();
+				expect(screen.getByRole('button', { name: 'Generic Git' })).toBeVisible();
+			},
+		);
+
+		it.each(['/add/promote', '/project-environments/add/apply'])(
+			'shows upcoming disabled providers on %s',
+			async (path) => {
+				await renderAt(path);
+
+				await screen.findByRole('button', { name: 'Generic Git' });
+
+				for (const provider of ['Bitbucket', 'GitHub', 'n8n']) {
+					expect(screen.getByRole('button', { name: provider })).toHaveAttribute(
+						'aria-disabled',
+						'true',
+					);
+				}
+			},
+		);
 	});
 
 	describe('project environment', () => {
@@ -534,6 +680,375 @@ describe('PromotionEnvironmentView', () => {
 					duration: 0,
 				}),
 			);
+		});
+	});
+
+	// LIGO-1656: When "Add environment" enters its loading state, the form disables the
+	// GitLab selects. Element Plus `resetInputHeight()` then writes an inline `height: 38px`
+	// onto `.el-input__inner`, overriding `.el-select--large .el-input__inner { height: 42px }`
+	// (clamped to `min-height: 40px`) and shifting the form below up by 2px.
+	describe('loading state layout stability (LIGO-1656)', () => {
+		const currentDir = dirname(fileURLToPath(import.meta.url));
+		const designSystemDir = dirname(
+			createRequire(import.meta.url).resolve('@n8n/design-system/package.json'),
+		);
+
+		const mountedStyles: HTMLStyleElement[] = [];
+
+		async function compileSfcStyles(sfcPath: string, viteConfig: ResolvedConfig): Promise<string> {
+			const source = readFileSync(sfcPath, 'utf8');
+			const { descriptor } = parse(source, { filename: sfcPath });
+			const chunks: string[] = [];
+
+			for (const style of descriptor.styles) {
+				let css = style.content;
+				if (style.lang === 'scss' || style.lang === 'sass') {
+					const preprocessed = await preprocessCSS(css, `${sfcPath}.${style.lang}`, viteConfig);
+					css = preprocessed.code;
+				}
+
+				const compiled = await compileStyleAsync({
+					source: css,
+					filename: sfcPath,
+					id: 'data-v-test',
+					scoped: Boolean(style.scoped),
+					modules: Boolean(style.module),
+					modulesOptions: {
+						generateScopedName: '[local]',
+					},
+				});
+
+				if (compiled.errors.length > 0) {
+					throw new Error(`Failed to compile styles for ${sfcPath}: ${compiled.errors.join('\n')}`);
+				}
+
+				chunks.push(compiled.code);
+			}
+
+			return chunks.join('\n');
+		}
+
+		function resolveCssLengthPx(element: HTMLElement, rawValue: string, depth = 0): number | null {
+			const value = rawValue.trim();
+			if (!value || value === 'auto' || value === 'none' || depth > 5) return null;
+
+			const varMatch = /^var\(\s*(--[^,\s)]+)\s*(?:,\s*(.+))?\)$/.exec(value);
+			if (varMatch) {
+				const [, varName, fallback] = varMatch;
+				const resolved = getComputedStyle(element).getPropertyValue(varName).trim();
+				return resolveCssLengthPx(element, resolved || fallback || '', depth + 1);
+			}
+
+			if (value.endsWith('px')) {
+				const px = Number.parseFloat(value);
+				return Number.isNaN(px) ? null : px;
+			}
+
+			if (value.endsWith('rem')) {
+				const rem = Number.parseFloat(value);
+				return Number.isNaN(rem) ? null : rem * 16;
+			}
+
+			return null;
+		}
+
+		function getEffectiveCssHeight(element: HTMLElement): string {
+			const style = getComputedStyle(element);
+			const heightPx = resolveCssLengthPx(element, style.height);
+			const minHeightPx = resolveCssLengthPx(element, style.minHeight);
+			const maxHeightPx = resolveCssLengthPx(element, style.maxHeight);
+
+			if (heightPx !== null || minHeightPx !== null) {
+				let effective = Math.max(heightPx ?? 0, minHeightPx ?? 0);
+				if (maxHeightPx !== null) {
+					effective = Math.min(effective, maxHeightPx);
+				}
+				return `${effective}px`;
+			}
+
+			return style.height && style.minHeight
+				? `${style.height} (min: ${style.minHeight})`
+				: style.height || style.minHeight || 'auto';
+		}
+
+		beforeAll(async () => {
+			const viteConfig = await resolveConfig(
+				{
+					configFile: false,
+					root: designSystemDir,
+					logLevel: 'silent',
+					resolve: {
+						alias: [{ find: '@n8n/design-system', replacement: resolve(designSystemDir, 'src') }],
+					},
+				},
+				'serve',
+			);
+
+			const themeFile = resolve(designSystemDir, 'src/css/index.scss');
+			const themeCss = (await preprocessCSS(readFileSync(themeFile, 'utf8'), themeFile, viteConfig))
+				.code;
+			const sfcCss = await Promise.all([
+				compileSfcStyles(resolve(designSystemDir, 'src/components/N8nInput/Input.vue'), viteConfig),
+				compileSfcStyles(
+					resolve(designSystemDir, 'src/components/N8nSelect/Select.vue'),
+					viteConfig,
+				),
+				compileSfcStyles(
+					resolve(designSystemDir, 'src/v2/components/Combobox/Combobox.vue'),
+					viteConfig,
+				),
+				compileSfcStyles(
+					resolve(currentDir, '../components/PromotionGitHostSelect.vue'),
+					viteConfig,
+				),
+				compileSfcStyles(resolve(currentDir, './PromotionEnvironmentView.vue'), viteConfig),
+			]);
+
+			for (const css of [themeCss, ...sfcCss]) {
+				const style = document.createElement('style');
+				style.textContent = css;
+				document.head.append(style);
+				mountedStyles.push(style);
+			}
+		}, 60_000);
+
+		afterAll(() => {
+			for (const style of mountedStyles.splice(0)) {
+				style.remove();
+			}
+		});
+
+		let spies: Array<{ mockRestore: () => void }> = [];
+
+		beforeEach(() => {
+			// jsdom leaves offsetParent as null on every element, which causes Element Plus
+			// resetInputHeight() to bail out early. Report connected controls as laid out.
+			const offsetParentSpy = vi
+				.spyOn(HTMLElement.prototype, 'offsetParent', 'get')
+				.mockImplementation(function (this: HTMLElement) {
+					return this.isConnected ? document.body : null;
+				});
+
+			// jsdom does not inherit CSS custom properties across ancestors in getComputedStyle.
+			// Walk ancestors for `--*` lookups so Element Plus resetInputHeight() and token
+			// heights match browser inheritance.
+			const originalGetComputedStyle = window.getComputedStyle.bind(window);
+			const getComputedStyleSpy = vi
+				.spyOn(window, 'getComputedStyle')
+				.mockImplementation((element, pseudoElt) => {
+					const style = originalGetComputedStyle(element, pseudoElt);
+					return new Proxy(style, {
+						get(target, prop) {
+							if (prop === 'getPropertyValue') {
+								return (name: string) => {
+									const direct = target.getPropertyValue(name);
+									if (direct || !name.startsWith('--')) return direct;
+									let ancestor = element.parentElement;
+									while (ancestor) {
+										const inherited = originalGetComputedStyle(ancestor).getPropertyValue(name);
+										if (inherited) return inherited;
+										ancestor = ancestor.parentElement;
+									}
+									return '';
+								};
+							}
+							const value: unknown = Reflect.get(target, prop, target);
+							return typeof value === 'function' ? value.bind(target) : value;
+						},
+					});
+				});
+
+			spies = [offsetParentSpy, getComputedStyleSpy];
+		});
+
+		afterEach(() => {
+			for (const spy of spies.splice(0)) {
+				spy.mockRestore();
+			}
+		});
+
+		it('keeps Generic Git form field heights stable when "Add environment" enters its loading state', async () => {
+			let resolveSave!: (env: PromotionEnvironment) => void;
+			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment()]);
+			api.createPromotionEnvironment.mockReturnValue(
+				new Promise<PromotionEnvironment>((resolve) => {
+					resolveSave = resolve;
+				}),
+			);
+			const router = await renderAt('/add/promote');
+
+			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
+			await fillInput('promotion-environment-name-input', 'Production');
+
+			const nameInput = within(screen.getByTestId('promotion-environment-name-input')).getByRole(
+				'textbox',
+			);
+			const remoteUrlInput = within(
+				screen.getByTestId('promotion-environment-remote-url-input'),
+			).getByRole('textbox');
+			const branchInput = within(
+				screen.getByTestId('promotion-environment-branch-input'),
+			).getByRole('textbox');
+			const saveButton = screen.getByTestId('promotion-environment-save');
+
+			const before = {
+				name: getEffectiveCssHeight(nameInput),
+				remoteUrl: getEffectiveCssHeight(remoteUrlInput),
+				branch: getEffectiveCssHeight(branchInput),
+			};
+
+			try {
+				await userEvent.click(saveButton);
+				await waitFor(() => expect(saveButton).toHaveAttribute('aria-busy', 'true'));
+				await nextTick();
+				await nextTick();
+
+				expect({
+					name: getEffectiveCssHeight(nameInput),
+					remoteUrl: getEffectiveCssHeight(remoteUrlInput),
+					branch: getEffectiveCssHeight(branchInput),
+				}).toEqual(before);
+			} finally {
+				resolveSave(applyEnvironment());
+			}
+
+			await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
+		});
+
+		it.each([
+			{
+				label: 'Add environment',
+				path: '/add/promote',
+				expectedRoute: PROMOTIONS_SETTINGS_VIEW,
+			},
+			{
+				label: 'Add project environment',
+				path: '/project-environments/add/promote',
+				expectedRoute: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+			},
+		])(
+			'keeps GitLab form field heights stable when "$label" enters its loading state',
+			async ({ path, expectedRoute }) => {
+				const gitlabProvider = { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const };
+				let resolveSave!: (env: PromotionEnvironment) => void;
+				api.fetchPromotionEnvironments.mockResolvedValue([
+					applyEnvironment({ provider: gitlabProvider }),
+				]);
+				api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+				api.fetchPromotionBranches.mockResolvedValue({
+					data: [{ name: 'develop', isDefault: true }],
+					nextCursor: null,
+				});
+				api.createPromotionEnvironment.mockReturnValue(
+					new Promise<PromotionEnvironment>((resolve) => {
+						resolveSave = resolve;
+					}),
+				);
+				const router = await renderAt(path);
+
+				await userEvent.click(await screen.findByTestId('promotion-provider-type-gitlab'));
+				await fillInput('promotion-environment-name-input', 'Production');
+
+				const branchSelect = screen.getByTestId('promotion-environment-branch-select');
+				const branchCombobox = within(branchSelect).getByRole('combobox');
+				const branchHeightBeforeRepoSelection = getEffectiveCssHeight(branchCombobox);
+
+				const repositorySelect = screen.getByTestId('promotion-environment-repository-select');
+				const repositoryCombobox = within(repositorySelect).getByRole('combobox');
+				await userEvent.click(repositoryCombobox);
+				await userEvent.click(await screen.findByText('team/workflows'));
+
+				await waitFor(() => expect(branchCombobox).toBeEnabled());
+				await nextTick();
+				await nextTick();
+				expect(getEffectiveCssHeight(branchCombobox)).toBe(branchHeightBeforeRepoSelection);
+
+				const nameInput = within(screen.getByTestId('promotion-environment-name-input')).getByRole(
+					'textbox',
+				);
+				const saveButton = screen.getByTestId('promotion-environment-save');
+
+				const before = {
+					name: getEffectiveCssHeight(nameInput),
+					repository: getEffectiveCssHeight(repositoryCombobox),
+					branch: getEffectiveCssHeight(branchCombobox),
+				};
+
+				try {
+					await userEvent.click(saveButton);
+					await waitFor(() => expect(saveButton).toHaveAttribute('aria-busy', 'true'));
+					await nextTick();
+					await nextTick();
+
+					expect({
+						name: getEffectiveCssHeight(nameInput),
+						repository: getEffectiveCssHeight(repositoryCombobox),
+						branch: getEffectiveCssHeight(branchCombobox),
+					}).toEqual(before);
+				} finally {
+					resolveSave(applyEnvironment({ provider: gitlabProvider }));
+				}
+
+				await waitFor(() => expect(router.currentRoute.value.name).toBe(expectedRoute));
+			},
+		);
+
+		it('keeps GitLab form field heights stable when Edit environment enters its loading state', async () => {
+			const gitlabProvider = { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const };
+			const existing = applyEnvironment({
+				provider: gitlabProvider,
+				remote: {
+					schemaVersion: 1,
+					remoteUrl: repository.remoteUrl,
+					repositoryPath: repository.fullPath,
+				},
+				settings: { schemaVersion: 1, branchName: 'develop' },
+			});
+			let resolveSave!: (env: PromotionEnvironment) => void;
+			api.fetchPromotionEnvironment.mockResolvedValue(existing);
+			api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+			api.fetchPromotionBranches.mockResolvedValue({
+				data: [{ name: 'develop', isDefault: true }],
+				nextCursor: null,
+			});
+			api.updatePromotionEnvironment.mockReturnValue(
+				new Promise<PromotionEnvironment>((resolve) => {
+					resolveSave = resolve;
+				}),
+			);
+			const router = await renderAt('/edit/environment-apply');
+
+			const repositorySelect = await screen.findByTestId('promotion-environment-repository-select');
+			const repositoryCombobox = within(repositorySelect).getByRole('combobox');
+			const branchSelect = screen.getByTestId('promotion-environment-branch-select');
+			const branchCombobox = within(branchSelect).getByRole('combobox');
+			const nameInput = within(screen.getByTestId('promotion-environment-name-input')).getByRole(
+				'textbox',
+			);
+			const saveButton = screen.getByTestId('promotion-environment-save');
+
+			const before = {
+				name: getEffectiveCssHeight(nameInput),
+				repository: getEffectiveCssHeight(repositoryCombobox),
+				branch: getEffectiveCssHeight(branchCombobox),
+			};
+
+			try {
+				await userEvent.click(saveButton);
+				await waitFor(() => expect(saveButton).toHaveAttribute('aria-busy', 'true'));
+				await nextTick();
+				await nextTick();
+
+				expect({
+					name: getEffectiveCssHeight(nameInput),
+					repository: getEffectiveCssHeight(repositoryCombobox),
+					branch: getEffectiveCssHeight(branchCombobox),
+				}).toEqual(before);
+			} finally {
+				resolveSave(existing);
+			}
+
+			await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
 		});
 	});
 });

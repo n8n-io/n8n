@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { PromotionPromoteCheck, PromotionProviderType } from '@n8n/api-types';
+import {
+	supportsPromotionReviews,
+	type PromotionPromoteCheck,
+	type PromotionProviderType,
+} from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -18,7 +22,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import isEqual from 'lodash/isEqual';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
-import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
+import { usePromotionReviewPolicy } from '../composables/usePromotionReviewPolicy';
 import { usePromotionUnresolvedSummary } from '../composables/usePromotionUnresolvedSummary';
 import { httpUrl, notIncludedNote, warningSegments } from '../promotionResult';
 import { fetchPromoteCheck, promotePackage } from '../promotionsSettings.api';
@@ -31,7 +35,6 @@ const props = defineProps<{
 	open: boolean;
 	environmentId: string;
 	environmentName: string;
-	baseBranchName: string;
 	createBranchOnPromotion: boolean;
 	providerType: PromotionProviderType;
 }>();
@@ -43,7 +46,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
-const { isAlwaysRequired } = usePromotionRequireApproval();
+const { isAlwaysRequired, isReviewsOff, isProjectEnvironmentsOn } = usePromotionReviewPolicy();
 
 const commitMessage = ref('');
 const isSubmitting = ref(false);
@@ -105,11 +108,17 @@ const dialogTitle = computed(() =>
 			}),
 );
 
-// The server pushes a new branch when "Require approval" is "Always required", whatever the
-// environment setting is. Undefined while that setting is unknown.
-const createsBranch = computed(() =>
-	props.createBranchOnPromotion ? true : isAlwaysRequired.value,
-);
+// The server overrides the environment setting: no branch while reviews are off, and a new
+// branch for a provider with reviews when "Require approval" is "Always required". Undefined
+// while the policy is unknown and could change the result.
+const createsBranch = computed(() => {
+	if (isReviewsOff.value === true) return false;
+	if (!props.createBranchOnPromotion && !supportsPromotionReviews(props.providerType)) {
+		return false;
+	}
+	if (isReviewsOff.value === undefined) return undefined;
+	return props.createBranchOnPromotion || isAlwaysRequired.value;
+});
 
 const bodyText = computed(() => {
 	if (createsBranch.value === undefined) {
@@ -119,7 +128,7 @@ const bodyText = computed(() => {
 	}
 	if (props.providerType === 'gitlab' && createsBranch.value) {
 		return i18n.baseText('settings.promotions.promote.dialog.body.mergeRequest', {
-			interpolate: { environment: props.environmentName, branch: props.baseBranchName },
+			interpolate: { environment: props.environmentName },
 		});
 	}
 	return createsBranch.value
@@ -127,8 +136,17 @@ const bodyText = computed(() => {
 				interpolate: { environment: props.environmentName },
 			})
 		: i18n.baseText('settings.promotions.promote.dialog.body.toBranch', {
-				interpolate: { environment: props.environmentName, branch: props.baseBranchName },
+				interpolate: { environment: props.environmentName },
 			});
+});
+
+// The note about projects with their own environment shows only while that feature is on.
+const introText = computed(() => {
+	const parts = unresolved.value.length === 0 ? [bodyText.value] : [];
+	if (isProjectEnvironmentsOn.value === true) {
+		parts.push(i18n.baseText('settings.promotions.promote.dialog.body.ownEnvironments'));
+	}
+	return parts.join(' ');
 });
 
 const ariaDescription = computed(() => {
@@ -235,10 +253,8 @@ async function submit() {
 		<template v-if="!result">
 			<N8nDialogBody>
 				<form id="promote-instance-form" :class="$style.body" @submit.prevent="submit">
-					<N8nText v-if="unresolved.length === 0" color="text-base">{{ bodyText }}</N8nText>
-					<N8nText color="text-base">{{
-						i18n.baseText('settings.promotions.promote.dialog.body.ownEnvironments')
-					}}</N8nText>
+					<!-- One paragraph: the body, then the note on projects that are left out. -->
+					<N8nText v-if="introText" color="text-base">{{ introText }}</N8nText>
 
 					<!-- The region is in the page before the list, so a list that arrives later is announced. -->
 					<div
