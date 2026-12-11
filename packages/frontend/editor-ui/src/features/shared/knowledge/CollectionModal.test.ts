@@ -8,6 +8,7 @@ import {
 	KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH,
 	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
 	type KnowledgeCollectionDto,
+	type ProjectIcon,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -55,6 +56,39 @@ vi.mock('vue-router', () => ({
 	RouterLink: vi.fn(),
 }));
 
+type ProjectFixture = {
+	id: string;
+	name: string;
+	type: string;
+	scopes: string[];
+	icon: ProjectIcon | null;
+};
+
+const myProjects: ProjectFixture[] = [
+	{
+		id: 'personal-1',
+		name: 'Me <me@n8n.io>',
+		type: 'personal',
+		scopes: ['agent:update'],
+		icon: null,
+	},
+	// Project admins and editors both hold `agent:update`.
+	{
+		id: 'p-write',
+		name: 'Support team',
+		type: 'team',
+		scopes: ['agent:update'],
+		icon: null,
+	},
+	{
+		id: 'p-read',
+		name: 'Viewers only',
+		type: 'team',
+		scopes: ['agent:read'],
+		icon: null,
+	},
+];
+
 const initialState = {
 	[STORES.PROJECTS]: {
 		personalProject: {
@@ -64,12 +98,7 @@ const initialState = {
 			icon: null,
 			scopes: ['agent:update'],
 		},
-		myProjects: [
-			{ id: 'personal-1', name: 'Me <me@n8n.io>', type: 'personal', scopes: ['agent:update'] },
-			// Project admins and editors both hold `agent:update`.
-			{ id: 'p-write', name: 'Support team', type: 'team', scopes: ['agent:update'] },
-			{ id: 'p-read', name: 'Viewers only', type: 'team', scopes: ['agent:read'] },
-		],
+		myProjects,
 	},
 };
 
