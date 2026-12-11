@@ -34,15 +34,6 @@ const PER_REQUEST_KINDS = new Set<SimulatedTool['kind']>(['workflow']);
 
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
-/**
- * Credential types with a field for the secret that the service signs its events with. The
- * trigger node of the service checks an event against this field.
- */
-const SIGNING_SECRET_FIELDS: Record<string, { vendor: string; field: string }> = {
-	slackApi: { vendor: 'slack', field: 'signatureSecret' },
-	slackOAuth2Api: { vendor: 'slack', field: 'signatureSecret' },
-};
-
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
 
@@ -114,27 +105,37 @@ export class GymSimulationBackend implements SimulationBackend {
 			handleRequest: async (request, call) =>
 				await this.handleRequest(gym, tenant, request, { ...call, providers }),
 			credentialValues: async (credentialType, call) =>
-				await this.credentialValues(tenant, credentialType, call?.signal),
+				await this.credentialValues(gym, tenant, credentialType, providers, call?.signal),
 		};
 	}
 
 	/**
+	 * The values that the provider of the vendor declares for a credential type: the fields that
+	 * the node builds its URL from, and the secret that the trigger node checks events with.
+	 *
 	 * A tool waits for these values before it sends a request. So a Gym that fails or never
 	 * settles gives no value: the credential keeps its placeholder and the tool call goes on.
 	 * A stopped run neither starts nor waits for the lookup.
 	 */
 	private async credentialValues(
+		gym: AgentSimulationGym,
 		tenant: AgentSimulationGymTenant,
 		credentialType: string,
+		providers: string[] | undefined,
 		signal: AbortSignal | undefined,
 	): Promise<Record<string, string> | undefined> {
-		const signing = SIGNING_SECRET_FIELDS[credentialType];
-		if (!signing || signal?.aborted || !this.isOpen(tenant)) return undefined;
+		if (signal?.aborted || !this.isOpen(tenant)) return undefined;
 		try {
-			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor), signal);
-			// closeWorld can run while the tenant looks up the secret.
-			if (!secret || !this.isOpen(tenant)) return undefined;
-			return { [signing.field]: secret };
+			const fields = await beforeDeadline(gym.credentialFields(credentialType, providers), signal);
+			if (!fields) return undefined;
+			const values: Record<string, string> = { ...fields.urlFields };
+			if (fields.signingSecretField) {
+				const secret = await beforeDeadline(tenant.signingSecret(fields.vendor), signal);
+				if (secret) values[fields.signingSecretField] = secret;
+			}
+			// closeWorld can run while the tenant looks up the values.
+			if (!this.isOpen(tenant) || Object.keys(values).length === 0) return undefined;
+			return values;
 		} catch (error) {
 			if (signal?.aborted) return undefined;
 			this.logger.warn('The test world gave no credential value', {

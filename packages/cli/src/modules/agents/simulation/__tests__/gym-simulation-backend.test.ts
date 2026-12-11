@@ -5,6 +5,7 @@ import {
 	type AgentSimulationGym,
 	AgentSimulationGymProvider,
 	type AgentSimulationGymTenant,
+	type GymCredentialFields,
 	type GymRequest,
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
@@ -13,6 +14,11 @@ import type { OutboundRequest, SimulatedAgent } from '../tool-simulation.contrac
 
 const VENDORS_BY_NODE: Record<string, string> = { 'n8n-nodes-base.slackTool': 'slack' };
 const VENDORS_BY_HOST: Record<string, string> = { 'slack.com': 'slack' };
+const CREDENTIAL_FIELDS: Record<string, GymCredentialFields> = {
+	slackApi: { vendor: 'slack', signingSecretField: 'signatureSecret' },
+	slackOAuth2Api: { vendor: 'slack', signingSecretField: 'signatureSecret' },
+	siteApi: { vendor: 'site', urlFields: { domain: 'https://gym.site.test' } },
+};
 
 /** A tenant that keeps Slack messages, so a later read sees an earlier write. */
 function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } {
@@ -49,6 +55,7 @@ function setup({ bound = true } = {}) {
 	const gym: AgentSimulationGym = {
 		vendorForNodeType: vi.fn(async (nodeType: string) => VENDORS_BY_NODE[nodeType]),
 		vendorForHost: vi.fn(async (host: string) => VENDORS_BY_HOST[host]),
+		credentialFields: vi.fn(async (credentialType: string) => CREDENTIAL_FIELDS[credentialType]),
 		openTenant: vi.fn(async (id: string) => {
 			const tenant = fakeTenant(id);
 			tenants.push(tenant);
@@ -555,6 +562,26 @@ describe('GymSimulationBackend', () => {
 			const world = await backend.openWorld(openInput);
 
 			await expect(world.credentialValues?.('githubApi')).resolves.toBeUndefined();
+		});
+
+		it('gives the fields that build the URL the values that the provider declares', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+
+			await expect(world.credentialValues?.('siteApi')).resolves.toEqual({
+				domain: 'https://gym.site.test',
+			});
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('asks the Gym only about the providers of the test chat', async () => {
+			const { backend, gym } = setup();
+			const world = await backend.openWorld({ ...openInput, providers: ['slack'] });
+
+			await world.credentialValues?.('slackApi');
+
+			expect(gym.credentialFields).toHaveBeenCalledWith('slackApi', ['slack']);
 		});
 
 		it('asks the tenant for no secret after the world closes', async () => {
