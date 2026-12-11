@@ -4,9 +4,8 @@ A provider simulates one product, for example Slack, in the memory of each tenan
 test chat in n8n calls it instead of the real service. This file is the contract and the
 checklist to add one.
 
-> The package is delivered in steps (TRUST-1601). The conformance harness in
-> `src/conformance/` and the first providers arrive after the core. Until then, the steps
-> below that name them describe the target layout.
+> The package is delivered in steps (TRUST-1601). The first providers arrive after the
+> conformance harness. Until then, the steps below that name them describe the target layout.
 
 ## Layout
 
@@ -83,11 +82,54 @@ tenant.
   `Set` and `SortedKeys`.
 - Bound each read by a page size and each write by a limit.
 
+## Conformance (`src/conformance/`)
+
+A provider must answer as the reference Gym (`@n8n/ai-gym`) answers. The conformance test
+proves it with no reference Gym installed:
+
+1. `conformance.ts` of the provider lists the cases: requests as the n8n node sends them, in
+   order, on one tenant. A case can keep a value of its reply for a later case (`keep`) and mask
+   paths that each Gym derives from its own counters (`mask`).
+2. `golden.json` holds the replies of the reference Gym to the cases, in two modes: `plain` (a
+   tenant as n8n opens it) and `seeded` (the reference tenant got its default world first).
+3. `__tests__/conformance.test.ts` calls `describeConformance('<id>')`. It runs the cases on this
+   Gym, flattens each reply to `path -> value` and compares each path with the golden file.
+4. `conformance-allowed.ts` lists the differences that are accepted. Each entry names the calls,
+   optionally a mode and a path pattern, and the reason. A difference that no entry accepts fails
+   the test. An entry that accepts no difference fails the test too, so the list stays current.
+
+The flattening masks values that change from run to run: timestamps, UUIDs, ISO times, tokens,
+cursors and spreadsheet IDs. `MASKING_RULES` in `src/conformance/conformance.ts` lists them, and
+each golden file repeats them in its header.
+
+CI runs the harness on the fixture provider in `src/conformance/__tests__/fixture/`, which has
+its own golden file and one allowed difference.
+
+### Record a golden file
+
+`scripts/record-golden.mjs` runs the cases of each entry in `PROVIDER_CONFORMANCE` on the
+reference Gym and writes `src/providers/<id>/golden.json`.
+
+```sh
+# Install the reference Gym in a folder outside the monorepo.
+mkdir -p /tmp/ai-gym-reference
+npm install --prefix /tmp/ai-gym-reference @n8n/ai-gym
+
+# Build this package, record, then format the output.
+pnpm --filter @n8n/ai-gym-ts build
+cd packages/@n8n/ai-gym-ts
+node scripts/record-golden.mjs --reference=/tmp/ai-gym-reference --provider=<id>
+pnpm exec biome format --write src/providers
+```
+
+Omit `--provider` to record each provider. Review the diff of the golden file: a changed reply
+of the reference Gym is a change of the contract.
+
 ## Checklist
 
-1. Record the golden file with the masking rules of `src/conformance/conformance.ts`
-   (`packages/cli/scripts/ai-gym-record-golden.mjs` records it from the Zig Gym).
-2. Write `conformance.ts` with one case for each recorded call, in the same order.
+1. Write `conformance.ts` with one case for each call the node makes, and add the provider to
+   `PROVIDER_CONFORMANCE`.
+2. Record the golden file (see [Record a golden file](#record-a-golden-file)).
 3. Implement the services until the conformance test passes. Put each difference you keep in
    `conformance-allowed.ts` with its reason.
 4. Seed what a node needs for its first call (a team, a channel).
