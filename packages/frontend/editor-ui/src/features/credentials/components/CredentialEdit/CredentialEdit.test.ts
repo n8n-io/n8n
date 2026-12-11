@@ -2305,7 +2305,7 @@ describe('CredentialEdit', () => {
 				const trimmed = value.trim();
 				if (!trimmed || trimmed === '0' || trimmed === 'auto' || trimmed === 'normal') return 0;
 				const match = trimmed.match(/^(-?[\d.]+)\s*(px|rem|em)$/);
-				if (!match) return 0;
+				if (!match) throw new Error(`Unsupported CSS length in test harness: ${trimmed}`);
 				const amount = Number.parseFloat(match[1]);
 				return match[2] === 'px' ? amount : amount * 16;
 			}
@@ -2399,7 +2399,11 @@ describe('CredentialEdit', () => {
 			}
 
 			let styleEl: HTMLStyleElement | null = null;
-			const compiledStylesheet = buildDialogStylesheet();
+			let compiledStylesheet = '';
+
+			beforeAll(() => {
+				compiledStylesheet = buildDialogStylesheet();
+			});
 
 			beforeEach(() => {
 				styleEl = document.createElement('style');
