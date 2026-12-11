@@ -9,11 +9,10 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabilityIssueMessages';
 import type { AgentJsonToolRef, AgentSkill } from '../types';
 import { findDirectlyAttachedMentions } from '@/features/agents/utils/skillWorkflows';
-import AgentChipButton from './AgentChipButton.vue';
 import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
 import AgentChipRow from './AgentChipRow.vue';
 import type { AgentCapabilityRowVariant } from './AgentCapabilitiesSection.vue';
-import AgentItemContextMenu from './AgentItemContextMenu.vue';
+import AgentRemovableChip from './AgentRemovableChip.vue';
 
 const props = withDefaults(
 	defineProps<{
@@ -96,21 +95,20 @@ const alreadyAttachedNotes = computed(() => {
 	>
 		<div v-for="{ id, skill } in skills" :key="id" :class="$style.chipGroup">
 			<N8nTooltip :disabled="!alreadyAttachedNotes.has(id)" placement="bottom" as-child>
-				<AgentItemContextMenu :disabled="props.disabled" @remove="emit('remove-skill', id)">
-					<AgentChipButton
-						icon="book-open"
-						:invalid="(skillIssueMessages.get(id) ?? []).length > 0"
-						:invalid-reasons="skillIssueMessages.get(id) ?? []"
-						:warning="outdatedSkillIds.has(id)"
-						:warning-reasons="outdatedSkillIds.has(id) ? outdatedWarning : []"
-						:disabled="props.disabled"
-						:class="$style.skillChip"
-						data-testid="agent-capabilities-skill-row"
-						@click="emit('open-skill', id)"
-					>
-						{{ skill.name || id }}
-					</AgentChipButton>
-				</AgentItemContextMenu>
+				<AgentRemovableChip
+					icon="book-open"
+					:name="skill.name || id"
+					:remove-label="i18n.baseText('agents.builder.skills.detach')"
+					:invalid="(skillIssueMessages.get(id) ?? []).length > 0"
+					:invalid-reasons="skillIssueMessages.get(id) ?? []"
+					:warning="outdatedSkillIds.has(id)"
+					:warning-reasons="outdatedSkillIds.has(id) ? outdatedWarning : []"
+					:disabled="props.disabled"
+					:class="$style.skillChip"
+					test-id="agent-capabilities-skill-row"
+					@open="emit('open-skill', id)"
+					@remove="emit('remove-skill', id)"
+				/>
 				<template #content>{{ alreadyAttachedNotes.get(id) }}</template>
 			</N8nTooltip>
 		</div>

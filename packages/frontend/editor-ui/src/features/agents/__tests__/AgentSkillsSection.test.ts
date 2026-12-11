@@ -62,6 +62,38 @@ describe('AgentSkillsSection', () => {
 		expect(wrapper.emitted('open-skill')).toEqual([['outdated'], ['current']]);
 	});
 
+	it('removes a skill from the x on its chip', async () => {
+		const wrapper = mount(AgentSkillsSection, {
+			props: {
+				skills: [
+					{ id: 'first', skill: { ...skill, name: 'First' } },
+					{ id: 'second', skill: { ...skill, name: 'Second' } },
+				],
+			},
+		});
+
+		const removeButtons = wrapper.findAll('[data-testid="agent-capabilities-skill-row-remove"]');
+		expect(removeButtons.map((button) => button.attributes('aria-label'))).toEqual([
+			'agents.pillField.remove First',
+			'agents.pillField.remove Second',
+		]);
+		await removeButtons[1].trigger('click');
+
+		expect(wrapper.emitted('remove-skill')).toEqual([['second']]);
+		expect(wrapper.emitted('open-skill')).toBeUndefined();
+	});
+
+	it('offers no x when the user cannot edit the agent', () => {
+		const wrapper = mount(AgentSkillsSection, {
+			props: { skills: [{ id: 'first', skill }], disabled: true },
+		});
+
+		expect(wrapper.find('[data-testid="agent-capabilities-skill-row"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-capabilities-skill-row-remove"]').exists()).toBe(
+			false,
+		);
+	});
+
 	describe('workflows that are attached directly', () => {
 		const weeklyOps = {
 			...skill,

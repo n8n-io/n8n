@@ -27,10 +27,9 @@ import {
 } from '@/features/agents/composables/useAgentApi';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
-import AgentChipButton from './AgentChipButton.vue';
 import AgentChipRow from './AgentChipRow.vue';
-import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentPanel from './AgentPanel.vue';
+import AgentRemovableChip from './AgentRemovableChip.vue';
 import AgentModal from './modals/AgentModal.vue';
 
 const props = defineProps<{
@@ -289,20 +288,16 @@ function openManageCollections() {
 				:key="collection.id"
 				:class="$style.chipGroup"
 			>
-				<AgentItemContextMenu
-					:disabled="props.disabled"
+				<AgentRemovableChip
+					icon="book-open"
+					:name="collection.name"
 					:remove-label="i18n.baseText('agents.builder.collections.remove')"
+					:disabled="props.disabled"
+					:class="$style.chip"
+					test-id="agent-collections-chip"
+					@open="openCollection(collection.id)"
 					@remove="setMembership(collection.id, false)"
-				>
-					<AgentChipButton
-						icon="book-open"
-						:class="$style.chip"
-						data-testid="agent-collections-chip"
-						@click="openCollection(collection.id)"
-					>
-						{{ collection.name }}
-					</AgentChipButton>
-				</AgentItemContextMenu>
+				/>
 			</div>
 		</AgentChipRow>
 
