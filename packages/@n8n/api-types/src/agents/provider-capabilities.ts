@@ -293,6 +293,18 @@ const AWS_BEDROCK_ANTHROPIC_CAPABILITIES: ProviderCapabilities = {
 	attachments: { image: true, pdf: false, audio: false },
 };
 
+/**
+ * A Claude deployment on Microsoft Foundry, on the Anthropic Messages API. PDFs stay off,
+ * because n8n does not test PDF input on Foundry.
+ */
+const AZURE_FOUNDRY_ANTHROPIC_CAPABILITIES: ProviderCapabilities = {
+	thinking: 'budgetTokens',
+	promptCaching: 'ttl',
+	webSearch: false,
+	providerTools: [],
+	attachments: { image: true, pdf: false, audio: false },
+};
+
 export function isRoutedAnthropicModel(modelId: string): boolean {
 	return (
 		isGoogleVertexAnthropicModel(modelId) ||
@@ -334,6 +346,9 @@ function lookupCapabilityProfile(
 			? AWS_BEDROCK_ANTHROPIC_CAPABILITIES
 			: undefined;
 	}
+
+	// Other Foundry deployments keep the conservative defaults, because the name does not say what they can do.
+	if (isAzureFoundryAnthropicModel(providerOrModelId)) return AZURE_FOUNDRY_ANTHROPIC_CAPABILITIES;
 
 	return getOwnProviderCapabilities(provider);
 }

@@ -534,6 +534,7 @@ describe('InstanceAiCloudBrowserService', () => {
 			id: 'sess-1',
 			connectUrl: 'wss://connect',
 			region: 'us-west-2',
+			regionCountry: 'US',
 		});
 		const server = await service.createServer(
 			'user-1',
@@ -565,11 +566,11 @@ describe('InstanceAiCloudBrowserService', () => {
 		});
 	});
 
-	it("gives a session the country that the gateway's region is in", async () => {
+	it('gives a session no country when the gateway gives none for its region', async () => {
 		aiGatewayBrowserUseService.createSession.mockResolvedValue({
 			id: 'sess-1',
 			connectUrl: 'wss://connect',
-			region: 'eu-central-1',
+			region: 'mars-north-1',
 		});
 		const server = await service.createServer(
 			'user-1',
@@ -583,35 +584,9 @@ describe('InstanceAiCloudBrowserService', () => {
 		await expect(sessionProvider.createSession(scope)).resolves.toStrictEqual({
 			id: 'sess-1',
 			connectUrl: 'wss://connect',
-			regionCountry: 'DE',
-			regionId: 'eu-central-1',
+			regionId: 'mars-north-1',
 		});
 	});
-
-	it.each(['mars-north-1', 'constructor'])(
-		'gives a session no country for the region %s',
-		async (region) => {
-			aiGatewayBrowserUseService.createSession.mockResolvedValue({
-				id: 'sess-1',
-				connectUrl: 'wss://connect',
-				region,
-			});
-			const server = await service.createServer(
-				'user-1',
-				'thread-1',
-				'task-1',
-				domainGate,
-				getSavedLoginPolicy,
-			);
-			const { sessionProvider, scope } = server['options'];
-
-			await expect(sessionProvider.createSession(scope)).resolves.toStrictEqual({
-				id: 'sess-1',
-				connectUrl: 'wss://connect',
-				regionId: region,
-			});
-		},
-	);
 
 	it("gets a session's live view link through the gateway for the task", async () => {
 		aiGatewayBrowserUseService.getLiveView.mockResolvedValue({

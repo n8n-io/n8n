@@ -515,6 +515,18 @@ describe('useAgentKnowledge', () => {
 			});
 		});
 
+		it('deletes without a second confirmation when the file viewer already confirmed', async () => {
+			const { knowledge } = setup();
+			const file = makeAgentFile();
+			knowledge.agentFiles.value = [file];
+
+			await knowledge.deleteFile(file, { confirmed: true });
+
+			expect(openAgentConfirmationModalSpy).not.toHaveBeenCalled();
+			expect(deleteAgentFileMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', 'file-1');
+			expect(knowledge.agentFiles.value).toEqual([]);
+		});
+
 		it('keeps the file when the user cancels', async () => {
 			openAgentConfirmationModalSpy.mockResolvedValue(MODAL_CANCEL);
 			const { knowledge } = setup();
