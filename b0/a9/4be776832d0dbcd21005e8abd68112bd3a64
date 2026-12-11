@@ -1,0 +1,26 @@
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-application.integration.test.ts
+  s_c89756b3ef3a99::t_f079fdb42840ad 2338-2381
+  s_c89756b3ef3a99::t_0b4762a719573c 46,2192
+  s_c89756b3ef3a99::t_babe55ff5c5521 1865-1890
+  s_c89756b3ef3a99::t_67fefda256076f 2313-2324
+packages/cli/src/modules/n8n-packages/engine/package-skill-snapshots.ts
+  s_c89756b3ef3a99::t_401e20fa6e3644 58,66-69,74,95,100-101,104,109,111-114,149-155,168,170,205-207,210-213,216,218,220
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.agent.test.ts
+  s_c89756b3ef3a99::t_830d3c86898c89 79-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b0a94be776832d0dbcd21005e8abd68112bd3a64",
+  "prompts": {},
+  "sessions": {
+    "s_c89756b3ef3a99": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d38-3bcd-7910-9743-a90bc05c406b",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}
