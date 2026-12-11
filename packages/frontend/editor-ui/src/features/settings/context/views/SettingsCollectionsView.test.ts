@@ -205,6 +205,21 @@ describe('SettingsCollectionsView', () => {
 			);
 		});
 
+		it('does not track the start of a create when the user edits a collection', async () => {
+			const { getByTestId } = await renderWithEditableRow();
+			track.mockClear();
+
+			await pickRowAction(getByTestId, 'edit');
+
+			const modal = getByTestId('collection-modal-stub');
+			expect(modal).toHaveAttribute('data-open', 'true');
+			expect(modal).toHaveAttribute('data-collection', 'c1');
+			expect(track).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION,
+				expect.anything(),
+			);
+		});
+
 		it('gives the dialog the settings source for its create events', () => {
 			const { getByTestId } = renderView();
 
