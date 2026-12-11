@@ -37,8 +37,13 @@
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "node -e \"process.exit(0)\"",
+<<<<<<< HEAD
     "test": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs",
     "test:unit": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs",
+=======
+    "test": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs && node --test dist/configs/vize.test.js dist/configs/frontend.test.js",
+    "test:unit": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs && node --test dist/configs/vize.test.js dist/configs/frontend.test.js",
+>>>>>>> 2ad1c31d (chore(editor): Forbid Expression.resolveWithoutWorkflow in frontend (#47132))
     "typecheck": "tsc --noEmit",
     "watch": "tsc --watch"
   },
