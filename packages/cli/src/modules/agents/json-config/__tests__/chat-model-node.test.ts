@@ -39,6 +39,7 @@ const NODE_WITH_LIST_LOCATOR = 'n8n-nodes-vendor.listChatModel';
 const NODE_WITH_SEARCHABLE_MODELS = 'n8n-nodes-vendor.searchableChatModel';
 const NODE_WITH_LOADED_MODELS = 'n8n-nodes-vendor.loadedChatModel';
 const NODE_WITH_FIXED_MODELS = 'n8n-nodes-vendor.fixedChatModel';
+const NODE_WITH_ROUTED_MODELS = 'n8n-nodes-vendor.routedChatModel';
 const BUILT_IN_CHAT_NODE = '@n8n/n8n-nodes-langchain.lmChatOpenAi';
 const CUSTOM_CHAT_NODE = 'CUSTOM.gatewayChatModel';
 const MODULE_CHAT_NODE = '@n8n/n8n-nodes-module.moduleChatModel';
@@ -117,6 +118,21 @@ function givenInstalledNodes(supportedNodes: string[]) {
 				},
 				{ displayName: 'ID', name: 'id', type: 'string' },
 			]);
+		}
+		if (name === NODE_WITH_ROUTED_MODELS) {
+			return nodeType(NodeConnectionTypes.AiLanguageModel, {
+				properties: [
+					{
+						displayName: 'Model',
+						name: 'model',
+						type: 'options',
+						default: '',
+						typeOptions: {
+							loadOptions: { routing: { request: { method: 'GET', url: '/models' } } },
+						},
+					},
+				],
+			});
 		}
 		if (name === NODE_WITH_LOADED_MODELS || name === NODE_WITH_FIXED_MODELS) {
 			const loaded = name === NODE_WITH_LOADED_MODELS;
@@ -417,6 +433,25 @@ describe('listChatModelNodeModels', () => {
 			'parameters.model',
 			additionalData,
 			{ name: NODE_WITH_LOADED_MODELS, version: 1.1 },
+			{ model: '' },
+			vendorCredentials,
+		);
+	});
+
+	it('lists the models that the declarative request of the model field returns', async () => {
+		givenInstalledNodes([NODE_WITH_ROUTED_MODELS]);
+		const service = givenNodeParameters();
+		service.getOptionsViaLoadOptionsByPath.mockResolvedValue([
+			{ name: 'mistral-small-4', value: 'mistral-small-4' },
+		]);
+
+		const models = await listChatModelNodeModels({ userId: 'user-1', credential });
+
+		expect(models).toEqual([{ name: 'mistral-small-4', value: 'mistral-small-4' }]);
+		expect(service.getOptionsViaLoadOptionsByPath).toHaveBeenCalledWith(
+			'parameters.model',
+			additionalData,
+			{ name: NODE_WITH_ROUTED_MODELS, version: 1.1 },
 			{ model: '' },
 			vendorCredentials,
 		);

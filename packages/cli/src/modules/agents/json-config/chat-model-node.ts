@@ -149,10 +149,10 @@ export async function listChatModelNodeModels({
 		property.type === 'resourceLocator'
 			? property.modes?.find((mode) => mode.type === 'list')?.typeOptions?.searchListMethod
 			: undefined;
-	const loadOptionsMethod =
-		property.type === 'options' ? property.typeOptions?.loadOptionsMethod : undefined;
-	const method = searchListMethod ?? loadOptionsMethod;
-	if (method === undefined) {
+	const optionsTypeOptions = property.type === 'options' ? property.typeOptions : undefined;
+	const loadOptionsMethod = optionsTypeOptions?.loadOptionsMethod;
+	const hasLoadOptionsRouting = optionsTypeOptions?.loadOptions?.routing !== undefined;
+	if (searchListMethod === undefined && loadOptionsMethod === undefined && !hasLoadOptionsRouting) {
 		return property.type === 'options'
 			? toModelChoices((property.options ?? []).filter(isPropertyOption))
 			: [];
@@ -163,19 +163,43 @@ export async function listChatModelNodeModels({
 		import('@/workflow-execute-additional-data.js'),
 	]);
 	const service = Container.get(DynamicNodeParametersService);
-	const args = [
-		method,
-		`parameters.${property.name}`,
-		await getBase({ userId }),
-		{ name: found.name, version: found.version },
-		found.defaults,
-		{ [credential.type]: { id: credential.id, name: credential.name } },
-	] as const;
+	const path = `parameters.${property.name}`;
+	const additionalData = await getBase({ userId });
+	const node = { name: found.name, version: found.version };
+	const credentials = { [credential.type]: { id: credential.id, name: credential.name } };
 	if (searchListMethod !== undefined) {
-		const { results } = await service.getResourceLocatorResults(...args);
+		const { results } = await service.getResourceLocatorResults(
+			searchListMethod,
+			path,
+			additionalData,
+			node,
+			found.defaults,
+			credentials,
+		);
 		return toModelChoices(results);
 	}
-	return toModelChoices(await service.getOptionsViaMethodName(...args));
+	if (loadOptionsMethod !== undefined) {
+		return toModelChoices(
+			await service.getOptionsViaMethodName(
+				loadOptionsMethod,
+				path,
+				additionalData,
+				node,
+				found.defaults,
+				credentials,
+			),
+		);
+	}
+	// A declarative node describes the request that fills its dropdown.
+	return toModelChoices(
+		await service.getOptionsViaLoadOptionsByPath(
+			path,
+			additionalData,
+			node,
+			found.defaults,
+			credentials,
+		),
+	);
 }
 
 export async function buildChatModelNodeModel({
