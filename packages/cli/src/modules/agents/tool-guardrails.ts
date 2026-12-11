@@ -141,10 +141,7 @@ function modelGuardrailCallId(
  * takes a `GuardrailToolCallContext`, so a model-stage check adapts its
  * context. `toolName` is `model` so the reviewer sees what was checked.
  */
-function approvalContextFor(
-	ctx: GuardrailModelCallContext,
-	stage: 'before' | 'after',
-): GuardrailToolCallContext {
+function approvalContextFor(ctx: GuardrailModelCallContext): GuardrailToolCallContext {
 	return {
 		toolCallId: ctx.callId,
 		toolName: 'model',
@@ -166,7 +163,7 @@ function routeModelApproval(
 	value: unknown,
 	result: GuardrailResult,
 ): void {
-	void approval.service.route(approval.context, guardrail, approvalContextFor(ctx, stage), {
+	void approval.service.route(approval.context, guardrail, approvalContextFor(ctx), {
 		stage,
 		value,
 		matchDetails: result.info,

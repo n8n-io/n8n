@@ -1085,24 +1085,23 @@ describe('withToolGuardrails model guardrails', () => {
 	] as const satisfies ReadonlyArray<AgentModelGuardrailConfig['kind']>;
 
 	const modelKindConfig = (kind: AgentModelGuardrailConfig['kind']): AgentModelGuardrailConfig => {
-		const base: AgentModelGuardrailConfig = { kind, id: 'mg1' };
 		switch (kind) {
 			case 'keywords':
-				return { ...base, keywords: ['secret'] };
+				return { kind, id: 'mg1', keywords: ['secret'] };
 			case 'pii':
-				return { ...base, type: 'all' };
+				return { kind, id: 'mg1', type: 'all' };
 			case 'secretKeys':
-				return { ...base, permissiveness: 'balanced' };
+				return { kind, id: 'mg1', permissiveness: 'balanced' };
 			case 'urls':
-				return { ...base };
+				return { kind, id: 'mg1' };
 			case 'jailbreak':
-				return { ...base, threshold: 0.5 };
+				return { kind, id: 'mg1', threshold: 0.5 };
 			case 'nsfw':
-				return { ...base, threshold: 0 };
+				return { kind, id: 'mg1', threshold: 0 };
 			case 'topicalAlignment':
-				return { ...base, prompt: 'Stay on topic', threshold: 1 };
+				return { kind, id: 'mg1', prompt: 'Stay on topic', threshold: 1 };
 			case 'workflow':
-				return { ...base, workflowId: 'wf-check' };
+				return { kind, id: 'mg1', workflowId: 'wf-check' };
 		}
 	};
 
@@ -1208,7 +1207,9 @@ describe('withToolGuardrails model guardrails', () => {
 		});
 
 		it('routes an approval response and lets the call continue', async () => {
-			const route = vi.fn<ToolGuardrailApprovalService['route']>().mockResolvedValue(undefined);
+			const route = vi
+				.fn<ToolGuardrailApprovalService['route']>()
+				.mockResolvedValue({ routed: true } satisfies GuardrailRouteResult);
 			Container.set(ToolGuardrailApprovalService, mock<ToolGuardrailApprovalService>({ route }));
 			const notice = vi.fn();
 			const hooks = modelHooksFor(
