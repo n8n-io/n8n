@@ -656,6 +656,15 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.describe('Deprecated: PostHog experiment exposure. No longer emitted.'),
 		}),
 	},
+	USER_CLICKED_REVIEW_WITH_ASSISTANT: {
+		name: 'User clicked review with Assistant',
+		description:
+			'The user clicked Review with Assistant. Fires on the click, before the editor saves the workflow and opens n8n Assistant with a review request. "Instance AI opened from editor" reports that the Assistant opened.',
+		properties: z.object({
+			source: z.enum(['workflow_menu']).describe('Surface where the user clicked'),
+			workflow_id: z.string(),
+		}),
+	},
 	USER_CLICKED_FIX_WITH_ASSISTANT: {
 		name: 'User clicked fix with Assistant',
 		description:
