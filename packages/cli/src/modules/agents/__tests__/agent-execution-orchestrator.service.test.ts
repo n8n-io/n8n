@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import {
@@ -337,6 +338,7 @@ function makeService(sandboxEnabled = false) {
 			toolApprovalService,
 			knowledgeUsageTracker,
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		),
 		telemetry,
 		runtimeCacheService,

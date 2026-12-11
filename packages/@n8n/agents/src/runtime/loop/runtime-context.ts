@@ -30,7 +30,6 @@ import {
 	resolveEpisodicMemoryCapture,
 } from '../memory/episodic-memory-capture';
 import { createReadHistoryTool, READ_HISTORY_TOOL_NAME } from '../memory/history-recall-tool';
-import { getGoogleVertexQuirksProvider } from '../model/google-vertex';
 import { loadAi } from '../model/lazy-ai';
 import type { AgentMessageList } from '../model/message-list';
 import {
@@ -41,6 +40,7 @@ import {
 import { applyNativeToolDeferral, type NativeToolDeferral } from '../model/native-tool-deferral';
 import { applyOpenRouterPromptCache } from '../model/openrouter-prompt-cache';
 import {
+	applyBedrockCachePoints,
 	applyRuntimeCacheBreakpoints,
 	isAnthropicToolDeferred,
 	buildCallPromptCacheOptions,
@@ -50,7 +50,7 @@ import {
 } from '../model/prompt-cache';
 import {
 	fitThinkingBudgetIntoOutputLimit,
-	getProviderQuirks,
+	getModelProviderQuirks,
 	PROVIDER_QUIRKS,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
@@ -322,7 +322,12 @@ export class RuntimeContextBuilder {
 			promptCaching: this.config.promptCaching,
 			modelId: this.modelId,
 		});
-		return { ...cached, messages: moved.messages, ...openRouterCache };
+		const bedrockCache = applyBedrockCachePoints({
+			system: openRouterCache.system,
+			messages: moved.messages,
+			modelId: this.modelId,
+		});
+		return { ...cached, ...openRouterCache, ...bedrockCache };
 	}
 
 	/** Native search and the tool catalog both keep the tool prefix fixed, so it can carry a cache point. */
@@ -524,15 +529,7 @@ export class RuntimeContextBuilder {
 	private buildThinkingProviderOptions(): Record<string, Record<string, unknown>> | undefined {
 		if (!this.config.thinking) return undefined;
 
-		const { provider, model } = splitModelId(this.modelId);
-		const modelConfig = this.config.model;
-		const sdk =
-			typeof modelConfig === 'object' && 'sdk' in modelConfig && typeof modelConfig.sdk === 'string'
-				? modelConfig.sdk
-				: undefined;
-		const quirksProvider =
-			provider === 'google-vertex' ? getGoogleVertexQuirksProvider(model, sdk) : provider;
-		const quirks = getProviderQuirks(quirksProvider);
+		const quirks = getModelProviderQuirks(this.config.model);
 		return quirks.thinkingToProviderOptions?.(this.config.thinking, this.modelId);
 	}
 

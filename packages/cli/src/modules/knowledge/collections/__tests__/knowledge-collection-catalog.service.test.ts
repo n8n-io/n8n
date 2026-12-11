@@ -10,6 +10,7 @@ import type {
 import { ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 import { QueryFailedError } from '@n8n/typeorm';
+import { mockLogger } from '@n8n/backend-test-utils';
 import { mock } from 'vitest-mock-extended';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -23,6 +24,7 @@ import type {
 	KnowledgeCollectionRepository,
 	KnowledgeCollectionSummary,
 } from '../../repositories/knowledge-collection.repository';
+import { KnowledgeCollectionUsageProxy } from '../../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
@@ -48,7 +50,6 @@ const summary: KnowledgeCollectionSummary = {
 	homeProject: { id: 'project-1', name: 'Docs', type: 'team' },
 	fileCount: 2,
 	totalFileSizeBytes: 300,
-	agentCount: 1,
 };
 
 const ref = { projectId, collectionId: 'collection-1' };
@@ -69,6 +70,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	collectionRepository.findFileTotals.mockResolvedValue(new Map());
 	collectionRepository.lockSharedInProject.mockResolvedValue(true);
 	collectionRepository.findAgentIds.mockResolvedValue([]);
+	collectionRepository.findAgentCollectionIds.mockResolvedValue([]);
 
 	const projectRepository = mock<ProjectRepository>();
 	projectRepository.existsBy.mockResolvedValue(true);
@@ -85,6 +87,11 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	const transactions = mock<TransactionRunner>();
 	transactions.run.mockImplementation(async (_ctx, run) => await run(transactionCtx));
 
+	// Stands in for the agents module: one agent uses collection-1.
+	const countAgentsByCollection = vi.fn().mockResolvedValue(new Map([['collection-1', 1]]));
+	const collectionUsage = new KnowledgeCollectionUsageProxy();
+	collectionUsage.register({ countAgentsByCollection });
+
 	return {
 		service: new KnowledgeCollectionCatalogService(
 			collectionRepository,
@@ -95,7 +102,10 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			eventService,
 			fileRepository,
 			transactions,
+			collectionUsage,
+			mockLogger(),
 		),
+		countAgentsByCollection,
 		collectionRepository,
 		projectRepository,
 		projectScopeService,
@@ -385,6 +395,25 @@ describe('KnowledgeCollectionCatalogService', () => {
 					},
 				],
 			});
+		});
+
+		it('gives each collection its agent count from the agents module, with one lookup', async () => {
+			const { service, collectionRepository, countAgentsByCollection } = makeService();
+			const unused = {
+				...summary,
+				collection: mock<KnowledgeCollection>({ ...summary.collection, id: 'collection-2' }),
+			};
+			collectionRepository.findSharedSummaries.mockResolvedValue([summary, unused]);
+
+			const result = await service.listForUser(member);
+
+			// The agents module leaves out a collection that nobody uses.
+			expect(result.data.map(({ id, agentCount }) => ({ id, agentCount }))).toEqual([
+				{ id: 'collection-1', agentCount: 1 },
+				{ id: 'collection-2', agentCount: 0 },
+			]);
+			expect(countAgentsByCollection).toHaveBeenCalledTimes(1);
+			expect(countAgentsByCollection).toHaveBeenCalledWith(['collection-1', 'collection-2']);
 		});
 
 		it('lists the collections of every project for a global agent:list scope', async () => {
@@ -691,6 +720,18 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(collectionRepository.findAgentCollectionIds).toHaveBeenCalledWith('agent-1', {});
 		});
 
+		it('marks no collection as used, and reads no agent links, without an agent', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.findSharedByProjectId.mockResolvedValue([
+				mock<KnowledgeCollection>({ id: 'c-1', name: 'Pricing', description: 'Prices' }),
+			]);
+
+			await expect(service.listForAgent(user, projectId)).resolves.toEqual([
+				{ id: 'c-1', name: 'Pricing', description: 'Prices', fileCount: 0, usedByAgent: false },
+			]);
+			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
+		});
+
 		it('answers not found and reads nothing when collections are off', async () => {
 			const { service, collectionRepository } = makeService({ collectionsFlag: false });
 
@@ -735,6 +776,116 @@ describe('KnowledgeCollectionCatalogService', () => {
 			);
 			expect(writeFence).not.toHaveBeenCalled();
 			expect(collectionRepository[method]).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('link changes', () => {
+		const ctx = { trx: undefined };
+		const writeFence = vi.fn(async (write) => await write(ctx)) as KnowledgeWriteRunner;
+
+		function makeLinkService({
+			linked,
+			agentCount,
+			agentCollectionIds,
+			fileCount,
+		}: {
+			linked: boolean;
+			/** Agents of the collection as the usage count reports them, without archived agents. */
+			agentCount: number;
+			agentCollectionIds: string[];
+			fileCount?: number;
+		}) {
+			const made = makeService();
+			made.collectionRepository.addAgent.mockResolvedValue(!linked);
+			made.collectionRepository.removeAgent.mockResolvedValue(linked);
+			made.collectionRepository.findAgentCollectionIds.mockResolvedValue(agentCollectionIds);
+			made.countAgentsByCollection.mockResolvedValue(
+				agentCount === 0 ? new Map() : new Map([['collection-1', agentCount]]),
+			);
+			made.collectionRepository.findFileTotals.mockResolvedValue(
+				fileCount === undefined
+					? new Map()
+					: new Map([['collection-1', { fileCount, totalFileSizeBytes: 1 }]]),
+			);
+			return made;
+		}
+
+		it('reports a new link with the counts after the add', async () => {
+			const { service, collectionRepository, countAgentsByCollection } = makeLinkService({
+				linked: false,
+				agentCount: 2,
+				agentCollectionIds: ['collection-1', 'collection-2', 'collection-3'],
+				fileCount: 4,
+			});
+
+			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
+				changed: true,
+				counts: { collectionAgentCount: 2, agentCollectionCount: 3, collectionFileCount: 4 },
+			});
+			expect(collectionRepository.addAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
+			expect(countAgentsByCollection).toHaveBeenCalledWith(['collection-1']);
+		});
+
+		it('reports no change for a repeated add without reading the counts', async () => {
+			const { service, collectionRepository, countAgentsByCollection } = makeLinkService({
+				linked: true,
+				agentCount: 1,
+				agentCollectionIds: ['collection-1'],
+			});
+
+			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
+				changed: false,
+				counts: undefined,
+			});
+			expect(countAgentsByCollection).not.toHaveBeenCalled();
+			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
+			expect(collectionRepository.findFileTotals).not.toHaveBeenCalled();
+		});
+
+		it('reports a removed link with the counts after the remove', async () => {
+			const { service, collectionRepository } = makeLinkService({
+				linked: true,
+				agentCount: 0,
+				agentCollectionIds: [],
+				fileCount: 2,
+			});
+
+			await expect(service.removeAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
+				changed: true,
+				counts: { collectionAgentCount: 0, agentCollectionCount: 0, collectionFileCount: 2 },
+			});
+			expect(collectionRepository.removeAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
+		});
+
+		it('reports no change for a remove of a missing link without reading the counts', async () => {
+			const { service, collectionRepository, countAgentsByCollection } = makeLinkService({
+				linked: false,
+				agentCount: 1,
+				agentCollectionIds: ['collection-2'],
+			});
+
+			await expect(service.removeAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
+				changed: false,
+				counts: undefined,
+			});
+			expect(countAgentsByCollection).not.toHaveBeenCalled();
+			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
+			expect(collectionRepository.findFileTotals).not.toHaveBeenCalled();
+		});
+
+		it('saves the link without counts when a count fails', async () => {
+			const { service, collectionRepository, countAgentsByCollection } = makeLinkService({
+				linked: false,
+				agentCount: 1,
+				agentCollectionIds: ['collection-1'],
+			});
+			countAgentsByCollection.mockRejectedValue(new Error('db down'));
+
+			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
+				changed: true,
+				counts: undefined,
+			});
+			expect(collectionRepository.addAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
 		});
 	});
 });

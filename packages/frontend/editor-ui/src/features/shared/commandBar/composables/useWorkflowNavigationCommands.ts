@@ -13,6 +13,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useTagsStore } from '@/features/shared/tags/tags.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import NodeIcon from '@/app/components/NodeIcon.vue';
+import { getNodeDisplayName } from '@/features/shared/commandBar/commandBar.utils';
 import type {
 	CommandBarItem,
 	CommandBarSearchRequest,
@@ -46,7 +47,7 @@ export function useWorkflowNavigationCommands(options: {
 	const nodeTypeNamesByDisplayName = computed(() => {
 		const result = new Map<string, Set<string>>();
 		for (const nodeType of nodeTypesStore.allNodeTypes) {
-			const key = nodeType.displayName.toLowerCase();
+			const key = getNodeDisplayName(nodeType).toLowerCase();
 			const names = result.get(key) ?? new Set<string>();
 			names.add(nodeType.name);
 			result.set(key, names);

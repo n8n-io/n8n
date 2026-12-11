@@ -3,7 +3,7 @@ import TimeAgo from '@/app/components/TimeAgo.vue';
 import type { CredentialResolver } from '@n8n/api-types';
 import {
 	N8nEmptyState,
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
 	N8nCard,
 	N8nIcon,
@@ -52,11 +52,11 @@ const actions = computed(() => {
 	return [
 		{
 			label: i18n.baseText('credentialResolver.action.edit'),
-			value: RESOLVER_LIST_ITEM_ACTIONS.EDIT,
+			id: RESOLVER_LIST_ITEM_ACTIONS.EDIT,
 		},
 		{
 			label: i18n.baseText('credentialResolver.action.delete'),
-			value: RESOLVER_LIST_ITEM_ACTIONS.DELETE,
+			id: RESOLVER_LIST_ITEM_ACTIONS.DELETE,
 		},
 	];
 });
@@ -174,7 +174,12 @@ async function onAction(action: string, resolver: CredentialResolver) {
 					</N8nText>
 				</div>
 				<template #append>
-					<N8nActionToggle :actions="actions" @action="onAction($event, resolver)" />
+					<N8nActionDropdown
+						:items="actions"
+						placement="bottom-end"
+						@click.stop
+						@select="onAction($event, resolver)"
+					/>
 				</template>
 			</N8nCard>
 		</div>

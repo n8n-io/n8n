@@ -357,6 +357,8 @@ export { createThreadApprovalContext } from './approval-review/thread-approval-c
 export const createDomainAccessTracker: typeof DomainAccessMod.createDomainAccessTracker =
 	lazyFunction(() => loadDomainAccess().createDomainAccessTracker);
 export type { DomainAccessTracker } from './domain-access';
+export { buildTrustedDomains } from './domain-access/trusted-domains';
+export type { TrustedDomains } from './domain-access/trusted-domains';
 export type {
 	BrowserExtensionTraceContext,
 	SubmitLangsmithUserFeedbackOptions,
@@ -836,6 +838,8 @@ export type {
 	EndpointModelConfig,
 	VertexAnthropicModelConfig,
 	GoogleVertexModelConfig,
+	AwsBedrockModelConfig,
+	AzureOpenAiModelConfig,
 	HelperModelUsageReport,
 	HelperUsageHook,
 	InstanceAiMemoryConfig,

@@ -73,6 +73,7 @@ import {
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
+	MCP_MINIFIED_INSTRUCTIONS_FLAG,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_SKILLS_EXTENSION_FLAG,
 	USER_CALLED_MCP_TOOL_EVENT,
@@ -191,6 +192,7 @@ export type McpFeatureFlags = {
 	instanceContextEnabled: boolean;
 	skillsExtensionEnabled?: boolean;
 	preferencesNoteVariant?: string;
+	minifiedInstructionsVariant?: string;
 };
 
 type McpAppTelemetryResolution = {
@@ -322,12 +324,15 @@ export class McpService {
 	async resolveFeatureFlags(user: User): Promise<McpFeatureFlags> {
 		const flags = await this.postHogClient.getFeatureFlags(user).catch((): FeatureFlags => ({}));
 		const preferencesNoteFlag = flags[MCP_EMPTY_PREFERENCES_NOTE_FLAG];
+		const minifiedInstructionsFlag = flags[MCP_MINIFIED_INSTRUCTIONS_FLAG];
 
 		return {
 			instanceContextEnabled: true,
 			skillsExtensionEnabled: flags[MCP_SKILLS_EXTENSION_FLAG] === true,
 			preferencesNoteVariant:
 				typeof preferencesNoteFlag === 'string' ? preferencesNoteFlag : 'unassigned',
+			minifiedInstructionsVariant:
+				typeof minifiedInstructionsFlag === 'string' ? minifiedInstructionsFlag : 'unassigned',
 		};
 	}
 
@@ -575,6 +580,7 @@ export class McpService {
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
 					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
+					useMinifiedInstructions: featureFlags.minifiedInstructionsVariant === 'variant',
 				}),
 			},
 		);

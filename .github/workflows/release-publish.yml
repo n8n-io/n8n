@@ -6,16 +6,71 @@ on:
       - closed
     branches:
       - 'release/*'
+  workflow_dispatch:
+    inputs:
+      verify-package-path:
+        description: 'Workspace package path to verify OIDC Trusted Publishing (e.g. packages/@n8n/my-package)'
+        required: true
+        type: string
 
 concurrency:
-  group: release-publish-${{ github.event.pull_request.base.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('release-publish-verify-tp-{0}', inputs.verify-package-path) || format('release-publish-{0}', github.event.pull_request.base.ref) }}
   cancel-in-progress: false
 
 jobs:
+  verify-trusted-publishing:
+    name: Verify npm Trusted Publishing
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NPM_CONFIG_PROVENANCE: true
+    steps:
+      - name: Check repository
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != 'n8n-io/n8n' ]]; then
+            echo "::error::This workflow can only run in n8n-io/n8n."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+
+      - name: Verify OIDC publish
+        env:
+          PACKAGE_PATH: ${{ inputs.verify-package-path }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          PACKAGE_DIR=$(node --input-type=module <<'NODE'
+          import { getMonorepoProjects } from './.github/scripts/pnpm-utils.mjs';
+          import { resolveOnboardPackage } from './.github/scripts/onboard-npm-package.mjs';
+
+          const projects = await getMonorepoProjects();
+          const pkg = resolveOnboardPackage(process.env.PACKAGE_PATH ?? '', projects);
+          console.log(pkg.path);
+          NODE
+          )
+          node .github/scripts/ensure-provenance-fields.mjs
+          cd "$PACKAGE_DIR"
+          npm pkg set "version=0.0.0-tp.${RUN_ID}.${RUN_ATTEMPT}"
+          "$PNPM_HOME/pnpm" publish --access public --tag tp-setup --no-git-checks --ignore-scripts
+
   determine-version-info:
     name: Determine publishing track
     runs-on: ubuntu-latest
-    if: github.event.pull_request.merged == true
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
     outputs:
       track: ${{ steps.determine-info.outputs.track }}
       previous_version: ${{ steps.determine-info.outputs.previous_version }}
@@ -66,7 +121,7 @@ jobs:
 
       - name: Dry-run publishing
         run: |
-          "$PNPM_HOME/pnpm" publish -r --no-git-checks --dry-run
+          node .github/scripts/publish-existing-npm-packages.mjs --no-git-checks --dry-run
 
       - name: Pre publishing changes
         run: |
@@ -74,7 +129,8 @@ jobs:
           node .github/scripts/ensure-provenance-fields.mjs
 
       # Since v3 the `n8n` package (packages/cli) is private and is only shipped inside the
-      # Docker image. `pnpm publish -r` skips private packages, so only the libraries go to npm.
+      # Docker image. Only non-private packages that already exist on npm are published;
+      # unpublished packages are skipped so new workspace packages cannot fail a release.
       # Publishing via `pnpm publish -r` is idempotent, as it checks if the package exists
       # and only publishes if it doesn't. So if anything goes wrong, we can easily re-try the run.
       - name: Publish packages to NPM
@@ -86,7 +142,7 @@ jobs:
           if [[ "$PUBLISH_TAG" =~ ^v?[0-9] ]]; then
             PUBLISH_TAG="release-${PUBLISH_TAG}"
           fi
-          "$PNPM_HOME/pnpm" publish -r --publish-branch "$PUBLISH_BRANCH" --access public --tag "$PUBLISH_TAG" --no-git-checks
+          node .github/scripts/publish-existing-npm-packages.mjs --publish-branch "$PUBLISH_BRANCH" --access public --tag "$PUBLISH_TAG" --no-git-checks
 
   publish-to-docker-hub:
     name: Publish to DockerHub

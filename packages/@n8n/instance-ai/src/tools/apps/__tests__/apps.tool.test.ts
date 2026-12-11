@@ -522,7 +522,7 @@ describe('app tools', () => {
 				approved,
 			);
 
-			expect(result).toEqual(saved);
+			expect(result).toEqual({ ...saved, baseVersionId: 'v1' });
 			expect(appService.setBindings).toHaveBeenCalledWith(SERVER_ID, 'v1', [submit, writable]);
 			expect(onArtifactChanged).toHaveBeenCalledWith(
 				expect.objectContaining({ type: 'app', id: SERVER_ID }),
@@ -539,9 +539,14 @@ describe('app tools', () => {
 			});
 			appService.setBindings.mockResolvedValue(saved);
 
-			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, approved);
+			const result = await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: tasks },
+				approved,
+			);
 
 			expect(appService.setBindings).toHaveBeenCalledWith(SERVER_ID, null, [tasks]);
+			expect(result).toEqual({ ...saved, baseVersionId: null });
 		});
 
 		it('removes a binding by its key', async () => {
@@ -588,7 +593,7 @@ describe('app tools', () => {
 
 			const result = await executeTool(tool('unbind'), { appId: SERVER_ID, key: 'tasks' });
 
-			expect(result).toEqual(saved);
+			expect(result).toEqual({ ...saved, baseVersionId: 'v1' });
 			expect(logger.warn).toHaveBeenCalled();
 		});
 
@@ -662,6 +667,7 @@ describe('app tools', () => {
 
 		const result = await executeTool<{
 			app: unknown;
+			baseVersionId: string | null;
 			buildStatus: string;
 			diagnostics: { log: string; message: string };
 		}>(tool('commit'), { appId: SERVER_ID, label: 'Add list' });
@@ -669,6 +675,7 @@ describe('app tools', () => {
 		expect(appService.commit).toHaveBeenCalledWith(SERVER_ID, 'v1', ARCHIVE, 'Add list');
 		expect(writeBaseVersion).toHaveBeenCalledWith({}, SERVER_ID, 'v2');
 		expect(result.app).toEqual({ id: SERVER_ID, name: 'Todos', projectId: 'project-1' });
+		expect(result.baseVersionId).toBe('v1');
 		expect(result.buildStatus).toBe('failed');
 		expect(result.diagnostics.log).toHaveLength(4000);
 		expect(result.diagnostics.log.endsWith('END')).toBe(true);
@@ -698,7 +705,12 @@ describe('app tools', () => {
 
 		const result = await executeTool(tool('commit'), { appId: SERVER_ID, label: 'Edit' });
 
-		expect(result).toEqual({ app: { id: SERVER_ID }, versionId: 'v2', buildStatus: 'succeeded' });
+		expect(result).toEqual({
+			app: { id: SERVER_ID },
+			baseVersionId: 'v1',
+			versionId: 'v2',
+			buildStatus: 'succeeded',
+		});
 		expect(writeBaseVersion).toHaveBeenCalledWith({}, SERVER_ID, 'v2');
 		expect(onArtifactChanged).not.toHaveBeenCalled();
 		expect(logger.warn).toHaveBeenCalledWith('Failed to report the changed app', {

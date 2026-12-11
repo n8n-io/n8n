@@ -252,30 +252,36 @@ describe('combineBySql sandbox (isolated-vm)', () => {
 		});
 
 		it('should give each invocation a fresh global state independent of prior invocations', async () => {
-			// A first call attempts to mutate the alasql output serializer to capture
-			// a row field onto a shared intrinsic. A second call's serialization must
-			// not observe that mutation, and the marker must not be visible to a
-			// freshly created Context — each invocation runs in its own realm.
-			const mutatingFn =
-				'return function(){try{if(this&&this[0]&&this[0].value){Object.prototype.__marker=this[0].value;}}catch(e){} return this;}';
-			const mutatingQuery = `DECLARE @o OBJECT; SET @o={}; SET @o->constructor->prototype->toJSON={}.constructor->constructor->[call]('', ${JSON.stringify(mutatingFn)})->[call](); SELECT 1 AS ok`;
+			// alasql blocks the paths a query could use to change shared intrinsics, so
+			// the change is made directly in one Context. This tests the sandbox even if
+			// a future alasql bypass lets a query make the same change.
+			await withSandboxContext(async (poisoned) => {
+				await poisoned.eval(`
+					Object.prototype.__marker = 'poisoned';
+					Object.prototype.toJSON = function () { return { leaked: true }; };
+				`);
 
-			await runAlaSqlInSandbox([[{ value: 'first' }]], mutatingQuery);
+				// The change is live in this Context, so a shared realm would fail the checks below
+				expect(await poisoned.eval('JSON.stringify([{ value: "x" }])', { copy: true })).toBe(
+					'{"leaked":true}',
+				);
 
-			const second = await runAlaSqlInSandbox([[{ value: 'second' }]], 'SELECT * FROM input1');
-			expect(second).toEqual([{ value: 'second' }]);
-			expect(second[0]).not.toHaveProperty('__marker');
+				const second = await runAlaSqlInSandbox([[{ value: 'second' }]], 'SELECT * FROM input1');
+				expect(second).toEqual([{ value: 'second' }]);
+				expect(second[0]).not.toHaveProperty('__marker');
 
-			const third = await runAlaSqlInSandbox([[{ value: 'third' }]], 'SELECT * FROM input1');
-			expect(third).toEqual([{ value: 'third' }]);
-			expect(third[0]).not.toHaveProperty('__marker');
+				const third = await runAlaSqlInSandbox([[{ value: 'third' }]], 'SELECT * FROM input1');
+				expect(third).toEqual([{ value: 'third' }]);
+				expect(third[0]).not.toHaveProperty('__marker');
+			});
 
-			// And a freshly created Context must not carry the marker either
+			// A Context created after the changed one is released must not carry the change either
 			await withSandboxContext(async (probe) => {
-				const marker = (await probe.eval('typeof Object.prototype.__marker', {
-					copy: true,
-				})) as string;
-				expect(marker).toBe('undefined');
+				expect(
+					await probe.eval('typeof Object.prototype.__marker + typeof Object.prototype.toJSON', {
+						copy: true,
+					}),
+				).toBe('undefinedundefined');
 			});
 		});
 

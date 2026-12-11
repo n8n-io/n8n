@@ -6,6 +6,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useAgentsN8nChatFlag } from './useAgentsN8nChatFlag';
 import type { AgentConfigFingerprint, AgentTelemetryStatus } from './agentTelemetry.utils';
+import type { KnowledgeFileKind } from '@/features/agents/utils/knowledgeFile';
 
 export type AgentCreateSource =
 	| 'button'
@@ -21,6 +22,10 @@ export type KnowledgeUploadClientFailureReason = Extract<
 	InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_FAILED_AGENT_KNOWLEDGE_UPLOAD>,
 	{ stage: 'client' }
 >['reason'];
+/** Where the user creates a collection: the collections page, or the knowledge tab of an agent. */
+export type KnowledgeCollectionTelemetrySource =
+	| { source: 'settings' }
+	| { source: 'agent'; agentId: string };
 export type AgentSessionFilterName = InferTelemetryProps<
 	typeof TELEMETRY_EVENT.AGENTS.USER_APPLIED_SESSION_FILTER
 >['filter_names'][number];
@@ -448,6 +453,19 @@ export function useAgentTelemetry() {
 		});
 	}
 
+	function trackOpenedKnowledgeFile(params: {
+		source: 'agent' | 'collection';
+		fileType: KnowledgeFileKind;
+		truncated: boolean;
+	}) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_OPENED_KNOWLEDGE_FILE, {
+			source: params.source,
+			file_type: params.fileType,
+			truncated: params.truncated,
+			...common(),
+		});
+	}
+
 	/** Server rejections are sent by the backend, so the editor reports only its own checks. */
 	function trackFailedKnowledgeUpload(params: {
 		agentId: string;
@@ -459,6 +477,33 @@ export function useAgentTelemetry() {
 			agent_id: params.agentId,
 			file_count: params.fileCount,
 			reason: params.reason,
+			...common(),
+		});
+	}
+
+	function trackViewedKnowledgeCollections(params: { collectionCount: number }) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_VIEWED_KNOWLEDGE_COLLECTIONS, {
+			collection_count: params.collectionCount,
+			...common(),
+		});
+	}
+
+	function trackStartedCreatingKnowledgeCollection(source: KnowledgeCollectionTelemetrySource) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION, {
+			source: source.source,
+			...(source.source === 'agent' ? { agent_id: source.agentId } : {}),
+			...common(),
+		});
+	}
+
+	function trackCreatedKnowledgeCollection(
+		params: { collectionId: string; projectId: string } & KnowledgeCollectionTelemetrySource,
+	) {
+		safeTrack(TELEMETRY_EVENT.AGENTS.USER_CREATED_KNOWLEDGE_COLLECTION, {
+			collection_id: params.collectionId,
+			project_id: params.projectId,
+			source: params.source,
+			...(params.source === 'agent' ? { agent_id: params.agentId } : {}),
 			...common(),
 		});
 	}
@@ -500,6 +545,10 @@ export function useAgentTelemetry() {
 		trackClickedSidebarItem,
 		trackOpenedKnowledgeTab,
 		trackStartedAddingKnowledge,
+		trackOpenedKnowledgeFile,
 		trackFailedKnowledgeUpload,
+		trackViewedKnowledgeCollections,
+		trackStartedCreatingKnowledgeCollection,
+		trackCreatedKnowledgeCollection,
 	};
 }

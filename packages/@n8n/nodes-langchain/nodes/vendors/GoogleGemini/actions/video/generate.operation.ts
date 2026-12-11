@@ -198,7 +198,7 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 					sample.video.uri,
 					'video/mp4',
 					{
-						key: credentials.apiKey as string,
+						'x-goog-api-key': credentials.apiKey as string,
 					},
 					allowedDomains,
 				);

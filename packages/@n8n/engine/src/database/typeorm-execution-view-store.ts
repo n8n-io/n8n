@@ -246,7 +246,12 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 				)`,
 					'steps',
 				)
-				.leftJoin(this.steps.metadata.tableName, 'step', 'step.execution_id = execution.id')
+				// Graph steps only, until `StepView` (CET-1296) can tell the kinds of step apart.
+				.leftJoin(
+					this.steps.metadata.tableName,
+					'step',
+					"step.execution_id = execution.id AND step.kind = 'graph'",
+				)
 				.leftJoin(
 					executions,
 					'parent_execution',

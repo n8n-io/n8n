@@ -115,5 +115,19 @@ describe('convertToSchema', () => {
 				extra: 'value',
 			});
 		});
+
+		it('should keep __proto__ and constructor fields as own properties', () => {
+			const schema = z.object({ number: z.number() });
+			const input: unknown = JSON.parse(
+				'{"number":"42","__proto__":{"number":"7"},"constructor":{"name":"x"}}',
+			);
+
+			const result = convertObjectBySchema(input, schema);
+
+			expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+			expect(JSON.stringify(result)).toBe(
+				'{"number":42,"__proto__":{"number":"7"},"constructor":{"name":"x"}}',
+			);
+		});
 	});
 });

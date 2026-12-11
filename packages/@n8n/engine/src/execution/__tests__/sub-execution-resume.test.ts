@@ -16,6 +16,7 @@ function row(
 		executionId: 'exec-1',
 		nodeId,
 		iteration,
+		kind: 'graph',
 		status,
 		outputs,
 		outputSources: null,
@@ -104,17 +105,25 @@ describe('collectSubExecutionResult', () => {
 });
 
 describe('terminalNodeIds', () => {
-	it('skips attached nodes, which no edge leaves', () => {
+	it('skips a node without edges that the trigger does not reach', () => {
 		const graph: WorkflowGraph = {
 			nodes: [
 				{ id: 'trigger', name: 'T', type: 'trigger' },
 				{ id: 'agent', name: 'Agent', type: 'v1-node' },
-				{ id: 'model', name: 'Model', type: 'attached' },
+				{ id: 'tool', name: 'Tool', type: 'v1-node' },
 			],
 			edges: [{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 }],
-			attachments: [{ from: 'model', to: 'agent', kind: 'ai_languageModel', inputIndex: 0 }],
 		};
 
 		expect(terminalNodeIds(graph)).toEqual(['agent']);
+	});
+
+	it('counts a trigger that no edge leaves', () => {
+		const graph: WorkflowGraph = {
+			nodes: [{ id: 'trigger', name: 'T', type: 'trigger' }],
+			edges: [],
+		};
+
+		expect(terminalNodeIds(graph)).toEqual(['trigger']);
 	});
 });

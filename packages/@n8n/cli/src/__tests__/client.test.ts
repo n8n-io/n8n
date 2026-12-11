@@ -75,6 +75,84 @@ describe('N8nClient', () => {
 		});
 	});
 
+	// CONTEXT-699: instances can mount the public API under a custom
+	// N8N_PUBLIC_API_ENDPOINT, so the client must not assume `/api/v1`.
+	describe('public API endpoint', () => {
+		it('sends requests to /api/v1 by default', async () => {
+			await client.getWorkflow('workflow-1');
+
+			expect(requestLines(fetchMock)).toEqual([
+				'GET https://n8n.example.com/api/v1/workflows/workflow-1',
+			]);
+		});
+
+		it('shows the instance URL without the custom API path when it cannot connect', async () => {
+			fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
+			const customClient = new N8nClient({
+				baseUrl: 'https://n8n.example.com/custom-api/v1',
+				apiKey: 'test-key',
+				apiEndpoint: 'custom-api',
+			});
+
+			await expect(customClient.getWorkflow('workflow-1')).rejects.toMatchObject({
+				message: 'Could not connect to n8n at https://n8n.example.com',
+			});
+		});
+
+		it.each([
+			['https://n8n.example.com', 'custom-api'],
+			['https://n8n.example.com/', '/custom-api/'],
+			['https://n8n.example.com/custom-api/v1', 'custom-api'],
+			['https://n8n.example.com/custom-api/v1/', '/custom-api'],
+		])('uses the API endpoint option with %s and %s', async (baseUrl, apiEndpoint) => {
+			const customClient = new N8nClient({ baseUrl, apiKey: 'test-key', apiEndpoint });
+
+			await customClient.getWorkflow('workflow-1');
+
+			expect(requestLines(fetchMock)).toEqual([
+				'GET https://n8n.example.com/custom-api/v1/workflows/workflow-1',
+			]);
+		});
+
+		it.each([
+			['https://n8n.example.com/api/v1', undefined],
+			['https://n8n.example.com/api/v1', 'custom-api'],
+		])('uses the full default API URL %s as is with endpoint %s', async (baseUrl, apiEndpoint) => {
+			const customClient = new N8nClient({ baseUrl, apiKey: 'test-key', apiEndpoint });
+
+			await customClient.getWorkflow('workflow-1');
+
+			expect(requestLines(fetchMock)).toEqual([
+				'GET https://n8n.example.com/api/v1/workflows/workflow-1',
+			]);
+		});
+
+		it.each([
+			['https://example.com/n8n/v1', 'https://example.com/n8n/v1/api/v1/workflows/workflow-1'],
+			['https://n8n/v1', 'https://n8n/v1/api/v1/workflows/workflow-1'],
+		])('appends the API path to the instance URL %s', async (baseUrl, expectedUrl) => {
+			const customClient = new N8nClient({ baseUrl, apiKey: 'test-key' });
+
+			await customClient.getWorkflow('workflow-1');
+
+			expect(requestLines(fetchMock)).toEqual([`GET ${expectedUrl}`]);
+		});
+
+		it('keeps the instance path when it appends the API endpoint', async () => {
+			const customClient = new N8nClient({
+				baseUrl: 'https://example.com/n8n',
+				apiKey: 'test-key',
+				apiEndpoint: 'custom-api',
+			});
+
+			await customClient.getWorkflow('workflow-1');
+
+			expect(requestLines(fetchMock)).toEqual([
+				'GET https://example.com/n8n/custom-api/v1/workflows/workflow-1',
+			]);
+		});
+	});
+
 	describe('packages', () => {
 		describe('Preference package fields', () => {
 			it('sends export selection and collection inclusion', async () => {

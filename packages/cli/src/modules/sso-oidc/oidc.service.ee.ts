@@ -15,6 +15,7 @@ import {
 } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'crypto';
 import { Cipher, InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
@@ -34,7 +35,11 @@ import {
 	setCurrentAuthenticationMethod,
 } from '@/sso.ee/sso-helpers';
 
-import { OIDC_CLIENT_SECRET_REDACTED_VALUE, OIDC_PREFERENCES_DB_KEY } from './constants';
+import {
+	OIDC_CLIENT_SECRET_REDACTED_VALUE,
+	OIDC_ID_TOKEN_PURPOSE,
+	OIDC_PREFERENCES_DB_KEY,
+} from './constants';
 
 const DEFAULT_OIDC_CONFIG: OidcConfigDto = {
 	clientId: '',
@@ -418,18 +423,30 @@ export class OidcService {
 	 * be stored in an httpOnly cookie without exposing its claims.
 	 */
 	async encryptIdToken(idToken: string): Promise<string> {
-		return await this.cipher.encryptV2(idToken);
+		return await this.cipher.encryptV2({ purpose: OIDC_ID_TOKEN_PURPOSE, idToken });
 	}
 
 	/**
 	 * Decrypts a previously stored OIDC ID token. Returns `undefined` when
 	 * the value cannot be decrypted (e.g. tampered cookie or rotated
-	 * encryption key), in which case sign-out degrades to a local logout.
+	 * encryption key) or was not created by {@link encryptIdToken}, in which
+	 * case sign-out degrades to a local logout.
 	 */
 	async decryptIdToken(encryptedIdToken: string): Promise<string | undefined> {
 		try {
-			const idToken = await this.cipher.decryptV2(encryptedIdToken);
-			return idToken === '' ? undefined : idToken;
+			const stored = jsonParse<unknown>(await this.cipher.decryptV2(encryptedIdToken), {
+				fallbackValue: null,
+			});
+			if (
+				isRecord(stored) &&
+				stored.purpose === OIDC_ID_TOKEN_PURPOSE &&
+				typeof stored.idToken === 'string' &&
+				stored.idToken !== ''
+			) {
+				return stored.idToken;
+			}
+			this.logger.warn('The stored OIDC ID token has an unexpected format');
+			return undefined;
 		} catch (error) {
 			this.logger.warn('Failed to decrypt the stored OIDC ID token', {
 				cause: safeStringify(error),

@@ -29,10 +29,10 @@ export class UnknownTriggerError extends UserError {
 	}
 }
 
-export class UnsupportedConnectionTypeError extends UserError {
+export class UnsupportedConnectionTypeError extends UnsupportedWorkflowError {
 	constructor(nodeName: string, connectionType: string) {
 		super(
-			`Node "${nodeName}" has a "${connectionType}" connection, which is not supported yet. Only "main" connections are currently supported.`,
+			`Node "${nodeName}" has a "${connectionType}" connection, which is not supported. A node reached over a "main" connection cannot also be a sub-node.`,
 		);
 	}
 }

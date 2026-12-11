@@ -6,7 +6,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { NotFoundError, UnexpectedError } from '@n8n/errors';
 import { DataSource, In, Not, type EntityManager } from '@n8n/typeorm';
 
 import {
@@ -22,7 +22,6 @@ export interface KnowledgeCollectionSummary {
 	homeProject: Pick<Project, 'id' | 'name' | 'type'>;
 	fileCount: number;
 	totalFileSizeBytes: number;
-	agentCount: number;
 }
 
 class KnowledgeCollectionTable extends BaseRepository<KnowledgeCollection> {
@@ -86,17 +85,24 @@ export class KnowledgeCollectionRepository {
 		});
 	}
 
-	/** Adds the agent to the collection. A repeat add changes nothing. */
-	async addAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<void> {
+	/** Returns whether the call added the link. `affected` counts an ignored duplicate as 0 on Postgres and SQLite. */
+	async addAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<boolean> {
 		try {
-			await this.table
-				.managerFor(ctx)
-				.createQueryBuilder()
-				.insert()
-				.into(AgentKnowledgeDependency)
-				.values({ agentId, knowledgeCollectionId: collectionId })
-				.orIgnore()
-				.execute();
+			return await this.table.runInTransaction(ctx, async (manager) => {
+				const { queryRunner } = manager;
+				// Always set inside a transaction. The check only narrows the type.
+				if (queryRunner === undefined) throw new UnexpectedError('No query runner in transaction');
+
+				const [sql, parameters] = manager
+					.createQueryBuilder()
+					.insert()
+					.into(AgentKnowledgeDependency)
+					.values({ agentId, knowledgeCollectionId: collectionId })
+					.orIgnore()
+					.getQueryAndParameters();
+				const result = await queryRunner.query(sql, parameters, true);
+				return (result.affected ?? 0) > 0;
+			});
 		} catch (error) {
 			// The agent or the collection was deleted after the caller's checks.
 			if (isForeignKeyConstraintError(error)) {
@@ -106,10 +112,16 @@ export class KnowledgeCollectionRepository {
 		}
 	}
 
-	async removeAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<void> {
-		await this.table
+	/** Returns whether the call removed the link. */
+	async removeAgent(
+		collectionId: string,
+		agentId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const result = await this.table
 			.managerFor(ctx)
 			.delete(AgentKnowledgeDependency, { agentId, knowledgeCollectionId: collectionId });
+		return (result.affected ?? 0) > 0;
 	}
 
 	async existsBySlug(slug: string, ctx: OperationContext): Promise<boolean> {
@@ -303,11 +315,10 @@ export class KnowledgeCollectionRepository {
 			return [];
 		}
 
-		// The three reads do not depend on each other.
-		const [homeProjects, fileTotals, agentCounts] = await Promise.all([
+		// The two reads do not depend on each other.
+		const [homeProjects, fileTotals] = await Promise.all([
 			this.findHomeProjects(projectIds, manager),
 			this.findFileTotals(collectionIds, ctx),
-			this.findAgentCounts(collectionIds, manager),
 		]);
 
 		return collections.flatMap((collection) => {
@@ -325,7 +336,6 @@ export class KnowledgeCollectionRepository {
 					homeProject,
 					fileCount: files?.fileCount ?? 0,
 					totalFileSizeBytes: files?.totalFileSizeBytes ?? 0,
-					agentCount: agentCounts.get(collection.id) ?? 0,
 				},
 			];
 		});
@@ -376,21 +386,5 @@ export class KnowledgeCollectionRepository {
 				{ fileCount: Number(row.fileCount), totalFileSizeBytes: Number(row.totalFileSizeBytes) },
 			]),
 		);
-	}
-
-	/** PostgreSQL returns COUNT as a string, so it goes through `Number`. */
-	private async findAgentCounts(
-		collectionIds: string[],
-		manager: EntityManager,
-	): Promise<Map<string, number>> {
-		const rows = await manager
-			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
-			.select('dependency.knowledgeCollectionId', 'collectionId')
-			.addSelect('COUNT(*)', 'agentCount')
-			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
-			.groupBy('dependency.knowledgeCollectionId')
-			.getRawMany<{ collectionId: string; agentCount: number | string }>();
-
-		return new Map(rows.map((row) => [row.collectionId, Number(row.agentCount)]));
 	}
 }

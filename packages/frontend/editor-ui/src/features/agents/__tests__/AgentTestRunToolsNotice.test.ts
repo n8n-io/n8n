@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
-import AgentTestRunChangesNote from '../components/AgentTestRunChangesNote.vue';
 import AgentTestRunToolsNotice from '../components/AgentTestRunToolsNotice.vue';
 import type { BlockedReason, ToolTestCapability } from '../testRunTools.types';
 
@@ -213,14 +212,5 @@ describe('AgentTestRunToolsNotice with newer wire values', () => {
 		expect(list.textContent).toContain('Tool');
 		expect(list.textContent).not.toContain('undefined');
 		expect(list.textContent).not.toContain('function');
-	});
-});
-
-describe('AgentTestRunChangesNote', () => {
-	it('says how long simulated changes last', () => {
-		const { getByTestId } = createComponentRenderer(AgentTestRunChangesNote)();
-		expect(getByTestId('agent-test-run-changes-note')).toHaveTextContent(
-			'Simulated changes stay in this test chat. The agent treats them as sent until you start a new test run.',
-		);
 	});
 });

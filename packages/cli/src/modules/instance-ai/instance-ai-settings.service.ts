@@ -1,3 +1,4 @@
+import { mapCredentialForProvider, PROVIDER_CREDENTIAL_SCHEMAS } from '@n8n/agents';
 import { parseGoogleVertexServiceAccount } from '@n8n/ai-utilities/agent-config';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import { EventService, CredentialsFinderService } from '@n8n/backend-services';
@@ -26,11 +27,12 @@ import type {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, readEnvValue } from '@n8n/config';
-import type { InstanceAiConfig, DeploymentConfig } from '@n8n/config';
+import type { InstanceAiConfig, DeploymentConfig, SecurityConfig } from '@n8n/config';
 import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
+	buildTrustedDomains,
 	hasCustomModelDefaults,
 	parseModelHeadersJson,
 	resolveCustomModelExperimentDefaultsFromEnv,
@@ -58,9 +60,11 @@ import {
 	ForbiddenError,
 	UnprocessableRequestError,
 	UnexpectedError,
+	UserError,
 } from '@n8n/errors';
 import { License } from '@/license';
 import { AiService } from '@/services/ai.service';
+import { toUserLike } from '@/utils/to-user-like';
 import {
 	INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY,
 	INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
@@ -69,6 +73,19 @@ import {
 
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
+import { diffSettings, urlWithoutSecrets } from './assistant-audit';
+import {
+	AwsBedrockConnection,
+	readAwsBedrockCredential,
+	readAwsBedrockEnvironment,
+	type AwsBedrockSignIn,
+} from './aws-bedrock-connection';
+import {
+	azureFoundryModelConfig,
+	readAzureFoundryCredential,
+	readAzureFoundryEnvironment,
+	type AzureFoundrySignIn,
+} from './azure-foundry-connection';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
 import {
 	CustomModelEndpointConnection,
@@ -78,12 +95,14 @@ import {
 	type SavedLoginPolicy,
 	toSavedLoginSite,
 } from './browser/cloud-browser-saved-login-policy';
+import { parseEnvironmentPermissions, permissionKeys } from './environment-permissions';
 import { withModelName } from './model-config-name';
 import { InstanceAiThreadRepository } from './repositories/instance-ai-thread.repository';
 import {
 	N8N_SANDBOX_SERVICE_URL_REQUIRED_MESSAGE,
 	normalizeSandboxProvider,
 } from './sandbox-provider';
+import { readSavedCredentialData } from './saved-credential-data';
 
 const ADMIN_SETTINGS_KEY = 'instanceAi.settings';
 
@@ -108,6 +127,7 @@ const ENV_BACKED_ADMIN_SWITCHES = [
 	'sandboxEnabled',
 	'browserUseEnabled',
 	'cloudBrowserEnabled',
+	'mcpAccessEnabled',
 ] as const;
 
 type EnvBackedAdminSwitch = (typeof ENV_BACKED_ADMIN_SWITCHES)[number];
@@ -116,6 +136,7 @@ const ADMIN_SWITCH_ENV_VARS: Record<EnvBackedAdminSwitch, string> = {
 	sandboxEnabled: 'N8N_INSTANCE_AI_SANDBOX_ENABLED',
 	browserUseEnabled: 'N8N_INSTANCE_AI_BROWSER_USE_ENABLED',
 	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
+	mcpAccessEnabled: 'N8N_INSTANCE_AI_MCP_ACCESS_ENABLED',
 };
 
 /**
@@ -178,6 +199,31 @@ function requireHttpUrl(type: string, data: Record<string, unknown>, field: stri
 	);
 }
 
+/** Reads and checks a saved `googleVertexAiApi` credential with the provider schema. Sends no request. */
+function readGoogleVertexCredential(
+	data: Record<string, unknown>,
+): Omit<GoogleVertexModelConfig, 'kind' | 'id'> {
+	const result = PROVIDER_CREDENTIAL_SCHEMAS['google-vertex'].safeParse(
+		mapCredentialForProvider('google-vertex', readSavedCredentialData('googleVertexAiApi', data)),
+	);
+	if (!result.success) {
+		throw new UserError(result.error.issues.map(({ message }) => message).join('; '));
+	}
+	return result.data;
+}
+
+/** Reads a connection that signs in with more than a key, with the checks of a run. Sends no request. */
+const MODEL_CONNECTION_READERS: Partial<
+	Record<string, (type: string, data: Record<string, unknown>) => unknown>
+> = {
+	aws: readAwsBedrockCredential,
+	awsAssumeRole: readAwsBedrockCredential,
+	googleVertexAiApi: (_type, data) => readGoogleVertexCredential(data),
+	customModelEndpointApi: (_type, data) => readCustomModelEndpoint(data),
+	azureOpenAiApi: readAzureFoundryCredential,
+	azureEntraCognitiveServicesOAuth2Api: readAzureFoundryCredential,
+};
+
 function validateModelCredential({
 	type,
 	data,
@@ -185,11 +231,16 @@ function validateModelCredential({
 	type: string;
 	data: Record<string, unknown>;
 }): void {
+	if (type === 'aws') {
+		requireConnectionValue(type, data, 'accessKeyId');
+		requireConnectionValue(type, data, 'secretAccessKey');
+	}
 	// This type signs in with more than a key, so the URL is the one field that every login needs
-	if (type === 'customModelEndpointApi') {
-		requireHttpUrl(type, data, 'url');
+	if (type === 'customModelEndpointApi') requireHttpUrl(type, data, 'url');
+	const readConnection = MODEL_CONNECTION_READERS[type];
+	if (readConnection) {
 		try {
-			readCustomModelEndpoint(data);
+			readConnection(type, data);
 		} catch (error) {
 			throw new UnprocessableRequestError(ensureError(error).message);
 		}
@@ -236,6 +287,10 @@ function isVertexAnthropicModelId(
 
 function isGoogleVertexModelId(id: `${string}/${string}`): id is `google-vertex/${string}` {
 	return id.startsWith('google-vertex/');
+}
+
+function isAwsBedrockModelId(id: `${string}/${string}`): id is `aws-bedrock/${string}` {
+	return id.startsWith('aws-bedrock/');
 }
 
 function validateSearchCredential({
@@ -340,6 +395,8 @@ export class InstanceAiSettingsService {
 
 	private readonly deploymentConfig: DeploymentConfig;
 
+	private readonly securityConfig: SecurityConfig;
+
 	private readonly environmentSandboxProvider: InstanceAiSandboxProvider;
 
 	private sandboxProviderOverride?: InstanceAiSandboxProvider;
@@ -347,11 +404,13 @@ export class InstanceAiSettingsService {
 	/** The saved on/off choice. Unset means the env var or the license plan decides. */
 	private enabled?: boolean;
 
-	/** Whether users may connect the n8n Assistant to MCP servers from the registry. */
-	private mcpAccessEnabled = true;
+	/** Per-action HITL permissions: the saved ones, with the env var's values over them. */
+	private permissions: InstanceAiPermissions;
 
-	/** Per-action HITL permission overrides. */
-	private permissions: InstanceAiPermissions = { ...DEFAULT_INSTANCE_AI_PERMISSIONS };
+	/** Approval settings from `N8N_INSTANCE_AI_PERMISSIONS`. They win over saved values. */
+	private readonly environmentPermissions: Partial<InstanceAiPermissions>;
+
+	private readonly invalidEnvironmentPermissions: string[];
 
 	private adminModelName: string | null = null;
 
@@ -373,6 +432,10 @@ export class InstanceAiSettingsService {
 
 	private warnedInvalidModelHeaders = false;
 
+	private warnedInvalidModelEnvironment = false;
+
+	private trustedDomains?: ReadonlySet<string>;
+
 	constructor(
 		globalConfig: GlobalConfig,
 		private readonly dbLockService: DbLockService,
@@ -388,11 +451,17 @@ export class InstanceAiSettingsService {
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly customModelEndpointConnection: CustomModelEndpointConnection,
+		private readonly awsBedrockConnection: AwsBedrockConnection,
 	) {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
+		this.securityConfig = globalConfig.security;
 		this.environmentSandboxProvider = this.sandboxSettingsService.getProvider();
 		this.environmentN8nSandboxServiceUrl = this.config.n8nSandboxServiceUrl;
+		const { permissions, invalidEntries } = parseEnvironmentPermissions(this.config.permissions);
+		this.environmentPermissions = permissions;
+		this.invalidEnvironmentPermissions = invalidEntries;
+		this.permissions = { ...DEFAULT_INSTANCE_AI_PERMISSIONS, ...permissions };
 	}
 
 	/** Whether this instance is running on the cloud platform. */
@@ -430,7 +499,20 @@ export class InstanceAiSettingsService {
 		if (sandboxStatus.unavailableReason) {
 			logger.warn(`Sandbox unavailable: ${sandboxStatus.unavailableReason}`);
 		}
-		await this.keepEnabledIfInUse();
+		// Validate the trusted domains at startup, so a typo shows before the first run.
+		this.getTrustedDomains();
+		if (this.invalidEnvironmentPermissions.length > 0) {
+			logger.warn(
+				`Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode, or with a repeated action: ${this.invalidEnvironmentPermissions.join(', ')}. Known actions: ${Object.keys(DEFAULT_INSTANCE_AI_PERMISSIONS).join(', ')}`,
+			);
+		}
+		try {
+			await this.keepEnabledIfInUse();
+		} catch (error) {
+			logger.warn('Failed to keep n8n Assistant on at startup', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	/**
@@ -441,7 +523,7 @@ export class InstanceAiSettingsService {
 	private async keepEnabledIfInUse(): Promise<void> {
 		if (this.enabled !== undefined || this.config.enabled !== undefined) return;
 		if (!this.license.isEnterprisePlan() || !(await this.threadRepository.exists())) return;
-		await this.withPersistedAdminSettings(async (ctx, persisted) => {
+		this.enabled = await this.withPersistedAdminSettings(async (ctx, persisted) => {
 			if (persisted.enabled === undefined) {
 				persisted.enabled = true;
 				await this.settingsRepository.upsertByKey(
@@ -451,7 +533,7 @@ export class InstanceAiSettingsService {
 					ctx,
 				);
 			}
-			this.enabled = persisted.enabled;
+			return persisted.enabled;
 		});
 	}
 
@@ -522,7 +604,7 @@ export class InstanceAiSettingsService {
 		return {
 			enabled: this.isInstanceAiEnabled(),
 			permissions: { ...this.permissions },
-			mcpAccessEnabled: this.mcpAccessEnabled,
+			mcpAccessEnabled: c.mcpAccessEnabled,
 			sandboxEnabled: c.sandboxEnabled,
 			sandboxProvider,
 			daytonaCredentialId:
@@ -553,8 +635,15 @@ export class InstanceAiSettingsService {
 			envManaged: {
 				model: {
 					provider: modelConnectionEnvConfigured,
-					apiKey: Boolean(c.modelApiKey.trim() || providerModelApiKeyConfigured),
-					baseUrl: Boolean(c.modelUrl.trim()),
+					// A Bedrock model signs in and finds its endpoint with variables of its own.
+					// A Bedrock or Foundry model uses its sign-in variables only when they're complete.
+					apiKey:
+						modelProvider === 'aws-bedrock' || modelProvider === 'azure-openai'
+							? modelConnectionEnvConfigured
+							: Boolean(c.modelApiKey.trim() || providerModelApiKeyConfigured),
+					baseUrl: Boolean(
+						(modelProvider === 'aws-bedrock' ? c.bedrockEndpoint : c.modelUrl).trim(),
+					),
 					model: this.hasEnvironmentModelName(),
 					apiFormat: this.environmentModelApiFormat !== undefined,
 				},
@@ -575,6 +664,8 @@ export class InstanceAiSettingsService {
 				sandboxEnabled: this.isEnvManagedSetting('sandboxEnabled'),
 				browserUseEnabled: this.isEnvManagedSetting('browserUseEnabled'),
 				cloudBrowserEnabled: this.isEnvManagedSetting('cloudBrowserEnabled'),
+				mcpAccessEnabled: this.isEnvManagedSetting('mcpAccessEnabled'),
+				permissions: permissionKeys(this.environmentPermissions),
 			},
 			browserUseEnabled: this.isBrowserUseEnabled(),
 			cloudBrowserEnabled: this.isCloudBrowserEnabled(),
@@ -717,7 +808,7 @@ export class InstanceAiSettingsService {
 		);
 		await this.runConnectionHooks([modelPrepared, searchPrepared, sandboxPrepared]);
 		const createdConnections: CreatedConnection[] = [];
-		const { previous, next, credentialSelection, previousSelection } =
+		const { previous, stored, next, credentialSelection, previousSelection } =
 			await this.dbLockService.withLockContext(DbLock.INSTANCE_AI_SETTINGS, async (ctx) => {
 				if (user && modelConnection !== undefined) {
 					modelCredentialId = await this.upsertConnection(
@@ -882,6 +973,7 @@ export class InstanceAiSettingsService {
 				);
 				return {
 					previous,
+					stored: current,
 					next,
 					credentialSelection: {
 						modelCredentialId: nextModelCredentialId ?? null,
@@ -902,15 +994,36 @@ export class InstanceAiSettingsService {
 		this.applyAdminSettings(next);
 		// Emitted after the commit, so a rolled-back update records no credential.
 		if (user) this.emitConnectionsCreated(user, createdConnections);
-		this.emitSettingsUpdated(previous, this.snapshotAdminSettings(), {
+		const applied = this.snapshotAdminSettings();
+		const connectionsUpdated = {
+			model: modelConnection !== undefined && modelConnection !== null,
+			sandbox: sandboxConnection !== undefined && sandboxConnection !== null,
+			search: searchConnection !== undefined && searchConnection !== null,
+		};
+		this.emitSettingsUpdated(previous, applied, {
 			previous: previousSelection,
 			next: credentialSelection,
-			connectionsUpdated: {
-				model: modelConnection !== undefined && modelConnection !== null,
-				sandbox: sandboxConnection !== undefined && sandboxConnection !== null,
-				search: searchConnection !== undefined && searchConnection !== null,
-			},
+			connectionsUpdated,
 		});
+		if (user) {
+			// Read under the lock: this main's own snapshot can lag a save made on another main.
+			// Only the keys of the snapshot: the stored row can hold keys that older versions saved.
+			const keys = new Set([...Object.keys(previous), ...Object.keys(applied)]);
+			const storedPrevious = Object.fromEntries(
+				Object.entries(this.withEnvironmentOverrides(stored)).filter(([key]) => keys.has(key)),
+			);
+			// The snapshot leaves out the API format, and a missing format means `auto`.
+			this.emitAdminSettingsSaved(
+				user,
+				{
+					...storedPrevious,
+					modelApiFormat: stored.modelApiFormat ?? 'auto',
+					...previousSelection,
+				},
+				{ ...applied, modelApiFormat: this.adminModelApiFormat, ...credentialSelection },
+				connectionsUpdated,
+			);
+		}
 
 		return this.buildAdminSettingsResponse(credentialSelection);
 	}
@@ -1371,7 +1484,7 @@ export class InstanceAiSettingsService {
 
 	/** Whether users may connect the n8n Assistant to MCP servers from the registry. */
 	isMcpAccessEnabled(): boolean {
-		return this.mcpAccessEnabled;
+		return this.config.mcpAccessEnabled;
 	}
 
 	/** Whether the n8n Agent is enabled for this instance. */
@@ -1393,6 +1506,29 @@ export class InstanceAiSettingsService {
 		const mode = this.cloudBrowserSavedLoginsMode;
 		// "Listed sites only" with no sites allows no site.
 		return mode !== 'off' && !(mode === 'only' && this.cloudBrowserSavedLoginSites.length === 0);
+	}
+
+	/**
+	 * Domains that web fetch and the browser open without approval, subdomains included.
+	 * Built from the env config once, because it can't change at runtime.
+	 */
+	getTrustedDomains(): ReadonlySet<string> {
+		if (this.trustedDomains) return this.trustedDomains;
+
+		const { domains, invalidEntries } = buildTrustedDomains({
+			includeDefaults: this.config.defaultTrustedDomainsEnabled,
+			customDomains: this.config.trustedDomains,
+		});
+		if (invalidEntries.length > 0) {
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.warn('Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS', {
+					entries: invalidEntries,
+				});
+		}
+
+		this.trustedDomains = domains;
+		return domains;
 	}
 
 	/** The admin's current rules for saved cloud browser logins. */
@@ -1524,7 +1660,10 @@ export class InstanceAiSettingsService {
 		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
 		if (credentialConfig) return credentialConfig;
 		const config = await this.resolveModelConfig(user);
-		return withModelName(config, modelName) ?? config;
+		// The check runs the main model, so it uses the API format of a run
+		return (
+			withModelName(config, modelName, { apiFormat: this.environmentModelApiFormat }) ?? config
+		);
 	}
 
 	buildModelConfigForConnection(
@@ -1613,6 +1752,27 @@ export class InstanceAiSettingsService {
 		const credentialProvider = CREDENTIAL_TO_MODEL_PROVIDER[credentialType];
 		if (!credentialProvider) {
 			return null;
+		}
+		if (credentialProvider === 'aws-bedrock') {
+			return {
+				kind: 'aws-bedrock',
+				id: `aws-bedrock/${modelName}`,
+				...this.awsBedrockConnection.toConnection(readAwsBedrockCredential(credentialType, data)),
+			};
+		}
+		if (credentialProvider === 'google-vertex') {
+			return {
+				kind: 'google-vertex',
+				id: `google-vertex/${modelName}`,
+				...readGoogleVertexCredential(data),
+			};
+		}
+		if (credentialProvider === 'azure-openai') {
+			return azureFoundryModelConfig(
+				readAzureFoundryCredential(credentialType, data),
+				modelName,
+				this.environmentModelApiFormat ?? savedApiFormat,
+			);
 		}
 
 		const urlField = URL_FIELD_MAP[credentialType];
@@ -1718,6 +1878,22 @@ export class InstanceAiSettingsService {
 			if (update[key] === undefined || !this.isEnvManagedSetting(key)) continue;
 			if (update[key] === this.config[key]) delete update[key];
 			else managedFields.push(key);
+		}
+		if (update.permissions) {
+			const managedPermissions: string[] = [];
+			for (const key of permissionKeys(update.permissions)) {
+				const environmentMode = this.environmentPermissions[key];
+				if (environmentMode === undefined) continue;
+				if (update.permissions[key] === environmentMode) delete update.permissions[key];
+				else managedPermissions.push(`permissions.${key}`);
+			}
+			if (managedPermissions.length > 0) {
+				throw new UnprocessableRequestError(
+					`Cannot update environment-managed fields: ${[...managedFields, ...managedPermissions].join(', ')}`,
+				);
+			}
+			// An empty set would still save every permission, which freezes today's defaults.
+			if (permissionKeys(update.permissions).length === 0) delete update.permissions;
 		}
 		if (!this.isDirectSelfManaged()) {
 			this.rejectManagedFields(update, managedFields, 'environment');
@@ -1831,6 +2007,8 @@ export class InstanceAiSettingsService {
 		if (provider === 'google-vertex' || provider === 'google-vertex-anthropic') {
 			return this.hasVertexEnvironmentConnection(provider);
 		}
+		if (provider === 'aws-bedrock') return this.environmentBedrockSignIn() !== null;
+		if (provider === 'azure-openai') return this.environmentFoundrySignIn() !== null;
 		const providerApiKeyEnv = MODEL_PROVIDER_API_KEY_ENV.get(provider);
 		return Boolean(
 			this.config.modelApiKey.trim() ||
@@ -1855,7 +2033,44 @@ export class InstanceAiSettingsService {
 		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
 			if (this.isEnvManagedSetting(key)) result[key] = this.config[key];
 		}
+		result.permissions = this.withEnvironmentPermissions(result.permissions ?? {});
 		return result;
+	}
+
+	/** The saved permissions with their defaults, and the env var's values over them. */
+	private withEnvironmentPermissions(saved: Partial<InstanceAiPermissions>): InstanceAiPermissions {
+		return { ...resolveInstanceAiPermissions(saved), ...this.environmentPermissions };
+	}
+
+	/**
+	 * The saved settings as `applyAdminSettings` applies them: an env connection for web search
+	 * or the sandbox wins over the saved choice.
+	 */
+	private withEnvironmentOverrides(settings: PersistedAdminSettings): PersistedAdminSettings {
+		const { sandboxProvider: _, ...result } = settings;
+		const searchDisabled = this.effectiveSearchDisabled(settings.searchDisabled);
+		const sandboxProvider = this.effectiveSandboxProvider(settings.sandboxProvider);
+		return {
+			...result,
+			...(searchDisabled !== undefined ? { searchDisabled } : {}),
+			...(sandboxProvider ? { sandboxProvider } : {}),
+		};
+	}
+
+	/** An env connection for web search on a direct self-managed instance keeps search on. */
+	private effectiveSearchDisabled<T extends boolean | undefined>(saved: T): T | false {
+		return this.isDirectSelfManaged() && this.hasEnvironmentSearchConnection() ? false : saved;
+	}
+
+	/** The saved sandbox provider, unless cloud or an env sandbox connection decides it. */
+	private effectiveSandboxProvider(
+		saved: string | undefined,
+	): InstanceAiSandboxProvider | undefined {
+		return this.isCloud ||
+			(this.isDirectSelfManaged() && this.hasEnvironmentSandboxConnection()) ||
+			!saved
+			? undefined
+			: normalizeSandboxProvider(saved);
 	}
 
 	private hasEnvironmentSandboxConnection(): boolean {
@@ -1883,6 +2098,27 @@ export class InstanceAiSettingsService {
 
 		const vertexConfig = this.vertexModelConfig(id);
 		if (vertexConfig) return vertexConfig;
+
+		if (isAwsBedrockModelId(id)) {
+			const signIn = this.environmentBedrockSignIn();
+			// Without a complete sign-in the config has no credentials, and the model fails to start
+			return {
+				kind: 'aws-bedrock',
+				id,
+				...(signIn
+					? this.awsBedrockConnection.toConnection(signIn)
+					: { region: this.config.bedrockRegion.trim() }),
+			};
+		}
+
+		if (id.startsWith('azure-openai/')) {
+			// Without a complete sign-in the config has no endpoint, and the model fails to start
+			return azureFoundryModelConfig(
+				this.environmentFoundrySignIn() ?? {},
+				this.extractModelName(id),
+				this.environmentModelApiFormat,
+			);
+		}
 
 		const headers = this.environmentModelHeaders();
 		if (modelUrl || modelApiKey || headers) {
@@ -1915,6 +2151,67 @@ export class InstanceAiSettingsService {
 				);
 		}
 		return headers;
+	}
+
+	/**
+	 * The Bedrock sign-in from the environment. The region variable turns it on, so it is
+	 * `null` without one, and also when the other variables are incomplete.
+	 */
+	private environmentBedrockSignIn(): AwsBedrockSignIn | null {
+		const c = this.config;
+		if (!c.bedrockRegion.trim()) {
+			// The role session name has a default, so it does not show that the operator set a variable
+			const otherVariables = [
+				c.bedrockAccessKeyId,
+				c.bedrockSecretAccessKey,
+				c.bedrockSessionToken,
+				c.bedrockRoleArn,
+				c.bedrockExternalId,
+				c.bedrockEndpoint,
+			];
+			if (otherVariables.some((value) => value.trim())) {
+				this.warnInvalidModelEnvironment(
+					'N8N_INSTANCE_AI_BEDROCK_REGION is not set, so the other N8N_INSTANCE_AI_BEDROCK_* variables are ignored; falling back to saved settings',
+				);
+			}
+			return null;
+		}
+		try {
+			return readAwsBedrockEnvironment(c, this.securityConfig.awsSystemCredentialsAccess);
+		} catch (error) {
+			this.warnInvalidModelEnvironment(
+				`The N8N_INSTANCE_AI_BEDROCK_* variables are incomplete: ${ensureError(error).message}; falling back to saved settings`,
+			);
+			return null;
+		}
+	}
+
+	/** The Foundry sign-in from the environment. `null` without the variables, and when they're unusable. */
+	private environmentFoundrySignIn(): AzureFoundrySignIn | null {
+		const c = this.config;
+		const variables = [
+			c.modelUrl,
+			c.modelApiKey,
+			c.foundryTenantId,
+			c.foundryClientId,
+			c.foundryClientSecret,
+		];
+		if (!variables.some((value) => value.trim())) return null;
+		try {
+			return readAzureFoundryEnvironment(c);
+		} catch (error) {
+			this.warnInvalidModelEnvironment(
+				`The Microsoft Foundry variables are not usable: ${ensureError(error).message}; falling back to saved settings`,
+			);
+			return null;
+		}
+	}
+
+	/** One provider reads the model variables, so one warning is enough. */
+	private warnInvalidModelEnvironment(message: string): void {
+		if (this.warnedInvalidModelEnvironment) return;
+		this.warnedInvalidModelEnvironment = true;
+		Container.get(Logger).scoped('instance-ai').warn(message);
 	}
 
 	private hasVertexEnvironmentConnection(provider: string): boolean {
@@ -2022,28 +2319,18 @@ export class InstanceAiSettingsService {
 		const c = this.config;
 		if (persisted.enabled !== undefined) this.enabled = persisted.enabled;
 		if (persisted.permissions) {
-			this.permissions = resolveInstanceAiPermissions(persisted.permissions);
+			this.permissions = this.withEnvironmentPermissions(persisted.permissions);
 		}
-		if (persisted.mcpAccessEnabled !== undefined)
-			this.mcpAccessEnabled = persisted.mcpAccessEnabled;
 		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
 			const value = persisted[key];
 			if (value !== undefined && !this.isEnvManagedSetting(key)) c[key] = value;
 		}
-		this.sandboxProviderOverride =
-			this.isCloud ||
-			(this.isDirectSelfManaged() && this.hasEnvironmentSandboxConnection()) ||
-			!persisted.sandboxProvider
-				? undefined
-				: normalizeSandboxProvider(persisted.sandboxProvider);
+		this.sandboxProviderOverride = this.effectiveSandboxProvider(persisted.sandboxProvider);
 		c.sandboxProvider = this.sandboxProviderOverride ?? this.environmentSandboxProvider;
 		if (persisted.modelName !== undefined) this.adminModelName = persisted.modelName;
 		if (persisted.modelApiFormat !== undefined) this.adminModelApiFormat = persisted.modelApiFormat;
 		if (persisted.searchDisabled !== undefined)
-			this.searchDisabled =
-				this.isDirectSelfManaged() && this.hasEnvironmentSearchConnection()
-					? false
-					: persisted.searchDisabled;
+			this.searchDisabled = this.effectiveSearchDisabled(persisted.searchDisabled);
 		if (persisted.n8nSandboxServiceUrl !== undefined) {
 			this.adminN8nSandboxServiceUrl = persisted.n8nSandboxServiceUrl;
 			this.config.n8nSandboxServiceUrl =
@@ -2064,7 +2351,7 @@ export class InstanceAiSettingsService {
 		return {
 			enabled: this.enabled,
 			permissions: this.permissions,
-			mcpAccessEnabled: this.mcpAccessEnabled,
+			mcpAccessEnabled: c.mcpAccessEnabled,
 			sandboxEnabled: c.sandboxEnabled,
 			...(this.sandboxProviderOverride ? { sandboxProvider: this.sandboxProviderOverride } : {}),
 			modelName: this.adminModelName,
@@ -2142,6 +2429,42 @@ export class InstanceAiSettingsService {
 		return settings;
 	}
 
+	/** The audit record of a save by an admin. A save that changes nothing records nothing. */
+	private emitAdminSettingsSaved(
+		user: User,
+		previous: PersistedAdminSettings & AdminCredentialSelection,
+		next: PersistedAdminSettings & AdminCredentialSelection,
+		connections: { model: boolean; sandbox: boolean; search: boolean },
+	): void {
+		// Diff the raw values, so a changed token in the URL still records a change.
+		const settingsChanged = diffSettings({ ...previous }, { ...next });
+		const urlChange = settingsChanged.n8nSandboxServiceUrl;
+		if (urlChange) {
+			settingsChanged.n8nSandboxServiceUrl = {
+				from: typeof urlChange.from === 'string' ? urlWithoutSecrets(urlChange.from) : null,
+				to: typeof urlChange.to === 'string' ? urlWithoutSecrets(urlChange.to) : null,
+			};
+		}
+		const connectionsUpdated = (['model', 'sandbox', 'search'] as const).filter(
+			(name) => connections[name],
+		);
+		if (Object.keys(settingsChanged).length === 0 && connectionsUpdated.length === 0) return;
+		try {
+			this.eventService.emit('assistant-admin-settings-saved', {
+				user: toUserLike(user),
+				settingsChanged,
+				connectionsUpdated,
+			});
+		} catch (error) {
+			// The save is committed, so a failing listener must not fail the request.
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.warn('Failed to emit the Assistant settings audit event', {
+					error: ensureError(error).message,
+				});
+		}
+	}
+
 	private emitSettingsUpdated(
 		previous: PersistedAdminSettings,
 		current: PersistedAdminSettings,
@@ -2152,7 +2475,7 @@ export class InstanceAiSettingsService {
 		},
 	): void {
 		try {
-			this.eventService.emit('instance-ai-settings-updated', {
+			this.eventService.emit('assistant-settings-updated', {
 				mcpSettingsChanged:
 					current.mcpAccessEnabled !== previous.mcpAccessEnabled ||
 					current.permissions?.mcpRead !== previous.permissions?.mcpRead ||

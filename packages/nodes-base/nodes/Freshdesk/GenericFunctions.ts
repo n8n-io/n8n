@@ -19,14 +19,13 @@ export async function freshdeskApiRequest(
 	uri?: string,
 	option: Pick<IRequestOptions, 'resolveWithFullResponse'> = {},
 ) {
-	const credentials = await this.getCredentials('freshdeskApi');
-
-	const apiKey = `${credentials.apiKey}:X`;
+	const authentication = this.getNodeParameter('authentication', 0);
+	const credentialType = authentication === 'oAuth2' ? 'freshdeskOAuth2Api' : 'freshdeskApi';
+	const credentials = await this.getCredentials(credentialType);
 
 	let options: Omit<IRequestOptions, 'uri' | 'url' | 'baseURL'> = {
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `${Buffer.from(apiKey).toString(BINARY_ENCODING)}`,
 		},
 		method,
 		body,
@@ -40,15 +39,29 @@ export async function freshdeskApiRequest(
 		delete options.qs;
 	}
 	options = Object.assign({}, options, option);
+	const requestOptions = uri
+		? { ...options, uri }
+		: {
+				...options,
+				uri: requestUrl`https://${credentials.domain}.freshdesk.com/api/v2${resource}`,
+			};
 	try {
-		return await this.helpers.request(
-			uri
-				? { ...options, uri }
-				: {
-						...options,
-						uri: requestUrl`https://${credentials.domain}.freshdesk.com/api/v2${resource}`,
-					},
-		);
+		if (credentialType === 'freshdeskOAuth2Api') {
+			// Adds the Bearer token and refreshes it when it expires
+			return await this.helpers.requestWithAuthentication.call(
+				this,
+				credentialType,
+				requestOptions,
+			);
+		}
+
+		// Keep the existing API key header so current workflows send the same request
+		const apiKey = `${credentials.apiKey}:X`;
+		requestOptions.headers = {
+			...requestOptions.headers,
+			Authorization: Buffer.from(apiKey).toString(BINARY_ENCODING),
+		};
+		return await this.helpers.request(requestOptions);
 	} catch (error) {
 		throw new NodeApiError(this.getNode(), error as JsonObject);
 	}

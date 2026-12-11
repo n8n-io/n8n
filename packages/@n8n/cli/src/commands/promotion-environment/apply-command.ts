@@ -70,8 +70,8 @@ function exitCodeFor(result: ApplyPackageResult): number {
 	return result.status === 'blocked' ? EXIT_BLOCKED : EXIT_SOURCE_CHANGED;
 }
 
-function stillMissingLines({ missingDependencies = [], warnings }: AppliedResult): string[] {
-	const lines = applyDependencyLines(missingDependencies, warnings, { descriptions: false });
+function stillMissingLines({ missingDependencies = [] }: AppliedResult): string[] {
+	const lines = applyDependencyLines(missingDependencies, { descriptions: false });
 	return missingDependencies.length > 0
 		? ['These dependencies are still missing on this instance:', '', ...lines]
 		: lines;
@@ -166,6 +166,7 @@ function blockedMessage(
 						({ project }) =>
 							`  ${escapeControlCharacters(project.name)} (${escapeControlCharacters(project.id)})`,
 					),
+					'While project environments are on, a project can use its own environment on the source instance, or the source instance did not promote it back yet. Check this before you confirm the deletion.',
 				]
 			: []),
 		...(dependencies.length > 0 ? ['', ...dependencies, ''] : []),

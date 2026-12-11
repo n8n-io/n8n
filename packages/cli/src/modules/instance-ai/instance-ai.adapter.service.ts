@@ -12,6 +12,7 @@ import {
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
+	NODE_VERSION_PICKER_FLAG,
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
 	upsertEvaluationConfigSchema,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
@@ -329,6 +330,7 @@ import { InstanceContextService } from './instance-context.service';
 import type { InstanceContextScope } from './instance-context.service';
 import { InstanceAiMcpRegistryService } from './mcp';
 import { listNodeDiscriminators } from './node-definition-resolver';
+import { recordStartedExecution } from './tracing/execution-span';
 import { fetchAndExtract, fetchCachedPage, LRUCache } from './web-research';
 import { toWorkflowJSON } from './workflow-json';
 import { WorkflowTemplatesService } from './workflow-templates.service';
@@ -477,6 +479,8 @@ export interface InstanceAiFeatureFlags {
 	folderExplorationEnabled: boolean;
 	/** Approval modes: the Manual and Auto selector, and Auto for users without a saved choice. */
 	approvalModesEnabled: boolean;
+	/** The node version change list in the save result. Follows the node version picker flag. */
+	nodeVersionChangesEnabled?: boolean;
 	/** The activity reader: its tool, the context block, and the skill about both. Off with the activity log. */
 	instanceContextEnabled: boolean;
 	assistantSkillsEnabled: boolean;
@@ -643,6 +647,9 @@ export class InstanceAiAdapterService {
 			 *  Falsy → `list` keeps the pre-feature shape: no folder fields, no
 			 *  folder attribution. */
 			folderExplorationEnabled?: boolean;
+			/** Per-user gate of the node version change list (via `resolveExperimentGates`).
+			 *  Falsy → the save result has no list. */
+			nodeVersionChangesEnabled?: boolean;
 			/** Keeps the temporary workflows of the thread. Absent → the temporary workflow table. */
 			temporaryWorkflowMarkers?: TemporaryWorkflowMarkers;
 			/** True while the thread runs the onboarding flow. Gates the `leave-onboarding` tool. */
@@ -684,6 +691,7 @@ export class InstanceAiAdapterService {
 			instanceContextEnabled,
 			conversationHistory,
 			folderExplorationEnabled,
+			nodeVersionChangesEnabled,
 			onboardingThread,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
@@ -729,6 +737,7 @@ export class InstanceAiAdapterService {
 			projectId,
 			assertInThreadProject,
 			...(folderExplorationEnabled ? { folderExplorationEnabled: true } : {}),
+			...(nodeVersionChangesEnabled ? { nodeVersionChangesEnabled: true } : {}),
 			...(onboardingThread ? { onboardingThread: true } : {}),
 			modelId,
 			...(utilityModelId ? { utilityModelId } : {}),
@@ -965,6 +974,7 @@ export class InstanceAiAdapterService {
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
 			folderExplorationEnabled: true,
 			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
+			...(flags[NODE_VERSION_PICKER_FLAG] === true ? { nodeVersionChangesEnabled: true } : {}),
 			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
 			instanceContextEnabled: this.globalConfig.activityLog.enabled,
 			assistantSkillsEnabled: true,
@@ -1851,7 +1861,10 @@ export class InstanceAiAdapterService {
 				assertNotReadOnly();
 				await assertWorkflowInBoundProject(workflowId);
 				await assertNotLockedByEditor(workflowId);
-				const result = await workflowService.archive(user, workflowId, { skipArchived: true });
+				const result = await workflowService.archive(user, workflowId, {
+					skipArchived: true,
+					source: 'n8n-ai',
+				});
 				if (!result) {
 					throw new WorkflowNotFoundError(workflowId);
 				}
@@ -1861,7 +1874,7 @@ export class InstanceAiAdapterService {
 			async unarchive(workflowId: string) {
 				assertNotReadOnly();
 				await assertWorkflowInBoundProject(workflowId);
-				const result = await workflowService.unarchive(user, workflowId);
+				const result = await workflowService.unarchive(user, workflowId, { source: 'n8n-ai' });
 				if (!result) {
 					throw new WorkflowNotFoundError(workflowId);
 				}
@@ -1890,7 +1903,7 @@ export class InstanceAiAdapterService {
 					return false;
 				}
 
-				await workflowService.archive(user, workflowId, { skipArchived: true });
+				await workflowService.archive(user, workflowId, { skipArchived: true, source: 'n8n-ai' });
 				await unmarkTemporary(workflowId);
 				return true;
 			},
@@ -2152,7 +2165,10 @@ export class InstanceAiAdapterService {
 						error: ensureError(error).message,
 					});
 					try {
-						const archived = await workflowService.archive(user, saved.id, { skipArchived: true });
+						const archived = await workflowService.archive(user, saved.id, {
+							skipArchived: true,
+							source: 'n8n-ai',
+						});
 						if (archived && options?.markAsAiTemporary) {
 							await unmarkTemporary(saved.id);
 						}
@@ -2393,7 +2409,13 @@ export class InstanceAiAdapterService {
 							data: { name?: string | null; description?: string | null },
 						) {
 							await assertWorkflowInBoundProject(workflowId);
-							await workflowHistoryService.updateVersionForUser(user, workflowId, versionId, data);
+							await workflowHistoryService.updateVersionForUser(
+								user,
+								workflowId,
+								versionId,
+								data,
+								'n8n-ai',
+							);
 						},
 					}
 				: {}),
@@ -2592,6 +2614,7 @@ export class InstanceAiAdapterService {
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
 				emitWorkflowExecuted(executionId);
+				recordStartedExecution(executionId, workflowId);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2610,7 +2633,10 @@ export class InstanceAiAdapterService {
 					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 						timeoutMs,
 						abortSignal,
-						onStarted: emitWorkflowExecuted,
+						onStarted: (startedId) => {
+							emitWorkflowExecuted(startedId);
+							recordStartedExecution(startedId, workflowId);
+						},
 					}),
 			);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
@@ -2689,8 +2715,10 @@ export class InstanceAiAdapterService {
 						workflowId: e.workflowId,
 						workflowName: e.workflowName ?? '',
 						status: e.status,
-						startedAt: String(e.startedAt ?? ''),
-						finishedAt: e.stoppedAt ? String(e.stoppedAt) : undefined,
+						startedAt:
+							e.startedAt instanceof Date ? e.startedAt.toISOString() : (e.startedAt ?? ''),
+						finishedAt:
+							e.stoppedAt instanceof Date ? e.stoppedAt.toISOString() : (e.stoppedAt ?? undefined),
 						mode: e.mode,
 						workflowVersionId: e.workflowVersionId ?? null,
 					}),

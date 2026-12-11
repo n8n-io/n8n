@@ -157,7 +157,7 @@ export function useSlackChannelRuntime(context: AgentChannelRuntimeContext): Sla
 			abortOnPopupClose: true,
 		});
 		popup.close();
-		return outcome === 'success';
+		return outcome.status === 'success';
 	}
 
 	async function setupApp(

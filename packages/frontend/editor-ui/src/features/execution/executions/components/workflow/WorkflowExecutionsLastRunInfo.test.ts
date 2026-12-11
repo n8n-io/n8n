@@ -27,10 +27,19 @@ const renderComponent = createComponentRenderer(WorkflowExecutionsLastRunInfo, {
 describe('WorkflowExecutionsLastRunInfo', () => {
 	let settingsStore: ReturnType<typeof mockedStore<typeof useSettingsStore>>;
 	let workflowsStore: ReturnType<typeof mockedStore<typeof useWorkflowsStore>>;
+	let user: ReturnType<typeof userEvent.setup>;
+
+	async function openTooltipOnHover(icon: HTMLElement) {
+		// Vue ignores bubbling events with the same timestamp as their listeners.
+		vi.advanceTimersByTime(1);
+		await user.hover(icon);
+		await vi.advanceTimersByTimeAsync(700);
+	}
 
 	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
 		vi.setSystemTime(new Date('2026-10-25T10:00:00.000Z'));
+		user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 		createTestingPinia();
 		settingsStore = mockedStore(useSettingsStore);
 		workflowsStore = mockedStore(useWorkflowsStore);
@@ -51,7 +60,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 	it('shows the last production execution times in a tooltip', async () => {
 		const { findByTestId, queryByTestId } = renderComponent();
 
-		await userEvent.hover(await findByTestId('last-production-execution-icon'));
+		await openTooltipOnHover(await findByTestId('last-production-execution-icon'));
 
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
 			'Last success: 5 days ago',
@@ -69,7 +78,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 		expect(icon).toHaveAccessibleName('Latest production runs');
 
 		vi.setSystemTime(new Date('2026-10-25T10:00:31.000Z'));
-		await userEvent.tab();
+		await user.tab();
 
 		expect(icon).toHaveFocus();
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
@@ -90,7 +99,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 			manualError: null,
 		});
 		vi.setSystemTime(new Date('2026-10-25T10:00:31.000Z'));
-		await userEvent.hover(icon);
+		await openTooltipOnHover(icon);
 
 		expect(getWorkflowStatisticsTimes).toHaveBeenCalledTimes(2);
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
@@ -102,7 +111,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 		settingsStore.saveDataSuccessExecution = 'none';
 		const { findByTestId } = renderComponent();
 
-		await userEvent.hover(await findByTestId('last-production-execution-icon'));
+		await openTooltipOnHover(await findByTestId('last-production-execution-icon'));
 
 		expect(await findByTestId('last-production-execution-note')).toBeInTheDocument();
 	});
@@ -112,9 +121,9 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 		const icon = await findByTestId('last-production-execution-icon');
 
 		vi.setSystemTime(new Date('2026-10-25T10:00:29.000Z'));
-		await userEvent.hover(icon);
-		await userEvent.unhover(icon);
-		await userEvent.hover(icon);
+		await user.hover(icon);
+		await user.unhover(icon);
+		await user.hover(icon);
 
 		expect(getWorkflowStatisticsTimes).toHaveBeenCalledTimes(1);
 	});
@@ -134,7 +143,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 			},
 		});
 
-		await userEvent.hover(await findByTestId('last-production-execution-icon'));
+		await openTooltipOnHover(await findByTestId('last-production-execution-icon'));
 
 		expect(await findByTestId('last-production-success')).toBeInTheDocument();
 		expect(queryByTestId('last-production-execution-note')).not.toBeInTheDocument();
@@ -203,7 +212,7 @@ describe('WorkflowExecutionsLastRunInfo', () => {
 		});
 		await flushPromises();
 
-		await userEvent.hover(await findByTestId('last-production-execution-icon'));
+		await openTooltipOnHover(await findByTestId('last-production-execution-icon'));
 		expect(await findByTestId('last-production-success')).toHaveTextContent(
 			'Last success: 2 hours ago',
 		);

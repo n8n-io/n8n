@@ -349,11 +349,18 @@ export async function createOpenAiConfigModel(
 		config.timeout === undefined
 			? undefined
 			: { headersTimeout: config.timeout, bodyTimeout: config.timeout };
-	const nodeTransport = createProxyFetch({
+	const proxyTransport = createProxyFetch({
 		targetUrl: config.baseUrl,
 		timeoutOptions,
 		egressFilter,
 	});
+	// Below `wrapFetch`, so a recording sees no token and a mocked run fetches none.
+	const nodeTransport = config.resolveHeaders
+		? (await import('@n8n/ai-utilities/refreshing-auth-fetch')).createRefreshingAuthFetch({
+				baseFetch: proxyTransport,
+				resolveHeaders: config.resolveHeaders,
+			})
+		: proxyTransport;
 	const transport = await checkingEachHop(wrapFetch(nodeTransport), assertAllowedUrl);
 	const credentials: Credentials = {
 		baseURL: config.baseUrl,

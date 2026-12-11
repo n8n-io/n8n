@@ -1,7 +1,5 @@
-import type { PackageManifest } from '../spec/manifest.schema';
-
 export interface PackageReader {
-	readManifest(): Promise<PackageManifest>;
+	readManifest(): Promise<unknown>;
 	readFile(path: string): Promise<Buffer>;
 	listEntries(): Promise<string[]>;
 }

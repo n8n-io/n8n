@@ -425,6 +425,55 @@ describe('KnowledgeCollectionFileService', () => {
 		});
 	});
 
+	describe('readFileContent', () => {
+		const ref = { user, projectId, collectionId, fileId: 'file-1' };
+
+		it('reads the stored text of a file of the collection for a user who can see the collection', async () => {
+			const { service, catalogService, fileRepository, knowledgeFileService } = makeService();
+			const file = makeFile({ id: 'file-1' });
+			fileRepository.findByIdAndCollectionId.mockResolvedValue(file);
+			knowledgeFileService.readStoredContent.mockResolvedValue({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+
+			await expect(service.readFileContent(ref)).resolves.toEqual({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+
+			expect(catalogService.getInProject).toHaveBeenCalledWith(
+				user,
+				{ projectId, collectionId },
+				'agent:read',
+			);
+			expect(fileRepository.findByIdAndCollectionId).toHaveBeenCalledWith(
+				{ fileId: 'file-1', collectionId },
+				{},
+			);
+			expect(knowledgeFileService.readStoredContent).toHaveBeenCalledWith(file);
+		});
+
+		it('answers not found when the collection has no such file', async () => {
+			const { service, fileRepository, knowledgeFileService } = makeService();
+			fileRepository.findByIdAndCollectionId.mockResolvedValue(null);
+
+			const read = service.readFileContent({ ...ref, fileId: 'missing' });
+
+			await expect(read).rejects.toThrow(NotFoundError);
+			await expect(read).rejects.toThrow('Knowledge file not found');
+			expect(knowledgeFileService.readStoredContent).not.toHaveBeenCalled();
+		});
+
+		it('reads nothing when the collection is not in the project', async () => {
+			const { service, catalogService, fileRepository } = makeService();
+			catalogService.getInProject.mockRejectedValue(new NotFoundError('not found'));
+
+			await expect(service.readFileContent(ref)).rejects.toThrow(NotFoundError);
+			expect(fileRepository.findByIdAndCollectionId).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('deleteFile', () => {
 		it('deletes the row and the bytes of the file', async () => {
 			const { service, catalogService, fileRepository, fileStore } = makeService();

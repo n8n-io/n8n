@@ -7,7 +7,8 @@ import type { Version, WhatsNewArticle, WhatsNewSection } from '@n8n/rest-api-cl
 import { createPinia, setActivePinia } from 'pinia';
 import { mock } from 'vitest-mock-extended';
 
-import type { ModalOpeners } from './modalOpeners';
+import { useModalsStore } from './modals.store';
+import { setShellModalCatalogue } from './registries/modalDefinitions';
 import { useSettingsStore } from './settings.store';
 import { useRootStore } from './useRootStore';
 import { useUsersStore } from './users.store';
@@ -83,10 +84,8 @@ const whatsNew: WhatsNewSection = {
 
 const toast = useToast();
 
-// Recreated per test (see beforeEach) so call history never leaks between tests —
-// vi.restoreAllMocks() resets spies from vi.spyOn but not standalone vi.fn()s.
-let openModal: ModalOpeners['openModal'];
-let openModalWithData: ModalOpeners['openModalWithData'];
+// Recreated per test (see beforeEach), with spies on its open actions.
+let modalsStore: ReturnType<typeof useModalsStore>;
 
 describe('versions.store', () => {
 	beforeEach(() => {
@@ -97,8 +96,14 @@ describe('versions.store', () => {
 		vi.mocked(toast.showMessage).mockClear();
 		localStorage.clear();
 		setActivePinia(createPinia());
-		openModal = vi.fn();
-		openModalWithData = vi.fn();
+		// Define the two modal keys, so opening them does not log the unknown-key warning.
+		setShellModalCatalogue({
+			[VERSIONS_MODAL_KEY]: { open: false },
+			[WHATS_NEW_MODAL_KEY]: { open: false },
+		});
+		modalsStore = useModalsStore();
+		vi.spyOn(modalsStore, 'openModal');
+		vi.spyOn(modalsStore, 'openModalWithData');
 	});
 
 	describe('fetchVersions()', () => {
@@ -152,7 +157,6 @@ describe('versions.store', () => {
 			const versionsStore = useVersionsStore();
 			versionsStore.initialize(settings);
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.fetchWhatsNew();
 
 			expect(versionsApi.getWhatsNewSection).toHaveBeenCalledWith(
@@ -175,7 +179,6 @@ describe('versions.store', () => {
 			const versionsStore = useVersionsStore();
 			versionsStore.initialize(settings);
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.fetchWhatsNew();
 
 			// The callout has been shown ...
@@ -213,7 +216,7 @@ describe('versions.store', () => {
 			expect(versionsStore.isWhatsNewCalloutOpen).toBe(false);
 		});
 
-		it("should open the what's new modal via the registered opener when the callout is clicked", async () => {
+		it("should open the what's new modal when the callout is clicked", async () => {
 			vi.spyOn(versionsApi, 'getWhatsNewSection').mockResolvedValue(whatsNew);
 			mockCurrentUser(null);
 
@@ -224,14 +227,17 @@ describe('versions.store', () => {
 			const versionsStore = useVersionsStore();
 			versionsStore.initialize(settings);
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.fetchWhatsNew();
 
 			const onClick = vi.mocked(toast.showMessage).mock.calls[0][0].onClick;
 			onClick?.();
 
-			expect(openModalWithData).toHaveBeenCalledWith({
+			expect(modalsStore.openModalWithData).toHaveBeenCalledWith({
 				name: WHATS_NEW_MODAL_KEY,
+				data: { articleId: whatsNewArticle.id },
+			});
+			expect(modalsStore.modalsById[WHATS_NEW_MODAL_KEY]).toEqual({
+				open: true,
 				data: { articleId: whatsNewArticle.id },
 			});
 		});
@@ -245,7 +251,6 @@ describe('versions.store', () => {
 				enabled: false,
 			});
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.fetchWhatsNew();
 
 			expect(versionsApi.getWhatsNewSection).not.toHaveBeenCalled();
@@ -262,7 +267,6 @@ describe('versions.store', () => {
 				whatsNewEnabled: false,
 			});
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.fetchWhatsNew();
 
 			expect(versionsApi.getWhatsNewSection).not.toHaveBeenCalled();
@@ -282,7 +286,6 @@ describe('versions.store', () => {
 			const versionsStore = useVersionsStore();
 			versionsStore.initialize(settings);
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.checkForNewVersions();
 
 			expect(versionsApi.getWhatsNewSection).toHaveBeenCalledWith(
@@ -320,7 +323,6 @@ describe('versions.store', () => {
 				infoUrl: 'https://docs.n8n.io/hosting/installation/updating/',
 			});
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.checkForNewVersions();
 
 			expect(versionsStore.whatsNewArticles).toEqual([]);
@@ -345,7 +347,6 @@ describe('versions.store', () => {
 				infoUrl: 'https://docs.n8n.io/hosting/installation/updating/',
 			});
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.checkForNewVersions();
 
 			expect(versionsStore.whatsNewArticles).toEqual([whatsNewArticle]);
@@ -375,7 +376,6 @@ describe('versions.store', () => {
 			const versionsStore = useVersionsStore();
 			versionsStore.initialize(settings);
 
-			versionsStore.registerModalOpeners({ openModal, openModalWithData });
 			await versionsStore.checkForNewVersions();
 
 			expect(versionsStore.nextVersions).toHaveLength(1);
@@ -388,32 +388,11 @@ describe('versions.store', () => {
 				}),
 			);
 
-			// Clicking the toast opens the versions modal through the registered opener.
+			// Clicking the toast opens the versions modal.
 			const onClick = vi.mocked(toast.showToast).mock.calls[0][0].onClick;
 			onClick?.();
-			expect(openModal).toHaveBeenCalledWith(VERSIONS_MODAL_KEY);
-		});
-
-		it('does not throw when opening a modal before openers are registered', async () => {
-			vi.spyOn(versionsApi, 'getWhatsNewSection').mockResolvedValue({ ...whatsNew, items: [] });
-			vi.spyOn(versionsApi, 'getNextVersions').mockResolvedValue([
-				{ ...currentVersion, hasSecurityIssue: true, securityIssueFixVersion: '1.100.1' },
-				{ ...currentVersion, name: '1.100.1', hasSecurityFix: true },
-			]);
-
-			const rootStore = useRootStore();
-			rootStore.setVersionCli(currentVersionName);
-			rootStore.setInstanceId(instanceId);
-
-			const versionsStore = useVersionsStore();
-			versionsStore.initialize(settings);
-
-			// No registerModalOpeners() — the default no-op opener must not break the flow.
-			await versionsStore.checkForNewVersions();
-
-			const onClick = vi.mocked(toast.showToast).mock.calls[0][0].onClick;
-			expect(() => onClick?.()).not.toThrow();
-			expect(openModal).not.toHaveBeenCalled();
+			expect(modalsStore.openModal).toHaveBeenCalledWith(VERSIONS_MODAL_KEY);
+			expect(modalsStore.modalsById[VERSIONS_MODAL_KEY].open).toBe(true);
 		});
 	});
 

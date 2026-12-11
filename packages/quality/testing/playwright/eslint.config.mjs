@@ -44,7 +44,6 @@ export default [
 			'fixtures/langsmith.ts',
 			'fixtures/quarantine.ts',
 			'tests/cli-workflows/workflow-tests.spec.ts',
-			'tests/e2e/chat-hub/fixtures.ts',
 			'tests/e2e/instance-ai/fixtures.ts',
 			'tests/e2e/instance-ai/instance-ai-workflow-setup.spec.ts',
 			'tests/e2e/workflows/editor/execution/fixtures.ts',
