@@ -1,5 +1,3 @@
-import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
-
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
 export class CreateWorkflowTriggerRegistrationTable1796912567000 implements ReversibleMigration {
@@ -7,7 +5,7 @@ export class CreateWorkflowTriggerRegistrationTable1796912567000 implements Reve
 		await createTable('workflow_trigger_registration')
 			.withColumns(
 				column('workflowId').varchar(36).primary,
-				column('nodeId').varchar(NODE_ID_MAX_LENGTH).primary,
+				column('nodeId').varchar(64).primary,
 				column('registrationId').uuid.notNull,
 				column('versionId').varchar(36).notNull,
 				column('replicaCount').int.notNull.default(1),
