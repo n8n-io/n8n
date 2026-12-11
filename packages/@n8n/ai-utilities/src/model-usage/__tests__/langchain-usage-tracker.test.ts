@@ -127,6 +127,15 @@ describe('LangChainUsageTracker', () => {
 		expect(records[0].outputTokens).toBe(15);
 	});
 
+	it('keeps the output tokens when an integration reports no total', () => {
+		tracker.start('run-1');
+		const usage = { input_tokens: 10, output_tokens: 5 } as AIMessage['usage_metadata'];
+
+		endRun(chatResult(new AIMessage({ content: '', usage_metadata: usage })));
+
+		expect(records[0].outputTokens).toBe(5);
+	});
+
 	it('reports a text completion run from the token usage of the run output', () => {
 		tracker.start('run-1', { ls_provider: 'openai', ls_model_name: 'gpt-3.5-turbo-instruct' });
 
