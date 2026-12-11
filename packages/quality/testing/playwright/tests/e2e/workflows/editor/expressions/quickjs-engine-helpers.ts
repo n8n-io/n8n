@@ -169,3 +169,33 @@ export async function addEditFields(n8n: n8nPage): Promise<void> {
 	await n8n.ndv.getAssignmentCollectionAdd('assignments').click();
 	await n8n.ndv.clickAssignmentExpressionToggle('assignments');
 }
+
+/**
+ * The call that the function evaluator of `@n8n/tournament` makes. A minifier removes `new` and
+ * can change the quotes.
+ */
+const FUNCTION_EVALUATOR_SOURCE = /\bFunction\(\s*["'`]E["'`]\s*,/;
+
+/**
+ * Records the JavaScript files that the page downloads after this call.
+ *
+ * A route turns the HTTP cache off, so a reload downloads each file again.
+ */
+export async function recordDownloadedScripts(page: Page): Promise<{
+	getUrls: () => string[];
+	getUrlsWithFunctionEvaluator: () => string[];
+}> {
+	const scripts: Array<{ url: string; body: string }> = [];
+
+	await page.route(/\.m?js(\?.*)?$/, async (route) => {
+		const response = await route.fetch();
+		scripts.push({ url: route.request().url(), body: await response.text() });
+		await route.fulfill({ response });
+	});
+
+	return {
+		getUrls: () => scripts.map(({ url }) => url),
+		getUrlsWithFunctionEvaluator: () =>
+			scripts.filter(({ body }) => FUNCTION_EVALUATOR_SOURCE.test(body)).map(({ url }) => url),
+	};
+}
