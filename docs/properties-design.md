@@ -474,14 +474,26 @@ import and the source control pull. Admins also edit options through
   itself: `sourceControl:pull` for a pull, and the package import scope
   (`workflow:import` or `agent:import`) for a package. Reason: the import
   creates definitions and options before any workflow exists on the target.
+  This departs on purpose from the tag importer, which requires
+  instance-level `tag:create` (`tag-importer.ts:76`). Options follow the
+  picker, where any resource editor creates an option, so a project-level
+  `workflow:import` or `agent:import` can create options. Do not align this
+  with the tag importer.
 
 The method checks the rule for its `authority`. Then it inserts with
 `.orIgnore()`, the existing `@n8n/db` idiom (`settings.repository.ts`), and
 reads the option by `labelKey`. The read throws when it finds no row,
 because SQLite `INSERT OR IGNORE` also ignores NOT NULL and CHECK failures.
 
-The product lead expects a later permission that limits who can create a value. That
-permission changes step 1 only.
+**Archived match (lead decision).** `findOrCreate` never unarchives. When
+the label matches an archived option, the server returns HTTP 400: the
+option is archived, and an admin must unarchive it with
+`PATCH /properties/:id`. Reason: a resource editor must not revive an option
+that an admin removed. The picker shows archived options as disabled, with
+the same hint, so that no user types a label and gets a bare error.
+
+The product lead expects a later permission that limits who can create a
+value. That permission changes the authority check only.
 
 ### Validation
 
@@ -628,9 +640,12 @@ File shape: `properties.json` is keyed by `key`, and a workflow file holds
     for example single-select on dev and user on prod. Rule: the import
     drops the values of that property and lists them in the result. For the
     label and the required flag, the target keeps its own.
-  - **Archived match.** The key or the label matches an archived definition
-    or option on the target. Rule: the import treats it as missing for
-    values. It drops the values and lists them. It does not unarchive.
+  - **Archived match (lead decision).** The key or the label matches an
+    archived definition or option on the target. No import unarchives. The
+    import drops the values and lists them in the result, the same as a
+    missing item. A member import also cannot unarchive a definition,
+    because that needs the admin-only `property:update`. An admin fixes the
+    item on the target, and a re-import then applies the values.
 
 ### Comparison
 
