@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, type PropType } from 'vue';
 import { fireEvent, waitFor } from '@testing-library/vue';
-import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
 import type { AssistantUsageDay, AssistantUsageResponse, InsightsDateRange } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
@@ -48,6 +47,11 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 					<slot name="item-label" :item="item">{{ item.label }}</slot>
 				</option>
 			</select>`,
+	}),
+	// The real tooltip opens on a pointer timer, which is slow on CI. The stub keeps the text in the DOM.
+	N8nTooltip: defineComponent({
+		props: { content: { type: String, default: '' } },
+		template: '<span :data-tooltip="content"><slot /></span>',
 	}),
 }));
 
@@ -362,7 +366,7 @@ describe('AssistantUsage', () => {
 
 	it('shows a lock and an upgrade tooltip on the periods that the license does not allow', async () => {
 		useInsightsLicense(['week', 'month']);
-		const { findByTestId, findByText, getByTestId, queryByTestId } = renderComponent();
+		const { findByTestId, getByTestId, queryByTestId } = renderComponent();
 		await findByTestId('assistant-usage-kpis');
 
 		expect(queryByTestId('assistant-usage-period-locked-7')).not.toBeInTheDocument();
@@ -370,8 +374,9 @@ describe('AssistantUsage', () => {
 		expect(queryByTestId('assistant-usage-period-locked-90')).toBeInTheDocument();
 		expect(queryByTestId('assistant-usage-period-locked-365')).toBeInTheDocument();
 
-		await userEvent.hover(getByTestId('assistant-usage-period-locked-90'));
-		expect(await findByText('instanceAi.usage.period.locked')).toBeInTheDocument();
+		expect(
+			getByTestId('assistant-usage-period-locked-90').closest('[data-tooltip]'),
+		).toHaveAttribute('data-tooltip', 'instanceAi.usage.period.locked');
 	});
 
 	it('starts with the longest period of the license when 30 days are not allowed', async () => {
