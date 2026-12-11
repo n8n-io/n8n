@@ -1399,8 +1399,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	},
 	USER_VIEWED_KNOWLEDGE_COLLECTIONS: {
 		name: 'User viewed knowledge collections',
-		description:
-			'The collections page in Settings → Context opened and its list loaded. First step of the Settings path of the collections funnel.',
+		description: 'The user opened the list of knowledge collections and it loaded.',
 		properties: z.object({
 			collection_count: z.number().describe('Collections in the loaded list'),
 			push_ref: pushRef,
@@ -1408,8 +1407,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	},
 	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
 		name: 'User started creating knowledge collection',
-		description:
-			'The modal to create a knowledge collection opened. Not sent when the modal opens to edit a collection.',
+		description: 'The user opened the form to create a knowledge collection.',
 		properties: z.object({
 			source: knowledgeCollectionSource,
 			agent_id: z.string().optional().describe('Only for source agent'),
@@ -1419,7 +1417,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_CREATED_KNOWLEDGE_COLLECTION: {
 		name: 'User created knowledge collection',
 		description:
-			'The server saved a new knowledge collection that the user created in the editor. Sent after the create request returns. A failed create sends no event. On the agent path, the editor then adds the collection to the agent in a second request, which the backend records as a separate event.',
+			'The user created a knowledge collection. Sent after the server saves it. Adding it to an agent is a separate event.',
 		properties: z.object({
 			collection_id: z.string(),
 			project_id: z.string(),
