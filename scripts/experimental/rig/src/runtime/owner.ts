@@ -2,6 +2,7 @@ import { compareSync, hashSync } from 'bcryptjs';
 
 import type { EnvPaths } from '../config/paths';
 import { readEnvFile, setEnvValue } from '../env/secret-store';
+import { RigError } from '../errors';
 
 export interface OwnerCredentials {
 	email: string;
@@ -31,6 +32,13 @@ export const OWNER_HASH_KEY = `${OWNER_KEY_PREFIX}PASSWORD_HASH`;
 
 const FIELDS = Object.keys(OWNER_KEYS) as Array<keyof OwnerCredentials>;
 
+const FIELD_LABELS: Record<keyof OwnerCredentials, string> = {
+	email: 'email',
+	firstName: 'first name',
+	lastName: 'last name',
+	password: 'password',
+};
+
 export function isOwnerKey(key: string): boolean {
 	return key.startsWith(OWNER_KEY_PREFIX);
 }
@@ -57,6 +65,12 @@ export function ownerCredentials(
 
 /** Writes only the changed values, so secrets.env stays as it is on a rerun. */
 export function saveOwner(paths: EnvPaths, credentials: OwnerCredentials): void {
+	const empty = FIELDS.filter((field) => credentials[field].trim() === '');
+	if (empty.length > 0) {
+		throw new RigError(
+			`The owner needs a value for ${empty.map((field) => FIELD_LABELS[field]).join(', ')}. Nothing changed.`,
+		);
+	}
 	const values = storedValues(paths);
 	for (const field of FIELDS) {
 		if (values.get(OWNER_KEYS[field]) !== credentials[field]) {

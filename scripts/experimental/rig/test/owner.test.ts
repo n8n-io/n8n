@@ -81,6 +81,14 @@ describe('owner credentials', () => {
 		saveOwner(paths, { ...DEFAULT_OWNER, password: 'other' });
 		expect(readFileSync(paths.secrets, 'utf8')).toBe(text);
 	});
+	it('should refuse empty values and save nothing', () => {
+		const { paths } = makeEnv('empty');
+
+		expect(() => saveOwner(paths, { ...DEFAULT_OWNER, email: '', lastName: ' ' })).toThrow(
+			'The owner needs a value for email, last name. Nothing changed.',
+		);
+		expect(readFileSync(paths.secrets, 'utf8')).toBe('');
+	});
 });
 
 describe('owner env', () => {
