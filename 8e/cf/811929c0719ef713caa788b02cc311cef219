@@ -1,0 +1,22 @@
+packages/@n8n/ai-gym-ts/src/__tests__/routing.test.ts
+  h_8a472ace01776f 1-367
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 3-12,15-18,22-26,32-188,196-197,205,214-222,241
+packages/@n8n/ai-gym-ts/src/core/http.ts
+  h_8a472ace01776f 1-2,18-19,21-215
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 1-10,19-36,47-58,66,72,84-124,128,136-137,142-225,229-396,398-414
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 1-4,7,34-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ecf811929c0719ef713caa788b02cc311cef219",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
