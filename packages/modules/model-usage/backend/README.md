@@ -24,8 +24,8 @@ column.
 ## Retention
 
 The `model-usage-pruning` system task deletes calls older than the retention period. It runs every
-hour on the leader main, and deletes 1,000 rows at a time, so a big backlog never locks the table
-for long. Hourly runs keep each run small, because the table gets a row for each call.
+hour, once for the cluster, on a main and never on a worker. It deletes 1,000 rows at a time, so a
+big backlog never locks the table for long. Hourly runs keep each run small, because the table gets a row for each call.
 
 ## Settings
 
@@ -40,7 +40,8 @@ Until the module is a default module, it also needs `N8N_ENABLED_MODULES=model-u
   executions, so they do not load it.
 - With `N8N_MODEL_USAGE_ENABLED` off, the module records nothing: no sink, no request hook. Each
   new capture feature in the module follows this rule. Pruning still runs, so the calls recorded
-  before go away after the retention period.
+  before go away after the retention period. Pruning stops when you remove `model-usage` from
+  `N8N_ENABLED_MODULES`, so the rows stay until you add it back.
 
 ## Development
 
