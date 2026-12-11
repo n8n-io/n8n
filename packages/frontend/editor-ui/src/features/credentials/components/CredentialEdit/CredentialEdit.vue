@@ -268,6 +268,7 @@ const form = useCredentialForm({
 	setupHint: () => {
 		return modalOptions.value?.credentialSetupHint;
 	},
+	policyProjectId: () => policyProjectId.value,
 	// Scroll the auth-error/success banner into view after a test (parity with the
 	// modal's former testCredential, which ended with scrollToTop).
 	onTestComplete: scrollToTop,
@@ -301,6 +302,7 @@ const {
 	credentialProperties,
 	requiredPropertiesFilled,
 	isCredentialTestable,
+	isTestBlockedByPolicy,
 	credentialPermissions,
 	usesExternalSecrets,
 	homeProject,
@@ -552,6 +554,9 @@ onMounted(async () => {
 					// if the credential contains required fields.
 					showValidationWarning.value = true;
 				} else {
+					await waitForCredentialPolicy(true);
+					// The user can close the modal while the policy loads.
+					if (isUnmounted || !modalOpen.value) return;
 					await retestCredential();
 				}
 			}
@@ -866,6 +871,18 @@ onBeforeUnmount(() => {
 	}
 });
 
+// `refresh` also fetches again a project that the store holds, because the store
+// gets no push update when an admin changes the policy.
+async function waitForCredentialPolicy(refresh: boolean) {
+	const projectId = policyProjectId.value;
+	if (!projectId) return;
+	if (refresh && typeAvailabilityPoliciesStore.loadedProjectId === projectId) {
+		await typeAvailabilityPoliciesStore.reload();
+	} else {
+		await typeAvailabilityPoliciesStore.fetchForProject(projectId);
+	}
+}
+
 const { restriction: credentialTypeRestriction } = useCredentialTypeRestriction(
 	() => credentialTypeName.value,
 );
@@ -1041,25 +1058,29 @@ async function persistCredential(): Promise<
 			setCredentialPropertyDefaults();
 		}
 
-		if (isCredentialTestable.value) {
-			isTesting.value = true;
-			// Add the full data including defaults for testing
-			credentialDetails.data = credentialData.value;
+		await waitForCredentialPolicy(false);
+		// The user can close the modal while the policy loads.
+		if (!isUnmounted && modalOpen.value) {
+			if (isCredentialTestable.value) {
+				isTesting.value = true;
+				// Add the full data including defaults for testing
+				credentialDetails.data = credentialData.value;
 
-			credentialDetails.id = credentialId.value;
+				credentialDetails.id = credentialId.value;
 
-			await testCredential(credentialDetails);
-			isTesting.value = false;
+				await testCredential(credentialDetails);
+				isTesting.value = false;
 
-			if (testedSuccessfully.value && closeOnSave.value) {
-				closeDialog();
-			}
-		} else {
-			authError.value = '';
-			testedSuccessfully.value = false;
+				if (testedSuccessfully.value && closeOnSave.value) {
+					closeDialog();
+				}
+			} else {
+				authError.value = '';
+				testedSuccessfully.value = false;
 
-			if (!isOAuthType.value && closeOnSave.value) {
-				closeDialog();
+				if (!isOAuthType.value && closeOnSave.value) {
+					closeDialog();
+				}
 			}
 		}
 
@@ -1842,6 +1863,7 @@ const { width } = useElementSize(credNameRef);
 										aiGateway.creditsLabelKey.value === 'generic.freeCredits'
 									"
 									:fixed-credentials-only="modalOptions?.fixedCredentialsOnly"
+									:is-test-blocked-by-policy="isTestBlockedByPolicy"
 									:hide-ask-assistant="hideAskAssistant"
 									:instance-ai-credential-help="instanceAiCredentialHelp"
 									@update="onDataChange"

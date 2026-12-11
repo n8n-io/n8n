@@ -3416,6 +3416,13 @@ describe('CredentialEdit - restricted credential types', () => {
 		properties: [{ displayName: 'API Key', name: 'apiKey', type: 'string', default: '' }],
 	};
 
+	const SLACK_TYPE = {
+		name: 'slackApi',
+		displayName: 'Slack API',
+		properties: [{ displayName: 'Access Token', name: 'accessToken', type: 'string', default: '' }],
+		test: { request: {} },
+	} as unknown as ICredentialType;
+
 	const setup = () => {
 		const pinia = createTestingPinia({
 			initialState: {
@@ -3440,10 +3447,226 @@ describe('CredentialEdit - restricted credential types', () => {
 			},
 		});
 		const credentialsStore = mockedStore(useCredentialsStore);
-		credentialsStore.state.credentialTypes = { [OPEN_AI_TYPE.name]: OPEN_AI_TYPE };
+		credentialsStore.state.credentialTypes = {
+			[OPEN_AI_TYPE.name]: OPEN_AI_TYPE,
+			[SLACK_TYPE.name]: SLACK_TYPE,
+		};
 		credentialsStore.getNewCredentialName.mockResolvedValue('OpenAI account');
 		return { pinia, credentialsStore };
 	};
+
+	const flushTimers = async () => await new Promise((resolve) => setTimeout(resolve, 0));
+
+	const setupSlackCredential = ({
+		restricted,
+		loadedProjectId = null,
+	}: {
+		restricted: boolean;
+		loadedProjectId?: string | null;
+	}) => {
+		const { pinia, credentialsStore } = setup();
+		mockRestrictedCredentialTypes(restricted ? { slackApi: 'instance' } : {});
+		const policiesStore = useTypeAvailabilityPoliciesStore();
+		policiesStore.loadedProjectId = loadedProjectId;
+		const slackCredential = {
+			id: 'cred-1',
+			name: 'Slack account',
+			type: SLACK_TYPE.name,
+			data: { accessToken: 'xoxb-1' },
+			isManaged: false,
+			homeProject: {
+				id: 'team-project',
+				name: 'Acme',
+				type: 'team',
+				icon: null,
+				createdAt: '',
+				updatedAt: '',
+			},
+			sharedWithProjects: [],
+			scopes: ['credential:read', 'credential:update'],
+			createdAt: '',
+			updatedAt: '',
+		} as const;
+		credentialsStore.getCredentialData.mockResolvedValue(slackCredential);
+		credentialsStore.updateCredential.mockResolvedValue(slackCredential);
+		credentialsStore.testCredential.mockResolvedValue({ status: 'OK', message: '' });
+		const render = () =>
+			renderComponent({
+				props: { activeId: 'cred-1', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'edit' },
+				pinia,
+			});
+		return { credentialsStore, policiesStore, render };
+	};
+
+	const saveChangedToken = async (view: ReturnType<typeof renderComponent>) => {
+		const input = await view.findByDisplayValue('xoxb-1');
+		await userEvent.clear(input);
+		await userEvent.type(input, 'xoxb-2');
+		await userEvent.click(within(view.getByTestId('credential-save-button')).getByRole('button'));
+	};
+
+	it('does not test a restricted credential and disables Test connection', async () => {
+		const { credentialsStore, policiesStore, render } = setupSlackCredential({
+			restricted: true,
+			loadedProjectId: 'team-project',
+		});
+		const reload = vi.spyOn(policiesStore, 'reload').mockResolvedValue();
+
+		const view = render();
+
+		const button = await view.findByTestId('credential-test-blocked-button');
+		expect(button).toHaveAttribute('aria-disabled', 'true');
+		await userEvent.hover(button);
+		expect(
+			await view.findAllByText(
+				"This credential type is restricted. You can't test its connection.",
+			),
+		).not.toHaveLength(0);
+		await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+		await flushTimers();
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+	});
+
+	it('saves a restricted credential without a test', async () => {
+		const { credentialsStore, render } = setupSlackCredential({
+			restricted: true,
+			loadedProjectId: 'team-project',
+		});
+		const view = render();
+
+		await saveChangedToken(view);
+
+		await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalled());
+		await flushTimers();
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+	});
+
+	it('tests an allowed credential on open', async () => {
+		const { credentialsStore, render } = setupSlackCredential({ restricted: false });
+
+		const view = render();
+
+		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));
+		expect(view.queryByTestId('credential-test-blocked-banner')).not.toBeInTheDocument();
+	});
+
+	it('waits for the policy of the credential project before the test on open', async () => {
+		const { credentialsStore, policiesStore, render } = setupSlackCredential({
+			restricted: false,
+		});
+		let resolveFetch: () => void = () => {};
+		const fetchForProject = vi.spyOn(policiesStore, 'fetchForProject').mockImplementation(
+			async () =>
+				await new Promise<void>((resolve) => {
+					resolveFetch = resolve;
+				}),
+		);
+
+		render();
+
+		await waitFor(() => expect(fetchForProject).toHaveBeenCalledTimes(2));
+		await flushTimers();
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+
+		resolveFetch();
+		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));
+	});
+
+	it('does not test after the modal closes during the policy load', async () => {
+		const { credentialsStore, policiesStore, render } = setupSlackCredential({
+			restricted: false,
+		});
+		let resolveFetch: () => void = () => {};
+		const fetchForProject = vi.spyOn(policiesStore, 'fetchForProject').mockImplementation(
+			async () =>
+				await new Promise<void>((resolve) => {
+					resolveFetch = resolve;
+				}),
+		);
+
+		const { unmount } = render();
+
+		await waitFor(() => expect(fetchForProject).toHaveBeenCalledTimes(2));
+		await flushTimers();
+		unmount();
+		resolveFetch();
+		await flushTimers();
+
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+	});
+
+	it('waits for the policy before the test after Save', async () => {
+		const { credentialsStore, policiesStore, render } = setupSlackCredential({
+			restricted: true,
+		});
+		const view = render();
+		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));
+		credentialsStore.testCredential.mockClear();
+		let resolveFetch: () => void = () => {};
+		vi.spyOn(policiesStore, 'fetchForProject').mockImplementation(
+			async () =>
+				await new Promise<void>((resolve) => {
+					resolveFetch = resolve;
+				}),
+		);
+
+		await saveChangedToken(view);
+		await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalled());
+		policiesStore.loadedProjectId = 'team-project';
+		resolveFetch();
+		await flushTimers();
+
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+	});
+
+	it('reloads the policy on open when the store already holds the project', async () => {
+		const { credentialsStore, policiesStore, render } = setupSlackCredential({
+			restricted: false,
+			loadedProjectId: 'team-project',
+		});
+		let resolveReload: () => void = () => {};
+		const reload = vi.spyOn(policiesStore, 'reload').mockImplementation(
+			async () =>
+				await new Promise<void>((resolve) => {
+					resolveReload = resolve;
+				}),
+		);
+		const fetchForProject = vi.spyOn(policiesStore, 'fetchForProject').mockResolvedValue();
+
+		render();
+
+		await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+		await flushTimers();
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+		expect(fetchForProject).toHaveBeenCalledTimes(1);
+
+		resolveReload();
+		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));
+	});
+
+	it('does not test after Save when the modal closes during the policy load', async () => {
+		const { credentialsStore, policiesStore, render } = setupSlackCredential({
+			restricted: false,
+		});
+		const view = render();
+		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));
+		credentialsStore.testCredential.mockClear();
+		let resolveFetch: () => void = () => {};
+		vi.spyOn(policiesStore, 'fetchForProject').mockImplementation(
+			async () =>
+				await new Promise<void>((resolve) => {
+					resolveFetch = resolve;
+				}),
+		);
+
+		await saveChangedToken(view);
+		await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalled());
+		view.unmount();
+		resolveFetch();
+		await flushTimers();
+
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+	});
 
 	it('explains the restriction when an existing credential is opened', async () => {
 		const { pinia, credentialsStore } = setup();
