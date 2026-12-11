@@ -1,0 +1,19 @@
+packages/workflow/src/expression-evaluator-proxy.ts
+  s_c4b4c31ad8b32c::t_6a27d400ac9f3f 8-12,15-25,28-30,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "07cdc4974d40b9e6f648e737bcf64cf404853ed3",
+  "prompts": {},
+  "sessions": {
+    "s_c4b4c31ad8b32c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e3f6965-9937-4105-96f0-28f5920861ad",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

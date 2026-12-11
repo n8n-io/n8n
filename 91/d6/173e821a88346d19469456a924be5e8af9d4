@@ -1,0 +1,16 @@
+packages/@n8n/ai-gym-ts/src/providers/slack/__tests__/slack.test.ts
+  h_8a472ace01776f 325-345
+packages/@n8n/ai-gym-ts/src/providers/slack/service.ts
+  h_8a472ace01776f 512,679
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91d6173e821a88346d19469456a924be5e8af9d4",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

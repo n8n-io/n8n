@@ -1,0 +1,23 @@
+packages/cli/test/setup-mocks.ts
+  ai_agent 2,4-6
+packages/@n8n/nodes-langchain/package.json
+  ai_agent 210
+packages/core/package.json
+  ai_agent 37
+packages/core/test/setup-mocks.ts
+  ai_agent 6-9
+pnpm-lock.yaml
+  ai_agent 4438-4440,6088-6090,10507-10509
+packages/nodes-base/package.json
+  ai_agent 898
+packages/nodes-base/test/setup.ts
+  ai_agent 2-3,6
+packages/@n8n/nodes-langchain/test/setup.ts
+  ai_agent 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7f5a4154eac6cdd748013e702f5961cf8571fa95",
+  "prompts": {}
+}
