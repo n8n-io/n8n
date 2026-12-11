@@ -129,6 +129,9 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 				if (request !== latestRequest) return;
 
 				console.error('Failed to fetch available types for project', projectId, error);
+				// A failed reload keeps the answer that the store already holds for this project.
+				if (projectId === loadedProjectId.value) return;
+
 				restrictedNodeTypes.value = new Map();
 				restrictedCredentialTypes.value = new Map();
 				policyProject.value = null;

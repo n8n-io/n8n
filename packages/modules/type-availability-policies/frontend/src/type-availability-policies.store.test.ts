@@ -209,6 +209,34 @@ describe('useTypeAvailabilityPoliciesStore', () => {
 			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(true);
 		});
 
+		it('keeps the loaded answer when a reload of the same project fails', async () => {
+			mocks.fetchAvailableTypes
+				.mockResolvedValueOnce(PROJECT_A_RESPONSE)
+				.mockRejectedValueOnce(new Error('endpoint failure'));
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a');
+			await store.reload();
+
+			expect(errorSpy).toHaveBeenCalledTimes(1);
+			expect(store.loadedProjectId).toBe('project-a');
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(false);
+			expect(store.isLoading).toBe(false);
+		});
+
+		it('degrades to available when the load of another project fails', async () => {
+			mocks.fetchAvailableTypes
+				.mockResolvedValueOnce(PROJECT_A_RESPONSE)
+				.mockRejectedValueOnce(new Error('endpoint failure'));
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a');
+			await store.fetchForProject('project-b');
+
+			expect(store.loadedProjectId).toBeNull();
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(true);
+		});
+
 		it('ignores an older response for the same project after a reload', async () => {
 			const first = createDeferredPromise<AvailableTypesResponse>();
 			mocks.fetchAvailableTypes

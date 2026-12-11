@@ -7,6 +7,7 @@ import { CREDENTIAL_EDIT_MODAL_KEY } from '../../credentials.constants';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { retry, mockedStore } from '@/__tests__/utils';
+import { waitAllPromises } from '@n8n/frontend-test-utils';
 import { mockRestrictedCredentialTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { useCredentialsStore } from '../../credentials.store';
@@ -3455,8 +3456,6 @@ describe('CredentialEdit - restricted credential types', () => {
 		return { pinia, credentialsStore };
 	};
 
-	const flushTimers = async () => await new Promise((resolve) => setTimeout(resolve, 0));
-
 	const setupSlackCredential = ({
 		restricted,
 		loadedProjectId = null,
@@ -3522,7 +3521,7 @@ describe('CredentialEdit - restricted credential types', () => {
 			),
 		).not.toHaveLength(0);
 		await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-		await flushTimers();
+		await waitAllPromises();
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
 	});
 
@@ -3536,12 +3535,15 @@ describe('CredentialEdit - restricted credential types', () => {
 		await saveChangedToken(view);
 
 		await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalled());
-		await flushTimers();
+		await waitAllPromises();
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
 	});
 
 	it('tests an allowed credential on open', async () => {
-		const { credentialsStore, render } = setupSlackCredential({ restricted: false });
+		const { credentialsStore, render } = setupSlackCredential({
+			restricted: false,
+			loadedProjectId: 'team-project',
+		});
 
 		const view = render();
 
@@ -3564,7 +3566,7 @@ describe('CredentialEdit - restricted credential types', () => {
 		render();
 
 		await waitFor(() => expect(fetchForProject).toHaveBeenCalledTimes(2));
-		await flushTimers();
+		await waitAllPromises();
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
 
 		resolveFetch();
@@ -3586,10 +3588,10 @@ describe('CredentialEdit - restricted credential types', () => {
 		const { unmount } = render();
 
 		await waitFor(() => expect(fetchForProject).toHaveBeenCalledTimes(2));
-		await flushTimers();
+		await waitAllPromises();
 		unmount();
 		resolveFetch();
-		await flushTimers();
+		await waitAllPromises();
 
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
 	});
@@ -3611,7 +3613,7 @@ describe('CredentialEdit - restricted credential types', () => {
 
 		await saveChangedToken(view);
 		await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalled());
-		await flushTimers();
+		await waitAllPromises();
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
 
 		resolveFetch();
@@ -3635,7 +3637,7 @@ describe('CredentialEdit - restricted credential types', () => {
 		render();
 
 		await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-		await flushTimers();
+		await waitAllPromises();
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
 		expect(fetchForProject).toHaveBeenCalledTimes(2);
 		expect(fetchForProject).toHaveBeenLastCalledWith('team-project');
@@ -3666,7 +3668,7 @@ describe('CredentialEdit - restricted credential types', () => {
 		await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalled());
 		view.unmount();
 		resolveFetch();
-		await flushTimers();
+		await waitAllPromises();
 
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
 	});
