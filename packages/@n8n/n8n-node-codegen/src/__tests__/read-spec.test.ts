@@ -423,6 +423,15 @@ describe('readSpec', () => {
 			});
 		});
 
+		it('should take the description of a later variant when the first has none', () => {
+			const operation = readUnion(
+				variant('webhook', { label: { type: 'string' } }, []),
+				variant('sentry', { label: { type: 'string', description: 'Sentry label' } }, []),
+			);
+
+			expect(operation.parameters[1].description).toBe('Sentry label');
+		});
+
 		it('should keep the description of the discriminator', () => {
 			const operation = readUnion(
 				{

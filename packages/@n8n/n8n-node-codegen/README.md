@@ -176,7 +176,7 @@ blocker:
 - `variant field "…"`: two variants of a body with a `discriminator` give one
   field different schemas, or make it required in one variant and optional in
   the other. A different description is allowed: the field takes the
-  description of the first variant.
+  description of the first variant that has one.
 - `variant without "…"`: a variant of a body with a `discriminator` has no
   enum value for the discriminator property.
 
