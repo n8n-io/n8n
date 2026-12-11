@@ -171,6 +171,20 @@ describe('MoveCollectionDialog', () => {
 		expect(options.some((text) => text?.includes('Ada Lovelace'))).toBe(true);
 		expect(options.some((text) => text?.includes('Darwin'))).toBe(false);
 		expect(projectsStore.searchProjects).toHaveBeenCalledWith({ search: '', take: 50 });
+		// The search of all projects does not read the project list of the user.
+		expect(projectsStore.getMyProjects).not.toHaveBeenCalled();
+	});
+
+	it('lists the cached projects of a member when the reload of the project list fails', async () => {
+		const pinia = createTestingPinia({ initialState });
+		collectionsStore = mockedStore(useCollectionsStore);
+		mockedStore(useProjectsStore).getMyProjects.mockRejectedValue(new Error('offline'));
+		const view = renderDialog({ pinia, props: { collection } });
+
+		const options = (await destinationOptions(view)).map((option) => option.textContent);
+
+		expect(options).toHaveLength(2);
+		expect(options[1]).toContain('Ops');
 	});
 
 	it('names the agents that stop using the collection, then moves it and reports the move', async () => {

@@ -72,7 +72,17 @@ const homeProjectLabel = computed(() => projectLabel(props.collection.homeProjec
 const isInTeamProject = computed(() => props.collection.homeProject.type === 'team');
 
 // A member searches only `myProjects`, which can be stale, so the dialog loads it again.
-const myProjectsLoaded = projectsStore.getMyProjects();
+async function reloadMyProjects() {
+	try {
+		await projectsStore.getMyProjects();
+	} catch {
+		// Keep the list that the store holds, so the search still runs.
+	}
+}
+
+const myProjectsLoaded = projectsStore.globalProjectPermissions.list
+	? Promise.resolve()
+	: reloadMyProjects();
 const searchProjects = useAvailableProjectSearch();
 
 async function searchDestinations(query: string) {
