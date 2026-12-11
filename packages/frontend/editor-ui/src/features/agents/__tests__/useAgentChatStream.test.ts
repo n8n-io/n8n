@@ -1,5 +1,5 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import type * as AgentApiModule from '../composables/useAgentApi';
 import { ref, reactive, nextTick, effectScope, type Ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
@@ -5648,6 +5648,8 @@ describe('useAgentChatStream — queued submissions', () => {
 					return stream.response;
 				}),
 			);
+			const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+			onTestFinished(() => clock.mockRestore());
 			const hook = buildHook('thread-1');
 			// The card is stale after a remote resume and has not refreshed in this tab.
 			hook.messages.value = [
@@ -5700,8 +5702,10 @@ describe('useAgentChatStream — queued submissions', () => {
 				},
 			};
 			getAgentChatQueueMock.mockResolvedValue({ items: [pending[0]], steerableExecutionId: 'A' });
+			streams[0].emit([{ type: 'text-delta', id: 'before', delta: 'before' }]);
+			await flushPromises();
+			clock.mockReturnValue(61_000);
 			streams[0].emit([
-				{ type: 'text-delta', id: 'before', delta: 'before' },
 				steered,
 				{ type: 'text-delta', id: 'after', delta: 'after' },
 				steered,
@@ -5721,6 +5725,9 @@ describe('useAgentChatStream — queued submissions', () => {
 				'after again',
 			]);
 			expect(hook.messages.value[3].id).toBe('stable-c');
+			expect(hook.messages.value[2]).toMatchObject({ turnStartedAt: 1_000, turnStoppedAt: 61_000 });
+			expect(hook.messages.value[4].turnStartedAt).toBe(61_000);
+			expect(hook.messages.value[4].turnStoppedAt).toBeUndefined();
 			expect(hook.queuedMessages.value.map(({ id }) => id)).toEqual(['2']);
 			expect(signals[2]?.aborted).toBe(true);
 			expect(signals[0]?.aborted).toBe(false);

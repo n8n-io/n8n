@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from 'pinia';
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +31,8 @@ vi.mock('@n8n/composables/useClipboard', () => ({
 	},
 }));
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock(import('@n8n/design-system'), async (importOriginal) => ({
+	...(await importOriginal()),
 	N8nAiActivityStep: {
 		props: ['label', 'loading'],
 		data: () => ({ open: false }),
@@ -186,6 +188,8 @@ vi.mock('@n8n/i18n', () => ({
 		},
 	}),
 }));
+
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('AgentChatMessageList', () => {
 	it('shows the reply files as chips on the assistant message', () => {
@@ -2816,6 +2820,80 @@ describe('AgentChatMessageList with activity trace v2', () => {
 		expect(wrapper.findAll('[data-testid="markdown-chunk"]').map((chunk) => chunk.text())).toEqual([
 			'Answer',
 		]);
+		wrapper.unmount();
+	});
+
+	it('shows the question before its card outside the collapsed trace', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					...run.slice(0, 3),
+					{
+						id: 'question',
+						role: 'assistant',
+						content: 'Which channel should I use?',
+						status: 'awaitingUser',
+						renderParts: [
+							{ type: 'text', text: 'Which channel should I use?' },
+							{ type: 'tool-call', toolCallId: 'ask' },
+							{ type: 'interactive', toolCallId: 'ask' },
+						],
+						toolCalls: [{ tool: 'chat_action', toolCallId: 'ask', state: 'suspended' }],
+						interactive: {
+							toolName: 'chat_action',
+							toolCallId: 'ask',
+							runId: 'execution',
+							input: { card: { components: [{ type: 'button', label: 'Slack', value: 'slack' }] } },
+						},
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const activity = wrapper.get('[data-test-id="activity-stub"]');
+		expect(activity.attributes('data-collapsed')).toBe('true');
+		expect(activity.attributes('data-parts')).toBe('text:Searching.|tool-call|tool-call');
+		const question = wrapper.get('[data-testid="markdown-chunk"]');
+		expect(question.text()).toBe('Which channel should I use?');
+		const card = wrapper.get('[data-testid="interactive-card-stub"]');
+		expect(question.element.compareDocumentPosition(card.element)).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING,
+		);
+		wrapper.unmount();
+	});
+
+	it('shows only the response in a single-message task summary', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'summary',
+						role: 'assistant',
+						content: 'Checking the results. Found 12 threads.',
+						status: 'success',
+						thinkingSegments: [{ id: 'review', content: 'Review results.' }],
+						renderParts: [
+							{ type: 'text', text: 'Checking the results.' },
+							{ type: 'reasoning', segmentId: 'review' },
+							{ type: 'text', text: 'Found 12 threads.' },
+						],
+						backgroundJobSignal: {
+							isFinal: true,
+							tasks: [{ id: 'job', title: 'Research', kind: 'subagent', status: 'completed' }],
+						},
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		expect(wrapper.get('[data-test-id="activity-stub"]').attributes('data-parts')).toBe(
+			'text:Checking the results.|reasoning',
+		);
+		const summary = wrapper.get('[data-testid="agent-chat-task-summary"]');
+		expect(summary.text()).toContain('Found 12 threads.');
+		expect(summary.text()).not.toContain('Checking the results.');
 		wrapper.unmount();
 	});
 

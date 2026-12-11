@@ -592,7 +592,8 @@ interface GroupTurn extends AgentTurnLayout {
 	/** The run is over and did not fail, so its steps collapse. */
 	collapsed: boolean;
 	workDurationSec?: number;
-	/** The text after the last step, which shows below the steps. */
+	promptsByCardId: Map<string, AgentTurnLayout['response']>;
+	/** The text shown below the steps and cards. */
 	responseText: string;
 }
 
@@ -612,7 +613,35 @@ const turnsByGroupId = computed(() => {
 			group.kind === DISPLAY_GROUP_KIND.TOOL_RUN
 				? group.toolCalls
 				: (group.message.toolCalls ?? []);
-		const layout = getTurnLayout(messages, new Set(toolCalls.map(({ toolCallId }) => toolCallId)));
+		const interactives =
+			group.kind === DISPLAY_GROUP_KIND.TOOL_RUN
+				? group.interactives
+				: getMessageInteractives(group.message);
+		const renderedCards = new Set(
+			interactives.filter(shouldRenderInteractive).map(({ toolCallId }) => toolCallId),
+		);
+		const stops = new Set(
+			interactives
+				.filter((card) => renderedCards.has(card.toolCallId) || (!card.resolvedAt && card.runId))
+				.map(({ toolCallId }) => toolCallId),
+		);
+		const layout = getTurnLayout(
+			messages,
+			new Set(toolCalls.map(({ toolCallId }) => toolCallId)),
+			stops,
+		);
+		const promptsByCardId: GroupTurn['promptsByCardId'] = new Map();
+		const responseText: string[] = [];
+		for (const part of layout.response) {
+			const cardId = part.beforeToolCallId;
+			if (group.kind === DISPLAY_GROUP_KIND.TOOL_RUN && cardId && renderedCards.has(cardId)) {
+				const prompts = promptsByCardId.get(cardId) ?? [];
+				prompts.push(part);
+				promptsByCardId.set(cardId, prompts);
+			} else {
+				responseText.push(part.text);
+			}
+		}
 		const failed = messages.some(
 			(message) => message.status === CHAT_MESSAGE_STATUS.ERROR || message.errorNotice,
 		);
@@ -622,7 +651,8 @@ const turnsByGroupId = computed(() => {
 			collapsed:
 				!isLiveGroup(group) && !failed && layout.trace.some((part) => part.type !== 'text'),
 			workDurationSec: elapsedSec(times.start, times.end),
-			responseText: layout.response.map((part) => part.text).join('\n\n'),
+			promptsByCardId,
+			responseText: responseText.join('\n\n'),
 		});
 	}
 	return turns;
@@ -900,14 +930,24 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						</N8nText>
 					</template>
 					<div v-if="group.interactives.some(shouldRenderInteractive)" :class="$style.interactives">
-						<InteractiveCard
+						<template
 							v-for="payload in group.interactives.filter(shouldRenderInteractive)"
 							:key="payload.toolCallId"
-							:payload="payload"
-							@submit="
-								(resumeData, onAccepted) => onInteractiveSubmit(payload, resumeData, onAccepted)
-							"
-						/>
+						>
+							<AgentMarkdownChunk
+								v-for="part in getGroupTurn(group.id)?.promptsByCardId.get(payload.toolCallId)"
+								:key="part.key"
+								:source="part.text"
+								:can-open-build="standaloneBuilder && canSendToAssistant"
+								@open-build="onBuildLink($event, group.finalMessage ?? group.messages[0])"
+							/>
+							<InteractiveCard
+								:payload="payload"
+								@submit="
+									(resumeData, onAccepted) => onInteractiveSubmit(payload, resumeData, onAccepted)
+								"
+							/>
+						</template>
 					</div>
 					<AgentChatTaskSummary
 						v-if="taskSummaryGroupIds.has(group.id)"
@@ -1079,7 +1119,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 
 					<AgentChatTaskSummary
 						v-if="taskSummaryGroupIds.has(group.id)"
-						:content="group.message.content"
+						:content="getGroupTurn(group.id)?.responseText ?? group.message.content"
 						:preparing="
 							group.message.status === CHAT_MESSAGE_STATUS.STREAMING ||
 							(!!preparingSummary && group.id === tailSummaryId)

@@ -12,8 +12,8 @@ export type AgentTurnPart =
 export interface AgentTurnLayout {
 	/** Reasoning, tool calls and the narration between them, in order. */
 	trace: AgentTurnPart[];
-	/** The text after the last reasoning or tool call. */
-	response: Array<Extract<AgentTurnPart, { type: 'text' }>>;
+	/** Text after the last work step or before an interactive card. */
+	response: Array<Extract<AgentTurnPart, { type: 'text' }> & { beforeToolCallId?: string }>;
 }
 
 /** True when the parts of the message give the order of its reasoning and tool calls. */
@@ -79,23 +79,47 @@ function messageTurnParts(message: AgentsChatMessage): AgentTurnPart[] {
 /**
  * Splits the messages of a turn into the trace and the response. Text before
  * the last reasoning or tool call is narration, so it joins the trace in its
- * place. The text after it is the response. With `toolCallIds`, other tool
- * calls are left out, such as calls that the chat hides.
+ * place. An interactive call keeps the text after the preceding work visible
+ * beside its card. With `toolCallIds`, other tool calls are left out.
  */
 export function getTurnLayout(
 	messages: readonly AgentsChatMessage[],
 	toolCallIds?: ReadonlySet<string>,
+	interactiveToolCallIds?: ReadonlySet<string>,
 ): AgentTurnLayout {
 	const parts = messages
 		.flatMap(messageTurnParts)
 		.filter(
 			(part) => part.type !== 'tool-call' || !toolCallIds || toolCallIds.has(part.toolCallId),
 		);
-	const sections = splitSettledTurn(parts, (part) => (part.type === 'text' ? 'text' : 'work'));
-	const trace = sections.find((section) => section.kind === 'work')?.parts ?? [];
-	const response = (sections.find((section) => section.kind === 'shown')?.parts ?? []).filter(
-		(part): part is Extract<AgentTurnPart, { type: 'text' }> => part.type === 'text',
-	);
+	const sections = splitSettledTurn(parts, (part) => {
+		if (part.type === 'text') return 'text';
+		if (part.type === 'tool-call' && interactiveToolCallIds?.has(part.toolCallId)) return 'stop';
+		return 'work';
+	});
+	const trace: AgentTurnLayout['trace'] = [];
+	const response: AgentTurnLayout['response'] = [];
+	for (const section of sections) {
+		if (section.kind === 'work') {
+			trace.push(...section.parts);
+			continue;
+		}
+
+		let pendingText: AgentTurnLayout['response'] = [];
+		for (const part of section.parts) {
+			if (part.type === 'text') {
+				pendingText.push(part);
+			} else if (part.type === 'tool-call') {
+				// Keep the tool details in the trace and its prompt next to the card.
+				trace.push(part);
+				response.push(
+					...pendingText.map((text) => ({ ...text, beforeToolCallId: part.toolCallId })),
+				);
+				pendingText = [];
+			}
+		}
+		response.push(...pendingText);
+	}
 	return { trace, response };
 }
 

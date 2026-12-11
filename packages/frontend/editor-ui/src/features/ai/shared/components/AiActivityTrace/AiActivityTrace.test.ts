@@ -99,6 +99,33 @@ describe('AiActivityTrace', () => {
 		expect(getAllByTestId('ai-activity-tool')).toHaveLength(1);
 	});
 
+	it('keeps the thinking slot before settled reasoning, including reasoning without text', () => {
+		activityTraceV2.value = true;
+		const { getByText } = renderComponent({
+			props: {
+				items: [
+					{ kind: 'thinking', id: 'empty', segments: [], active: false },
+					{
+						kind: 'thinking',
+						id: 'settled',
+						segments: [{ content: 'Reasoning details.' }],
+						active: false,
+					},
+				],
+			},
+			slots: {
+				'thinking-prepend':
+					'<template #thinking-prepend="{ item }"><span>{{ item.id }} event</span></template>',
+			},
+		});
+
+		const emptyEvent = getByText('empty event');
+		const settledEvent = getByText('settled event');
+		const reasoning = getByText('Reasoning details.');
+		expect(emptyEvent.compareDocumentPosition(settledEvent)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(settledEvent.compareDocumentPosition(reasoning)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+	});
+
 	it('groups adjacent tool calls under a count', async () => {
 		const { getByText, getAllByTestId } = render([tool('a'), tool('b')]);
 

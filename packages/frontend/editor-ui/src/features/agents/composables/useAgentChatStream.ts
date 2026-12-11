@@ -1056,8 +1056,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	}
 
 	/** Marks the end of the turn on the messages of the stream. */
-	function stopTurn(session: StreamSession): void {
-		const stoppedAt = Date.now();
+	function stopTurn(session: StreamSession, stoppedAt = Date.now()): void {
 		for (const msg of session.minted) msg.turnStoppedAt ??= stoppedAt;
 	}
 
@@ -1295,6 +1294,9 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		}
 		if (!messages.value.some((message) => message.id === event.message.id)) {
 			settleOpenReasoning(session);
+			const steeredAt = Date.now();
+			stopTurn(session, steeredAt);
+			session.startedAt = steeredAt;
 			if (session.current) markMessageSuccessIfSettled(session.current);
 			session.current = undefined;
 			messages.value.push(

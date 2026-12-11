@@ -1,5 +1,6 @@
+import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
@@ -19,6 +20,8 @@ vi.mock('@/features/agents/components/AgentMarkdownChunk.vue', () => ({
 function message(id: string, role: ChatMessage['role'], createdAt?: number): ChatMessage {
 	return { id, role, content: `${role} ${id}`, status: 'success', createdAt };
 }
+
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('AgentChatMessageList older messages', () => {
 	it('shows the first timestamp divider only when no older messages are left', async () => {
