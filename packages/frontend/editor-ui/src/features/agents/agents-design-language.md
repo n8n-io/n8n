@@ -11,6 +11,19 @@ patterns as the interface develops.
 - Put all user-facing text in i18n.
 - Test responsive layouts at 375 by 667 pixels and in light and dark themes.
 
+## Settings copy
+
+- Start labels for behavior and permission settings with a verb. Describe what
+  the agent does or allows: `Reply only when @mentioned`, `Require approval`,
+  or `Allow messages from`.
+- For a switch, describe what happens when it is on. For a selector, read the
+  label with its default and its options: `Allow messages from` works with
+  `Anyone`, a Slack user, or a Slack channel.
+- Use a short name for a plain field, such as `Credential`. Use a question only
+  when it makes a choice clearer, as in `Where can this skill be added?`.
+- Keep helper text short. Explain scope, a consequence, or an exception. Do not
+  repeat the label. Use the same term for the same concept across Agent surfaces.
+
 ## Breadcrumbs
 
 Show the project icon before the project name in Agent builder and session
@@ -381,6 +394,17 @@ Put reply controls in Conversations and approval controls in Agent permissions. 
 the credential selector outside these groups. Use inset dividers between rows.
 Keep each control on the right and its full description on the left. Keep the
 approval action selector inside its setting row.
+For Slack chat access, use one full-width field below the label and description.
+Use the same medium, filterable `N8nSelect` as the approval action selector.
+Show `Anyone` only as the placeholder. Load the first page when the picker opens.
+For chat access and approvals, list only channels the connected Slack bot has joined.
+Keep loaded channels and users in memory until the user leaves Agents or reloads.
+Filter loaded results as the user types. Offer Load more when unread pages remain,
+even when the loaded pages have no matches. Show selections as removable pills.
+Keep it open when users select a result. Return to `Anyone` when the user removes
+the last pill. Show Slack rate limits separately from access errors.
+Keep Retry visible below the results. Use full-width dividers between permission
+rows, but not between the picker and its pills.
 When channel approval is on, show a full-width action picker directly below
 Actions that need approval. Do not show a mode picker or helper text for this
 field. Show saved approval for all actions as a selection of every action.
