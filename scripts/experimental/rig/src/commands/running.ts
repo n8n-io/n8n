@@ -169,6 +169,11 @@ export const runCommand = defineCommand({
 		}
 		// One-off values can decide which launchers and runners a process needs.
 		const oneOff = parseAssignments(repeatedFlag(rawArgs, ['-e', '--e']));
+		if (args.detach && (Object.keys(oneOff).length > 0 || args['inherit-env'])) {
+			ui.warn(
+				`-e and --inherit-env apply to this start only. A restart from \`${RIG} attach\` or \`${RIG} restart\` drops them.`,
+			);
+		}
 		const env = loadEnv(args.env).withOverrides({
 			oneOff,
 			inheritEnv: Boolean(args['inherit-env']),

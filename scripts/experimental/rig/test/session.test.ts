@@ -217,6 +217,14 @@ describe('commands', () => {
 		).rejects.toThrow(RigError);
 	});
 
+	it('should warn that a restart drops the one-off values of run --detach', async () => {
+		await expect(
+			runCommand(rigRunCommand, { rawArgs: ['main-1', '-d', '-e', 'KEY=VAL', '--env', 'absent'] }),
+		).rejects.toThrow('Environment "absent" does not exist.');
+
+		expect(output.join('\n')).toContain('-e and --inherit-env apply to this start only.');
+	});
+
 	it('should say that nothing runs when there is nothing to attach to', async () => {
 		makeEnv('idle');
 		await expect(runCommand(attachCommand, { rawArgs: ['--env', 'idle'] })).rejects.toThrow(
