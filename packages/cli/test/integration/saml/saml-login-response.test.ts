@@ -1,24 +1,31 @@
-import { PersonRepository } from '@n8n/db';
+import type { SamlPreferences } from '@n8n/api-types';
+import { PersonRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { randomBytes } from 'crypto';
 import type { IdentityProviderInstance } from 'samlify';
 
 import { AUTH_COOKIE_NAME } from '@/constants';
+import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import {
+	RSA_MISMATCHED_CERTIFICATE,
 	RSA_TEST_CERTIFICATE,
 	RSA_TEST_PRIVATE_KEY,
 } from '@/modules/sso-saml/__tests__/saml-signing-test-fixtures';
+import { SAML_TRUSTED_SOURCE_NAME } from '@/modules/sso-saml/constants';
 import { setSamlLoginEnabled } from '@/modules/sso-saml/saml-helpers';
 import { SamlService } from '@/modules/sso-saml/saml.service.ee';
+import { fromSamlSettings } from '@/modules/sso-saml/saml-trusted-source';
 import {
 	getServiceProviderEntityId,
 	getServiceProviderReturnUrl,
 } from '@/modules/sso-saml/service-provider.ee';
 
+import { createMember } from '../shared/db/users';
 import * as utils from '../shared/utils/';
 
 const IDP_ENTITY_ID = 'https://idp.example.com/metadata';
+const OTHER_IDP_ENTITY_ID = 'https://other-idp.example.com/metadata';
 const OTHER_SP_ENTITY_ID = 'https://other-sp.example.com/metadata';
 const OTHER_SP_ACS_URL = 'https://other-sp.example.com/acs';
 const POST_BINDING = 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST';
@@ -38,11 +45,15 @@ type Signing = { assertion: boolean; response: boolean };
 const testServer = utils.setupTestServer({
 	endpointGroups: ['saml'],
 	enabledFeatures: ['feat:saml'],
+	// As in production: the SAML settings save also writes the trusted source.
+	modules: ['inbound-auth-core'],
 });
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports
 let samlify: typeof import('samlify');
 let idp: IdentityProviderInstance;
+/** A second identity provider: the signing key of the first, and an entity ID of its own. */
+let otherIdp: IdentityProviderInstance;
 
 const randomId = () => `_${randomBytes(16).toString('hex')}`;
 const randomSamlEmail = () => `saml-${randomBytes(6).toString('hex')}@example.com`;
@@ -55,7 +66,7 @@ function attribute(name: string, value: string) {
 	].join('');
 }
 
-function buildLoginResponseXml(id: string, fields: LoginResponseFields) {
+function buildLoginResponseXml(id: string, fields: LoginResponseFields, issuer: string) {
 	const assertionId = randomId();
 	const now = new Date();
 	const issueInstant = now.toISOString();
@@ -66,11 +77,11 @@ function buildLoginResponseXml(id: string, fields: LoginResponseFields) {
 		'<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"',
 		` ID="${id}" Version="2.0" IssueInstant="${issueInstant}" Destination="${fields.destination}"`,
 		fields.outerInResponseTo ? ` InResponseTo="${fields.outerInResponseTo}">` : '>',
-		`<saml:Issuer>${IDP_ENTITY_ID}</saml:Issuer>`,
+		`<saml:Issuer>${issuer}</saml:Issuer>`,
 		'<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>',
 		'<saml:Assertion xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xs="http://www.w3.org/2001/XMLSchema"',
 		` ID="${assertionId}" Version="2.0" IssueInstant="${issueInstant}">`,
-		`<saml:Issuer>${IDP_ENTITY_ID}</saml:Issuer>`,
+		`<saml:Issuer>${issuer}</saml:Issuer>`,
 		'<saml:Subject>',
 		`<saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">${fields.email}</saml:NameID>`,
 		'<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">',
@@ -94,10 +105,11 @@ function buildLoginResponseXml(id: string, fields: LoginResponseFields) {
 	].join('');
 }
 
-/** Returns a base64 login response for this instance, signed by the test identity provider. */
+/** Returns a base64 login response for this instance, signed by `provider`. */
 async function createLoginResponse(
 	overrides: Partial<LoginResponseFields> = {},
 	signing: Signing = { assertion: true, response: false },
+	provider: IdentityProviderInstance = idp,
 ): Promise<string> {
 	const fields: LoginResponseFields = {
 		audience: getServiceProviderEntityId(),
@@ -115,12 +127,13 @@ async function createLoginResponse(
 	});
 	const id = randomId();
 	// No login request: the response is unsolicited, as from the identity provider dashboard
-	const { context } = await idp.createLoginResponse(
+	const issuer = provider.entityMeta.getEntityID();
+	const { context } = await provider.createLoginResponse(
 		signingTarget,
 		{ extract: {} },
 		'post',
 		{ email: fields.email },
-		() => ({ id, context: buildLoginResponseXml(id, fields) }),
+		() => ({ id, context: buildLoginResponseXml(id, fields, issuer) }),
 	);
 	return context;
 }
@@ -143,6 +156,43 @@ async function setIdentityProviderMetadata(metadata: string) {
 	await Container.get(SamlService).setSamlPreferences({ metadata });
 }
 
+/**
+ * Writes the SAML login of the trusted source as another instance does: this instance gets no
+ * reload, and its cache is not invalidated.
+ */
+async function writeTrustedSourceLogin(
+	overrides: Partial<SamlPreferences> = {},
+	provider: IdentityProviderInstance = idp,
+) {
+	const store = Container.get(TrustedSourceDbStore);
+	const settings = {
+		...Container.get(SamlService).samlPreferences,
+		metadata: provider.getMetadata(),
+		...overrides,
+	};
+	await Container.get(TransactionRunner).run(
+		{},
+		async (ctx) =>
+			await store.saveSsoLogin(
+				{
+					protocol: 'saml',
+					name: SAML_TRUSTED_SOURCE_NAME,
+					issuer: provider.entityMeta.getEntityID(),
+					config: fromSamlSettings(settings),
+				},
+				ctx,
+			),
+	);
+}
+
+async function removeTrustedSourceLogin() {
+	const store = Container.get(TrustedSourceDbStore);
+	await Container.get(TransactionRunner).run(
+		{},
+		async (ctx) => await store.removeSsoLogin('saml', ctx),
+	);
+}
+
 beforeAll(async () => {
 	samlify = await import('samlify');
 	idp = samlify.IdentityProvider({
@@ -150,6 +200,14 @@ beforeAll(async () => {
 		privateKey: RSA_TEST_PRIVATE_KEY,
 		signingCert: RSA_TEST_CERTIFICATE,
 		singleSignOnService: [{ Binding: REDIRECT_BINDING, Location: 'https://idp.example.com/sso' }],
+	});
+	otherIdp = samlify.IdentityProvider({
+		entityID: OTHER_IDP_ENTITY_ID,
+		privateKey: RSA_TEST_PRIVATE_KEY,
+		signingCert: RSA_TEST_CERTIFICATE,
+		singleSignOnService: [
+			{ Binding: REDIRECT_BINDING, Location: 'https://other-idp.example.com/sso' },
+		],
 	});
 
 	await Container.get(ProvisioningService).init();
@@ -263,5 +321,176 @@ describe('POST /sso/saml/acs with different identity provider metadata', () => {
 
 		expect(response.status).toBe(401);
 		expect(response.body.message).toContain('NO_SELECTED_CERTIFICATE');
+	});
+});
+
+describe('POST /sso/saml/acs when the trusted source decides the login', () => {
+	const fromOtherProvider = async (email: string) =>
+		await createLoginResponse({ email }, undefined, otherIdp);
+
+	/** The metadata of the first provider, with a signing certificate that is not its own. */
+	const metadataWithAnotherCertificate = () =>
+		samlify
+			.IdentityProvider({
+				entityID: IDP_ENTITY_ID,
+				signingCert: RSA_MISMATCHED_CERTIFICATE,
+				singleSignOnService: [
+					{ Binding: REDIRECT_BINDING, Location: 'https://idp.example.com/sso' },
+				],
+			})
+			.getMetadata();
+
+	beforeEach(async () => {
+		vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+		await writeTrustedSourceLogin();
+	});
+
+	afterEach(async () => {
+		vi.unstubAllEnvs();
+		await setSamlLoginEnabled(true);
+	});
+
+	test('signs the user in when the response is from the provider of the source', async () => {
+		const email = randomSamlEmail();
+
+		const response = await postLoginResponse(await createLoginResponse({ email }));
+
+		expect(response.status).toBe(302);
+		expect(hasAuthCookie(response)).toBe(true);
+		await expect(Container.get(PersonRepository).findByEmail(email)).resolves.not.toBeNull();
+	});
+
+	test('signs the user in with the source that a save of the SAML settings wrote', async () => {
+		await removeTrustedSourceLogin();
+		// The save that an admin makes in the SAML settings.
+		await Container.get(SamlService).setSamlPreferences({ loginEnabled: true });
+		const email = randomSamlEmail();
+
+		const response = await postLoginResponse(await createLoginResponse({ email }));
+
+		expect(response.status).toBe(302);
+		expect(hasAuthCookie(response)).toBe(true);
+		await expect(Container.get(PersonRepository).findByEmail(email)).resolves.not.toBeNull();
+	});
+
+	test('rejects a response from another provider', async () => {
+		const email = randomSamlEmail();
+
+		const response = await postLoginResponse(await fromOtherProvider(email));
+
+		expect(response.status).toBe(401);
+		expect(response.body.message).toContain('ERR_UNMATCH_ISSUER');
+		expect(hasAuthCookie(response)).toBe(false);
+		await expect(Container.get(PersonRepository).findByEmail(email)).resolves.toBeNull();
+	});
+
+	test('rejects a response that the provider of the source did not sign', async () => {
+		// The settings of this instance still have the certificate that signs the response.
+		await writeTrustedSourceLogin({ metadata: metadataWithAnotherCertificate() });
+		const email = randomSamlEmail();
+
+		const response = await postLoginResponse(await createLoginResponse({ email }));
+
+		expect(response.status).toBe(401);
+		expect(response.body.message).toContain('ERROR_UNMATCH_CERTIFICATE_DECLARATION_IN_METADATA');
+		expect(hasAuthCookie(response)).toBe(false);
+		await expect(Container.get(PersonRepository).findByEmail(email)).resolves.toBeNull();
+	});
+
+	test('checks the response against the provider of the source, not of the settings', async () => {
+		// The settings of this instance still name the first provider.
+		await writeTrustedSourceLogin({}, otherIdp);
+		const email = randomSamlEmail();
+
+		const fromSourceProvider = await postLoginResponse(await fromOtherProvider(email));
+		const fromSettingsProvider = await postLoginResponse(await createLoginResponse());
+
+		expect(fromSourceProvider.status).toBe(302);
+		expect(hasAuthCookie(fromSourceProvider)).toBe(true);
+		await expect(Container.get(PersonRepository).findByEmail(email)).resolves.not.toBeNull();
+		expect(fromSettingsProvider.status).toBe(401);
+		expect(fromSettingsProvider.body.message).toContain('ERR_UNMATCH_ISSUER');
+		expect(hasAuthCookie(fromSettingsProvider)).toBe(false);
+	});
+
+	test('reads the attributes with the mapping of the source', async () => {
+		const claims = 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims';
+		await writeTrustedSourceLogin({
+			mapping: {
+				email: `${claims}/emailaddress`,
+				// The settings of this instance read the first name from the `firstname` claim.
+				firstName: `${claims}/lastname`,
+				lastName: `${claims}/firstname`,
+				userPrincipalName: `${claims}/upn`,
+			},
+		});
+		const email = randomSamlEmail();
+
+		const response = await postLoginResponse(await createLoginResponse({ email }));
+
+		expect(response.status).toBe(302);
+		await expect(Container.get(PersonRepository).findByEmail(email)).resolves.toMatchObject({
+			firstName: 'User',
+			lastName: 'Saml',
+		});
+	});
+
+	test('applies the email rule of the source when the login links a user by email', async () => {
+		// The settings of this instance do not require a verified email.
+		await writeTrustedSourceLogin({ emailVerifiedRequired: true });
+		const member = await createMember();
+
+		const response = await postLoginResponse(await createLoginResponse({ email: member.email }));
+
+		expect(response.status).toBe(401);
+		expect(response.body.message).toContain('Email address is not verified');
+		expect(hasAuthCookie(response)).toBe(false);
+	});
+
+	test.each([
+		{
+			name: 'the SAML login of the source is off',
+			arrange: async () => await writeTrustedSourceLogin({ loginEnabled: false }),
+		},
+		{
+			name: 'no source holds the SAML login',
+			arrange: async () => await removeTrustedSourceLogin(),
+		},
+		{
+			name: 'SAML login is off on this instance',
+			arrange: async () => await setSamlLoginEnabled(false),
+		},
+	])('refuses the response with 401 when $name', async ({ arrange }) => {
+		await arrange();
+		const email = randomSamlEmail();
+
+		const response = await postLoginResponse(await createLoginResponse({ email }));
+
+		expect(response.status).toBe(401);
+		expect(response.body.message).toBe('SAML Authentication failed: SAML login is not enabled');
+		expect(hasAuthCookie(response)).toBe(false);
+		// Refused before the response is read: the login creates no user.
+		await expect(Container.get(PersonRepository).findByEmail(email)).resolves.toBeNull();
+	});
+
+	test('refuses the next response after another instance turned the login off', async () => {
+		// The sources are in the cache of this instance, with the login on.
+		await Container.get(TrustedSourceDbStore).listAll();
+		await writeTrustedSourceLogin({ loginEnabled: false });
+
+		const response = await postLoginResponse(await createLoginResponse());
+
+		expect(response.status).toBe(401);
+		expect(hasAuthCookie(response)).toBe(false);
+	});
+
+	test('does not read the source when the flag is off', async () => {
+		vi.unstubAllEnvs();
+		await removeTrustedSourceLogin();
+
+		const response = await postLoginResponse(await createLoginResponse());
+
+		expect(response.status).toBe(302);
+		expect(hasAuthCookie(response)).toBe(true);
 	});
 });

@@ -18,9 +18,11 @@ import { SsoAccessDeniedError } from '@/modules/provisioning.ee/errors/sso-acces
 import { AuthlessRequest } from '@/requests';
 import { sendErrorResponse } from '@/response-helper';
 import { isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
+import { isSsoLoginThroughTrustedSourceEnabled } from '@/sso.ee/sso-trusted-source-flag';
 import { getChangedFields } from '@/utils/changed-fields';
 
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
+import { SamlLoginDisabledError } from './errors/saml-login-disabled.error';
 import {
 	samlLicensedAndEnabledMiddleware,
 	samlLicensedMiddleware,
@@ -151,6 +153,10 @@ export class SamlController {
 	 * Handles the ACS endpoint for both GET and POST requests
 	 * Available if SAML is licensed, even if not enabled to run connection tests
 	 * For test connections, returns status 202 if SAML is not enabled
+	 *
+	 * With `N8N_ENV_FEAT_SSO_TRUSTED_SOURCE`, the trusted source decides a login: a response is
+	 * refused with 401 when SAML login is off or no source holds it. A connection test does not
+	 * change.
 	 */
 	private async acsHandler(
 		req: AuthlessRequest,
@@ -158,6 +164,8 @@ export class SamlController {
 		binding: SamlLoginBinding,
 		payload: SamlAcsDto = {},
 	) {
+		const throughTrustedSource =
+			!isConnectionTestRequest(payload) && isSsoLoginThroughTrustedSourceEnabled();
 		try {
 			let metadataOverride: string | undefined;
 			if (isConnectionTestRequest(payload)) {
@@ -166,7 +174,9 @@ export class SamlController {
 					metadataOverride = await this.samlService.consumePendingTestConfig(testId);
 				}
 			}
-			const loginResult = await this.samlService.handleSamlLogin(req, binding, metadataOverride);
+			const loginResult = throughTrustedSource
+				? await this.samlService.handleSamlLoginThroughTrustedSource(req, binding)
+				: await this.samlService.handleSamlLogin(req, binding, metadataOverride);
 			// if RelayState is set to the test connection Url, this is a test connection
 			if (isConnectionTestRequest(payload)) {
 				const rawAttributesJson = JSON.stringify(loginResult.rawAttributes ?? {}, null, 2);
@@ -202,6 +212,8 @@ export class SamlController {
 						return res.redirect(this.urlService.getInstanceBaseUrl() + safeRedirectUrl);
 					}
 				} else {
+					// SAML login went off after the source allowed this response.
+					if (throughTrustedSource) throw new SamlLoginDisabledError();
 					return res.status(202).send(loginResult.attributes);
 				}
 			}
