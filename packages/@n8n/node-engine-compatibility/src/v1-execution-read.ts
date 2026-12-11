@@ -280,10 +280,11 @@ function toRunData<Run extends { step: { iteration: number }; taskData: ITaskDat
 	runs: Run[],
 	keyOf: (run: Run) => string,
 ): IRunData {
-	// A key is a node name or a node id, which can be any string, such as
-	// `__proto__`. A Map holds any key. `fromEntries` then makes each key an own
-	// property, and the result keeps the methods of a plain object, such as
-	// `hasOwnProperty`, that readers of run data call.
+	// The editor rejects `__proto__` as a node name, but an import or an API
+	// call can set it, and a node id is any string. A Map holds any key.
+	// `fromEntries` then makes each key an own property, and the result keeps
+	// the methods of a plain object, such as `hasOwnProperty`, that readers of
+	// run data call.
 	const tasksByKey = new Map<string, ITaskData[]>();
 
 	for (const run of runs) {
