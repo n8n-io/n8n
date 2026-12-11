@@ -15,6 +15,11 @@ import {
 } from 'n8n-workflow';
 
 import { getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import type { OpenAICompatibleCredential } from '../../../types/types';
@@ -236,11 +241,12 @@ export class LmChatVercelAiGateway implements INodeType {
 
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
-			baseURL: credentials.url,
-			fetch: aiClientFetch,
+			baseURL: credentials.url || 'https://ai-gateway.vercel.sh/v1',
+			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
-					credentials.url,
+					credentials.url || 'https://ai-gateway.vercel.sh/v1',
 					{
 						headersTimeout: timeout,
 						bodyTimeout: timeout,

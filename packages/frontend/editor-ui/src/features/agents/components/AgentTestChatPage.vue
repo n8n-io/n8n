@@ -11,6 +11,7 @@ import type {
 	AgentResource,
 } from '@/features/agents/types';
 import type { BudgetAmountField } from '@/features/agents/utils/budget-config';
+import { useAgentSandboxFilesFlag } from '@/features/agents/composables/useAgentSandboxFilesFlag';
 import AgentChatPanel from './AgentChatPanel.vue';
 import AgentTestScenariosEmptyState from './AgentTestScenariosEmptyState.vue';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
@@ -69,6 +70,7 @@ const emit = defineEmits<{
 }>();
 
 const inputDraft = ref('');
+const sessionFilesEnabled = useAgentSandboxFilesFlag();
 const chatPanel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('chatPanel');
 
 const canShowTestScenarios = computed(() => {
@@ -135,6 +137,7 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				:attach-button-icon="standaloneBuilder ? 'plus' : 'paperclip'"
 				:visible="visible"
 				:background-jobs-active="visible"
+				:session-files-enabled="sessionFilesEnabled"
 				mode="inline"
 				:continue-session-id="effectiveSessionId"
 				:new-session="newSession"
@@ -172,8 +175,8 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				<template v-if="$slots['above-input']" #above-input>
 					<slot name="above-input" />
 				</template>
-				<template v-if="$slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="$slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="$slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />

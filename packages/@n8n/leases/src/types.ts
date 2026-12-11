@@ -28,7 +28,8 @@ export interface LeaseFence<TTransaction> {
 	/**
 	 * Whether this process still holds the lease at its fencing token. The
 	 * provider keeps a `true` answer valid until `transaction` ends, so no other
-	 * process can take the lease between this check and the commit.
+	 * process can take the lease between this check and the commit. A rollback
+	 * to a savepoint set before the call voids a `true` answer.
 	 */
 	isHeld(transaction: TTransaction): Promise<boolean>;
 }

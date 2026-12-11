@@ -194,7 +194,7 @@ describe.each(KINDS)('policy warnings for $label', ({ route, registry, typeName 
 			.authAgentFor(projectAdmin)
 			.patch(`${projectPath()}/access`)
 			.send({
-				changes: [{ type: 'other.type', access: 'allow' }],
+				changes: [{ type: 'other.type', access: 'deny' }],
 				version: saved.body.data.version,
 			});
 		const read = await getProject();

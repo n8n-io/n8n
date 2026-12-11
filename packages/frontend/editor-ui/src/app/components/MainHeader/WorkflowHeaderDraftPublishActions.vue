@@ -3,7 +3,6 @@ import type { IWorkflowDb } from '@/Interface';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-	VIEWS,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
@@ -11,6 +10,7 @@ import {
 	AutoSaveState,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	type ActionDropdownItem,
 	N8nActionDropdown,

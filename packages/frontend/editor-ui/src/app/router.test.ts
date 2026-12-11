@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { Response } from 'miragejs';
 import { createComponentRenderer } from '@/__tests__/render';
 import router, { routes } from '@/app/router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';

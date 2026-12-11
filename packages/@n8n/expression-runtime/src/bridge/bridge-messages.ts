@@ -17,7 +17,7 @@
  * in the bridge's dispatcher switch.
  */
 
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 /**
  * `$('NodeName').first(branchIndex?, runIndex?)` — fetch the first item of

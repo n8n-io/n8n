@@ -55,6 +55,8 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	saveManualExecutions: false,
 };
 
+const openRekaMenuSelector = '[role="combobox"][aria-expanded="true"][aria-controls*="reka-"]';
+
 /** The control that opens the menu. A Reka combobox uses its popup trigger. */
 export function getDropdownOpener(combobox: HTMLElement): HTMLElement {
 	return rekaPopupTrigger(combobox) ?? combobox;
@@ -93,14 +95,25 @@ function directPopupTrigger(node: HTMLElement): HTMLButtonElement | null {
 }
 
 export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
-	// The Element Plus menu is portaled onto the body. A dialog sets pointer-events: none
-	// there, and user-event will not open the menu. Restore the body style after the click
-	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
-	// returned items stay clickable. Remove both assignments when these controls use Reka.
+	// An open Reka menu blocks pointer events on the rest of the page.
+	// Close that menu only. An Escape with no open menu closes a parent dialog.
+	if (document.querySelector(openRekaMenuSelector)) {
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => {
+			expect(document.querySelector(openRekaMenuSelector)).not.toBeInTheDocument();
+		});
+	}
+
+	// Callers pass either a parent or the combobox itself. `within` only searches descendants.
 	const combobox =
 		dropdownTriggerParent.getAttribute('role') === 'combobox'
 			? dropdownTriggerParent
 			: within(dropdownTriggerParent).getByRole('combobox');
+
+	// Element Plus menus are portaled onto the body. A dialog sets pointer-events: none
+	// there, and user-event will not open the menu. Restore the body style after the click
+	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
+	// returned items stay clickable.
 	// A click on a Reka combobox input can choose the first option in jsdom.
 	// The clear button sits before the popup trigger, so open with that trigger.
 	// Other selects keep the input click.
@@ -116,7 +129,7 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	const contentId = combobox.getAttribute('aria-controls');
 	if (contentId?.includes('reka-')) {
 		const content = await waitFor(() => {
-			const node = document.querySelector('[role="listbox"][data-state="open"]');
+			const node = document.getElementById(contentId);
 			expect(node).toBeInTheDocument();
 			return node as HTMLElement;
 		});

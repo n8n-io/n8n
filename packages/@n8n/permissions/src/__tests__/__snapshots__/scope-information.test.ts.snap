@@ -225,6 +225,7 @@ exports[`Scope Information > ensure scopes are defined correctly 1`] = `
   "instanceAi:message",
   "instanceAi:manage",
   "instanceAi:gateway",
+  "instanceAi:viewUsage",
   "roleMappingRule:create",
   "roleMappingRule:read",
   "roleMappingRule:update",
@@ -237,5 +238,8 @@ exports[`Scope Information > ensure scopes are defined correctly 1`] = `
   "trustedSource:update",
   "trustedSource:delete",
   "trustedSource:list",
+  "serviceAccount:create",
+  "serviceAccount:read",
+  "serviceAccount:list",
 ]
 `;

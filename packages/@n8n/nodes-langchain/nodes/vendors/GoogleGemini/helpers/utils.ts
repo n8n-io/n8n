@@ -74,13 +74,13 @@ export async function downloadFile(
 	this: IExecuteFunctions,
 	url: string,
 	fallbackMimeType?: string,
-	qs?: IDataObject,
+	headers?: IDataObject,
 	allowedDomains?: string,
 ) {
 	const downloadResponse = (await this.helpers.httpRequest({
 		method: 'GET',
 		url,
-		qs,
+		headers,
 		allowedDomains,
 		returnFullResponse: true,
 		encoding: 'arraybuffer',

@@ -171,15 +171,15 @@ describe('MigrationRuleDetail', () => {
 			global: {
 				stubs: {
 					// Render the split button's menu items as plain buttons.
-					N8nActionToggle: {
-						props: ['actions', 'disabled'],
-						emits: ['action'],
+					ActionDropdown: {
+						props: ['items', 'disabled'],
+						emits: ['select'],
 						template: `<div><button
-							v-for="action in actions"
-							:key="action.value"
-							:data-test-id="'migration-bulk-action-' + action.value"
+							v-for="action in items"
+							:key="action.id"
+							:data-test-id="'migration-bulk-action-' + action.id"
 							:disabled="disabled || action.disabled"
-							@click="$emit('action', action.value)"
+							@click="$emit('select', action.id)"
 						>{{ action.label }}</button></div>`,
 					},
 					// Render the archive dialog inline so it is queryable without the portal.
@@ -438,6 +438,21 @@ describe('MigrationRuleDetail', () => {
 					affectedWorkflows: [
 						mockWorkflowWithIssue,
 						{ ...mockWorkflowWithMultipleNodes, status: 'wont_fix' },
+					],
+				}),
+			);
+
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+
+			expect(await screen.findByText('1 affected')).toBeInTheDocument();
+		});
+
+		it('should leave archived workflows out of the affected badge', async () => {
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+				createMockRuleResult({
+					affectedWorkflows: [
+						mockWorkflowWithIssue,
+						{ ...mockWorkflowWithMultipleNodes, isArchived: true },
 					],
 				}),
 			);
@@ -1644,24 +1659,21 @@ describe('MigrationRuleDetail', () => {
 	describe('sort select', () => {
 		const pickSort = async (label: string) => {
 			await userEvent.click(screen.getByTestId('migration-rule-sort'));
-			const items = await screen.findAllByTestId('migration-rule-sort-item');
-			const item = items.find((candidate) => candidate.textContent?.includes(label));
-			if (!item) throw new Error(`No sort option "${label}"`);
-			await userEvent.click(item);
+			await userEvent.click(await screen.findByRole('option', { name: label }));
 		};
 
-		const sortInput = () => within(screen.getByTestId('migration-rule-sort')).getByRole('combobox');
+		const sortTrigger = () => screen.getByTestId('migration-rule-sort');
 
 		it('should show the current sort and sort by the picked option', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
 			await waitFor(() =>
 				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 1'),
 			);
-			expect(sortInput()).toHaveValue('Sort by most runs');
+			expect(sortTrigger()).toHaveTextContent('Sort by most runs');
 
 			await pickSort('Sort by name (Z-A)');
 			await waitFor(() => {
-				expect(sortInput()).toHaveValue('Sort by name (Z-A)');
+				expect(sortTrigger()).toHaveTextContent('Sort by name (Z-A)');
 				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 2');
 			});
 
@@ -1673,11 +1685,11 @@ describe('MigrationRuleDetail', () => {
 
 		it('should clear the select when a column header sets a sort that no option has', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-			await waitFor(() => expect(sortInput()).toHaveValue('Sort by most runs'));
+			await waitFor(() => expect(sortTrigger()).toHaveTextContent('Sort by most runs'));
 
 			await userEvent.click(screen.getByRole('button', { name: 'Owner' }));
 
-			await waitFor(() => expect(sortInput()).toHaveValue(''));
+			await waitFor(() => expect(sortTrigger().textContent?.trim()).toBe('Sort'));
 		});
 	});
 
@@ -1816,8 +1828,14 @@ describe('MigrationRuleDetail', () => {
 			];
 
 			const projectOptions = async (content: HTMLElement) => {
-				await userEvent.click(within(content).getByTestId('migration-rule-filter-project'));
-				return await screen.findAllByTestId('migration-rule-filter-project-item');
+				// The test id sits on the ComboboxAnchor, which has no click handler.
+				// Click the input so the list opens.
+				await userEvent.click(
+					within(within(content).getByTestId('migration-rule-filter-project')).getByRole(
+						'combobox',
+					),
+				);
+				return await screen.findAllByRole('option');
 			};
 
 			it('should show the project of each workflow, and Personal for a personal project', async () => {

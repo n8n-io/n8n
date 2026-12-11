@@ -6,6 +6,8 @@ import {
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
+	RECOMMENDED_SKILLS_FLAG,
+	RECOMMENDED_SKILLS_VARIANTS,
 	WORKFLOWS_IN_SKILLS_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 } from '@n8n/api-types';
@@ -212,7 +214,10 @@ export const PREFERENCES_EMPTY_STATE_EXPERIMENT = createExperiment('127_preferen
 	assistant: 'assistant',
 });
 
-export const RECOMMENDED_SKILLS_EXPERIMENT = createExperiment('143_recommended_skills');
+export const RECOMMENDED_SKILLS_EXPERIMENT = createExperiment(
+	RECOMMENDED_SKILLS_FLAG,
+	RECOMMENDED_SKILLS_VARIANTS,
+);
 
 /** Boolean flag. It gates the node version picker in the node settings. */
 export const NODE_VERSION_PICKER_EXPERIMENT = createExperiment('154_node_version_picker');
@@ -258,6 +263,9 @@ export const AGENT_BUILDER_TEST_TOGGLE_EXPERIMENT = createExperiment(
 );
 
 export const AGENT_SETUP_HEADER_EXPERIMENT = createExperiment('136_agent_setup_header');
+export const AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT = createExperiment(
+	'162_agent_builder_full_width_ai_panel',
+);
 /** A/B test. The `variant` arm shows agent triggers first and restyles the trigger section. */
 export const AGENT_TRIGGER_REDESIGN_EXPERIMENT = createExperiment('143_agent_trigger_redesign');
 /** A/B test. The `variant` arm groups tools, sub-agents, and skills as sub-sections of Capabilities. */
@@ -319,6 +327,7 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 
 export const EXPERIMENTS_TO_TRACK = [
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
+	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,

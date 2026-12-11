@@ -52,7 +52,13 @@ export class ApplyDependencyCheckService {
 		const { instanceWorkflows, removedWorkflowIds } = await this.instanceWorkflows(
 			[...referencedIds].filter((id) => selectionOpen || !appliedWorkflowIds.has(id)),
 			plan,
-			wholeInstance ? new Set(inventory.projects.map(({ id }) => id)) : null,
+			wholeInstance
+				? new Set([
+						...inventory.projects.map(({ id }) => id),
+						// The Apply never deletes a project with its own Apply environment.
+						...(plan.request.excludedProjectIds ?? []),
+					])
+				: null,
 		);
 		const holders = [
 			...inventory.workflows.filter(({ id }) => referencedIds.has(id)),

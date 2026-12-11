@@ -1,4 +1,11 @@
+import { createRequire } from 'node:module';
 import { defineConfig } from 'oxlint';
+
+const require = createRequire(import.meta.url);
+const localRulesPlugin = {
+	name: 'n8n-local-rules',
+	specifier: require.resolve('@n8n/eslint-config/plugin'),
+};
 
 /**
  * oxlint translation of `@n8n/eslint-config/base`.
@@ -18,7 +25,7 @@ import { defineConfig } from 'oxlint';
 export const baseConfig = defineConfig({
 	plugins: ['typescript', 'import', 'unicorn', 'oxc'],
 	jsPlugins: [
-		'@n8n/eslint-config/plugin',
+		localRulesPlugin,
 		'@n8n/oxlint-config/import-x-alias',
 		'@stylistic/eslint-plugin',
 		'eslint-plugin-unused-imports',
@@ -252,7 +259,7 @@ export const baseConfig = defineConfig({
 		{
 			files: ['test/**/*.ts', '**/__tests__/*.ts', '**/*.test.ts'],
 			// An override that names a jsPlugin rule must re-declare the plugin.
-			jsPlugins: ['@n8n/eslint-config/plugin'],
+			jsPlugins: [localRulesPlugin],
 			rules: {
 				// Test code casts mocks into position; the rule's assignability check reads
 				// those casts as redundant and removing them breaks the build.

@@ -2,7 +2,7 @@ import type { ClassValue } from 'clsx';
 import type { ComputedRef, InjectionKey } from 'vue';
 
 import type { KeyboardShortcut } from '../../types/keyboardshortcut';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 
 export type ContextMenuId = string;
 

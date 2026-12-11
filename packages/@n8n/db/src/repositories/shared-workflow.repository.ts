@@ -340,6 +340,22 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		return row?.projectId;
 	}
 
+	/** Whether the project owns every workflow. Pass `ctx` inside a transaction. */
+	async isOwnerOfAllWorkflows(
+		projectId: string,
+		workflowIds: string[],
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		const uniqueIds = [...new Set(workflowIds)];
+		let ownedCount = 0;
+		for (const chunk of chunkIds(uniqueIds)) {
+			ownedCount += await this.managerFor(ctx).count(SharedWorkflow, {
+				where: { projectId, workflowId: In(chunk), role: 'workflow:owner' },
+			});
+		}
+		return ownedCount === uniqueIds.length;
+	}
+
 	/**
 	 * Pass `ctx` when calling from inside a transaction — the read then runs on that
 	 * transaction's connection instead of checking out a second one, which would

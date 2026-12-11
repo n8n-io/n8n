@@ -3,7 +3,7 @@ import { useExecutionNavigationCommands } from './useExecutionNavigationCommands
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 
 const routerPushMock = vi.fn();

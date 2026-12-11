@@ -9,7 +9,7 @@ import {
 	resolveAgentSandboxEgressEnabled,
 	type AgentReasoningLevel,
 } from '@n8n/api-types';
-import { N8nInputNumber, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nInputNumber, N8nSwitch, N8nText } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -24,7 +24,7 @@ import shared from '../styles/agent-panel.module.scss';
 
 const i18n = useI18n();
 const settingsStore = useSettingsStore();
-const { catalog, ensureLoaded } = useModelCatalog();
+const { getModelInfo, ensureLoaded } = useModelCatalog();
 
 function normalizeReasoningLevel(value: unknown): AgentReasoningLevel {
 	return AGENT_REASONING_LEVELS.find((level) => level === value) ?? 'medium';
@@ -45,7 +45,11 @@ const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] 
 const selectedModel = computed(() => parseModelString(modelToString(props.config?.model)));
 const selectedCatalogModel = computed(() => {
 	if (!selectedModel.value) return undefined;
-	return catalog.value[selectedModel.value.provider]?.models[selectedModel.value.name];
+	return getModelInfo(
+		selectedModel.value.provider,
+		selectedModel.value.name,
+		props.config?.credential,
+	);
 });
 const isReasoningUnavailable = computed(
 	() => !selectedModel.value || selectedCatalogModel.value?.reasoning === false,
@@ -332,7 +336,7 @@ function onSandboxEgressToggle(enabled: boolean) {
 								{{ i18n.baseText(reasoningHintKey) }}
 							</N8nText>
 						</div>
-						<N8nSwitch2
+						<N8nSwitch
 							:model-value="reasoningEnabled"
 							:disabled="props.disabled || isReasoningUnavailable"
 							:class="[$style.switchControl, shared.settingControl]"
@@ -384,7 +388,7 @@ function onSandboxEgressToggle(enabled: boolean) {
 							{{ i18n.baseText('agents.builder.advanced.responsesApi.hint') }}
 						</N8nText>
 					</div>
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="responsesApiEnabled"
 						:disabled="props.disabled"
 						:class="[$style.switchControl, shared.settingControl]"
@@ -404,7 +408,7 @@ function onSandboxEgressToggle(enabled: boolean) {
 								{{ i18n.baseText('agents.builder.advanced.promptCaching.hint') }}
 							</N8nText>
 						</div>
-						<N8nSwitch2
+						<N8nSwitch
 							:model-value="promptCachingEnabled"
 							:disabled="props.disabled"
 							:class="[$style.switchControl, shared.settingControl]"
@@ -504,7 +508,7 @@ function onSandboxEgressToggle(enabled: boolean) {
 							{{ i18n.baseText(sandboxEgressHintKey) }}
 						</N8nText>
 					</div>
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="sandboxEgressEnabled"
 						:disabled="props.disabled || isSandboxEgressLockedByInstance"
 						:class="[$style.switchControl, shared.settingControl]"

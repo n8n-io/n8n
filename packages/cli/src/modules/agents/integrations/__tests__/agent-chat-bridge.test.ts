@@ -105,6 +105,7 @@ function makeBot() {
 		newMessagePattern?: RegExp;
 		action?: (event: unknown) => Promise<void>;
 		slashCommand?: (event: unknown) => Promise<void>;
+		updated?: (thread: unknown, message: unknown) => Promise<void>;
 	} = {};
 	const threads = new Map<string, unknown>();
 	const bot = {
@@ -135,6 +136,9 @@ function makeBot() {
 		},
 		onSlashCommand: (_commands: unknown, h: typeof handlers.slashCommand) => {
 			handlers.slashCommand = h;
+		},
+		onMessageUpdated: (h: typeof handlers.updated) => {
+			handlers.updated = h;
 		},
 		getAdapter: vi.fn().mockReturnValue(undefined),
 		thread: vi.fn((id: string) => threads.get(id)),
@@ -2970,7 +2974,7 @@ describe('AgentChatBridge — consumeStream', () => {
 					slackIntegration,
 				);
 				const event = {
-					actionId: buildHitlCallbackReference('123', 'a', 'test-secret'),
+					actionId: buildHitlCallbackReference('123', 'approval-wait', 'a', 'test-secret'),
 					messageId: 'card-message',
 					thread,
 					threadId: 'thread-1',
@@ -3023,7 +3027,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			const user = { userId: 'reviewer', userName: 'reviewer' };
 
 			const event = {
-				actionId: buildHitlCallbackReference('123', 'a', 'test-secret'),
+				actionId: buildHitlCallbackReference('123', 'approval-wait', 'a', 'test-secret'),
 				thread,
 				threadId: 'thread-1',
 				user,
@@ -4383,6 +4387,191 @@ describe('AgentChatBridge — Slack thread history', () => {
 			expect(agentExecutor.captured[0].message).toBe('When is the deadline?');
 		},
 	);
+
+	// AGENT-1833: another agent streams its reply by posting the first chunk and
+	// editing it. Answering the post alone answers only its first word.
+	describe('messages from another bot that is still streaming', () => {
+		const otherAgent = { userId: 'U_OTHER_AGENT', userName: 'markey', isBot: true, isMe: false };
+		const raw = { channel: 'C123', channel_type: 'channel', thread_ts: '1779466577.518139' };
+		const fullReply = 'Pulled the Q3 campaign numbers: CTR is up 12%.';
+
+		beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+		afterEach(() => vi.useRealTimers());
+
+		function setup() {
+			const { bot, handlers } = makeBot();
+			bot.getAdapter.mockReturnValue({ botUserId: 'U_BOT' });
+			const thread = makeThread('thread-1');
+			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+			const bridge = makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				agentExecutor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				slackIntegration,
+			);
+			return { bridge, handlers, thread, agentExecutor };
+		}
+
+		const botMessage = (text: string) => ({
+			id: '1779466600.000100',
+			threadId: 'slack:C123:1779466577.518139',
+			text,
+			author: otherAgent,
+			raw: { ...raw, ts: '1779466600.000100', bot_id: 'B_OTHER' },
+		});
+
+		it('answers the finished reply once the edits stop', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			const turn = handlers.subscribed!(thread, botMessage('Pulled'));
+			await vi.advanceTimersByTimeAsync(1_500);
+			await handlers.updated!(thread, botMessage('Pulled the Q3 campaign'));
+			await vi.advanceTimersByTimeAsync(1_500);
+			await handlers.updated!(thread, botMessage(fullReply));
+			await vi.advanceTimersByTimeAsync(3_999);
+			expect(agentExecutor.captured).toHaveLength(0);
+
+			await vi.advanceTimersByTimeAsync(1);
+			await turn;
+
+			expect(agentExecutor.captured).toHaveLength(1);
+			expect(agentExecutor.captured[0].modelMessage).toContain(fullReply);
+		});
+
+		it('keeps the origin of the first post, which the edit event lacks', async () => {
+			const { bot, handlers } = makeBot();
+			const queue = mock<AgentMessageQueueService>();
+			queue.enqueue.mockResolvedValue({
+				status: 'accepted',
+				item: mock<AgentMessageQueue>({ messageId: 'message-1' }),
+			});
+			Container.set(AgentMessageRepository, mock<AgentMessageRepository>());
+			new AgentChatBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]) as never,
+				componentMapper,
+				logger,
+				'project-1',
+				slackIntegration,
+				undefined,
+				undefined,
+				queue,
+			);
+			const thread = {
+				...makeThread('slack:C123:1779466577.518139', {
+					decodeThreadId: vi
+						.fn()
+						.mockReturnValue({ channel: 'C123', threadTs: '1779466577.518139' }),
+				} as unknown as FakeThread['adapter']),
+				isDM: false,
+				channel: { fetchMetadata: vi.fn().mockResolvedValue({ name: 'marketing' }) },
+			};
+			const firstPost = {
+				...botMessage('Pulled'),
+				raw: { ...botMessage('Pulled').raw, n8nWorkspaceId: 'T1' },
+			};
+
+			const turn = handlers.subscribed!(thread, firstPost);
+			// Slack's edit event has no workspace id: the source adapter adds it to the
+			// top-level event only.
+			await handlers.updated!(thread, botMessage(fullReply));
+			await vi.advanceTimersByTimeAsync(4_000);
+			await turn;
+
+			expect(queue.enqueue).toHaveBeenCalledOnce();
+			expect(queue.enqueue).toHaveBeenCalledWith(
+				expect.objectContaining({
+					payload: expect.objectContaining({
+						message: expect.stringContaining(fullReply),
+						integrationOrigin: {
+							type: 'slack',
+							workspaceId: 'T1',
+							conversationKind: 'channel',
+							channelId: 'C123',
+						},
+					}),
+				}),
+			);
+		});
+
+		it('keeps a mention detected on the first post', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			const turn = handlers.subscribed!(thread, {
+				...botMessage('<@U_BOT> Pulled'),
+				isMention: true,
+			});
+			await handlers.updated!(thread, botMessage(`<@U_BOT> ${fullReply}`));
+			await vi.advanceTimersByTimeAsync(4_000);
+			await turn;
+
+			expect(agentExecutor.captured).toHaveLength(1);
+			expect(agentExecutor.captured[0].message).toBe(fullReply);
+		});
+
+		it('does not start a turn for an edit on its own', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			await handlers.updated!(thread, botMessage(fullReply));
+			await vi.advanceTimersByTimeAsync(4_000);
+
+			expect(agentExecutor.captured).toHaveLength(0);
+		});
+
+		it('answers a bot that keeps editing once the hold limit is reached', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			const turn = handlers.subscribed!(thread, botMessage('tick 0'));
+			for (let i = 1; i <= 39; i++) {
+				await vi.advanceTimersByTimeAsync(1_500);
+				await handlers.updated!(thread, botMessage(`tick ${i}`));
+			}
+			await vi.advanceTimersByTimeAsync(1_500);
+			await turn;
+
+			expect(agentExecutor.captured).toHaveLength(1);
+			expect(agentExecutor.captured[0].modelMessage).toContain('tick 39');
+		});
+
+		it('never holds a message from its own bot', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			await handlers.subscribed!(thread, {
+				...botMessage('My own note'),
+				author: { userId: 'U_BOT', userName: 'agent-bot', isBot: true, isMe: true },
+			});
+
+			expect(agentExecutor.captured).toHaveLength(1);
+		});
+
+		it('drops a held message when the connection closes', async () => {
+			const { bridge, handlers, thread, agentExecutor } = setup();
+
+			const turn = handlers.subscribed!(thread, botMessage('Pulled'));
+			bridge.dispose();
+			await turn;
+			await vi.advanceTimersByTimeAsync(4_000);
+
+			expect(agentExecutor.captured).toHaveLength(0);
+		});
+
+		it('answers people at once', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			await handlers.subscribed!(thread, {
+				id: '1779466600.000200',
+				text: 'thanks',
+				author: { userId: 'u1', userName: 'alice' },
+				raw: { ...raw, ts: '1779466600.000200' },
+			});
+
+			expect(agentExecutor.captured).toHaveLength(1);
+		});
+	});
 
 	it('logs a warning and runs the agent with the plain message when history fetch throws', async () => {
 		const { bot, handlers } = makeBot();

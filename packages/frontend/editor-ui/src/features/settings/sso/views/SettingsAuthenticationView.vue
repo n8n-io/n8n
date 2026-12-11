@@ -14,7 +14,8 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useUserHelpers } from '@/app/composables/useUserHelpers';
-import { AUTHENTICATION_DOCS_URL, VIEWS } from '@/app/constants';
+import { AUTHENTICATION_DOCS_URL } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import { useSSOStore } from '../sso.store';
 

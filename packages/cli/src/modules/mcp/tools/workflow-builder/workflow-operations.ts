@@ -7,6 +7,7 @@ import type {
 	INode,
 	INodeExecutionData,
 	INodeParameters,
+	INodeTypes,
 	IPinData,
 	IWorkflowBase,
 	IWorkflowGroup,
@@ -146,7 +147,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 		nodeName: z.string().describe('Name of the existing node to update.'),
 		path: z
 			.string()
-			.min(2)
+			.min(1)
 			.describe(
 				'JSON Pointer (RFC 6901) path, e.g. "/options/systemMessage" or "/assignments/assignments/0/value". Numeric segments index into an existing array element only — to add or remove elements, set the whole array (or its parent) instead. Prefer over `updateNodeParameters` for a single nested key — the payload stays small regardless of the rest of the parameters object.',
 			),
@@ -512,18 +513,28 @@ const sanitizeUnsafeKeys = (value: unknown): unknown => {
 	return out;
 };
 
+// Dots, brackets, '#' and whitespace show a different path syntax. Reject them
+// so that they do not become literal keys.
+const NON_POINTER_PATH_CHARS = /[.[\]#\s]/;
+
+const toJsonPointer = (path: string): string | null => {
+	if (path.startsWith('/')) return path;
+	const dottedParametersKey = /^parameters\.([^/]+)$/.exec(path);
+	const key = dottedParametersKey?.[1];
+	if (key !== undefined) {
+		return NON_POINTER_PATH_CHARS.test(key) ? null : `/parameters/${key}`;
+	}
+	return NON_POINTER_PATH_CHARS.test(path) ? null : `/${path}`;
+};
+
 /**
- * Decode a JSON Pointer path (RFC 6901) into safe segments, or null if malformed/unsafe.
+ * Decode a JSON Pointer path (RFC 6901) into safe segments, or 'malformed' / 'unsafe'.
  * A numeric segment indexes an array (must reference an existing element) or keys an object — see `setAtPointer`.
  */
-const parseJsonPointer = (path: string): string[] | null => {
-	if (!path.startsWith('/')) {
-		return null;
-	}
-
+const parseJsonPointer = (path: string): string[] | 'malformed' | 'unsafe' => {
 	const tail = path.slice(1);
 	if (tail.length === 0) {
-		return null;
+		return 'malformed';
 	}
 
 	const rawSegments = tail.split('/');
@@ -534,19 +545,60 @@ const parseJsonPointer = (path: string): string[] | null => {
 
 	for (const raw of rawSegments) {
 		if (invalidEscapeSequenceRegex.test(raw)) {
-			return null;
+			return 'malformed';
 		}
 
 		// Unescape RFC 6901 JSON Pointer tokens: '~1' -> '/' and '~0' -> '~'.
 		// reject empty segments or segments that are not considered safe object property names
 		const seg = raw.replace(/~1/g, '/').replace(/~0/g, '~');
-		if (seg.length === 0 || !isSafeObjectProperty(seg)) {
-			return null;
+		if (seg.length === 0) {
+			return 'malformed';
+		}
+		if (!isSafeObjectProperty(seg)) {
+			return 'unsafe';
 		}
 
 		segments.push(seg);
 	}
 	return segments;
+};
+
+/**
+ * Tell if a node has its own top-level `parameters` parameter, as the MCP Client
+ * node does. The declared properties of the node type decide, so an unset value
+ * or a stale key from an earlier bad write has no effect. If the node type is
+ * unknown, the stored keys decide.
+ */
+export const nodeOwnsParametersKey = (
+	node: { type: string; typeVersion: number; parameters?: Record<string, unknown> },
+	nodeTypes?: INodeTypes,
+): boolean => {
+	if (nodeTypes) {
+		try {
+			const { properties } = nodeTypes.getByNameAndVersion(node.type, node.typeVersion).description;
+			return properties.some((property) => property.name === 'parameters');
+		} catch {
+			// Unknown node type: use the stored keys.
+		}
+	}
+	return Object.hasOwn(node.parameters ?? {}, 'parameters');
+};
+
+/**
+ * Resolve a setNodeParameter path into segments. A leading `parameters` segment
+ * refers to the parameters object of the node and is removed, unless the node
+ * owns a `parameters` key.
+ */
+export const resolveParameterPath = (
+	path: string,
+	ownsParametersKey: boolean,
+): string[] | 'malformed' | 'unsafe' | 'wholeParameters' => {
+	const pointer = toJsonPointer(path);
+	const segments = pointer ? parseJsonPointer(pointer) : 'malformed';
+	if (!Array.isArray(segments) || segments[0] !== 'parameters' || ownsParametersKey) {
+		return segments;
+	}
+	return segments.length === 1 ? 'wholeParameters' : segments.slice(1);
 };
 
 const isArrayIndexSegment = (segment: string): boolean => /^(0|[1-9]\d*)$/.test(segment);
@@ -787,6 +839,8 @@ interface ApplyContext {
 	 * or recognise that no op asked for this group at all.
 	 */
 	groupOperations: Map<string, GroupOperationRef>;
+	/** Resolves the `parameters` path prefix of setNodeParameter (see `nodeOwnsParametersKey`). */
+	nodeTypes?: INodeTypes;
 }
 
 /**
@@ -840,12 +894,18 @@ const handleSetNodeParameter: OpHandler<'setNodeParameter'> = (op, ctx) => {
 		return `node '${op.nodeName}' not found`;
 	}
 
-	const segments = parseJsonPointer(op.path);
-	if (!segments) {
-		return `path '${op.path}' is invalid or contains unsafe segments`;
+	const params = (node.parameters ?? {}) as Record<string, unknown>;
+	const segments = resolveParameterPath(op.path, nodeOwnsParametersKey(node, ctx.nodeTypes));
+	if (segments === 'wholeParameters') {
+		return `path '${op.path}' points to the whole parameters object. Use updateNodeParameters to set more than one parameter`;
+	}
+	if (segments === 'malformed') {
+		return `path '${op.path}' is not a valid JSON Pointer. Use a JSON Pointer such as "/jsCode" or "/options/timeout"`;
+	}
+	if (segments === 'unsafe') {
+		return `path '${op.path}' contains an unsafe segment`;
 	}
 
-	const params = (node.parameters ?? {}) as Record<string, unknown>;
 	const setError = setAtPointer(params, segments, op.value);
 	if (setError) {
 		return setError;
@@ -1413,11 +1473,13 @@ const OPERATION_HANDLERS: { [K in PartialUpdateOperation['type']]: OpHandler<K> 
 export function applyOperations(
 	input: WorkflowSlice,
 	operations: PartialUpdateOperation[],
+	nodeTypes?: INodeTypes,
 ): ApplyOperationsResult {
 	const skippedOperations: SkippedOperation[] = [];
 
 	const workflow = cloneWorkflow(input);
 	const ctx: ApplyContext = {
+		nodeTypes,
 		workflow,
 		nodeByName: new Map(workflow.nodes.map((n) => [n.name, n])),
 		addedNodeNames: new Set<string>(),

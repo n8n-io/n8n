@@ -15,6 +15,7 @@ import {
 } from './explain-duplicates.js';
 import type { AttributedCopy, ExplainedDuplicate } from './explain-duplicates.js';
 import { isPeerRuleExempt, PUBLISHED_SECTIONS } from './libs.js';
+import { parseOverrides } from '../utils/overrides-parser.js';
 import type { PackageJsonInfo } from '../utils/package-json-scanner.js';
 import { parsePackageJson, relativeDir } from '../utils/package-json-scanner.js';
 
@@ -48,14 +49,6 @@ const EXPECTED_NPM_DUPLICATES: Record<string, ExpectedNpmDuplicate> = {
 				range: '>0.2.0 <0.3.0',
 				section: 'dependencies',
 			},
-		],
-	},
-	'form-data': {
-		reason: 'Legacy Zep SDKs pin form-data 4.0.0; remove with the deprecated Zep nodes.',
-		copies: [
-			{ requiredBy: null, range: null, section: null },
-			{ requiredBy: '@getzep/zep-cloud', range: '4.0.0', section: 'dependencies' },
-			{ requiredBy: '@getzep/zep-js', range: '4.0.0', section: 'dependencies' },
 		],
 	},
 	zod: {
@@ -362,13 +355,26 @@ function packWorkspacePackages(
 	return tarballByName;
 }
 
-/**
- * Reproduce the `npm install` graph for the targeted publishable packages and run the closure
- * verifier against it. Local pnpm dev and the `pnpm deploy` closure both apply root
- * `pnpm.overrides`, which hide duplication; those don't travel in published tarballs, so
- * `npm install` can resolve a second copy. Packs with `pnpm pack` (resolving `catalog:`/
- * `workspace:` like publishing does), installs into a scratch dir with npm, then verifies.
- */
+export function buildNpmInstallManifest(
+	rootDir: string,
+	targets: string[],
+	tarballByName: Record<string, string>,
+) {
+	const overrides = Object.fromEntries(
+		Object.entries(tarballByName).map(([name, filename]) => [name, `file:${filename}`]),
+	);
+	// Keep the form-data pin without importing unrelated pnpm overrides.
+	const pin = parseOverrides(rootDir).find(({ rawKey }) => rawKey === 'form-data');
+	if (pin) overrides['form-data'] = pin.targetVersion;
+	return {
+		name: 'single-instance-scratch',
+		private: true,
+		dependencies: Object.fromEntries(targets.map((name) => [name, overrides[name]])),
+		overrides,
+	};
+}
+
+/** Pack the publishable packages and verify their npm closure with the workspace form-data pin. */
 export async function runVerifyNpmInstall(args: string[], rootDir: string): Promise<number> {
 	const reportOnly = args.includes('--report-only');
 	const byName = loadWorkspace(rootDir);
@@ -404,18 +410,9 @@ export async function runVerifyNpmInstall(args: string[], rootDir: string): Prom
 		console.log(`Packing ${toPack.length} workspace package(s) (targets: ${targets.length})...`);
 		const tarballByName = packWorkspacePackages(toPack, tarballs, rootDir);
 
-		// Scratch project: install targets as file: deps, force ALL packed workspace deps to their
-		// local tarballs. Third-party deps resolve from the real npm registry.
-		const fileDep = (n: string): [string, string] => [n, `file:${tarballByName[n]}`];
-		const overrides = Object.fromEntries(toPack.map(fileDep));
-		const deps = Object.fromEntries(targets.map(fileDep));
 		writeFileSync(
 			join(scratch, 'package.json'),
-			JSON.stringify(
-				{ name: 'single-instance-scratch', private: true, dependencies: deps, overrides },
-				null,
-				2,
-			),
+			JSON.stringify(buildNpmInstallManifest(rootDir, targets, tarballByName), null, 2),
 		);
 
 		console.log(`Packed in ${seconds(packStartedAt)}. Installing into scratch dir with npm...`);

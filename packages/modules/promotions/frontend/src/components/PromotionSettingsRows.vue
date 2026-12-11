@@ -1,23 +1,20 @@
 <script setup lang="ts">
-import {
-	UpdatePromotionSettingsDto,
-	type PromotionRequireApproval,
-	type PromotionSettings,
-} from '@n8n/api-types';
+import { UpdatePromotionSettingsDto, type PromotionSettings } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nSelect2, N8nSettingsRow, N8nSettingsRowGroup } from '@n8n/design-system';
 import type { SelectOptionBase, SelectValue } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import type { PromotionProjectAccess } from '@n8n/permissions';
+import type { PromotionProjectAccess, PromotionProjectAccessSetting } from '@n8n/permissions';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref } from 'vue';
 
 import { getPromotionSettings, updatePromotionSettings } from '../promotions.api';
-import type { PromotionSelectSetting as PromotionSetting } from '../promotions.constants';
 
 const props = defineProps<{
 	settings: readonly PromotionSetting[];
 }>();
+
+type PromotionSetting = PromotionProjectAccessSetting;
 
 const SETTING_TEXT: Record<PromotionSetting, { title: BaseTextKey; description: BaseTextKey }> = {
 	whoCanPromote: {
@@ -32,10 +29,6 @@ const SETTING_TEXT: Record<PromotionSetting, { title: BaseTextKey; description: 
 		title: 'settings.promotions.projectAccess.whoCanApply.title',
 		description: 'settings.promotions.projectAccess.whoCanApply.description',
 	},
-	requireApproval: {
-		title: 'settings.promotions.reviews.requireApproval.title',
-		description: 'settings.promotions.reviews.requireApproval.description',
-	},
 };
 
 const ACCESS_LABEL: Record<PromotionProjectAccess, BaseTextKey> = {
@@ -44,16 +37,10 @@ const ACCESS_LABEL: Record<PromotionProjectAccess, BaseTextKey> = {
 	projectAdminsAndEditors: 'settings.promotions.projectAccess.option.projectAdminsAndEditors',
 };
 
-const REQUIRE_APPROVAL_LABEL: Record<PromotionRequireApproval, BaseTextKey> = {
-	whenConfigured: 'settings.promotions.reviews.requireApproval.option.whenConfigured',
-	alwaysRequired: 'settings.promotions.reviews.requireApproval.option.alwaysRequired',
-};
-
 const OPTION_LABEL: Record<PromotionSetting, Record<string, BaseTextKey>> = {
 	whoCanPromote: ACCESS_LABEL,
 	whoCanApprove: ACCESS_LABEL,
 	whoCanApply: ACCESS_LABEL,
-	requireApproval: REQUIRE_APPROVAL_LABEL,
 };
 
 const i18n = useI18n();

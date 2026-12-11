@@ -17,8 +17,11 @@
  *
  * Usage: node base-image-rebuild.mjs --candidates <json> --state-out <json>
  *   --body <file> --text <file> [--state <json>] [--dispatch] [--skip-gate]
- * Needs docker, trivy and a login to dhi.io. Writes changed=true|false and
- * alert=true|false to $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY.
+ * Needs docker, trivy and a login to dhi.io. Writes changed=true|false,
+ * alert=true|false, auto-merge=true|false and auto-merge-reason=<reasons> to
+ * $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY. A rebuilt image that
+ * skipped the 24-hour gate or adds a package makes the PR not ready for
+ * auto-merge.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -36,7 +39,14 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { renderAlerts } from './base-image-alerts.mjs';
-import { GATE_MS, PLATFORMS, compareScans, readPin, scan } from './base-image-candidates.mjs';
+import {
+	GATE_MS,
+	PLATFORMS,
+	distroOf,
+	compareScans,
+	readPin,
+	scan,
+} from './base-image-candidates.mjs';
 import {
 	CHAIN,
 	bakeFileAt,
@@ -45,7 +55,13 @@ import {
 	github,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
-import { removedFindings, updatePins } from './base-image-pin-pr.mjs';
+import {
+	autoMergeOf,
+	autoMergeOutput,
+	removedFindings,
+	renderAutoMerge,
+	updatePins,
+} from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 const BUILD_WORKFLOW = 'build-base-image.yml';
@@ -123,7 +139,7 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
 
 /**
  * Plans one base. `entry` is the rebuild in progress from the state file, and
- * `tried` the last rebuild. `deps` holds the lookups: scan(ref, platform),
+ * `tried` the last rebuild. `deps` holds the lookups: scan(ref, platform, distro),
  * available(distro, ref, platform, findings) -> Set of packages with a fix,
  * findRun(entry), bakeFileAt(sha), resolve(tag) and lastPullRequest().
  * Returns the next entry and tried, the events for the alerts, a note for the
@@ -132,6 +148,12 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
 export async function planTarget(spec, { hcl, results, entry, tried, now, skipGate, deps }) {
 	const iso = new Date(now).toISOString();
 	const pin = readPin(hcl, spec.pin);
+	// A base has the OS of the DHI pin at the commit that built it (see distroOf).
+	// The pin can be newer than the base, for example while a chain PR is due.
+	const baseDistro = async (ref) => {
+		const commit = commitOf(ref);
+		return commit ? distroOf(readPin(await deps.bakeFileAt(commit), spec.source).ref) : null;
+	};
 	const events = [];
 	const done = (note, extra = {}) => ({ entry, tried, events, note, ...extra });
 	const giveUp = (event, note) => {
@@ -171,11 +193,13 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		if (!digest) {
 			return giveUp(`the rebuild of \`n8nio/base\` published no \`${tag}\` (${link}).`, 'no image');
 		}
+		const pinnedDistro = await baseDistro(pin.ref);
+		const rebuiltDistro = await baseDistro(`${tag}@${digest}`);
 		const platforms = PLATFORMS.map((platform) => ({
 			platform,
 			...compareScans(
-				deps.scan(`${pin.repository}@${pin.digest}`, platform),
-				deps.scan(`${pin.repository}@${digest}`, platform),
+				deps.scan(`${pin.repository}@${pin.digest}`, platform, pinnedDistro),
+				deps.scan(`${pin.repository}@${digest}`, platform, rebuiltDistro),
 			),
 		}));
 		// The findings must go down: no platform gains more than it loses, and one loses more.
@@ -234,10 +258,11 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		return done(`the base is not built from the \`${spec.source}\` pin yet, so a chain PR is due`);
 	}
 
+	const pinnedDistro = await baseDistro(pin.ref);
 	const findings = rebuildFindings(
 		PLATFORMS.map((platform) => ({
 			platform,
-			base: deps.scan(`${pin.repository}@${pin.digest}`, platform),
+			base: deps.scan(`${pin.repository}@${pin.digest}`, platform, pinnedDistro),
 		})),
 		source,
 	);
@@ -271,6 +296,8 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 export function renderBody(changes, { runUrl }) {
 	const lines = [
 		'This PR pins `n8nio/base` images that master built again to get patched packages. The rebuilt images have fewer fixable OS findings.',
+		'',
+		renderAutoMerge(autoMergeOf(changes)),
 		'',
 	];
 	for (const change of changes) {
@@ -403,7 +430,7 @@ async function main() {
 	const hcl = readFileSync(BAKE_FILE, 'utf8');
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-rebuild-'));
 	const deps = {
-		scan: (ref, platform) => scan(ref, platform, workDir),
+		scan: (ref, platform, distro) => scan(ref, platform, workDir, distro),
 		available,
 		findRun,
 		bakeFileAt,
@@ -462,7 +489,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\nalert=${events.length > 0}\n`,
+			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}`,
 		);
 	}
 }

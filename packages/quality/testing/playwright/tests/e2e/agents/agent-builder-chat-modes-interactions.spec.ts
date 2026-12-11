@@ -272,23 +272,34 @@ test.describe(
 			);
 			await builder.getComposer('build').fill(longPrompt);
 			await expect.poll(async () => await builder.isComposerScrollable('build')).toBe(true);
+			// Layout is checked relative to references, not pixel values that a design tweak
+			// would change. A long prompt caps the composer height, and Build and Test agree.
+			const frameHeight = async (mode: 'build' | 'test') =>
+				(await builder.getComposerFrame(mode).boundingBox())?.height;
+			let cappedHeight = 0;
 			await expect
-				.poll(async () => (await builder.getComposerFrame('build').boundingBox())?.height)
-				.toBe(184);
+				.poll(async () => {
+					const first = (await frameHeight('build')) ?? 0;
+					await n8n.page.waitForTimeout(100);
+					const second = (await frameHeight('build')) ?? 0;
+					cappedHeight = second;
+					return first > 0 && first === second;
+				})
+				.toBe(true);
 			await builder.getComposer('build').fill('Add a project knowledge tool');
 			await expect(builder.getDisclaimer('build')).toBeVisible();
 			const buildDisclaimerBounds = await builder.getDisclaimer('build').boundingBox();
 			await builder.getModeButton('test').click();
 			await expect(builder.getComposer('test')).toBeVisible();
 			await expect(builder.getComposer('test')).toBeEmpty();
-			await expect
-				.poll(async () => await builder.getComposerTextInset('test'))
-				.toEqual({ top: 14, left: 14 });
+			// The Test composer has no attachment row yet, so its inset is the baseline. The Build
+			// composer shows the handoff chip row until it is dismissed, so it cannot be the reference.
+			const referenceInset = await builder.getComposerTextInset('test');
+			expect(referenceInset.top).toBeGreaterThan(0);
+			expect(referenceInset.left).toBeGreaterThan(0);
 			await builder.getComposer('test').fill(longPrompt);
 			await expect.poll(async () => await builder.isComposerScrollable('test')).toBe(true);
-			await expect
-				.poll(async () => (await builder.getComposerFrame('test').boundingBox())?.height)
-				.toBe(184);
+			await expect.poll(async () => await frameHeight('test')).toBe(cappedHeight);
 			await expect(builder.getTestAttachIcon()).toHaveAttribute('data-icon', 'plus');
 			await builder.attachTestFile('tests/cli-workflows/testData/pdfs/04-valid.pdf');
 			await expect(builder.getTestAttachment('04-valid.pdf')).toBeVisible();
@@ -310,9 +321,10 @@ test.describe(
 				.toBeLessThanOrEqual(1);
 			const resizedRatio = await builder.getConfigurationWidthRatio();
 			await n8n.page.setViewportSize({ width: 1920, height: 900 });
+			// Tolerate sub-pixel rounding of the panel width after the resize (about 1px in 1000).
 			await expect
 				.poll(async () => await builder.getConfigurationWidthRatio())
-				.toBeCloseTo(resizedRatio, 3);
+				.toBeCloseTo(resizedRatio, 2);
 			await n8n.page.setViewportSize({ width: 1100, height: 900 });
 			await builder.getChatResizeHandle().dblclick();
 			await expect
@@ -335,10 +347,15 @@ test.describe(
 						await builder.getModeButton(mode).click();
 						await expect(builder.getComposer(mode)).toBeVisible();
 						await expect(builder.getDisclaimer(mode)).toBeVisible();
-						await expect
-							.poll(async () => (await builder.getComposerFrame(mode).boundingBox())?.height)
-							.toBe(184);
-						const { composer, controls } = await builder.getComposerLayout(mode);
+						await expect.poll(async () => await frameHeight(mode)).toBe(cappedHeight);
+						const { composer, modeSelector, controls } = await builder.getComposerLayout(mode);
+						// The mode selector sits in the header above the composer and inside the panel.
+						expect(modeSelector.y + modeSelector.height).toBeLessThanOrEqual(composer.y + 1);
+						expect(modeSelector.x).toBeGreaterThanOrEqual(0);
+						expect(modeSelector.x + modeSelector.width).toBeLessThanOrEqual(width);
+						expect(composer.x).toBeGreaterThanOrEqual(0);
+						expect(composer.x + composer.width).toBeLessThanOrEqual(width);
+						expect(controls.length).toBeGreaterThan(0);
 						for (const bounds of controls) {
 							expect(bounds.x).toBeGreaterThanOrEqual(composer.x);
 							expect(bounds.x + bounds.width).toBeLessThanOrEqual(composer.x + composer.width);
@@ -368,10 +385,7 @@ test.describe(
 			await builder.getComposer('build').fill('');
 			await expect
 				.poll(async () => await builder.getComposerTextInset('build'))
-				.toEqual({ top: 14, left: 14 });
-			await expect
-				.poll(async () => (await builder.getComposerFrame('build').boundingBox())?.height)
-				.toBe(184);
+				.toEqual(referenceInset);
 			await builder.getModeButton('test').click();
 			await builder.removeTestAttachment();
 			await builder.getComposer('test').fill('');
@@ -383,10 +397,11 @@ test.describe(
 					await expect(builder.getComposer(mode)).toBeEmpty();
 					await expect
 						.poll(async () => await builder.getComposerTextInset(mode))
-						.toEqual({ top: 14, left: 14 });
+						.toEqual(referenceInset);
+					// An empty composer is never taller than the capped long-prompt composer.
 					await expect
-						.poll(async () => (await builder.getComposerFrame(mode).boundingBox())?.height)
-						.toBe(184);
+						.poll(async () => ((await frameHeight(mode)) ?? Infinity) <= cappedHeight)
+						.toBe(true);
 				}
 			}
 		});

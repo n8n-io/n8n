@@ -1,0 +1,35 @@
+{
+	"type": "object",
+	"required": ["text"],
+	"properties": {
+		"text": {
+			"type": "string",
+			"description": "The text of the first choice"
+		},
+		"finishReason": {
+			"type": ["string", "null"],
+			"description": "Why the model stopped, for example stop, length or tool_calls"
+		},
+		"refusal": {
+			"type": "string",
+			"description": "The refusal text, when the model refused"
+		},
+		"toolCalls": {
+			"type": "array",
+			"description": "The tool calls of the first choice, when the model made one",
+			"items": { "type": "object" }
+		},
+		"response": {
+			"type": "object",
+			"description": "The Chat Completions response of the gateway",
+			"additionalProperties": true,
+			"properties": {
+				"id": { "type": "string" },
+				"model": { "type": "string" },
+				"choices": { "type": "array", "items": { "type": "object" } },
+				"usage": { "type": ["object", "null"] }
+			}
+		}
+	},
+	"version": 1
+}

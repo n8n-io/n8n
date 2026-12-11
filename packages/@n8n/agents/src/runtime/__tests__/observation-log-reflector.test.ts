@@ -362,6 +362,26 @@ describe('observation-log reflector defaults', () => {
 		expect(mockGenerateText.mock.calls[2][0].telemetry).toBeUndefined();
 	});
 
+	it('passes low effort providerOptions for Claude 5+ models and omits them otherwise', async () => {
+		mockGenerateText.mockResolvedValue({ text: '{"drop":[],"merge":[]}' });
+		const baseInput = {
+			observationScopeId: 'thread-1',
+			now: new Date('2026-05-12T14:30:00.000Z'),
+			activeObservationLog: [],
+			renderedObservationLog: '',
+			tokenCount: 10,
+			tokenBudget: 12_000,
+		};
+
+		await createObservationLogReflectFn('anthropic/claude-haiku-5-5')(baseInput);
+		await createObservationLogReflectFn('openai/gpt-4o-mini')(baseInput);
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: { effort: 'low' },
+		});
+		expect(mockGenerateText.mock.calls[1][0].providerOptions).toBeUndefined();
+	});
+
 	it('reports usage with task="reflector" and the configured model through onUsage', async () => {
 		mockGenerateText.mockResolvedValue({
 			text: '{"drop":[],"merge":[]}',
@@ -447,6 +467,39 @@ describe('renderObservationLogForReflection', () => {
 		expect(rendered).toContain('  * [child] COMPLETION 2026-05-12T14:31:00.000Z Plan 7');
 	});
 
+	it('renders nested descendants beyond direct children for reflector input', () => {
+		const rendered = renderObservationLogForReflection([
+			observation({
+				id: 'parent',
+				marker: 'important',
+				text: 'Release checks for workflow wf_123.',
+				createdAt: new Date('2026-05-12T14:30:00.000Z'),
+			}),
+			observation({
+				id: 'child',
+				parentId: 'parent',
+				marker: 'info',
+				text: 'Checked staging logs.',
+				createdAt: new Date('2026-05-12T14:31:00.000Z'),
+			}),
+			observation({
+				id: 'grandchild',
+				parentId: 'child',
+				marker: 'critical',
+				text: 'Deployment requires explicit user approval.',
+				createdAt: new Date('2026-05-12T14:32:00.000Z'),
+			}),
+		]);
+
+		expect(rendered).toBe(
+			[
+				'* [parent] IMPORTANT 2026-05-12T14:30:00.000Z Release checks for workflow wf_123.',
+				'  * [child] INFO 2026-05-12T14:31:00.000Z Checked staging logs.',
+				'    * [grandchild] CRITICAL 2026-05-12T14:32:00.000Z Deployment requires explicit user approval.',
+			].join('\n'),
+		);
+	});
+
 	it('renders active orphan children as top-level observations', () => {
 		const rendered = renderObservationLogForReflection([
 			{
@@ -467,22 +520,115 @@ describe('renderObservationLogForReflection', () => {
 });
 
 describe('normalizeObservationLogReflection', () => {
-	it('ignores child-only removal while the parent remains active', () => {
+	it('allows child-only drops and merges while the parent remains active', () => {
 		const parent = observation({ id: 'parent' });
-		const child = observation({ id: 'child', parentId: parent.id, marker: 'completion' });
+		const noisyChild = observation({ id: 'noisy-child', parentId: parent.id, marker: 'info' });
+		const detailA = observation({ id: 'detail-a', parentId: parent.id, marker: 'important' });
+		const detailB = observation({ id: 'detail-b', parentId: parent.id, marker: 'important' });
 
 		expect(
-			normalizeObservationLogReflection([parent, child], {
-				drop: [child.id],
+			normalizeObservationLogReflection([parent, noisyChild, detailA, detailB], {
+				drop: [noisyChild.id, detailA.id],
 				merge: [
 					{
-						supersedes: [child.id],
+						supersedes: [detailA.id, detailB.id],
 						marker: 'important',
-						text: 'Child-only replacement',
+						text: 'Combined child detail',
+						parentId: parent.id,
 					},
 				],
 			}),
-		).toEqual({ drop: [], merge: [] });
+		).toEqual({
+			drop: [noisyChild.id],
+			merge: [
+				{
+					supersedes: [detailA.id, detailB.id],
+					marker: 'important',
+					text: 'Combined child detail',
+					parentId: parent.id,
+				},
+			],
+		});
+	});
+
+	it('preserves a surviving shared parent when a child-only merge omits parentId', () => {
+		const parent = observation({ id: 'parent', text: 'Release checks for wf_123' });
+		const childA = observation({ id: 'child-a', parentId: parent.id, marker: 'important' });
+		const grandchildA = observation({
+			id: 'grandchild-a',
+			parentId: childA.id,
+			marker: 'info',
+		});
+		const childB = observation({ id: 'child-b', parentId: parent.id, marker: 'completion' });
+		const otherParent = observation({ id: 'other-parent' });
+		const otherChild = observation({ id: 'other-child', parentId: otherParent.id });
+
+		expect(
+			normalizeObservationLogReflection(
+				[parent, childA, grandchildA, childB, otherParent, otherChild],
+				{
+					drop: [],
+					merge: [
+						{
+							supersedes: [childA.id, childB.id],
+							marker: 'critical',
+							text: 'Deployment requires approval.',
+						},
+						{
+							supersedes: [otherChild.id],
+							marker: 'important',
+							text: 'Explicitly promoted to root.',
+							parentId: null,
+						},
+					],
+				},
+			),
+		).toEqual({
+			drop: [],
+			merge: [
+				{
+					supersedes: [childA.id, grandchildA.id, childB.id],
+					marker: 'critical',
+					text: 'Deployment requires approval.',
+					parentId: parent.id,
+				},
+				{
+					supersedes: [otherChild.id],
+					marker: 'important',
+					text: 'Explicitly promoted to root.',
+					parentId: null,
+				},
+			],
+		});
+	});
+
+	it('keeps parentId undefined when a merge spans children from different parents', () => {
+		const parentA = observation({ id: 'parent-a' });
+		const childA = observation({ id: 'child-a', parentId: parentA.id });
+		const parentB = observation({ id: 'parent-b' });
+		const childB = observation({ id: 'child-b', parentId: parentB.id });
+
+		expect(
+			normalizeObservationLogReflection([parentA, childA, parentB, childB], {
+				drop: [],
+				merge: [
+					{
+						supersedes: [childA.id, childB.id],
+						marker: 'important',
+						text: 'Merged across parents.',
+					},
+				],
+			}),
+		).toEqual({
+			drop: [],
+			merge: [
+				{
+					supersedes: [childA.id, childB.id],
+					marker: 'important',
+					text: 'Merged across parents.',
+				},
+			],
+		});
 	});
 
 	it('expands parent drops to active descendants and lets merge win conflicting drops', () => {

@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { rankItems } from '../commandBar.utils';
 import { useContextCommands } from './useContextCommands';
 
@@ -70,7 +70,10 @@ describe('useContextCommands', () => {
 		expect(match?.title).toBe('Skills');
 
 		void match?.handler?.();
-		expect(routerPushMock).toHaveBeenCalledWith({ name: VIEWS.SETTINGS_CONTEXT_SKILLS });
+		expect(routerPushMock).toHaveBeenCalledWith({
+			name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+			query: { skillsFrom: 'command_bar' },
+		});
 	});
 
 	it('finds the Preferences entry with a "preferences" search and opens the Preferences page', () => {

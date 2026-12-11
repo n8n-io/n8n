@@ -26,7 +26,7 @@ export class TypeOrmTransaction extends Transaction {
 
 /**
  * The single seam that unwraps a transaction handle. Internal to `@n8n/db`: not exported from
- * the package. Its callers are `BaseRepository.managerFor` and `withSavepoint`.
+ * the package, so only code inside `@n8n/db` calls it.
  */
 export function entityManagerOf(trx: Transaction): EntityManager {
 	if (!(trx instanceof TypeOrmTransaction)) {

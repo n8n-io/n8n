@@ -41,6 +41,7 @@ export const STORES = {
 	AGENT_EVALS: 'agentEvals',
 	FOLDERS: 'folders',
 	MODULES: 'modules',
+	MODALS: 'modals',
 	FOCUS_PANEL: 'focusPanel',
 	AI_TEMPLATES_STARTER_COLLECTION: 'aiTemplatesStarterCollection',
 	PERSONALIZED_TEMPLATES: 'personalizedTemplates',

@@ -30,7 +30,6 @@ import {
 	resolveEpisodicMemoryCapture,
 } from '../memory/episodic-memory-capture';
 import { createReadHistoryTool, READ_HISTORY_TOOL_NAME } from '../memory/history-recall-tool';
-import { getGoogleVertexQuirksProvider } from '../model/google-vertex';
 import { loadAi } from '../model/lazy-ai';
 import type { AgentMessageList } from '../model/message-list';
 import {
@@ -42,6 +41,7 @@ import {
 import { applyNativeToolDeferral, type NativeToolDeferral } from '../model/native-tool-deferral';
 import { applyOpenRouterPromptCache } from '../model/openrouter-prompt-cache';
 import {
+	applyBedrockCachePoints,
 	applyRuntimeCacheBreakpoints,
 	isAnthropicToolDeferred,
 	buildCallPromptCacheOptions,
@@ -50,7 +50,8 @@ import {
 	moveCallCacheControlToLastMessage,
 } from '../model/prompt-cache';
 import {
-	getProviderQuirks,
+	fitThinkingBudgetIntoOutputLimit,
+	getModelProviderQuirks,
 	PROVIDER_QUIRKS,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
@@ -92,6 +93,7 @@ export interface StaticLoopContext {
 	providerOptions?: Record<string, JSONObject>;
 	outputSpec?: ReturnType<typeof Output.object>;
 	maxOutputTokens?: number;
+	outputLimit?: number;
 }
 
 /**
@@ -134,14 +136,27 @@ export class RuntimeContextBuilder {
 		);
 
 		const outputSpec = this.buildOutputSpec(outputSchema, ai);
+		// Only a limit set on the agent holds the thinking budget. A limit of the run
+		// or of the model quirks goes to the SDK unchanged.
+		const outputLimit =
+			execOptions?.maxOutputTokens === undefined ? this.config.maxOutputTokens : undefined;
+		const fitted =
+			outputLimit !== undefined
+				? fitThinkingBudgetIntoOutputLimit(outputLimit, providerOptions)
+				: {
+						maxOutputTokens:
+							execOptions?.maxOutputTokens ?? resolveDefaultMaxOutputTokens(this.modelId),
+						providerOptions,
+					};
 
 		return {
 			model,
 			aiProviderTools,
 			reasoning: this.resolveReasoning(),
-			providerOptions: providerOptions as Record<string, JSONObject> | undefined,
+			providerOptions: fitted.providerOptions as Record<string, JSONObject> | undefined,
 			outputSpec,
-			maxOutputTokens: execOptions?.maxOutputTokens ?? resolveDefaultMaxOutputTokens(this.modelId),
+			maxOutputTokens: fitted.maxOutputTokens,
+			...(outputLimit !== undefined ? { outputLimit } : {}),
 		};
 	}
 
@@ -308,7 +323,12 @@ export class RuntimeContextBuilder {
 			promptCaching: this.config.promptCaching,
 			modelId: this.modelId,
 		});
-		return { ...cached, messages: moved.messages, ...openRouterCache };
+		const bedrockCache = applyBedrockCachePoints({
+			system: openRouterCache.system,
+			messages: moved.messages,
+			modelId: this.modelId,
+		});
+		return { ...cached, ...openRouterCache, ...bedrockCache };
 	}
 
 	/** Native search and the tool catalog both keep the tool prefix fixed, so it can carry a cache point. */
@@ -510,15 +530,8 @@ export class RuntimeContextBuilder {
 	private buildThinkingProviderOptions(): Record<string, Record<string, unknown>> | undefined {
 		if (!this.config.thinking) return undefined;
 
-		const { provider, model } = splitModelId(this.modelId);
 		const modelConfig = this.config.model;
-		const sdk =
-			typeof modelConfig === 'object' && 'sdk' in modelConfig && typeof modelConfig.sdk === 'string'
-				? modelConfig.sdk
-				: undefined;
-		const quirksProvider =
-			provider === 'google-vertex' ? getGoogleVertexQuirksProvider(model, sdk) : provider;
-		const quirks = getProviderQuirks(quirksProvider);
+		const quirks = getModelProviderQuirks(modelConfig);
 		return quirks.thinkingToProviderOptions?.(this.config.thinking, this.modelId, {
 			isOfficialApi: usesOfficialAnthropicApi(modelConfig),
 		});

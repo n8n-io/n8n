@@ -228,9 +228,11 @@ export class InstanceAiModelService {
 		// A saved credential is built again for the side model, because the model name
 		// decides the route of a self-hosted URL. Environment configs keep their provider.
 		const sideModelName = splitModelId(modelConfigId(renamed) ?? '').model;
-		return (
-			(await this.settingsService.resolveCredentialModelConfig(user, sideModelName)) ?? renamed
-		);
+		const rebuilt = await this.settingsService.resolveCredentialModelConfig(user, sideModelName);
+		if (!rebuilt) return renamed;
+		// The credential path pins the API format of the main model. A side model on a Foundry
+		// deployment follows its own name, so it is named again without the pin.
+		return withModelName(rebuilt, sideModelName) ?? rebuilt;
 	}
 
 	/** Provider the proxy routes the user's main model to, matching `resolveProxyModel`. */
@@ -307,6 +309,7 @@ export class InstanceAiModelService {
 		return createAnthropic({
 			apiKey,
 			baseURL: baseURL || undefined,
+			headers: endpoint?.headers,
 			// The pre-built client ignores the agent's `modelFetch`, so it gets the labeled transport here.
 			fetch: proxyContext ? this.getLabeledModelFetch(proxyContext) : this.getModelFetch(),
 		})(modelNameOverride ? modelNameForProvider(modelNameOverride, provider) : modelName);

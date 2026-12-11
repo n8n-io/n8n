@@ -23,6 +23,8 @@ const oauthClientShape = {
 	grantedAt: z.number(),
 	/** Scopes granted on the consent screen. */
 	scopes: z.array(z.string()),
+	/** ISO time of the last instance MCP or trigger request with this grant; `null` if never used. */
+	lastUsedAt: z.string().datetime().nullable(),
 	/** Consent owner; present only when listing with ownership=all. */
 	owner: oauthClientOwnerShape.optional(),
 };
@@ -57,7 +59,7 @@ export class ListOAuthClientsResponseDto extends Z.class({
 	/** Total rows matching the filters (across all pages) for the current ownership. */
 	count: z.number(),
 	/** Tool names each grantable scope unlocks on this instance, for the client details view. */
-	scopeTools: z.record(z.array(z.string())).optional(),
+	scopeTools: z.record(z.string(), z.array(z.string())).optional(),
 	/** Unfiltered per-ownership totals for the tab badges. `all` only for mcp:manage callers. */
 	totals: z.object({ mine: z.number(), all: z.number().optional() }),
 	/** Distinct consent owners for the "Connected by" filter; only for mcp:manage callers. */

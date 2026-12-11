@@ -11,6 +11,12 @@ export const OIDC_CLIENT_SECRET_REDACTED_VALUE =
 export const OIDC_ID_TOKEN_COOKIE_NAME = 'n8n-oidc-id-token';
 
 /**
+ * Marker stored with the ID token inside the encrypted cookie value. Only a
+ * value that carries it is used as an `id_token_hint`.
+ */
+export const OIDC_ID_TOKEN_PURPOSE = 'oidc-id-token';
+
+/**
  * Browsers reject cookies above ~4096 bytes (name + value + attributes),
  * so leave a safety margin. Oversized ID tokens simply skip the cookie and
  * sign-out degrades to a local (n8n-only) logout.

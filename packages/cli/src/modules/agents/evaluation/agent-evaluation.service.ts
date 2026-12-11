@@ -1,4 +1,4 @@
-import { raceWithAbort, throwIfAborted } from '@n8n/agents';
+import { raceWithAbort, throwIfAborted, type JSONObject } from '@n8n/agents';
 import {
 	applyAgentConfigOverrides,
 	type InstanceAiEvalAgentPinnedClock,
@@ -6,20 +6,28 @@ import {
 } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import { TransactionRunner, type User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
+import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
-import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
+import {
+	encodeAgentSandboxHostMetadata,
+	hashAgentSandboxPrincipal,
+} from '../agent-sandbox-principal';
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { AgentsSettingsService } from '../agents-settings.service';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { AgentExecutionLogStore } from '../execution-log/agent-execution-log-store';
 import { Agent, type ProjectAgent } from '../entities/agent.entity';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
 import type { AgentSkillRefs } from '../json-config/agent-document';
+import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
+import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import { AgentRepository } from '../repositories/agent.repository';
 import { environmentTimeZone } from '../tools/environment-tool';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
@@ -31,6 +39,11 @@ import type {
 import { EvalAgentMemoryReader, type StoredMemory } from './agent-evaluation-memory-reader';
 import { pruneConfigForEval, summarizeTools } from './evaluation-config';
 
+type EvalThreadDeletionRefs = Extract<
+	Awaited<ReturnType<AgentExecutionThreadRepository['deleteSession']>>,
+	{ status: 'deleted' }
+>['refs'];
+
 @Service()
 export class AgentEvaluationService {
 	constructor(
@@ -41,11 +54,138 @@ export class AgentEvaluationService {
 		private readonly reconstruction: AgentRuntimeReconstructionService,
 		private readonly credentials: CredentialsService,
 		private readonly memoryReader: EvalAgentMemoryReader,
+		private readonly threads: AgentExecutionThreadRepository,
+		private readonly txRunner: TransactionRunner,
+		private readonly backgroundJobs: AgentBackgroundJobService,
+		private readonly backgroundJobRepository: AgentBackgroundJobRepository,
+		private readonly chatAttachments: AgentChatAttachmentService,
+		private readonly executionLogs: AgentExecutionLogStore,
 	) {}
 
 	/** The zone that `get_environment` reports to an Agent run with this clock. */
 	environmentTimeZone(pinnedClock?: InstanceAiEvalAgentPinnedClock): string {
 		return environmentTimeZone(pinnedClock);
+	}
+
+	/**
+	 * Ensure a persisted `AgentExecutionThread` row exists for an eval run so
+	 * plan tools and background jobs satisfy foreign-key and parent-identity
+	 * constraints. Returns host metadata encoding the eval sandbox scope.
+	 */
+	async ensureEvalThread(params: {
+		threadId: string;
+		agentId: string;
+		agentName: string;
+		projectId: string;
+		userId: string;
+	}): Promise<JSONObject> {
+		await this.threads.findOrCreate(
+			params.threadId,
+			params.agentId,
+			params.agentName,
+			params.projectId,
+			{ accessScope: 'user', ownerId: params.userId },
+			{},
+		);
+
+		return encodeAgentSandboxHostMetadata({
+			projectId: params.projectId,
+			principalHash: hashAgentSandboxPrincipal({ type: 'n8n-user', userId: params.userId }),
+		});
+	}
+
+	/**
+	 * Best-effort cleanup of persisted eval threads, their descendant sub-agent
+	 * sessions, background jobs, cascaded plans/checkpoints, and stored
+	 * attachment binary data.
+	 */
+	async deleteEvalThreads(params: {
+		projectId: string;
+		agentId: string;
+		userId: string;
+		threadIds: string[];
+	}): Promise<void> {
+		for (const rootThreadId of params.threadIds) {
+			try {
+				const lineage = await this.collectThreadLineage(
+					rootThreadId,
+					params.agentId,
+					params.projectId,
+				);
+
+				for (const entry of lineage) {
+					await this.backgroundJobs.cancelForSession(entry.agentId, entry.threadId);
+				}
+
+				const externalCleanups: Array<{
+					threadId: string;
+					agentId: string;
+					refs: EvalThreadDeletionRefs;
+				}> = [];
+				await this.txRunner.run({}, async (ctx) => {
+					await this.backgroundJobRepository.deleteByParentThreadIds(
+						lineage.map((entry) => entry.threadId),
+						ctx,
+					);
+
+					for (const entry of [...lineage].reverse()) {
+						const deletion = await this.threads.deleteSession(
+							params.projectId,
+							entry.agentId,
+							entry.threadId,
+							params.userId,
+							ctx,
+						);
+						if (deletion?.status === 'deleted') {
+							externalCleanups.push({ ...entry, refs: deletion.refs });
+						}
+					}
+				});
+
+				for (const { threadId, agentId, refs } of externalCleanups) {
+					if (refs.attachmentBinaryDataIds.length > 0) {
+						await this.chatAttachments.deleteStoredData(refs.attachmentBinaryDataIds, { threadId });
+					}
+					await this.deleteExternalExecutionLogs(agentId, threadId, refs.executionLogs);
+				}
+			} catch {
+				// Best-effort cleanup: ignore missing or already-removed eval threads.
+			}
+		}
+	}
+
+	/** Timelines stored outside the database are not removed with the thread row. */
+	private async deleteExternalExecutionLogs(
+		agentId: string,
+		threadId: string,
+		executionLogs: EvalThreadDeletionRefs['executionLogs'],
+	): Promise<void> {
+		const refs = executionLogs.flatMap(({ id, storedAt }) =>
+			storedAt === 'db' ? [] : [{ agentId, threadId, executionId: id, storedAt }],
+		);
+		if (refs.length > 0) await this.executionLogs.delete(refs);
+	}
+
+	private async collectThreadLineage(
+		rootThreadId: string,
+		rootAgentId: string,
+		projectId: string,
+	): Promise<Array<{ threadId: string; agentId: string }>> {
+		const lineage: Array<{ threadId: string; agentId: string }> = [
+			{ threadId: rootThreadId, agentId: rootAgentId },
+		];
+		const seen = new Set<string>([rootThreadId]);
+
+		for (let index = 0; index < lineage.length; index++) {
+			const children = await this.threads.findByParentThreadId(lineage[index].threadId, projectId);
+			for (const child of children) {
+				if (seen.has(child.id)) continue;
+				seen.add(child.id);
+				lineage.push({ threadId: child.id, agentId: child.agentId });
+			}
+		}
+
+		return lineage;
 	}
 
 	/**

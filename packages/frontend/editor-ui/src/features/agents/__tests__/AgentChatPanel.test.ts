@@ -8,7 +8,6 @@ import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { AGENT_SUMMARY_WAIT_TIMEOUT } from '@/app/constants/durations';
 import {
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
-	AGENT_SANDBOX_FILES_FLAG,
 	APPROVAL_TOOL_NAME,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
@@ -45,12 +44,8 @@ enableAutoUnmount(afterEach);
 type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => void };
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
-const sessionFilesFlag = vi.hoisted(() => ({ value: true }));
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({
-		isFeatureEnabled: (flag?: string) =>
-			flag === AGENT_SANDBOX_FILES_FLAG ? sessionFilesFlag.value : false,
-	}),
+	usePostHog: () => ({ isFeatureEnabled: () => false }),
 }));
 
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
@@ -225,7 +220,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 	N8nCard: { template: '<div><slot /></div>' },
 	N8nDropdownMenu: { template: '<div><slot name="trigger" /></div>' },
 	N8nHoverCard: { template: '<div><slot name="trigger" /></div>' },
-	N8nIcon: { name: 'N8nIcon', props: ['icon', 'spin'], template: '<i />' },
+	N8nSpinner: { name: 'N8nSpinner', props: ['type', 'size'], template: '<span />' },
+	N8nIcon: { name: 'N8nIcon', props: ['icon'], template: '<i />' },
 	N8nIconButton: {
 		emits: ['click'],
 		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
@@ -473,12 +469,14 @@ describe('AgentChatPanel', () => {
 			acceptedMimeTypes: string;
 			beforeSend: NonNullable<InstanceType<typeof AgentChatPanel>['$props']['beforeSend']>;
 			backgroundJobsActive: boolean;
+			sessionFilesEnabled: boolean;
 			increaseBudget: (payload: {
 				field: 'monthlyBudgetUsd' | 'sessionCostCapUsd';
 				amount: number;
 			}) => Promise<boolean>;
 			channel: AgentChatChannel;
 			centerEmptyState: boolean;
+			animateComposerMove: boolean;
 			newSession: boolean;
 			clientContext: (message: { text: string }) => Record<string, unknown> | undefined;
 			placeholder: string;
@@ -945,6 +943,28 @@ describe('AgentChatPanel', () => {
 			expect(isCentered(wrapper)).toBe(true);
 			expect(wrapper.find('[data-testid="empty-state-stub"]').exists()).toBe(true);
 		});
+
+		it.each([true, false])(
+			'keeps focus on the composer when the first send moves it to the bottom (animated: %s)',
+			async (animateComposerMove) => {
+				sendMessageMock.mockReturnValue(new Promise(() => {}));
+				const wrapper = mountPanel(
+					{ centerEmptyState: true, animateComposerMove, newSession: true },
+					document.body,
+				);
+				try {
+					wrapper.get('textarea').element.focus();
+
+					(wrapper.vm as unknown as PanelVm).sendMessageFromOutside('hello agent');
+					await flushPromises();
+
+					expect(isCentered(wrapper)).toBe(false);
+					expect(document.activeElement).toBe(wrapper.get('textarea').element);
+				} finally {
+					wrapper.unmount();
+				}
+			},
+		);
 
 		it('hides the empty state while the history loads in other hosts', () => {
 			isLoadingHistoryMock.value = true;
@@ -1493,25 +1513,27 @@ describe('AgentChatPanel', () => {
 			await flushPromises();
 		};
 
+		const mountFilesPanel = (...[overrides, ...rest]: Parameters<typeof mountPanel>) =>
+			mountPanel({ sessionFilesEnabled: true, ...overrides }, ...rest);
+
 		beforeEach(() => {
-			sessionFilesFlag.value = true;
 			getSessionFilesMock.mockReset();
 			getSessionFilesMock.mockResolvedValue({ files: [file] });
 		});
 
 		it('shows the toggle for a session on every channel', () => {
-			expect(mountPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(true);
+			expect(mountFilesPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(true);
 			expect(
-				mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' }).find(toggle).exists(),
+				mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' }).find(toggle).exists(),
 			).toBe(true);
-			expect(mountPanel({ continueSessionId: 't1', channel: 'system' }).find(toggle).exists()).toBe(
-				true,
-			);
-			expect(mountPanel().find(toggle).exists()).toBe(false);
+			expect(
+				mountFilesPanel({ continueSessionId: 't1', channel: 'system' }).find(toggle).exists(),
+			).toBe(true);
+			expect(mountFilesPanel().find(toggle).exists()).toBe(false);
 		});
 
 		it('shows the toggle after the host controls of the footer', () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'system' }, undefined, {
+			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'system' }, undefined, {
 				'footer-start': '<button data-testid="host-menu" />',
 			});
 
@@ -1522,7 +1544,7 @@ describe('AgentChatPanel', () => {
 		});
 
 		it('lists system agent files with links to the system download route', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'system' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'system' });
 
 			await open(wrapper);
 
@@ -1538,14 +1560,17 @@ describe('AgentChatPanel', () => {
 			);
 		});
 
-		it('hides the toggle when the flag is off', () => {
-			sessionFilesFlag.value = false;
-
+		it('hides the toggle when the host does not give session files', () => {
 			expect(mountPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(false);
+			expect(
+				mountPanel({ continueSessionId: 't1', channel: 'system', sessionFilesEnabled: false })
+					.find(toggle)
+					.exists(),
+			).toBe(false);
 		});
 
 		it('lists the files with a download link when opened', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
 
 			await open(wrapper);
 
@@ -1563,7 +1588,7 @@ describe('AgentChatPanel', () => {
 		});
 
 		it('lists n8n Chat files with links to the n8n Chat download route', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
 
 			await open(wrapper);
 
@@ -1580,7 +1605,7 @@ describe('AgentChatPanel', () => {
 		});
 
 		it('closes and clears the list when the session changes', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
 			await open(wrapper);
 
 			await wrapper.setProps({ continueSessionId: 't2' });
@@ -1591,7 +1616,7 @@ describe('AgentChatPanel', () => {
 		it('ignores a failed request of the previous session', async () => {
 			const previous = createDeferredPromise<{ files: Array<typeof file> }>();
 			getSessionFilesMock.mockReturnValueOnce(previous.promise);
-			const wrapper = mountPanel({ continueSessionId: 't1' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
 			await open(wrapper);
 
 			await wrapper.setProps({ continueSessionId: 't2' });
@@ -1604,7 +1629,7 @@ describe('AgentChatPanel', () => {
 		});
 
 		it('reloads the open list when a turn ends', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
 			await open(wrapper);
 
 			isStreamingMock.value = true;
@@ -2675,9 +2700,16 @@ describe('AgentChatPanel', () => {
 			}
 		});
 
-		it('shows new running jobs', () => {
+		it('shows new running jobs', async () => {
 			backgroundJobsMock.value = [job];
 			const wrapper = mountPanel({ backgroundJobsActive: true, continueSessionId: 't1' });
+			const panel = wrapper.get('[data-testid="agent-background-jobs"]');
+			expect(panel.get('button').getComponent({ name: 'N8nSpinner' }).props('type')).toBe('dots');
+
+			await panel.get('button').trigger('click');
+			expect(
+				panel.get('[data-status="running"]').getComponent({ name: 'N8nSpinner' }).props('type'),
+			).toBe('dots');
 
 			expect(wrapper.get('[data-testid="agent-background-jobs"] button').text()).not.toContain(
 				'Stopped',
@@ -3130,7 +3162,6 @@ describe('AgentChatPanel', () => {
 			expect(workflow.get('[role="img"]').attributes('aria-label')).toBe('Waiting');
 			expect(workflow.findComponent({ name: 'N8nIcon' }).props()).toMatchObject({
 				icon: 'circle',
-				spin: false,
 			});
 			const link = wrapper.get('[data-testid="agent-background-jobs-trace"]');
 			expect(link.text()).toBe('View trace');
@@ -3190,7 +3221,6 @@ describe('AgentChatPanel', () => {
 			expect(statusIcon.attributes('aria-label')).toBe(label);
 			expect(statusIcon.findComponent({ name: 'N8nIcon' }).props()).toMatchObject({
 				icon,
-				spin: false,
 			});
 			wrapper.unmount();
 		});
@@ -4924,6 +4954,21 @@ describe('AgentChatPanel', () => {
 				const html = wrapper.html();
 				expect(wrapper.find('[data-testid="host-checklist"]').exists()).toBe(true);
 				expect(html.indexOf('host-checklist')).toBeLessThan(
+					html.indexOf('data-testid="chat-input"'),
+				);
+			});
+
+			it('renders the composer-header slot above the composer, outside its toolbar', () => {
+				const wrapper = mountPanel({}, undefined, {
+					'composer-header': '<div data-testid="host-mode-toggle" />',
+				});
+
+				const html = wrapper.html();
+				expect(wrapper.find('[data-testid="host-mode-toggle"]').exists()).toBe(true);
+				expect(
+					wrapper.find('[data-testid="chat-input"] [data-testid="host-mode-toggle"]').exists(),
+				).toBe(false);
+				expect(html.indexOf('host-mode-toggle')).toBeLessThan(
 					html.indexOf('data-testid="chat-input"'),
 				);
 			});

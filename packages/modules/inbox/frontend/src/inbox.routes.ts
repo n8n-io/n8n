@@ -44,6 +44,18 @@ export function selectionFromRoute({ name, params, query }: InboxRoute): InboxSe
 	return null;
 }
 
+/** Links to a self-healing result. The Inbox selects it only when the query has both IDs. */
+export function selfHealingResultLocation(
+	target: { resultId: string; projectId: string; workflowId: string },
+	query: LocationQuery = {},
+): RouteLocationRaw {
+	return {
+		name: INBOX_ASSISTANT_RESULT_VIEW,
+		params: { resultId: target.resultId },
+		query: { ...query, projectId: target.projectId, workflowId: target.workflowId },
+	};
+}
+
 export function inboxItemLocation(item: InboxItem, route?: InboxRoute): RouteLocationRaw {
 	const next: LocationQuery = { ...route?.query };
 	const selected = route ? selectionFromRoute(route) : null;
@@ -51,9 +63,10 @@ export function inboxItemLocation(item: InboxItem, route?: InboxRoute): RouteLoc
 	delete next.projectId;
 	delete next.workflowId;
 	if (item.type === 'self_healing_result') {
-		next.projectId = item.projectId;
-		next.workflowId = item.workflowId;
-		return { name: INBOX_ASSISTANT_RESULT_VIEW, params: { resultId: item.id }, query: next };
+		return selfHealingResultLocation(
+			{ resultId: item.id, projectId: item.projectId, workflowId: item.workflowId },
+			next,
+		);
 	}
 	if (item.type === 'promotion_review') {
 		return { name: INBOX_PROMOTION_REVIEW_VIEW, params: { reviewId: item.id }, query: next };

@@ -147,7 +147,7 @@ export const wrappedComponentBans = [
 	},
 	{
 		library: 'reka-ui',
-		prefixes: ['Tooltip'],
+		prefixes: ['Tooltip', 'injectTooltipProviderContext'],
 		allowedFolders: ['components/N8nTooltip'],
 		replacement: 'N8nTooltip',
 	},

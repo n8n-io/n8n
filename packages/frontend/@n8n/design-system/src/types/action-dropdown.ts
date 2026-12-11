@@ -9,6 +9,8 @@ export interface ActionDropdownItem<T extends string> {
 	description?: string;
 	badgeProps?: Record<string, unknown>;
 	icon?: IconName;
+	/** Optional icon rendered at the end of the item row, e.g. `external-link`. */
+	trailingIcon?: IconName;
 	divided?: boolean;
 	disabled?: boolean;
 	/** Tooltip shown while the pointer is over a leaf item (ignored on items with children), such as the reason it is disabled. */

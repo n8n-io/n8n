@@ -186,7 +186,36 @@ describe('KnowledgeCollectionFileService', () => {
 				{},
 			);
 			expect(uploaded).toEqual([
-				expect.objectContaining({ id: ref.fileId, collectionId, fileName: 'report.pdf' }),
+				{
+					file: expect.objectContaining({ id: ref.fileId, collectionId, fileName: 'report.pdf' }),
+					contentHash: undefined,
+				},
+			]);
+		});
+
+		it('returns the telemetry hash of each file with the stored file', async () => {
+			const { service, knowledgeFileService } = makeService();
+			knowledgeFileService.hashUploadedFileForTelemetry
+				.mockResolvedValueOnce('hash-1')
+				.mockResolvedValueOnce(undefined);
+			const files = [
+				makeMulterFile({ originalname: 'a.txt' }),
+				makeMulterFile({ originalname: 'b.txt' }),
+			];
+
+			const uploaded = await service.uploadFiles({ user, projectId, collectionId, files });
+
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				1,
+				files[0],
+			);
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				2,
+				files[1],
+			);
+			expect(uploaded.map(({ file, contentHash }) => [file.fileName, contentHash])).toEqual([
+				['a.txt', 'hash-1'],
+				['b.txt', undefined],
 			]);
 		});
 
@@ -422,6 +451,55 @@ describe('KnowledgeCollectionFileService', () => {
 
 				await expect(access(file.path)).rejects.toThrow();
 			});
+		});
+	});
+
+	describe('readFileContent', () => {
+		const ref = { user, projectId, collectionId, fileId: 'file-1' };
+
+		it('reads the stored text of a file of the collection for a user who can see the collection', async () => {
+			const { service, catalogService, fileRepository, knowledgeFileService } = makeService();
+			const file = makeFile({ id: 'file-1' });
+			fileRepository.findByIdAndCollectionId.mockResolvedValue(file);
+			knowledgeFileService.readStoredContent.mockResolvedValue({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+
+			await expect(service.readFileContent(ref)).resolves.toEqual({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+
+			expect(catalogService.getInProject).toHaveBeenCalledWith(
+				user,
+				{ projectId, collectionId },
+				'agent:read',
+			);
+			expect(fileRepository.findByIdAndCollectionId).toHaveBeenCalledWith(
+				{ fileId: 'file-1', collectionId },
+				{},
+			);
+			expect(knowledgeFileService.readStoredContent).toHaveBeenCalledWith(file);
+		});
+
+		it('answers not found when the collection has no such file', async () => {
+			const { service, fileRepository, knowledgeFileService } = makeService();
+			fileRepository.findByIdAndCollectionId.mockResolvedValue(null);
+
+			const read = service.readFileContent({ ...ref, fileId: 'missing' });
+
+			await expect(read).rejects.toThrow(NotFoundError);
+			await expect(read).rejects.toThrow('Knowledge file not found');
+			expect(knowledgeFileService.readStoredContent).not.toHaveBeenCalled();
+		});
+
+		it('reads nothing when the collection is not in the project', async () => {
+			const { service, catalogService, fileRepository } = makeService();
+			catalogService.getInProject.mockRejectedValue(new NotFoundError('not found'));
+
+			await expect(service.readFileContent(ref)).rejects.toThrow(NotFoundError);
+			expect(fileRepository.findByIdAndCollectionId).not.toHaveBeenCalled();
 		});
 	});
 
