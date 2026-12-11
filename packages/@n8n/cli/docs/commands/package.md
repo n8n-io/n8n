@@ -249,6 +249,8 @@ exact Agent pins and maps source version UUIDs to local version UUIDs. `skip` ke
 the destination content current. It still saves missing snapshots required by new
 Agents. When needed, it appends a copy of the kept content last. The highest local
 version remains current. A retry reuses saved mappings and adds no duplicate history.
+For a new Skill used only by pins, the last required snapshot in package order
+becomes current. Package order does not indicate source version age.
 A destination Skill that has an external sync link blocks a format 3 import.
 Source snapshots become editable copies without a sync link. External-source updates
 do not update these destination copies.
@@ -257,6 +259,9 @@ Format 3 results include `skills[].snapshots`: version mappings, all added versi
 UUIDs, the preservation UUID, the final current UUID, and the independent-copy policy.
 Successful Agent results include `skillRefs` with the committed local pins. Use
 `--json` to inspect these fields. A later failure includes only committed Skill results.
+Adding versions to an existing Skill reports `updated`. Keeping different current
+content without adding versions reports `skipped`. An import with no content
+difference or writes reports `unchanged`.
 This import path keeps workflow mentions within snapshots unchanged.
 
 The exporter still uses format 2 for explicit Skill selections. This destination
