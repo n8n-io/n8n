@@ -21,6 +21,12 @@ function deferred<T>() {
 
 describe('ScopeClient', () => {
 	const scopeKey: ScopeKey = { value: 'e:42', singleUse: false };
+	const globallyUniqueScopeKey: ScopeKey = {
+		value: 'e:019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12',
+		singleUse: false,
+		executionId: '019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12',
+		hasGloballyUniqueExecutionId: true,
+	};
 	const options: SandboxOptions = {
 		runtime: 'n8n-js',
 		runtimeVersion: '2.42.0',
@@ -186,6 +192,41 @@ describe('ScopeClient', () => {
 		);
 	});
 
+	it('keeps the sandbox name of an execution id that is unique only in its instance', async () => {
+		client.runTask.mockResolvedValue(done);
+
+		await scopeClient.runTask(scopeKey, options, task);
+
+		expect(client.getOrCreateSandbox.mock.calls[0][0].name).toBe(
+			'fa7dc300f9360970fc0b66b15c1ff481ed09308135c85d33ed1577b5368e4ab0',
+		);
+	});
+
+	it('gives the same sandbox names in all instances for a globally unique execution id', async () => {
+		const otherInstance = mock<CodeSandboxClient>();
+		otherInstance.getOrCreateSandbox.mockResolvedValue({
+			id: 'sbx',
+			name: 'n',
+			created: false,
+			state: 'ready',
+			limits,
+		});
+		otherInstance.runTask.mockResolvedValue(done);
+		client.runTask.mockResolvedValue(done);
+
+		await scopeClient.runTask(globallyUniqueScopeKey, options, task);
+		await new ScopeClient(
+			otherInstance,
+			mock<InstanceSettings>({ instanceId: 'instance-2' }),
+			logger,
+			groupDrainBatch,
+		).runTask(globallyUniqueScopeKey, options, task);
+
+		expect(otherInstance.getOrCreateSandbox.mock.calls[0][0].name).toBe(
+			client.getOrCreateSandbox.mock.calls[0][0].name,
+		);
+	});
+
 	describe('group', () => {
 		const executionScope: ScopeKey = { value: 'e:42', singleUse: false, executionId: '42' };
 
@@ -232,6 +273,13 @@ describe('ScopeClient', () => {
 			const uuidScope = { ...executionScope, executionId: '019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12' };
 
 			expect(await createdGroup(uuidScope, id)).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
+		});
+
+		it('sends the execution alone as the group for a globally unique execution id', async () => {
+			const group = 'e:019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12';
+
+			expect(await createdGroup(globallyUniqueScopeKey, 'instance-1')).toBe(group);
+			expect(await createdGroup(globallyUniqueScopeKey, 'instance-2')).toBe(group);
 		});
 
 		it('sends the group again when it creates the sandbox again', async () => {

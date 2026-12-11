@@ -55,7 +55,11 @@ export class CodeSandboxBackend extends CodeExecutionBackend {
 		const taskId = randomUUID();
 
 		return await this.scopeClient.runTask(
-			buildExecutionScopeKey(request.additionalData.executionId, request.mode),
+			buildExecutionScopeKey(
+				request.additionalData.executionId,
+				request.mode,
+				request.hasGloballyUniqueExecutionId,
+			),
 			jsSandboxOptions(),
 			{ taskId, taskInput: buildTaskInput(taskId, request), signal },
 		);

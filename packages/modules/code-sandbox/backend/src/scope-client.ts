@@ -166,7 +166,7 @@ export class ScopeClient {
 	private sandboxName(scopeKey: ScopeKey, options: SandboxOptions, shard: number) {
 		const { runtime, runtimeVersion, maxConcurrency, memoryMb, idleTimeoutMs, maxAgeMs } = options;
 		const parts = [
-			this.instanceSettings.instanceId,
+			...this.instanceNameParts(scopeKey),
 			scopeKey.value,
 			runtime,
 			runtimeVersion,
@@ -179,14 +179,20 @@ export class ScopeClient {
 		return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 	}
 
-	/** Returns the group of the execution of the scope. A scope with no execution has no group. */
-	private sandboxGroup({ executionId }: ScopeKey) {
-		return executionId ? this.executionGroup(executionId) : undefined;
+	/** Returns the instance id as the first part of a sandbox name. A scope that all instances share has no such part. */
+	private instanceNameParts({ hasGloballyUniqueExecutionId }: ScopeKey) {
+		return hasGloballyUniqueExecutionId ? [] : [this.instanceSettings.instanceId];
 	}
 
-	/** Returns the group of the sandboxes of the execution. */
-	private executionGroup(executionId: string) {
-		return `${this.instanceHash()}:e:${executionId}`;
+	/** Returns the group of the execution of the scope. A scope with no execution has no group. */
+	private sandboxGroup({ executionId, hasGloballyUniqueExecutionId }: ScopeKey) {
+		return executionId ? this.executionGroup(executionId, hasGloballyUniqueExecutionId) : undefined;
+	}
+
+	/** Returns the group of the sandboxes of the execution. A globally unique execution id gets no instance hash, so all instances build the same group. */
+	private executionGroup(executionId: string, hasGloballyUniqueExecutionId = false) {
+		const execution = `e:${executionId}`;
+		return hasGloballyUniqueExecutionId ? execution : `${this.instanceHash()}:${execution}`;
 	}
 
 	/** Returns a hash of the instance id. An instance id can be any string, and its hash always follows the group rule of the sandbox service. */
