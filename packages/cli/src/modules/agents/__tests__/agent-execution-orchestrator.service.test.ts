@@ -1280,6 +1280,7 @@ describe('AgentExecutionOrchestratorService', () => {
 					callId: 'call-1',
 					model: 'anthropic/claude-sonnet-5-5',
 					source: 'turn' as const,
+					input: '',
 				};
 				await hook.before(ctx);
 				// 17 crosses the alert line of 16 (80% of 20).
