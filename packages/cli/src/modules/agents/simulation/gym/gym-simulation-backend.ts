@@ -19,6 +19,7 @@ import {
 	SimulatorUnavailableError,
 	type SimulatorScope,
 	type ToolCallContext,
+	type WorldLostReason,
 } from '../tool-simulation.contracts';
 import {
 	type AgentSimulationGym,
@@ -58,6 +59,8 @@ interface FallbackScope {
 	input: OpenWorldInput;
 	/** The fallback reasons that this world logged. A chat logs each reason one time. */
 	loggedReasons: Set<ToolCallFallbackReason>;
+	/** Why the chat lost its earlier world. The first answered request reports it, then it clears. */
+	lostWorld?: WorldLostReason;
 }
 
 interface GymWorld extends FallbackScope {
@@ -205,7 +208,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		tenant: AgentSimulationGymTenant,
 		input: OpenWorldInput,
 	): SimulationWorld {
-		const world: GymWorld = { tenant, input, loggedReasons: new Set() };
+		const world: GymWorld = { tenant, input, loggedReasons: new Set(), lostWorld: input.lostWorld };
 		this.worlds.set(tenant.id, world);
 		return {
 			worldId: tenant.id,
@@ -223,7 +226,7 @@ export class GymSimulationBackend implements SimulationBackend {
 	): Promise<SimulationWorld> {
 		const mock = await fallback.openWorld(input);
 		this.fallbackOnlyWorlds.add(mock.worldId);
-		const scope: FallbackScope = { input, loggedReasons: new Set() };
+		const scope: FallbackScope = { input, loggedReasons: new Set(), lostWorld: input.lostWorld };
 		return {
 			worldId: mock.worldId,
 			// This backend closes the world, so the session asks this backend.
@@ -439,7 +442,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			return { outcome: 'unavailable', detail: 'The request is too large for the test world.' };
 		}
 
-		this.track(world.input, request, call, { servedBy: 'gym', vendor });
+		this.track(world, request, call, { servedBy: 'gym', vendor });
 		// The tool call's action mode decides, not the HTTP method: a search can use POST. So
 		// `world_write` shows only on a call that n8n holds as a send or change.
 		const evidence: ToolCallEvidence = actionMode === 'write_hold' ? 'world_write' : 'world_read';
@@ -521,25 +524,28 @@ export class GymSimulationBackend implements SimulationBackend {
 				nodeType: call.nodeType,
 			});
 		}
-		this.track(input, request, call, { servedBy: 'llm-mock', fallbackReason: reason, vendor });
+		this.track(scope, request, call, { servedBy: 'llm-mock', fallbackReason: reason, vendor });
 		return { ...reply, source: 'made_up', fallbackReason: reason };
 	}
 
-	/** Names, service and reason only: never the request, the reply or the host. */
+	/** Names, service and reasons only: never the request, the reply or the host. */
 	private track(
-		input: OpenWorldInput,
+		scope: FallbackScope,
 		request: OutboundRequest,
 		call: ToolCallContext,
 		outcome:
 			| { servedBy: 'gym'; vendor: string }
 			| { servedBy: 'llm-mock'; fallbackReason: ToolCallFallbackReason; vendor?: string },
 	): void {
+		const { input, lostWorld } = scope;
+		scope.lostWorld = undefined;
 		const common = {
 			agent_id: input.agent.agentId,
 			user_id: input.ownerId,
 			...(outcome.vendor ? { vendor: outcome.vendor } : {}),
 			...(call.nodeType ? { node_type: call.nodeType } : {}),
 			protocol: request.protocol,
+			...(lostWorld ? { world_lost_reason: lostWorld } : {}),
 		};
 		this.telemetry.track(
 			TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
