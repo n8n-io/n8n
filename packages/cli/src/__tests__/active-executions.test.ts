@@ -233,6 +233,18 @@ describe('ActiveExecutions', () => {
 		);
 	});
 
+	test('Should pass onInserted to executionPersistence.createForAdmittedRun', async () => {
+		const onInserted = vi.fn();
+
+		await activeExecutions.addNewRun(executionData, admission, onInserted);
+
+		expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledWith(
+			expect.anything(),
+			{ policyCleared: admission },
+			{ source: undefined, onInserted },
+		);
+	});
+
 	test('Should pass the run source to executionPersistence.createForAdmittedRun for the ledger', async () => {
 		await activeExecutions.addNewRun({ ...executionData, source: 'instance_ai' }, admission);
 

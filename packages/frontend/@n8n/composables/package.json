@@ -1,7 +1,7 @@
 {
   "name": "@n8n/composables",
   "type": "module",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "files": [
     "dist"
   ],
@@ -44,7 +44,7 @@
     "@n8n/telemetry": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
-    "@pinia/testing": "^0.1.6",
+    "@pinia/testing": "catalog:frontend",
     "element-plus": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
     "@testing-library/jest-dom": "catalog:frontend",

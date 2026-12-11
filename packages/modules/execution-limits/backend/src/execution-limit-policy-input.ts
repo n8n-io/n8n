@@ -1,8 +1,4 @@
-import {
-	executionLimitMaxExecutionsSchema,
-	executionLimitPeriodUnitSchema,
-	type ExecutionLimitSettings,
-} from '@n8n/api-types';
+import { executionLimitMaxExecutionsSchema, executionLimitPeriodUnitSchema } from '@n8n/api-types';
 import { BadRequestError } from '@n8n/errors';
 
 import { isAboveInstanceLimit } from './execution-limit-rules';
@@ -32,18 +28,21 @@ export function toValidPolicyInput(values: SharedPolicyInput): SharedPolicyInput
 	return { name, ...toValidLimits(values) };
 }
 
-/** Checks changed limits only, so stored limits stay valid after the instance limit is lowered. */
+/**
+ * Checks changed limits only, so stored limits stay valid after the instance limit is lowered.
+ * A `null` instance is no instance policy, so it has no maximum to compare with.
+ */
 export function rejectAboveInstanceLimit(
 	next: ExecutionLimits,
-	settings: ExecutionLimitSettings,
+	instance: ExecutionLimits | null,
 	current?: ExecutionLimits | null,
 ): void {
 	if (current?.periodUnit === next.periodUnit && current.maxExecutions === next.maxExecutions) {
 		return;
 	}
-	if (isAboveInstanceLimit(next, settings)) {
+	if (instance && isAboveInstanceLimit(next, instance)) {
 		throw new BadRequestError(
-			`The policy allows ${next.maxExecutions} executions each ${next.periodUnit}. This is above the instance limit of ${settings.instanceMaxExecutions} each ${settings.periodUnit}`,
+			`The policy allows ${next.maxExecutions} executions each ${next.periodUnit}. This is above the instance limit of ${instance.maxExecutions} each ${instance.periodUnit}`,
 		);
 	}
 }

@@ -6,12 +6,12 @@ import { useUIStore } from '@/app/stores/ui.store';
 import ToolListItem from './ToolListItem.vue';
 import NodeToolSettingsContent from '@/features/shared/toolConfig/NodeToolSettingsContent.vue';
 import {
+	N8nSpinner,
 	N8nButton,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogHeader,
 	N8nDialogTitle,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nInlineTextEdit,
@@ -460,17 +460,17 @@ function onDialogOpenUpdate(open: boolean) {
 					:class="$style.emptyState"
 					data-test-id="chat-tools-manager-loading"
 				>
-					<N8nIcon icon="loader-circle" size="large" spin />
+					<N8nSpinner type="dots" size="large" />
 				</div>
 				<template v-else>
 					<div v-if="configuredToolItems.length > 0" :class="$style.section">
-						<N8nHeading size="small" color="text-light" tag="h3">
+						<N8nText step="sm" color="text-light" tag="h3">
 							{{
 								i18n.baseText('chatHub.toolsManager.configuredTools', {
 									interpolate: { count: tools.length },
 								})
 							}}
-						</N8nHeading>
+						</N8nText>
 						<div>
 							<ToolListItem
 								v-for="{ tool, nodeType } in configuredToolItems"
@@ -488,13 +488,13 @@ function onDialogOpenUpdate(open: boolean) {
 					</div>
 
 					<div v-if="filteredAvailableTools.length > 0" :class="$style.section">
-						<N8nHeading size="small" color="text-light" tag="h3">
+						<N8nText step="sm" color="text-light" tag="h3">
 							{{
 								i18n.baseText('chatHub.toolsManager.availableTools', {
 									interpolate: { count: availableToolTypes.length },
 								})
 							}}
-						</N8nHeading>
+						</N8nText>
 						<div>
 							<ToolListItem
 								v-for="nodeType in filteredAvailableTools"

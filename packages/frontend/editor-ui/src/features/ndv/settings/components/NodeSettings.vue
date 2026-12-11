@@ -12,9 +12,19 @@ import type {
 	NodeParameterValue,
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeHelpers, deepCopy, isCommunityPackageName } from 'n8n-workflow';
-import { computed, inject, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	inject,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 
-import { BASE_NODE_SURVEY_URL, VIEWS } from '@/app/constants';
+import { BASE_NODE_SURVEY_URL, NodeVersionNewParameterKey } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import NDVSubConnections from '@/features/ndv/panel/components/NDVSubConnections.vue';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';
@@ -33,6 +43,7 @@ import ExperimentalEmbeddedNdvHeader from '@/features/workflows/canvas/experimen
 import FreeAiCreditsCallout from '@/app/components/FreeAiCreditsCallout.vue';
 import NodeActionsList from '@/app/components/NodeActionsList.vue';
 import NodeSettingsInvalidNodeWarning from './NodeSettingsInvalidNodeWarning.vue';
+import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useInstalledCommunityPackage } from '@/features/settings/communityNodes/composables/useInstalledCommunityPackage';
 import { useNodeCredentialOptions } from '@/features/credentials/composables/useNodeCredentialOptions';
@@ -44,13 +55,18 @@ import {
 } from '@n8n/frontend-module-type-availability-policies';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
-import { getNodeVersionChoices } from '@/features/ndv/settings/nodeVersionPicker.utils';
+import {
+	getNewParameterPaths,
+	isNewParameterPath,
+	getNodeVersionChoices,
+} from '@/features/ndv/settings/nodeVersionPicker.utils';
+import { mapLegacyConnectionToCanvasConnection } from '@/features/workflows/canvas/canvas.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
-import { RenameNodeCommand } from '@/app/models/history';
+import { ChangeNodeVersionCommand, RenameNodeCommand, snapshotNode } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -153,6 +169,7 @@ const externalHooks = useExternalHooks();
 const i18n = useI18n();
 const route = useRoute();
 const nodeSettingsParameters = useNodeSettingsParameters();
+const canvasOperations = useCanvasOperations();
 const isVersionPickerEnabled = useNodeVersionPickerFlag();
 
 const nodeParameterWrapper = useTemplateRef('nodeParameterWrapper');
@@ -257,6 +274,9 @@ const showVersionPicker = computed(
 	() =>
 		isVersionPickerEnabled.value &&
 		!props.isEmbeddedInCanvas &&
+		// The result banner shows only for the node that is open in the node details view.
+		!!node.value &&
+		ndvStore.value.activeNodeName === node.value.name &&
 		versionChoices.value.listed.length > 1,
 );
 
@@ -265,9 +285,43 @@ const isVersionPickerDisabled = computed(
 	() => isReadOnly.value || isRestricted.value || isSavingVersion.value,
 );
 
-const versionChange = computed(() =>
-	node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined,
-);
+// The change outlives the panel, so it is shown only while the node is on the version it describes.
+const versionChange = computed(() => {
+	const change = node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined;
+	return change?.toVersion === node.value?.typeVersion ? change : undefined;
+});
+
+// Only the newest history entry can go back alone: a newer entry can depend on the update.
+const undoableVersionChange = computed(() => {
+	const command = historyStore.undoStack.at(-1);
+	return command instanceof ChangeNodeVersionCommand &&
+		command.nodeId === node.value?.id &&
+		command.toVersion === node.value.typeVersion
+		? command
+		: undefined;
+});
+
+const newParameterPaths = computed(() => {
+	if (!isVersionPickerEnabled.value || !versionChange.value || !node.value || !nodeType.value) {
+		return new Set<string>();
+	}
+	// Assumes an upgrade: `fromVersion` is always passed as the older description. This holds
+	// because NodeVersionPicker disables every version below the current one. If that rule is
+	// loosened, order the two versions here, or a downgrade tags the parameters that only the
+	// older version has.
+	const { fromVersion } = versionChange.value;
+	const oldType = nodeTypesStore.getNodeType(node.value.type, fromVersion);
+	if (!oldType) return new Set<string>();
+
+	// The prefix is required: the node settings list has no prefix and must never match.
+	return new Set(
+		getNewParameterPaths(oldType, fromVersion, nodeType.value, node.value.typeVersion).map(
+			(path) => `parameters.${path}`,
+		),
+	);
+});
+
+provide(NodeVersionNewParameterKey, (path) => isNewParameterPath(newParameterPaths.value, path));
 
 const hasNewerVersion = computed(() => {
 	const { latest } = versionChoices.value;
@@ -703,6 +757,7 @@ const setNodeVersion = (targetVersion: number): boolean => {
 		parameters: carriedParameters,
 		setAside,
 		changedDefaults,
+		droppedCredentials,
 	} = NodeHelpers.carryOverNodeParameters(
 		{ ...currentNode, parameters: savedParameters ?? {} },
 		currentType,
@@ -719,18 +774,74 @@ const setNodeVersion = (targetVersion: number): boolean => {
 		targetType,
 	);
 
-	if (ndvStore.value.activeNodeName === currentNode.name) {
-		ndvStore.value.setNodeVersionChange(currentNode.id, {
-			setAside,
-			changedDefaults,
-			fromVersion: currentNode.typeVersion,
-		});
-	}
+	const fromVersion = currentNode.typeVersion;
+	// The store writes into the node object, so copy it before the write.
+	const before = snapshotNode(currentNode);
+	const connectionsBefore = canvasOperations.getNodeConnectionsById(currentNode.name);
+	const workflow = { expression: workflowDocumentStore.value.getExpressionHandler() };
+	// The write changes the node in place, so read the outputs of the current version first.
+	const previousOutputs = NodeHelpers.getNodeOutputs(workflow, currentNode, currentType);
 	workflowDocumentStore.value.setNodeTypeVersion(
 		currentNode.name,
 		targetVersion,
 		targetParameters ?? carriedParameters,
 	);
+
+	// The ports can depend on the parameters of the node, so read them after the write.
+	const updatedNode = workflowDocumentStore.value.getNodeByName(currentNode.name) ?? currentNode;
+	// A port expression that gives no list did not resolve. Keep every connection then.
+	const arePortsKnown = [targetType.inputs, targetType.outputs].every((ports) => {
+		if (Array.isArray(ports)) return true;
+		try {
+			return Array.isArray(
+				workflow.expression.getSimpleParameterValue(updatedNode, ports, 'internal', {}),
+			);
+		} catch {
+			return false;
+		}
+	});
+	const unfitConnections = arePortsKnown
+		? NodeHelpers.getUnfitNodeConnections(
+				currentNode.name,
+				workflowDocumentStore.value.connectionsBySourceNode,
+				NodeHelpers.getNodeInputs(workflow, updatedNode, targetType),
+				NodeHelpers.getNodeOutputs(workflow, updatedNode, targetType),
+				(name) => workflowDocumentStore.value.getNodeByName(name)?.type,
+				previousOutputs,
+			)
+		: [];
+	const removedConnections: typeof unfitConnections = [];
+	for (const connection of unfitConnections) {
+		const sourceNode = workflowDocumentStore.value.getNodeByName(connection[0].node);
+		const targetNode = workflowDocumentStore.value.getNodeByName(connection[1].node);
+		if (!sourceNode || !targetNode) continue;
+		canvasOperations.deleteConnection(
+			mapLegacyConnectionToCanvasConnection(sourceNode, targetNode, connection),
+			{ validateNodeGroups: false },
+		);
+		removedConnections.push(connection);
+	}
+	historyStore.pushCommandToUndo(
+		new ChangeNodeVersionCommand(
+			currentNode.id,
+			before,
+			updatedNode,
+			connectionsBefore,
+			canvasOperations.getNodeConnectionsById(currentNode.name),
+			Date.now(),
+		),
+	);
+
+	if (ndvStore.value.activeNodeName === currentNode.name) {
+		ndvStore.value.setNodeVersionChange(currentNode.id, {
+			setAside,
+			changedDefaults,
+			removedConnections,
+			droppedCredentials,
+			fromVersion,
+			toVersion: currentNode.typeVersion,
+		});
+	}
 
 	// The node object keeps its identity, so the node watcher does not run.
 	setNodeValues();
@@ -757,6 +868,22 @@ const applyNodeVersion = async (targetVersion: number) => {
 	} finally {
 		isSavingVersion.value = false;
 	}
+};
+
+const undoNodeVersion = async () => {
+	const command = undoableVersionChange.value;
+	// `readOnly` covers a click that races the prop.
+	if (!command || props.readOnly || isSavingVersion.value) return;
+
+	historyStore.popUndoableToUndo();
+	// The banner hides itself once the node is off the version it describes, and comes back on Redo.
+	// Redo brings the update back, as it does after Ctrl+Z.
+	if (!(await historyStore.revertCommand(command, 'undo'))) return;
+	telemetry.track('User hit undo', { commands_length: 1, commands: [command.name] });
+
+	// The node object keeps its identity, so the node watcher does not run.
+	setNodeValues();
+	hiddenIssuesInputs.value = [];
 };
 
 const onStopExecution = () => {
@@ -957,12 +1084,16 @@ function handleSelectAction(params: INodeParameters) {
 					:node-type="nodeType"
 					:key="`${versionChange.fromVersion}-${node.typeVersion}`"
 					:change="versionChange"
+					:can-undo="!readOnly && !isSavingVersion && !!undoableVersionChange"
 					:class="$style.versionChangeBanner"
+					@undo="undoNodeVersion"
 				/>
 				<NodeWebhooks :node="node" :node-type-description="nodeType" />
 
+				<!-- A version change remounts the list: some inputs keep their own copy of the value. -->
 				<ParameterInputList
 					v-if="nodeValuesInitialized"
+					:key="isVersionPickerEnabled ? node?.typeVersion : undefined"
 					:parameters="parametersByTab.params"
 					:hide-delete="true"
 					:node-values="nodeValues"

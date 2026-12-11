@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useInstancePolicyStore } from './instance-policy.store';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useInstanceTypeAccess } from './useInstanceTypeAccess';
+import { INSTANCE_ACCESS_OPTIONS } from '../policy-access/accessOptions';
 import type { InstancePolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
@@ -26,6 +27,7 @@ const nodePolicy = (version: number): InstancePolicy<'node'> => ({
 	rules: [],
 	defaultAction: 'allow',
 	version,
+	warnings: [],
 });
 
 const nodeAccess = (version: number): InstanceTypeAccessResponse => ({
@@ -33,6 +35,22 @@ const nodeAccess = (version: number): InstanceTypeAccessResponse => ({
 	version,
 	defaultAction: 'allow',
 	types: [{ name: 'n8n-nodes-base.slack', access: 'allow', matchedRuleId: null }],
+});
+
+/** A save of the Slack access, with the access of the saved version. */
+const written = (version: number, access: 'allow' | 'deny' | 'delegate' = 'allow') => ({
+	...nodePolicy(version),
+	warnings: [],
+	access: {
+		...nodeAccess(version),
+		types: [
+			{
+				name: 'n8n-nodes-base.slack',
+				access,
+				matchedRuleId: access === 'allow' ? null : 'rule-1',
+			},
+		],
+	},
 });
 
 const setup = async () => {
@@ -53,7 +71,7 @@ describe('useInstanceTypeAccess', () => {
 
 	it('shows the access that the store read and saves a change through it', async () => {
 		await setup();
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
+		mocks.setInstanceTypeAccess.mockResolvedValue(written(2, 'deny'));
 
 		const { types, changeAccess } = useInstanceTypeAccess('node');
 
@@ -63,6 +81,7 @@ describe('useInstanceTypeAccess', () => {
 				access: 'allow',
 				matchedRuleId: null,
 				editable: true,
+				options: INSTANCE_ACCESS_OPTIONS,
 				checking: false,
 			},
 		]);
@@ -70,44 +89,28 @@ describe('useInstanceTypeAccess', () => {
 
 		await changeAccess('n8n-nodes-base.slack', 'deny', 'Slack');
 
-		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
-			changes: [{ type: 'n8n-nodes-base.slack', access: 'deny' }],
-			version: 1,
-		});
-		// The store reads the access of the saved version once, and the composable does not read it.
-		expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2);
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+			expect.anything(),
+			'node',
+			{ changes: [{ type: 'n8n-nodes-base.slack', access: 'deny' }], version: 1 },
+			{ includeUninstalledCommunityTypes: true },
+		);
+		expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(1);
+		expect(types.value[0].access).toBe('deny');
 	});
 
-	it('is loading while the store reads the access after a save', async () => {
+	it('shows the access that a save returns until a later policy version replaces it', async () => {
 		await setup();
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
-		const read = createDeferredPromise<InstanceTypeAccessResponse>();
-		mocks.fetchInstanceAccess.mockReturnValue(read.promise);
-		const { loading, changeAccess } = useInstanceTypeAccess('node');
-		expect(loading.value).toBe(false);
-
-		const change = changeAccess('n8n-nodes-base.slack', 'deny', 'Slack');
-		await waitFor(() => expect(loading.value).toBe(true));
-
-		read.resolve(nodeAccess(2));
-		await change;
-		expect(loading.value).toBe(false);
-	});
-
-	it('shows the new access until the access list of the saved version arrives', async () => {
-		await setup();
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
-		const { types, changeAccess } = useInstanceTypeAccess('node');
+		mocks.setInstanceTypeAccess.mockResolvedValue(written(2, 'deny'));
+		const { types, loading, changeAccess } = useInstanceTypeAccess('node');
 		await waitFor(() => expect(types.value).toHaveLength(1));
 
-		const change = changeAccess('n8n-nodes-base.slack', 'deny', 'Slack');
-		await waitFor(() => expect(types.value[0].access).toBe('deny'));
-		await change;
+		await changeAccess('n8n-nodes-base.slack', 'deny', 'Slack');
 
-		// The read after the save still answers with version 1, so the pick must stay.
-		expect(types.value[0].access).toBe('deny');
+		expect(types.value[0]).toMatchObject({ access: 'deny', matchedRuleId: 'rule-1' });
+		expect(loading.value).toBe(false);
 
-		// Another admin allows it again. The list of that version replaces the pick.
+		// Another admin allows it again. The access of that version replaces the saved one.
 		mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(3));
 		mocks.fetchInstanceAccess.mockResolvedValue(nodeAccess(3));
 		await useInstancePolicyStore().load(['node']);
@@ -119,7 +122,7 @@ describe('useInstanceTypeAccess', () => {
 		const firstSave = createDeferredPromise<InstancePolicy<'node'> & { warnings: [] }>();
 		mocks.setInstanceTypeAccess
 			.mockReturnValueOnce(firstSave.promise)
-			.mockResolvedValue({ ...nodePolicy(3), warnings: [] });
+			.mockResolvedValue(written(3, 'deny'));
 		const { types, changeAccess } = useInstanceTypeAccess('node');
 		await waitFor(() => expect(types.value).toHaveLength(1));
 
@@ -152,7 +155,7 @@ describe('useInstanceTypeAccess', () => {
 		it('applies nothing until the admin confirms', async () => {
 			mocks.fetchNodeTypeUsage.mockResolvedValue({ 'n8n-nodes-base.slack': inUse });
 			await setup();
-			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(2));
 			const review = useRestrictReviewStore();
 			const { types, changeAccess } = useInstanceTypeAccess('node');
 
@@ -160,6 +163,7 @@ describe('useInstanceTypeAccess', () => {
 			await waitFor(() =>
 				expect(review.request).toEqual({
 					kind: 'node',
+					access: 'deny',
 					name: 'n8n-nodes-base.slack',
 					label: 'Slack',
 					usage: inUse,
@@ -173,6 +177,45 @@ describe('useInstanceTypeAccess', () => {
 
 			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
 			expect(review.request).toBeNull();
+		});
+
+		it('asks before an allowed type in use goes to Projects decide', async () => {
+			mocks.fetchNodeTypeUsage.mockResolvedValue({ 'n8n-nodes-base.slack': inUse });
+			await setup();
+			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
+			const review = useRestrictReviewStore();
+			const { changeAccess } = useInstanceTypeAccess('node');
+
+			const change = changeAccess('n8n-nodes-base.slack', 'delegate', 'Slack');
+			await waitFor(() => expect(review.request).toMatchObject({ access: 'delegate' }));
+			expect(mocks.setInstanceTypeAccess).not.toHaveBeenCalled();
+
+			review.resolve(true);
+			await change;
+
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				{ changes: [{ type: 'n8n-nodes-base.slack', access: 'delegate' }], version: 1 },
+				{ includeUninstalledCommunityTypes: true },
+			);
+		});
+
+		it('moves a restricted type in use to Projects decide without a review', async () => {
+			mocks.fetchNodeTypeUsage.mockResolvedValue({ 'n8n-nodes-base.slack': inUse });
+			mocks.fetchInstanceAccess.mockResolvedValue({
+				...nodeAccess(1),
+				types: [{ name: 'n8n-nodes-base.slack', access: 'deny', matchedRuleId: null }],
+			});
+			await setup();
+			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
+			const reviewChange = vi.spyOn(useRestrictReviewStore(), 'reviewChange');
+			const { changeAccess } = useInstanceTypeAccess('node');
+
+			await changeAccess('n8n-nodes-base.slack', 'delegate', 'Slack');
+
+			expect(reviewChange).not.toHaveBeenCalled();
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
 		});
 
 		it('keeps the previous access when the admin cancels', async () => {
@@ -197,7 +240,7 @@ describe('useInstanceTypeAccess', () => {
 			await useInstancePolicyStore().load(['node']);
 			const counts = createDeferredPromise<Record<string, typeof inUse>>();
 			mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
-			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(2));
 			const { changeAccess } = useInstanceTypeAccess('node');
 
 			const restrict = changeAccess('n8n-nodes-base.slack', 'deny', 'Slack');
@@ -235,7 +278,7 @@ describe('useInstanceTypeAccess', () => {
 				types: [{ name: 'n8n-nodes-base.slack', access: 'deny', matchedRuleId: 'r1' }],
 			});
 			await setup();
-			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(2));
 			const { changeAccess } = useInstanceTypeAccess('node');
 
 			await changeAccess('n8n-nodes-base.slack', 'allow', 'Slack');
@@ -281,7 +324,20 @@ describe('useInstanceTypeAccess', () => {
 				[NOTION]: unused,
 				[GITHUB]: inUse,
 			});
-			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(2), warnings: [] });
+			mocks.setInstanceTypeAccess.mockImplementation(
+				async (
+					_context,
+					_kind,
+					{ changes }: { changes: Array<{ type: string; access: string }> },
+				) => {
+					const saved = threeTypes(2);
+					const types = saved.types.map((type) => ({
+						...type,
+						access: changes.find((change) => change.type === type.name)?.access ?? type.access,
+					}));
+					return { ...nodePolicy(2), warnings: [], access: { ...saved, types } };
+				},
+			);
 		});
 
 		it('allows the selected types in one save, with no review, and shows them at once', async () => {
@@ -311,6 +367,7 @@ describe('useInstanceTypeAccess', () => {
 			await waitFor(() =>
 				expect(review.bulkRequest).toEqual({
 					kind: 'node',
+					access: 'deny',
 					total: 3,
 					items: [
 						{ name: SLACK, label: 'Slack', usage: inUse },
@@ -346,6 +403,46 @@ describe('useInstanceTypeAccess', () => {
 			expect(types.value.map((type) => type.access)).toEqual(['allow', 'allow', 'allow']);
 		});
 
+		it('asks for the allowed types in use before projects decide, and counts every changed type', async () => {
+			await setup();
+			const review = useRestrictReviewStore();
+			const { changeAccessMany } = useInstanceTypeAccess('node');
+
+			const change = changeAccessMany(selected, 'delegate');
+			// Slack and Notion are restricted, so Projects decide loosens them and needs no review.
+			await waitFor(() =>
+				expect(review.bulkRequest).toEqual({
+					kind: 'node',
+					access: 'delegate',
+					total: 3,
+					items: [{ name: GITHUB, label: 'GitHub', usage: inUse }],
+				}),
+			);
+			review.resolve(true);
+
+			expect(await change).toBe(true);
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
+			expect(sentChanges()).toEqual([
+				{ type: SLACK, access: 'delegate' },
+				{ type: NOTION, access: 'delegate' },
+				{ type: GITHUB, access: 'delegate' },
+			]);
+		});
+
+		it('changes nothing when the admin cancels the review before projects decide', async () => {
+			await setup();
+			const review = useRestrictReviewStore();
+			const { types, changeAccessMany } = useInstanceTypeAccess('node');
+
+			const change = changeAccessMany(selected, 'delegate');
+			await waitFor(() => expect(review.bulkRequest).not.toBeNull());
+			review.resolve(false);
+
+			expect(await change).toBe(false);
+			expect(mocks.setInstanceTypeAccess).not.toHaveBeenCalled();
+			expect(types.value.map((type) => type.access)).toEqual(['deny', 'deny', 'allow']);
+		});
+
 		it('restricts with no review when no selected type is in use', async () => {
 			mocks.fetchNodeTypeUsage.mockResolvedValue({});
 			await setup();
@@ -355,11 +452,11 @@ describe('useInstanceTypeAccess', () => {
 			expect(sentChanges()).toEqual([{ type: GITHUB, access: 'deny' }]);
 		});
 
-		it('leaves out read-only types and saves nothing when no type needs the change', async () => {
+		it('saves nothing when every selected type already has the access', async () => {
 			mocks.fetchInstanceAccess.mockResolvedValue({
 				...threeTypes(1),
 				types: [
-					{ name: SLACK, access: 'delegate', matchedRuleId: 'rule-1' },
+					{ name: SLACK, access: 'allow', matchedRuleId: 'rule-1' },
 					{ name: GITHUB, access: 'allow', matchedRuleId: null },
 				],
 			});

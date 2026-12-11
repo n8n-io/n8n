@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import {
@@ -91,6 +92,7 @@ import {
 	readIntegrationMessageContext,
 } from '../integrations/integration-message-context';
 import type { ToolRegistry } from '../tool-registry';
+import { ToolGuardrailApprovalService } from '../guardrail-approval';
 import { AgentN8nChatUnavailableError } from '../agent-n8n-chat-unavailable.error';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
@@ -336,6 +338,7 @@ function makeService(sandboxEnabled = false) {
 			toolApprovalService,
 			knowledgeUsageTracker,
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		),
 		telemetry,
 		runtimeCacheService,
@@ -1015,20 +1018,29 @@ describe('AgentExecutionOrchestratorService', () => {
 			automaticPreviewContinuation = false,
 			announceExecution = true,
 			onBudgetNotice,
+			onGuardrailNotice,
 			budget,
 			runtimeChunks,
+			scheduleTest = false,
 		}: {
 			abortSignal?: AbortSignal;
+			scheduleTest?: boolean;
 			previewChat?: boolean;
 			automaticPreviewContinuation?: boolean;
 			announceExecution?: boolean;
 			onBudgetNotice?: () => void;
+			onGuardrailNotice?: () => void;
 			budget?: BudgetGuardrailConfig;
 			runtimeChunks?: StreamChunk[];
 		} = {}) {
 			const fixtures = makeService();
 			const runtime = makeRuntime(runtimeChunks, undefined, budget);
 			fixtures.runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			if (scheduleTest) {
+				fixtures.executionService.findThreadById.mockResolvedValue(
+					mock<AgentExecutionThread>({ id: 'thread-1', testTaskId: 'task-1' }),
+				);
+			}
 			fixtures.checkpointStorage.getStatus.mockResolvedValue({
 				status: 'active',
 				checkpoint: makeCheckpoint(),
@@ -1048,6 +1060,17 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							previewChat,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							// The Preview queue admits the one turn of a schedule test.
+							...(scheduleTest
+								? {
+										admittedExecution: {
+											executionId: 'admitted-1',
+											startedAt: new Date(),
+											inputMessageIds: ['message-1'],
+										},
+									}
+								: {}),
+							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							abortSignal,
 						})
 					: fixtures.service.resumeForChat({
@@ -1062,6 +1085,7 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							chatSurface: previewChat ? 'preview' : undefined,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							automaticPreviewContinuation,
 							abortSignal,
 						});
@@ -1074,6 +1098,48 @@ describe('AgentExecutionOrchestratorService', () => {
 				sdkStart: operation === 'start' ? runtime.agent.stream : runtime.agent.resume,
 			};
 		}
+
+		it('builds the runtime of a schedule test without background tasks', async () => {
+			const { stream, runtimeCacheService } = makeTurn({ previewChat: true, scheduleTest: true });
+
+			await collect(stream);
+
+			expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ previewChat: true, allowBackgroundTasks: false }),
+			);
+		});
+
+		it.runIf(operation === 'start')(
+			'refuses a turn of a schedule test that the Preview queue did not admit',
+			async () => {
+				// MCP `call_agent` and the Instance AI draft test run a turn without the queue.
+				const { runtimeCacheService, executionService, service } = makeTurn({
+					scheduleTest: true,
+				});
+				const stream = service.executeForChat({
+					agentId,
+					projectId,
+					user,
+					message: 'Follow up',
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					sessionMode: 'existing',
+				});
+
+				await expect(collect(stream)).rejects.toThrow('A schedule test runs once');
+				expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+				expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
+			},
+		);
+
+		it('resumes a schedule test without background tasks on every surface', async () => {
+			const { stream, runtimeCacheService } = makeTurn({ scheduleTest: true });
+
+			await collect(stream);
+
+			expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ allowBackgroundTasks: false }),
+			);
+		});
 
 		it('finishes an admitted turn when Agents is disabled', async () => {
 			const { stream, settingsService, onExecutionStarted, executionService } = makeTurn();
@@ -1132,6 +1198,65 @@ describe('AgentExecutionOrchestratorService', () => {
 				);
 			}
 		});
+
+		it.each([true, false])(
+			'reports a failed guardrail review request only when previewChat is %s',
+			async (previewChat) => {
+				const route = vi
+					.fn<ToolGuardrailApprovalService['route']>()
+					.mockResolvedValue({ routed: false, reason: 'no_trigger' });
+				Container.set(ToolGuardrailApprovalService, mock<ToolGuardrailApprovalService>({ route }));
+				const onGuardrailNotice = vi.fn();
+				const { stream, sdkStart, runtime } = makeTurn({ previewChat, onGuardrailNotice });
+				Object.assign(runtime, {
+					toolRegistry: new Map([
+						['read_file', { kind: 'node', nodeType: 'n8n-nodes-base.readBinaryFile' }],
+					]) as ToolRegistry,
+					toolGuardrails: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+							keywords: ['secret'],
+							tools: [{ type: 'node', name: 'read_file' }],
+						},
+					] as AgentToolGuardrailConfig[],
+					guardrailApproval: {
+						agentId,
+						projectId,
+						published: false,
+						integrations: [],
+						configurations: [
+							{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+						],
+					},
+				});
+				await collect(stream);
+
+				const options = sdkStart.mock.calls[0]?.[operation === 'start' ? 1 : 2] as
+					| (RunOptions & ExecutionOptions)
+					| undefined;
+				const decision = await options?.guardrails?.hooks.at(-1)?.beforeTool?.({
+					toolCallId: 'tc-1',
+					toolName: 'read_file',
+					input: { note: 'a secret' },
+					runId: 'run-1',
+				});
+
+				// The call continues either way. Only the preview chat shows the failure.
+				expect(decision).toBeUndefined();
+				if (previewChat) {
+					expect(onGuardrailNotice).toHaveBeenCalledExactlyOnceWith({
+						code: 'guardrail.keywords.g1',
+						reason: 'no_trigger',
+					});
+				} else {
+					expect(onGuardrailNotice).not.toHaveBeenCalled();
+				}
+			},
+		);
 
 		it.each([true, false])(
 			'wires onBudgetNotice into the budget guardrail only when previewChat is %s',
@@ -3811,6 +3936,26 @@ describe('AgentExecutionOrchestratorService', () => {
 			);
 		},
 	);
+
+	it('rejects a wake on a schedule test session', async () => {
+		const { service, runtimeCacheService, executionService } = makeService();
+		executionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({ id: 'thread-1', testTaskId: 'task-1' }),
+		);
+
+		await expect(
+			service.executeForWake({
+				backgroundJobSignal: { tasks: [] },
+				agentId,
+				projectId,
+				message: 'Results are ready.',
+				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				identity: { type: 'draft', user, principalHash: userPrincipalHash },
+				abortSignal: new AbortController().signal,
+			}),
+		).rejects.toThrow('A schedule test session takes no background job wake');
+		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+	});
 
 	it('blocks tools and rejects a pause report interrupted by its guardrail', async () => {
 		const { service, runtimeCacheService } = makeService();

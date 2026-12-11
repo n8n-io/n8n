@@ -64,7 +64,7 @@ import { FORM_NODE_TYPE, FORM_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import type { INode, INodeProperties } from 'n8n-workflow';
 import type { INodeUi } from '@/Interface';
 import type { MockInstance } from 'vitest';
-import { WAIT_NODE_TYPE, AGENT_NODE_TYPE } from '@/app/constants';
+import { WAIT_NODE_TYPE, AGENT_NODE_TYPE, NodeVersionNewParameterKey } from '@/app/constants';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -180,6 +180,38 @@ describe('ParameterInputList', () => {
 			}),
 		).not.toThrow();
 		await flushPromises();
+	});
+
+	it('tags the label of a collection that the node version added', async () => {
+		ndvStore.activeNode = TEST_NODE_NO_ISSUES;
+		const collection = (name: string, displayName: string): INodeProperties => ({
+			displayName,
+			name,
+			type: 'collection',
+			placeholder: 'Add Field',
+			default: {},
+			options: [{ displayName: 'Field Name', name: 'fieldName', type: 'string', default: '' }],
+		});
+		const { findAllByTestId } = renderComponent({
+			props: {
+				path: 'parameters',
+				parameters: [
+					collection('oldOptions', 'Old Options'),
+					collection('newOptions', 'New Options'),
+				],
+				nodeValues: { parameters: { oldOptions: {}, newOptions: {} } },
+			},
+			global: {
+				provide: {
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.newOptions',
+				},
+			},
+		});
+
+		const tags = await findAllByTestId('parameter-new-tag');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].closest('.multi-parameter')).toHaveTextContent('New Options');
 	});
 
 	it('remounts parameter inputs when navigating between nodes that share a parameter name', async () => {

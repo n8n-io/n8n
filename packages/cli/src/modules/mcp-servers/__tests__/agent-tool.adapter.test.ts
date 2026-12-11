@@ -529,14 +529,17 @@ describe('AgentToolAdapter', () => {
 				})();
 			});
 
+			const onHardStop = vi.fn();
 			const result = await adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, {
 				waitMs: 5,
 				maxRunMs: 30,
+				onHardStop,
 			});
 
 			expect(result.status).toBe('running');
 			await expect('finished' in result && result.finished).resolves.toBeUndefined();
 			expect(signal?.reason).toBe(SESSION_STOPPED_REASON);
+			expect(onHardStop).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
 		});
 	});
 });

@@ -55,6 +55,7 @@ import {
 	sanitizeTracePayload,
 	type SanitizeTracePayloadOptions,
 	sanitizeTraceValue,
+	scrubTelemetryText,
 	serializeModelIdForTrace,
 	toTelemetryAttributeValue,
 	toTelemetryMetadata,
@@ -949,7 +950,8 @@ export async function submitLangsmithUserFeedback(
 		await client.createFeedback(options.langsmithRunId, options.key, {
 			score: options.score,
 			value: options.value,
-			comment: options.comment,
+			// Feedback skips the span exporter, so its free text is scrubbed here.
+			comment: options.comment === undefined ? undefined : scrubTelemetryText(options.comment),
 			feedbackId: options.feedbackId,
 			sourceInfo: options.sourceInfo,
 			feedbackSourceType: 'api',

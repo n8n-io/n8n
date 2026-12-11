@@ -177,7 +177,7 @@ describe('setupAgentCredentials', () => {
 					reason: 'Call the API',
 					existingCredentials: [{ id: 'cred-1', name: 'Bearer' }],
 				},
-				{ credentialType: 'slackApi', existingCredentials: [] },
+				{ credentialType: 'slackApi', existingCredentials: [], target: 'agent' },
 			],
 		});
 		expect(delegate.trackCredentialRequest).toHaveBeenCalledWith(
@@ -212,6 +212,26 @@ describe('setupAgentCredentials', () => {
 		expect(delegate.trackCredentialRequest).toHaveBeenCalledWith('agent-1', expect.anything(), {
 			credentialType: 'slackApi',
 			outcome: 'skipped',
+		});
+	});
+
+	it('offers only the credentials that the Agent can use', async () => {
+		// The general list also holds a personal credential that the Agent rejects on save.
+		const { context, delegate } = createContext({
+			slackApi: [{ id: 'personal', name: 'My Slack' }],
+		});
+		const listAgentCredentials = vi.fn(async () => []);
+		Object.assign(delegate, { listAgentCredentials });
+		const { ctx, suspend } = createToolContext();
+
+		await setupAgentCredentials(context, [{ credentialType: 'slackApi' }], ctx);
+
+		expect(listAgentCredentials).toHaveBeenCalledWith('agent-1', 'slackApi');
+		expect(context.credentialService.list).not.toHaveBeenCalled();
+		expect(suspend.mock.calls[0][0]).toMatchObject({
+			credentialRequests: [
+				{ credentialType: 'slackApi', existingCredentials: [], target: 'agent' },
+			],
 		});
 	});
 });

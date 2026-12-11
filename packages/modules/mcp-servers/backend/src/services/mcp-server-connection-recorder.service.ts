@@ -46,8 +46,13 @@ export class McpServerConnectionRecorder {
 		const clientName = Array.from(registered || UNKNOWN_CLIENT_NAME)
 			.slice(0, CLIENT_NAME_MAX_LENGTH)
 			.join('');
-		if (await this.connections.insertFirstUse(key, clientName, now)) {
-			this.events.emit('mcp-server-connected', { serverId: server.id, userId, clientName });
+		if (await this.connections.insertFirstUse(key, server.slug, clientName, now)) {
+			this.events.emit('mcp-server-connected', {
+				serverId: server.id,
+				userId,
+				clientName,
+				isCreator: typeof server.createdById === 'string' && server.createdById === userId,
+			});
 		}
 	}
 }

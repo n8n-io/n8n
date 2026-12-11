@@ -324,7 +324,9 @@ export class AgentEvalCaseGenerationService {
 			projectId,
 			user,
 		);
-		return await resolveCredentialAwareModelConfig(model, credential, credentialProvider);
+		return await resolveCredentialAwareModelConfig(model, credential, credentialProvider, {
+			responsesApiEnabled: config.config?.responsesApiEnabled,
+		});
 	}
 
 	/**

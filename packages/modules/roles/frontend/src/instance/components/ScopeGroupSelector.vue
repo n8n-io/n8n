@@ -6,7 +6,6 @@ import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { CUSTOM_ROLES_DOCS_URL } from '../../roles.constants';
 import {
-	INSTANCE_SCOPE_GROUP_LIST,
 	getEscalationWarningKey,
 	impliedByOption,
 	isOptionImplied,
@@ -14,6 +13,7 @@ import {
 	mandatoryOptionTooltipKey,
 	resolveOptionState,
 	toggleOptionInGroup,
+	visibleInstanceScopeGroups,
 	type InstanceResource,
 	type InstanceScopeOption,
 } from '../instanceRoleScopes';
@@ -35,9 +35,7 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:modelValue': [scopes: string[]] }>();
 
 const hiddenResources = useHiddenRoleResources();
-const groups = computed(() =>
-	INSTANCE_SCOPE_GROUP_LIST.filter((group) => !hiddenResources.value.has(group.resource)),
-);
+const groups = computed(() => visibleInstanceScopeGroups(hiddenResources.value));
 
 /** data-testid must be a single value: turn "Manage own" into "manage-own". */
 function optionTestId(resource: string, option: InstanceScopeOption): string {

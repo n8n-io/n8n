@@ -13,6 +13,7 @@ import type {
 	AgentToolGuardrailConfig,
 	BudgetGuardrailConfig,
 	AgentBudgetNotice,
+	AgentGuardrailReviewNotice,
 } from '@n8n/api-types';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -24,6 +25,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
+import type { Principal } from '@n8n/permissions';
 import { OperationalError, UserError } from '@n8n/errors';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
@@ -35,6 +37,7 @@ import {
 	type AgentReviewRequester,
 } from './approval/review-requester';
 import { AgentExecutionService, type StartExecutionParams } from './agent-execution.service';
+import type { ModelOverride } from './agent-context.contracts';
 import {
 	AgentChatExecutionService,
 	type CancelSuspendedRunParams,
@@ -80,7 +83,7 @@ import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
 import { AgentTurnExecutionService, type AgentTurnRequest } from './agent-turn-execution.service';
 import { budgetChargeOptions, withBudgetGuardrail } from './budget-guardrail';
-import { withToolGuardrails } from './tool-guardrails';
+import { toReviewFailureSink, withToolGuardrails } from './tool-guardrails';
 import type { ToolGuardrailApprovalContext } from './guardrail-approval';
 import type { WorkflowToolContext } from './tools/workflow-tool-factory';
 import { AgentExecutionRecordingError } from './agent-execution-recording.error';
@@ -180,10 +183,16 @@ export interface ExecuteForChatConfig extends ChatExecutionInput, ChatExecutionC
 	 * callers (AI Assistant test calls, MCP, "Run now") leave it unset.
 	 */
 	previewChat?: boolean;
+	/** Run on this model and credential instead of the saved ones. Used by model comparisons. */
+	modelOverride?: ModelOverride;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	abortSignal?: AbortSignal;
 	simulation?: DraftSimulationResolver;
+	/** False for a schedule test, which runs like a scheduled run. Defaults to true. */
+	allowBackgroundTasks?: boolean;
 }
 
 export interface ExecuteForChatPublishedConfig extends ChatExecutionInput {
@@ -261,6 +270,8 @@ export interface ResumeForChatConfig extends ChatExecutionCallbacks {
 	chatSurface?: AgentChatSurface;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	/** Allows an automatic preview resume to overlap its predecessor's finalization. */
 	automaticPreviewContinuation?: boolean;
 	abortSignal?: AbortSignal;
@@ -314,6 +325,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	/** The channel's episodic scope decision. Absent on an integration resource means off. */
 	episodicScope?: EpisodicScopeDecision;
 	agentInstance: RuntimeAgent;
+	/** See `AgentRuntime.agentAccount`. Set only for a published runtime. */
+	agentAccount?: Principal;
 	toolRegistry: ToolRegistry;
 	/** Saved budget from the reconstructed runtime. Absent when the config has none. */
 	budget?: BudgetGuardrailConfig;
@@ -348,6 +361,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	chatSurface?: AgentChatSurface;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	abortSignal?: AbortSignal;
 	sandboxPrincipalHash: AgentSandboxPrincipalHash;
 	/** Hide the internal wake instruction from the execution transcript. */
@@ -731,11 +746,23 @@ export class AgentExecutionOrchestratorService {
 			...resume,
 			source: resume.source ?? checkpoint.scope.source,
 			simulationSession,
+			...((await this.isScheduleTest(checkpoint.memoryScope.threadId))
+				? { allowBackgroundTasks: false }
+				: {}),
 		};
 		yield* this.withRuntimeLease(
 			async () => await this.getResumeRuntime(run, checkpoint),
 			(runtime) => this.resumeRuntimeTurn(run, checkpoint, runtime),
 		);
+	}
+
+	/**
+	 * A schedule test runs and resumes like a scheduled run, without background
+	 * tasks. The mark is on the thread, so every surface keeps it.
+	 */
+	private async isScheduleTest(threadId: string): Promise<boolean> {
+		const thread = await this.agentExecutionService.findThreadById(threadId);
+		return Boolean(thread?.testTaskId);
 	}
 
 	/**
@@ -969,8 +996,20 @@ export class AgentExecutionOrchestratorService {
 			previewChat: config.previewChat,
 			sessionMode,
 		});
+		// Every new draft turn passes here: the Preview queue, MCP and Instance AI.
+		const scheduleTest = await this.isScheduleTest(config.memory.threadId);
+		// A schedule test runs one turn, like the scheduled run. Only the Preview queue
+		// creates a test session and admits its first turn, so any other turn is a follow-up.
+		if (scheduleTest && !config.admittedExecution) {
+			throw new UserError('A schedule test runs once. Start a new session to chat with the agent.');
+		}
 		const simulationSession = await config.simulation?.(config.memory.threadId);
-		const draft = { ...config, sessionMode, simulationSession };
+		const draft = {
+			...config,
+			sessionMode,
+			simulationSession,
+			...(scheduleTest ? { allowBackgroundTasks: false } : {}),
+		};
 		// The session is known only after the access check, and a new test chat is marked only
 		// when its turn starts, so the test chat's own sandbox is chosen here.
 		const draftSetup = simulationSession
@@ -1079,6 +1118,7 @@ export class AgentExecutionOrchestratorService {
 					episodicScope: config.episodicScope,
 					access: { accessScope: 'project', ownerId: null },
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1171,6 +1211,7 @@ export class AgentExecutionOrchestratorService {
 							messageContext,
 						),
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1264,6 +1305,7 @@ export class AgentExecutionOrchestratorService {
 					admittedExecution: config.admittedExecution,
 					access: setup.access,
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1328,6 +1370,7 @@ export class AgentExecutionOrchestratorService {
 				this.streamChatResponse({
 					ctx: config.ctx,
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1395,6 +1438,7 @@ export class AgentExecutionOrchestratorService {
 				this.streamChatResponse({
 					ctx: config.ctx,
 					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
 					budget: runtime.budget,
@@ -1423,6 +1467,10 @@ export class AgentExecutionOrchestratorService {
 
 	async executeForWake(config: ExecuteForWakeConfig): Promise<void> {
 		const { agentId, memory, identity, abortSignal } = config;
+		// A schedule test runs one turn, like the scheduled run. It takes no wake.
+		if (await this.isScheduleTest(memory.threadId)) {
+			throw new OperationalError('A schedule test session takes no background job wake');
+		}
 		const isDraft = identity.type === 'draft';
 		const productionUserId = isDraft
 			? undefined
@@ -1593,6 +1641,7 @@ export class AgentExecutionOrchestratorService {
 			onAdmitted: config.onAdmitted,
 			onRuntimeStarted: config.onRuntimeStarted,
 			agentInstance: config.agentInstance,
+			agentAccount: config.agentAccount,
 			toolRegistry: config.toolRegistry,
 			mcpServerAttributions: config.mcpServerAttributions,
 			context: {
@@ -1784,6 +1833,7 @@ export class AgentExecutionOrchestratorService {
 		return this.turnExecutionService.execute({
 			ctx: config.ctx,
 			agentInstance: runtime.agent,
+			agentAccount: runtime.agentAccount,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			context: { projectId: config.projectId, agentId: config.agentId, threadId },
@@ -1859,6 +1909,9 @@ export class AgentExecutionOrchestratorService {
 					budget: budgetChargeOptions(budgetInput),
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
 					guardrailApproval: runtime.guardrailApproval,
+					onNotice: toReviewFailureSink(
+						config.chatSurface === 'preview' ? config.onGuardrailNotice : undefined,
+					),
 				},
 			),
 			recording: {
@@ -2202,6 +2255,9 @@ export class AgentExecutionOrchestratorService {
 				user: setup.runtime.user,
 				sandboxPrincipalHash: setup.sandboxPrincipalHash,
 				previewChat: setup.runtime.previewChat,
+				// Before the simulation params: a test run turns background tasks off.
+				allowBackgroundTasks: config.allowBackgroundTasks,
+				...(config.modelOverride ? { modelOverride: config.modelOverride } : {}),
 				...simulationRuntimeParams(config.simulationSession),
 			},
 			{
@@ -2255,6 +2311,7 @@ export class AgentExecutionOrchestratorService {
 			access: setup.access,
 			messageContext,
 			agentInstance: runtime.agent,
+			agentAccount: runtime.agentAccount,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			budget: runtime.budget,
@@ -2280,6 +2337,7 @@ export class AgentExecutionOrchestratorService {
 			abortSignal,
 			chatSurface: setup.surface,
 			onBudgetNotice: config.onBudgetNotice,
+			onGuardrailNotice: config.onGuardrailNotice,
 			onExecutionStarted: config.onExecutionStarted,
 			sandboxPrincipalHash: setup.sandboxPrincipalHash,
 			sessionMode,
@@ -2401,6 +2459,9 @@ export class AgentExecutionOrchestratorService {
 					budget: budgetChargeOptions(budgetInput),
 					guardrailWorkflowContext: config.guardrailWorkflowContext,
 					guardrailApproval: config.guardrailApproval,
+					onNotice: toReviewFailureSink(
+						config.chatSurface === 'preview' ? config.onGuardrailNotice : undefined,
+					),
 				},
 			),
 			recording: this.createChatRecording(config),
@@ -2536,6 +2597,7 @@ export class AgentExecutionOrchestratorService {
 			messageContext,
 			...(episodicScope ? { episodicScope } : {}),
 			agentInstance: runtime.agent,
+			agentAccount: runtime.agentAccount,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			budget: runtime.budget,

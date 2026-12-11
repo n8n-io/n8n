@@ -10,7 +10,6 @@ Reka typeahead matches the prefix of `textValue` (falling back to `label`) while
 - **Reka UI Component:** [Select](https://reka-ui.com/docs/components/select)
 - **Nuxt UI Component:** [Select](https://ui.nuxt.com/docs/components/select)
 
-
 ## Public API Definition
 
 **Item shape**
@@ -24,7 +23,7 @@ type SelectOptionBase<TValue extends SelectValue = SelectValue> = {
 	type?: 'item';
 	value: TValue;
 	label: string;
-	icon?: IconName;
+	icon?: IconOrEmoji;
 	disabled?: boolean;
 	textValue?: string; // typeahead text; defaults to label (use for slot-rendered labels)
 	onSelect?: (event: Event) => void; // preventDefault() keeps the value from updating
@@ -48,12 +47,13 @@ type SelectItem<TValue extends SelectValue = SelectValue> =
 	| SelectOptionBase<TValue>
 	| SelectStructuralItem<TValue>;
 
-type SelectModelValue<M extends boolean = false> = M extends true
-	? SelectValue[]
-	: SelectValue;
+type SelectModelValue<M extends boolean = false> = M extends true ? SelectValue[] : SelectValue;
 
-type SelectItemUi = { class: string; strokeWidth?: number };
+type SelectItemUi = { class: string; strokeWidth?: number; size?: IconSize };
+type SelectItemTrailingUi = { class: string; strokeWidth?: number };
 ```
+
+`SelectItemUi.size` is an `IconSize` (`xsmall`, `small`, `medium`, `large`, `xlarge`, or `xxlarge`). The select sets it from the field `size` on leading glyphs. `mini` and `small` use `small`. `medium`, `large`, and `xlarge` use the same name. `SelectItemTrailingUi` omits `size`.
 
 Item `icon` is rendered in the menu automatically. In single select, the same leading content (`#item-leading` when provided, otherwise the item `icon`) is shown on the trigger for the selected value — including when `#item-leading` is used without `icon`.
 
@@ -84,7 +84,7 @@ Primitives, object values, and `valueKey` / `labelKey` mapping are intentionally
 - `name?: string` The name of the native select field used in form submission.
 - `autocomplete?: string` Native HTML `autocomplete` attribute.
 - `dir?: 'ltr' | 'rtl'` Reading direction. When omitted, inherits from `ConfigProvider` or defaults to LTR.
-- `icon?: IconName` Fallback leading icon on the trigger when nothing is selected, or the selected item has no leading visual. In single select, a selected item's `#item-leading` (or its `icon`) is shown on the trigger instead.
+- `icon?: IconOrEmoji` Fallback leading visual on the trigger when nothing is selected, or the selected item has no leading visual. An object is an icon or an emoji. In single select, a selected item's `#item-leading` (or its `icon`) is shown on the trigger instead.
 - `clearable?: boolean` When `true`, shows a clear button when a value is selected. Hidden when `disabled` or the value is empty. Default: `false`. The button's accessible name is `t('nds.select.clear')` (`Clear selection`).
 - `sideOffset?: number` Distance in pixels from the trigger. Default: `4`. The dropdown always opens below the trigger (`side` is not exposed).
 - `align?: 'start' | 'center' | 'end'` Alignment of the dropdown against the trigger. Default: `start`. Use `end` to line the menu up with the trigger's end edge (the right edge in LTR).
@@ -114,11 +114,11 @@ Set a token on the dropdown content, or on an ancestor of the portaled menu, to 
 **Slots**
 
 - `default?`: `{ modelValue?: SelectModelValue; open: boolean }` — trigger display. Default is the selected label(s), comma-separated in multiple mode. Unmatched values render as the raw string/number. In `multiple` mode, per-value leading visuals belong here (not `#item-leading`).
-- `item?`: `{ item: SelectOptionBase }` — replace the whole menu row (use `N8nSelect2Item` to keep selection behaviour; `v-bind` the item). `N8nSelect2Item` also accepts `class` and `strokeWidth` (passed through to `#item-leading` / `#item-trailing` `ui`) and the same `item-*` slots.
+- `item?`: `{ item: SelectOptionBase }` — replace the whole menu row (use `N8nSelect2Item` to keep selection behaviour; `v-bind` the item). `N8nSelect2Item` also accepts `class`, `strokeWidth`, and `iconSize`, and the same `item-*` slots. `class` and `strokeWidth` are passed through to `#item-leading` and `#item-trailing` `ui`. `iconSize` is passed through to `#item-leading` `ui.size`. The default row sets `iconSize` from the field size.
 - `label?`: `{ item: SelectGroupItem }` — section heading for `type: 'group'` entries that have a `label`
-- `item-leading?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom leading content (`{ class, strokeWidth? }`). In single select, the same slot is reused on the trigger for the selected value, even when the item has no `icon`. Not used on the trigger in `multiple` mode.
+- `item-leading?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom leading content (`{ class, strokeWidth?, size? }`). `size` is the glyph size for the field. In single select, the same slot is reused on the trigger for the selected value, even when the item has no `icon`. Not used on the trigger in `multiple` mode.
 - `item-label?`: `{ item: SelectOptionBase }` — replace the menu row label (does not change the trigger unless you also use `#default`)
-- `item-trailing?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom trailing content
+- `item-trailing?`: `{ item: SelectOptionBase; ui: SelectItemTrailingUi }` — bind `ui` onto custom trailing content (`{ class, strokeWidth? }`). This slot does not receive `size`.
 - `header?: ()` — rendered above the list
 - `footer?: ()`
 - `empty?: ()` — shown when there are no selectable items. Defaults to `t('nds.select.noResults')` (`No results found`)
@@ -128,27 +128,26 @@ Set a token on the dropdown content, or on an ancestor of the portaled menu, to 
 - `triggerRef` — Reka `SelectTrigger` instance
 - `focus()` — puts the focus on the trigger
 
-
 ### Template usage example
 
 **Basic:**
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const items = ref([
 	{ value: 'backlog', label: 'Backlog' },
 	{ value: 'todo', label: 'Todo' },
 	{ value: 'in_progress', label: 'In Progress' },
 	{ value: 'done', label: 'Done' },
-])
-const value = ref('backlog')
+]);
+const value = ref('backlog');
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items" />
+	<N8nSelect2 v-model="value" :items="items" />
 </template>
 ```
 
@@ -156,42 +155,50 @@ const value = ref('backlog')
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import { N8nIcon, N8nSelect2 } from '@n8n/design-system'
+import { ref } from 'vue';
+import { N8nIcon, N8nSelect2 } from '@n8n/design-system';
 
 const items = ref([
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon' as const, value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon' as const, value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon' as const, value: 'filled-square' },
 	},
-])
-const value = ref('light')
+]);
+const value = ref('light');
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items">
-	<template #item-leading="{ item, ui }">
-		<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
-	</template>
-	<template #item-label="{ item }">
-		Custom label: {{ item.label }}
-	</template>
-	<template #item-trailing="{ item, ui }">
-		<N8nIcon :icon="item.icon" color="secondary" v-bind="ui" />
-	</template>
-  </N8nSelect2>
+	<N8nSelect2 v-model="value" :items="items">
+		<template #item-leading="{ item, ui }">
+			<N8nIcon
+				v-if="item.icon?.type === 'icon'"
+				:icon="item.icon.value"
+				color="primary"
+				v-bind="ui"
+			/>
+		</template>
+		<template #item-label="{ item }"> Custom label: {{ item.label }} </template>
+		<template #item-trailing="{ item, ui }">
+			<N8nIcon
+				v-if="item.icon?.type === 'icon'"
+				:icon="item.icon.value"
+				color="secondary"
+				v-bind="ui"
+			/>
+		</template>
+	</N8nSelect2>
 </template>
 ```
 
@@ -199,36 +206,42 @@ const value = ref('light')
 
 ```vue
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
-import type { SelectOptionBase } from '@n8n/design-system'
+import { computed, ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
+import type { SelectOptionBase } from '@n8n/design-system';
 
 interface ModeOption extends SelectOptionBase<'build' | 'plan'> {
-	description: string
+	description: string;
 }
 
 const items: ModeOption[] = [
-	{ value: 'build', label: 'Build', description: 'Generate a workflow from a prompt', icon: 'box' },
-	{ value: 'plan', label: 'Plan', description: 'Draft steps before building', icon: 'scroll-text' },
-]
-const value = ref<'build' | 'plan'>('build')
-const current = computed(() => items.find((item) => item.value === value.value) ?? items[0])
+	{
+		value: 'build',
+		label: 'Build',
+		description: 'Generate a workflow from a prompt',
+		icon: { type: 'icon', value: 'box' },
+	},
+	{
+		value: 'plan',
+		label: 'Plan',
+		description: 'Draft steps before building',
+		icon: { type: 'icon', value: 'scroll-text' },
+	},
+];
+const value = ref<'build' | 'plan'>('build');
+const current = computed(() => items.find((item) => item.value === value.value) ?? items[0]);
 </script>
 
 <template>
-  <N8nSelect2
-    v-model="value"
-    :items="items"
-    :icon="current.icon"
-  >
-    <template #default>
-      {{ current.label }}
-    </template>
-    <template #item-label="{ item }">
-      <span>{{ item.label }}</span>
-      <span>{{ items.find((option) => option.value === item.value)?.description }}</span>
-    </template>
-  </N8nSelect2>
+	<N8nSelect2 v-model="value" :items="items" :icon="current.icon">
+		<template #default>
+			{{ current.label }}
+		</template>
+		<template #item-label="{ item }">
+			<span>{{ item.label }}</span>
+			<span>{{ items.find((option) => option.value === item.value)?.description }}</span>
+		</template>
+	</N8nSelect2>
 </template>
 ```
 
@@ -236,18 +249,18 @@ const current = computed(() => items.find((item) => item.value === value.value) 
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const items = ref([
 	{ value: 'us', label: 'United States' },
 	{ value: 'de', label: 'Germany', textValue: 'Deutschland' },
-])
-const value = ref<string>()
+]);
+const value = ref<string>();
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items" clearable />
+	<N8nSelect2 v-model="value" :items="items" clearable />
 </template>
 ```
 
@@ -255,8 +268,8 @@ const value = ref<string>()
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const items = ref([
 	{
@@ -273,12 +286,12 @@ const items = ref([
 		label: 'Vegetables',
 		items: [{ label: 'Carrot', value: 'carrot' }],
 	},
-])
-const value = ref<string | undefined>()
+]);
+const value = ref<string | undefined>();
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items" />
+	<N8nSelect2 v-model="value" :items="items" />
 </template>
 ```
 
@@ -290,24 +303,24 @@ If the trailing option should become the value (e.g. a sentinel like "Block acce
 
 ```vue
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { computed, ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const roles = [
-  { label: 'Admin', value: 'admin' },
-  { label: 'Member', value: 'member' },
-]
-const value = ref<string | undefined>()
+	{ label: 'Admin', value: 'admin' },
+	{ label: 'Member', value: 'member' },
+];
+const value = ref<string | undefined>();
 
 const items = computed(() => [
-  { type: 'group' as const, label: 'Roles', items: roles },
-  { type: 'separator' as const },
-  { label: 'Block access', value: 'block-access' },
-])
+	{ type: 'group' as const, label: 'Roles', items: roles },
+	{ type: 'separator' as const },
+	{ label: 'Block access', value: 'block-access' },
+]);
 </script>
 
 <template>
-  <N8nSelect2 v-model="value" :items="items" placeholder="Select a role" />
+	<N8nSelect2 v-model="value" :items="items" placeholder="Select a role" />
 </template>
 ```
 
@@ -315,42 +328,38 @@ const items = computed(() => [
 
 ```vue
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { N8nSelect2 } from '@n8n/design-system'
+import { computed, ref } from 'vue';
+import { N8nSelect2 } from '@n8n/design-system';
 
 const options = [
-  { label: 'Admin', value: 'admin' },
-  { label: 'Member', value: 'member' },
-]
-const value = ref<string | undefined>('member')
-const open = ref(false)
-const createOpen = ref(false)
+	{ label: 'Admin', value: 'admin' },
+	{ label: 'Member', value: 'member' },
+];
+const value = ref<string | undefined>('member');
+const open = ref(false);
+const createOpen = ref(false);
 
 const items = computed(() => [
-  {
-    type: 'group' as const,
-    label: 'Roles',
-    items: options,
-  },
-  { type: 'separator' as const },
-  {
-    label: 'Add custom role',
-    value: '__add_custom_role__',
-    icon: 'plus' as const,
-    onSelect: (event: Event) => {
-      event.preventDefault()
-      open.value = false
-      createOpen.value = true
-    },
-  },
-])
+	{
+		type: 'group' as const,
+		label: 'Roles',
+		items: options,
+	},
+	{ type: 'separator' as const },
+	{
+		label: 'Add custom role',
+		value: '__add_custom_role__',
+		icon: { type: 'icon' as const, value: 'plus' },
+		onSelect: (event: Event) => {
+			event.preventDefault();
+			open.value = false;
+			createOpen.value = true;
+		},
+	},
+]);
 </script>
 
 <template>
-  <N8nSelect2
-    v-model="value"
-    v-model:open="open"
-    :items="items"
-  />
+	<N8nSelect2 v-model="value" v-model:open="open" :items="items" />
 </template>
 ```

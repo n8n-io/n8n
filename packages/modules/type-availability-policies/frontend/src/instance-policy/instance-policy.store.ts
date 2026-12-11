@@ -1,16 +1,18 @@
-import type { InstanceTypeAccess, InstanceTypeAccessResponse } from '@n8n/api-types';
+import type { InstanceTypeAccess, InstanceTypeAccessResponse, PolicyAction } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { isCommunityPackageName } from 'n8n-workflow';
 import { defineStore } from 'pinia';
 
+import { useTypeProjectPolicies } from './useTypeProjectPolicies';
 import type { CommunityNodeInfo } from '../policy-access/communityNode';
 import { usePolicyAccessState, type TypeAccessSnapshot } from '../policy-access/policyAccessState';
-import { useTypeUsage } from '../policy-access/useTypeUsage';
+import { loadMissingUsage as loadMissing, useTypeUsage } from '../policy-access/useTypeUsage';
 import {
 	fetchCredentialTypeUsage,
 	fetchInstancePolicy,
 	fetchInstanceAccess,
 	fetchNodeTypeUsage,
+	fetchTypeProjectPolicies,
 	setInstanceTypeAccess,
 	type InstancePolicy,
 } from '../type-availability-policies.api';
@@ -20,11 +22,13 @@ import {
 } from '../type-availability-policies.constants';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
-type TypeAccessEntry = InstanceTypeAccess & { community?: CommunityNodeInfo };
+export type InstanceTypeAccessEntry = InstanceTypeAccess & { community?: CommunityNodeInfo };
 
 // One map for installed and uninstalled types, so that the table and the details dialog find both.
-function toTypeAccess(response: InstanceTypeAccessResponse): TypeAccessSnapshot<TypeAccessEntry> {
-	const types = new Map<string, TypeAccessEntry>();
+function toTypeAccess(
+	response: InstanceTypeAccessResponse,
+): TypeAccessSnapshot<InstanceTypeAccessEntry> {
+	const types = new Map<string, InstanceTypeAccessEntry>();
 
 	for (const type of response.types) {
 		// A generated tool variant has the name of its package too.
@@ -53,28 +57,41 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 	const rootStore = useRootStore();
 	const typeAvailabilityStore = useTypeAvailabilityPoliciesStore();
 
+	// Only this table lists the catalog, so the landing page reads without it.
+	const accessQuery = (kind: RestrictedTypeKind) =>
+		kind === 'node' ? { includeUninstalledCommunityTypes: true } : undefined;
+
+	// Held here, because the Projects dialog of a tab reads the project names.
+	const projectPolicies = {
+		node: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'node'),
+		),
+		credential: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'credential'),
+		),
+	};
+
 	// The instance source: the three `/instance` calls. The state itself does not know the scope.
 	const state = usePolicyAccessState({
 		readPolicy: async (kind): Promise<InstancePolicy<RestrictedTypeKind>> =>
 			await fetchInstancePolicy(rootStore.restApiContext, kind),
 		readAccess: async (kind) =>
-			toTypeAccess(
-				await fetchInstanceAccess(
-					rootStore.restApiContext,
-					kind,
-					// Only this table lists the catalog, so the landing page reads without it.
-					kind === 'node' ? { includeUninstalledCommunityTypes: true } : undefined,
-				),
-			),
+			toTypeAccess(await fetchInstanceAccess(rootStore.restApiContext, kind, accessQuery(kind))),
 		// The availability store holds the instance answer too, so a new instance policy refreshes it.
-		onPolicyChanged: () => {
+		// The project lists depend on it too: a project opts in only to a type that projects decide.
+		onPolicyChanged: (kind) => {
 			void typeAvailabilityStore.reload();
+			void projectPolicies[kind].reload();
 		},
-		writeAccess: async (kind, changes, version) =>
-			await setInstanceTypeAccess(rootStore.restApiContext, kind, {
-				changes: [...changes],
-				version,
-			}),
+		writeAccess: async (kind, changes, version) => {
+			const { access, ...policy } = await setInstanceTypeAccess(
+				rootStore.restApiContext,
+				kind,
+				{ changes: [...changes], version },
+				accessQuery(kind),
+			);
+			return { policy, access: toTypeAccess(access) };
+		},
 	});
 
 	// Held here and not in each tab, because an access dialog shows the usage of both kinds.
@@ -85,14 +102,21 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 
 	const loadUsage = async (kind: RestrictedTypeKind) => await usage[kind].load();
 
-	/** Reads the usage counts of each kind that has none yet, for example after a failed read. */
-	async function loadMissingUsage(kinds: readonly RestrictedTypeKind[]): Promise<void> {
-		await Promise.all(
-			kinds.filter((kind) => !usage[kind].isLoaded()).map(async (kind) => await loadUsage(kind)),
-		);
-	}
+	const loadMissingUsage = async (kinds: readonly RestrictedTypeKind[]) =>
+		await loadMissing(usage, kinds);
 
 	const usageOf = (kind: RestrictedTypeKind, typeName: string) => usage[kind].usageOf(typeName);
+
+	const loadProjectPolicies = async (kind: RestrictedTypeKind) =>
+		await projectPolicies[kind].load();
+
+	const restrictedByOf = (kind: RestrictedTypeKind, typeName: string, access: PolicyAction) =>
+		projectPolicies[kind].restrictedByOf(typeName, access);
+
+	const projectOf = (kind: RestrictedTypeKind, projectId: string) =>
+		projectPolicies[kind].projectOf(projectId);
+
+	const projectCountOf = (kind: RestrictedTypeKind) => projectPolicies[kind].projectCount.value;
 
 	return {
 		policies: state.policies,
@@ -105,6 +129,12 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		loadUsage,
 		loadMissingUsage,
 		usageOf,
+		loadProjectPolicies,
+		restrictedByOf,
+		projectOf,
+		projectCountOf,
 		setAccess: state.setAccess,
+		pendingAccess: state.pendingAccess,
+		isCurrent: state.isCurrent,
 	};
 });

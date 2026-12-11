@@ -1,7 +1,7 @@
 import type { AgentJsonToolConfig, AgentToolSkippedFile } from '@n8n/api-types';
 import type { PolicyViolation } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { hasPolicyRefusalMarker, type INodeTypes } from 'n8n-workflow';
+import { hasPolicyRefusalMarker, type INodeType, type INodeTypes } from 'n8n-workflow';
 import { z } from 'zod';
 
 import type { EphemeralNodeExecutor } from '@/node-execution';
@@ -266,6 +266,120 @@ describe('resolveNodeTool → tool name sanitization', () => {
 			expect.objectContaining({
 				inputData: [{ json: { input: 'thinking about this problem' } }],
 			}),
+		);
+	});
+});
+
+describe('resolveNodeTool → model-facing description', () => {
+	const exampleNodeType = {
+		description: {
+			displayName: 'Example',
+			name: 'exampleTool',
+			description: 'Default node description',
+			defaults: { name: 'Example' },
+			properties: [
+				{
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					displayOptions: { show: { resource: ['user'] } },
+					options: [{ name: 'Create', value: 'create', action: 'Create a new user' }],
+					default: 'create',
+				},
+			],
+		},
+	} as unknown as INodeType;
+
+	function withExampleNodeType() {
+		Container.set(NodeTypesProxy, {
+			getByNameAndVersion: () => exampleNodeType,
+		} as unknown as NodeTypesProxy);
+	}
+
+	async function descriptionFor(nodeParameters: Record<string, unknown>, description?: string) {
+		const resolved = await resolveNodeTool(
+			{
+				...baseToolSchema,
+				...(description !== undefined ? { description } : {}),
+				node: { ...baseToolSchema.node, nodeParameters },
+			},
+			mockCtx,
+		);
+		return resolved.description;
+	}
+
+	it('sends the manual tool description to the model', async () => {
+		await expect(
+			descriptionFor({
+				descriptionType: 'manual',
+				toolDescription: 'Fetch the status page and return the body',
+			}),
+		).resolves.toBe('Fetch the status page and return the body');
+	});
+
+	it('lets a manual tool description win over the ref description', async () => {
+		await expect(
+			descriptionFor(
+				{
+					descriptionType: 'manual',
+					toolDescription: 'Fetch the status page and return the body',
+				},
+				'Inbound description',
+			),
+		).resolves.toBe('Fetch the status page and return the body');
+	});
+
+	it('sends toolDescription when the node has no descriptionType', async () => {
+		await expect(
+			descriptionFor({ toolDescription: 'Make an HTTP request and return the response' }),
+		).resolves.toBe('Make an HTTP request and return the response');
+	});
+
+	it('lets a toolDescription with no descriptionType win over the ref description', async () => {
+		await expect(
+			descriptionFor(
+				{ toolDescription: 'Make an HTTP request and return the response' },
+				'Inbound description',
+			),
+		).resolves.toBe('Make an HTTP request and return the response');
+	});
+
+	it('uses the ref description when the node has no tool description', async () => {
+		await expect(descriptionFor({}, 'Inbound description')).resolves.toBe('Inbound description');
+	});
+
+	it('generates the description when descriptionType is auto', async () => {
+		withExampleNodeType();
+
+		await expect(
+			descriptionFor({
+				descriptionType: 'auto',
+				resource: 'user',
+				operation: 'create',
+				toolDescription: 'Stale generated description',
+			}),
+		).resolves.toBe('Create a new user in Example');
+	});
+
+	it('keeps the ref description when descriptionType is auto', async () => {
+		withExampleNodeType();
+
+		await expect(
+			descriptionFor(
+				{
+					descriptionType: 'auto',
+					resource: 'user',
+					operation: 'create',
+					toolDescription: 'Stale generated description',
+				},
+				'Inbound description',
+			),
+		).resolves.toBe('Inbound description');
+	});
+
+	it('falls back when the node type cannot supply a description', async () => {
+		await expect(descriptionFor({})).resolves.toBe(
+			'Execute the n8n-nodes-base.googleDriveTool node',
 		);
 	});
 });

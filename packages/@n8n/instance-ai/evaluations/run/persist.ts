@@ -31,6 +31,7 @@ import {
 	DIRECT_AGENT_BUILD_PATH,
 	isDirectAgentRun,
 	isExpectationGraded,
+	isScoredScenarioRun,
 } from '../harness/agent-run-schema';
 import type { EvalLogger } from '../harness/logger';
 import { extractErrorMessage } from '../harness/transient-error';
@@ -129,7 +130,7 @@ export function computePassRatePerIter(evaluation: MultiRunEvaluation): string {
 		for (const tc of testCases) {
 			for (const sa of tc.executionScenarios) {
 				const runResult = sa.runs[i];
-				if (runResult?.incomplete || isExpectationGraded(sa.scenario)) continue;
+				if (runResult && !isScoredScenarioRun(runResult)) continue;
 				total++;
 				if (runResult?.success) passed++;
 			}
@@ -584,7 +585,8 @@ export function writeEvalResults(
 					...(sr.agentTurnCount !== undefined ? { agentTurnCount: sr.agentTurnCount } : {}),
 					...(sr.durationMs !== undefined ? { durationMs: sr.durationMs } : {}),
 					...(sr.agentTranscript ? { transcript: sr.agentTranscript } : {}),
-					// Graded by its expectations, so not a scored scenario unit.
+					// The scenario is graded by its expectations. A run with no verdicts
+					// still counts as a failed trial of the scenario (`isScoredScenarioRun`).
 					...(isExpectationGraded(sa.scenario) ? { expectationGraded: true } : {}),
 					// Agent memory runs: the config the run used, the memory it stored.
 					...(sr.agentEvalResult?.memoryConfig
@@ -592,6 +594,10 @@ export function writeEvalResults(
 						: {}),
 					...(sr.agentEvalResult?.memory ? { memoryState: sr.agentEvalResult.memory } : {}),
 					...sideCallRowFields(sr.agentEvalResult?.sideCallUsage),
+					// The date the Agent saw, when the case pinned it.
+					...(sr.agentEvalResult?.pinnedClock
+						? { pinnedClock: sr.agentEvalResult.pinnedClock }
+						: {}),
 					passed: sr.success,
 					...(sr.incomplete ? { incomplete: true } : {}),
 					score: sr.score,

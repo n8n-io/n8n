@@ -2,14 +2,14 @@
 import { ref, watch, computed } from 'vue';
 import type { RouteRecordName } from 'vue-router';
 import { useRoute } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 import type { TabOptions } from '@n8n/design-system';
 import type { DynamicTabOptions } from '@n8n/frontend-module-sdk';
 import { processDynamicTabs } from '@/app/utils/modules/tabUtils';
 
-import { N8nTabs } from '@n8n/design-system';
+import { N8nPreviewBadge, N8nTabs } from '@n8n/design-system';
 import { useProjectsStore } from '../projects.store';
 import { ProjectTypes } from '../projects.types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -31,6 +31,10 @@ const locale = useI18n();
 const route = useRoute();
 const projectStore = useProjectsStore();
 const telemetry = useTelemetry();
+
+const previewTabValues = computed(
+	() => new Set(props.additionalTabs.filter((tab) => tab.hasPreviewBadge).map((tab) => tab.value)),
+);
 
 const selectedTab = ref<RouteRecordName | null | undefined>('');
 
@@ -168,5 +172,9 @@ function onSelectTab(value: string | number) {
 		data-test-id="project-tabs"
 		:show-border="true"
 		@update:model-value="onSelectTab"
-	/>
+	>
+		<template #trailing="{ option }">
+			<N8nPreviewBadge v-if="previewTabValues.has(option.value)" />
+		</template>
+	</N8nTabs>
 </template>

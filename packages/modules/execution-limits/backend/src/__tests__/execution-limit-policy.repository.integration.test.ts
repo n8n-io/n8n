@@ -116,4 +116,136 @@ describe('ExecutionLimitPolicyRepository', () => {
 			maxExecutions: 10,
 		});
 	});
+
+	describe('countPolicyUses', () => {
+		it('counts the projects and the scopes of the policy only', async () => {
+			const id = await insertPolicy({ name: 'Used' });
+			const other = await insertPolicy({ name: 'Other' });
+			await assignPolicyToProject(id, (await createTeamProject()).id);
+			await assignPolicyToProject(id, (await createTeamProject()).id);
+			await assignPolicyToProject(other, (await createTeamProject()).id);
+			await assignPolicyToScope(id, 'newProjects');
+
+			expect(await repository.countPolicyUses(id, {})).toEqual({ projects: 2, scopes: 1 });
+		});
+
+		it('returns zero for a policy that nothing uses', async () => {
+			const id = await insertPolicy({ name: 'Unused' });
+
+			expect(await repository.countPolicyUses(id, {})).toEqual({ projects: 0, scopes: 0 });
+		});
+	});
+
+	describe('findSharedPoliciesWithProjectCount', () => {
+		it('skips policies with no name', async () => {
+			await insertPolicy({ name: null });
+			await insertPolicy({ name: 'Alpha' });
+
+			const { items, count } = await repository.findSharedPoliciesWithProjectCount(
+				{ offset: 0, limit: 10 },
+				{},
+			);
+
+			expect(items.map(({ name }) => name)).toEqual(['Alpha']);
+			expect(count).toBe(1);
+		});
+
+		it('returns a project count of 0 for a policy with no projects', async () => {
+			await insertPolicy({ name: 'Alpha' });
+
+			const { items } = await repository.findSharedPoliciesWithProjectCount(
+				{ offset: 0, limit: 10 },
+				{},
+			);
+
+			expect(items).toEqual([expect.objectContaining({ name: 'Alpha', projectCount: 0 })]);
+		});
+
+		it('counts the projects of each policy as a number', async () => {
+			const [alpha, bravo] = [
+				await insertPolicy({ name: 'Alpha' }),
+				await insertPolicy({ name: 'Bravo' }),
+			];
+			const [one, two, three] = [
+				await createTeamProject(),
+				await createTeamProject(),
+				await createTeamProject(),
+			];
+			await assignPolicyToProject(alpha, one.id);
+			await assignPolicyToProject(alpha, two.id);
+			await assignPolicyToProject(bravo, three.id);
+
+			const { items } = await repository.findSharedPoliciesWithProjectCount(
+				{ offset: 0, limit: 10 },
+				{},
+			);
+
+			expect(items).toEqual([
+				{ id: alpha, name: 'Alpha', periodUnit: 'month', maxExecutions: 100, projectCount: 2 },
+				{ id: bravo, name: 'Bravo', periodUnit: 'month', maxExecutions: 100, projectCount: 1 },
+			]);
+		});
+
+		it('sorts by name', async () => {
+			await insertPolicy({ name: 'Charlie' });
+			await insertPolicy({ name: 'Alpha' });
+			await insertPolicy({ name: 'Bravo' });
+
+			const { items } = await repository.findSharedPoliciesWithProjectCount(
+				{ offset: 0, limit: 10 },
+				{},
+			);
+
+			expect(items.map(({ name }) => name)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+		});
+
+		it('returns a page with offset and limit, and the total of named policies as count', async () => {
+			await insertPolicy({ name: 'Alpha' });
+			await insertPolicy({ name: 'Bravo' });
+			await insertPolicy({ name: 'Charlie' });
+			await insertPolicy({ name: null });
+
+			const page = await repository.findSharedPoliciesWithProjectCount({ offset: 1, limit: 1 }, {});
+
+			expect(page.items.map(({ name }) => name)).toEqual(['Bravo']);
+			expect(page.count).toBe(3);
+		});
+
+		it('returns no items past the last page', async () => {
+			await insertPolicy({ name: 'Alpha' });
+
+			const page = await repository.findSharedPoliciesWithProjectCount(
+				{ offset: 5, limit: 10 },
+				{},
+			);
+
+			expect(page).toEqual({ items: [], count: 1 });
+		});
+	});
+
+	describe('findSharedPolicyWithProjectCount', () => {
+		it('finds a policy with its project count', async () => {
+			const id = await insertPolicy({ name: 'Alpha', periodUnit: 'day', maxExecutions: null });
+			const project = await createTeamProject();
+			await assignPolicyToProject(id, project.id);
+
+			expect(await repository.findSharedPolicyWithProjectCount(id, {})).toEqual({
+				id,
+				name: 'Alpha',
+				periodUnit: 'day',
+				maxExecutions: null,
+				projectCount: 1,
+			});
+		});
+
+		it('returns null for an unknown id', async () => {
+			expect(await repository.findSharedPolicyWithProjectCount(randomUUID(), {})).toBeNull();
+		});
+
+		it('returns null for a policy with no name', async () => {
+			const id = await insertPolicy({ name: null });
+
+			expect(await repository.findSharedPolicyWithProjectCount(id, {})).toBeNull();
+		});
+	});
 });

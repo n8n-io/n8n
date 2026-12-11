@@ -213,6 +213,7 @@ export class AgentTestScenariosService {
 			model,
 			credential,
 			credentialProvider,
+			{ responsesApiEnabled: config.config?.responsesApiEnabled },
 		);
 		const aiProxyFetch = createAiProxyFetch(this.outboundHttp);
 		const modelFetch =

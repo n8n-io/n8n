@@ -5,7 +5,7 @@ import { UserRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import { OperationalError, UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
@@ -33,10 +33,15 @@ import type { AgentBackgroundJob } from '../entities/agent-background-job.entity
 import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import { AgentRepository } from '../repositories/agent.repository';
+import { canUseSystemAgent } from '../system-agents/system-agent-access';
+import { SystemAgentExecutionService } from '../system-agents/system-agent-execution.service';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import {
 	integrationTypeFromMemoryResourceId,
 	userIdFromDraftChatMemoryResourceId,
 	userIdFromProductionChatMemoryResourceId,
+	userIdFromSystemChatMemoryResourceId,
 } from '../utils/agent-memory-scope';
 
 export const WAKE_DEBOUNCE_MS = 5_000;
@@ -71,11 +76,15 @@ export class AgentWakeService {
 		private readonly logger: Logger,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly planService: AgentPlanService,
+		private readonly systemAgents: SystemAgentRegistry,
+		private readonly systemAgentExecution: SystemAgentExecutionService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
 
 	async requestWake(threadId: string): Promise<void> {
+		if (await this.threadRepository.isScheduleTest(threadId)) return;
+
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
 				command: 'wake-agent-background-job',
@@ -248,6 +257,17 @@ export class AgentWakeService {
 			return;
 		}
 
+		const systemAgent = this.systemAgents.get(first.parentAgentId);
+		if (systemAgent) {
+			try {
+				await this.deliverToSystemAgent(systemAgent, jobs, threadId);
+				this.failures.delete(threadId);
+			} catch {
+				this.recordFailure(threadId, generation);
+			}
+			return;
+		}
+
 		const ids = jobs.map((job) => job.id);
 		// The claim persists before the agent starts, so recovery on any main can tell
 		// that the agent received these results, also after a restart.
@@ -300,6 +320,54 @@ export class AgentWakeService {
 		}
 	}
 
+	/**
+	 * Queues the results as a hidden message on the thread of a system agent.
+	 * The message queue starts the turn, also when a turn runs now.
+	 */
+	private async deliverToSystemAgent(
+		provider: SystemAgentProvider,
+		jobs: AgentBackgroundJob[],
+		threadId: string,
+	): Promise<void> {
+		const first = jobs[0];
+		const ids = jobs.map((job) => job.id);
+		const chat = await this.findSystemAgentChat(provider, first.parentResourceId, threadId);
+
+		if (chat) {
+			const { user, thread } = chat;
+			const message = provider.formatBackgroundJobsMessage
+				? await provider.formatBackgroundJobsMessage({ user, thread, jobs })
+				: formatWakeMessage(jobs);
+			if (message !== undefined) {
+				await this.systemAgentExecution.sendMessage({
+					agentId: provider.agentId,
+					user,
+					threadId,
+					message,
+					hidden: true,
+					// The queue refuses a second message for the same results.
+					messageId: `background-jobs:${ids.toSorted().join(',')}`,
+				});
+			}
+		}
+		// The results of a user who can no longer use the thread are dropped: nobody can read them.
+		await this.backgroundJobService.markMailConsumed(threadId, ids, Boolean(first.pauseRequestId));
+	}
+
+	/** The user and the thread of a system agent's chat, when the user can still use it. */
+	private async findSystemAgentChat(
+		provider: SystemAgentProvider,
+		resourceId: string,
+		threadId: string,
+	) {
+		const userId = userIdFromSystemChatMemoryResourceId(resourceId);
+		const user = userId ? await this.userRepository.findByIdWithRole(userId) : null;
+		if (!user || user.disabled) return undefined;
+		const thread = await this.threadRepository.findOwnedById(provider.agentId, user.id, threadId);
+		if (!thread || !(await canUseSystemAgent(provider, user, thread.projectId))) return undefined;
+		return { user, thread };
+	}
+
 	private async releaseClaim(threadId: string, wakeAttemptId: string): Promise<void> {
 		try {
 			await this.jobRepository.releaseWakeClaim(threadId, wakeAttemptId);
@@ -334,18 +402,23 @@ export class AgentWakeService {
 		try {
 			const approval = await this.backgroundJobService.getApproval(job);
 			if (!approval) return;
-			const { agent, identity } = await this.resolveWakeTarget(job);
-			if (signal.aborted) return;
-			await this.orchestrator.deliverBackgroundApproval(
-				{
-					agentId: agent.id,
-					projectId: agent.projectId,
-					memory: { threadId: job.parentThreadId, resourceId: job.parentResourceId },
-					identity,
-				},
-				job.title,
-				approval,
-			);
+			const systemAgent = this.systemAgents.get(job.parentAgentId);
+			if (systemAgent) {
+				await this.checkSystemAgentChatAccess(systemAgent, job);
+			} else {
+				const { agent, identity } = await this.resolveWakeTarget(job);
+				if (signal.aborted) return;
+				await this.orchestrator.deliverBackgroundApproval(
+					{
+						agentId: agent.id,
+						projectId: agent.projectId,
+						memory: { threadId: job.parentThreadId, resourceId: job.parentResourceId },
+						identity,
+					},
+					job.title,
+					approval,
+				);
+			}
 			if (signal.aborted) return;
 			await this.jobRepository.markApprovalDelivered(
 				job.id,
@@ -359,6 +432,12 @@ export class AgentWakeService {
 				this.logger.warn('Failed to deliver a background approval', { jobId: job.id });
 			}
 		}
+	}
+
+	/** Like the n8n Chat UI, the chat of a system agent reads approvals from its job list. */
+	private async checkSystemAgentChatAccess(provider: SystemAgentProvider, job: AgentBackgroundJob) {
+		const chat = await this.findSystemAgentChat(provider, job.parentResourceId, job.parentThreadId);
+		if (!chat) throw new UserError('The user can no longer use the chat of the background job');
 	}
 
 	private async resolveIdentity(

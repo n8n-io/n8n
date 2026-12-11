@@ -52,6 +52,8 @@ export interface PendingConfirmation {
 	resolve: (data: ConfirmationData) => void;
 	threadId: string;
 	userId: string;
+	/** The run that raised the card. A newer run can be active when the user answers. */
+	runId?: string;
 	createdAt: number;
 	startedAt?: number;
 	lastActivityAt?: number;

@@ -4,7 +4,11 @@ import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariant
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
 import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import type { AgentConfigValidationIssue, AgentFileDto } from '@n8n/api-types';
+import type {
+	AgentConfigValidationIssue,
+	AgentFileDto,
+	KnowledgeFileContentDto,
+} from '@n8n/api-types';
 
 import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPrimaryColor/useTestButtonPrimaryColorExperiment';
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
@@ -17,9 +21,14 @@ import type {
 	AgentJsonVectorStoreConfig,
 	AgentResource,
 	AgentSkill,
+	AgentScheduleTestItem,
+	AgentScheduleTestTargets,
+	AgentTaskTestRequest,
 } from '../types';
+import { getAgentTasks } from '../composables/useAgentApi';
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
@@ -48,6 +57,7 @@ import AgentEvalsSection from './AgentEvalsSection.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
+import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
 
 const props = defineProps<{
 	activeMainTab: AgentBuilderMainTab['value'];
@@ -61,6 +71,7 @@ const props = defineProps<{
 	agentFilesUploading: boolean;
 	knowledgeBaseEnabled: boolean;
 	deletingAgentFileId?: string | null;
+	loadAgentFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
 	appliedSkills: Array<{ id: string; skill: AgentSkill; enabled?: boolean }>;
 	connectedTriggers: string[];
 	canEditAgent: boolean;
@@ -106,10 +117,8 @@ provideAgentPersonalisation(
 const isKnowledgeAdvancedExpanded = ref(false);
 const isMemoryViewAll = ref(false);
 const isCollectionsEnabled = useIsCollectionsEnabled();
-// Collections link to a saved agent, and the full memory list replaces the Knowledge cards.
-const showCollectionsPanel = computed(
-	() => isCollectionsEnabled.value && !props.agentUnsaved && !isMemoryViewAll.value,
-);
+// The full memory list replaces the Knowledge cards.
+const showCollectionsPanel = computed(() => isCollectionsEnabled.value && !isMemoryViewAll.value);
 
 watch(
 	() => !!props.localConfig?.vectorStores?.length,
@@ -152,7 +161,7 @@ const emit = defineEmits<{
 	'remove-tool': [index: number];
 	'remove-skill': [id: string];
 	'upload-files': [files: File[]];
-	'delete-file': [file: AgentFileDto];
+	'delete-file': [file: AgentFileDto, options?: { confirmed: boolean }];
 	'add-vector-store': [];
 	'edit-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
 	'remove-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
@@ -163,7 +172,7 @@ const emit = defineEmits<{
 	'toggle-mcp-access': [enabled: boolean];
 	'update:collect-traces': [enabled: boolean];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
 	'agent-changed': [];
 	'generate-eval-cases': [];
 	'open-preview': [source: 'primary' | 'icon'];
@@ -207,6 +216,73 @@ const showPrimaryColorTestButton = computed(
 );
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
+
+// The saved schedules the Test agent button lists in its menu. The column loads them itself, so the
+// header menu is complete on any tab. The triggers section only reports a removal in progress.
+const rootStore = useRootStore();
+const scheduleTestItems = ref<AgentScheduleTestItem[]>([]);
+const scheduleRemoving = ref(false);
+// A task change is being applied, so the list may still hold a schedule that is gone.
+const scheduleRefreshing = ref(false);
+const scheduleTestTargets = computed<AgentScheduleTestTargets>(() => ({
+	schedules: scheduleTestItems.value,
+	removing: scheduleRemoving.value || scheduleRefreshing.value,
+}));
+
+// Each load takes a number. Only the newest load may apply its answer.
+let scheduleLoadGeneration = 0;
+
+async function loadScheduleTestItems() {
+	const generation = ++scheduleLoadGeneration;
+	const projectId = props.projectId;
+	const agentId = props.agentId;
+	if (props.agentUnsaved) {
+		scheduleTestItems.value = [];
+		scheduleRefreshing.value = false;
+		return;
+	}
+	try {
+		const tasks = await getAgentTasks(rootStore.restApiContext, projectId, agentId);
+		if (generation !== scheduleLoadGeneration) return;
+		scheduleTestItems.value = tasks.map(({ id, name, objective }) => ({ id, name, objective }));
+	} catch {
+		if (generation !== scheduleLoadGeneration) return;
+		// A list that could not be refreshed may hold schedules that are gone. The triggers
+		// section shows the load error.
+		scheduleTestItems.value = [];
+	}
+	scheduleRefreshing.value = false;
+}
+
+watch(
+	() => [props.projectId, props.agentId],
+	() => {
+		scheduleTestItems.value = [];
+		scheduleRemoving.value = false;
+		scheduleRefreshing.value = false;
+	},
+);
+
+watch(
+	() => [props.projectId, props.agentId, props.agentUnsaved, props.tasksReloadKey],
+	loadScheduleTestItems,
+	{ immediate: true },
+);
+
+// The section reports a removal ending, but not when it unmounts first, for example on a tab
+// switch during the delete. Clear the flag then, and reload what the delete left behind.
+function onTriggersSectionUnmounted() {
+	if (!scheduleRemoving.value) return;
+	scheduleRemoving.value = false;
+	scheduleRefreshing.value = true;
+	void loadScheduleTestItems();
+}
+
+function onTasksChanged() {
+	scheduleRefreshing.value = true;
+	void loadScheduleTestItems();
+	emit('tasks-changed');
+}
 
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
@@ -285,8 +361,11 @@ defineExpose({ onSetupTaskAction });
 							:is-preview-open="props.isPreviewOpen"
 							:validation-issues="props.configValidationIssues ?? []"
 							:variant="showPrimaryColorTestButton ? 'solid' : 'outline'"
+							:schedules="scheduleTestTargets.schedules"
+							:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 							test-id="agent-header-preview-btn"
 							@open-preview="emit('open-preview', 'primary')"
+							@test-schedule="emit('preview-task', $event)"
 							@close-preview="emit('close-preview')"
 						/>
 					</div>
@@ -349,8 +428,11 @@ defineExpose({ onSetupTaskAction });
 								:is-runnable="props.agent?.isRunnable === true"
 								:is-preview-open="isTriggerRedesignEnabled && props.isPreviewOpen"
 								:validation-issues="props.configValidationIssues ?? []"
+								:schedules="scheduleTestTargets.schedules"
+								:schedules-disabled="childrenDisabled || scheduleTestTargets.removing"
 								test-id="agent-triggers-preview-chat-button"
 								@open-preview="emit('open-preview', 'icon')"
+								@test-schedule="emit('preview-task', $event)"
 								@close-preview="emit('close-preview')"
 							/>
 						</template>
@@ -381,8 +463,10 @@ defineExpose({ onSetupTaskAction });
 							@agent-changed="emit('agent-changed')"
 							@publish-agent="emit('publish-agent')"
 							@toggle-task="emit('toggle-task', $event)"
-							@tasks-changed="emit('tasks-changed')"
+							@tasks-changed="onTasksChanged"
 							@preview-task="emit('preview-task', $event)"
+							@update:test-targets="scheduleRemoving = $event.removing"
+							@vue:unmounted="onTriggersSectionUnmounted"
 						/>
 					</AgentPanel>
 
@@ -507,19 +591,23 @@ defineExpose({ onSetupTaskAction });
 						<AgentFilesPanel
 							:agent-id="agentId"
 							:files="agentFiles"
+							:load-file-content="loadAgentFileContent"
 							:disabled="childrenDisabled"
 							:loading="agentFilesLoading"
 							:uploading="agentFilesUploading"
 							:deleting-file-id="deletingAgentFileId"
 							data-testid="agent-files-card"
 							@upload-files="emit('upload-files', $event)"
-							@delete-file="emit('delete-file', $event)"
+							@delete-file="(file, options) => emit('delete-file', file, options)"
 						/>
 					</AgentPanel>
 					<AgentKnowledgeCollectionsPanel
 						v-if="showCollectionsPanel"
 						:project-id="projectId"
 						:agent-id="agentId"
+						:agent-name="localConfig?.name"
+						:agent-unsaved="agentUnsaved"
+						:ensure-agent-persisted="ensureAgentPersisted"
 						:disabled="childrenDisabled"
 					/>
 					<AgentMemoryEntriesPanel

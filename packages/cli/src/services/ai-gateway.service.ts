@@ -32,6 +32,16 @@ import {
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
 import { UrlService } from '@n8n/backend-services';
+import { z } from 'zod';
+
+// A malformed optional field is dropped, so that the balance still loads.
+const walletResponseSchema = z.object({
+	budget: z.number(),
+	balance: z.number(),
+	hasEverToppedUp: z.boolean().catch(false),
+	state: z.enum(['healthy', 'running_low', 'empty']).optional().catch(undefined),
+	autoTopUpEnabled: z.boolean().optional().catch(undefined),
+});
 
 interface GatewayTokenResponse {
 	token: string;
@@ -39,12 +49,19 @@ interface GatewayTokenResponse {
 }
 
 /** Who a request made on a user's behalf is for. The gateway bills and attributes it by this. */
-export interface AiGatewayRequestAttribution {
-	/** The Instance AI thread that owns the task. */
-	instanceAiThreadId: string;
-	/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
-	instanceAiTaskId: string;
-}
+export type AiGatewayRequestAttribution =
+	| {
+			/** The Instance AI thread that owns the task. */
+			instanceAiThreadId: string;
+			/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
+			instanceAiTaskId: string;
+	  }
+	| {
+			/** The agent that the request is for. */
+			agentId: string;
+			/** The project of the agent. An instance agent has none. */
+			projectId?: string;
+	  };
 
 /** A gateway response with a status that is not 2xx. */
 export interface AiGatewayErrorResponse {
@@ -487,15 +504,11 @@ export class AiGatewayService {
 	}
 
 	private parseWalletResponse(data: unknown): AiGatewayWalletResponse {
-		const d = data as { budget?: unknown; balance?: unknown; hasEverToppedUp?: unknown };
-		if (typeof d.budget !== 'number' || typeof d.balance !== 'number') {
+		const parsed = walletResponseSchema.safeParse(data);
+		if (!parsed.success) {
 			throw new UserError('Gateway credits returned an invalid wallet response.');
 		}
-		return {
-			budget: d.budget,
-			balance: d.balance,
-			hasEverToppedUp: d.hasEverToppedUp === true,
-		};
+		return parsed.data;
 	}
 
 	/**

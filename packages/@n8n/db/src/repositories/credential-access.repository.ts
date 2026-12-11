@@ -59,6 +59,23 @@ export class CredentialAccessRepository extends BaseRepository<SharedCredentials
 		});
 	}
 
+	async findProjectCredentialsByIds(
+		credentialIds: string[],
+		includeSharedProject: boolean,
+		ctx: OperationContext = {},
+	): Promise<CredentialsEntity[]> {
+		const credentials: CredentialsEntity[] = [];
+		const manager = this.managerFor(ctx);
+		for (const chunk of chunkIds(credentialIds)) {
+			const rows = await manager.find(CredentialsEntity, {
+				where: { id: In(chunk), usageScope: 'project' },
+				relations: includeSharedProject ? { shared: { project: true } } : undefined,
+			});
+			credentials.push(...rows);
+		}
+		return credentials;
+	}
+
 	async findInstanceCredentialById(
 		credentialId: string,
 		ctx: OperationContext = {},

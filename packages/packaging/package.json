@@ -1,0 +1,10 @@
+{
+  "name": "@n8n/packaging",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preview:assistant": "node recipes/assistant/preview.mjs",
+    "test": "node --test"
+  }
+}

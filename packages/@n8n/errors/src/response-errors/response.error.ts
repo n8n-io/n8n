@@ -1,4 +1,5 @@
 import { BaseError } from '../base.error';
+import type { ErrorLevel } from '../types';
 
 /**
  * Special Error which allows to return also an error code and http status code
@@ -29,15 +30,16 @@ export abstract class ResponseError extends BaseError {
 		readonly hint: string | undefined = undefined,
 		cause?: unknown,
 	) {
-		super(message, { cause });
-		this.name = 'ResponseError';
-
+		let level: ErrorLevel;
 		if (httpStatusCode >= 400 && httpStatusCode < 500) {
-			this.level = 'warning'; // client errors (4xx)
+			level = 'warning'; // client errors (4xx)
 		} else if (httpStatusCode >= 502 && httpStatusCode <= 504) {
-			this.level = 'info'; // transient errors (502, 503, 504)
+			level = 'info'; // transient errors (502, 503, 504)
 		} else {
-			this.level = 'error'; // other 5xx
+			level = 'error'; // other 5xx
 		}
+
+		super(message, { cause, level });
+		this.name = 'ResponseError';
 	}
 }

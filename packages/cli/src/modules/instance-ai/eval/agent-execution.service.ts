@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	sanitizeToolName as sanitizeMcpToolName,
 	raceWithAbort,
@@ -5,6 +8,7 @@ import {
 	type Agent as RuntimeAgent,
 	type AgentMessage,
 	type GenerateResult,
+	type JSONObject,
 	type MemoryTaskEvent,
 	type SideCallUsageReport,
 } from '@n8n/agents';
@@ -18,8 +22,10 @@ import type {
 	InstanceAiEvalAgentToolCallRecord,
 	InstanceAiEvalInterceptedRequest,
 	InstanceAiEvalAgentMemoryTask,
+	InstanceAiEvalAgentPinnedClock,
 	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalAgentSideCallUsage,
+	InstanceAiEvalAgentApprovalPolicy,
 } from '@n8n/api-types';
 import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -55,6 +61,26 @@ function effectiveToolName(toolName: string, input: unknown): string {
 	return typeof input.tool === 'string' ? input.tool : toolName;
 }
 
+/**
+ * The tool an approval request is for. A sub-agent's request reaches the parent
+ * as a suspension of the delegate tool, so the real tool is the one the request
+ * names. Otherwise the suspended call's own tool.
+ */
+function approvalToolName(pending: { toolName: string; input: unknown; suspendPayload?: unknown }) {
+	const payload = pending.suspendPayload;
+	if (isRecord(payload) && payload.type === 'approval' && typeof payload.toolName === 'string') {
+		return payload.toolName;
+	}
+	return effectiveToolName(pending.toolName, pending.input);
+}
+
+/** Whether the approval policy refuses a call of `tool`. Omitted: approve all. */
+function deniesApproval(policy: InstanceAiEvalAgentApprovalPolicy | undefined, tool: string) {
+	if (policy === undefined || policy === 'approve') return false;
+	if (policy === 'deny') return true;
+	return policy.deny.includes(tool);
+}
+
 // ---------------------------------------------------------------------------
 // Runs a built first-class Agent for ONE scenario turn:
 //   - the agent's own model call is REAL (builder-chosen model, keys from the
@@ -80,6 +106,7 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 const MAX_SCENARIO_HINT_CHARS = 2_000;
 const DEFAULT_MAX_ITERATIONS = 25;
 const MAX_ITERATIONS_CAP = 40;
+/** Approval decisions (granted or denied) one turn may make before it stops. */
 const MAX_AUTO_APPROVALS = 20;
 const MAX_RECORDED_TOOL_VALUE_CHARS = 4_000;
 
@@ -99,7 +126,9 @@ interface AgentRunOutput {
 	result: GenerateResult;
 	segmentToolCalls: NonNullable<GenerateResult['toolCalls']>;
 	autoApprovedToolNames: Set<string>;
-	/** A tool call suspended and was approved, so the turn ran in segments. */
+	/** Tools whose approval the run's policy denied. */
+	deniedToolNames: Set<string>;
+	/** A tool call suspended and was resumed, so the turn ran in segments. */
 	resumed: boolean;
 }
 
@@ -113,6 +142,7 @@ type RuntimeInstrumentation = Parameters<AgentEvaluationPreparation['buildRuntim
  */
 interface EvalAgentWorld {
 	agentId: string;
+	projectId: string;
 	userId: string;
 	preparation: AgentEvaluationPreparation;
 	seed: InstanceAiEvalAgentScenarioSeed;
@@ -122,11 +152,21 @@ interface EvalAgentWorld {
 	memoryOn: boolean;
 	/** Every thread of this resource so far, for the memory snapshot. */
 	threadIds: Set<string>;
+	/** Persisted `AgentExecutionThread` ids to clean up when the world ends. */
+	persistedThreadIds: Set<string>;
+	/** Sandbox host metadata for persisted eval turns (plans and background jobs). */
+	hostMetadata?: JSONObject;
 	/** The agentRun the world was prepared with, as `agentRunKey`. */
 	agentRunKey: string;
 }
 
 type AgentInput = string | AgentMessage[];
+
+interface EvalPersistence {
+	threadId: string;
+	resourceId: string;
+	hostMetadata?: JSONObject;
+}
 
 /** A thread turn with memory on: the runtime loads and stores the thread itself. */
 interface MemoryTurn {
@@ -163,7 +203,18 @@ function agentRunKey(agentRun: InstanceAiEvalAgentRunOptions | undefined): strin
 	return canonicalJson({
 		keepMemory: agentRun?.keepMemory === true,
 		configOverrides: agentRun?.configOverrides ?? null,
+		now: agentRun?.now ?? null,
+		timezone: agentRun?.timezone ?? null,
+		previewChat: agentRun?.previewChat === true,
 	});
+}
+
+/** The clock a run pins, or undefined to run on the real clock. */
+function pinnedClockOf(
+	agentRun: InstanceAiEvalAgentRunOptions | undefined,
+): InstanceAiEvalAgentPinnedClock | undefined {
+	if (agentRun?.now === undefined) return undefined;
+	return { now: agentRun.now, ...(agentRun.timezone ? { timezone: agentRun.timezone } : {}) };
 }
 
 function sideCallUsageOf(report: SideCallUsageReport): InstanceAiEvalAgentSideCallUsage {
@@ -279,7 +330,14 @@ function extractFinalAssistantText(result: GenerateResult): string {
 
 @Service()
 export class EvalAgentExecutionService {
-	private readonly threads = new EvalAgentThreadStore<EvalAgentWorld>();
+	private readonly threads = new EvalAgentThreadStore<EvalAgentWorld>(Date.now, {
+		onEvictWorld: (world) => {
+			void this.cleanupPersistedThreads(world);
+		},
+	});
+
+	/** Cleanups still running, by thread id. A reused thread id waits for its own. */
+	private readonly pendingCleanups = new Map<string, Promise<void>>();
 
 	/** Resource ids with a turn in flight. One turn per simulated user at a time:
 	 *  turns share the world's evidence and the thread's history. */
@@ -326,8 +384,25 @@ export class EvalAgentExecutionService {
 
 		const world = await this.createWorld(agentId, user, options, caseInput);
 		if ('error' in world) return world.error;
-		const { output } = await this.runTurn(world, world.seed.openingMessage, options);
-		return output;
+
+		const threadId = randomUUID();
+		const resourceId = `eval-${threadId}`;
+		try {
+			await this.ensurePersistedThread(world, threadId);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			return this.errorResult(`Failed to persist eval thread: ${message}`, world.seed);
+		}
+
+		try {
+			const persistence = this.buildPersistence(threadId, resourceId, world.hostMetadata);
+			const { output } = await this.runTurn(world, world.seed.openingMessage, options, {
+				persistence,
+			});
+			return output;
+		} finally {
+			await this.cleanupPersistedThreads(world);
+		}
 	}
 
 	/** Run a thread turn unless one is already running for its resource id. */
@@ -365,7 +440,9 @@ export class EvalAgentExecutionService {
 			this.threadRefusal(agentId, user, turn, thread) ??
 			this.agentRunRefusal(turn.resourceId, options.agentRun);
 		if (refusal) return this.errorResult(refusal);
-		if (thread && turn.final && turn.message === undefined) return this.releaseThread(turn, thread);
+		if (thread && turn.final && turn.message === undefined) {
+			return await this.releaseThread(turn, thread);
+		}
 
 		const world = await this.resolveWorld(agentId, user, options, turn.resourceId);
 		if ('error' in world) return world.error;
@@ -379,13 +456,37 @@ export class EvalAgentExecutionService {
 			userMessage,
 		});
 		world.threadIds.add(turn.threadId);
+		try {
+			await this.ensurePersistedThread(world, turn.threadId);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const echo = {
+				threadId: turn.threadId,
+				resourceId: turn.resourceId,
+				turn: (thread?.turns ?? 0) + 1,
+				userMessage,
+			};
+			if (turn.final) {
+				await this.cleanupPersistedThreads(world);
+				this.threads.dropResource(turn.resourceId);
+			}
+			return {
+				...this.errorResult(`Failed to persist eval thread: ${message}`, world.seed),
+				thread: echo,
+			};
+		}
+
+		const persistence = this.buildPersistence(turn.threadId, turn.resourceId, world.hostMetadata);
 		const memoryTurn = plan.persistence && {
 			agentId,
 			persistence: plan.persistence,
 			awaitMemory: options.awaitMemory === true,
 			tasks: [],
 		};
-		const { output, threadMessages } = await this.runTurn(world, plan.input, options, memoryTurn);
+		const { output, threadMessages } = await this.runTurn(world, plan.input, options, {
+			persistence,
+			memoryTurn,
+		});
 		const turns = (thread?.turns ?? 0) + 1;
 		if (threadMessages) {
 			const messages = plan.keepsHistory ? [...plan.input, ...threadMessages] : [];
@@ -393,7 +494,10 @@ export class EvalAgentExecutionService {
 		}
 		// Read before a final turn drops the world, so its thread ids are still known.
 		const memory = memoryTurn && (await this.memoryState(world, memoryTurn));
-		if (threadMessages && turn.final) this.threads.dropResource(turn.resourceId);
+		if (turn.final) {
+			await this.cleanupPersistedThreads(world);
+			this.threads.dropResource(turn.resourceId);
+		}
 		const echo = { threadId: turn.threadId, resourceId: turn.resourceId, turn: turns, userMessage };
 		return { ...output, thread: echo, ...(memory ? { memory } : {}) };
 	}
@@ -417,11 +521,13 @@ export class EvalAgentExecutionService {
 	}
 
 	/** A final request with no message: forget the resource, run nothing. */
-	private releaseThread(
+	private async releaseThread(
 		turn: InstanceAiEvalAgentThreadTurn,
 		thread: EvalAgentThread,
-	): InstanceAiEvalAgentExecutionResult {
-		const seed = this.threads.world(turn.resourceId)?.seed;
+	): Promise<InstanceAiEvalAgentExecutionResult> {
+		const world = this.threads.world(turn.resourceId);
+		const seed = world?.seed;
+		if (world) await this.cleanupPersistedThreads(world);
 		this.threads.dropResource(turn.resourceId);
 		return {
 			runId: '',
@@ -439,6 +545,66 @@ export class EvalAgentExecutionService {
 				turn: thread.turns,
 				userMessage: '',
 			},
+		};
+	}
+
+	/** Ensure the eval thread exists in DB so plan tools and background jobs work. */
+	private async ensurePersistedThread(world: EvalAgentWorld, threadId: string): Promise<void> {
+		if (world.persistedThreadIds.has(threadId)) return;
+		await this.pendingCleanups.get(threadId);
+
+		const hostMetadata = await Container.get(AgentEvaluationService).ensureEvalThread({
+			threadId,
+			agentId: world.agentId,
+			agentName: world.preparation.config.name,
+			projectId: world.projectId,
+			userId: world.userId,
+		});
+		world.persistedThreadIds.add(threadId);
+		if (hostMetadata) world.hostMetadata = hostMetadata;
+	}
+
+	/** Remove persisted eval threads for a world once it finishes or expires. */
+	private async cleanupPersistedThreads(world: EvalAgentWorld): Promise<void> {
+		if (world.persistedThreadIds.size === 0) return;
+
+		const threadIds = [...world.persistedThreadIds];
+		world.persistedThreadIds.clear();
+		const cleanup = this.deletePersistedThreads(world, threadIds);
+		for (const threadId of threadIds) this.pendingCleanups.set(threadId, cleanup);
+		try {
+			await cleanup;
+		} finally {
+			for (const threadId of threadIds) {
+				if (this.pendingCleanups.get(threadId) === cleanup) this.pendingCleanups.delete(threadId);
+			}
+		}
+	}
+
+	private async deletePersistedThreads(world: EvalAgentWorld, threadIds: string[]): Promise<void> {
+		try {
+			await Container.get(AgentEvaluationService).deleteEvalThreads({
+				projectId: world.projectId,
+				agentId: world.agentId,
+				userId: world.userId,
+				threadIds,
+			});
+		} catch (error) {
+			this.logger.warn('[EvalAgentMock] Cleaning up persisted eval threads failed', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	private buildPersistence(
+		threadId: string,
+		resourceId: string,
+		hostMetadata?: JSONObject,
+	): EvalPersistence {
+		return {
+			threadId,
+			resourceId,
+			...(hostMetadata !== undefined ? { hostMetadata } : {}),
 		};
 	}
 
@@ -492,7 +658,7 @@ export class EvalAgentExecutionService {
 	): string | undefined {
 		const world = this.threads.world(resourceId);
 		if (!world || world.agentRunKey === agentRunKey(agentRun)) return undefined;
-		return `Resource id ${resourceId} was made with another agentRun (keepMemory, configOverrides); send the same agentRun on every turn, or use a new resource id for another variant`;
+		return `Resource id ${resourceId} was made with another agentRun (keepMemory, configOverrides, now, timezone, previewChat); send the same agentRun on every turn, or use a new resource id for another variant`;
 	}
 
 	/** Why a thread turn cannot run, or undefined when it can. */
@@ -553,6 +719,15 @@ export class EvalAgentExecutionService {
 				? truncateForLlm(redactSecretValuePatterns(caseInput), MAX_SCENARIO_HINT_CHARS)
 				: undefined);
 
+		// A pinned clock also dates the seed and the mocks, so their data agrees
+		// with the today the Agent reads from get_environment.
+		const pinnedClock = pinnedClockOf(options.agentRun);
+		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
+		// "Today" in the anchors is the day get_environment reports.
+		const timeZone = pinnedClock
+			? Container.get(AgentEvaluationService).environmentTimeZone(pinnedClock)
+			: undefined;
+
 		let seed: InstanceAiEvalAgentScenarioSeed;
 		try {
 			seed = await generateAgentScenarioSeed({
@@ -560,6 +735,8 @@ export class EvalAgentExecutionService {
 				instructions: config.instructions,
 				tools: toolSummaries,
 				scenarioHints: scenarioSignal,
+				now,
+				timeZone,
 			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -581,6 +758,8 @@ export class EvalAgentExecutionService {
 			scenarioHints: scenarioSignal,
 			globalContext: seed.globalContext,
 			nodeHints: seed.toolHints,
+			now,
+			timeZone,
 		});
 
 		const evidence = { current: this.newEvidence() };
@@ -590,9 +769,11 @@ export class EvalAgentExecutionService {
 			scenarioSignal,
 			mockHandler,
 			evidence,
+			pinnedClock,
 		);
 		return {
 			agentId,
+			projectId,
 			userId: user.id,
 			preparation,
 			seed,
@@ -600,6 +781,7 @@ export class EvalAgentExecutionService {
 			evidence,
 			memoryOn: config.memory?.enabled === true,
 			threadIds: new Set(),
+			persistedThreadIds: new Set(),
 			agentRunKey: agentRunKey(options.agentRun),
 		};
 	}
@@ -617,18 +799,25 @@ export class EvalAgentExecutionService {
 		world: EvalAgentWorld,
 		input: AgentInput,
 		options: InstanceAiEvalAgentExecutionRequest,
-		memoryTurn?: MemoryTurn,
+		turnContext?: { persistence?: EvalPersistence; memoryTurn?: MemoryTurn },
 	) {
 		const evidence = this.newEvidence();
 		world.evidence.current = evidence;
-		return await this.executePreparedRuntime(
+		const turn = await this.executePreparedRuntime(
 			world.preparation,
 			{ ...world.instrumentation, modelFetch: evidence.recorder.fetch },
 			world.seed,
 			evidence,
 			input,
-			{ timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS, memoryTurn },
+			{
+				timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+				persistence: turnContext?.persistence,
+				memoryTurn: turnContext?.memoryTurn,
+				approvals: options.approvals,
+			},
 		);
+		const { pinnedClock } = world.instrumentation;
+		return pinnedClock ? { ...turn, output: { ...turn.output, pinnedClock } } : turn;
 	}
 
 	private async createRuntimeInstrumentation(
@@ -637,7 +826,12 @@ export class EvalAgentExecutionService {
 		scenarioSignal: string | undefined,
 		mockHandler: EvalLlmMockHandler,
 		evidence: { current: AgentRunEvidence },
+		pinnedClock?: InstanceAiEvalAgentPinnedClock,
 	): Promise<RuntimeInstrumentation> {
+		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
+		const timeZone = pinnedClock
+			? Container.get(AgentEvaluationService).environmentTimeZone(pinnedClock)
+			: undefined;
 		const pendingMcpCalls = new Map<string, McpMockToolCall[]>();
 		const mcpCallIdentity = (serverName: string, toolName: string) =>
 			JSON.stringify([serverName, toolName]);
@@ -661,6 +855,8 @@ export class EvalAgentExecutionService {
 			serverHints: seed.toolHints,
 			knownToolsByServer,
 			logger: this.logger,
+			now,
+			timeZone,
 			onToolCall: (call) => {
 				const identity = mcpCallIdentity(call.serverName, call.toolName);
 				const calls = pendingMcpCalls.get(identity) ?? [];
@@ -701,6 +897,8 @@ export class EvalAgentExecutionService {
 			globalContext: seed.globalContext,
 			searchHint: seed.toolHints?.web_search,
 			logger: this.logger,
+			now,
+			timeZone,
 			onSearch: (args, result) => {
 				const toolLedger = evidence.current.toolLedger;
 				let entries = toolLedger.get('web_search');
@@ -719,6 +917,7 @@ export class EvalAgentExecutionService {
 		});
 
 		return {
+			...(pinnedClock ? { pinnedClock } : {}),
 			modelFetch: evidence.current.recorder.fetch,
 			mcpFetch: () => mcpFetch,
 			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {
@@ -749,7 +948,17 @@ export class EvalAgentExecutionService {
 		seed: InstanceAiEvalAgentScenarioSeed,
 		evidence: AgentRunEvidence,
 		input: AgentInput,
-		{ timeoutMs, memoryTurn }: { timeoutMs: number; memoryTurn?: MemoryTurn },
+		{
+			timeoutMs,
+			persistence,
+			memoryTurn,
+			approvals,
+		}: {
+			timeoutMs: number;
+			persistence?: EvalPersistence;
+			memoryTurn?: MemoryTurn;
+			approvals?: InstanceAiEvalAgentApprovalPolicy;
+		},
 	): Promise<{ output: InstanceAiEvalAgentExecutionResult; threadMessages?: AgentMessage[] }> {
 		const { config, skippedFeatures } = preparation;
 		const { recorder, toolLedger, credentialHelpers } = evidence;
@@ -782,10 +991,11 @@ export class EvalAgentExecutionService {
 		let run: AgentRunOutput;
 		let memoryError: string | undefined;
 		try {
-			run = await this.generateWithAutoApprovals(agent, input, {
+			const effectivePersistence = persistence ?? memoryTurn?.persistence;
+			run = await this.generateWithAutoApprovals(agent, input, approvals, {
 				abortSignal: budgetSignal,
 				maxIterations,
-				...(memoryTurn ? { persistence: memoryTurn.persistence } : {}),
+				...(effectivePersistence ? { persistence: effectivePersistence } : {}),
 				onSideCallUsage: (report) => {
 					sideCalls.push(sideCallUsageOf(report));
 				},
@@ -896,17 +1106,20 @@ export class EvalAgentExecutionService {
 		return `${prefix}: ${message}`;
 	}
 
+	/** Run the turn, resuming each suspended approval as the policy says. */
 	private async generateWithAutoApprovals(
 		agent: RuntimeAgent,
 		input: AgentInput,
+		approvals: InstanceAiEvalAgentApprovalPolicy | undefined,
 		options: {
 			abortSignal: AbortSignal;
 			maxIterations: number;
-			persistence?: MemoryTurn['persistence'];
+			persistence?: EvalPersistence;
 			onSideCallUsage: (report: SideCallUsageReport) => void;
 		},
 	): Promise<AgentRunOutput> {
 		const autoApprovedToolNames = new Set<string>();
+		const deniedToolNames = new Set<string>();
 		const segmentToolCalls: NonNullable<GenerateResult['toolCalls']> = [];
 		const collectToolCalls = (segment: GenerateResult) => {
 			for (const entry of segment.toolCalls ?? []) {
@@ -918,28 +1131,33 @@ export class EvalAgentExecutionService {
 			options.abortSignal,
 		);
 		collectToolCalls(result);
-		let approvals = 0;
-		while (approvals < MAX_AUTO_APPROVALS) {
+		let decisions = 0;
+		while (decisions < MAX_AUTO_APPROVALS) {
 			const pending = result.pendingSuspend?.[0];
 			if (!pending) break;
-			autoApprovedToolNames.add(effectiveToolName(pending.toolName, pending.input));
-			approvals++;
+			const tool = approvalToolName(pending);
+			const deny = deniesApproval(approvals, tool);
+			(deny ? deniedToolNames : autoApprovedToolNames).add(tool);
+			decisions++;
+			const resume = { runId: pending.runId, toolCallId: pending.toolCallId, ...options };
 			result = await raceWithAbort(
 				async () =>
-					await agent.approve('generate', {
-						runId: pending.runId,
-						toolCallId: pending.toolCallId,
-						...options,
-					}),
+					deny ? await agent.deny('generate', resume) : await agent.approve('generate', resume),
 				options.abortSignal,
 			);
 			collectToolCalls(result);
 		}
-		return { result, segmentToolCalls, autoApprovedToolNames, resumed: approvals > 0 };
+		return {
+			result,
+			segmentToolCalls,
+			autoApprovedToolNames,
+			deniedToolNames,
+			resumed: decisions > 0,
+		};
 	}
 
 	private executionResult(
-		{ result, segmentToolCalls, autoApprovedToolNames }: AgentRunOutput,
+		{ result, segmentToolCalls, autoApprovedToolNames, deniedToolNames }: AgentRunOutput,
 		preparation: AgentEvaluationPreparation,
 		seed: InstanceAiEvalAgentScenarioSeed,
 		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
@@ -948,7 +1166,7 @@ export class EvalAgentExecutionService {
 		const mcpServers = config.mcpServers ?? [];
 		const errors: string[] = [];
 		if ((result.pendingSuspend?.length ?? 0) > 0) {
-			errors.push(`Run still suspended after ${MAX_AUTO_APPROVALS} auto-approvals`);
+			errors.push(`Run still suspended after ${MAX_AUTO_APPROVALS} approval decisions`);
 		}
 		if (result.error !== undefined) {
 			errors.push(
@@ -966,19 +1184,27 @@ export class EvalAgentExecutionService {
 			(toolLedger.get(tool) ?? []).some((request) => request.nodeType?.startsWith('mcp:'))
 				? 'mcp'
 				: 'other');
+		// A policy decides by tool name, so every call of one tool gets the same decision.
+		const approvalFlags = (tool: string) => ({
+			...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
+			...(deniedToolNames.has(tool) ? { approvalDenied: true } : {}),
+		});
 		const toolCalls = segmentToolCalls.map((entry): InstanceAiEvalAgentToolCallRecord => {
 			// The ledger and the tool summaries use the real tool name, not `call_tool`.
 			const tool = effectiveToolName(entry.tool, entry.input);
 			const interceptedRequests = toolLedger.get(tool) ?? [];
+			const error = entry.canceled ? 'canceled' : entry.error;
 			return {
 				tool,
 				kind: kindForTool(tool),
 				input: truncateRecordedValue(entry.input),
 				output: truncateRecordedValue(entry.output),
-				...(entry.canceled ? { error: 'canceled' } : {}),
+				...(error !== undefined
+					? { error: truncateForLlm(error, MAX_RECORDED_TOOL_VALUE_CHARS) }
+					: {}),
 				mocked: interceptedRequests.length > 0,
 				interceptedRequests,
-				...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
+				...approvalFlags(tool),
 			};
 		});
 		// Ledger entries with no matching toolCalls record are either errored
@@ -995,7 +1221,7 @@ export class EvalAgentExecutionService {
 					'Not attributed to a reported tool call (a delegated sub-agent call, or an errored call) — see interceptedRequests',
 				mocked: interceptedRequests.length > 0,
 				interceptedRequests,
-				...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
+				...approvalFlags(tool),
 			});
 		}
 

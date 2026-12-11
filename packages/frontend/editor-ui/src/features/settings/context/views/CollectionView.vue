@@ -11,9 +11,9 @@ import type {
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBreadcrumbs,
+	N8nBreadcrumbsCurrentItem,
 	N8nContextMenu,
 	N8nDropdownMenu,
-	N8nHeading,
 	N8nIconButton,
 	N8nInlineTextEdit,
 	N8nText,
@@ -21,26 +21,34 @@ import {
 import type { ContextMenuNode, DropdownMenuItemProps, PathItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
+import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
+import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
+import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
-import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
-import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
+import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
+import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
 
-type CollectionAction = 'rename' | 'edit-description' | 'delete';
+type CollectionAction = 'rename' | 'edit-description' | 'move' | 'delete';
 
 const props = defineProps<{
 	projectId: string;
@@ -52,14 +60,24 @@ const router = useRouter();
 const toast = useToast();
 const collectionsStore = useCollectionsStore();
 const projectsStore = useProjectsStore();
-const settingsStore = useSettingsStore();
+const { checkUpload } = useKnowledgeUploadChecks();
+const agentTelemetry = useAgentTelemetry();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
+const { openAgentConfirmationModal } = useAgentConfirmationModal();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 
 const files = ref<KnowledgeCollectionFileDto[]>([]);
+const viewedFile = ref<KnowledgeCollectionFileDto | null>(null);
+const viewerOpen = ref(false);
+const deletingFileId = ref<string | null>(null);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
+// Agents search collection files in the sandbox, so an upload without one would never be searched.
+const uploadDisabledReason = computed(() =>
+	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
+);
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
 // The name edits get the saved name, so a refused name stays in their text and the user can send it again.
@@ -71,6 +89,7 @@ const modalOpen = ref(false);
 /** The collection that the description dialog edits. It stays set while the dialog closes. */
 const editingCollection = ref<KnowledgeCollectionDto | null>(null);
 const deletingCollection = ref<KnowledgeCollectionDto | null>(null);
+const movingCollection = ref<KnowledgeCollectionDto | null>(null);
 
 const canEdit = computed(() => collection.value !== null && canChange(collection.value));
 
@@ -86,6 +105,11 @@ const collectionActions = computed<Array<DropdownMenuItemProps<CollectionAction>
 		id: 'edit-description',
 		label: i18n.baseText('settings.context.collections.actions.editDescription'),
 		icon: { type: 'icon', value: 'square-pen' },
+	},
+	{
+		id: 'move',
+		label: i18n.baseText('settings.context.collections.actions.move'),
+		icon: { type: 'icon', value: 'arrow-right-from-line' },
 	},
 	{
 		id: 'delete',
@@ -124,8 +148,8 @@ const breadcrumbItems = computed<PathItem[]>(() => [
 const fileMenuItems = computed<ContextMenuNode[]>(() => [
 	{
 		type: 'item',
-		id: 'remove',
-		label: i18n.baseText('settings.context.collections.files.remove'),
+		id: 'delete',
+		label: i18n.baseText('settings.context.collections.files.delete'),
 		icon: { type: 'icon', value: 'trash-2' },
 		variant: 'destructive',
 	},
@@ -162,6 +186,8 @@ watch(
 		modalOpen.value = false;
 		editingCollection.value = null;
 		deletingCollection.value = null;
+		movingCollection.value = null;
+		viewerOpen.value = false;
 		try {
 			const [loadedCollection, fileList, agentList] = await Promise.all([
 				collectionsStore.getCollection(projectId, collectionId),
@@ -248,6 +274,8 @@ function onAction(action: CollectionAction) {
 	} else if (action === 'edit-description') {
 		editingCollection.value = current;
 		modalOpen.value = true;
+	} else if (action === 'move') {
+		movingCollection.value = current;
 	} else {
 		deletingCollection.value = current;
 	}
@@ -278,6 +306,24 @@ async function onDeleted(deleted: KnowledgeCollectionDto) {
 	await router.replace(collectionsRoute);
 }
 
+function closeMoveDialog() {
+	movingCollection.value = null;
+}
+
+// The URL holds the project, so the page opens again under the new project. Replace, so
+// Back does not open the old URL, which answers not found now.
+async function onMoved(moved: KnowledgeCollectionDto) {
+	closeMoveDialog();
+	if (moved.id !== props.collectionId) {
+		return;
+	}
+
+	await router.replace({
+		name: VIEWS.KNOWLEDGE_COLLECTION,
+		params: { projectId: moved.homeProject.id, collectionId: moved.id },
+	});
+}
+
 async function onFilesSelected(event: Event) {
 	const input = event.target;
 	if (!(input instanceof HTMLInputElement)) {
@@ -289,24 +335,31 @@ async function onFilesSelected(event: Event) {
 		return;
 	}
 
-	// The server sees one file for each request, so it cannot check the count of the selection.
-	const maxFiles = settingsStore.moduleSettings.knowledge?.limits.maxFilesPerUpload;
-	if (maxFiles !== undefined && selectedFiles.length > maxFiles) {
-		toast.showError(
-			new Error(
-				i18n.baseText('agents.builder.files.uploadTooManyFiles.message', {
-					interpolate: { max: String(maxFiles) },
-				}),
-			),
-			i18n.baseText('agents.builder.files.uploadTooManyFiles.title'),
-		);
+	const existingSizeBytes = files.value.reduce((total, file) => total + file.fileSizeBytes, 0);
+	// The server sees one file for each request, so only this check limits the count of the selection.
+	const check = checkUpload(selectedFiles, existingSizeBytes, {
+		title: 'settings.context.collections.files.uploadTotalTooLarge.title',
+		message: 'settings.context.collections.files.uploadTotalTooLarge.message',
+	});
+	const { accepted, rejection } = check;
+	for (const { reason, fileCount } of uploadRejectionReports(check)) {
+		agentTelemetry.trackFailedKnowledgeCollectionUpload({
+			collectionId: props.collectionId,
+			reason,
+			fileCount,
+		});
+	}
+	if (rejection) {
+		return;
+	}
+	if (accepted.length === 0) {
 		return;
 	}
 
 	const { projectId, collectionId } = props;
 	uploading.value = true;
 	// One request for each file: the server rejects the whole batch when one file fails.
-	for (const file of selectedFiles) {
+	for (const file of accepted) {
 		try {
 			const uploaded = await collectionsStore.uploadCollectionFiles(projectId, collectionId, [
 				file,
@@ -326,17 +379,72 @@ async function onFilesSelected(event: Event) {
 	uploading.value = false;
 }
 
-async function removeFile(fileId: string) {
+function openFile(file: KnowledgeCollectionFileDto) {
+	viewedFile.value = file;
+	viewerOpen.value = true;
+}
+
+async function loadFileContent(file: KnowledgeFileSummary) {
+	return await collectionsStore.getCollectionFileContent(
+		props.projectId,
+		props.collectionId,
+		file.id,
+	);
+}
+
+/** The file viewer asks for its own confirmation, so it passes `confirmed`. */
+async function deleteFile(
+	file: KnowledgeCollectionFileDto,
+	{ confirmed = false }: { confirmed?: boolean } = {},
+) {
+	if (deletingFileId.value !== null) {
+		return;
+	}
+
+	// The confirmation stays open when the route changes, so delete from the collection that the user saw.
+	const { projectId, collectionId } = props;
+	const confirmation = confirmed
+		? MODAL_CONFIRM
+		: await openAgentConfirmationModal({
+				title: i18n.baseText('agents.builder.files.deleteModal.title', {
+					interpolate: { name: file.fileName },
+				}),
+				description: i18n.baseText('settings.context.collections.files.deleteModal.description', {
+					interpolate: { name: file.fileName },
+				}),
+				confirmButtonText: i18n.baseText('agents.builder.files.deleteModal.button.delete'),
+				cancelButtonText: i18n.baseText('generic.cancel'),
+			});
+	if (confirmation !== MODAL_CONFIRM) {
+		return;
+	}
+
+	deletingFileId.value = file.id;
 	try {
-		const { projectId, collectionId } = props;
-		await collectionsStore.deleteCollectionFile(projectId, collectionId, fileId);
+		await collectionsStore.deleteCollectionFile(projectId, collectionId, file.id);
 		if (isCurrent(projectId, collectionId)) {
-			files.value = files.value.filter((file) => file.id !== fileId);
+			files.value = files.value.filter(({ id }) => id !== file.id);
 		}
 	} catch (error) {
 		toast.showError(error, i18n.baseText('agents.builder.files.deleteError'));
+	} finally {
+		deletingFileId.value = null;
 	}
 }
+
+function onViewerDelete() {
+	if (viewedFile.value) {
+		void deleteFile(viewedFile.value, { confirmed: true });
+	}
+}
+
+// The viewer closes when its file leaves the list, after a delete from the viewer or from the menu.
+watch(files, (current) => {
+	const viewed = viewedFile.value;
+	if (viewed && !current.some((file) => file.id === viewed.id)) {
+		viewerOpen.value = false;
+	}
+});
 </script>
 
 <template>
@@ -352,18 +460,18 @@ async function removeFile(fileId: string) {
 					<ProjectIcon :icon="projectIcon" size="mini" />
 				</template>
 				<template v-if="collection && canEdit" #append>
-					<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
-					<N8nInlineTextEdit
-						ref="crumbNameEdit"
-						:model-value="collection.name"
-						:disabled="renaming"
-						:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
-						:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
-						:class="$style.crumbName"
-						data-test-id="collection-name-crumb-edit"
-						@update:model-value="onRename"
-						@focusin="renameError = ''"
-					/>
+					<N8nBreadcrumbsCurrentItem>
+						<N8nInlineTextEdit
+							ref="crumbNameEdit"
+							:model-value="collection.name"
+							:disabled="renaming"
+							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
+							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
+							data-test-id="collection-name-crumb-edit"
+							@update:model-value="onRename"
+							@focusin="renameError = ''"
+						/>
+					</N8nBreadcrumbsCurrentItem>
 				</template>
 			</N8nBreadcrumbs>
 			<!-- A user who cannot change the collection has no menu. -->
@@ -393,7 +501,7 @@ async function removeFile(fileId: string) {
 			<div v-if="collection" :class="$style.column">
 				<div :class="$style.heading">
 					<!-- A user who cannot change the collection sees the name as plain text. -->
-					<N8nHeading tag="h1" size="xlarge">
+					<N8nText tag="h1" step="xl">
 						<!-- A new edit clears the error: the user may put back the saved name, which sends nothing. -->
 						<N8nInlineTextEdit
 							v-if="canEdit"
@@ -409,7 +517,7 @@ async function removeFile(fileId: string) {
 							@focusin="renameError = ''"
 						/>
 						<template v-else>{{ collection.name }}</template>
-					</N8nHeading>
+					</N8nText>
 					<N8nText
 						v-if="renameError"
 						role="alert"
@@ -433,31 +541,41 @@ async function removeFile(fileId: string) {
 					:header="i18n.baseText('settings.context.collections.contents.title')"
 					:description="i18n.baseText('settings.context.collections.contents.description')"
 				>
+					<!-- For a user who can change the collection, the upload button is the empty state. -->
 					<AgentChipRow
+						v-if="canEdit || files.length > 0"
 						:label="i18n.baseText('settings.context.collections.files.label')"
 						:item-count="files.length"
 						:add-label="i18n.baseText('agents.builder.files.upload')"
 						:disabled="uploading"
+						:add-disabled-reason="uploadDisabledReason"
+						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>
 						<N8nContextMenu
 							v-for="file in files"
 							:key="file.id"
 							:items="fileMenuItems"
-							@select="removeFile(file.id)"
+							:disabled="!canEdit"
+							@select="deleteFile(file)"
 						>
 							<template #trigger>
 								<AgentChipButton
 									icon="file"
 									:class="$style.filePill"
 									data-test-id="collection-file-pill"
+									@click="openFile(file)"
 								>
 									{{ file.fileName }}
 								</AgentChipButton>
 							</template>
 						</N8nContextMenu>
 					</AgentChipRow>
+					<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
+						{{ i18n.baseText('settings.context.collections.files.empty') }}
+					</N8nText>
 					<input
+						v-if="canEdit"
 						ref="fileInput"
 						type="file"
 						multiple
@@ -506,6 +624,21 @@ async function removeFile(fileId: string) {
 			@close="closeDeleteDialog"
 			@deleted="onDeleted"
 		/>
+		<MoveCollectionDialog
+			v-if="movingCollection"
+			:collection="movingCollection"
+			@close="closeMoveDialog"
+			@moved="onMoved"
+		/>
+		<AgentKnowledgeFileModal
+			v-model:open="viewerOpen"
+			:file="viewedFile"
+			:load-content="loadFileContent"
+			source="collection"
+			:can-delete="canEdit"
+			:deleting="viewedFile !== null && deletingFileId === viewedFile.id"
+			@delete="onViewerDelete"
+		/>
 	</div>
 </template>
 
@@ -533,17 +666,6 @@ async function removeFile(fileId: string) {
 	}
 }
 
-.crumbSeparator {
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-	font-size: var(--font-size--xl);
-	user-select: none;
-}
-
-.crumbName {
-	font-size: var(--font-size--sm);
-}
-
 .body {
 	flex: 1 1 auto;
 	min-height: 0;
@@ -564,6 +686,7 @@ async function removeFile(fileId: string) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
+	overflow-wrap: anywhere;
 }
 
 // Make sure the title does not move when the edit starts or ends.

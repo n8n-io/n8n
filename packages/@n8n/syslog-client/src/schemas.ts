@@ -1,4 +1,5 @@
-import { z } from 'zod';
+import { isIP } from 'net';
+import { z } from 'zod/v4';
 
 import { Facility, Severity, Transport } from './constants';
 
@@ -24,8 +25,15 @@ export const clientOptionsSchema = z.object({
 	severity: createEnumSchema(Severity, 'severity').optional(),
 	rfc3164: z.boolean().optional(),
 	appName: z.string().max(48).optional(), // RFC 5424 limit
-	dateFormatter: z.function().args(z.date()).returns(z.string()).optional(),
-	udpBindAddress: z.string().ip().optional(),
+	dateFormatter: z
+		.custom<(date: Date) => string>((value) => typeof value === 'function')
+		.optional(),
+	// Uses `isIP` to keep accepting IPv6 zone IDs such as `fe80::1%eth0`, as the
+	// zod 3 `.ip()` check did. `z.ipv6()` rejects them.
+	udpBindAddress: z
+		.string()
+		.refine((value) => isIP(value) !== 0, { message: 'Invalid IP address' })
+		.optional(),
 	transport: createEnumSchema(Transport, 'transport').optional(),
 	tlsCA: z
 		.union([z.string(), z.array(z.string()), z.instanceof(Buffer), z.array(z.instanceof(Buffer))])

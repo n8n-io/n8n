@@ -1,6 +1,6 @@
 import { defineComponent } from 'vue';
 import { mount } from '@vue/test-utils';
-import { N8nInputNumber, N8nSlider, N8nSwitch2 } from '@n8n/design-system';
+import { N8nInputNumber, N8nSlider, N8nSwitch } from '@n8n/design-system';
 import { describe, expect, it, vi } from 'vitest';
 
 import AgentBudgetMonthlyModal from '../components/AgentBudgetMonthlyModal.vue';
@@ -108,7 +108,7 @@ describe('AgentBudgetMonthlyModal', () => {
 
 	it('omits the percent when the alert switch is off', async () => {
 		const wrapper = mountModal();
-		const toggle = wrapper.getComponent(N8nSwitch2);
+		const toggle = wrapper.getComponent(N8nSwitch);
 		toggle.vm.$emit('update:modelValue', false);
 		await wrapper.get('[data-testid="agent-budget-monthly-save"]').trigger('click');
 
@@ -129,7 +129,7 @@ describe('AgentBudgetMonthlyModal', () => {
 		});
 
 		expect(wrapper.getComponent(N8nInputNumber).props('disabled')).toBe(true);
-		expect(wrapper.getComponent(N8nSwitch2).props('disabled')).toBe(true);
+		expect(wrapper.getComponent(N8nSwitch).props('disabled')).toBe(true);
 		expect(wrapper.getComponent(N8nSlider).props('disabled')).toBe(true);
 		expect(
 			wrapper.get('[data-testid="agent-budget-monthly-save"]').attributes('disabled'),

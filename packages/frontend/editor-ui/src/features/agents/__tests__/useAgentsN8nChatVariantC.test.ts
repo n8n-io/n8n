@@ -50,7 +50,10 @@ describe('useAgentsN8nChatVariantC', () => {
 });
 
 describe('useAgentsInChat', () => {
-	beforeEach(() => setActivePinia(createPinia()));
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		useSettingsStore().settings.activeModules = ['agents'];
+	});
 
 	it.each([
 		['variant-a', true],
@@ -61,6 +64,12 @@ describe('useAgentsInChat', () => {
 	])('for %s, agents in chat=%s', (value, expected) => {
 		setVariant(value);
 		expect(useAgentsInChat().value).toBe(expected);
+	});
+
+	it('keeps agents out of chat while the agents module is inactive', () => {
+		useSettingsStore().settings.activeModules = [];
+		setVariant('variant-a');
+		expect(useAgentsInChat().value).toBe(false);
 	});
 });
 

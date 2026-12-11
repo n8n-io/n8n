@@ -58,6 +58,26 @@ describe('publish-workflow MCP tool', () => {
 			expect(tool.config.outputSchema).toBeDefined();
 			expect(typeof tool.handler).toBe('function');
 		});
+
+		// Publishing registers live triggers and external webhooks, like the Publish Agent tool
+		test('declares annotations that match the Publish Agent tool', () => {
+			const tool = createPublishWorkflowTool(
+				user,
+				workflowFinderService,
+				workflowService,
+				telemetry,
+				collaborationService,
+			);
+
+			expect(tool.config.annotations).toEqual(
+				expect.objectContaining({
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: true,
+					openWorldHint: true,
+				}),
+			);
+		});
 	});
 
 	describe('input schema', () => {

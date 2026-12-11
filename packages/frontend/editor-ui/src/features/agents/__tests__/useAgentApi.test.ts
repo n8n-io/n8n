@@ -170,13 +170,26 @@ describe('useAgentApi', () => {
 		});
 
 		it('sends how the user made the skill with the create request', async () => {
-			await createAgentSkill(restApiContext, 'project-1', 'agent-1', skill, undefined, 'upload');
+			const telemetry = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+			};
+			await createAgentSkill(
+				restApiContext,
+				'project-1',
+				'agent-1',
+				skill,
+				undefined,
+				'upload',
+				telemetry,
+			);
 
 			expect(makeRestApiRequest).toHaveBeenCalledWith(
 				restApiContext,
 				'POST',
 				'/projects/project-1/agents/v2/agent-1/skills',
-				{ ...skill, method: 'upload' },
+				{ ...skill, method: 'upload', telemetry },
 			);
 		});
 
@@ -289,6 +302,25 @@ describe('useAgentApi', () => {
 				['GET', '/agents/system/assistant/chat/thread-1/messages'],
 				['GET', '/agents/system/assistant/chat/thread-1/queue'],
 				['DELETE', '/agents/system/assistant/chat/runs/run-1'],
+			]);
+		});
+
+		it('stops only the turn of a system agent, not its background tasks', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ cancelRequested: true });
+
+			await cancelAgentChatRun(restApiContext, 'project-1', 'assistant', 'run-1', 'system');
+			await cancelAgentChatExecution(
+				restApiContext,
+				'project-1',
+				'assistant',
+				'thread-1',
+				'execution-1',
+				'system',
+			);
+
+			expect(vi.mocked(makeRestApiRequest).mock.calls.map((call) => call.slice(2))).toEqual([
+				['/agents/system/assistant/chat/runs/run-1', { scope: 'foreground' }],
+				['/agents/system/assistant/chat/thread-1/executions/execution-1', { scope: 'foreground' }],
 			]);
 		});
 

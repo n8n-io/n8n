@@ -37,6 +37,7 @@ import AssignmentCollection from './AssignmentCollection/AssignmentCollection.vu
 import FilterConditions from './FilterConditions/FilterConditions.vue';
 import ImportCurlParameter from './ImportCurlParameter.vue';
 import MultipleParameter from './MultipleParameter.vue';
+import ParameterNewTag from './ParameterNewTag.vue';
 import ParameterInputFull from './ParameterInputFull.vue';
 import ResourceMapper from './ResourceMapper/ResourceMapper.vue';
 
@@ -883,6 +884,7 @@ watch(
 					:input-name="item.parameter.name"
 					color="text-dark"
 				>
+					<template #labelSuffix><ParameterNewTag :path="item.path" /></template>
 					<template
 						v-if="showIssuesInLabelFor.includes(item.parameter.type) && item.issues.length > 0"
 						#issues
@@ -921,7 +923,7 @@ watch(
 					</template>
 					<template #fallback>
 						<N8nText size="small" class="async-notice">
-							<N8nIcon icon="refresh-cw" size="xsmall" :spin="true" />
+							<N8nIcon icon="refresh-cw" size="xsmall" :class="$style.spinning" />
 							{{ i18n.baseText('parameterInputList.loadingFields') }}
 						</N8nText>
 					</template>
@@ -1155,6 +1157,12 @@ watch(
 </style>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/motion';
+
+.spinning {
+	@include motion.spin;
+}
+
 .parameterContainer {
 	scroll-margin: var(--spacing--xl);
 }

@@ -32,7 +32,9 @@ export type {
 	CancelExecutionResponse,
 	EngineErrorResponse,
 	ExecutionSnapshot,
+	ExecutionProgressSnapshot,
 	StepDetail,
+	StepProgressDetail,
 	SubExecutionDetail,
 } from './server';
 export type {
@@ -96,15 +98,12 @@ export type { JsonObject, JsonValue } from './common';
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
-	findActionTargetPath,
 	GraphValidationError,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
 export type {
-	ActionTargetPath,
 	BatchStepConfig,
-	GraphAttachment,
 	GraphEdge,
 	GraphNode,
 	StepConfig,
@@ -143,6 +142,7 @@ export type {
 export type {
 	ExecutionEnqueuedEvent,
 	OrchestrationMessage,
+	RoundRecordedEvent,
 	StepSettledEvent,
 	StepMessage,
 	StepReadyEvent,
@@ -163,6 +163,7 @@ export {
 	attachStepErrorDetails,
 	ExecutionNotFoundError,
 	InvalidParentLinkError,
+	STEP_KINDS,
 	StepNotFoundError,
 	stepErrorDetails,
 } from './execution';
@@ -180,7 +181,9 @@ export type {
 	ExecutionStore,
 	ExecutionView,
 	NewExecutionRecord,
+	NewSpawnedSteps,
 	NewStepRecord,
+	RoundRecord,
 	ErrorSourceLink,
 	ParentLink,
 	InvalidParentLinkReason,
@@ -189,6 +192,7 @@ export type {
 	StepError,
 	StepKey,
 	StepKeyId,
+	StepKind,
 	StepRecord,
 	ResumeCause,
 	StepSlots,
@@ -202,6 +206,8 @@ export type {
 	ExecutorWaitDeclaration,
 	WaitDeclaration,
 	WorkflowDocument,
+	ActionDeclaration,
+	ActionsDeclaration,
 } from './execution';
 
 export { retentionPolicyFromHours } from './retention';

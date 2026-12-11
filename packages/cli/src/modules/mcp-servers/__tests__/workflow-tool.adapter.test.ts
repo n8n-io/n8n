@@ -1,3 +1,4 @@
+import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
 import type {
 	IExecutionResponse,
 	SharedWorkflowRepository,
@@ -51,7 +52,9 @@ describe('WorkflowToolAdapter', () => {
 		runner.check.mockResolvedValue({ callable: true });
 
 		await expect(adapter.check(PROJECT_ID, WORKFLOW_ID)).resolves.toEqual({ callable: true });
-		expect(runner.check).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID);
+		expect(runner.check).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID, {
+			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+		});
 	});
 
 	it('gives the reason when the workflow cannot be a tool', async () => {
@@ -195,12 +198,15 @@ describe('WorkflowToolAdapter', () => {
 			name: 'Get pipeline summary',
 			description: null,
 			inputSchema: { type: 'object' as const, additionalProperties: true },
+			trigger: 'executeWorkflow' as const,
 			nodeNames: ['When Executed by Another Workflow'],
 		};
 		runner.describe.mockResolvedValue(description);
 
 		await expect(adapter.describe(PROJECT_ID, WORKFLOW_ID)).resolves.toEqual(description);
-		expect(runner.describe).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID);
+		expect(runner.describe).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID, {
+			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+		});
 	});
 
 	it('forwards allowDraft to the runner on describe', async () => {
@@ -211,6 +217,7 @@ describe('WorkflowToolAdapter', () => {
 			name: 'Draft workflow',
 			description: null,
 			inputSchema: { type: 'object' as const, additionalProperties: true },
+			trigger: 'executeWorkflow' as const,
 			nodeNames: ['When Executed by Another Workflow'],
 		};
 		runner.describe.mockResolvedValue(description);
@@ -218,7 +225,10 @@ describe('WorkflowToolAdapter', () => {
 		await expect(adapter.describe(PROJECT_ID, WORKFLOW_ID, { allowDraft: true })).resolves.toEqual(
 			description,
 		);
-		expect(runner.describe).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID, { allowDraft: true });
+		expect(runner.describe).toHaveBeenCalledWith(PROJECT_ID, WORKFLOW_ID, {
+			allowDraft: true,
+			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+		});
 	});
 
 	it('runs the workflow through the shared runner, with the wait of the caller', async () => {
@@ -232,7 +242,7 @@ describe('WorkflowToolAdapter', () => {
 			PROJECT_ID,
 			WORKFLOW_ID,
 			{ email: 'a@b.c' },
-			{ waitMs: 5_000 },
+			{ waitMs: 5_000, supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS },
 		);
 	});
 
@@ -490,6 +500,85 @@ describe('WorkflowToolAdapter', () => {
 			);
 			expect(deps.workflowLoader.loadWorkflow).not.toHaveBeenCalled();
 			expect(deps.executionService.getLastSuccessfulExecution).not.toHaveBeenCalled();
+		});
+
+		it('lists inputs for Webhook, Form Trigger, Chat Trigger, and Schedule Trigger workflows', async () => {
+			const deps = setup();
+			deps.executionService.getLastSuccessfulExecution.mockResolvedValue(undefined);
+
+			setupOwnedWorkflow(deps, 'Webhook workflow', [
+				{
+					id: 'wh',
+					name: 'Webhook',
+					type: 'n8n-nodes-base.webhook',
+					typeVersion: 2,
+					position: [0, 0],
+					parameters: {},
+				},
+			]);
+			await expect(deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user)).resolves.toMatchObject({
+				inputs: [
+					{ name: 'body', type: 'any' },
+					{ name: 'query', type: 'object' },
+					{ name: 'headers', type: 'object' },
+				],
+			});
+
+			setupOwnedWorkflow(deps, 'Form workflow', [
+				{
+					id: 'form',
+					name: 'On form submission',
+					type: 'n8n-nodes-base.formTrigger',
+					typeVersion: 2.5,
+					position: [0, 0],
+					parameters: {
+						formFields: {
+							values: [
+								{ fieldLabel: 'Customer', fieldName: 'customer', fieldType: 'text' },
+								{ fieldLabel: 'Seats', fieldType: 'number' },
+								{ fieldLabel: '名前', fieldType: 'text' },
+							],
+						},
+					},
+				},
+			]);
+			const formInspection = await deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user);
+			expect(formInspection.inputs).toEqual([
+				{ name: 'customer', type: 'string', label: 'Customer' },
+				{ name: 'Seats', type: 'number' },
+				{ name: expect.stringMatching(/^field_[0-9a-f]{8}$/), type: 'string', label: '名前' },
+			]);
+
+			setupOwnedWorkflow(deps, 'Chat workflow', [
+				{
+					id: 'chat',
+					name: 'Chat Trigger',
+					type: '@n8n/n8n-nodes-langchain.chatTrigger',
+					typeVersion: 1.4,
+					position: [0, 0],
+					parameters: {},
+				},
+			]);
+			await expect(deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user)).resolves.toMatchObject({
+				inputs: [
+					{ name: 'chatInput', type: 'string' },
+					{ name: 'sessionId', type: 'string' },
+				],
+			});
+
+			setupOwnedWorkflow(deps, 'Scheduled workflow', [
+				{
+					id: 'sched',
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
+					typeVersion: 1.3,
+					position: [0, 0],
+					parameters: {},
+				},
+			]);
+			await expect(deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user)).resolves.toMatchObject({
+				inputs: [],
+			});
 		});
 
 		it('returns empty details when the workflow is archived in the same project', async () => {

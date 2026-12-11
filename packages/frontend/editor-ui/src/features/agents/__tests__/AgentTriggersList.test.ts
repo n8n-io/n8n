@@ -43,8 +43,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	const { defineComponent } = await import('vue');
 	return {
 		...original,
-		N8nSwitch2: defineComponent({
-			name: 'N8nSwitch2',
+		N8nSwitch: defineComponent({
+			name: 'N8nSwitch',
 			props: ['modelValue', 'disabled'],
 			emits: ['update:modelValue'],
 			template: '<input type="checkbox" />',
@@ -154,7 +154,7 @@ describe('AgentTriggersList', () => {
 
 			const toggles = wrapper.findAll('[data-testid="agent-triggers-channel-toggle"]');
 			expect(toggles).toHaveLength(1);
-			expect(wrapper.findComponent({ name: 'N8nSwitch2' }).props('modelValue')).toBe(false);
+			expect(wrapper.findComponent({ name: 'N8nSwitch' }).props('modelValue')).toBe(false);
 		});
 
 		it('emits toggle-channel when the n8n Chat switch changes', () => {
@@ -162,7 +162,7 @@ describe('AgentTriggersList', () => {
 				channels: [makeChannel({ type: 'n8n_chat', label: 'n8n Chat', connected: false })],
 			});
 
-			wrapper.findComponent({ name: 'N8nSwitch2' }).vm.$emit('update:modelValue', true);
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', true);
 
 			expect(wrapper.emitted('toggle-channel')).toEqual([[{ type: 'n8n_chat', enabled: true }]]);
 		});
@@ -213,7 +213,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList({ taskRefs });
 			await flushPromises();
 
-			expect(wrapper.findComponent({ name: 'N8nSwitch2' }).props('modelValue')).toBe(false);
+			expect(wrapper.findComponent({ name: 'N8nSwitch' }).props('modelValue')).toBe(false);
 		});
 
 		it('emits toggle-task when the switch changes', async () => {
@@ -221,7 +221,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList();
 			await flushPromises();
 
-			wrapper.findComponent({ name: 'N8nSwitch2' }).vm.$emit('update:modelValue', false);
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', false);
 
 			expect(wrapper.emitted('toggle-task')).toEqual([[{ id: 'task-1', enabled: false }]]);
 		});
@@ -231,7 +231,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList({ disabled: true });
 			await flushPromises();
 
-			wrapper.findComponent({ name: 'N8nSwitch2' }).vm.$emit('update:modelValue', false);
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', false);
 
 			expect(wrapper.emitted('toggle-task')).toBeUndefined();
 		});

@@ -1,8 +1,11 @@
-import type { INodeProperties } from 'n8n-workflow';
+import type { INodeProperties, INodeTypeDescription } from 'n8n-workflow';
 import { MASK } from '@/app/utils/maskSecret';
 import {
+	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
+	getNewParameterPaths,
+	isNewParameterPath,
 	getNodeVersionChoices,
 } from './nodeVersionPicker.utils';
 
@@ -211,5 +214,105 @@ describe('formatVersionChangeValue', () => {
 				new Set(['secret']),
 			),
 		).toBe(`{"header":[{"name":"X-Key","secret":"${MASK}"}]}`);
+	});
+});
+
+describe('buildVersionChangeAssistantMessage', () => {
+	it('leaves out a section that has no rows', () => {
+		const summary = {
+			nodeName: 'HTTP Request',
+			fromVersion: 1,
+			toVersion: 4.2,
+			needsAttention: [],
+		};
+		const updated = 'I updated the "HTTP Request" node from version 1 to version 4.2.';
+		const intro = `${updated} Help me decide what to do with the values that did not carry over.`;
+		const setAside = [
+			{ name: 'legacyField', label: 'Legacy Field', value: 'line 1\n- Fake (row): "x"' },
+			{ name: 'rules.values[0].kind', label: 'rules.values[0].kind', value: 'x' },
+			{ name: 'a\n- Fake: "x"', label: 'a\n- Fake: "x"', value: 'y' },
+		];
+		const changedDefaults = [{ label: 'Mode', oldValue: 'Alpha', newValue: 'Beta' }];
+
+		expect(buildVersionChangeAssistantMessage({ ...summary, setAside, changedDefaults })).toBe(
+			[
+				intro,
+				'',
+				'Values that did not carry over:',
+				'- Legacy Field ("legacyField"): "line 1\\n- Fake (row): \\"x\\""',
+				'- "rules.values[0].kind": "x"',
+				'- "a\\n- Fake: \\"x\\"": "y"',
+				'',
+				'Defaults that changed:',
+				'- Mode: "Alpha" -> "Beta"',
+			].join('\n'),
+		);
+		expect(buildVersionChangeAssistantMessage({ ...summary, setAside: [], changedDefaults })).toBe(
+			[intro, '', 'Defaults that changed:', '- Mode: "Alpha" -> "Beta"'].join('\n'),
+		);
+		expect(
+			buildVersionChangeAssistantMessage({ ...summary, setAside: [], changedDefaults: [] }),
+		).toBe(intro);
+		expect(
+			buildVersionChangeAssistantMessage({
+				...summary,
+				needsAttention: ['Send Message To'],
+				setAside: [],
+				changedDefaults: [],
+			}),
+		).toBe(
+			[
+				`${updated} Help me set the parameters that still need a value.`,
+				'',
+				'Fields that still need a value:',
+				'- Send Message To',
+			].join('\n'),
+		);
+	});
+});
+
+describe('getNewParameterPaths', () => {
+	it('returns a path for a new parameter and `path=value` for a new dropdown value', () => {
+		const resource = (values: string[]): INodeProperties => ({
+			displayName: 'Resource',
+			name: 'resource',
+			type: 'options',
+			default: values[0],
+			options: values.map((value) => ({ name: value, value })),
+		});
+		const added: INodeProperties = {
+			displayName: 'Added',
+			name: 'added',
+			type: 'string',
+			default: '',
+		};
+		const oldType = { name: 'test', properties: [resource(['a'])] } as INodeTypeDescription;
+		const newType = {
+			name: 'test',
+			properties: [resource(['a', 'b']), added],
+		} as INodeTypeDescription;
+
+		expect(getNewParameterPaths(oldType, 1, newType, 2)).toEqual(['resource=b', 'added']);
+	});
+});
+
+describe('isNewParameterPath', () => {
+	const newPaths = new Set(['parameters.rows.timeout', 'parameters.rows']);
+
+	it('matches the option of a repeated collection by its path without the index', () => {
+		expect(isNewParameterPath(newPaths, 'parameters.rows[2].timeout')).toBe(true);
+	});
+
+	it('keeps a plain path and does not match the repeated item itself', () => {
+		expect(isNewParameterPath(newPaths, 'parameters.rows.timeout')).toBe(true);
+		expect(isNewParameterPath(newPaths, 'parameters.rows[0]')).toBe(false);
+		expect(isNewParameterPath(newPaths, 'parameters.other.timeout')).toBe(false);
+	});
+
+	it('matches a dropdown value of a repeated dropdown, and keeps an index inside the value', () => {
+		const values = new Set(['parameters.values=foo', 'parameters.mode=a[0].b']);
+		expect(isNewParameterPath(values, 'parameters.values[0]=foo')).toBe(true);
+		expect(isNewParameterPath(values, 'parameters.mode=a[0].b')).toBe(true);
+		expect(isNewParameterPath(values, 'parameters.mode=a.b')).toBe(false);
 	});
 });

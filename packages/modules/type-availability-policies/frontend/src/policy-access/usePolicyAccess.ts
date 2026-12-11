@@ -1,4 +1,4 @@
-import type { PolicyAction, TypeAccessChange } from '@n8n/api-types';
+import type { TypeAccessChange } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { toValue, type MaybeRefOrGetter } from 'vue';
@@ -52,7 +52,7 @@ export function usePolicyAccess(
 	}
 
 	/**
-	 * Gives every type in `typeNames` the same access in one write, so either all of them change or
+	 * Gives every type in `typeNames` the same access in one write, so either all of them apply or
 	 * none does. Tells the admin when the write did not save.
 	 */
 	async function setAccessMany(
@@ -87,23 +87,12 @@ export function usePolicyAccess(
 			);
 		}
 
-		if (
-			(result.status === 'saved' || result.status === 'changed') &&
-			result.accessError !== undefined
-		) {
+		if (result.status === 'changed' && result.accessError !== undefined) {
 			showAccessError(result.accessError);
 		}
 
 		return result;
 	}
 
-	async function setAccess(
-		kind: RestrictedTypeKind,
-		typeName: string,
-		action: PolicyAction,
-	): Promise<PolicySaveResult> {
-		return await setAccessMany(kind, [typeName], action);
-	}
-
-	return { load, loadAccess, setAccess, setAccessMany };
+	return { load, loadAccess, setAccessMany };
 }

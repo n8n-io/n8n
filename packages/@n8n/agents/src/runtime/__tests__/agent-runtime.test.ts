@@ -5948,9 +5948,17 @@ describe('AgentRuntime — concurrent tool execution', () => {
 		const result = await runtime.generate('run tools');
 
 		expect(result.finishReason).toBe('stop');
-		// Successful tool call is recorded in toolCalls summary
+		// Successful and failed tool calls are both recorded in toolCalls summary
 		expect(result.toolCalls).toBeDefined();
 		expect(result.toolCalls!.some((tc) => tc.tool === 'success_tool')).toBe(true);
+		expect(result.toolCalls).toContainEqual(
+			expect.objectContaining({
+				tool: 'error_tool',
+				input: {},
+				output: undefined,
+				error: 'Error: tool failed',
+			}),
+		);
 	});
 
 	it('toolName is stored in pendingToolCalls and accessible without findToolName', async () => {
@@ -6998,7 +7006,7 @@ describe('AgentRuntime — runtime JSON Schema input validation', () => {
 		expect(assistantMsg).toBeDefined();
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toContain('Invalid input for tool json_tool:');
 	});
 
 	it('surfaces a validation error when a required property is missing', async () => {
@@ -7037,7 +7045,7 @@ describe('AgentRuntime — runtime JSON Schema input validation', () => {
 		) as Message;
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toContain('Invalid input for tool json_tool:');
 	});
 
 	it('does not invoke the handler when JSON Schema validation fails', async () => {
@@ -7223,7 +7231,9 @@ describe('AgentRuntime — Tool builder with JSON Schema input', () => {
 		) as Message;
 		const call = assistantMsg.content.find((c) => c.type === 'tool-call') as ContentToolCall;
 		expect(call.state).toBe('rejected');
-		expect(call.state === 'rejected' && call.error).toContain('Invalid tool input');
+		expect(call.state === 'rejected' && call.error).toMatch(
+			/^Error: Invalid input for tool lookup: .+\. Allowed keys: `id`, `count`\. Use only the keys in the lookup schema, with their exact names, and call the tool again\.$/,
+		);
 	});
 
 	it('validates enum and pattern constraints defined in JSON Schema', async () => {
@@ -11360,7 +11370,9 @@ describe('AgentRuntime — untrusted tool outputs', () => {
 
 		const output = getModelToolResultOutput();
 		expect(output?.type).toBe('error-text');
-		expect(String(output?.value)).toContain('Invalid tool input');
+		expect(String(output?.value)).toContain(
+			'Invalid input for tool external_strict: `id`: Expected string, received number.',
+		);
 		expect(String(output?.value)).not.toContain('<untrusted_data');
 	});
 

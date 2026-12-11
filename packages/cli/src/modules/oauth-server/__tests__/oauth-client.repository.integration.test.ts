@@ -3,6 +3,7 @@ import { Time } from '@n8n/constants';
 import { TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
+import { randomUUID } from 'node:crypto';
 
 import { createUser } from '@test-integration/db/users';
 
@@ -177,6 +178,7 @@ test('virtual client removal deletes the grants of virtual clients only', async 
 			expiresAt: Date.now() + 60_000,
 			scope: [],
 			resource: clientId,
+			familyId: randomUUID(),
 		});
 		await dataSource.getRepository(AuthorizationCode).save({
 			...grant,

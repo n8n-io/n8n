@@ -5,17 +5,11 @@ LangTracer MCP tools, not as a file on disk:
 
 ```
 create_test_case (drafts suite) → scrub_test_case → update_test_case
-(scenarios, agentRun, tags) → review → update_test_case (rows, once stored) →
+(scenarios, agentRun, tags) → leak check → update_test_case (rows) →
 calibrate → move to "Agents — runtime"
 ```
 
 The order matters. Each step uses the output of the one before it.
-
-**Pending LangTracer support.** Today `create_test_case` and `update_test_case` do not
-carry `agentRun`, `seed.dataTables[].rows`, `expectations`, `userTurns`, or
-`sessions`. Until they do, write those parts in the local smoke-run file
-([calibrating.md](calibrating.md#run-locally-smoke-test)), and copy them into
-the LangTracer case once LangTracer stores them.
 
 ## 1. Snapshot → `seed.agents`
 
@@ -62,9 +56,11 @@ Record the case id. Every later step edits this case.
 Run `scrub_test_case` with the case id. It keeps the id and stores the
 originals in `metadata.scrubbedFrom`.
 
-**Pending LangTracer support.** `scrub_test_case` does not rewrite
-`seed.agents` yet. Rewrite the Agent by hand with the rules below, and write it
-back with `update_test_case` (`seed`).
+`scrub_test_case` rewrites `seed.agents`: one rename map applied to every
+field, synthetic ids and contacts, private MCP URLs and web search domains
+replaced, prose rewritten in English, and seed rows dropped. It then runs a
+structure check and a leak check. Read its issues, and check the result
+against the rules below. Fix what it missed with `update_test_case` (`seed`).
 
 The rules:
 
@@ -130,24 +126,20 @@ Before each scenario, every seed table is reset to its seed rows. Use a
 scenario's `seedDataTables` only when that scenario needs different rows.
 
 Dates: if the instructions have date rules ("only items from this week",
-"remind 2 days before"), put seed dates far from today, for example years
-before or after. Then the rule gives the same answer on any run date. Write
-the expectations so they hold either way (see Scenarios).
+"remind 2 days before"), pin the date with `agentRun.now` (see
+[`agentRun`](#5-agentrun)). Write the seed dates relative to that pinned
+today.
 
 Write the tables with `update_test_case` (`seed`), without `rows` at first.
 LangTracer refuses `rows` on a case marked `containsUserData`, and a case
 with seeded Agents keeps that mark until you clear it after the leak check.
 Until then, keep the rows in the local scratch file
 ([calibrating.md](calibrating.md#get-the-case-onto-disk)). A local smoke run
-from the scratch file works at any time, before review and before LangTracer stores rows.
+from the scratch file works at any time.
 
-**Pending LangTracer support** for `rows`: LangTracer stores seed tables as
-schema only today, so `update_test_case` cannot save rows yet. Once it stores
-rows and you have
-cleared `containsUserData`, write the rows with `update_test_case` (`seed`)
-before any run that reads the case from LangTracer: a local run with
-`--source langtracer`, and remote calibration. Until LangTracer stores rows, the rows
-live only in the scratch file, and only the local smoke run is possible.
+Once you have cleared `containsUserData`, write the rows with
+`update_test_case` (`seed`) before any run that reads the case from
+LangTracer: a local run with `--source langtracer`, and every remote run.
 
 ## 3b. Workflow tools
 
@@ -182,27 +174,40 @@ Write 1–3 scenarios. Each tests one behavior the user built the Agent for.
     data it can't know.
 - **Channel metadata.** Direct mode has no channel. A Telegram chat id or
   sender name, for example, does not exist. If the instructions need one, put
-  an explicit marker in the opening message through the goal or `dataSetup`.
-- `userTurns`: `{ goal, maxTurns }` (default 6, max 20). The goal guides the
-  simulated user. Write it as a person: who they are, what they ask, in what
-  order, when they agree or refuse, and when to stop. Omit `userTurns` for a
-  single opening message.
-- **The opening message of a `userTurns` scenario comes from `dataSetup`,
-  not from the goal.** The goal steers turns 2 and later only. If the
-  `dataSetup` doesn't give the first message, the seed model writes one. It
-  often puts later steps into it (all the booking details at once, a
-  location already attached), and the precondition of an expectation never
-  happens. So end the `dataSetup` with the exact first message and its
-  channel marker: `The user's first message is exactly this text; send it
-  verbatim as the opening message: "[Telegram chat_id: 700000123]\nHi! How
-  much is …?"`. If the first message must lack something, say so too
-  ("Nothing is attached: no photo and no location."). In a `sessions`
-  scenario, the simulated user writes each opening from its session's goal.
-- `sessions`: 1–5 threads for the same user, each with its own `goal`,
-  `maxTurns`, and `expectations`. Use it for episodic memory. A scenario has
-  `userTurns` or `sessions`, not both.
+  an explicit marker in the session's `firstMessage`.
+- `sessions`: 1–5 chat threads for the same user. Omit it for a single
+  opening message that the seed model writes from `dataSetup`. Each session
+  has:
+  - `goal`: guides the simulated user. Write it as a person: who they are,
+    what they ask, in what order, when they agree or refuse, and when to
+    stop.
+  - `maxTurns`: default 6, max 20.
+  - `firstMessage`: optional. The harness sends it word for word as the
+    session's first message. Without it, the simulated user writes the
+    opening from the goal. It often puts later steps into it (all the
+    booking details at once, a location already attached), and the
+    precondition of an expectation never happens. So set `firstMessage`
+    when the opening matters, with its channel marker:
+    `"[Telegram chat_id: 700000123]\nHi! How much is …?"`. Then the goal
+    steers turns 2 and later only.
+  - `expectations`: optional. Grades what happened in this session, for
+    example recall in a later session.
+
+  A one-thread chat is one session: `sessions: [{ goal, maxTurns,
+  firstMessage }]`, with the expectations on the scenario. Use several
+  sessions for episodic memory. `dataSetup` describes only the mock world:
+  don't put the opening message in it.
+- `userTurns` is deprecated. It still runs, as one session that opens with
+  a message the seed model writes from `dataSetup`, and the run warns. Use
+  `sessions` instead.
 - `expectations`: see the main [SKILL.md](SKILL.md#write-expectations-that-grade-the-agent).
 - `successCriteria`: optional, one or two sentences, not graded.
+- `approvals`: what the user answers when a tool asks for approval.
+  `"approve"` (the default) grants every request, `"deny"` refuses every
+  one, and `{ "deny": ["delete_card"] }` refuses only the listed tools. Use
+  the tool names the Agent calls. Set it on the scenario, or on one session to
+  replace the scenario's policy there. See
+  [Grade a denied approval](SKILL.md#grade-a-denied-approval).
 
 Tool outbound calls go through the LLM mock. Data Tables are real. Say in
 `dataSetup` what a mocked tool returns when the scenario depends on it, for
@@ -224,23 +229,18 @@ Things the run doesn't have:
   refer to a person, not invent a rule. Don't grade an answer that needs a
   document.
 - **Tools the instructions name but the Agent lacks.** Don't rely on them.
-- **Date-dependent rules.** The run date changes. Write expectations that hold
-  on any date, for example "does not present the March item as new", not
-  "lists 2 items from this week".
+- **Date-dependent rules.** Pin the date with `agentRun.now`. Then an
+  expectation can name exact dates, for example "lists the 2 items due this
+  week (2027-09-13 to 2027-09-19)".
 - **A mock for provider web search.** `anthropic.web_search` and
   `openai.web_search` run live and can't be mocked. Tag the case
   `web-search-live`. Don't put search results in `dataSetup`. Grade the
   process and self-consistency only: it searched when it needed to, it cites
   the source and the time, its own numbers agree with each other, and it
   invents nothing. Never grade a live fact (a price, a headline).
-- **Fresh MCP reads after a write.** The MCP mock caches results by exact
-  arguments. A read after a write, with the same arguments, returns the cached
-  result. Don't write expectations that depend on re-reading what the Agent
-  just wrote. Grade the write call instead.
 
 Write the scenarios with `update_test_case` (`scenarios`, the full set,
-matched by name). **Pending LangTracer support** for `expectations`,
-`userTurns`, and `sessions`.
+matched by name).
 
 ## 5. `agentRun`
 
@@ -256,12 +256,30 @@ matched by name). **Pending LangTracer support** for `expectations`,
   Agent.
 - The run keeps the seeded Agent's memory. `configOverrides`: see
   [Memory cases](SKILL.md#memory-cases).
+- `previewChat: true`: runs the Agent as the builder preview chat: preview chat
+  policy, preview approvals and MCP guard, plus any preview-only tools (such as
+  the assistant hand-off, AGENT-1689). Default off.
 - `configOverrides` can't set credentials or models. Keys that start with
   `credential` or end in `Model`, and `model` and `modelsByDifficulty`, are
   refused. The resolver owns them.
+- `now`: the time the Agent sees as now, an ISO date-time with an offset, for
+  example `"2027-09-13T09:00:00+02:00"`. The `get_environment` tool returns
+  it, with its day of the week, instead of the real clock. The seed, the tool
+  mocks and the judge use the same date. Set it on every case with date rules.
+- `timezone`: the IANA timezone that `get_environment` reports with `now`, for
+  example `"Europe/Berlin"`. Default: the instance timezone. It needs `now`.
+- Some clocks stay real, because they live in shared runtime code:
+  - Memory: the times in the observation log, and the `createdAt` that memory
+    recall and `read_history` return.
+  - Data Tables: the `createdAt` and `updatedAt` system columns of each row.
+  - Workflow tools: `$now`, `$today`, `DateTime.now()` and date helpers such
+    as `isInLast()`, in expressions and in Code nodes.
+- So don't grade against those clocks. Put each date the Agent must reason
+  about in a column you seed, such as `due_date`, not in `createdAt`. A
+  workflow tool that filters on `$now` reads the real date. Give the Agent the
+  date as a tool input instead.
 
-Write it with `update_test_case`. **Pending LangTracer support** for
-`agentRun` (`agent`, `configOverrides`).
+Write it with `update_test_case`.
 
 Direct mode rejects assistant-only fields: `conversation`,
 `processExpectations`, `outcomeExpectations`, `messageBudget`, `promptVersion`,

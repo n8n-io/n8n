@@ -1,0 +1,971 @@
+import {
+	AddMcpServerAgentToolDto,
+	AddMcpServerNodeToolDto,
+	AddMcpServerToolsDto,
+	CreateMcpServerDto,
+	MCP_SERVER_ACTION_SCOPES,
+	MCP_SERVER_TOOL_INPUTS_MAX_COUNT,
+	mcpServerDescriptionSchema,
+	mcpServerNameSchema,
+	mcpServerNodeToolSchema,
+	mcpServerSlugFromName,
+	mcpServerSlugSchema,
+	mcpServerToolDescriptionSchema,
+	mcpServerToolInputDescriptionSchema,
+	mcpServerToolNameSchema,
+	n8nIdSchema,
+	UpdateMcpServerDto,
+	UpdateMcpServerNodeToolDto,
+	UpdateMcpServerToolDto,
+	type McpServerListItem,
+	type McpServerResponse,
+	type McpServerToolDetailResponse,
+	type McpServerToolResponse,
+} from '@n8n/api-types';
+import { ProjectScopeService, TelemetryProxy, UrlService } from '@n8n/backend-services';
+import { ProjectRepository, type User } from '@n8n/db';
+import { Container, Service } from '@n8n/di';
+import { ForbiddenError, UserError } from '@n8n/errors';
+import type { Scope } from '@n8n/permissions';
+import { z } from 'zod';
+
+import {
+	MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+	USER_CALLED_MCP_TOOL_EVENT,
+} from '../../mcp.constants';
+import type { RegisterToolFn, UserCalledMCPToolEventPayload } from '../../mcp.types';
+import { trackAndReturnToolError } from '../tool-error.utils';
+import { toolResult } from '../tool-result.utils';
+
+const CANDIDATE_LIMIT_DEFAULT = 50;
+const CANDIDATE_LIMIT_MAX = 100;
+
+const projectIdField = z
+	.string()
+	.min(1)
+	.optional()
+	.describe(
+		'Project ID from search_projects or list_custom_mcp_servers. Omit to use your personal project.',
+	);
+
+const serverIdField = z
+	.string()
+	.uuid()
+	.describe('Server ID from list_custom_mcp_servers or create_custom_mcp_server');
+
+const toolIdField = z.string().uuid().describe('Tool ID from get_custom_mcp_server');
+
+const listServersInput = {
+	projectId: z
+		.string()
+		.min(1)
+		.optional()
+		.describe(
+			'Optional project ID from search_projects. When omitted, lists servers across every project you can access.',
+		),
+} satisfies z.ZodRawShape;
+
+const getServerInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+	toolId: z
+		.string()
+		.uuid()
+		.optional()
+		.describe(
+			'Optional tool ID from this server. When set, returns full details for that tool (source name, trigger inputs and settings, output fields, or node configuration).',
+		),
+} satisfies z.ZodRawShape;
+
+const createServerInput = {
+	name: mcpServerNameSchema.describe('Display name of the custom MCP server'),
+	projectId: projectIdField,
+	slug: mcpServerSlugSchema
+		.optional()
+		.describe(
+			'Optional URL slug for /mcp-servers/<slug>. Derived from name when omitted. Must be unique on the instance.',
+		),
+	description: mcpServerDescriptionSchema
+		.optional()
+		.describe(
+			'Optional server description. Connected AI clients receive this text as the MCP server instructions.',
+		),
+} satisfies z.ZodRawShape;
+
+const updateServerInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+	name: mcpServerNameSchema.optional().describe('New display name for the server'),
+	description: mcpServerDescriptionSchema
+		.optional()
+		.describe('New server description (sent to connected AI clients as MCP instructions)'),
+	slug: mcpServerSlugSchema
+		.optional()
+		.describe(
+			'New URL slug for /mcp-servers/<slug>. Only set when the user asks to change the server URL; ends active connections and permanently reserves the old slug.',
+		),
+	expectedSlug: mcpServerSlugSchema
+		.optional()
+		.describe('Optional current slug guard when changing slug'),
+} satisfies z.ZodRawShape;
+
+const deleteServerInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+} satisfies z.ZodRawShape;
+
+const listCandidatesInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+	kind: z
+		.enum(['workflow', 'agent'])
+		.optional()
+		.default('workflow')
+		.describe('Candidate type to list: workflow (default) or agent'),
+	query: z
+		.string()
+		.optional()
+		.describe('Filter candidates whose name or description contains this text (case-insensitive)'),
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(CANDIDATE_LIMIT_MAX)
+		.optional()
+		.default(CANDIDATE_LIMIT_DEFAULT)
+		.describe(`Maximum candidates to return (default ${CANDIDATE_LIMIT_DEFAULT})`),
+	includeUnusable: z
+		.boolean()
+		.optional()
+		.default(false)
+		.describe(
+			'When true, includes items that cannot be added (or are already added) along with their reason.',
+		),
+} satisfies z.ZodRawShape;
+
+const addWorkflowToolsInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+	workflowIds: z
+		.array(n8nIdSchema)
+		.min(1)
+		.max(100)
+		.describe(
+			'Workflow IDs in the server project from list_custom_mcp_server_tool_candidates or search_workflows',
+		),
+	toolName: mcpServerToolNameSchema
+		.optional()
+		.describe(
+			'Optional tool name (lowercase letters, digits, underscores). Only allowed when adding one workflow.',
+		),
+	description: mcpServerToolDescriptionSchema
+		.optional()
+		.describe('Optional tool description for AI clients. Only allowed when adding one workflow.'),
+	inputDescriptions: z
+		.record(mcpServerToolInputDescriptionSchema)
+		.optional()
+		.describe(
+			'Optional map of trigger input name to description. Only allowed when adding one workflow.',
+		),
+	allowDraft: z
+		.boolean()
+		.optional()
+		.default(false)
+		.describe(
+			'When true, allows adding an unpublished workflow that has a valid trigger (it remains broken until published). Defaults to false.',
+		),
+} satisfies z.ZodRawShape;
+
+const addAgentToolInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+	agentId: n8nIdSchema.describe(
+		'Agent ID in the server project from list_custom_mcp_server_tool_candidates (kind="agent") or search_agents',
+	),
+	toolName: mcpServerToolNameSchema
+		.optional()
+		.describe('Optional tool name (lowercase letters, digits, underscores)'),
+	description: mcpServerToolDescriptionSchema
+		.optional()
+		.describe('Optional tool description for AI clients'),
+	allowDraft: z
+		.boolean()
+		.optional()
+		.default(false)
+		.describe(
+			'When true, allows adding an unpublished agent (it remains broken until published). Defaults to false.',
+		),
+} satisfies z.ZodRawShape;
+
+const addNodeToolInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+	node: mcpServerNodeToolSchema.describe(
+		'Node tool definition: name, nodeType, nodeTypeVersion, nodeParameters, and optional credentials from the server project.',
+	),
+} satisfies z.ZodRawShape;
+
+// JSON-Schema-safe mirror of mcpServerToolInputSettingsSchema; the handler still parses through
+// UpdateMcpServerToolDto to enforce depth, byte size, and finite-JSON rules.
+const toolInputSettingSchema = z.union([
+	z.object({
+		mode: z.literal('ai'),
+		description: mcpServerToolInputDescriptionSchema,
+		required: z.boolean(),
+	}),
+	z.object({
+		mode: z.literal('fixed'),
+		value: z
+			.unknown()
+			.describe('Fixed JSON value matching the declared trigger input type, or null'),
+	}),
+]);
+
+const updateToolInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+	toolId: toolIdField,
+	toolName: mcpServerToolNameSchema
+		.optional()
+		.describe(
+			'New tool name (lowercase letters, digits, underscores). For workflow or agent tools.',
+		),
+	description: mcpServerToolDescriptionSchema
+		.optional()
+		.describe('New tool description for AI clients. For workflow or agent tools.'),
+	inputs: z
+		.record(z.string().min(1).max(256), toolInputSettingSchema)
+		.refine((inputs) => Object.keys(inputs).length <= MCP_SERVER_TOOL_INPUTS_MAX_COUNT, {
+			message: `Send at most ${MCP_SERVER_TOOL_INPUTS_MAX_COUNT} inputs.`,
+		})
+		.optional()
+		.describe(
+			'Trigger input settings keyed by input name (workflow tools only). Use mode="ai" with description and required, or mode="fixed" with value.',
+		),
+	node: mcpServerNodeToolSchema
+		.optional()
+		.describe(
+			'Replacement node configuration (node tools only). Do not combine with toolName, description, or inputs.',
+		),
+} satisfies z.ZodRawShape;
+
+const removeToolInput = {
+	serverId: serverIdField,
+	projectId: projectIdField,
+	toolId: toolIdField,
+} satisfies z.ZodRawShape;
+
+type ListServersInput = z.infer<z.ZodObject<typeof listServersInput>>;
+type GetServerInput = z.infer<z.ZodObject<typeof getServerInput>>;
+type CreateServerInput = z.infer<z.ZodObject<typeof createServerInput>>;
+type UpdateServerInput = z.infer<z.ZodObject<typeof updateServerInput>>;
+type DeleteServerInput = z.infer<z.ZodObject<typeof deleteServerInput>>;
+type ListCandidatesInput = z.infer<z.ZodObject<typeof listCandidatesInput>>;
+type AddWorkflowToolsInput = z.infer<z.ZodObject<typeof addWorkflowToolsInput>>;
+type AddAgentToolInput = z.infer<z.ZodObject<typeof addAgentToolInput>>;
+type AddNodeToolInput = z.infer<z.ZodObject<typeof addNodeToolInput>>;
+type UpdateToolInput = z.infer<z.ZodObject<typeof updateToolInput>>;
+type RemoveToolInput = z.infer<z.ZodObject<typeof removeToolInput>>;
+
+function formatTool(tool: McpServerToolResponse) {
+	return {
+		id: tool.id,
+		kind: tool.kind,
+		targetId: tool.targetId,
+		toolName: tool.toolName,
+		description: tool.description,
+		position: tool.position,
+		brokenReason: tool.brokenReason,
+		...(tool.nodeName !== undefined ? { nodeName: tool.nodeName } : {}),
+		...(tool.nodeType !== undefined ? { nodeType: tool.nodeType } : {}),
+		createdAt: tool.createdAt,
+		updatedAt: tool.updatedAt,
+	};
+}
+
+function formatToolDetail(tool: McpServerToolDetailResponse) {
+	return {
+		...formatTool(tool),
+		sourceName: tool.sourceName,
+		inputs: tool.inputs,
+		outputs: tool.outputs,
+		...(tool.node !== undefined ? { node: tool.node } : {}),
+	};
+}
+
+/**
+ * Registers n8n MCP tools for building and managing custom MCP servers.
+ * Every handler enforces the instance feature flag and the same project RBAC scopes as the REST
+ * controllers via `MCP_SERVER_ACTION_SCOPES`.
+ */
+@Service()
+export class McpCustomServerToolsService {
+	constructor(
+		private readonly telemetry: TelemetryProxy,
+		private readonly projectScopeService: ProjectScopeService,
+		private readonly projectRepository: ProjectRepository,
+		private readonly urlService: UrlService,
+	) {}
+
+	registerTools(registerTool: RegisterToolFn, user: User): void {
+		const actor = { userId: user.id, source: 'mcp' as const };
+
+		registerTool({
+			name: MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+			config: {
+				description:
+					'List custom MCP servers you can access, optionally filtered to one project. Returns each server with its MCP endpoint URL, share URL, editor URL, and tool count.',
+				inputSchema: listServersInput,
+				annotations: {
+					title: 'List Custom MCP Servers',
+					readOnlyHint: true,
+					destructiveHint: false,
+					idempotentHint: true,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: ListServersInput) =>
+				await this.run(
+					user,
+					MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+					{ projectId: input.projectId },
+					async () => {
+						const { servers } = await this.loadServices();
+						let list: McpServerListItem[];
+						if (input.projectId) {
+							await this.assertProjectScope(user, input.projectId, MCP_SERVER_ACTION_SCOPES.list);
+							list = await servers.list(input.projectId, user);
+						} else {
+							list = await servers.listForUser(user);
+						}
+						return {
+							ok: true,
+							count: list.length,
+							servers: list.map((item) => this.formatServerListItem(item)),
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
+			config: {
+				description:
+					'Read one custom MCP server with its configured tools, broken tool reasons, and URLs. Pass toolId to inspect one tool in detail (source name, trigger inputs and settings, output fields, or node definition).',
+				inputSchema: getServerInput,
+				annotations: {
+					title: 'Get Custom MCP Server',
+					readOnlyHint: true,
+					destructiveHint: false,
+					idempotentHint: true,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: GetServerInput) =>
+				await this.run(
+					user,
+					MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
+					{ serverId: input.serverId, projectId: input.projectId, hasToolId: !!input.toolId },
+					async () => {
+						const { servers, tools } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.read,
+						);
+						const server = await servers.get(projectId, input.serverId);
+						if (input.toolId) {
+							const tool = await tools.getToolDetail(user, projectId, server.id, input.toolId);
+							return {
+								ok: true,
+								server: this.formatServer(server),
+								tool: formatToolDetail(tool),
+							};
+						}
+						const serverTools = await tools.listTools(projectId, server.id);
+						return {
+							ok: true,
+							server: this.formatServer(server),
+							tools: serverTools.map(formatTool),
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+			config: {
+				description:
+					'Create a custom MCP server in a project. A custom MCP server exposes selected workflows, agents, or nodes of that project at a dedicated MCP URL for AI clients. Omit projectId to create it in your personal project, or call search_projects first when the user named a team project.',
+				inputSchema: createServerInput,
+				annotations: {
+					title: 'Create Custom MCP Server',
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: false,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: CreateServerInput) =>
+				await this.run(
+					user,
+					MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+					{ projectId: input.projectId, hasSlug: input.slug !== undefined },
+					async () => {
+						const slug = input.slug ?? mcpServerSlugFromName(input.name);
+						if (!slug) {
+							throw new UserError(
+								'The name has no letters or digits that a URL can use. Pass a slug, for example "sales-tools".',
+							);
+						}
+						const dto = CreateMcpServerDto.parse({
+							name: input.name,
+							slug,
+							description: input.description,
+						});
+						const { servers } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.create,
+						);
+						const server = await servers.create(projectId, dto, actor);
+						return {
+							ok: true,
+							server: this.formatServer(server),
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+			config: {
+				description:
+					'Update a custom MCP server name, description, or URL slug. Changing slug changes the server URL, ends all active client connections, and permanently reserves the old slug.',
+				inputSchema: updateServerInput,
+				annotations: {
+					title: 'Update Custom MCP Server',
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: true,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: UpdateServerInput) =>
+				await this.run(
+					user,
+					MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+					{
+						serverId: input.serverId,
+						projectId: input.projectId,
+						changesSlug: input.slug !== undefined,
+					},
+					async () => {
+						const dto = UpdateMcpServerDto.parse({
+							...(input.name !== undefined ? { name: input.name } : {}),
+							...(input.description !== undefined ? { description: input.description } : {}),
+							...(input.slug !== undefined ? { slug: input.slug } : {}),
+							...(input.expectedSlug !== undefined ? { expectedSlug: input.expectedSlug } : {}),
+						});
+						const { servers } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.update,
+						);
+						const server = await servers.update(projectId, input.serverId, dto, actor);
+						return {
+							ok: true,
+							server: this.formatServer(server),
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+			config: {
+				description:
+					'Delete a custom MCP server. Connected AI clients lose access immediately and its URL slug stays permanently reserved. Call only when the user explicitly asks to delete the server.',
+				inputSchema: deleteServerInput,
+				annotations: {
+					title: 'Delete Custom MCP Server',
+					readOnlyHint: false,
+					destructiveHint: true,
+					idempotentHint: false,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: DeleteServerInput) =>
+				await this.run(
+					user,
+					MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+					{ serverId: input.serverId, projectId: input.projectId },
+					async () => {
+						const { servers } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.delete,
+						);
+						await servers.delete(projectId, input.serverId, actor);
+						return {
+							ok: true,
+							deleted: true,
+							serverId: input.serverId,
+							projectId,
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
+			config: {
+				description:
+					'List workflows or agents in a custom MCP server project that can be added as tools. Workflows must be published, start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), and allow calls from other workflows. Set includeUnusable=true to see why other items cannot be added.',
+				inputSchema: listCandidatesInput,
+				annotations: {
+					title: 'List Custom MCP Server Tool Candidates',
+					readOnlyHint: true,
+					destructiveHint: false,
+					idempotentHint: true,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: ListCandidatesInput) =>
+				await this.run(
+					user,
+					MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
+					{
+						serverId: input.serverId,
+						projectId: input.projectId,
+						kind: input.kind,
+						includeUnusable: input.includeUnusable,
+					},
+					async () => {
+						const { tools } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.toolCandidates,
+						);
+						const limit = input.limit ?? CANDIDATE_LIMIT_DEFAULT;
+						const includeUnusable = input.includeUnusable;
+
+						if (input.kind === 'agent') {
+							const all = await tools.listAgentCandidates(user, projectId, input.serverId);
+							const needle = input.query?.trim().toLowerCase();
+							const matching = needle
+								? all.filter(({ name, description }) =>
+										`${name}\n${description ?? ''}`.toLowerCase().includes(needle),
+									)
+								: all;
+							let unusableLeftOut = 0;
+							const filtered = matching.filter((candidate) => {
+								if (candidate.reason === null || includeUnusable) return true;
+								if (candidate.reason !== 'already_added') unusableLeftOut++;
+								return false;
+							});
+							const candidates = filtered
+								.slice(0, limit)
+								.map(({ agentId, name, description, reason }) => ({
+									agentId,
+									name,
+									description,
+									reason,
+								}));
+							return {
+								ok: true,
+								kind: 'agent',
+								candidates,
+								more: filtered.length > limit,
+								unusableLeftOut,
+							};
+						}
+
+						const page = await tools.findCandidates(projectId, input.serverId, {
+							query: input.query,
+							limit,
+							includeUnusable,
+						});
+						return {
+							ok: true,
+							kind: 'workflow',
+							candidates: page.candidates,
+							more: page.more,
+							unusableLeftOut: page.unusable,
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+			config: {
+				description:
+					'Add one or more project workflows as tools on a custom MCP server. Each workflow must belong to the server project, start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), allow calls from other workflows, and be published (unless allowDraft=true). When adding a single workflow, you can set toolName, description, and inputDescriptions directly.',
+				inputSchema: addWorkflowToolsInput,
+				annotations: {
+					title: 'Add Custom MCP Server Workflow Tools',
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: false,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: AddWorkflowToolsInput) =>
+				await this.run(
+					user,
+					MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+					{
+						serverId: input.serverId,
+						projectId: input.projectId,
+						workflowCount: input.workflowIds.length,
+					},
+					async () => {
+						const hasCustomText = input.toolName !== undefined || input.description !== undefined;
+						const dto = AddMcpServerToolsDto.parse({
+							workflowIds: input.workflowIds,
+							...(input.toolName !== undefined ? { toolName: input.toolName } : {}),
+							...(input.description !== undefined ? { description: input.description } : {}),
+							...(hasCustomText ? { draftSource: 'edited' } : {}),
+							...(input.inputDescriptions !== undefined
+								? { inputDescriptions: input.inputDescriptions }
+								: {}),
+						});
+						const { tools } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.addTools,
+						);
+						const added = await tools.addWorkflowTools(
+							projectId,
+							input.serverId,
+							dto.workflowIds,
+							actor,
+							{
+								allowDraft: input.allowDraft,
+								...(dto.toolName !== undefined ? { toolName: dto.toolName } : {}),
+								...(dto.description !== undefined ? { description: dto.description } : {}),
+								...(dto.draftSource !== undefined ? { draftSource: dto.draftSource } : {}),
+								...(dto.inputDescriptions !== undefined
+									? { inputDescriptions: dto.inputDescriptions }
+									: {}),
+							},
+						);
+						return {
+							ok: true,
+							tools: added.map(formatTool),
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+			config: {
+				description:
+					'Add a project Agent as a tool on a custom MCP server. The Agent must belong to the server project, not require human approvals, and be published (unless allowDraft=true). An agent tool exposes the fixed inputs message (required) and sessionId (optional).',
+				inputSchema: addAgentToolInput,
+				annotations: {
+					title: 'Add Custom MCP Server Agent Tool',
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: false,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: AddAgentToolInput) =>
+				await this.run(
+					user,
+					MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+					{
+						serverId: input.serverId,
+						projectId: input.projectId,
+						agentId: input.agentId,
+					},
+					async () => {
+						const hasCustomText = input.toolName !== undefined || input.description !== undefined;
+						const dto = AddMcpServerAgentToolDto.parse({
+							agentId: input.agentId,
+							...(input.toolName !== undefined ? { toolName: input.toolName } : {}),
+							...(input.description !== undefined ? { description: input.description } : {}),
+							...(hasCustomText ? { draftSource: 'edited' } : {}),
+						});
+						const { tools } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.addTools,
+						);
+						const { agentId, ...options } = dto;
+						const added = await tools.addAgentTool(
+							user,
+							projectId,
+							input.serverId,
+							agentId,
+							actor,
+							{ ...options, allowDraft: input.allowDraft ?? false },
+						);
+						return {
+							ok: true,
+							tool: formatTool(added),
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+			config: {
+				description:
+					'Add a single n8n node as a tool on a custom MCP server. Use search_nodes (with usage="agentTool"), get_node_types, and list_credentials first to build a valid node configuration with project credentials and $fromAI parameters.',
+				inputSchema: addNodeToolInput,
+				annotations: {
+					title: 'Add Custom MCP Server Node Tool',
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: false,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: AddNodeToolInput) =>
+				await this.run(
+					user,
+					MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+					{
+						serverId: input.serverId,
+						projectId: input.projectId,
+						nodeType: input.node.nodeType,
+					},
+					async () => {
+						const dto = AddMcpServerNodeToolDto.parse({ node: input.node });
+						const { tools } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.addTools,
+						);
+						const added = await tools.addNodeTool(user, projectId, input.serverId, dto.node, actor);
+						return {
+							ok: true,
+							tool: formatTool(added),
+						};
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+			config: {
+				description:
+					'Update a tool on a custom MCP server. For workflow or agent tools, pass toolName, description, and/or workflow trigger inputs (AI description/required or fixed values). For node tools, pass node to replace the node configuration.',
+				inputSchema: updateToolInput,
+				annotations: {
+					title: 'Update Custom MCP Server Tool',
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: true,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: UpdateToolInput) =>
+				await this.run(
+					user,
+					MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+					{
+						serverId: input.serverId,
+						projectId: input.projectId,
+						toolId: input.toolId,
+					},
+					async () => {
+						const hasTextOrInputs =
+							input.toolName !== undefined ||
+							input.description !== undefined ||
+							input.inputs !== undefined;
+						const hasNode = input.node !== undefined;
+						if (hasNode && hasTextOrInputs) {
+							throw new UserError(
+								'Pass either node (for a node tool) or toolName, description, or inputs (for a workflow or agent tool), not both.',
+							);
+						}
+						if (!hasNode && !hasTextOrInputs) {
+							throw new UserError(
+								'Pass at least one field to update: toolName, description, inputs, or node.',
+							);
+						}
+
+						const { tools } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.updateTool,
+						);
+
+						if (hasNode) {
+							const dto = UpdateMcpServerNodeToolDto.parse({ node: input.node });
+							const updated = await tools.updateNodeTool(
+								user,
+								projectId,
+								input.serverId,
+								input.toolId,
+								dto.node,
+								actor,
+							);
+							return { ok: true, tool: formatTool(updated) };
+						}
+
+						const dto = UpdateMcpServerToolDto.parse({
+							...(input.toolName !== undefined ? { toolName: input.toolName } : {}),
+							...(input.description !== undefined ? { description: input.description } : {}),
+							...(input.inputs !== undefined ? { inputs: input.inputs } : {}),
+						});
+						const updated = await tools.updateTool(
+							projectId,
+							input.serverId,
+							input.toolId,
+							dto,
+							actor,
+							'edited',
+						);
+						return { ok: true, tool: formatTool(updated) };
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+			config: {
+				description:
+					'Remove a tool from a custom MCP server. The underlying workflow or agent stays untouched.',
+				inputSchema: removeToolInput,
+				annotations: {
+					title: 'Remove Custom MCP Server Tool',
+					readOnlyHint: false,
+					destructiveHint: true,
+					idempotentHint: false,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: RemoveToolInput) =>
+				await this.run(
+					user,
+					MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+					{
+						serverId: input.serverId,
+						projectId: input.projectId,
+						toolId: input.toolId,
+					},
+					async () => {
+						const { tools } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.removeTool,
+						);
+						await tools.removeTool(projectId, input.serverId, input.toolId, actor);
+						return {
+							ok: true,
+							removed: true,
+							serverId: input.serverId,
+							toolId: input.toolId,
+						};
+					},
+				),
+		});
+	}
+
+	private async loadServices() {
+		const { CustomMcpServersGate, McpServersService, McpServerToolsService } = await import(
+			'@n8n/backend-module-mcp-servers'
+		);
+		await Container.get(CustomMcpServersGate).assertEnabled();
+		return {
+			servers: Container.get(McpServersService),
+			tools: Container.get(McpServerToolsService),
+		};
+	}
+
+	private async resolveProjectId(
+		user: User,
+		projectId: string | undefined,
+		scope: Scope,
+	): Promise<string> {
+		const resolved =
+			projectId ?? (await this.projectRepository.getPersonalProjectForUserOrFail(user.id)).id;
+		await this.assertProjectScope(user, resolved, scope);
+		return resolved;
+	}
+
+	private async assertProjectScope(user: User, projectId: string, scope: Scope): Promise<void> {
+		if (!(await this.projectScopeService.hasScopes(user, projectId, [scope]))) {
+			throw new ForbiddenError(
+				'You do not have permission to perform this action on custom MCP servers in this project.',
+			);
+		}
+	}
+
+	private formatServer(server: McpServerResponse) {
+		const baseUrl = this.urlService.getInstanceBaseUrl().replace(/\/+$/, '');
+		return {
+			id: server.id,
+			projectId: server.projectId,
+			projectName: server.project.name,
+			projectType: server.project.type,
+			name: server.name,
+			slug: server.slug,
+			description: server.description,
+			serverUrl: `${baseUrl}/mcp-servers/${encodeURIComponent(server.slug)}`,
+			shareUrl: `${baseUrl}/mcp-share/${encodeURIComponent(server.slug)}`,
+			editorUrl: `${baseUrl}/projects/${encodeURIComponent(server.projectId)}/mcp-servers/${encodeURIComponent(server.id)}`,
+			createdAt: server.createdAt,
+			updatedAt: server.updatedAt,
+		};
+	}
+
+	private formatServerListItem(server: McpServerListItem) {
+		return {
+			...this.formatServer(server),
+			toolCount: server.toolCount,
+			connectionCount: server.connectionCount,
+		};
+	}
+
+	private async run(
+		user: User,
+		toolName: string,
+		parameters: Record<string, unknown>,
+		action: () => Promise<Record<string, unknown>>,
+	) {
+		const telemetryPayload: UserCalledMCPToolEventPayload = {
+			user_id: user.id,
+			tool_name: toolName,
+			parameters,
+		};
+		try {
+			const data = await action();
+			telemetryPayload.results = { success: data.ok !== false };
+			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
+			return toolResult(data, data.ok === false);
+		} catch (error) {
+			return trackAndReturnToolError(this.telemetry, telemetryPayload, error, (message) => ({
+				ok: false,
+				code: 'custom_mcp_server_tool_error',
+				error: message,
+			}));
+		}
+	}
+}

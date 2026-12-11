@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { N8nCombobox2, N8nNodeIcon, type ComboboxItem } from '@n8n/design-system';
+import { N8nCombobox, N8nNodeIcon, type ComboboxItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { computed, onMounted, ref, shallowRef } from 'vue';
 
-import type { PickedType } from './useTypeProjectAccess';
+import type { PickedType } from '../policy-access/useTypeProjectAccess';
 import { FALLBACK_NODE_TYPE_ICON } from '../policy-access/nodeTypeIcon';
 import type { TypeIcon } from '../policy-access/typeAccessTable.types';
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';
@@ -75,7 +75,7 @@ const items = computed<ComboboxItem[]>(() => {
 		const groupItems = shown.map(({ value, displayName }) => ({
 			value,
 			label: displayName,
-			icon: 'shield' as const,
+			icon: { type: 'icon' as const, value: 'shield' },
 		}));
 		return groupItems.length > 0 ? [{ type: 'group', label, items: groupItems }] : [];
 	};
@@ -135,7 +135,7 @@ onMounted(async () => {
 </script>
 
 <template>
-	<N8nCombobox2
+	<N8nCombobox
 		:model-value="modelValue"
 		:items="items"
 		:loading="loading"
@@ -143,7 +143,7 @@ onMounted(async () => {
 		:placeholder="i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.placeholder')"
 		:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.label')"
 		size="large"
-		icon="shield"
+		:icon="{ type: 'icon', value: 'shield' }"
 		ignore-filter
 		clearable
 		data-test-id="project-policies-type-access"
@@ -154,5 +154,5 @@ onMounted(async () => {
 		<template #item-leading="{ item, ui }">
 			<N8nNodeIcon v-bind="iconOf(item.value)" :size="16" :class="ui.class" />
 		</template>
-	</N8nCombobox2>
+	</N8nCombobox>
 </template>

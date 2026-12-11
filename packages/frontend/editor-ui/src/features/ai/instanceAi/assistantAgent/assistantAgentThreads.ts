@@ -15,6 +15,7 @@ import { z } from 'zod';
 
 import type { AssistantMentionCounts } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 
+import type { OnboardingPromptSubmission } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 import type { InstanceAiMessageAuthorship } from '../prefills';
 
 /** Id of the n8n Assistant system agent on the agents runtime. */
@@ -253,6 +254,7 @@ export interface PendingAssistantAgentMessage {
 	/** Who wrote the text, for the message telemetry of the thread view. */
 	authorship: InstanceAiMessageAuthorship;
 	mentionCounts?: AssistantMentionCounts;
+	onboardingPrompt?: OnboardingPromptSubmission; // Experiment cleanup (162_onboarding_builds_prompt)
 }
 
 let pendingMessage: PendingAssistantAgentMessage | undefined;

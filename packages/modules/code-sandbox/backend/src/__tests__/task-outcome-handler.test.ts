@@ -1,15 +1,12 @@
 import type { CodeTaskRequest } from '@n8n/backend-services';
-import {
-	CODE_TASK_CONTRACT_VERSION,
-	InvalidCodeTaskFileError,
-	type CodeTaskResult,
-} from '@n8n/code-task-contract';
+import { CODE_TASK_CONTRACT_VERSION, type CodeTaskResult } from '@n8n/code-task-contract';
 import { WrappedExecutionError } from '@n8n/errors';
-import type { CodeTaskDoneEvent, CodeTaskErrorEvent } from '@n8n/sandbox-client';
+import type { CodeTaskErrorEvent } from '@n8n/sandbox-client';
 import { createRunExecutionData, type Workflow } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { CodeSandboxCrashedError } from '../task-error';
+import type { CodeTaskDone } from '../task-outcome';
 import { handleTaskOutcome } from '../task-outcome-handler';
 
 const entries = [["'hello'"], ["'count'", '2']];
@@ -21,12 +18,7 @@ const success: CodeTaskResult = {
 	console: { entries },
 };
 
-const done: CodeTaskDoneEvent = {
-	type: 'done',
-	taskId: 't1',
-	result: success,
-	outputs: [{ path: 'result.json', size: 120 }],
-};
+const done: CodeTaskDone = { type: 'done', result: success };
 
 const failure: CodeTaskErrorEvent = {
 	type: 'error',
@@ -73,13 +65,6 @@ describe('handleTaskOutcome', () => {
 		handleTaskOutcome({ ...done, result: { ...success, staticData } }, request);
 
 		expect(workflow.overrideStaticData).toHaveBeenCalledExactlyOnceWith(staticData);
-	});
-
-	it('fails and writes nothing when the result of a finished task is not valid', () => {
-		const invalid = { ...done, result: { console: { entries } } };
-
-		expect(() => handleTaskOutcome(invalid, request)).toThrow(InvalidCodeTaskFileError);
-		expect(logNodeOutput).not.toHaveBeenCalled();
 	});
 
 	it('returns the error of a failed task', () => {

@@ -40,7 +40,6 @@ function createService() {
 	context.workflowService.archiveIfAiTemporary = archiveIfAiTemporary;
 	adapterService.createContext.mockReturnValue(context);
 	adapterService.resolveExperimentGates.mockResolvedValue({
-		credentialDescriptionsEnabled: false,
 		configEvalsEnabled: false,
 		conversationHistoryEnabled: false,
 		draftWorkflowPreviewEnabled: false,

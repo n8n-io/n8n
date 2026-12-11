@@ -6,7 +6,6 @@ import {
 	N8nAlertDialog,
 	N8nButton,
 	N8nDateRangePicker,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nLink,
@@ -256,9 +255,9 @@ onMounted(async () => {
 <template>
 	<div :class="$style.page" data-testid="settings-encryption-keys">
 		<header :class="$style.header">
-			<N8nHeading tag="h1" size="2xlarge" bold>
+			<N8nText tag="h1" step="2xl" bold>
 				{{ i18n.baseText('settings.encryptionKeys.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText color="text-base">
 				{{ i18n.baseText('settings.encryptionKeys.description') }}
 				<N8nLink theme="text" :href="DOCS_URL" new-window underline>
@@ -382,9 +381,9 @@ onMounted(async () => {
 			</N8nDataTableServer>
 
 			<div v-if="store.isEmpty" :class="$style.emptyState" data-testid="encryption-keys-empty">
-				<N8nHeading tag="h2" size="large">
+				<N8nText tag="h2" step="lg">
 					{{ i18n.baseText('settings.encryptionKeys.empty.title') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText color="text-base">
 					{{ i18n.baseText('settings.encryptionKeys.empty.description') }}
 				</N8nText>

@@ -9,6 +9,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { ExecutionLedgerRepository } from '../database/repositories/execution-ledger.repository';
 import { ExecutionLedgerRowWriter } from '../execution-ledger-row.writer';
+import type { ExecutionLedgerParkedStatsService } from '../parked/execution-ledger-parked-stats.service';
 
 const startedFacts: ExecutionLedgerStartedFacts = {
 	executionId: 'exec-1',
@@ -28,10 +29,12 @@ describe('ExecutionLedgerRowWriter', () => {
 	const repository = mock<ExecutionLedgerRepository>();
 	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 	const workflowProjectService = mock<WorkflowProjectService>();
+	const parkedStats = mock<ExecutionLedgerParkedStatsService>();
 	const writer = new ExecutionLedgerRowWriter(
 		repository,
 		sharedWorkflowRepository,
 		workflowProjectService,
+		parkedStats,
 	);
 
 	beforeEach(() => {
@@ -134,6 +137,15 @@ describe('ExecutionLedgerRowWriter', () => {
 			repository.getBacklogStats.mockResolvedValue(stats);
 
 			await expect(writer.getBacklogStats()).resolves.toBe(stats);
+		});
+	});
+
+	describe('getParkedRowCounts', () => {
+		it('returns the parked stats result', async () => {
+			const counts = { _unreadable: 0, workflow_statistics: 4 };
+			parkedStats.getParkedRowCounts.mockResolvedValue(counts);
+
+			await expect(writer.getParkedRowCounts()).resolves.toBe(counts);
 		});
 	});
 });

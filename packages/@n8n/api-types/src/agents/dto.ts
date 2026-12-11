@@ -35,6 +35,7 @@ import {
 	agentChatModeSchema,
 	agentTestRunCommitRequestSchema,
 } from '../schemas/agent-safe-testing.schema';
+import { projectIconSchema } from '../schemas/project.schema';
 import { alsoNullable } from '../dto/openapi-nullable';
 import { workflowParentFolderPublicSchema } from '../dto/workflows/workflow-public.dto';
 import {
@@ -107,6 +108,11 @@ export const AGENT_SESSION_ORIGINS = [
 ] as const;
 
 export type AgentSessionStatus = (typeof AGENT_SESSION_STATUSES)[number];
+
+/** List-only activity summary. Does not include execution content or tool data. */
+export type AgentSessionLatestActivity =
+	| { type: 'reasoning' | 'text' }
+	| { type: 'tool-call'; toolName: string; displayName?: string };
 export type AgentSessionOrigin = (typeof AGENT_SESSION_ORIGINS)[number];
 
 const agentListFilterSchema = z
@@ -135,7 +141,7 @@ const agentListFilterValidator = z
 			const result = agentListFilterSchema.safeParse(jsonParse(val));
 			if (!result.success) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter fields',
 					path: ['filter'],
 				});
@@ -144,7 +150,7 @@ const agentListFilterValidator = z
 			return result.data;
 		} catch {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid filter format',
 				path: ['filter'],
 			});
@@ -378,8 +384,8 @@ const createAgentShape = {
 	id: clientMintedAgentIdSchema.optional(),
 	config: AgentJsonConfigSchema.optional(),
 	schema: AgentJsonConfigSchema.optional(),
-	tools: z.record(createAgentToolEntrySchema).optional(),
-	skills: z.record(agentSkillSchema).optional(),
+	tools: z.record(z.string(), createAgentToolEntrySchema).optional(),
+	skills: z.record(z.string(), agentSkillSchema).optional(),
 	/** Tag ids assigned to the new agent, as the workflow create endpoint takes them. */
 	tags: z.array(z.string().min(1)).max(50).optional(),
 };
@@ -445,7 +451,7 @@ export class CreateAgentPublicDto extends Z.class(
 				instructions: 'Help customers.',
 			},
 		}).optional(),
-		tools: z.record(createAgentToolEntrySchema).optional(),
+		tools: z.record(z.string(), createAgentToolEntrySchema).optional(),
 		availableInMCP: z.boolean().optional(),
 	},
 	{ strict: true },
@@ -465,7 +471,7 @@ export class MoveAgentDto extends Z.class({
 }) {}
 
 export class UpdateAgentConfigDto extends Z.class({
-	config: z.record(z.unknown()),
+	config: z.record(z.string(), z.unknown()),
 	/** Hash of the config the edit was made against (`null` when the agent had none). */
 	baseConfigHash: z.string().nullable(),
 	/**
@@ -492,6 +498,15 @@ const agentProjectResponseSchema = z
 		id: z.string(),
 		name: z.string(),
 		type: z.string(),
+	})
+	.nullable();
+
+const agentListItemProjectResponseSchema = z
+	.object({
+		id: z.string(),
+		name: z.string(),
+		type: z.string(),
+		icon: projectIconSchema.nullable().optional(),
 	})
 	.nullable();
 
@@ -556,19 +571,22 @@ const agentPublicShape = {
 	updatedAt: z.string(),
 	config: agentConfigResponseSchema,
 	configHash: z.string().nullable(),
-	tools: z.record(agentToolEntrySchema),
+	tools: z.record(z.string(), agentToolEntrySchema),
 	activeVersion: agentActiveVersionResponseSchema,
 };
 
 /** The draft, published, and latest version of each attached skill, keyed by skill id. */
-const agentSkillVersionsSchema = z.record(z.custom<AgentSkillVersionInfo>(isPlainObject));
+const agentSkillVersionsSchema = z.record(
+	z.string(),
+	z.custom<AgentSkillVersionInfo>(isPlainObject),
+);
 
 const agentBuilderStateShape = {
 	isRunnable: z.boolean(),
 	hasPublishHistory: z.boolean(),
 	hasVersionHistory: z.boolean(),
-	skills: z.record(z.custom<AgentSkill>(isPlainObject)),
-	skillHashes: z.record(z.string()),
+	skills: z.record(z.string(), z.custom<AgentSkill>(isPlainObject)),
+	skillHashes: z.record(z.string(), z.string()),
 	outdatedSkillIds: z.array(z.string()),
 	skillVersions: agentSkillVersionsSchema,
 	/** Whether the owner shares this agent's traces with the n8n team. */
@@ -686,8 +704,8 @@ const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().openapi(
 export class AgentVersionPublicDto extends Z.class({
 	...agentVersionListItemPublicSchema.shape,
 	config: agentConfigResponseSchema,
-	tools: z.record(agentToolEntrySchema),
-	skills: z.record(agentVersionSkillResponseSchema),
+	tools: z.record(z.string(), agentToolEntrySchema),
+	skills: z.record(z.string(), agentVersionSkillResponseSchema),
 }) {}
 
 const agentListItemShape = {
@@ -696,7 +714,7 @@ const agentListItemShape = {
 	projectId: z.string(),
 	parentFolderId: z.string().nullable().optional(),
 	folderPath: z.array(z.string()).optional(),
-	project: agentProjectResponseSchema,
+	project: agentListItemProjectResponseSchema,
 	availableInMCP: z.boolean(),
 	isArchived: z.boolean(),
 	versionId: z.string().nullable(),
@@ -725,7 +743,7 @@ const strippedAgentField = z.unknown().optional();
 
 const updateAgentObjectSchema = z
 	.object({
-		config: z.record(z.unknown()),
+		config: z.record(z.string(), z.unknown()),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
 		id: strippedAgentField,
@@ -757,7 +775,7 @@ const updateAgentSchema = updateAgentObjectSchema
 	.superRefine((value, ctx) => {
 		if (value.baseConfigHash === undefined && value.configHash === undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'baseConfigHash or configHash is required',
 				path: ['baseConfigHash'],
 			});
@@ -823,7 +841,7 @@ const updateAgentPublicSchema = updateAgentPublicObjectSchema
 	.superRefine((value, ctx) => {
 		if (value.baseConfigHash === undefined && value.configHash === undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'baseConfigHash or configHash is required',
 				path: ['baseConfigHash'],
 			});
@@ -975,7 +993,7 @@ const agentChatMessageShape = {
 	 * The Agents layer does not read it. A system agent's provider defines its
 	 * shape and validates it. Project agents ignore it.
 	 */
-	clientContext: z.record(z.unknown()).optional(),
+	clientContext: z.record(z.string(), z.unknown()).optional(),
 	/**
 	 * Only the preview chat has test runs. Every other surface accepts `live` and rejects
 	 * `test`, so a message that asked for a test run fails instead of running live.
@@ -990,6 +1008,11 @@ const agentPreviewChatMessageShape = {
 	 * stays one. Absent or `live` runs the draft against real services.
 	 */
 	mode: agentChatModeSchema.optional(),
+	/**
+	 * Test a schedule. The server sends the message as that task's scheduled run
+	 * would, and runs the turn without background tasks. Needs `newSession`.
+	 */
+	testTaskId: z.string().min(1).optional(),
 };
 
 /** Rules that every chat message DTO applies on top of its shape. */
@@ -1003,6 +1026,18 @@ const hasSessionForMessageId = {
 		!value.messageId || !!value.sessionId,
 	options: { message: 'A session ID is required with a message ID', path: ['sessionId'] },
 };
+const hasNewSessionForTestTaskId = {
+	check: (value: { testTaskId?: string; newSession?: true }) =>
+		!value.testTaskId || !!value.newSession,
+	options: { message: 'A task test must start a new session', path: ['newSession'] },
+};
+// A scheduled run sends only the objective, so a test does too.
+const hasOnlyObjectiveForTestTaskId = {
+	check: (value: { testTaskId?: string; message: string; attachments?: unknown[] }) =>
+		!value.testTaskId ||
+		(value.message.trim().length > 0 && (value.attachments?.length ?? 0) === 0),
+	options: { message: 'A task test sends only the schedule objective', path: ['message'] },
+};
 
 const agentChatMessageSchema = z
 	.object(agentChatMessageShape)
@@ -1012,7 +1047,9 @@ const agentChatMessageSchema = z
 const agentPreviewChatMessageSchema = z
 	.object(agentPreviewChatMessageShape)
 	.refine(hasMessageContent.check, hasMessageContent.options)
-	.refine(hasSessionForMessageId.check, hasSessionForMessageId.options);
+	.refine(hasSessionForMessageId.check, hasSessionForMessageId.options)
+	.refine(hasNewSessionForTestTaskId.check, hasNewSessionForTestTaskId.options)
+	.refine(hasOnlyObjectiveForTestTaskId.check, hasOnlyObjectiveForTestTaskId.options);
 
 /**
  * A UUID in canonical lowercase form. Use it where an id becomes part of a

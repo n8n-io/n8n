@@ -582,6 +582,114 @@ describe('PATCH /instance/access', () => {
 	});
 });
 
+describe('PATCH /instance/access returns the access of the version that it wrote', () => {
+	const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+
+	const readAccess = async (route: string, query: Record<string, string> = {}): Promise<unknown> =>
+		(await testServer.authAgentFor(owner).get(`${route}/instance/access`).query(query)).body.data;
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])('%s/instance/access returns what a read after the write returns', async (route, type) => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${route}/instance/access`)
+			.send({ changes: [{ type, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.version).toBe(response.body.data.version);
+		expect(response.body.data.access).toEqual(await readAccess(route));
+	});
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])(
+		'%s/instance/access returns what a read returns after a save that updates the policy',
+		async (route, type) => {
+			const first = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'deny' }], version: 0 });
+			expect(first.statusCode).toBe(200);
+
+			const response = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'allow' }], version: first.body.data.version });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(first.body.data.version + 1);
+			expect(response.body.data.access.version).toBe(response.body.data.version);
+			expect(response.body.data.access).toEqual(await readAccess(route));
+		},
+	);
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])(
+		'%s/instance/access returns the access of the read version when nothing changes',
+		async (route, type) => {
+			const response = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'inherit' }], version: 0 });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(0);
+			expect(response.body.data.access).toEqual(await readAccess(route));
+		},
+	);
+
+	test('lists the community nodes that are not installed when the request asks for them', async () => {
+		uninstalledCommunityNodes.list.mockResolvedValue([
+			{ name: BROWSERLESS, displayName: 'Browserless' },
+		]);
+		const query = { includeUninstalledCommunityTypes: 'true' };
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.query(query)
+			.send({ changes: [{ type: SLACK, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.uninstalledCommunityTypes).toEqual([
+			{ name: BROWSERLESS, access: 'allow', matchedRuleId: null, displayName: 'Browserless' },
+		]);
+		expect(response.body.data.access).toEqual(await readAccess(NODE_ROUTE, query));
+	});
+
+	test('reads no catalog when the request does not ask for it', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.send({ changes: [{ type: SLACK, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(uninstalledCommunityNodes.list).not.toHaveBeenCalled();
+		expect(response.body.data.access.uninstalledCommunityTypes).toEqual([]);
+	});
+
+	test('keeps a row for a hidden node type that the write names', async () => {
+		hiddenNodeTypes.get.mockResolvedValue(new Set([GMAIL]));
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.send({ changes: [{ type: GMAIL, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.types.map(({ name }: { name: string }) => name)).toEqual([
+			SLACK,
+			NOTION,
+			GMAIL,
+		]);
+	});
+});
+
 describe('GET /project-access', () => {
 	const NOTION_TRIGGER = 'n8n-nodes-base.notionTrigger';
 	const ANTHROPIC = '@n8n/n8n-nodes-langchain.lmChatAnthropic';

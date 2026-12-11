@@ -94,7 +94,10 @@ function confirm(decision: InstanceGatewayResourceDecision) {
 	// `resource` is the host the agent asked to reach — can be an internal
 	// hostname or a URL, so it goes through the egress policy like any other
 	// free-form value.
-	telemetry.track('User finished providing input', redactTelemetryProperties(eventProps));
+	telemetry.track(
+		'User finished providing input',
+		redactTelemetryProperties(eventProps, { redactDates: true }),
+	);
 	emit('decide', decision);
 }
 </script>

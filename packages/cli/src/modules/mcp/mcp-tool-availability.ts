@@ -49,6 +49,18 @@ export function areAgentToolsAvailable(
 }
 
 /**
+ * Whether custom MCP server tools are available on this instance: the `mcp-servers` module
+ * is active and the instance PostHog flag is enabled.
+ */
+export async function areCustomMcpServerToolsAvailable(
+	moduleRegistry: ModuleRegistry,
+): Promise<boolean> {
+	if (!moduleRegistry.isActive('mcp-servers')) return false;
+	const { CustomMcpServersGate } = await import('@n8n/backend-module-mcp-servers');
+	return await Container.get(CustomMcpServersGate).isEnabled();
+}
+
+/**
  * Whether `install_community_node` should be registered for this caller.
  *
  * Every condition is checked before registration rather than inside the

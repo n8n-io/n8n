@@ -2,6 +2,8 @@ export const MCP_AGENT_SCOPES = ['agent:read', 'agent:write', 'agent:execute'] a
 
 export const MCP_SKILL_SCOPES = ['skill:read', 'skill:write'] as const;
 
+export const MCP_CUSTOM_SERVER_SCOPES = ['mcpServer:read', 'mcpServer:write'] as const;
+
 export const MCP_PREFERENCE_SCOPES = ['aiPreference:read', 'aiPreference:write'] as const;
 
 /**
@@ -17,6 +19,7 @@ export const MCP_INSTANCE_SCOPES = [
 	'execution:read',
 	...MCP_AGENT_SCOPES,
 	...MCP_SKILL_SCOPES,
+	...MCP_CUSTOM_SERVER_SCOPES,
 	'credential:read',
 	'credential:update',
 	'dataTable:read',

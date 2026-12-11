@@ -17,6 +17,6 @@ export async function sendHttpRequest(
 		library: 'axios',
 		options: requestOptions,
 	});
-	if (guarded !== undefined) return guarded;
+	if (guarded) return guarded.value;
 	return await Container.get(OutboundHttp).requests().request(requestOptions);
 }

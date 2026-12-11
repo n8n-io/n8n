@@ -79,6 +79,11 @@ export interface GuardrailsOptions {
 export type GuardrailNotice = {
 	code: string;
 	agentId?: string;
-	/** Marks a non-blocking outcome so the session timeline can show it later. */
-	outcome?: 'redact' | 'approval';
+	/**
+	 * Marks a non-blocking outcome so the session timeline can show it later.
+	 * `approval-failed` means the review request did not reach a reviewer.
+	 */
+	outcome?: 'redact' | 'approval' | 'approval-failed';
+	/** Host-defined cause of an `approval-failed` outcome. */
+	reason?: string;
 };

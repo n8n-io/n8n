@@ -1,3 +1,4 @@
+import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ import {
 
 type PolicyFields = Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
 
-/** Inserts a policy and returns its id. A `null` name makes the own policy of a project. */
+/** Inserts a policy and returns its id. A `null` name holds project-specific limits. */
 export async function insertPolicy(overrides: Partial<PolicyFields> = {}): Promise<string> {
 	const id = randomUUID();
 	await Container.get(DataSource)
@@ -40,4 +41,12 @@ export async function scopePolicyIds(scope: ExecutionLimitPolicyScope): Promise<
 		.getRepository(ExecutionLimitPolicyScopeAssignment)
 		.findBy({ scope });
 	return rows.map(({ policyId }) => policyId);
+}
+
+/** A personal project has no owner row here: the limits read only its id and type. */
+export async function createPersonalProject(): Promise<{ id: string }> {
+	const projectRepository = Container.get(ProjectRepository);
+	return await projectRepository.save(
+		projectRepository.create({ name: `personal-${randomUUID()}`, type: 'personal' }),
+	);
 }

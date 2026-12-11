@@ -1,12 +1,16 @@
-import { createTeamProject, testDb } from '@n8n/backend-test-utils';
+import { createTeamProject, mockInstance, testDb } from '@n8n/backend-test-utils';
 import type { PolicyRule } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { HiddenNodeTypes } from '@/modules/type-availability-policies/hidden-node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+
+// An access write lists the node types, and the test instance has no static node file.
+mockInstance(HiddenNodeTypes).get.mockResolvedValue(new Set());
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -190,7 +194,7 @@ describe.each(KINDS)('policy warnings for $label', ({ route, registry, typeName 
 			.authAgentFor(projectAdmin)
 			.patch(`${projectPath()}/access`)
 			.send({
-				changes: [{ type: 'other.type', access: 'allow' }],
+				changes: [{ type: 'other.type', access: 'deny' }],
 				version: saved.body.data.version,
 			});
 		const read = await getProject();

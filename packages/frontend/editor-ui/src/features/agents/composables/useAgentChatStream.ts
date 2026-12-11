@@ -1,4 +1,14 @@
-import { ref, reactive, computed, watch, onScopeDispose, shallowRef, toRaw, type Ref } from 'vue';
+import {
+	ref,
+	reactive,
+	computed,
+	readonly,
+	watch,
+	onScopeDispose,
+	shallowRef,
+	toRaw,
+	type Ref,
+} from 'vue';
 import { useDocumentVisibility } from '@vueuse/core';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { TIME } from '@/app/constants/durations';
@@ -14,6 +24,7 @@ import type {
 	AgentSseEvent,
 	AgentTokenUsage,
 	CancellationResumeData,
+	GuardrailRouteFailureReason,
 } from '@n8n/api-types';
 import {
 	AGENT_CHAT_ERROR_CODES,
@@ -58,6 +69,10 @@ import { getMessageThinkingSegments } from '@/features/ai/shared/agentsChat/thin
 import type { ChatMessage, ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
 import { CHAT_MESSAGE_ROLE, CHAT_MESSAGE_STATUS, TOOL_CALL_STATE } from '../constants';
 import { summariseToolCall } from '@/features/ai/shared/agentsChat/interactiveSummary';
+import {
+	isToolInputValidationError,
+	settleRejectedToolInputs,
+} from '@/features/ai/shared/agentsChat/toolInputValidation';
 import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
 import {
 	readStreamedToolCatalogTarget,
@@ -67,7 +82,7 @@ import { addReplyAttachments } from '@/features/ai/shared/agentsChat/replyFiles'
 import { isBudgetStopCode, type BudgetNoticeCode } from '../utils/budget-config';
 import { isFailedDelegateOutput } from '../utils/delegate-tool';
 import { useAgentExecutionUpdates } from './useAgentExecutionUpdates';
-import type { AgentUsageUpdate } from '../types';
+import type { AgentScheduleTest, AgentUsageUpdate } from '../types';
 
 export interface FatalAgentError {
 	message: string;
@@ -108,7 +123,10 @@ export interface UseAgentChatStreamParams {
 	onUsageUpdated?: (update: AgentUsageUpdate) => void;
 	/** The agent is no longer available in n8n Chat (unpublished before send, or mid-run/resume). */
 	onAgentUnavailable?: () => void;
-	/** Builder preview shows the budget stop and alert cards. Other chats ignore them. */
+	/**
+	 * Builder preview shows the budget stop and alert cards, and the callout of a
+	 * guardrail review that did not reach a reviewer. Other chats ignore them.
+	 */
 	budgetCards?: boolean;
 	/** Card types of the chat host. The stream maps suspended tool calls with them. */
 	interactionExtensions?: readonly AgentsChatInteractionExtension[];
@@ -220,6 +238,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	const isLoadingHistory = ref(false);
 	/** Cursor of the next older page of the thread. `null` when no older turns exist. */
 	const olderMessagesCursor = ref<string | null>(null);
+	/** The task that this session tests. A schedule test runs once and takes no further messages. */
+	const sessionTestTaskId = ref<string>();
 	/** Whether `messages` starts with turns from older pages, which a refresh must keep. */
 	let hasLoadedOlderPages = false;
 	/** Stops a second load of the same page while one runs. */
@@ -296,6 +316,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			let openSuspensions: AgentBuilderOpenSuspension[] = [];
 			let runningExecutionId: string | null | undefined;
 			let nextCursor: string | null = null;
+			let testTaskId: string | undefined;
 			if (continueId) {
 				const envelope = await getChatMessages(
 					rootStore.restApiContext,
@@ -309,6 +330,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				openSuspensions = envelope.openSuspensions;
 				runningExecutionId = envelope.activeExecutionId;
 				nextCursor = envelope.nextCursor ?? null;
+				testTaskId = envelope.testTaskId;
 			} else if (!capabilities.value.previewHistory) {
 				// A fresh n8n Chat has no default thread to fall back to (unlike the
 				// builder's single test chat) — nothing to load until the first
@@ -327,14 +349,18 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			}
 			if (!isCurrent()) return false;
 			if (continueId) acknowledgeSessionCreation(continueId);
+			// A session never stops being a schedule test. The target watcher clears the mark.
+			if (testTaskId) sessionTestTaskId.value = testTaskId;
 			retryCount = 0;
 			clearTimeout(retryTimer);
 			if (!isStreamOpen.value && streamAtStart === streamVersion) {
 				const history = restoreBudgetNotices(
-					applyOpenSuspensions(
-						convertDbMessages(dbMessages, extensions),
-						openSuspensions,
-						extensions,
+					restoreGuardrailNotices(
+						applyOpenSuspensions(
+							convertDbMessages(dbMessages, extensions),
+							openSuspensions,
+							extensions,
+						),
 					),
 				);
 				// A new session's history holds its first message only after its run starts.
@@ -447,6 +473,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			const wasLoadingHistory = isLoadingHistory.value;
 			isLoadingHistory.value = true;
 			messages.value = [...older, ...messages.value];
+			// The older page was settled alone. A retry on a newer page can make its rejected calls quiet.
+			settleRejectedToolInputs(messages.value);
 			isLoadingHistory.value = wasLoadingHistory;
 			olderMessagesCursor.value = envelope.nextCursor ?? null;
 			hasLoadedOlderPages = true;
@@ -738,6 +766,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		queueVersion++;
 		activeExecutionId.value = null;
 		acceptedSessionId.value = undefined;
+		sessionTestTaskId.value = undefined;
 		isRecovering.value = true;
 		isCancelling.value = false;
 		stopTargetId = undefined;
@@ -869,6 +898,67 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			});
 		}
 		forTarget.set(key, entry);
+	}
+
+	/**
+	 * The last assistant message of the running turn: the cursor, or else the
+	 * last assistant message after the most recent user message. Undefined when
+	 * the turn has no assistant message yet.
+	 */
+	function findLastAssistantOfTurn(session: StreamSession): ChatMessage | undefined {
+		if (session.current) return session.current;
+		for (let index = messages.value.length - 1; index >= 0; index--) {
+			const message = messages.value[index];
+			if (message.role === CHAT_MESSAGE_ROLE.USER) return undefined;
+			if (message.role === CHAT_MESSAGE_ROLE.ASSISTANT) return message;
+		}
+		return undefined;
+	}
+
+	function attachGuardrailNotice(
+		session: StreamSession,
+		code: string,
+		reason: GuardrailRouteFailureReason,
+	): void {
+		// The notice arrives while a tool runs, after `finish-step` cleared the cursor.
+		// Minting a bubble here would split the tool run and the final answer.
+		const msg = findLastAssistantOfTurn(session) ?? ensureCurrent(session);
+		const notices = msg.guardrailNotices ?? [];
+		if (notices.some((notice) => notice.code === code && notice.reason === reason)) return;
+		msg.guardrailNotices = [...notices, { id: crypto.randomUUID(), code, reason }];
+	}
+
+	/**
+	 * Review-failed callouts are live-stream only, like budget cards, and a
+	 * history read replaces the transcript. Carry them from the messages being
+	 * replaced onto the persisted message of the same execution. A callout whose
+	 * turn has no persisted assistant message yet is dropped.
+	 */
+	function restoreGuardrailNotices(next: ChatMessage[]): ChatMessage[] {
+		const byExecution = new Map<string, NonNullable<ChatMessage['guardrailNotices']>>();
+		for (const message of messages.value) {
+			if (!message.guardrailNotices?.length || message.executionId === undefined) continue;
+			const merged = byExecution.get(message.executionId) ?? [];
+			for (const notice of message.guardrailNotices) {
+				if (!merged.some((item) => item.code === notice.code && item.reason === notice.reason)) {
+					merged.push(notice);
+				}
+			}
+			byExecution.set(message.executionId, merged);
+		}
+		if (byExecution.size === 0) return next;
+
+		const restored = next.map((message) => ({ ...message }));
+		for (let index = restored.length - 1; index >= 0; index--) {
+			const message = restored[index];
+			if (message.role !== CHAT_MESSAGE_ROLE.ASSISTANT || message.executionId === undefined)
+				continue;
+			const notices = byExecution.get(message.executionId);
+			if (!notices) continue;
+			message.guardrailNotices = notices;
+			byExecution.delete(message.executionId);
+		}
+		return restored;
 	}
 
 	/**
@@ -1118,7 +1208,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			!msg.content &&
 			(msg.toolCalls?.length ?? 0) === 0 &&
 			getMessageThinkingSegments(msg).length === 0 &&
-			!msg.budgetNotices?.length
+			!msg.budgetNotices?.length &&
+			!msg.guardrailNotices?.length
 		);
 	}
 
@@ -1155,6 +1246,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				getMessageInteractives(msg).filter((interactive) => interactive.resolvedAt !== undefined),
 			);
 		}
+		settleRejectedToolInputs(messages.value);
 	}
 
 	/**
@@ -1196,7 +1288,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			settleOpenReasoning(session);
 			if (session.current) markMessageSuccessIfSettled(session.current);
 			session.current = undefined;
-			messages.value.push(...convertDbMessages([event.message], extensions));
+			messages.value.push(
+				...convertDbMessages([event.message], extensions).map((message) =>
+					message.role === 'user' ? { ...message, continuesRun: true } : message,
+				),
+			);
 		}
 	}
 
@@ -1412,8 +1508,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (found) {
 					const toolResultEvent = event as typeof event & { canceled?: boolean };
 					found.tc.output = event.output;
+					// A schema rejection goes back to the model, which can retry: a failed attempt, not a failure.
+					const inputRejected =
+						event.isError === true && isToolInputValidationError(found.tc.tool, event.output);
+					if (inputRejected) found.tc.inputRejected = true;
 					const failed =
-						event.isError ||
+						(event.isError && !inputRejected) ||
 						isFailedDelegateOutput(found.tc.tool, event.output) ||
 						isPolicyRefusedToolOutput(event.output);
 					found.tc.state = failed
@@ -1428,6 +1528,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							found.tc.simulation = parsedSimulation.data;
 						}
 					}
+					settleRejectedToolInputs(messages.value);
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
 					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
@@ -1533,6 +1634,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			case 'budget-notice': {
 				if (params.budgetCards) {
 					attachBudgetNotice(session, event.code, event.agentId);
+				}
+				break;
+			}
+			case 'guardrail-notice': {
+				if (params.budgetCards) {
+					attachGuardrailNotice(session, event.code, event.reason);
 				}
 				break;
 			}
@@ -1732,6 +1839,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				}
 			}
 		}
+		settleRejectedToolInputs(messages.value);
 	}
 
 	type StreamOutcome = 'completed' | 'failed' | 'aborted' | 'busy' | 'detached';
@@ -1862,6 +1970,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		onAccepted?: (queueId?: string) => void,
 		userMessage?: ChatMessage,
 		clientContext?: Record<string, unknown>,
+		scheduleTest?: AgentScheduleTest,
 	) {
 		const target = targetKey();
 		const baseUrl = agentChatBaseUrl(
@@ -1879,10 +1988,21 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			channel.value === 'system' && (!sessionId || newSession)
 				? `${baseUrl}?projectId=${encodeURIComponent(params.projectId.value)}`
 				: baseUrl;
+		let accepted = onAccepted;
 		if (sessionId) {
 			body.sessionId = sessionId;
 			body.messageId = userMessage?.id;
 			if (newSession) body.newSession = true;
+			// The server accepts a task test only as the first message of a new session.
+			if (newSession && scheduleTest) {
+				body.testTaskId = scheduleTest.taskId;
+				// Lock the session only once the server takes the test. The pending
+				// prompt is consumed at the same time, so it cannot move to a new session.
+				accepted = (queueId) => {
+					if (target === targetKey()) sessionTestTaskId.value = scheduleTest.taskId;
+					onAccepted?.(queueId);
+				};
+			}
 		}
 		if (channel.value === 'chat' && params.chatMode?.value) {
 			body.mode = params.chatMode.value;
@@ -1903,7 +2023,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			);
 		}
 		if (disposed || target !== targetKey()) return { outcome: 'aborted' };
-		const result = await postAndConsume(url, body, onAccepted, userMessage);
+		const result = await postAndConsume(url, body, accepted, userMessage);
 		if (
 			newSession &&
 			params.newSession?.value === true &&
@@ -2001,6 +2121,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				role: 'user',
 				content: text,
 				status: 'success',
+				continuesRun: true,
 				createdAt: Date.now(),
 			});
 		}
@@ -2077,13 +2198,15 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	/**
 	 * `clientContext` is per-message context that a system agent's provider reads.
-	 * The request body carries it only when it is set.
+	 * The request body carries it only when it is set. `scheduleTest` makes the first
+	 * message of a new Preview session a test of that schedule.
 	 */
 	async function sendMessage(
 		text: string,
 		files?: File[],
 		onAccepted?: (queueId?: string) => void,
 		clientContext?: Record<string, unknown>,
+		scheduleTest?: AgentScheduleTest,
 	): Promise<'sent' | 'busy'> {
 		const trimmed = text.trim();
 		if ((!trimmed && !files?.length) || isSubmitting.value || isLoadingHistory.value) return 'busy';
@@ -2129,6 +2252,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				},
 				userMessage,
 				clientContext,
+				scheduleTest,
 			)
 				.then(({ outcome }) => {
 					detached = outcome === 'detached';
@@ -2269,6 +2393,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	return {
 		capabilities,
+		sessionTestTaskId: readonly(sessionTestTaskId),
 		queuedMessages,
 		canSteer,
 		steeringQueueIds,

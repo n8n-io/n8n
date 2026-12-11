@@ -278,14 +278,14 @@ describe('AgentSkillMarkdownEditor', () => {
 		open.mockRestore();
 	});
 
-	it('keeps the default link click for a mention when the flag is off', async () => {
+	it('does not open a mention on a click when the flag is off', async () => {
 		flag.enabled = false;
 		const open = vi.spyOn(window, 'open').mockReturnValue(null);
 		const { editor } = await mountEditor({ modelValue: MENTION_BODY });
 
 		clickMention(editor);
 
-		expect(open.mock.calls).toEqual([['n8n://workflow/wf1', '_blank']]);
+		expect(open).not.toHaveBeenCalled();
 		open.mockRestore();
 	});
 

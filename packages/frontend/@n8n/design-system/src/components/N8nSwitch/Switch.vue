@@ -1,25 +1,30 @@
 <script setup lang="ts">
 import { reactivePick } from '@vueuse/core';
 import { Label, Primitive, SwitchRoot, SwitchThumb, useForwardProps } from 'reka-ui';
-import { computed, useAttrs, useId } from 'vue';
+import { computed, useAttrs, useId, useModel } from 'vue';
 
-import type { SwitchProps, SwitchSlots } from './Switch.types';
+import type { SwitchEmits, SwitchProps, SwitchSlots } from './Switch.types';
 
 defineOptions({ inheritAttrs: false });
 
+// The model is declared without `defineModel`, because its types reject a default of `undefined`.
+// With the default `undefined`, Vue does not cast a missing value to `false`,
+// so the switch stays uncontrolled and uses `defaultValue`.
 const props = withDefaults(defineProps<SwitchProps>(), {
 	size: 'small',
+	modelValue: undefined,
 });
+defineEmits<SwitchEmits>();
 const slots = defineSlots<SwitchSlots>();
 const uuid = computed(() => props.id ?? useId());
 
 const rootProps = useForwardProps(reactivePick(props, 'required', 'value', 'defaultValue'));
 
-const modelValue = defineModel<boolean>({ default: undefined });
+const modelValue = useModel(props, 'modelValue');
 
 const attrs = useAttrs();
 const ariaLabel = computed(() => {
-	if (props.label) return undefined;
+	if (props.label || attrs['aria-labelledby']) return undefined;
 	const explicitLabel = attrs['aria-label'];
 	return typeof explicitLabel === 'string' ? explicitLabel : 'Toggle';
 });
@@ -43,7 +48,7 @@ const getRootAttrs = () => {
 			:name="name"
 			:disabled="disabled"
 			:class="$style.switchRoot"
-			:aria-labelledby="label ? uuid : undefined"
+			:aria-labelledby="label ? uuid : attrs['aria-labelledby']"
 			:aria-label="ariaLabel"
 		>
 			<SwitchThumb :class="$style.switchThumb" />

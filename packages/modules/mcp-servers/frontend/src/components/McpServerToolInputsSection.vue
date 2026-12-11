@@ -188,6 +188,15 @@ function fixedErrorId(index: number) {
 					<N8nText size="small" :class="$style.fieldName" data-test-id="mcp-tool-dialog-input-name">
 						{{ field.name }}
 					</N8nText>
+					<N8nText
+						v-if="field.label"
+						size="small"
+						color="text-light"
+						:class="$style.fieldLabel"
+						data-test-id="mcp-tool-dialog-input-label"
+					>
+						{{ field.label }}
+					</N8nText>
 					<N8nBadge theme="tertiary" size="small" data-test-id="mcp-tool-dialog-input-type">
 						{{ field.type }}
 					</N8nBadge>
@@ -434,6 +443,11 @@ function fixedErrorId(index: number) {
 
 .fieldName {
 	font-family: var(--font-family--monospace);
+	min-width: 0;
+	@include utils.utils-ellipsis;
+}
+
+.fieldLabel {
 	min-width: 0;
 	@include utils.utils-ellipsis;
 }

@@ -210,6 +210,7 @@ class StartOnlyCheck implements RegisteredPolicyCheck {
 const admissionContext: ExecutionAdmissionContext = {
 	artifact: { kind: 'workflow', id: 'wf-1', name: 'Billing sync' },
 	projectId: 'proj-1',
+	projectType: 'team',
 	mode: 'webhook',
 	source: null,
 	engine: 'v1',

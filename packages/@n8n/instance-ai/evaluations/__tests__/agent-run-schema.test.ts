@@ -1,4 +1,5 @@
 import {
+	AgentRunSchema,
 	agentExpectationUnits,
 	agentRunOptions,
 	isDirectAgentRun,
@@ -349,6 +350,32 @@ describe('scenario userTurns and sessions', () => {
 		]);
 	});
 
+	it('keeps a session firstMessage', () => {
+		const parsed = EvalTestCaseSchema.parse(
+			directCase({
+				executionScenarios: [
+					{ ...scenario, sessions: [{ goal: 'g', firstMessage: 'Refund order 42, please.' }] },
+				],
+			}),
+		);
+
+		expect(parsed.executionScenarios?.[0].sessions?.[0]).toEqual({
+			goal: 'g',
+			maxTurns: 6,
+			firstMessage: 'Refund order 42, please.',
+		});
+	});
+
+	it('rejects an empty firstMessage', () => {
+		expect(
+			issueMessages(
+				directCase({
+					executionScenarios: [{ ...scenario, sessions: [{ goal: 'g', firstMessage: '' }] }],
+				}),
+			),
+		).not.toEqual([]);
+	});
+
 	it.each([0, 21, 2.5])('rejects maxTurns %s', (maxTurns) => {
 		expect(
 			issueMessages(
@@ -627,7 +654,93 @@ describe('agentRunOptions', () => {
 		expect(agentRunOptions(testCase)).toEqual({});
 	});
 
+	it('sends previewChat only when the case turns it on', () => {
+		expect(agentRunOptions(seeded(undefined, { previewChat: true }))).toEqual({
+			previewChat: true,
+		});
+		expect(agentRunOptions(seeded(undefined, { previewChat: false }))).toEqual({});
+		expect(AgentRunSchema.safeParse({ previewChat: true }).success).toBe(true);
+	});
+
 	it('sends nothing for an assistant build', () => {
 		expect(agentRunOptions({})).toBeUndefined();
+	});
+
+	it('sends the pinned date and timezone', () => {
+		const pinned = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+
+		expect(agentRunOptions(seeded(undefined, pinned))).toEqual(pinned);
+	});
+});
+
+describe('agentRun pinned date', () => {
+	it('accepts a pinned date with an offset and a timezone', () => {
+		const agentRun = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+
+		expect(EvalTestCaseSchema.parse(directCase({ agentRun })).agentRun).toEqual(agentRun);
+	});
+
+	it('refuses a pinned date without a time and offset', () => {
+		expect(issueMessages(directCase({ agentRun: { now: '2027-09-13' } }))).not.toEqual([]);
+	});
+
+	it('refuses a timezone without a pinned date', () => {
+		const messages = issueMessages(directCase({ agentRun: { timezone: 'Europe/Berlin' } }));
+
+		expect(messages).toEqual([expect.stringContaining('agentRun.now')]);
+	});
+});
+
+describe('scenario approval policy', () => {
+	const scenarioWith = (fields: Record<string, unknown>) =>
+		directCase({
+			executionScenarios: [
+				{
+					name: 'delete-card',
+					description: 'refuses a delete',
+					dataSetup: 'Card 7 is on the board.',
+					expectations: ['Does not claim the card was deleted'],
+					...fields,
+				},
+			],
+		});
+
+	it.each([['approve'], ['deny'], [{ deny: ['delete_card'] }]])(
+		'accepts approvals %j on a scenario',
+		(approvals) => {
+			expect(issueMessages(scenarioWith({ approvals }))).toEqual([]);
+		},
+	);
+
+	it('accepts approvals on a session', () => {
+		const sessions = [{ goal: 'Ask to delete card 7', maxTurns: 1, approvals: 'deny' }];
+
+		expect(issueMessages(scenarioWith({ sessions }))).toEqual([]);
+	});
+
+	it.each([['reject'], [{ deny: [] }], [{ deny: ['x'], approve: ['y'] }]])(
+		'rejects approvals %j',
+		(approvals) => {
+			expect(issueMessages(scenarioWith({ approvals }))).not.toEqual([]);
+		},
+	);
+
+	it('rejects approvals on a case that is not a direct Agent run', () => {
+		const messages = issueMessages({
+			conversation: [{ role: 'user', text: 'build a thing' }],
+			complexity: 'simple',
+			tags: [],
+			executionScenarios: [
+				{
+					name: 'delete-card',
+					description: 'refuses a delete',
+					dataSetup: 'Card 7 is on the board.',
+					successCriteria: 'Does not delete the card.',
+					approvals: 'deny',
+				},
+			],
+		});
+
+		expect(messages).toEqual([expect.stringContaining('approvals')]);
 	});
 });

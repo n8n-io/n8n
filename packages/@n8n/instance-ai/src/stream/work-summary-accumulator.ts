@@ -18,6 +18,8 @@ export const toolCallSummarySchema = z.object({
 	returned: z.literal(true).optional(),
 	/** The user or an admin denied the action. The tool still returned a result. */
 	denied: z.literal(true).optional(),
+	/** The tool refused the call before it changed anything, for example for a wrong input. */
+	refused: z.literal(true).optional(),
 	configMutated: z.literal(true).optional(),
 	errorSummary: z.string().optional(),
 });
@@ -36,6 +38,11 @@ export type WorkSummary = z.infer<typeof workSummarySchema>;
 /** Tools return `denied: true` or `approved: false` when the user or an admin rejects the action. */
 function isDeniedResult(result: unknown): boolean {
 	return isRecord(result) && (result.denied === true || result.approved === false);
+}
+
+/** Tools return `refused: true` when they refuse a call before they change anything. */
+function isRefusedResult(result: unknown): boolean {
+	return isRecord(result) && result.refused === true;
 }
 
 /** Builder tools stamp `configMutated: true` on results that changed the agent config. */
@@ -97,6 +104,11 @@ export class WorkSummaryAccumulator {
 						existing.denied = true;
 					} else {
 						delete existing.denied;
+					}
+					if (isRefusedResult(event.payload.result)) {
+						existing.refused = true;
+					} else {
+						delete existing.refused;
 					}
 					if (hasConfigMutationMarker(event.payload.result)) {
 						existing.configMutated = true;

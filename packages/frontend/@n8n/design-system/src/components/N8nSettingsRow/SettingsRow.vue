@@ -55,6 +55,11 @@ export interface SettingsRowProps {
 	 */
 	clickable?: boolean;
 	/**
+	 * Marks the row as unavailable: mutes its content and blocks hover, click, keyboard,
+	 * and disclosure activation.
+	 */
+	disabled?: boolean;
+	/**
 	 * Hides the `#action` slot until the row is hovered or contains keyboard focus. Use for
 	 * secondary actions (e.g. "Log out"/"Revoke"). Revealed action clicks never bubble to a
 	 * `clickable` row.
@@ -80,6 +85,7 @@ const props = withDefaults(defineProps<SettingsRowProps>(), {
 	collapseLabel: 'Show less',
 	hoverable: false,
 	clickable: false,
+	disabled: false,
 	revealActionsOnHover: false,
 });
 
@@ -119,6 +125,9 @@ const disclosureLabel = computed(() =>
 
 function toggleExpanded(event: MouseEvent) {
 	event.stopPropagation();
+	if (props.disabled) {
+		return;
+	}
 	expanded.value = !expanded.value;
 }
 
@@ -163,8 +172,17 @@ const actionStyle = computed(() => {
 	return { maxWidth: props.actionMaxWidth };
 });
 
+const isInteractive = computed(() => props.clickable && !props.disabled);
+
 const interactiveAttrs = computed(() =>
-	props.clickable ? { role: 'button', tabindex: 0, 'aria-label': props.title || undefined } : {},
+	props.clickable
+		? {
+				role: 'button',
+				tabindex: props.disabled ? undefined : 0,
+				'aria-label': props.title || undefined,
+				'aria-disabled': props.disabled || undefined,
+			}
+		: {},
 );
 
 // A clickable row must not hijack activations meant for a nested interactive control (a button,
@@ -181,13 +199,13 @@ function isFromNestedInteractive(event: Event): boolean {
 }
 
 function onActivate(event: MouseEvent) {
-	if (props.clickable && !isFromNestedInteractive(event)) {
+	if (isInteractive.value && !isFromNestedInteractive(event)) {
 		emit('click', event);
 	}
 }
 
 function onKeydown(event: KeyboardEvent) {
-	if (!props.clickable) {
+	if (!isInteractive.value) {
 		return;
 	}
 	// Key events only activate the row when the row itself is focused. When focus sits on a
@@ -208,12 +226,14 @@ function onKeydown(event: KeyboardEvent) {
 			$style.row,
 			$style[layout],
 			{
-				[$style.hoverable]: hoverable,
-				[$style.clickable]: clickable,
+				[$style.hoverable]: hoverable && !disabled,
+				[$style.clickable]: isInteractive,
+				[$style.disabled]: disabled,
 			},
 		]"
 		:data-layout="layout"
-		:data-hoverable="hoverable || clickable ? '' : undefined"
+		:data-hoverable="(hoverable || clickable) && !disabled ? '' : undefined"
+		:data-disabled="disabled ? '' : undefined"
 		v-bind="interactiveAttrs"
 		@click="onActivate"
 		@keydown="onKeydown"
@@ -233,7 +253,7 @@ function onKeydown(event: KeyboardEvent) {
 							:class="[$style.title, { [$style.truncate]: truncateTitle }]"
 							bold
 							size="medium"
-							color="text-dark"
+							:color="disabled ? 'text-xlight' : 'text-dark'"
 						>
 							{{ title }}
 						</N8nText>
@@ -248,7 +268,7 @@ function onKeydown(event: KeyboardEvent) {
 								:class="$style.description"
 								:style="{ '--settings-row--description-lines': descriptionLines }"
 								size="small"
-								color="text-light"
+								:color="disabled ? 'text-xlight' : 'text-light'"
 							>
 								{{ description }}
 							</N8nText>
@@ -273,6 +293,7 @@ function onKeydown(event: KeyboardEvent) {
 			<N8nSettingsRowButton
 				v-if="expandable && disclosure"
 				:class="$style.disclosure"
+				:disabled="disabled"
 				:expanded="isExpanded"
 				:aria-controls="expandRegionId"
 				:aria-label="title ? `Toggle ${title}` : 'Toggle details'"
@@ -350,6 +371,14 @@ $expand-easing: motion.$blur-motion-easing;
 .clickable:focus-visible {
 	outline: var(--focus--border-width, 2px) solid var(--focus--border-color);
 	outline-offset: calc(-1 * var(--focus--border-width, 2px));
+}
+
+.disabled {
+	cursor: not-allowed;
+
+	.visual {
+		color: var(--text-color--disabled);
+	}
 }
 
 .horizontal {

@@ -10,15 +10,26 @@ import {
 	outsideAccessWorkflow,
 	personalCredential,
 	unreachableWorkflow,
+	unsharedCredential,
 } from '../../__tests__/missingDependencies.fixtures';
 import { billingPreview } from '../../__tests__/preview.fixtures';
-import { crossProjectMoveBlockers, indexBlockers, indexByWorkflow } from '../../promotionOperation';
+import {
+	crossProjectMoveBlockers,
+	indexBlockers,
+	indexByWorkflow,
+	listDependencyBlockers,
+	type Blocker,
+} from '../../promotionOperation';
 import { buildSelectionGraph, resolveInclusion } from '../../promotionPreview.selection';
 import { buildPreviewTree } from '../../promotionPreview.tree';
 import PromotionResourceTree from './PromotionResourceTree.vue';
 
 const graph = buildSelectionGraph(billingPreview(), 'promote');
-const tree = buildPreviewTree(billingPreview(), { workflows: 'workflows', group: (id) => id });
+const tree = buildPreviewTree(billingPreview(), {
+	workflows: 'workflows',
+	otherProjects: 'Other projects',
+	group: (id) => id,
+});
 const renderComponent = createComponentRenderer(PromotionResourceTree);
 
 function render(selectedKeys: string[]) {
@@ -114,7 +125,11 @@ describe('PromotionResourceTree', () => {
 		const { getByTestId, findByTestId } = renderComponent({
 			pinia: createTestingPinia(),
 			props: {
-				tree: buildPreviewTree(preview, { workflows: 'workflows', group: (id) => id }),
+				tree: buildPreviewTree(preview, {
+					workflows: 'workflows',
+					otherProjects: 'Other projects',
+					group: (id) => id,
+				}),
 				graph: movedGraph,
 				selected: new Set<string>(),
 				inclusion: resolveInclusion(movedGraph, new Set()),
@@ -150,7 +165,11 @@ describe('PromotionResourceTree', () => {
 		const { getByTestId, findByTestId } = renderComponent({
 			pinia: createTestingPinia(),
 			props: {
-				tree: buildPreviewTree(preview, { workflows: 'workflows', group: (id) => id }),
+				tree: buildPreviewTree(preview, {
+					workflows: 'workflows',
+					otherProjects: 'Other projects',
+					group: (id) => id,
+				}),
 				graph: movedGraph,
 				selected: new Set<string>(),
 				inclusion: resolveInclusion(movedGraph, new Set()),
@@ -171,6 +190,223 @@ describe('PromotionResourceTree', () => {
 		expect(await findByTestId('tooltip-content')).toHaveTextContent(
 			'moved to Ops on this instance',
 		);
+	});
+
+	describe('dependencies that stop an Apply', () => {
+		// "Invoice reconciliation" (w1) uses a credential that the project cannot use.
+		const outside = listDependencyBlockers([unsharedCredential]);
+		const renderBlocked = (blockerList: Blocker[], missing = [unsharedCredential]) => {
+			const blockers = indexBlockers(blockerList);
+			const selected = new Set(['workflow:w3']);
+			return renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					tree,
+					graph,
+					selected,
+					inclusion: resolveInclusion(graph, selected),
+					disabled: blockers.blocked,
+					locked: false,
+					direction: 'apply',
+					blockers,
+					missingDependencies: indexByWorkflow(missing),
+				},
+			});
+		};
+
+		it('should count a dependency that stops a workflow as an issue that needs action', () => {
+			const { getAllByTestId } = renderBlocked(outside);
+
+			const workflow = row(getAllByTestId, 'workflow:w1');
+			const marker = workflow.getByTestId('promotion-preview-tree-blocker');
+			// The Issues tab lists the credential under "Needs your action".
+			expect(marker).toHaveAccessibleName('1 issue needs your action.');
+			expect(marker.querySelector('[data-icon]')).toHaveAttribute('data-icon', 'triangle-alert');
+			// The marker of the issue replaces the muted marker of a missing dependency.
+			expect(workflow.queryByTestId('promotion-preview-tree-dependencies')).not.toBeInTheDocument();
+			expect(workflow.getByRole('checkbox')).not.toBeChecked();
+			expect(workflow.getByRole('checkbox')).toBeDisabled();
+			expect(
+				row(getAllByTestId, 'credential:c1').getByTestId('promotion-preview-tree-blocker'),
+			).toHaveAccessibleName(
+				"This credential exists, but 1 workflow that depends on it can't use it. Ask an admin to share it with this project.",
+			);
+		});
+
+		it('should count each issue that stops a workflow, of both kinds', () => {
+			const { getAllByTestId } = renderBlocked([
+				...outside,
+				{
+					kind: 'missing',
+					resourceKey: 'variable:global:API_URL',
+					workflowKeys: ['workflow:w1'],
+				},
+			]);
+
+			expect(
+				row(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-tree-blocker'),
+			).toHaveAccessibleName('2 issues need your action.');
+		});
+
+		// "Invoice reconciliation" (w1) uses each of these dependencies. They do not stop it.
+		const usedByBlocked = { consumers: unsharedCredential.consumers };
+		const outsideWorkflow = { ...unreachableWorkflow, ...usedByBlocked };
+		it.each([
+			[
+				'one dependency that is outside the access of the user',
+				[outsideWorkflow],
+				'1 issue needs your action. 1 is outside your access.',
+			],
+			[
+				'two dependencies that are outside the access of the user',
+				[outsideWorkflow, { ...outsideWorkflow, id: 'w14', name: 'Close ledger' }],
+				'1 issue needs your action. 2 are outside your access.',
+			],
+			[
+				'a dependency that is not on the branch, and a sub-workflow that the user can access',
+				[
+					{ ...notOnBranchWorkflow, ...usedByBlocked },
+					{ ...archivedWorkflow, ...usedByBlocked },
+				],
+				'1 issue needs your action. 1 is outside your access.',
+			],
+		])(
+			'should show one amber marker for a workflow with an issue and %s',
+			(_case, others, text) => {
+				const { getAllByTestId } = renderBlocked(outside, [unsharedCredential, ...others]);
+
+				const workflow = row(getAllByTestId, 'workflow:w1');
+				expect(workflow.getByTestId('promotion-preview-tree-blocker')).toHaveAccessibleName(text);
+				expect(
+					workflow.queryByTestId('promotion-preview-tree-dependencies'),
+				).not.toBeInTheDocument();
+			},
+		);
+	});
+
+	describe('locked rows', () => {
+		const lockedTree = buildPreviewTree(
+			billingPreview(),
+			{ workflows: 'workflows', otherProjects: 'Other projects', group: (id) => id },
+			[
+				personalCredential,
+				{ ...personalCredential, id: 'c10', name: 'Other personal', accessible: false },
+				otherProjectCredential,
+				{ ...outsideAccessWorkflow, id: 'w9', name: 'Format currency' },
+			],
+		);
+		const renderLocked = () => {
+			const selected = new Set<string>();
+			return renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					tree: lockedTree,
+					graph,
+					selected,
+					inclusion: resolveInclusion(graph, selected),
+					disabled: new Set(),
+					locked: false,
+					direction: 'promote',
+					blockers: indexBlockers([]),
+				},
+			});
+		};
+		const lockedRow = (getAllByTestId: (id: string) => HTMLElement[], id: string) => {
+			const match = getAllByTestId('promotion-preview-tree-locked-row').find(
+				(element) => element.dataset.lockedId === id,
+			);
+			if (!match) throw new Error(`No locked row ${id}`);
+			return within(match);
+		};
+
+		it('should show a credential that cannot be promoted as an unchecked, disabled row with a lock', () => {
+			const { getAllByTestId } = renderLocked();
+
+			const personal = lockedRow(getAllByTestId, 'locked:credential:c8');
+			expect(personal.getByRole('checkbox')).not.toBeChecked();
+			expect(personal.getByRole('checkbox')).toBeDisabled();
+			expect(personal.getByText('Personal Gmail').className).toContain('muted');
+			expect(personal.getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
+				'This credential is in a personal project. Move it to a team project to promote it.',
+			);
+		});
+
+		it.each([
+			[
+				'locked:credential:c10',
+				'This credential is in a personal project that you do not have access to. Someone with access must move it to a team project to promote it.',
+			],
+			[
+				'locked:credential:c7',
+				'This dependency is in another project. Promote it from that project.',
+			],
+		])('should say why the row %s is locked', async (id, reason) => {
+			const { getAllByTestId, findByTestId } = renderLocked();
+
+			lockedRow(getAllByTestId, id).getByTestId('promotion-preview-tree-lock').focus();
+
+			expect(await findByTestId('tooltip-content')).toHaveTextContent(reason);
+		});
+
+		it('should line up the row of other projects with the project rows, with a disabled checkbox', () => {
+			const { getAllByTestId } = renderLocked();
+
+			const label = getAllByTestId('promotion-preview-tree-label-row')[0];
+			expect(within(label).getByText('Other projects')).toBeInTheDocument();
+			expect(within(label).getByRole('checkbox')).toBeDisabled();
+			expect(within(label).getByRole('checkbox')).not.toBeChecked();
+			expect(within(label).getByText('Other projects').className).toContain('muted');
+			expect(within(label).getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
+				"You don't have permission to promote dependencies from these projects.",
+			);
+		});
+
+		it('should say on a named project row that the user cannot promote from that project', () => {
+			const tree = buildPreviewTree(
+				billingPreview(),
+				{ workflows: 'workflows', otherProjects: 'Other projects', group: (id) => id },
+				[
+					{
+						...outsideAccessWorkflow,
+						id: 'w20',
+						name: 'Close ledger',
+						group: 'other-project',
+						accessible: true,
+						project: { id: 'p7', name: 'Finance' },
+					},
+				],
+			);
+			const selected = new Set<string>();
+			const { getAllByTestId } = renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					tree,
+					graph,
+					selected,
+					inclusion: resolveInclusion(graph, selected),
+					disabled: new Set(),
+					locked: false,
+					direction: 'promote',
+					blockers: indexBlockers([]),
+				},
+			});
+
+			const label = getAllByTestId('promotion-preview-tree-label-row')[0];
+			expect(within(label).getByText('Finance')).toBeInTheDocument();
+			expect(within(label).getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
+				"You don't have permission to promote dependencies from this project.",
+			);
+		});
+
+		it('should lock a sub-workflow of another project and keep its checkbox off', () => {
+			const { getAllByTestId } = renderLocked();
+
+			const subWorkflow = row(getAllByTestId, 'workflow:w9');
+			expect(subWorkflow.getByRole('checkbox')).toBeDisabled();
+			expect(subWorkflow.getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
+				'This workflow is in a project that you do not have access to, so you cannot include it.',
+			);
+		});
 	});
 
 	describe('missing dependencies', () => {
@@ -279,7 +515,11 @@ describe('PromotionResourceTree', () => {
 					},
 				},
 				props: {
-					tree: buildPreviewTree(preview, { workflows: 'workflows', group: (id) => id }),
+					tree: buildPreviewTree(preview, {
+						workflows: 'workflows',
+						otherProjects: 'Other projects',
+						group: (id) => id,
+					}),
 					graph: movedGraph,
 					selected,
 					inclusion: resolveInclusion(movedGraph, selected),
@@ -316,7 +556,7 @@ describe('PromotionResourceTree', () => {
 			[
 				'no dependency is on the branch',
 				[notOnBranchWorkflow, anotherNotOnBranch],
-				'2 dependencies are not on the branch.',
+				'This workflow uses 2 dependencies that are outside your access. You can apply it without them.',
 			],
 			[
 				'every dependency is outside the access of the user',
@@ -324,9 +564,9 @@ describe('PromotionResourceTree', () => {
 				'This workflow uses 1 dependency that is outside your access. You can apply it without it.',
 			],
 			[
-				'only some dependencies are outside the access of the user',
+				'a dependency is outside the access of the user and another is not on the branch',
 				[unreachableWorkflow, notOnBranchWorkflow],
-				'2 dependencies are not usable on this instance.',
+				'This workflow uses 2 dependencies that are outside your access. You can apply it without them.',
 			],
 			[
 				'the user can resolve one of the dependencies',
@@ -342,6 +582,23 @@ describe('PromotionResourceTree', () => {
 			expect(marker).toHaveAccessibleName(message);
 			expect(marker.querySelector('[data-icon]')).toHaveAttribute('data-icon', 'triangle-alert');
 		});
+
+		it.each([
+			[true, '1 dependency is not included in this Promote.'],
+			[
+				false,
+				'This workflow uses 1 dependency that is outside your access. You can promote it without it.',
+			],
+		])(
+			'should mark a workflow of a Promote that uses a personal credential, when the user can access it is %s',
+			(accessible, message) => {
+				const { getAllByTestId } = renderWithMissing([{ ...personalCredential, accessible }]);
+
+				expect(
+					row(getAllByTestId, 'workflow:w3').getByTestId('promotion-preview-tree-dependencies'),
+				).toHaveAccessibleName(message);
+			},
+		);
 
 		it('should show no marker on a workflow without missing dependencies', () => {
 			const { getAllByTestId, queryAllByTestId } = renderWithMissing();

@@ -18,7 +18,11 @@ import {
 } from '../cloud-browser-agent';
 
 const { agents, mcpTools } = vi.hoisted(() => ({
-	agents: [] as Array<{ tools: BuiltTool[]; stream: ReturnType<typeof vi.fn> }>,
+	agents: [] as Array<{
+		tools: BuiltTool[];
+		stream: ReturnType<typeof vi.fn>;
+		maxOutputTokens: ReturnType<typeof vi.fn>;
+	}>,
 	/** The tools the fake MCP server offers. */
 	mcpTools: new Map<string, BuiltTool>(),
 }));
@@ -30,6 +34,8 @@ vi.mock('@n8n/agents', async (importOriginal) => {
 		tools: BuiltTool[] = [];
 
 		stream = vi.fn(async () => ({}));
+
+		maxOutputTokens = vi.fn();
 
 		constructor() {
 			agents.push(this);
@@ -117,6 +123,14 @@ describe('runCloudBrowserAgent', () => {
 		agents.length = 0;
 		mcpTools.clear();
 		vi.mocked(executeResumableStream).mockReset();
+	});
+
+	it('sets the configured output token limit on the agent', async () => {
+		reportWhileStreaming({ outcome: 'succeeded', summary: '$20 a month' });
+
+		await runCloudBrowserAgent({ ...makeOptions(), maxOutputTokens: 20_000 });
+
+		expect(agents[0].maxOutputTokens).toHaveBeenCalledWith(20_000);
 	});
 
 	it('gives the agent the goal and the start URL', async () => {

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env, Nested } from '../decorators';
 import { positiveIntSchema } from '../schemas';
@@ -168,6 +168,15 @@ export class PrometheusMetricsConfig {
 	 */
 	@Env('N8N_METRICS_INCLUDE_EXECUTION_LIMITS_METRICS')
 	includeExecutionLimitsMetrics: boolean = false;
+
+	/**
+	 * Whether to include metrics for the `durable-leases` module: leases this instance
+	 * holds, leases ready, live sessions for each lease kind, leases claimed,
+	 * sessions lost, and fence checks.
+	 * Only main instances report them, and only when you enable the module.
+	 */
+	@Env('N8N_METRICS_INCLUDE_LEASE_METRICS')
+	includeLeaseMetrics: boolean = false;
 }
 
 @Config
@@ -199,7 +208,12 @@ export class EndpointsConfig {
 	@Env('N8N_ENDPOINT_FORM_WAIT')
 	formWaiting: string = 'form-waiting';
 
-	/** Path segment for webhook endpoints. */
+	/**
+	 * Path segment for webhook endpoints. Don't use the same value as another
+	 * endpoint path, such as the public API path, or a value that another path
+	 * starts with. Letter case doesn't matter. If the paths overlap, n8n logs a
+	 * warning at startup and requests to one of the paths fail with a 404.
+	 */
 	@Env('N8N_ENDPOINT_WEBHOOK')
 	webhook: string = 'webhook';
 

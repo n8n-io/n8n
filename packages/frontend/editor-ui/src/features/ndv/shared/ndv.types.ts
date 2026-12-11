@@ -1,4 +1,4 @@
-import type { NodeParametersCarryOver } from 'n8n-workflow';
+import type { IConnection, NodeParametersCarryOver } from 'n8n-workflow';
 import type { IRunDataDisplayMode } from '@/Interface';
 
 export type InputPanel = {
@@ -40,4 +40,8 @@ export type MainPanelDimensions = Record<
 /** What a node version update set aside or changed, kept to show in the node settings. */
 export type NodeVersionChange = Omit<NodeParametersCarryOver, 'parameters' | 'issues'> & {
 	fromVersion: number;
+	/** The version the update moved the node to. The change is shown only while the node is on it. */
+	toVersion: number;
+	/** The `[source, target]` pairs that the update removed. */
+	removedConnections: Array<[IConnection, IConnection]>;
 };

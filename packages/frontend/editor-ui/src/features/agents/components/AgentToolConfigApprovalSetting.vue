@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nSwitch2 } from '@n8n/design-system';
+import { N8nSwitch } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import AgentFormSettingRow from './AgentFormSettingRow.vue';
 
@@ -21,7 +21,7 @@ const i18n = useI18n();
 		:title="i18n.baseText('agents.toolConfig.approval.label')"
 		:description="i18n.baseText('agents.toolConfig.approval.hint')"
 	>
-		<N8nSwitch2
+		<N8nSwitch
 			id="agent-tool-approval-toggle"
 			:model-value="modelValue"
 			:disabled="disabled"

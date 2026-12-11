@@ -266,11 +266,10 @@ the instance denies a type. Nothing is stored. Every request computes the warnin
 current instance policy. A policy document write has no project, so it never returns
 `blockedByInstance`.
 
-Every admin policy `GET` returns the same `warnings` as the matching `PUT`, for both kinds. The
-`GET` lints the flattened rules of the scope in evaluation order. A `PUT` edits a scope that has
-one attached document, so both lists agree for every policy that a `PUT` can edit. A `GET` does
-not validate the stored rules, and so it never rejects them. The public API reads return no
-`warnings`. A public project `PUT` returns `blockedByInstance`, because it shares the write path.
+Every policy `GET` returns the same `warnings` as the matching `PUT`, for both kinds and in the
+admin and public APIs. The `GET` lints the flattened rules of the scope in evaluation order. A
+`PUT` edits a scope that has one attached document, so both lists agree for every policy that a
+`PUT` can edit. A `GET` does not validate the stored rules, and so it never rejects them.
 
 ### Reading it on the execution path
 
@@ -340,9 +339,18 @@ leaves out two kinds of type:
 
 `GET /projects/:projectId/node-type-policies/project/access` and
 `GET /projects/:projectId/credential-type-policies/project/access` return, for every listed type,
-the composed verdict (`allow` or `deny`), the scope that decides it, the matched rule and
-`optInAvailable`. They also return `instanceVersion` and `projectVersion`. The project policy page
-uses them for its "Set by" column, and sends `projectVersion` back with a write.
+the composed verdict (`allow` or `deny`), the scope that decides it, the matched rule,
+`optInAvailable`, `blockedAllow` and `instanceAccess`. They also return `instanceVersion` and
+`projectVersion`. The project policy page uses them for its "Set by" column, and sends
+`projectVersion` back with a write.
+
+- `blockedAllow` is `true` when the instance denies the type and the first project rule that
+  matches it is an `allow`. That rule cannot apply to this type. The flag works for every
+  selector, and it is set for each type, so a project `allow` rule that the instance cuts in part
+  sets it for the denied types only. The `blockedByInstance` warning is for each rule, and only for
+  a rule that the instance cuts in full.
+- `instanceAccess` is the verdict of the instance policy alone. It shows that a type is delegated
+  after the project allows it, when `optInAvailable` is already `false`.
 
 - The routes read both scopes through `getEffectivePolicy`, not the snapshot, for the reason given
   for the instance access route.
@@ -470,15 +478,38 @@ For each created kind, the call emits `node-type-policy-scope-updated` for the a
 only) or `inherit`. The client does not send the rule list, so the order of the rules stays a
 server decision. `policy-access-changes.ts` places the rules:
 
-- `allow`, `deny` and `delegate` write a `name` rule at the position of the rule that decides
-  the type today, or at the end when the default action decides, and removes the other `name`
-  rules for the type. No earlier rule matches the type, so the new rule decides it and is never
-  shadowed. Every other type keeps its access. A generated tool variant that followed its base
-  follows the new rule.
+- `allow`, `deny` and `delegate` give the type that access with the fewest rules. The write
+  first removes the `name` rules for the type, as `inherit` does. When the remaining rules give
+  the requested access, it places no rule. Otherwise it writes a `name` rule at the position of
+  the rule that decides the type today, or at the end when the default action decides. No
+  earlier rule matches the type, so the new rule decides it and is never shadowed. Every other
+  type keeps its access. A generated tool variant that followed its base follows the new rule.
+  Thus an instance `name` rule does not stay when a `package` or `extends` rule gives the same
+  access. A later change to that broader rule then moves the type too.
 - `inherit` removes the `name` rules for the type. It also removes a `name` rule for a tool
   variant that comes after the base rule: that rule never matched, and it would decide the
   variant once the base rule is gone. It keeps `package` and `extends` rules, because those
   decide other types too.
+
+The project endpoint reads `allow` and `deny` as the composed verdict that the type must get.
+`applyProjectAccessChanges` checks the remaining project rules composed with the instance policy
+(`evaluateComposedType`). It places a `name` rule when that verdict is not the requested one or
+when the instance denies the type. Thus:
+
+- `allow` of a type that the instance allows removes the project rules that name it. When a
+  project `package` or `extends` rule or the project default action restricts the type, it
+  places an `allow` rule.
+- `allow` of a type that the instance leaves to projects places an `allow` rule, unless another
+  project rule already allows the type.
+- `deny` of a type that the instance leaves to projects removes the `name` rules for it. When
+  another project rule still allows the type, it places a `deny` rule.
+- `deny` of a type that the instance allows places a `deny` rule, unless another project rule
+  or the project default action already restricts the type.
+- When the instance denies the type, no project rule changes the verdict. The write places the
+  requested rule, and an `allow` rule gets the `blockedByInstance` warning.
+
+Both endpoints decide a generated tool variant after its base node in the same call, because the
+variant can follow the rule of its base. When the same call runs again, it writes nothing.
 
 The write goes through the same path as `PUT`, so the same version check, warnings and `409`
 for several attachments or a shared document apply. One call changes either all types or none.
@@ -487,6 +518,14 @@ Unlike `PUT`, a call that leaves the rules as they are writes nothing and keeps 
 it does not fail the next write of another admin. A stale `version` still fails with `409`, but
 the `409` for several attachments or a shared document does not apply, because the call changes
 no document.
+
+The response holds the policy that the call left, and `access`: the access of each type under that
+version, in the shape of the matching `GET .../access`. The node instance route takes the same
+`includeUninstalledCommunityTypes` query as its read. The server evaluates the access from the
+rules that it wrote, not from a new read, so `access` always has the version of the response and
+the client needs no second read. The inputs that can fail (the instance policy of a project write,
+the hidden types, the community node catalog) are read before the write, so that a saved change
+does not return an error.
 
 ### Usage counts of each credential type
 

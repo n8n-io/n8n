@@ -119,6 +119,7 @@ Use \`agent_builder_patch_config\` with:
 #### Configure Native Provider Features
 
 - Reasoning effort lives under \`config.reasoning\` (\`low\`, \`medium\`, or \`high\`).
+- \`config.responsesApiEnabled\` is a boolean for a Microsoft Foundry OpenAI deployment. Set \`true\` only when that deployment must use the Responses API. Omit it for Chat Completions. Do not set it for Claude on Foundry or for any other provider.
 - Prompt caching follows Agent Config Rules above; the write path enforces it
   automatically.
 - Web search lives under \`config.webSearch\`.

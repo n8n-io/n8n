@@ -11,6 +11,7 @@ import McpServerShareView from './McpServerShareView.vue';
 const api = vi.hoisted(() => ({
 	getMcpServerShare: vi.fn(),
 	getMcpServerPublicShare: vi.fn(),
+	trackMcpServerPublicShareClick: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
@@ -68,6 +69,7 @@ beforeEach(() => {
 	usersStore.currentUser = null;
 	api.getMcpServerShare.mockReset();
 	api.getMcpServerPublicShare.mockReset();
+	api.trackMcpServerPublicShareClick.mockReset().mockResolvedValue(undefined);
 	track.mockReset();
 });
 
@@ -212,11 +214,31 @@ describe('McpServerShareView', () => {
 	});
 
 	describe('client setup', () => {
-		beforeEach(() => {
+		it('posts signed-out share page clicks to the public click endpoint instead of editor telemetry', async () => {
 			api.getMcpServerPublicShare.mockResolvedValue(publicShare);
+			const user = userEvent.setup();
+			await renderPage();
+
+			await user.click(
+				within(screen.getByTestId('mcp-client-setup-steps')).getByTestId(
+					'mcp-server-copy-field-button',
+				),
+			);
+
+			expect(api.trackMcpServerPublicShareClick).toHaveBeenCalledWith(
+				expect.anything(),
+				publicShare.slug,
+				{
+					client: 'claude-ai',
+					method: 'copy_url',
+				},
+			);
+			expect(track).not.toHaveBeenCalled();
 		});
 
-		it('records a copy of the server URL from the share page', async () => {
+		it('records signed-in share page clicks with editor telemetry and does not call the public click endpoint', async () => {
+			usersStore.currentUser = { id: 'user-1' };
+			api.getMcpServerShare.mockResolvedValue(detailShare);
 			const user = userEvent.setup();
 			await renderPage();
 
@@ -229,12 +251,13 @@ describe('McpServerShareView', () => {
 			expect(track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
 				{
-					server_id: publicShare.id,
+					server_id: detailShare.id,
 					client: 'claude-ai',
 					method: 'copy_url',
-					surface: 'share_page',
+					signed_in: true,
 				},
 			);
+			expect(api.trackMcpServerPublicShareClick).not.toHaveBeenCalled();
 		});
 	});
 });

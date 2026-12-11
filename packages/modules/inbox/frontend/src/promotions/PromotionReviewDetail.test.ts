@@ -5,7 +5,6 @@ import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { defineComponent } from 'vue';
 import { onTestFinished } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
-import { useRBACStore } from '@n8n/stores/rbac.store';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -36,6 +35,8 @@ const item = (props: Partial<InboxPromotionReviewItem> = {}): InboxPromotionRevi
 	hasConflicts: false,
 	createdAt: '2026-01-01T00:00:00.000Z',
 	updatedAt: '2026-01-01T00:00:00.000Z',
+	viewerApproval: 'allowed',
+	viewerCanClose: true,
 	...props,
 });
 
@@ -46,11 +47,14 @@ const onItemChange = vi.fn();
 
 /** What the Changes tab reports. The editor renders it, so the test uses a stub. */
 let shownChanges: PromotionChangesState;
+/** Reports a new state from the mounted Changes tab, as a reload of the changes does. */
+let reportChanges: (state: PromotionChangesState) => void;
 const ChangesStub = defineComponent({
 	props: { reviewId: { type: String, required: true } },
 	emits: ['state'],
 	mounted() {
-		this.$emit('state', shownChanges);
+		reportChanges = (state) => this.$emit('state', state);
+		reportChanges(shownChanges);
 	},
 	template: '<div data-test-id="promotion-changes-stub">{{ reviewId }}</div>',
 });
@@ -168,6 +172,11 @@ it.each([
 		{ headCommitSha: null },
 		"GitLab didn't report the latest commit of this merge request. Reload the Inbox and try again.",
 	],
+	[
+		'the viewer made a promotion run in the review',
+		{ viewerApproval: 'madeRun' as const },
+		'You made a promotion run in this review, so another approver must approve it.',
+	],
 ])('disables approve with the reason when %s', (_case, props, reason) => {
 	const { getByTestId } = renderComponent({ props: { item: item(props), onItemChange } });
 
@@ -269,15 +278,15 @@ describe('close', () => {
 		);
 	};
 
-	beforeEach(() => {
-		vi.mocked(useRBACStore().hasScope).mockReturnValue(true);
-	});
+	it.each([
+		['the requester', { viewerApproval: 'notAllowed' as const, viewerCanClose: true }],
+		['a reader', { viewerApproval: 'notAllowed' as const, viewerCanClose: false }],
+	])('shows %s only the actions that the server allows', (_viewer, viewer) => {
+		const { queryByTestId } = renderComponent({ props: { item: item(viewer), onItemChange } });
 
-	it('hides Close from a user without the approve scope', () => {
-		vi.mocked(useRBACStore().hasScope).mockReturnValue(false);
-		const { queryByTestId } = renderComponent({ props: { item: item(), onItemChange } });
-
-		expect(queryByTestId('inbox-promotion-review-close')).not.toBeInTheDocument();
+		expect(queryByTestId('inbox-promotion-review-approve')).not.toBeInTheDocument();
+		expect(queryByTestId('inbox-promotion-review-approve-reason')).not.toBeInTheDocument();
+		expect(!!queryByTestId('inbox-promotion-review-close')).toBe(viewer.viewerCanClose);
 	});
 
 	it('hides Close on a review that already ended', () => {
@@ -390,5 +399,94 @@ describe('close', () => {
 		const { getByTestId } = renderComponent({ props: { item: item(), onItemChange } });
 
 		expect(getByTestId('inbox-promotion-review-close')).toBeDisabled();
+	});
+});
+
+describe('issues tab', () => {
+	const IssuesStub = defineComponent({
+		props: { reviewId: { type: String, required: true } },
+		template: '<div data-test-id="promotion-issues-stub">{{ reviewId }}</div>',
+	});
+
+	beforeEach(() => {
+		componentRegistry.register('promotion-issues', IssuesStub);
+		onTestFinished(() => componentRegistry.unregister('promotion-issues'));
+	});
+
+	it.each([
+		['reports no issue count', { status: 'ready', headCommitSha } as const],
+		['has no issues', { status: 'ready', headCommitSha, issueCount: 0 } as const],
+	])('shows no Issues tab when the review %s', async (_case, state) => {
+		shownChanges = state;
+		const { getByTestId, queryByRole, queryByTestId } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+
+		await waitFor(() => expect(getByTestId('promotion-changes-stub')).toBeVisible());
+
+		expect(queryByRole('tab', { name: /Issues/ })).not.toBeInTheDocument();
+		expect(queryByTestId('promotion-issues-stub')).not.toBeInTheDocument();
+	});
+
+	it('shows the Issues tab with its count, and opens the issues of the review', async () => {
+		shownChanges = { status: 'ready', headCommitSha, issueCount: 3 };
+		const { findByRole, getByRole, getByTestId, queryByTestId } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+
+		const tab = await findByRole('tab', { name: /Issues/ });
+		expect(tab).toHaveTextContent(/^Issues\s*3$/);
+		expect(queryByTestId('promotion-issues-stub')).not.toBeInTheDocument();
+
+		await userEvent.click(tab);
+
+		expect(getByTestId('promotion-issues-stub')).toHaveTextContent('rev-1');
+		// The changes stay mounted, so Approve keeps the head that the reviewer saw.
+		expect(getByTestId('promotion-changes-stub')).toBeInTheDocument();
+		expect(getByTestId('promotion-changes-stub')).not.toBeVisible();
+		expect(getByRole('button', { name: 'Approve and merge' })).toBeEnabled();
+	});
+
+	it('goes back to the changes when the user selects another review', async () => {
+		shownChanges = { status: 'ready', headCommitSha, issueCount: 3 };
+		const { findByRole, getByTestId, queryByTestId, rerender } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+		await userEvent.click(await findByRole('tab', { name: /Issues/ }));
+		expect(getByTestId('promotion-issues-stub')).toBeInTheDocument();
+
+		await rerender({ item: item({ id: 'rev-2' }), onItemChange });
+
+		// The issues belong to the first review. The other review reports its own count later.
+		expect(queryByTestId('promotion-issues-stub')).not.toBeInTheDocument();
+		expect(getByTestId('promotion-changes-stub')).toBeVisible();
+	});
+
+	it('goes back to the changes when no issue is left while the Issues tab is open', async () => {
+		shownChanges = { status: 'ready', headCommitSha, issueCount: 2 };
+		const { findByRole, getByTestId, queryByRole, queryByTestId } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+		await userEvent.click(await findByRole('tab', { name: /Issues/ }));
+		expect(getByTestId('promotion-issues-stub')).toBeInTheDocument();
+		expect(getByTestId('promotion-changes-stub')).not.toBeVisible();
+
+		reportChanges({ status: 'ready', headCommitSha });
+
+		await waitFor(() => expect(queryByRole('tab', { name: /Issues/ })).not.toBeInTheDocument());
+		expect(queryByTestId('promotion-issues-stub')).not.toBeInTheDocument();
+		expect(getByTestId('promotion-changes-stub')).toBeVisible();
+	});
+
+	it('shows no Issues tab when the editor provides no issues view', async () => {
+		componentRegistry.unregister('promotion-issues');
+		shownChanges = { status: 'ready', headCommitSha, issueCount: 3 };
+		const { getByTestId, queryByRole } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+
+		await waitFor(() => expect(getByTestId('promotion-changes-stub')).toBeVisible());
+
+		expect(queryByRole('tab', { name: /Issues/ })).not.toBeInTheDocument();
 	});
 });

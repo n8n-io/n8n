@@ -1,3 +1,4 @@
 *.sh text eol=lf
 *.patch text eol=lf
 docs/generated/**/* linguist-generated
+packages/nodes-base/nodes/N8n/v2/generated/** linguist-generated
