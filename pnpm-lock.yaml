@@ -2450,6 +2450,9 @@ importers:
       '@n8n/code-task-contract':
         specifier: workspace:*
         version: link:../code-task-contract
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../tournament
       '@n8n/utils':
         specifier: workspace:*
         version: link:../utils
