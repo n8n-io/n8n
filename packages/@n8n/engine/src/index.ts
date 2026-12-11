@@ -57,6 +57,8 @@ export {
 	lifecycleEventSubscriptionSchema,
 } from './lifecycle-events';
 export type {
+	ExecutionStoppedCallback,
+	ExecutionStoppedEvent,
 	LifecycleEventCallback,
 	LifecycleEvent,
 	LifecycleEventBatch,
