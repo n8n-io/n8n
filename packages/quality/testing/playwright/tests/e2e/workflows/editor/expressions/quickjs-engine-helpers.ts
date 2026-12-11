@@ -187,10 +187,16 @@ export async function recordDownloadedScripts(page: Page): Promise<{
 }> {
 	const scripts: Array<{ url: string; body: string }> = [];
 
-	await page.route(/\.m?js(\?.*)?$/, async (route) => {
-		const response = await route.fetch();
-		scripts.push({ url: route.request().url(), body: await response.text() });
-		await route.fulfill({ response });
+	// The Vite dev server gives a script a URL that ends in `.ts` or `.vue`, so the URL does not
+	// identify a script.
+	await page.route('**/*', async (route) => {
+		if (route.request().resourceType() === 'script') {
+			const response = await route.fetch();
+			scripts.push({ url: route.request().url(), body: await response.text() });
+			await route.fulfill({ response });
+		} else {
+			await route.fallback();
+		}
 	});
 
 	return {
