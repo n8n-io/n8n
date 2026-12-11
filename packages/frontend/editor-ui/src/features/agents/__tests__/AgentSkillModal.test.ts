@@ -2400,6 +2400,11 @@ describe('AgentSkillModal from Settings', () => {
 	});
 
 	it('keeps the repository link in the banner and opens GitHub from the menu', async () => {
+		mockedStore(usePostHog).isFeatureEnabled.mockImplementation((flag) => flag === SKILL_SYNC_FLAG);
+		mockedStore(useSettingsStore).moduleSettings.skills = {
+			skillSyncEnabled: true,
+			skillSyncManagedByEnv: false,
+		};
 		const open = vi.spyOn(window, 'open').mockImplementation(() => null);
 		const { getByTestId, queryByTestId } = renderModal({
 			skillId: 's1',
@@ -2524,6 +2529,11 @@ describe('AgentSkillModal from Settings', () => {
 	});
 
 	it('reads where a synced skill comes from in the agent builder, and the server keeps it read-only', async () => {
+		mockedStore(usePostHog).isFeatureEnabled.mockImplementation((flag) => flag === SKILL_SYNC_FLAG);
+		mockedStore(useSettingsStore).moduleSettings.skills = {
+			skillSyncEnabled: true,
+			skillSyncManagedByEnv: false,
+		};
 		getSkillDetail.mockResolvedValue({
 			...makeDetail({ id: 's1', name: 'Brand voice', scope: 'project', canEdit: false }),
 			syncedFrom: {
@@ -2587,18 +2597,60 @@ describe('AgentSkillModal from Settings', () => {
 		it.each([
 			{ reason: 'the 136_skill_sync flag is off', flagOn: false, switchOn: true },
 			{ reason: 'the Skill Sync switch is off', flagOn: true, switchOn: false },
-		])('does not prompt to review and accept updates here when $reason', ({ flagOn, switchOn }) => {
-			setSkillSyncState({ flagOn, switchOn });
-			const { queryByTestId } = renderModal({
-				skillId: 's1',
-				skill: SAVED_SKILL,
-				settings: { readOnly: true, syncedFrom },
-			});
+		])(
+			'keeps the source link without prompting for update review when $reason',
+			({ flagOn, switchOn }) => {
+				setSkillSyncState({ flagOn, switchOn });
+				const { getByTestId } = renderModal({
+					skillId: 's1',
+					skill: SAVED_SKILL,
+					settings: { readOnly: true, syncedFrom },
+				});
 
-			expect(queryByTestId('agent-skill-synced-banner')?.textContent ?? '').not.toMatch(
-				/(?:^|\s)settings\.context\.skills\.synced\.banner(?:\s|$)/,
-			);
-		});
+				const banner = getByTestId('agent-skill-synced-banner');
+				expect(banner).toHaveTextContent(
+					'settings.context.skills.synced.bannerSyncOff acme/skills · main',
+				);
+				expect(banner.textContent ?? '').not.toMatch(
+					/(?:^|\s)settings\.context\.skills\.synced\.banner(?:\s|$)/,
+				);
+				expect(within(banner).getByRole('link', { name: 'acme/skills · main' })).toHaveAttribute(
+					'href',
+					'https://github.com/acme/skills/tree/main/brand-voice',
+				);
+			},
+		);
+
+		it.each([
+			{ reason: 'the 136_skill_sync flag is off', flagOn: false, switchOn: true },
+			{ reason: 'the Skill Sync switch is off', flagOn: true, switchOn: false },
+		])(
+			'guides an editor to stop syncing and keeps the Stop syncing action when $reason',
+			async ({ flagOn, switchOn }) => {
+				setSkillSyncState({ flagOn, switchOn });
+				const onStopSyncing = vi.fn();
+				const { getByTestId } = renderModal({
+					skillId: 's1',
+					skill: SAVED_SKILL,
+					settings: {
+						readOnly: true,
+						syncedFrom: { ...syncedFrom, canStopSyncing: true },
+						onStopSyncing,
+					},
+				});
+
+				const banner = getByTestId('agent-skill-synced-banner');
+				expect(banner).toHaveTextContent(
+					'settings.context.skills.synced.bannerSyncOffCanStop acme/skills · main',
+				);
+				expect(within(banner).getByRole('link', { name: 'acme/skills · main' })).toHaveAttribute(
+					'href',
+					'https://github.com/acme/skills/tree/main/brand-voice',
+				);
+				await userEvent.click(getByTestId('agent-skill-stop-syncing'));
+				expect(onStopSyncing).toHaveBeenCalledWith('s1');
+			},
+		);
 	});
 
 	it('returns the chosen scope with a new skill', async () => {

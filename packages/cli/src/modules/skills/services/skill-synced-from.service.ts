@@ -7,7 +7,6 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { SkillSourceRepository } from '../database/repositories/skill-source.repository';
 import { SkillSourceClientRegistry } from '../sources/skill-source-client-registry.service';
 import { SkillAccessService } from './skill-access.service';
-import { SkillSyncFlagGate } from './skill-sync-flag-gate';
 
 /** Where a synced skill comes from, for the "Synced from" banner of the skill modal. */
 @Service()
@@ -17,7 +16,6 @@ export class SkillSyncedFromService {
 		private readonly sourceRepository: SkillSourceRepository,
 		private readonly clients: SkillSourceClientRegistry,
 		private readonly skillAccess: SkillAccessService,
-		private readonly skillSyncFlagGate: SkillSyncFlagGate,
 	) {}
 
 	/** Null for a skill without a source, or a source whose type has no client on this build. */
@@ -29,10 +27,8 @@ export class SkillSyncedFromService {
 		const source = await this.sourceRepository.findSyncedFrom(skillId, ctx);
 		const client = source && this.clients.get(source.type);
 		if (!source || !client) return null;
-		// The route answers 404 while the Skill Sync flag is off for the user.
-		const canStopSyncing =
-			(await this.skillSyncFlagGate.isEnabled(user)) &&
-			(await this.skillAccess.canOnSource(user, source, 'stopSyncing'));
+		// Stop syncing stays available while Skill Sync is off so editors can unlock a synced skill.
+		const canStopSyncing = await this.skillAccess.canOnSource(user, source, 'stopSyncing');
 		try {
 			const description = client.describe(source.locator);
 			return {

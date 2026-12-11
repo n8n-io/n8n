@@ -203,14 +203,15 @@ describe('Skill Sync switch', () => {
 				},
 			},
 		])(
-			'gives an authorized editor a way to edit or unlock a synced skill when $reason',
+			'lets an authorized editor stop syncing and edit a synced skill when $reason',
 			async ({ disableSkillSync }) => {
 				const skill = await createSkill({ source: 'github' });
 				const sourceId = await linkSkill(skill.id, { projectId: null, createdById: ownerUser.id });
 
 				await disableSkillSync();
 
-				// Update review is unavailable while Skill Sync is off.
+				// Other source routes stay hidden while Skill Sync is off.
+				await owner.get('/skill-sources').expect(404);
 				await owner.get(`/skill-sources/${sourceId}/updates`).expect(404);
 
 				const { body: detailBody } = await owner.get(`/skills/${skill.id}`).expect(200);
@@ -220,27 +221,49 @@ describe('Skill Sync switch', () => {
 					(item) => item.id === skill.id,
 				);
 
-				// Try the exposed way out: unlock via Stop syncing when read-only, then save an edit.
-				const stopStatus = detail.canEdit
-					? null
-					: (await owner.post(`/skill-sources/skills/${skill.id}/stop-syncing`).send()).status;
-				const save = await owner.patch(`/skills/${skill.id}`).send({
-					instructions: 'Edited while Skill Sync is off.',
-					baseSkillHash: detail.skillHash,
+				expect(detail).toMatchObject({
+					canEdit: false,
+					canStopSyncing: true,
+					syncedFrom: expect.objectContaining({ canStopSyncing: true }),
+				});
+				expect(listItem).toMatchObject({
+					canEdit: false,
+					canStopSyncing: true,
 				});
 
-				expect(
-					save.status,
-					`Synced skill could not be edited or unlocked while Skill Sync is off (canEdit=${detail.canEdit}, canStopSyncing=${detail.canStopSyncing}, stop-syncing HTTP ${stopStatus}, PATCH HTTP ${save.status}: ${save.body?.message})`,
-				).toBe(200);
-				expect(save.body.data).toMatchObject({ created: true, version: 2 });
-				if (!detail.canEdit) {
-					expect(stopStatus).toBe(200);
-				}
-				expect(
-					detail.canEdit || (detail.canStopSyncing && detail.syncedFrom?.canStopSyncing === true),
-				).toBe(true);
-				expect(listItem?.canEdit || listItem?.canStopSyncing).toBe(true);
+				// While linked, direct edits stay refused and unauthorized users cannot stop syncing.
+				await owner
+					.patch(`/skills/${skill.id}`)
+					.send({
+						instructions: 'Direct edit before stop syncing.',
+						baseSkillHash: detail.skillHash,
+					})
+					.expect(400);
+				const { body: memberDetail } = await member.get(`/skills/${skill.id}`).expect(200);
+				expect(memberDetail.data).toMatchObject({
+					canEdit: false,
+					canStopSyncing: false,
+					syncedFrom: expect.objectContaining({ canStopSyncing: false }),
+				});
+				await member.post(`/skill-sources/skills/${skill.id}/stop-syncing`).send().expect(403);
+
+				// Authorized editors can unlock the skill via Stop syncing, then save edits.
+				await owner.post(`/skill-sources/skills/${skill.id}/stop-syncing`).send().expect(200);
+				const { body: unlocked } = await owner.get(`/skills/${skill.id}`).expect(200);
+				expect(unlocked.data).toMatchObject({
+					canEdit: true,
+					canStopSyncing: false,
+					syncedFrom: null,
+				});
+
+				const { body: saved } = await owner
+					.patch(`/skills/${skill.id}`)
+					.send({
+						instructions: 'Edited while Skill Sync is off.',
+						baseSkillHash: detail.skillHash,
+					})
+					.expect(200);
+				expect(saved.data).toMatchObject({ created: true, version: 2 });
 			},
 		);
 	});

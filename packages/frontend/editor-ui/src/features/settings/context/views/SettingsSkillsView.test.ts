@@ -3020,17 +3020,27 @@ describe('SettingsSkillsView', () => {
 					expect.anything(),
 				);
 				expect(skillsStore.stopSyncingSkill).toHaveBeenCalledWith('s1');
+				expect(skillsStore.fetchSources).not.toHaveBeenCalled();
 				expect(showMessageMock).toHaveBeenCalledWith({
 					title: 'research-search stopped syncing',
 					type: 'success',
 				});
 			});
 
-			it('locks the scope of a synced skill to its source', async () => {
+			it('locks the scope of a synced skill to its source while Skill Sync is on', async () => {
+				enableSkillSync();
 				await openSynced();
 
 				expect(lastModalData().scopeLockedReason).toBe(
 					'Set by the source acme/skills. To move all its skills, select Change scope in the source menu. To move only this skill, stop syncing it first.',
+				);
+			});
+
+			it('does not mention the source menu in the scope lock tooltip while Skill Sync is off', async () => {
+				await openSynced();
+
+				expect(lastModalData().scopeLockedReason).toBe(
+					'Set by the source acme/skills. To move this skill, stop syncing it first.',
 				);
 			});
 

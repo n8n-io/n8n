@@ -856,9 +856,14 @@ function scopeLock(
 	// A synced skill moves only with its source, until the user stops syncing it.
 	if (detail.syncedFrom) {
 		return {
-			scopeLockedReason: i18n.baseText('settings.context.skills.synced.scopeLocked', {
-				interpolate: { repo: detail.syncedFrom.label },
-			}),
+			scopeLockedReason: i18n.baseText(
+				skillSyncEnabled.value
+					? 'settings.context.skills.synced.scopeLocked'
+					: 'settings.context.skills.synced.scopeLockedSyncOff',
+				{
+					interpolate: { repo: detail.syncedFrom.label },
+				},
+			),
 		};
 	}
 	if (!detail.canDelete) {
