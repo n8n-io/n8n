@@ -82,9 +82,6 @@ export class TenantStore {
 
 	private bytes = 0;
 
-	/** `false` when neither budget has a bound, so a write does not measure its record. */
-	private readonly counts: boolean;
-
 	constructor(
 		private readonly maxRecords: number,
 		private readonly maxBytes: number = Number.POSITIVE_INFINITY,
@@ -92,9 +89,7 @@ export class TenantStore {
 			maxBytes: Number.POSITIVE_INFINITY,
 			usedBytes: 0,
 		},
-	) {
-		this.counts = Number.isFinite(maxBytes) || Number.isFinite(gymBudget.maxBytes);
-	}
+	) {}
 
 	get size(): number {
 		return this.records;
@@ -136,7 +131,8 @@ export class TenantStore {
 		const own = rows?.get(key);
 		// A write over a shared seed record makes a copy for this tenant.
 		const previous = own ?? this.seedEntry(kind, key);
-		const bytes = this.counts ? Buffer.byteLength(key, 'utf8') + jsonBytes(record) : 0;
+		// Each write is measured, also without a byte limit, so a record that holds itself is refused.
+		const bytes = Buffer.byteLength(key, 'utf8') + jsonBytes(record);
 		const growth = bytes - (previous?.bytes ?? 0);
 		if (!previous && this.records >= this.maxRecords) return false;
 		if (
@@ -247,7 +243,12 @@ function needsEscape(text: string): boolean {
  * escapes builds its JSON. A value that JSON leaves out (a function, `undefined`) counts as
  * nothing. A value that holds itself throws a `TypeError`, as `JSON.stringify` does.
  */
-export function jsonBytes(value: unknown, parents: unknown[] = []): number {
+export function jsonBytes(value: unknown): number {
+	return measure(value, []);
+}
+
+/** `jsonBytes` with the objects and arrays that hold the value, to find a value that holds itself. */
+function measure(value: unknown, parents: unknown[]): number {
 	switch (typeof value) {
 		case 'string':
 			return needsEscape(value)
@@ -264,13 +265,13 @@ export function jsonBytes(value: unknown, parents: unknown[] = []): number {
 			let bytes: number;
 			if (Array.isArray(value)) {
 				bytes = 1 + value.length;
-				for (const item of value) bytes += isOmitted(item) ? 4 : jsonBytes(item, parents);
+				for (const item of value) bytes += isOmitted(item) ? 4 : measure(item, parents);
 				bytes = bytes > 2 ? bytes : 2;
 			} else {
 				bytes = 1;
 				for (const [key, item] of Object.entries(value)) {
 					// The key in quotes, a colon and a comma (or the closing brace).
-					if (!isOmitted(item)) bytes += jsonBytes(key) + 2 + jsonBytes(item, parents);
+					if (!isOmitted(item)) bytes += measure(key, parents) + 2 + measure(item, parents);
 				}
 				bytes = bytes > 1 ? bytes : 2;
 			}

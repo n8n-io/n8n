@@ -95,12 +95,15 @@ describe('TenantStore', () => {
 	});
 
 	it('refuses a record that holds itself, and keeps the store as it was', () => {
-		const store = new TenantStore(10, 1_000);
 		const record: Record<string, unknown> = { id: 'loop' };
 		record.self = { inner: [record] };
-		expect(() => store.put('k', 'loop', record)).toThrow('The record holds itself.');
-		expect(store.size).toBe(0);
-		expect(store.byteSize).toBe(0);
+		// With a byte limit, and with no byte limit at all.
+		for (const unbounded of [new TenantStore(10), new TenantStore(10, 1_000)]) {
+			expect(() => unbounded.put('k', 'loop', record)).toThrow('The record holds itself.');
+			expect(unbounded.size).toBe(0);
+			expect(unbounded.byteSize).toBe(0);
+		}
+		const store = new TenantStore(10, 1_000);
 		const shared = { text: 'same' };
 		expect(store.put('k', 'twice', { a: shared, b: [shared] })).toBe(true);
 	});
