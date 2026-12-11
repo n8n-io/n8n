@@ -1,0 +1,37 @@
+packages/frontend/editor-ui/src/app/stores/ui.store.ts
+  s_2102adeaac2a4d::t_e3f45b58c07553 31,184
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  s_51a7eceeda9e43::t_a96fdc6ccfb6bc 121-125,2228
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/canvasElementTypes.ts
+  s_2102adeaac2a4d::t_f98174bcf9dfa8 3-4,12,18-39,43
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNode.test.ts
+  s_2102adeaac2a4d::t_e705aebe3d9bc3 46
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/WorkflowDiffContent.test.ts
+  s_2102adeaac2a4d::t_ff7a93fc58f585 208,222
+packages/quality/testing/playwright/pages/CanvasPage.ts
+  s_2102adeaac2a4d::t_bec4ac67b25f9f 644
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a796e5e8ad09dee283c441ef0a5348f931163b5a",
+  "prompts": {},
+  "sessions": {
+    "s_2102adeaac2a4d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f00699a8-d26a-442d-8d66-e2d3a621d20e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    },
+    "s_51a7eceeda9e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8bb9a005-1d90-49b2-88ef-0854a05df935",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

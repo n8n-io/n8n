@@ -1,0 +1,30 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_f8b427917eda26 2218
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_f8b427917eda26 54,2076-2104
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelineView.spec.ts
+  h_f8b427917eda26 4-5,11-18,56-60,114-147,168,506-536
+packages/frontend/editor-ui/src/features/agents/__tests__/SessionTimelineRow.test.ts
+  h_f8b427917eda26 4,7,165-191
+packages/frontend/editor-ui/src/features/agents/components/agentChatInjectionKeys.ts
+  h_f8b427917eda26 34-38
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionExecutionErrorItem.vue
+  h_f8b427917eda26 2,4-10,12,21-28,32,36-50,65-74
+packages/frontend/editor-ui/src/features/agents/constants.ts
+  h_f8b427917eda26 114-115
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_f8b427917eda26 134,138,338-357,534,1018-1034
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionTimelineView.vue
+  h_f8b427917eda26 16,18-19,48,296-317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4463e4152492fb9b1c20985adac5b7c76a620a7a",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

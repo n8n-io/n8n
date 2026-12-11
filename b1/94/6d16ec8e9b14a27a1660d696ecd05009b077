@@ -1,0 +1,21 @@
+packages/core/src/execution-engine/leased-trigger-registry.ts
+  s_c94536ac7d60b9::t_0e16960624d149 39,49,51,58,66,68
+packages/core/src/execution-engine/__tests__/leased-trigger-registry.test.ts
+  s_c94536ac7d60b9::t_5256a1790c04e5 55,128-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1946d16ec8e9b14a27a1660d696ecd05009b077",
+  "prompts": {},
+  "sessions": {
+    "s_c94536ac7d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62bd072e-ab66-4bef-877a-d952c2ef7c50",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

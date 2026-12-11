@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-mcp-test-chat.test.ts
+  h_8a472ace01776f 22,138,205-206,210-211,234-238
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 615-617,631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e52109d94aafff79fdb940e0f94807e4d88421bf",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

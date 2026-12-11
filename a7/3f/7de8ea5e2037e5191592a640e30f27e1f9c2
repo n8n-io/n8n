@@ -1,0 +1,27 @@
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  s_f201f44189498f::t_74d9b63c067053 1290-1304,1316,1318-1320
+  s_f201f44189498f::t_2b41c3be9b182e 1305-1315,1317
+packages/cli/src/modules/instance-ai/eval/__tests__/mock-handler.test.ts
+  s_f201f44189498f::t_61969277d60b44 1758,1768
+  s_f201f44189498f::t_121f8d3b485c55 1745-1749
+  s_f201f44189498f::t_bf8a739cb6e590 1797-1804
+  ai_agent 1754
+  s_f201f44189498f::t_24b457304b1cbc 1777-1795,1805,1811
+  s_f201f44189498f::t_20cc383ada6167 1737-1744,1750-1753,1755-1757,1759-1767,1769-1776,1806-1810,1812-1818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a73f7de8ea5e2037e5191592a640e30f27e1f9c2",
+  "prompts": {},
+  "sessions": {
+    "s_f201f44189498f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5077f582-d4ad-4f28-9069-1af023a59bf5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

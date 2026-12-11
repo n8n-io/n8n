@@ -1,0 +1,37 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  ai_agent 299,1240-1249
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  ai_agent 367-372
+packages/@n8n/cli/src/commands/promotion-environment/add-project.ts
+  ai_agent 7
+packages/@n8n/permissions/src/scope-information.ts
+  ai_agent 257
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
+  ai_agent 8,62-63
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/deletePromotionEnvironment.generated.yml
+  ai_agent 8,29-30
+packages/@n8n/cli/src/commands/promotion-environment/delete.ts
+  ai_agent 7
+packages/@n8n/cli/src/commands/promotion-environment/remove-project.ts
+  ai_agent 6-7
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/removeProjectFromPromotionEnvironment.generated.yml
+  ai_agent 8-9,29-30,39-40,43-44
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_e2382b62ce0213::t_77a3d75e160820 438,443,557,566,586-589,592,596-597,606-609
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "58dfb662c8b3b31fafa80c050e3e30f7a0fe8411",
+  "prompts": {},
+  "sessions": {
+    "s_e2382b62ce0213": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f47c2102-21f8-4a04-a54c-39c700886ec1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

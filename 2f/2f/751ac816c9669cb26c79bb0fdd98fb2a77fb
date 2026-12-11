@@ -1,0 +1,34 @@
+packages/modules/promotions/frontend/src/_settings-subpage.scss
+  s_7b180ea0db8da1::t_7f7bf6a7c2c451 1-29
+packages/modules/promotions/frontend/src/promotions.constants.ts
+  ai_agent 6-8
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_7b180ea0db8da1::t_d3302658cda9c0 1-153
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  s_7b180ea0db8da1::t_7f7bf6a7c2c451 551,553-554
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_7b180ea0db8da1::t_6852f5555d0c0c 149-151,186-208
+  s_7b180ea0db8da1::t_4461d7dae69255 1-148,152-185,209
+packages/modules/promotions/frontend/src/promotionsSettings.utils.ts
+  s_7b180ea0db8da1::t_7f7bf6a7c2c451 12,36
+packages/frontend/@n8n/i18n/src/locales/en.json
+  ai_agent 5685-5698
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_7b180ea0db8da1::t_aec4497f8fcbcd 1-245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2f2f751ac816c9669cb26c79bb0fdd98fb2a77fb",
+  "prompts": {},
+  "sessions": {
+    "s_7b180ea0db8da1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34b49083-8d5c-494f-9a90-2f2915fc9bdb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

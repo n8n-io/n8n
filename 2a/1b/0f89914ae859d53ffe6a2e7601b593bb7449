@@ -1,0 +1,33 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantToolFooter.vue
+  s_4c22e36aea821c::t_fc9bdae038f0ae 2-3,7-8,10-13,17-20,22-29
+  s_4c22e36aea821c::t_fcc218b32ba845 1,4-6,9,14-16,21
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_4c22e36aea821c::t_7a7eb080e1a20f 3553-3555
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/assistantArtifactCards.ts
+  s_4c22e36aea821c::t_fc9bdae038f0ae 21,82-106,116-117,121-122,124
+  s_4c22e36aea821c::t_76d8290e0a405f 2-5
+  s_4c22e36aea821c::t_fcc218b32ba845 34-37
+  s_4c22e36aea821c::t_64880eb4a0068a 1,38
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/assistantArtifactCards.test.ts
+  s_4c22e36aea821c::t_813bf994eef7a5 10,266
+  s_4c22e36aea821c::t_d006f06e888e6d 254-257,339-345,361,368-372
+  s_4c22e36aea821c::t_d3a8eaeb8cb2c4 1-6,8,20,23-30,42-62,143-178,180,182,206-253,258-265,267-338,346-360,362-367,373-435
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantNodeVersionChanges.vue
+  s_4c22e36aea821c::t_fc9bdae038f0ae 1-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2a1b0f89914ae859d53ffe6a2e7601b593bb7449",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

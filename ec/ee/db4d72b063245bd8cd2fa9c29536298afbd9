@@ -1,0 +1,21 @@
+packages/cli/src/modules/mcp/tools/schemas.ts
+  s_fcc1e84c24c1b9::t_f4f0cbafd52dd8 192
+packages/cli/src/modules/mcp/tools/publish-workflow.tool.ts
+  s_fcc1e84c24c1b9::t_f4f0cbafd52dd8 3,59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eceedb4d72b063245bd8cd2fa9c29536298afbd9",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

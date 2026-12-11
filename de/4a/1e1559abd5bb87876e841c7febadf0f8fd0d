@@ -1,0 +1,32 @@
+packages/cli/src/workflows/publication/workflow-publication-status.service.ts
+  s_fcc1e84c24c1b9::t_327b42c8c58e16 56-61,66,70-74
+packages/@n8n/api-types/src/schemas/workflow-publication-status.schema.ts
+  s_fcc1e84c24c1b9::t_7dec4ec8a2e9f3 37-42
+packages/cli/test/integration/public-api/workflow-publication-status.test.ts
+  s_fcc1e84c24c1b9::t_e2f9b3c32e8764 234-260
+packages/@n8n/api-types/src/dto/workflows/workflow-publication-status-public.dto.ts
+  s_fcc1e84c24c1b9::t_de3595910b423d 30-37
+packages/cli/src/workflows/publication/__tests__/workflow-publication-status.service.test.ts
+  s_fcc1e84c24c1b9::t_d7065751f55dac 697
+  s_fcc1e84c24c1b9::t_a175ed5e23d6a7 670,675,693
+  s_fcc1e84c24c1b9::t_5873b14dd2e8fc 7
+  s_fcc1e84c24c1b9::t_1dcb835cf96341 656,660
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
+  s_fcc1e84c24c1b9::t_0ff29acb8c3ee3 37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "de4a1e1559abd5bb87876e841c7febadf0f8fd0d",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/app/init/index.ts
+  s_f87b06968b413e::t_7b1654b5c9e00b 122-127
+packages/frontend/editor-ui/src/app/init/index.test.ts
+  s_f87b06968b413e::t_ae949cac6f0ca9 258-281
+packages/frontend/editor-ui/src/app/init/uiCatalog.ts
+  s_f87b06968b413e::t_7b1654b5c9e00b 9-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "73cdc472d0577421ba40d9ff077df8aa6a54ce11",
+  "prompts": {},
+  "sessions": {
+    "s_f87b06968b413e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75f84039-8064-4332-93b3-ade57989482d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
