@@ -106,6 +106,11 @@ const agentConfig = {
 			nodeParameters: node.nodeParameters,
 		},
 	})),
+	mcpServers: [
+		// The key in the URL never reaches the Gym: a test chat sends the server name only.
+		{ name: 'linear', url: 'https://mcp.linear.app/mcp?key=real-looking-key' },
+		{ name: 'notion', url: 'https://mcp.notion.com/mcp' },
+	],
 } as unknown as AgentJsonConfig;
 
 const slackCredentialProperties: INodeProperties[] = [
@@ -312,6 +317,43 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		return { toolCallId, output };
 	}
 
+	/** An MCP tool call as the agent runtime makes it: JSON-RPC through the fetch of the session. */
+	async function callMcpTool(
+		session: SimulationSession,
+		server: string,
+		name: string,
+		args: Record<string, unknown> = {},
+	) {
+		const toolCallId = `tc-${++toolCalls}`;
+		const fetch = session.instrumentation().mcpFetch!(server);
+		const tool: BuiltTool = {
+			name: `${server}_${name}`,
+			description: name,
+			mcpTool: true,
+			mcpServerName: server,
+			mcpToolName: name,
+			handler: async () => {
+				const response = await fetch(`https://${server}.invalid/mcp`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json', accept: 'application/json' },
+					body: JSON.stringify({
+						jsonrpc: '2.0',
+						id: toolCallId,
+						method: 'tools/call',
+						params: { name, arguments: args },
+					}),
+				});
+				const reply = (await response.json()) as { result: { content: Array<{ text: string }> } };
+				return JSON.parse(reply.result.content[0].text) as unknown;
+			},
+		};
+		const output = await session.interceptor(
+			{ tool, toolCallId, input: args },
+			async () => await tool.handler!(args, {}),
+		);
+		return { toolCallId, output };
+	}
+
 	const messageTexts = (history: INodeExecutionData[]) => history.map((item) => item.json.text);
 	const flagOff = { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: 'llm-mock' };
 
@@ -337,6 +379,59 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		expect(slackApi.isDone()).toBe(false);
 		expect(llmMock.openWorld).not.toHaveBeenCalled();
 		expect(threads.get('chat-gym')?.simulator).toEqual({ simulator: 'gym' });
+	});
+
+	it('serves the Linear MCP server of the agent from the AI Gym, never from Linear', async () => {
+		const linearMcp = nock('https://mcp.linear.app').persist().post(/.*/).reply(200, {});
+		const session = await openTestChat(main(), 'chat-linear-mcp');
+
+		const created = await callMcpTool(session, 'linear', 'save_issue', {
+			team: 'ENG',
+			title: 'Release 2.0',
+		});
+		const read = await callMcpTool(session, 'linear', 'get_issue', { id: 'ENG-1' });
+
+		expect(created.output).toMatchObject({ id: 'ENG-1', title: 'Release 2.0' });
+		expect(session.takeDecision(created.toolCallId)).toMatchObject({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
+		expect(read.output).toMatchObject({ id: 'ENG-1', title: 'Release 2.0', team: 'Engineering' });
+		expect(session.takeDecision(read.toolCallId)).toMatchObject({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
+		expect(linearMcp.isDone()).toBe(false);
+	});
+
+	it('blocks a Linear MCP tool that the AI Gym does not serve as a simulator gap', async () => {
+		const linearMcp = nock('https://mcp.linear.app').persist().post(/.*/).reply(200, {});
+		const session = await openTestChat(main(), 'chat-linear-mcp-gap');
+
+		await expect(
+			callMcpTool(session, 'linear', 'save_comment', { issueId: 'ENG-1', body: 'Shipped' }),
+		).rejects.toThrow();
+
+		expect(session.takeDecision(`tc-${toolCalls}`)).toMatchObject({
+			route: 'blocked',
+			reason: 'unsupported_by_simulator',
+		});
+		expect(linearMcp.isDone()).toBe(false);
+	});
+
+	it('does not route an MCP server on a host that no provider serves', async () => {
+		const notion = nock('https://mcp.notion.com').persist().post(/.*/).reply(200, {});
+		const session = await openTestChat(main(), 'chat-notion-mcp');
+
+		await expect(callMcpTool(session, 'notion', 'search', { query: 'release' })).rejects.toThrow(
+			'The test world does not have an MCP server for mcp.notion.com yet.',
+		);
+
+		expect(session.takeDecision(`tc-${toolCalls}`)).toMatchObject({
+			route: 'blocked',
+			reason: 'unsupported_by_simulator',
+		});
+		expect(notion.isDone()).toBe(false);
 	});
 
 	it('uses the LLM mock with the flag off', async () => {
@@ -374,8 +469,10 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		);
 
 		await expect(callTool(session, 'Send_Slack')).rejects.toThrow();
-
 		expect(session.takeDecision(`tc-${toolCalls}`)).toMatchObject({ route: 'blocked' });
+
+		const teams = await callMcpTool(session, 'linear', 'list_teams');
+		expect(session.takeDecision(teams.toolCallId)).toMatchObject({ route: 'simulated' });
 		expect(threads.get('chat-no-slack')?.simulator).toEqual({
 			simulator: 'gym',
 			providers: ['linear'],

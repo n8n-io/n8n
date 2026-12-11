@@ -4,7 +4,11 @@ import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 
-import type { AgentSimulationGym, AgentSimulationGymTenant } from './agent-simulation-gym';
+import type {
+	AgentSimulationGym,
+	AgentSimulationGymTenant,
+	GymMcpServer,
+} from './agent-simulation-gym';
 import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
 
 /**
@@ -18,6 +22,8 @@ interface ProviderIndex {
 	/** The service that answers a host that several services share, whatever the node. */
 	sharedHostDefaults: Set<string>;
 	providerOf: Map<string, string>;
+	/** The MCP servers on each host, in the order of the providers. */
+	mcpServersByHost: Map<string, GymMcpServer[]>;
 }
 
 interface LoadedGym {
@@ -58,6 +64,15 @@ export class TsAiGym implements AgentSimulationGym {
 		// Each vendor has its own world. The world of a different vendor must not answer for the node.
 		const own = nodeType ? index.byNodeType.get(nodeType) : undefined;
 		return own && candidates.includes(own) ? own : undefined;
+	}
+
+	async mcpServerForHost(host: string, providers?: string[]): Promise<GymMcpServer | undefined> {
+		const { index } = await this.load();
+		const servers = (index.mcpServersByHost.get(normalizeHost(host)) ?? []).filter((server) =>
+			inScope(index, server.vendor, providers),
+		);
+		// The request names no server URL, so the Gym cannot choose between two servers on a host.
+		return servers.length === 1 ? servers[0] : undefined;
 	}
 
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
@@ -129,10 +144,17 @@ function indexProviders(manifest: GymManifest): ProviderIndex {
 		byHostSuffix: [],
 		sharedHostDefaults: new Set(),
 		providerOf: new Map(),
+		mcpServersByHost: new Map(),
 	};
 	for (const provider of manifest.providers) {
 		for (const [nodeType, service] of Object.entries(provider.n8n.nodeTypes)) {
 			index.byNodeType.set(nodeType, service);
+		}
+		// The Gym checks that each URL is on a host of its service.
+		for (const [url, vendor] of Object.entries(provider.n8n.mcpServers ?? {})) {
+			const host = normalizeHost(new URL(url).host);
+			const servers = index.mcpServersByHost.get(host) ?? [];
+			index.mcpServersByHost.set(host, [...servers, { vendor, url }]);
 		}
 		for (const service of provider.services) {
 			index.providerOf.set(service.slug, provider.id);

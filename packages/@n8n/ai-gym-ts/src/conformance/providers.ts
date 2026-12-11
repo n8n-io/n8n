@@ -1,3 +1,5 @@
+import { LINEAR_ALLOWED } from '../providers/linear/conformance-allowed';
+import { LINEAR_CASES } from '../providers/linear/conformance';
 import { SLACK_ALLOWED } from '../providers/slack/conformance-allowed';
 import { SLACK_CASES } from '../providers/slack/conformance';
 import type { ProviderConformance } from './conformance';
@@ -8,4 +10,5 @@ import type { ProviderConformance } from './conformance';
  */
 export const PROVIDER_CONFORMANCE: Readonly<Record<string, ProviderConformance>> = {
 	slack: { services: ['slack'], cases: SLACK_CASES, allowed: SLACK_ALLOWED },
+	linear: { services: ['linear'], cases: LINEAR_CASES, allowed: LINEAR_ALLOWED },
 };
