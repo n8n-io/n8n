@@ -311,6 +311,35 @@ describe('node type availability policy instance controller admin happy path', (
 		expect(unrelatedChange.body.data.warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r-mcp' }]);
 	});
 
+	test('a name rule whose package is an inherited object key saves with a notLoaded warning', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({
+				rules: [
+					{
+						id: 'r-inherited',
+						action: 'allow',
+						selector: { kind: 'name', value: 'constructor.fooTool' },
+					},
+				],
+				defaultAction: 'allow',
+				version: 0,
+			});
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r-inherited' }]);
+	});
+
+	test('project access returns 404 for a name whose package is an inherited object key', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.get('/node-type-policies/project-access')
+			.query({ name: 'constructor.fooTool' });
+
+		expect(response.statusCode).toBe(404);
+	});
+
 	test('a PUT /instance that changes the rules and the default action together moves the version by one', async () => {
 		const agent = testServer.authAgentFor(owner);
 
