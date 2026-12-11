@@ -149,8 +149,8 @@ Column notes:
 - `userId` references `user` with `ON DELETE CASCADE`: the value clears,
   and a row delete has no conflict with the check constraint. The FK must
   handle `n8n user-management:reset` (`reset.ts:38`) and `n8n ldap:reset`
-  (`ldap/reset.ts:126`), which skip the module handler. When a transfer
-  applies, the handler moves the value before the delete.
+  (`ldap/reset.ts:126`), which skip the module handler. Open decision 3
+  covers a move of the value to a transferee.
 
 Indexes:
 
