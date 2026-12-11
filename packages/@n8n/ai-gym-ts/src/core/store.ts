@@ -109,7 +109,11 @@ export class TenantStore {
 		return (this.kinds.get(kind)?.get(key) ?? this.seedEntry(kind, key))?.record;
 	}
 
-	/** Adds the shared seed records of a service. Their count and bytes count for the tenant. */
+	/**
+	 * Adds the shared seed records of a service. Their count and bytes count for the tenant, but
+	 * the limits do not refuse them: the seed of a service always fits, so a full Gym can still
+	 * serve a new tenant. The writes after it are refused until the tenant is under its limits.
+	 */
 	attach(template: SeedTemplate): void {
 		if (this.bases.includes(template)) return;
 		// A kind has one seed, so each seed record that the tenant pays for can be read.
