@@ -1,4 +1,4 @@
-import type { BuiltTool } from '@n8n/agents';
+import { isZodSchema, zodToJsonSchema, type BuiltTool } from '@n8n/agents';
 import type { Logger } from '@n8n/backend-common';
 import type { BrowserToolkit, CallToolResult } from '@n8n/mcp-browser';
 import { OperationalError, UserError } from '@n8n/errors';
@@ -7,7 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import type { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
-import { createCloudBrowserTools } from '../cloud-browser-tools';
+import { createCloudBrowserTools, toModelInputSchema } from '../cloud-browser-tools';
 
 describe('createCloudBrowserTools', () => {
 	const sessions = mock<CloudBrowserSessionManager>();
@@ -83,8 +83,9 @@ describe('createCloudBrowserTools', () => {
 		if (!tool?.handler) throw new Error(`No tool ${name}`);
 		let output: unknown;
 		try {
-			// The runtime gives the handler the parsed input.
-			output = await tool.handler((tool.inputSchema as z.ZodType).parse(input), ctx);
+			// The runtime gives the handler the parsed input. A JSON schema it checks without changing the input.
+			const parsed = isZodSchema(tool.inputSchema) ? tool.inputSchema.parse(input) : input;
+			output = await tool.handler(parsed, ctx);
 		} catch (error) {
 			return failedWith((error as Error).message);
 		}
@@ -160,6 +161,26 @@ describe('createCloudBrowserTools', () => {
 			'browser_wait',
 		]);
 		expect(tools.every((tool) => tool.outputTrust === 'untrusted')).toBe(true);
+	});
+
+	// The provider rejects every call of a model that gets a tool without one.
+	it('gives every tool an input schema with "type": "object" at the top', () => {
+		for (const tool of tools) {
+			expect({ tool: tool.name, type: zodToJsonSchema(tool.inputSchema)?.type }).toEqual({
+				tool: tool.name,
+				type: 'object',
+			});
+		}
+	});
+
+	it('gives the model one object for the scroll tool, whose toolkit input is a union', () => {
+		const scroll = tools.find((tool) => tool.name === 'browser_scroll');
+
+		expect(zodToJsonSchema(scroll?.inputSchema)).toMatchObject({
+			type: 'object',
+			properties: { mode: { enum: ['element', 'direction'] } },
+			required: ['mode'],
+		});
 	});
 
 	it('runs a browser tool on the session of the thread and gives its result to the model', async () => {
@@ -438,6 +459,51 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
+		it('attributes the session to the payer that the agent names for the thread', async () => {
+			const sessionAttribution = vi.fn(() => ({
+				instanceAiThreadId: 'parent-thread-1',
+				instanceAiTaskId: 'thread-1',
+			}));
+			tools = await createCloudBrowserTools({
+				sessions,
+				isAvailable,
+				sessionAttribution,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				logger,
+			});
+
+			await callTool('browser_start_session', { url: 'https://example.com' });
+
+			expect(sessionAttribution).toHaveBeenCalledWith('thread-1');
+			expect(sessions.start).toHaveBeenCalledWith(
+				{
+					userId: 'user-1',
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
+				},
+				{ proxyCountry: undefined },
+			);
+		});
+
+		it('opens no session when the payer of the thread cannot be found', async () => {
+			tools = await createCloudBrowserTools({
+				sessions,
+				isAvailable,
+				sessionAttribution: () => {
+					throw new Error('no parent thread');
+				},
+				agentId: 'agent-1',
+				logger,
+			});
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				failedWith('Could not open a browser session.'),
+			);
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			'data:text/html,hello',
 			'javascript://example.com/%0Aalert(1)',
@@ -470,12 +536,16 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
-		it('keeps the text of any other error from the model', async () => {
+		it('keeps the text of any other error from the model and from the log', async () => {
 			sessions.start.mockRejectedValue(new Error('connect failed: wss://host?signingKey=secret'));
 
 			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
 				failedWith('Could not open a browser session.'),
 			);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to open a cloud browser session', {
+				threadId: 'thread-1',
+				errorName: 'Error',
+			});
 		});
 	});
 
@@ -829,5 +899,49 @@ describe('createCloudBrowserTools', () => {
 			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_click', 'evil.com'));
 			expect(execute).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe('toModelInputSchema', () => {
+	it('gives an object schema as it is', () => {
+		expect(toModelInputSchema(z.object({ url: z.string() }))).toMatchObject({
+			type: 'object',
+			properties: { url: { type: 'string' } },
+			required: ['url'],
+		});
+	});
+
+	it('makes one object of a union of objects, with an enum for the field that names the branch', () => {
+		const schema = z.discriminatedUnion('mode', [
+			z.object({
+				mode: z.literal('element').describe('Scroll an element into view'),
+				element: z.string(),
+				pageId: z.string().optional(),
+			}),
+			z.object({
+				mode: z.literal('direction').describe('Scroll the page'),
+				direction: z.enum(['up', 'down']),
+				amount: z.number().optional(),
+				pageId: z.string().optional(),
+			}),
+		]);
+
+		expect(toModelInputSchema(schema)).toEqual({
+			type: 'object',
+			properties: {
+				mode: { type: 'string', enum: ['element', 'direction'] },
+				element: { type: 'string' },
+				pageId: { type: 'string' },
+				direction: { type: 'string', enum: ['up', 'down'] },
+				amount: { type: 'number' },
+			},
+			required: ['mode'],
+			additionalProperties: false,
+		});
+	});
+
+	it('gives nothing for a schema that cannot be one object', () => {
+		expect(toModelInputSchema(z.union([z.string(), z.number()]))).toBeUndefined();
+		expect(toModelInputSchema(z.string())).toBeUndefined();
 	});
 });

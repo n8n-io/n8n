@@ -16,6 +16,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import type { AgentRunTracingService } from '../../agent-run-tracing.service';
+import type { CloudBrowserAvailabilityService } from '../../cloud-browser/cloud-browser-availability.service';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
 import type { AgentExecutionService } from '../../agent-execution.service';
@@ -163,6 +164,7 @@ function setup(
 			async (_user: User, _error: unknown): Promise<FormattedTurnError | undefined> => undefined,
 		),
 		normalizeResumeData: vi.fn((data: unknown) => ({ normalized: data })),
+		isCloudBrowserEnabled: vi.fn(async (_agentId: string) => true),
 		subAgents: [
 			{
 				id: 'sub-agent-1',
@@ -188,6 +190,8 @@ function setup(
 	const logger = mock<Logger>();
 	const agentRunTracing = mock<AgentRunTracingService>();
 	agentRunTracing.build.mockResolvedValue(undefined);
+	const cloudBrowserAvailability = mock<CloudBrowserAvailabilityService>();
+	cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(true);
 	const service = new SystemAgentExecutionService(
 		logger,
 		registry,
@@ -211,12 +215,14 @@ function setup(
 		agentRepository,
 		credentialsService,
 		agentRunTracing,
+		cloudBrowserAvailability,
 	);
 
 	return {
 		service,
 		logger,
 		agentRunTracing,
+		cloudBrowserAvailability,
 		provider,
 		handle,
 		onChunk,
@@ -961,6 +967,28 @@ describe('SystemAgentExecutionService', () => {
 			expect(threadGrants.findKeys).toHaveBeenCalledWith('thread-1');
 			expect(threadGrants.grant).toHaveBeenCalledWith('thread-1', 'tool:write');
 			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run');
+		});
+
+		it.each([true, false])(
+			'tells the turn whether it can run the cloud browser (%s)',
+			async (supported) => {
+				const { service, provider, cloudBrowserAvailability } = setup([textChunk]);
+				cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(supported);
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(provider.prepareTurn.mock.calls[0][0].cloudBrowserSupported).toBe(supported);
+			},
+		);
+
+		it('does not check the instance for a provider that cannot turn the cloud browser on', async () => {
+			const { service, provider, cloudBrowserAvailability } = setup([textChunk]);
+			Object.assign(provider, { isCloudBrowserEnabled: undefined });
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(provider.prepareTurn.mock.calls[0][0].cloudBrowserSupported).toBe(false);
+			expect(cloudBrowserAvailability.isSupportedOnInstance).not.toHaveBeenCalled();
 		});
 
 		it('gives the turn the sandbox files of project agents only when their flag is on', async () => {

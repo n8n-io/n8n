@@ -8,19 +8,24 @@ import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import type { User, UserRepository } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import type { ModelConfig } from '@n8n/instance-ai';
 import type { ErrorReporter } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type {
+	SystemAgentDelegatedRunUsageReport,
+	SystemAgentDelegatedSideCallUsageReport,
+	SystemAgentEndedBackgroundJob,
 	SystemAgentResumeTurn,
 	SystemAgentSandboxFiles,
 	SystemAgentStartTurn,
+	SystemAgentThread,
 	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import type { EventService, TelemetryProxy } from '@n8n/backend-services';
+import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
@@ -123,6 +128,7 @@ function setup() {
 	const usageService = mock<AssistantUsageService>();
 	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
 	const eventService = mock<EventService>();
+	const postHogClient = mock<PostHogClient>();
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -143,8 +149,10 @@ function setup() {
 		turnEvents,
 		usageService,
 		eventService,
+		postHogClient,
 	);
 	return {
+		postHogClient,
 		globalConfig,
 		eventService,
 		turnEvents,
@@ -195,6 +203,7 @@ function startTurn(
 		thread,
 		resourceId: 'system-chat:user-1',
 		abortSignal: new AbortController().signal,
+		cloudBrowserSupported: true,
 		emitHostEvent: vi.fn(),
 		emitTransientHostEvent: vi.fn(),
 		memory: mock<SystemAgentStartTurn['memory']>(),
@@ -266,6 +275,254 @@ describe('AssistantAgentProvider', () => {
 			runId: expect.stringMatching(/^run_/),
 			messageGroupId: expect.stringMatching(/^mg_/),
 			request: { timeZone: 'UTC' },
+		});
+	});
+
+	it('registers its browser sub-agent as an instance agent with its own instructions', () => {
+		const { provider } = setup();
+
+		expect(provider.subAgents).toEqual([
+			{
+				id: 'assistant-browser',
+				name: 'Assistant browser',
+				config: expect.objectContaining({ model: '', instructions: expect.any(String) }),
+			},
+		]);
+	});
+
+	describe('isCloudBrowserEnabled', () => {
+		it.each([
+			[
+				'the browser sub-agent with the setting and the flag on',
+				'assistant-browser',
+				true,
+				true,
+				true,
+			],
+			['the browser sub-agent with the setting off', 'assistant-browser', false, true, false],
+			['the browser sub-agent with the flag off', 'assistant-browser', true, false, false],
+			['the Assistant itself', 'assistant', true, true, false],
+			['any other agent', 'other-agent', true, true, false],
+		])('decides the browser tools for %s', async (_, agentId, adminSetting, flag, expected) => {
+			const { provider, settingsService, postHogClient } = setup();
+			settingsService.isCloudBrowserEnabled.mockReturnValue(adminSetting);
+			postHogClient.getFeatureFlagForInstance.mockResolvedValue(flag);
+
+			await expect(provider.isCloudBrowserEnabled(agentId)).resolves.toBe(expected);
+		});
+	});
+
+	describe('cloudBrowserSessionAttribution', () => {
+		it('bills a session of the browser sub-agent to the Assistant thread, with the job thread as the task', () => {
+			const { provider } = setup();
+
+			expect(
+				provider.cloudBrowserSessionAttribution({
+					agentId: 'assistant-browser',
+					threadId: 'child-thread-1',
+					parentThreadId: 'thread-1',
+				}),
+			).toEqual({ instanceAiThreadId: 'thread-1', instanceAiTaskId: 'child-thread-1' });
+		});
+
+		it('leaves the session of any other agent to the default', () => {
+			const { provider } = setup();
+
+			expect(
+				provider.cloudBrowserSessionAttribution({
+					agentId: 'assistant',
+					threadId: 'thread-1',
+					parentThreadId: 'thread-0',
+				}),
+			).toBeUndefined();
+		});
+
+		it('fails a session of the browser sub-agent that has no Assistant thread', () => {
+			const { provider } = setup();
+
+			expect(() =>
+				provider.cloudBrowserSessionAttribution({
+					agentId: 'assistant-browser',
+					threadId: 'child-thread-1',
+				}),
+			).toThrow(UnexpectedError);
+		});
+	});
+
+	describe('formatBackgroundJobsMessage', () => {
+		it('reports each ended browser job to telemetry, with its outcome and duration, and no other job', () => {
+			const { provider, telemetry } = setup();
+			const createdAt = new Date('2026-12-09T10:00:00Z');
+			const job = (overrides: Partial<SystemAgentEndedBackgroundJob>) =>
+				({
+					id: 'job-1',
+					title: 'Check prices',
+					status: 'completed',
+					subAgentId: 'assistant-browser',
+					result: 'succeeded: the price is 10 EUR',
+					error: null,
+					files: null,
+					skippedFiles: null,
+					createdAt,
+					settledAt: new Date('2026-12-09T10:01:30Z'),
+					...overrides,
+				}) as SystemAgentEndedBackgroundJob;
+
+			const message = provider.formatBackgroundJobsMessage({
+				user,
+				thread: thread as SystemAgentThread,
+				jobs: [
+					job({}),
+					job({ id: 'job-2', status: 'cancelled', result: null, settledAt: null }),
+					job({ id: 'job-3', subAgentId: 'other-agent' }),
+				],
+			});
+
+			expect(message).toContain('<task taskId="job-1" outcome="succeeded">');
+			expect(telemetry.track.mock.calls).toEqual([
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
+					{
+						user_id: 'user-1',
+						thread_id: 'thread-1',
+						task_id: 'job-1',
+						outcome: 'succeeded',
+						duration_ms: 90000,
+					},
+				],
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
+					{
+						user_id: 'user-1',
+						thread_id: 'thread-1',
+						task_id: 'job-2',
+						outcome: 'cancelled',
+						duration_ms: null,
+					},
+				],
+			]);
+		});
+	});
+
+	describe('resolveSubAgentModel', () => {
+		it("gives a sub-agent the main model of the thread's owner", async () => {
+			const { provider, turnEnvironment } = setup();
+			turnEnvironment.resolveSubAgentModel.mockResolvedValue('anthropic/claude-sonnet');
+
+			await expect(provider.resolveSubAgentModel({ user, threadId: 'thread-1' })).resolves.toEqual({
+				model: 'anthropic/claude-sonnet',
+				modelId: 'anthropic/claude-sonnet',
+			});
+			expect(turnEnvironment.resolveSubAgentModel).toHaveBeenCalledWith(user, 'thread-1');
+		});
+
+		it('fails a sub-agent run when the model has no id', async () => {
+			const { provider, turnEnvironment } = setup();
+			turnEnvironment.resolveSubAgentModel.mockResolvedValue({} as ModelConfig);
+
+			await expect(
+				provider.resolveSubAgentModel({ user, threadId: 'thread-1' }),
+			).rejects.toBeInstanceOf(UnexpectedError);
+		});
+	});
+
+	describe('delegated run usage', () => {
+		const ownedThread = {
+			id: 'thread-1',
+			projectId: 'project-1',
+			ownerId: 'user-1',
+		} as SystemAgentThread;
+		const usage = { promptTokens: 100, completionTokens: 20, totalTokens: 120 };
+		const runReport = {
+			executionId: 'child-exec-1',
+			threadId: 'child-thread-1',
+			parentExecutionId: 'exec-1',
+			status: 'completed',
+			model: 'anthropic/claude-sonnet',
+			usage,
+		} as SystemAgentDelegatedRunUsageReport;
+		const sideCallReport = {
+			executionId: 'child-exec-1',
+			threadId: 'child-thread-1',
+			parentExecutionId: 'exec-1',
+			task: 'title',
+			reportId: 'report-1',
+			model: 'anthropic/claude-haiku',
+			usage,
+		} as SystemAgentDelegatedSideCallUsageReport;
+
+		it('records the tokens of a run and claims them once on the Assistant thread', async () => {
+			const { provider, userRepository, usageService, creditService } = setup();
+			userRepository.findByIdWithRole.mockResolvedValue(user);
+
+			await provider.onDelegatedRunUsage(runReport, { thread: ownedThread });
+
+			const items = [
+				{
+					type: 'llmTokens',
+					model: 'anthropic/claude-sonnet',
+					uncachedInput: 100,
+					cacheRead: 0,
+					cacheWrite: 0,
+					output: 20,
+					maxPromptTokens: 100,
+				},
+			];
+			expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user-1');
+			expect(usageService.recordTokens).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
+				items,
+			);
+			expect(creditService.claimRunUsage).toHaveBeenCalledExactlyOnceWith(
+				user,
+				'thread-1',
+				'child-exec-1',
+				items,
+				'completed',
+			);
+		});
+
+		it('claims a side call of a run with a key that is stable for the call', async () => {
+			const { provider, userRepository, usageService, creditService } = setup();
+			userRepository.findByIdWithRole.mockResolvedValue(user);
+
+			await provider.onDelegatedSideCallUsage(sideCallReport, { thread: ownedThread });
+
+			expect(usageService.recordTokens).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
+				[
+					{
+						type: 'llmTokens',
+						model: 'anthropic/claude-haiku',
+						uncachedInput: 100,
+						cacheRead: 0,
+						cacheWrite: 0,
+						output: 20,
+						maxPromptTokens: 100,
+					},
+				],
+			);
+			expect(creditService.claimSideCallUsage).toHaveBeenCalledExactlyOnceWith(
+				user,
+				'thread-1',
+				'child-exec-1:title:report-1',
+				sideCallReport,
+			);
+		});
+
+		it.each([
+			['has no owner', { ...ownedThread, ownerId: null }],
+			['has an owner that no longer exists', ownedThread],
+		])('bills nothing when the thread %s', async (_, thread) => {
+			const { provider, userRepository, usageService, creditService } = setup();
+			userRepository.findByIdWithRole.mockResolvedValue(null);
+
+			await provider.onDelegatedRunUsage(runReport, { thread });
+			await provider.onDelegatedSideCallUsage(sideCallReport, { thread });
+
+			expect(usageService.recordTokens).not.toHaveBeenCalled();
+			expect(creditService.claimRunUsage).not.toHaveBeenCalled();
+			expect(creditService.claimSideCallUsage).not.toHaveBeenCalled();
 		});
 	});
 
@@ -451,6 +708,136 @@ describe('AssistantAgentProvider', () => {
 			await afterDeletion?.();
 
 			expect(archiveIfAiTemporary).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('cloud browser task', () => {
+		const task = { title: 'Compare plan prices', goal: 'Find the plan prices on example.com' };
+
+		async function cloudBrowserOf(
+			turn: SystemAgentStartTurn<AssistantSandboxLease>,
+			{ enabled = true } = {},
+		) {
+			const { provider, turnEnvironment, settingsService, postHogClient } = setup();
+			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
+			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+			await provider.prepareTurn(turn);
+			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
+			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
+			return runtime.cloudBrowser;
+		}
+
+		it.each([
+			{ supported: true, enabled: true, available: true },
+			{ supported: false, enabled: true, available: false },
+			{ supported: true, enabled: false, available: false },
+		])(
+			'is available: $available (supported on the instance $supported, enabled $enabled)',
+			async ({ available, ...availability }) => {
+				const turn = startTurn({ cloudBrowserSupported: availability.supported });
+				const cloudBrowser = await cloudBrowserOf(turn, availability);
+
+				await expect(cloudBrowser.isAvailable()).resolves.toBe(available);
+			},
+		);
+
+		it('starts the browser sub-agent as a background job of the turn', async () => {
+			const turn = startTurn({
+				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+			});
+			const cloudBrowser = await cloudBrowserOf(turn);
+
+			await expect(
+				cloudBrowser.startTask(
+					{
+						...task,
+						userRequest: 'what do their plans cost?',
+						context: 'The user means the team plan.',
+						startUrl: 'https://example.com/pricing',
+					},
+					mock(),
+				),
+			).resolves.toEqual({ status: 'started', taskId: 'job-1' });
+			expect(turn.startBackgroundJob).toHaveBeenCalledWith({
+				subAgentId: 'assistant-browser',
+				title: 'Compare plan prices',
+				goal: 'Find the plan prices on example.com',
+				context: [
+					"The user's request, in their own words: what do their plans cost?",
+					'Context from the conversation: The user means the team plan.',
+					'Start URL: https://example.com/pricing',
+				].join('\n'),
+			});
+		});
+
+		it('removes secrets from every field it passes to the job', async () => {
+			const turn = startTurn({
+				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+			});
+			const cloudBrowser = await cloudBrowserOf(turn);
+			const secret = 'Zx8Qw2Lk9Rt4Yu7Pm3Nb6Vc1';
+
+			await cloudBrowser.startTask(
+				{
+					...task,
+					title: `password=${secret}`,
+					goal: `password=${secret}`,
+					startUrl: `https://example.com/?token=${secret}`,
+					userRequest: `password=${secret}`,
+					context: `api_key: ${secret}`,
+				},
+				mock(),
+			);
+
+			const { title, goal, context } = vi.mocked(turn.startBackgroundJob).mock.calls[0][0];
+			expect(title).not.toContain(secret);
+			expect(goal).not.toContain(secret);
+			expect(context).toContain("The user's request, in their own words: [REDACTED]");
+			expect(context).toContain('Context from the conversation: [REDACTED]');
+			expect(context).not.toContain(secret);
+		});
+
+		it('starts a job without context when the task has none', async () => {
+			const turn = startTurn({
+				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+			});
+			const cloudBrowser = await cloudBrowserOf(turn);
+
+			await cloudBrowser.startTask(task, mock());
+
+			expect(turn.startBackgroundJob).toHaveBeenCalledWith({
+				subAgentId: 'assistant-browser',
+				...task,
+			});
+		});
+
+		it('tells the model to wait when the conversation runs too many jobs', async () => {
+			const turn = startTurn({
+				startBackgroundJob: vi.fn(async () => ({ status: 'limit-reached' as const })),
+			});
+			const cloudBrowser = await cloudBrowserOf(turn);
+
+			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
+				status: 'rejected',
+				message:
+					'Too many background tasks are running in this conversation. Wait for one to finish.',
+			});
+		});
+
+		it('refuses a task that creates credentials, and starts no job', async () => {
+			const turn = startTurn();
+			const cloudBrowser = await cloudBrowserOf(turn);
+
+			await expect(
+				cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'httpBasicAuth', name: 'Example' }] },
+					mock(),
+				),
+			).resolves.toEqual({
+				status: 'rejected',
+				message: 'Creating credentials from the virtual browser is not available.',
+			});
+			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 		});
 	});
 
@@ -971,6 +1358,7 @@ describe('AssistantAgentProvider', () => {
 				thread,
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
+				cloudBrowserSupported: true,
 				emitHostEvent: start.emitHostEvent,
 				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
@@ -1456,6 +1844,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
+					cloudBrowserSupported: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -1695,6 +2084,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
+					cloudBrowserSupported: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -2069,6 +2459,7 @@ describe('AssistantAgentProvider', () => {
 				thread,
 				resourceId: start.resourceId,
 				abortSignal: start.abortSignal,
+				cloudBrowserSupported: true,
 				emitHostEvent: start.emitHostEvent,
 				emitTransientHostEvent: start.emitTransientHostEvent,
 				memory: start.memory,
@@ -2221,6 +2612,7 @@ describe('AssistantAgentProvider', () => {
 					thread,
 					resourceId: start.resourceId,
 					abortSignal: start.abortSignal,
+					cloudBrowserSupported: true,
 					emitHostEvent: start.emitHostEvent,
 					emitTransientHostEvent: start.emitTransientHostEvent,
 					memory: start.memory,
@@ -2338,6 +2730,7 @@ describe('AssistantAgentProvider', () => {
 						thread,
 						resourceId: start.resourceId,
 						abortSignal: start.abortSignal,
+						cloudBrowserSupported: true,
 						emitHostEvent: start.emitHostEvent,
 						emitTransientHostEvent: start.emitTransientHostEvent,
 						memory: start.memory,

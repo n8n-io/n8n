@@ -8,6 +8,7 @@ import {
 import {
 	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
+	INSTANCE_AI_CLOUD_BROWSER_FLAG,
 	InstanceAiConfirmRequestDto,
 	type AiPreferencesAppliedPayload,
 	type InstanceAiAgentAttachment,
@@ -26,7 +27,7 @@ import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, type AgentsConfig, type AiConfig } from '@n8n/config';
 import { UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import {
 	MAX_STEPS,
 	modelConfigId,
@@ -35,6 +36,8 @@ import {
 	snapshotAgent,
 	tokenUsageToBuilderUsageItems,
 	withThreadSubject,
+	type CloudBrowserTaskInput,
+	type CloudBrowserTaskStartResult,
 	type InstanceAiWorkflowService,
 	type ModelConfig,
 } from '@n8n/instance-ai';
@@ -42,12 +45,19 @@ import { buildResumeData, toConfirmationData } from '@n8n/instance-ai/confirmati
 import { hasGlobalScope } from '@n8n/permissions';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { nanoid } from 'nanoid';
 
 import type {
 	SystemAgentAfterThreadDeletion,
+	SystemAgentCloudBrowserAttribution,
+	SystemAgentDelegatedRunUsageReport,
+	SystemAgentDelegatedSideCallUsageReport,
+	SystemAgentEndedBackgroundJob,
 	SystemAgentProvider,
 	SystemAgentStartTurn,
+	SystemAgentSubAgentModel,
+	SystemAgentThread,
 	SystemAgentThreadDeletionScope,
 	SystemAgentThreadScope,
 	SystemAgentTurn,
@@ -57,7 +67,7 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import { EventService, TelemetryProxy } from '@n8n/backend-services';
+import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { toUserLike } from '@/utils/to-user-like';
@@ -114,6 +124,12 @@ import {
 } from './assistant-temporary-workflow-markers';
 import { AssistantThreadTabsService } from './assistant-thread-tabs.service';
 import { AssistantTurnTracer, type AssistantTurnTrace } from './assistant-turn-trace';
+import { ASSISTANT_BROWSER_AGENT, ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
+import {
+	cloudBrowserJobOutcome,
+	formatBackgroundJobResults,
+	isCloudBrowserJob,
+} from './assistant-background-job-results';
 import {
 	ASSISTANT_AGENT_ID,
 	ASSISTANT_AGENT_NAME,
@@ -187,6 +203,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	readonly name = ASSISTANT_AGENT_NAME;
 
+	readonly subAgents = [ASSISTANT_BROWSER_AGENT];
+
 	private readonly logger: Logger;
 
 	private readonly aiConfig: AiConfig;
@@ -213,10 +231,120 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly turnEvents: SystemAgentTurnEventsService,
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
+		private readonly postHogClient: PostHogClient,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
 		this.agentsConfig = globalConfig.agents;
+	}
+
+	/**
+	 * Only the browser sub-agent gets the cloud browser, and only while the admin allows it and
+	 * the rollout flag is on. A job that already runs loses the tools when either goes off.
+	 */
+	async isCloudBrowserEnabled(agentId: string): Promise<boolean> {
+		return (
+			agentId === ASSISTANT_BROWSER_AGENT_ID &&
+			this.settingsService.isCloudBrowserEnabled() &&
+			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_CLOUD_BROWSER_FLAG)) === true
+		);
+	}
+
+	/**
+	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
+	 * Assistant thread, and the job's thread is the task.
+	 */
+	cloudBrowserSessionAttribution({
+		agentId,
+		threadId,
+		parentThreadId,
+	}: {
+		agentId: string;
+		threadId: string;
+		parentThreadId?: string;
+	}): SystemAgentCloudBrowserAttribution | undefined {
+		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return undefined;
+		if (!parentThreadId) throw new UnexpectedError('A browser job of the Assistant has no thread');
+		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: threadId };
+	}
+
+	/** A browser job reports back in the browser task block. Any other job gets a plain report. */
+	formatBackgroundJobsMessage({
+		user,
+		thread,
+		jobs,
+	}: {
+		user: User;
+		thread: SystemAgentThread;
+		jobs: SystemAgentEndedBackgroundJob[];
+	}): string {
+		for (const job of jobs.filter(isCloudBrowserJob)) {
+			this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
+				user_id: user.id,
+				thread_id: thread.id,
+				task_id: job.id,
+				outcome: cloudBrowserJobOutcome(job),
+				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
+			});
+		}
+		return formatBackgroundJobResults(jobs);
+	}
+
+	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */
+	async resolveSubAgentModel({
+		user,
+		threadId,
+	}: {
+		user: User;
+		threadId: string;
+	}): Promise<SystemAgentSubAgentModel> {
+		const model = await this.turnEnvironment.resolveSubAgentModel(user, threadId);
+		const modelId = modelConfigId(model);
+		if (!modelId) throw new UnexpectedError('The Assistant model has no model id');
+		return { model, modelId };
+	}
+
+	/** A delegated run uses the Assistant credits of the thread's owner, as a turn does. */
+	async onDelegatedRunUsage(
+		report: SystemAgentDelegatedRunUsageReport,
+		{ thread }: { thread: SystemAgentThread },
+	): Promise<void> {
+		const owner = await this.delegatedUsageOwner(thread);
+		if (!owner) return;
+		const usage = tokenUsageToBuilderUsageItems(report.model ?? 'unknown', report.usage);
+		void this.usageService.recordTokens(toThreadUsageScope(owner, thread), usage);
+		await this.creditService.claimRunUsage(
+			owner,
+			thread.id,
+			report.executionId,
+			usage,
+			report.status,
+		);
+	}
+
+	/** A side call of a delegated run, such as its title, uses the same credits. */
+	async onDelegatedSideCallUsage(
+		report: SystemAgentDelegatedSideCallUsageReport,
+		{ thread }: { thread: SystemAgentThread },
+	): Promise<void> {
+		const owner = await this.delegatedUsageOwner(thread);
+		if (!owner) return;
+		void this.usageService.recordTokens(
+			toThreadUsageScope(owner, thread),
+			tokenUsageToBuilderUsageItems(report.model, report.usage),
+		);
+		await this.claimSideCallUsage(owner, thread.id, report.executionId, report);
+	}
+
+	private async delegatedUsageOwner(thread: SystemAgentThread): Promise<User | undefined> {
+		const owner = thread.ownerId
+			? await this.userRepository.findByIdWithRole(thread.ownerId)
+			: null;
+		if (!owner) {
+			this.logger.warn('Delegated run usage has no thread owner to bill', { threadId: thread.id });
+			return undefined;
+		}
+		return owner;
 	}
 
 	/** The OTel spans of a turn record inputs and outputs only when the operator opts in. */
@@ -960,6 +1088,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				getOrCreateWorkspace: async (context) =>
 					lease ? await this.workspace.getWorkspace(lease, context) : undefined,
 			},
+			cloudBrowser: {
+				isAvailable: async () =>
+					turn.cloudBrowserSupported &&
+					(await this.isCloudBrowserEnabled(ASSISTANT_BROWSER_AGENT_ID)),
+				startTask: async (input) => await startCloudBrowserTask(turn, input),
+			},
 		};
 	}
 
@@ -1191,7 +1325,14 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 /** The user, thread and working project that the usage records of a turn name. */
 function toUsageScope(turn: SystemAgentTurn<AssistantSandboxLease>): AssistantUsageScope {
-	return { userId: turn.user.id, threadId: turn.thread.id, projectId: turn.thread.projectId };
+	return toThreadUsageScope(turn.user, turn.thread);
+}
+
+function toThreadUsageScope(
+	user: Pick<User, 'id'>,
+	thread: Pick<SystemAgentThread, 'id' | 'projectId'>,
+): AssistantUsageScope {
+	return { userId: user.id, threadId: thread.id, projectId: thread.projectId };
 }
 
 /**
@@ -1242,4 +1383,39 @@ function toFormattedTurnError(shown: unknown): FormattedTurnError {
 
 function modelLabel(modelId: ModelConfig): string {
 	return modelConfigId(modelId) ?? 'unknown';
+}
+
+/** Runs a browser task of the Assistant as a background job of its browser sub-agent. */
+async function startCloudBrowserTask(
+	turn: SystemAgentTurn<AssistantSandboxLease>,
+	input: CloudBrowserTaskInput,
+): Promise<CloudBrowserTaskStartResult> {
+	if (input.credentialsToCreate?.length) {
+		return {
+			status: 'rejected',
+			message: 'Creating credentials from the virtual browser is not available.',
+		};
+	}
+	const context = [
+		input.userRequest &&
+			`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
+		input.context && `Context from the conversation: ${scrubSecretsInText(input.context)}`,
+		input.startUrl && `Start URL: ${scrubSecretsInText(input.startUrl)}`,
+	]
+		.filter(Boolean)
+		.join('\n');
+	const receipt = await turn.startBackgroundJob({
+		subAgentId: ASSISTANT_BROWSER_AGENT_ID,
+		title: scrubSecretsInText(input.title),
+		goal: scrubSecretsInText(input.goal),
+		...(context ? { context } : {}),
+	});
+	if (receipt.status === 'limit-reached') {
+		return {
+			status: 'rejected',
+			message:
+				'Too many background tasks are running in this conversation. Wait for one to finish.',
+		};
+	}
+	return { status: 'started', taskId: receipt.jobId };
 }

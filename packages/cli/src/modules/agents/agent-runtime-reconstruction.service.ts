@@ -247,6 +247,8 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	 */
 	user?: User;
 	attributionUserId?: string;
+	/** The thread of the turn that delegated this run. Only delegated runs have one. */
+	parentThreadId?: string;
 	/**
 	 * The stored agent's service account (`agents.identityId`). Workflow tools stamp it
 	 * for attribution in log events only. Absent for inline agents.
@@ -1569,7 +1571,7 @@ export class AgentRuntimeReconstructionService {
 		const { CloudBrowserAvailabilityService } = await import(
 			'./cloud-browser/cloud-browser-availability.service.js'
 		);
-		return await Container.get(CloudBrowserAvailabilityService).isAvailable({
+		return await Container.get(CloudBrowserAvailabilityService).isAvailableForAgent({
 			rootAgentId,
 			agentId,
 		});
@@ -1580,6 +1582,7 @@ export class AgentRuntimeReconstructionService {
 		agentId,
 		projectId,
 		parentAgentIdForDelegation,
+		parentThreadId,
 	}: RuntimeDependencies) {
 		const [
 			{ createCloudBrowserTools },
@@ -1591,11 +1594,17 @@ export class AgentRuntimeReconstructionService {
 			import('./cloud-browser/cloud-browser-availability.service.js'),
 		]);
 		const availability = Container.get(CloudBrowserAvailabilityService);
+		const systemAgent = Container.get(SystemAgentRegistry).get(parentAgentIdForDelegation);
 		agent.tool(
 			await createCloudBrowserTools({
 				sessions: Container.get(CloudBrowserSessionManager),
 				isAvailable: async () =>
-					await availability.isAvailable({ rootAgentId: parentAgentIdForDelegation, agentId }),
+					await availability.isAvailableForAgent({
+						rootAgentId: parentAgentIdForDelegation,
+						agentId,
+					}),
+				sessionAttribution: (threadId) =>
+					systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
 				agentId,
 				projectId,
 				logger: this.logger,

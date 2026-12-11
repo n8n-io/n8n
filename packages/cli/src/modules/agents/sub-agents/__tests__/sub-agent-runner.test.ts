@@ -479,6 +479,7 @@ describe('SubAgentRunner', () => {
 			runtimeProfile: 'sub-agent',
 			parentAgentIdForDelegation: parentAgentId,
 			user: undefined,
+			parentThreadId: 'parent-thread-1',
 		});
 		expect(childAgent.close).toHaveBeenCalledTimes(1);
 		expect(childAgent.stream).toHaveBeenCalledWith(

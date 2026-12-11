@@ -278,6 +278,7 @@ const loadApprovalJudge = lazyModule(
 
 export { MAX_STEPS } from './constants/max-steps';
 export { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from './constants/cloud-browser';
+export { UNTRUSTED_CONTENT_DOCTRINE } from './agent/shared-prompts';
 export { RESOURCE_EXPLORATION_UNAVAILABLE } from './constants/resource-exploration';
 export { parseModelHeadersJson } from './utils/parse-model-headers';
 export { modelConfigId } from './utils/model-config-id';

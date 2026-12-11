@@ -25,6 +25,7 @@ import { AgentConversationStateService } from '../agent-conversation-state.servi
 import { AgentExecutionService, type StartExecutionParams } from '../agent-execution.service';
 import { AgentFormattedTurnError } from '../agent-formatted-turn.error';
 import { AgentRunTracingService, modelIdFromSnapshot } from '../agent-run-tracing.service';
+import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
 import type { ClaimedAgentMessage } from '../agent-message-queue.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentFileBridge, attachmentToBinaryData } from '../agent-file-bridge.service';
@@ -182,6 +183,7 @@ export class SystemAgentExecutionService {
 		private readonly agentRepository: AgentRepository,
 		private readonly credentialsService: CredentialsService,
 		private readonly agentRunTracing: AgentRunTracingService,
+		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
 	) {}
 
 	resourceIdFor(user: Pick<User, 'id'>): string {
@@ -818,6 +820,7 @@ export class SystemAgentExecutionService {
 						emitTransientHostEvent: hostEvents.emitTransient,
 						...this.threadFilesOf(thread, resourceId),
 						...(await this.sandboxFilesOf(thread, resourceId)),
+						cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
 						...this.backgroundJobsOf(provider, thread, user, resourceId, turnExecution),
 						executionId: admission.executionId,
 						message: payload.message,
@@ -921,6 +924,7 @@ export class SystemAgentExecutionService {
 					emitTransientHostEvent: hostEvents.emitTransient,
 					...this.threadFilesOf(thread, resourceId),
 					...(await this.sandboxFilesOf(thread, resourceId)),
+					cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
 					...this.backgroundJobsOf(provider, thread, params.user, resourceId, turnExecution),
 					runId,
 					toolCallId: pending.toolCallId,
@@ -1307,6 +1311,14 @@ export class SystemAgentExecutionService {
 						: 'upload',
 			createdAt: file.createdAt,
 		}));
+	}
+
+	/** Whether the instance can run a cloud browser. Checked only for a provider that can turn it on. */
+	private cloudBrowserSupportedFor(provider: Pick<SystemAgentProvider, 'isCloudBrowserEnabled'>) {
+		return (
+			provider.isCloudBrowserEnabled !== undefined &&
+			this.cloudBrowserAvailability.isSupportedOnInstance()
+		);
 	}
 
 	/** The file reads and writes of a turn, in the system chat of the thread's owner. */
