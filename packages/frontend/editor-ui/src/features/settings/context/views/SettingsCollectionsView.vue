@@ -10,7 +10,7 @@ import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
-import CollectionsSandboxCallout from '@/features/settings/context/components/CollectionsSandboxCallout.vue';
+import CollectionsSandboxCallout from '@/features/shared/knowledge/CollectionsSandboxCallout.vue';
 import CollectionsTable from '@/features/settings/context/components/CollectionsTable.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';

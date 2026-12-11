@@ -215,7 +215,7 @@ describe('SettingsContextView', () => {
 			const row = getByTestId('settings-context-collections-row');
 
 			expect(row).toHaveTextContent('Collections');
-			expect(row).toHaveTextContent('Reusable sets of knowledge any agent can use');
+			expect(row).toHaveTextContent('Reusable sets of knowledge for the agents in a project');
 
 			await userEvent.click(row);
 
