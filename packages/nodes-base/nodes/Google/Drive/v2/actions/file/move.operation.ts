@@ -8,7 +8,7 @@ import { requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
-import { setParentFolder } from '../../helpers/utils';
+import { getResourceId, setParentFolder } from '../../helpers/utils';
 import { googleApiRequest } from '../../transport';
 import { driveRLC, fileRLC, folderRLC } from '../common.descriptions';
 
@@ -39,17 +39,11 @@ const displayOptions = {
 export const description = updateDisplayOptions(displayOptions, properties);
 
 export async function execute(this: IExecuteFunctions, i: number): Promise<INodeExecutionData[]> {
-	const fileId = this.getNodeParameter('fileId', i, undefined, {
-		extractValue: true,
-	});
+	const fileId = getResourceId.call(this, 'fileId', i);
 
-	const driveId = this.getNodeParameter('driveId', i, undefined, {
-		extractValue: true,
-	}) as string;
+	const driveId = getResourceId.call(this, 'driveId', i);
 
-	const folderId = this.getNodeParameter('folderId', i, undefined, {
-		extractValue: true,
-	}) as string;
+	const folderId = getResourceId.call(this, 'folderId', i);
 
 	const qs = {
 		includeItemsFromAllDrives: true,
