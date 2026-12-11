@@ -1,6 +1,6 @@
 {
   "name": "n8n-editor-ui",
-  "version": "2.50.7",
+  "version": "2.50.8",
   "description": "Workflow Editor UI for n8n",
   "main": "index.js",
   "type": "module",

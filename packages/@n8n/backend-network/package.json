@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-network",
-  "version": "1.24.9",
+  "version": "1.24.10",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
