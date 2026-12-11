@@ -49,6 +49,8 @@ export type DisplayGroup =
 			thinkingSegments: ThinkingSegment[];
 			/** Last group of the run, set on the head of a run with more than one group. */
 			runTail?: TurnDisplayGroup;
+			/** The folded messages, in order. Their parts give the order of the run. */
+			messages: AgentsChatMessage[];
 			active: boolean;
 			awaitingInput: boolean;
 			toolCalls: ToolCall[];
@@ -64,8 +66,8 @@ export type DisplayGroup =
 			guardrailNotices: NonNullable<AgentsChatMessage['guardrailNotices']>;
 			/**
 			 * Trailing assistant message in the turn that carries text content.
-			 * Folding it into the same group keeps a single bubble per turn
-			 * (thinking → tools → interactives → final text).
+			 * With `orderedRuns`, later steps of the same run still fold in, so the
+			 * turn keeps one bubble, and its text is narration when more work follows.
 			 */
 			finalMessage?: AgentsChatMessage;
 			/**
@@ -160,8 +162,14 @@ function moveThinkingToRunHead(groups: DisplayGroup[]): void {
  * (suspended vs resumed HITL executions) must stay separate so Fix CTA
  * handoff uses the turn that owns the errored tool.
  */
-function canAppendToToolRun(last: ToolRunGroup, message: AgentsChatMessage): boolean {
-	if (last.finalMessage || message.stopReport || isStoppedMessage(message)) return false;
+function canAppendToToolRun(
+	last: ToolRunGroup,
+	message: AgentsChatMessage,
+	orderedRuns: boolean,
+): boolean {
+	if (message.stopReport || isStoppedMessage(message)) return false;
+	/** The control closes the run at its first text. The variant shows a failed run's notice as its own bubble. */
+	if (orderedRuns ? message.errorNotice : last.finalMessage) return false;
 
 	if (
 		last.executionId !== undefined &&
@@ -266,7 +274,65 @@ function appendInteractivePayloads(
 	return merged;
 }
 
-export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[] {
+function startToolRun(message: AgentsChatMessage): ToolRunGroup {
+	const group: ToolRunGroup = {
+		kind: DISPLAY_GROUP_KIND.TOOL_RUN,
+		id: message.id,
+		thinkingSegments: getMessageThinkingSegments(message),
+		messages: [message],
+		active: message.status === 'streaming',
+		awaitingInput: message.status === 'awaitingUser',
+		toolCalls: [...(message.toolCalls ?? [])],
+		interactives: getMessageInteractives(message),
+		budgetNotices: appendBudgetNotices([], message.budgetNotices),
+		guardrailNotices: appendGuardrailNotices([], message.guardrailNotices),
+		...(message.executionId ? { executionId: message.executionId } : {}),
+	};
+	appendHostEvents(group, message);
+	return group;
+}
+
+function appendToToolRun(group: ToolRunGroup, message: AgentsChatMessage): void {
+	group.messages.push(message);
+	group.toolCalls = appendToolCalls(group.toolCalls, message.toolCalls ?? []);
+	group.thinkingSegments.push(...getMessageThinkingSegments(message));
+	group.active ||= message.status === 'streaming';
+	group.interactives = appendInteractivePayloads(
+		group.interactives,
+		getMessageInteractives(message),
+	);
+	group.budgetNotices = appendBudgetNotices(group.budgetNotices, message.budgetNotices);
+	group.guardrailNotices = appendGuardrailNotices(group.guardrailNotices, message.guardrailNotices);
+	group.awaitingInput = group.interactives.some((payload) => payload.resolvedAt === undefined);
+	group.executionId ??= message.executionId;
+	appendHostEvents(group, message);
+}
+
+/** Whether a tool step continues the run of the assistant message before it. */
+function canOpenToolRun(previous: AgentsChatMessage, message: AgentsChatMessage): boolean {
+	if (previous.role !== CHAT_MESSAGE_ROLE.ASSISTANT) return false;
+	if (previous.stopReport || previous.errorNotice || previous.backgroundJobSignal) return false;
+	if (isStoppedMessage(previous)) return false;
+	return (
+		previous.executionId === undefined ||
+		message.executionId === undefined ||
+		previous.executionId === message.executionId
+	);
+}
+
+export interface BuildDisplayGroupsOptions {
+	/**
+	 * Activity trace v2: one run keeps one group, with its messages in order.
+	 * Without it, the first text closes the run, and the reasoning of the run
+	 * moves to its first group.
+	 */
+	orderedRuns?: boolean;
+}
+
+export function buildDisplayGroups(
+	messages: AgentsChatMessage[],
+	{ orderedRuns = false }: BuildDisplayGroupsOptions = {},
+): DisplayGroup[] {
 	const groups: DisplayGroup[] = [];
 
 	for (const message of messages) {
@@ -291,66 +357,39 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				continue;
 		}
 
+		const last = groups.at(-1);
 		if (isGroupable(message)) {
-			const last = groups[groups.length - 1];
-			if (last?.kind === DISPLAY_GROUP_KIND.TOOL_RUN && canAppendToToolRun(last, message)) {
-				last.toolCalls = appendToolCalls(last.toolCalls, message.toolCalls ?? []);
-				last.thinkingSegments.push(...getMessageThinkingSegments(message));
-				last.active ||= message.status === 'streaming';
-				last.interactives = appendInteractivePayloads(
-					last.interactives,
-					getMessageInteractives(message),
-				);
-				last.budgetNotices = appendBudgetNotices(last.budgetNotices, message.budgetNotices);
-				last.guardrailNotices = appendGuardrailNotices(
-					last.guardrailNotices,
-					message.guardrailNotices,
-				);
-				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
-				last.executionId ??= message.executionId;
-				appendHostEvents(last, message);
+			if (
+				last?.kind === DISPLAY_GROUP_KIND.TOOL_RUN &&
+				canAppendToToolRun(last, message, orderedRuns)
+			) {
+				appendToToolRun(last, message);
 				continue;
 			}
-			const group: ToolRunGroup = {
-				kind: DISPLAY_GROUP_KIND.TOOL_RUN,
-				id: message.id,
-				thinkingSegments: getMessageThinkingSegments(message),
-				active: message.status === 'streaming',
-				awaitingInput: message.status === 'awaitingUser',
-				toolCalls: [...(message.toolCalls ?? [])],
-				interactives: getMessageInteractives(message),
-				budgetNotices: appendBudgetNotices([], message.budgetNotices),
-				guardrailNotices: appendGuardrailNotices([], message.guardrailNotices),
-				...(message.executionId ? { executionId: message.executionId } : {}),
-			};
-			appendHostEvents(group, message);
-			groups.push(group);
+			/** A step with text and no tool calls can open the run, so the later steps join it. */
+			if (
+				orderedRuns &&
+				last?.kind === DISPLAY_GROUP_KIND.MESSAGE &&
+				canOpenToolRun(last.message, message)
+			) {
+				const group = startToolRun(last.message);
+				group.finalMessage = last.message;
+				appendToToolRun(group, message);
+				groups[groups.length - 1] = group;
+				continue;
+			}
+			groups.push(startToolRun(message));
 			continue;
 		}
 
-		if (message.role === CHAT_MESSAGE_ROLE.ASSISTANT) {
-			const last = groups[groups.length - 1];
-			if (last?.kind === DISPLAY_GROUP_KIND.TOOL_RUN && canAppendToToolRun(last, message)) {
-				last.finalMessage = message;
-				last.executionId ??= message.executionId;
-				last.thinkingSegments.push(...getMessageThinkingSegments(message));
-				last.active ||= message.status === 'streaming';
-				if (message.toolCalls?.length) {
-					last.toolCalls = appendToolCalls(last.toolCalls, message.toolCalls);
-				}
-				last.interactives = appendInteractivePayloads(
-					last.interactives,
-					getMessageInteractives(message),
-				);
-				last.budgetNotices = appendBudgetNotices(last.budgetNotices, message.budgetNotices);
-				last.guardrailNotices = appendGuardrailNotices(
-					last.guardrailNotices,
-					message.guardrailNotices,
-				);
-				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
-				appendHostEvents(last, message);
-				continue;
-			}
+		if (
+			message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
+			last?.kind === DISPLAY_GROUP_KIND.TOOL_RUN &&
+			canAppendToToolRun(last, message, orderedRuns)
+		) {
+			appendToToolRun(last, message);
+			last.finalMessage = message;
+			continue;
 		}
 
 		groups.push({
@@ -362,6 +401,6 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 		});
 	}
 
-	moveThinkingToRunHead(groups);
+	if (!orderedRuns) moveThinkingToRunHead(groups);
 	return groups;
 }

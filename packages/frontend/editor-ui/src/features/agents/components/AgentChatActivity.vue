@@ -18,14 +18,21 @@
  *   the assistant.
  * - Test runs: how each simulated call ran, under the steps. The raw calls stay
  *   collapsed in a group, even a single call or a call of a delegated agent.
+ * - Settled work: once the run is over, its steps collapse into one closed
+ *   "Worked for" step. The fix callout stays outside it.
  */
 import { N8nButton, N8nCallout, N8nIcon } from '@n8n/design-system';
 import { N8N_CHAT_ACTION_TOOL_NAME } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, type FunctionalComponent } from 'vue';
 import type { AgentsChatHostEventItem } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
-import { AiActivityTrace } from '@/features/ai/shared/components/AiActivityTrace';
+import type { AgentTurnPart } from '@/features/ai/shared/agentsChat/turnParts';
+import {
+	AiActivityTrace,
+	AiActivityWorkGroup,
+} from '@/features/ai/shared/components/AiActivityTrace';
+import AgentMarkdownChunk from './AgentMarkdownChunk.vue';
 import type { AgentFixWithAssistantFailure } from '../types';
 import {
 	toolStepRefusal,
@@ -56,6 +63,12 @@ const props = defineProps<{
 	hostEvents?: ReadonlyMap<string, AgentsChatHostEventItem[]>;
 	/** The chat runs in test mode. A local tool call has no simulation, so the calls do not tell. */
 	testRun?: boolean;
+	/** The real order of the run, with the narration between the steps. */
+	parts?: AgentTurnPart[];
+	/** The run is over, so its steps collapse into one closed step. */
+	collapsed?: boolean;
+	/** How long the run worked, for the label of the collapsed step. */
+	workDurationSec?: number;
 }>();
 
 const emit = defineEmits<{
@@ -72,8 +85,19 @@ const { activityItems, fixableFailures, toolStepLabel } = useAgentActivityItems(
 const showFix = computed(() => Boolean(props.canFixWithAssistant && props.executionId));
 
 const items = computed(() =>
-	activityItems({ toolCalls: props.toolCalls, thinking: props.thinking, showFix: showFix.value }),
+	activityItems({
+		toolCalls: props.toolCalls,
+		thinking: props.thinking,
+		parts: props.parts,
+		showFix: showFix.value,
+	}),
 );
+
+/** Host events of the thinking show once, in the first thinking step. */
+const firstThinkingId = computed(() => items.value.find((item) => item.kind === 'thinking')?.id);
+
+/** Renders the steps of a live run without a wrapper. */
+const PassThrough: FunctionalComponent = (_, { slots }) => slots.default?.();
 
 const failures = computed(() =>
 	showFix.value ? fixableFailures(props.toolCalls, new Set(props.dismissedToolCallIds ?? [])) : [],
@@ -118,44 +142,55 @@ function emitFixWithAssistant() {
 
 <template>
 	<div :class="$style.activity" data-test-id="agent-chat-activity">
-		<AiActivityTrace
-			:items="items"
-			:group-single-tool="Boolean(testRun) || simulatedRouteItems.length > 0"
+		<component
+			:is="collapsed ? AiActivityWorkGroup : PassThrough"
+			v-bind="collapsed ? { durationSec: workDurationSec } : {}"
 		>
-			<template v-if="props.thinking?.hostEvents?.length" #thinking-prepend>
-				<AgentChatHostEvents :items="props.thinking.hostEvents" />
-			</template>
-			<template #before-tool="{ item }">
-				<AgentChatHostEvents :items="hostEventsFor(item.payload)" />
-			</template>
-			<template #tool-error-callout="{ item }">
-				<AgentChatToolPolicyRefusal
-					:refusal="toolStepRefusal(item.payload)!"
-					:fallback-name="toolStepLabel(item.payload)"
-				/>
-			</template>
-			<template #after-tool="{ item }">
-				<!-- Standalone so it never nests inside the step's error callout. -->
-				<AgentChatGuardrailStopCallout
-					v-if="toolStepGuardrailStop(item.payload)"
-					:stop="toolStepGuardrailStop(item.payload)!"
-					:class="$style.stopCallout"
-				/>
-				<AgentChatMessageAttachments
-					v-if="outputFiles(item.payload).length && projectId && agentId"
-					:class="$style.outputFiles"
-					:attachments="outputFiles(item.payload)"
-					:project-id="projectId"
-					:agent-id="agentId"
-				/>
-			</template>
-		</AiActivityTrace>
+			<AiActivityTrace
+				:items="items"
+				:group-single-tool="Boolean(testRun) || simulatedRouteItems.length > 0"
+			>
+				<template v-if="props.thinking?.hostEvents?.length" #thinking-prepend="{ item }">
+					<AgentChatHostEvents
+						v-if="item.id === firstThinkingId"
+						:items="props.thinking.hostEvents"
+					/>
+				</template>
+				<template #text="{ item }">
+					<AgentMarkdownChunk :source="item.content" />
+				</template>
+				<template #before-tool="{ item }">
+					<AgentChatHostEvents :items="hostEventsFor(item.payload)" />
+				</template>
+				<template #tool-error-callout="{ item }">
+					<AgentChatToolPolicyRefusal
+						:refusal="toolStepRefusal(item.payload)!"
+						:fallback-name="toolStepLabel(item.payload)"
+					/>
+				</template>
+				<template #after-tool="{ item }">
+					<!-- Standalone so it never nests inside the step's error callout. -->
+					<AgentChatGuardrailStopCallout
+						v-if="toolStepGuardrailStop(item.payload)"
+						:stop="toolStepGuardrailStop(item.payload)!"
+						:class="$style.stopCallout"
+					/>
+					<AgentChatMessageAttachments
+						v-if="outputFiles(item.payload).length && projectId && agentId"
+						:class="$style.outputFiles"
+						:attachments="outputFiles(item.payload)"
+						:project-id="projectId"
+						:agent-id="agentId"
+					/>
+				</template>
+			</AiActivityTrace>
 
-		<AgentToolCallRouteList
-			v-if="simulatedRouteItems.length > 0"
-			:class="$style.routeList"
-			:calls="simulatedRouteItems"
-		/>
+			<AgentToolCallRouteList
+				v-if="simulatedRouteItems.length > 0"
+				:class="$style.routeList"
+				:calls="simulatedRouteItems"
+			/>
+		</component>
 
 		<Transition name="fix-callout">
 			<N8nCallout

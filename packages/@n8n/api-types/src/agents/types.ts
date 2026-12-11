@@ -671,6 +671,10 @@ export interface AgentPersistedMessageDto {
 	executionError?: string;
 	/** ISO timestamp of when this turn was recorded. Absent on older history. */
 	createdAt?: string;
+	/** ISO time when the agent started to work on this turn. Set on assistant messages. */
+	turnStartedAt?: string;
+	/** ISO time when the agent stopped working on this turn. Absent while it runs. */
+	turnStoppedAt?: string;
 }
 
 export interface AgentBuilderOpenSuspension {

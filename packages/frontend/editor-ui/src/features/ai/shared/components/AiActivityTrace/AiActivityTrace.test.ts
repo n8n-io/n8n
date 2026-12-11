@@ -1,10 +1,15 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { defineComponent } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, ref } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import AiActivityTrace from './AiActivityTrace.vue';
 import type { AiActivityItem, AiActivityToolItem } from './types';
+
+const activityTraceV2 = ref(false);
+vi.mock('@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled', () => ({
+	useActivityTraceV2Enabled: () => activityTraceV2,
+}));
 
 const renderComponent = createComponentRenderer(AiActivityTrace, {
 	global: {
@@ -40,6 +45,10 @@ describe('AiActivityTrace', () => {
 		createTestingPinia();
 	});
 
+	afterEach(() => {
+		activityTraceV2.value = false;
+	});
+
 	it('renders thinking as its own row, apart from the tool calls', () => {
 		const { getByTestId, getAllByTestId } = render([
 			{
@@ -53,6 +62,40 @@ describe('AiActivityTrace', () => {
 		]);
 
 		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Thought for 3s');
+		expect(getAllByTestId('ai-activity-tool')).toHaveLength(1);
+	});
+
+	it('with trace v2, keeps live thinking as a step', () => {
+		activityTraceV2.value = true;
+		const { getByTestId } = render([
+			{ kind: 'thinking', id: 't', segments: [{ content: 'Looking.' }], active: true },
+		]);
+
+		expect(getByTestId('ai-thinking-step')).toHaveAttribute('data-active', 'true');
+	});
+
+	it('with trace v2, shows finished reasoning as plain text, not as a thinking step', () => {
+		activityTraceV2.value = true;
+		const { getAllByTestId, queryByTestId } = renderComponent({
+			props: {
+				items: [
+					{
+						kind: 'thinking',
+						id: 't',
+						segments: [{ content: 'Find the **nodes**.' }, { content: '  ' }],
+						active: false,
+						durationSec: 3,
+					},
+					{ kind: 'thinking', id: 'empty', segments: [], active: false },
+					tool('a'),
+				],
+			},
+		});
+
+		expect(queryByTestId('ai-thinking-step')).not.toBeInTheDocument();
+		const texts = getAllByTestId('ai-activity-text');
+		expect(texts).toHaveLength(1);
+		expect(texts[0].querySelector('strong')).toHaveTextContent('nodes');
 		expect(getAllByTestId('ai-activity-tool')).toHaveLength(1);
 	});
 

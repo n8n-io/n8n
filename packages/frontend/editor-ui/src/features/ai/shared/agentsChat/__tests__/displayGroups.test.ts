@@ -357,6 +357,62 @@ describe('shared agents chat display groups', () => {
 		expect(groups[2].thinkingSegments).toEqual([]);
 	});
 
+	it('with ordered runs, folds every step of a run into one group in order', () => {
+		const messages: AgentsChatMessage[] = [
+			{ id: 'u1', role: 'user', content: 'research this', executionId: 'exec-1' },
+			{
+				id: 'a1',
+				role: 'assistant',
+				content: 'I will search first.',
+				executionId: 'exec-1',
+				thinkingSegments: [{ id: 'r1', content: 'Choose the search query.' }],
+				toolCalls: [{ tool: 'search', toolCallId: 'tc1', state: 'done' }],
+			},
+			{
+				id: 'a2',
+				role: 'assistant',
+				content: '',
+				executionId: 'exec-1',
+				thinkingSegments: [{ id: 'r2', content: 'Review the result.' }],
+				toolCalls: [{ tool: 'fetch', toolCallId: 'tc2', state: 'done' }],
+			},
+			{
+				id: 'a3',
+				role: 'assistant',
+				content: 'Here is the answer.',
+				executionId: 'exec-1',
+				thinkingSegments: [{ id: 'r3', content: 'Compose the answer.' }],
+			},
+		];
+
+		const groups = buildDisplayGroups(messages, { orderedRuns: true });
+
+		expect(groups).toHaveLength(2);
+		const [, run] = groups;
+		if (run.kind !== 'toolRun') throw new Error('expected a tool run');
+		expect(run.messages.map(({ id }) => id)).toEqual(['a1', 'a2', 'a3']);
+		expect(run.finalMessage?.id).toBe('a3');
+		expect(run.thinkingSegments.map(({ id }) => id)).toEqual(['r1', 'r2', 'r3']);
+		expect(run.runTail).toBeUndefined();
+	});
+
+	it('with ordered runs, keeps the notice of a failed run in its own bubble', () => {
+		const groups = buildDisplayGroups(
+			[
+				{
+					id: 'a1',
+					role: 'assistant',
+					content: '',
+					toolCalls: [{ tool: 'lookup', toolCallId: 'tc1', state: 'done' }],
+				},
+				{ id: 'err', role: 'assistant', content: 'Provider error', errorNotice: true },
+			],
+			{ orderedRuns: true },
+		);
+
+		expect(groups.map(({ id }) => id)).toEqual(['a1', 'err']);
+	});
+
 	it('does not group assistant messages with visible text as tool-only messages', () => {
 		expect(
 			isGroupable({

@@ -354,8 +354,10 @@ export function convertDbMessages(
 				});
 			} else if (part.type === 'reasoning' && part.text) {
 				thinking += part.text;
+				const segmentId = `${msg.id}:reasoning:${partIndex}`;
+				renderParts.push({ type: 'reasoning', segmentId });
 				thinkingSegments.push({
-					id: `${msg.id}:reasoning:${partIndex}`,
+					id: segmentId,
 					content: part.text,
 					...(part.startTime !== undefined && { startTime: part.startTime }),
 					...(part.endTime !== undefined && { endTime: part.endTime }),
@@ -417,6 +419,8 @@ export function convertDbMessages(
 					displaySummary: summariseToolCall(call.tool, output, call.input),
 				};
 				toolCalls.push(toolCall);
+				if (toolCall.toolCallId)
+					renderParts.push({ type: 'tool-call', toolCallId: toolCall.toolCallId });
 				attachments.push(...newReplyAttachments(attachments, toolCall));
 				if (msg.executionStatus === 'cancelled') continue;
 
@@ -434,6 +438,8 @@ export function convertDbMessages(
 		// A malformed wire timestamp must not reach the transcript as NaN: it would
 		// silence every later timestamp divider in the chat.
 		const createdAt = msg.createdAt ? Date.parse(msg.createdAt) : NaN;
+		const turnStartedAt = msg.turnStartedAt ? Date.parse(msg.turnStartedAt) : NaN;
+		const turnStoppedAt = msg.turnStoppedAt ? Date.parse(msg.turnStoppedAt) : NaN;
 
 		const chatMessage: ChatMessage = {
 			id: msg.id ?? crypto.randomUUID(),
@@ -456,6 +462,8 @@ export function convertDbMessages(
 				? { backgroundJobSignal: msg.backgroundTaskSignal }
 				: {}),
 			...(Number.isFinite(createdAt) && { createdAt }),
+			...(Number.isFinite(turnStartedAt) && { turnStartedAt }),
+			...(Number.isFinite(turnStoppedAt) && { turnStoppedAt }),
 		};
 		setMessageInteractives(chatMessage, interactives);
 		result.push(chatMessage);

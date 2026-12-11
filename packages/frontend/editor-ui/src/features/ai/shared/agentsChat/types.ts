@@ -138,9 +138,15 @@ export type InteractivePayload =
 
 export type AgentsChatInteraction = InteractivePayload;
 
+/**
+ * The parts of a message in the order the agent made them. Reasoning and tool
+ * calls point at `thinkingSegments` and `toolCalls`.
+ */
 export type ChatMessageRenderPart =
 	| { type: 'text'; text: string }
-	| { type: 'interactive'; toolCallId: string };
+	| { type: 'interactive'; toolCallId: string }
+	| { type: 'reasoning'; segmentId: string }
+	| { type: 'tool-call'; toolCallId: string };
 
 export interface ChatMessageAttachment {
 	fileName: string;
@@ -207,6 +213,10 @@ export interface AgentsChatMessage {
 	continuesRun?: boolean;
 	/** Epoch ms when this turn was sent. Drives the chat's timestamp dividers. */
 	createdAt?: number;
+	/** Epoch ms when the agent started to work on this turn. */
+	turnStartedAt?: number;
+	/** Epoch ms when the agent stopped working on this turn. Absent while it runs. */
+	turnStoppedAt?: number;
 	/** Live preview only. Budget stop or alert cards for this turn. */
 	budgetNotices?: Array<{
 		id: string;

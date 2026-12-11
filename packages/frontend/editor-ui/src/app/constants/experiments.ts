@@ -152,6 +152,15 @@ export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+/**
+ * The activity trace of the AI chats shows thinking, tool calls and narration
+ * in their real order, collapses the work of a finished turn into one
+ * "Worked for" step, and labels thinking "Thinking…" and then "Thought".
+ * The control keeps thinking first, the tool calls after it, and the rotating
+ * thinking words.
+ */
+export const AI_ACTIVITY_TRACE_V2_EXPERIMENT = createExperiment('165_ai_activity_trace_v2');
+
 export const INSTANCE_AI_CONCISE_STYLE_EXPERIMENT = createExperiment(
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 );
@@ -335,6 +344,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT.name,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name,
 	INSTANCE_AI_CONCISE_STYLE_EXPERIMENT.name,
+	AI_ACTIVITY_TRACE_V2_EXPERIMENT.name,
 	EXTRA_TEMPLATE_LINKS_EXPERIMENT.name,
 	TEMPLATE_ONBOARDING_EXPERIMENT.name,
 	BATCH_11AUG_EXPERIMENT.name,

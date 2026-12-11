@@ -217,6 +217,72 @@ describe('AgentChatActivity', () => {
 		setActivePinia(createTestingPinia());
 	});
 
+	describe('run order and settled work', () => {
+		const search: ToolCall = { tool: 'search', toolCallId: 'tc-1', state: TOOL_CALL_STATE.DONE };
+		const failed: ToolCall = {
+			tool: 'build',
+			toolCallId: 'tc-2',
+			state: TOOL_CALL_STATE.ERROR,
+			output: 'Build failed',
+		};
+		const parts = [
+			{ type: 'reasoning' as const, segment: { id: 'r1', content: 'Find it.', endTime: 2 } },
+			{ type: 'tool-call' as const, toolCallId: 'tc-1' },
+			{
+				type: 'text' as const,
+				key: 'narration',
+				text: 'Checking the result.',
+				messageId: 'a1',
+			},
+			{ type: 'tool-call' as const, toolCallId: 'tc-2' },
+		];
+
+		function rowKinds(wrapper: ReturnType<typeof mount>): Array<string | undefined> {
+			return wrapper
+				.findAll(
+					'[data-test-id="agent-chat-thinking-block"], [data-test-id="ai-activity-text"], [data-test-id="ai-activity-tool"]',
+				)
+				.map((element) => element.attributes('data-test-id'));
+		}
+
+		it('shows the reasoning, the tool calls and the narration in the order of the run', () => {
+			const wrapper = mount(AgentChatActivity, {
+				props: {
+					toolCalls: [search, failed],
+					thinking: { segments: [], active: false },
+					parts,
+				},
+			});
+
+			expect(rowKinds(wrapper)).toEqual([
+				'agent-chat-thinking-block',
+				'ai-activity-tool',
+				'ai-activity-text',
+				'ai-activity-tool',
+			]);
+			expect(wrapper.find('[data-test-id="ai-activity-work-group"]').exists()).toBe(false);
+		});
+
+		it('collapses the settled steps and keeps the fix callout outside them', () => {
+			const wrapper = mount(AgentChatActivity, {
+				props: {
+					toolCalls: [search, failed],
+					thinking: { segments: [], active: false },
+					parts,
+					collapsed: true,
+					workDurationSec: 12,
+					canFixWithAssistant: true,
+					executionId: 'execution-1',
+				},
+			});
+
+			const group = wrapper.get('[data-test-id="ai-activity-work-group"]');
+			expect(group.find('[data-test-id="ai-activity-text"]').exists()).toBe(true);
+			const callout = wrapper.get('[data-test-id="agent-chat-tool-fix-with-assistant-callout"]');
+			expect(group.element.contains(callout.element)).toBe(false);
+		});
+	});
+
 	it.each([
 		{ state: TOOL_CALL_STATE.CANCELLED, output: 'Tool call canceled' },
 		{

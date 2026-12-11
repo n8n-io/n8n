@@ -4,6 +4,7 @@ import omit from 'lodash/omit';
 import {
 	buildDisplayGroups,
 	DISPLAY_GROUP_KIND,
+	type BuildDisplayGroupsOptions,
 	type DisplayGroup,
 } from '@/features/ai/shared/agentsChat/displayGroups';
 import type { ChatMessage, ToolCall } from '@/features/ai/shared/agentsChat/types';
@@ -261,7 +262,10 @@ function isProgressUpdate(
 	);
 }
 
-export function buildAgentPlanDisplayGroups(messages: ChatMessage[]): DisplayGroup[] {
+export function buildAgentPlanDisplayGroups(
+	messages: ChatMessage[],
+	options: BuildDisplayGroupsOptions = {},
+): DisplayGroup[] {
 	const plans = new Map<string, Map<number, z.infer<typeof comparisonPlanSchema>>>();
 	const hiddenCalls = new Set<string>();
 	for (const message of messages) {
@@ -320,6 +324,7 @@ export function buildAgentPlanDisplayGroups(messages: ChatMessage[]): DisplayGro
 				? { ...message, backgroundJobSignal: undefined }
 				: message,
 		),
+		options,
 	);
 	const summaryGroupIds = lastSummaryGroupIds(groups, turnIds, summaryTurns);
 

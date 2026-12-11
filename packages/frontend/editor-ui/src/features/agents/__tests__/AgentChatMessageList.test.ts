@@ -1,7 +1,7 @@
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { h } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { h, ref } from 'vue';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import type {
 	AgentsChatHostEvent,
@@ -107,7 +107,11 @@ vi.mock('@/features/agents/components/AgentChatActivity.vue', async () => {
 		default: {
 			name: 'AgentChatActivity',
 			components: { AgentChatHostEvents },
-			template: `<div>
+			template: `<div
+				data-test-id="activity-stub"
+				:data-collapsed="String(Boolean(collapsed))"
+				:data-parts="(parts ?? []).map((part) => part.type === 'text' ? 'text:' + part.text : part.type).join('|')"
+			>
 				<section
 					v-if="thinking?.segments.length"
 					data-test-id="shared-thinking-block"
@@ -138,6 +142,9 @@ vi.mock('@/features/agents/components/AgentChatActivity.vue', async () => {
 				'canFixWithAssistant',
 				'executionId',
 				'hostEvents',
+				'parts',
+				'collapsed',
+				'workDurationSec',
 			],
 			emits: ['fixWithAssistant'],
 		},
@@ -160,6 +167,11 @@ vi.mock('@/features/agents/components/AgentBudgetNoticeCard.vue', () => ({
 		props: ['code', 'canIncrease', 'pending'],
 		emits: ['increase'],
 	},
+}));
+
+const activityTraceV2 = ref(false);
+vi.mock('@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled', () => ({
+	useActivityTraceV2Enabled: () => activityTraceV2,
 }));
 
 vi.mock('@n8n/i18n', () => ({
@@ -2755,5 +2767,87 @@ describe('AgentChatMessageList', () => {
 			withEvents.unmount();
 			withoutEvents.unmount();
 		});
+	});
+});
+
+describe('AgentChatMessageList with activity trace v2', () => {
+	beforeEach(() => {
+		activityTraceV2.value = true;
+	});
+
+	afterEach(() => {
+		activityTraceV2.value = false;
+	});
+
+	const run: ChatMessage[] = [
+		{ id: 'user', role: 'user', content: 'Question' },
+		{
+			id: 'narration',
+			role: 'assistant',
+			content: 'Searching.',
+			renderParts: [{ type: 'text', text: 'Searching.' }],
+		},
+		{
+			id: 'tools',
+			role: 'assistant',
+			content: '',
+			toolCalls: [{ tool: 'search', toolCallId: 'search', state: 'done' }],
+			renderParts: [{ type: 'tool-call', toolCallId: 'search' }],
+		},
+		{
+			id: 'answer',
+			role: 'assistant',
+			content: 'Answer',
+			status: 'success',
+			renderParts: [{ type: 'text', text: 'Answer' }],
+		},
+	];
+
+	it('shows a finished run in one shell, with the narration in the collapsed work', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: { messages: run, messagingState: 'idle' },
+		});
+
+		const shells = wrapper.findAll('[data-testid="chat-message-shell"]');
+		expect(shells.map((shell) => shell.attributes('data-role'))).toEqual(['user', 'assistant']);
+		const activity = shells[1].get('[data-test-id="activity-stub"]');
+		expect(activity.attributes('data-parts')).toBe('text:Searching.|tool-call');
+		expect(activity.attributes('data-collapsed')).toBe('true');
+		expect(wrapper.findAll('[data-testid="markdown-chunk"]').map((chunk) => chunk.text())).toEqual([
+			'Answer',
+		]);
+		wrapper.unmount();
+	});
+
+	it('keeps the work of a run open while it streams', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: run.map((message) =>
+					message.id === 'answer' ? { ...message, status: 'streaming' as const } : message,
+				),
+				messagingState: 'receiving',
+			},
+		});
+
+		expect(wrapper.get('[data-test-id="activity-stub"]').attributes('data-collapsed')).toBe(
+			'false',
+		);
+		wrapper.unmount();
+	});
+
+	it('keeps the work of a failed run open', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: run.map((message) =>
+					message.id === 'answer' ? { ...message, status: 'error' as const } : message,
+				),
+				messagingState: 'idle',
+			},
+		});
+
+		expect(wrapper.get('[data-test-id="activity-stub"]').attributes('data-collapsed')).toBe(
+			'false',
+		);
+		wrapper.unmount();
 	});
 });

@@ -41,6 +41,13 @@ import {
 	getMessageThinkingSegments,
 	getThinkingDurationSec,
 } from '@/features/ai/shared/agentsChat/thinking';
+import {
+	getTurnLayout,
+	getTurnTimes,
+	hasOrderedTrace,
+	type AgentTurnLayout,
+} from '@/features/ai/shared/agentsChat/turnParts';
+import { elapsedSec } from '@/features/ai/shared/components/AiActivityTrace';
 import type {
 	ChatMessage,
 	InteractivePayload,
@@ -73,6 +80,7 @@ import {
 } from '../constants';
 
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
+import { useActivityTraceV2Enabled } from '@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled';
 
 const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
 
@@ -211,8 +219,15 @@ type MessageRenderItem =
 	| { type: 'text'; key: string; text: string }
 	| { type: 'interactive'; key: string; payload: InteractivePayload };
 
-function getMessageRenderItems(message: ChatMessage): MessageRenderItem[] {
+/** The render items of a message. Narration text shows in the trace, so it is left out here. */
+function getMessageRenderItems(message: ChatMessage, groupId: string): MessageRenderItem[] {
 	const renderableInteractives = getRenderableInteractives(message);
+	const responseParts = new Set(
+		(getGroupTurn(groupId)?.response ?? []).flatMap((part) =>
+			part.messageId === message.id && part.partIndex !== undefined ? [part.partIndex] : [],
+		),
+	);
+	const ordered = activityTraceV2.value && hasOrderedTrace(message);
 	const renderableByToolCallId = new Map(
 		renderableInteractives.map((payload) => [payload.toolCallId, payload]),
 	);
@@ -232,9 +247,12 @@ function getMessageRenderItems(message: ChatMessage): MessageRenderItem[] {
 	const renderedInteractiveIds = new Set<string>();
 	for (const [index, part] of message.renderParts.entries()) {
 		if (part.type === 'text') {
-			if (part.text) items.push({ type: 'text', key: `text-${index}`, text: part.text });
+			if (part.text && (!ordered || responseParts.has(index))) {
+				items.push({ type: 'text', key: `text-${index}`, text: part.text });
+			}
 			continue;
 		}
+		if (part.type !== 'interactive') continue;
 
 		const payload = renderableByToolCallId.get(part.toolCallId);
 		if (!payload) continue;
@@ -308,7 +326,12 @@ const visibleMessages = computed(() => {
 	});
 });
 
-const displayGroups = computed(() => buildAgentPlanDisplayGroups(visibleMessages.value));
+/** The variant of the activity trace v2 experiment shows each run in its real order. */
+const activityTraceV2 = useActivityTraceV2Enabled();
+
+const displayGroups = computed(() =>
+	buildAgentPlanDisplayGroups(visibleMessages.value, { orderedRuns: activityTraceV2.value }),
+);
 const taskSummaryGroupIds = computed(() =>
 	getTaskSummaryGroupIds(visibleMessages.value, displayGroups.value),
 );
@@ -546,7 +569,7 @@ function isThinkingActive(message: ChatMessage): boolean {
 	);
 }
 
-/** The thinking of a run sits on its head group but is live while the last group of the run is. */
+/** The control keeps the thinking of a run on its head group, live while the last group of the run is. */
 function getThinkingLiveState(group: TurnDisplayGroup): {
 	active: boolean;
 	awaitingInput: boolean;
@@ -559,6 +582,77 @@ function getThinkingLiveState(group: TurnDisplayGroup): {
 		active: isThinkingActive(tail.message),
 		awaitingInput: tail.message.status === CHAT_MESSAGE_STATUS.AWAITING_USER,
 	};
+}
+
+function groupMessages(group: TurnDisplayGroup): ChatMessage[] {
+	return group.kind === DISPLAY_GROUP_KIND.TOOL_RUN ? group.messages : [group.message];
+}
+
+interface GroupTurn extends AgentTurnLayout {
+	/** The run is over and did not fail, so its steps collapse. */
+	collapsed: boolean;
+	workDurationSec?: number;
+	/** The text after the last step, which shows below the steps. */
+	responseText: string;
+}
+
+function isLiveGroup(group: TurnDisplayGroup): boolean {
+	if (group.id === activeReplyGroupId.value) return true;
+	return groupMessages(group).some((message) => message.status === CHAT_MESSAGE_STATUS.STREAMING);
+}
+
+/** The trace and the response of each assistant group, in the real order of the run. */
+const turnsByGroupId = computed(() => {
+	const turns = new Map<string, GroupTurn>();
+	if (!activityTraceV2.value) return turns;
+	for (const group of displayGroups.value) {
+		if (!isAssistantGroup(group)) continue;
+		const messages = groupMessages(group);
+		const toolCalls =
+			group.kind === DISPLAY_GROUP_KIND.TOOL_RUN
+				? group.toolCalls
+				: (group.message.toolCalls ?? []);
+		const layout = getTurnLayout(messages, new Set(toolCalls.map(({ toolCallId }) => toolCallId)));
+		const failed = messages.some(
+			(message) => message.status === CHAT_MESSAGE_STATUS.ERROR || message.errorNotice,
+		);
+		const times = getTurnTimes(messages);
+		turns.set(group.id, {
+			...layout,
+			collapsed:
+				!isLiveGroup(group) && !failed && layout.trace.some((part) => part.type !== 'text'),
+			workDurationSec: elapsedSec(times.start, times.end),
+			responseText: layout.response.map((part) => part.text).join('\n\n'),
+		});
+	}
+	return turns;
+});
+
+/** Undefined in the control of the activity trace v2 experiment. */
+function getGroupTurn(groupId: string): GroupTurn | undefined {
+	return turnsByGroupId.value.get(groupId);
+}
+
+/** The text below the steps: the response in v2, else the text of the final message. */
+function getGroupResponseText(group: Extract<DisplayGroup, { kind: 'toolRun' }>): string {
+	return getGroupTurn(group.id)?.responseText ?? group.finalMessage?.content ?? '';
+}
+
+/** The step that streams now shows nothing yet: no text, no reasoning and no visible tool call. */
+function isStreamingStepEmpty(group: Extract<DisplayGroup, { kind: 'toolRun' }>): boolean {
+	if (!activityTraceV2.value) {
+		return (
+			!group.finalMessage?.content && !group.toolCalls.length && !group.thinkingSegments.length
+		);
+	}
+	const step = group.messages.at(-1);
+	if (!step) return true;
+	const visibleIds = new Set(group.toolCalls.map(({ toolCallId }) => toolCallId));
+	return (
+		!step.content.trim() &&
+		getMessageThinkingSegments(step).length === 0 &&
+		!(step.toolCalls ?? []).some(({ toolCallId }) => visibleIds.has(toolCallId))
+	);
 }
 
 function getAssistantGroupContent(group: DisplayGroup): string {
@@ -758,8 +852,15 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 				<N8nChatMessage role="assistant">
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).start" />
 					<AgentChatActivity
-						v-if="getGroupToolCalls(group.id).steps.length || group.thinkingSegments.length"
+						v-if="
+							getGroupToolCalls(group.id).steps.length ||
+							group.thinkingSegments.length ||
+							getGroupTurn(group.id)?.trace.some((part) => part.type === 'text')
+						"
 						:tool-calls="getGroupToolCalls(group.id).steps"
+						:parts="getGroupTurn(group.id)?.trace"
+						:collapsed="getGroupTurn(group.id)?.collapsed"
+						:work-duration-sec="getGroupTurn(group.id)?.workDurationSec"
 						:thinking="{
 							segments: group.thinkingSegments,
 							...getThinkingLiveState(group),
@@ -810,7 +911,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					</div>
 					<AgentChatTaskSummary
 						v-if="taskSummaryGroupIds.has(group.id)"
-						:content="group.finalMessage?.content"
+						:content="getGroupResponseText(group)"
 						:preparing="group.active || (!!preparingSummary && group.id === tailSummaryId)"
 						:trace-route="taskTraceRoute"
 						:retryable-error="isRetryableChatError(group.finalMessage)"
@@ -830,12 +931,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						@retry="emit('retry', $event)"
 					/>
 					<div
-						v-else-if="group.finalMessage?.content"
+						v-else-if="group.finalMessage && getGroupResponseText(group)"
 						:class="{ [$style.chatMessageError]: group.finalMessage.errorNotice }"
 						:data-testid="group.finalMessage.errorNotice ? 'agent-chat-error-notice' : undefined"
 					>
 						<AgentMarkdownChunk
-							:source="group.finalMessage.content"
+							:source="getGroupResponseText(group)"
 							:can-open-build="standaloneBuilder && canSendToAssistant"
 							@open-build="onBuildLink($event, group.finalMessage)"
 						/>
@@ -880,9 +981,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-if="
 							group.id === streamingGroupId &&
 							!taskSummaryGroupIds.has(group.id) &&
-							!group.finalMessage?.content &&
-							!group.toolCalls.length &&
-							!group.thinkingSegments.length
+							isStreamingStepEmpty(group)
 						"
 						:class="$style.typingIndicator"
 					/>
@@ -930,8 +1029,15 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 				<N8nChatMessage :role="group.message.role">
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).start" />
 					<AgentChatActivity
-						v-if="getGroupToolCalls(group.id).steps.length || group.thinkingSegments.length"
+						v-if="
+							getGroupToolCalls(group.id).steps.length ||
+							group.thinkingSegments.length ||
+							getGroupTurn(group.id)?.trace.some((part) => part.type === 'text')
+						"
 						:tool-calls="getGroupToolCalls(group.id).steps"
+						:parts="getGroupTurn(group.id)?.trace"
+						:collapsed="getGroupTurn(group.id)?.collapsed"
+						:work-duration-sec="getGroupTurn(group.id)?.workDurationSec"
 						:thinking="{
 							segments: group.thinkingSegments,
 							...getThinkingLiveState(group),
@@ -1039,7 +1145,11 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							:retry-disabled="retryDisabled"
 							@retry="emit('retry', $event)"
 						/>
-						<template v-for="item in getMessageRenderItems(group.message)" v-else :key="item.key">
+						<template
+							v-for="item in getMessageRenderItems(group.message, group.id)"
+							v-else
+							:key="item.key"
+						>
 							<div
 								v-if="item.type === 'text'"
 								:class="{ [$style.chatMessageError]: group.message.errorNotice }"

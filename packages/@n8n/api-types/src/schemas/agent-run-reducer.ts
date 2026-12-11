@@ -263,12 +263,17 @@ export function reduceEvent(state: AgentRunState, event: InstanceAiEvent): Agent
 					// tool calls and confirmations resolve an agent instead of being
 					// dropped as orphans; rootAgentId and toAgentTree stay on the original.
 					if (rootId !== state.rootAgentId) state.agentsById[rootId] = root;
+					root.startedAt ??= eventTimestamp(event);
 				}
 			} else {
 				// First run: initialize from scratch.
 				state.rootAgentId = rootId;
 				state.agentsById = {
-					[rootId]: { ...createNode(rootId, 'orchestrator'), runId: event.runId },
+					[rootId]: {
+						...createNode(rootId, 'orchestrator'),
+						runId: event.runId,
+						startedAt: eventTimestamp(event),
+					},
 				};
 				state.parentByAgentId = {};
 				state.toolCallsById = {};
@@ -724,6 +729,7 @@ export function reduceEvent(state: AgentRunState, event: InstanceAiEvent): Agent
 			const root = state.agentsById[state.rootAgentId];
 			if (root) {
 				root.status = state.status;
+				root.completedAt = eventTimestamp(event);
 				if (state.status === 'cancelled') {
 					root.cancellationReason = categorizeCancellation(event.payload.reason);
 				}

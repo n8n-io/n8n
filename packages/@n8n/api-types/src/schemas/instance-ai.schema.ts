@@ -2550,6 +2550,10 @@ export interface InstanceAiAgentNode {
 	};
 	/** Why a `cancelled` run stopped — lets the UI attribute it (user vs timeout vs shutdown). */
 	cancellationReason?: InstanceAiCancellationReason;
+	/** Root only. When the first run of the message started, as an ISO string. */
+	startedAt?: string;
+	/** Root only. When the last run of the message finished, as an ISO string. */
+	completedAt?: string;
 }
 
 /** Semantic cause of a cancelled run, mapped from the backend's run-finish reason. */

@@ -43,11 +43,12 @@ describe('groupActivityItems', () => {
 			{ kind: 'thinking', id: 'thinking', segments: [], active: false },
 			tool('a'),
 			tool('b'),
-			{ kind: 'step', id: 'context', label: 'Read context' },
+			{ kind: 'text', id: 'narration', content: 'Checking the credentials.' },
 			tool('c'),
+			tool('d'),
 		]);
 
-		expect(grouped.map((item) => item.kind)).toEqual(['thinking', 'tools', 'step', 'tool']);
+		expect(grouped.map((item) => item.kind)).toEqual(['thinking', 'tools', 'text', 'tools']);
 	});
 });
 
