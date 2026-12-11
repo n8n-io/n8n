@@ -224,6 +224,8 @@ describe('AgentTestRunController', () => {
 
 		const sessions = mock<SimulationSessionService>();
 		sessions.getSession.mockResolvedValue(session);
+		// No other main holds the world, so the store claims each action for this main.
+		sessions.claimHeldAction.mockResolvedValue(true);
 
 		const agent = {
 			declaredTools: [{ name: 'send_slack', description: 'Send Slack', handler: realHandler }],
