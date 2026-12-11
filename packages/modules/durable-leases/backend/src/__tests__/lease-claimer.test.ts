@@ -758,8 +758,7 @@ describe('LeaseClaimer', () => {
 				await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 - 1);
 				expect(graceWarnings()).toHaveLength(0);
 
-				await vi.advanceTimersByTimeAsync(1);
-				await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
+				await vi.advanceTimersByTimeAsync(1 + DISARM_GRACE_SECONDS * 1000 * 3);
 
 				expect(graceWarnings()).toHaveLength(1);
 				expect(graceWarnings()[0]).toEqual([
@@ -777,7 +776,7 @@ describe('LeaseClaimer', () => {
 			},
 		);
 
-		it.each(endings.filter(({ reason }) => reason !== 'start-timeout'))(
+		it.each(endings)(
 			'logs no warning when the holder returns within the grace after the lease ended with $reason',
 			async ({ end }) => {
 				holdUntilAborted();
@@ -789,16 +788,6 @@ describe('LeaseClaimer', () => {
 				expect(graceWarnings()).toHaveLength(0);
 			},
 		);
-
-		it('logs no warning when the holder returns within the grace after a start timeout', async () => {
-			holdUntilAborted();
-			await startAndPoll();
-
-			await advanceToStartTimeout();
-			await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
-
-			expect(graceWarnings()).toHaveLength(0);
-		});
 
 		it('warns when the holder aborts the lease before its first await and never returns', async () => {
 			hold.mockImplementation(async (lease) => {
