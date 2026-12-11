@@ -11,6 +11,7 @@
 import { $, echo, fs, chalk, YAML } from 'zx';
 import { createRequire } from 'node:module';
 import path from 'path';
+import { fileURLToPath } from 'node:url';
 import os from 'os';
 
 // Check if running in a CI environment
@@ -24,9 +25,19 @@ const excludeTestController =
 $.verbose = !isCI;
 process.env.FORCE_COLOR = isCI ? '0' : '1';
 
-const scriptDir = path.dirname(new URL(import.meta.url).pathname);
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const isInScriptsDir = path.basename(scriptDir) === 'scripts';
 const rootDir = isInScriptsDir ? path.join(scriptDir, '..') : scriptDir;
+
+// On Windows, zx runs commands in Git Bash. Bash reads the backslashes of a Windows path as
+// escapes, and GNU tar reads `C:` as a remote host. So every interpolated Windows path takes the
+// Git Bash form `/c/...`, which Git Bash converts back when it starts a Windows program.
+if (process.platform === 'win32') {
+	const quote = $.quote;
+	const toBashPath = (arg) =>
+		arg.replaceAll('\\', '/').replace(/^([A-Za-z]):\//, (_, drive) => `/${drive.toLowerCase()}/`);
+	$.quote = (arg) => quote(typeof arg === 'string' ? toBashPath(arg) : arg);
+}
 
 // #region ===== Configuration =====
 const config = {
@@ -214,6 +225,9 @@ try {
 		'--prod',
 		'--config.inject-workspace-packages=true',
 		'--config.package-import-method=copy',
+		// pnpm shortens store folder names to 60 characters on Windows and 120 elsewhere. The
+		// Dockerfile copies packages by their full folder names, so use the same length everywhere.
+		'--config.virtual-store-dir-max-length=120',
 	];
 
 	// The dedicated-lockfile deploy leaves pnpm's own files in the closure, which the
@@ -350,7 +364,8 @@ try {
 	// stack traces. pnpm names an injected workspace package after its `file:` path,
 	// `<name>@file+packages+<dir>` on Linux and `<name>@file++++<abs path>` on macOS;
 	// the glob covers both.
-	const workspacePackageGlob = '*@file+*packages+*';
+	// On Windows pnpm shortens the path to a hash (`<name>@file++++C++U_<hash>`), so match any `file:` package.
+	const workspacePackageGlob = process.platform === 'win32' ? '*@file+*' : '*@file+*packages+*';
 	echo(chalk.yellow('INFO: Stripping third-party source maps...'));
 	await $`find ${config.compiledAppDir}/node_modules/.pnpm -name "*.map" -not -path ${workspacePackageGlob} -delete 2>/dev/null || true`;
 	echo(chalk.green('✅ Third-party source maps stripped'));

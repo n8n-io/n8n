@@ -112,10 +112,15 @@ export async function packWorkspacePackage(
 
 	const tmpDir = await mkdtemp(path.join(tmpdir(), 'n8n-workspace-pack-'));
 	try {
-		const { stdout } = await execFileAsync('pnpm', ['pack', '--pack-destination', tmpDir], {
+		// On Windows, pnpm is a `.cmd` shim, which Node starts only through a shell. The shell does
+		// not quote arguments, so the path is quoted here.
+		const isWindows = process.platform === 'win32';
+		const destination = isWindows ? `"${tmpDir}"` : tmpDir;
+		const { stdout } = await execFileAsync('pnpm', ['pack', '--pack-destination', destination], {
 			cwd: packagePath,
 			env: process.env,
 			maxBuffer: 16 * 1024 * 1024,
+			shell: isWindows,
 		});
 
 		const filename = parsePackFilename(stdout);
