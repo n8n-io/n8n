@@ -75,7 +75,7 @@ function mountForm(
 }
 
 const switchSelector = '[data-testid="slack-only-respond-when-mentioned"]';
-const accessLabel = 'Who can chat with this agent';
+const accessLabel = 'Allow messages from';
 
 function getAccessInput(view: ReturnType<typeof within>) {
 	return view

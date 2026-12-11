@@ -12304,7 +12304,7 @@
 	"agents.channels.slack.managed.settings.name": "Agent name",
 	"agents.channels.slack.settings.label": "Conversations",
 	"agents.channels.slack.settings.permissions": "Agent permissions",
-	"agents.channels.slack.settings.chatAccess": "Who can chat with this agent",
+	"agents.channels.slack.settings.chatAccess": "Allow messages from",
 	"agents.channels.slack.settings.chatAccessHint": "Restrict the channels and users that can chat with this agent",
 	"agents.channels.slack.settings.chatAccessAnyone": "Anyone",
 	"agents.channels.slack.settings.chatAccessRestricted": "Selected channels and users",

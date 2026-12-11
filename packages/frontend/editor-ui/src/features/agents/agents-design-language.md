@@ -11,6 +11,19 @@ patterns as the interface develops.
 - Put all user-facing text in i18n.
 - Test responsive layouts at 375 by 667 pixels and in light and dark themes.
 
+## Settings copy
+
+- Start labels for behavior and permission settings with a verb. Describe what
+  the agent does or allows: `Reply only when @mentioned`, `Require approval`,
+  or `Allow messages from`.
+- For a switch, describe what happens when it is on. For a selector, read the
+  label with its default and its options: `Allow messages from` works with
+  `Anyone`, a Slack user, or a Slack channel.
+- Use a short name for a plain field, such as `Credential`. Use a question only
+  when it makes a choice clearer, as in `Where can this skill be added?`.
+- Keep helper text short. Explain scope, a consequence, or an exception. Do not
+  repeat the label. Use the same term for the same concept across Agent surfaces.
+
 ## Breadcrumbs
 
 Show the project icon before the project name in Agent builder and session
