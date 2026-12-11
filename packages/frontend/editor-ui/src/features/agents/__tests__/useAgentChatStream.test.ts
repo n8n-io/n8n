@@ -5390,6 +5390,48 @@ describe('useAgentChatStream — queued submissions', () => {
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
+	it('stops timing a turn when another execution starts before its terminal event', async () => {
+		const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+		const streams: Array<ReturnType<typeof makeControllableSseResponse>> = [];
+		const fetchMock = vi.fn(async (_url, init: RequestInit) => {
+			const id = String(streams.length + 1);
+			const events: AgentSseEvent[] = [
+				{ type: 'message-queued', queueId: id, sessionId: 'thread-1' },
+			];
+			if (id === '1') {
+				events.push(
+					{ type: 'execution-started', executionId: 'A', sessionId: 'thread-1' },
+					{ type: 'text-delta', id: 'reply', delta: 'First reply' },
+				);
+			}
+			const stream = makeControllableSseResponse(events, init?.signal ?? null);
+			streams.push(stream);
+			return stream.response;
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const hook = buildHook('thread-1');
+		onTestFinished(() => {
+			hook.detachStream();
+			clock.mockRestore();
+		});
+		await hook.sendMessage('First');
+		await hook.sendMessage('Next');
+		expect(hook.messages.value.find(({ content }) => content === 'First reply')).toMatchObject({
+			status: 'streaming',
+			turnStartedAt: 1_000,
+		});
+
+		clock.mockReturnValue(5_000);
+		streams[1].emit([{ type: 'execution-started', executionId: 'B', sessionId: 'thread-1' }]);
+		await flushPromises();
+
+		expect(hook.messages.value.find(({ content }) => content === 'First reply')).toMatchObject({
+			status: 'success',
+			turnStartedAt: 1_000,
+			turnStoppedAt: 5_000,
+		});
+	});
+
 	it('clears discarded backend messages without sending them again', async () => {
 		const queued = { id: '2', message: 'Later', createdAt: new Date().toISOString() };
 		const streams: Array<ReturnType<typeof makeControllableSseResponse>> = [];

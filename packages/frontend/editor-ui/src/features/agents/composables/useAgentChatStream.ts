@@ -1843,6 +1843,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	function finalizeStream(session: StreamSession): void {
 		settleOpenReasoning(session);
+		stopTurn(session);
 		for (const msg of session.minted) {
 			if (msg.status === CHAT_MESSAGE_STATUS.STREAMING) msg.status = CHAT_MESSAGE_STATUS.SUCCESS;
 			// Defensive: if the stream completed (`done`) while tool calls are

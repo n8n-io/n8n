@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { h, ref } from 'vue';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import type {
@@ -2639,6 +2639,49 @@ describe('AgentChatMessageList', () => {
 
 			expect(renderOrder(wrapper)).toEqual(['text']);
 			wrapper.unmount();
+		});
+
+		it('keeps transient events from settled steps until their ordered run finishes', async () => {
+			activityTraceV2.value = true;
+			onTestFinished(() => {
+				activityTraceV2.value = false;
+			});
+			const previous = assistantMessage([hostEvent(TEST_HOST_EVENT.TRANSIENT, 'previous')], {
+				id: 'previous',
+				executionId: 'previous-run',
+				content: '',
+			});
+			const first = assistantMessage([hostEvent(TEST_HOST_EVENT.TRANSIENT, 'working')], {
+				executionId: 'run',
+				content: '',
+				toolCalls: [{ tool: 'search', toolCallId: 'search', state: 'done' }],
+			});
+			const last: ChatMessage = {
+				id: 'tail',
+				role: 'assistant',
+				content: '',
+				executionId: 'run',
+				status: 'streaming',
+				toolCalls: [{ tool: 'read', toolCallId: 'read', state: 'running' }],
+			};
+			const wrapper = mountList([previous, first, last]);
+			onTestFinished(() => wrapper.unmount());
+
+			expect(renderOrder(wrapper)).toEqual(['transient:working']);
+
+			await wrapper.setProps({
+				messages: [
+					previous,
+					first,
+					{
+						...last,
+						status: 'success',
+						toolCalls: [{ tool: 'read', toolCallId: 'read', state: 'done' }],
+					},
+				],
+			});
+
+			expect(renderOrder(wrapper)).toEqual([]);
 		});
 
 		it('hides transient events when a tool run finishes without text', async () => {

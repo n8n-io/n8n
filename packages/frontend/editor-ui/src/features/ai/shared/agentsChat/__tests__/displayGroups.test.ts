@@ -413,6 +413,41 @@ describe('shared agents chat display groups', () => {
 		expect(groups.map(({ id }) => id)).toEqual(['a1', 'err']);
 	});
 
+	it('opens an ordered run with a step that has text and tools', () => {
+		const first: AgentsChatMessage = {
+			id: 'a1',
+			role: 'assistant',
+			content: 'I will search.',
+			executionId: 'exec-1',
+			status: 'streaming',
+			toolCalls: [{ tool: 'search', toolCallId: 'tc1', state: 'running' }],
+		};
+		const [live] = buildDisplayGroups([first], { orderedRuns: true });
+		expect(live).toMatchObject({
+			kind: 'toolRun',
+			id: 'a1',
+			executionId: 'exec-1',
+			active: true,
+			toolCalls: [{ toolCallId: 'tc1' }],
+			finalMessage: { id: 'a1' },
+		});
+
+		const messages: AgentsChatMessage[] = [
+			{ ...first, status: 'success' },
+			{ id: 'a2', role: 'assistant', content: 'Here is the answer.', executionId: 'exec-1' },
+		];
+		const ordered = buildDisplayGroups(messages, { orderedRuns: true });
+		expect(ordered).toMatchObject([
+			{
+				kind: 'toolRun',
+				id: 'a1',
+				messages: [{ id: 'a1' }, { id: 'a2' }],
+				finalMessage: { id: 'a2' },
+			},
+		]);
+		expect(buildDisplayGroups(messages).map(({ kind }) => kind)).toEqual(['message', 'message']);
+	});
+
 	it('does not group assistant messages with visible text as tool-only messages', () => {
 		expect(
 			isGroupable({

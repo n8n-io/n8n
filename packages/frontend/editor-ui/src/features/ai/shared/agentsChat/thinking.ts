@@ -1,3 +1,4 @@
+import { elapsedSec } from '@/features/ai/shared/elapsedSec';
 import type { AgentsChatMessage, ThinkingSegment } from './types';
 
 export function getMessageThinkingSegments(message: AgentsChatMessage): ThinkingSegment[] {
@@ -23,6 +24,5 @@ export function getThinkingDurationSec(segments: ThinkingSegment[]): number | un
 		}
 	}
 
-	if (startTime === undefined || endTime === undefined || endTime < startTime) return undefined;
-	return Math.max(1, Math.round((endTime - startTime) / 1000));
+	return elapsedSec(startTime, endTime);
 }

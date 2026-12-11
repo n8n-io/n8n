@@ -18,6 +18,7 @@ import { TIME } from '@/app/constants/durations';
 import type { RouteLocationRaw } from 'vue-router';
 import {
 	DISPLAY_GROUP_KIND,
+	buildDisplayGroups,
 	isAssistantGroup,
 	type DisplayGroup,
 	type TurnDisplayGroup,
@@ -47,7 +48,7 @@ import {
 	hasOrderedTrace,
 	type AgentTurnLayout,
 } from '@/features/ai/shared/agentsChat/turnParts';
-import { elapsedSec } from '@/features/ai/shared/components/AiActivityTrace';
+import { elapsedSec } from '@/features/ai/shared/elapsedSec';
 import type {
 	ChatMessage,
 	InteractivePayload,
@@ -270,6 +271,22 @@ function getMessageRenderItems(message: ChatMessage, groupId: string): MessageRe
 
 const interactionExtensions = inject(AGENTS_CHAT_INTERACTION_EXTENSIONS, undefined);
 
+/** The variant of the activity trace v2 experiment shows each run in its real order. */
+const activityTraceV2 = useActivityTraceV2Enabled();
+
+/** Events on earlier steps stay live while their ordered run is still in progress. */
+const liveToolRunMessageIds = computed(() => {
+	const ids = new Set<string>();
+	if (!activityTraceV2.value) return ids;
+
+	for (const group of buildDisplayGroups(props.messages, { orderedRuns: true })) {
+		if (group.kind === DISPLAY_GROUP_KIND.TOOL_RUN && (group.active || group.awaitingInput)) {
+			for (const message of group.messages) ids.add(message.id);
+		}
+	}
+	return ids;
+});
+
 /** True when the bubble of `message` shows something besides host events. */
 function hasBubbleContent(message: ChatMessage): boolean {
 	return !!(
@@ -301,15 +318,16 @@ const visibleMessages = computed(() => {
 	return props.messages.flatMap((message) => {
 		if (!message.hostEvents?.length) return [message];
 
-		const live =
-			message.status === CHAT_MESSAGE_STATUS.STREAMING ||
-			message.status === CHAT_MESSAGE_STATUS.AWAITING_USER;
 		const hostEvents =
 			message.role === CHAT_MESSAGE_ROLE.ASSISTANT
 				? message.hostEvents.filter((event) => {
 						const renderer = findHostEventRenderer(event, extensions);
 						if (!renderer) return false;
-						return renderer.placement !== HOST_EVENT_PLACEMENT.TRANSIENT || live;
+						return (
+							renderer.placement !== HOST_EVENT_PLACEMENT.TRANSIENT ||
+							isMessageLive(message) ||
+							liveToolRunMessageIds.value.has(message.id)
+						);
 					})
 				: [];
 
@@ -325,9 +343,6 @@ const visibleMessages = computed(() => {
 		return keep ? [{ ...message, hostEvents: hostEvents.length ? hostEvents : undefined }] : [];
 	});
 });
-
-/** The variant of the activity trace v2 experiment shows each run in its real order. */
-const activityTraceV2 = useActivityTraceV2Enabled();
 
 const displayGroups = computed(() =>
 	buildAgentPlanDisplayGroups(visibleMessages.value, { orderedRuns: activityTraceV2.value }),
@@ -562,7 +577,7 @@ function onBuildLink(edit: boolean, message: ChatMessage) {
 	emit('sendToAssistant', request ? { changeRequest: request } : undefined);
 }
 
-function isThinkingActive(message: ChatMessage): boolean {
+function isMessageLive(message: ChatMessage): boolean {
 	return (
 		message.status === CHAT_MESSAGE_STATUS.STREAMING ||
 		message.status === CHAT_MESSAGE_STATUS.AWAITING_USER
@@ -579,7 +594,7 @@ function getThinkingLiveState(group: TurnDisplayGroup): {
 		return { active: tail.active || tail.awaitingInput, awaitingInput: tail.awaitingInput };
 	}
 	return {
-		active: isThinkingActive(tail.message),
+		active: isMessageLive(tail.message),
 		awaitingInput: tail.message.status === CHAT_MESSAGE_STATUS.AWAITING_USER,
 	};
 }

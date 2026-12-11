@@ -13,7 +13,7 @@ export const DISPLAY_GROUP_KIND = {
 	BACKGROUND_JOB_SIGNAL: 'backgroundJobSignal',
 	/** One user or assistant message that the list does not fold. */
 	MESSAGE: 'message',
-	/** Consecutive tool-only assistant messages folded into one block. */
+	/** Assistant messages with tool calls folded into one block. */
 	TOOL_RUN: 'toolRun',
 } as const;
 
@@ -286,6 +286,7 @@ function startToolRun(message: AgentsChatMessage): ToolRunGroup {
 		interactives: getMessageInteractives(message),
 		budgetNotices: appendBudgetNotices([], message.budgetNotices),
 		guardrailNotices: appendGuardrailNotices([], message.guardrailNotices),
+		...(message.content.trim() ? { finalMessage: message } : {}),
 		...(message.executionId ? { executionId: message.executionId } : {}),
 	};
 	appendHostEvents(group, message);
@@ -305,6 +306,7 @@ function appendToToolRun(group: ToolRunGroup, message: AgentsChatMessage): void 
 	group.guardrailNotices = appendGuardrailNotices(group.guardrailNotices, message.guardrailNotices);
 	group.awaitingInput = group.interactives.some((payload) => payload.resolvedAt === undefined);
 	group.executionId ??= message.executionId;
+	if (message.content.trim()) group.finalMessage = message;
 	appendHostEvents(group, message);
 }
 
@@ -358,37 +360,37 @@ export function buildDisplayGroups(
 		}
 
 		const last = groups.at(-1);
-		if (isGroupable(message)) {
-			if (
-				last?.kind === DISPLAY_GROUP_KIND.TOOL_RUN &&
-				canAppendToToolRun(last, message, orderedRuns)
-			) {
-				appendToToolRun(last, message);
-				continue;
-			}
-			/** A step with text and no tool calls can open the run, so the later steps join it. */
-			if (
-				orderedRuns &&
-				last?.kind === DISPLAY_GROUP_KIND.MESSAGE &&
-				canOpenToolRun(last.message, message)
-			) {
-				const group = startToolRun(last.message);
-				group.finalMessage = last.message;
-				appendToToolRun(group, message);
-				groups[groups.length - 1] = group;
-				continue;
-			}
-			groups.push(startToolRun(message));
-			continue;
-		}
-
+		const toolOnly = isGroupable(message);
 		if (
 			message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
 			last?.kind === DISPLAY_GROUP_KIND.TOOL_RUN &&
 			canAppendToToolRun(last, message, orderedRuns)
 		) {
 			appendToToolRun(last, message);
-			last.finalMessage = message;
+			if (!orderedRuns && !toolOnly) last.finalMessage = message;
+			continue;
+		}
+
+		if (
+			toolOnly ||
+			(orderedRuns &&
+				message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
+				message.toolCalls?.length &&
+				!message.stopReport &&
+				!message.errorNotice)
+		) {
+			// A text-only step can begin the run before the first tool call arrives.
+			if (
+				orderedRuns &&
+				last?.kind === DISPLAY_GROUP_KIND.MESSAGE &&
+				canOpenToolRun(last.message, message)
+			) {
+				const group = startToolRun(last.message);
+				appendToToolRun(group, message);
+				groups[groups.length - 1] = group;
+				continue;
+			}
+			groups.push(startToolRun(message));
 			continue;
 		}
 

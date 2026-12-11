@@ -6,6 +6,7 @@ import type {
 import { useI18n } from '@n8n/i18n';
 import { useNow } from '@vueuse/core';
 import { inject } from 'vue';
+import { elapsedSec } from '@/features/ai/shared/elapsedSec';
 import type {
 	AiActivityItem,
 	AiActivityThinkingItem,
@@ -51,8 +52,7 @@ function blockDurationSec(
 		if (!Number.isNaN(completedAt))
 			end = end === undefined ? completedAt : Math.max(end, completedAt);
 	}
-	if (start === undefined || end === undefined || end < start) return undefined;
-	return Math.max(1, Math.round((end - start) / 1000));
+	return elapsedSec(start, end);
 }
 
 /**

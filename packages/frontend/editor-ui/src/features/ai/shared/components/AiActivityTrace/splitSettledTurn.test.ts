@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { elapsedSec, splitSettledTurn, type AiTurnPartRole } from './splitSettledTurn';
+import { elapsedSec } from '@/features/ai/shared/elapsedSec';
+import { splitSettledTurn, type AiTurnPartRole } from './splitSettledTurn';
 
 /** A part is named by its role and a number, for example `work1`. */
 function roleOf(part: string): AiTurnPartRole {
