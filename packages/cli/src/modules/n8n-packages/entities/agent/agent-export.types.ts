@@ -26,7 +26,6 @@ export interface AgentSelectionExportRequest {
 	user: User;
 	writer: PackageWriter;
 	agentIds?: string[];
-	skillIds?: string[];
 	projectIds?: string[];
 	/** A restricted project export does not select Agents. */
 	projectWorkflowIds?: string[];
@@ -39,8 +38,7 @@ export interface AgentSelectionExportRequest {
 
 export interface AgentSelectionExportResult {
 	folderEntries?: ManifestEntry[];
-	agentEntries: ManifestEntry[];
-	skillEntries: ManifestEntry[];
+	agents: Array<PreparedAgentExport & { basePrefix?: string }>;
 	projectEntries: ManifestEntry[];
 	projectTargetsById: Map<string, string>;
 	requirements: ExportRequirements;

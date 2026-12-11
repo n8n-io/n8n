@@ -3,7 +3,6 @@ import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 
 import { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
-import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { type Agent, isProjectAgent } from '@/modules/agents/entities/agent.entity';
 import type { AgentDefinition } from '@/modules/agents/utils/agent-definition';
 
@@ -25,7 +24,6 @@ export class AgentExporter {
 	constructor(
 		private readonly definitionService: AgentDefinitionService,
 		private readonly serializer: AgentSerializer,
-		private readonly skillRefs: AgentSkillRefsService,
 	) {}
 
 	async prepare(
@@ -58,10 +56,7 @@ export class AgentExporter {
 					extra: { agentId: agent.id, activeVersionId: agent.activeVersionId },
 				});
 			}
-			definition = await this.definitionService.readVersion(version);
-			if (definition.schema) {
-				definition.schema.skills = await this.skillRefs.pinnedRefsForVersion(version, {});
-			}
+			definition = await this.definitionService.readVersion(version, {}, { skills: 'references' });
 			versionId = version.versionId;
 			integrations = [
 				...integrations.filter(isCredentialAgentIntegration),

@@ -4,7 +4,6 @@ import { mock } from 'vitest-mock-extended';
 import { ZodError } from 'zod';
 
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
-import type { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import type { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
 import { Agent } from '@/modules/agents/entities/agent.entity';
 import type { AgentDefinition } from '@/modules/agents/utils/agent-definition';
@@ -68,14 +67,12 @@ function setup() {
 	const definitions = mock<AgentDefinitionService>();
 	definitions.readDraft.mockResolvedValue(draft);
 	definitions.readVersion.mockResolvedValue(published);
-	const skillRefs = mock<AgentSkillRefsService>();
-	skillRefs.pinnedRefsForVersion.mockResolvedValue(published.schema!.skills ?? []);
 	return {
 		agent,
 		draft,
 		published,
 		definitions,
-		exporter: new AgentExporter(definitions, new AgentSerializer(), skillRefs),
+		exporter: new AgentExporter(definitions, new AgentSerializer()),
 	};
 }
 

@@ -269,16 +269,12 @@ export class N8nPackagesService {
 		}
 
 		const { folderExportResult, workflowExportResult, projectExportResult, agentExportResult } =
-			await this.exportSelectedEntities(
-				writer,
-				{ ...request, skillIds: selectedSkillIds },
-				{
-					includeTags,
-					versionPolicy,
-					dependencyPolicy,
-					includeArchived,
-				},
-			);
+			await this.exportSelectedEntities(writer, request, {
+				includeTags,
+				versionPolicy,
+				dependencyPolicy,
+				includeArchived,
+			});
 
 		const allFoldersBeforeAutoInclude = [
 			...(folderExportResult?.entries ?? []),
@@ -454,26 +450,24 @@ export class N8nPackagesService {
 			writer,
 			projectTargetsById,
 		);
-		const agentEntries = agentExportResult?.agentEntries ?? [];
-		let selectedSkillEntries: ManifestEntry[] = [];
-		if (hasSkillSelection) {
+		let skillEntries: ManifestEntry[] = [];
+		let snapshotIds = new Map<string, string>();
+		if (hasSkillSelection || agentExportResult?.agents.length) {
 			const { SkillExporter } = await import('./entities/skill/skill.exporter.js');
-			selectedSkillEntries = (
-				await Container.get(SkillExporter).export({
-					user: request.user,
-					writer,
-					agents: [],
-					skillIds: selectedSkillIds.filter(
-						(id) => !agentExportResult?.skillEntries.some((entry) => entry.id === id),
-					),
-					projectTargetsById,
-				})
-			).entries;
+			({ entries: skillEntries, snapshotIds } = await Container.get(SkillExporter).export({
+				user: request.user,
+				writer,
+				skillIds: selectedSkillIds,
+				agents: (agentExportResult?.agents ?? []).map(({ projectId, content }) => ({
+					projectId,
+					skills: content.config?.skills ?? [],
+				})),
+				projectTargetsById,
+			}));
 		}
-		const skillEntries = this.dedupeManifestEntries([
-			...selectedSkillEntries,
-			...(agentExportResult?.skillEntries ?? []),
-		]);
+		const agentEntries = agentExportResult
+			? await this.agentSelectionExporter.write(agentExportResult, writer, snapshotIds)
+			: [];
 		const written = {
 			packageFormatVersion:
 				skillEntries.length > 0
@@ -592,11 +586,10 @@ export class N8nPackagesService {
 		const agentExportResult =
 			request.includeAgents === false
 				? undefined
-				: await this.agentSelectionExporter.export({
+				: await this.agentSelectionExporter.prepare({
 						user: request.user,
 						writer,
 						agentIds: request.agentIds,
-						skillIds: request.skillIds,
 						folderIds: folderExportResult?.entries.map(({ id }) => id),
 						projectIds,
 						projectWorkflowIds: request.projectWorkflowIds,

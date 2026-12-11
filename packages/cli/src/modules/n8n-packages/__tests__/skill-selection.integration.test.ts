@@ -50,6 +50,7 @@ import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.s
 
 import { importPackageRequest } from './fixtures/import-request';
 import { streamToBuffer } from './utils/tar-support';
+import { buildWorkflowCallingSubWorkflow } from './utils/test-builders';
 import { SkillImporter } from '../entities/skill/skill-importer';
 import { N8nPackagesService } from '../n8n-packages.service';
 import { TarPackageReader } from '../io/tar/tar-package-reader';
@@ -293,6 +294,40 @@ it.each(['follower', 'selected', 'pins only'] as const)(
 		);
 		const repeated = await importSkills(transferredBuffer);
 		expect(repeated.counts.skills).toMatchObject({ created: 0, updated: 0, unchanged: 1 });
+	},
+);
+
+it.each([true, false])(
+	'exports Skills from dependency projects with includeAgents=%s',
+	async (includeAgents) => {
+		const selected = await createTeamProject('Selected', owner);
+		const dependency = await createTeamProject('Dependency', owner);
+		const workflow = await createWorkflow(
+			{ name: 'Dependency', nodes: [], connections: {} },
+			dependency,
+		);
+		await buildWorkflowCallingSubWorkflow({
+			name: 'Parent',
+			project: selected,
+			subWorkflowId: workflow.id,
+		});
+		const { id } = await createSkill({ projectId: dependency.id, content });
+		const exported = await service.exportPackage({
+			user: owner,
+			projectIds: [selected.id],
+			skillIds: [id],
+			includeAgents,
+			dependencyPolicy: 'include-in-package',
+		});
+		const reader = new TarPackageReader(
+			await streamToBuffer(exported.stream),
+			new PackageImportConfig(),
+		);
+		const { manifest } = await parseSkillSnapshotPackage(reader);
+		const target = manifest.projects!.find(({ id }) => id === dependency.id)!.target;
+		expect(manifest.skills).toEqual([
+			expect.objectContaining({ id, target: expect.stringMatching(`^${target}/skills/`) }),
+		]);
 	},
 );
 

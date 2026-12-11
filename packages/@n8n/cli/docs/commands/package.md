@@ -37,7 +37,7 @@ n8n-cli package export -w abc --include-tags=false -o export.n8np
 | `--include-tags` | `true` (default) or `false`. Whether tags assigned to the exported workflows are bundled into the package. When `false`, no tag data is included in the package. |
 | `--include-archived` | `false` (default) or `true`. Whether folder exports include archived workflows and project exports include archived workflows and agents. When `true`, they travel with `isArchived: true` and are archived on import. Workflows given by `--workflow-id` and agents given by `--agent-id` always export, also when archived. |
 | `--dependency-policy` | Policy for workflow and agent dependencies outside the selected package contents. `fail` (default) aborts when a required definition is absent from the package. `include-in-package` adds accessible dependencies recursively. `reference-only` records external requirements without including their definitions. |
-| `--version-policy` | Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Direct Skill selections and Agent followers include the current Skill version. Pinned and published Agents include their exact Skill versions. |
+| `--version-policy` | Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Direct Skill selections and Agent followers include the current Skill version. Pinned references and published Agents include their exact Skill versions. |
 | `--credential-export-policy` | Which credential data is bundled into the package: `expression-values-only` (default on the instance) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`), plus a literal value only when it decides whether another credential field shows; older n8n versions can read the package. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that are not password fields. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file names those fields in `omittedFields`. `no-values` keeps credential data out of the package, so each credential file carries only its id, name, type and description. |
 
 Provide at least one `--skill-id`, `--agent-id`, `--workflow-id`, `--folder-id`, or `--project-id`.
@@ -446,9 +446,9 @@ needs only `aiPreference:import`. The user must still have access to each
 Preference. Project permissions and permissions for other package entities still
 apply.
 
-Packages with a Preferences collection use package format `2`. They require an
-n8n destination that supports this format and has Preferences enabled. Older
-readers reject the package. Packages without the collection keep format `1`. The source n8n
-version does not override the format check. A format `2` manifest with an
-unknown field fails before any writes. Other format numbers also fail. Do not
-change the format number to bypass a rejection.
+Packages with Skill versions use format `3`. Other packages with Preferences or
+explicit Skill selections use format `2`. Remaining packages use format `1`.
+The destination must support the format and have Preferences enabled to import
+Preferences. Unknown manifest fields and unsupported formats fail before writes.
+The source n8n version does not override this check. Do not change the format
+number to bypass a rejection.

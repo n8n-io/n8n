@@ -88,6 +88,14 @@ beforeEach(async () => {
 
 afterEach(() => vi.restoreAllMocks());
 
+async function exportSelection(request: Parameters<AgentSelectionExporter['prepare']>[0]) {
+	const prepared = await exporter.prepare(request);
+	return {
+		...prepared,
+		agentEntries: await exporter.write(prepared, request.writer, new Map()),
+	};
+}
+
 async function setConfig(agent: Agent, config: Partial<AgentJsonConfig>) {
 	const schema = AgentJsonConfigSchema.parse({
 		name: agent.name,
@@ -208,7 +216,7 @@ it.each(['fail', 'reference-only', 'include-in-package'] as const)(
 	async (policy) => {
 		await setConfig(parent, { subAgents: { agents: [{ agentId: child.id, enabled: false }] } });
 		const writer = new CapturingWriter();
-		const run = exporter.export({
+		const run = exportSelection({
 			user: owner,
 			writer,
 			agentIds: [parent.id],
@@ -236,9 +244,9 @@ it.each(['fail', 'reference-only', 'include-in-package'] as const)(
 it('defaults to fail and accepts dependencies that were explicitly selected', async () => {
 	await setConfig(parent, { subAgents: { agents: [{ agentId: child.id }] } });
 	await expect(
-		exporter.export({ user: owner, writer: new CapturingWriter(), agentIds: [parent.id] }),
+		exportSelection({ user: owner, writer: new CapturingWriter(), agentIds: [parent.id] }),
 	).rejects.toThrow(PackageExportBlockedError);
-	const result = await exporter.export({
+	const result = await exportSelection({
 		user: owner,
 		writer: new CapturingWriter(),
 		agentIds: [parent.id, child.id],
@@ -249,7 +257,7 @@ it('defaults to fail and accepts dependencies that were explicitly selected', as
 it.each(['selected', 'dependency'] as const)('rejects a missing %s Agent', async (selection) => {
 	await setConfig(parent, { subAgents: { agents: [{ agentId: 'missing-agent' }] } });
 	await expect(
-		exporter.export({
+		exportSelection({
 			user: owner,
 			writer: new CapturingWriter(),
 			agentIds: [selection === 'selected' ? 'missing-agent' : parent.id],
@@ -272,7 +280,7 @@ it.each(['read-only', 'chat-only', 'custom-export', 'viewer', 'nonmember'] as co
 			);
 			await linkUserToProject(user, project, custom.slug);
 		}
-		const run = exporter.export({ user, writer: new CapturingWriter(), agentIds: [parent.id] });
+		const run = exportSelection({ user, writer: new CapturingWriter(), agentIds: [parent.id] });
 		if (role === 'custom-export' || role === 'viewer') {
 			expect((await run).agentIds).toEqual([parent.id]);
 		} else {
@@ -287,7 +295,7 @@ it.each(['reference-only', 'include-in-package'] as const)(
 		const user = await createMember();
 		await linkUserToProject(user, project, 'project:viewer');
 		await setConfig(parent, { subAgents: { agents: [{ agentId: child.id }] } });
-		const run = exporter.export({
+		const run = exportSelection({
 			user,
 			writer: new CapturingWriter(),
 			agentIds: [parent.id],
@@ -316,7 +324,7 @@ it.each(['latest', 'published-strict'] as const)(
 			tools: [{ type: 'workflow', workflowId: 'draft-workflow', workflow: 'Draft display' }],
 		});
 		const writer = new CapturingWriter();
-		const result = await exporter.export({
+		const result = await exportSelection({
 			user: owner,
 			writer,
 			agentIds: [parent.id],
@@ -345,7 +353,7 @@ it('writes and resolves the prepared snapshot when the draft changes during expo
 		return snapshot;
 	});
 	const writer = new CapturingWriter();
-	const result = await exporter.export({ user: owner, writer, agentIds: [parent.id] });
+	const result = await exportSelection({ user: owner, writer, agentIds: [parent.id] });
 	expect(
 		result.workflowRequirements.map(({ referencedWorkflowId }) => referencedWorkflowId),
 	).toEqual(['selected-workflow']);
@@ -400,7 +408,7 @@ it.each(['fail', 'reference-only', 'include-in-package'] as const)(
 it('skips an unpublished root but fails when an included Agent requires it', async () => {
 	await setConfig(parent, { subAgents: { agents: [{ agentId: child.id }] } });
 	await publish(parent);
-	const skipped = await exporter.export({
+	const skipped = await exportSelection({
 		user: owner,
 		writer: new CapturingWriter(),
 		agentIds: [child.id],
@@ -408,7 +416,7 @@ it('skips an unpublished root but fails when an included Agent requires it', asy
 	});
 	expect(skipped.counts.agents).toBe(0);
 	await expect(
-		exporter.export({
+		exportSelection({
 			user: owner,
 			writer: new CapturingWriter(),
 			agentIds: [parent.id],
@@ -534,7 +542,7 @@ it('exports folder ancestors once for Agents that share a folder', async () => {
 	);
 	const writer = new CapturingWriter();
 
-	const result = await exporter.export({ user: owner, writer, agentIds: [parent.id, child.id] });
+	const result = await exportSelection({ user: owner, writer, agentIds: [parent.id, child.id] });
 
 	expect(findChains).toHaveBeenCalledExactlyOnceWith([childFolder.id], owner, ['folder:read']);
 	expect(result.folderEntries?.map(({ id }) => id)).toEqual([folder.id, childFolder.id]);
@@ -573,7 +581,7 @@ it.each([undefined, false, true])(
 			schema: null,
 		});
 
-		const result = await exporter.export({
+		const result = await exportSelection({
 			user: owner,
 			writer: new CapturingWriter(),
 			folderIds: [folder.id],
@@ -590,7 +598,7 @@ it('exports an archived Agent selected by ID with its folder ancestors', async (
 	const folder = await createFolder(project, { name: 'Support', resourceType: 'agent' });
 	await repository.update(parent.id, { parentFolderId: folder.id, isArchived: true });
 
-	const result = await exporter.export({
+	const result = await exportSelection({
 		user: owner,
 		writer: new CapturingWriter(),
 		agentIds: [parent.id],
@@ -717,7 +725,7 @@ it('omits folder Agents when the caller has only folder access', async () => {
 	const folder = await createFolder(project, { resourceType: 'agent' });
 	await repository.update(parent.id, { parentFolderId: folder.id });
 
-	const result = await exporter.export({
+	const result = await exportSelection({
 		user,
 		writer: new CapturingWriter(),
 		folderIds: [folder.id],
