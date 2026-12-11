@@ -30,6 +30,7 @@ describe('HeldLease', () => {
 			leases,
 			onEnded: vi.fn(),
 			onReady,
+			onFenceChecked: vi.fn(),
 			remainingMs,
 			fenceBound,
 		});

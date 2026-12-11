@@ -1501,4 +1501,70 @@ describe('LeaseClaimer', () => {
 			});
 		});
 	});
+
+	describe('fence checks counter', () => {
+		const heldLease = async (fenceBound: FenceBound = { type: 'none' }) => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			leases.limitFencedTransaction.mockResolvedValue();
+			leases.lockAndCheckStillHeld.mockResolvedValue(true);
+			await claimer.stop();
+			claimer = build({ fenceBound });
+			await startAndPoll();
+			const [lease] = heldLeases();
+			return lease;
+		};
+
+		it('counts a check that finds the lease held as held', async () => {
+			const lease = await heldLease();
+
+			await expect(lease.isHeld(txCtx)).resolves.toBe(true);
+
+			expect(metrics.recordFenceCheck).toHaveBeenCalledExactlyOnceWith('test-kind', 'held');
+		});
+
+		it.each<{ path: string; fenceBound: FenceBound; arrange: () => void }>([
+			{
+				path: 'the lease is aborted',
+				fenceBound: { type: 'none' },
+				arrange: () => claimer.onSessionLost('session-1'),
+			},
+			{
+				path: 'the session has no time left',
+				fenceBound: { type: 'session-remaining' },
+				arrange: () => (session.remainingMs = 0),
+			},
+			{
+				path: 'the row is no longer held',
+				fenceBound: { type: 'none' },
+				arrange: () => leases.lockAndCheckStillHeld.mockResolvedValue(false),
+			},
+		])('counts a check as refused when $path', async ({ fenceBound, arrange }) => {
+			const lease = await heldLease(fenceBound);
+			arrange();
+
+			await expect(lease.isHeld(txCtx)).resolves.toBe(false);
+
+			expect(metrics.recordFenceCheck).toHaveBeenCalledExactlyOnceWith('test-kind', 'refused');
+		});
+
+		it('counts a check that fails in the database as refused and rethrows', async () => {
+			const lease = await heldLease();
+			leases.lockAndCheckStillHeld.mockRejectedValue(
+				new Error('canceling statement due to statement timeout'),
+			);
+
+			await expect(lease.isHeld(txCtx)).rejects.toThrow('statement timeout');
+
+			expect(metrics.recordFenceCheck).toHaveBeenCalledExactlyOnceWith('test-kind', 'refused');
+		});
+
+		it('counts nothing when the check throws without a transaction', async () => {
+			const lease = await heldLease();
+
+			await expect(lease.isHeld({})).rejects.toThrow();
+
+			expect(metrics.recordFenceCheck).not.toHaveBeenCalled();
+		});
+	});
 });
