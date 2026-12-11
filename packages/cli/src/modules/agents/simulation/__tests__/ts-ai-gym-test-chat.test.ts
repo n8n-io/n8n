@@ -2,7 +2,11 @@ import type { BuiltTool } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { AGENT_TEST_CHAT_SIMULATOR_FLAG } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient, type CredentialsFinderService } from '@n8n/backend-services';
+import {
+	PostHogClient,
+	type CredentialsFinderService,
+	type TelemetryProxy,
+} from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AgentsConfig, GlobalConfig } from '@n8n/config';
 import {
@@ -161,7 +165,9 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		const gymProvider = new AgentSimulationGymProvider();
 		gymProvider.bind(new TsAiGym(logger));
 		const registry = new SimulationBackendRegistry();
-		registry.register(new GymSimulationBackend(gymProvider, logger));
+		registry.register(
+			new GymSimulationBackend(gymProvider, logger, registry, mock<TelemetryProxy>()),
+		);
 		registry.register(llmMock);
 		const mainConfig = Object.assign(Object.create(globalConfig) as GlobalConfig, {
 			featureFlags: { ...globalConfig.featureFlags, override: flags },

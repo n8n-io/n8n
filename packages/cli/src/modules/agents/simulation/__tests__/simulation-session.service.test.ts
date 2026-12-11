@@ -24,7 +24,8 @@ import {
 } from '../tool-simulation.contracts';
 
 /** The detail a session without a world gives each blocked call. */
-const detailOf = (session: unknown) => (session as { unavailableDetail?: string }).unavailableDetail;
+const detailOf = (session: unknown) =>
+	(session as { unavailableDetail?: string }).unavailableDetail;
 
 vi.mock('../../json-config/agent-document', () => ({
 	toAgentDocument: (schema: AgentJsonConfig) => schema,

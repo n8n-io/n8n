@@ -145,7 +145,11 @@ describe('SimulationSession', () => {
 			status: 200,
 			body: { ok: true },
 		});
-		const session = new SimulationSession({ testChatId: 't', world, capabilities: [slackCapability] });
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
 
 		await runTool(session, slackTool(session).tool);
 
@@ -170,7 +174,11 @@ describe('SimulationSession', () => {
 			status: 200,
 			body: {},
 		});
-		const session = new SimulationSession({ testChatId: 't', world, capabilities: [slackCapability] });
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
 
 		await runTool(session, slackTool(session).tool);
 

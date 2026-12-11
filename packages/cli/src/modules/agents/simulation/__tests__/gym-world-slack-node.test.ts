@@ -1,5 +1,6 @@
 import type { BuiltTool } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { CredentialAccessRepository, CredentialsRepository, type CredentialsEntity } from '@n8n/db';
 import nock from 'nock';
@@ -16,6 +17,7 @@ import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor'
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
+import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import { SimulationSession } from '../simulation-session';
 import {
 	AgentSimulationGymProvider,
@@ -129,7 +131,12 @@ describe('a Slack tool in a test chat on the Gym backend', () => {
 				close: async () => {},
 			}),
 		});
-		const backend = new GymSimulationBackend(provider, logger);
+		const backend = new GymSimulationBackend(
+			provider,
+			logger,
+			new SimulationBackendRegistry(),
+			mock<TelemetryProxy>(),
+		);
 		const agent = {
 			agentId: 'agent-1',
 			projectId: 'project-1',
