@@ -13,9 +13,11 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import { DEFAULT_KNOWLEDGE_UPLOAD_LIMITS } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import CollectionView from './CollectionView.vue';
@@ -37,6 +39,13 @@ vi.mock('vue-router', () => ({
 	}),
 	useRoute: () => ({ params: {}, query: {} }),
 	RouterLink: vi.fn(),
+}));
+
+const { openAgentConfirmationModal } = vi.hoisted(() => ({
+	openAgentConfirmationModal: vi.fn(),
+}));
+vi.mock('@/features/agents/composables/useAgentConfirmationModal', () => ({
+	useAgentConfirmationModal: () => ({ openAgentConfirmationModal }),
 }));
 
 const MB = 1024 * 1024;
@@ -86,14 +95,19 @@ const setup = async ({
 	agents = [],
 	description = 'Customer support: refunds and pricing',
 	canEdit = true,
+	sandboxConfigured = true,
 }: {
 	files?: KnowledgeCollectionFileDto[];
 	agents?: KnowledgeCollectionAgentDto[];
 	description?: string;
 	/** Whether the user holds `agent:update` in the project of the collection. */
 	canEdit?: boolean;
+	sandboxConfigured?: boolean;
 } = {}) => {
 	const pinia = createTestingPinia();
+	mockedStore(useSettingsStore).moduleSettings = {
+		knowledge: { limits: DEFAULT_KNOWLEDGE_UPLOAD_LIMITS, sandboxConfigured },
+	};
 	collectionsStore = mockedStore(useCollectionsStore);
 	collectionsStore.getCollection.mockResolvedValue(
 		collectionDto({ description, agentCount: agents.length }),
@@ -180,6 +194,7 @@ const descriptionField = () =>
 describe('CollectionView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		openAgentConfirmationModal.mockResolvedValue(MODAL_CONFIRM);
 	});
 
 	it('loads the files and the agents of the collection in the route', async () => {
@@ -227,6 +242,33 @@ describe('CollectionView', () => {
 			"No agents use this collection yet. Add it from an agent's Knowledge tab.",
 		);
 		expect(filePills()).toHaveLength(0);
+	});
+
+	it.each([
+		{ files: [], case: 'an empty collection' },
+		{ files: [file('f1', 'Refund policy.pdf')], case: 'a collection with files' },
+	])(
+		'disables only the upload, with the reason, while no sandbox is configured, for $case',
+		async ({ files }) => {
+			await setup({ files, sandboxConfigured: false });
+
+			const upload = screen.getByRole('button', { name: 'Upload file' });
+			expect(upload).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.hover(upload);
+			expect(await screen.findAllByText('Needs a code sandbox')).not.toHaveLength(0);
+
+			for (const pill of filePills()) {
+				expect(pill.closest('[inert]')).toBeNull();
+			}
+		},
+	);
+
+	it('enables the upload while a sandbox is configured', async () => {
+		await setup();
+
+		expect(screen.getByRole('button', { name: 'Upload file' })).not.toHaveAttribute(
+			'aria-disabled',
+		);
 	});
 
 	it('shows one pill for each file, in the order of the server', async () => {
@@ -380,15 +422,34 @@ describe('CollectionView', () => {
 		expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
 	});
 
-	it('deletes a file from the right-click menu of its pill', async () => {
+	it('deletes a file from the right-click menu of its pill after the confirmation', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
 		collectionsStore.deleteCollectionFile.mockResolvedValue();
 
 		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
 		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
 
+		expect(openAgentConfirmationModal).toHaveBeenCalledWith({
+			title: 'Delete Refund policy.pdf?',
+			description:
+				'Every agent that uses this collection stops finding Refund policy.pdf. This can’t be undone.',
+			confirmButtonText: 'Delete file',
+			cancelButtonText: 'Cancel',
+		});
 		expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
 		await waitFor(() => expect(pillNames()).toEqual(['Price list.pdf']));
+	});
+
+	it('keeps the file when the user cancels the confirmation', async () => {
+		await setup({ files: [file('f1', 'Refund policy.pdf')] });
+		openAgentConfirmationModal.mockResolvedValue(MODAL_CANCEL);
+
+		await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+		await flushPromises();
+
+		expect(collectionsStore.deleteCollectionFile).not.toHaveBeenCalled();
+		expect(pillNames()).toEqual(['Refund policy.pdf']);
 	});
 
 	it('keeps the pill and shows the error when the delete fails', async () => {
@@ -408,13 +469,60 @@ describe('CollectionView', () => {
 
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
 		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
-		// A pill without a menu is not a button.
-		expect(screen.queryByRole('button', { name: 'Refund policy.pdf' })).toBeNull();
 
 		await fireEvent.contextMenu(filePills()[0]);
 		await flushPromises();
 
 		expect(screen.queryByRole('menuitem', { name: 'Delete file' })).toBeNull();
+	});
+
+	describe('file viewer', () => {
+		it('shows the text of a file when its pill is clicked', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.getCollectionFileContent.mockResolvedValue({
+				content: 'Refunds within 30 days',
+				truncated: false,
+			});
+
+			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+
+			expect(await screen.findByText('Refunds within 30 days')).toBeInTheDocument();
+			expect(collectionsStore.getCollectionFileContent).toHaveBeenCalledWith('p1', 'c1', 'f1');
+		});
+
+		it('deletes the viewed file after the viewer confirmation and closes the viewer', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.getCollectionFileContent.mockResolvedValue({
+				content: 'Refunds within 30 days',
+				truncated: false,
+			});
+			collectionsStore.deleteCollectionFile.mockResolvedValue();
+			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+			await screen.findByText('Refunds within 30 days');
+
+			await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
+			await userEvent.click(await screen.findByRole('button', { name: 'Yes, delete' }));
+
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
+			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
+			await waitFor(() =>
+				expect(screen.queryByText('Refunds within 30 days')).not.toBeInTheDocument(),
+			);
+			expect(pillNames()).toEqual([]);
+		});
+
+		it('lets a user without the scope read a file, without Delete file', async () => {
+			await setup({ canEdit: false, files: [file('f1', 'Refund policy.pdf')] });
+			collectionsStore.getCollectionFileContent.mockResolvedValue({
+				content: 'Refunds within 30 days',
+				truncated: false,
+			});
+
+			await userEvent.click(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+
+			expect(await screen.findByText('Refunds within 30 days')).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Delete file' })).toBeNull();
+		});
 	});
 
 	it('tells a user without the scope that the collection has no files', async () => {
@@ -857,6 +965,27 @@ describe('CollectionView', () => {
 			await waitFor(() => expect(screen.queryByTestId('collection-delete-dialog')).toBeNull());
 			expect(replaceMock).not.toHaveBeenCalled();
 			expect(pushMock).not.toHaveBeenCalled();
+		});
+
+		it('deletes the confirmed file from the old collection and keeps the pills of the new one', async () => {
+			const rendered = await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
+			openAgentConfirmationModal.mockReturnValue(confirmation.promise);
+			collectionsStore.deleteCollectionFile.mockResolvedValue();
+			await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 1,
+				totalSizeBytes: 0,
+				data: [file('f1', 'Refund policy.pdf')],
+			});
+			await openLegal(rendered);
+			confirmation.resolve(MODAL_CONFIRM);
+			await flushPromises();
+
+			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
+			expect(pillNames()).toEqual(['Refund policy.pdf']);
 		});
 
 		it('does not change the new collection when a rename of the old one ends', async () => {

@@ -71,9 +71,12 @@ export {
 	LeaseRepository,
 	type ClaimableFilter,
 	type ClaimableLease,
+	type DesiredLease,
+	type FencedTransactionLimits,
 	type HeldLeaseToken,
 	type LeaseAssignment,
 	type LeaseHolderFence,
+	type StoredLeaseDigest,
 } from './lease.repository';
 export { LicenseMetricsRepository } from './license-metrics.repository';
 export { ProjectPoolSettingsRepository } from './project-pool-settings.repository.ee';

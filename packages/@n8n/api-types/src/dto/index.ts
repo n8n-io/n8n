@@ -65,7 +65,10 @@ export type {
 	AiGatewayUsageMetadata,
 	AiGatewayUsageResponse,
 } from './ai/ai-gateway-usage-response.dto';
-export type { AiGatewayWalletResponse } from './ai/ai-gateway-wallet-response.dto';
+export type {
+	AiGatewayWalletResponse,
+	AiGatewayWalletState,
+} from './ai/ai-gateway-wallet-response.dto';
 
 export {
 	InstanceAiConfirmRequestDto,
@@ -229,6 +232,8 @@ export {
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
 	type ProjectExecutionUsagePage,
+	type ProjectUsageSource,
+	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
@@ -396,6 +401,10 @@ export {
 	WorkflowPublishForbiddenErrorPublicDto,
 	workflowPublishForbiddenErrorPublicSchema,
 } from './workflows/workflow-publish-forbidden-error-public.dto';
+export {
+	WorkflowPublicationStatusPublicDto,
+	workflowPublicationStatusPublicSchema,
+} from './workflows/workflow-publication-status-public.dto';
 
 export { CreateOrUpdateTagRequestDto } from './tag/create-or-update-tag-request.dto';
 export { RetrieveTagQueryDto } from './tag/retrieve-tag-query.dto';
@@ -870,6 +879,7 @@ export {
 	UpdatePromotionProviderDto,
 	isPromotionGitHostType,
 	supportsPromotionAuthType,
+	supportsPromotionReviews,
 	promotionGitConfigSchemas,
 	promotionGitHostBaseUrlSchema,
 	promotionGitHostConfigSchema,
@@ -999,7 +1009,9 @@ export {
 	PromotionSettingsPublicDto,
 	UpdatePromotionSettingsDto,
 	promotionRequireApprovalSchema,
+	toPromotionReviewPolicy,
 	type PromotionRequireApproval,
+	type PromotionReviewPolicy,
 	type PromotionSettings,
 } from './promotions/promotion-settings.dto';
 
@@ -1028,7 +1040,6 @@ export {
 export {
 	InstanceExecutionLimitDto,
 	PutInstanceExecutionLimitDto,
-	toInstanceExecutionLimit,
 } from './execution-limits/instance-execution-limit.dto';
 export {
 	ProjectExecutionLimitDto,

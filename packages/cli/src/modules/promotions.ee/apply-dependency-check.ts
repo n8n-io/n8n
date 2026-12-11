@@ -1,8 +1,4 @@
-import type {
-	PromotionDependencyWarning,
-	PromotionMissingDependency,
-	PromotionMissingDependencyReason,
-} from '@n8n/api-types';
+import type { PromotionMissingDependency, PromotionMissingDependencyReason } from '@n8n/api-types';
 import type { CredentialUsageScope } from '@n8n/db';
 import type { IWorkflowSettings, WorkflowSettings } from 'n8n-workflow';
 
@@ -11,7 +7,6 @@ import type {
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
-import type { PackageRequirementReason } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import {
 	compare,
@@ -253,27 +248,6 @@ function unusableFor(
 
 function branchState({ content, projectId }: InventoryWorkflow): ReferencedWorkflowState {
 	return { isArchived: content.isArchived, settings: content.settings, projectId };
-}
-
-/**
- * The dependencies that Promote marked as broken on the source instance. A reference to one of
- * them is not a missing dependency of the Apply.
- */
-export function idsMissingOnSource(
-	rows: ReadonlyArray<{ id: string; reason?: PackageRequirementReason }> | undefined,
-): Set<string> {
-	return new Set(
-		(rows ?? []).filter(({ reason }) => reason === 'missing-on-source').map(({ id }) => id),
-	);
-}
-
-export function toSourceWarning({
-	kind,
-	id,
-	name,
-	consumers,
-}: PromotionMissingDependency): PromotionDependencyWarning {
-	return { kind, code: 'missing-on-source', ...(id !== undefined ? { id } : {}), name, consumers };
 }
 
 /** The preview revision hashes the list, so its order must not depend on the order of a lookup. */

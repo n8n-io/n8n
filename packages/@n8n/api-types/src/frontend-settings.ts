@@ -539,6 +539,11 @@ export type FrontendModuleSettings = {
 		 * PostHog flag `KNOWLEDGE_COLLECTIONS_FLAG`.
 		 */
 		collectionsEnabled?: boolean;
+		/**
+		 * Whether the sandbox is on and has a connection, so agents can search
+		 * knowledge files and collections.
+		 */
+		sandboxConfigured?: boolean;
 	};
 
 	/**

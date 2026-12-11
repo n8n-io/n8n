@@ -23,6 +23,7 @@ import type { License } from '@/license';
 import type { AiService } from '@/services/ai.service';
 import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
+import type { AwsBedrockConnection } from '../aws-bedrock-connection';
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
 import type { CustomModelEndpointConnection } from '../custom-model-endpoint-connection';
 import type { InstanceAiModelService } from '../instance-ai-model.service';
@@ -189,6 +190,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<InstanceAiCloudBrowserService>(),
 			mock<CredentialsOverwrites>(),
 			mock<CustomModelEndpointConnection>(),
+			mock<AwsBedrockConnection>(),
 		);
 	});
 

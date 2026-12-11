@@ -248,7 +248,7 @@ but for that push only the lines in those files have coverage data.
 
 | Event                      | Workflow                    | Condition                                            |
 |----------------------------|-----------------------------|------------------------------------------------------|
-| Review submitted or dismissed | `util-notify-pr-status.yml` | Triggers required-review checks for fork PRs; notifies only for approved or dismissed reviews on PRs without the community label |
+| Review submitted, edited or dismissed | `util-notify-pr-status.yml` | Triggers required-review checks; notifies only for submitted approvals or dismissed reviews on PRs without the community label |
 
 **Why Instance AI evals fire once per PR state-change, not per push:** the
 workflow eval is the most expensive job in PR CI (LLM-bound builds). Running it
@@ -332,9 +332,10 @@ After npm and Docker publication, `release-build-volume-reusable.yml` stages
 the Assistant inputs from the published image digest for each architecture. It
 builds and smoke tests AMD64 and ARM64 archives on native runners.
 `release-upload-volume-reusable.yml` waits for the versioned release, attests
-each tested archive, and attaches it. Retry failed volume jobs without
-republishing npm packages or images. A retried upload reuses the same archive
-and never replaces an asset.
+each tested archive, and attaches both the archive and its `.sigstore.json`
+attestation bundle. Retry failed volume jobs without republishing npm packages
+or images. A retried upload reuses the same archive and never replaces an
+existing asset.
 
 Volume failures turn the release workflow red and notify the release Slack
 channel, but they do not block release creation or promotion. The automatic

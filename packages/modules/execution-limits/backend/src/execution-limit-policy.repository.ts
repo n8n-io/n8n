@@ -31,8 +31,9 @@ class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
 }
 
 /**
- * Reads and writes the shared policies. A policy with no name holds the limits of one
- * project, so these reads ignore it. `ExecutionLimitAssignmentRepository` owns those rows.
+ * Reads and writes the shared policies. A policy with no name holds the limits of one project
+ * or the instance limit, so these reads ignore it. `ExecutionLimitAssignmentRepository` owns
+ * those rows.
  */
 @Service()
 export class ExecutionLimitPolicyRepository {

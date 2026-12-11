@@ -1,5 +1,5 @@
 import { ref, type ComputedRef, type Ref } from 'vue';
-import type { AgentFileDto } from '@n8n/api-types';
+import type { AgentFileDto, KnowledgeFileContentDto } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
@@ -9,11 +9,13 @@ import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 import type { KnowledgeUploadClientFailureReason } from './useAgentTelemetry';
 import {
 	deleteAgentFile,
+	getAgentFileContent,
 	listAgentFiles,
 	uploadAgentFiles,
 	warmAgentKnowledgeSandbox,
 } from './useKnowledgeApi';
 import type { AgentResource } from '../types';
+import type { KnowledgeFileSummary } from '../utils/knowledgeFile';
 
 /**
  * Telemetry seam for the knowledge file actions.
@@ -141,23 +143,30 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		}
 	}
 
-	async function deleteFile(file: AgentFileDto) {
+	/** The file viewer asks for its own confirmation, so it passes `confirmed`. */
+	async function deleteFile(
+		file: AgentFileDto,
+		{ confirmed = false }: { confirmed?: boolean } = {},
+	) {
 		if (deletingAgentFileId.value !== null) return;
 
-		const confirmed = await openAgentConfirmationModal({
-			title: locale.baseText('agents.builder.files.deleteModal.title', {
-				interpolate: { name: file.fileName },
-			}),
-			description: locale.baseText('agents.builder.files.deleteModal.description', {
-				interpolate: { name: file.fileName },
-			}),
-			confirmButtonText: locale.baseText('agents.builder.files.deleteModal.button.delete'),
-			cancelButtonText: locale.baseText('generic.cancel'),
-		});
-		if (confirmed !== MODAL_CONFIRM) return;
-
+		// The confirmation stays open when the route changes, so delete from the agent that the user saw.
 		const targetProjectId = deps.projectId.value;
 		const targetAgentId = deps.agentId.value;
+		const confirmation = confirmed
+			? MODAL_CONFIRM
+			: await openAgentConfirmationModal({
+					title: locale.baseText('agents.builder.files.deleteModal.title', {
+						interpolate: { name: file.fileName },
+					}),
+					description: locale.baseText('agents.builder.files.deleteModal.description', {
+						interpolate: { name: file.fileName },
+					}),
+					confirmButtonText: locale.baseText('agents.builder.files.deleteModal.button.delete'),
+					cancelButtonText: locale.baseText('generic.cancel'),
+				});
+		if (confirmation !== MODAL_CONFIRM) return;
+
 		deletingAgentFileId.value = file.id;
 		try {
 			await deleteAgentFile(rootStore.restApiContext, targetProjectId, targetAgentId, file.id);
@@ -196,6 +205,15 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		);
 	}
 
+	async function loadFileContent(file: KnowledgeFileSummary): Promise<KnowledgeFileContentDto> {
+		return await getAgentFileContent(
+			rootStore.restApiContext,
+			deps.projectId.value,
+			deps.agentId.value,
+			file.id,
+		);
+	}
+
 	/** Clears the files state when the host switches to another agent. */
 	function reset() {
 		agentFiles.value = [];
@@ -212,6 +230,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		fetchAgentFiles,
 		uploadFiles,
 		deleteFile,
+		loadFileContent,
 		warmKnowledgeSandbox,
 		reset,
 	};

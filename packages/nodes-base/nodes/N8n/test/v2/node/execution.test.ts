@@ -1,4 +1,4 @@
-import { inTimeZone, setupN8nV2Harness, testData } from './helpers';
+import { failsWith, inTimeZone, setupN8nV2Harness, testData } from './helpers';
 
 const execution = { id: '123', status: 'success', workflowId: 'wf1' };
 
@@ -73,6 +73,25 @@ describe('N8nV2 execution operations', () => {
 					},
 				],
 				[execution],
+			),
+		),
+	);
+
+	harness.setupTest(
+		failsWith(
+			'Forbidden - perhaps check your credentials?',
+			testData(
+				'should keep the status message when a 403 error has only the status text',
+				{ resource: 'execution', operation: 'getExecution', executionId: '123' },
+				[
+					{
+						method: 'get',
+						path: '/executions/123',
+						statusCode: 403,
+						responseBody: { message: 'Forbidden' },
+					},
+				],
+				[],
 			),
 		),
 	);
