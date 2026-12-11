@@ -1,4 +1,3 @@
-import type { AgentsConfig } from '@n8n/config';
 import type { FolderService } from '@/services/folder.service';
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import type { AgentServiceAccountService } from '@/modules/agents/agent-service-account.service';
@@ -196,7 +195,6 @@ function makeService() {
 		},
 	);
 	const logger = mockLogger();
-	const agentsConfig = mock<AgentsConfig>({ allowReportingTraces: false });
 	const service = new AgentsService(
 		logger,
 		agentRepository,
@@ -226,13 +224,11 @@ function makeService() {
 		folderService,
 		licenseState,
 		agentServiceAccount,
-		agentsConfig,
 		skillVersionTelemetry,
 	);
 
 	return {
 		service,
-		agentsConfig,
 		logger,
 		folderService,
 		licenseState,
@@ -778,18 +774,6 @@ describe('AgentsService', () => {
 		});
 		// The skill refs of the new draft go through the skill refs seam.
 		expect(skillRefs.createDraftRefs).toHaveBeenCalledWith(saved, [], {}, null, expect.anything());
-	});
-
-	it('collects the traces of a new agent when the instance allows trace reporting', async () => {
-		const { service, agentRepository, agentsConfig } = makeService();
-		agentsConfig.allowReportingTraces = true;
-		mockCreateReturning(agentRepository, makeAgent());
-
-		await service.create(projectId, 'Support Agent', { actor });
-
-		expect(agentRepository.create).toHaveBeenCalledWith(
-			expect.objectContaining({ collectTraces: true }),
-		);
 	});
 
 	it('creates an agent with a resolved default model and credential', async () => {
