@@ -76,7 +76,8 @@ function isTenantSnapshot(value: unknown): value is TenantSnapshot {
 		typeof field(value, 'seq') === 'number' &&
 		typeof field(value, 'eventSeq') === 'number' &&
 		Array.isArray(providers) &&
-		providers.every(isProviderSnapshot)
+		providers.every(isProviderSnapshot) &&
+		new Set(providers.map((provider) => provider.id)).size === providers.length
 	);
 }
 

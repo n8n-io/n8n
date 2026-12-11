@@ -226,6 +226,19 @@ describe('Tenant export and import', () => {
 		);
 	});
 
+	it('fails with SnapshotFormatError on a provider that the snapshot lists twice', async () => {
+		const snapshot = overTheWire(await original.export());
+		const gym = await Gym.create();
+		try {
+			const twice = { ...snapshot, providers: [snapshot.providers[0], snapshot.providers[0]] };
+
+			await expect(gym.importTenant(twice)).rejects.toThrow(SnapshotFormatError);
+			expect(gym.usedBytes).toBe(0);
+		} finally {
+			gym.close();
+		}
+	});
+
 	it('fails with SnapshotFormatError on JSON text that does not parse', async () => {
 		const { json } = await original.exportJson();
 
