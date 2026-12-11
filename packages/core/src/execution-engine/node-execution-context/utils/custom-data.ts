@@ -42,7 +42,7 @@ export function createExecutionCustomData({
 				LoggerProxy.debug(e.message);
 			}
 		},
-		get(key: string): string {
+		get(key: string): string | undefined {
 			return getWorkflowExecutionMetadata(runExecutionData, key);
 		},
 		getAll(): Record<string, string> {
