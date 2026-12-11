@@ -4,6 +4,7 @@ import type {
 	ClaimableFilter,
 	ClaimableLease,
 	HeldLeaseToken,
+	LeaseHoldEnding,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
@@ -11,7 +12,7 @@ import type {
 } from '@n8n/db';
 import type { Lease } from '@n8n/leases';
 
-import { backoffSeconds } from './claim-backoff';
+import { backoffSeconds, jitteredRuntimeBackoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
 import type { FenceBound } from './fence-bound';
 import { HeldLease } from './held-lease';
@@ -29,6 +30,7 @@ export interface LeaseClaimerDeps {
 		| 'heldLeaseCheckTimeoutMs'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
+		| 'runtimeBackoffSeconds'
 		| 'renewSeconds'
 		| 'renewJitterRatio'
 		| 'handoverSeconds'
@@ -46,6 +48,18 @@ export interface LeaseClaimerDeps {
 	clock: SessionClock;
 	hold: (lease: Lease<LeaseTransaction>) => Promise<void>;
 	logger: Logger;
+}
+
+const UNSHOWABLE_ERROR_MESSAGE = 'Holder failed with a value that cannot be shown as text';
+
+/** Never throws: it runs in the holder's catch block, and a throw would skip the release. */
+function messageOf(error: unknown): string {
+	try {
+		if (error instanceof Error && typeof error.message === 'string') return error.message;
+		return String(error);
+	} catch {
+		return UNSHOWABLE_ERROR_MESSAGE;
+	}
 }
 
 export class LeaseClaimer implements LeaseSessionListener {
@@ -296,15 +310,40 @@ export class LeaseClaimer implements LeaseSessionListener {
 		track(this.holdersInFlight, this.runHolder(lease));
 	}
 
+	private endingOf(lease: HeldLease, threw: boolean, message: string): LeaseHoldEnding {
+		const endReason = lease.getEndReason();
+		if (!lease.isReady) {
+			// A lost session or a shutdown aborts the holder before it had a fair start.
+			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
+			return { type: 'start-failed', error: threw ? message : 'Holder returned before ready' };
+		}
+		if (endReason === undefined && threw) {
+			return {
+				type: 'run-failed',
+				error: message,
+				backoffSeconds: jitteredRuntimeBackoffSeconds(
+					this.deps.config.runtimeBackoffSeconds,
+					Math.random(),
+				),
+			};
+		}
+		return { type: 'released' };
+	}
+
 	private async runHolder(lease: HeldLease): Promise<void> {
 		const { kind, hold, leases, logger } = this.deps;
+		let threw = false;
+		let message = '';
 		try {
 			await hold(lease);
 		} catch (error) {
+			threw = true;
+			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
+		await lease.readyCallSettled();
 		try {
-			await leases.releaseIfStillHeld(lease.fence, {});
+			await leases.releaseIfStillHeld(lease.fence, this.endingOf(lease, threw, message), {});
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}

@@ -1,6 +1,6 @@
 import { UnexpectedError } from '@n8n/errors';
 
-import { backoffSeconds } from '../claim-backoff';
+import { backoffSeconds, jitteredRuntimeBackoffSeconds } from '../claim-backoff';
 
 describe('backoffSeconds', () => {
 	it.each([
@@ -21,4 +21,18 @@ describe('backoffSeconds', () => {
 	it.each([0, -1, 1.5, Number.NaN])('throws for the attempt %s', (attempt) => {
 		expect(() => backoffSeconds(attempt, 5, 300)).toThrow(UnexpectedError);
 	});
+});
+
+describe('jitteredRuntimeBackoffSeconds', () => {
+	it.each([
+		{ base: 10, random: 0, expected: 8 },
+		{ base: 10, random: 0.5, expected: 10 },
+		{ base: 10, random: 1, expected: 12 },
+		{ base: 5, random: 0.25, expected: 4.5 },
+	])(
+		'runtime backoff of $base seconds is $expected when the jitter source returns $random',
+		({ base, random, expected }) => {
+			expect(jitteredRuntimeBackoffSeconds(base, random)).toBeCloseTo(expected, 10);
+		},
+	);
 });
