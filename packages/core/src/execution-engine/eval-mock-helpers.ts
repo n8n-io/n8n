@@ -205,12 +205,23 @@ function isAbsent(value: unknown): value is null | undefined {
 	return value === undefined || value === null;
 }
 
+/**
+ * n8n sends a `form` body with the form content type and replaces any other content type. So a
+ * content type of the caller stays only when it is already the form type.
+ */
 function withFormContentType(headers: IDataObject | undefined): IDataObject {
-	const hasContentType = Object.keys(headers ?? {}).some(
-		(name) => name.toLowerCase() === 'content-type',
-	);
-	if (hasContentType) return { ...headers };
-	return { ...headers, 'content-type': 'application/x-www-form-urlencoded' };
+	const result: IDataObject = {};
+	let hasFormType = false;
+	for (const [name, value] of Object.entries(headers ?? {})) {
+		if (name.toLowerCase() !== 'content-type') {
+			result[name] = value;
+		} else if (/^application\/x-www-form-urlencoded\b/i.test(String(value))) {
+			result[name] = value;
+			hasFormType = true;
+		}
+	}
+	if (!hasFormType) result['content-type'] = 'application/x-www-form-urlencoded';
+	return result;
 }
 
 const AWS_CREDENTIAL_TYPES = new Set(['aws', 'awsAssumeRole']);

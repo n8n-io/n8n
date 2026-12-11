@@ -670,6 +670,20 @@ describe('eval-mock-helpers', () => {
 			});
 		});
 
+		it('replaces a content type that is not the form type on a `form` request', () => {
+			const result = normalizeLegacyRequest({
+				uri: 'https://api.example.com/token',
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+				form: { a: '1' },
+			});
+
+			expect(result.headers).toEqual({
+				Accept: 'application/json',
+				'content-type': 'application/x-www-form-urlencoded',
+			});
+		});
+
 		it('adds no form content type when the request has a body or multipart data', () => {
 			const withBody = normalizeLegacyRequest({
 				uri: 'https://api.example.com',
