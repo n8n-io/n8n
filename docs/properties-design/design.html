@@ -254,7 +254,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <tr><td>Picker on the workflow and Agent pages, filter bar</td><td>editor-ui shell</td><td>Shell imports the module components</td><td><code>WorkflowsView.vue:61</code> imports <code>InsightsSummary</code> from <code>@n8n/frontend-module-insights</code></td></tr>
   </tbody>
 </table></div>
-<p><b>The one call in the other direction.</b> Option create checks <code>workflow:update</code> or <code>agent:update</code> on one resource, and that check includes the sharing roles of the resource. Only <code>userHasScopes</code> in cli does it. So in B the module declares an access adapter, and cli gives the implementation in <code>modules.manifest.ts</code>. The apps module and the mcp-servers module already do this.</p>
+<p><b>The one call in the other direction.</b> Option create checks <code>workflow:update</code> or <code>agent:update</code> on one resource, and that check includes the sharing roles of the resource. Only <code>userHasScopes</code> in cli does it. So in B the module declares an access adapter, and cli gives the implementation in <code>modules.manifest.ts</code>. The apps module and the mcp-servers module already do this. This is a design proposal, and the product lead can change it.</p>
 <p class="plain"><b>Plain words:</b> put the feature in its own package, like data tables. cli calls into it. The one question the module asks cli goes through an adapter that two other modules already use.</p>
 </section>
 
@@ -359,7 +359,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 <div class="scroll">
 <svg class="d" viewBox="0 0 1000 430" role="img" aria-labelledby="svg3t svg3d">
   <title id="svg3t">Write path for a PATCH with a new option label</title>
-  <desc id="svg3d">The client sends a PATCH with properties. The resource PATCH validates the request and calls PropertyOptionService.findOrCreate. The service checks the rule of its authority, inserts the option with orIgnore, reads it by labelKey and returns it. The PATCH then locks the resource row, deletes the old value row and writes the new row. The option and the value share one transaction. The required rule runs after the write.</desc>
+  <desc id="svg3d">The client sends a PATCH with properties. The resource PATCH validates the request and calls PropertyOptionService.findOrCreate. The service checks the rule of its authority, inserts the option with orIgnore, reads it by labelKey and returns it. The PATCH then locks the resource row on Postgres, deletes the old value row and writes the new row. The option and the value share one transaction. The required rule runs after the write.</desc>
   <rect class="bx" x="20" y="12" width="140" height="38" rx="8"/><text class="tt" x="90" y="36" text-anchor="middle">Client</text>
   <rect class="bx" x="270" y="12" width="200" height="38" rx="8"/><text class="tt" x="370" y="36" text-anchor="middle">Resource PATCH</text>
   <rect class="bx" x="540" y="12" width="220" height="38" rx="8"/><text class="tt" x="650" y="36" text-anchor="middle">PropertyOptionService</text>
@@ -381,7 +381,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <path class="ar da" marker-end="url(#ah)" d="M650 306 H372"/>
   <text class="sm" x="384" y="298"><tspan class="ac">7</tspan> the option</text>
   <path class="ar" marker-end="url(#ah)" d="M370 334 H898"/>
-  <text class="sm" x="384" y="326"><tspan class="ac">8</tspan> lock the resource row, delete the old value row, write the new row</text>
+  <text class="sm" x="384" y="326"><tspan class="ac">8</tspan> lock the resource row (Postgres), delete the old value row, write the new row</text>
   <text class="sm" x="384" y="372"><tspan class="ac">9</tspan> required rule, after the write</text>
   <path class="ar da" marker-end="url(#ah)" d="M370 402 H92"/>
   <text class="sm" x="104" y="394"><tspan class="ac">10</tspan> response</text>
@@ -391,12 +391,13 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 </figure>
 <ul>
   <li><b>Step 2, validation.</b> HTTP 400 for: an unknown or archived key, a key that does not apply to the resource type, an unknown or archived option id, a user value that is not an existing member, or more than one member.</li>
-  <li><b>Step 4, one check for the authority.</b> For a resource, the actor holds <code>workflow:update</code> or <code>agent:update</code> on it. For an import, the check is the scope of that import: <code>sourceControl:pull</code> for a pull, and <code>workflow:import</code> or <code>agent:import</code> for a package. A later permission on option create changes this step only.</li>
-  <li><b>Step 5, the database holds the rule.</b> <code>.orIgnore()</code> emits <code>ON CONFLICT DO NOTHING</code> on Postgres and <code>INSERT OR IGNORE</code> on SQLite. A label that matches an existing option without case returns that option.</li>
+  <li><b>Step 4, one check for the authority.</b> For a resource, the actor holds <code>workflow:update</code> or <code>agent:update</code> on it. For an import, the check is the scope of that import: <code>sourceControl:pull</code> for a pull, and <code>workflow:import</code> or <code>agent:import</code> for a package. This departs on purpose from the tag importer, which requires instance-level <code>tag:create</code>. A later permission on option create changes this check only.</li>
+  <li><b>Step 5, the database holds the rule.</b> The insert uses <code>.orIgnore()</code>, the existing <code>@n8n/db</code> idiom. A label that matches an existing active option without case returns that option.</li>
   <li><b>Step 6, a missing row is an error.</b> The method throws when no row exists, because SQLite <code>INSERT OR IGNORE</code> also ignores NOT NULL and CHECK failures.</li>
-  <li><b>Step 8, single-value replace.</b> For single-select and user values, the service locks the workflow or Agent row with <code>SELECT ... FOR UPDATE</code>. Without the lock, two writes on Postgres READ COMMITTED can leave two rows.</li>
+  <li><b>An archived match is never revived.</b> <code>findOrCreate</code> reports an archived match and never unarchives. The resource write then returns HTTP 400 with a clear message: an admin unarchives it with <code>PATCH /properties/:id</code>. An import drops the values and lists them. The picker shows archived options as disabled, with that hint (<code>Combobox.types.ts:14</code>).</li>
+  <li><b>Step 8, single-value replace.</b> Single-select and user values hold one row in v1, and no index can express that. On Postgres, the service locks the workflow or Agent row with <code>SELECT ... FOR UPDATE</code>. Without the lock, two writes under READ COMMITTED can leave two rows. SQLite has no row locks and runs one write transaction at a time, so it needs none.</li>
   <li><b>The transaction is new.</b> A workflow <code>PATCH</code> opens no shared transaction today, and the Agent config update and its tag write are separate writes. So the property write needs a new <code>txRunner.run</code> in both callers, and the module locks the row inside it.</li>
-  <li><b>Step 9, required rule.</b> It runs only when the request includes <code>properties</code>. Every other save passes. Existing resources with no value show a "missing required" signal.</li>
+  <li><b>Step 9, required rule.</b> It runs only when the request includes <code>properties</code>. Every other save passes. A resource with no required value shows "missing required" in the list and in the API response.</li>
 </ul>
 <p class="plain"><b>Plain words:</b> one <code>PATCH</code> saves everything, new options included. An abandoned picker leaves no unused option.</p>
 
@@ -473,7 +474,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 <div class="scroll">
 <svg class="d" viewBox="0 0 1000 200" role="img" aria-labelledby="svg5t svg5d">
   <title id="svg5t">What travels from dev to prod in each option</title>
-  <desc id="svg5d">In option A the workflow file carries a definition id and an option id, and prod matches by id. In option B the workflow file carries the definition key and the option label, and prod finds or creates by name.</desc>
+  <desc id="svg5d">In option A the workflow file carries a definition id and an option id, and each same-name pair clashes once on prod. In option B the workflow file carries the definition key and the option label, and prod finds or creates by name.</desc>
   <text class="tt" x="10" y="24">A: ids travel</text>
   <rect class="bx" x="10" y="34" width="130" height="50" rx="8"/><text class="tt" x="75" y="64" text-anchor="middle">dev</text>
   <path class="ar" marker-end="url(#ah)" d="M140 59 H228"/>
@@ -482,7 +483,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <path class="ar" marker-end="url(#ah)" d="M620 59 H708"/>
   <rect class="bx" x="710" y="34" width="280" height="50" rx="8"/>
   <text class="tt" x="850" y="56" text-anchor="middle">prod</text>
-  <text class="sm mu" x="850" y="74" text-anchor="middle">match by id, clash when ids differ</text>
+  <text class="sm mu" x="850" y="74" text-anchor="middle">each same-name pair clashes once</text>
 
   <text class="tt" x="10" y="124">B: natural keys</text>
   <rect class="bx" x="10" y="134" width="130" height="50" rx="8"/><text class="tt" x="75" y="164" text-anchor="middle">dev</text>
@@ -500,32 +501,31 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 <div class="cols">
 <article class="card">
   <h3 style="margin-top:0">Option A: ids travel (the tag pattern)</h3>
-<p><b>File shape:</b> <code>properties.json</code> is keyed by definition id.</p>
+  <p>Properties copy the tag import (<code>tag-import-decision.ts</code>). A missing item is created with its source id (<code>TagMissingMode.Create</code>), and a clash follows <code>TagConflictPolicy</code> (<code>skip</code>, <code>fail</code>, <code>rename</code>).</p>
+  <p><b>File shape:</b> <code>properties.json</code> is keyed by definition id.</p>
 <pre><code>// workflow file
-"properties": { "4b1f…": ["9a7d…"] }</code></pre>
-  <p><span class="lbl"><b>For:</b></span> the code pattern exists. An option rename on the source reaches the target.</p>
-  <p><span class="lbl"><b>Against:</b></span> with create at the time of add, both instances grow options on their own, so their ids never line up. Each same-name pair clashes once. A re-key of an option must also update every <code>property_value</code> row that holds the old id. The three conflict policies (<code>skip</code>, <code>fail</code>, <code>rename</code>) must be carried for definitions and again for options. A Git diff shows uuids.</p>
+{ "4b1f…": ["9a7d…"] }</code></pre>
 </article>
 <article class="card pick">
   <h3 style="margin-top:0">Option B: natural keys <span class="pill better">Recommended</span></h3>
-<p><b>File shape:</b> <code>properties.json</code> is keyed by <code>key</code>.</p>
+  <p>A definition matches by <code>key</code>, an option by label without case, a user by email. Ids stay local, and the import finds or creates.</p>
+  <p><b>File shape:</b> <code>properties.json</code> is keyed by definition key.</p>
 <pre><code>// workflow file
-"properties": { "department": ["Finance"], "owner": ["ada@acme.com"] }</code></pre>
-  <p><span class="lbl"><b>For:</b></span> options that grow on both sides match by label, with no conflict. A Git diff reads as plain words. One lookup rule serves source control and packages. A missing option uses <code>PropertyOptionService.findOrCreate</code>, the same method as the picker.</p>
-  <p><span class="lbl"><b>Against:</b></span> an option renamed on the source arrives as a new option. The old option stays on the target with its values. Two conflicts remain, and each needs a rule.</p>
+{ "department": ["Finance"], "owner": ["ada@acme.com"] }</code></pre>
+  <p>Two conflict rules:</p>
   <ul>
-    <li><b>Type clash.</b> The key exists on both sides with a different type. The import drops the values of that property and lists them in the result. For the label and the required flag, the target keeps its own.</li>
-    <li><b>Archived match.</b> The key or the label matches an archived definition or option on the target. The import drops the values and lists them. It does not unarchive.</li>
+    <li><b>Type clash.</b> The key has a different type on each side. The import drops the values of that property and lists them. The target keeps its own label and required flag.</li>
+    <li><b>Archived match.</b> The key or the label matches an archived definition or option on the target. The import reports the match and never unarchives. It drops the values and lists them. A re-import applies the values after an admin fixes the item.</li>
   </ul>
 </article>
 </div>
 <div class="scroll"><table>
   <thead><tr><th>Question</th><th>A: ids travel</th><th>B: natural keys</th></tr></thead>
   <tbody>
-    <tr><td>Options created on both sides</td><td>Ids diverge, each pair clashes once, a re-key updates value rows</td><td>Same label, same option</td></tr>
-    <tr><td>Same key created on both sides</td><td>Clash once, then a re-key</td><td>Match, or a type mismatch rule</td></tr>
+    <tr><td>Options created on both sides</td><td>Ids diverge, each pair clashes once, a re-key updates value rows under <code>ON DELETE RESTRICT</code></td><td>Same label, same option</td></tr>
+    <tr><td>Same key created on both sides</td><td>Clash once, then a re-key</td><td>Match, or the type clash rule</td></tr>
     <tr><td>Option rename on source</td><td>Reaches target</td><td>New option on target, old one stays</td></tr>
-    <tr><td>Conflict rules to build</td><td>Three policies, for definitions and options</td><td>Two rules: type clash (drop and list), archived match (drop and list)</td></tr>
+    <tr><td>Conflict rules to build</td><td>Three policies, for definitions and options</td><td>Two rules: type clash, archived match</td></tr>
     <tr><td>Git diff of a workflow file</td><td>Uuids</td><td>Keys and labels</td></tr>
     <tr><td>Existing code to copy</td><td>Tag import decision</td><td>Option <code>findOrCreate</code></td></tr>
     <tr><td><code>properties.json</code> keyed by</td><td>Definition id</td><td>Definition key</td></tr>
@@ -538,13 +538,13 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <li><b>A pull archives local-only definitions.</b> It never deletes them, because values reference them with <code>ON DELETE RESTRICT</code>.</li>
   <li><b>A pull never archives an option.</b> An import only adds options, because users create options on every instance at the time of add.</li>
   <li><b>User values travel as email addresses.</b> The import maps each email to a member on the target. With no match, the value clears and the import result lists it. See <a href="#f3">F3</a>.</li>
-  <li><b>Values are part of the resource.</b> A Git diff shows a value change, and a pull overwrites a value that someone changed on the target.</li>
+  <li><b>A pull overwrites.</b> A pull overwrites a value that someone changed on the target.</li>
 </ol>
 <h3>Only admins can create a missing definition</h3>
 <ul>
   <li><b>Source control pull.</b> It needs <code>sourceControl:pull</code>, which only the owner and admin roles hold. A pull can always create a definition.</li>
   <li><b>Package import.</b> It runs as the caller, with a check for each entity it writes. For tags, <code>n8n-packages/engine/import-gates.ts:205</code> checks the API key scopes, and <code>entities/tag/tag-importer.ts:77</code> checks the user role with <code>hasGlobalScope</code>. A member's import that needs a new definition fails the <code>property:create</code> check. Recommendation: the import drops the values of the missing definition and lists them in the result, the same as <code>TagMissingMode.DoNothing</code>.</li>
-  <li><b>Options.</b> They pass for members, because option create needs the resource update scope only.</li>
+  <li><b>Options.</b> They still pass, because an import creates options with the import scope.</li>
 </ul>
 <p class="plain"><b>Plain words:</b> ids are local, names travel. A workflow that leaves dev with <code>department: Finance</code> and <code>owner: ada@acme.com</code> arrives on prod with the same values. Ada must be a member on prod, or the owner value clears.</p>
 </section>
@@ -557,7 +557,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <tr><td>Tags stay in their tables. The built-in <code>Tags</code> property is a view over them, and v1 copies no data.</td><td>Tag ids are stable external keys. Source control, public API v1, the list filter, CLI import, <code>.n8np</code> packages, MCP and the n8n API node depend on them.</td></tr>
     <tr><td>v1 types are single-select, multi-select and user (one member).</td><td>Later types use one recipe: a registry entry, a nullable column and a picker. Free text is first.</td></tr>
     <tr><td>Options grow at the time of add.</td><td>It is the same as tags today. The option is created in the resource <code>PATCH</code>, so an abandoned picker leaves no unused option.</td></tr>
-    <tr><td>Custom properties use three normalised tables with typed value columns, and no JSON column.</td><td>Filters use indexed columns. No filter reads <code>WorkflowEntity.meta</code> today.</td></tr>
+    <tr><td>Custom properties use three normalised tables with typed value columns, and no JSON column.</td><td>Filters use indexed columns. No filter reads JSON.</td></tr>
     <tr><td>Values store option ids, not labels.</td><td>A rename changes one <code>property_option</code> row and no value rows.</td></tr>
     <tr><td>The database holds label uniqueness, with a unique index on <code>(definitionId, labelKey)</code>.</td><td>Many users create options at the same time.</td></tr>
     <tr><td>One type registry in code.</td><td>The same registry serves the API validation, the list filter and the frontend picker.</td></tr>
@@ -571,7 +571,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <tr><td><code>userId</code> uses <code>ON DELETE CASCADE</code>.</td><td>A deleted user deletes the value row, so the value clears. <code>n8n user-management:reset</code> and <code>n8n ldap:reset</code> delete users without the module handler, so the FK must handle them.</td></tr>
     <tr><td>A pull never archives an option. An import only adds options.</td><td>Users create options on every instance. If a pull archived them, validation would reject values that exist on the target.</td></tr>
     <tr><td>All pickers use <code>N8nCombobox2</code>.</td><td>Only the data source changes by type.</td></tr>
-    <tr><td>Properties travel with environment promotion, and user values travel as email addresses.</td><td>Source control already maps owners by email (<code>personalEmail</code>).</td></tr>
+    <tr><td>Properties travel with environment promotion, and user values travel as email addresses.</td><td>Source control already maps owners by email.</td></tr>
     <tr><td>Values are not versioned with workflow history.</td><td>It is the same as tags today: publish and rollback do not touch tags.</td></tr>
   </tbody>
 </table></div>
@@ -585,80 +585,78 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <article class="card">
     <div class="id">OPEN DECISION 1</div>
     <h4>Identity across instances: A or B</h4>
-    <p>Does a value in a file point at ids (the tag pattern) or at natural keys (definition <code>key</code>, option label, user email)? The choice also sets the format of <code>properties.json</code>. See <a href="#promotion">section 5</a>.</p>
-    <p class="rec"><b>Recommendation:</b> B, natural keys. Create at the time of add makes ids diverge by design.</p>
+    <p>Ids travel (the tag pattern), or natural keys. The choice also sets the format of <code>properties.json</code>. See <a href="#promotion">section 5</a>.</p>
+    <p class="rec"><b>Recommendation:</b> B, natural keys.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 2</div>
-    <h4>Tag-family conversion</h4>
-    <p>A conversion turns a tag family such as <code>tier:1</code>, <code>Tier 1</code> into a custom property. "Promotion" meant environment promotion, so this is no longer a v1 item.</p>
+    <h4>Tag-family conversion (<code>tier:1</code> tags to a property)</h4>
     <p class="rec"><b>Recommendation:</b> leave it out of v1. A script against the public API can do it.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 3A · NOT YET CONFIRMED</div>
-    <h4>No flag that locks an option list in v1</h4>
-    <p>Create at the time of add is the v1 behaviour.</p>
-    <p class="rec"><b>Recommendation:</b> no lock flag. A lock is the later permission on option create.</p>
+    <h4>No option-list lock in v1</h4>
+    <p class="rec"><b>Recommendation:</b> no lock. A lock is the later permission on option create.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 3B · NOT YET CONFIRMED</div>
     <h4>Tags stay outside the properties API</h4>
-    <p>The body of the design shows a Tags view in the <code>properties</code> map. Tags already have their own API, and a view adds a second write path.</p>
-    <p class="rec"><b>Recommendation:</b> no Tags view in the <code>properties</code> map.</p>
+    <p class="rec"><b>Recommendation:</b> no Tags view. A Tags view adds a second write path.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 3C · NOT YET CONFIRMED</div>
     <h4>One value table for each resource</h4>
-    <p><code>workflow_property_value</code> and <code>agent_property_value</code>, each with a real FK and <code>ON DELETE CASCADE</code>. A deleted resource deletes its values, so no orphan sweep runs.</p>
-    <p class="rec"><b>Recommendation:</b> two value tables in place of one.</p>
+    <p class="rec"><b>Recommendation:</b> one value table for each resource with <code>ON DELETE CASCADE</code>, and no orphan sweep.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 3D · NOT YET CONFIRMED</div>
-    <h4>A delete removes definitions and options, like tags</h4>
-    <p>No archive and no <code>archivedAt</code>. One rule is simpler, and tags already work this way.</p>
-    <p class="rec"><b>Recommendation:</b> a real delete.</p>
+    <h4>Real delete instead of archive</h4>
+    <p>A delete removes definitions and options, like tags. Until this is confirmed, the body of the design uses archive.</p>
+    <p class="rec"><b>Recommendation:</b> a real delete. One rule is simpler, and tags already work this way.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 3E · NOT YET CONFIRMED</div>
     <h4>No <code>appliesTo</code></h4>
-    <p>A definition applies to workflows and Agents. One less field to validate and to filter on.</p>
-    <p class="rec"><b>Recommendation:</b> remove <code>appliesTo</code>.</p>
+    <p>A definition applies to workflows and Agents.</p>
+    <p class="rec"><b>Recommendation:</b> remove <code>appliesTo</code>. One less field to validate and to filter on.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 3F · NOT YET CONFIRMED</div>
-    <h4>Member deletion: move the value to the owner of a personal transfer project</h4>
-    <p>The clear is settled: <code>ON DELETE CASCADE</code> removes the value row. The open part is the move. User deletion takes <code>transferId</code>, which is a project id. A module handler receives <code>deleteAllForUser(userId, { transferId, ctx })</code> before the account row goes.</p>
-    <p class="rec"><b>Recommendation:</b> when the transfer project is a personal project, the value moves to its owner. A team project has no single member, so the value clears.</p>
+    <h4>Member deletion: move the value to a transferee</h4>
+    <p>The clear is settled: <code>userId</code> uses <code>ON DELETE CASCADE</code>. The open part is the move. <code>transferId</code> is a project id and reaches <code>deleteAllForUser</code>.</p>
+    <p class="rec"><b>Recommendation:</b> move the value to the owner of a personal transfer project. A team project clears the value.</p>
   </article>
   <article class="card" id="od4">
     <div class="id">OPEN DECISION 4</div>
-    <h4>Where the code lives: a workspace module or a cli module</h4>
-    <p>A workspace module at <code>packages/modules/asset-properties</code>, or a cli module at <code>packages/cli/src/modules/asset-properties</code>. See <a href="#where">section 2</a>.</p>
-    <p class="rec"><b>Recommendation:</b> a workspace module, with the entities, the migrations and the filter helper in <code>@n8n/db</code>.</p>
+    <h4>Where the code lives</h4>
+    <p>A workspace module or a cli module. See <a href="#where">section 2</a>.</p>
+    <p class="rec"><b>Recommendation:</b> a workspace module, with the table code in <code>@n8n/db</code>.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 5</div>
-    <h4>Tag filters keep names in the public API</h4>
-    <p>The public API and the n8n API node filter tags by name. The new API uses ids.</p>
-    <p class="rec"><b>Recommendation:</b> keep both shapes in v1, because a change to names breaks callers.</p>
+    <h4>Tag filters</h4>
+    <p class="rec"><b>Recommendation:</b> keep names in the public API and ids in the new API, because a change to names breaks callers.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 6</div>
     <h4>The limit of 50 custom properties</h4>
-    <p>The limit keeps the filter bar and the definition response small.</p>
-    <p class="rec"><b>Recommendation:</b> keep 50. Raise it when a customer asks, with data.</p>
+    <p class="rec"><b>Recommendation:</b> keep 50. It keeps the filter bar and the definition response small.</p>
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 7</div>
     <h4>MCP and Instance AI tag case handling</h4>
-    <p>Today MCP <code>update_workflow</code> and Instance AI handle tag case in different ways. Instance AI replaces all tags on a write.</p>
-    <p class="rec"><b>Recommendation:</b> both use the <code>PATCH</code> partial map, and a tool never replaces all values. Tag writes match names case-insensitively before they create a new tag. This is a separate change.</p>
+    <p class="rec"><b>Recommendation, as a separate change:</b> both use the <code>PATCH</code> partial map and match tag names without case.</p>
   </article>
   <article class="card" id="q3">
     <div class="id">OPEN QUESTION Q1</div>
     <h4>Does a <code>PATCH</code> with only <code>properties</code> make a new workflow version?</h4>
-    <p>No answer is decided yet. Today <code>WorkflowService.update</code> makes a new <code>versionId</code> only when <code>nodes</code>, <code>connections</code>, <code>nodeGroups</code> or a versioned setting change. A <code>PATCH</code> that carries only <code>tags</code> makes no version, and a <code>PATCH</code> with only <code>properties</code> follows the same path.</p>
-    <p class="rec"><b>Position of the document:</b> a separate <code>PUT /workflows/:id/properties</code> route is not needed for this reason.</p>
+    <p>No answer is decided yet. What the code does today:</p>
+    <ul>
+      <li><b>Version.</b> <code>WorkflowService.update</code> makes a new <code>versionId</code> only when <code>nodes</code>, <code>connections</code>, <code>nodeGroups</code> or a versioned setting change. A <code>PATCH</code> with only <code>properties</code> keeps the <code>versionId</code>, the same as one with only <code>tags</code>.</li>
+      <li><b><code>updatedAt</code>.</b> The update always sets it, so a <code>PATCH</code> with only <code>properties</code> changes it.</li>
+      <li><b>Optimistic lock.</b> Properties are not in the checksum of the conflict check, so a properties-only write does not trip the check for another editor. Whether the frontend sends <code>expectedChecksum</code> on a properties-only save is not verified.</li>
+    </ul>
+    <p class="rec"><b>Position of the document:</b> a separate <code>PUT /workflows/:id/properties</code> route is not needed for the version.</p>
   </article>
 </div>
 <p class="plain"><b>Plain words:</b> decision 1 shapes the file format and decision 4 shapes the package layout, so they come first. Most of the "not yet confirmed" items remove a part from the design.</p>
@@ -682,7 +680,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <h4>Option B is not free of conflicts</h4>
     <p><b>Problem:</b> the earlier comparison said "None" for conflict policies. One case remains: the same <code>key</code> with a different type on each instance.</p>
     <p class="rec"><b>Suggested change:</b> one rule. On a type clash, the import drops the values of that property and lists them in the result. For the other fields (label, required flag), the target keeps its own values.</p>
-    <p class="rec"><b>In the design now:</b> option B has two conflict rules, the type clash and a match on an archived item.</p>
+    <p class="rec"><b>In the design now:</b> option B has two conflict rules, the type clash and the archived match. Each one drops the values and lists them.</p>
   </article>
   <article class="card f-defect" id="f3">
     <div class="id">F3 <span class="pill defect">Defect</span> <span class="pill wait">Not accepted yet</span></div>
@@ -705,6 +703,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <h4>A unique index in place of the row lock</h4>
     <p><b>Problem:</b> today the service locks the workflow row (<code>SELECT ... FOR UPDATE</code>), deletes the old value and inserts the new one. SQLite has no <code>FOR UPDATE</code>, so the code needs a branch for each database (not checked in TypeORM).</p>
     <p class="rec"><b>Suggested change:</b> each value row gets a <code>slot</code> column. For a multi-value property, <code>slot</code> holds the option id or the user id. For a single-value property, <code>slot</code> holds a fixed value. A unique index on <code>(definitionId, resourceId, slot)</code> then lets the database refuse a second row, and a write is one upsert on both databases. A later multi-user type writes the user id into <code>slot</code>.</p>
+    <p class="rec"><b>In the design now:</b> the design keeps the row lock. The lock runs on Postgres. SQLite has no row locks and runs one write transaction at a time, so it needs none.</p>
   </article>
   <article class="card f-better" id="b2">
     <div class="id">B2 <span class="pill better">Better option</span> <span class="pill ok">Accepted by the lead</span></div>
@@ -728,7 +727,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <h4>Does a <code>PATCH</code> with only <code>properties</code> create a workflow version?</h4>
     <p><b>Problem:</b> if a workflow <code>PATCH</code> with only <code>properties</code> creates a new workflow version or changes <code>versionId</code>, a value write from the list or the API conflicts with an open editor session.</p>
     <p class="rec"><b>Suggested change:</b> check the behaviour. The public API already has <code>PUT /workflows/:id/tags</code> as a separate route. A separate <code>PUT /workflows/:id/properties</code> route can be the safer shape.</p>
-    <p class="rec"><b>In the design now:</b> <a href="#q3">Q1</a> records what the code does today. A <code>PATCH</code> with only <code>properties</code> makes no version.</p>
+    <p class="rec"><b>In the design now:</b> <a href="#q3">Q1</a> records what the code does today. A <code>PATCH</code> with only <code>properties</code> keeps the <code>versionId</code> and does not trip the conflict check for another editor. Whether the frontend sends <code>expectedChecksum</code> on such a save is not verified.</p>
   </article>
 </div>
 <p class="plain"><b>Plain words:</b> open options change the import rules. An import must only add, a type clash needs one rule, and options need a limit.</p>
