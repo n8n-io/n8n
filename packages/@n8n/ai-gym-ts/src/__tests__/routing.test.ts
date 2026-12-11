@@ -381,6 +381,37 @@ describe('Service registry', () => {
 		);
 	});
 
+	it('publishes no service of a provider whose load fails, and loads it again on the next use', async () => {
+		let attempt = 0;
+		const load = vi.fn(async () => {
+			attempt++;
+			const b = attempt === 1 ? notesService('b', ['other.example.com']) : notesService('b');
+			return { a: notesService('a'), b };
+		});
+		const provider: ProviderDefinition = {
+			id: 'pair',
+			title: 'Pair',
+			version: 1,
+			services: ['a', 'b'].map((slug) => ({
+				slug,
+				hosts: [`${slug}.example.com`],
+				auth: { header: 'authorization', prefix: 'Bearer ' },
+			})),
+			storeNamespaces: ['a', 'b'],
+			n8n: { nodeTypes: {}, credentialTypes: {} },
+			load,
+		};
+		gym = await Gym.create({ providers: [provider] });
+		const tenant = await gym.createTenant();
+		await expect(tenant.mintCredential('a')).rejects.toThrow(
+			'The provider pair loaded other hosts for the service b.',
+		);
+		expect(gym.loadedServiceCount).toBe(0);
+		await expect(tenant.mintCredential('a')).resolves.toMatchObject({ service: 'a' });
+		expect(gym.loadedServiceCount).toBe(2);
+		expect(load).toHaveBeenCalledTimes(2);
+	});
+
 	it('refuses two providers with one ID, one slug or one store namespace', () => {
 		expect(() => new Gym({ services: [notesService(), notesService()] })).toThrow(
 			'The Gym has two providers with the ID notes.',

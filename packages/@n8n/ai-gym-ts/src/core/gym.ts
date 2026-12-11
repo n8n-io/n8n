@@ -116,15 +116,34 @@ export class ServiceRegistry implements TenantServices {
 		return this.loaded.get(slug);
 	}
 
+	/**
+	 * Loads the services of a provider. It checks each service against the declaration before it
+	 * publishes any, so a failed load leaves no service of the provider in use. A failed load
+	 * can be tried again.
+	 */
 	private async loadProvider(provider: ProviderDefinition): Promise<void> {
-		const services = await provider.load();
-		for (const { slug: declared } of provider.services) {
-			const service = services[declared];
-			if (service?.slug !== declared) {
-				throw new Error(`The provider ${provider.id} did not load the service ${declared}.`);
-			}
-			this.loaded.set(declared, service);
+		let services: Record<string, ServiceDefinition>;
+		try {
+			services = await provider.load();
+		} catch (error) {
+			this.loading.delete(provider.id);
+			throw error;
 		}
+		const checked: ServiceDefinition[] = [];
+		for (const declared of provider.services) {
+			const service = services[declared.slug];
+			let problem: string | undefined;
+			if (service?.slug !== declared.slug) problem = 'did not load';
+			else if (!sameHosts(service.hosts, declared.hosts)) problem = 'loaded other hosts for';
+			if (!service || problem) {
+				this.loading.delete(provider.id);
+				throw new Error(
+					`The provider ${provider.id} ${problem ?? 'did not load'} the service ${declared.slug}.`,
+				);
+			}
+			checked.push(service);
+		}
+		for (const service of checked) this.loaded.set(service.slug, service);
 	}
 
 	/** The provider of a service. */
@@ -207,6 +226,12 @@ function withDefaults(limits: Partial<GymLimits>): GymLimits {
 		merged[name] = value;
 	}
 	return merged;
+}
+
+function sameHosts(loaded: readonly string[], declared: readonly string[]): boolean {
+	const normal = (hosts: readonly string[]) =>
+		[...new Set(hosts.map((host) => host.toLowerCase()))].sort();
+	return normal(loaded).join(' ') === normal(declared).join(' ');
 }
 
 function isLimitName(name: string): name is keyof GymLimits {
