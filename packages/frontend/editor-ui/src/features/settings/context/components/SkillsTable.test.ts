@@ -411,6 +411,7 @@ describe('SkillsTable', () => {
 				collapsedSources: SkillListCollapsedSource[];
 				sourceRanges: SkillListSourceRange[];
 				checkingSourceIds: string[];
+				focusedSourceId: string | null;
 			}> = {},
 		) {
 			const skills = props.skills ?? [
@@ -689,6 +690,27 @@ describe('SkillsTable', () => {
 				'_blank',
 				'noopener,noreferrer',
 			);
+		});
+
+		it('highlights the focused source header and clears it when focus leaves', async () => {
+			const second = source({ id: 'src-2', label: 'acme/other' });
+			const { getAllByTestId, emitted } = renderGrouped({
+				skills: [synced('a', 'src-1'), synced('b', 'src-2')],
+				sources: [source(), second],
+				focusedSourceId: 'src-1',
+			});
+
+			const [firstHeader, secondHeader] = getAllByTestId('skill-group-header');
+			expect(firstHeader.className).toMatch(/groupFocused/);
+			expect(secondHeader.className).not.toMatch(/groupFocused/);
+
+			secondHeader.focus();
+			secondHeader.blur();
+			expect(emitted('clearFocusedSource')).toBeUndefined();
+
+			firstHeader.focus();
+			firstHeader.blur();
+			expect(emitted('clearFocusedSource')).toEqual([[]]);
 		});
 
 		it('shows progress on the row of a source that is being checked', () => {

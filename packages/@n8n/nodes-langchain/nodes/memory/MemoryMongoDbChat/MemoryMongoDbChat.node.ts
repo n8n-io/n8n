@@ -3,7 +3,10 @@ import { MongoDBChatMessageHistory } from '@langchain/mongodb';
 import { logWrapper, getConnectionHintNoticeField } from '@n8n/ai-utilities';
 import { getSessionId } from '@utils/helpers';
 import { MongoClient } from 'mongodb';
-import { sanitizeMongoUriInMessage } from 'n8n-nodes-base/dist/nodes/MongoDb/GenericFunctions';
+import {
+	removeObsoleteUriOptions,
+	sanitizeMongoUriInMessage,
+} from 'n8n-nodes-base/dist/nodes/MongoDb/GenericFunctions';
 import type {
 	ISupplyDataFunctions,
 	INodeType,
@@ -103,7 +106,7 @@ export class MemoryMongoDbChat implements INodeType {
 		let dbName: string;
 
 		if (credentials.configurationType === 'connectionString') {
-			connectionString = credentials.connectionString.trim();
+			connectionString = removeObsoleteUriOptions(credentials.connectionString.trim());
 			dbName = databaseName || credentials.database.trim();
 		} else {
 			// Build connection string from individual fields

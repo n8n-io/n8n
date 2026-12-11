@@ -40,6 +40,7 @@ import type { EvalLlmMockHandler } from 'n8n-core';
 import type {
 	AgentEvaluationBackgroundJobs,
 	AgentEvaluationPreparation,
+	AgentEvaluationRuntime,
 } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
@@ -952,6 +953,7 @@ export class EvalAgentExecutionService {
 				persistence: turnContext?.persistence,
 				memoryTurn: turnContext?.memoryTurn,
 				approvals: options.approvals,
+				agentId: world.agentId,
 			},
 		);
 		const { pinnedClock } = world.instrumentation;
@@ -1092,12 +1094,14 @@ export class EvalAgentExecutionService {
 			persistence,
 			memoryTurn,
 			approvals,
+			agentId,
 		}: {
 			timeoutMs: number;
 			budgetMs?: number;
 			persistence?: EvalPersistence;
 			memoryTurn?: MemoryTurn;
 			approvals?: InstanceAiEvalAgentApprovalPolicy;
+			agentId: string;
 		},
 	): Promise<{ output: InstanceAiEvalAgentExecutionResult; threadMessages?: AgentMessage[] }> {
 		const { config, skippedFeatures } = preparation;
@@ -1105,13 +1109,16 @@ export class EvalAgentExecutionService {
 		const deadline = Date.now() + timeoutMs;
 		const budgetSignal = AbortSignal.timeout(timeoutMs);
 		let agent: RuntimeAgent;
+		let runOptions: AgentEvaluationRuntime['runOptions'];
 		try {
-			agent = await raceWithAbort(async () => {
+			const built = await raceWithAbort(async () => {
 				const runtime = await preparation.buildRuntime(instrumentation, budgetSignal);
-				if (budgetSignal.aborted) await this.closeRuntime(runtime);
+				if (budgetSignal.aborted) await this.closeRuntime(runtime.agent);
 				throwIfAborted(budgetSignal);
 				return runtime;
 			}, budgetSignal);
+			agent = built.agent;
+			runOptions = built.runOptions;
 		} catch (error) {
 			return {
 				output: this.errorResult(
@@ -1132,14 +1139,22 @@ export class EvalAgentExecutionService {
 		let memoryError: string | undefined;
 		try {
 			const effectivePersistence = persistence ?? memoryTurn?.persistence;
-			run = await this.generateWithAutoApprovals(agent, input, approvals, {
-				abortSignal: budgetSignal,
-				maxIterations,
-				...(effectivePersistence ? { persistence: effectivePersistence } : {}),
-				onSideCallUsage: (report) => {
-					sideCalls.push(sideCallUsageOf(report));
-				},
-			});
+			run = await this.generateWithAutoApprovals(
+				agent,
+				input,
+				approvals,
+				runOptions(
+					{
+						abortSignal: budgetSignal,
+						maxIterations,
+						...(effectivePersistence ? { persistence: effectivePersistence } : {}),
+						onSideCallUsage: (report) => {
+							sideCalls.push(sideCallUsageOf(report));
+						},
+					},
+					{ sessionId: persistence?.threadId, agentId },
+				),
+			);
 			// Same agent, before it is closed: the next request builds a new runtime.
 			if (memoryTurn) memoryError = await this.settleMemory(agent, memoryTurn, deadline);
 		} catch (error) {

@@ -4,14 +4,15 @@ import type {
 	ClaimableFilter,
 	ClaimableLease,
 	HeldLeaseToken,
+	LeaseHoldEnding,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import type { Lease } from '@n8n/leases';
+import type { Lease, LeaseMetrics } from '@n8n/leases';
 
-import { backoffSeconds } from './claim-backoff';
+import { backoffSeconds, jitteredRuntimeBackoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
 import type { FenceBound } from './fence-bound';
 import { HeldLease } from './held-lease';
@@ -29,6 +30,7 @@ export interface LeaseClaimerDeps {
 		| 'heldLeaseCheckTimeoutMs'
 		| 'backoffBaseSeconds'
 		| 'backoffMaxSeconds'
+		| 'runtimeBackoffSeconds'
 		| 'renewSeconds'
 		| 'renewJitterRatio'
 		| 'handoverSeconds'
@@ -46,6 +48,19 @@ export interface LeaseClaimerDeps {
 	clock: SessionClock;
 	hold: (lease: Lease<LeaseTransaction>) => Promise<void>;
 	logger: Logger;
+	metrics: LeaseMetrics;
+}
+
+const UNSHOWABLE_ERROR_MESSAGE = 'Holder failed with a value that cannot be shown as text';
+
+/** Never throws: it runs in the holder's catch block, and a throw would skip the release. */
+function messageOf(error: unknown): string {
+	try {
+		if (error instanceof Error && typeof error.message === 'string') return error.message;
+		return String(error);
+	} catch {
+		return UNSHOWABLE_ERROR_MESSAGE;
+	}
 }
 
 export class LeaseClaimer implements LeaseSessionListener {
@@ -54,6 +69,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
 	private readonly keysWithUnfinishedHolders = new Set<string>();
+
+	// Leases not yet ended; `heldLeasesByKey` keeps an aborted lease until its holder returns.
+	private heldCount = 0;
+
+	private readyCount = 0;
 
 	private polling = false;
 
@@ -226,12 +246,17 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async claimRound(): Promise<boolean> {
-		const { kind, config, leases, kinds, sessions, txRunner, session } = this.deps;
+		const { kind, config, leases, kinds, sessions, txRunner, session, metrics } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
 		const filter = this.claimableFilter(sessionId);
-		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) return false;
+		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
+			// Every round with a session writes the gauges, because the host drops writes until its metrics start.
+			metrics.setLeasesHeld(kind, this.heldCount);
+			metrics.setLeasesReady(kind, this.readyCount);
+			return false;
+		}
 
 		const claimed = await txRunner.run({}, async (ctx) => {
 			const counter = await kinds.lockAndFetchTokenCounter(kind, ctx);
@@ -259,9 +284,13 @@ export class LeaseClaimer implements LeaseSessionListener {
 			return rows.map((row, i) => ({ row, fencingToken: assignments[i].fencingToken }));
 		});
 
+		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
+		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
 		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
 		for (const { row, fencingToken } of claimed) this.startHolder(row, fencingToken, sessionId);
+		metrics.setLeasesHeld(kind, this.heldCount);
+		metrics.setLeasesReady(kind, this.readyCount);
 		return claimed.length === config.claimBatch;
 	}
 
@@ -284,6 +313,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leaseSessionId,
 			createdAtMs: this.deps.clock.monotonicMs(),
 			leases: this.deps.leases,
+			onEnded: () => this.leaseEnded(lease),
+			onReady: () => this.leaseReady(),
+			onFenceChecked: (held) =>
+				this.deps.metrics.recordFenceCheck(this.deps.kind, held ? 'held' : 'refused'),
 			// Undefined once the manager's session is not this lease's session.
 			remainingMs: () => {
 				const { session } = this.deps;
@@ -293,24 +326,64 @@ export class LeaseClaimer implements LeaseSessionListener {
 		});
 		this.heldLeasesByKey.set(lease.key, lease);
 		this.keysWithUnfinishedHolders.add(lease.key);
+		this.heldCount++;
 		track(this.holdersInFlight, this.runHolder(lease));
+	}
+
+	private endingOf(lease: HeldLease, threw: boolean, message: string): LeaseHoldEnding {
+		const endReason = lease.getEndReason();
+		if (!lease.isReady) {
+			// A lost session or a shutdown aborts the holder before it had a fair start.
+			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
+			return { type: 'start-failed', error: threw ? message : 'Holder returned before ready' };
+		}
+		if (endReason === undefined && threw) {
+			return {
+				type: 'run-failed',
+				error: message,
+				backoffSeconds: jitteredRuntimeBackoffSeconds(
+					this.deps.config.runtimeBackoffSeconds,
+					Math.random(),
+				),
+			};
+		}
+		return { type: 'released' };
 	}
 
 	private async runHolder(lease: HeldLease): Promise<void> {
 		const { kind, hold, leases, logger } = this.deps;
+		let threw = false;
+		let message = '';
 		try {
 			await hold(lease);
 		} catch (error) {
+			threw = true;
+			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
+		await lease.readyCallSettled();
 		try {
-			await leases.releaseIfStillHeld(lease.fence, {});
+			await leases.releaseIfStillHeld(lease.fence, this.endingOf(lease, threw, message), {});
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
+		lease.finish();
 		// Guards against a claim that returns a key whose holder has not finished.
 		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
 		// Remove the key only after the holder and its release settle, so this process never runs two holders for one key.
 		this.keysWithUnfinishedHolders.delete(lease.key);
+	}
+
+	private leaseReady(): void {
+		this.readyCount++;
+		this.deps.metrics.setLeasesReady(this.deps.kind, this.readyCount);
+	}
+
+	private leaseEnded(lease: HeldLease): void {
+		this.heldCount--;
+		this.deps.metrics.setLeasesHeld(this.deps.kind, this.heldCount);
+		if (!lease.isReady) return;
+		this.readyCount--;
+		this.deps.metrics.setLeasesReady(this.deps.kind, this.readyCount);
 	}
 }

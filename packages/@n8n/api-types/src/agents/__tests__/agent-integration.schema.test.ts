@@ -75,6 +75,40 @@ describe('AgentIntegrationSchema', () => {
 		expect(result.success).toBe(true);
 	});
 
+	it.each([
+		{},
+		{ chatAllowlist: [] },
+		{
+			chatAllowlist: [
+				{ kind: 'conversation', id: 'C1', name: '#general' },
+				{ kind: 'identity', id: 'U1', name: 'Alex' },
+			],
+		},
+	])('preserves a chat allowlist in draft and published Slack configurations: %j', (settings) => {
+		const integration = {
+			type: 'slack',
+			credentialId: 'cred-123',
+			settings: { messagingExperience: 'agent', ...settings },
+		};
+		expect(AgentIntegrationConfigSchema.parse(integration)).toEqual(integration);
+		expect(AgentIntegrationSchema.parse(integration)).toEqual(integration);
+	});
+
+	it.each([
+		['unknown kind', { kind: 'user', id: 'U1', name: 'Alex' }],
+		['missing name', { kind: 'identity', id: 'U1' }],
+		['empty ID', { kind: 'identity', id: '', name: 'Alex' }],
+		['extra field', { kind: 'identity', id: 'U1', name: 'Alex', extra: true }],
+	])('rejects a Slack chat allowlist entry with an invalid field: %s', (_label, entry) => {
+		const integration = {
+			type: 'slack',
+			credentialId: 'cred-123',
+			settings: { messagingExperience: 'agent', chatAllowlist: [entry] },
+		};
+		expect(AgentIntegrationConfigSchema.safeParse(integration).success).toBe(false);
+		expect(AgentIntegrationSchema.safeParse(integration).success).toBe(false);
+	});
+
 	it('rejects an unknown Slack messaging experience', () => {
 		const result = AgentIntegrationSchema.safeParse({
 			type: 'slack',

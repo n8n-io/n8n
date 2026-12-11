@@ -50,4 +50,15 @@ export interface CloudBrowserSessionProvider {
 	}>;
 
 	releaseSession(scope: CloudBrowserSessionScope, sessionId: string): Promise<void>;
+
+	/**
+	 * A link that shows the browser of the session live and lets the viewer control it.
+	 * Anyone with the link can do that, so it must never be logged or stored.
+	 * With `targetId`, the link shows that window of the browser, when the provider knows it.
+	 */
+	getLiveViewUrl(
+		scope: CloudBrowserSessionScope,
+		sessionId: string,
+		targetId?: string,
+	): Promise<string>;
 }

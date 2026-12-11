@@ -111,7 +111,10 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 			unreceived: [],
 		});
 		generate = vi.fn();
-		buildRuntime.mockImplementation(async () => ({ generate, close: vi.fn() }));
+		buildRuntime.mockImplementation(async () => ({
+			agent: { generate, close: vi.fn() },
+			runOptions: <T>(options: T) => options,
+		}));
 	});
 
 	afterEach(() => {
@@ -553,7 +556,10 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		});
 		generate.mockResolvedValueOnce(suspended).mockResolvedValueOnce(reply('Anything else?'));
 		const approve = vi.fn().mockResolvedValue(reply('Refunded.'));
-		buildRuntime.mockImplementation(async () => ({ generate, approve, close: vi.fn() }));
+		buildRuntime.mockImplementation(async () => ({
+			agent: { generate, approve, close: vi.fn() },
+			runOptions: <T>(options: T) => options,
+		}));
 
 		await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
 		await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a', 'Thanks', 2));

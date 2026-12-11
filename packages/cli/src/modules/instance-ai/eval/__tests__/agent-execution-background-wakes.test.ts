@@ -134,7 +134,10 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		agentEvaluation.evalBackgroundJobs.mockResolvedValue(NO_JOBS);
 		agentEvaluation.runEvalWake.mockImplementation(async (_threadId, run) => await run());
 		generate = vi.fn();
-		buildRuntime.mockImplementation(async () => ({ generate, close: vi.fn() }));
+		buildRuntime.mockImplementation(async () => ({
+			agent: { generate, close: vi.fn() },
+			runOptions: <T>(options: T) => options,
+		}));
 	});
 
 	afterEach(() => {
