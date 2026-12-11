@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { runCommand } from 'citty';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { attachCommand, runCommand as rigRunCommand, upCommand } from '../src/commands/running';
 import { parseTopology, saveTopology } from '../src/config/env-yaml';
@@ -8,7 +8,7 @@ import { envsDir } from '../src/config/paths';
 import { envPaths, RigEnv } from '../src/environment';
 import { RigError } from '../src/errors';
 import { Session, type SessionOptions } from '../src/runtime/session';
-import { readState, writeState } from '../src/runtime/state';
+import { type ComponentState, readState, writeState } from '../src/runtime/state';
 import type { Supervisor } from '../src/runtime/supervisor';
 import { PrefixPrinter } from '../src/ui/output';
 
@@ -48,6 +48,38 @@ function session(env: RigEnv, supervisor: Supervisor, options: Partial<SessionOp
 		autoRestart: false,
 		withRunners: true,
 		...options,
+	});
+}
+
+function liveMain(ownerPid: number | null = null, ownerTty: string | null = null): ComponentState {
+	return {
+		component: 'main-1',
+		pid: process.pid,
+		ownerPid,
+		ownerTty,
+		startedAt: '2026-01-01T00:00:00.000Z',
+		envHash: 'hash',
+		ports: [14678],
+		processStart: '',
+		source: null,
+	};
+}
+
+function interactive() {
+	const stdin = process.stdin as NodeJS.ReadStream & { setRawMode?: unknown };
+	const previous = {
+		stdinTty: stdin.isTTY,
+		stdoutTty: process.stdout.isTTY,
+		setRawMode: stdin.setRawMode,
+	};
+	Object.defineProperty(stdin, 'isTTY', { value: true, configurable: true, writable: true });
+	Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true, writable: true });
+	stdin.setRawMode = vi.fn(() => stdin);
+	onTestFinished(() => {
+		stdin.isTTY = previous.stdinTty;
+		process.stdout.isTTY = previous.stdoutTty;
+		stdin.setRawMode = previous.setRawMode;
+		stdin.pause();
 	});
 }
 
@@ -133,6 +165,31 @@ describe('attached session', () => {
 
 		expect(fake.follow).toHaveBeenCalledWith('launcher@main-1', true);
 		expect(fake.start).not.toHaveBeenCalled();
+	});
+
+	it('should finish a restart when it detaches while a component stops', async () => {
+		interactive();
+		const env = makeEnv('att-quit');
+		writeState(env.paths, liveMain());
+		const { fake, supervisor } = fakeSupervisor();
+		fake.stop.mockImplementation(async () => {
+			process.emit('SIGHUP', 'SIGHUP');
+			return true;
+		});
+		const main = env.components().filter((c) => c.name === 'main-1');
+
+		const running = session(env, supervisor, {
+			mode: 'attach',
+			targets: main,
+			withRunners: false,
+		}).run();
+		await vi.waitFor(() => expect(fake.follow).toHaveBeenCalledWith('main-1', true));
+		process.stdin.emit('data', Buffer.from('R'));
+		await running;
+
+		expect(fake.start.mock.calls.map(([c, owner]) => [c.name, owner])).toEqual([
+			['main-1', 'background'],
+		]);
 	});
 });
 

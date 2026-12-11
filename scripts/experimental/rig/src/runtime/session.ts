@@ -571,7 +571,8 @@ export class Session {
 					try {
 						const previous = liveState(this.env.paths, component.name);
 						await this.supervisor.stop(component);
-						if (this.quitting) return false;
+						// A quit in attach stops nothing, so the stopped component must start again.
+						if (this.quitting && this.options.mode !== 'attach') return false;
 						// A component that another live terminal owns stays with that terminal.
 						const pid = await this.supervisor.start(
 							component,
