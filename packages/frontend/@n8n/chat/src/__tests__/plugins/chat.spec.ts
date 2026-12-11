@@ -7,6 +7,7 @@ import { localStorageSessionIdKey } from '@n8n/chat/constants';
 import { chatEventBus } from '@n8n/chat/event-buses';
 import { ChatPlugin } from '@n8n/chat/plugins/chat';
 import type { Chat, ChatOptions, LoadPreviousSessionResponse } from '@n8n/chat/types';
+import { PolicyRefusalError } from '@n8n/chat/utils/policyRefusal';
 
 // Mock dependencies
 vi.mock('@n8n/chat/api');
@@ -137,6 +138,31 @@ describe('ChatPlugin', () => {
 				text: 'Error: Failed to receive response',
 				sender: 'bot',
 			});
+
+			consoleErrorSpy.mockRestore();
+		});
+
+		it('should display the refusal message with an Error prefix on PolicyRefusalError', async () => {
+			const limitMessage =
+				'The execution limit of this project is reached (1 of 1). It resets on 1 May 2026 at 00:00 UTC.';
+			const afterMessageSent = vi.fn();
+			chatStore = setupChatStore({ ...mockOptions, afterMessageSent });
+			vi.mocked(api.sendMessage).mockRejectedValueOnce(new PolicyRefusalError(limitMessage));
+			const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			await chatStore.sendMessage('Hello bot!');
+
+			expect(chatStore.waitingForResponse.value).toBe(false);
+			expect(chatStore.messages.value).toHaveLength(2);
+			expect(chatStore.messages.value[0]).toMatchObject({
+				text: 'Hello bot!',
+				sender: 'user',
+			});
+			expect(chatStore.messages.value[1]).toMatchObject({
+				text: `Error: ${limitMessage}`,
+				sender: 'bot',
+			});
+			expect(afterMessageSent).not.toHaveBeenCalled();
 
 			consoleErrorSpy.mockRestore();
 		});
@@ -402,6 +428,22 @@ describe('ChatPlugin', () => {
 			expect(sessionId).toBe(manualSessionId);
 			expect(chatStore.currentSessionId.value).toBe(manualSessionId);
 			expect(chatStore.messages.value).toHaveLength(1);
+		});
+
+		it('should still initialize the session when loadPreviousSession hits a policy refusal', async () => {
+			const manualSessionId = '5123f177-df4b-4c0b-b2a1-645432140313';
+			(window.localStorage.getItem as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+				manualSessionId,
+			);
+			vi.mocked(api.loadPreviousSession).mockRejectedValueOnce(
+				new PolicyRefusalError('The execution limit of this project is reached (1 of 1).'),
+			);
+
+			const sessionId = await chatStore.loadPreviousSession?.();
+
+			expect(sessionId).toBe(manualSessionId);
+			expect(chatStore.currentSessionId.value).toBe(manualSessionId);
+			expect(chatStore.messages.value).toHaveLength(0);
 		});
 
 		it('should skip loading if loadPreviousSession is false', async () => {

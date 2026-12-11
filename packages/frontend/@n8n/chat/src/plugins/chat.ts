@@ -9,8 +9,10 @@ import type {
 	ChatOptions,
 	ChatMessageText,
 	CredentialStatus,
+	LoadPreviousSessionResponse,
 	SendMessageResponse,
 } from '@n8n/chat/types';
+import { PolicyRefusalError } from '@n8n/chat/utils/policyRefusal';
 import { StreamingMessageManager, createBotMessage } from '@n8n/chat/utils/streaming';
 import {
 	handleStreamingChunk,
@@ -102,7 +104,10 @@ function handleMessageError(config: ErrorConfig): void {
 	const { error, receivedMessage, messages } = config;
 
 	receivedMessage.value ??= createBotMessage();
-	receivedMessage.value.text = 'Error: Failed to receive response';
+	receivedMessage.value.text =
+		error instanceof PolicyRefusalError
+			? `Error: ${error.message}`
+			: 'Error: Failed to receive response';
 
 	// Ensure the error message is added to messages array if not already there
 	if (!messages.value.includes(receivedMessage.value)) {
@@ -315,7 +320,14 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 				localStorage.setItem(localStorageSessionIdKey, sessionId);
 			}
 
-			const previousMessagesResponse = await api.loadPreviousSession(sessionId, options);
+			let previousMessagesResponse: LoadPreviousSessionResponse | undefined;
+			try {
+				previousMessagesResponse = await api.loadPreviousSession(sessionId, options);
+			} catch (error) {
+				if (!(error instanceof PolicyRefusalError)) {
+					throw error;
+				}
+			}
 
 			messages.value = (previousMessagesResponse?.data || []).map((message, index) => ({
 				id: `${index}`,

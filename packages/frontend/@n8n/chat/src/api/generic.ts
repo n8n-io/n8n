@@ -1,3 +1,5 @@
+import { extractPolicyRefusalMessage, PolicyRefusalError } from '@n8n/chat/utils/policyRefusal';
+
 async function getAccessToken() {
 	return '';
 }
@@ -30,6 +32,11 @@ export async function authenticatedFetch<T>(...args: Parameters<typeof fetch>): 
 		responseData = await response.clone().json();
 	} catch (error) {
 		responseData = await response.text();
+	}
+
+	const policyRefusalMessage = extractPolicyRefusalMessage(response.status, responseData);
+	if (policyRefusalMessage !== undefined) {
+		throw new PolicyRefusalError(policyRefusalMessage);
 	}
 
 	return responseData as T;
