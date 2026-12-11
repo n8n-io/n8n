@@ -5,6 +5,8 @@ export interface LeaseMetrics {
 	setLeasesHeld(kind: string, count: number): void;
 	setLeasesReady(kind: string, count: number): void;
 	setLiveSessions(kind: string, count: number): void;
+	/** Drops the live sessions value of this instance, so a `max` across instances ignores an instance without a session. */
+	clearLiveSessions(kind: string): void;
 	recordClaims(kind: string, count: number): void;
 	recordSessionLost(kind: string): void;
 }

@@ -74,6 +74,7 @@ describe('PrometheusLeaseMetricsService', () => {
 				service.setLeasesHeld('test-kind', 1);
 				service.setLeasesReady('test-kind', 1);
 				service.setLiveSessions('test-kind', 1);
+				service.clearLiveSessions('test-kind');
 				service.recordClaims('test-kind', 1);
 				service.recordSessionLost('test-kind');
 			}).not.toThrow();
@@ -143,6 +144,15 @@ describe('PrometheusLeaseMetricsService', () => {
 			service.setLiveSessions('kind-a', 3);
 
 			expect(await value('n8n_lease_sessions_live', 'kind-a')).toBe(3);
+		});
+
+		it('removes the live sessions of a kind and keeps the other kinds', async () => {
+			service.setLiveSessions('kind-a', 3);
+			service.setLiveSessions('kind-b', 2);
+			service.clearLiveSessions('kind-a');
+
+			expect(await value('n8n_lease_sessions_live', 'kind-a')).toBeUndefined();
+			expect(await value('n8n_lease_sessions_live', 'kind-b')).toBe(2);
 		});
 
 		it('adds the claimed leases of a kind', async () => {

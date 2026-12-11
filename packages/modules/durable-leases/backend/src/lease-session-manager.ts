@@ -340,6 +340,7 @@ export class LeaseSessionManager {
 		this.currentId = undefined;
 		this.warn('Lost lease session', { sessionId: id, reason });
 		this.deps.metrics.recordSessionLost(this.deps.kind);
+		this.deps.metrics.clearLiveSessions(this.deps.kind);
 		this.deleteRow(id);
 		this.notifySessionLost(id);
 	}

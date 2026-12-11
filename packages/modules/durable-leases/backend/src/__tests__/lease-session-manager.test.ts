@@ -1042,7 +1042,7 @@ describe('LeaseSessionManager', () => {
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
 		});
 
-		it('keeps the gauge value when the session is lost', async () => {
+		it('clears the live sessions of the kind when the session is lost', async () => {
 			await session.start();
 			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
 
@@ -1050,7 +1050,7 @@ describe('LeaseSessionManager', () => {
 			await vi.advanceTimersByTimeAsync(100);
 
 			expect(session.currentSessionId).toBeUndefined();
-			expect(metrics.setLiveSessions.mock.calls).toEqual([['test-kind', 3]]);
+			expect(metrics.clearLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind');
 		});
 
 		it('logs a failing count at debug level and renews on the next beat', async () => {

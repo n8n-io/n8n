@@ -52,7 +52,7 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 
 		this.sessionsLive = new promClient.Gauge({
 			name: `${prefix}lease_sessions_live`,
-			help: 'Number of unexpired lease sessions of a kind, as read after the last successful renewal of this instance. Cluster-wide view for the kind; aggregate with max, not sum.',
+			help: 'Number of unexpired lease sessions of a kind, as read after the last successful renewal of this instance, and absent while this instance has no session. Cluster-wide view for the kind; aggregate with max, not sum.',
 			labelNames: ['kind'],
 		});
 
@@ -84,6 +84,11 @@ export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector
 	setLiveSessions(kind: string, count: number): void {
 		if (!this.initialized) return;
 		this.sessionsLive.set({ kind }, count);
+	}
+
+	clearLiveSessions(kind: string): void {
+		if (!this.initialized) return;
+		this.sessionsLive.remove({ kind });
 	}
 
 	recordClaims(kind: string, count: number): void {
