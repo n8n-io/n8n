@@ -1,0 +1,27 @@
+packages/modules/promotions/frontend/src/promotionPreview.selection.test.ts
+  s_dc4c56466ad3c1::t_a2b290b051e1ab 264,178-214,274-277
+  ai_agent 177
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_dc4c56466ad3c1::t_c89205b3e0321d 469,1355,1363,1367,1,171-181,437-438,470-478,786,826,844,986,1026,1028-1034,1053,1069,1124,1677,1679-1681,1685-1688,1776,1827,1859,1885,1939-1942,2343,2396,2519-2530,2567,2569-2575,2661,2728,2787,2842,2887-2888,2896-2906,3012,3109
+  s_dc4c56466ad3c1::t_81817c7ea2b1f7 2347,2400,2665,2732,2846,3016
+  s_dc4c56466ad3c1::t_65ff0c15c0e56e 1335
+  s_dc4c56466ad3c1::t_68362de9018942 1682-1684
+packages/modules/promotions/frontend/src/promotionPreview.selection.ts
+  s_dc4c56466ad3c1::t_06575d9fc5217d 373,384,386-388
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "48cfcb65e69de2dc910f1465fac74e5df54b520c",
+  "prompts": {},
+  "sessions": {
+    "s_dc4c56466ad3c1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c959c701-17f1-4f6f-b974-aee462f02492",
+        "model": "unknown"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
