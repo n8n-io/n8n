@@ -74,7 +74,6 @@ describe('ModelUsageRepository', () => {
 			usageEstimated: true,
 			units: { webSearchCall: 2, codeExecutionCall: 1 },
 			estimatedCostUsd: 0.0123,
-			priced: true,
 		};
 
 		await repository.insertIgnoringDuplicates([full], {});
@@ -104,7 +103,6 @@ describe('ModelUsageRepository', () => {
 			cacheWriteLongTtlTokens: 0,
 			usageEstimated: false,
 			estimatedCostUsd: null,
-			priced: false,
 		});
 	});
 

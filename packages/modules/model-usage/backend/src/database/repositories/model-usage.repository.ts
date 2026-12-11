@@ -1,6 +1,6 @@
 import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { type BaseEntity, DataSource } from '@n8n/typeorm';
 
 import { ModelUsageEntity } from '../entities/model-usage.entity';
 
@@ -11,7 +11,7 @@ type RequiredColumns = 'callId' | 'finishedAt' | 'callerType' | 'provider' | 'mo
 
 /** A row to insert. Columns left out get NULL, or their default in the migration. */
 export type NewModelUsageRow = Pick<ModelUsageEntity, RequiredColumns> &
-	Partial<Omit<ModelUsageEntity, RequiredColumns>>;
+	Partial<Omit<ModelUsageEntity, RequiredColumns | keyof BaseEntity>>;
 
 class ModelUsageTable extends BaseRepository<ModelUsageEntity> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {

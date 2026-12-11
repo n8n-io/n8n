@@ -139,7 +139,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [migration_finding](migration_finding.md) | 10 |  | table |
 | [migration_finding_sync](migration_finding_sync.md) | 3 |  | table |
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
-| [model_usage](model_usage.md) | 31 |  | table |
+| [model_usage](model_usage.md) | 30 |  | table |
 | [oauth_access_tokens](oauth_access_tokens.md) | 5 |  | table |
 | [oauth_authorization_codes](oauth_authorization_codes.md) | 13 |  | table |
 | [oauth_client_credential](oauth_client_credential.md) | 12 |  | table |
@@ -1975,7 +1975,6 @@ erDiagram
   TEXT nodeName
   TEXT nodeType
   INTEGER outputTokens
-  boolean priced
   varchar_36_ projectId
   varchar_64_ provider
   varchar_255_ providerResponseId
