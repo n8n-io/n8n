@@ -103,7 +103,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * A `call_tool` call names the tool it runs and that tool's argument keys.
  */
 function describeToolCall(toolName: string, input: unknown): string {
-	if (toolName === CALL_TOOL_TOOL_NAME && isPlainObject(input) && typeof input.tool === 'string') {
+	if (
+		toolName === CALL_TOOL_TOOL_NAME &&
+		isPlainObject(input) &&
+		typeof input.tool === 'string' &&
+		input.tool
+	) {
 		return describeToolCall(input.tool, input.arguments);
 	}
 	const keys = isPlainObject(input) ? Object.keys(input) : [];
