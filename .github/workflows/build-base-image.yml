@@ -32,9 +32,15 @@ on:
         default: ''
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     env:
       PLATFORMS: linux/amd64,linux/arm64
     strategy:
@@ -96,10 +102,10 @@ jobs:
           TARGET: ${{ matrix.bake_target }}
         run: |
           set -euo pipefail
-          target=$(docker buildx bake -f docker/docker-bake.hcl --print "$TARGET" | jq -c --arg t "$TARGET" '.target[$t]')
-          dockerfile=$(jq -r '.dockerfile' <<<"$target")
-          tag=$(jq -r '.tags[0] | sub("^n8nio/base:"; "")' <<<"$target")
-          build_args=$(jq -r '.args | to_entries[] | "\(.key)=\(.value)"' <<<"$target")
+          target_json=$(docker buildx bake -f docker/docker-bake.hcl --print "$TARGET" | jq -c --arg t "$TARGET" '.target[$t]')
+          dockerfile=$(jq -r '.dockerfile' <<<"$target_json")
+          tag=$(jq -r '.tags[0] | sub("^n8nio/base:"; "")' <<<"$target_json")
+          build_args=$(jq -r '.args | to_entries[] | "\(.key)=\(.value)"' <<<"$target_json")
           grep -qE '^DHI_REF=.+@sha256:' <<<"$build_args" || { echo "::error::No pinned DHI_REF"; exit 1; }
           {
             echo "dockerfile=$dockerfile"

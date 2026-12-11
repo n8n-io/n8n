@@ -30,6 +30,9 @@ on:
 env:
   NODE_OPTIONS: '--max-old-space-size=6144'
 
+permissions:
+  contents: read
+
 jobs:
   # Shards, commands and per-shard steps come from db-test-matrix.mjs.
   # This job runs each entry as given.

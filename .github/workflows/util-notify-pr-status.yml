@@ -7,9 +7,13 @@ on:
   pull_request:
     types: [closed]
 
+permissions: {}
+
 jobs:
   notify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     if: >-
       (github.event_name == 'pull_request_review' && github.event.action != 'edited' && github.event.review.state == 'approved') ||
       (github.event_name == 'pull_request_review' && github.event.action != 'edited' && github.event.review.state == 'dismissed') ||
@@ -18,8 +22,28 @@ jobs:
     env:
       NOTIFY_URL: ${{ secrets.N8N_NOTIFY_PR_STATUS_CHANGED_URL }}
     steps:
+      - name: Check actor permission
+        id: check-actor
+        if: github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.pull_request.merged == false)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.event_name == 'pull_request_review' && github.event.review.user.login || github.event.sender.login }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          perm=$(gh api "repos/${REPOSITORY}/collaborators/${ACTOR}/permission" --jq '.permission' 2>/dev/null || echo 'none')
+          if [[ "$perm" == "admin" || "$perm" == "write" || "$perm" == "maintain" ]]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping notification: @${ACTOR} has '${perm}' permission."
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: fjogeleit/http-request-action@551353b829c3646756b2ec2b3694f819d7957495 # v2.0.0
-        if: ${{ env.NOTIFY_URL != '' && !contains(github.event.pull_request.labels.*.name, 'community') }}
+        if: >-
+          env.NOTIFY_URL != '' &&
+          !contains(github.event.pull_request.labels.*.name, 'community') &&
+          ((github.event_name == 'pull_request' && github.event.pull_request.merged == true) || steps.check-actor.outputs.allowed == 'true')
         name: Notify
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

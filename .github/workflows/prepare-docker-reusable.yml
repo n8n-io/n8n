@@ -36,6 +36,8 @@ on:
         default: ''
         type: string
 
+permissions: {}
+
 jobs:
   prepare:
     name: 'Build & publish image'

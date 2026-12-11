@@ -78,6 +78,9 @@ env:
 # arguments after `--`. Turbo hashes those arguments into every task of the run, so
 # the test step would build again what the Build step built. See AGENTS.md.
 
+permissions:
+  contents: read
+
 jobs:
   unit-test-backend:
     name: Backend Unit Tests

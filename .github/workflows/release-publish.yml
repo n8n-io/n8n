@@ -17,6 +17,9 @@ concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && format('release-publish-verify-tp-{0}', inputs.verify-package-path) || format('release-publish-{0}', github.event.pull_request.base.ref) }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   verify-trusted-publishing:
     name: Verify npm Trusted Publishing
@@ -147,6 +150,12 @@ jobs:
   publish-to-docker-hub:
     name: Publish to DockerHub
     needs: [determine-version-info]
+    permissions:
+      actions: read
+      attestations: write
+      contents: read
+      id-token: write
+      packages: write
     uses: ./.github/workflows/docker-build-push.yml
     with:
       n8n_version: ${{ needs.determine-version-info.outputs.version }}
@@ -190,6 +199,9 @@ jobs:
     name: Create GitHub Release
     needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
     if: github.event.pull_request.merged == true
+    permissions:
+      contents: write
+      id-token: write
     uses: ./.github/workflows/release-create-github-releases.yml
     with:
       track: ${{ needs.determine-version-info.outputs.track }}
@@ -229,6 +241,8 @@ jobs:
     if: |
       github.event.pull_request.merged == true &&
       needs.determine-version-info.outputs.release_type != 'rc'
+    permissions:
+      contents: write
     uses: ./.github/workflows/release-update-pointer-tag.yml
     with:
       track: ${{ needs.determine-version-info.outputs.track }}
@@ -241,6 +255,8 @@ jobs:
     if: |
       github.event.pull_request.merged == true &&
       needs.determine-version-info.outputs.new_stable_version != ''
+    permissions:
+      contents: write
     uses: ./.github/workflows/release-update-pointer-tag.yml
     with:
       track: stable
@@ -250,6 +266,10 @@ jobs:
   generate-and-attach-sbom:
     name: Generate and Attach SBOM to Release
     needs: [determine-version-info, create-github-release]
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
     uses: ./.github/workflows/sbom-generation-callable.yml
     with:
       n8n_version: ${{ needs.determine-version-info.outputs.version }}
@@ -300,6 +320,10 @@ jobs:
       needs.build-daytona-snapshot.result == 'success' &&
       (needs.move-track-tag.result == 'success' || needs.move-track-tag.result == 'skipped') &&
       (needs.promote-stable-tag.result == 'success' || needs.promote-stable-tag.result == 'skipped')
+    permissions:
+      contents: write
+      deployments: write
+      packages: write
     uses: ./.github/workflows/release-publish-post-release.yml
     with:
       track: ${{ needs.determine-version-info.outputs.track }}

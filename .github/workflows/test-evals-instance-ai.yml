@@ -153,6 +153,8 @@ on:
         required: false
         default: ''
 
+permissions: {}
+
 jobs:
   run-evals:
     name: 'Run Evals'
