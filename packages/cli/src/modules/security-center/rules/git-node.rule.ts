@@ -10,13 +10,8 @@ export class GitNodeRule extends NodeSecurityRule {
 	getMetadata(): SecurityRuleInfo {
 		return {
 			id: 'git-node-risk',
-			title: 'Git node',
 			description:
-				'Git node is risky and may be used to fetch and run any arbitrary code in the host system. It will be disabled in the next major release, consider disabling it today.',
-			severity: 'high',
-			showBanner: true,
-			bannerText:
-				'Your instance uses the risky Git node, which may be used to fetch and run any arbitrary code in the host system. It will be disabled in the next major release, consider disabling it today.',
+				'The Git node is deprecated because it can run arbitrary code on the host. It will be removed in the next major release.',
 		};
 	}
 }

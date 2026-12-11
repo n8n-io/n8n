@@ -74,6 +74,28 @@ export class DeprecatedNodesValidationService {
 	 * same id other than in position.
 	 */
 	validateOnUpdate(incomingNodes: INode[], existingNodes: INode[], workflowId?: string): void {
+		this.throwIfViolations(this.collectUpdateViolations(incomingNodes, existingNodes), workflowId);
+	}
+
+	/**
+	 * Throws if publishing a version adds or changes a deprecated node. A deprecated node passes
+	 * when it is unchanged from one of `baselines`, for example the draft or the live version.
+	 */
+	validateOnPublish(versionNodes: INode[], baselines: INode[][], workflowId?: string): void {
+		const [first, ...others] = baselines.map((baseline) =>
+			this.collectUpdateViolations(versionNodes, baseline),
+		);
+		// A node is a violation only when it differs from every baseline.
+		const violations = (first ?? []).filter(({ nodeName }) =>
+			others.every((list) => list.some((violation) => violation.nodeName === nodeName)),
+		);
+		this.throwIfViolations(violations, workflowId);
+	}
+
+	private collectUpdateViolations(
+		incomingNodes: INode[],
+		existingNodes: INode[],
+	): DeprecatedNodeViolation[] {
 		const existingById = new Map(existingNodes.map((n) => [n.id, n]));
 		const violations: DeprecatedNodeViolation[] = [];
 
@@ -101,7 +123,7 @@ export class DeprecatedNodesValidationService {
 			}
 		}
 
-		this.throwIfViolations(violations, workflowId);
+		return violations;
 	}
 
 	/** Puts a node in the shape the editor saves, so a re-save of an untouched node compares equal. */

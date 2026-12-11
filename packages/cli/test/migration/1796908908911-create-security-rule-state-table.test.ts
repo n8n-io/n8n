@@ -38,105 +38,52 @@ describe('CreateSecurityRuleStateTable1796908908911', () => {
 		}
 	}
 
-	async function getTables() {
+	async function getColumns() {
 		return await withContext(async ({ queryRunner, tablePrefix }) => {
-			const state = await queryRunner.getTable(`${tablePrefix}security_rule_state`);
-			const affected = await queryRunner.getTable(`${tablePrefix}security_rule_affected_workflow`);
-			return {
-				stateColumns: state?.columns.map(({ name }) => name).sort(),
-				affectedColumns: affected?.columns.map(({ name }) => name).sort(),
-			};
+			const table = await queryRunner.getTable(`${tablePrefix}security_rule_state`);
+			return table?.columns.map(({ name }) => name).sort();
 		});
 	}
 
-	async function insertRows(context: TestMigrationContext) {
-		const { escape, runQuery } = context;
-		const workflowTable = escape.tableName('workflow_entity');
+	async function insertDecision({ escape, runQuery }: TestMigrationContext, decision: string) {
+		const columns = ['ruleId', 'ranAt', 'decision'].map((name) => escape.columnName(name));
 		await runQuery(
-			`INSERT INTO ${workflowTable} (${['id', 'name', 'active', 'nodes', 'connections', 'createdAt', 'updatedAt', 'triggerCount', 'versionId'].map((name) => escape.columnName(name)).join(', ')}) VALUES (:id, :name, :active, :nodes, :connections, :createdAt, :updatedAt, :triggerCount, :versionId)`,
-			{
-				id: 'wf-1',
-				name: 'Workflow 1',
-				active: false,
-				nodes: '[]',
-				connections: '{}',
-				createdAt: new Date(),
-				updatedAt: new Date(),
-				triggerCount: 0,
-				versionId: 'version-1',
-			},
-		);
-		await runQuery(
-			`INSERT INTO ${escape.tableName('security_rule_state')} (${['ruleId', 'ranAt', 'scannedAt', 'decision'].map((name) => escape.columnName(name)).join(', ')}) VALUES (:ruleId, :ranAt, :scannedAt, :decision)`,
-			{ ruleId: 'git-node-risk', ranAt: new Date(), scannedAt: new Date(), decision: 'kept' },
-		);
-		await runQuery(
-			`INSERT INTO ${escape.tableName('security_rule_affected_workflow')} (${escape.columnName('ruleId')}, ${escape.columnName('workflowId')}) VALUES (:ruleId, :workflowId)`,
-			{ ruleId: 'git-node-risk', workflowId: 'wf-1' },
+			`INSERT INTO ${escape.tableName('security_rule_state')} (${columns.join(', ')}) VALUES (:ruleId, :ranAt, :decision)`,
+			{ ruleId: 'git-node-risk', ranAt: new Date(), decision },
 		);
 	}
 
-	async function countAffectedRows(context: TestMigrationContext) {
-		const [{ count }] = await context.runQuery<Array<{ count: number | string }>>(
-			`SELECT COUNT(*) AS count FROM ${context.escape.tableName('security_rule_affected_workflow')}`,
-		);
-		return Number(count);
-	}
-
-	it('creates both tables, removes them on revert, and creates them again', async () => {
-		expect(await getTables()).toEqual({ stateColumns: undefined, affectedColumns: undefined });
+	it('creates the table, removes it on revert, and creates it again', async () => {
+		expect(await getColumns()).toBeUndefined();
 
 		await runSingleMigration(migration);
-
-		const created = {
-			stateColumns: [
-				'createdAt',
-				'decision',
-				'overriddenAt',
-				'overriddenById',
-				'override',
-				'ranAt',
-				'ruleId',
-				'scannedAt',
-				'updatedAt',
-			],
-			affectedColumns: ['createdAt', 'ruleId', 'updatedAt', 'workflowId'],
-		};
-		expect(await getTables()).toEqual(created);
+		const created = ['createdAt', 'decision', 'ranAt', 'ruleId', 'updatedAt'];
+		expect(await getColumns()).toEqual(created);
 
 		await undoLastSingleMigration();
-		expect(await getTables()).toEqual({ stateColumns: undefined, affectedColumns: undefined });
+		expect(await getColumns()).toBeUndefined();
 
 		await runSingleMigration(migration);
-		expect(await getTables()).toEqual(created);
+		expect(await getColumns()).toEqual(created);
 	});
 
-	it('deletes the affected rows of a workflow with the workflow', async () => {
+	it('stores an allowed decision', async () => {
 		await runSingleMigration(migration);
 
 		await withContext(async (context) => {
-			await insertRows(context);
-			expect(await countAffectedRows(context)).toBe(1);
-
-			await context.runQuery(
-				`DELETE FROM ${context.escape.tableName('workflow_entity')} WHERE ${context.escape.columnName('id')} = :id`,
-				{ id: 'wf-1' },
+			await insertDecision(context, 'kept');
+			const rows = await context.runQuery<Array<{ decision: string }>>(
+				`SELECT ${context.escape.columnName('decision')} FROM ${context.escape.tableName('security_rule_state')}`,
 			);
-
-			expect(await countAffectedRows(context)).toBe(0);
+			expect(rows).toEqual([{ decision: 'kept' }]);
 		});
 	});
 
 	it('refuses a decision outside the allowed values', async () => {
 		await runSingleMigration(migration);
 
-		await withContext(async ({ escape, runQuery }) => {
-			await expect(
-				runQuery(
-					`INSERT INTO ${escape.tableName('security_rule_state')} (${['ruleId', 'ranAt', 'scannedAt', 'decision'].map((name) => escape.columnName(name)).join(', ')}) VALUES (:ruleId, :ranAt, :scannedAt, :decision)`,
-					{ ruleId: 'rule', ranAt: new Date(), scannedAt: new Date(), decision: 'maybe' },
-				),
-			).rejects.toThrow();
+		await withContext(async (context) => {
+			await expect(insertDecision(context, 'maybe')).rejects.toThrow();
 		});
 	});
 });

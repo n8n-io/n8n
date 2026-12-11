@@ -26,7 +26,7 @@ import { I18nT } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 import orderBy from 'lodash/orderBy';
 import ImpactTag from './components/ImpactTag.vue';
-import EmptyTab from '@/features/shared/reports/components/EmptyTab.vue';
+import EmptyTab from './components/EmptyTab.vue';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { useI18n } from '@n8n/i18n';
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';

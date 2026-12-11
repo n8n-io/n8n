@@ -14,7 +14,7 @@ import { WorkflowService } from '@/workflows/workflow.service';
 
 import { MigrationRegistry } from './breaking-changes.migration-registry.service';
 import { RuleRegistry } from './breaking-changes.rule-registry.service';
-import { groupNodesByType } from '@/workflows/group-nodes-by-type';
+import { groupNodesByType } from './group-nodes-by-type';
 import type {
 	NodeMigration,
 	WorkflowMigration,

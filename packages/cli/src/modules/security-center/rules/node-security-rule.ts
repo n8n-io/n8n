@@ -1,18 +1,15 @@
-import { Container } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 
 import type {
-	ISecurityRuleFix,
 	ISecurityStartupRule,
 	SecurityRuleInfo,
 	SecurityRuleScan,
 } from '../security-rule.types';
 import { scanForNodeType } from './node-type-scan';
-import { UnpublishWorkflowsFix } from './unpublish-workflows.fix';
 
 /**
  * A rule about one risky node, or one version of it. When no workflow uses the node, n8n
- * disables it. When a workflow uses it, n8n blocks changes to it until an owner runs the fix.
+ * disables it. When a workflow uses it, n8n keeps it but blocks adding or changing it.
  */
 export abstract class NodeSecurityRule implements ISecurityStartupRule {
 	abstract readonly nodeType: string;
@@ -33,11 +30,6 @@ export abstract class NodeSecurityRule implements ISecurityStartupRule {
 	// A text match: the node type also matches its tool variants.
 	get prefilterNodeTypes() {
 		return [this.nodeType];
-	}
-
-	// Resolved through the container: the subclasses declare no constructor to pass it through.
-	get fix(): ISecurityRuleFix {
-		return Container.get(UnpublishWorkflowsFix);
 	}
 
 	/** Whether a node in a workflow is the node that this rule is about. */

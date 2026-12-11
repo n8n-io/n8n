@@ -1,26 +1,22 @@
 import type { INode } from 'n8n-workflow';
 
-import type { SecurityRuleResult, SecurityRuleScan } from '../security-rule.types';
+import type { SecurityRuleScan } from '../security-rule.types';
 
 /**
- * A scan that reports the workflows with a node of one of `nodeTypes` that `matches` accepts.
- * With no such workflow, the rule resolves. Otherwise, it keeps the item open for a fix.
+ * A scan that keeps the node when a workflow has a node of one of `nodeTypes` that `matches`
+ * accepts. With no such workflow, the rule resolves.
  */
 export function scanForNodeType(
-	nodeTypes: string | string[],
+	nodeTypes: string[],
 	matches: (node: INode) => boolean = () => true,
 ): SecurityRuleScan {
-	const types = Array.isArray(nodeTypes) ? nodeTypes : [nodeTypes];
-	const affected = new Set<string>();
+	let found = false;
 
 	return {
-		inspectWorkflow: (workflowId, nodesGroupedByType) => {
-			const nodes = types.flatMap((type) => nodesGroupedByType.get(type) ?? []);
-			if (nodes.some(matches)) affected.add(workflowId);
+		inspectWorkflow: (_workflowId, nodesGroupedByType) => {
+			if (found) return;
+			found = nodeTypes.some((type) => (nodesGroupedByType.get(type) ?? []).some(matches));
 		},
-		produceResult: (): SecurityRuleResult => ({
-			decision: affected.size > 0 ? 'kept' : 'resolved',
-			affectedWorkflowIds: [...affected],
-		}),
+		produceResult: () => (found ? 'kept' : 'resolved'),
 	};
 }

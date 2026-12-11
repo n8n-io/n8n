@@ -6,7 +6,6 @@ import type {
 	BreakingChangeWorkflowOwner,
 	MigrationFindingListedStatus,
 } from '@n8n/api-types';
-import { toCsv, type CsvValue } from '@n8n/utils/csv/to-csv';
 
 /**
  * One flat table: one row per rule that fired, with the instance totals
@@ -38,6 +37,23 @@ const IMPACT_LABELS: Record<BreakingChangeRuleImpact, string> = {
 	behaviorChanges: 'Behavior changes',
 	capabilityRemoved: 'Capability removed',
 };
+
+type CsvValue = string | number | undefined;
+
+/**
+ * RFC 4180: a field with a comma, a quote, or a line break is quoted, and quotes are doubled.
+ * Text that a spreadsheet reads as a formula, such as a workflow name, gets a leading quote.
+ */
+function toCsvField(value: CsvValue): string {
+	if (value === undefined) return '';
+	const text =
+		typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? `'${value}` : String(value);
+	return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function toCsvLine(values: readonly CsvValue[]): string {
+	return values.map(toCsvField).join(',');
+}
 
 /** The report overview as CSV text. */
 export function toMigrationReportCsv(result: BreakingChangeLightReportResult): string {
@@ -77,7 +93,7 @@ export function toMigrationReportCsv(result: BreakingChangeLightReportResult): s
 	const emptyRuleColumns = new Array<undefined>(COLUMNS.length - totals.length).fill(undefined);
 	const rows = ruleRows.length > 0 ? ruleRows : [[...totals, ...emptyRuleColumns]];
 
-	return toCsv([COLUMNS, ...rows]);
+	return [COLUMNS, ...rows].map(toCsvLine).join('\r\n') + '\r\n';
 }
 
 /** The download name: the target version and the day of the export, in UTC. */
@@ -141,7 +157,7 @@ export function toRuleFindingsCsv(result: BreakingChangeRuleDetailResult): strin
 		STATE_LABELS[workflow.status],
 		workflow.notifiedAt?.toISOString(),
 	]);
-	return toCsv([RULE_FINDINGS_COLUMNS, ...rows]);
+	return [RULE_FINDINGS_COLUMNS, ...rows].map(toCsvLine).join('\r\n') + '\r\n';
 }
 
 /** The download name of one rule's findings: the rule id and the day of the export, in UTC. */

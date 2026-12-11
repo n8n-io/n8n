@@ -1,15 +1,5 @@
-import type { INode } from 'n8n-workflow';
-
 import { groupNodesByType } from '../group-nodes-by-type';
-
-const createNode = (name: string, type: string): INode => ({
-	id: `node-${name}`,
-	name,
-	type,
-	typeVersion: 1,
-	position: [0, 0],
-	parameters: {},
-});
+import { createNode } from './test-helpers';
 
 describe('groupNodesByType', () => {
 	it('groups nodes by their type, preserving order within a type', () => {

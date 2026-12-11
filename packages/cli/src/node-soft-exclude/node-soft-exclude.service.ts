@@ -124,16 +124,10 @@ export class NodeSoftExcludeService {
 		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
 	});
 
-	/** Call after a source changed its data. Reloads here and tells the other instances. */
-	async refresh() {
-		await this.reload();
-		await this.publishReload();
-	}
-
-	/** Tells the other instances to reload. For a change before this instance loads its nodes. */
+	/** Tells the other instances to reload, after a source changed its data. */
 	async publishReload() {
 		const { Publisher } = await import('@n8n/backend-services');
-		// Not awaited: a disconnected Redis queues the publish, and this instance already reloaded.
+		// Not awaited: a disconnected Redis queues the publish.
 		void Container.get(Publisher)
 			.publishCommand({ command: 'reload-soft-excluded-nodes' })
 			.catch((error: unknown) => {

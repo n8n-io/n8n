@@ -130,12 +130,6 @@ const WorkflowReviewInstanceSettingsView = async () =>
 
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 
-const SecurityCenterView = async () =>
-	await import('@/features/settings/securityCenter/SecurityCenter.vue');
-
-const SecurityCenterRuleView = async () =>
-	await import('@/features/settings/securityCenter/SecurityCenterRuleDetail.vue');
-
 const MigrationReportView = async () =>
 	await import('@/features/settings/migrationReport/MigrationRules.vue');
 
@@ -725,40 +719,6 @@ export const routes: RouteRecordRaw[] = [
 						getProperties() {
 							return {
 								feature: 'security',
-							};
-						},
-					},
-				},
-			},
-			{
-				path: 'security-center',
-				component: RouterView,
-				children: [
-					{
-						path: '',
-						name: VIEWS.SECURITY_CENTER,
-						component: SecurityCenterView,
-					},
-					{
-						path: ':ruleId',
-						name: VIEWS.SECURITY_CENTER_RULE,
-						component: SecurityCenterRuleView,
-						props: true,
-					},
-				],
-				meta: {
-					middleware: ['authenticated', 'rbac', 'custom'],
-					middlewareOptions: {
-						rbac: {
-							scope: ['securityCenter:list'],
-						},
-						custom: () => !!useSettingsStore().isModuleActive('security-center'),
-					},
-					telemetry: {
-						pageCategory: 'settings',
-						getProperties() {
-							return {
-								feature: 'security-center',
 							};
 						},
 					},

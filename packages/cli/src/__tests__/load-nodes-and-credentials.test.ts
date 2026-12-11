@@ -1332,6 +1332,68 @@ describe('LoadNodesAndCredentials', () => {
 			]);
 		});
 
+		it.each([
+			['excluded', []],
+			['blocked', ['test-package.testNode', 'test-package.testNodeTool']],
+		] as const)(
+			'keeps a %s node and its tool variant out of the node panel',
+			async (mode, hiddenNames) => {
+				const softExclude = new NodeSoftExcludeService(mock(), new NodesConfig());
+				softExclude.registerSource({
+					id: 'test',
+					load: async () => [
+						{ nodeType: 'test-package.testNode', mode, reason: { message: 'Deprecated' } },
+					],
+				});
+				await softExclude.load();
+				instance = new LoadNodesAndCredentials(
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					softExclude,
+				);
+				instance.excludeNodes = [];
+				createAiTools.mockImplementationOnce((types: { nodes: INodeTypeDescription[] }) => {
+					types.nodes.push({
+						name: 'test-package.testNodeTool',
+						version: 1,
+					} as INodeTypeDescription);
+				});
+				instance.loaders = {
+					'test-package': mock<NodeLoader>({
+						packageName: 'test-package',
+						known: { nodes: {}, credentials: {} },
+						types: {
+							nodes: [
+								{ name: 'testNode', version: 1 },
+								{ name: 'otherNode', version: 1 },
+							],
+							credentials: [],
+						},
+						ensureTypesLoaded: vi.fn().mockResolvedValue(undefined),
+					}),
+				};
+
+				await instance.postProcessLoaders();
+
+				const listed = instance.types.nodes.map(({ name, hidden, deprecated }) => ({
+					name,
+					hidden: hidden === true,
+					deprecated: deprecated === true,
+				}));
+				expect(listed).toEqual(
+					expect.arrayContaining([
+						...hiddenNames.map((name) => ({ name, hidden: true, deprecated: true })),
+						{ name: 'test-package.otherNode', hidden: false, deprecated: false },
+					]),
+				);
+				expect(listed).toHaveLength(hiddenNames.length + 1);
+			},
+		);
+
 		it('lists the nodes of a custom extension as supported nodes of its credential', async () => {
 			const customLoader = mock<CustomDirectoryLoader>({
 				packageName: 'CUSTOM',

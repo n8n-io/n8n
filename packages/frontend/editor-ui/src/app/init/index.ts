@@ -369,7 +369,6 @@ function registerAuthenticationHooks() {
 		void initializeQuickJsExpressionShadow().catch(() => {});
 		npsSurveyStore.setupNpsSurveyOnLogin(user.id, user.settings);
 		await settingsStore.getModuleSettings();
-		bannersStore.loadSecurityRuleBanners();
 		void bannersStore.loadDynamicBanners();
 	});
 

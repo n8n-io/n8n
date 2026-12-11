@@ -10,7 +10,7 @@ export class SecurityRuleRegistry {
 
 	constructor(private readonly logger: Logger) {}
 
-	/** Resolves the rule classes of `rules/index.ts`, and of the mock rules outside production. */
+	/** Resolves the rule classes of `rules/index.ts`. */
 	registerRules(ruleClasses: Array<Constructable<ISecurityStartupRule>>) {
 		for (const ruleClass of ruleClasses) {
 			const rule = Container.get(ruleClass);
@@ -25,10 +25,6 @@ export class SecurityRuleRegistry {
 
 	getStartupRules(): ISecurityStartupRule[] {
 		return [...this.startupRules.values()];
-	}
-
-	getRule(ruleId: string): ISecurityStartupRule | undefined {
-		return this.startupRules.get(ruleId);
 	}
 
 	getNodeRules(): NodeSecurityRule[] {

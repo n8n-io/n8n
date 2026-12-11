@@ -7,11 +7,11 @@ import type {
 
 import { SecurityRuleStateRepository } from './database/repositories/security-rule-state.repository';
 import { SecurityRuleRegistry } from './security-rule-registry.service';
-import { securityCenterItemPath, toItemState } from './security-rule-state';
 
 /**
- * Turns the stored decisions of the node rules into soft exclude entries. Registered on every
- * instance type, so workers apply the same node set as mains.
+ * Turns the stored decisions of the node rules into soft exclude entries. A `resolved` node is
+ * excluded, a `kept` node is blocked. Registered on every instance type, so workers apply the
+ * same node set as mains.
  */
 @Service()
 export class SecurityCenterSoftExcludeSource implements NodeSoftExcludeSource {
@@ -23,19 +23,22 @@ export class SecurityCenterSoftExcludeSource implements NodeSoftExcludeSource {
 	) {}
 
 	async load(): Promise<SoftExcludeEntry[]> {
-		const rows = new Map((await this.repository.findAll()).map((row) => [row.ruleId, row]));
+		const decisions = new Map(
+			(await this.repository.findAll()).map(({ ruleId, decision }) => [ruleId, decision]),
+		);
 
 		return this.registry.getNodeRules().flatMap((rule): SoftExcludeEntry[] => {
 			const { id, description } = rule.getMetadata();
-			const state = toItemState(rows.get(id));
-			if (state === 'pending') return [];
+			const decision = decisions.get(id);
+			// A rule that has not run yet leaves its node available.
+			if (!decision) return [];
 
 			return [
 				{
 					nodeType: rule.nodeType,
 					version: rule.version,
-					mode: state === 'actionRecommended' ? 'blocked' : 'excluded',
-					reason: { message: description, link: securityCenterItemPath(id) },
+					mode: decision === 'kept' ? 'blocked' : 'excluded',
+					reason: { message: description },
 				},
 			];
 		});

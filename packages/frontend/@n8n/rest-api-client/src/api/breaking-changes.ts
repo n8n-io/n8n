@@ -10,7 +10,7 @@ import type {
 } from '@n8n/api-types';
 
 import type { IRestApiContext } from '../types';
-import { attachmentFilename, makeRestApiRequest, get, requestResponse } from '../utils';
+import { makeRestApiRequest, get, requestResponse } from '../utils';
 
 type BreakingChangeQuery = {
 	version?: BreakingChangeVersion;
@@ -37,6 +37,11 @@ export async function refreshReport(
 export type MigrationReportExport = { blob: Blob; filename: string };
 
 const DEFAULT_EXPORT_FILENAME = 'migration-report.csv';
+
+/** The file name from a `Content-Disposition: attachment; filename="..."` header. */
+function attachmentFilename(header: unknown): string | undefined {
+	return typeof header === 'string' ? header.match(/filename="([^"]+)"/)?.[1] : undefined;
+}
 
 async function downloadCsv(
 	context: IRestApiContext,

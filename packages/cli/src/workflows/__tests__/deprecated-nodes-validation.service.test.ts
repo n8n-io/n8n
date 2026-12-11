@@ -177,6 +177,45 @@ describe('DeprecatedNodesValidationService', () => {
 		});
 	});
 
+	describe('validateOnPublish', () => {
+		const draftNode = makeNode({
+			id: 'a',
+			type: 'n8n-nodes-base.function',
+			parameters: { functionCode: 'draft' },
+		});
+		const liveNode = { ...draftNode, parameters: { functionCode: 'live' } };
+
+		it('allows a deprecated node that is unchanged from the draft', () => {
+			expect(() =>
+				validator.validateOnPublish([draftNode], [[draftNode], [liveNode]]),
+			).not.toThrow();
+		});
+
+		it('allows a deprecated node that is unchanged from the live version', () => {
+			expect(() =>
+				validator.validateOnPublish([liveNode], [[draftNode], [liveNode]]),
+			).not.toThrow();
+		});
+
+		it('refuses a deprecated node that differs from every baseline', () => {
+			const olderNode = { ...draftNode, parameters: { functionCode: 'older' } };
+
+			expectViolations(
+				() => validator.validateOnPublish([olderNode], [[draftNode], [liveNode]]),
+				[{ kind: 'edited', nodeName: 'a', nodeType: 'n8n-nodes-base.function' }],
+			);
+		});
+
+		it('refuses a deprecated node that no baseline has', () => {
+			const added = makeNode({ id: 'b', type: 'n8n-nodes-base.function' });
+
+			expectViolations(
+				() => validator.validateOnPublish([draftNode, added], [[draftNode], [liveNode]]),
+				[{ kind: 'added', nodeName: 'b', nodeType: 'n8n-nodes-base.function' }],
+			);
+		});
+	});
+
 	describe('validateOnUpdate', () => {
 		it('allows an unchanged deprecated node to pass through', () => {
 			const node = makeNode({

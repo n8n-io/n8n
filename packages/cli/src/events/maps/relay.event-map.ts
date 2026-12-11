@@ -138,8 +138,7 @@ export type SystemDeactivationReason =
 	| 'memory-guard'
 	| 'crash-recovery'
 	| 'source-control-pull'
-	| 'instance-ai-eval-rollback'
-	| 'security-center';
+	| 'instance-ai-eval-rollback';
 
 export type CrashDetector =
 	| 'stall'

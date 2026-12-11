@@ -1,8 +1,5 @@
 <script setup lang="ts">
 import { N8nText } from '@n8n/design-system';
-import { useSlots } from 'vue';
-
-const slots = useSlots();
 </script>
 
 <template>
@@ -10,11 +7,9 @@ const slots = useSlots();
 		<N8nText tag="h3" size="large" color="text-base" class="mb-2xs">
 			<slot name="title" />
 		</N8nText>
-		<N8nText tag="p" size="medium" color="text-light" :class="slots.default ? 'mb-m' : 'mb-2xl'">
+		<N8nText tag="p" size="medium" color="text-light" class="mb-2xl">
 			<slot name="description" />
 		</N8nText>
-		<!-- Optional actions, for example a retry button. -->
-		<slot />
 	</div>
 </template>
 

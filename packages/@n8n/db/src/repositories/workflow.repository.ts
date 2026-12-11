@@ -866,7 +866,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	}
 
 	/**
-	 * One page of workflows for the Security Center scan, keyset-paged by id, archived ones
+	 * One page of workflows for the security rule scan, keyset-paged by id, archived ones
 	 * included. With `nodeTypes`, the page holds the workflows whose draft mentions one of them as
 	 * text, and the workflows whose published version differs from the draft. It is a text match,
 	 * so the caller checks the parsed nodes.
@@ -877,15 +877,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		nodeTypes?: string[],
 	): Promise<WorkflowEntity[]> {
 		const qb = this.createQueryBuilder('workflow')
-			.select([
-				'workflow.id',
-				'workflow.name',
-				'workflow.activeVersionId',
-				'workflow.versionId',
-				'workflow.nodes',
-				'workflow.updatedAt',
-				'workflow.isArchived',
-			])
+			.select(['workflow.id', 'workflow.activeVersionId', 'workflow.versionId', 'workflow.nodes'])
 			.orderBy('workflow.id', 'ASC')
 			.limit(take);
 

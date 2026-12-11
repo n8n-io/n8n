@@ -1,8 +1,10 @@
-import type { Logger } from '@n8n/backend-common';
+import type { LockService, Logger } from '@n8n/backend-common';
 import type { WorkflowEntity, WorkflowHistoryRepository, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
+
+import type { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 import type { SecurityRuleState } from '../database/entities/security-rule-state.entity';
 import type { SecurityRuleStateRepository } from '../database/repositories/security-rule-state.repository';
@@ -11,34 +13,27 @@ import { startupRules } from '../rules/index';
 import { NodeSecurityRule } from '../rules/node-security-rule';
 import { SecurityCenterSoftExcludeSource } from '../security-center-soft-exclude.source';
 import { SecurityRuleRegistry } from '../security-rule-registry.service';
+import { SecurityRuleRunner } from '../security-rule-runner.service';
 import { SecurityRuleScanner } from '../security-rule-scanner';
-import { toItemState } from '../security-rule-state';
-import type { ISecurityStartupRule, SecurityRuleScan } from '../security-rule.types';
 
 const node = (type: string, typeVersion = 1) => ({ type, typeVersion }) as INode;
 
 const workflow = (id: string, nodes: INode[], overrides: Partial<WorkflowEntity> = {}) =>
-	({
-		id,
-		name: `Workflow ${id}`,
-		nodes,
-		versionId: `v-${id}`,
-		activeVersionId: null,
-		updatedAt: new Date('2026-01-01'),
-		isArchived: false,
-		...overrides,
-	}) as WorkflowEntity;
+	({ id, nodes, versionId: `v-${id}`, activeVersionId: null, ...overrides }) as WorkflowEntity;
 
-const row = (overrides: Partial<SecurityRuleState>) =>
+const row = (overrides: Partial<SecurityRuleState> = {}) =>
 	({
 		ruleId: 'git-node-risk',
 		ranAt: new Date('2026-01-01'),
 		decision: 'resolved',
-		override: null,
-		overriddenById: null,
-		overriddenAt: null,
 		...overrides,
 	}) as SecurityRuleState;
+
+const grouped = (...nodes: INode[]) => {
+	const map = new Map<string, INode[]>();
+	for (const n of nodes) map.set(n.type, [...(map.get(n.type) ?? []), n]);
+	return map;
+};
 
 @Service()
 class VersionRule extends NodeSecurityRule {
@@ -47,40 +42,49 @@ class VersionRule extends NodeSecurityRule {
 	override readonly version = 1;
 
 	getMetadata() {
-		return { id: 'git-v1', title: 'Git v1', description: 'Old Git', severity: 'low' as const };
+		return { id: 'git-v1', description: 'Old Git' };
 	}
 }
 
 describe('NodeSecurityRule', () => {
 	it('decides "kept" when a workflow uses the node', () => {
 		const scan = new GitNodeRule().startScan();
-		scan.inspectWorkflow('1', new Map([['n8n-nodes-base.git', [node('n8n-nodes-base.git')]]]));
-		scan.inspectWorkflow('2', new Map([['n8n-nodes-base.set', [node('n8n-nodes-base.set')]]]));
+		scan.inspectWorkflow('1', grouped(node('n8n-nodes-base.git')));
+		scan.inspectWorkflow('2', grouped(node('n8n-nodes-base.set')));
 
-		expect(scan.produceResult()).toEqual({ decision: 'kept', affectedWorkflowIds: ['1'] });
+		expect(scan.produceResult()).toBe('kept');
+	});
+
+	it('decides "kept" when a workflow uses the node only as an AI tool', () => {
+		for (const type of ['n8n-nodes-base.gitTool', 'n8n-nodes-base.gitHitlTool']) {
+			const scan = new GitNodeRule().startScan();
+			scan.inspectWorkflow('1', grouped(node(type)));
+
+			expect(scan.produceResult()).toBe('kept');
+		}
 	});
 
 	it('decides "resolved" when no workflow uses the node', () => {
 		const scan = new GitNodeRule().startScan();
-		scan.inspectWorkflow('1', new Map());
+		scan.inspectWorkflow('1', grouped(node('n8n-nodes-base.github')));
 
-		expect(scan.produceResult()).toEqual({ decision: 'resolved', affectedWorkflowIds: [] });
+		expect(scan.produceResult()).toBe('resolved');
 	});
 
 	it('matches only the version that a version rule names', () => {
 		const scan = new VersionRule().startScan();
-		scan.inspectWorkflow('1', new Map([['n8n-nodes-base.git', [node('n8n-nodes-base.git', 1.1)]]]));
+		scan.inspectWorkflow('1', grouped(node('n8n-nodes-base.git', 1.1)));
 
-		expect(scan.produceResult().decision).toBe('resolved');
+		expect(scan.produceResult()).toBe('resolved');
 	});
 
 	it('keeps the state of two scans apart', () => {
 		const rule = new GitNodeRule();
 		const first = rule.startScan();
 		const second = rule.startScan();
-		first.inspectWorkflow('1', new Map([['n8n-nodes-base.git', [node('n8n-nodes-base.git')]]]));
+		first.inspectWorkflow('1', grouped(node('n8n-nodes-base.git')));
 
-		expect(second.produceResult().affectedWorkflowIds).toEqual([]);
+		expect(second.produceResult()).toBe('resolved');
 	});
 });
 
@@ -94,7 +98,6 @@ describe('SecurityRuleRegistry', () => {
 			'git-node-risk',
 			'git-v1',
 		]);
-		expect(registry.getRule('git-v1')).toBeInstanceOf(VersionRule);
 	});
 
 	it('skips a rule whose id is already registered', () => {
@@ -114,17 +117,6 @@ describe('SecurityRuleRegistry', () => {
 	});
 });
 
-describe('toItemState', () => {
-	it.each([
-		[undefined, 'pending'],
-		[row({ decision: 'resolved' }), 'resolvedAutomatically'],
-		[row({ decision: 'kept' }), 'actionRecommended'],
-		[row({ decision: 'kept', override: 'resolved' }), 'resolvedByOwner'],
-	] as const)('maps %o to %s', (stored, state) => {
-		expect(toItemState(stored)).toBe(state);
-	});
-});
-
 describe('SecurityCenterSoftExcludeSource', () => {
 	const registry = mock<SecurityRuleRegistry>();
 	const repository = mock<SecurityRuleStateRepository>();
@@ -135,21 +127,17 @@ describe('SecurityCenterSoftExcludeSource', () => {
 	});
 
 	it.each([
-		['resolved', null, 'excluded'],
-		['kept', null, 'blocked'],
-		['kept', 'resolved', 'excluded'],
-	] as const)('maps decision %s with override %s to %s', async (decision, override, mode) => {
-		repository.findAll.mockResolvedValue([row({ decision, override })]);
+		['resolved', 'excluded'],
+		['kept', 'blocked'],
+	] as const)('maps decision %s to %s', async (decision, mode) => {
+		repository.findAll.mockResolvedValue([row({ decision })]);
 
 		expect(await source.load()).toEqual([
 			{
 				nodeType: 'n8n-nodes-base.git',
 				version: undefined,
 				mode,
-				reason: {
-					message: expect.stringContaining('Git node is risky'),
-					link: '/settings/security-center/git-node-risk',
-				},
+				reason: { message: expect.stringContaining('The Git node is deprecated') },
 			},
 		]);
 	});
@@ -180,29 +168,18 @@ describe('SecurityRuleScanner', () => {
 			workflow('1', [node('n8n-nodes-base.git', 1)]),
 		]);
 
-		const { results } = await scanner.scan([new GitNodeRule(), new VersionRule()]);
+		const decisions = await scanner.scan([new GitNodeRule(), new VersionRule()]);
 
 		expect(workflowRepository.findSecurityScanPage).toHaveBeenCalledTimes(1);
 		expect(workflowRepository.findSecurityScanPage).toHaveBeenCalledWith(undefined, 100, [
 			'n8n-nodes-base.git',
 		]);
-		expect(results.get('git-node-risk')?.affectedWorkflowIds).toEqual(['1']);
-		expect(results.get('git-v1')?.affectedWorkflowIds).toEqual(['1']);
-	});
-
-	it('counts the workflows that use the node only as an AI tool', async () => {
-		workflowRepository.findSecurityScanPage.mockResolvedValue([
-			workflow('tool', [node('n8n-nodes-base.gitTool', 1)]),
-			workflow('hitl', [node('n8n-nodes-base.gitHitlTool', 1)]),
-			workflow('other', [node('n8n-nodes-base.github', 1)]),
-		]);
-
-		const { results } = await scanner.scan([new GitNodeRule()]);
-
-		expect(results.get('git-node-risk')).toEqual({
-			decision: 'kept',
-			affectedWorkflowIds: ['tool', 'hitl'],
-		});
+		expect(decisions).toEqual(
+			new Map([
+				['git-node-risk', 'kept'],
+				['git-v1', 'kept'],
+			]),
+		);
 	});
 
 	it('pages with the id of the last workflow until a page is not full', async () => {
@@ -227,10 +204,7 @@ describe('SecurityRuleScanner', () => {
 			{ versionId: 'published', nodes: [node('n8n-nodes-base.git')] },
 		]);
 
-		const { results, affectedWorkflows } = await scanner.scan([new GitNodeRule()]);
-
-		expect(results.get('git-node-risk')?.decision).toBe('kept');
-		expect(affectedWorkflows.get('1')?.name).toBe('Workflow 1');
+		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toBe('kept');
 	});
 
 	it('logs how many workflows it scanned and how long it took', async () => {
@@ -249,47 +223,8 @@ describe('SecurityRuleScanner', () => {
 
 		expect(logger.info).toHaveBeenCalledWith(
 			expect.stringMatching(/^Security rules scanned 2 workflows in \d+\.\d{2} seconds$/),
-			expect.objectContaining({ ruleIds: ['git-node-risk'], affectedWorkflows: 1 }),
+			expect.objectContaining({ ruleIds: ['git-node-risk'] }),
 		);
-	});
-
-	describe('instance rules', () => {
-		const instanceScan = mock<SecurityRuleScan>();
-		const instanceRule = mock<ISecurityStartupRule>({ prefilterNodeTypes: undefined });
-
-		beforeEach(() => {
-			instanceRule.getMetadata.mockReturnValue({
-				id: 'instance-rule',
-				title: 'Instance',
-				description: 'Checks the instance',
-				severity: 'high',
-				scope: 'instance',
-			});
-			instanceRule.startScan.mockReturnValue(instanceScan);
-			instanceScan.produceResult.mockReturnValue({ decision: 'kept', affectedWorkflowIds: [] });
-		});
-
-		it('reads no workflow when only instance rules scan', async () => {
-			const { results } = await scanner.scan([instanceRule]);
-
-			expect(workflowRepository.findSecurityScanPage).not.toHaveBeenCalled();
-			expect(results.get('instance-rule')?.decision).toBe('kept');
-		});
-
-		it('keeps the prefilter of the workflow rules and gives no workflow to an instance rule', async () => {
-			workflowRepository.findSecurityScanPage.mockResolvedValue([
-				workflow('1', [node('n8n-nodes-base.git')]),
-			]);
-
-			const { results } = await scanner.scan([new GitNodeRule(), instanceRule]);
-
-			expect(workflowRepository.findSecurityScanPage).toHaveBeenCalledWith(undefined, 100, [
-				'n8n-nodes-base.git',
-			]);
-			expect(instanceScan.inspectWorkflow).not.toHaveBeenCalled();
-			expect(results.get('git-node-risk')?.affectedWorkflowIds).toEqual(['1']);
-			expect(results.get('instance-rule')?.decision).toBe('kept');
-		});
 	});
 
 	it('gives no result to a rule that failed to inspect a workflow', async () => {
@@ -299,21 +234,105 @@ describe('SecurityRuleScanner', () => {
 			inspectWorkflow: () => {
 				throw new Error('broken');
 			},
-			produceResult: () => ({ decision: 'resolved', affectedWorkflowIds: [] }),
+			produceResult: () => 'resolved',
 		});
 
-		const { results } = await scanner.scan([failingRule]);
-
-		expect(results.has('git-node-risk')).toBe(false);
+		expect((await scanner.scan([failingRule])).has('git-node-risk')).toBe(false);
 	});
 
-	it('skips workflows whose nodes are not an array', async () => {
+	it('skips workflows whose nodes are not an array, and nodes without a type', async () => {
 		workflowRepository.findSecurityScanPage.mockResolvedValue([
 			workflow('1', 'broken' as unknown as INode[]),
+			workflow('2', [null, { name: 'no type' }] as unknown as INode[]),
 		]);
 
-		const { results } = await scanner.scan([new GitNodeRule()]);
+		expect((await scanner.scan([new GitNodeRule()])).get('git-node-risk')).toBe('resolved');
+	});
+});
 
-		expect(results.get('git-node-risk')?.decision).toBe('resolved');
+describe('SecurityRuleRunner', () => {
+	const rule = new GitNodeRule();
+	const registry = mock<SecurityRuleRegistry>();
+	const repository = mock<SecurityRuleStateRepository>();
+	const scanner = mock<SecurityRuleScanner>();
+	const lockService = mock<LockService>();
+	const nodeSoftExclude = mock<NodeSoftExcludeService>();
+	const logger = mock<Logger>();
+	const runner = new SecurityRuleRunner(
+		logger,
+		registry,
+		scanner,
+		repository,
+		lockService,
+		nodeSoftExclude,
+	);
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		registry.getStartupRules.mockReturnValue([rule]);
+		lockService.withLease.mockImplementation(
+			async (_ns, _key, fn) => await fn(new AbortController().signal),
+		);
+		scanner.scan.mockResolvedValue(new Map([['git-node-risk', 'resolved']]));
+	});
+
+	it('runs a rule without a row and stores its decision', async () => {
+		repository.findAll.mockResolvedValue([]);
+
+		expect(await runner.runStartupRules()).toBe(true);
+
+		expect(scanner.scan).toHaveBeenCalledWith([rule]);
+		expect(repository.insertResults).toHaveBeenCalledWith([
+			expect.objectContaining({ ruleId: 'git-node-risk', decision: 'resolved' }),
+		]);
+	});
+
+	it('never runs a rule again once it has a row', async () => {
+		repository.findAll.mockResolvedValue([row()]);
+
+		expect(await runner.runStartupRules()).toBe(false);
+
+		expect(lockService.withLease).not.toHaveBeenCalled();
+		expect(scanner.scan).not.toHaveBeenCalled();
+	});
+
+	it('does not scan when another main wrote the row while this one waited for the lock', async () => {
+		repository.findAll.mockResolvedValueOnce([]).mockResolvedValueOnce([row()]);
+
+		expect(await runner.runStartupRules()).toBe(false);
+
+		expect(scanner.scan).not.toHaveBeenCalled();
+	});
+
+	describe('runAtStartup', () => {
+		it('tells the running instances to reload when a rule decides', async () => {
+			repository.findAll.mockResolvedValue([]);
+
+			await runner.runAtStartup();
+
+			expect(nodeSoftExclude.publishReload).toHaveBeenCalled();
+		});
+
+		it('tells no instance to reload when no rule decides', async () => {
+			repository.findAll.mockResolvedValue([row()]);
+
+			await runner.runAtStartup();
+
+			expect(nodeSoftExclude.publishReload).not.toHaveBeenCalled();
+		});
+
+		it('logs a failed run and does not throw, so the startup continues', async () => {
+			const error = new Error('database timeout');
+			repository.findAll.mockResolvedValue([]);
+			scanner.scan.mockRejectedValue(error);
+
+			await expect(runner.runAtStartup()).resolves.toBeUndefined();
+
+			expect(repository.insertResults).not.toHaveBeenCalled();
+			expect(nodeSoftExclude.publishReload).not.toHaveBeenCalled();
+			expect(logger.error).toHaveBeenCalledWith('Security rules failed to run at startup', {
+				error,
+			});
+		});
 	});
 });

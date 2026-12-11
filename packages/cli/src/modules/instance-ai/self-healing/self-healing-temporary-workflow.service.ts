@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionService } from '@/executions/execution.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import {
@@ -36,6 +37,7 @@ export class SelfHealingTemporaryWorkflowService {
 		private readonly executionService: ExecutionService,
 		private readonly logger: Logger,
 		private readonly users: UserRepository,
+		private readonly deprecatedNodesValidation: DeprecatedNodesValidationService,
 	) {}
 
 	async create({ user: actor, baseline, graph }: TemporaryWorkflowInput) {
@@ -72,6 +74,9 @@ export class SelfHealingTemporaryWorkflowService {
 		workflow.active = false;
 		workflow.activeVersionId = null;
 		workflow.versionId = randomUUID();
+
+		// The copy runs, so it must not add or change a deprecated or blocked node, as a save could not.
+		this.deprecatedNodesValidation.validateOnUpdate(workflow.nodes, original.nodes, original.id);
 
 		const policyCleared = await this.policy.enforceWorkflowSave(
 			{

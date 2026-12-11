@@ -9,7 +9,7 @@ import { SecurityRuleScanner } from './security-rule-scanner';
 
 const STARTUP_RULES_LOCK_KEY = 'security-center-startup-rules';
 
-/** Runs each `on_startup` rule once in the life of the instance, before nodes become available. */
+/** Runs each startup rule once in the life of the instance, before nodes become available. */
 @Service()
 export class SecurityRuleRunner {
 	constructor(
@@ -23,8 +23,7 @@ export class SecurityRuleRunner {
 
 	/**
 	 * Runs the startup rules for the module's init. A failure must not stop the startup: the rules
-	 * without a decision stay pending, run again on the next startup, and their nodes stay
-	 * available until then.
+	 * without a decision run again on the next startup, and their nodes stay available until then.
 	 */
 	async runAtStartup(): Promise<void> {
 		try {
@@ -35,7 +34,7 @@ export class SecurityRuleRunner {
 		}
 	}
 
-	/** Main instances only. Returns whether a rule wrote a row. */
+	/** Main instances only. Returns whether a rule wrote a decision. */
 	async runStartupRules(): Promise<boolean> {
 		if ((await this.findPendingRules()).length === 0) return false;
 
@@ -47,52 +46,15 @@ export class SecurityRuleRunner {
 				const pending = await this.findPendingRules();
 				if (pending.length === 0) return false;
 
-				const { results } = await this.scanner.scan(pending);
+				const decisions = await this.scanner.scan(pending);
 				const ranAt = new Date();
-				const rows = [...results].map(([ruleId, result]) => ({ ruleId, ranAt, ...result }));
+				const rows = [...decisions].map(([ruleId, decision]) => ({ ruleId, ranAt, decision }));
 				await this.repository.insertResults(rows);
 
-				for (const row of rows) {
-					this.logger.info('Security rule ran', {
-						ruleId: row.ruleId,
-						decision: row.decision,
-						affectedWorkflows: row.affectedWorkflowIds.length,
-					});
+				for (const { ruleId, decision } of rows) {
+					this.logger.info('Security rule ran', { ruleId, decision });
 				}
 				return rows.length > 0;
-			},
-		);
-	}
-
-	/**
-	 * Scans for every startup rule in one pass. A rule without a decision runs as at startup. A rule
-	 * with a decision keeps it and gets the affected workflows of the scan. Returns whether a rule
-	 * wrote a decision.
-	 */
-	async rescanRules(): Promise<boolean> {
-		return await this.lockService.withLease(
-			LockNamespace.KNOWN_LOCKS,
-			STARTUP_RULES_LOCK_KEY,
-			async () => {
-				const decided = new Set((await this.repository.findAll()).map(({ ruleId }) => ruleId));
-				const { results } = await this.scanner.scan(this.registry.getStartupRules());
-				const scannedAt = new Date();
-
-				const newRows = [...results]
-					.filter(([ruleId]) => !decided.has(ruleId))
-					.map(([ruleId, result]) => ({ ruleId, ranAt: scannedAt, ...result }));
-				const rescanned = [...results]
-					.filter(([ruleId]) => decided.has(ruleId))
-					.map(([ruleId, { affectedWorkflowIds }]) => ({ ruleId, affectedWorkflowIds }));
-
-				await this.repository.insertResults(newRows);
-				await this.repository.replaceAffectedWorkflows(rescanned, scannedAt);
-
-				this.logger.info('Security rules scanned again', {
-					newDecisions: newRows.map(({ ruleId, decision }) => ({ ruleId, decision })),
-					rescannedRules: rescanned.length,
-				});
-				return newRows.length > 0;
 			},
 		);
 	}

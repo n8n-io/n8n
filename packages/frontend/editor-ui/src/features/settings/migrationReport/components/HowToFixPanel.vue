@@ -2,19 +2,25 @@
 import type { BreakingChangeRecommendation } from '@n8n/api-types';
 import { N8nCallout, N8nLink, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
+import { BREAKING_CHANGES_DOCUMENTATION_URL } from '../constants';
 
 defineOptions({ name: 'HowToFixPanel' });
 
-defineProps<{
+const props = defineProps<{
 	recommendations: BreakingChangeRecommendation[];
-	// The page that the fallback text links to when there are no recommendations.
-	documentationUrl: string;
+	// The rule's own docs page. Falls back to the general breaking-changes docs.
+	documentationUrl?: string;
 	// True when the table offers a "Migrate" action for this rule.
 	migratable: boolean;
 }>();
 
 const i18n = useI18n();
+
+const fallbackDocumentationUrl = computed(
+	() => props.documentationUrl ?? BREAKING_CHANGES_DOCUMENTATION_URL,
+);
 </script>
 
 <template>
@@ -45,7 +51,7 @@ const i18n = useI18n();
 					<template #link>
 						<N8nLink
 							theme="text"
-							:href="documentationUrl"
+							:href="fallbackDocumentationUrl"
 							target="_blank"
 							rel="noopener noreferrer"
 							data-test-id="migration-rule-how-to-fix-docs-link"

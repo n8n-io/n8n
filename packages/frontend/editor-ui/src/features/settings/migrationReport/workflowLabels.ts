@@ -9,7 +9,7 @@ export interface FilterOption {
 	label: string;
 }
 
-export function ownerLabel(workflow: Pick<Row, 'owner'>, unassignedLabel: string): string {
+export function ownerLabel(workflow: Row, unassignedLabel: string): string {
 	const owner = workflow.owner;
 	const fullName = [owner?.firstName, owner?.lastName].filter(Boolean).join(' ');
 	return fullName || owner?.email || unassignedLabel;

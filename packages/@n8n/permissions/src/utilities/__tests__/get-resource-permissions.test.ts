@@ -57,7 +57,6 @@ describe('permissions', () => {
 			chatHub: {},
 			chatHubAgent: {},
 			breakingChanges: {},
-			securityCenter: {},
 			apiKey: {},
 			encryptionKey: {},
 			credentialResolver: {},
@@ -202,7 +201,6 @@ describe('permissions', () => {
 			breakingChanges: {
 				list: true,
 			},
-			securityCenter: {},
 			apiKey: {
 				manage: true,
 			},
