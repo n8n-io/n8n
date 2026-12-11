@@ -33,6 +33,7 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { flushPromises } from '@vue/test-utils';
+import { BROWSER_ID_STORAGE_KEY } from '@n8n/constants';
 
 const showMessage = vi.fn();
 const showToast = vi.fn();
@@ -535,7 +536,7 @@ describe('Init', () => {
 				expect(nodeTypesStore.onDataWorkerNodeTypesChanged).toHaveBeenCalledWith('"e2"');
 			});
 
-			it('connects once per page, and again on the next login after a failed connection', async () => {
+			it('sends the new browser ID on each login, and listens for changes once per page', async () => {
 				vi.spyOn(console, 'error').mockImplementation(() => {});
 				dataWorker.initialize.mockRejectedValueOnce(new Error('no database'));
 				const initialize = await loadInit();
@@ -550,10 +551,16 @@ describe('Init', () => {
 
 				await initialize(false);
 				await flushPromises();
+				// Logout removes the browser ID, so the next login gets a new one.
+				localStorage.removeItem(BROWSER_ID_STORAGE_KEY);
 				await initialize(false);
 				await flushPromises();
 
-				expect(dataWorker.initialize).toHaveBeenCalledTimes(2);
+				expect(dataWorker.initialize).toHaveBeenCalledTimes(3);
+				const [, second, third] = dataWorker.initialize.mock.calls.map(
+					([context]) => (context as { browserId: string }).browserId,
+				);
+				expect(third).not.toBe(second);
 				expect(dataWorker.onNodeTypesChanged).toHaveBeenCalledTimes(1);
 			});
 

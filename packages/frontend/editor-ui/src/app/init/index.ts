@@ -53,9 +53,10 @@ export const state = {
 	initialized: false,
 };
 let authenticatedFeaturesInitialized = false;
-let dataWorkerConnection: Promise<void> | undefined;
+let listensToDataWorker = false;
 
-// Sends the data worker its context, then passes other tabs' node types changes to the store.
+// Sends the data worker its context on each login, since logout replaces the browser ID. Then
+// passes other tabs' node types changes to the store, once per page.
 async function initializeDataWorker() {
 	const rootStore = useRootStore();
 	const worker = await import('@/app/workers');
@@ -66,6 +67,8 @@ async function initializeDataWorker() {
 		restUrl: rootStore.restUrl,
 		browserId: getBrowserId(),
 	});
+	if (listensToDataWorker) return;
+	listensToDataWorker = true;
 	worker.onNodeTypesChanged(useNodeTypesStore().onDataWorkerNodeTypesChanged);
 }
 
@@ -287,8 +290,7 @@ export async function initializeAuthenticatedFeatures(
 
 	// The node types load waits for this connection, and shows its error if it fails.
 	if (isDataWorkerEnabled()) {
-		dataWorkerConnection ??= initializeDataWorker().catch((error: unknown) => {
-			dataWorkerConnection = undefined;
+		initializeDataWorker().catch((error: unknown) => {
 			console.error('Failed to connect the data worker', error);
 		});
 	}

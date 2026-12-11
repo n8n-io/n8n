@@ -462,7 +462,7 @@ describe('useNodeTypesStore', () => {
 
 			store.onDataWorkerNodeTypesChanged('e1');
 			// A read would start after the worker module loads.
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await vi.dynamicImportSettled();
 
 			expect(mocks.getAllNodeTypes).not.toHaveBeenCalled();
 		});
