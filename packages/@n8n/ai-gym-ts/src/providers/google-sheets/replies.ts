@@ -58,7 +58,7 @@ export function notImplemented(path: string, plain = false): ServiceReply {
 	return apiError(
 		501,
 		'notImplemented',
-		`Google Sheets in the test world does not support ${path} yet. It supports spreadsheets, their sheets and values, and the Drive file list.`,
+		`Google Sheets in the test world does not support ${path} yet. It supports spreadsheets, their sheets and values, and Drive files.`,
 	);
 }
 
