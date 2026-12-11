@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, ref, shallowRef } from 'vue';
+import { computed, defineComponent, h, shallowRef } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { render } from '@testing-library/vue';
@@ -44,7 +44,7 @@ describe('useFocusedNode', () => {
 	let workflowDocumentStore: ReturnType<typeof useWorkflowDocumentStore>;
 
 	function renderComposable(selectedNodes: CanvasNodeOrGroup[]) {
-		const selected = ref(selectedNodes);
+		const selected = shallowRef(selectedNodes);
 		let node: ReturnType<typeof useFocusedNode> | undefined;
 
 		render(
