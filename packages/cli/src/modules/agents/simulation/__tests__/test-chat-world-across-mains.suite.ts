@@ -18,7 +18,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import nock from 'nock';
-import { InstanceSettings } from 'n8n-core';
+import type { InstanceSettings } from 'n8n-core';
 import { Slack } from 'n8n-nodes-base/dist/nodes/Slack/Slack.node';
 import type {
 	ICredentialsHelper,

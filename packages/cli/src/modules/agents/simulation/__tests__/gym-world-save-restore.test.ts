@@ -56,7 +56,15 @@ function startMain() {
 	const gym = new TsAiGym(logger);
 	const provider = new AgentSimulationGymProvider();
 	provider.bind(gym);
-	return { gym, backend: new GymSimulationBackend(provider, logger, new SimulationBackendRegistry(), mock<TelemetryProxy>()) };
+	return {
+		gym,
+		backend: new GymSimulationBackend(
+			provider,
+			logger,
+			new SimulationBackendRegistry(),
+			mock<TelemetryProxy>(),
+		),
+	};
 }
 
 describe('saving and restoring a Gym world', () => {
@@ -134,7 +142,12 @@ describe('saving and restoring a Gym world', () => {
 		provider.bind(gym);
 		const logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
-		const backend = new GymSimulationBackend(provider, logger, new SimulationBackendRegistry(), mock<TelemetryProxy>());
+		const backend = new GymSimulationBackend(
+			provider,
+			logger,
+			new SimulationBackendRegistry(),
+			mock<TelemetryProxy>(),
+		);
 		const world = await backend.openWorld(openInput);
 
 		await expect(backend.saveWorld(world.worldId)).resolves.toBeUndefined();

@@ -957,7 +957,8 @@ interface CachedSession {
 	createdAt: number;
 }
 
-const LOST_WORLD_NEXT = 'This chat now runs on a new, empty test world, so what earlier turns wrote is gone.';
+const LOST_WORLD_NEXT =
+	'This chat now runs on a new, empty test world, so what earlier turns wrote is gone.';
 
 /** Shown on the first tool call after a test chat lost its world. */
 export const LOST_WORLD_DETAILS: Record<WorldLostReason, string> = {
