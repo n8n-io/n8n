@@ -1124,6 +1124,30 @@ describe('generateMockHints', () => {
 		expect(result.triggerContent).toEqual({ 'Full Name': 'Ada Lovelace', binary });
 	});
 
+	it('should keep every record when a polling trigger emits several items', async () => {
+		mockAgentResponses(
+			JSON.stringify({
+				globalContext: '',
+				triggerContent: [
+					{ Company: 'Acme', Status: 'Urgent' },
+					{ json: { Company: 'Globex', Status: 'Urgent' } },
+					{ Company: 'Initech', Status: 'New' },
+				],
+				nodeHints: { Slack: 'post a message' },
+			}),
+		);
+
+		const result = await generateMockHints({ workflow, nodeNames: ['Schedule', 'Slack'] });
+
+		expect(result.triggerContent).toEqual({ Company: 'Acme', Status: 'Urgent' });
+		expect(result.triggerItems).toEqual([
+			{ Company: 'Acme', Status: 'Urgent' },
+			{ Company: 'Globex', Status: 'Urgent' },
+			{ Company: 'Initech', Status: 'New' },
+		]);
+		expect(result.warnings).toEqual([]);
+	});
+
 	it('should keep trigger content whose json field sits next to other fields', async () => {
 		const triggerContent = { json: { id: 1 }, headers: {}, body: {} };
 		mockAgentResponses(

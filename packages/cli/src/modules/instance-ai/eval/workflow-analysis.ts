@@ -526,6 +526,11 @@ export interface MockHints {
 	nodeHints: Record<string, string>;
 	/** Generated trigger output matching what the start node would produce */
 	triggerContent: Record<string, unknown>;
+	/**
+	 * All the items of a trigger that emits several in one run, such as a polling trigger
+	 * that finds several new rows. `triggerContent` holds the first of them.
+	 */
+	triggerItems?: Array<Record<string, unknown>>;
 	/** For multi-trigger workflows: the trigger node the scenario targets (Phase-1 LLM's pick). */
 	startNodeName?: string;
 	/** The scenario says the trigger has nothing to emit; the harness pins it to zero items. */
@@ -562,6 +567,7 @@ RULES:
    - For schedule triggers: include timestamp fields
    - For a Manual Trigger: it emits one empty item, so return {} and never invent fields for it, even when downstream nodes reference trigger fields
    - CRITICAL: apart from a Manual Trigger, triggerContent must NEVER be an empty object ({}). Even for scenarios that test empty payloads ("empty submission", "no data", "missing fields"), emit the trigger envelope with empty *nested* fields — an empty webhook is { headers: {}, query: {}, body: {} }, a schedule with no context is { timestamp: "..." }. The workflow cannot execute without trigger output. The one exception is a polling or event trigger that the scenario says has NOTHING to emit ("no new emails", "no new rows", "no results"): then set "triggerEmitsNoItems": true and omit triggerContent — the harness pins the trigger to zero items so downstream nodes do not run.
+   - CRITICAL: a polling or event trigger emits ONE ITEM FOR EACH new record it finds (a Google Sheets Trigger emits one item for each new row, an email trigger one item for each new email, an RSS trigger one item for each new entry). When the scenario gives several new records for one run, make "triggerContent" an ARRAY with one object for each record, in the scenario's order, and include every record — also the ones that downstream nodes filter out. Never merge several records into one object. Every other trigger (webhook, form, chat, schedule, manual) emits one item: give one object.
    - CRITICAL: check what downstream nodes reference (e.g., $json.body.email, $json.subject, $json.text) and ensure those paths exist in triggerContent
    - CRITICAL: when the user message has a "## Triggers" section, the workflow has several entry points. Pick the ONE whose firing starts the run the Test Scenario describes, and return its exact node name in "startNodeName". Match the scenario's event to the trigger's type and settings: a recurring or timed run is a Schedule Trigger, an incoming request is a Webhook, a new email or row is that service's trigger. A Manual Trigger runs only when a person clicks "Execute workflow": pick it only when the scenario describes a person starting the run by hand. triggerContent must be THAT trigger's output.
    - When the user message has a "## Start trigger" section, the run starts at that trigger: set "startNodeName" to it and make triggerContent its output.
@@ -645,7 +651,9 @@ function buildUserPrompt(
 	sections.push(
 		'  "startNodeName": "exact trigger node name the scenario targets (only when the workflow has multiple triggers)",',
 	);
-	sections.push('  "triggerContent": { "...exact output the trigger node would produce..." },');
+	sections.push(
+		'  "triggerContent": { "...exact output the trigger node would produce..." } or, for a polling trigger with several new records, [ { "...record 1..." }, { "...record 2..." } ],',
+	);
 	sections.push(
 		'  "triggerEmitsNoItems": "true only when the scenario says the trigger emits nothing; then omit triggerContent",',
 	);
@@ -769,11 +777,19 @@ function isManualTriggerNode(workflow: IWorkflowBase, nodeName?: string): boolea
 }
 
 /** The model sometimes answers with an n8n item (`{ json, binary }`) instead of the item's json. */
-function unwrapItemShape(content: object): object {
-	if (!isRecord(content)) return content;
+function unwrapItemShape(content: Record<string, unknown>): Record<string, unknown> {
 	const { json, ...rest } = content;
 	if (!isRecord(json) || Object.keys(rest).some((key) => key !== 'binary')) return content;
 	return rest.binary === undefined ? json : { ...json, binary: rest.binary };
+}
+
+/**
+ * The trigger items of a Phase 1 answer: one object, or an array with one object for
+ * each item that a trigger emits in one run. Entries that are not objects are dropped.
+ */
+function readTriggerItems(value: unknown): Array<Record<string, unknown>> {
+	const entries = Array.isArray(value) ? value : [value];
+	return entries.filter(isRecord).map((entry) => unwrapItemShape(entry));
 }
 
 /** One LLM call → globalContext + triggerContent + per-node hints. Retried once on structural issues. */
@@ -847,13 +863,8 @@ export async function generateMockHints(options: GenerateMockHintsOptions): Prom
 			) {
 				reason = `invalid nodeHints structure (raw: ${text.slice(0, 200)})`;
 			} else {
-				const triggerContent = unwrapItemShape(
-					typeof parsed.triggerContent === 'object' &&
-						parsed.triggerContent !== null &&
-						!Array.isArray(parsed.triggerContent)
-						? parsed.triggerContent
-						: {},
-				);
+				const triggerItems = readTriggerItems(parsed.triggerContent);
+				const triggerContent = triggerItems[0] ?? {};
 				// The model answers a bool as a word often enough to read both spellings.
 				const triggerEmitsNoItems =
 					parsed.triggerEmitsNoItems === true || parsed.triggerEmitsNoItems === 'true';
@@ -889,7 +900,8 @@ export async function generateMockHints(options: GenerateMockHintsOptions): Prom
 					return {
 						globalContext,
 						nodeHints,
-						triggerContent: triggerContent as Record<string, unknown>,
+						triggerContent,
+						...(triggerItems.length > 1 ? { triggerItems } : {}),
 						...(startNodeName ? { startNodeName } : {}),
 						...(triggerEmitsNoItems ? { triggerEmitsNoItems: true } : {}),
 						warnings,

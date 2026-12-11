@@ -960,6 +960,11 @@ export class EvalExecutionService {
 			triggerPinData = {
 				[startNode.name]: this.writtenStartItems(startNode, workflowEntity, caller.triggerItems),
 			};
+		} else if (hints.triggerItems && !hints.triggerEmitsNoItems) {
+			// A polling trigger emits one item for each new record that the scenario gives.
+			triggerPinData = {
+				[startNode.name]: this.writtenStartItems(startNode, workflowEntity, hints.triggerItems),
+			};
 		} else {
 			triggerPinData = this.buildTriggerPinData(
 				startNode,

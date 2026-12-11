@@ -557,6 +557,24 @@ describe('EvalExecutionService', () => {
 				expect(runArg.pinData?.Webhook).toEqual([]);
 			});
 
+			it('pins one trigger item for each record when Phase 1 gives several', async () => {
+				triggerCapableStart();
+				const hints = makeEmptyHints();
+				hints.triggerContent = { Company: 'Acme' };
+				hints.triggerItems = [{ Company: 'Acme' }, { Company: 'Globex' }];
+				generateMockHintsMock.mockResolvedValue(hints);
+
+				await service.executeWithLlmMock('wf-1', makeUser());
+
+				const runArg = workflowRunner.run.mock.calls[0][0] as unknown as {
+					pinData?: Record<string, unknown[]>;
+				};
+				expect(runArg.pinData?.Webhook).toEqual([
+					{ json: { Company: 'Acme' } },
+					{ json: { Company: 'Globex' } },
+				]);
+			});
+
 			it('runs as usual when the trigger content is present', async () => {
 				triggerCapableStart();
 
