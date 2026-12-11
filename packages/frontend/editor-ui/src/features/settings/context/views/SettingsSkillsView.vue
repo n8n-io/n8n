@@ -59,7 +59,6 @@ import {
 	N8nTabs,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import type { TableOptions } from '@n8n/design-system/legacy';
 
@@ -292,6 +291,9 @@ const agentFilterOptions = computed(() =>
 	selectedAgent.value && !agentOptions.value.some((agent) => agent.id === selectedAgent.value?.id)
 		? [selectedAgent.value, ...agentOptions.value]
 		: agentOptions.value,
+);
+const agentItems = computed(() =>
+	agentFilterOptions.value.map((agent) => ({ value: agent.id, label: agent.name })),
 );
 const creators = ref<SkillUserDto[]>([]);
 const loadFailed = ref(false);
@@ -1426,25 +1428,18 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.agentId"
+					<N8nCombobox2
+						:model-value="filters.agentId || undefined"
 						size="medium"
-						filterable
-						remote
-						:remote-method="onAgentSearch"
-						:loading="agentsLoading"
 						clearable
+						ignore-filter
+						:loading="agentsLoading"
 						:placeholder="i18n.baseText('settings.context.skills.filter.anyAgent')"
+						:items="agentItems"
 						data-test-id="skills-filter-agent"
 						@update:model-value="onAgentFilter"
-					>
-						<N8nOption
-							v-for="agent in agentFilterOptions"
-							:key="agent.id"
-							:value="agent.id"
-							:label="agent.name"
-						/>
-					</N8nSelect>
+						@update:search-term="onAgentSearch"
+					/>
 				</div>
 				<div :class="$style.filter">
 					<N8nInputLabel

@@ -646,17 +646,11 @@ describe('SettingsSkillsView', () => {
 		await vi.runAllTimersAsync();
 		vi.useRealTimers();
 
-		// The dropdown is still open from the search, so read its options directly.
-		const trigger = view
-			.getByTestId('skills-filter-agent')
-			.querySelector('.select-trigger[aria-describedby]');
-		const dropdown = document.getElementById(trigger?.getAttribute('aria-describedby') ?? '');
 		await waitFor(() =>
-			expect(
-				[...(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? [])].map((item) =>
-					item.textContent?.trim(),
-				),
-			).toEqual(['Support bot', 'Sales bot']),
+			expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+				'Support bot',
+				'Sales bot',
+			]),
 		);
 		expect(skillsStore.fetchSkills).toHaveBeenLastCalledWith(
 			expect.objectContaining({ agentId: 'agent-1' }),
@@ -686,16 +680,10 @@ describe('SettingsSkillsView', () => {
 		await vi.runAllTimersAsync();
 		vi.useRealTimers();
 
-		const trigger = view
-			.getByTestId('skills-filter-agent')
-			.querySelector('.select-trigger[aria-describedby]');
-		const dropdown = document.getElementById(trigger?.getAttribute('aria-describedby') ?? '');
 		await waitFor(() =>
-			expect(
-				[...(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? [])].map((item) =>
-					item.textContent?.trim(),
-				),
-			).toEqual(['Sales bot']),
+			expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+				'Sales bot',
+			]),
 		);
 	});
 
