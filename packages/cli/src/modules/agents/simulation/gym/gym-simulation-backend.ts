@@ -125,12 +125,23 @@ export class GymSimulationBackend implements SimulationBackend {
 		signal: AbortSignal | undefined,
 	): Promise<Record<string, string> | undefined> {
 		if (signal?.aborted || !this.isOpen(tenant)) return undefined;
+		// One deadline for the whole lookup, so a Gym that never settles holds the tool call once.
+		const deadline = new AbortController();
+		const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
 		try {
-			const fields = await beforeDeadline(gym.credentialFields(credentialType, providers), signal);
+			const fields = await untilSettled(
+				gym.credentialFields(credentialType, providers),
+				signal,
+				deadline.signal,
+			);
 			if (!fields) return undefined;
 			const values: Record<string, string> = { ...fields.urlFields };
 			if (fields.signingSecretField) {
-				const secret = await beforeDeadline(tenant.signingSecret(fields.vendor), signal);
+				const secret = await untilSettled(
+					tenant.signingSecret(fields.vendor),
+					signal,
+					deadline.signal,
+				);
 				if (secret) values[fields.signingSecretField] = secret;
 			}
 			// closeWorld can run while the tenant looks up the values.
@@ -143,6 +154,8 @@ export class GymSimulationBackend implements SimulationBackend {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return undefined;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 

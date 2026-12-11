@@ -656,6 +656,36 @@ describe('GymSimulationBackend', () => {
 			}
 		});
 
+		it('waits one deadline for the whole lookup, not one for each step', async () => {
+			vi.useFakeTimers();
+			try {
+				const { backend, gym, tenants } = setup();
+				const world = await backend.openWorld(openInput);
+				vi.mocked(gym.credentialFields).mockImplementation(
+					async () =>
+						await new Promise((resolve) =>
+							setTimeout(
+								() => resolve({ vendor: 'slack', signingSecretField: 'signatureSecret' }),
+								GYM_CALL_TIMEOUT_MS - 1_000,
+							),
+						),
+				);
+				vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(new Promise(() => {}));
+				let settled = false;
+
+				const values = world.credentialValues?.('slackApi');
+				void values?.finally(() => {
+					settled = true;
+				});
+				await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+				expect(settled).toBe(true);
+				await expect(values).resolves.toBeUndefined();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('stops waiting at the deadline when the tenant never answers', async () => {
 			vi.useFakeTimers();
 			try {
