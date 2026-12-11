@@ -1,0 +1,133 @@
+import type { GoldCaseRecord } from '@n8n/api-types';
+import { createPinia, setActivePinia } from 'pinia';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
+
+const { listGoldCases, setGoldCaseState } = vi.hoisted(() => ({
+	listGoldCases: vi.fn(),
+	setGoldCaseState: vi.fn(),
+}));
+
+vi.mock('@/features/agents/agentGoldCases.api', () => ({ listGoldCases, setGoldCaseState }));
+vi.mock('@n8n/stores/useRootStore', () => ({
+	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
+}));
+
+const record = (threadId: string, state: 'gold' | 'rejected'): GoldCaseRecord => ({
+	id: `case-${threadId}`,
+	threadId,
+	state,
+	firstUserMessage: `Message ${threadId}`,
+});
+
+describe('useAgentGoldCasesStore', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+	});
+
+	it('loads the gold cases of an agent and answers the state of a session', async () => {
+		listGoldCases.mockResolvedValue([record('t1', 'gold'), record('t2', 'rejected')]);
+		const store = useAgentGoldCasesStore();
+
+		await store.load('project-1', 'agent-1');
+
+		expect(listGoldCases).toHaveBeenCalledWith({ baseUrl: '/rest' }, 'project-1', 'agent-1');
+		expect(store.stateFor('t1')).toBe('gold');
+		expect(store.stateFor('t2')).toBe('rejected');
+		expect(store.stateFor('unknown')).toBe('empty');
+	});
+
+	it('lists only the gold cases for the compare modal', async () => {
+		listGoldCases.mockResolvedValue([record('t1', 'gold'), record('t2', 'rejected')]);
+		const store = useAgentGoldCasesStore();
+
+		await store.load('project-1', 'agent-1');
+
+		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t1']);
+	});
+
+	it('shows the new state at once and reloads the ids after the server accepted it', async () => {
+		listGoldCases.mockResolvedValueOnce([]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		let accept: () => void = () => {};
+		setGoldCaseState.mockReturnValue(
+			new Promise<{ state: string }>((resolve) => {
+				accept = () => resolve({ state: 'gold' });
+			}),
+		);
+		listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
+
+		const pending = store.setState('project-1', 'agent-1', 't1', 'gold');
+
+		expect(store.stateFor('t1')).toBe('gold');
+		accept();
+		await pending;
+		expect(setGoldCaseState).toHaveBeenCalledWith(
+			{ baseUrl: '/rest' },
+			'project-1',
+			'agent-1',
+			't1',
+			'gold',
+		);
+		expect(store.goldCases).toEqual([record('t1', 'gold')]);
+	});
+
+	it('keeps the new state when only the reload fails', async () => {
+		listGoldCases.mockResolvedValueOnce([]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		setGoldCaseState.mockResolvedValue({ state: 'gold' });
+		listGoldCases.mockRejectedValueOnce(new Error('offline'));
+
+		await store.setState('project-1', 'agent-1', 't1', 'gold');
+
+		expect(store.stateFor('t1')).toBe('gold');
+	});
+
+	it('rolls back and rethrows when the server refuses', async () => {
+		listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		setGoldCaseState.mockRejectedValue(new Error('A failed session cannot be a gold case.'));
+
+		await expect(store.setState('project-1', 'agent-1', 't1', 'rejected')).rejects.toThrow(
+			'A failed session cannot be a gold case.',
+		);
+
+		expect(store.stateFor('t1')).toBe('gold');
+	});
+
+	it('removes the record when the state is empty', async () => {
+		listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		setGoldCaseState.mockResolvedValue({ state: 'empty' });
+		listGoldCases.mockResolvedValueOnce([]);
+
+		await store.setState('project-1', 'agent-1', 't1', 'empty');
+
+		expect(store.stateFor('t1')).toBe('empty');
+	});
+
+	it('drops a response for an agent that the user left', async () => {
+		let answerFirst: (value: GoldCaseRecord[]) => void = () => {};
+		listGoldCases
+			.mockReturnValueOnce(
+				new Promise<GoldCaseRecord[]>((resolve) => {
+					answerFirst = resolve;
+				}),
+			)
+			.mockResolvedValueOnce([record('t2', 'gold')]);
+		const store = useAgentGoldCasesStore();
+
+		const first = store.load('project-1', 'agent-1');
+		await store.load('project-1', 'agent-2');
+		answerFirst([record('t1', 'gold')]);
+		await first;
+
+		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t2']);
+	});
+});

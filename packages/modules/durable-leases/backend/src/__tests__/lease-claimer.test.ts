@@ -11,6 +11,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { LeaseTransaction } from '../durable-lease.service';
 import type { HeldLease } from '../held-lease';
+import type { FenceBound } from '../fence-bound';
 import { LeaseClaimer } from '../lease-claimer';
 import type { SessionClock } from '../lease-session-manager';
 
@@ -28,7 +29,7 @@ describe('LeaseClaimer', () => {
 	let kinds: ReturnType<typeof mock<LeaseKindRepository>>;
 	let sessions: ReturnType<typeof mock<LeaseSessionRepository>>;
 	let logger: ReturnType<typeof mock<Logger>>;
-	let session: { currentSessionId: string | undefined };
+	let session: { currentSessionId: string | undefined; remainingMs: number | undefined };
 	let txRunner: { run: ReturnType<typeof vi.fn> };
 	let hold: ReturnType<typeof vi.fn<(lease: Lease<LeaseTransaction>) => Promise<void>>>;
 	let claimer: LeaseClaimer;
@@ -48,7 +49,15 @@ describe('LeaseClaimer', () => {
 
 	const heldLeases = () => hold.mock.calls.map(([lease]) => lease);
 
-	const build = (claimPollJitterRatio = JITTER_RATIO, maxFailedStarts: number | null = 5) =>
+	const build = ({
+		fenceBound = { type: 'none' },
+		claimPollJitterRatio = JITTER_RATIO,
+		maxFailedStarts = 5,
+	}: {
+		fenceBound?: FenceBound;
+		claimPollJitterRatio?: number;
+		maxFailedStarts?: number | null;
+	} = {}) =>
 		new LeaseClaimer({
 			kind: 'test-kind',
 			maxFailedStarts,
@@ -70,6 +79,7 @@ describe('LeaseClaimer', () => {
 			sessions,
 			txRunner: txRunner as unknown as TransactionRunner,
 			session,
+			fenceBound,
 			clock,
 			hold,
 			logger,
@@ -95,7 +105,7 @@ describe('LeaseClaimer', () => {
 		sessions = mock<LeaseSessionRepository>();
 		sessions.existsUnexpired.mockResolvedValue(true);
 		logger = mock<Logger>();
-		session = { currentSessionId: undefined };
+		session = { currentSessionId: undefined, remainingMs: undefined };
 		txRunner = {
 			run: vi.fn(
 				async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) =>
@@ -129,7 +139,7 @@ describe('LeaseClaimer', () => {
 		});
 
 		it('passes no attempt limit when the kind has none', async () => {
-			claimer = build(JITTER_RATIO, null);
+			claimer = build({ maxFailedStarts: null });
 
 			await startAndPoll();
 
@@ -200,7 +210,7 @@ describe('LeaseClaimer', () => {
 
 		it('polls after exactly the poll interval when the jitter ratio is 0', async () => {
 			vi.spyOn(Math, 'random').mockReturnValue(1);
-			claimer = build(0);
+			claimer = build({ claimPollJitterRatio: 0 });
 			session.currentSessionId = 'session-1';
 			claimer.onSessionStarted('session-1');
 
@@ -403,6 +413,30 @@ describe('LeaseClaimer', () => {
 				expect(leases.lockAndFetchClaimable).toHaveBeenCalledTimes(1);
 			},
 		);
+
+		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			leases.limitFencedTransaction.mockResolvedValue();
+			leases.lockAndCheckStillHeld.mockResolvedValue(true);
+			await claimer.stop();
+			claimer = build({ fenceBound: { type: 'session-remaining' } });
+			session.remainingMs = 4000;
+
+			await startAndPoll();
+			const [lease] = heldLeases();
+			const heldInSession = await lease.isHeld(txCtx);
+			session.currentSessionId = 'session-2';
+			const heldAfterChange = await lease.isHeld(txCtx);
+
+			expect(heldInSession).toBe(true);
+			expect(heldAfterChange).toBe(false);
+			expect(leases.limitFencedTransaction).toHaveBeenCalledTimes(1);
+			expect(leases.limitFencedTransaction).toHaveBeenCalledWith(
+				{ statementTimeoutMs: 4000, idleInTransactionTimeoutMs: 4000 },
+				txCtx,
+			);
+			expect(leases.lockAndCheckStillHeld).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	describe('holder end', () => {
