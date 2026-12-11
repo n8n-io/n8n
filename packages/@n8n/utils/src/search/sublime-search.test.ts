@@ -60,6 +60,34 @@ describe('sublimeSearch', () => {
 		});
 	});
 
+	describe('accents', () => {
+		const items = [{ name: 'PokéAPI' }, { name: 'Pokemon Go' }, { name: 'Postgres' }];
+		const keys = [{ key: 'name', weight: 1 }];
+
+		it.each(['poke', 'pokeapi', 'POKEAPI', 'pokéapi'])(
+			'should find an accented name by %s',
+			(term) => {
+				const names = sublimeSearch(term, items, keys).map((r) => r.item.name);
+
+				expect(names).toContain('PokéAPI');
+				expect(names).not.toContain('Postgres');
+			},
+		);
+
+		it('should find an unaccented name by an accented query', () => {
+			const names = sublimeSearch('pokémon', items, keys).map((r) => r.item.name);
+
+			expect(names).toEqual(['Pokemon Go']);
+		});
+
+		it('should score an accented name the same as its unaccented spelling', () => {
+			const [accented] = sublimeSearch('cafe', [{ name: 'Café Orders' }], keys);
+			const [plain] = sublimeSearch('cafe', [{ name: 'Cafe Orders' }], keys);
+
+			expect(accented.score).toBe(plain.score);
+		});
+	});
+
 	it('should keep only the highest-scoring results when a limit is provided', () => {
 		const items = [{ name: 'x request archive' }, { name: 'request' }, { name: 'zz request' }];
 

@@ -18,6 +18,16 @@ export const DEFAULT_KEYS = [
 ];
 
 /**
+ * Lowercases one character and strips its accent, so "É" and "e" compare equal.
+ * Works on single characters so that match positions, and with them the score, stay the same.
+ */
+function foldChar(char: string): string {
+	const lower = char.toLowerCase();
+	if (lower.charCodeAt(0) < 128) return lower;
+	return lower.normalize('NFD').replace(/\p{Diacritic}/gu, '');
+}
+
+/**
  * Returns true if each character in pattern is found sequentially within target
  * @param {*} pattern string
  * @param {*} target string
@@ -27,8 +37,8 @@ function fuzzyMatchSimple(pattern: string, target: string): boolean {
 	let strIdx = 0;
 
 	while (patternIdx < pattern.length && strIdx < target.length) {
-		const patternChar = pattern.charAt(patternIdx).toLowerCase();
-		const targetChar = target.charAt(strIdx).toLowerCase();
+		const patternChar = foldChar(pattern.charAt(patternIdx));
+		const targetChar = foldChar(target.charAt(strIdx));
 		if (patternChar === targetChar) {
 			patternIdx++;
 		}
@@ -71,7 +81,7 @@ function fuzzyMatchRecursive(
 	let firstMatch = true;
 	while (patternCurIndex < pattern.length && targetCurrIndex < target.length) {
 		// Match found.
-		if (pattern[patternCurIndex].toLowerCase() === target[targetCurrIndex].toLowerCase()) {
+		if (foldChar(pattern[patternCurIndex]) === foldChar(target[targetCurrIndex])) {
 			if (nextMatch >= maxMatches) {
 				return { matched: false, outScore };
 			}
