@@ -142,6 +142,14 @@ interface SystemAgentTurnBase<TLease> {
 	 * continues after the turn ends.
 	 */
 	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
+	/** The background jobs of the thread that have not ended: running, waiting for the user, or paused. */
+	listRunningBackgroundJobs(): Promise<SystemAgentRunningBackgroundJob[]>;
+}
+
+/** A background job of the thread that has not ended. */
+export interface SystemAgentRunningBackgroundJob {
+	id: string;
+	title: string;
 }
 
 /** The sandbox files feature of project agents, as a system-agent turn uses it. */

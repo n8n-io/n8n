@@ -1027,6 +1027,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			temporaryWorkflowMarkers: createThreadTemporaryWorkflowMarkers(turn.memory, turn.thread.id),
 			getProjectId: async () => turn.thread.projectId,
 			eventBus,
+			// The `<running-tasks>` block of the user's message. The title tells the Assistant which task it is.
+			getRunningBackgroundTasks: async () =>
+				(await turn.listRunningBackgroundJobs()).map(({ id, title }) => ({
+					role: title,
+					taskId: id,
+				})),
 			// Keeps the trace open until the observer and reflector of the turn finish.
 			...(trace?.context.onMemoryTaskEvent
 				? { onMemoryTaskEvent: trace.context.onMemoryTaskEvent }

@@ -618,6 +618,7 @@ export const enrichMessageWithBackgroundTasks: typeof BackgroundTaskManagerMod.e
 export type {
 	BackgroundTaskStatus,
 	ManagedBackgroundTask,
+	RunningTaskSummary,
 	SpawnManagedBackgroundTaskOptions,
 } from './runtime/background-task-manager';
 export { MemoryTaskRegistry } from './runtime/memory-task-registry';

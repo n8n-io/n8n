@@ -33,6 +33,7 @@ import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import {
 	type BackgroundSubAgentRunContext,
 	SubAgentBackgroundRunner,
@@ -184,6 +185,7 @@ export class SystemAgentExecutionService {
 		private readonly credentialsService: CredentialsService,
 		private readonly agentRunTracing: AgentRunTracingService,
 		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
+		private readonly backgroundJobService: AgentBackgroundJobService,
 	) {}
 
 	resourceIdFor(user: Pick<User, 'id'>): string {
@@ -1142,8 +1144,18 @@ export class SystemAgentExecutionService {
 		user: User,
 		resourceId: string,
 		turnExecution: TurnExecution,
-	): Pick<SystemAgentStartTurn, 'startBackgroundJob'> {
+	): Pick<SystemAgentStartTurn, 'startBackgroundJob' | 'listRunningBackgroundJobs'> {
 		return {
+			listRunningBackgroundJobs: async () => {
+				const jobs = await this.backgroundJobService.listCurrentGroupForThread(
+					thread.agentId,
+					thread.id,
+					{ includePaused: true },
+				);
+				return jobs
+					.filter(({ status }) => ['running', 'suspended', 'paused'].includes(status))
+					.map(({ id, title }) => ({ id, title }));
+			},
 			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
 				const isDeclared = provider.subAgents?.some((subAgent) => subAgent.id === subAgentId);
 				if (!isDeclared) {

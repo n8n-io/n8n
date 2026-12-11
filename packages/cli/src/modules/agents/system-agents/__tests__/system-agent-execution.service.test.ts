@@ -16,6 +16,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import type { AgentRunTracingService } from '../../agent-run-tracing.service';
+import type { AgentBackgroundJobService } from '../../background/agent-background-job.service';
 import type { CloudBrowserAvailabilityService } from '../../cloud-browser/cloud-browser-availability.service';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
@@ -190,6 +191,7 @@ function setup(
 	const logger = mock<Logger>();
 	const agentRunTracing = mock<AgentRunTracingService>();
 	agentRunTracing.build.mockResolvedValue(undefined);
+	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const cloudBrowserAvailability = mock<CloudBrowserAvailabilityService>();
 	cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(true);
 	const service = new SystemAgentExecutionService(
@@ -216,12 +218,14 @@ function setup(
 		credentialsService,
 		agentRunTracing,
 		cloudBrowserAvailability,
+		backgroundJobService,
 	);
 
 	return {
 		service,
 		logger,
 		agentRunTracing,
+		backgroundJobService,
 		cloudBrowserAvailability,
 		provider,
 		handle,
@@ -653,6 +657,39 @@ describe('SystemAgentExecutionService', () => {
 				}),
 			).rejects.toThrow('This background approval is no longer available');
 			expect(backgroundRunner.resume).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('listRunningBackgroundJobs', () => {
+		it('lists the jobs of the thread that have not ended', async () => {
+			const { service, provider, backgroundJobService } = setup([textChunk]);
+			const jobOf = (id: string, status: AgentBackgroundJob['status']) =>
+				mock<Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>[number]>({
+					id,
+					title: `Task ${id}`,
+					status,
+				});
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([
+				jobOf('running', 'running'),
+				jobOf('suspended', 'suspended'),
+				jobOf('paused', 'paused'),
+				jobOf('completed', 'completed'),
+				jobOf('failed', 'failed'),
+				jobOf('cancelled', 'cancelled'),
+			]);
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.listRunningBackgroundJobs()).resolves.toEqual([
+				{ id: 'running', title: 'Task running' },
+				{ id: 'suspended', title: 'Task suspended' },
+				{ id: 'paused', title: 'Task paused' },
+			]);
+			expect(backgroundJobService.listCurrentGroupForThread).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+				{ includePaused: true },
+			);
 		});
 	});
 

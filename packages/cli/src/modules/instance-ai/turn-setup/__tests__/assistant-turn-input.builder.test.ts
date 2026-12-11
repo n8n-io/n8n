@@ -813,6 +813,7 @@ async function buildOpeningTurn(
 		user?: User;
 		resumeReason?: string;
 		handoffContext?: Record<string, unknown>;
+		runningTasks?: Array<{ role: string; taskId: string }>;
 	} = {},
 ) {
 	const conversationHistory = {
@@ -830,7 +831,12 @@ async function buildOpeningTurn(
 	const builder = Object.assign(createTurnBuilder(), params.builder);
 	const { fullMessage } = await builder.buildInput(
 		environment,
-		{ eventBus: { publish: vi.fn() } } as never,
+		{
+			eventBus: { publish: vi.fn() },
+			...(params.runningTasks
+				? { getRunningBackgroundTasks: async () => params.runningTasks }
+				: {}),
+		} as never,
 		{
 			user: params.user ?? ({ id: 'user-1' } as never),
 			...(params.resumeReason ? { resumeReason: params.resumeReason as never } : {}),
@@ -851,6 +857,25 @@ async function buildOpeningTurn(
 			conversationHistory.getPastConversationsSection.mock.calls.length > 0,
 	};
 }
+
+describe('AssistantTurnInputBuilder — running background tasks', () => {
+	it('starts the message with the tasks that still run', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			message: 'Is it done yet?',
+			runningTasks: [{ role: 'Check flight prices', taskId: 'job-1' }],
+		});
+
+		expect(fullMessage).toContain(
+			'<running-tasks>\n[Running task — Check flight prices]: taskId=job-1\n</running-tasks>\n\nIs it done yet?',
+		);
+	});
+
+	it('adds no block when no task runs', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), { runningTasks: [] });
+
+		expect(fullMessage).not.toContain('<running-tasks>');
+	});
+});
 
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 describe('AssistantTurnInputBuilder — unpublished workflows reminder hand-off', () => {
