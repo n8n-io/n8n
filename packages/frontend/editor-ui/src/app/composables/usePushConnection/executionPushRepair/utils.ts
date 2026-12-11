@@ -18,6 +18,15 @@ function isParked(task: ITaskData): boolean {
 	return task.executionStatus === 'waiting' && task.metadata?.subExecution === undefined;
 }
 
+// Any run of the node that still runs keeps its spinner, also in a loop where
+// earlier iterations finished.
+function isStillRunning(task: ITaskData): boolean {
+	return (
+		task.executionStatus === 'running' ||
+		(task.executionStatus === 'waiting' && task.metadata?.subExecution !== undefined)
+	);
+}
+
 // A fetched parked run counts only when the live data does not hold it yet, so
 // a lost waiting message stops the spinner. An answer read before a resume does
 // not stop the spinner of the resumed run.
@@ -70,7 +79,7 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 
 	for (const nodeName of nodeNames) {
 		const fetchedTasks = input.fetchedRunData[nodeName] ?? [];
-		if (fetchedTasks.some((task) => task.executionStatus === 'running')) continue;
+		if (fetchedTasks.some(isStillRunning)) continue;
 
 		const liveTasks = input.liveRunData[nodeName] ?? [];
 		const fetchedSettled = countFetchedSettled(fetchedTasks, liveTasks);
@@ -91,10 +100,10 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 		) {
 			continue;
 		}
-		const startedRun = input.startedRuns[nodeName]?.find(
-			(run) => run.executionIndex === runsToStop[0].executionIndex,
-		);
-		if (!startedRun) continue;
+		// The server lists runs by iteration and the editor by arrival, so the last
+		// fetched run is the stopped run only when no later run of the node started.
+		const startedRun = input.startedRuns[nodeName]?.at(-1);
+		if (startedRun?.executionIndex !== runsToStop[0].executionIndex) continue;
 		plan.tasksToWrite.push({
 			nodeName,
 			task: {

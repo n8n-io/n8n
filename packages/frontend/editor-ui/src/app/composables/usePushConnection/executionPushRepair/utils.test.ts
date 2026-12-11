@@ -13,32 +13,35 @@ function task(executionStatus: ExecutionStatus | undefined, executionIndex = 0):
 }
 
 describe('planExecutionPushRepair', () => {
-	it('stops a node whose finished message was lost, and writes its run with the push index', () => {
-		const plan = planExecutionPushRepair({
-			rememberedRuns: [{ nodeName: 'Fast', executionIndex: 2 }],
-			runsInFlight: [{ nodeName: 'Fast', executionIndex: 2 }],
-			liveRunData: {},
-			fetchedRunData: { Fast: [task('success', 41)] },
-			startedRuns: { Fast: [{ executionIndex: 2, startTime: 500 }] },
-		});
+	it.each<ExecutionStatus>(['success', 'error'])(
+		'stops a node whose finished message was lost, and writes its %s run with the push index',
+		(executionStatus) => {
+			const plan = planExecutionPushRepair({
+				rememberedRuns: [{ nodeName: 'Fast', executionIndex: 2 }],
+				runsInFlight: [{ nodeName: 'Fast', executionIndex: 2 }],
+				liveRunData: {},
+				fetchedRunData: { Fast: [task(executionStatus, 41)] },
+				startedRuns: { Fast: [{ executionIndex: 2, startTime: 500 }] },
+			});
 
-		expect(plan).toEqual({
-			runsToStop: [{ nodeName: 'Fast', executionIndex: 2 }],
-			tasksToWrite: [
-				{
-					nodeName: 'Fast',
-					task: {
-						executionIndex: 2,
-						startTime: 500,
-						executionTime: 5,
-						source: [],
-						executionStatus: 'success',
-						data: { main: [[{ json: { value: 1 } }]] },
+			expect(plan).toEqual({
+				runsToStop: [{ nodeName: 'Fast', executionIndex: 2 }],
+				tasksToWrite: [
+					{
+						nodeName: 'Fast',
+						task: {
+							executionIndex: 2,
+							startTime: 500,
+							executionTime: 5,
+							source: [],
+							executionStatus,
+							data: { main: [[{ json: { value: 1 } }]] },
+						},
 					},
-				},
-			],
-		});
-	});
+				],
+			});
+		},
+	);
 
 	it('keeps the spinner of a node that the server still reports as running', () => {
 		// The server is ahead: one run finished there and the next one runs.
@@ -107,6 +110,55 @@ describe('planExecutionPushRepair', () => {
 		});
 
 		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
+	});
+
+	it('keeps the spinner of a loop node that waits for a sub-workflow after the messages of an earlier iteration were lost', () => {
+		// Iteration 0 finished on the server, and the editor got none of its
+		// messages. Iteration 1 started live and now waits for its sub-workflow.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Execute Workflow', executionIndex: 4 }],
+			runsInFlight: [{ nodeName: 'Execute Workflow', executionIndex: 4 }],
+			liveRunData: {},
+			fetchedRunData: {
+				'Execute Workflow': [
+					task('success', 10),
+					{
+						...task('waiting', 11),
+						metadata: { subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' } },
+					},
+				],
+			},
+			startedRuns: { 'Execute Workflow': [{ executionIndex: 4, startTime: 500 }] },
+		});
+
+		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
+	});
+
+	it('stops a node that ran twice at once, but does not write the output of the other run', () => {
+		// Run 2 started first and run 3 second. Run 3 finished live. The finished
+		// message of run 2 was lost. The server lists run 2 first and run 3 last.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Shared', executionIndex: 2 }],
+			runsInFlight: [{ nodeName: 'Shared', executionIndex: 2 }],
+			liveRunData: { Shared: [task('success', 3)] },
+			fetchedRunData: {
+				Shared: [
+					{ ...task('success', 10), data: { main: [[{ json: { run: 2 } }]] } },
+					{ ...task('success', 11), data: { main: [[{ json: { run: 3 } }]] } },
+				],
+			},
+			startedRuns: {
+				Shared: [
+					{ executionIndex: 2, startTime: 500 },
+					{ executionIndex: 3, startTime: 600 },
+				],
+			},
+		});
+
+		expect(plan).toEqual({
+			runsToStop: [{ nodeName: 'Shared', executionIndex: 2 }],
+			tasksToWrite: [],
+		});
 	});
 
 	it('stops a parked Wait node whose waiting message was lost, and writes its waiting run', () => {
