@@ -11,14 +11,12 @@ import { posix } from 'path';
 import { updateDisplayOptions } from '@utils/utilities';
 
 import {
-	ITEM_PROPFIND_BODY,
+	findFile,
+	missingFileMessage,
 	nextCloudApiRequest,
 	nextCloudCredentialType,
 	outputPath,
-	readMultistatus,
-	searchCondition,
-	searchFiles,
-	toWebDavItem,
+	readItem,
 	webDavPath,
 } from '../../GenericFunctions';
 
@@ -145,62 +143,6 @@ export const description = updateDisplayOptions(displayOptions, properties);
 const isPreconditionFailed = (error: unknown) =>
 	error instanceof NodeApiError && error.httpCode === '412';
 
-async function readItem(this: IExecuteFunctions, path: string) {
-	const [response] = await readMultistatus(
-		await nextCloudApiRequest.call(this, 'PROPFIND', webDavPath(path), ITEM_PROPFIND_BODY, {
-			'Content-Type': 'application/xml',
-			Depth: '0',
-		}),
-	);
-	return toWebDavItem(response);
-}
-
-async function findFile(this: IExecuteFunctions, file: INodeParameterResourceLocator, i: number) {
-	const value = String(file.value ?? '');
-	let item: IDataObject | undefined;
-
-	if (file.mode === 'id') {
-		const id = value.trim();
-		// The resource locator does not check a value that comes from an expression
-		if (!/^\d+$/.test(id)) {
-			throw new NodeOperationError(this.getNode(), `"${id}" is not a valid file ID`, {
-				itemIndex: i,
-				description: 'A file ID is a number, like the fileId field that Search returns.',
-			});
-		}
-		[item] = await searchFiles.call(this, '/', searchCondition('eq', 'oc:fileid', id));
-		if (!item) {
-			throw new NodeOperationError(this.getNode(), `No file has the ID ${id}`, {
-				itemIndex: i,
-				description: 'The file may be deleted, or the credential cannot see it.',
-			});
-		}
-	} else {
-		try {
-			item = await readItem.call(this, value);
-		} catch (error) {
-			if (error instanceof NodeApiError && error.httpCode === '404') {
-				throw new NodeOperationError(
-					this.getNode(),
-					`The file "${outputPath(value)}" does not exist`,
-					{
-						itemIndex: i,
-						description: 'Update changes only a file that exists. Use Upload to create a file.',
-					},
-				);
-			}
-			throw error;
-		}
-	}
-
-	if (item.type === 'folder') {
-		throw new NodeOperationError(this.getNode(), `"${String(item.path)}" is a folder, not a file`, {
-			itemIndex: i,
-		});
-	}
-	return item;
-}
-
 async function readNewContent(this: IExecuteFunctions, i: number) {
 	const newContent = this.getNodeParameter('newContent', i, 'keep') as 'binary' | 'text' | 'keep';
 	if (newContent === 'keep') return undefined;
@@ -237,7 +179,16 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<IData
 
 	const content = await readNewContent.call(this, i);
 
-	const current = await findFile.call(this, file, i);
+	const current = await findFile.call(this, file, { itemIndex: i });
+	if (!current) {
+		throw new NodeOperationError(this.getNode(), missingFileMessage(file), {
+			itemIndex: i,
+			description:
+				file.mode === 'id'
+					? 'The file may be deleted, or the credential cannot see it.'
+					: 'Update changes only a file that exists. Use Upload to create a file.',
+		});
+	}
 	// Nextcloud gives a path from the user's root, but requests start at the credential URL,
 	// which can end in a folder. By ID needs a URL that ends at the root, like Search.
 	const currentPath =
