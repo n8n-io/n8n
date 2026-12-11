@@ -1,4 +1,4 @@
-import type { ExecutionStatusResponse } from '@n8n/api-types';
+import type { ExecutionProgressResponse } from '@n8n/api-types';
 import { toWorkflowSnapshot, type WorkflowRunDocument } from '@n8n/backend-services';
 import type { IExecutionBase, IExecutionResponse } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -256,25 +256,25 @@ export class EngineV2ExecutionReader {
 	 *
 	 * @param workflowIds The workflows of which the caller may read the executions.
 	 */
-	async findStatus(
+	async findProgress(
 		executionId: ExecutionIdV2,
 		workflowIds: string[],
-	): Promise<ExecutionStatusResponse | undefined> {
+	): Promise<ExecutionProgressResponse | undefined> {
 		// TODO(CAT-4235): mirror this metadata on the control plane, so we can
 		// authorize before reading.
-		const snapshot = await this.dataPlane.getExecutionStatus(executionId);
+		const snapshot = await this.dataPlane.getExecutionProgress(executionId);
 		if (!snapshot) return undefined;
 		if (!workflowIds.includes(snapshot.workflowId)) return undefined;
 
 		// Lazily imported: a top-level import would pull `@n8n/engine` into every
 		// n8n process, including ones with the module off.
-		const { toV1RunDataByNodeId } = await import('@n8n/node-engine-compatibility');
+		const { toV1RunsByNodeId } = await import('@n8n/node-engine-compatibility');
 
 		return {
 			id: snapshot.id,
 			workflowId: snapshot.workflowId,
 			status: toV1Status(snapshot.status),
-			runDataByNodeId: toV1RunDataByNodeId(snapshot),
+			runsByNodeId: toV1RunsByNodeId(snapshot),
 		};
 	}
 

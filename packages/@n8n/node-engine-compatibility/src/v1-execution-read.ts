@@ -9,8 +9,8 @@ import type {
 	StepDetail,
 	StepError,
 	StepSlots,
+	StepProgressDetail,
 	StepStatus,
-	StepStatusDetail,
 	WorkflowGraph,
 } from '@n8n/engine';
 import type {
@@ -114,23 +114,23 @@ export function toV1RunExecutionData(
 	});
 }
 
-/** What `toV1RunDataByNodeId` reads of the status of an execution. */
-export interface ExecutionStatusRead {
+/** What `toV1RunsByNodeId` reads of the progress of an execution. */
+export interface ExecutionProgressRead {
 	/** Every step of the execution, oldest first. */
-	steps: StepStatusDetail[];
+	steps: StepProgressDetail[];
 	subExecutions: Array<LinkedExecution & { stepId: string }>;
 }
 
 /**
- * The run data of an execution, keyed by node id instead of node name, from
- * the status of its steps. Read path only.
+ * The runs of an execution, keyed by node id instead of node name, from the
+ * progress of its steps. Read path only.
  *
  * It reports the same runs, in the same order, as `toV1RunExecutionData`, so a
  * reader can compare the two. A run has no data, no error and no input
  * lineage: `source` is empty. So it needs no graph and no workflow.
  */
-export function toV1RunDataByNodeId({ steps, subExecutions }: ExecutionStatusRead): IRunData {
-	const runs: Array<{ step: StepStatusDetail; taskData: ITaskData }> = [];
+export function toV1RunsByNodeId({ steps, subExecutions }: ExecutionProgressRead): IRunData {
+	const runs: Array<{ step: StepProgressDetail; taskData: ITaskData }> = [];
 	for (const step of steps) {
 		const executionStatus = TASK_STATUS_V1.get(step.status);
 		if (executionStatus === undefined) continue;

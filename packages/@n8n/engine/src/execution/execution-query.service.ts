@@ -4,7 +4,7 @@ import type {
 	ExecutionWithStepsView,
 	ExecutionListFilter,
 	ExecutionListQuery,
-	ExecutionStatusView,
+	ExecutionProgressView,
 } from './execution-view-store';
 
 /**
@@ -67,7 +67,7 @@ export class ExecutionQueryService {
 	 *
 	 * @throws {ExecutionNotFoundError} if absent.
 	 */
-	async getExecutionStatus(id: string): Promise<ExecutionStatusView> {
-		return await this.viewStore.loadExecutionStatusView(id);
+	async getExecutionProgress(id: string): Promise<ExecutionProgressView> {
+		return await this.viewStore.loadExecutionProgressView(id);
 	}
 }

@@ -1,8 +1,8 @@
-import type { StepDetail, StepStatus, StepStatusDetail, WorkflowGraph } from '@n8n/engine';
+import type { StepDetail, StepProgressDetail, StepStatus, WorkflowGraph } from '@n8n/engine';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 
-import { toV1RunDataByNodeId, toV1RunExecutionData } from '../v1-execution-read';
+import { toV1RunExecutionData, toV1RunsByNodeId } from '../v1-execution-read';
 
 // Trigger ──► Set ──► Tail
 const graph: WorkflowGraph = {
@@ -634,8 +634,8 @@ describe('toV1RunExecutionData', () => {
 	});
 });
 
-describe('toV1RunDataByNodeId', () => {
-	const stepStatus = (overrides: Partial<StepStatusDetail> = {}): StepStatusDetail => ({
+describe('toV1RunsByNodeId', () => {
+	const stepProgress = (overrides: Partial<StepProgressDetail> = {}): StepProgressDetail => ({
 		id: 'step-1',
 		nodeId: 't',
 		iteration: 0,
@@ -646,12 +646,12 @@ describe('toV1RunDataByNodeId', () => {
 	});
 
 	it('keys the runs by node id, with status and timing and no data', () => {
-		const runData = toV1RunDataByNodeId({
+		const runData = toV1RunsByNodeId({
 			steps: [
-				stepStatus(),
-				stepStatus({ id: 'step-2', nodeId: 's', status: 'running' }),
-				stepStatus({ id: 'step-3', nodeId: 'w', status: 'waiting' }),
-				stepStatus({ id: 'step-4', nodeId: 'f', status: 'failed' }),
+				stepProgress(),
+				stepProgress({ id: 'step-2', nodeId: 's', status: 'running' }),
+				stepProgress({ id: 'step-3', nodeId: 'w', status: 'waiting' }),
+				stepProgress({ id: 'step-4', nodeId: 'f', status: 'failed' }),
 			],
 			subExecutions: [],
 		});
@@ -699,9 +699,9 @@ describe('toV1RunDataByNodeId', () => {
 	it.each<StepStatus>(['queued', 'cancelled', 'skipped'])(
 		'reports no run for a %s step, as the full read does',
 		(status) => {
-			const steps = [stepStatus(), stepStatus({ id: 'step-2', nodeId: 's', status })];
+			const steps = [stepProgress(), stepProgress({ id: 'step-2', nodeId: 's', status })];
 
-			expect(Object.keys(toV1RunDataByNodeId({ steps, subExecutions: [] }))).toEqual(['t']);
+			expect(Object.keys(toV1RunsByNodeId({ steps, subExecutions: [] }))).toEqual(['t']);
 			expect(
 				Object.keys(
 					toV1RunExecutionData(
@@ -715,12 +715,12 @@ describe('toV1RunDataByNodeId', () => {
 
 	it('puts each pass at its iteration and fills a gap, as the full read does', () => {
 		const steps = [
-			stepStatus(),
-			stepStatus({ id: 'step-2', nodeId: 's', iteration: 2 }),
-			stepStatus({ id: 'step-3', nodeId: 's', iteration: 0, status: 'failed' }),
+			stepProgress(),
+			stepProgress({ id: 'step-2', nodeId: 's', iteration: 2 }),
+			stepProgress({ id: 'step-3', nodeId: 's', iteration: 0, status: 'failed' }),
 		];
 
-		const byNodeId = toV1RunDataByNodeId({ steps, subExecutions: [] });
+		const byNodeId = toV1RunsByNodeId({ steps, subExecutions: [] });
 		const byName = toV1RunExecutionData(
 			graph,
 			steps.map((s) => step({ ...s, outputs: null })),
@@ -733,8 +733,8 @@ describe('toV1RunDataByNodeId', () => {
 	});
 
 	it('fills the passes before the first reported pass of a node with empty runs', () => {
-		const runData = toV1RunDataByNodeId({
-			steps: [stepStatus({ nodeId: 's', iteration: 1 })],
+		const runData = toV1RunsByNodeId({
+			steps: [stepProgress({ nodeId: 's', iteration: 1 })],
 			subExecutions: [],
 		});
 
@@ -746,8 +746,8 @@ describe('toV1RunDataByNodeId', () => {
 	});
 
 	it('reports the run of a node whatever its id is', () => {
-		const runData = toV1RunDataByNodeId({
-			steps: [stepStatus({ nodeId: '__proto__' })],
+		const runData = toV1RunsByNodeId({
+			steps: [stepProgress({ nodeId: '__proto__' })],
 			subExecutions: [],
 		});
 
@@ -759,8 +759,8 @@ describe('toV1RunDataByNodeId', () => {
 	});
 
 	it('notes a sub-execution on the step that started it', () => {
-		const runData = toV1RunDataByNodeId({
-			steps: [stepStatus(), stepStatus({ id: 'step-2', nodeId: 's', status: 'waiting' })],
+		const runData = toV1RunsByNodeId({
+			steps: [stepProgress(), stepProgress({ id: 'step-2', nodeId: 's', status: 'waiting' })],
 			subExecutions: [{ executionId: 'sub-1', workflowId: 'wf-sub', stepId: 'step-2' }],
 		});
 

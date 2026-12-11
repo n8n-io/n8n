@@ -3,9 +3,9 @@ export type { EngineServerDeps } from './create-engine-server';
 export type {
 	CancelExecutionResponse,
 	ExecutionSnapshot,
-	ExecutionStatusSnapshot,
+	ExecutionProgressSnapshot,
 	StepDetail,
-	StepStatusDetail,
+	StepProgressDetail,
 	SubExecutionDetail,
 } from './api.types';
 export type {

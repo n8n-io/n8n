@@ -1,7 +1,7 @@
 import {
 	DeleteExecutionsDto,
 	ExecutionRedactionQueryDtoSchema,
-	type ExecutionStatusResponse,
+	type ExecutionProgressResponse,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest, User, ExecutionSummaries } from '@n8n/db';
 import { Body, Get, Patch, Post, RestController } from '@n8n/decorators';
@@ -93,8 +93,8 @@ export class ExecutionsController {
 	 * Where an engine v2 execution and its nodes stand. A light read for the
 	 * editor: it returns no workflow and no data of a node.
 	 */
-	@Get('/:id/status')
-	async getStatus(req: ExecutionRequest.GetOne): Promise<ExecutionStatusResponse> {
+	@Get('/:id/progress')
+	async getProgress(req: ExecutionRequest.GetOne): Promise<ExecutionProgressResponse> {
 		const executionId = req.params.id;
 		// Engine v1 reports the progress of a run through the push connection only.
 		if (!isExecutionIdV2(executionId)) throw new NotFoundError('Execution not found');
@@ -103,10 +103,10 @@ export class ExecutionsController {
 
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
 
-		const status = await this.engineV2ExecutionReader.findStatus(executionId, workflowIds);
-		if (!status) throw new NotFoundError('Execution not found');
+		const progress = await this.engineV2ExecutionReader.findProgress(executionId, workflowIds);
+		if (!progress) throw new NotFoundError('Execution not found');
 
-		return status;
+		return progress;
 	}
 
 	@Post('/:id/stop')

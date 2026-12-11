@@ -1,7 +1,7 @@
 import type {
 	ExecutionSnapshot,
 	ExecutionStatus,
-	ExecutionStatusSnapshot,
+	ExecutionProgressSnapshot,
 	StepDetail,
 	WorkflowDocument,
 } from '@n8n/engine';
@@ -329,10 +329,10 @@ describe('EngineV2ExecutionReader', () => {
 		});
 	});
 
-	describe('findStatus', () => {
-		const statusSnapshot = (
-			overrides: Partial<ExecutionStatusSnapshot> = {},
-		): ExecutionStatusSnapshot => ({
+	describe('findProgress', () => {
+		const progressSnapshot = (
+			overrides: Partial<ExecutionProgressSnapshot> = {},
+		): ExecutionProgressSnapshot => ({
 			id: EXECUTION_ID,
 			workflowId: WORKFLOW_ID,
 			status: 'running',
@@ -361,13 +361,13 @@ describe('EngineV2ExecutionReader', () => {
 		});
 
 		it('returns the v1 status and the runs of each node by node id, with no data', async () => {
-			dataPlane.getExecutionStatus.mockResolvedValue(statusSnapshot());
+			dataPlane.getExecutionProgress.mockResolvedValue(progressSnapshot());
 
-			await expect(reader.findStatus(EXECUTION_ID, [WORKFLOW_ID])).resolves.toEqual({
+			await expect(reader.findProgress(EXECUTION_ID, [WORKFLOW_ID])).resolves.toEqual({
 				id: EXECUTION_ID,
 				workflowId: WORKFLOW_ID,
 				status: 'running',
-				runDataByNodeId: {
+				runsByNodeId: {
 					'trigger-id': [
 						{
 							startTime: Date.parse('2026-08-25T10:00:00.000Z'),
@@ -388,30 +388,30 @@ describe('EngineV2ExecutionReader', () => {
 					],
 				},
 			});
-			expect(dataPlane.getExecutionStatus).toHaveBeenCalledWith(EXECUTION_ID);
+			expect(dataPlane.getExecutionProgress).toHaveBeenCalledWith(EXECUTION_ID);
 		});
 
 		it('maps the status of the execution to its v1 status', async () => {
-			dataPlane.getExecutionStatus.mockResolvedValue(
-				statusSnapshot({ status: 'completed', steps: [] }),
+			dataPlane.getExecutionProgress.mockResolvedValue(
+				progressSnapshot({ status: 'completed', steps: [] }),
 			);
 
-			await expect(reader.findStatus(EXECUTION_ID, [WORKFLOW_ID])).resolves.toMatchObject({
+			await expect(reader.findProgress(EXECUTION_ID, [WORKFLOW_ID])).resolves.toMatchObject({
 				status: 'success',
-				runDataByNodeId: {},
+				runsByNodeId: {},
 			});
 		});
 
 		it('returns undefined for an execution the data plane does not have', async () => {
-			dataPlane.getExecutionStatus.mockResolvedValue(undefined);
+			dataPlane.getExecutionProgress.mockResolvedValue(undefined);
 
-			await expect(reader.findStatus(EXECUTION_ID, [WORKFLOW_ID])).resolves.toBeUndefined();
+			await expect(reader.findProgress(EXECUTION_ID, [WORKFLOW_ID])).resolves.toBeUndefined();
 		});
 
 		it('returns undefined for an execution of a workflow the caller cannot read', async () => {
-			dataPlane.getExecutionStatus.mockResolvedValue(statusSnapshot());
+			dataPlane.getExecutionProgress.mockResolvedValue(progressSnapshot());
 
-			await expect(reader.findStatus(EXECUTION_ID, ['other-wf'])).resolves.toBeUndefined();
+			await expect(reader.findProgress(EXECUTION_ID, ['other-wf'])).resolves.toBeUndefined();
 		});
 	});
 

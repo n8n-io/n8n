@@ -3,10 +3,10 @@ export { createIdempotencyResolver } from './node-idempotency';
 export { V1StepExecutor } from './v1-step-executor';
 export { createEngineStepDataLoader } from './engine-step-data-loader';
 export { fromStepInputs, toStepOutputs } from './io';
-export { toV1RunDataByNodeId, toV1RunExecutionData } from './v1-execution-read';
+export { toV1RunExecutionData, toV1RunsByNodeId } from './v1-execution-read';
 export type {
 	ExecutionLinks,
-	ExecutionStatusRead,
+	ExecutionProgressRead,
 	LinkedExecution,
 } from './v1-execution-read';
 export { fromV1ErrorDetails } from './v1-error-details';

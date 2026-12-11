@@ -1,6 +1,6 @@
 import type {
 	ExecutionSnapshot,
-	ExecutionStatusSnapshot,
+	ExecutionProgressSnapshot,
 	StartExecutionRequest,
 } from '@n8n/engine';
 import { UserError } from '@n8n/errors';
@@ -56,17 +56,17 @@ describe('EngineDataPlaneProxyService', () => {
 	});
 
 	it('reads no execution status when no provider is registered', async () => {
-		await expect(proxy.getExecutionStatus(executionId)).resolves.toBeUndefined();
+		await expect(proxy.getExecutionProgress(executionId)).resolves.toBeUndefined();
 	});
 
 	it('reads the execution status from the provider', async () => {
 		const provider = mock<EngineDataPlaneProvider>();
-		const status = mock<ExecutionStatusSnapshot>({ id: executionId });
-		provider.getExecutionStatus.mockResolvedValue(status);
+		const status = mock<ExecutionProgressSnapshot>({ id: executionId });
+		provider.getExecutionProgress.mockResolvedValue(status);
 		proxy.registerProvider(provider);
 
-		await expect(proxy.getExecutionStatus(executionId)).resolves.toBe(status);
-		expect(provider.getExecutionStatus).toHaveBeenCalledWith(executionId);
+		await expect(proxy.getExecutionProgress(executionId)).resolves.toBe(status);
+		expect(provider.getExecutionProgress).toHaveBeenCalledWith(executionId);
 	});
 
 	it('returns an empty search without a provider', async () => {

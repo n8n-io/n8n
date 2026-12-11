@@ -6,7 +6,7 @@ import type {
 	ExecutionViewStore,
 	ExecutionListItemView,
 	ExecutionView,
-	ExecutionStatusView,
+	ExecutionProgressView,
 	ExecutionWithStepsView,
 	StepView,
 } from '../execution-view-store';
@@ -19,7 +19,7 @@ function makeViewStore(overrides: Partial<ExecutionViewStore> = {}): ExecutionVi
 		loadExecutionView: vi.fn(),
 		loadExecutionWithStepsView: vi.fn(),
 		loadLatestExecutionWithStepsView: vi.fn(),
-		loadExecutionStatusView: vi.fn(),
+		loadExecutionProgressView: vi.fn(),
 		...overrides,
 	};
 }
@@ -126,15 +126,19 @@ describe('ExecutionQueryService', () => {
 		);
 	});
 
-	it('getExecutionStatus loads and returns the status view', async () => {
-		const status = { id: 'exec-1', steps: [], subExecutions: [] } as unknown as ExecutionStatusView;
+	it('getExecutionProgress loads and returns the progress view', async () => {
+		const progress = {
+			id: 'exec-1',
+			steps: [],
+			subExecutions: [],
+		} as unknown as ExecutionProgressView;
 		const viewStore = makeViewStore({
-			loadExecutionStatusView: vi.fn().mockResolvedValue(status),
+			loadExecutionProgressView: vi.fn().mockResolvedValue(progress),
 		});
 
-		await expect(new ExecutionQueryService(viewStore).getExecutionStatus('exec-1')).resolves.toBe(
-			status,
+		await expect(new ExecutionQueryService(viewStore).getExecutionProgress('exec-1')).resolves.toBe(
+			progress,
 		);
-		expect(viewStore.loadExecutionStatusView).toHaveBeenCalledWith('exec-1');
+		expect(viewStore.loadExecutionProgressView).toHaveBeenCalledWith('exec-1');
 	});
 });

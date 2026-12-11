@@ -49,36 +49,36 @@ describe('ExecutionsController', () => {
 		});
 	});
 
-	describe('getStatus', () => {
-		it('should return the status of an engine v2 execution that the user can read', async () => {
+	describe('getProgress', () => {
+		it('should return the progress of an engine v2 execution that the user can read', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
-			const status = {
+			const progress = {
 				id: V2_EXECUTION_ID,
 				workflowId: 'wf-1',
 				status: 'running' as const,
-				runDataByNodeId: {},
+				runsByNodeId: {},
 			};
-			engineV2ExecutionReader.findStatus.mockResolvedValue(status);
+			engineV2ExecutionReader.findProgress.mockResolvedValue(progress);
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
 
-			await expect(executionsController.getStatus(req)).resolves.toBe(status);
+			await expect(executionsController.getProgress(req)).resolves.toBe(progress);
 
 			expect(workflowSharingService.getSharedWorkflowIds).toHaveBeenCalledWith(req.user, {
 				scopes: ['execution:read'],
 			});
-			expect(engineV2ExecutionReader.findStatus).toHaveBeenCalledWith(V2_EXECUTION_ID, ['wf-1']);
+			expect(engineV2ExecutionReader.findProgress).toHaveBeenCalledWith(V2_EXECUTION_ID, ['wf-1']);
 		});
 
 		/** The answer is the same 404 for each reason, so none reveals another. */
 		async function expectNotFound(req: ExecutionRequest.GetOne) {
-			const error: unknown = await executionsController.getStatus(req).catch((e: unknown) => e);
+			const error: unknown = await executionsController.getProgress(req).catch((e: unknown) => e);
 			expect(error).toBeInstanceOf(NotFoundError);
 			expect(error).toHaveProperty('message', 'Execution not found');
 		}
 
 		it('should 404 when the reader reports no execution', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
-			engineV2ExecutionReader.findStatus.mockResolvedValue(undefined);
+			engineV2ExecutionReader.findProgress.mockResolvedValue(undefined);
 
 			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } }));
 		});
@@ -87,7 +87,7 @@ describe('ExecutionsController', () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue([]);
 
 			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } }));
-			expect(engineV2ExecutionReader.findStatus).not.toHaveBeenCalled();
+			expect(engineV2ExecutionReader.findProgress).not.toHaveBeenCalled();
 		});
 
 		it('should 404 for an engine v1 id, without a read', async () => {
@@ -95,7 +95,7 @@ describe('ExecutionsController', () => {
 
 			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: '123' } }));
 			expect(workflowSharingService.getSharedWorkflowIds).not.toHaveBeenCalled();
-			expect(engineV2ExecutionReader.findStatus).not.toHaveBeenCalled();
+			expect(engineV2ExecutionReader.findProgress).not.toHaveBeenCalled();
 		});
 	});
 

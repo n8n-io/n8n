@@ -6,15 +6,15 @@ import {
 	type CancelExecutionResult,
 	type CancelExecutionService,
 	type ExecutionQueryService,
-	type ExecutionStatusView,
+	type ExecutionProgressView,
 	type ExecutionView,
 	type ExecutionWithStepsView,
 	type StepView,
 } from '../../execution';
 import type {
 	CancelExecutionResponse,
+	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
-	ExecutionStatusSnapshot,
 	StepDetail,
 } from '../api.types';
 import { fail } from '../error-response';
@@ -196,7 +196,7 @@ export function createGetExecutionHandler(executionQuery: ExecutionQueryService)
 	};
 }
 
-function toExecutionStatusSnapshot(record: ExecutionStatusView): ExecutionStatusSnapshot {
+function toExecutionProgressSnapshot(record: ExecutionProgressView): ExecutionProgressSnapshot {
 	return {
 		id: record.id,
 		workflowId: record.workflowId,
@@ -208,16 +208,16 @@ function toExecutionStatusSnapshot(record: ExecutionStatusView): ExecutionStatus
 	};
 }
 
-export function createGetExecutionStatusHandler(
+export function createGetExecutionProgressHandler(
 	executionQuery: ExecutionQueryService,
 ): RequestHandler {
 	return async (req, res) => {
 		const id = parseExecutionId(req, res);
 		if (id === null) return;
 
-		let status: ExecutionStatusView;
+		let progress: ExecutionProgressView;
 		try {
-			status = await executionQuery.getExecutionStatus(id);
+			progress = await executionQuery.getExecutionProgress(id);
 		} catch (error) {
 			if (error instanceof ExecutionNotFoundError) {
 				fail(res, 404, { error: 'not_found' });
@@ -226,7 +226,7 @@ export function createGetExecutionStatusHandler(
 			throw error;
 		}
 
-		res.status(200).json(toExecutionStatusSnapshot(status));
+		res.status(200).json(toExecutionProgressSnapshot(progress));
 	};
 }
 

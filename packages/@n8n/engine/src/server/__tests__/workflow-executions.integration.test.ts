@@ -979,7 +979,7 @@ describe('GET /api/workflow-executions/:id (integration)', () => {
 	});
 });
 
-describe('GET /api/workflow-executions/:id/status (integration)', () => {
+describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 	async function createExecution(): Promise<string> {
 		const response = await request(url)
 			.post('/api/workflow-executions')
@@ -994,8 +994,8 @@ describe('GET /api/workflow-executions/:id/status (integration)', () => {
 		return id;
 	}
 
-	const getStatus = (executionId: string) =>
-		request(url).get(`/api/workflow-executions/${executionId}/status`).set(authHeader());
+	const getProgress = (executionId: string) =>
+		request(url).get(`/api/workflow-executions/${executionId}/progress`).set(authHeader());
 
 	it('reports where each step stands, without the graph, the workflow or a step payload', async () => {
 		const executionId = await createExecution();
@@ -1012,7 +1012,7 @@ describe('GET /api/workflow-executions/:id/status (integration)', () => {
 			awaited: true,
 		});
 
-		const response = await getStatus(executionId);
+		const response = await getProgress(executionId);
 
 		expect(response.status).toBe(200);
 		const body = response.body as { createdAt: string; steps: Array<Record<string, unknown>> };
@@ -1054,14 +1054,14 @@ describe('GET /api/workflow-executions/:id/status (integration)', () => {
 			error: { name: 'NodeOperationError', message: 'It broke' },
 		});
 
-		const response = await getStatus(executionId);
+		const response = await getProgress(executionId);
 
 		expect(response.status).toBe(200);
 		expect(JSON.stringify(response.body)).not.toContain('It broke');
 	});
 
 	it('returns 404 not_found for an unknown execution id', async () => {
-		const response = await getStatus('00000000-0000-0000-0000-000000000000');
+		const response = await getProgress('00000000-0000-0000-0000-000000000000');
 
 		expect(response.status).toBe(404);
 		expect(response.body).toEqual({ error: 'not_found' });

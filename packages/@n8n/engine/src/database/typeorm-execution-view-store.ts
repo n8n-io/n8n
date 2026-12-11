@@ -12,7 +12,7 @@ import type {
 	ExecutionListFilter,
 	ExecutionListQuery,
 	ExecutionListItemView,
-	ExecutionStatusView,
+	ExecutionProgressView,
 } from '../execution/execution-view-store';
 import { LIVE_EXECUTION_STATUSES, type LiveExecutionStatus } from '../execution/execution.types';
 
@@ -185,10 +185,10 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return row;
 	}
 
-	async loadExecutionStatusView(id: string): Promise<ExecutionStatusView> {
+	async loadExecutionProgressView(id: string): Promise<ExecutionProgressView> {
 		const executions = this.executions.metadata.tableName;
 
-		const row: ExecutionStatusView | undefined = await this.executions
+		const row: ExecutionProgressView | undefined = await this.executions
 			.createQueryBuilder('execution')
 			.select('execution.id', 'id')
 			.addSelect('execution.workflow_id', 'workflowId')

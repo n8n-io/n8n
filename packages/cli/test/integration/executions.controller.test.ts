@@ -9,7 +9,7 @@ import {
 import type { User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { ExecutionSnapshot, ExecutionStatusSnapshot, StepDetail } from '@n8n/engine';
+import type { ExecutionSnapshot, ExecutionProgressSnapshot, StepDetail } from '@n8n/engine';
 import { parse, stringify } from 'flatted';
 import type { INode, IRun } from 'n8n-workflow';
 import { MANUAL_TRIGGER_NODE_TYPE } from 'n8n-workflow';
@@ -308,13 +308,13 @@ describe('GET /executions/:id', () => {
 		const V2_EXECUTION_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
 		const startExecution = vi.fn();
 		const getExecution = vi.fn();
-		const getExecutionStatus = vi.fn();
+		const getExecutionProgress = vi.fn();
 
 		beforeAll(() => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution,
-				getExecutionStatus,
+				getExecutionProgress,
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),
@@ -326,7 +326,7 @@ describe('GET /executions/:id', () => {
 
 		beforeEach(() => {
 			getExecution.mockReset();
-			getExecutionStatus.mockReset();
+			getExecutionProgress.mockReset();
 		});
 
 		/** The workflow as the data plane stored it when the run started. */
@@ -471,8 +471,8 @@ describe('GET /executions/:id', () => {
 			expect(v2.body).toEqual(v1.body);
 		});
 
-		describe('GET /executions/:id/status', () => {
-			const statusSnapshot = (workflowId: string): ExecutionStatusSnapshot => ({
+		describe('GET /executions/:id/progress', () => {
+			const progressSnapshot = (workflowId: string): ExecutionProgressSnapshot => ({
 				id: V2_EXECUTION_ID,
 				workflowId,
 				status: 'running',
@@ -501,19 +501,19 @@ describe('GET /executions/:id', () => {
 
 			test('serves the status of each run by node id, with no data', async () => {
 				const workflow = await createWorkflow({}, owner);
-				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
+				getExecutionProgress.mockResolvedValue(progressSnapshot(workflow.id));
 
 				const response = await testServer
 					.authAgentFor(owner)
-					.get(`/executions/${V2_EXECUTION_ID}/status`)
+					.get(`/executions/${V2_EXECUTION_ID}/progress`)
 					.expect(200);
 
-				expect(getExecutionStatus).toHaveBeenCalledWith(V2_EXECUTION_ID);
+				expect(getExecutionProgress).toHaveBeenCalledWith(V2_EXECUTION_ID);
 				expect(response.body.data).toEqual({
 					id: V2_EXECUTION_ID,
 					workflowId: workflow.id,
 					status: 'running',
-					runDataByNodeId: {
+					runsByNodeId: {
 						'trigger-id': [
 							{
 								startTime: 1787652000000,
@@ -542,10 +542,10 @@ describe('GET /executions/:id', () => {
 				await createWorkflow({}, member);
 				const agent = testServer.authAgentFor(member);
 
-				getExecutionStatus.mockResolvedValue(statusSnapshot(workflow.id));
-				const inaccessible = await agent.get(`/executions/${V2_EXECUTION_ID}/status`).expect(404);
-				getExecutionStatus.mockResolvedValue(undefined);
-				const missing = await agent.get(`/executions/${V2_EXECUTION_ID}/status`).expect(404);
+				getExecutionProgress.mockResolvedValue(progressSnapshot(workflow.id));
+				const inaccessible = await agent.get(`/executions/${V2_EXECUTION_ID}/progress`).expect(404);
+				getExecutionProgress.mockResolvedValue(undefined);
+				const missing = await agent.get(`/executions/${V2_EXECUTION_ID}/progress`).expect(404);
 
 				expect(inaccessible.body).toEqual(missing.body);
 			});
@@ -553,9 +553,9 @@ describe('GET /executions/:id', () => {
 			test('reports an engine v1 execution as not found', async () => {
 				await createWorkflow({}, owner);
 
-				await testServer.authAgentFor(owner).get('/executions/123/status').expect(404);
+				await testServer.authAgentFor(owner).get('/executions/123/progress').expect(404);
 
-				expect(getExecutionStatus).not.toHaveBeenCalled();
+				expect(getExecutionProgress).not.toHaveBeenCalled();
 			});
 		});
 	});

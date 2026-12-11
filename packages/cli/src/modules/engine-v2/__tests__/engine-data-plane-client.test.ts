@@ -259,16 +259,16 @@ describe('EngineDataPlaneClient', () => {
 		});
 	});
 
-	describe('getExecutionStatus', () => {
-		it('reads the status of the execution', async () => {
+	describe('getExecutionProgress', () => {
+		it('reads the progress of the execution', async () => {
 			const snapshot = { id: EXECUTION_ID, workflowId: 'wf-1', status: 'running', steps: [] };
 			respondWith(200, snapshot);
 
-			await expect(client.getExecutionStatus(EXECUTION_ID)).resolves.toEqual(snapshot);
+			await expect(client.getExecutionProgress(EXECUTION_ID)).resolves.toEqual(snapshot);
 
 			expect(http.request).toHaveBeenCalledWith(
 				expect.objectContaining({
-					url: `/api/workflow-executions/${EXECUTION_ID}/status`,
+					url: `/api/workflow-executions/${EXECUTION_ID}/progress`,
 					method: 'GET',
 					json: true,
 					returnFullResponse: true,
@@ -281,19 +281,19 @@ describe('EngineDataPlaneClient', () => {
 		it('returns undefined for an execution the engine does not have', async () => {
 			respondWith(404, { error: 'not_found' });
 
-			await expect(client.getExecutionStatus(EXECUTION_ID)).resolves.toBeUndefined();
+			await expect(client.getExecutionProgress(EXECUTION_ID)).resolves.toBeUndefined();
 		});
 
 		it('throws on any other engine failure', async () => {
 			respondWith(500, { error: 'internal' });
 
-			await expect(client.getExecutionStatus(EXECUTION_ID)).rejects.toThrow(OperationalError);
+			await expect(client.getExecutionProgress(EXECUTION_ID)).rejects.toThrow(OperationalError);
 		});
 
 		it('throws on a redirect, which it does not follow', async () => {
 			respondWith(300, {});
 
-			await expect(client.getExecutionStatus(EXECUTION_ID)).rejects.toThrow(OperationalError);
+			await expect(client.getExecutionProgress(EXECUTION_ID)).rejects.toThrow(OperationalError);
 		});
 	});
 

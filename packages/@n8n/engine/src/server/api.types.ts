@@ -81,23 +81,23 @@ export interface ExecutionSnapshot {
 }
 
 /**
- * `GET /:id/status` response: where the execution and its steps stand, without
- * the graph, the workflow, or what the steps produced.
+ * `GET /:id/progress` response: where the execution and its steps stand,
+ * without the graph, the workflow, or what the steps produced.
  */
-export interface ExecutionStatusSnapshot {
+export interface ExecutionProgressSnapshot {
 	id: string;
 	workflowId: string;
 	status: ExecutionStatus;
 	createdAt: string;
 	finishedAt: string | null;
 	/** Every step of the execution, oldest first. */
-	steps: StepStatusDetail[];
+	steps: StepProgressDetail[];
 	/** The executions the steps started, oldest first. */
 	subExecutions: SubExecutionDetail[];
 }
 
-/** A step as `GET /:id/status` reports it. See `StepDetail` for the timestamps. */
-export interface StepStatusDetail {
+/** A step as `GET /:id/progress` reports it. See `StepDetail` for the timestamps. */
+export interface StepProgressDetail {
 	id: string;
 	nodeId: string;
 	iteration: number;
