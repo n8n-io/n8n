@@ -44,13 +44,9 @@ describe('model-usage', () => {
 	});
 
 	describe('reportModelUsage', () => {
-		it('reports nothing and opens no scope without a sink', async () => {
-			const scopeSeen = await runWithModelCallContext(nodeContext, async () => {
-				reportModelUsage(usage());
-				return getModelCallContext();
-			});
+		it('reports nothing without a sink', () => {
+			reportModelUsage(usage());
 
-			expect(scopeSeen).toBeUndefined();
 			expect(records).toEqual([]);
 		});
 
@@ -239,6 +235,18 @@ describe('model-usage', () => {
 			expect(contextByModel).toEqual({ a: inner, b: nodeContext, c: other });
 		});
 
+		it('keeps the scope when no sink is set yet, so a sink set later gets the caller', async () => {
+			await runWithModelCallContext(nodeContext, async () => {
+				await Promise.resolve();
+				expect(getModelCallContext()).toEqual(nodeContext);
+
+				useCollectingSink();
+				reportModelUsage(usage());
+			});
+
+			expect(records.map((record) => record.context)).toEqual([nodeContext]);
+		});
+
 		it('accepts the node context of n8n-workflow as a call context', () => {
 			// n8n-workflow keeps its own copy of the type. The type check fails when the two differ.
 			expectTypeOf<ModelUsageNodeContext>().toExtend<ModelCallContext>();
@@ -258,6 +266,19 @@ describe('model-usage', () => {
 			expect(records.map((record) => record.context)).toEqual([
 				{ callerType: 'instance-ai', threadId: 't-1', projectId: 'project-1' },
 				{ callerType: 'unknown' },
+			]);
+		});
+
+		it('keeps a field of the scope when enrichment gives it as undefined', async () => {
+			useCollectingSink();
+
+			await runWithModelCallContext({ callerType: 'instance-ai', threadId: 't-1' }, async () => {
+				enrichModelCallContext({ threadId: undefined, projectId: 'project-1' });
+				reportModelUsage(usage());
+			});
+
+			expect(records.map((record) => record.context)).toEqual([
+				{ callerType: 'instance-ai', threadId: 't-1', projectId: 'project-1' },
 			]);
 		});
 
