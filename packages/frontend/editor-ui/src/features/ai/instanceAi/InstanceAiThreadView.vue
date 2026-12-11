@@ -1,5 +1,14 @@
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onMounted,
+	onUnmounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
 	N8nIconButton,
@@ -20,6 +29,8 @@ import { COLLAPSED_MAIN_SIDEBAR_WIDTH, useSidebarLayout } from '@/app/composable
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useToast } from '@n8n/composables/useToast';
 import { provideThread, useInstanceAiStore } from './instanceAi.store';
+import { useAssistantCreditsStore } from './assistantCredits.store';
+import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 import {
 	getAgentBuilderTargetFromThreadMetadata,
 	getAppTargetsFromThreadMetadata,
@@ -69,6 +80,8 @@ import InstanceAiWorkflowPreview, {
 } from './components/InstanceAiWorkflowPreview.vue';
 import { buildFixWithAiPrompt } from './fixWithAi';
 import { isAgentWorthTesting, testAgentOfferKey } from './testAgentOffer';
+import InstanceAiPostPublishPanel from './components/InstanceAiPostPublishPanel.vue';
+import { usePostPublishOffer } from './composables/usePostPublishOffer';
 import InstanceAiDataTablePreview from './components/InstanceAiDataTablePreview.vue';
 import InstanceAiAgentPreview from './components/InstanceAiAgentPreview.vue';
 import InstanceAiBrowserPreview from './components/InstanceAiBrowserPreview.vue';
@@ -98,6 +111,8 @@ const props = defineProps<{ threadId: string }>();
 
 const store = useInstanceAiStore();
 const appSettingsStore = useSettingsStore();
+const creditsStore = useAssistantCreditsStore();
+const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const thread = provideThread(props.threadId);
 useAssistantAwayTelemetry({
 	threadId: () => props.threadId,
@@ -152,6 +167,41 @@ const activeFixWithAiOffer = computed(() => {
 		workflowName: thread.producedArtifacts.get(run.workflowId)?.name,
 	};
 });
+
+// --- "What do you want to do next?" offer (after the agent publishes a workflow) ---
+const {
+	workflowId: activePostPublishWorkflowId,
+	continueChatting: continuePostPublishChatting,
+	setUpSelfHealing: handlePostPublishSelfHealing,
+	sendErrorNotifications: sendPostPublishErrorNotifications,
+} = usePostPublishOffer({
+	thread,
+	runtime: 'instance-ai',
+	// The message goes past the composer, so the card checks the composer's send limits.
+	canSend: () =>
+		!isChatInProgress.value &&
+		!creditsStore.isOutOfCredits &&
+		instanceAiSettingsStore.isWorkflowBuilderAvailable,
+	dismissedKeys: () => getDismissedContextKeys(store.getThreadMetadata(thread.id)),
+	dismiss: persistDismissedOfferKey,
+	composerHasDraft: () => conversationRef.value?.isDirty() ?? false,
+});
+
+function handlePostPublishErrorNotifications(workflowId: string) {
+	conversationRef.value?.resetScroll();
+	void sendPostPublishErrorNotifications(workflowId, ({ text, authorship, attachment }) =>
+		thread.sendMessage(text, {
+			authorship,
+			pushRef: rootStore.pushRef,
+			attachments: [attachment],
+		}),
+	);
+}
+
+function handlePostPublishContinue(workflowId: string) {
+	continuePostPublishChatting(workflowId);
+	void nextTick(() => conversationRef.value?.focus());
+}
 
 // --- "Test your agent" offer (post-setup suggestion) ---
 const isAgentEvalsEnabled = useAgentEvalsFlag();
@@ -765,14 +815,14 @@ async function handleGenerateTestCasesFromOffer() {
 	// mount, so ordering doesn't matter, and the panel may not be open yet.
 	agentEvalsStore.requestEvalsFocus(target.agentId, true);
 	preview.openAgentPreview(target.agentId, target.projectId);
-	await persistTestAgentOfferDismissal(target.agentId);
+	await persistDismissedOfferKey(testAgentOfferKey(target.agentId));
 	clearTestAgentOfferLatch();
 }
 
 async function dismissTestAgentOffer() {
 	const target = latchedTestAgentOffer.value;
 	if (!target) return;
-	await persistTestAgentOfferDismissal(target.agentId);
+	await persistDismissedOfferKey(testAgentOfferKey(target.agentId));
 	clearTestAgentOfferLatch();
 }
 
@@ -790,7 +840,7 @@ async function handleConfirmTestAgentPreview() {
 	// Set before the await: persisting the dismissal is what makes the live offer
 	// disappear, and the latch has to already be committed by then.
 	isTestAgentOfferCommitted.value = true;
-	await persistTestAgentOfferDismissal(target.agentId);
+	await persistDismissedOfferKey(testAgentOfferKey(target.agentId));
 }
 
 /**
@@ -816,9 +866,9 @@ function handleTryAgentFromPreview() {
 
 // Persisted for the CTA as well as "Maybe later": once the user has acted on the
 // suggestion, re-offering it on the next visit is noise.
-async function persistTestAgentOfferDismissal(agentId: string) {
+async function persistDismissedOfferKey(key: string) {
 	const dismissedKeys = new Set(getDismissedContextKeys(store.getThreadMetadata(thread.id)));
-	dismissedKeys.add(testAgentOfferKey(agentId));
+	dismissedKeys.add(key);
 	await store.updateThreadMetadata(thread.id, {
 		dismissedContextKeys: [...dismissedKeys],
 	});
@@ -979,6 +1029,15 @@ function handleNewThreadClick() {
 					</template>
 					<template #composer-controls>
 						<ApprovalModeSelector :thread-id="props.threadId" />
+					</template>
+					<template v-if="activePostPublishWorkflowId" #composer-replacement>
+						<InstanceAiPostPublishPanel
+							@set-up-self-healing="handlePostPublishSelfHealing(activePostPublishWorkflowId)"
+							@set-up-error-notifications="
+								handlePostPublishErrorNotifications(activePostPublishWorkflowId)
+							"
+							@continue-chatting="handlePostPublishContinue(activePostPublishWorkflowId)"
+						/>
 					</template>
 					<template #above-input>
 						<InstanceAiCloudBrowserUserActionPanel />

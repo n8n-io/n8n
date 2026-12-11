@@ -1,6 +1,7 @@
 import {
 	AssistantAgentFeedbackRequestDto,
 	AssistantAgentTargetRequestDto,
+	AssistantDismissContextKeyRequestDto,
 	AssistantPreferenceCardEditRequestDto,
 	AssistantPreferenceCardUndoRequestDto,
 	AssistantSetupCredentialMetadataRequestDto,
@@ -77,6 +78,7 @@ describe('AssistantAgentController', () => {
 			undoPreference: '/threads/:threadId/preferences/:preferenceId/undo',
 			editPreference: '/threads/:threadId/preferences/:preferenceId/edit',
 			submitFeedback: '/threads/:threadId/feedback',
+			dismissContextKey: '/threads/:threadId/dismissed-context-keys',
 		};
 		for (const [handler, path] of Object.entries(paths)) {
 			expect(metadata.routes.get(handler)?.path).toBe(path);
@@ -238,6 +240,45 @@ describe('AssistantAgentController', () => {
 			expect(AssistantSetupCredentialMetadataRequestDto.safeParse({ metadata }).success).toBe(
 				false,
 			);
+		});
+	});
+
+	describe('dismissContextKey', () => {
+		const payload = new AssistantDismissContextKeyRequestDto({ key: 'post-publish:wf-1' });
+		const runChange = (current: unknown) => {
+			let next: unknown;
+			threadMetadata.update.mockImplementation(async (_agent, _user, _thread, _key, change) => {
+				next = change(current);
+			});
+			return async () => {
+				await controller.dismissContextKey(req, res, THREAD_ID, payload);
+				return next;
+			};
+		};
+
+		it('adds the key to the dismissed keys of the Assistant thread', async () => {
+			const next = await runChange(['test-agent:agent-1'])();
+
+			expect(next).toEqual(['test-agent:agent-1', 'post-publish:wf-1']);
+			expect(threadMetadata.update).toHaveBeenCalledWith(
+				'assistant',
+				user,
+				THREAD_ID,
+				'dismissedContextKeys',
+				expect.any(Function),
+			);
+		});
+
+		it('starts a new list when the thread has no valid dismissed keys', async () => {
+			await expect(runChange({ broken: true })()).resolves.toEqual(['post-publish:wf-1']);
+		});
+
+		it('writes nothing when the key is already dismissed', async () => {
+			await expect(runChange(['post-publish:wf-1'])()).resolves.toBeUndefined();
+		});
+
+		it('refuses an empty key', () => {
+			expect(AssistantDismissContextKeyRequestDto.safeParse({ key: '' }).success).toBe(false);
 		});
 	});
 
