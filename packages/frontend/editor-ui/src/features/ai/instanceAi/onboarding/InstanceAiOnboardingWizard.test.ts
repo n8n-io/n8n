@@ -1166,13 +1166,14 @@ describe('InstanceAiOnboardingWizard', () => {
 	});
 
 	it.each([
-		['instanceAiBraveSearchApi', 'apiKey', 'saved-search-key'],
+		['instanceAiBraveSearchApi', 'instanceAiBraveSearchApi', 'apiKey', 'saved-search-key'],
 		// Credentials can keep the type of the Brave Search package after the rename migration.
-		['braveSearchApi', 'apiKey', 'saved-search-key'],
-		['searXngApi', 'apiUrl', 'http://saved-searxng:8080'],
+		// The wizard verifies them as the new type.
+		['braveSearchApi', 'instanceAiBraveSearchApi', 'apiKey', 'saved-search-key'],
+		['searXngApi', 'searXngApi', 'apiUrl', 'http://saved-searxng:8080'],
 	] as const)(
 		'hydrates a saved %s credential and handles verification errors',
-		async (type, field, value) => {
+		async (type, verifiedType, field, value) => {
 			const { pinia, store, credentialsStore } = setupStore({
 				searchCredentialId: 'search-credential',
 			});
@@ -1195,7 +1196,7 @@ describe('InstanceAiOnboardingWizard', () => {
 
 			await waitFor(() =>
 				expect(store.verifySearch).toHaveBeenCalledWith({
-					connection: { type: expect.any(String), data: { [field]: value } },
+					connection: { type: verifiedType, data: { [field]: value } },
 				}),
 			);
 			expect(await findByText('instanceAi.onboarding.verification.provider_error')).toBeVisible();

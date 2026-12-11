@@ -19,6 +19,9 @@ describe('RenameInstanceAiBraveSearchCredentialType1796920298272', () => {
 		dataSource = new DataSource({
 			type: 'sqlite-pooled',
 			poolSize: 1,
+			enableWAL: true,
+			acquireTimeout: 10_000,
+			destroyTimeout: 5_000,
 			database: join(tempDir, 'database.sqlite'),
 		});
 		await dataSource.initialize();
