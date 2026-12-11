@@ -145,6 +145,34 @@ describe('ControllerRegistry', () => {
 		});
 	});
 
+	describe('Request validation', () => {
+		class ValidationBodyDto extends Z.class({
+			email: z.string(),
+		}) {}
+
+		@RestController('/validation')
+		// @ts-expect-error tsc complains about unused class
+		class ValidationController {
+			@Post('/body', { skipAuth: true })
+			body(@Body _body: ValidationBodyDto) {
+				return { ok: true };
+			}
+		}
+
+		beforeAll(() => {
+			lastActiveAtService.middleware.mockImplementation(async (_req, _res, next) => next());
+		});
+
+		it('responds with the first validation issue when the body does not match the DTO', async () => {
+			const { body } = await request(app)
+				.post('/rest/validation/body')
+				.send({ email: 123 })
+				.expect(400);
+
+			expect(body).toMatchObject({ code: 'invalid_type', path: ['email'] });
+		});
+	});
+
 	describe('Body-based keyed rate limiting', () => {
 		class TestBodyDto extends Z.class({
 			email: z.string().max(20),

@@ -127,9 +127,12 @@ export class WorkflowCreationService {
 		const [redactionFloor, autoExposeNewWorkflows, accessibleCredentialIds] = await Promise.all([
 			this.readActiveRedactionFloor(),
 			this.readAutoExposeNewWorkflows(),
-			this.credentialsFinderService.findCredentialIdsWithScopeForUser(credentialIdsToCheck, user, [
-				'credential:read',
-			]),
+			this.credentialsFinderService.findCredentialIdsWithScopeForUser(
+				credentialIdsToCheck,
+				user,
+				['credential:read'],
+				{ excludeSeeOnlyRoles: true },
+			),
 		]);
 		const allowedCredentialIds = new Set([...validatedCredentialIds, ...accessibleCredentialIds]);
 
@@ -265,6 +268,7 @@ export class WorkflowCreationService {
 							uncheckedIds,
 							user,
 							['credential:read'],
+							{ excludeSeeOnlyRoles: true },
 						);
 					for (const id of uncheckedIds) batchContext.checkedCredentialIds.add(id);
 					for (const id of accessibleIds) batchContext.allowedCredentialIds.add(id);
@@ -278,6 +282,7 @@ export class WorkflowCreationService {
 							[...credentialIds],
 							user,
 							['credential:read'],
+							{ excludeSeeOnlyRoles: true },
 						));
 
 			try {

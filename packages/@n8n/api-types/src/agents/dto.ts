@@ -128,7 +128,7 @@ const agentListFilterValidator = z
 			const result = agentListFilterSchema.safeParse(jsonParse(val));
 			if (!result.success) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter fields',
 					path: ['filter'],
 				});
@@ -137,7 +137,7 @@ const agentListFilterValidator = z
 			return result.data;
 		} catch {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid filter format',
 				path: ['filter'],
 			});
@@ -274,8 +274,8 @@ const createAgentShape = {
 	id: clientMintedAgentIdSchema.optional(),
 	config: AgentJsonConfigSchema.optional(),
 	schema: AgentJsonConfigSchema.optional(),
-	tools: z.record(createAgentToolEntrySchema).optional(),
-	skills: z.record(agentSkillSchema).optional(),
+	tools: z.record(z.string(), createAgentToolEntrySchema).optional(),
+	skills: z.record(z.string(), agentSkillSchema).optional(),
 	/** Tag ids assigned to the new agent, as the workflow create endpoint takes them. */
 	tags: z.array(z.string().min(1)).max(50).optional(),
 };
@@ -341,7 +341,7 @@ export class CreateAgentPublicDto extends Z.class(
 				instructions: 'Help customers.',
 			},
 		}).optional(),
-		tools: z.record(createAgentToolEntrySchema).optional(),
+		tools: z.record(z.string(), createAgentToolEntrySchema).optional(),
 		availableInMCP: z.boolean().optional(),
 	},
 	{ strict: true },
@@ -352,7 +352,7 @@ export class MoveAgentDto extends Z.class({
 }) {}
 
 export class UpdateAgentConfigDto extends Z.class({
-	config: z.record(z.unknown()),
+	config: z.record(z.string(), z.unknown()),
 	/** Hash of the config the edit was made against (`null` when the agent had none). */
 	baseConfigHash: z.string().nullable(),
 	/**
@@ -443,19 +443,22 @@ const agentPublicShape = {
 	updatedAt: z.string(),
 	config: agentConfigResponseSchema,
 	configHash: z.string().nullable(),
-	tools: z.record(agentToolEntrySchema),
+	tools: z.record(z.string(), agentToolEntrySchema),
 	activeVersion: agentActiveVersionResponseSchema,
 };
 
 /** The draft, published, and latest version of each attached skill, keyed by skill id. */
-const agentSkillVersionsSchema = z.record(z.custom<AgentSkillVersionInfo>(isPlainObject));
+const agentSkillVersionsSchema = z.record(
+	z.string(),
+	z.custom<AgentSkillVersionInfo>(isPlainObject),
+);
 
 const agentBuilderStateShape = {
 	isRunnable: z.boolean(),
 	hasPublishHistory: z.boolean(),
 	hasVersionHistory: z.boolean(),
-	skills: z.record(z.custom<AgentSkill>(isPlainObject)),
-	skillHashes: z.record(z.string()),
+	skills: z.record(z.string(), z.custom<AgentSkill>(isPlainObject)),
+	skillHashes: z.record(z.string(), z.string()),
 	outdatedSkillIds: z.array(z.string()),
 	skillVersions: agentSkillVersionsSchema,
 };
@@ -557,7 +560,7 @@ const strippedAgentField = z.unknown().optional();
 
 const updateAgentObjectSchema = z
 	.object({
-		config: z.record(z.unknown()),
+		config: z.record(z.string(), z.unknown()),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
 		id: strippedAgentField,
@@ -588,7 +591,7 @@ const updateAgentSchema = updateAgentObjectSchema
 	.superRefine((value, ctx) => {
 		if (value.baseConfigHash === undefined && value.configHash === undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'baseConfigHash or configHash is required',
 				path: ['baseConfigHash'],
 			});
@@ -654,7 +657,7 @@ const updateAgentPublicSchema = updateAgentPublicObjectSchema
 	.superRefine((value, ctx) => {
 		if (value.baseConfigHash === undefined && value.configHash === undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'baseConfigHash or configHash is required',
 				path: ['baseConfigHash'],
 			});
@@ -806,7 +809,7 @@ const agentChatMessageShape = {
 	 * The Agents layer does not read it. A system agent's provider defines its
 	 * shape and validates it. Project agents ignore it.
 	 */
-	clientContext: z.record(z.unknown()).optional(),
+	clientContext: z.record(z.string(), z.unknown()).optional(),
 };
 
 /** Rules that every chat message DTO applies on top of its shape. */

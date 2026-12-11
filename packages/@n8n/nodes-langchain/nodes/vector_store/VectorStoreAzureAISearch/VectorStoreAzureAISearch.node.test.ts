@@ -67,6 +67,7 @@ describe('VectorStoreAzureAISearch', () => {
 			},
 			clientOptions: {
 				userAgentOptions: { userAgentPrefix: 'n8n-azure-ai-search' },
+				httpClient: expect.anything(),
 			},
 		});
 	});
@@ -112,6 +113,7 @@ describe('VectorStoreAzureAISearch', () => {
 			},
 			clientOptions: {
 				userAgentOptions: { userAgentPrefix: 'n8n-azure-ai-search' },
+				httpClient: expect.anything(),
 			},
 		});
 	});
@@ -158,6 +160,10 @@ describe('VectorStoreAzureAISearch', () => {
 				apiKey: 'test-api-key',
 			});
 
+			mockContext.helpers = {
+				getSecureEgressFilter: vi.fn(),
+			} as unknown as IExecuteFunctions['helpers'];
+
 			mockContext.getNode.mockReturnValue({
 				id: 'test-node-id',
 				name: 'Azure AI Search',
@@ -188,9 +194,11 @@ describe('VectorStoreAzureAISearch', () => {
 			expect(result).toBe(true);
 
 			// Verify SearchIndexClient was instantiated with correct credentials
+			// and the egress-guarded HTTP client
 			expect(MockedSearchIndexClient).toHaveBeenCalledWith(
 				'https://test-search.search.windows.net',
 				expect.any(AzureKeyCredential),
+				expect.objectContaining({ httpClient: expect.anything() }),
 			);
 
 			// Verify deleteIndex was called with the correct index name

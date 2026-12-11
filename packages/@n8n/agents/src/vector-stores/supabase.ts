@@ -66,12 +66,19 @@ type SupabaseVectorSchema = {
  * different (`require`-condition, `.d.cts`) declaration whose `protected` members
  * make it nominally incompatible with the imported one.
  */
-async function createSupabaseVectorClient(url: string, apiKey: string) {
+async function createSupabaseVectorClient(
+	url: string,
+	apiKey: string,
+	guardedFetch?: typeof globalThis.fetch,
+) {
 	const { createClient } = await import('@supabase/supabase-js');
 	// supabase-js arms a 30s token-refresh interval per client; PostgREST-only
 	// usage does not need auth refresh or session persistence.
 	return createClient<SupabaseVectorSchema>(url, apiKey, {
 		auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+		// A caller-supplied guarded fetch routes every PostgREST request
+		// through n8n's egress-checked transport
+		...(guardedFetch ? { global: { fetch: guardedFetch } } : {}),
 	});
 }
 
@@ -147,12 +154,23 @@ export class SupabaseVectorStore extends BaseVectorStore<SupabaseVectorStoreOpti
 
 	private readonly queryName: string;
 
+	/**
+	 * A guarded fetch for every PostgREST request. When set, it replaces the
+	 * SDK's default transport so an egress filter can validate each request.
+	 */
+	private readonly guardedFetch?: typeof fetch;
+
 	private client?: SupabaseVectorClient;
 
-	constructor(name: string, options: SupabaseVectorStoreOptions) {
+	constructor(
+		name: string,
+		options: SupabaseVectorStoreOptions,
+		guardedFetch?: typeof globalThis.fetch,
+	) {
 		super(name, options);
 		this.tableName = options.tableName;
 		this.queryName = options.queryName ?? 'match_documents';
+		this.guardedFetch = guardedFetch;
 	}
 
 	async upsert(records: VectorRecord[]): Promise<void> {
@@ -206,6 +224,7 @@ export class SupabaseVectorStore extends BaseVectorStore<SupabaseVectorStoreOpti
 		this.client ??= await createSupabaseVectorClient(
 			this.constructorOptions.url,
 			this.constructorOptions.apiKey,
+			this.guardedFetch,
 		);
 		return this.client;
 	}

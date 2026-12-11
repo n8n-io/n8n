@@ -34,12 +34,14 @@ import { CREDENTIAL_EDIT_MODAL_KEY } from '../../credentials.constants';
 import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
 import { useCredentialsStore } from '../../credentials.store';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	hasOAuthTokenData,
 	isOAuthTokenDataSet,
 	openOAuthPopup,
 	waitForOAuthCallback,
-} from '../../composables/oauthCallback';
+	type OAuthFlowOutcome,
+} from '@/features/credentials/composables/oauthCallback';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -313,6 +315,12 @@ const {
 	initialize,
 	getChangedSharedFields,
 } = form;
+
+const destinationName = computed(() => {
+	const destination = modalOptions.value?.destination;
+	if (!destination) return '';
+	return homeProject.value?.name ?? (destination.kind === 'pending' ? destination.name : '');
+});
 
 watch(currentCredential, (credential) => {
 	credentialDescription.value = credential?.description ?? '';
@@ -1462,7 +1470,8 @@ async function oAuthCredentialAuthorize() {
 		oauthTokenData: null as unknown as CredentialInformation,
 	};
 
-	const handleOAuthResult = (successfullyConnected: boolean) => {
+	const handleOAuthResult = (outcome: Exclude<OAuthFlowOutcome, { status: 'aborted' }>) => {
+		const successfullyConnected = outcome.status === 'success';
 		const trackProperties: ITelemetryTrackProperties = {
 			credential_type: credentialTypeName.value,
 			workflow_id: telemetryWorkflowId.value || null,
@@ -1507,6 +1516,13 @@ async function oAuthCredentialAuthorize() {
 			if (closeOnSave.value) {
 				closeDialog();
 			}
+		} else if (outcome.status === 'error') {
+			const errorMessage = getOAuthCallbackErrorMessage(outcome.errorCode);
+			toast.showMessage({
+				title: i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'),
+				...(errorMessage ? { message: errorMessage } : {}),
+				type: 'error',
+			});
 		}
 	};
 
@@ -1531,9 +1547,9 @@ async function oAuthCredentialAuthorize() {
 
 	// A superseded or unmounted flow must not report a result: its telemetry
 	// and UI side effects would describe a flow the user is no longer running.
-	if (outcome === 'aborted') return;
+	if (outcome.status === 'aborted') return;
 
-	handleOAuthResult(outcome === 'success');
+	handleOAuthResult(outcome);
 }
 
 async function onDisconnectMyConnection(): Promise<void> {
@@ -1786,13 +1802,8 @@ const { width } = useElementSize(credNameRef);
 								ref="contentRef"
 								:class="$style.mainContent"
 							>
-								<N8nText v-if="modalOptions?.destination" tag="p">
-									{{
-										homeProject?.name ??
-										(modalOptions.destination.kind === 'pending'
-											? modalOptions.destination.name
-											: '')
-									}}
+								<N8nText v-if="destinationName" tag="p">
+									{{ destinationName }}
 								</N8nText>
 								<N8nCallout v-if="modalOptions?.notice" theme="info">{{
 									modalOptions.notice()
@@ -1918,10 +1929,17 @@ const { width } = useElementSize(credNameRef);
 }
 
 .mainContent {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--lg);
 	flex: 1;
 	overflow: auto;
 	padding-block-end: var(--n8n-dialog-region--padding);
 	padding-inline: var(--n8n-dialog-region--padding);
+
+	> * {
+		flex-shrink: 0;
+	}
 }
 
 .credName {

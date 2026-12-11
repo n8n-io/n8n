@@ -1,6 +1,7 @@
 import type { BuiltVectorStoreBackend, CredentialProvider, ResolvedCredential } from '@n8n/agents';
 import { VectorStore } from '@n8n/agents';
 import type { AgentJsonVectorStoreConfig } from '@n8n/api-types';
+import type { HttpTransport } from '@n8n/backend-network';
 import { UserError } from '@n8n/errors';
 
 import { resolveEmbeddingProviderOptionsFromCredential } from './embedding-credential';
@@ -79,9 +80,18 @@ async function buildPostgresBackend(
 	});
 }
 
+/**
+ * The instance's outbound transport for SDK clients whose base URL comes from
+ * a credential. Providers that accept a fetch get `transport.asCustomFetch()`;
+ * providers built on undici get `transport.getDispatcher()`. Both enforce the
+ * instance's outbound network policy on every dispatched request.
+ */
+export type VectorStoreTransport = HttpTransport;
+
 async function buildBackend(
 	config: AgentJsonVectorStoreConfig,
 	credential: ResolvedCredential,
+	transport?: VectorStoreTransport,
 ): Promise<BuiltVectorStoreBackend> {
 	switch (config.provider) {
 		case 'pinecone': {
@@ -97,22 +107,30 @@ async function buildBackend(
 			const url = requireCredentialField(credential, 'qdrantUrl', 'Qdrant');
 			const apiKey = optionalCredentialField(credential, 'apiKey');
 			const { QdrantVectorStore } = await import('@n8n/agents/vector-stores/qdrant');
-			return new QdrantVectorStore(config.name, {
-				url,
-				...(apiKey ? { apiKey } : {}),
-				collectionName: config.collectionName,
-			});
+			return new QdrantVectorStore(
+				config.name,
+				{
+					url,
+					...(apiKey ? { apiKey } : {}),
+					collectionName: config.collectionName,
+				},
+				transport?.getDispatcher(),
+			);
 		}
 		case 'supabase': {
 			const url = requireCredentialField(credential, 'host', 'Supabase');
 			const apiKey = requireCredentialField(credential, 'serviceRole', 'Supabase');
 			const { SupabaseVectorStore } = await import('@n8n/agents/vector-stores/supabase');
-			return new SupabaseVectorStore(config.name, {
-				url,
-				apiKey,
-				tableName: config.tableName,
-				...(config.queryName ? { queryName: config.queryName } : {}),
-			});
+			return new SupabaseVectorStore(
+				config.name,
+				{
+					url,
+					apiKey,
+					tableName: config.tableName,
+					...(config.queryName ? { queryName: config.queryName } : {}),
+				},
+				transport?.asCustomFetch(),
+			);
 		}
 		case 'postgres':
 			return await buildPostgresBackend(config, credential);
@@ -128,12 +146,13 @@ export async function buildVectorStoreBackend(
 	config: AgentJsonVectorStoreConfig,
 	credentialProvider: CredentialProvider,
 	resolvedCredential?: ResolvedCredential,
+	transport?: VectorStoreTransport,
 ): Promise<BuiltVectorStoreBackend> {
 	if (!config.credential) {
 		throw new UserError(`Vector store "${config.name}" has no credential configured`);
 	}
 	const credential = resolvedCredential ?? (await credentialProvider.resolve(config.credential));
-	return await buildBackend(config, credential);
+	return await buildBackend(config, credential, transport);
 }
 
 /**
@@ -144,12 +163,13 @@ export async function buildVectorStoreBackend(
 export async function buildVectorStore(
 	config: AgentJsonVectorStoreConfig,
 	credentialProvider: CredentialProvider,
+	transport?: VectorStoreTransport,
 ): Promise<VectorStore> {
 	if (!config.embedding.credential) {
 		throw new UserError(`Vector store "${config.name}" has no embedding credential configured`);
 	}
 
-	const backend = await buildVectorStoreBackend(config, credentialProvider);
+	const backend = await buildVectorStoreBackend(config, credentialProvider, undefined, transport);
 	const embeddingOptions = await resolveEmbeddingProviderOptionsFromCredential(
 		config.embedding.credential,
 		config.embedding.model,

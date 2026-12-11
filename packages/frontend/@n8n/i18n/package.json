@@ -1,7 +1,7 @@
 {
   "name": "@n8n/i18n",
   "type": "module",
-  "version": "2.50.8",
+  "version": "2.50.9",
   "files": [
     "dist"
   ],

@@ -41,7 +41,6 @@ import {
 } from '@n8n/api-types';
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
-import { AgentsConfig } from '@n8n/config';
 import type { OperationContext, User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -59,7 +58,12 @@ import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { AiService } from '@/services/ai.service';
 import { ProxyTokenManager } from '@/services/proxy-token-manager';
-import { createAiMcpFetch, createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
+import {
+	AI_REQUEST_TIMEOUT_MS,
+	createAiMcpFetch,
+	createAiProxyFetch,
+	createWebSearchFetch,
+} from '@/utils/ai-proxy-fetch';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
@@ -379,7 +383,7 @@ function workflowToolAttribution({
 	ToolRunIdentity,
 	'agentServiceAccountId' | 'delegatingAgentId'
 > {
-	if (!agentServiceAccountId || !Container.get(AgentsConfig).serviceAccountsEnabled) return {};
+	if (!agentServiceAccountId) return {};
 	return {
 		agentServiceAccountId,
 		// Only a sub-agent runtime has a delegating agent; delegation is one level deep.
@@ -913,6 +917,15 @@ export class AgentRuntimeReconstructionService {
 			// Only the mock MCP transport makes attaching auth-pending servers safe.
 			attachAuthPendingMcpServers: instrumentation?.mcpFetch !== undefined,
 			webSearchFetch,
+			// Vector-store SDK clients come from credential URLs, so they share
+			// the instance's guarded transport
+			vectorStoreTransport: this.outboundHttp.transport({
+				proxy: 'env',
+				timeouts: {
+					headersTimeout: AI_REQUEST_TIMEOUT_MS,
+					bodyTimeout: AI_REQUEST_TIMEOUT_MS,
+				},
+			}),
 			previewChat,
 		});
 		return {

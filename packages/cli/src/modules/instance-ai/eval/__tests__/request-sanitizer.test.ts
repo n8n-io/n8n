@@ -154,6 +154,15 @@ describe('isSecretKey', () => {
 // redactSecretKeys
 // ---------------------------------------------------------------------------
 describe('redactSecretKeys', () => {
+	it('should keep __proto__ keys as own properties and redact inside them', () => {
+		const input: unknown = JSON.parse('{"__proto__":{"apiKey":"sk-123","name":"test"}}');
+
+		const result = redactSecretKeys(input);
+
+		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+		expect(JSON.stringify(result)).toBe('{"__proto__":{"apiKey":"<redacted>","name":"test"}}');
+	});
+
 	it('should redact top-level secret keys', () => {
 		const input = { apiKey: 'sk-123', name: 'test', token: 'abc' };
 		expect(redactSecretKeys(input)).toEqual({

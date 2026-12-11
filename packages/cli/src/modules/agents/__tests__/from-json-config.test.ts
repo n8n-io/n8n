@@ -1860,7 +1860,11 @@ describe('buildFromJson()', () => {
 				},
 			);
 
-			expect(buildVectorStore).toHaveBeenCalledWith(vectorStoreConfig, expect.anything());
+			expect(buildVectorStore).toHaveBeenCalledWith(
+				vectorStoreConfig,
+				expect.anything(),
+				undefined,
+			);
 			expect(mockVectorStore.asTool).toHaveBeenCalledWith({
 				description: vectorStoreConfig.useWhen,
 			});

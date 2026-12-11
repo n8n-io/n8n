@@ -1,17 +1,29 @@
 import 'reflect-metadata';
 import { Container, Service } from '@n8n/di';
 import { readFileSync } from 'fs';
-import { z } from 'zod';
 
 // eslint-disable-next-line @typescript-eslint/no-restricted-types
 type Class = Function;
 type Constructable<T = unknown> = new (rawValue: string) => T;
 type PropertyKey = string | symbol;
 type PropertyType = number | boolean | string | Class;
+
+/**
+ * Typed by shape, not by a zod class, so that config classes can pass schemas
+ * from zod 3 or zod 4 while the packages move to zod 4 one at a time.
+ */
+interface EnvSchema {
+	safeParse(
+		value: unknown,
+	):
+		| { success: true; data: unknown }
+		| { success: false; error: { issues: Array<{ message: string }> } };
+}
+
 interface PropertyMetadata {
 	type: PropertyType;
 	envName?: string;
-	schema?: z.ZodType<unknown>;
+	schema?: EnvSchema;
 }
 
 const globalMetadata = new Map<Class, Map<PropertyKey, PropertyMetadata>>();
@@ -67,7 +79,7 @@ export const Config: ClassDecorator = (ConfigClass: Class) => {
 
 				if (schema) {
 					const result = schema.safeParse(normalizeEnvValue(value));
-					if (result.error) {
+					if (!result.success) {
 						console.warn(
 							`Invalid value for ${envName} - ${result.error.issues[0].message}. Falling back to default value.`,
 						);
@@ -128,7 +140,7 @@ export const Env =
 			globalMetadata.get(ConfigClass) ?? new Map<PropertyKey, PropertyMetadata>();
 
 		const type = Reflect.getMetadata('design:type', target, key) as PropertyType;
-		const isZodSchema = schema instanceof z.ZodType;
+		const isZodSchema = typeof schema?.safeParse === 'function';
 		if (type === Object && !isZodSchema) {
 			throw new Error(
 				`Invalid decorator metadata on key "${key as string}" on ${ConfigClass.name}\n Please use explicit typing on all config fields`,

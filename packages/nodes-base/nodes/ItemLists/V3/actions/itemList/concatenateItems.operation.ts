@@ -1,4 +1,3 @@
-import get from 'lodash/get';
 import isEmpty from 'lodash/isEmpty';
 import set from 'lodash/set';
 import type {
@@ -10,7 +9,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 
-import { updateDisplayOptions } from '@utils/utilities';
+import { updateDisplayOptions, getOwnValue } from '@utils/utilities';
 
 import { addBinariesToItem, prepareFieldsArray } from '../../helpers/utils';
 import { disableDotNotationBoolean } from '../common.descriptions';
@@ -292,7 +291,7 @@ export async function execute(
 				values[_outputFieldName] = [];
 				for (let i = 0; i < items.length; i++) {
 					if (!disableDotNotation) {
-						let value = get(items[i].json, fieldToAggregate);
+						let value = getOwnValue(items[i].json, fieldToAggregate);
 
 						if (!keepMissing) {
 							if (Array.isArray(value)) {
@@ -308,7 +307,7 @@ export async function execute(
 							values[_outputFieldName].push(value);
 						}
 					} else {
-						let value = items[i].json[fieldToAggregate];
+						let value = getOwnValue(items[i].json, fieldToAggregate, true);
 
 						if (!keepMissing) {
 							if (Array.isArray(value)) {

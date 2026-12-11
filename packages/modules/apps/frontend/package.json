@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-apps",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "type": "module",
   "main": "src/index.ts",
   "exports": {

@@ -67,6 +67,7 @@ describe('ChatHubVectorStoreQdrant', () => {
 			getCredentials: vi.fn().mockResolvedValue(credentials),
 			getNode: vi.fn().mockReturnValue(mockNode),
 			logger: mockLogger,
+			helpers: { getSecureEgressFilter: vi.fn() },
 		} as any;
 	}
 

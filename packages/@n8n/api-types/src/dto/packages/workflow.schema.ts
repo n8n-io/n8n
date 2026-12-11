@@ -18,8 +18,8 @@ const nodeSchema = z.object({
 	// as a number, but Infinity becomes `null` in a JSON response.
 	typeVersion: z.number().finite(),
 	position: z.tuple([z.number(), z.number()]),
-	parameters: z.record(z.unknown()),
-	credentials: z.record(credentialReferenceSchema).optional(),
+	parameters: z.record(z.string(), z.unknown()),
+	credentials: z.record(z.string(), credentialReferenceSchema).optional(),
 	disabled: z.boolean().optional(),
 	notes: z.string().optional(),
 	notesInFlow: z.boolean().optional(),
@@ -40,7 +40,10 @@ const connectionLeafSchema = z.object({
 	index: z.number(),
 });
 
-const connectionsSchema = z.record(z.record(z.array(z.array(connectionLeafSchema).nullable())));
+const connectionsSchema = z.record(
+	z.string(),
+	z.record(z.string(), z.array(z.array(connectionLeafSchema).nullable())),
+);
 
 export const nodeGroupSchema = z.object({
 	id: z.string().min(1),
@@ -57,7 +60,7 @@ export const serializedWorkflowSchema = z.object({
 	nodes: z.array(nodeSchema),
 	connections: connectionsSchema,
 	nodeGroups: z.array(nodeGroupSchema).optional(),
-	settings: z.record(z.unknown()).optional(),
+	settings: z.record(z.string(), z.unknown()).optional(),
 	parentFolderId: z.string().nullable(),
 	isArchived: z.boolean(),
 	tagIds: z.array(z.string().min(1)).optional(),

@@ -1,6 +1,6 @@
 {
   "name": "@n8n/api-types",
-  "version": "1.50.7",
+  "version": "1.50.8",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",

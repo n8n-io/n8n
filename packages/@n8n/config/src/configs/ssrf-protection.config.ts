@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
@@ -23,6 +23,7 @@ export const SSRF_DEFAULT_BLOCKED_IP_RANGES: readonly string[] = Object.freeze([
 	'fd00::/8',
 	// Reserved/special purpose
 	'0.0.0.0/8',
+	'::/128',
 	'192.0.0.0/24',
 	'192.0.2.0/24',
 	'198.18.0.0/15',

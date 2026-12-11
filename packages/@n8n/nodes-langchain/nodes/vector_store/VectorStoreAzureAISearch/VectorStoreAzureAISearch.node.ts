@@ -16,6 +16,8 @@ import {
 
 import { createVectorStoreNode } from '@n8n/ai-utilities';
 
+import { createEgressGuardedHttpClient } from './egress-guarded-http-client';
+
 // User agent for usage tracking
 const USER_AGENT_PREFIX = 'n8n-azure-ai-search';
 
@@ -218,6 +220,7 @@ export async function clearAzureSearchIndex(
 		const indexClient = new SearchIndexClient(
 			credentials.endpoint,
 			new AzureKeyCredential(credentials.apiKey),
+			{ httpClient: createEgressGuardedHttpClient(context.helpers.getSecureEgressFilter()) },
 		);
 		await indexClient.deleteIndex(indexName);
 		context.logger.debug(`Deleted Azure AI Search index: ${indexName}`);
@@ -249,9 +252,10 @@ async function getAzureAISearchClient(
 			indexName,
 			credentials: azureCredentials,
 			search: {},
-			// Add custom user agent for usage tracking
+			// Route every SDK request through n8n's egress-guarded transport
 			clientOptions: {
 				userAgentOptions: { userAgentPrefix: USER_AGENT_PREFIX },
+				httpClient: createEgressGuardedHttpClient(context.helpers.getSecureEgressFilter()),
 			},
 		};
 

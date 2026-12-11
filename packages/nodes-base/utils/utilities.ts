@@ -1,4 +1,5 @@
 import get from 'lodash/get';
+import has from 'lodash/has';
 import isEqual from 'lodash/isEqual';
 import isNull from 'lodash/isNull';
 import isObject from 'lodash/isObject';
@@ -409,6 +410,15 @@ export const sanitizeDataPathKey = (item: IDataObject, key: string) => {
 	}
 	return key;
 };
+
+/**
+ * Returns the value at `path` from the object's own data, or `undefined` when the path
+ * resolves to an inherited member. With `disableDotNotation`, `path` is a single key.
+ */
+export function getOwnValue(data: IDataObject, path: string, disableDotNotation = false) {
+	if (disableDotNotation) return Object.hasOwn(data, path) ? data[path] : undefined;
+	return has(data, path) ? get(data, path) : undefined;
+}
 
 /**
  * Escape HTML
