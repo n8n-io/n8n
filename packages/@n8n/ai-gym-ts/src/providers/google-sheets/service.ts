@@ -5,6 +5,7 @@ import type { ServiceContext, ServiceDefinition, ServiceReply } from '../../core
 import { CapacityExceededError } from '../../core/tenant';
 import type { GymResponse } from '../../core/types';
 import { sheetBounds } from './cells';
+import { googleSheetsProvider } from './index';
 import {
 	type Doc,
 	EMAIL,
@@ -18,7 +19,7 @@ import {
 	type SheetMeta,
 	sortedSheets,
 } from './model';
-import { errorStatus, invalid, notFound, notImplemented, reply, unauthorized } from './replies';
+import { invalid, notFound, notImplemented, reply, unauthorized } from './replies';
 import { appendValues, getValues, putValues } from './values';
 
 /**
@@ -94,22 +95,12 @@ function definition(slug: 'google' | 'google-sheets', hosts: string[]): ServiceD
 	};
 }
 
-export const googleSheets = definition('google-sheets', [
-	'sheets.googleapis.com',
-	'docs.google.com',
-	'www.googleapis.com',
-	'oauth2.googleapis.com',
-	'accounts.google.com',
-]);
+const hostsOf = (slug: string) =>
+	googleSheetsProvider.services.find((service) => service.slug === slug)?.hosts ?? [];
 
-export const google = definition('google', [
-	'accounts.google.com',
-	'oauth2.googleapis.com',
-	'www.googleapis.com',
-	'gmail.googleapis.com',
-	'sheets.googleapis.com',
-	'docs.google.com',
-]);
+export const googleSheets = definition('google-sheets', hostsOf('google-sheets'));
+
+export const google = definition('google', hostsOf('google'));
 
 function route(context: ServiceContext, request: ParsedRequest, slug: string): ServiceReply {
 	const { method, path } = request;
@@ -227,14 +218,6 @@ function spreadsheet(
 	const stored = known ?? (id && served(method, rest) ? standIn(context, id, caller) : undefined);
 	if (!stored) return notFound();
 	const doc = stored as Doc;
-	if (doc.owner.toLowerCase() !== caller.toLowerCase()) {
-		return errorStatus(
-			403,
-			'PERMISSION_DENIED',
-			'FORBIDDEN',
-			'The caller does not have permission',
-		);
-	}
 	if (rest === ':batchUpdate' || /^\/values:(batchGet|batchUpdate|batchClear)$/.test(rest)) {
 		return notImplemented(request.path);
 	}
