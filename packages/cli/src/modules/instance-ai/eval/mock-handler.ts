@@ -1287,6 +1287,37 @@ function applyEndpointNormalizers(
 	normalizeGmailRawMessage(request, spec);
 	normalizeDriveResumableInit(request, spec);
 	normalizeGoogleLastPage(request, spec);
+	normalizeS3BucketLocation(request, spec);
+}
+
+const S3_REGION_HOST = /\.s3[.-]([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com$/;
+
+/**
+ * The S3 node looks up the bucket region with `GET /?location=` before it lists the
+ * bucket, and reads `LocationConstraint._`. The two requests differ only in that query,
+ * so the model often answers the lookup with the listing and the node crashes.
+ */
+function normalizeS3BucketLocation(
+	request: { url: string; qs?: Record<string, unknown>; method?: string },
+	spec: MockResponseSpec,
+): void {
+	if ((request.method ?? 'GET').toUpperCase() !== 'GET') return;
+	let url: URL;
+	try {
+		url = new URL(request.url);
+	} catch {
+		return;
+	}
+	if (!url.hostname.endsWith('.amazonaws.com') || !url.hostname.includes('.s3')) return;
+	const hasLocation =
+		(request.qs !== undefined && Object.hasOwn(request.qs, 'location')) ||
+		url.searchParams.has('location');
+	if (!hasLocation) return;
+
+	const region = S3_REGION_HOST.exec(url.hostname)?.[1] ?? 'us-east-1';
+	spec.type = 'text';
+	spec.contentType = 'application/xml';
+	spec.textBody = `<?xml version="1.0" encoding="UTF-8"?>\n<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${region}</LocationConstraint>`;
 }
 
 /**

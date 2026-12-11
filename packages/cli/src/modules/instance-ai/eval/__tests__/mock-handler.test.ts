@@ -1734,6 +1734,88 @@ describe('normalizeDriveResumableInit', () => {
 	});
 });
 
+describe('S3 bucket location lookup', () => {
+	const s3Node = { name: 'List Bucket Files', type: 'n8n-nodes-base.awsS3' } as INode;
+	const bucketListing =
+		'<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>leads</Name><Contents><Key>leads.csv</Key></Contents></ListBucketResult>';
+
+	it.each([
+		{
+			label: 'location in qs',
+			request: {
+				url: 'https://leads.s3.eu-west-1.amazonaws.com/',
+				method: 'get',
+				qs: { location: '' },
+			},
+			region: 'eu-west-1',
+		},
+		{
+			label: 'location in the URL',
+			request: { url: 'https://leads.s3.us-east-1.amazonaws.com/?location=', method: 'GET' },
+			region: 'us-east-1',
+		},
+		{
+			label: 'host without a region, no method set',
+			request: { url: 'https://leads.s3.amazonaws.com/', qs: { location: '' } },
+			region: 'us-east-1',
+		},
+	])(
+		'answers the region lookup with a LocationConstraint document ($label)',
+		async ({ request, region }) => {
+			llmSubmits({ type: 'text', textBody: bucketListing, contentType: 'application/xml' });
+			const handler = createLlmMockHandler();
+
+			const result = await callHandler(handler, request as IHttpRequestOptions, s3Node);
+
+			expect(result.body).toBe(
+				`<?xml version="1.0" encoding="UTF-8"?>\n<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${region}</LocationConstraint>`,
+			);
+			expect(result.headers['content-type']).toBe('application/xml');
+		},
+	);
+
+	it.each([
+		{
+			label: 'the bucket listing itself',
+			request: { url: 'https://leads.s3.eu-west-1.amazonaws.com/', qs: { 'list-type': 2 } },
+		},
+		{
+			label: 'a write to the bucket',
+			request: {
+				url: 'https://leads.s3.eu-west-1.amazonaws.com/?location=',
+				method: 'PUT',
+			},
+		},
+		{
+			label: 'a location query to another AWS service',
+			request: { url: 'https://ec2.us-east-1.amazonaws.com/', qs: { location: '' } },
+		},
+		{
+			label: 'a location query to a host outside AWS',
+			request: { url: 'https://api.weather.test/v1/forecast?location=Berlin' },
+		},
+		{
+			label: 'a location query to an S3-compatible host outside AWS',
+			request: { url: 'https://leads.s3.wasabisys.com/?location=' },
+		},
+		{
+			label: 'a request whose URL does not parse',
+			request: { url: 'leads.s3.amazonaws.com/?location=' },
+		},
+	])('leaves $label to the model', async ({ request }) => {
+		llmSubmits({ type: 'text', textBody: bucketListing, contentType: 'application/xml' });
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(
+			handler,
+			{ method: 'GET', ...request } as IHttpRequestOptions,
+			s3Node,
+		);
+
+		expect(result.body).toBe(bucketListing);
+	});
+});
+
 describe('substituteBinaryMimeParts (gmail raw attachments)', () => {
 	const gmailNode = { name: 'Get Invoice Email', type: 'n8n-nodes-base.gmail' } as INode;
 	const gmailRequest = {
