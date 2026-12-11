@@ -11,17 +11,19 @@
 
 import type { InstanceAiEvalExecutionResult } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { sleep } from '@n8n/utils/sleep';
 import path from 'node:path';
 
 import { openBuildSpace, repoint, type SimBuildSpace } from './build-space';
-import { scenarioDataFor, type SimCaseInfo } from './case-data';
+import { calledServicesData, scenarioDataFor, type SimCaseInfo } from './case-data';
 import type { SimRequest } from './data-author';
 import {
 	buildCatalog,
 	classifyNode,
 	indexNodeTypes,
 	type NodeCoverage,
+	staticHost,
 	type NodeTypeIndex,
 	type SimCatalog,
 } from './coverage';
@@ -168,6 +170,19 @@ export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
 const emptyAccountNote = (slugs: string[]) =>
 	`The case names no data for ${slugs.join(', ')}. The user has an account there with no records, and the service checks each request. A request that needs a record there fails because the case has none, not because of the workflow.`;
 
+/**
+ * Method and URL of a node that calls the URL in its parameters, for the data writer: on any
+ * other node, a `url` is data. The secrets of the URL stay out.
+ */
+export function httpRequestLine(node: WorkflowNodeResponse): string | undefined {
+	const url = node.parameters?.url ?? node.parameters?.endpoint;
+	if (staticHost(node) === undefined || typeof url !== 'string') return undefined;
+	const key = node.type.startsWith('n8n-nodes-base.graphql') ? 'requestMethod' : 'method';
+	const set = node.parameters?.[key];
+	const method = typeof set === 'string' ? set : key === 'requestMethod' ? 'POST' : 'GET';
+	return `${method} ${scrubSecretsInText(url).slice(0, 300)}`;
+}
+
 /** Runs one scenario against the simulated services, on the build instance. */
 export async function runScenarioInSim(input: {
 	options: SimOptions;
@@ -191,15 +206,115 @@ export async function runScenarioInSim(input: {
 	const triggers = enabled.filter(isTrigger).map((n) => n.name);
 	const actions = enabled.filter((n) => !isTrigger(n));
 
-	const coverage = new Map<string, NodeCoverage>(
-		enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog)]),
-	);
 	const reasons: string[] = [];
-	if (actions.some((n) => n.parameters?.operation === 'sendAndWait')) {
-		reasons.push('a send-and-wait node waits for a person to answer');
-	}
 	if (triggers.length === 0) reasons.push('the workflow has no trigger node to start from');
 	if (reasons.length > 0) return { kind: 'not-covered', reasons };
+
+	const dataContext = {
+		admin: context.admin,
+		services: context.services,
+		dataDir: context.options.dataDir,
+		request: context.request,
+	};
+	const classify = (withData: string[]) =>
+		new Map<string, NodeCoverage>(
+			enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog, withData)]),
+		);
+	// The case data only changes which service a node gets, not whether it gets one.
+	const unseededCoverage = [...classify([])];
+	if (!unseededCoverage.some(([, c]) => c.kind === 'service')) {
+		return {
+			kind: 'not-covered',
+			reasons: [
+				'no node calls a simulated service',
+				...unseededCoverage.flatMap(([name, c]) =>
+					c.kind === 'mocked' ? [`${name}: ${c.reason}`] : [],
+				),
+			],
+		};
+	}
+	// Written from the case text alone and stored: the data never follows the workflow.
+	const stored = await scenarioDataFor(dataContext, caseInfo, scenario, logger);
+	const coverage = classify(stored.services);
+	// No person is there to answer a send-and-wait node, so the eval instance gives its answer.
+	// Only that node: the other nodes of the workflow still run on the services.
+	for (const node of actions) {
+		if (node.parameters?.operation === 'sendAndWait') {
+			coverage.set(node.name, {
+				kind: 'mocked',
+				reason: 'a send-and-wait node waits for a person to answer',
+			});
+		}
+	}
+	// The workflow can call a service that the case text does not name: the build picked a
+	// provider for a part the user left open. Such a service gets the scenario's data now. The
+	// writer learns which services they are, and nothing else about the workflow.
+	const cannotSignIn = new Set(
+		[...coverage.values()].flatMap((c) => (c.kind === 'mocked' && c.service ? [c.service] : [])),
+	);
+	const unnamed = [
+		...new Set(
+			[...coverage.values()]
+				.flatMap((c) => (c.kind === 'service' ? [c.service] : []))
+				.filter(
+					(s) =>
+						!stored.services.includes(s.slug) &&
+						!stored.unseeded.includes(s.slug) &&
+						!cannotSignIn.has(s),
+				),
+		),
+	];
+	const requests = enabled.flatMap((n) => {
+		const c = coverage.get(n.name);
+		if (c?.kind !== 'service' || !unnamed.includes(c.service)) return [];
+		const line = httpRequestLine(n);
+		return line ? [line] : [];
+	});
+	const late = await calledServicesData(dataContext, caseInfo, scenario, unnamed, requests, logger);
+	const lateSlugs = Object.keys(late.worlds);
+	const data = {
+		...stored,
+		services: [...stored.services, ...lateSlugs],
+		worlds: { ...stored.worlds, ...late.worlds },
+		faults: [...stored.faults, ...late.faults],
+		notes: [
+			stored.notes,
+			...(lateSlugs.length > 0
+				? [
+						`The data of ${lateSlugs.join(', ')} was written after the build, from the scenario text, the name of the service and the URLs of the workflow's HTTP requests to it. ${late.notes}`,
+					]
+				: []),
+		]
+			.filter((note) => note !== '')
+			.join(' '),
+	};
+	// A node that signs in with the user's own key reaches a service that the case may not
+	// name. With no data for that service, the LLM mock holds what the scenario describes.
+	for (const [name, c] of coverage) {
+		if (c.kind === 'service' && c.withDataOnly && !data.services.includes(c.service.slug)) {
+			coverage.set(name, {
+				kind: 'mocked',
+				reason: `generic credential on a call to ${c.service.slug}, and the case has no data for it`,
+				service: c.service,
+			});
+		}
+	}
+
+	// A polling trigger the simulation serves polls it, as when the workflow is published: a
+	// first poll sets where it starts reading, then the scenario's records arrive.
+	const polls = (name: string) =>
+		coverage.get(name)?.kind === 'service' &&
+		!!nodeTypes.get(enabled.find((n) => n.name === name)?.type ?? '')?.isPolling;
+	const onlyTrigger = triggers.length === 1 ? coverage.get(triggers[0]) : undefined;
+	// The trigger would poll with another sign-in than its own, for example a service account
+	// in place of the user: the user's records refuse that identity.
+	if (onlyTrigger?.kind === 'service' && onlyTrigger.signIn && polls(triggers[0])) {
+		coverage.set(triggers[0], {
+			kind: 'mocked',
+			reason: 'the simulation does not issue the credential type of this polling trigger',
+			service: onlyTrigger.service,
+		});
+	}
 
 	// A service that one node cannot sign in to is left to the LLM mock for every node:
 	// requests are routed by host, so the two answers would mix.
@@ -221,25 +336,8 @@ export async function runScenarioInSim(input: {
 	});
 	if (candidates.length === 0) return nothingSimulated('no node calls a simulated service');
 
-	// A polling trigger the simulation serves polls it, as when the workflow is published: a
-	// first poll sets where it starts reading, then the scenario's records arrive.
-	const polls = (name: string) =>
-		coverage.get(name)?.kind === 'service' &&
-		!!nodeTypes.get(enabled.find((n) => n.name === name)?.type ?? '')?.isPolling;
 	const pollTrigger = triggers.length === 1 && polls(triggers[0]) ? triggers[0] : undefined;
 
-	// Written from the case text alone and stored: the data never follows the workflow.
-	const data = await scenarioDataFor(
-		{
-			admin: context.admin,
-			services: context.services,
-			dataDir: context.options.dataDir,
-			request: context.request,
-		},
-		caseInfo,
-		scenario,
-		logger,
-	);
 	// The AI Gym answers every simulated service that the workflow calls. The case has data
 	// for some of them. On each other one the user gets an empty account, so the service
 	// checks the workflow's requests: the LLM mock accepts any request. The other services
@@ -261,6 +359,14 @@ export async function runScenarioInSim(input: {
 	const simulated = (name: string) => {
 		const c = coverage.get(name);
 		return c?.kind === 'service' && services.includes(c.service);
+	};
+	/** Why the LLM mock answers a node that calls a service. */
+	const mockReason = (name: string) => {
+		const c = coverage.get(name);
+		if (c?.kind !== 'service') return c?.kind === 'mocked' ? c.reason : 'no reason known';
+		return leftToMock.has(c.service.slug)
+			? `another node of ${c.service.slug} cannot sign in`
+			: `${c.service.slug} took no empty account`;
 	};
 	try {
 		if (seeded.errors.length > 0) {
@@ -327,7 +433,7 @@ export async function runScenarioInSim(input: {
 				issuedByType.set(issuedKey, issued);
 			}
 			runCredentials.push({ nodeName: node.name, type: c.credentialType, data: issued });
-			if (c.authValue) node.parameters = { ...node.parameters, authentication: c.authValue };
+			if (c.signIn) node.parameters = { ...node.parameters, ...c.signIn };
 		}
 
 		// The scenario's failures hit the run, not a polling trigger's first poll.
@@ -374,10 +480,8 @@ export async function runScenarioInSim(input: {
 
 		// Only the seeded services: the LLM mock answers a request to any other host.
 		const simHosts = [...new Set(services.flatMap((service) => service.hosts))];
-		// A node of a service with no data can share a host with a seeded service.
-		const mockNodes = nodes
-			.filter((n) => coverage.get(n.name)?.kind === 'service' && !simulated(n.name))
-			.map((n) => n.name);
+		// A node of a service with no data, or a send-and-wait node, can share a host with a seeded service.
+		const mockNodes = llmMocked;
 
 		let trigger: TriggerInput;
 		let pollState: Record<string, unknown> | undefined;
@@ -508,6 +612,9 @@ export async function runScenarioInSim(input: {
 						...emptyTrigger,
 						...flags.gaps.map((g) => `SIMULATION GAP: ${g}`),
 						...(emptySlugs.length > 0 ? [`EMPTY ACCOUNT: ${emptyAccountNote(emptySlugs)}`] : []),
+						...llmMocked.map(
+							(name) => `${SIM_NOT_COVERED} the LLM mock answered "${name}" (${mockReason(name)})`,
+						),
 						...leftEmpty.map(
 							(f) => `SETUP FIELD LEFT EMPTY: ${f} (the build left it for the user to fill)`,
 						),
