@@ -6,6 +6,7 @@ import type { OtlpProtocol } from './otel.constants';
 import {
 	CUSTOM_ATTRIBUTE_PREFIXES_ENV_VAR,
 	DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES,
+	INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR,
 	OTEL_ENV_VARS,
 } from './otel.constants';
 
@@ -64,6 +65,7 @@ const jsonStringSchema = z.string().transform((value, ctx): unknown => {
 const customAttributePrefixesSchema = jsonStringSchema.pipe(
 	z
 		.object({
+			instance: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.instance),
 			project: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.project),
 			workflow: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.workflow),
 			node: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.node),
@@ -73,11 +75,30 @@ const customAttributePrefixesSchema = jsonStringSchema.pipe(
 
 export type CustomAttributePrefixes = z.infer<typeof customAttributePrefixesSchema>;
 
+const instanceCustomAttributesSchema = jsonStringSchema.pipe(
+	z
+		.record(z.string(), z.string())
+		.refine(
+			(attributes) => {
+				const trimmedKeys = Object.keys(attributes).map((key) => key.trim());
+				return trimmedKeys.length === new Set(trimmedKeys).size;
+			},
+			{ message: 'Duplicate keys are not allowed in custom span attributes' },
+		)
+		.pipe(z.record(z.string().trim().min(1, 'keys must not be empty'), z.string())),
+);
+
 @Config
 export class OtelCustomAttributesConfig {
 	/**
-	 * A JSON object that replaces the prefix n8n adds to custom telemetry tag keys on spans, for each of `project`, `workflow` and `node`. Set a level to an empty string to send its keys without a prefix, for example `{"project":"","node":""}` sends `team` instead of `n8n.project.custom.team`. A level you leave out keeps its default prefix, and n8n ignores the whole value if it isn't valid. Set the same value on all main, worker and webhook instances.
+	 * A JSON object that replaces the prefix n8n adds to custom telemetry tag keys on spans, for each of `instance`, `project`, `workflow` and `node`. Set a level to an empty string to send its keys without a prefix, for example `{"project":"","node":""}` sends `team` instead of `n8n.project.custom.team`. A level you leave out keeps its default prefix, and n8n ignores the whole value if it isn't valid. Set the same value on all main, worker and webhook instances.
 	 */
 	@Env(CUSTOM_ATTRIBUTE_PREFIXES_ENV_VAR, customAttributePrefixesSchema)
 	prefixes: CustomAttributePrefixes = { ...DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES };
+
+	/**
+	 * A JSON object of custom telemetry tags that n8n adds to every workflow and node span, for example `{"environment":"production","region":"eu-west-1"}`. A project, workflow or node tag with the same key overrides the instance tag. Keys and values must be strings. n8n ignores the whole value if it isn't valid. Set the same value on all main, worker and webhook instances.
+	 */
+	@Env(INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR, instanceCustomAttributesSchema)
+	instanceAttributes: Record<string, string> = {};
 }

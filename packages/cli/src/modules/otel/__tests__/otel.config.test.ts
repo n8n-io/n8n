@@ -4,6 +4,7 @@ import { OtelConfig, OtelCustomAttributesConfig } from '../otel.config';
 import {
 	CUSTOM_ATTRIBUTE_PREFIXES_ENV_VAR,
 	DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES,
+	INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR,
 	OTEL_ENV_VARS,
 } from '../otel.constants';
 
@@ -85,6 +86,7 @@ describe('OtelCustomAttributesConfig', () => {
 
 	afterEach(() => {
 		delete process.env[CUSTOM_ATTRIBUTE_PREFIXES_ENV_VAR];
+		delete process.env[INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR];
 		vi.restoreAllMocks();
 	});
 
@@ -103,7 +105,16 @@ describe('OtelCustomAttributesConfig', () => {
 			project: '',
 			workflow: 'n8n.workflow.custom.',
 			node: 'n8n.node.custom.',
+			instance: 'n8n.instance.custom.',
 		});
+	});
+
+	it('lets the instance prefix be empty and keeps the other defaults', () => {
+		process.env[CUSTOM_ATTRIBUTE_PREFIXES_ENV_VAR] = '{"instance":""}';
+
+		const { prefixes } = Container.get(OtelCustomAttributesConfig);
+
+		expect(prefixes).toEqual({ ...DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES, instance: '' });
 	});
 
 	it.each(['not json', '[]', '"str"', '{"nodes":""}', '{"node":1}', '{"node":null}'])(
@@ -116,4 +127,36 @@ describe('OtelCustomAttributesConfig', () => {
 			expect(prefixes).toEqual(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES);
 		},
 	);
+
+	describe('instanceAttributes', () => {
+		it('is empty when unset', () => {
+			const { instanceAttributes } = Container.get(OtelCustomAttributesConfig);
+
+			expect(instanceAttributes).toEqual({});
+		});
+
+		it('parses a JSON object and trims the keys', () => {
+			process.env[INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR] = '{" region ":"eu-west-1","env":"prod"}';
+
+			const { instanceAttributes } = Container.get(OtelCustomAttributesConfig);
+
+			expect(instanceAttributes).toEqual({ region: 'eu-west-1', env: 'prod' });
+		});
+
+		it.each([
+			'not json',
+			'[]',
+			'"str"',
+			'{"a":1}',
+			'{"":"x"}',
+			'{" ":"x"}',
+			'{"region":"a"," region":"b"}',
+		])('falls back to no tags for %p', (value) => {
+			process.env[INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR] = value;
+
+			const { instanceAttributes } = Container.get(OtelCustomAttributesConfig);
+
+			expect(instanceAttributes).toEqual({});
+		});
+	});
 });

@@ -536,7 +536,7 @@ describe('Custom Telemetry Tags', () => {
 
 	it('should send tags under their own keys when the prefixes are empty', async () => {
 		const customAttributesConfig = Container.get(OtelCustomAttributesConfig);
-		customAttributesConfig.prefixes = { project: '', workflow: '', node: '' };
+		customAttributesConfig.prefixes = { project: '', workflow: '', node: '', instance: '' };
 		onTestFinished(() => {
 			customAttributesConfig.prefixes = DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES;
 		});

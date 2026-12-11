@@ -20,6 +20,7 @@ export const OTEL_ENV_VARS = {
 } as const;
 
 export const CUSTOM_ATTRIBUTE_PREFIXES_ENV_VAR = 'N8N_OTEL_TRACES_CUSTOM_ATTRIBUTE_PREFIXES';
+export const INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR = 'N8N_OTEL_TRACES_INSTANCE_CUSTOM_ATTRIBUTES';
 const RESERVED_KEY_PREFIX = 'n8n.';
 
 export function isReservedKey(key: string): boolean {
@@ -27,6 +28,7 @@ export function isReservedKey(key: string): boolean {
 }
 
 export const DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES = {
+	instance: 'n8n.instance.custom.',
 	project: 'n8n.project.custom.',
 	workflow: 'n8n.workflow.custom.',
 	node: 'n8n.node.custom.',

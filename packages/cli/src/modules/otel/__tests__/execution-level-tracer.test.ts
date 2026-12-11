@@ -1801,11 +1801,13 @@ describe('ExecutionLevelTracer', () => {
 	});
 
 	describe('custom attribute prefixes', () => {
-		const noPrefixes = { project: '', workflow: '', node: '' };
+		const noPrefixes = { project: '', workflow: '', node: '', instance: '' };
 		const project = { id: 'proj-1', customAttributes: { env: 'project' } };
 
 		it('should use the configured prefix for each level', () => {
-			tracer = makeTracer({ prefixes: { project: 'p.', workflow: 'w.', node: 'n.' } });
+			tracer = makeTracer({
+				prefixes: { project: 'p.', workflow: 'w.', node: 'n.', instance: 'i.' },
+			});
 
 			const { workflowSpan, nodeSpan } = runSingleNodeExecution('exec-prefixes', project, {
 				workflow: { team: 'workflow' },
