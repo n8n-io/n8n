@@ -18,7 +18,12 @@ export class CreateWorkflowTriggerRegistrationTable1796912567000 implements Reve
 				onDelete: 'CASCADE',
 				name: `FK_${tablePrefix}workflow_trigger_registration_workflowId`,
 			});
-		await createIndex('workflow_trigger_registration', ['registrationId'], true);
+		await createIndex(
+			'workflow_trigger_registration',
+			['registrationId'],
+			true,
+			'IDX_wf_trigger_reg_registrationId',
+		);
 	}
 
 	async down({ schemaBuilder: { dropTable } }: MigrationContext) {
