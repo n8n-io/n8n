@@ -289,7 +289,7 @@ export function toV1Node(
 	return node;
 }
 
-// v1 derives the order of a parent's sub-nodes from the key order of their sources in
+// v1 orders the sub-nodes on one parent input by the key order of their sources in
 // `connections`. A sub-node of two parents has one key, so one key order must fit every
 // parent's list.
 export function withSubNodes(

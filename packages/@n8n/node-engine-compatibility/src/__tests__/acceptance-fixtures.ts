@@ -319,7 +319,7 @@ export const selfLoopWorkflow = (...args: Parameters<typeof selfLoopV1Workflow>)
 export const setWorkflow = (...args: Parameters<typeof setV1Workflow>) =>
 	converter.convert(setV1Workflow(...args));
 
-/** Engine v2 with the real nodes. Start it with a migrated Postgres database. */
+/** Engine v2. Start it with a migrated Postgres database. */
 export const acceptanceRuntime = (nodeTypes = realNodeTypes) =>
 	new EngineTestRuntime({
 		nodeTypes,
