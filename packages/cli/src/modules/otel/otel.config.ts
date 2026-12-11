@@ -52,25 +52,24 @@ export class OtelConfig {
 	productionExecutionsOnly: boolean = true;
 }
 
-const customAttributePrefixesSchema = z
-	.string()
-	.transform((value, ctx): unknown => {
-		try {
-			return JSON.parse(value);
-		} catch {
-			ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'must be valid JSON' });
-			return z.NEVER;
-		}
-	})
-	.pipe(
-		z
-			.object({
-				project: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.project),
-				workflow: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.workflow),
-				node: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.node),
-			})
-			.strict(),
-	);
+const jsonStringSchema = z.string().transform((value, ctx): unknown => {
+	try {
+		return JSON.parse(value);
+	} catch {
+		ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'must be valid JSON' });
+		return z.NEVER;
+	}
+});
+
+const customAttributePrefixesSchema = jsonStringSchema.pipe(
+	z
+		.object({
+			project: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.project),
+			workflow: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.workflow),
+			node: z.string().default(DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES.node),
+		})
+		.strict(),
+);
 
 export type CustomAttributePrefixes = z.infer<typeof customAttributePrefixesSchema>;
 
