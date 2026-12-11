@@ -103,6 +103,12 @@ export class EnvPaths {
 
 	/** The paths of a further instance of this environment. */
 	instance(id: string): EnvPaths {
+		if (!ENV_NAME_PATTERN.test(id)) {
+			throw new RigError(
+				`Invalid instance id "${id}" in ${displayPath(this.instancesFile)}.`,
+				'Use lowercase letters, digits, and dashes.',
+			);
+		}
 		return new EnvPaths(this.root, join(this.root, 'instances', id));
 	}
 

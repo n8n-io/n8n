@@ -98,6 +98,21 @@ describe('instance resolution', () => {
 		});
 	});
 
+	it('should reject an instance id that is not a valid name', () => {
+		saveEnv('web');
+		loadIn(checkout('a')).registerInstance();
+		const paths = envPaths('web');
+		writeFileSync(
+			paths.instancesFile,
+			JSON.stringify({
+				...readInstances(paths),
+				'../escape': { checkout: join(root, 'x'), slot: 1 },
+			}),
+		);
+
+		expect(() => loadIn(checkout('b'))).toThrow('Invalid instance id "../escape"');
+	});
+
 	it('should match a checkout by its real path', () => {
 		saveEnv('web');
 		const a = checkout('a');
