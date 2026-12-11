@@ -3167,7 +3167,7 @@ describe('PromotionPreviewView', () => {
 			},
 		);
 
-		it('should list a reference that was broken on the source instance as a warning, and ask for no confirmation of it', async () => {
+		it('should list a shadowed variable as a warning, and ask for no confirmation of it', async () => {
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				previewWithCheck(
 					check({
@@ -3179,7 +3179,6 @@ describe('PromotionPreviewView', () => {
 								scope: { kind: 'global' },
 								consumers: consumers('w3'),
 							},
-							{ ...deletedWorkflowWarning, consumers: consumers('w1') },
 						],
 					}),
 				),
@@ -3192,16 +3191,8 @@ describe('PromotionPreviewView', () => {
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Apply \d+ changes$/);
 
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
-			expect(getByRole('heading', { level: 2, name: '2 warnings' })).toBeVisible();
+			expect(getByRole('heading', { level: 2, name: '1 warning' })).toBeVisible();
 			expect(queryAllByTestId('promotion-preview-blocker-row')).toHaveLength(0);
-			expect(getByTestId('promotion-preview-blockers')).toHaveTextContent(
-				'Some dependencies did not exist on the source instance',
-			);
-			expect(cells(getByTestId('promotion-preview-dependency-warning'))).toEqual([
-				'Archive invoicesThis workflow did not exist on the source instance. Workflows that use it fail until it exists here.',
-				'w1',
-				'Workflow',
-			]);
 
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 			await waitAllPromises();

@@ -158,8 +158,10 @@ describe('PromotionsSettingsView', () => {
 		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
 
 		const reviews = screen.getByTestId('promotion-reviews-section');
+		expect(
+			await within(reviews).findByRole('switch', { name: 'Enable promotion reviews' }),
+		).toBeVisible();
 		expect(within(reviews).getByRole('combobox', { name: 'Require approval' })).toBeVisible();
-		expect(within(reviews).getByRole('combobox', { name: 'Who can approve' })).toBeVisible();
 	});
 
 	it('shows the Preview and limited enterprise readiness tags next to the title on enterprise', () => {

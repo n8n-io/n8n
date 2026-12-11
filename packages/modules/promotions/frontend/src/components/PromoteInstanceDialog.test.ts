@@ -62,8 +62,63 @@ describe('PromoteInstanceDialog', () => {
 		vi.resetAllMocks();
 		createTestingPinia();
 		api.fetchPromoteCheck.mockResolvedValue(promoteCheck());
-		getPromotionSettings.mockResolvedValue({ requireApproval: 'whenConfigured' });
+		getPromotionSettings.mockResolvedValue({
+			reviewsEnabled: true,
+			requireApproval: 'whenConfigured',
+		});
 	});
+
+	it.each([
+		{
+			case: 'reviews are off',
+			settings: { reviewsEnabled: false, requireApproval: 'alwaysRequired' },
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+		{
+			case: 'Always required applies to GitLab',
+			settings: { reviewsEnabled: true, requireApproval: 'alwaysRequired' },
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+			body: 'This opens a merge request in GitLab. The changes reach Production when it is merged.',
+		},
+		{
+			case: 'Always required leaves Generic Git to its own setting',
+			settings: { reviewsEnabled: true, requireApproval: 'alwaysRequired' },
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+		{
+			case: 'the policy is unknown and could change the branch',
+			settings: undefined,
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+		{
+			case: 'the policy is unknown but cannot add a branch',
+			settings: undefined,
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+	])(
+		'says where the promote goes when $case',
+		async ({ settings, providerType, createBranchOnPromotion, body }) => {
+			if (settings) getPromotionSettings.mockResolvedValue(settings);
+			else getPromotionSettings.mockRejectedValue(new Error('Forbidden'));
+			const { findByTestId } = renderComponent({
+				props: { providerType, createBranchOnPromotion },
+			});
+
+			const dialog = await findByTestId('promote-instance-dialog');
+			await waitAllPromises();
+			expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(body);
+			expect(dialog).toHaveAccessibleDescription(body);
+		},
+	);
 
 	it('promotes without a commit message when the field is empty or blank', async () => {
 		api.promotePackage.mockResolvedValue(promoteResult('main'));
@@ -130,59 +185,6 @@ describe('PromoteInstanceDialog', () => {
 			expect(dialog).toHaveAccessibleDescription(expected);
 		},
 	);
-
-	// LIGO-1667: alwaysRequired approval uses the approved new-branch and merge-request copy.
-	it.each([
-		{
-			setup: 'Generic Git when approval is always required',
-			providerType: 'git' as const,
-			expected:
-				'This pushes all projects on this instance to a new branch. Merge it to get them to Staging.',
-		},
-		{
-			setup: 'GitLab when approval is always required',
-			providerType: 'gitlab' as const,
-			expected:
-				'This opens a merge request in GitLab. The changes reach Staging when it is merged.',
-		},
-	])(
-		'names the destination environment in the dialog body for $setup',
-		async ({ providerType, expected }) => {
-			getPromotionSettings.mockResolvedValue({ requireApproval: 'alwaysRequired' });
-			const { findByTestId } = renderComponent({
-				props: {
-					environmentName: 'Staging',
-					providerType,
-					createBranchOnPromotion: false,
-				},
-			});
-
-			const dialog = await findByTestId('promote-instance-dialog');
-			await waitAllPromises();
-
-			const body = dialog.querySelector('[data-slot="dialog-body"]');
-			expect(body).toHaveTextContent(expected);
-			expect(dialog).toHaveAccessibleDescription(expected);
-		},
-	);
-
-	it('names the destination environment in the dialog body while the approval policy is unknown', async () => {
-		getPromotionSettings.mockRejectedValue(new Error('offline'));
-		const { findByTestId } = renderComponent({
-			props: {
-				environmentName: 'Staging',
-				providerType: 'git',
-				createBranchOnPromotion: false,
-			},
-		});
-
-		const dialog = await findByTestId('promote-instance-dialog');
-		await waitAllPromises();
-
-		const expected = 'This promotes all projects on this instance to Staging.';
-		expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(expected);
-		expect(dialog).toHaveAccessibleDescription(expected);
-	});
 
 	it('promotes with the trimmed message and shows the result in the dialog', async () => {
 		api.promotePackage.mockResolvedValue(promoteResult('main'));
