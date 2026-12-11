@@ -618,6 +618,44 @@ describe('SettingsSkillsView', () => {
 		},
 	);
 
+	it.each(['Support bot', 'agent-1'])(
+		'keeps the other agents when the field searches for the selected %s',
+		async (term) => {
+			skillsStore.fetchAgents.mockImplementation(async (query?: { search?: string }) =>
+				query?.search === 'Support bot' || query?.search === 'agent-1'
+					? [{ id: 'agent-1', name: 'Support bot' }]
+					: [
+							{ id: 'agent-1', name: 'Support bot' },
+							{ id: 'agent-2', name: 'Sales bot' },
+						],
+			);
+			const view = renderView();
+			await new Promise(process.nextTick);
+			await pickFilter(view, 'skills-filter-agent', 'Support bot');
+
+			// The combobox writes the selected label, or the raw id, into the input and emits it.
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const input = within(view.getByTestId('skills-filter-agent')).getByRole('combobox');
+			await userEvent.clear(input);
+			await userEvent.type(input, term);
+			await vi.runAllTimersAsync();
+			vi.useRealTimers();
+
+			expect(skillsStore.fetchAgents).not.toHaveBeenCalledWith({ search: term });
+			await userEvent.click(
+				within(view.getByTestId('skills-filter-agent')).getByRole('button', {
+					name: 'Show popup',
+				}),
+			);
+			await waitFor(() =>
+				expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+					'Support bot',
+					'Sales bot',
+				]),
+			);
+		},
+	);
+
 	it('searches agents on the server for the agent filter', async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		const view = renderView();
