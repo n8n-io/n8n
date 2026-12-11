@@ -1,0 +1,24 @@
+packages/nodes-base/nodes/MySql/test/v2/transport.test.ts
+  s_791270d9bd6194::t_e1d9ef689f4be1 115,119-121,124
+packages/nodes-base/nodes/MySql/v2/transport/index.ts
+  s_791270d9bd6194::t_6329e9740ccbd2 26
+packages/nodes-base/nodes/MySql/test/v2/mysql.integration.test.ts
+  s_791270d9bd6194::t_6329e9740ccbd2 1,59,206,214,218,223,267,296,357,371,385,433
+  s_791270d9bd6194::t_c1108653738ded 268-273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f0c657589594325a2c4e9b6d29393841403ce316",
+  "prompts": {},
+  "sessions": {
+    "s_791270d9bd6194": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63540b67-b65e-495e-8860-48880306d98d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

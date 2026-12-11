@@ -1,0 +1,83 @@
+packages/@n8n/api-types/src/dto/assistant/assistant-dismiss-context-key-request.dto.ts
+  s_4bc66d0f1880c0::t_1b0345cb6feadf 1-8
+packages/@n8n/api-types/src/dto/index.ts
+  s_4bc66d0f1880c0::t_4b4ad277aae053 86
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/assistantAgentThreads.store.test.ts
+  s_4bc66d0f1880c0::t_5b44f09ef62ec7 12-15,27,55,329-348
+  s_4bc66d0f1880c0::t_6a7311f18668ad 349
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/usePostPublishOffer.ts
+  s_4bc66d0f1880c0::t_16bd061ac3a999 1-98
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentThreadView.vue
+  s_4bc66d0f1880c0::t_2a5b61c72daa6d 851
+  s_4bc66d0f1880c0::t_8589f1e7736344 31-40,68-69,121-124,840-850,852-866,1324-1330
+  s_4bc66d0f1880c0::t_8c2931cb92a7a6 1331-1332
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_4bc66d0f1880c0::t_4c236bbf2a8424 2291,2315
+  s_4bc66d0f1880c0::t_d13fea92d594a3 2290
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiConversation.vue
+  s_4bc66d0f1880c0::t_11288082a3cc54 138-139,1125-1129,1134
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  s_4bc66d0f1880c0::t_e3043d7b972d3e 4975-5014
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiThreadView.test.ts
+  s_4bc66d0f1880c0::t_d574c42a001ab4 4374-4378,4380-4393,4437
+  s_4bc66d0f1880c0::t_b358802207a826 45,49-55,137-138,4240-4373,4394-4436
+  s_4bc66d0f1880c0::t_08b617765ac7e2 46-47,4379
+  s_4bc66d0f1880c0::t_370e530eb59085 48,4438-4439
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/AssistantAgentThreadView.test.ts
+  s_4bc66d0f1880c0::t_35f3bd73bcf44b 46
+  s_4bc66d0f1880c0::t_d6868592236055 47-54,137-138,250,1855-2002
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-agent.controller.ts
+  s_4bc66d0f1880c0::t_50c1691d29423d 4,127-147
+  s_4bc66d0f1880c0::t_ec0d11275c3ad6 148-149
+packages/frontend/editor-ui/src/features/ai/instanceAi/postPublishOffer.ts
+  s_4bc66d0f1880c0::t_a98d611f3d4c16 1-42
+packages/frontend/editor-ui/src/features/ai/shared/styles/_question-option-rows.scss
+  s_4bc66d0f1880c0::t_a0a75557e1ef13 1-8,69-89
+  s_4bc66d0f1880c0::t_a2e5f10706a5ae 90
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadView.vue
+  s_4bc66d0f1880c0::t_c1804bd224d290 81,167,178-180,182,186,188-191,193-195,808,815,833,859,861,1023-1030
+  s_4bc66d0f1880c0::t_3f15c20efbe252 2-11
+  s_4bc66d0f1880c0::t_c0244ddb1518d3 82
+  s_4bc66d0f1880c0::t_e4cdf1f6f5fbcf 168-170,175-177
+  s_4bc66d0f1880c0::t_9548f25ac1922e 181
+  s_4bc66d0f1880c0::t_636839316bc48c 183-185
+  s_4bc66d0f1880c0::t_1daa327b85275d 187
+  s_4bc66d0f1880c0::t_75c3b6af905d99 192
+  s_4bc66d0f1880c0::t_4f868b2a293c68 1031
+  s_4bc66d0f1880c0::t_0649f0a057fc51 171-174
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiQuestions.vue
+  s_4bc66d0f1880c0::t_a0a75557e1ef13 644,681,700
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiPostPublishPanel.vue
+  s_4bc66d0f1880c0::t_2e864916f8cff1 1-45,47-61,68-78,80-119,121-123,125-131
+  s_4bc66d0f1880c0::t_a0a75557e1ef13 46,79,120,124
+  s_4bc66d0f1880c0::t_3f15c20efbe252 62-67
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_4bc66d0f1880c0::t_f8f45927e65b20 10258-10261,10263-10265
+  s_4bc66d0f1880c0::t_29eb95d4ab0c3a 10262
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/postPublishOffer.test.ts
+  s_4bc66d0f1880c0::t_52861623b4571b 1-85
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  s_4bc66d0f1880c0::t_004799c6cd0b75 342-343,2221
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.controller.test.ts
+  s_4bc66d0f1880c0::t_655ea0517e521f 4,81,246-284
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store.ts
+  s_4bc66d0f1880c0::t_c5ef5a701cec35 15-20,189-212,260
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/assistantAgentTabs.api.ts
+  s_4bc66d0f1880c0::t_68d3b974dca495 51-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "410fe7ba4e8884bef109d61bcffe6a9eff04705a",
+  "prompts": {},
+  "sessions": {
+    "s_4bc66d0f1880c0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "03ff3a8d-8645-48de-8ed5-2cf714816376",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

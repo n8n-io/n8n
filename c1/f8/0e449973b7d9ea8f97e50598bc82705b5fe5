@@ -1,0 +1,29 @@
+packages/modules/durable-leases/backend/src/lease-kind-sync.ts
+  s_a39427b0070c6e::t_801993c74863bf 130-132
+  s_a39427b0070c6e::t_e1651fc632847e 9,11,122-129,149,158-160,220
+packages/modules/durable-leases/backend/src/__tests__/lease-kind-sync.test.ts
+  s_a39427b0070c6e::t_a70775a92003c9 744-758
+  s_a39427b0070c6e::t_83d2cf96be27c4 478-492
+  s_a39427b0070c6e::t_70cd8d1b60b2c4 588,593
+  s_a39427b0070c6e::t_91d2fa940e3287 9
+  s_a39427b0070c6e::t_e87e53adfc5d9a 720-734
+  s_a39427b0070c6e::t_0cfa8570d0fae5 759-768
+packages/modules/durable-leases/backend/src/__tests__/database-lease-provider.test.ts
+  s_a39427b0070c6e::t_1f08b19e49c12f 418,420,426,428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1f80e449973b7d9ea8f97e50598bc82705b5fe5",
+  "prompts": {},
+  "sessions": {
+    "s_a39427b0070c6e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "10694193-8eeb-433f-8f67-a1ea07ad408a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

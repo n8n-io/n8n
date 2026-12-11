@@ -1,0 +1,54 @@
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironmentRepositoryProject.generated.yml
+  ai_agent 1-100
+packages/cli/src/modules/promotions.ee/__tests__/utils/promotion-fixtures.ts
+  s_ec13910ebe4a55::t_d70ecc044945e7 92-100,102
+packages/@n8n/api-types/src/dto/index.ts
+  s_ec13910ebe4a55::t_1d258dd0db01cd 932
+packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml
+  ai_agent 404-406
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_ec13910ebe4a55::t_12affc3b61cd66 196
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environments.service.test.ts
+  s_ec13910ebe4a55::t_e073f0e15a813d 690-695
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironmentMissingProjects.generated.yml
+  ai_agent 8
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_ec13910ebe4a55::t_5a53d504b4bfe2 1143-1147
+  s_ec13910ebe4a55::t_60a03e3b0df0a9 1142,1837-1838,2663-2668
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_ec13910ebe4a55::t_bfb73cc56109b4 409-414
+  s_ec13910ebe4a55::t_abcc315fe12633 337-338
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_ec13910ebe4a55::t_a8fd46665c18b2 525-526,533-535,537-538
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  s_ec13910ebe4a55::t_fb37b777c314e4 264-272
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_ec13910ebe4a55::t_67c122f20528e9 19,147-155,474-509,1587-1589,1593-1608,1610-1652,1654-1655,1658,1660-1663,1665,1724-1725,1737-1743
+packages/@n8n/permissions/src/scope-information.ts
+  s_ec13910ebe4a55::t_c2e7de7d712563 262
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
+  ai_agent 8
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_ec13910ebe4a55::t_000c5628b909ce 533,550-573,581
+  s_ec13910ebe4a55::t_de937a1b9df061 25
+packages/cli/src/modules/promotions.ee/__tests__/project-apply-environment-link.integration.test.ts
+  s_ec13910ebe4a55::t_a01f452433ac1d 1-402,404-446,451-470
+  s_ec13910ebe4a55::t_2270136740d534 403
+  s_ec13910ebe4a55::t_5a53d504b4bfe2 447-450
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "67f8b0307c2d4afe6a44afa31bc815ca14a60249",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

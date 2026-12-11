@@ -1,0 +1,22 @@
+packages/@n8n/constants/src/browser.ts
+  s_700a419120e6cd::t_e034169ae662e0 24-28
+packages/frontend/@n8n/rest-api-client/src/browserId.test.ts
+  s_700a419120e6cd::t_5347290fbb980e 19-22,33-40
+  s_700a419120e6cd::t_0905c9798bf36e 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dfef615744cf8fb72fff509ebf0f1bf027322186",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

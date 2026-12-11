@@ -1,0 +1,22 @@
+packages/quality/testing/playwright/tests/e2e/sharing/workflow-sharing.spec.ts
+  s_c44ab6c61b92eb::t_153a5b066e3d21 111-112,118-123
+  s_c44ab6c61b92eb::t_30d747a1d6d7e4 113-117
+  s_c44ab6c61b92eb::t_ad0b5afafcb73e 124
+  s_c44ab6c61b92eb::t_5fffbbb2b18bf8 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "659077eb795b91dcc1bafa5dd16f9b1f41ac0858",
+  "prompts": {},
+  "sessions": {
+    "s_c44ab6c61b92eb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5bd71f54-ed61-4994-ac09-5b36954896e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
