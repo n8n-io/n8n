@@ -671,21 +671,26 @@ export class LoadNodesAndCredentials {
 		const conflicts: Record<string, string> = {};
 
 		for (const credentialType of Object.keys(loader.known.credentials)) {
-			const owner = Object.values(this.loaders).find(
+			const owners = Object.values(this.loaders).filter(
 				(other) =>
 					other.packageName !== loader.packageName &&
 					Object.hasOwn(other.known.credentials, credentialType),
 			);
-			if (!owner) continue;
+			if (owners.length === 0) continue;
 
-			if (isAllowedCredentialTypeOverride(credentialType, loader.packageName, owner.packageName)) {
-				this.logger.debug(
-					`Package "${loader.packageName}" replaces the credential type "${credentialType}" of "${owner.packageName}" (allowed override)`,
-				);
+			// Every owner must allow the override. Any other owner still blocks the package.
+			const blockingOwner = owners.find(
+				(owner) =>
+					!isAllowedCredentialTypeOverride(credentialType, loader.packageName, owner.packageName),
+			);
+			if (blockingOwner) {
+				conflicts[credentialType] = blockingOwner.packageName;
 				continue;
 			}
 
-			conflicts[credentialType] = owner.packageName;
+			this.logger.debug(
+				`Package "${loader.packageName}" replaces the credential type "${credentialType}" of "${owners[0].packageName}" (allowed override)`,
+			);
 		}
 
 		if (Object.keys(conflicts).length === 0) return;

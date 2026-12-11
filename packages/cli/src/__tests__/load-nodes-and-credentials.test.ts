@@ -1636,6 +1636,17 @@ describe('LoadNodesAndCredentials', () => {
 				);
 			});
 
+			it('should reject the Brave Search package when core and another package own braveSearchApi', () => {
+				instance.loaders['community-package'] = createLoader('community-package', [
+					'braveSearchApi',
+				]);
+				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+					'"braveSearchApi" (provided by "community-package")',
+				);
+			});
+
 			it('should still reject the other conflicting credential types of the Brave Search package', () => {
 				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi', 'slackApi']);
 
