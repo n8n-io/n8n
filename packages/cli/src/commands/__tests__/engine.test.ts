@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import { CodeSandboxModule } from '@n8n/backend-module-code-sandbox';
 import type { OutboundHttp } from '@n8n/backend-network';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AzureBlobConfig, ObjectStoreConfig } from '@n8n/blob-storage';
@@ -7,6 +8,7 @@ import { EngineConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { DbConnection } from '@n8n/db';
 import { CommandMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { WorkQueuePublisherClient } from '@n8n/engine';
 import { BinaryDataConfig, BinaryDataService, ErrorReporter } from 'n8n-core';
 import { Expression } from 'n8n-workflow';
@@ -566,6 +568,29 @@ describe('Engine', () => {
 				);
 			} finally {
 				dispose.mockRestore();
+				exit.mockRestore();
+			}
+		});
+
+		it('sends the last code sandbox group drains after the data plane stopped and before the exit', async () => {
+			const codeSandboxModule = mockInstance(CodeSandboxModule);
+			const lastGroupDrains = createDeferredPromise();
+			codeSandboxModule.sendLastGroupDrains.mockReturnValueOnce(lastGroupDrains.promise);
+			const engine = createEngine();
+			await engine.init();
+			engine['globalConfig'].codeExecution.backend = 'sandbox';
+			const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+			try {
+				// @ts-expect-error - Accessing protected method for testing
+				const stopped = engine.stopProcess();
+				await vi.waitFor(() => expect(codeSandboxModule.sendLastGroupDrains).toHaveBeenCalled());
+				expect(runtime.shutdown).toHaveBeenCalled();
+				expect(exit).not.toHaveBeenCalled();
+
+				lastGroupDrains.resolve();
+				await stopped;
+				expect(exit).toHaveBeenCalledExactlyOnceWith();
+			} finally {
 				exit.mockRestore();
 			}
 		});
