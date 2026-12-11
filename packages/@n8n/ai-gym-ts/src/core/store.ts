@@ -1,5 +1,8 @@
 export type StoredRecord = Record<string, unknown>;
 
+/** An import gets a value of a different format, version or shape. */
+export class SnapshotFormatError extends Error {}
+
 /** A byte budget that the stores of the tenants of one Gym share. */
 export interface ByteBudget {
 	readonly maxBytes: number;
@@ -221,6 +224,144 @@ export class TenantStore {
 		this.gymBudget.usedBytes -= this.bytes;
 		this.bytes = 0;
 	}
+
+	/**
+	 * What the tenant wrote: its own records in write order, the seed records it deleted and its
+	 * indexes. The shared seed records are not in it. The records are the objects of the store,
+	 * so serialise the snapshot before the next write.
+	 */
+	snapshot(): StoreSnapshot {
+		return {
+			kinds: [...this.kinds].map(([kind, rows]) => [
+				kind,
+				[...rows].map(([key, entry]) => [key, entry.record]),
+			]),
+			deleted: [...(this.deleted ?? [])],
+			indexes: [...this.indexes].map(([name, value]) => [name, encodeIndex(value)]),
+		};
+	}
+
+	/**
+	 * Adds the records of a snapshot on top of the shared seed records. Returns `false` when the
+	 * records do not fit the budgets. The store is then cleared.
+	 */
+	restore(snapshot: StoreSnapshot, seeds: readonly SeedTemplate[]): boolean {
+		for (const template of seeds) this.attach(template);
+		for (const deletedKey of snapshot.deleted) {
+			const at = deletedKey.indexOf('\u0000');
+			if (at < 0) continue;
+			// Keep a key that no seed record of this Gym has, so the next export still holds it.
+			if (!this.delete(deletedKey.slice(0, at), deletedKey.slice(at + 1))) {
+				(this.deleted ??= new Set()).add(deletedKey);
+			}
+		}
+		for (const [kind, rows] of snapshot.kinds) {
+			for (const [key, record] of rows) {
+				if (!this.put(kind, key, record)) {
+					this.clear();
+					return false;
+				}
+			}
+		}
+		for (const [name, value] of snapshot.indexes) this.indexes.set(name, decodeIndex(value));
+		return true;
+	}
+
+	/**
+	 * Counts the records of a snapshot that the tenant keeps but does not serve, for example of a
+	 * provider that this Gym does not have. Returns `false` when they do not fit the budgets. The
+	 * store then does not change. `clear()` frees them.
+	 */
+	carry(snapshot: StoreSnapshot): boolean {
+		let records = 0;
+		let bytes = 0;
+		for (const [, rows] of snapshot.kinds) {
+			records += rows.length;
+			if (this.counts) for (const [key, record] of rows) bytes += key.length + jsonBytes(record);
+		}
+		if (
+			this.records + records > this.maxRecords ||
+			this.bytes + bytes > this.maxBytes ||
+			this.gymBudget.usedBytes + bytes > this.gymBudget.maxBytes
+		) {
+			return false;
+		}
+		this.records += records;
+		this.bytes += bytes;
+		this.gymBudget.usedBytes += bytes;
+		return true;
+	}
+}
+
+/** The records that a tenant wrote, in a JSON form. See `TenantStore.snapshot()`. */
+export interface StoreSnapshot {
+	kinds: Array<[kind: string, rows: Array<[key: string, record: StoredRecord]>]>;
+	/** Seed records that the tenant deleted, as `kind\0key`. */
+	deleted: string[];
+	indexes: Array<[name: string, value: unknown]>;
+}
+
+/**
+ * An index in a JSON form. The indexes hold plain values, arrays, plain objects, maps, sets and
+ * `SortedKeys`. A tag names each map, set and `SortedKeys`, so no plain object of an index can
+ * have a key that starts with `$`.
+ */
+function encodeIndex(value: unknown): unknown {
+	if (value === null || typeof value !== 'object') return value;
+	if (value instanceof SortedKeys) return { $sorted: value.toJSON() };
+	if (value instanceof Map) {
+		return { $map: [...value].map(([key, item]) => [encodeIndex(key), encodeIndex(item)]) };
+	}
+	if (value instanceof Set) return { $set: [...value].map(encodeIndex) };
+	if (Array.isArray(value)) return value.map(encodeIndex);
+	if (Object.getPrototypeOf(value) !== Object.prototype) {
+		throw new Error('The store cannot save an index that holds an instance of a class.');
+	}
+	const out: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		if (key.startsWith('$')) throw new Error(`The store cannot save the index key ${key}.`);
+		setOwn(out, key, encodeIndex(item));
+	}
+	return out;
+}
+
+/** Sets a key as an own property, so a key such as `__proto__` does not change the prototype. */
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+	Object.defineProperty(target, key, {
+		value,
+		enumerable: true,
+		writable: true,
+		configurable: true,
+	});
+}
+
+function isTagged<K extends string>(value: object, tag: K): value is Record<K, unknown> {
+	return Object.hasOwn(value, tag);
+}
+
+function decodeIndex(value: unknown): unknown {
+	if (value === null || typeof value !== 'object') return value;
+	if (Array.isArray(value)) return value.map(decodeIndex);
+	if (isTagged(value, '$sorted')) return SortedKeys.fromJSON(value.$sorted);
+	if (isTagged(value, '$map')) {
+		const pairs = value.$map;
+		if (!Array.isArray(pairs) || !pairs.every((pair) => Array.isArray(pair) && pair.length === 2)) {
+			throw new SnapshotFormatError('A map index of the snapshot is not valid.');
+		}
+		return new Map(pairs.map(([key, item]) => [decodeIndex(key), decodeIndex(item)]));
+	}
+	if (isTagged(value, '$set')) {
+		if (!Array.isArray(value.$set)) {
+			throw new SnapshotFormatError('A set index of the snapshot is not valid.');
+		}
+		return new Set(value.$set.map(decodeIndex));
+	}
+	const out: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		if (key.startsWith('$')) throw new SnapshotFormatError(`The index key ${key} is not valid.`);
+		setOwn(out, key, decodeIndex(item));
+	}
+	return out;
 }
 
 /**
@@ -267,8 +408,35 @@ export class SortedKeys {
 
 	private readonly order: number[] = [];
 
+	/** The keys of `toJSON()`. Throws `SnapshotFormatError` for a value of another shape. */
+	static fromJSON(value: unknown): SortedKeys {
+		const object = typeof value === 'object' && value !== null ? value : {};
+		const keys: unknown = Reflect.get(object, 'keys');
+		const order: unknown = Reflect.get(object, 'order');
+		if (
+			!Array.isArray(keys) ||
+			!Array.isArray(order) ||
+			keys.length !== order.length ||
+			!keys.every((key): key is string => typeof key === 'string') ||
+			!order.every(
+				(item, at): item is number =>
+					typeof item === 'number' && Number.isFinite(item) && (at === 0 || item >= order[at - 1]),
+			)
+		) {
+			throw new SnapshotFormatError('A sorted index of the snapshot is not valid.');
+		}
+		const sorted = new SortedKeys();
+		sorted.keys.push(...keys);
+		sorted.order.push(...order);
+		return sorted;
+	}
+
 	get length(): number {
 		return this.keys.length;
+	}
+
+	toJSON(): { keys: string[]; order: number[] } {
+		return { keys: [...this.keys], order: [...this.order] };
 	}
 
 	keyAt(index: number): string {
