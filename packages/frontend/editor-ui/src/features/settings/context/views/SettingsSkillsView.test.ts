@@ -25,7 +25,7 @@ import type { VNode } from 'vue';
 import { mock } from 'vitest-mock-extended';
 import { nextTick, reactive, ref } from 'vue';
 
-import { getDropdownItems, getDropdownOpener } from '@/__tests__/utils';
+import { getDropdownItems } from '@/__tests__/utils';
 import { RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalData } from '@/features/agents/components/AgentSkillModal.vue';
@@ -214,11 +214,16 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(view.getByTestId('resources-list-filters-trigger'));
 		}
 		const select = await view.findByTestId(testId);
-		const combobox =
-			select.getAttribute('role') === 'combobox'
-				? select
-				: within(select).getAllByRole('combobox')[0];
-		await userEvent.click(getDropdownOpener(combobox));
+		const popup = within(select).queryByRole('button', { name: 'Show popup' });
+		if (popup) {
+			await userEvent.click(popup);
+		} else {
+			const combobox =
+				select.getAttribute('role') === 'combobox'
+					? select
+					: within(select).getAllByRole('combobox')[0];
+			await userEvent.click(combobox);
+		}
 		await userEvent.click(await screen.findByRole('option', { name: optionText }));
 		// A multiple select stays open. Close it so the next control can be clicked.
 		await userEvent.keyboard('{Escape}');
@@ -1042,8 +1047,11 @@ describe('SettingsSkillsView', () => {
 			await new Promise(process.nextTick);
 
 			await userEvent.click(view.getByTestId('resources-list-filters-trigger'));
-			const items = await getDropdownItems(await view.findByTestId('skills-filter-created-by'));
-			expect([...items].map((item) => item.textContent?.trim())).toEqual(['Ada Lovelace']);
+			const select = await view.findByTestId('skills-filter-created-by');
+			await userEvent.click(within(select).getByRole('button', { name: 'Show popup' }));
+			expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+				'Ada Lovelace',
+			]);
 		});
 
 		it('reloads the creator filter after a create, so a first-time creator is listed', async () => {
@@ -2475,11 +2483,7 @@ describe('SettingsSkillsView', () => {
 				);
 				await userEvent.click(view.getByTestId('resources-list-filters-trigger'));
 				const select = await view.findByTestId('skills-filter-source');
-				const input =
-					select.getAttribute('role') === 'combobox'
-						? select
-						: within(select).getAllByRole('combobox')[0];
-				await userEvent.click(getDropdownOpener(input));
+				await userEvent.click(within(select).getByRole('button', { name: 'Show popup' }));
 				const items = screen.getAllByRole('option');
 				expect(items.map((item) => item.textContent?.trim())).toEqual([
 					'acme/skills · main · Global',

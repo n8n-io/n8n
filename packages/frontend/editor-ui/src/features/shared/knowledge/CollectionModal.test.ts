@@ -1,5 +1,5 @@
 import { createComponentRenderer } from '@/__tests__/render';
-import { getDropdownItems, type MockedStore, mockedStore } from '@/__tests__/utils';
+import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
 import userEvent from '@testing-library/user-event';
@@ -97,6 +97,11 @@ function nameInput(getByTestId: (id: string) => HTMLElement) {
 
 function descriptionInput(getByTestId: (id: string) => HTMLElement) {
 	return getByTestId('collection-description-input').querySelector('textarea')!;
+}
+
+/** The chevron opens the menu. A click on the search field selects the first project. */
+async function openProjectMenu(select: HTMLElement) {
+	await userEvent.click(within(select).getByRole('button', { name: 'Show popup' }));
 }
 
 async function fillForm(
@@ -272,9 +277,10 @@ describe('CollectionModal', () => {
 	it('offers the personal project first, then the team projects where the user can edit agents', async () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 
-		const items = await getDropdownItems(getByTestId('collection-project-select'));
+		const select = getByTestId('collection-project-select');
+		await openProjectMenu(select);
 
-		expect(Array.from(items).map((item) => item.textContent?.trim())).toEqual([
+		expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
 			'Personal project',
 			'Support team',
 		]);
@@ -284,7 +290,7 @@ describe('CollectionModal', () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 
 		const select = getByTestId('collection-project-select');
-		await getDropdownItems(select);
+		await openProjectMenu(select);
 		const input = within(select).getByRole('combobox');
 		await userEvent.clear(input);
 		await userEvent.type(input, 'supp');
@@ -300,7 +306,7 @@ describe('CollectionModal', () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 
 		const select = getByTestId('collection-project-select');
-		await getDropdownItems(select);
+		await openProjectMenu(select);
 		const input = within(select).getByRole('combobox');
 		await userEvent.clear(input);
 		await userEvent.type(input, 'zzz');
@@ -350,8 +356,10 @@ describe('CollectionModal', () => {
 
 		const { getByTestId } = renderModal({ props: { open: true }, pinia: emojiPinia });
 		const select = getByTestId('collection-project-select');
-		const items = await getDropdownItems(select);
-		const teamOption = Array.from(items).find((item) => item.textContent?.includes('Support team'));
+		await openProjectMenu(select);
+		const teamOption = screen
+			.getAllByRole('option')
+			.find((item) => item.textContent?.includes('Support team'));
 
 		expect(teamOption).toHaveTextContent('🚀');
 		await userEvent.click(teamOption!);
@@ -364,8 +372,11 @@ describe('CollectionModal', () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 		await fillForm(getByTestId, 'Customer support', 'Refunds and pricing');
 
-		const items = await getDropdownItems(getByTestId('collection-project-select'));
-		const team = Array.from(items).find((item) => item.textContent?.includes('Support team'));
+		const select = getByTestId('collection-project-select');
+		await openProjectMenu(select);
+		const team = screen
+			.getAllByRole('option')
+			.find((item) => item.textContent?.includes('Support team'));
 		await userEvent.click(team!);
 		await userEvent.click(getByTestId('collection-modal-submit'));
 
@@ -439,8 +450,10 @@ describe('CollectionModal', () => {
 		await userEvent.click(getByTestId('collection-modal-submit'));
 		await waitFor(() => expect(getByTestId('collection-name-error')).toBeInTheDocument());
 
-		const items = await getDropdownItems(getByTestId('collection-project-select'));
-		const team = Array.from(items).find((item) => item.textContent?.includes('Support team'));
+		await openProjectMenu(getByTestId('collection-project-select'));
+		const team = screen
+			.getAllByRole('option')
+			.find((item) => item.textContent?.includes('Support team'));
 		await userEvent.click(team!);
 
 		expect(queryByTestId('collection-name-error')).toBeNull();
