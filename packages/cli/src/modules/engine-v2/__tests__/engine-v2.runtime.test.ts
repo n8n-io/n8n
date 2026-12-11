@@ -1,7 +1,13 @@
 import type { Logger } from '@n8n/backend-common';
+import { CodeSandboxModule } from '@n8n/backend-module-code-sandbox';
 import type { HttpRequestClient } from '@n8n/backend-network';
-import { mockLogger } from '@n8n/backend-test-utils';
-import type { EngineConfig, ExecutionsConfig, PrometheusMetricsConfig } from '@n8n/config';
+import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
+import type {
+	CodeExecutionConfig,
+	EngineConfig,
+	ExecutionsConfig,
+	PrometheusMetricsConfig,
+} from '@n8n/config';
 import { readPoolStats } from '@n8n/db';
 import { UserError } from '@n8n/errors';
 import {
@@ -24,6 +30,7 @@ import { EngineV2ExecutionStoppedListeners } from '@/services/engine-v2-executio
 import type { NodeTypesProxy } from '@n8n/backend-services';
 
 import type { EngineAdditionalDataBuilder } from '../engine-additional-data';
+import { EngineCodeSandboxGroupCloser } from '../engine-code-sandbox-group-closer';
 import type { EngineControlPlaneTransport } from '../control-plane/engine-control-plane-transport';
 import type { EngineCredentialsClient } from '../credentials/engine-credentials-client';
 import type { EngineWorkflowResolveClient } from '../workflow-resolve/engine-workflow-resolve-client';
@@ -157,6 +164,7 @@ describe('EngineV2Runtime', () => {
 	const additionalDataBuilder = mock<EngineAdditionalDataBuilder>();
 	const binaryDataService = mock<BinaryDataService>();
 	let executionStoppedListeners: EngineV2ExecutionStoppedListeners;
+	let codeSandboxGroupCloser: EngineCodeSandboxGroupCloser;
 
 	// `@n8n/engine` is mocked below, so the senders and queues are stand-ins too.
 	const initOptions = () => ({
@@ -192,6 +200,7 @@ describe('EngineV2Runtime', () => {
 			binaryDataService,
 			mock<PrometheusMetricsConfig>({ prefix: 'n8n_', includeDbPoolMetrics: true, ...metrics }),
 			executionStoppedListeners,
+			codeSandboxGroupCloser,
 		);
 
 	const stepContext = {
@@ -225,6 +234,7 @@ describe('EngineV2Runtime', () => {
 		transport = mock<EngineControlPlaneTransport>({ forScope: vi.fn(() => dataTablesHttp) });
 		workflowResolveClient = mock<EngineWorkflowResolveClient>();
 		executionStoppedListeners = new EngineV2ExecutionStoppedListeners(mockLogger());
+		codeSandboxGroupCloser = mock<EngineCodeSandboxGroupCloser>();
 		additionalDataBuilder.build.mockImplementation(
 			(_context, helper, dataTableProxyProvider) =>
 				({
@@ -405,6 +415,53 @@ describe('EngineV2Runtime', () => {
 
 			expect(listener).toHaveBeenCalledExactlyOnceWith(event);
 		});
+
+		it('starts the close of the code sandbox groups before it starts the engine', async () => {
+			await newRuntime().init(initOptions());
+
+			expect(vi.mocked(codeSandboxGroupCloser.start).mock.invocationCallOrder[0]).toBeLessThan(
+				mocks.engine.start.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('opens no data plane connection when the close of the code sandbox groups refuses to start', async () => {
+			const refusal = new UserError('Invalid code sandbox configuration.');
+			vi.mocked(codeSandboxGroupCloser.start).mockRejectedValueOnce(refusal);
+
+			await expect(newRuntime().init(initOptions())).rejects.toThrow(refusal);
+
+			expect(mocks.createDataSource).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ name: 'only the api role', roles: ['api'] as const },
+			{ name: 'only the orchestrator role', roles: ['orchestrator'] as const },
+			{ name: 'every role, as in the in-process mode', roles: undefined },
+		])(
+			'closes the code sandbox group of an execution that stops in a process with $name',
+			async ({ roles }) => {
+				const groupDrains = { closeGloballyUniqueExecutionGroup: vi.fn() };
+				mockInstance(CodeSandboxModule).startGroupDrains.mockReturnValue(groupDrains);
+				codeSandboxGroupCloser = new EngineCodeSandboxGroupCloser(
+					mock<CodeExecutionConfig>({ backend: 'sandbox' }),
+					executionStoppedListeners,
+				);
+				await newRuntime().init({ ...initOptions(), roles });
+
+				const executionStoppedCallback = externalDependencies({ executionStore: {}, stepStore: {} })
+					.executionStoppedCallback as (event: unknown) => Promise<void>;
+				await executionStoppedCallback({
+					type: 'execution:completed',
+					executionId: '019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12',
+					workflowId: 'wf-1',
+					at: '2026-08-24T10:00:00.000Z',
+				});
+
+				expect(groupDrains.closeGloballyUniqueExecutionGroup).toHaveBeenCalledExactlyOnceWith(
+					'019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12',
+				);
+			},
+		);
 
 		it('injects a deleter that removes the binary files of one execution', async () => {
 			await newRuntime().init(initOptions());
