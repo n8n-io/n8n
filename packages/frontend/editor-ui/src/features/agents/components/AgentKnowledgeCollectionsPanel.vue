@@ -235,7 +235,7 @@ function openPicker() {
 function openCollection(collectionId: string) {
 	const { href } = router.resolve({
 		name: VIEWS.KNOWLEDGE_COLLECTION,
-		params: { projectId: props.projectId, collectionId },
+		params: { collectionProjectId: props.projectId, collectionId },
 	});
 	window.open(href, '_blank', 'noopener');
 }

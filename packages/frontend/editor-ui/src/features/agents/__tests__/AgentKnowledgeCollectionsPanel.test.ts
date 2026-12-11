@@ -48,7 +48,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 	useRouter: () => ({
 		resolve: ({ name, params }: { name: string; params?: Record<string, string> }) => ({
 			href: params?.collectionId
-				? `/projects/${params.projectId}/collections/${params.collectionId}`
+				? `/settings/context/collections/${params.collectionProjectId}/${params.collectionId}`
 				: `/${name}`,
 		}),
 	}),
@@ -286,7 +286,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 
 		await waitFor(() =>
 			expect(open).toHaveBeenCalledWith(
-				'/projects/project-1/collections/new',
+				'/settings/context/collections/project-1/new',
 				'_blank',
 				'noopener',
 			),
@@ -485,7 +485,11 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 
 		await userEvent.click(await result.findByTestId('agent-collections-chip'));
 
-		expect(open).toHaveBeenCalledWith('/projects/project-1/collections/a', '_blank', 'noopener');
+		expect(open).toHaveBeenCalledWith(
+			'/settings/context/collections/project-1/a',
+			'_blank',
+			'noopener',
+		);
 		open.mockRestore();
 	});
 
@@ -599,7 +603,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		);
 		await waitFor(() =>
 			expect(open).toHaveBeenCalledWith(
-				'/projects/project-1/collections/new',
+				'/settings/context/collections/project-1/new',
 				'_blank',
 				'noopener',
 			),
@@ -651,7 +655,11 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 				'agents.builder.collections.addError',
 			),
 		);
-		expect(open).toHaveBeenCalledWith('/projects/project-1/collections/new', '_blank', 'noopener');
+		expect(open).toHaveBeenCalledWith(
+			'/settings/context/collections/project-1/new',
+			'_blank',
+			'noopener',
+		);
 		expect(result.queryByTestId('collection-modal')).not.toBeInTheDocument();
 		open.mockRestore();
 	});

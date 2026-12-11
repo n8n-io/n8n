@@ -152,13 +152,8 @@ const selectFiles = async (files: File[]) => {
 const titleEdit = () => screen.getByTestId('collection-name-inline-edit');
 const titleInput = () => within(titleEdit()).getByTestId('inline-edit-input');
 const titlePreview = () => within(titleEdit()).getByTestId('inline-edit-preview');
-/** The last crumb. Its title is the saved name. A user who can change the collection gets a name edit. */
-const currentCrumb = () =>
-	screen.queryByTestId('collection-name-crumb-edit') ??
-	screen.getAllByTestId('breadcrumbs-item').at(-1);
-const crumbEdit = () => screen.getByTestId('collection-name-crumb-edit');
-const crumbInput = () => within(crumbEdit()).getByTestId('inline-edit-input');
-const crumbPreview = () => within(crumbEdit()).getByTestId('inline-edit-preview');
+/** The tab shows the saved name. The title can still show a typed name that the server refused. */
+const savedName = () => document.title;
 
 /** Clicks the title, replaces its text and presses the given key. */
 async function typeTitle(name: string, key = '{Enter}') {
@@ -211,12 +206,18 @@ describe('CollectionView', () => {
 		expect(collectionsStore.listCollectionAgents).toHaveBeenCalledWith('p1', 'c1');
 	});
 
-	it('shows the project and the collections crumbs', async () => {
+	it('shows the home project of the collection', async () => {
 		await setup();
 
-		// The router link is a mock, so the crumbs render their title and no text.
-		expect(screen.getByTitle('Darwin')).toBeInTheDocument();
-		expect(screen.getByTitle('Collections')).toBeInTheDocument();
+		expect(screen.getByTestId('collection-project')).toHaveTextContent('Darwin');
+	});
+
+	it('goes back to the Collections list', async () => {
+		await setup();
+
+		await userEvent.click(screen.getByRole('button', { name: 'Back to Collections' }));
+
+		expect(pushMock).toHaveBeenCalledWith({ name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS });
 	});
 
 	it('shows the name and the description of the collection', async () => {
@@ -230,7 +231,6 @@ describe('CollectionView', () => {
 		expect(screen.getByTestId('collection-description')).toHaveTextContent(
 			'Customer support: refunds and pricing',
 		);
-		expect(currentCrumb()).toHaveAttribute('title', 'Customer support');
 		expect(document.title).toContain('Customer support');
 	});
 
@@ -662,23 +662,21 @@ describe('CollectionView', () => {
 			expect(menuLabels()).toEqual(['Rename', 'Edit description', 'Move', 'Delete']);
 		});
 
-		it('starts the rename in the breadcrumb from Rename in the menu', async () => {
+		it('starts the rename in the title from Rename in the menu', async () => {
 			await setup();
 
 			await pickAction('Rename');
 
-			await waitFor(() => expect(crumbInput()).toHaveFocus());
+			await waitFor(() => expect(titleInput()).toHaveFocus());
 		});
 
-		it('shows no menu, a plain title and a plain crumb to a user without the scope', async () => {
+		it('shows no menu and a plain title to a user without the scope', async () => {
 			await setup({ canEdit: false });
 			const heading = screen.getByRole('heading', { level: 1 });
 
 			expect(screen.queryByTestId('collection-actions')).toBeNull();
 			expect(heading).toHaveTextContent('Customer support');
 			expect(within(heading).queryByTestId('inline-edit-input')).toBeNull();
-			expect(screen.queryByTestId('collection-name-crumb-edit')).toBeNull();
-			expect(currentCrumb()).toHaveAttribute('title', 'Customer support');
 			expect(await tabsIntoTitle()).toBe(false);
 			expect(collectionsStore.updateCollection).not.toHaveBeenCalled();
 		});
@@ -693,7 +691,7 @@ describe('CollectionView', () => {
 	});
 
 	describe('rename', () => {
-		it('saves the new name and shows it in the title, the breadcrumb and the document title', async () => {
+		it('saves the new name and shows it in the title and the document title', async () => {
 			await setup();
 			collectionsStore.updateCollection.mockResolvedValue(
 				collectionDto({ name: 'Support handbook' }),
@@ -704,27 +702,9 @@ describe('CollectionView', () => {
 			expect(collectionsStore.updateCollection).toHaveBeenCalledWith('p1', 'c1', {
 				name: 'Support handbook',
 			});
-			await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Support handbook'));
+			await waitFor(() => expect(savedName()).toContain('Support handbook'));
 			expect(titlePreview()).toHaveTextContent('Support handbook');
-			expect(document.title).toContain('Support handbook');
 			expect(showMessageMock).not.toHaveBeenCalled();
-		});
-
-		it('saves a new name from the breadcrumb and shows it in the title', async () => {
-			await setup();
-			collectionsStore.updateCollection.mockResolvedValue(
-				collectionDto({ name: 'Support handbook' }),
-			);
-
-			await userEvent.click(crumbPreview());
-			await userEvent.clear(crumbInput());
-			await userEvent.type(crumbInput(), 'Support handbook{Enter}');
-
-			expect(collectionsStore.updateCollection).toHaveBeenCalledWith('p1', 'c1', {
-				name: 'Support handbook',
-			});
-			await waitFor(() => expect(titlePreview()).toHaveTextContent('Support handbook'));
-			expect(crumbPreview()).toHaveTextContent('Support handbook');
 		});
 
 		it('keeps the saved name and sends nothing when the user empties the title', async () => {
@@ -761,7 +741,7 @@ describe('CollectionView', () => {
 				),
 			);
 			expect(titlePreview()).toHaveTextContent('Product docs');
-			expect(currentCrumb()).toHaveAttribute('title', 'Customer support');
+			expect(savedName()).toContain('Customer support');
 			expect(showErrorMock).not.toHaveBeenCalled();
 
 			// The saved name typed back needs no request and clears the error.
@@ -787,7 +767,7 @@ describe('CollectionView', () => {
 			await typeTitle('Product docs');
 
 			expect(collectionsStore.updateCollection).toHaveBeenCalledTimes(2);
-			await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Product docs'));
+			await waitFor(() => expect(savedName()).toContain('Product docs'));
 			expect(titlePreview()).toHaveTextContent('Product docs');
 			expect(screen.queryByRole('alert')).toBeNull();
 		});
@@ -952,14 +932,14 @@ describe('CollectionView', () => {
 				collectionDto({ name: 'Support handbook' }),
 			);
 			await typeTitle('Support handbook');
-			await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Support handbook'));
+			await waitFor(() => expect(savedName()).toContain('Support handbook'));
 
 			// The description request read the collection before the rename, so it has the old name.
 			descriptionSave.resolve(collectionDto({ description: 'Refunds, pricing and shipping' }));
 			await flushPromises();
 
 			expect(titlePreview()).toHaveTextContent('Support handbook');
-			expect(currentCrumb()).toHaveAttribute('title', 'Support handbook');
+			expect(savedName()).toContain('Support handbook');
 			expect(screen.getByTestId('collection-description')).toHaveTextContent(
 				'Refunds, pricing and shipping',
 			);
@@ -1024,7 +1004,7 @@ describe('CollectionView', () => {
 			await waitFor(() =>
 				expect(replaceMock).toHaveBeenCalledWith({
 					name: VIEWS.KNOWLEDGE_COLLECTION,
-					params: { projectId: 'p2', collectionId: 'c1' },
+					params: { collectionProjectId: 'p2', collectionId: 'c1' },
 				}),
 			);
 			expect(screen.queryByTestId('collection-move-dialog')).toBeNull();
@@ -1037,7 +1017,7 @@ describe('CollectionView', () => {
 			collectionDto({ name: 'Support handbook' }),
 		);
 		await typeTitle('Support handbook');
-		await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Support handbook'));
+		await waitFor(() => expect(savedName()).toContain('Support handbook'));
 
 		collectionsStore.updateCollection.mockResolvedValueOnce(
 			collectionDto({ name: 'Support handbook', description: 'Refunds only' }),
@@ -1062,7 +1042,7 @@ describe('CollectionView', () => {
 				collectionDto({ id: 'c2', name: 'Legal', description: 'Contracts' }),
 			);
 			await rendered.rerender({ collectionId: 'c2' });
-			await waitFor(() => expect(currentCrumb()).toHaveAttribute('title', 'Legal'));
+			await waitFor(() => expect(savedName()).toContain('Legal'));
 		};
 
 		it('closes the description dialog and ignores a late save of the old collection', async () => {
@@ -1127,8 +1107,7 @@ describe('CollectionView', () => {
 			await flushPromises();
 
 			expect(titlePreview()).toHaveTextContent('Legal');
-			expect(currentCrumb()).toHaveAttribute('title', 'Legal');
-			expect(document.title).toContain('Legal');
+			expect(savedName()).toContain('Legal');
 			expect(document.title).not.toContain('Support handbook');
 		});
 

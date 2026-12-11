@@ -10,15 +10,14 @@ import type {
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
-	N8nBreadcrumbs,
-	N8nBreadcrumbsCurrentItem,
 	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
 	N8nInlineTextEdit,
+	N8nSettingsLayout,
 	N8nText,
 } from '@n8n/design-system';
-import type { ContextMenuNode, DropdownMenuItemProps, PathItem } from '@n8n/design-system';
+import type { ContextMenuNode, DropdownMenuItemProps } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
@@ -45,8 +44,6 @@ import { useCollectionPermissions } from '@/features/shared/knowledge/useCollect
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
-
-const COLLECTIONS_CRUMB = 'collections';
 
 type CollectionAction = 'rename' | 'edit-description' | 'move' | 'delete';
 
@@ -80,9 +77,8 @@ const uploadDisabledReason = computed(() =>
 );
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
-// The name edits get the saved name, so a refused name stays in their text and the user can send it again.
+// The name edit gets the saved name, so a refused name stays in its text and the user can send it again.
 const nameEdit = useTemplateRef<InstanceType<typeof N8nInlineTextEdit>>('nameEdit');
-const crumbNameEdit = useTemplateRef<InstanceType<typeof N8nInlineTextEdit>>('crumbNameEdit');
 const renaming = ref(false);
 const renameError = ref('');
 const modalOpen = ref(false);
@@ -122,28 +118,7 @@ const collectionActions = computed<Array<DropdownMenuItemProps<CollectionAction>
 
 const { projectName, projectIcon } = useAgentProjectBreadcrumb(computed(() => props.projectId));
 
-const projectRoute = computed(() => ({
-	name: VIEWS.PROJECTS_WORKFLOWS,
-	params: { projectId: props.projectId },
-}));
 const collectionsRoute = { name: VIEWS.SETTINGS_CONTEXT_COLLECTIONS };
-
-const breadcrumbItems = computed<PathItem[]>(() => [
-	{
-		id: props.projectId,
-		label: projectName.value ?? i18n.baseText('agents.builder.header.projectFallback'),
-		href: router.resolve(projectRoute.value).href,
-	},
-	{
-		id: COLLECTIONS_CRUMB,
-		label: i18n.baseText('settings.context.collections.title'),
-		href: router.resolve(collectionsRoute).href,
-	},
-	// A user who can change the collection gets the name as an edit after the crumbs.
-	...(collection.value && !canEdit.value
-		? [{ id: collection.value.id, label: collection.value.name }]
-		: []),
-]);
 
 const fileMenuItems = computed<ContextMenuNode[]>(() => [
 	{
@@ -155,12 +130,8 @@ const fileMenuItems = computed<ContextMenuNode[]>(() => [
 	},
 ]);
 
-function onBreadcrumbSelect(item: PathItem) {
-	if (item.id === props.projectId) {
-		void router.push(projectRoute.value);
-	} else if (item.id === COLLECTIONS_CRUMB) {
-		void router.push(collectionsRoute);
-	}
+async function goBack() {
+	await router.push(collectionsRoute);
 }
 
 function projectNameOf(projectId: string) {
@@ -256,7 +227,6 @@ async function onRename(name: string) {
 
 		toast.showError(error, i18n.baseText('settings.context.collections.error.update'));
 		nameEdit.value?.forceCancel();
-		crumbNameEdit.value?.forceCancel();
 		renameError.value = '';
 	} finally {
 		renaming.value = false;
@@ -270,7 +240,7 @@ function onAction(action: CollectionAction) {
 	}
 
 	if (action === 'rename') {
-		crumbNameEdit.value?.forceFocus();
+		nameEdit.value?.forceFocus();
 	} else if (action === 'edit-description') {
 		editingCollection.value = current;
 		modalOpen.value = true;
@@ -320,7 +290,7 @@ async function onMoved(moved: KnowledgeCollectionDto) {
 
 	await router.replace({
 		name: VIEWS.KNOWLEDGE_COLLECTION,
-		params: { projectId: moved.homeProject.id, collectionId: moved.id },
+		params: { collectionProjectId: moved.homeProject.id, collectionId: moved.id },
 	});
 }
 
@@ -448,60 +418,18 @@ watch(files, (current) => {
 </script>
 
 <template>
-	<div :class="$style.view" data-test-id="collection-view">
-		<div :class="$style.topBar">
-			<N8nBreadcrumbs
-				:items="breadcrumbItems"
-				theme="medium"
-				:highlight-last-item="!canEdit"
-				@item-selected="onBreadcrumbSelect"
-			>
-				<template #prepend>
-					<ProjectIcon :icon="projectIcon" size="mini" />
-				</template>
-				<template v-if="collection && canEdit" #append>
-					<N8nBreadcrumbsCurrentItem>
-						<N8nInlineTextEdit
-							ref="crumbNameEdit"
-							:model-value="collection.name"
-							:disabled="renaming"
-							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
-							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
-							data-test-id="collection-name-crumb-edit"
-							@update:model-value="onRename"
-							@focusin="renameError = ''"
-						/>
-					</N8nBreadcrumbsCurrentItem>
-				</template>
-			</N8nBreadcrumbs>
-			<!-- A user who cannot change the collection has no menu. -->
-			<N8nDropdownMenu
-				v-if="canEdit"
-				:items="collectionActions"
-				:disabled="renaming"
-				:modal="false"
-				placement="bottom-end"
-				data-test-id="collection-actions"
-				@select="onAction"
-			>
-				<template #trigger>
-					<N8nIconButton
-						variant="ghost"
-						icon="ellipsis-12"
-						size="small"
-						icon-size="small"
-						:disabled="renaming"
-						:aria-label="i18n.baseText('node.moreActions')"
-					/>
-				</template>
-			</N8nDropdownMenu>
-		</div>
-
-		<div :class="$style.body">
-			<div v-if="collection" :class="$style.column">
-				<div :class="$style.heading">
+	<N8nSettingsLayout
+		:class="$style.layout"
+		show-back
+		:back-label="i18n.baseText('settings.context.collections.collection.back')"
+		data-test-id="collection-view"
+		@back="goBack"
+	>
+		<div v-if="collection" :class="$style.column">
+			<div :class="$style.heading">
+				<div :class="$style.titleRow">
 					<!-- A user who cannot change the collection sees the name as plain text. -->
-					<N8nText tag="h1" step="xl">
+					<N8nText tag="h1" step="xl" :class="$style.title">
 						<!-- A new edit clears the error: the user may put back the saved name, which sends nothing. -->
 						<N8nInlineTextEdit
 							v-if="canEdit"
@@ -518,97 +446,130 @@ watch(files, (current) => {
 						/>
 						<template v-else>{{ collection.name }}</template>
 					</N8nText>
-					<N8nText
-						v-if="renameError"
-						role="alert"
-						tag="p"
-						size="small"
-						color="danger"
-						data-test-id="collection-rename-error"
+					<!-- A user who cannot change the collection has no menu. -->
+					<N8nDropdownMenu
+						v-if="canEdit"
+						:items="collectionActions"
+						:disabled="renaming"
+						:modal="false"
+						placement="bottom-start"
+						data-test-id="collection-actions"
+						@select="onAction"
 					>
-						{{ renameError }}
-					</N8nText>
-					<N8nText
-						v-if="collection.description"
-						color="text-light"
-						data-test-id="collection-description"
+						<template #trigger>
+							<N8nIconButton
+								variant="ghost"
+								icon="ellipsis-vertical-12"
+								size="small"
+								icon-size="small"
+								:disabled="renaming"
+								:aria-label="i18n.baseText('node.moreActions')"
+							/>
+						</template>
+					</N8nDropdownMenu>
+				</div>
+				<N8nText
+					v-if="renameError"
+					role="alert"
+					tag="p"
+					size="small"
+					color="danger"
+					data-test-id="collection-rename-error"
+				>
+					{{ renameError }}
+				</N8nText>
+				<N8nText
+					v-if="collection.description"
+					color="text-light"
+					data-test-id="collection-description"
+				>
+					{{ collection.description }}
+				</N8nText>
+			</div>
+
+			<AgentPanel
+				:header="i18n.baseText('settings.context.collections.contents.title')"
+				:description="i18n.baseText('settings.context.collections.contents.description')"
+			>
+				<!-- For a user who can change the collection, the upload button is the empty state. -->
+				<AgentChipRow
+					v-if="canEdit || files.length > 0"
+					:label="i18n.baseText('settings.context.collections.files.label')"
+					:item-count="files.length"
+					:add-label="i18n.baseText('agents.builder.files.upload')"
+					:disabled="uploading"
+					:add-disabled-reason="uploadDisabledReason"
+					:hide-add="!canEdit"
+					@add="fileInput?.click()"
+				>
+					<N8nContextMenu
+						v-for="file in files"
+						:key="file.id"
+						:items="fileMenuItems"
+						:disabled="!canEdit"
+						@select="deleteFile(file)"
 					>
-						{{ collection.description }}
+						<template #trigger>
+							<AgentChipButton
+								icon="file"
+								:class="$style.filePill"
+								data-test-id="collection-file-pill"
+								@click="openFile(file)"
+							>
+								{{ file.fileName }}
+							</AgentChipButton>
+						</template>
+					</N8nContextMenu>
+				</AgentChipRow>
+				<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
+					{{ i18n.baseText('settings.context.collections.files.empty') }}
+				</N8nText>
+				<input
+					v-if="canEdit"
+					ref="fileInput"
+					type="file"
+					multiple
+					hidden
+					:accept="ALLOWED_AGENT_FILE_EXTENSIONS.join(',')"
+					data-test-id="collection-files-upload-input"
+					@change="onFilesSelected"
+				/>
+			</AgentPanel>
+
+			<AgentPanel
+				:header="i18n.baseText('settings.context.collections.project.title')"
+				:description="i18n.baseText('settings.context.collections.project.description')"
+			>
+				<div :class="$style.project" data-test-id="collection-project">
+					<ProjectIcon :icon="projectIcon" size="small" />
+					<N8nText size="medium">
+						{{ projectName ?? i18n.baseText('agents.builder.header.projectFallback') }}
 					</N8nText>
 				</div>
+			</AgentPanel>
 
-				<AgentPanel
-					:header="i18n.baseText('settings.context.collections.contents.title')"
-					:description="i18n.baseText('settings.context.collections.contents.description')"
-				>
-					<!-- For a user who can change the collection, the upload button is the empty state. -->
-					<AgentChipRow
-						v-if="canEdit || files.length > 0"
-						:label="i18n.baseText('settings.context.collections.files.label')"
-						:item-count="files.length"
-						:add-label="i18n.baseText('agents.builder.files.upload')"
-						:disabled="uploading"
-						:add-disabled-reason="uploadDisabledReason"
-						:hide-add="!canEdit"
-						@add="fileInput?.click()"
+			<AgentPanel
+				:header="i18n.baseText('settings.context.collections.usedBy.title')"
+				:description="i18n.baseText('settings.context.collections.usedBy.description')"
+			>
+				<div v-if="agents.length > 0" :class="$style.pills">
+					<AgentChipButton
+						v-for="agent in agents"
+						:key="agent.id"
+						icon="bot"
+						:clickable="false"
+						data-test-id="collection-agent-pill"
 					>
-						<N8nContextMenu
-							v-for="file in files"
-							:key="file.id"
-							:items="fileMenuItems"
-							:disabled="!canEdit"
-							@select="deleteFile(file)"
-						>
-							<template #trigger>
-								<AgentChipButton
-									icon="file"
-									:class="$style.filePill"
-									data-test-id="collection-file-pill"
-									@click="openFile(file)"
-								>
-									{{ file.fileName }}
-								</AgentChipButton>
-							</template>
-						</N8nContextMenu>
-					</AgentChipRow>
-					<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
-						{{ i18n.baseText('settings.context.collections.files.empty') }}
-					</N8nText>
-					<input
-						v-if="canEdit"
-						ref="fileInput"
-						type="file"
-						multiple
-						hidden
-						:accept="ALLOWED_AGENT_FILE_EXTENSIONS.join(',')"
-						data-test-id="collection-files-upload-input"
-						@change="onFilesSelected"
-					/>
-				</AgentPanel>
-
-				<AgentPanel
-					:header="i18n.baseText('settings.context.collections.usedBy.title')"
-					:description="i18n.baseText('settings.context.collections.usedBy.description')"
-				>
-					<div v-if="agents.length > 0" :class="$style.pills">
-						<AgentChipButton
-							v-for="agent in agents"
-							:key="agent.id"
-							icon="bot"
-							:clickable="false"
-							data-test-id="collection-agent-pill"
-						>
-							{{ agent.name }}
-							<N8nText v-if="projectNameOf(agent.projectId)" size="small" color="text-light">
-								{{ projectNameOf(agent.projectId) }}
-							</N8nText>
-						</AgentChipButton>
-					</div>
-					<N8nText v-else size="small" color="text-light" data-test-id="collection-used-by-empty">
-						{{ i18n.baseText('settings.context.collections.usedBy.empty') }}
-					</N8nText>
-				</AgentPanel>
-			</div>
+						{{ agent.name }}
+						<N8nText v-if="projectNameOf(agent.projectId)" size="small" color="text-light">
+							{{ projectNameOf(agent.projectId) }}
+						</N8nText>
+					</AgentChipButton>
+				</div>
+				<N8nText v-else size="small" color="text-light" data-test-id="collection-used-by-empty">
+					{{ i18n.baseText('settings.context.collections.usedBy.empty') }}
+				</N8nText>
+			</AgentPanel>
 		</div>
 
 		<CollectionModal
@@ -639,47 +600,19 @@ watch(files, (current) => {
 			:deleting="viewedFile !== null && deletingFileId === viewedFile.id"
 			@delete="onViewerDelete"
 		/>
-	</div>
+	</N8nSettingsLayout>
 </template>
 
 <style module lang="scss">
-.view {
-	display: flex;
-	flex-direction: column;
-	width: 100%;
-	height: 100%;
-	overflow: hidden;
-}
-
-.topBar {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	padding: var(--spacing--xs) var(--spacing--md);
-	background-color: var(--background--surface);
-	border-bottom: var(--border);
-	flex-shrink: 0;
-	min-height: var(--height--4xl);
-
-	:global(.n8n-breadcrumbs > ul > li:first-child) {
-		display: none;
-	}
-}
-
-.body {
-	flex: 1 1 auto;
-	min-height: 0;
-	overflow-y: auto;
-	padding: var(--spacing--xl) var(--spacing--md);
+/* The settings shell insets the page, as on the Collections list. */
+.layout {
+	padding: 0;
 }
 
 .column {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--md);
-	width: 100%;
-	max-width: 50rem;
-	margin-inline: auto;
 }
 
 .heading {
@@ -687,6 +620,23 @@ watch(files, (current) => {
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	overflow-wrap: anywhere;
+}
+
+.titleRow {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+}
+
+/* No grow, so the menu sits right after the name. */
+.title {
+	min-width: 0;
+}
+
+.project {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
 }
 
 // Make sure the title does not move when the edit starts or ends.
