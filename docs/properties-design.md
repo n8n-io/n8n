@@ -597,10 +597,11 @@ Option B conflict rules:
 - **Type clash.** The key has a different type on each side. The import
   drops the values of that property and lists them. The target keeps its
   own label and required flag.
-- **Archived match.** `findOrCreate` reports an archived match and never
-  unarchives, and a member import cannot (`property:update` is admin-only).
-  An import turns the match into drop-and-list. A re-import applies the
-  values after an admin fixes the item.
+- **Archived match.** The key or the label matches an archived definition
+  or option on the target. `findOrCreate` reports an archived match and
+  never unarchives, and a member import cannot (`property:update` is
+  admin-only). An import turns the match into drop-and-list. A re-import
+  applies the values after an admin fixes the item.
 
 ### Who can create a missing definition
 
