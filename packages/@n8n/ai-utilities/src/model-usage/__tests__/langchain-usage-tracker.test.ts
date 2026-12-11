@@ -1,0 +1,189 @@
+import { AIMessage, AIMessageChunk } from '@langchain/core/messages';
+import type { ChatGeneration, LLMResult } from '@langchain/core/outputs';
+import type { ModelUsageNodeRecord } from 'n8n-workflow';
+
+import { LangChainUsageTracker, type LangChainUsageTarget } from '../langchain-usage-tracker';
+
+const STARTED_AT = new Date('2026-12-11T10:00:00.000Z');
+const FINISHED_AT = new Date('2026-12-11T10:00:02.000Z');
+
+const chatResult = (message: AIMessage | AIMessageChunk): LLMResult => {
+	const generation: ChatGeneration = { text: '', message };
+	return { generations: [[generation]] };
+};
+
+describe('LangChainUsageTracker', () => {
+	let records: ModelUsageNodeRecord[];
+	let target: LangChainUsageTarget;
+	let tracker: LangChainUsageTracker;
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.setSystemTime(STARTED_AT);
+		records = [];
+		target = {
+			sink: { write: (record) => records.push(record) },
+			context: { callerType: 'node', workflowId: 'wf-1', nodeName: 'Model' },
+			credential: { id: 'cred-1' },
+		};
+		tracker = new LangChainUsageTracker();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const endRun = (output: LLMResult, runTarget = target) => {
+		vi.setSystemTime(FINISHED_AT);
+		tracker.end(output, 'run-1', runTarget);
+	};
+
+	it('reports the usage of a chat message with the run start and the node context', () => {
+		tracker.start('run-1', { ls_provider: 'openai', ls_model_name: 'gpt-5' });
+
+		endRun(
+			chatResult(
+				new AIMessage({
+					content: 'hi',
+					id: 'chatcmpl-123',
+					response_metadata: { model_name: 'gpt-5-2026-01-01' },
+					usage_metadata: {
+						input_tokens: 100,
+						output_tokens: 40,
+						total_tokens: 140,
+						input_token_details: { cache_read: 60, cache_creation: 10 },
+						output_token_details: { reasoning: 25 },
+					},
+				}),
+			),
+		);
+
+		expect(records).toEqual([
+			expect.objectContaining({
+				provider: 'openai',
+				model: 'gpt-5-2026-01-01',
+				providerResponseId: 'chatcmpl-123',
+				inputTokens: 100,
+				outputTokens: 40,
+				reasoningTokens: 25,
+				cacheReadTokens: 60,
+				cacheWriteTokens: 10,
+				startedAt: STARTED_AT,
+				finishedAt: FINISHED_AT,
+				capturedBy: 'langchain',
+				credential: { id: 'cred-1' },
+				context: { callerType: 'node', workflowId: 'wf-1', nodeName: 'Model' },
+			}),
+		]);
+	});
+
+	it('reports a streamed run from its message chunk', () => {
+		tracker.start('run-1');
+
+		endRun(
+			chatResult(
+				new AIMessageChunk({
+					content: 'hi',
+					response_metadata: { model_name: 'claude-sonnet-5-5' },
+					usage_metadata: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+				}),
+			),
+		);
+
+		expect(records).toEqual([
+			expect.objectContaining({ model: 'claude-sonnet-5-5', inputTokens: 10, outputTokens: 5 }),
+		]);
+	});
+
+	it('takes the provider of the target over the one that LangChain reports', () => {
+		tracker.start('run-1', { ls_provider: 'openai' });
+
+		endRun(
+			chatResult(
+				new AIMessage({
+					content: '',
+					usage_metadata: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+				}),
+			),
+			{ ...target, provider: 'deepseek' },
+		);
+
+		expect(records[0].provider).toBe('deepseek');
+	});
+
+	it('counts reasoning tokens that an integration leaves out of the output as output', () => {
+		tracker.start('run-1');
+
+		// Gemini reports reasoning in the total only.
+		endRun(
+			chatResult(
+				new AIMessage({
+					content: '',
+					usage_metadata: { input_tokens: 10, output_tokens: 5, total_tokens: 25 },
+				}),
+			),
+		);
+
+		expect(records[0].outputTokens).toBe(15);
+	});
+
+	it('reports a text completion run from the token usage of the run output', () => {
+		tracker.start('run-1', { ls_provider: 'openai', ls_model_name: 'gpt-3.5-turbo-instruct' });
+
+		endRun({
+			generations: [[{ text: 'hi' }]],
+			llmOutput: { tokenUsage: { promptTokens: 7, completionTokens: 3 } },
+		});
+
+		expect(records).toEqual([
+			expect.objectContaining({
+				provider: 'openai',
+				model: 'gpt-3.5-turbo-instruct',
+				inputTokens: 7,
+				outputTokens: 3,
+			}),
+		]);
+	});
+
+	it('reports nothing for a run without usage', () => {
+		tracker.start('run-1');
+
+		endRun(chatResult(new AIMessage({ content: 'hi' })));
+
+		expect(records).toEqual([]);
+	});
+
+	it('forgets a discarded run, so a later end has no start time', () => {
+		tracker.start('run-1');
+		tracker.discard('run-1');
+
+		endRun(
+			chatResult(
+				new AIMessage({
+					content: '',
+					usage_metadata: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+				}),
+			),
+		);
+
+		expect(records[0].startedAt).toBeUndefined();
+	});
+
+	it('never throws, also when the sink throws or the output is malformed', () => {
+		tracker.start('run-1');
+		const throwingSink = {
+			write: () => {
+				throw new Error('sink failed');
+			},
+		};
+		const usage = { input_tokens: 1, output_tokens: 1, total_tokens: 2 };
+
+		expect(() =>
+			endRun(chatResult(new AIMessage({ content: '', usage_metadata: usage })), {
+				...target,
+				sink: throwingSink,
+			}),
+		).not.toThrow();
+		expect(() => endRun({ generations: undefined } as unknown as LLMResult)).not.toThrow();
+	});
+});
