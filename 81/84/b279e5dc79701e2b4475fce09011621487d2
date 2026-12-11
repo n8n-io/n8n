@@ -1,0 +1,23 @@
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_bbd5550ccd9b5e::t_7e21c3fb573013 119-123
+  s_bbd5550ccd9b5e::t_b097a0f87e5681 175
+  s_bbd5550ccd9b5e::t_85a0c15f948d12 160-161,166-169
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_bbd5550ccd9b5e::t_e6056f1499a6c9 68,123-125,127-131,135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8184b279e5dc79701e2b4475fce09011621487d2",
+  "prompts": {},
+  "sessions": {
+    "s_bbd5550ccd9b5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ca3bbef5-8f40-4201-8a94-4d9370329f02",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
