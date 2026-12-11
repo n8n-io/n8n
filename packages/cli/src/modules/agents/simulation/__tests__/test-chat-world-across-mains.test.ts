@@ -2,7 +2,11 @@ import type { BuiltTool } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { AGENT_TEST_CHAT_SIMULATOR_FLAG } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient, type CredentialsFinderService } from '@n8n/backend-services';
+import {
+	PostHogClient,
+	type CredentialsFinderService,
+	type TelemetryProxy,
+} from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AgentsConfig, GlobalConfig } from '@n8n/config';
 import {
@@ -181,7 +185,7 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		const gymProvider = new AgentSimulationGymProvider();
 		gymProvider.bind(gym);
 		const registry = new SimulationBackendRegistry();
-		registry.register(new GymSimulationBackend(gymProvider, logger));
+		registry.register(new GymSimulationBackend(gymProvider, logger, registry, mock<TelemetryProxy>()));
 		const simulatorFlag = new TestChatSimulatorFlag(
 			new PostHogClient(
 				mock<InstanceSettings>({ instanceId: 'instance-1' }),

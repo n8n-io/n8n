@@ -36,12 +36,13 @@ import {
 } from './simulation-session';
 import type { SimulationWorldStore } from './simulation-world-store';
 import { SIMULATOR_BACKENDS, TestChatSimulatorFlag } from './test-chat-simulator-flag';
-import type {
-	SimulatedAgent,
-	SimulatedTool,
-	SimulationBackend,
-	SimulationBackendId,
-	SimulationWorld,
+import {
+	type SimulatedAgent,
+	type SimulatedTool,
+	type SimulationBackend,
+	type SimulationBackendId,
+	type SimulationWorld,
+	SimulatorUnavailableError,
 } from './tool-simulation.contracts';
 import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 
@@ -405,7 +406,10 @@ export class SimulationSessionService {
 					...(choice.providers ? { providers: choice.providers } : {}),
 				});
 			} catch (error) {
-				unavailableDetail = 'The simulator could not start.';
+				unavailableDetail =
+					error instanceof SimulatorUnavailableError
+						? error.message
+						: 'The simulator could not start.';
 				this.logger.warn('[SafeTesting] Failed to open a simulated world', {
 					agentId: input.agentId,
 					error: error instanceof Error ? error.message : String(error),
@@ -593,15 +597,19 @@ export class SimulationSessionService {
 				});
 				return undefined;
 			}
-			const world = await backend.restoreWorld(
-				saved.worldId,
-				saved.world,
-				saved.choice.providers ? { providers: saved.choice.providers } : {},
-			);
-			const capabilities = await this.capabilitiesFor(
-				await this.describeAgent(owner.agentId, owner.projectId),
-				saved.choice,
-			);
+			const described = await this.describeAgent(owner.agentId, owner.projectId);
+			const world = await backend.restoreWorld(saved.worldId, saved.world, {
+				ownerId: owner.user.id,
+				testChatId: owner.testChatId,
+				agent: {
+					...described.agent,
+					tools: described.agent.tools.filter((tool) => !described.hostGaps.has(tool.toolName)),
+				},
+				// The world already holds what the first message seeded.
+				firstMessage: '',
+				...(saved.choice.providers ? { providers: saved.choice.providers } : {}),
+			});
+			const capabilities = await this.capabilitiesFor(described, saved.choice);
 			return this.cacheSession(
 				owner,
 				{ world, capabilities, heldActions: saved.heldActions },

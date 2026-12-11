@@ -16,11 +16,16 @@ import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import { SimulationSessionService } from '../simulation-session.service';
 import type { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
-import type {
-	SimulatedAgent,
-	SimulationBackend,
-	SimulationWorld,
+import {
+	type SimulatedAgent,
+	type SimulationBackend,
+	type SimulationWorld,
+	SimulatorUnavailableError,
 } from '../tool-simulation.contracts';
+
+/** The detail a session without a world gives each blocked call. */
+const detailOf = (session: unknown) =>
+	(session as { unavailableDetail?: string }).unavailableDetail;
 
 vi.mock('../../json-config/agent-document', () => ({
 	toAgentDocument: (schema: AgentJsonConfig) => schema,
@@ -244,6 +249,20 @@ describe('SimulationSessionService', () => {
 
 		expect(session).toBeDefined();
 		expect(session?.worldId).toBeUndefined();
+		expect(detailOf(session)).toBe('The simulator could not start.');
+	});
+
+	it('shows why the simulator is unavailable when the backend says so', async () => {
+		const backend = llmBackend();
+		vi.mocked(backend.openWorld).mockRejectedValue(
+			new SimulatorUnavailableError('The test world did not load on this instance.'),
+		);
+		const { service } = setup({ backend });
+
+		const session = await service.openForDraftRun(openInput);
+
+		expect(session?.worldId).toBeUndefined();
+		expect(detailOf(session)).toBe('The test world did not load on this instance.');
 	});
 
 	it('opens the world again on the next turn after it failed to open', async () => {

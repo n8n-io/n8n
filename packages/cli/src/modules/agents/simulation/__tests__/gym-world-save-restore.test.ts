@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -8,6 +9,7 @@ import {
 } from '../gym/agent-simulation-gym';
 import { GymSimulationBackend } from '../gym/gym-simulation-backend';
 import { TsAiGym } from '../gym/ts-ai-gym';
+import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { OpenWorldInput, SimulationWorld } from '../tool-simulation.contracts';
 
 const GENERAL = 'C01GENERAL1';
@@ -54,7 +56,7 @@ function startMain() {
 	const gym = new TsAiGym(logger);
 	const provider = new AgentSimulationGymProvider();
 	provider.bind(gym);
-	return { gym, backend: new GymSimulationBackend(provider, logger) };
+	return { gym, backend: new GymSimulationBackend(provider, logger, new SimulationBackendRegistry(), mock<TelemetryProxy>()) };
 }
 
 describe('saving and restoring a Gym world', () => {
@@ -76,7 +78,7 @@ describe('saving and restoring a Gym world', () => {
 		const saved = await mainA.backend.saveWorld(world.worldId);
 		expect(typeof saved).toBe('string');
 
-		const restored = await mainB.backend.restoreWorld(world.worldId, JSON.parse(saved!));
+		const restored = await mainB.backend.restoreWorld(world.worldId, JSON.parse(saved!), openInput);
 
 		expect(restored.worldId).toBe(world.worldId);
 		expect(await history(restored)).toEqual(['saved']);
@@ -92,12 +94,13 @@ describe('saving and restoring a Gym world', () => {
 		const onB = await mainB.backend.restoreWorld(
 			world.worldId,
 			JSON.parse((await mainA.backend.saveWorld(world.worldId))!),
+			openInput,
 		);
 		await post(onB, 'second');
 		const newer = JSON.parse((await mainB.backend.saveWorld(world.worldId))!);
 
 		await mainA.backend.closeWorld(world.worldId);
-		const back = await mainA.backend.restoreWorld(world.worldId, newer);
+		const back = await mainA.backend.restoreWorld(world.worldId, newer, openInput);
 
 		expect(await history(back)).toEqual(['second', 'first']);
 	});
@@ -108,6 +111,7 @@ describe('saving and restoring a Gym world', () => {
 		const saved = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
 
 		const restored = await mainB.backend.restoreWorld(world.worldId, saved, {
+			...openInput,
 			providers: ['linear'],
 		});
 
@@ -130,10 +134,10 @@ describe('saving and restoring a Gym world', () => {
 		provider.bind(gym);
 		const logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
-		const backend = new GymSimulationBackend(provider, logger);
+		const backend = new GymSimulationBackend(provider, logger, new SimulationBackendRegistry(), mock<TelemetryProxy>());
 		const world = await backend.openWorld(openInput);
 
 		await expect(backend.saveWorld(world.worldId)).resolves.toBeUndefined();
-		await expect(backend.restoreWorld('tenant-1', {})).rejects.toThrow('cannot restore');
+		await expect(backend.restoreWorld('tenant-1', {}, openInput)).rejects.toThrow('cannot restore');
 	});
 });
