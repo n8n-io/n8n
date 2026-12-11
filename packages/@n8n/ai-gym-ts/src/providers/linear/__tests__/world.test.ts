@@ -2,15 +2,14 @@ import type { ServiceDefinition } from '../../../core/service';
 import type { StoredRecord } from '../../../core/store';
 import { Gym, type Tenant } from '../../../index';
 import {
+	addIssue,
 	defaultState,
 	eachIssueNewestFirst,
 	findIssue,
-	indexIssue,
 	KIND,
 	LABEL,
 	linearSeedRecords,
 	newIssue,
-	put,
 	STATES,
 	str,
 	TEAM,
@@ -35,8 +34,7 @@ const worldService: ServiceDefinition = {
 			const team = context.store.list(KIND.team)[0];
 			const issue = newIssue(context, team, viewer(context)?.id, now);
 			issue.title = fields.title;
-			put(context, KIND.issue, str(issue.id), issue);
-			indexIssue(context, issue);
+			addIssue(context, issue);
 			body = issue;
 		} else if (fields.op === 'find') {
 			body = findIssue(context, str(fields.ref)) ?? null;
@@ -135,6 +133,26 @@ describe('the Linear world', () => {
 		expect(await run({ op: 'delete', ref: 'ENG-2' })).toEqual({ deleted: true });
 		expect((await run({ op: 'list' })).titles).toEqual(['c', 'a']);
 		expect(await run({ op: 'find', ref: 'ENG-2' })).toBeNull();
+	});
+
+	it('keeps the issue count of the team when an issue does not fit', async () => {
+		gym.close();
+		gym = await Gym.create({ services: [worldService], limits: { maxBytesPerTenant: 64 * 1024 } });
+		tenant = await gym.createTenant({ id: 'small' });
+
+		const tooBig = await tenant.requestHandler({ services: ['linear'] })({
+			method: 'POST',
+			url: 'https://world.linear.test/',
+			headers: { 'content-type': 'application/json' },
+			body: { op: 'create', title: 'x'.repeat(100_000) },
+		});
+
+		expect(tooBig?.statusCode).toBe(507);
+		expect((await tenant.state('linear')).teams).toEqual([
+			expect.objectContaining({ issueCount: 0 }),
+		]);
+		expect(await run({ op: 'create', title: 'Fits' })).toMatchObject({ identifier: 'ENG-1' });
+		expect((await run({ op: 'list' })).titles).toEqual(['Fits']);
 	});
 
 	it('derives a version 4 UUID from its parts', () => {
