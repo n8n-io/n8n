@@ -18,7 +18,7 @@ import type { Topology } from './config/env-yaml';
 import { dataDir, displayPath, type EnvPaths, expandHome } from './config/paths';
 import { RigError } from './errors';
 import { liveStates } from './runtime/state';
-import { projectRunning } from './services/compose';
+import { projectRunning, removeProjectContainers } from './services/compose';
 
 const registrySchema = z.record(
 	z.string(),
@@ -135,12 +135,15 @@ export function isStaleInstance(env: string, instance: Instance): boolean {
 	return projectRunning(`${env}_${instance.id}`, instance.paths) === false;
 }
 
-/** Drops stale later instances. Their directory stays, with their data. */
+/** Drops stale later instances and removes their containers. Their directory and volumes stay. */
 function pruneStaleInstances(env: string, paths: EnvPaths, topology: Topology): void {
 	const registry = readInstances(paths);
-	const stale = Object.entries(registry).filter(([id, entry]) =>
-		isStaleInstance(env, fromEntry(paths, topology, id, entry)),
-	);
+	const stale = Object.entries(registry).filter(([id, entry]) => {
+		const instance = fromEntry(paths, topology, id, entry);
+		return (
+			isStaleInstance(env, instance) && removeProjectContainers(`${env}_${id}`, instance.paths)
+		);
+	});
 	if (stale.length === 0) return;
 	for (const [id] of stale) delete registry[id];
 	writeInstances(paths, registry);

@@ -18,7 +18,7 @@ import { envsDir } from '../src/config/paths';
 import { envPaths, RigEnv } from '../src/environment';
 import { instanceId, readInstances } from '../src/instances';
 import { type ComponentState, writeState } from '../src/runtime/state';
-import { buildCompose, writeCompose } from '../src/services/compose';
+import { buildCompose, removeInstanceVolumes, writeCompose } from '../src/services/compose';
 import { freeSlot, slotsInUse } from '../src/topology/slots';
 
 let root: string;
@@ -60,14 +60,14 @@ function goneInstance(): RigEnv {
 	return gone;
 }
 
-function fakeDocker(running: boolean, containers: string): string {
+function fakeDocker(running: boolean, containers: string, volumes = ''): string {
 	const bin = join(root, 'bin');
 	mkdirSync(bin, { recursive: true });
 	const log = join(bin, 'calls.log');
 	const file = join(bin, 'docker');
 	writeFileSync(
 		file,
-		`#!/bin/sh\necho "$@" >> "${log}"\ncase "$1" in\n  --version) echo docker;;\n  info) ${running ? 'echo 9.9' : 'exit 1'};;\n  ps) echo "${containers}";;\nesac\n`,
+		`#!/bin/sh\necho "$@" >> "${log}"\ncase "$1" in\n  --version) echo docker;;\n  info) ${running ? 'echo 9.9' : 'exit 1'};;\n  ps) echo "${containers}";;\n  volume) [ "$2" != ls ] || printf "${volumes}";;\nesac\n`,
 	);
 	chmodSync(file, 0o755);
 	vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
@@ -313,6 +313,29 @@ describe('instance slots', () => {
 		expect(env.topology.slot).toBe(2);
 		expect(readInstances(envPaths('web')).b).toBeDefined();
 		expect(readFileSync(log, 'utf8')).toContain('label=com.docker.compose.project=rig-web_b');
+	});
+
+	it('should remove the containers of an instance whose checkout is gone and keep its volumes', () => {
+		const gone = goneInstance();
+		writeCompose(gone.instanceKey, gone.topology, gone.paths);
+		const log = fakeDocker(true, '');
+
+		const env = loadIn(checkout('c'));
+		env.registerInstance();
+
+		expect(env.topology.slot).toBe(1);
+		expect(readInstances(envPaths('web')).b).toBeUndefined();
+		const calls = readFileSync(log, 'utf8');
+		expect(calls).toContain(`compose -p rig-web_b -f ${gone.paths.compose} down --remove-orphans`);
+		expect(calls).not.toContain('--volumes');
+	});
+
+	it('should remove the volumes of every later instance of an environment', async () => {
+		const log = fakeDocker(true, '', 'rig-web_b-pgdata\\nrig-web-pgdata\\nrig-web-2_c-pgdata\\n');
+
+		await removeInstanceVolumes('web');
+
+		expect(readFileSync(log, 'utf8')).toContain('volume rm rig-web_b-pgdata\n');
 	});
 
 	it('should keep the slot of an instance whose checkout is gone when no container runtime runs', () => {

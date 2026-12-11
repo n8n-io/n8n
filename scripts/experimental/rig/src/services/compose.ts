@@ -373,6 +373,36 @@ export function projectRunning(envName: string, paths: EnvPaths): boolean | unde
 	return result.stdout.trim().length > 0;
 }
 
+/** Removes the containers of a project and keeps its volumes. False when no container runtime runs to do it. */
+export function removeProjectContainers(envName: string, paths: EnvPaths): boolean {
+	if (!existsSync(paths.compose)) return true;
+	const runtime = runningRuntime();
+	if (!runtime) return false;
+	const result = spawnSync(runtime, composeArgs(envName, paths, ['down', '--remove-orphans']), {
+		stdio: 'ignore',
+		env: { ...process.env, [TUNNEL_TOKEN_KEY]: '' },
+	});
+	return result.status === 0;
+}
+
+/** Removes the volumes of later instances of an environment, also of instances that rig no longer lists. */
+export async function removeInstanceVolumes(envName: string): Promise<void> {
+	const runtime = runningRuntime();
+	if (!runtime) return;
+	const prefix = `${projectName(envName)}_`;
+	const result = spawnSync(runtime, ['volume', 'ls', '-q', '--filter', `name=${prefix}`], {
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'ignore'],
+	});
+	if (result.status !== 0) return;
+	// The name filter matches anywhere in the name.
+	const volumes = result.stdout
+		.split('\n')
+		.map((line) => line.trim())
+		.filter((volume) => volume.startsWith(prefix));
+	if (volumes.length > 0) await run(runtime, ['volume', 'rm', ...volumes]);
+}
+
 export function servicesStatus(envName: string, topology: Topology): ServiceStatus[] {
 	const runtime = runningRuntime();
 	if (!runtime) return [];
