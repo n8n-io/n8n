@@ -73,6 +73,10 @@ export function sameAccountServices(all: SimService[], chosen: SimService[]): Si
 export const replaceWholeId = (text: string, from: string, to: string) =>
 	text.replace(wholeId(from, 'g'), to);
 
+/** The id a service gave to the record that the case names `text`; none when the id still holds `text` (a GitHub issue is `<repo>:<number>`). */
+export const assignedId = (text: string, native: string | undefined): string | undefined =>
+	native === undefined || wholeId(text).test(bareId(native)) ? undefined : bareId(native);
+
 /** Rewrites every string inside `value` in place (node parameters hold ids anywhere, URLs included). */
 export function substituteStrings(value: unknown, substitute: (text: string) => string): void {
 	if (Array.isArray(value)) {
@@ -171,8 +175,9 @@ export async function seed(
 			seeded.errors.push({ service: service.slug, message: getErrorMessage(error) });
 		}
 		for (const id of owned) {
-			const native = id.owner === service.slug ? seeded.refs[id.ref] : undefined;
-			if (native !== undefined && bareId(native) !== id.text) known.set(id.text, bareId(native));
+			const assigned =
+				id.owner === service.slug ? assignedId(id.text, seeded.refs[id.ref]) : undefined;
+			if (assigned !== undefined) known.set(id.text, assigned);
 		}
 	}
 	const emptyWorld = emptyAccountWorld(services.map((s) => worlds[s.slug])) ?? PERSONA_WORLD;
