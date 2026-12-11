@@ -710,9 +710,12 @@ const selectAllRow = computed(() => {
 	};
 });
 
-// A click in the select column changes the selection, so it does not also act on the row.
+// A click in the select cell of a row with a checkbox is for the selection, so it does not also act
+// on the row. A cell without a checkbox (`unselectableCheckbox: 'hidden'`) is part of the row.
 function onRowClick(event: MouseEvent, item: T) {
-	if (event.target instanceof Element && event.target.closest('td.cell-select')) return;
+	const selectCell =
+		event.target instanceof Element ? event.target.closest('td.cell-select') : null;
+	if (selectCell?.querySelector('[role="checkbox"]')) return;
 	emit('click:row', event, { item });
 }
 
