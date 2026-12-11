@@ -403,7 +403,7 @@ catalogs:
     undici: ^7.30.5
   # knip needs zod 4 while the default catalog pins zod 3.
   zod-v4:
-    zod: ^4.4.3
+    zod: ^4.6.7
 
 overrides:
   libphonenumber-js: npm:empty-npm-package@1.0.0

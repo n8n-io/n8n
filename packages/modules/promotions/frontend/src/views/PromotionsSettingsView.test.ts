@@ -418,6 +418,7 @@ describe('PromotionsSettingsView', () => {
 		expect(api.fetchMissingPromotionProjects).toHaveBeenCalledTimes(1);
 	});
 
+	// LIGO-1667: instance dialog body uses the approved copy without naming the branch.
 	it('opens the instance promote dialog with the destination environment in its body', async () => {
 		mockedStore(useUsersStore).currentUser = mock<IUser>({
 			globalScopes: ['promotions:promote'],
@@ -442,11 +443,11 @@ describe('PromotionsSettingsView', () => {
 		await userEvent.click(await screen.findByTestId('promote-instance-button'));
 
 		const dialog = await screen.findByTestId('promote-instance-dialog');
-		await waitFor(() =>
-			expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(
-				'This promotes all projects on this instance to Staging on branch release.',
-			),
-		);
+		await waitFor(() => {
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			expect(body).toHaveTextContent('This promotes all projects on this instance to Staging.');
+			expect(body).not.toHaveTextContent('release');
+		});
 	});
 
 	it('allows a toggle only after the current protection state loads', async () => {
