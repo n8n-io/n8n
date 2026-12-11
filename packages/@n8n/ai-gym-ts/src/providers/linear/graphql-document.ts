@@ -188,16 +188,29 @@ export function filterNestedEq(
 	return eq === undefined ? undefined : strValue(eq, doc.vars, max);
 }
 
-/** The top-level field names of the `filter` argument, from a variable or from a literal. */
-export function filterFields(doc: Doc): string[] {
+/**
+ * The field names of the `filter` argument, or of the object at `path` in it, from a variable or
+ * from a literal. `undefined` when there is no object there.
+ */
+export function filterFields(doc: Doc, ...path: string[]): string[] | undefined {
 	const filter = filterRaw(doc);
-	if (filter === undefined) return [];
+	if (filter === undefined) return undefined;
 	if (filter.startsWith('$')) {
-		const value = doc.vars[filter.slice(1)];
-		return isRecord(value) ? Object.keys(value) : [];
+		let value = doc.vars[filter.slice(1)];
+		for (const key of path) value = isRecord(value) ? value[key] : undefined;
+		return isRecord(value) ? Object.keys(value) : undefined;
 	}
-	if (!filter.startsWith('{')) return [];
-	return argNames(filter.slice(1, -1));
+	let raw: string | undefined = filter;
+	for (const key of path) {
+		if (!raw.startsWith('{')) return undefined;
+		raw = findRawArg(raw.slice(1, -1), key);
+		if (raw === undefined) return undefined;
+	}
+	if (raw.startsWith('$')) {
+		const value = doc.vars[raw.slice(1)];
+		return isRecord(value) ? Object.keys(value) : undefined;
+	}
+	return raw.startsWith('{') ? argNames(raw.slice(1, -1)) : undefined;
 }
 
 /** `filter.outer.inner` (or `filter.outer`), from a variable or from a literal. */
