@@ -250,4 +250,28 @@ describe('useCollectionsStore', () => {
 		await expect(store.moveCollection('proj-1', 'c1', 'proj-2')).rejects.toBe(error);
 		expect(store.collections[0].homeProject.id).toBe('proj-1');
 	});
+
+	it('keeps the moved row when a read that started before the move ends after it', async () => {
+		fetchCollections.mockResolvedValueOnce({ count: 1, data: [collection('c1')] });
+		const store = useCollectionsStore();
+		await store.fetchCollections();
+
+		const earlierRead = Promise.withResolvers<{ count: number; data: KnowledgeCollectionDto[] }>();
+		fetchCollections.mockReturnValueOnce(earlierRead.promise);
+		const pendingRead = store.fetchCollections();
+
+		const moved = {
+			...collection('c1'),
+			homeProject: { id: 'proj-2', name: 'Ops', type: 'team' as const },
+		};
+		transferCollection.mockResolvedValue(moved);
+		fetchCollections.mockResolvedValue({ count: 1, data: [moved] });
+		await store.moveCollection('proj-1', 'c1', 'proj-2');
+
+		earlierRead.resolve({ count: 1, data: [collection('c1')] });
+		await pendingRead;
+		await vi.waitFor(() => expect(store.loading).toBe(false));
+
+		expect(store.collections[0].homeProject.id).toBe('proj-2');
+	});
 });

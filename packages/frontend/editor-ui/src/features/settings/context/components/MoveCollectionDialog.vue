@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { KnowledgeCollectionDto, KnowledgeCollectionTransferPreviewDto } from '@n8n/api-types';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { useI18n } from '@n8n/i18n';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
@@ -144,6 +144,11 @@ async function loadPreview(projectId: string) {
 
 watch(destinationProjectId, (projectId) => {
 	void loadPreview(projectId);
+});
+
+// The page removes the dialog on close, so a preview that ends later has no dialog to report to.
+onBeforeUnmount(() => {
+	previewFetch.invalidate();
 });
 
 function close() {

@@ -2,7 +2,8 @@ import type { KnowledgeCollectionDto, KnowledgeCollectionTransferPreviewDto } fr
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
 
 import { createComponentRenderer } from '@/__tests__/render';
@@ -226,7 +227,18 @@ describe('MoveCollectionDialog', () => {
 		expect(await view.findByTestId('collection-move-agents-warning')).toHaveTextContent(
 			'6 agents outside Ops use this collection and will stop using it.',
 		);
-		expect(view.getByTestId('collection-move-agents-trigger')).toHaveTextContent('6 agents');
+		const trigger = view.getByTestId('collection-move-agents-trigger');
+		expect(trigger).toHaveTextContent('6 agents');
+
+		trigger.focus();
+
+		const tooltip = await screen.findByTestId('tooltip-content');
+		const list = within(tooltip).getByTestId('collection-move-agents-list');
+		expect(
+			within(list)
+				.getAllByRole('listitem')
+				.map((item) => item.textContent?.trim()),
+		).toEqual(['A,', 'B,', 'C,', 'D,', 'E,', 'F']);
 	});
 
 	it('refuses a destination that has a collection with the same name', async () => {
@@ -270,6 +282,19 @@ describe('MoveCollectionDialog', () => {
 		expect(view.emitted('moved')).toBeUndefined();
 	});
 
+	it('reports no failure of a preview that ends after the dialog closed', async () => {
+		const view = setup();
+		const pending = Promise.withResolvers<KnowledgeCollectionTransferPreviewDto>();
+		collectionsStore.getMovePreview.mockReturnValue(pending.promise);
+		await selectDestination(view, 'Ops');
+
+		view.unmount();
+		pending.reject(new Error('offline'));
+		await flushPromises();
+
+		expect(showError).not.toHaveBeenCalled();
+	});
+
 	it('drops the preview of an earlier destination', async () => {
 		const view = setup();
 		const earlier = Promise.withResolvers<KnowledgeCollectionTransferPreviewDto>();
@@ -282,7 +307,7 @@ describe('MoveCollectionDialog', () => {
 		await waitFor(() => expect(view.getByTestId('collection-move-confirm')).toBeEnabled());
 
 		earlier.resolve(preview({ nameInUse: true }));
-		await earlier.promise;
+		await flushPromises();
 
 		expect(view.queryByTestId('collection-move-name-in-use')).not.toBeInTheDocument();
 		expect(view.getByTestId('collection-move-confirm')).toBeEnabled();

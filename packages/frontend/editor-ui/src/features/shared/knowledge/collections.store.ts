@@ -98,6 +98,13 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 			collection.id === moved.id ? moved : collection,
 		);
 
+		// A read that started before the move would put the old row back. A newer read drops it.
+		if (loading.value) {
+			void fetchCollections().catch(() => {
+				// The list already shows the moved row.
+			});
+		}
+
 		return moved;
 	}
 
