@@ -5,25 +5,63 @@ describe('Test Rename Keys Node', () => {
 	const testHarness = new NodeTestHarness();
 	testHarness.setupTests();
 
+	const workflow = (keys: Array<{ currentKey: string; newKey: string }>) => ({
+		nodes: [
+			{
+				id: 'rename',
+				name: 'Rename Keys',
+				type: 'n8n-nodes-base.renameKeys',
+				typeVersion: 1,
+				position: [0, 0] as [number, number],
+				parameters: { keys: { key: keys }, additionalOptions: {} },
+			},
+		],
+		connections: {},
+	});
+
+	const trigger = (json: IDataObject) => ({ mode: 'manual' as const, input: { json } });
+
+	describe('renames that share keys', () => {
+		testHarness.setupTest({
+			description: 'should swap two keys',
+			input: {
+				workflowData: workflow([
+					{ currentKey: 'a', newKey: 'b' },
+					{ currentKey: 'b', newKey: 'a' },
+				]),
+			},
+			trigger: trigger({ a: 1, b: 2 }),
+			output: { nodeData: { 'Rename Keys': [[{ json: { a: 2, b: 1 } }]] } },
+		});
+
+		testHarness.setupTest({
+			description: 'should keep a value moved to a key that a later rename moves away',
+			input: {
+				workflowData: workflow([
+					{ currentKey: 'a', newKey: 'b' },
+					{ currentKey: 'b', newKey: 'c' },
+				]),
+			},
+			trigger: trigger({ a: 1, b: 2 }),
+			output: { nodeData: { 'Rename Keys': [[{ json: { b: 1, c: 2 } }]] } },
+		});
+
+		testHarness.setupTest({
+			description: 'should keep a value moved under a key that a later rename moves away',
+			input: {
+				workflowData: workflow([
+					{ currentKey: 'a', newKey: 'b.c' },
+					{ currentKey: 'b', newKey: 'd' },
+				]),
+			},
+			trigger: trigger({ a: 1, b: { x: 2 } }),
+			output: { nodeData: { 'Rename Keys': [[{ json: { b: { c: 1 }, d: { x: 2 } } }]] } },
+		});
+	});
+
 	describe('renames scoped to item data', () => {
 		const marker = 'n8nRenameKeysMarker';
 		const added = 'n8nRenameKeysAdded';
-
-		const workflow = (keys: Array<{ currentKey: string; newKey: string }>) => ({
-			nodes: [
-				{
-					id: 'rename',
-					name: 'Rename Keys',
-					type: 'n8n-nodes-base.renameKeys',
-					typeVersion: 1,
-					position: [0, 0] as [number, number],
-					parameters: { keys: { key: keys }, additionalOptions: {} },
-				},
-			],
-			connections: {},
-		});
-
-		const trigger = (json: IDataObject) => ({ mode: 'manual' as const, input: { json } });
 
 		beforeEach(() => {
 			Object.defineProperty(Object, marker, { value: 1, configurable: true, writable: true });
