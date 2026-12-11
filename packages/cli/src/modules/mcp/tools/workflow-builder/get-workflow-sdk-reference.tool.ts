@@ -3,22 +3,15 @@ import type { User } from '@n8n/db';
 import z from 'zod';
 
 import { MCP_GET_SDK_REFERENCE_TOOL } from './constants';
-import { getSdkReferenceContent, type SdkReferenceSection } from './sdk-reference-content';
+import {
+	getSdkReferenceContent,
+	SDK_REFERENCE_SECTIONS,
+	type SdkReferenceSection,
+} from './sdk-reference-content';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 
-const VALID_SECTIONS: SdkReferenceSection[] = [
-	'patterns',
-	'patterns_detailed',
-	'expressions',
-	'functions',
-	'rules',
-	'import',
-	'guidelines',
-	'design',
-	'groups',
-	'all',
-];
+const VALID_SECTIONS: SdkReferenceSection[] = SDK_REFERENCE_SECTIONS;
 
 const inputSchema = {
 	section: z
