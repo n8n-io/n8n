@@ -374,6 +374,8 @@ export class Tenant {
 		for (const saved of snapshot.providers) {
 			const provider = this.services.provider(saved.id);
 			if (!provider || provider.version !== saved.version) {
+				// The records count against the budgets, though the tenant does not serve them.
+				if (!this.store.carry(saved.store)) throw new CapacityExceededError();
 				this.carried.set(saved.id, saved);
 				continue;
 			}

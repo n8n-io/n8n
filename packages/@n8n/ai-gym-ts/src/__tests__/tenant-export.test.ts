@@ -190,6 +190,27 @@ describe('Tenant export and import', () => {
 		}
 	});
 
+	it('counts the records of a provider that the Gym does not have against its limits', async () => {
+		const snapshot = overTheWire(await original.export());
+		const tight = await Gym.create({ limits: { maxRecordsPerTenant: 1 } });
+		const roomy = await Gym.create({ limits: { maxBytes: 10_000 } });
+		try {
+			await expect(tight.importTenant(snapshot)).rejects.toThrow('full');
+			expect(tight.tenantCount).toBe(0);
+			expect(tight.usedBytes).toBe(0);
+
+			const imported = await roomy.importTenant(snapshot);
+			expect(imported.carriedProviders).toEqual(['notes']);
+			expect(imported.usedBytes).toBeGreaterThan(0);
+			expect(roomy.usedBytes).toBe(imported.usedBytes);
+			await imported.destroy();
+			expect(roomy.usedBytes).toBe(0);
+		} finally {
+			tight.close();
+			roomy.close();
+		}
+	});
+
 	it('fails with a clear error on another format, version or shape', async () => {
 		const snapshot = await original.export();
 

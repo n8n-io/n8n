@@ -266,6 +266,31 @@ export class TenantStore {
 		for (const [name, value] of snapshot.indexes) this.indexes.set(name, decodeIndex(value));
 		return true;
 	}
+
+	/**
+	 * Counts the records of a snapshot that the tenant keeps but does not serve, for example of a
+	 * provider that this Gym does not have. Returns `false` when they do not fit the budgets. The
+	 * store then does not change. `clear()` frees them.
+	 */
+	carry(snapshot: StoreSnapshot): boolean {
+		let records = 0;
+		let bytes = 0;
+		for (const [, rows] of snapshot.kinds) {
+			records += rows.length;
+			if (this.counts) for (const [key, record] of rows) bytes += key.length + jsonBytes(record);
+		}
+		if (
+			this.records + records > this.maxRecords ||
+			this.bytes + bytes > this.maxBytes ||
+			this.gymBudget.usedBytes + bytes > this.gymBudget.maxBytes
+		) {
+			return false;
+		}
+		this.records += records;
+		this.bytes += bytes;
+		this.gymBudget.usedBytes += bytes;
+		return true;
+	}
 }
 
 /** The records that a tenant wrote, in a JSON form. See `TenantStore.snapshot()`. */
