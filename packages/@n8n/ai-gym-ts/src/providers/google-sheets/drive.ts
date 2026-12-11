@@ -30,7 +30,7 @@ export function drive(
 		context.recordChange('file.deleted', { type: 'file', id });
 		return {
 			response: { statusCode: 204, headers: { 'content-type': 'application/json' }, body: '' },
-			eventType: '',
+			eventType: 'google.request',
 			ok: true,
 		};
 	}

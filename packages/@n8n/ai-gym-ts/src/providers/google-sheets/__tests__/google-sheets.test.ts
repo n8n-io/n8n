@@ -503,6 +503,10 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		const id = await create();
 
 		expect((await api('DELETE', `${DRIVE}/${id}`))?.statusCode).toBe(204);
+		const { events } = await tenant.events();
+		expect(events.find((event) => event.request?.method === 'DELETE')?.type).toBe(
+			'google.request',
+		);
 
 		expect(bodyOf(await api('GET', DRIVE)).files).toEqual([]);
 		expect((await api('DELETE', `${DRIVE}/${id}`))?.statusCode).toBe(404);
