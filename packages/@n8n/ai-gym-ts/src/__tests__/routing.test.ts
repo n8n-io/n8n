@@ -400,6 +400,9 @@ describe('Service registry', () => {
 		expect(() => new Gym({ providers: [sharing('a', 'x', 'n'), sharing('b', 'y', 'n')] })).toThrow(
 			'The providers a and b share n.',
 		);
+		expect(() => new Gym({ providers: [sharing('', 'x', 'n'), sharing('b', 'y', 'n')] })).toThrow(
+			'The providers  and b share n.',
+		);
 	});
 });
 

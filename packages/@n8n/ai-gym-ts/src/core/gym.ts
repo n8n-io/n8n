@@ -71,7 +71,9 @@ export class ServiceRegistry implements TenantServices {
 			this.providers.set(provider.id, provider);
 			for (const namespace of provider.storeNamespaces) {
 				const owner = this.byNamespace.get(namespace);
-				if (owner) throw new Error(`The providers ${owner} and ${provider.id} share ${namespace}.`);
+				if (owner !== undefined) {
+					throw new Error(`The providers ${owner} and ${provider.id} share ${namespace}.`);
+				}
 				this.byNamespace.set(namespace, provider.id);
 			}
 			for (const declared of provider.services) {
