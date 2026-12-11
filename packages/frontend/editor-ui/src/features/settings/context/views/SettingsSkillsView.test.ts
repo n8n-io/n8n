@@ -3044,6 +3044,12 @@ describe('SettingsSkillsView', () => {
 				);
 			});
 
+			it('does not mention stopping sync in the scope lock tooltip when the user cannot stop syncing while Skill Sync is off', async () => {
+				await openSynced({ syncedFrom: { ...syncedFrom, canStopSyncing: false } });
+
+				expect(lastModalData().scopeLockedReason).toBe('Set by the source acme/skills');
+			});
+
 			it('saves only the availability of a synced skill and reloads the list', async () => {
 				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
 				skillsStore.saveSkill.mockResolvedValue({
