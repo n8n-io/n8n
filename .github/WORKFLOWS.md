@@ -309,7 +309,10 @@ into the checkout, and opens a PR there. A manifest in the starter
 (`.github/scaffold-manifest.json`) lists the files the templates own, so a
 file a template drops is deleted on the next run while starter-only files
 survive. The run is skipped when `latest` already matches the lockfile; a
-`workflow_dispatch` with `force: true` regenerates anyway.
+`workflow_dispatch` with `force: true` regenerates anyway. The PR body lists
+the n8n PRs that changed `packages/@n8n/node-cli` between the old and the new
+CLI version. The tagged release commits mark each version, so the n8n checkout
+fetches the full history.
 
 The starter gates and merges that PR itself. Its `verify-scaffold.yml` re-runs
 `refresh-starter-scaffold.mjs` from this repo against the PR checkout and fails
@@ -981,6 +984,7 @@ Scripts in `.github/scripts/`:
 | Script                                   | Purpose                                                            | Called By                            |
 |-------------------------------------------|--------------------------------------------------------------------|---------------------------------------|
 | `node-cli/refresh-starter-scaffold.mjs`   | Regenerate n8n-nodes-starter from the `@n8n/node-cli` installed in a given `--starter-root` checkout, and record the template-owned files in a manifest | `util-refresh-starter-scaffold.yml` |
+| `node-cli/list-node-cli-prs.mjs`          | List the n8n PRs that changed `packages/@n8n/node-cli` between two `@n8n/node-cli` versions, as markdown for the starter PR body | `util-refresh-starter-scaffold.yml` |
 
 ### Validation Scripts
 
