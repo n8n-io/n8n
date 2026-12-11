@@ -59,6 +59,14 @@ export class CodeSandboxClient {
 	}
 
 	/**
+	 * Starts the drain of the sandboxes of 1 to 100 groups. A group with no sandbox is a success.
+	 * The sandbox client retries a failed request, and `signal` stops the request and its retries.
+	 */
+	async drainGroups(groups: string[], signal: AbortSignal): Promise<void> {
+		await this.client.drainCodeSandboxGroups(groups, { signal });
+	}
+
+	/**
 	 * Runs the task and returns its outcome. A finished task has the valid content of its
 	 * result file, and its outputs are deleted from the sandbox.
 	 *
