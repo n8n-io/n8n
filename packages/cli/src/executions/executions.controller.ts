@@ -96,8 +96,13 @@ export class ExecutionsController {
 	@Get('/:id/progress')
 	async getProgress(req: ExecutionRequest.GetOne): Promise<ExecutionProgressResponse> {
 		const executionId = req.params.id;
+		this.assertKnownExecutionId(executionId);
 		// Engine v1 reports the progress of a run through the push connection only.
-		if (!isExecutionIdV2(executionId)) throw new NotFoundError('Execution not found');
+		if (!isExecutionIdV2(executionId)) {
+			throw new NotImplementedError(
+				'Reading the progress of engine v1 executions is not supported',
+			);
+		}
 
 		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['execution:read']);
 

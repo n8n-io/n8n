@@ -90,11 +90,18 @@ describe('ExecutionsController', () => {
 			expect(engineV2ExecutionReader.findProgress).not.toHaveBeenCalled();
 		});
 
-		it('should 404 for an engine v1 id, without a read', async () => {
-			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+		it('should 501 for an engine v1 id, without a read', async () => {
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' } });
 
-			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: '123' } }));
+			await expect(executionsController.getProgress(req)).rejects.toThrow(NotImplementedError);
 			expect(workflowSharingService.getSharedWorkflowIds).not.toHaveBeenCalled();
+			expect(engineV2ExecutionReader.findProgress).not.toHaveBeenCalled();
+		});
+
+		it('should 400 when the id is neither a positive integer nor a uuid', async () => {
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: 'test' } });
+
+			await expect(executionsController.getProgress(req)).rejects.toThrow(BadRequestError);
 			expect(engineV2ExecutionReader.findProgress).not.toHaveBeenCalled();
 		});
 	});

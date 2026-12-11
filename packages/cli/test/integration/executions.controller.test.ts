@@ -550,10 +550,16 @@ describe('GET /executions/:id', () => {
 				expect(inaccessible.body).toEqual(missing.body);
 			});
 
-			test('reports an engine v1 execution as not found', async () => {
+			test('reports the progress of an engine v1 execution as not implemented', async () => {
 				await createWorkflow({}, owner);
 
-				await testServer.authAgentFor(owner).get('/executions/123/progress').expect(404);
+				await testServer.authAgentFor(owner).get('/executions/123/progress').expect(501);
+
+				expect(getExecutionProgress).not.toHaveBeenCalled();
+			});
+
+			test('rejects an execution id that is neither a positive integer nor a uuid', async () => {
+				await testServer.authAgentFor(owner).get('/executions/test/progress').expect(400);
 
 				expect(getExecutionProgress).not.toHaveBeenCalled();
 			});
