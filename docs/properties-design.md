@@ -161,7 +161,8 @@ Indexes:
 and no index can express that. On Postgres, the service locks the workflow
 or Agent row (`SELECT ... FOR UPDATE`), deletes the old row and writes the
 new one in one transaction. Without the lock, two writes under READ
-COMMITTED can leave two rows. SQLite has no row locks.
+COMMITTED can leave two rows. SQLite has no row locks and runs
+one write transaction at a time, so it needs none.
 
 We store option ids, not labels. A rename changes one `property_option` row
 and no value rows.
@@ -376,15 +377,15 @@ Notes:
 - **Create at the time of add.** When no option matches, the picker shows
   "Create <label>". The label goes into the resource `PATCH` as
   `{ "label": "..." }`, and the server finds or creates the option with the
-  value. A label that matches an existing option without case returns that
-  option. An abandoned picker leaves no unused option.
+  value. A label that matches an existing active option without case
+  returns that option. An abandoned picker leaves no unused option.
 - **Archived options.** `findOrCreate` reports an archived match and never
   unarchives. The resource write then returns HTTP 400 with a clear
   message: an admin unarchives it with `PATCH /properties/:id`. The picker shows
   archived options as disabled, with that hint (`N8nCombobox2` supports
   disabled options, `Combobox.types.ts:14`). Reason: a resource editor must
   not revive an option that an admin removed. No import unarchives
-  anything: a member import drops the values of an archived definition or
+  anything: an import drops the values of an archived definition or
   option and lists them.
 - **Tags.** `GET /rest/tags` returns all tags with no limit, as today. Move
   to a server search in phase 3.
@@ -412,7 +413,7 @@ a missing one in place. Members load from the server as the user types.
 ### Definitions
 
 The endpoints exist in the REST API (`/rest/properties`) and the public API
-(`/api/v1/properties`).
+(`/api/v1/properties`). API key scopes apply to the public API only.
 
 | Method and path | Use | Scope |
 | --- | --- | --- |
@@ -597,10 +598,11 @@ Option B conflict rules:
 - **Type clash.** The key has a different type on each side. The import
   drops the values of that property and lists them. The target keeps its
   own label and required flag.
-- **Archived match.** `findOrCreate` reports an archived match and never
-  unarchives, and a member import cannot (`property:update` is admin-only).
-  An import turns the match into drop-and-list. A re-import applies the
-  values after an admin fixes the item.
+- **Archived match.** The key or the label matches an archived definition
+  or option on the target. The import reports the match and never
+  unarchives. A member import cannot unarchive (`property:update` is
+  admin-only). The import drops the values and lists them. A re-import
+  applies the values after an admin fixes the item.
 
 ### Who can create a missing definition
 
@@ -677,13 +679,17 @@ version.
 2. **Tag-family conversion (`tier:1` tags to a property).** Recommendation:
    leave it out of v1; a script against the public API can do it.
 3. **Recommendations not yet confirmed** (the body does not apply them yet):
-   - No option-list lock in v1.
-   - Tags stay outside the properties API.
+   - No option-list lock in v1. A lock is the later permission on option
+     create.
+   - Tags stay outside the properties API. A Tags view adds a
+     second write path.
    - One value table for each resource with `ON DELETE CASCADE`, and no
      orphan sweep.
    - Real delete instead of archive: a delete removes definitions and
-     options, like tags. Until this is confirmed, the body uses archive.
-   - No `appliesTo`.
+     options, like tags. One rule is simpler, and tags already work this
+     way. Until this is confirmed, the body uses archive.
+   - No `appliesTo`. A definition applies to workflows and Agents. One less
+     field to validate and to filter on.
    - Member deletion: move the value to the owner of a personal transfer
      project. `transferId` is a project id (`users.controller.ts:197`) and
      reaches `deleteAllForUser` (`ownership-transfer.service.ts:131`). A team
@@ -691,8 +697,9 @@ version.
 4. **Where the code lives.** Recommendation: a workspace module, with the
    table code in `@n8n/db`.
 5. **Tag filters.** Recommendation: keep names in the public API and ids in
-   the new API.
-6. **The limit of 50 custom properties.** Recommendation: keep 50.
+   the new API, because a change to names breaks callers.
+6. **The limit of 50 custom properties.** Recommendation: keep 50. It keeps
+   the filter bar and the definition response small.
 7. **MCP and Instance AI tag case handling.** Recommendation, as a separate
    change: both use the `PATCH` partial map and match tag names without
    case.
