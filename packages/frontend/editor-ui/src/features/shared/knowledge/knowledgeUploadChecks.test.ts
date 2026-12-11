@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+	checkKnowledgeUpload,
+	uploadRejectionReports,
+	type KnowledgeUploadCheck,
+	type KnowledgeUploadLimits,
+} from './knowledgeUploadChecks';
+
+const MB = 1024 * 1024;
+
+const limits: KnowledgeUploadLimits = {
+	maxFileSizeBytes: 5 * MB,
+	maxFilesPerUpload: 2,
+	maxTotalSizeBytes: 10 * MB,
+};
+
+function makeFile(name: string, size = 1) {
+	const file = new File(['x'], name);
+	Object.defineProperty(file, 'size', { value: size });
+	return file;
+}
+
+describe('checkKnowledgeUpload', () => {
+	it('accepts files within every limit', () => {
+		const files = [makeFile('a.pdf', 5 * MB), makeFile('b.txt', 1 * MB)];
+
+		expect(checkKnowledgeUpload(files, limits, 4 * MB)).toEqual({
+			accepted: files,
+			wrongType: [],
+			tooLarge: [],
+		});
+	});
+
+	it.each(['setup.exe', 'README', '.md', 'notes.'])('rejects %s by its extension', (name) => {
+		const wrong = makeFile(name);
+
+		expect(checkKnowledgeUpload([wrong], limits, 0)).toEqual({
+			accepted: [],
+			wrongType: [wrong],
+			tooLarge: [],
+		});
+	});
+
+	it.each(['a.csv', 'a.md', 'a.markdown', 'a.pdf', 'a.txt', 'Report.Final.PDF'])(
+		'accepts %s by its extension',
+		(name) => {
+			expect(checkKnowledgeUpload([makeFile(name)], limits, 0).accepted).toHaveLength(1);
+		},
+	);
+
+	it('rejects a file over the size limit and keeps the others', () => {
+		const big = makeFile('big.pdf', 5 * MB + 1);
+		const small = makeFile('small.pdf');
+
+		expect(checkKnowledgeUpload([big, small], limits, 0)).toEqual({
+			accepted: [small],
+			wrongType: [],
+			tooLarge: [big],
+		});
+	});
+
+	it('reports a file with a wrong extension only as a wrong type, also when it is too large', () => {
+		const wrong = makeFile('big.exe', 5 * MB + 1);
+
+		expect(checkKnowledgeUpload([wrong], limits, 0)).toMatchObject({
+			wrongType: [wrong],
+			tooLarge: [],
+		});
+	});
+
+	it('counts only the files that pass the per-file checks against the count limit', () => {
+		const files = [makeFile('a.pdf'), makeFile('b.pdf')];
+
+		const result = checkKnowledgeUpload([makeFile('c.exe'), ...files], limits, 0);
+
+		expect(result.rejection).toBeUndefined();
+		expect(result.accepted).toEqual(files);
+	});
+
+	it('refuses the selection when more files than the count limit pass the per-file checks', () => {
+		const result = checkKnowledgeUpload(
+			[makeFile('a.pdf'), makeFile('b.pdf'), makeFile('c.pdf')],
+			limits,
+			0,
+		);
+
+		expect(result.rejection).toBe('too_many_files');
+		expect(result.accepted).toHaveLength(3);
+	});
+
+	it('refuses the selection when it takes the total over the limit', () => {
+		const result = checkKnowledgeUpload([makeFile('a.pdf', 4 * MB + 1)], limits, 6 * MB);
+
+		expect(result.rejection).toBe('total_limit');
+	});
+
+	it('accepts a selection that takes the total exactly to the limit', () => {
+		const result = checkKnowledgeUpload([makeFile('a.pdf', 4 * MB)], limits, 6 * MB);
+
+		expect(result.rejection).toBeUndefined();
+	});
+
+	it('leaves the rejected files out of the total', () => {
+		const result = checkKnowledgeUpload(
+			[makeFile('a.pdf', 4 * MB), makeFile('b.exe', 4 * MB), makeFile('c.pdf', 5 * MB + 1)],
+			limits,
+			6 * MB,
+		);
+
+		expect(result.rejection).toBeUndefined();
+	});
+
+	it('refuses nothing as a whole when no file passes the per-file checks, also above the total', () => {
+		const result = checkKnowledgeUpload([makeFile('a.exe')], limits, 11 * MB);
+
+		expect(result.rejection).toBeUndefined();
+		expect(result.accepted).toEqual([]);
+	});
+});
+
+describe('uploadRejectionReports', () => {
+	const accepted = [makeFile('a.pdf'), makeFile('b.pdf')];
+	const wrongType = [makeFile('c.exe')];
+	const tooLarge = [
+		makeFile('d.pdf', 9 * MB),
+		makeFile('e.pdf', 9 * MB),
+		makeFile('f.pdf', 9 * MB),
+	];
+
+	it('reports only the rejection, with the accepted count', () => {
+		const check: KnowledgeUploadCheck = {
+			accepted,
+			wrongType,
+			tooLarge,
+			rejection: 'too_many_files',
+		};
+
+		expect(uploadRejectionReports(check)).toEqual([{ reason: 'too_many_files', fileCount: 2 }]);
+	});
+
+	it('reports the files of the wrong type', () => {
+		expect(uploadRejectionReports({ accepted, wrongType, tooLarge: [] })).toEqual([
+			{ reason: 'file_type', fileCount: 1 },
+		]);
+	});
+
+	it('reports the files that are too large', () => {
+		expect(uploadRejectionReports({ accepted, wrongType: [], tooLarge })).toEqual([
+			{ reason: 'file_size', fileCount: 3 },
+		]);
+	});
+
+	it('reports the wrong type before the size', () => {
+		expect(uploadRejectionReports({ accepted, wrongType, tooLarge })).toEqual([
+			{ reason: 'file_type', fileCount: 1 },
+			{ reason: 'file_size', fileCount: 3 },
+		]);
+	});
+
+	it('reports nothing for a clean selection', () => {
+		expect(uploadRejectionReports({ accepted, wrongType: [], tooLarge: [] })).toEqual([]);
+	});
+});

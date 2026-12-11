@@ -171,6 +171,7 @@ describe('McpController', () => {
 		});
 		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
 			preferencesNoteVariant: 'control',
+			minifiedInstructionsVariant: 'variant',
 		});
 		const res = createRes();
 
@@ -199,6 +200,7 @@ describe('McpController', () => {
 			auth_type: 'oauth',
 			mcp_connection_status: 'success',
 			'$feature/140_mcp_empty_preferences_note': 'control',
+			'$feature/166_minified_mcp_server_instructions': 'variant',
 		});
 	});
 

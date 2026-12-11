@@ -1,3 +1,4 @@
+import type { Principal } from '@n8n/permissions';
 import { principalFromUser, type OperationContext, type User } from '@n8n/db';
 
 /**
@@ -9,6 +10,17 @@ export function createRunOperationContext(
 	base: OperationContext = {},
 ): OperationContext {
 	return user ? { ...base, requester: principalFromUser(user) } : base;
+}
+
+/**
+ * The `ctx` of a published run: the run acts as the agent's account. The
+ * person who asked stays in `requester` and is not the actor. Access checks
+ * do not read this subject yet, so access does not change.
+ *
+ * No sub-identity: an internal run has no access token, so it has no token id.
+ */
+export function withAgentAccount(ctx: OperationContext, agentAccount: Principal): OperationContext {
+	return { ...ctx, security: { subject: agentAccount, authMethod: 'agent-run' } };
 }
 
 /**

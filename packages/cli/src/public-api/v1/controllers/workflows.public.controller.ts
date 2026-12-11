@@ -27,6 +27,8 @@ import {
 	UpdateWorkflowQueryDto,
 	WorkflowListPublicDto,
 	WorkflowPublicDto,
+	type WorkflowPublicationDetails,
+	WorkflowPublicationStatusPublicDto,
 	WorkflowPublishBlockedErrorPublicDto,
 	WorkflowPublishForbiddenErrorPublicDto,
 	WorkflowPublishPublicDto,
@@ -88,6 +90,7 @@ import {
 	TRIGGER_EVENT_REQUIRED_MESSAGE,
 	WorkflowExecutionService,
 } from '@/workflows/workflow-execution.service';
+import { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -257,6 +260,21 @@ function toPublicUpdatedActiveVersion(activeVersion: WorkflowHistory) {
 		: toPublicActiveVersionWithoutHistory(activeVersion);
 }
 
+function toPublicPublicationStatus(publication: WorkflowPublicationDetails) {
+	return {
+		status: publication.status,
+		versionId: publication.versionId,
+		liveVersionId: publication.liveVersionId,
+		pendingVersionId: publication.pendingVersionId,
+		errorMessage: publication.errorMessage,
+		triggers: publication.triggers.map(({ nodeId, status, errorMessage }) => ({
+			nodeId,
+			status,
+			errorMessage,
+		})),
+	};
+}
+
 @PublicApiController('/workflows')
 export class WorkflowsPublicController {
 	constructor(
@@ -270,6 +288,7 @@ export class WorkflowsPublicController {
 		private readonly redactionEnforcementService: RedactionEnforcementService,
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
 		private readonly workflowExecutionService: WorkflowExecutionService,
+		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
 	) {}
 
 	@Get('/')
@@ -714,7 +733,11 @@ export class WorkflowsPublicController {
 	@ApiKeyScope('workflow:activate')
 	@ProjectScope('workflow:publish')
 	@ApiSummary('Publish a workflow')
-	@ApiDescription('Publish a workflow. In n8n v1, this action was termed activating a workflow.')
+	@ApiDescription(
+		'Publish a workflow. In n8n v1, this action was termed activating a workflow. n8n can ' +
+			'activate the triggers in the background. To check that the triggers are active, call ' +
+			'`GET /workflows/{workflowId}/publication-status`.',
+	)
 	@ApiTags(['Workflow'])
 	@ApiResponse(200, WorkflowPublishPublicDto)
 	@ApiErrorResponse(404)
@@ -982,6 +1005,33 @@ export class WorkflowsPublicController {
 		);
 
 		return toDependencyListPublicDto(result[workflowId], pagination);
+	}
+
+	@Get('/:workflowId/publication-status')
+	@ApiKeyScope('workflow:read')
+	@ProjectScope('workflow:read')
+	@ApiSummary('Retrieve the publication status of a workflow')
+	@ApiDescription(
+		'Retrieve the result of the latest publication of a workflow. n8n activates the triggers of a ' +
+			'published workflow in the background, so `POST /workflows/{workflowId}/publish` can return ' +
+			'before the triggers are active. Use this endpoint to find out if the triggers are active, ' +
+			'and which triggers failed. If the instance publishes workflows synchronously, this endpoint ' +
+			'returns `404`, and a failed publication returns an error from the publish endpoint.',
+	)
+	@ApiTags(['Workflow'])
+	@ApiResponse(200, WorkflowPublicationStatusPublicDto)
+	@ApiErrorResponse(404)
+	async getWorkflowPublicationStatus(
+		req: PublicApiRequest,
+		_res: Response,
+		@Param('workflowId', workflowIdParamSchema) workflowId: string,
+	): Promise<WorkflowPublicationStatusPublicDto> {
+		const publication = await this.workflowPublicationStatusService.getStatusForUser(
+			req.user,
+			workflowId,
+		);
+
+		return toPublicPublicationStatus(publication);
 	}
 
 	@Post('/:workflowId/run')

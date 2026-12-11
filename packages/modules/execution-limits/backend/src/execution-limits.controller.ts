@@ -2,7 +2,6 @@ import {
 	PaginationDto,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
-	toInstanceExecutionLimit,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
 	type ExecutionUsageDto,
@@ -35,7 +34,7 @@ export class ExecutionLimitsController {
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@GlobalScope('executionLimit:read')
 	async getInstanceLimit(): Promise<InstanceExecutionLimitDto> {
-		return toInstanceExecutionLimit(await this.executionLimitsService.getSettings());
+		return await this.executionLimitsService.getInstanceLimits();
 	}
 
 	@Get('/instance/usage')
@@ -86,16 +85,9 @@ export class ExecutionLimitsController {
 		_res: unknown,
 		@Body dto: PutInstanceExecutionLimitDto,
 	): Promise<InstanceExecutionLimitDto> {
-		const saved = await this.executionLimitsService.updateSettings(
-			{
-				periodUnit: dto.periodUnit,
-				instanceMaxExecutions: dto.maxExecutions,
-				defaultProjectMaxExecutions: dto.defaultProjectMaxExecutions,
-			},
-			req.user.id,
-			loginIdOf(req.ctx),
+		return await this.executionLimitsService.updateInstanceLimits(
+			{ periodUnit: dto.periodUnit, maxExecutions: dto.maxExecutions },
+			{ userId: req.user.id, loginId: loginIdOf(req.ctx), publicApi: false },
 		);
-
-		return toInstanceExecutionLimit(saved);
 	}
 }

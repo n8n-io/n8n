@@ -1,0 +1,52 @@
+import { agentSkillSchema } from '@n8n/api-types';
+import { z } from 'zod';
+
+import { serializedSkillSchema } from './skill.schema';
+
+export const snapshotVersionIdSchema = z.string().uuid().toLowerCase();
+
+export const serializedSkillSnapshotSchema = z
+	.object({
+		versionId: snapshotVersionIdSchema,
+		skill: agentSkillSchema.omit({ allowedTools: true }).extend({
+			name: agentSkillSchema.shape.name.refine(
+				(name) => name.trim().length > 0 && name === name.trim(),
+				'Snapshot names must not have leading or trailing whitespace',
+			),
+		}),
+		frontmatter: serializedSkillSchema.shape.frontmatter,
+	})
+	.strict();
+
+export const serializedVersionedSkillSchema = serializedSkillSchema
+	.pick({ id: true, scope: true })
+	.extend({
+		currentVersionId: snapshotVersionIdSchema.optional(),
+		snapshots: z.array(serializedSkillSnapshotSchema).min(1),
+	})
+	.strict()
+	.superRefine((skill, ctx) => {
+		const ids = new Set<string>();
+		for (const [index, snapshot] of skill.snapshots.entries()) {
+			if (ids.has(snapshot.versionId)) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['snapshots', index, 'versionId'],
+					message: 'Snapshot identities must be unique within a Skill',
+				});
+			}
+			ids.add(snapshot.versionId);
+		}
+		if (skill.currentVersionId && !ids.has(skill.currentVersionId)) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['currentVersionId'],
+				message: 'The current snapshot must be included in the Skill',
+			});
+		}
+	});
+
+/** versionId is originVersionId ?? id, matched within the destination Skill. */
+export type SerializedSkillSnapshot = z.infer<typeof serializedSkillSnapshotSchema>;
+/** Followers and direct selections need currentVersionId. Pins alone do not. */
+export type SerializedVersionedSkill = z.infer<typeof serializedVersionedSkillSchema>;

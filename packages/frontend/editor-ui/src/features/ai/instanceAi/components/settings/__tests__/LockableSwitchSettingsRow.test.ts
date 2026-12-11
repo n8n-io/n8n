@@ -38,6 +38,26 @@ describe('LockableSwitchSettingsRow', () => {
 		expect(toggle).toHaveAttribute('aria-describedby', reason.id);
 	});
 
+	it('clamps the description of a locked row to the line limit', () => {
+		const { getByTestId } = renderComponent({
+			props: { lockReason: 'Set by N8N_AI_ALLOW_MODEL_TRAINING', maxDescriptionLines: 3 },
+		});
+
+		const description = getByTestId('lockable-row-description');
+		expect(description.className).toMatch(/clamped/);
+		expect(description.style.getPropertyValue('--lockable-row--description-lines')).toBe('3');
+	});
+
+	it('does not clamp the description of a locked row without a line limit', () => {
+		const { getByTestId } = renderComponent({
+			props: { lockReason: 'Set by N8N_AI_ALLOW_MODEL_TRAINING' },
+		});
+
+		const description = getByTestId('lockable-row-description');
+		expect(description.className).not.toMatch(/clamped/);
+		expect(description.style.getPropertyValue('--lockable-row--description-lines')).toBe('');
+	});
+
 	it('disables the switch without a reason when only disabled is set', () => {
 		const { getByTestId, queryByTestId } = renderComponent({ props: { disabled: true } });
 

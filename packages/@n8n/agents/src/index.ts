@@ -375,10 +375,12 @@ export {
 	mintAzureFoundryDeploymentsToken,
 } from './runtime/model/model-factory';
 export type { FetchFn, EmbeddingProviderOptions } from './runtime/model/model-factory';
+export { createOpenAiConfigModel } from './runtime/model/openai-config-model';
 export {
 	hasAzureApiKey,
 	hasAzureEntraToken,
 	isAzureEntraCredential,
+	PROVIDER_CREDENTIAL_SCHEMAS,
 	type AzureOpenAiAuthFields,
 } from './runtime/model/provider-credentials';
 export {

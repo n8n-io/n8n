@@ -773,6 +773,52 @@ describe('CredentialImporter', () => {
 			expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
 		});
 
+		it('needs no update scope for a match that the package leaves unchanged, and decrypts nothing', async () => {
+			credentialsFinder.findById.mockResolvedValue(destination({ description: 'Shared' }));
+			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+
+			const result = await importer.plan(
+				context,
+				bindingRequest([requirement], {
+					conflictPolicy: 'overwrite',
+					packageCredentials: new Map([
+						['cred-1', packageFile({ data: undefined, description: 'Shared' })],
+					]),
+				}),
+			);
+
+			expect(result.forbidden).toEqual([]);
+			expect(result.updates).toEqual([]);
+			expect(result.candidates).toEqual([
+				expect.objectContaining({ targetId: 'cred-1', name: 'Source GitHub' }),
+			]);
+			expect(result.candidates[0]).not.toHaveProperty('data');
+			expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a changed description', { data: undefined, description: 'From the package' }],
+			['expression data, which it cannot compare without decrypting', {}],
+		])(
+			'reports a match that the user cannot update as forbidden when the package has %s',
+			async (_case, overrides: Partial<SerializedCredential>) => {
+				credentialsFinder.findById.mockResolvedValue(destination({ description: 'Shared' }));
+				credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+
+				const result = await importer.plan(
+					context,
+					bindingRequest([requirement], {
+						conflictPolicy: 'overwrite',
+						packageCredentials: new Map([['cred-1', packageFile(overrides)]]),
+					}),
+				);
+
+				expect(result.forbidden).toEqual([expect.objectContaining({ targetId: 'cred-1' })]);
+				expect(result.candidates).toEqual([]);
+				expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
+			},
+		);
+
 		it('only binds a match out of scope, and checks no permission for it', async () => {
 			credentialsFinder.findById.mockResolvedValue(
 				destination({

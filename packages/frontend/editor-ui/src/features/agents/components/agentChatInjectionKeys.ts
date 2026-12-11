@@ -31,6 +31,11 @@ export const AGENT_TOOL_STEP_LABEL_KEY: InjectionKey<AgentToolStepLabeler> =
 export const SESSION_TIMELINE_SHOW_COST_KEY: InjectionKey<() => boolean> =
 	Symbol('sessionTimelineShowCost');
 
+export const SESSION_TIMELINE_FIX_ERRORS_KEY: InjectionKey<{
+	isAvailable: ComputedRef<boolean>;
+	fixErrors: () => void;
+}> = Symbol('sessionTimelineFixErrors');
+
 /**
  * The resources that a host, such as the Assistant, knows. With it, the chat markdown
  * links the names of these resources and opens their links in the host preview.

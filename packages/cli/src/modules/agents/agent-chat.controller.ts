@@ -30,8 +30,6 @@ import {
 	Query,
 	RestController,
 } from '@n8n/decorators';
-import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
-import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 
@@ -63,6 +61,7 @@ import { AgentTestRunService } from './agent-test-run.service';
 import { AgentTestScenariosService } from './agent-test-scenarios.service';
 import { AgentsService } from './agents.service';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
+import { toBackgroundJobsResponse } from './background/background-jobs-response';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
 import {
 	draftChatMemoryResourceId,
@@ -692,7 +691,7 @@ export class AgentChatController {
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
 
 		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId);
-		return this.mapBackgroundJobsToDto(jobs);
+		return toBackgroundJobsResponse(jobs);
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/background-tasks/stop')
@@ -716,7 +715,7 @@ export class AgentChatController {
 			productionChatMemoryResourceId(req.user.id),
 		);
 		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId);
-		return this.mapBackgroundJobsToDto(jobs);
+		return toBackgroundJobsResponse(jobs);
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/background-tasks/resume')
@@ -889,53 +888,7 @@ export class AgentChatController {
 			includePaused: true,
 		});
 
-		return this.mapBackgroundJobsToDto(jobs);
-	}
-
-	private mapBackgroundJobsToDto(
-		jobs: Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>,
-	): AgentBackgroundJobsResponse {
-		return {
-			pendingTaskIds: jobs
-				.filter(
-					(job) =>
-						job.status !== 'running' &&
-						job.status !== 'suspended' &&
-						job.status !== 'paused' &&
-						!job.notifiedAt,
-				)
-				.map((job) => job.id),
-			tasks: jobs.map((job) => ({
-				id: job.id,
-				title: scrubSecretsInText(job.title),
-				kind: job.kind,
-				status: job.status,
-				...(job.planId && job.planTaskId
-					? { planTask: { planId: job.planId, planTaskId: job.planTaskId } }
-					: {}),
-				...(job.pauseRequestId ? { pauseRequested: true } : {}),
-				...(job.approval
-					? {
-							approval: {
-								...job.approval,
-								suspendPayload: redactDeep(job.approval.suspendPayload, {
-									redactSensitiveKeys: true,
-								}).value,
-							},
-						}
-					: {}),
-				startedAt: job.createdAt.toISOString(),
-				...(job.settledAt ? { settledAt: job.settledAt.toISOString() } : {}),
-				...(job.files?.length
-					? {
-							files: job.files.map((file) => ({
-								...file,
-								fileName: scrubSecretsInText(file.fileName),
-							})),
-						}
-					: {}),
-			})),
-		};
+		return toBackgroundJobsResponse(jobs);
 	}
 
 	private async requireTaskThread(

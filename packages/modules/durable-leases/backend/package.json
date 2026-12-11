@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-module-durable-leases",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -31,6 +31,7 @@
     "lint:fix": "oxlint --type-aware . --fix",
     "watch": "tsc -p tsconfig.build.json --watch",
     "test": "vitest run",
+    "test:chaos": "N8N_LOG_LEVEL=silent vitest run --silent=false --config vitest.config.chaos.ts",
     "test:unit": "vitest run",
     "test:dev": "vitest --silent=false"
   },
@@ -42,13 +43,17 @@
     "@n8n/di": "workspace:*",
     "@n8n/errors": "workspace:*",
     "@n8n/leases": "workspace:*",
+    "@n8n/utils": "workspace:*",
     "n8n-core": "workspace:*"
   },
   "devDependencies": {
     "@n8n/backend-test-utils": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
+    "@n8n/typeorm": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
+    "@testcontainers/postgresql": "catalog:",
+    "n8n-containers": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "typescript": "catalog:typescript",

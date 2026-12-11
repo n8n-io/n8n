@@ -4,6 +4,7 @@ import type {
 	CreateSampleSubworkflow,
 	CredentialEditorOptions,
 	ResourceEditorKind,
+	SkillPicker,
 	VariableEditorOptions,
 } from '@n8n/frontend-module-sdk';
 
@@ -224,6 +225,14 @@ const createSampleSubworkflow: CreateSampleSubworkflow = async ({ projectId }) =
 	};
 };
 
+// The skill modal code loads lazily: the boot chunk does not need it.
+const skillPicker: SkillPicker = {
+	open: async (options) => {
+		const { openSkillPicker } = await import('@/features/agents/skillPicker');
+		openSkillPicker(options);
+	},
+};
+
 const assistantUsageAvailable = () => useInstanceAiSettingsStore().canViewUsage;
 
 export const registerShellCapabilities = () => {
@@ -246,6 +255,7 @@ export const registerShellCapabilities = () => {
 		useMcpServerAssistantHandoff,
 	);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
+	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
 	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);

@@ -74,13 +74,11 @@ export class ExecutionLedgerParkedPruningTask implements SystemTask {
 		} finally {
 			const sortedEntries = Object.entries(deletedByStep).sort(([a], [b]) => a.localeCompare(b));
 			for (const [step, deleted] of sortedEntries) {
-				if (deleted > 0) {
-					this.logger.warn('Pruned parked execution ledger rows older than retention', {
-						step,
-						deleted,
-						cutoff: cutoff.toISOString(),
-					});
-				}
+				this.logger.warn('Pruned parked execution ledger rows older than retention', {
+					step,
+					deleted,
+					cutoff: cutoff.toISOString(),
+				});
 			}
 		}
 
@@ -101,10 +99,10 @@ export class ExecutionLedgerParkedPruningTask implements SystemTask {
 	}
 
 	private async warnUnregisteredSteps(): Promise<void> {
-		const remaining = await this.parkedRepository.countRowsByStep({});
+		const remaining = await this.parkedRepository.countRowsByStep();
 		const unregistered = Object.entries(remaining)
 			.filter(
-				([step, rows]) => rows > 0 && step !== UNREADABLE_ROWS_STEP && !this.stepRegistry.has(step),
+				([step, rows]) => rows > 0 && step !== UNREADABLE_ROWS_STEP && !this.stepRegistry.get(step),
 			)
 			.sort(([a], [b]) => a.localeCompare(b));
 

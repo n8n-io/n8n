@@ -160,6 +160,24 @@ describe('OAuthServerService', () => {
 				});
 			});
 
+			it('does not return the client of a service account', async () => {
+				oauthClientRepository.findById.mockResolvedValue(
+					mock<OAuthClient>({
+						id: 'service-account-client',
+						name: 'Deploy bot',
+						redirectUris: [],
+						grantTypes: ['client_credentials'],
+						tokenEndpointAuthMethod: 'client_secret_basic',
+						clientSecret: null,
+						clientSecretExpiresAt: null,
+						isFirstParty: false,
+						serviceAccountId: 'service-account-1',
+					}),
+				);
+
+				expect(await service.clientsStore.getClient('service-account-client')).toBeUndefined();
+			});
+
 			it('should include client secret when present', async () => {
 				const client = {
 					id: 'client-123',

@@ -15,7 +15,8 @@ import type { CloudPlanState } from '@n8n/stores/cloudPlan.store';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { computed } from 'vue';
 
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	AGENTS_MODULE_NAME,
 	AGENT_BUILDER_VIEW,

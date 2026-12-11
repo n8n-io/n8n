@@ -46,7 +46,7 @@ const props = withDefaults(
 		missingDependencies?: PromotionMissingDependency[];
 		/**
 		 * Promote only: what the selected workflows reference and this instance does not have. Apply
-		 * reads its warnings from the check.
+		 * lists such a reference in its missing dependencies.
 		 */
 		dependencyWarnings?: PromotionDependencyWarning[];
 		busy: boolean;
@@ -152,6 +152,17 @@ type HardConflict = Exclude<
 
 const conflictRow = (conflict: HardConflict, index: number): BlockerRow => {
 	if (conflict.code === 'moved') return movedRow(conflict.kind, conflict);
+	if (conflict.code === 'folder-forbidden') {
+		return {
+			key: `conflict:${index}`,
+			icon: resourceIcon('folder'),
+			name: conflict.name,
+			type: 'folder',
+			usedBy: usedBy(conflict.consumers),
+			status: status('conflict'),
+			detail: i18n.baseText(`promotions.bindings.conflicts.folder-forbidden.${conflict.reason}`),
+		};
+	}
 	const row = {
 		key: `conflict:${index}`,
 		status: status('conflict'),
@@ -223,18 +234,25 @@ const blockerRows = computed<BlockerRow[]>(() => {
 	if (!props.check) return [];
 	const { accessRequirements, movedWorkflows, movedFolders } = props.check;
 	return [
-		...bindings.rows.value.map(({ key, binding, status: bindingStatus }) => ({
-			key,
-			icon: resourceIcon(binding.kind),
-			name: binding.name,
-			type: binding.kind,
-			usedBy: usedBy(binding.consumers),
-			status: status(bindingStatus === 'resolved' ? 'resolved' : 'missing'),
-			createLabel:
-				bindingStatus === 'missing'
+		...bindings.rows.value.map(({ key, binding, status: bindingStatus }) => {
+			const missing = bindingStatus === 'missing';
+			const canCreate = missing && creation?.canCreate(binding) === true;
+			return {
+				key,
+				icon: resourceIcon(binding.kind),
+				name: binding.name,
+				type: binding.kind,
+				usedBy: usedBy(binding.consumers),
+				status: status(bindingStatus === 'resolved' ? 'resolved' : 'missing'),
+				createLabel: canCreate
 					? i18n.baseText(`promotions.preview.blockers.create.${binding.kind}`)
 					: undefined,
-		})),
+				detail:
+					missing && !canCreate
+						? i18n.baseText(`promotions.preview.blockers.createDenied.${binding.kind}`)
+						: undefined,
+			};
+		}),
 		...accessRequirements.map((access) => ({
 			key: `access:${access.sourceId}`,
 			icon: resourceIcon('credential'),
@@ -501,20 +519,7 @@ const shadowedVariables = computed(() =>
 		warning.code === 'variable-shadowed' ? [warning] : [],
 	),
 );
-// The references that were already broken on the source instance. Promote finds them on this
-// instance. Apply reads those that Promote marked on the branch.
-const missingOnSource = computed(() =>
-	props.check
-		? props.check.warnings.flatMap((warning) =>
-				warning.code === 'missing-on-source' ? [warning] : [],
-			)
-		: props.dependencyWarnings,
-);
-const missingOnSourceText = computed(() =>
-	props.check
-		? ('promotions.preview.blockers.missingOnSource.apply' as const)
-		: ('promotions.preview.blockers.missingOnSource' as const),
-);
+const missingOnSourceText = 'promotions.preview.blockers.missingOnSource' as const;
 
 // Apply: the sub-workflows and error workflows that users can access, and that the workflows
 // cannot use on this instance. They do not stop the Apply, and this page cannot add them.
@@ -525,14 +530,14 @@ const dependencyWarningGroups = computed(() =>
 	[
 		{
 			id: 'missingOnSource',
-			text: missingOnSourceText.value,
-			rows: missingOnSource.value.map(({ kind, id, name, consumers }) => ({
+			text: missingOnSourceText,
+			rows: props.dependencyWarnings.map(({ kind, id, name, consumers }) => ({
 				key: `${kind}:${id ?? name}`,
 				icon: resourceIcon(kind),
 				name,
 				type: kind,
 				usedBy: usedBy(consumers),
-				detail: i18n.baseText(`${missingOnSourceText.value}.${kind}`),
+				detail: i18n.baseText(`${missingOnSourceText}.${kind}`),
 			})),
 		},
 		{
@@ -548,7 +553,7 @@ const warningCount = computed(
 	() =>
 		bindings.destructiveChanges.value.length +
 		shadowedVariables.value.length +
-		missingOnSource.value.length +
+		props.dependencyWarnings.length +
 		unusableWorkflows.value.length,
 );
 const open = ref({

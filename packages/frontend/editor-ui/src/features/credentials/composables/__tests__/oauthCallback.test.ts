@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	parseOAuthCallbackMessage,
 	waitForOAuthCallback,
@@ -41,26 +42,59 @@ describe('oauthCallback', () => {
 	describe('parseOAuthCallbackMessage', () => {
 		const trusted = ['https://integration-app.brevo.com'];
 
-		it('returns "success" for a success payload from a trusted origin', () => {
+		it('returns success for a success payload from a trusted origin', () => {
 			const event = {
 				origin: 'https://integration-app.brevo.com',
 				data: 'success',
 			} as MessageEvent;
-			expect(parseOAuthCallbackMessage(event, trusted)).toBe(OAUTH_CALLBACK_SUCCESS);
+			expect(parseOAuthCallbackMessage(event, trusted)).toEqual({
+				status: OAUTH_CALLBACK_SUCCESS,
+			});
 		});
 
-		it('returns "error" for an error payload from a trusted origin', () => {
+		it('returns error for a legacy bare error payload from a trusted origin', () => {
 			const event = {
 				origin: 'https://integration-app.brevo.com',
 				data: 'error',
 			} as MessageEvent;
-			expect(parseOAuthCallbackMessage(event, trusted)).toBe(OAUTH_CALLBACK_ERROR);
+			expect(parseOAuthCallbackMessage(event, trusted)).toEqual({
+				status: OAUTH_CALLBACK_ERROR,
+			});
+		});
+
+		it('returns error with errorCode for a structured OAuth2 error payload from a trusted origin', () => {
+			const event = {
+				origin: 'https://integration-app.brevo.com',
+				data: { status: 'error', errorCode: 'invalid_client' },
+			} as MessageEvent;
+			expect(parseOAuthCallbackMessage(event, trusted)).toEqual({
+				status: OAUTH_CALLBACK_ERROR,
+				errorCode: 'invalid_client',
+			});
+		});
+
+		it('strips unrecognized errorCode values from structured error payloads', () => {
+			const event = {
+				origin: 'https://integration-app.brevo.com',
+				data: { status: 'error', errorCode: 'arbitrary provider description' },
+			} as MessageEvent;
+			expect(parseOAuthCallbackMessage(event, trusted)).toEqual({
+				status: OAUTH_CALLBACK_ERROR,
+			});
 		});
 
 		it('returns null for a message from an untrusted origin', () => {
 			const event = {
 				origin: 'https://evil.example.com',
 				data: 'success',
+			} as MessageEvent;
+			expect(parseOAuthCallbackMessage(event, trusted)).toBeNull();
+		});
+
+		it('returns null for a structured error payload from an untrusted origin', () => {
+			const event = {
+				origin: 'https://evil.example.com',
+				data: { status: 'error', errorCode: 'invalid_client' },
 			} as MessageEvent;
 			expect(parseOAuthCallbackMessage(event, trusted)).toBeNull();
 		});
@@ -159,21 +193,40 @@ describe('oauthCallback', () => {
 			vi.unstubAllGlobals();
 		});
 
-		it('resolves "success" on a BroadcastChannel success message', async () => {
+		it('resolves success on a BroadcastChannel success message', async () => {
 			const promise = waitForOAuthCallback({ popup: createPopup(), trustedOrigins });
 
 			lastChannel().emit(OAUTH_CALLBACK_SUCCESS);
 
-			await expect(promise).resolves.toBe(OAUTH_CALLBACK_SUCCESS);
+			await expect(promise).resolves.toEqual({ status: OAUTH_CALLBACK_SUCCESS });
 			expect(lastChannel().closed).toBe(true);
 		});
 
-		it('resolves "error" on a BroadcastChannel non-success message', async () => {
+		it('resolves error on a BroadcastChannel non-success message', async () => {
 			const promise = waitForOAuthCallback({ popup: createPopup(), trustedOrigins });
 
 			lastChannel().emit(OAUTH_CALLBACK_ERROR);
 
-			await expect(promise).resolves.toBe(OAUTH_CALLBACK_ERROR);
+			await expect(promise).resolves.toEqual({ status: OAUTH_CALLBACK_ERROR });
+		});
+
+		it('preserves a known errorCode from a BroadcastChannel structured error message', async () => {
+			const promise = waitForOAuthCallback({ popup: createPopup(), trustedOrigins });
+
+			lastChannel().emit({ status: OAUTH_CALLBACK_ERROR, errorCode: 'invalid_client' });
+
+			await expect(promise).resolves.toEqual({
+				status: OAUTH_CALLBACK_ERROR,
+				errorCode: 'invalid_client',
+			});
+		});
+
+		it('strips unrecognized errorCode values from BroadcastChannel messages', async () => {
+			const promise = waitForOAuthCallback({ popup: createPopup(), trustedOrigins });
+
+			lastChannel().emit({ status: OAUTH_CALLBACK_ERROR, errorCode: 'untrusted text' });
+
+			await expect(promise).resolves.toEqual({ status: OAUTH_CALLBACK_ERROR });
 		});
 
 		it('resolves via a window message from a trusted origin', async () => {
@@ -186,7 +239,23 @@ describe('oauthCallback', () => {
 				}),
 			);
 
-			await expect(promise).resolves.toBe(OAUTH_CALLBACK_SUCCESS);
+			await expect(promise).resolves.toEqual({ status: OAUTH_CALLBACK_SUCCESS });
+		});
+
+		it('preserves a known errorCode from a window message from a trusted origin', async () => {
+			const promise = waitForOAuthCallback({ popup: createPopup(), trustedOrigins });
+
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					data: { status: OAUTH_CALLBACK_ERROR, errorCode: 'invalid_grant' },
+					origin: window.location.origin,
+				}),
+			);
+
+			await expect(promise).resolves.toEqual({
+				status: OAUTH_CALLBACK_ERROR,
+				errorCode: 'invalid_grant',
+			});
 		});
 
 		it('ignores window messages from untrusted origins', async () => {
@@ -204,7 +273,7 @@ describe('oauthCallback', () => {
 			);
 
 			await vi.advanceTimersByTimeAsync(3000);
-			await expect(promise).resolves.toBe('timeout');
+			await expect(promise).resolves.toEqual({ status: 'timeout' });
 		});
 
 		it('does not fail when the popup reads as closed and resolves once verifyConnected reports success', async () => {
@@ -225,7 +294,7 @@ describe('oauthCallback', () => {
 			expect(verifyConnected).toHaveBeenCalledTimes(1);
 
 			await vi.advanceTimersByTimeAsync(2000);
-			await expect(promise).resolves.toBe(OAUTH_CALLBACK_SUCCESS);
+			await expect(promise).resolves.toEqual({ status: OAUTH_CALLBACK_SUCCESS });
 		});
 
 		it('resolves as aborted when popup-close cancellation is enabled', async () => {
@@ -239,7 +308,7 @@ describe('oauthCallback', () => {
 
 			await vi.advanceTimersByTimeAsync(500);
 
-			await expect(promise).resolves.toBe('aborted');
+			await expect(promise).resolves.toEqual({ status: 'aborted' });
 			expect(verifyConnected).toHaveBeenCalledOnce();
 		});
 
@@ -254,7 +323,7 @@ describe('oauthCallback', () => {
 
 			await vi.advanceTimersByTimeAsync(500);
 
-			await expect(promise).resolves.toBe(OAUTH_CALLBACK_SUCCESS);
+			await expect(promise).resolves.toEqual({ status: OAUTH_CALLBACK_SUCCESS });
 			expect(verifyConnected).toHaveBeenCalledOnce();
 		});
 
@@ -269,7 +338,7 @@ describe('oauthCallback', () => {
 			});
 
 			await vi.advanceTimersByTimeAsync(10_000);
-			await expect(promise).resolves.toBe('timeout');
+			await expect(promise).resolves.toEqual({ status: 'timeout' });
 			expect(verifyConnected.mock.calls.length).toBeGreaterThan(1);
 		});
 
@@ -286,7 +355,7 @@ describe('oauthCallback', () => {
 			});
 
 			await vi.advanceTimersByTimeAsync(2500);
-			await expect(promise).resolves.toBe(OAUTH_CALLBACK_SUCCESS);
+			await expect(promise).resolves.toEqual({ status: OAUTH_CALLBACK_SUCCESS });
 		});
 
 		it('still resolves via messages after the popup reads as closed without a verifier', async () => {
@@ -295,10 +364,10 @@ describe('oauthCallback', () => {
 			await vi.advanceTimersByTimeAsync(1500);
 
 			lastChannel().emit(OAUTH_CALLBACK_SUCCESS);
-			await expect(promise).resolves.toBe(OAUTH_CALLBACK_SUCCESS);
+			await expect(promise).resolves.toEqual({ status: OAUTH_CALLBACK_SUCCESS });
 		});
 
-		it('resolves "timeout" when no result arrives in time', async () => {
+		it('resolves timeout when no result arrives in time', async () => {
 			const promise = waitForOAuthCallback({
 				popup: createPopup(),
 				trustedOrigins,
@@ -306,10 +375,10 @@ describe('oauthCallback', () => {
 			});
 
 			await vi.advanceTimersByTimeAsync(3000);
-			await expect(promise).resolves.toBe('timeout');
+			await expect(promise).resolves.toEqual({ status: 'timeout' });
 		});
 
-		it('resolves "aborted" when the signal aborts', async () => {
+		it('resolves aborted when the signal aborts', async () => {
 			const controller = new AbortController();
 			const promise = waitForOAuthCallback({
 				popup: createPopup(),
@@ -318,10 +387,10 @@ describe('oauthCallback', () => {
 			});
 
 			controller.abort();
-			await expect(promise).resolves.toBe('aborted');
+			await expect(promise).resolves.toEqual({ status: 'aborted' });
 		});
 
-		it('resolves "aborted" immediately for an already-aborted signal', async () => {
+		it('resolves aborted immediately for an already-aborted signal', async () => {
 			const controller = new AbortController();
 			controller.abort();
 
@@ -331,7 +400,30 @@ describe('oauthCallback', () => {
 				signal: controller.signal,
 			});
 
-			await expect(promise).resolves.toBe('aborted');
+			await expect(promise).resolves.toEqual({ status: 'aborted' });
+		});
+	});
+
+	describe('getOAuthCallbackErrorMessage', () => {
+		it('returns undefined when no errorCode is provided', () => {
+			expect(getOAuthCallbackErrorMessage(undefined)).toBeUndefined();
+		});
+
+		it.each([
+			[
+				'invalid_client',
+				"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
+			],
+			[
+				'invalid_grant',
+				"The provider couldn't complete the connection. Try again. (Error: invalid_grant)",
+			],
+			[
+				'access_denied',
+				'Access denied. Approve the requested permissions and try again. (Error: access_denied)',
+			],
+		] as const)('maps %s to its categorized localized message', (errorCode, expected) => {
+			expect(getOAuthCallbackErrorMessage(errorCode)).toBe(expected);
 		});
 	});
 });

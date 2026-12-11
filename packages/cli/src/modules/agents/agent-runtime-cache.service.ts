@@ -1,10 +1,16 @@
 import type { Agent as RuntimeAgent } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
-import type { OperationContext, User } from '@n8n/db';
+import {
+	principalFromUser,
+	ServiceAccountRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
+import type { Principal } from '@n8n/permissions';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { TtlMap } from '@/utils/ttl-map';
@@ -17,6 +23,7 @@ import {
 import { AgentSandboxRuntimeService } from './agent-sandbox-runtime.service';
 import { AgentChangePublisher } from './agent-change-publisher.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import type { ModelOverride } from './agent-context.contracts';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
 import { AgentRuntimeReconstructionService } from './agent-runtime-reconstruction.service';
 import type {
@@ -27,7 +34,7 @@ import type { IAgentConfigurationTelemetryProperties } from './agent-telemetry.t
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
-import { resolveAgentRunSource } from './utils/agent-published-snapshot';
+import { resolveAgentRunSource, type AgentRunSource } from './utils/agent-published-snapshot';
 import type { SimulationSession } from './simulation/simulation-session';
 
 export interface GetRuntimeParams {
@@ -65,6 +72,24 @@ export interface GetRuntimeParams {
 	 * Nothing evicts the runtime when the session ends: it stays until the idle TTL expires.
 	 */
 	simulation?: SimulationSession;
+	/**
+	 * Run on this model and credential instead of the saved ones, for a model comparison. It is part of
+	 * the cache key, so a run without it never gets this runtime.
+	 */
+	modelOverride?: ModelOverride;
+}
+
+/** The run source with the model and credential of the override. The agent entity is not changed. */
+function withModelOverride(source: AgentRunSource, override: ModelOverride): AgentRunSource {
+	const { schema } = source.agent;
+	if (!schema) return source;
+	return {
+		...source,
+		agent: {
+			...source.agent,
+			schema: { ...schema, model: override.model, credential: override.credential },
+		},
+	};
 }
 
 /**
@@ -88,6 +113,11 @@ export interface AgentRuntime extends ReconstructedAgentRuntime {
 	userToolAccessSnapshot?: UserToolAccessSnapshot;
 	/** Epoch ms of the last passing tool-access re-check (build counts as one). */
 	toolAccessCheckedAt: number;
+	/**
+	 * The agent's service account. Set only on a published runtime: a published
+	 * run acts as this account. Draft and preview runtimes keep the builder.
+	 */
+	agentAccount?: Principal;
 }
 
 interface RuntimeInitialization {
@@ -138,6 +168,7 @@ export class AgentRuntimeCacheService {
 		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
+		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {}
 
 	private computeRuntimeCacheKey(
@@ -157,6 +188,9 @@ export class AgentRuntimeCacheService {
 		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
 		if (params.simulation) parts.push(params.simulation.runtimeCacheKey);
+		if (params.modelOverride) {
+			parts.push(`model:${params.modelOverride.model}:${params.modelOverride.credential}`);
+		}
 		// Per-user runtimes have node/workflow tools filtered by that user's
 		// access — keying by user id keeps them from colliding with each other
 		// or with the unscoped (no-user) runtime.
@@ -342,6 +376,7 @@ export class AgentRuntimeCacheService {
 			previewChat,
 			attributionUserId,
 			simulation,
+			modelOverride,
 			ctx,
 		} = params;
 
@@ -352,12 +387,17 @@ export class AgentRuntimeCacheService {
 			`Agent ${agentId} not found`,
 		);
 
-		const runSource = await resolveAgentRunSource(
+		const agentAccount = await this.loadAgentAccount(agentEntity.identityId, usePublishedVersion);
+
+		const resolvedSource = await resolveAgentRunSource(
 			agentEntity,
 			usePublishedVersion === true,
 			this.agentSkillRefs,
 			{},
 		);
+		const runSource = modelOverride
+			? withModelOverride(resolvedSource, modelOverride)
+			: resolvedSource;
 
 		// `user` here is whatever `computeRuntimeCacheKey` above already keyed
 		// this build on — undefined for published/integration runs, set for
@@ -411,7 +451,24 @@ export class AgentRuntimeCacheService {
 			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
 			toolAccessCheckedAt: Date.now(),
+			...(agentAccount !== undefined ? { agentAccount } : {}),
 		};
+	}
+
+	/**
+	 * The principal of the agent's account, for a published runtime only. The
+	 * account always exists, so a missing one is a bug: a run without it would
+	 * act with no identity and send no audit event.
+	 */
+	private async loadAgentAccount(
+		identityId: string,
+		usePublishedVersion: boolean | undefined,
+	): Promise<Principal | undefined> {
+		if (!usePublishedVersion) return undefined;
+		const account = await this.serviceAccountRepository.findWithRoleById(identityId);
+		if (!account)
+			throw new UnexpectedError('Agent service account not found', { extra: { identityId } });
+		return principalFromUser(account);
 	}
 
 	private async acquireCachedRuntime(

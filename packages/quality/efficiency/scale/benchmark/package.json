@@ -1,6 +1,6 @@
 {
   "name": "@n8n/n8n-benchmark",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "description": "Cli for running benchmark tests for n8n",
   "main": "dist/index",
   "scripts": {
@@ -12,7 +12,8 @@
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
     "start": "./bin/n8n-benchmark",
-    "test": "node -e \"process.exit(0)\"",
+    "test": "node --test \"dist/**/*.test.js\"",
+    "test:unit": "node --test \"dist/**/*.test.js\"",
     "typecheck": "tsc --noEmit",
     "benchmark": "zx scripts/run.mjs",
     "benchmark-in-cloud": "pnpm benchmark --env cloud",

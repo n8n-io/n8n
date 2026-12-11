@@ -1,8 +1,10 @@
 import {
+	type AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
 	type KnowledgeCollectionDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
+import { TelemetryProxy } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	Body,
@@ -14,6 +16,8 @@ import {
 	ProjectScope,
 	RestController,
 } from '@n8n/decorators';
+import { ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Response } from 'express';
 
 import { KnowledgeCollectionCatalogService } from './knowledge-collection-catalog.service';
@@ -24,7 +28,21 @@ import { KnowledgeCollectionCatalogService } from './knowledge-collection-catalo
  */
 @RestController('/projects/:projectId/knowledge/collections')
 export class KnowledgeCollectionsController {
-	constructor(private readonly catalogService: KnowledgeCollectionCatalogService) {}
+	constructor(
+		private readonly catalogService: KnowledgeCollectionCatalogService,
+		private readonly telemetry: TelemetryProxy,
+	) {}
+
+	/** In the shape of an agent's list, for an agent that is not saved yet: none is used. */
+	@Get('/')
+	@ProjectScope('agent:read')
+	async list(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+	): Promise<AgentKnowledgeCollectionDto[]> {
+		return await this.catalogService.listForAgent(req.user, projectId);
+	}
 
 	@Post('/')
 	@ProjectScope('agent:update')
@@ -34,7 +52,12 @@ export class KnowledgeCollectionsController {
 		@Param('projectId') projectId: string,
 		@Body payload: CreateKnowledgeCollectionDto,
 	): Promise<KnowledgeCollectionDto> {
-		return await this.catalogService.create(req.user, projectId, payload);
+		try {
+			return await this.catalogService.create(req.user, projectId, payload);
+		} catch (error) {
+			this.trackSaveFailed('create', req.user.id, projectId, error);
+			throw error;
+		}
 	}
 
 	@Get('/:collectionId')
@@ -57,7 +80,12 @@ export class KnowledgeCollectionsController {
 		@Param('collectionId') collectionId: string,
 		@Body payload: UpdateKnowledgeCollectionDto,
 	): Promise<KnowledgeCollectionDto> {
-		return await this.catalogService.update(req.user, projectId, collectionId, payload);
+		try {
+			return await this.catalogService.update(req.user, projectId, collectionId, payload);
+		} catch (error) {
+			this.trackSaveFailed('update', req.user.id, projectId, error);
+			throw error;
+		}
 	}
 
 	@Delete('/:collectionId')
@@ -69,5 +97,24 @@ export class KnowledgeCollectionsController {
 		@Param('collectionId') collectionId: string,
 	): Promise<{ success: true }> {
 		return await this.catalogService.delete(req.user, projectId, collectionId);
+	}
+
+	private trackSaveFailed(
+		action: 'create' | 'update',
+		userId: string,
+		projectId: string,
+		error: unknown,
+	) {
+		// A missing collection, a disabled feature or a missing permission is not a rejected save.
+		if (error instanceof NotFoundError || error instanceof ForbiddenError) {
+			return;
+		}
+
+		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_FAILED_SAVING_KNOWLEDGE_COLLECTION, {
+			action,
+			reason: error instanceof ConflictError ? 'name_exists' : 'unknown',
+			project_id: projectId,
+			user_id: userId,
+		});
 	}
 }

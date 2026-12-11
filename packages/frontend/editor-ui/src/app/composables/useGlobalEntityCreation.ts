@@ -1,6 +1,7 @@
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref } from 'vue';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENTS_MODULE_NAME } from '@/features/agents/constants';
 import { useCreateAgent } from '@/features/agents/composables/useCreateAgent';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';

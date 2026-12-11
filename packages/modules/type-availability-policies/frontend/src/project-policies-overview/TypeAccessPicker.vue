@@ -75,7 +75,7 @@ const items = computed<ComboboxItem[]>(() => {
 		const groupItems = shown.map(({ value, displayName }) => ({
 			value,
 			label: displayName,
-			icon: 'shield' as const,
+			icon: { type: 'icon' as const, value: 'shield' },
 		}));
 		return groupItems.length > 0 ? [{ type: 'group', label, items: groupItems }] : [];
 	};
@@ -143,7 +143,7 @@ onMounted(async () => {
 		:placeholder="i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.placeholder')"
 		:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.typeAccess.label')"
 		size="large"
-		icon="shield"
+		:icon="{ type: 'icon', value: 'shield' }"
 		ignore-filter
 		clearable
 		data-test-id="project-policies-type-access"

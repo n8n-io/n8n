@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
@@ -201,6 +202,7 @@ function makeService(
 			mock<AgentToolApprovalService>(),
 			knowledgeUsageTracker,
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		),
 		telemetry,
 		credentialsService,
@@ -965,6 +967,23 @@ describe('AgentWorkflowExecutionService', () => {
 			agentId,
 			alertThresholdPercent: 80,
 		});
+	});
+
+	it('stores the generated title on the thread list while the run is live', async () => {
+		const { service, agentRepository, reconstructionService, executionService } = makeService();
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		await service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId);
+
+		const options = runtime.agent.stream.mock.calls[0]?.[1] as RunOptions & ExecutionOptions;
+		await options.onThreadTitle?.({ threadId: 'thread-1', title: 'Rain alert', emoji: '🌧️' });
+		expect(executionService.applyGeneratedTitle).toHaveBeenCalledWith(
+			expect.objectContaining({ projectId, agentId, threadId: 'thread-1' }),
+			'Rain alert',
+			'🌧️',
+		);
 	});
 
 	it('enforces the configured tool guardrails on a workflow-invoked run', async () => {

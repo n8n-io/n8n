@@ -18,7 +18,7 @@ export const description: INodeTypeDescription = {
 	name: 'microsoftOutlook',
 	group: ['transform'],
 	icon: 'file:outlook.svg',
-	version: 2,
+	version: [2, 2.1],
 	subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 	description: 'Consume Microsoft Outlook API',
 	defaults: {

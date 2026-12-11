@@ -3,7 +3,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { Router } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSessionExpiryStore } from '@/app/stores/sessionExpiry.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { getSanitizedCurrentPath } from '@/app/utils/urlUtils';

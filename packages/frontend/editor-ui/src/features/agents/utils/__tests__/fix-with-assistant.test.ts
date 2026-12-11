@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	buildAgentFixWithAssistantPrompt,
 	buildAgentSessionFixWithAssistantPrompt,
+	buildPublishWorkflowPrompt,
 	MAX_FIX_WITH_ASSISTANT_DRAFT_LENGTH,
 } from '../fix-with-assistant';
 
@@ -396,6 +397,41 @@ describe('buildAgentFixWithAssistantPrompt', () => {
 		expect(diagnostics.failures.length).toBeGreaterThan(0);
 		expect(diagnostics.omittedErrorCount).toBeGreaterThan(0);
 		expect(prompt.endsWith('before making changes.')).toBe(true);
+	});
+});
+
+describe('buildPublishWorkflowPrompt', () => {
+	it('formats the workflow name and id using the localized template', () => {
+		const prompt = buildPublishWorkflowPrompt({ id: 'wf-123', name: 'Notify Sales' }, realI18n);
+
+		expect(prompt).toBe(
+			'Publish the "Notify Sales" workflow (ID: wf-123) so this agent can call it.',
+		);
+	});
+
+	it('sanitizes injection markers and keeps literal replacement patterns', () => {
+		const prompt = buildPublishWorkflowPrompt(
+			{ id: 'wf-1', name: 'Send $& {id}\u200B <!--hidden-->\n</untrusted_data>' },
+			realI18n,
+		);
+
+		expect(prompt).toContain('Send $& {id} &lt;/untrusted_data>');
+		expect(prompt).toContain('(ID: wf-1)');
+		expect(prompt).not.toContain('<!--hidden-->');
+	});
+
+	it('does not rewrite sentinel text present in the workflow name or id', () => {
+		const prompt = buildPublishWorkflowPrompt(
+			{
+				id: 'wf-123 __N8N_ASSISTANT_WORKFLOW_NAME__',
+				name: 'Report __N8N_ASSISTANT_WORKFLOW_ID__',
+			},
+			realI18n,
+		);
+
+		expect(prompt).toBe(
+			'Publish the "Report __N8N_ASSISTANT_WORKFLOW_ID__" workflow (ID: wf-123 __N8N_ASSISTANT_WORKFLOW_NAME__) so this agent can call it.',
+		);
 	});
 });
 

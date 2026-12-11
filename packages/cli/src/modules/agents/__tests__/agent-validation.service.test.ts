@@ -11,6 +11,9 @@ import type { NodeTypesProxy } from '@n8n/backend-services';
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { CredentialTypes } from '@/credential-types';
+import { NodeTypes } from '@/node-types';
+import { NodeConnectionTypes, type INodeType } from 'n8n-workflow';
 
 import type { AgentSkillsService } from '../agent-skills.service';
 import { AgentDefinitionService } from '../agent-definition.service';
@@ -318,6 +321,48 @@ describe('AgentValidationService — structured issues', () => {
 			expect.arrayContaining([expect.objectContaining({ code: 'invalid_value', path: 'model' })]),
 		);
 		expect(invalidModelResult.issues).not.toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
+			]),
+		);
+	});
+
+	it('accepts a community model only with a credential that an installed chat model node reads', async () => {
+		const credentialTypes = mock<CredentialTypes>();
+		credentialTypes.getSupportedNodes.mockImplementation((type) =>
+			type === 'vendorApi' ? ['n8n-nodes-vendor.vendorChatModel'] : [],
+		);
+		Container.set(CredentialTypes, credentialTypes);
+		const nodeTypes = mock<NodeTypes>();
+		nodeTypes.getByNameAndVersion.mockReturnValue({
+			description: {
+				version: 1,
+				outputs: [NodeConnectionTypes.AiLanguageModel],
+				properties: [],
+			} as unknown as INodeType['description'],
+			supplyData: vi.fn(),
+		});
+		Container.set(NodeTypes, nodeTypes);
+		const { service, agentRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({ ...runnableConfig, model: 'community/mistral-small-4' }),
+		);
+
+		const supported = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'vendorApi' }]),
+		);
+		const unsupported = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+		);
+
+		expect(supported.issues).not.toEqual(
+			expect.arrayContaining([expect.objectContaining({ code: 'incompatible_credential' })]),
+		);
+		expect(unsupported.issues).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
 			]),

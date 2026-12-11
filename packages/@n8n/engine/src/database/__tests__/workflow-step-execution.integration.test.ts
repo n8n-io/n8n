@@ -65,13 +65,13 @@ describe('workflow_step_execution table (integration)', () => {
 		return execution.id;
 	}
 
-	/** Most cases need one step; the store's API is the batch `createSteps`. */
+	/** Most cases need one step; the store's API is the batch `createGraphSteps`. */
 	async function createStep(
 		store: TypeOrmStepStore,
 		executionId: string,
 		record: NewStepRecord,
 	): Promise<{ id: string }> {
-		const [step] = await store.createSteps(executionId, [record]);
+		const [step] = await store.createGraphSteps(executionId, [record]);
 		return step;
 	}
 
@@ -119,7 +119,7 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(found.createdAt).toBeInstanceOf(Date);
 	});
 
-	it('TypeOrmStepStore.createSteps persists a queued step and returns its id', async () => {
+	it('TypeOrmStepStore.createGraphSteps persists a queued step and returns its id', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 
@@ -136,11 +136,11 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(found.status).toBe('queued');
 	});
 
-	it('TypeOrmStepStore.createSteps persists a batch and returns ids in input order', async () => {
+	it('TypeOrmStepStore.createGraphSteps persists a batch and returns ids in input order', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 
-		const ids = await store.createSteps(executionId, [
+		const ids = await store.createGraphSteps(executionId, [
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [{}] },
 			{ nodeId: 'a', iteration: 0, status: 'queued' },
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
@@ -160,9 +160,9 @@ describe('workflow_step_execution table (integration)', () => {
 		]);
 	});
 
-	it('TypeOrmStepStore.createSteps is a no-op for an empty batch', async () => {
+	it('TypeOrmStepStore.createGraphSteps is a no-op for an empty batch', async () => {
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		expect(await store.createSteps('00000000-0000-7000-8000-000000000000', [])).toEqual([]);
+		expect(await store.createGraphSteps('00000000-0000-7000-8000-000000000000', [])).toEqual([]);
 	});
 
 	it.each([
@@ -186,18 +186,21 @@ describe('workflow_step_execution table (integration)', () => {
 			record: { nodeId: 'x', iteration: 0, status: 'completed', outputs: null },
 			message: 'without a slot list',
 		},
-	])('TypeOrmStepStore.createSteps rejects $violation at runtime', async ({ record, message }) => {
-		// the casts simulate a caller outside the type system
-		const executionId = await createExecution();
-		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+	])(
+		'TypeOrmStepStore.createGraphSteps rejects $violation at runtime',
+		async ({ record, message }) => {
+			// the casts simulate a caller outside the type system
+			const executionId = await createExecution();
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 
-		await expect(
-			store.createSteps(executionId, [record as unknown as NewStepRecord]),
-		).rejects.toMatchObject({
-			name: 'UnexpectedError',
-			message: expect.stringContaining(message) as string,
-		});
-	});
+			await expect(
+				store.createGraphSteps(executionId, [record as unknown as NewStepRecord]),
+			).rejects.toMatchObject({
+				name: 'UnexpectedError',
+				message: expect.stringContaining(message) as string,
+			});
+		},
+	);
 
 	it('cascades step deletion when the parent execution is deleted', async () => {
 		const executionId = await createExecution();
@@ -233,8 +236,7 @@ describe('workflow_step_execution table (integration)', () => {
 
 		const step = await store.loadStep(id);
 
-		// `toMatchObject`: the adapter returns the entity, which carries columns the
-		// `StepRecord` interface doesn't expose.
+		// `toMatchObject`: the record carries more fields than this case checks.
 		expect(step).toMatchObject({
 			id,
 			executionId,
@@ -296,13 +298,13 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(await store.claimStep(other.id)).not.toBeNull();
 	});
 
-	it('TypeOrmStepStore.createSteps creates nothing once any step in the execution failed', async () => {
+	it('TypeOrmStepStore.createGraphSteps creates nothing once any step in the execution failed', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'failed' });
 
 		// rows planned after the cancellation sweep would be stuck queued forever
-		const created = await store.createSteps(executionId, [
+		const created = await store.createGraphSteps(executionId, [
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
 		]);
 
@@ -311,7 +313,7 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(await stepRepo.count({ where: { executionId } })).toBe(1);
 	});
 
-	it('TypeOrmStepStore.createSteps waits out a concurrently committing failure and creates nothing', async () => {
+	it('TypeOrmStepStore.createGraphSteps waits out a concurrently committing failure and creates nothing', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		const failing = await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'running' });
@@ -327,7 +329,7 @@ describe('workflow_step_execution table (integration)', () => {
 		]);
 
 		// the insert must park on the execution lock until the failure commits
-		const create = store.createSteps(executionId, [
+		const create = store.createGraphSteps(executionId, [
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
 		]);
 		await new Promise((resolve) => setTimeout(resolve, 150));
@@ -536,14 +538,14 @@ describe('workflow_step_execution table (integration)', () => {
 		expect((await store.loadStep(id)).status).toBe('cancelled');
 	});
 
-	it('TypeOrmStepStore.countSettledSteps does not count a waiting step', async () => {
+	it('TypeOrmStepStore.countSettledGraphSteps does not count a waiting step', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		const { id } = await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'running' });
 		await store.suspendStep(id, 1, { resumeBinding: 'execution' });
 
 		// expected but pending: the execution stays open until the wait resolves
-		expect(await store.countSettledSteps(executionId)).toBe(0);
+		expect(await store.countSettledGraphSteps(executionId)).toBe(0);
 	});
 
 	it('TypeOrmStepStore.resumeStep queues a waiting step and records what resumed it', async () => {
@@ -907,7 +909,7 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(found.error).toEqual(error);
 	});
 
-	it('TypeOrmStepStore.loadFailedSteps orders the failed steps by settle time, not by node id', async () => {
+	it('TypeOrmStepStore.loadFailedGraphSteps orders the failed steps by settle time, not by node id', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		const settledLater = await seedStep({ executionId, nodeId: 'a', status: 'running' });
@@ -922,13 +924,13 @@ describe('workflow_step_execution table (integration)', () => {
 		await setSettledAt(settledFirst.id, '2026-01-01T00:00:00.100Z');
 		await setSettledAt(settledLater.id, '2026-01-01T00:00:00.300Z');
 
-		const steps = await store.loadFailedSteps(executionId);
+		const steps = await store.loadFailedGraphSteps(executionId);
 
 		expect(steps.map(({ id }) => id)).toEqual([settledFirst.id, settledLater.id]);
 		expect(steps[0].error).toEqual({ name: 'Error', message: 'z failed' });
 	});
 
-	it('TypeOrmStepStore.loadFailedSteps breaks a settle time tie by creation, as the view does', async () => {
+	it('TypeOrmStepStore.loadFailedGraphSteps breaks a settle time tie by creation, as the view does', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		const seeded = [
@@ -948,7 +950,7 @@ describe('workflow_step_execution table (integration)', () => {
 		await setTimes(higherId, '2026-01-01T00:00:00.100Z');
 		await setTimes(lowerId, '2026-01-01T00:00:00.300Z');
 
-		const steps = await store.loadFailedSteps(executionId);
+		const steps = await store.loadFailedGraphSteps(executionId);
 		const view = await viewStore().loadExecutionWithStepsView(executionId);
 
 		expect(steps.map(({ id }) => id)).toEqual([higherId, lowerId]);
@@ -957,12 +959,12 @@ describe('workflow_step_execution table (integration)', () => {
 		);
 	});
 
-	it('TypeOrmStepStore.loadFailedSteps returns no steps when no step failed', async () => {
+	it('TypeOrmStepStore.loadFailedGraphSteps returns no steps when no step failed', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		await seedStep({ executionId, nodeId: 'a', status: 'running' });
 
-		expect(await store.loadFailedSteps(executionId)).toEqual([]);
+		expect(await store.loadFailedGraphSteps(executionId)).toEqual([]);
 	});
 
 	it('TypeOrmStepStore.failWaitingStep fails a waiting step and persists the error', async () => {
@@ -1002,7 +1004,7 @@ describe('workflow_step_execution table (integration)', () => {
 		},
 	);
 
-	it('TypeOrmStepStore.loadStepsByNodeIds returns every pass of the named nodes, with outputs', async () => {
+	it('TypeOrmStepStore.loadGraphStepsByNodeIds returns every pass of the named nodes, with outputs', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		await seedStep({
@@ -1031,7 +1033,7 @@ describe('workflow_step_execution table (integration)', () => {
 			outputs: [[{ json: { c: 0 } }]],
 		});
 
-		const steps = await store.loadStepsByNodeIds(executionId, ['b', 'a']);
+		const steps = await store.loadGraphStepsByNodeIds(executionId, ['b', 'a']);
 
 		expect(steps.map(({ nodeId, iteration, outputs }) => ({ nodeId, iteration, outputs }))).toEqual(
 			[
@@ -1040,10 +1042,10 @@ describe('workflow_step_execution table (integration)', () => {
 				{ nodeId: 'b', iteration: 1, outputs: [[{ json: { b: 1 } }]] },
 			],
 		);
-		expect(await store.loadStepsByNodeIds(executionId, [])).toEqual([]);
+		expect(await store.loadGraphStepsByNodeIds(executionId, [])).toEqual([]);
 	});
 
-	it('TypeOrmStepStore.createSteps persists a skipped step (settled at birth)', async () => {
+	it('TypeOrmStepStore.createGraphSteps persists a skipped step (settled at birth)', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 
@@ -1058,7 +1060,7 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(step.outputs).toBeNull();
 	});
 
-	it('TypeOrmStepStore.loadStepsByKeys returns rows keyed by step key, omitting absent keys', async () => {
+	it('TypeOrmStepStore.loadGraphStepsByKeys returns rows keyed by step key, omitting absent keys', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		const { id: aId } = await seedStep({
@@ -1079,7 +1081,7 @@ describe('workflow_step_execution table (integration)', () => {
 		const otherExecutionId = await createExecution();
 		await createStep(store, otherExecutionId, { nodeId: 'a', iteration: 0, status: 'queued' });
 
-		const steps = await store.loadStepsByKeys(
+		const steps = await store.loadGraphStepsByKeys(
 			executionId,
 			['a', 'b', 'c', 'd'].map((nodeId) => ({ nodeId, iteration: 0 })),
 		);
@@ -1096,7 +1098,7 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(steps['c@0']).toMatchObject({ status: 'queued', outputs: null });
 	});
 
-	it('TypeOrmStepStore.loadStepSummariesByKeys reports per-slot liveness without payloads', async () => {
+	it('TypeOrmStepStore.loadGraphStepSummariesByKeys reports per-slot liveness without payloads', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		const { id: aId } = await seedStep({
@@ -1118,7 +1120,7 @@ describe('workflow_step_execution table (integration)', () => {
 		const otherExecutionId = await createExecution();
 		await createStep(store, otherExecutionId, { nodeId: 'a', iteration: 0, status: 'queued' });
 
-		const summaries = await store.loadStepSummariesByKeys(
+		const summaries = await store.loadGraphStepSummariesByKeys(
 			executionId,
 			['a', 'b', 'c', 'd'].map((nodeId) => ({ nodeId, iteration: 0 })),
 		);
@@ -1141,22 +1143,24 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(summaries['c@0']).toMatchObject({ status: 'queued', filledOutputSlots: [] });
 	});
 
-	it('TypeOrmStepStore.loadStepSummariesByKeys is a no-op for no keys', async () => {
+	it('TypeOrmStepStore.loadGraphStepSummariesByKeys is a no-op for no keys', async () => {
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		expect(await store.loadStepSummariesByKeys('00000000-0000-7000-8000-000000000000', [])).toEqual(
+		expect(
+			await store.loadGraphStepSummariesByKeys('00000000-0000-7000-8000-000000000000', []),
+		).toEqual({});
+	});
+
+	it('TypeOrmStepStore.loadGraphStepsByKeys is a no-op for no keys', async () => {
+		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+		expect(await store.loadGraphStepsByKeys('00000000-0000-7000-8000-000000000000', [])).toEqual(
 			{},
 		);
 	});
 
-	it('TypeOrmStepStore.loadStepsByKeys is a no-op for no keys', async () => {
-		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		expect(await store.loadStepsByKeys('00000000-0000-7000-8000-000000000000', [])).toEqual({});
-	});
-
-	it('TypeOrmStepStore.countSettledSteps counts terminal rows only, per execution', async () => {
+	it('TypeOrmStepStore.countSettledGraphSteps counts terminal rows only, per execution', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		await store.createSteps(executionId, [
+		await store.createGraphSteps(executionId, [
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [{}] },
 			{ nodeId: 'a', iteration: 0, status: 'skipped' },
 			{ nodeId: 'c', iteration: 0, status: 'queued' },
@@ -1180,7 +1184,7 @@ describe('workflow_step_execution table (integration)', () => {
 		});
 
 		// trigger, a, b, e — not c (queued) or d (running)
-		expect(await store.countSettledSteps(executionId)).toBe(4);
+		expect(await store.countSettledGraphSteps(executionId)).toBe(4);
 	});
 
 	it('rejects an invalid status (check constraint)', async () => {
@@ -1195,7 +1199,7 @@ describe('workflow_step_execution table (integration)', () => {
 
 	// Planning leans on this: two workers that concurrently decide the same step is
 	// ready both insert, and the loser is skipped rather than duplicating the node.
-	it('TypeOrmStepStore.createSteps skips a node already planned, keeping the rest', async () => {
+	it('TypeOrmStepStore.createGraphSteps skips a node already planned, keeping the rest', async () => {
 		const executionId = await createExecution();
 		const repo = dataSource.getRepository(WorkflowStepExecution);
 		const store = new TypeOrmStepStore(repo);
@@ -1203,7 +1207,7 @@ describe('workflow_step_execution table (integration)', () => {
 
 		// 'a' is taken; 'b' is not, and must still land — the whole point of skipping
 		// the conflict rather than failing the statement
-		const created = await store.createSteps(executionId, [
+		const created = await store.createGraphSteps(executionId, [
 			{ nodeId: 'a', iteration: 0, status: 'queued' },
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
 		]);
@@ -1220,7 +1224,7 @@ describe('workflow_step_execution table (integration)', () => {
 		const otherExecutionId = await createExecution();
 		await createStep(store, executionId, { nodeId: 'a', iteration: 0, status: 'queued' });
 
-		const created = await store.createSteps(otherExecutionId, [
+		const created = await store.createGraphSteps(otherExecutionId, [
 			{ nodeId: 'a', iteration: 0, status: 'queued' },
 		]);
 
@@ -1229,12 +1233,12 @@ describe('workflow_step_execution table (integration)', () => {
 
 	// The run dimension (CAT-2875): a loop member runs once per pass, one row
 	// per run, so uniqueness holds per (execution, node, iteration).
-	it('TypeOrmStepStore.createSteps accepts the same node at a new iteration and dedups within one', async () => {
+	it('TypeOrmStepStore.createGraphSteps accepts the same node at a new iteration and dedups within one', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		await createStep(store, executionId, { nodeId: 'b', iteration: 0, status: 'queued' });
 
-		const created = await store.createSteps(executionId, [
+		const created = await store.createGraphSteps(executionId, [
 			// iteration 0 is taken; iteration 1 is a legitimately new row
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
 			{ nodeId: 'b', iteration: 1, status: 'queued' },
@@ -1243,13 +1247,13 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(created).toEqual([{ id: expect.any(String) as string, nodeId: 'b', iteration: 1 }]);
 	});
 
-	it('TypeOrmStepStore.createSteps rejects a negative or fractional iteration at runtime', async () => {
+	it('TypeOrmStepStore.createGraphSteps rejects a negative or fractional iteration at runtime', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 
 		for (const iteration of [-1, 0.5]) {
 			await expect(
-				store.createSteps(executionId, [{ nodeId: 'x', iteration, status: 'queued' }]),
+				store.createGraphSteps(executionId, [{ nodeId: 'x', iteration, status: 'queued' }]),
 			).rejects.toMatchObject({
 				name: 'UnexpectedError',
 				message: expect.stringContaining('non-negative integers') as string,
@@ -1257,15 +1261,15 @@ describe('workflow_step_execution table (integration)', () => {
 		}
 	});
 
-	it('TypeOrmStepStore.loadStepsByKeys and loadStepSummariesByKeys distinguish iterations of one node', async () => {
+	it('TypeOrmStepStore.loadGraphStepsByKeys and loadGraphStepSummariesByKeys distinguish iterations of one node', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		await store.createSteps(executionId, [
+		await store.createGraphSteps(executionId, [
 			{ nodeId: 'b', iteration: 0, status: 'completed', outputs: [null, [{ json: { n: 0 } }]] },
 			{ nodeId: 'b', iteration: 1, status: 'queued' },
 		]);
 
-		const steps = await store.loadStepsByKeys(executionId, [
+		const steps = await store.loadGraphStepsByKeys(executionId, [
 			{ nodeId: 'b', iteration: 0 },
 			{ nodeId: 'b', iteration: 1 },
 			{ nodeId: 'b', iteration: 2 },
@@ -1274,7 +1278,7 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(steps['b@0']).toMatchObject({ status: 'completed' });
 		expect(steps['b@1']).toMatchObject({ status: 'queued' });
 
-		const summaries = await store.loadStepSummariesByKeys(executionId, [
+		const summaries = await store.loadGraphStepSummariesByKeys(executionId, [
 			{ nodeId: 'b', iteration: 0 },
 			{ nodeId: 'b', iteration: 1 },
 		]);
@@ -1286,7 +1290,7 @@ describe('workflow_step_execution table (integration)', () => {
 	it('TypeOrmStepStore.claimStep hands back the claimed iteration', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		const [step] = await store.createSteps(executionId, [
+		const [step] = await store.createGraphSteps(executionId, [
 			{ nodeId: 'b', iteration: 3, status: 'queued' },
 		]);
 
@@ -1298,22 +1302,24 @@ describe('workflow_step_execution table (integration)', () => {
 		});
 	});
 
-	it("TypeOrmStepStore.loadLatestStepSummaries returns each node's highest-iteration row", async () => {
+	it("TypeOrmStepStore.loadLatestGraphStepSummaries returns each node's highest-iteration row", async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		await store.createSteps(executionId, [
+		await store.createGraphSteps(executionId, [
 			{ nodeId: 'b', iteration: 0, status: 'completed', outputs: [null, [{ json: {} }]] },
 			{ nodeId: 'b', iteration: 1, status: 'completed', outputs: [[{ json: {} }], null] },
 		]);
 		// a sibling execution's higher iteration must not leak in
 		const otherExecutionId = await createExecution();
-		await store.createSteps(otherExecutionId, [{ nodeId: 'b', iteration: 5, status: 'queued' }]);
+		await store.createGraphSteps(otherExecutionId, [
+			{ nodeId: 'b', iteration: 5, status: 'queued' },
+		]);
 
-		await store.createSteps(executionId, [
+		await store.createGraphSteps(executionId, [
 			{ nodeId: 'c', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
 		]);
 
-		const latest = await store.loadLatestStepSummaries(executionId, ['b', 'c', 'ghost']);
+		const latest = await store.loadLatestGraphStepSummaries(executionId, ['b', 'c', 'ghost']);
 
 		expect(latest.b).toMatchObject({
 			nodeId: 'b',
@@ -1324,7 +1330,7 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(latest.c).toMatchObject({ nodeId: 'c', iteration: 0 });
 		expect(latest.ghost).toBeUndefined();
 
-		expect(await store.loadLatestStepSummaries(executionId, [])).toEqual({});
+		expect(await store.loadLatestGraphStepSummaries(executionId, [])).toEqual({});
 	});
 
 	describe('stale_after', () => {
@@ -1357,7 +1363,7 @@ describe('workflow_step_execution table (integration)', () => {
 		}
 
 		it.each(['queued', 'skipped', 'completed'])(
-			'createSteps writes the queue threshold on a step that is created %s',
+			'createGraphSteps writes the queue threshold on a step that is created %s',
 			async (nodeId) => {
 				const executionId = await createExecution();
 				const store = stalenessStore();
@@ -1369,7 +1375,7 @@ describe('workflow_step_execution table (integration)', () => {
 					() => created.find((step) => step.nodeId === nodeId)?.id ?? '',
 					staleness.queuedMs,
 					async () => {
-						created = await store.createSteps(executionId, [
+						created = await store.createGraphSteps(executionId, [
 							{ nodeId: 'queued', iteration: 0, status: 'queued' },
 							{ nodeId: 'skipped', iteration: 0, status: 'skipped' },
 							{ nodeId: 'completed', iteration: 0, status: 'completed', outputs: [] },
@@ -1916,7 +1922,14 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(byName.uniq_workflow_step_execution_execution_id_node_id_iteration).toContain(
 			'(execution_id, node_id, iteration)',
 		);
-		expect(byName.idx_workflow_step_execution_failed).toContain("WHERE ((status)::text = 'failed'");
+		// graph steps only: spawned steps have their own key
+		expect(byName.uniq_workflow_step_execution_execution_id_node_id_iteration).toContain(
+			"WHERE ((kind)::text = 'graph'::text)",
+		);
+		// graph steps only: a failed spawned step does not fail the execution
+		expect(byName.idx_workflow_step_execution_failed).toContain(
+			"WHERE (((status)::text = 'failed'::text) AND ((kind)::text = 'graph'::text))",
+		);
 		// the sweep's index: due waits only, so it must not cover settled rows
 		expect(byName.idx_workflow_step_execution_wait_till).toContain('(wait_till)');
 		expect(byName.idx_workflow_step_execution_wait_till).toContain(
@@ -2037,11 +2050,13 @@ describe('workflow_step_execution table (integration)', () => {
 		const executionId = await createExecution();
 		const otherExecutionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		await store.createSteps(executionId, [
+		await store.createGraphSteps(executionId, [
 			{ nodeId: 'a', iteration: 0, status: 'completed', outputs: [[{ json: { ok: true } }]] },
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
 		]);
-		await store.createSteps(otherExecutionId, [{ nodeId: 'c', iteration: 0, status: 'queued' }]);
+		await store.createGraphSteps(otherExecutionId, [
+			{ nodeId: 'c', iteration: 0, status: 'queued' },
+		]);
 
 		const { id, steps } = await viewStore().loadExecutionWithStepsView(executionId);
 
@@ -2064,9 +2079,9 @@ describe('workflow_step_execution table (integration)', () => {
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
 		// Separate calls, so the rows do not share a created_at and the order is
 		// decided by time rather than by the tie-breakers.
-		await store.createSteps(executionId, [{ nodeId: 'a', iteration: 0, status: 'queued' }]);
-		await store.createSteps(executionId, [{ nodeId: 'b', iteration: 0, status: 'queued' }]);
-		await store.createSteps(executionId, [{ nodeId: 'c', iteration: 0, status: 'queued' }]);
+		await store.createGraphSteps(executionId, [{ nodeId: 'a', iteration: 0, status: 'queued' }]);
+		await store.createGraphSteps(executionId, [{ nodeId: 'b', iteration: 0, status: 'queued' }]);
+		await store.createGraphSteps(executionId, [{ nodeId: 'c', iteration: 0, status: 'queued' }]);
 
 		const { steps } = await viewStore().loadExecutionWithStepsView(executionId);
 
@@ -2076,10 +2091,10 @@ describe('workflow_step_execution table (integration)', () => {
 	it('TypeOrmExecutionViewStore.loadExecutionWithStepsView carries outputs, error and timestamps', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		await store.createSteps(executionId, [
+		await store.createGraphSteps(executionId, [
 			{ nodeId: 'a', iteration: 0, status: 'completed', outputs: [[{ json: { ok: true } }]] },
 		]);
-		const [{ id: failedId }] = await store.createSteps(executionId, [
+		const [{ id: failedId }] = await store.createGraphSteps(executionId, [
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
 		]);
 		await store.claimStep(failedId);
@@ -2115,8 +2130,8 @@ describe('workflow_step_execution table (integration)', () => {
 		await createExecution({ workflowId, status: 'failed' });
 		await createExecution({ workflowId: generateId(), status: 'completed' });
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		await store.createSteps(older, [{ nodeId: 'old', iteration: 0, status: 'queued' }]);
-		await store.createSteps(newest, [
+		await store.createGraphSteps(older, [{ nodeId: 'old', iteration: 0, status: 'queued' }]);
+		await store.createGraphSteps(newest, [
 			{ nodeId: 'a', iteration: 0, status: 'completed', outputs: [[{ json: { ok: true } }]] },
 			{ nodeId: 'b', iteration: 0, status: 'queued' },
 		]);

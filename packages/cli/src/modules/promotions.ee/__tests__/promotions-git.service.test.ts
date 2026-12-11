@@ -10,7 +10,11 @@ import { mock } from 'vitest-mock-extended';
 import { BadRequestError, ServiceUnavailableError } from '@n8n/errors';
 
 import { STALE_GIT_LOCK_AGE_MS } from '../constants';
-import { PromotionGitError, PromotionLocalGitError } from '../promotions-git.error';
+import {
+	PromotionGitError,
+	PromotionLocalGitError,
+	PromotionPushRejectedError,
+} from '../promotions-git.error';
 import { PromotionsGitService } from '../promotions-git.service';
 
 const { mockGit, simpleGitMock, GitError, GitPluginError } = vi.hoisted(() => {
@@ -1105,6 +1109,7 @@ describe('PromotionsGitService (git operations)', () => {
 				case: 'an explained push failure',
 				output: HTTPS_403_OUTPUT,
 				message: REPOSITORY_ACCESS_FAILURE,
+				rejected: false,
 			},
 			// simple-git pushes with --verbose --porcelain, so these are the error messages it throws.
 			{
@@ -1112,12 +1117,14 @@ describe('PromotionsGitService (git operations)', () => {
 				output:
 					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[rejected] (non-fast-forward)\nDone\nPushing to https://github.com/o/r.git\nremote: fake-secret-token\nerror: failed to push some refs to 'https://github.com/o/r.git'\nhint: Updates were rejected because the tip of your current branch is behind",
 				message: BRANCH_BEHIND,
+				rejected: false,
 			},
 			{
 				case: 'a push behind unknown remote commits',
 				output:
 					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)\nDone\nPushing to https://github.com/o/r.git\nerror: failed to push some refs to 'https://github.com/o/r.git'\nhint: Updates were rejected because the remote contains work that you do not",
 				message: BRANCH_BEHIND,
+				rejected: false,
 			},
 			{
 				// Captured from GitLab 19.4 with a Developer token and a protected branch.
@@ -1125,32 +1132,46 @@ describe('PromotionsGitService (git operations)', () => {
 				output:
 					"To https://gitlab.example.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (pre-receive hook declined)\nDone\nPushing to https://gitlab.example.com/o/r.git\nPOST git-receive-pack (464 bytes)\nremote: GitLab: You are not allowed to push code to protected branches on this project.\nerror: failed to push some refs to 'https://gitlab.example.com/o/r.git'",
 				message: PUSH_REJECTED,
+				rejected: true,
+			},
+			{
+				case: 'a push to a protected branch on GitHub',
+				output:
+					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (protected branch hook declined)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
+				message: PUSH_REJECTED,
+				rejected: true,
 			},
 			{
 				case: 'a push without --porcelain, which n8n never runs',
 				output:
 					"To https://gitlab.example.com/o/r.git\n ! [remote rejected] HEAD -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://gitlab.example.com/o/r.git'",
 				message: GENERIC_FAILURE,
+				rejected: false,
 			},
 			{
 				case: 'an unexplained push failure',
 				output:
 					"remote: fake-secret-token\nTo https://github.com/o/r.git\nerror: failed to push some refs to 'https://github.com/o/r.git'",
 				message: GENERIC_FAILURE,
+				rejected: false,
 			},
-		])('explains $case and keeps remote lines out of the log', async ({ output, message }) => {
-			mockGit.push.mockRejectedValue(
-				new GitError({ commands: ['push', 'origin', 'main'] }, output),
-			);
+		])(
+			'explains $case and keeps remote lines out of the log',
+			async ({ output, message, rejected }) => {
+				mockGit.push.mockRejectedValue(
+					new GitError({ commands: ['push', 'origin', 'main'] }, output),
+				);
 
-			const error = await call().catch((e: unknown) => e);
+				const error = await call().catch((e: unknown) => e);
 
-			expect(error).toBeInstanceOf(PromotionGitError);
-			expect((error as Error).message).toBe(message);
-			const logged = JSON.stringify(logger.warn.mock.calls);
-			expect(logged).not.toContain('fake-secret-token');
-			expect(logged).not.toContain('remote:');
-		});
+				expect(error).toBeInstanceOf(PromotionGitError);
+				expect((error as Error).message).toBe(message);
+				expect(error instanceof PromotionPushRejectedError).toBe(rejected);
+				const logged = JSON.stringify(logger.warn.mock.calls);
+				expect(logged).not.toContain('fake-secret-token');
+				expect(logged).not.toContain('remote:');
+			},
+		);
 	});
 
 	describe('listBranchTree', () => {

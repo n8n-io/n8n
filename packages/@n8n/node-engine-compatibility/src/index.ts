@@ -16,6 +16,7 @@ export type {
 	AdditionalDataContext,
 	StepData,
 	StepDataLoader,
+	SubNode,
 	SubWorkflowResolveRequest,
 	SubWorkflowResolveResult,
 	SubWorkflowResolver,

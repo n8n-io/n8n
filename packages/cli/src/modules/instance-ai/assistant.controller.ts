@@ -172,6 +172,10 @@ export class AssistantController {
 			async () => {
 				await this.moduleRegistry.refreshModuleSettings('agents');
 			},
+			// The knowledge settings carry whether the sandbox has a connection.
+			async () => {
+				await this.moduleRegistry.refreshModuleSettings('knowledge');
+			},
 		];
 		if (!settings.enabled || !settings.browserUseEnabled) {
 			sideEffects.push(async () => await this.browserSessionService.shutdown());

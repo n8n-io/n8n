@@ -53,12 +53,15 @@ export class CreateCredentialPublicDto extends Z.class({
 			description:
 				'An unused credential ID of 1–16 letters, digits, underscores, or hyphens. The supplied ID is preserved exactly. Omit to generate an ID.',
 		}),
-	name: z.string().openapi({ example: "Joe's Github Credentials" }),
+	name: z.string().openapi({
+		example: "Joe's Github Credentials",
+		description: 'The name of the credential',
+	}),
 	description: credentialDescriptionSchema.optional().openapi({
 		example: 'Read-only key for the reporting database',
 		description: 'Plain text, up to 512 characters. A blank value is saved as null.',
 	}),
-	type: z.string().openapi({ example: 'githubApi' }),
+	type: z.string().openapi({ example: 'githubApi', description: 'The credential type' }),
 	data: z.record(z.string(), z.unknown()).openapi({
 		writeOnly: true,
 		example: { accessToken: 'ada612vad6fa5df4adf5a5dsf4389adsf76da7s' },

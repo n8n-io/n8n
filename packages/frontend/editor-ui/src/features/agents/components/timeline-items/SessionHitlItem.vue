@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { VIEWS } from '@/app/constants/navigation';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { formatTimelineTime } from '../../utils/timeline-time';
 import {
 	N8nAiActivityStepButton,

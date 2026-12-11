@@ -1,6 +1,6 @@
 {
   "name": "@n8n/agents",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "AI agent SDK for n8n's code-first execution engine",
   "engines": {
     "node": ">=26.0.0"
@@ -125,6 +125,7 @@
     "ajv": "^8.18.0",
     "google-auth-library": "catalog:",
     "langsmith": "catalog:",
+    "lodash": "catalog:",
     "undici": "catalog:undici-v7",
     "yaml": "catalog:",
     "zod-to-json-schema": "catalog:"
@@ -176,6 +177,7 @@
     "@qdrant/js-client-rest": "catalog:",
     "@supabase/supabase-js": "catalog:",
     "@types/json-schema": "catalog:",
+    "@types/lodash": "catalog:",
     "@types/pg": "^8.15.6",
     "@vitest/coverage-v8": "catalog:",
     "cross-env": "catalog:",

@@ -33,6 +33,8 @@ export interface ToolCall {
 	input?: unknown;
 	output?: unknown;
 	canceled?: boolean;
+	/** The input did not match the tool schema. The model got the error and can retry. */
+	inputRejected?: boolean;
 	state: ToolCallState;
 	/** Run id for a currently suspended call, used to cancel non-card HITL waits. */
 	runId?: string;
@@ -198,6 +200,11 @@ export interface AgentsChatMessage {
 	references?: unknown[];
 	/** Persisted agent execution id for this turn (history parse or live SSE `done`). */
 	executionId?: string;
+	/**
+	 * Live only. Set on a user message that continues the running agent run, a
+	 * steering message or a cancelled approval with text. It does not start a new turn.
+	 */
+	continuesRun?: boolean;
 	/** Epoch ms when this turn was sent. Drives the chat's timestamp dividers. */
 	createdAt?: number;
 	/** Live preview only. Budget stop or alert cards for this turn. */

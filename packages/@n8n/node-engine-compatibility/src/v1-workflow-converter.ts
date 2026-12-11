@@ -1,7 +1,7 @@
 import { isBatchStepConfig } from '@n8n/engine';
 import type { BatchStepConfig, GraphEdge, GraphNode, WorkflowGraph } from '@n8n/engine';
-import type { INode, INodeConnections, IWorkflowBase } from 'n8n-workflow';
-import { getChildNodes, isTriggerNodeType } from 'n8n-workflow';
+import type { IConnection, INode, INodeConnections, IWorkflowBase } from 'n8n-workflow';
+import { NodeConnectionTypes, getChildNodes, isTriggerNodeType } from 'n8n-workflow';
 
 import {
 	DEFAULT_BATCH_SIZE,
@@ -9,6 +9,7 @@ import {
 	MERGE_TYPE,
 	SPLIT_IN_BATCHES_TYPE,
 	SPLIT_IN_BATCHES_TYPE_VERSION,
+	TOOL_WORKFLOW_TYPE,
 } from './constants';
 import {
 	AmbiguousTriggerError,
@@ -20,7 +21,7 @@ import {
 	UnsupportedWorkflowError,
 } from './errors';
 import { isRecord } from './guards';
-import type { TriggerStepConfig, V1NodeStepConfig } from './types';
+import type { SubNode, TriggerStepConfig, V1NodeStepConfig } from './types';
 
 /** Node settings the step executor ignores, with the label the editor shows for each. */
 const UNSUPPORTED_EXECUTION_SETTINGS: Array<
@@ -41,7 +42,8 @@ const UNSUPPORTED_EXECUTION_SETTINGS: Array<
  * One trigger node becomes the `trigger` step, and the caller names which
  * trigger fired. With no name we take the sole trigger, and reject a workflow
  * with several, because guessing would run the wrong branch. The graph is
- * rooted at that trigger, so nodes it cannot reach are left out.
+ * rooted at that trigger, so nodes it cannot reach are left out, except the
+ * spawnable sub-nodes of the nodes it reaches.
  *
  * Branching is purely structural, so an edge records which output slot feeds
  * which input slot, nothing more. Branches leaving the same node are
@@ -64,6 +66,16 @@ const UNSUPPORTED_EXECUTION_SETTINGS: Array<
  * nesting level, is through its batch node. Hence cycles with no batch node,
  * loops entered mid-body, and loops with more than one candidate entry are
  * all rejected.
+ *
+ * Sub-nodes, such as the chat model or the tools of an AI Agent, connect to
+ * their root node over a connection other than `main`. The engine does not
+ * know them: the config of the root node holds the tree of its sub-nodes.
+ * Certain sub-nodes can run as spawned steps in the engine (e.g. ones
+ * connected via `ai_tool` connections).
+ * These spawnable nodes are also in the node list of the graph but without
+ * edges. Every other sub-node runs inside its root node and is not in the
+ * graph. A node that the trigger reaches over `main` cannot also be a
+ * sub-node.
  */
 export interface ConvertOptions {
 	/**
@@ -89,21 +101,30 @@ export class V1WorkflowConverter {
 		const trigger = this.resolveFiredTrigger(workflow, firedTriggerName, options);
 		// Rooted first: a disabled node must not cut the reachable set short.
 		const rooted = trigger === undefined ? workflow : rootAt(workflow, trigger);
+		// Before the sub-nodes are read, so that an error is thrown if a node in the
+		// main flow also has a sub-node connection.
+		let edges = this.toEdges(rooted);
+
+		const mainNodes = rooted.nodes.filter((node) => node.disabled !== true);
+		// Trigger node is not run in the engine, so its sub-nodes are not relevant.
+		const subNodeTrees = new SubNodeTrees(
+			workflow,
+			mainNodes.filter((node) => node.id !== trigger?.id),
+		);
 
 		// In canvas order, top to bottom and then left to right, as v1 orders the
 		// branches it runs. Anything that reads the graph in node order sees the same order.
-		const liveNodes = rooted.nodes
-			.filter((node) => node.disabled !== true)
-			.sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
+		const liveNodes = [...mainNodes, ...subNodeTrees.spawnable].sort(
+			(a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0],
+		);
 		const disabledNodeIds = rooted.nodes
 			.filter((node) => node.disabled === true)
 			.map((node) => node.id);
 
 		const nodes = liveNodes.map((node) =>
-			this.toGraphNode(node, trigger?.id, options.isIdempotent),
+			this.toGraphNode(node, subNodeTrees, trigger?.id, options.isIdempotent),
 		);
 
-		let edges = this.toEdges(rooted);
 		edges = this.spliceOutDisabledNodes(edges, disabledNodeIds);
 		edges = this.dedupeEdges(edges);
 		this.markBackEdges(nodes, edges);
@@ -142,6 +163,7 @@ export class V1WorkflowConverter {
 
 	private toGraphNode(
 		node: INode,
+		subNodeTrees: SubNodeTrees,
 		firedTriggerId?: string,
 		isIdempotent?: (node: INode) => boolean,
 	): GraphNode {
@@ -155,13 +177,17 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'trigger', config };
 		}
 
-		if (node.onError === 'continueErrorOutput') {
+		const isTool = subNodeTrees.isSpawnable(node);
+
+		// v1 returns the error of a tool to its agent, so a tool has no error output to route.
+		if (node.onError === 'continueErrorOutput' && !isTool) {
 			throw new UnsupportedWorkflowError(
 				`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
 			);
 		}
 
-		this.assertSupportedExecutionSettings(node);
+		// The sub-node trees check the settings of a tool.
+		if (!isTool) assertSupportedExecutionSettings(node);
 
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
@@ -175,33 +201,11 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
 		}
 
-		const config: V1NodeStepConfig = {
-			nodeType: node.type,
-			typeVersion: node.typeVersion,
-			parameters: node.parameters,
-			continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
-		};
-		// Set only when present, so a node without them serializes without the keys.
-		if (node.alwaysOutputData === true) config.alwaysOutputData = true;
-		if (node.credentials !== undefined) config.credentials = node.credentials;
-
+		const config = toV1NodeStepConfig(node, subNodeTrees.subNodesOf(node));
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
 		return graphNode;
-	}
-
-	/**
-	 * The step executor does not apply these node settings yet, so a workflow
-	 * that relies on one is refused instead of run with the setting ignored.
-	 */
-	private assertSupportedExecutionSettings(node: INode): void {
-		const unsupported = UNSUPPORTED_EXECUTION_SETTINGS.find(([key]) => node[key] === true);
-		if (unsupported) {
-			throw new UnsupportedWorkflowError(
-				`Node "${node.name}" uses ${unsupported[1]}, which is not supported yet.`,
-			);
-		}
 	}
 
 	/**
@@ -454,6 +458,147 @@ export class V1WorkflowConverter {
 		}
 
 		return sccs;
+	}
+}
+
+function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig {
+	const config: V1NodeStepConfig = {
+		nodeType: node.type,
+		typeVersion: node.typeVersion,
+		parameters: node.parameters,
+		continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
+	};
+	// Set only when present, so a node without them serializes without the keys.
+	if (node.alwaysOutputData === true) config.alwaysOutputData = true;
+	if (node.credentials !== undefined) config.credentials = node.credentials;
+	if (subNodes.length > 0) config.subNodes = subNodes;
+	return config;
+}
+
+/**
+ * The step executor does not apply these node settings yet, so a workflow
+ * that relies on one is refused instead of run with the setting ignored.
+ */
+function assertSupportedExecutionSettings(node: INode): void {
+	const unsupported = UNSUPPORTED_EXECUTION_SETTINGS.find(([key]) => node[key] === true);
+	if (unsupported) {
+		throw new UnsupportedWorkflowError(
+			`Node "${node.name}" uses ${unsupported[1]}, which is not supported yet.`,
+		);
+	}
+}
+
+/**
+ * Holds the sub-node trees of the given root nodes.
+ * Sub-nodes can have their own sub-nodes recursively.
+ */
+class SubNodeTrees {
+	private readonly nodesByName: Map<string, INode>;
+
+	private readonly connectionsByTarget = new Map<
+		string,
+		Array<{ sourceName: string; key: string; connection: IConnection }>
+	>();
+
+	private readonly subNodesByParent = new Map<string, SubNode[]>();
+
+	private readonly spawnableByName = new Map<string, INode>();
+
+	constructor(workflow: IWorkflowBase, roots: INode[]) {
+		this.nodesByName = new Map(workflow.nodes.map((node) => [node.name, node]));
+
+		for (const [sourceName, connectionsByType] of Object.entries(workflow.connections)) {
+			for (const [key, outputSlots] of Object.entries(connectionsByType)) {
+				for (const slot of outputSlots) {
+					for (const connection of slot ?? []) {
+						if (key === MAIN_CONNECTION_TYPE && connection.type === MAIN_CONNECTION_TYPE) continue;
+						const into = this.connectionsByTarget.get(connection.node) ?? [];
+						into.push({ sourceName, key, connection });
+						this.connectionsByTarget.set(connection.node, into);
+					}
+				}
+			}
+		}
+
+		for (const root of roots) this.readSubNodes(root, []);
+	}
+
+	/**
+	 * Spawnable sub-nodes are nodes that can run as spawned steps in the engine.
+	 * For example, nodes connected via `ai_tool` connections.
+	 */
+	get spawnable(): INode[] {
+		return [...this.spawnableByName.values()];
+	}
+
+	isSpawnable(node: INode): boolean {
+		return this.spawnableByName.has(node.name);
+	}
+
+	subNodesOf(node: INode): SubNode[] {
+		return this.subNodesByParent.get(node.name) ?? [];
+	}
+
+	private readSubNodes(parent: INode, ancestors: string[]): SubNode[] {
+		const known = this.subNodesByParent.get(parent.name);
+		if (known !== undefined) return known;
+
+		const path = [...ancestors, parent.name];
+		const subNodesByKey = new Map<string, SubNode>();
+
+		for (const { sourceName, key, connection } of this.connectionsByTarget.get(parent.name) ?? []) {
+			const source = this.nodesByName.get(sourceName);
+			if (source === undefined || source.disabled === true) continue;
+
+			const { type, index } = connection;
+			if (type !== key) {
+				throw new UnsupportedWorkflowError(
+					`Node "${source.name}" has a "${type}" connection stored as "${key}". Engine v2 cannot tell which type to use. Connect the node again.`,
+				);
+			}
+
+			const entryKey = JSON.stringify([source.name, type, index]);
+			if (path.includes(source.name)) {
+				const cycle = path.slice(path.indexOf(source.name)).map((name) => `"${name}"`);
+				throw new UnsupportedWorkflowError(
+					`The sub-nodes ${cycle.join(', ')} connect to each other in a cycle, which is not supported.`,
+				);
+			}
+
+			this.assertSupportedSubNode(source, parent);
+			assertSupportedExecutionSettings(source);
+			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
+
+			subNodesByKey.set(entryKey, {
+				id: source.id,
+				name: source.name,
+				connectionType: type,
+				connectionIndex: index,
+				config: toV1NodeStepConfig(source, this.readSubNodes(source, path)),
+			});
+		}
+
+		const subNodes = [...subNodesByKey.values()];
+		this.subNodesByParent.set(parent.name, subNodes);
+		return subNodes;
+	}
+
+	private assertSupportedSubNode(source: INode, target: INode): void {
+		if (isTriggerNodeType(source.type)) {
+			throw new UnsupportedWorkflowError(
+				`Node "${source.name}" is a trigger, so it cannot be a sub-node of "${target.name}".`,
+			);
+		}
+		if (source.type === SPLIT_IN_BATCHES_TYPE) {
+			throw new UnsupportedWorkflowError(
+				`Node "${source.name}" is a Split In Batches node, so it cannot be a sub-node of "${target.name}".`,
+			);
+		}
+		if (source.type === TOOL_WORKFLOW_TYPE) {
+			throw new UnsupportedWorkflowError(
+				`Node "${source.name}" is a Call n8n Workflow tool, which is not supported yet.`,
+			);
+		}
 	}
 }
 

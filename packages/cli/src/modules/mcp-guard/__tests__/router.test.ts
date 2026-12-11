@@ -2,6 +2,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { McpCaller } from '../mcp-upstream';
 import { LINEAR_PROFILE } from '../services';
+import { ReplayRecording, ReplaySession, readKey } from '../replay-store';
 import { GuardRouter } from '../router';
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] });
@@ -235,5 +236,87 @@ describe('GuardRouter writes', () => {
 			'list_issues',
 			'save_issue',
 		]);
+	});
+});
+
+describe('GuardRouter with a replay session', () => {
+	const build = (
+		recorded: Array<[string, Record<string, unknown>]>,
+		gymAnswer: CallToolResult = text('from the gym'),
+	) => {
+		const recording = new ReplayRecording();
+		for (const [tool, args] of recorded) recording.record(readKey(tool, args), {});
+		const replay = new ReplaySession(recording);
+		const upstream = vi.fn(async (..._a: unknown[]) => text('{"uuid":"x"}'));
+		const gym = vi.fn(async (..._a: unknown[]) => gymAnswer);
+		const hydrate = vi.fn(async (..._a: unknown[]) => {});
+		const router = new GuardRouter({
+			upstream: { callTool: upstream, listTools: async () => [] } as unknown as McpCaller,
+			gym: {
+				callTool: gym,
+				listTools: async () => [
+					{ name: 'get_issue', inputSchema: { type: 'object' as const } },
+					{ name: 'save_issue', inputSchema: { type: 'object' as const } },
+				],
+			} as unknown as McpCaller,
+			hydrator: { hydrate },
+			readTools: new Set(['get_issue']),
+			writeTools: new Set(['save_issue']),
+			replay,
+		});
+		return { router, replay, upstream, gym, hydrate };
+	};
+
+	it('answers a recorded read from the gym, without the real service or the model', async () => {
+		const { router, replay, upstream, gym, hydrate } = build([['get_issue', { id: 'A' }]]);
+
+		const res = await router.callTool('get_issue', { id: 'A' });
+
+		expect(res).toEqual(text('from the gym'));
+		expect(upstream).not.toHaveBeenCalled();
+		expect(hydrate).not.toHaveBeenCalled();
+		expect(gym).toHaveBeenCalledTimes(1);
+		expect(replay.report()).toMatchObject({ served: 1, deviations: 0 });
+	});
+
+	it('matches a recorded read when the args come in another key order', async () => {
+		const { router, upstream } = build([['get_issue', { id: 'A', opts: { x: 1, y: 2 } }]]);
+
+		await router.callTool('get_issue', { opts: { y: 2, x: 1 }, id: 'A' });
+
+		expect(upstream).not.toHaveBeenCalled();
+	});
+
+	it('reads the real service for a read that was not recorded, and counts it', async () => {
+		const { router, replay, upstream, hydrate } = build([['get_issue', { id: 'A' }]]);
+
+		await router.callTool('get_issue', { id: 'B' });
+
+		expect(upstream).toHaveBeenCalledTimes(1);
+		expect(hydrate).toHaveBeenCalledTimes(1);
+		expect(replay.report()).toMatchObject({ served: 0, deviations: 1 });
+		expect(replay.report().deviatedReads).toEqual([readKey('get_issue', { id: 'B' })]);
+	});
+
+	it('takes the usual path when the gym fails a recorded read, and counts it', async () => {
+		const { router, replay, upstream } = build([['get_issue', { id: 'A' }]], {
+			...text('not found'),
+			isError: true,
+		});
+
+		await router.callTool('get_issue', { id: 'A' });
+
+		expect(upstream).toHaveBeenCalledTimes(1);
+		expect(replay.report()).toMatchObject({ served: 0, deviations: 1 });
+	});
+
+	it('does not count a write', async () => {
+		const { router, replay, upstream, gym } = build([]);
+
+		await router.callTool('save_issue', { id: 'A' });
+
+		expect(upstream).not.toHaveBeenCalled();
+		expect(gym).toHaveBeenCalledTimes(1);
+		expect(replay.report()).toMatchObject({ served: 0, deviations: 0 });
 	});
 });
