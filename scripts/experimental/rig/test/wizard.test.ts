@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { parseTopology, saveTopology } from '../src/config/env-yaml';
+import { MAX_SLOT, parseTopology, saveTopology } from '../src/config/env-yaml';
 import { envsDir } from '../src/config/paths';
 import { envPaths } from '../src/environment';
 import { preferredSlot, slotChoices, wizard } from '../src/commands/wizard';
@@ -51,7 +51,7 @@ describe('wizard ports', () => {
 	});
 
 	it('should use slot 0 when no other slot is free', () => {
-		const used = new Map(Array.from({ length: 9 }, (_, i) => [i + 1, [`e${i + 1}`]]));
+		const used = new Map(Array.from({ length: MAX_SLOT }, (_, i) => [i + 1, [`e${i + 1}`]]));
 		expect(preferredSlot(used)).toBe(0);
 		used.set(0, ['e0']);
 		expect(preferredSlot(used)).toBe(0);
@@ -83,7 +83,7 @@ describe('wizard ports', () => {
 	});
 
 	it('should offer only the default ports when no other slot is free', () => {
-		const used = new Map(Array.from({ length: 9 }, (_, i) => [i + 1, [`e${i + 1}`]]));
+		const used = new Map(Array.from({ length: MAX_SLOT }, (_, i) => [i + 1, [`e${i + 1}`]]));
 		expect(slotChoices(used).map((c) => c.value)).toEqual([0]);
 	});
 

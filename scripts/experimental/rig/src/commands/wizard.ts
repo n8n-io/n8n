@@ -14,7 +14,13 @@ import { isPresetName, PRESETS, type PresetName } from '../config/presets';
 import { envPaths } from '../environment';
 import { defaultLicense, describeLicense, listLicenses } from '../licenses';
 import { addLicenseInteractively } from './license';
-import { launcherComponents, processComponents, runnerComponents } from '../topology/components';
+import {
+	launcherComponents,
+	MAIN_PORT_BASE,
+	processComponents,
+	runnerComponents,
+	slotPortOffset,
+} from '../topology/components';
 import { validateTopology } from '../topology/validate';
 import { ask, type Choice, confirm, intro, multiselect, note, outro, select } from '../ui/prompt';
 import { slotsInUse } from '../topology/slots';
@@ -123,7 +129,7 @@ export function slotChoices(used: Map<number, string[]>): Array<Choice<number>> 
 		choices.push({
 			value: slot,
 			label: `Own ports (slot ${slot})`,
-			hint: `runs next to other environments, editor on port ${5678 + 1000 * slot}`,
+			hint: `runs next to other environments, editor on port ${MAIN_PORT_BASE + slotPortOffset(slot)}`,
 		});
 	}
 	return choices;

@@ -357,9 +357,12 @@ Environments with different slots run at the same time. The first
 the lowest slot that no instance of any environment uses, at its first start.
 When no slot is free, the start fails.
 
+The slots go from `0` to `49`.
+
 | Ports | Offset for slot `k` |
 |---|---|
-| n8n | `+1000 × k` |
+| n8n, slots `0` to `24` | `+1000 × k` (editor on `5678`, `6678`, ..., `29678`) |
+| n8n, slots `25` to `49` | `+1000 × (k - 25) + 772` (editor on `6450`, `7450`, ..., `30450`) |
 | Engine | `+10 × k` |
 | Postgres, Redis, tunnel, Mailpit | `+k` |
 

@@ -1,7 +1,14 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { parseTopology, saveTopology, servicePort } from '../src/config/env-yaml';
+import {
+	MAX_SLOT,
+	parseTopology,
+	requiredServices,
+	saveTopology,
+	servicePort,
+	servicePorts,
+} from '../src/config/env-yaml';
 import { envsDir, EnvPaths } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
@@ -51,6 +58,38 @@ describe('port slots', () => {
 		expect(services.postgres.ports).toEqual(['127.0.0.1:5434:5432']);
 	});
 
+	it('should give every slot its own ports, below the ephemeral range and away from common ports', () => {
+		const avoid = [3306, 5000, 5173, 7000, 8080, 9229];
+		const owner = new Map<number, number>();
+		for (let slot = 0; slot <= MAX_SLOT; slot++) {
+			const topology = parseTopology({
+				name: 's',
+				db: 'postgres',
+				queue: true,
+				mains: 10,
+				workers: 10,
+				engine: 'remote',
+				mail: 'mailpit',
+				tunnel: 'cloudflare',
+				slot,
+			});
+			const ports = [
+				...processComponents(topology).flatMap(({ ports: { base, ...block } }) =>
+					Object.values(block),
+				),
+				...requiredServices(topology).flatMap((service) => servicePorts(topology, service)),
+			];
+			expect(requiredServices(topology)).toEqual(['postgres', 'redis', 'tunnel', 'mailpit']);
+			for (const port of ports) {
+				expect(port).toBeGreaterThanOrEqual(1024);
+				expect(port).toBeLessThanOrEqual(32767);
+				expect(avoid).not.toContain(port);
+				expect(owner.get(port), `port ${port} of slot ${slot}`).toBeUndefined();
+				owner.set(port, slot);
+			}
+		}
+	});
+
 	it('should keep the default ports in slot 0', () => {
 		const [main] = processComponents(parseTopology({ name: 's' }));
 		expect(main.ports.http).toBe(5678);
@@ -63,7 +102,8 @@ describe('port slots', () => {
 		expect(freeSlot('a')).toBe(0);
 		expect(parseSlot('auto', 'new')).toBe(2);
 		expect(parseSlot('4', 'new')).toBe(4);
-		expect(() => parseSlot('10', 'new')).toThrow('Invalid slot');
+		expect(parseSlot('49', 'new')).toBe(49);
+		expect(() => parseSlot('50', 'new')).toThrow('Invalid slot');
 		expect(() => parseSlot('', 'new')).toThrow('Invalid slot');
 	});
 });

@@ -38,15 +38,24 @@ export const MAIN_PORT_BASE = 5678;
 export const WORKER_PORT_BASE = 5778;
 export const ENGINE_PORT_BASE = 5878;
 export const ENGINE_HTTP_PORT = 3000;
-/** Slot k moves every n8n port by this step times k. */
+/** Slot k moves every n8n port by this step times k, in two rows of slots. */
 export const SLOT_PORT_STEP = 1000;
+const SLOTS_PER_ROW = 25;
+/** Puts main-1 of slot 25 on 6450: above Redis (6379 + k) and below the n8n ports of slot 1. */
+const SECOND_ROW_OFFSET = 772;
+
+/** How far slot k moves every n8n port. */
+export function slotPortOffset(slot: number): number {
+	const row = Math.floor(slot / SLOTS_PER_ROW);
+	return SLOT_PORT_STEP * (slot % SLOTS_PER_ROW) + SECOND_ROW_OFFSET * row;
+}
 
 function slotOffset(topology: Topology): number {
-	return SLOT_PORT_STEP * topology.slot;
+	return slotPortOffset(topology.slot);
 }
 
 /**
- * The engine ports move by 10 for each slot: 3000, 3010, and so on. A step of
+ * The engine ports move by 10 for each slot: 3000, 3010, up to 3490. A step of
  * 1000 would reach port 5000, which macOS uses for AirPlay.
  */
 const ENGINE_SLOT_STEP = 10;

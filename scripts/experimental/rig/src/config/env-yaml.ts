@@ -24,7 +24,7 @@ export const engineModeSchema = z.enum(['off', 'in-process', 'remote']);
 export type EngineMode = z.infer<typeof engineModeSchema>;
 
 export const TUNNEL_METRICS_PORT = 20241;
-export const MAX_SLOT = 9;
+export const MAX_SLOT = 49;
 
 /**
  * A public HTTPS URL through a Cloudflare tunnel. `tunnel: cloudflare` is the
@@ -104,8 +104,9 @@ export const topologySchema = z
 		tunnel: tunnelSchema,
 		mail: mailSchema,
 		/**
-		 * Port slot. Slot k adds 1000 * k to every n8n port and k to the service
-		 * ports, so environments with different slots can run at the same time.
+		 * Port slot. Slot k moves every n8n port by 1000 * k (by 1000 * (k - 25) + 772
+		 * from slot 25) and the service ports by k, so environments with different
+		 * slots can run at the same time.
 		 */
 		slot: z.number().int().min(0).max(MAX_SLOT).default(0),
 		/** Profiles from ~/.config/rig/profiles, in layer order. A later profile wins. */
