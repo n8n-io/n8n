@@ -389,6 +389,9 @@ describe('GlobalConfig', () => {
 			bedrockExternalId: '',
 			bedrockRoleSessionName: 'n8n-session',
 			bedrockEndpoint: '',
+			foundryTenantId: '',
+			foundryClientId: '',
+			foundryClientSecret: '',
 			mcpServers: '',
 			browserUseEnabled: true,
 			cloudBrowserEnabled: true,
@@ -508,6 +511,8 @@ describe('GlobalConfig', () => {
 				apiKey: '',
 				scope: 'execution',
 				taskTimeoutSeconds: 60,
+				volumePublisherApiKey: '',
+				jsRuntimeVolumeUrl: '',
 			},
 		},
 		sentry: {

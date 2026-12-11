@@ -41,7 +41,11 @@ export { TriggerCloseError } from './trigger-close.error';
 export { NodeError } from './abstract/node.error';
 export { ExecutionBaseError } from './abstract/execution-base.error';
 export { ExpressionExtensionError } from './expression-extension.error';
-export { ExpressionEngineError } from './expression-engine.error';
+export {
+	ExpressionEngineError,
+	type ExpressionEngineErrorOptions,
+	type ExpressionEngineErrorReason,
+} from './expression-engine.error';
 export { ExpressionDestructuringError } from './expression-destructuring.error';
 export { ExpressionComputedDestructuringError } from './expression-computed-destructuring.error';
 export { ExpressionClassExtensionError } from './expression-class-extension.error';

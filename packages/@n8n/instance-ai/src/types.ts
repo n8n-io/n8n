@@ -2507,8 +2507,14 @@ export type AwsBedrockModelConfig = { kind: 'aws-bedrock' } & Extract<
 	{ id: `aws-bedrock/${string}` }
 >;
 
+/** A Microsoft Foundry deployment. A Claude deployment has an `anthropic/` prefix in the id. */
+export type AzureOpenAiModelConfig = { kind: 'azure-openai' } & Extract<
+	NativeModelConfig,
+	{ id: `azure-openai/${string}` }
+>;
+
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
- *  Google Vertex models, Amazon Bedrock, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
+ *  Google Vertex models, Amazon Bedrock, Microsoft Foundry, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
  *
  *  Object configs carry a `kind` tag, so code never infers the variant from its fields.
  *  The LanguageModel variant exists for proxy routes that need a provider-native transport. */
@@ -2518,6 +2524,7 @@ export type ModelConfig =
 	| VertexAnthropicModelConfig
 	| GoogleVertexModelConfig
 	| AwsBedrockModelConfig
+	| AzureOpenAiModelConfig
 	| NativeLanguageModelConfig;
 
 /** Configuration for routing requests through an AI service proxy (LangSmith tracing, Brave Search, etc.). */
