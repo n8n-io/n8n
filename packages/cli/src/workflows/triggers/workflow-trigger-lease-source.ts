@@ -30,6 +30,7 @@ export class WorkflowTriggerLeaseSource implements LeaseSource {
 		if (keys.length === 0) return [];
 		const requested = new Set(keys);
 		const candidates = new Set<string>();
+		// A key does not show where the workflow id ends, so every prefix before a `:` is a candidate.
 		for (const key of keys) {
 			for (let i = key.indexOf(':'); i !== -1; i = key.indexOf(':', i + 1)) {
 				candidates.add(key.slice(0, i));
@@ -41,6 +42,7 @@ export class WorkflowTriggerLeaseSource implements LeaseSource {
 
 	async pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage> {
 		const after = cursor === undefined ? undefined : decodeCursor(cursor);
+		// The extra row shows whether another page follows.
 		const rows = await this.repository.pageAfter(after, limit + 1);
 		const page = rows.slice(0, limit);
 		const last = page[page.length - 1];
