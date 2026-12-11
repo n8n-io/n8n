@@ -148,7 +148,7 @@ function pruneStaleInstances(paths: EnvPaths): void {
 
 function uniqueId(registry: InstanceRegistry, checkout: string): string {
 	const id = instanceId(checkout);
-	if (!registry[id]) return id;
+	if (!Object.hasOwn(registry, id)) return id;
 	return `${id}-${createHash('sha256').update(checkout).digest('hex').slice(0, 6)}`;
 }
 
