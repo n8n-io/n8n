@@ -1147,14 +1147,24 @@ export class SystemAgentExecutionService {
 	): Pick<SystemAgentStartTurn, 'startBackgroundJob' | 'listRunningBackgroundJobs'> {
 		return {
 			listRunningBackgroundJobs: async () => {
-				const jobs = await this.backgroundJobService.listCurrentGroupForThread(
-					thread.agentId,
-					thread.id,
-					{ includePaused: true },
-				);
-				return jobs
-					.filter(({ status }) => ['running', 'suspended', 'paused'].includes(status))
-					.map(({ id, title }) => ({ id, title }));
+				try {
+					const jobs = await this.backgroundJobService.listCurrentGroupForThread(
+						thread.agentId,
+						thread.id,
+						{ includePaused: true },
+					);
+					return jobs
+						.filter(({ status }) => ['running', 'suspended', 'paused'].includes(status))
+						.map(({ id, title }) => ({ id, title }));
+				} catch (error) {
+					// The list only informs the agent, so the turn continues without it.
+					this.logger.warn('Failed to list the running background jobs of a system agent thread', {
+						agentId: thread.agentId,
+						threadId: thread.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return [];
+				}
 			},
 			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
 				const isDeclared = provider.subAgents?.some((subAgent) => subAgent.id === subAgentId);

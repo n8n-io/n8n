@@ -691,6 +691,15 @@ describe('SystemAgentExecutionService', () => {
 				{ includePaused: true },
 			);
 		});
+
+		it('lists no jobs when they cannot be read, so the turn continues', async () => {
+			const { service, provider, backgroundJobService } = setup([textChunk]);
+			backgroundJobService.listCurrentGroupForThread.mockRejectedValue(new Error('db down'));
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.listRunningBackgroundJobs()).resolves.toEqual([]);
+		});
 	});
 
 	describe('startBackgroundJob', () => {

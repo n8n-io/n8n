@@ -235,7 +235,9 @@ export async function createCloudBrowserTools({
 			const tool = toolkit.tools.find((candidate) => candidate.name === name);
 			if (!tool) return errorResult(TOOL_NOT_AVAILABLE_MESSAGE);
 			try {
-				const parsedArgs: unknown = tool.inputSchema.parse(args);
+				const parsed = tool.inputSchema.safeParse(args);
+				if (!parsed.success) return errorResult(invalidInputMessage(parsed.error));
+				const parsedArgs: unknown = parsed.data;
 				const { activePageId, adapter } = toolkit.connection.getConnection();
 				const pageId = z.object({ pageId: z.string() }).safeParse(parsedArgs).data?.pageId;
 				if (pageId !== undefined && pageId !== activePageId)
@@ -393,6 +395,14 @@ function readHostnameDecision(ctx: BrowserToolRunContext): HostnameDecision | un
 	return decision.success
 		? { hostname: card.data.hostname, ...decision.data }
 		: { hostname: card.data.hostname, approved: false };
+}
+
+/** The issues of the input, so the model can correct its call. */
+function invalidInputMessage(error: z.ZodError): string {
+	const issues = error.issues.map(({ path, message }) =>
+		path.length > 0 ? `${path.join('.')}: ${message}` : message,
+	);
+	return `Invalid input. ${issues.join('; ')}`;
 }
 
 /** Names the hostname, not the tool: a grant for one hostname must not allow the others. */

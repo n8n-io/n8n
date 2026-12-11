@@ -148,7 +148,10 @@ interface SystemAgentTurnBase<TLease> {
 	 * continues after the turn ends.
 	 */
 	startBackgroundJob(request: SystemAgentBackgroundJobRequest): Promise<BackgroundJobReceipt>;
-	/** The background jobs of the thread that have not ended: running, waiting for the user, or paused. */
+	/**
+	 * The background jobs of the thread that have not ended: running, waiting for the user, or paused.
+	 * Empty when the jobs cannot be read.
+	 */
 	listRunningBackgroundJobs(): Promise<SystemAgentRunningBackgroundJob[]>;
 }
 

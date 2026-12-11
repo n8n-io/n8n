@@ -189,6 +189,19 @@ describe('createCloudBrowserTools', () => {
 		});
 	});
 
+	it('tells the model what is wrong with input that the toolkit rejects, and does not run the tool', async () => {
+		const execute = openSessionWith('browser_scroll', { content: [] });
+		toolkits.get('thread-1')!.tools[0].inputSchema = z.discriminatedUnion('mode', [
+			z.object({ mode: z.literal('element'), element: z.object({ ref: z.string() }) }),
+			z.object({ mode: z.literal('direction'), direction: z.enum(['up', 'down']) }),
+		]);
+
+		expect(await callTool('browser_scroll', { mode: 'element' })).toEqual(
+			failedWith('Invalid input. element: Required'),
+		);
+		expect(execute).not.toHaveBeenCalled();
+	});
+
 	it('runs a browser tool on the session of the thread and gives its result to the model', async () => {
 		const execute = openSessionWith('browser_navigate', {
 			content: [{ type: 'text', text: 'ignored' }],

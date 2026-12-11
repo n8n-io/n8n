@@ -861,6 +861,17 @@ describe('AssistantAgentProvider', () => {
 			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 		});
 
+		it('refuses a task when the browser was turned off after the turn started, and starts no job', async () => {
+			const turn = startTurn();
+			const cloudBrowser = await cloudBrowserOf(turn, { enabled: false });
+
+			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
+				status: 'rejected',
+				message: 'The browser is no longer available.',
+			});
+			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+		});
+
 		it('refuses a task when the admin blocks "Fetch URLs", and starts no job', async () => {
 			const turn = startTurn();
 			const cloudBrowser = await cloudBrowserOf(turn, { fetchUrl: 'blocked' });
