@@ -671,7 +671,7 @@ export class AgentRuntime {
 	private async restoreCheckpointMessages(
 		state: SerializableAgentState,
 	): Promise<AgentMessageList> {
-		const list = AgentMessageList.deserialize(state.messageList);
+		const list = AgentMessageList.deserialize(state.messageList, this.config.memoryClock);
 		await hydrateFileParts(list.messages(), this.config.fileStore, {
 			threadId: state.persistence?.threadId,
 		});
@@ -746,7 +746,7 @@ export class AgentRuntime {
 		input: AgentMessage[],
 		options?: RunOptions & ExecutionOptions,
 	): Promise<AgentMessageList> {
-		const list = new AgentMessageList();
+		const list = new AgentMessageList(this.config.memoryClock);
 		await this.memory.loadInto(list, options);
 		// Before the input, so a new tool catalog list reads at the start of the user's turn.
 		this.context.synchronizeToolCatalog(list);

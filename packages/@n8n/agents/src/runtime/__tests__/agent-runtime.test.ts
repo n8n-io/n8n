@@ -9167,6 +9167,92 @@ describe('AgentRuntime — observation log jobs', () => {
 		expect(typeof lockOptions.ttlMs).toBe('number');
 	});
 
+	describe('memory clock', () => {
+		const PINNED = new Date('2025-03-01T09:00:00.000Z');
+
+		/** Runs one turn that writes a message, an observation and an episodic entry. */
+		async function runMemoryTurn(memoryClock?: () => Date) {
+			generateText
+				.mockResolvedValueOnce(
+					makeGenerateWithToolCall('tc-memory', 'flag_memory', {
+						content: 'User chose Postgres for memory storage.',
+						evidence: 'Please remember the Postgres decision.',
+						kind: 'decision',
+					}),
+				)
+				.mockResolvedValueOnce(makeGenerateSuccess('Remembered response'));
+			embed.mockResolvedValue({ embedding: [1, 0], usage: { tokens: 1 } });
+			embedMany.mockResolvedValue({ embeddings: [[1, 0]], usage: { tokens: 1 } });
+			const memory = new InMemoryMemory(memoryClock ? { clock: memoryClock } : {});
+			await memory.saveThread({ id: 'thread-1', resourceId: 'resource-1' });
+			const runtime = new AgentRuntime({
+				name: 'observing-agent',
+				model: 'openai/gpt-4o-mini',
+				instructions: 'You are a test assistant.',
+				memory,
+				...(memoryClock ? { memoryClock } : {}),
+				observationalMemory: {
+					observerThresholdTokens: 1,
+					reflectorThresholdTokens: 10_000,
+					observationLogTailLimit: 20,
+					observe: async () =>
+						await Promise.resolve('* CRITICAL (14:30) User chose Postgres for memory storage.'),
+					reflect: async () => await Promise.resolve('{"drop":[],"merge":[]}'),
+				},
+				episodicMemory: { embedder: { specificationVersion: 'v2' } as never },
+			});
+			await runtime.generate('Please remember the Postgres decision.', {
+				persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+			});
+			await runtime.dispose();
+
+			const entries = await memory.episodic.searchEntries(
+				{ resourceId: 'resource-1', threadId: 'thread-1' },
+				'Postgres storage',
+				{ queryEmbedding: [1, 0] },
+			);
+			const sources = await memory.episodic.getEntrySources(entries.map((entry) => entry.id));
+			const messages = await memory.getMessages('thread-1', { resourceId: 'resource-1' });
+			const observations = await memory.getActiveObservationLog({
+				observationScopeId: 'thread-1',
+			});
+			return [
+				...messages.map((message) => new Date(message.createdAt)),
+				...observations.map((observation) => observation.createdAt),
+				...entries.flatMap((entry) => [entry.createdAt, entry.lastSeenAt ?? entry.createdAt]),
+				...sources.map((source) => source.createdAt),
+			];
+		}
+
+		/** Reads the pinned date and moves on in real time, as the eval clock does. */
+		function advancingClock(start: Date): () => Date {
+			const startedAt = Date.now();
+			return () => new Date(start.getTime() + (Date.now() - startedAt));
+		}
+
+		it('dates messages, observations and episodic memory with the memory clock', async () => {
+			const dates = await runMemoryTurn(advancingClock(PINNED));
+
+			expect(dates.length).toBeGreaterThanOrEqual(6);
+			for (const date of dates) {
+				expect(date.getTime()).toBeGreaterThanOrEqual(PINNED.getTime());
+				expect(date.getTime()).toBeLessThan(PINNED.getTime() + 60 * 60_000);
+			}
+		});
+
+		it('dates memory with the real clock when no memory clock is set', async () => {
+			const before = Date.now();
+			const dates = await runMemoryTurn();
+
+			expect(dates.length).toBeGreaterThanOrEqual(6);
+			for (const date of dates) {
+				expect(date.getTime()).toBeGreaterThanOrEqual(before);
+				// Message times can run a few ms ahead: the list keeps them strictly ordered.
+				expect(date.getTime()).toBeLessThan(Date.now() + 60_000);
+			}
+		});
+	});
+
 	it('serializes episodic memory tasks for one resource across threads', async () => {
 		generateText.mockResolvedValue(makeGenerateSuccess('Plain response'));
 		const memory = new InMemoryMemory();
