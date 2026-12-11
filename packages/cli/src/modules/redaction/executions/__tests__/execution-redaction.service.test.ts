@@ -5,7 +5,7 @@ import type {
 	RedactableExecution,
 } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { WorkflowRepository, type User } from '@n8n/db';
+import { WorkflowRepository, type Project, type User } from '@n8n/db';
 import type { INode, IRunExecutionData, ITaskData, WorkflowExecuteMode } from 'n8n-workflow';
 import { shouldRedactExecutionOutput } from 'n8n-workflow';
 import type { SecurityContext } from '@n8n/permissions';
@@ -14,6 +14,7 @@ import { mock } from 'vitest-mock-extended';
 import { ForbiddenError, ScopeForbiddenError } from '@n8n/errors';
 
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
+import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { InstanceRedactionEnforcementService } from '../../instance-redaction-enforcement.service';
@@ -29,6 +30,7 @@ describe('ExecutionRedactionService', () => {
 	const credentialsPermissionChecker = mockInstance(CredentialsPermissionChecker);
 	const workflowRepository = mockInstance(WorkflowRepository);
 	const instanceRedactionEnforcementService = mockInstance(InstanceRedactionEnforcementService);
+	const ownershipService = mockInstance(OwnershipService);
 
 	let service: ExecutionRedactionService;
 
@@ -52,12 +54,17 @@ describe('ExecutionRedactionService', () => {
 			credentialsPermissionChecker,
 			workflowRepository,
 			instanceRedactionEnforcementService,
+			ownershipService,
 		);
 		instanceRedactionEnforcementService.get.mockResolvedValue('off');
 		workflowRepository.findSettings.mockResolvedValue(undefined);
 		// Default: user lacks execution:reveal scope
 		workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
 		fullItemRedactionStrategy.apply.mockResolvedValue(undefined);
+		// Default: the workflow lives in a team project
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'team-project', type: 'team' }),
+		);
 		// Default: viewer can use every credential
 		credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
 			inaccessible: [],
@@ -1773,10 +1780,26 @@ describe('ExecutionRedactionService', () => {
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'execution-data-reveal-failure',
 				expect.objectContaining({
-					rejectionReason:
-						'User lacks credential:share scope for an execution that used a deleted credential',
+					rejectionReason: 'User cannot reveal an execution that used a deleted credential',
 				}),
 			);
+		});
+
+		it('lets a user with both scopes reveal it when a redaction policy applies', async () => {
+			deleted('cred-1');
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+				new Set(['workflow-123']),
+			);
+			const execution = () =>
+				makeExecution({ policy: 'all', mode: 'trigger', nodes: [nodeWithCredential('cred-1')] });
+
+			await service.processExecution(execution(), { user: admin });
+			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+			expect(context.userCanReveal).toBe(true);
+
+			fullItemRedactionStrategy.apply.mockClear();
+			await service.processExecution(execution(), { user: admin, redactExecutionData: false });
+			expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
 		});
 
 		it('still requires execution:reveal when a redaction policy applies', async () => {
@@ -1830,6 +1853,64 @@ describe('ExecutionRedactionService', () => {
 			expect(context.enforceDeletedCredentialRedaction).toBe(false);
 			expect(context.inaccessibleCredentialIds).toEqual(['cred-2']);
 			expect(context.userCanReveal).toBe(false);
+		});
+
+		describe('in a workflow of a personal project', () => {
+			const inPersonalProjectOf = (ownerId: string) => {
+				ownershipService.getWorkflowProjectCached.mockResolvedValue(
+					mock<Project>({ id: 'personal-project', type: 'personal' }),
+				);
+				ownershipService.getPersonalProjectOwnerCached.mockResolvedValue(
+					mock<User>({ id: ownerId }),
+				);
+			};
+
+			it('lets the owner of the personal project reveal it without the scope', async () => {
+				deleted('cred-1');
+				inPersonalProjectOf(member.id);
+
+				await service.processExecution(executionUsing('cred-1'), { user: member });
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceDeletedCredentialRedaction).toBe(true);
+				expect(context.userCanReveal).toBe(true);
+
+				await expect(
+					service.processExecution(executionUsing('cred-1'), {
+						user: member,
+						redactExecutionData: false,
+					}),
+				).resolves.toBeDefined();
+			});
+
+			it('does not let another user without the scope reveal it', async () => {
+				deleted('cred-1');
+				inPersonalProjectOf('another-user-id');
+
+				await service.processExecution(executionUsing('cred-1'), { user: member });
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.userCanReveal).toBe(false);
+
+				await expect(
+					service.processExecution(executionUsing('cred-1'), {
+						user: member,
+						redactExecutionData: false,
+					}),
+				).rejects.toThrow(ForbiddenError);
+			});
+
+			it('does not look up the project for a user with the scope', async () => {
+				deleted('cred-1');
+
+				await service.processExecution(executionUsing('cred-1'), { user: admin });
+
+				expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+			});
+		});
+
+		it('does not look up the project when no credential was deleted', async () => {
+			await service.processExecution(executionUsing('cred-1'), { user: member });
+
+			expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
 		});
 
 		describe('in an end-user credential execution', () => {

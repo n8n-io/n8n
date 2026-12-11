@@ -5,10 +5,11 @@ import {
 	createWorkflow,
 	linkUserToProject,
 	mockInstance,
+	shareWorkflowWithUsers,
 	testDb,
 } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
-import { CredentialsRepository } from '@n8n/db';
+import { CredentialsRepository, ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
 import type { IRunData } from 'n8n-workflow';
@@ -23,8 +24,9 @@ import { ExecutionRedactionService } from '../execution-redaction.service';
 
 /**
  * Nobody can use a deleted credential, and n8n does not know who could use it
- * before. Its executions stay redacted, and only a user with the global
- * `credential:share` scope can reveal them.
+ * before. Its executions stay redacted. A user with the global
+ * `credential:share` scope can reveal them, and so can the owner of the
+ * personal project that holds the workflow.
  */
 describe('ExecutionRedactionService with deleted credentials (integration)', () => {
 	mockInstance(InstanceRedactionEnforcementService);
@@ -84,10 +86,12 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 		workflowData: { settings: {}, nodes: [] },
 	});
 
-	const createDeletedCredential = async () => {
+	const createDeletedCredential = async (home?: User) => {
 		const credential = await createCredentials(
 			{ name: 'Deleted Action Network', type: 'actionNetworkApi', data: '' },
-			await createTeamProject('Credential home', owner),
+			home
+				? await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(home.id)
+				: await createTeamProject('Credential home', owner),
 		);
 		await Container.get(CredentialsRepository).delete({ id: credential.id });
 		return credential.id;
@@ -178,6 +182,50 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 				redactExecutionData: false,
 			}),
 		).rejects.toThrow(ForbiddenError);
+	});
+
+	describe('in a workflow of a personal project', () => {
+		it('lets a member reveal their own execution after they delete their credential', async () => {
+			const member = await createMember();
+			const deletedId = await createDeletedCredential(member);
+			const workflow = await createWorkflow({}, member);
+
+			const redacted = await redaction.processExecution(executionUsing(workflow.id, deletedId), {
+				user: member,
+			});
+			expect(redacted.data.redactionInfo).toMatchObject({
+				reason: 'credential_deleted',
+				canReveal: true,
+			});
+
+			const revealed = await redaction.processExecution(executionUsing(workflow.id, deletedId), {
+				user: member,
+				redactExecutionData: false,
+			});
+			expect(outputOf(revealed)).toEqual(OUTPUT);
+		});
+
+		it('does not let a member the workflow is shared with reveal it', async () => {
+			const member = await createMember();
+			const deletedId = await createDeletedCredential(member);
+			const workflow = await createWorkflow({}, member);
+			await shareWorkflowWithUsers(workflow, [editor]);
+
+			const execution = await redaction.processExecution(executionUsing(workflow.id, deletedId), {
+				user: editor,
+			});
+			expect(execution.data.redactionInfo).toMatchObject({
+				reason: 'credential_deleted',
+				canReveal: false,
+			});
+
+			await expect(
+				redaction.processExecution(executionUsing(workflow.id, deletedId), {
+					user: editor,
+					redactExecutionData: false,
+				}),
+			).rejects.toThrow(ForbiddenError);
+		});
 	});
 
 	it('lets a user with a custom role that has the credential:share scope reveal it', async () => {
