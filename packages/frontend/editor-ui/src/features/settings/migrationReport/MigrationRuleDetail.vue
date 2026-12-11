@@ -631,15 +631,16 @@ watch(
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<N8nSelect2
-				:model-value="sortOption"
-				:items="sortItems"
-				size="small"
-				:placeholder="i18n.baseText('settings.migrationReport.detail.sort.none')"
-				:class="$style.sort"
-				data-test-id="migration-rule-sort"
-				@update:model-value="onSortChange"
-			/>
+			<div :class="$style.sort">
+				<N8nSelect2
+					:model-value="sortOption"
+					:items="sortItems"
+					size="small"
+					:placeholder="i18n.baseText('settings.migrationReport.detail.sort.none')"
+					data-test-id="migration-rule-sort"
+					@update:model-value="onSortChange"
+				/>
+			</div>
 			<WorkflowFiltersPopover
 				v-model="workflowFilters"
 				:owners="ownerFilterOptions"
