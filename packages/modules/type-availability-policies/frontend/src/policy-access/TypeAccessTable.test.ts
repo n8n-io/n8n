@@ -1102,6 +1102,20 @@ describe('TypeAccessTable', () => {
 			);
 		});
 
+		it('moves the focus to the access filter when no row on the page can change after the action', async () => {
+			const { getByRole, getByTestId, rerender } = setup();
+			await userEvent.click(rowCheckbox(getByRole, 'Bitly API'));
+			getByTestId('policy-bulk-allow').focus();
+
+			await rerender({
+				rows: ROWS.map((r) => ({ ...r, editable: false })),
+				selection: [],
+			});
+
+			expect(getByRole('checkbox', { name: 'Select all rows on this page' })).toBeDisabled();
+			await waitFor(() => expect(accessFilter(getByRole)).toHaveFocus());
+		});
+
 		it('clears the selection when the admin presses Escape in the bar', async () => {
 			const { getByRole, getByTestId, queryByTestId } = setup();
 			await userEvent.click(rowCheckbox(getByRole, 'Bitly API'));

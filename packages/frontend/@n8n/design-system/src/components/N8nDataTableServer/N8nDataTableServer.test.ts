@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
+import { mount } from '@vue/test-utils';
 import { preprocessCSS, resolveConfig } from 'vite';
 import { compileStyleAsync, parse } from 'vue/compiler-sfc';
 
@@ -1071,6 +1072,41 @@ describe('N8nDataTableServer', () => {
 			renderTable({ itemSelectable: false });
 
 			expect(screen.getByTestId('data-table-select-page')).toBeDisabled();
+		});
+
+		describe('focusPageCheckbox', () => {
+			const mountTable = (props: Record<string, unknown> = {}) =>
+				mount(N8nDataTableServer<Item>, {
+					props: { items, headers, itemsLength: 10, showSelect: true, selection: [], ...props },
+					attachTo: document.body,
+				});
+
+			it('moves the focus to the header checkbox', () => {
+				const wrapper = mountTable();
+
+				expect(wrapper.vm.focusPageCheckbox()).toBe(true);
+				expect(screen.getByTestId('data-table-select-page')).toHaveFocus();
+				wrapper.unmount();
+			});
+
+			it('returns false and keeps the focus when the header checkbox is disabled', () => {
+				const wrapper = mountTable({ itemSelectable: false });
+				const outside = document.createElement('button');
+				document.body.appendChild(outside);
+				outside.focus();
+
+				expect(wrapper.vm.focusPageCheckbox()).toBe(false);
+				expect(outside).toHaveFocus();
+				wrapper.unmount();
+				outside.remove();
+			});
+
+			it('returns false when the table has no select column', () => {
+				const wrapper = mountTable({ showSelect: false });
+
+				expect(wrapper.vm.focusPageCheckbox()).toBe(false);
+				wrapper.unmount();
+			});
 		});
 	});
 });
