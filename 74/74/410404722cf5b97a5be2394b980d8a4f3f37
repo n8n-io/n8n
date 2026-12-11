@@ -1,0 +1,23 @@
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_bc8c702bc683f3::t_3ec7f33f04ad27 138-139,143,145-146,194-198,207-210
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_3ec7f33f04ad27 144-145,151,156-168,175,179-188
+packages/cli/test/integration/service-accounts/service-accounts-lifecycle.api.test.ts
+  s_bc8c702bc683f3::t_dda0d7f38f579a 311-358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7474410404722cf5b97a5be2394b980d8a4f3f37",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

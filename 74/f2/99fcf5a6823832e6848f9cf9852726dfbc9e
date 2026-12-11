@@ -1,0 +1,50 @@
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_791270d9bd6194::t_f759944e0a5150 341-359,361-372
+  s_791270d9bd6194::t_13e711a4d9ea67 451-454,457,463,482-494
+  s_791270d9bd6194::t_452eabdd34b643 471,473-476,478-481
+  s_791270d9bd6194::t_f37ec04050904b 502
+  s_791270d9bd6194::t_8a36e7b4c46122 654-670
+  s_791270d9bd6194::t_60fb0c61212c51 959-970
+  s_791270d9bd6194::t_79ad13205a0c57 500-501,503
+  s_791270d9bd6194::t_f6586cb97fc65b 519,521-522,524-526,533-535,539,546,548,552
+  s_791270d9bd6194::t_b1d4668b2741cd 782-786,793,801-829
+  s_791270d9bd6194::t_f98f5e931c128e 830,949-958,971-994
+  s_791270d9bd6194::t_c31422b8da20be 464-470,472,477
+  s_791270d9bd6194::t_aaf354f8f0c109 360
+  s_791270d9bd6194::t_f1f119ba17d116 404-450,455-456,458-462,495-499,504-518,520,523,527-532,536-538,540-545,547,549-551,553-555
+  s_791270d9bd6194::t_c51a5fcbb83b08 831
+packages/nodes-base/nodes/MySql/v1/GenericFunctions.ts
+  s_791270d9bd6194::t_aa40b3bab7189a 32
+packages/nodes-base/nodes/MySql/test/v2/mysql.integration.test.ts
+  s_791270d9bd6194::t_aaf354f8f0c109 443-445
+  s_791270d9bd6194::t_90617a290ddeb8 634
+  s_791270d9bd6194::t_ab1c940b0ad489 594-617
+  s_791270d9bd6194::t_d25d4b7be8c75d 406-442,446-448
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_791270d9bd6194::t_e142b28d3eb9d4 644-645
+  s_791270d9bd6194::t_a26624ec5cb122 223-227
+  s_791270d9bd6194::t_3a9fc592f92bbd 390,392-402
+  s_791270d9bd6194::t_6856c7b2426fe5 417-420,422-425
+  s_791270d9bd6194::t_6c12c74b744b51 499-500
+  s_791270d9bd6194::t_8019e0099fd5cb 388-389,405-416,421,427-431
+  s_791270d9bd6194::t_dca4daa2a33192 426,432-433
+  s_791270d9bd6194::t_aaf354f8f0c109 508-509
+  s_791270d9bd6194::t_0de7771302f3c2 506
+  s_791270d9bd6194::t_56ba12506241d9 520-521,523-528
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74f299fcf5a6823832e6848f9cf9852726dfbc9e",
+  "prompts": {},
+  "sessions": {
+    "s_791270d9bd6194": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63540b67-b65e-495e-8860-48880306d98d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

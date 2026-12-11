@@ -1,0 +1,67 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useInstanceAiHandoffCapability.ts
+  s_94867ba4b34b97::t_f0424903aa2021 22
+  s_94867ba4b34b97::t_9401e42fe19f87 125
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsList.test.ts
+  s_94867ba4b34b97::t_7b57931a4a9268 25,28-33,40,42-46,49-51,277-281,287-288,310,312,314,331-345,347
+  s_94867ba4b34b97::t_5dcd4756c25ba9 56
+  s_94867ba4b34b97::t_af7622bb110312 23-24,26,34-39,41,47-48,259-276,282-286,289-291,311,313,315-330,346,348-356
+  s_94867ba4b34b97::t_69e162dd89068c 19,27
+  s_94867ba4b34b97::t_3d6b0058378881 292-309
+  s_94867ba4b34b97::t_95c205aadf19de 357-358
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  s_94867ba4b34b97::t_8ceeec2e9b4e56 640-649
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_94867ba4b34b97::t_3b2bf5c30464ba 2280,2304-2306
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_94867ba4b34b97::t_b84d5316bb8884 2192,2221
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.vue
+  s_94867ba4b34b97::t_2d092b948f84c2 84-93,102
+  s_94867ba4b34b97::t_25d2b216d9208d 27,35,48-49,224-226
+  s_94867ba4b34b97::t_c39f1c0ae2cc62 119
+packages/frontend/editor-ui/src/features/ai/instanceAi/constants.ts
+  s_94867ba4b34b97::t_f0424903aa2021 53-55
+packages/frontend/editor-ui/src/features/execution/executions/components/global/ExecutionsSelfHealingButton.test.ts
+  s_94867ba4b34b97::t_89df5a5aaec9eb 141-158
+  s_94867ba4b34b97::t_995f25c0b1d32d 13,134,136-137,172
+  s_94867ba4b34b97::t_3d6b0058378881 160-163,165-168
+  s_94867ba4b34b97::t_422ba5a86ddd5a 39-44
+  s_94867ba4b34b97::t_39ecf9ee55d0b3 20-27
+  s_94867ba4b34b97::t_807a37f5bffffc 159,164,169-170
+  s_94867ba4b34b97::t_9401e42fe19f87 96-100
+  s_94867ba4b34b97::t_7d60633a0e153d 1-12,14-19,28-38,45-95,101-133,135,138-140,171,173-177
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.test.ts
+  s_94867ba4b34b97::t_69aade05d1eba8 156-160
+  s_94867ba4b34b97::t_0d96e2213a4595 203-216,227,229,233-235
+  s_94867ba4b34b97::t_e2ef2024faf512 163-168,217-226,228,230-232,236-239
+  s_94867ba4b34b97::t_829741b45bccdd 155,161-162,169-202,240-241
+packages/frontend/editor-ui/src/features/execution/executions/components/global/ExecutionsSelfHealingButton.vue
+  s_94867ba4b34b97::t_bb0e7e275b0476 29,32-34,37
+  s_94867ba4b34b97::t_d0ef7809754412 58-60
+  s_94867ba4b34b97::t_0770256b6496ec 28
+  s_94867ba4b34b97::t_4be9f22475a9a1 55
+  s_94867ba4b34b97::t_0697b3bcca7989 1,4-27,30-31,35-36,38-54,56-57,61-83
+  s_94867ba4b34b97::t_56c2bc1a468d4a 3
+  s_94867ba4b34b97::t_fca5741d652fba 2
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsList.vue
+  s_94867ba4b34b97::t_1f64e8a771af96 341-342
+  s_94867ba4b34b97::t_5cee47e0115fe7 7,9-10,63,324-329,331-335
+  s_94867ba4b34b97::t_69e66dee340b54 12-17,31,68-69,323,330,336-340,343-345,432,484,491
+packages/modules/self-healing/frontend/src/index.ts
+  s_94867ba4b34b97::t_09f6f251dfd027 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0515cd57f74587e0de4e35cbd3bf4a0776a0fc10",
+  "prompts": {},
+  "sessions": {
+    "s_94867ba4b34b97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c940bbd-f948-456a-9086-fb659d1cbfd1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

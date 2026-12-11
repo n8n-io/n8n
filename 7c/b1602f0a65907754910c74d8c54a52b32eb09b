@@ -1,0 +1,321 @@
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client.repository.ts
+  s_bc8c702bc683f3::t_b2196397c6a2e2 97,99,176
+  s_bc8c702bc683f3::t_d474721c6aae2b 3,101-103,116,134,162
+  h_21437a83314767 98
+  s_bc8c702bc683f3::t_e14babd6093a51 90-94
+  s_bc8c702bc683f3::t_c279c769df83dd 55-56,58-70,81-82,83-87,89,95-96
+  s_bc8c702bc683f3::t_7b60570298da23 51
+  s_bc8c702bc683f3::t_e58c6f195c1433 52-54,57,80,88
+  s_bc8c702bc683f3::t_9ab6cb3e7ef695 71-79
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credential.integration.test.ts
+  s_bc8c702bc683f3::t_1c88afdc3ab5df 1-2,4-6,8-14,16-19,21-22,26-34,47-74,76-79,87-92,95,96,98,101-104,106-107,109-118,119,120-122,124-127,130-145,148,153,223-224,230-231,233-234,242,244-245,254,266,273
+  s_bc8c702bc683f3::t_c3b88a0a233cd2 108
+  s_bc8c702bc683f3::t_d86c642199bdc7 3,7,20,23-25,35-46,75,80-86,93-94,97,99-100,105,123,128-129,161,163-165,167-174,212-222,225-229,232,235-241,243,246-253,255-265,267-272
+  s_bc8c702bc683f3::t_d09a7b8158a04c 146-160
+packages/cli/src/modules/oauth-server/oauth-server.module.ts
+  s_bc8c702bc683f3::t_a04d254d17891d 90-92,100-107
+packages/cli/src/modules/oauth-server/database/entities/oauth-client-credential.entity.ts
+  s_bc8c702bc683f3::t_a04d254d17891d 1-36,42,44-59,76
+  s_bc8c702bc683f3::t_e0d3694ebaf5c8 37-41,43
+  s_bc8c702bc683f3::t_a7b7420a22f3d1 60-75
+packages/cli/src/modules/oauth-server/database/entities/oauth-client.entity.ts
+  s_bc8c702bc683f3::t_a04d254d17891d 2,6,12-13,51-53,57-60,61-62
+  s_bc8c702bc683f3::t_93beb704ed7c9d 14
+  s_bc8c702bc683f3::t_e0d3694ebaf5c8 11,54-56
+packages/cli/test/migration/1796301655356-add-service-account-owner-to-oauth-clients.test.ts
+  s_bc8c702bc683f3::t_a45ad8613540b9 73-74
+  s_bc8c702bc683f3::t_56063abcfaa450 1-12,14-23,24-44,45-72,75-112,150,153-156,160-170,174-176,178-179,188-194,195-203,205-218,220-221,224,226-231,233-238,240-243,246,249-263,265,267-269,271-279,281-283
+  s_bc8c702bc683f3::t_7797f9ebac1fa7 157-159,171-173
+  s_bc8c702bc683f3::t_bcf3d1ea646d65 151-152
+  s_bc8c702bc683f3::t_07c12a03f2de82 245,247-248
+  s_bc8c702bc683f3::t_7e4e8154695129 114,116-149,180-186,187
+  s_bc8c702bc683f3::t_2b26a0e02b6077 239
+  s_bc8c702bc683f3::t_696556295b28d9 113,115,177,204,219,222-223,225,232,244,264,266,270,280
+  s_bc8c702bc683f3::t_e0106e214679af 1-283
+packages/cli/src/modules/oauth-server/__tests__/oauth-server.service.test.ts
+  s_bc8c702bc683f3::t_3cd6545e74d083 2044-2059,2060-2070,2072-2073
+  s_bc8c702bc683f3::t_303625fbabd525 163-178
+  s_bc8c702bc683f3::t_20013684d1aecb 179-180
+docs/generated/postgres-schema/public.service_account_details.md
+  s_bc8c702bc683f3::t_8b5f0bb4fe6abd 40,70-80,88,90-91
+  s_bc8c702bc683f3::t_70781b5cdd6680 12,41,81-87,89
+  s_bc8c702bc683f3::t_68759af90f77ad 8-9,18,30,38,45-46
+docs/generated/postgres-schema/public.trusted_source.md
+  s_bc8c702bc683f3::t_f1d96369a74d6c 76,78,79,81-82
+  s_bc8c702bc683f3::t_d1d6531f8d9a15 13,53,74-75,77,80
+docs/generated/postgres-schema/public.user.md
+  s_bc8c702bc683f3::t_bd085ceb0a3eab 89,515-522,525-526,528
+  s_bc8c702bc683f3::t_d4526ae6951288 527
+  s_bc8c702bc683f3::t_594bff6fc864c3 90,523-524
+  s_bc8c702bc683f3::t_08d90281826dad 102,638-639
+docs/generated/sqlite-schema/README.md
+  s_bc8c702bc683f3::t_7378c3a63ce62c 427-428,429,1899-1906,1909-1910,1912,1922
+  s_bc8c702bc683f3::t_2c54c058f2aa57 141,169,476-477,1911,2191-2199
+docs/generated/sqlite-schema/mcp_server_connection.md
+  s_bc8c702bc683f3::t_6cb580d00554d4 71
+docs/generated/sqlite-schema/oauth_access_tokens.md
+  s_bc8c702bc683f3::t_1f43027d47295c 67
+docs/generated/sqlite-schema/oauth_authorization_codes.md
+  s_bc8c702bc683f3::t_ee4486fe5f2f25 79
+docs/generated/sqlite-schema/oauth_client_credential.md
+  s_bc8c702bc683f3::t_29e383bf4aa50a 1-8,10-21,23-24,27-28,30-34,39-46,48-57,60-68,71-72,74-85,86-102,104-106,114-118
+docs/generated/sqlite-schema/oauth_clients.md
+  s_bc8c702bc683f3::t_332f7780c488ba 26,55,58,69,119-126,129-130,132,153-154,157-160
+docs/generated/sqlite-schema/oauth_refresh_tokens.md
+  s_bc8c702bc683f3::t_0db88610b12f27 74
+docs/generated/sqlite-schema/oauth_user_consents.md
+  s_bc8c702bc683f3::t_cab9193510f4fb 65
+docs/generated/sqlite-schema/service_account_details.md
+  s_bc8c702bc683f3::t_a9c9da88ebc700 48,78-88,98-99
+packages/@n8n/backend-test-utils/src/test-db.ts
+  s_bc8c702bc683f3::t_3062b5203c2738 225
+  s_bc8c702bc683f3::t_c740281f3ff582 226
+docs/generated/postgres-schema/README.md
+  h_21437a83314767 445,447,448,1918-1925,1928-1929,1931,1941
+docs/generated/postgres-schema/public.mcp_server_connection.md
+  h_21437a83314767 63
+docs/generated/postgres-schema/public.oauth_access_tokens.md
+  h_21437a83314767 58
+docs/generated/postgres-schema/public.oauth_authorization_codes.md
+  h_21437a83314767 78
+docs/generated/postgres-schema/public.oauth_client_credential.md
+  h_21437a83314767 1-10,12-13,16-17,19-23,25-26,28-32,33-34,36-41,43-52,55-63,66-67,69-80,81-97,99-101,109-113
+  s_bc8c702bc683f3::t_2b7963f6ef780f 18,35,68
+docs/generated/postgres-schema/public.oauth_clients.md
+  h_21437a83314767 15,24,51,54,65,115-122,125-126,128,149-150,153-156
+  s_bc8c702bc683f3::t_446bbdcee87b37 23,39,127
+docs/generated/postgres-schema/public.oauth_refresh_tokens.md
+  h_21437a83314767 71
+docs/generated/postgres-schema/public.oauth_user_consents.md
+  h_21437a83314767 60
+docs/generated/sqlite-schema/trusted_source.md
+  h_21437a83314767 78,83-84
+docs/generated/sqlite-schema/user.md
+  h_21437a83314767 93,518-525,528-529,531
+packages/cli/test/migration/1796301656006-create-oauth-client-credential-table.test.ts
+  s_bc8c702bc683f3::t_1fbeeafc9db24a 89-92,94,97-99,101-111,114-123,126-145,147-168,171-172,174-176,178-187,189
+  s_bc8c702bc683f3::t_54e95eb7be6a73 42-44,72-73,173,202-203,280
+  s_bc8c702bc683f3::t_919450036198af 169-170,177,188,218-247
+  s_bc8c702bc683f3::t_677de3ace5016c 248
+  s_bc8c702bc683f3::t_e0106e214679af 1-282
+packages/cli/src/modules/oauth-server/oauth-server.service.ts
+  s_bc8c702bc683f3::t_2b26a0e02b6077 106,923-925
+  s_bc8c702bc683f3::t_303625fbabd525 192-195
+packages/cli/test/migration/1796301656056-create-service-account-client-credential-table.test.ts
+  s_bc8c702bc683f3::t_500f22c78e5849 1-12,14-237
+  s_bc8c702bc683f3::t_e0106e214679af 1-237
+packages/@n8n/db/src/entities/index.ts
+  s_bc8c702bc683f3::t_bed952d5c76ae7 89,134,288
+packages/@n8n/db/src/migrations/common/1796301655356-AddServiceAccountOwnerToOAuthClients.ts
+  s_bc8c702bc683f3::t_68284d57c97d11 4,10-12,14-19,23,37,39-40,42,57,59,74-75
+  s_bc8c702bc683f3::t_e0106e214679af 1-86
+packages/@n8n/db/src/migrations/common/1796301656056-CreateServiceAccountClientCredentialTable.ts
+  s_bc8c702bc683f3::t_2c2f2393aee5bf 1-17,19-21,25-33,37-56
+  s_bc8c702bc683f3::t_2b26a0e02b6077 22-24,34-36
+  s_bc8c702bc683f3::t_e0106e214679af 1-56
+packages/@n8n/db/src/entities/service-account-client-credential.ts
+  s_bc8c702bc683f3::t_bed952d5c76ae7 1-35
+packages/@n8n/db/src/migrations/common/1796301656006-CreateOAuthClientCredentialTable.ts
+  s_bc8c702bc683f3::t_2b63dde35a5ed9 6-8,10-14,20-21,33-34
+  s_bc8c702bc683f3::t_4f2d702e80eaca 15-19,45-50,54-59,71-76
+  s_bc8c702bc683f3::t_e0106e214679af 1-84
+docs/generated/postgres-schema/public.service_account_client_credential.md
+  s_bc8c702bc683f3::t_8e40a29feb2d04 1-54,57-83
+  s_bc8c702bc683f3::t_9d74cbc03cd635 55-56
+packages/@n8n/db/src/entities/service-account-details.ts
+  s_bc8c702bc683f3::t_034415a5ba6240 1-10,14,29-41
+packages/@n8n/db/src/migrations/common/1796802985407-AddDescriptionAndCreatorToServiceAccountDetails.ts
+  s_bc8c702bc683f3::t_192d8581002ecf 3-16,18-43,45-47,49-52
+  s_bc8c702bc683f3::t_768c1054521de7 1-2,44,48,53-54
+  s_bc8c702bc683f3::t_544f16e561b365 1-16,18-54
+  s_bc8c702bc683f3::t_019248d4045772 1-16,18-54
+  s_bc8c702bc683f3::t_183cd364e5eea9 1-54
+packages/cli/test/migration/1796802985407-add-description-and-creator-to-service-account-details.test.ts
+  s_bc8c702bc683f3::t_38fb30be668ba9 1-12,14-22,23-45,49-213
+  s_bc8c702bc683f3::t_f3de1e1a817b15 46-48
+  s_bc8c702bc683f3::t_544f16e561b365 1-12,14-45,49-213
+  s_bc8c702bc683f3::t_019248d4045772 1-12,14-213
+  s_bc8c702bc683f3::t_183cd364e5eea9 1-213
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_30d5f71ec6c0a0 2,29-31,40,64-67,75-80,86,89,91-94,96-102,105-108,110-113
+  s_bc8c702bc683f3::t_f0f2456595c543 34-38,87-88,103
+  s_bc8c702bc683f3::t_9d1e92414ec8eb 39,90,95,104,109
+  s_bc8c702bc683f3::t_2a841dd1032647 3
+  s_bc8c702bc683f3::t_8c4b0ebc52e8a5 141-175
+  s_bc8c702bc683f3::t_150d2d77b254eb 140
+packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts
+  s_bc8c702bc683f3::t_a9163c27c55ed3 229-230,233
+  s_bc8c702bc683f3::t_525fbc9b14a330 231-232
+packages/frontend/@n8n/stores/src/rbac.store.ts
+  s_bc8c702bc683f3::t_eebb14443c2c5b 76
+packages/@n8n/permissions/src/constants.ee.ts
+  s_bc8c702bc683f3::t_7deef35f28ea72 1-2
+  s_bc8c702bc683f3::t_00aeb2a30a6c29 211,218,301
+  s_bc8c702bc683f3::t_b6556a826d8c0f 212-217,219-242,244-300
+  s_bc8c702bc683f3::t_97a2247f42a6fa 243
+  s_bc8c702bc683f3::t_525fbc9b14a330 135
+packages/@n8n/permissions/src/utilities/__tests__/get-resource-permissions.test.ts
+  s_bc8c702bc683f3::t_eebb14443c2c5b 69,215
+packages/@n8n/permissions/src/__tests__/__snapshots__/scope-information.test.ts.snap
+  s_bc8c702bc683f3::t_00731629399fae 241-242,245
+  s_bc8c702bc683f3::t_de91da069f5eaf 243-244
+packages/cli/src/events/maps/relay.event-map.ts
+  s_bc8c702bc683f3::t_5c501d3e5d5b25 1626-1630,1633-1637
+  s_bc8c702bc683f3::t_1fdd2580c41f39 1623-1625
+  s_bc8c702bc683f3::t_c4b24da6529667 1631-1632
+  s_bc8c702bc683f3::t_7cf8a660658f8f 445-449
+  s_bc8c702bc683f3::t_af7c8975f395ca 1641-1644,1647-1660
+  s_bc8c702bc683f3::t_b12ae9b8001568 1645-1646
+  s_bc8c702bc683f3::t_6adb3118f06e2b 22
+  s_bc8c702bc683f3::t_86bebe844eae1c 144-154
+packages/cli/src/modules/service-accounts/service-accounts.controller.ts
+  s_bc8c702bc683f3::t_9b4e68bb7402f0 1-5,7-8,20-57,100
+  s_bc8c702bc683f3::t_ad8d5f3cb5c23f 6,9-19,58-99
+packages/@n8n/api-types/src/service-accounts.ts
+  s_bc8c702bc683f3::t_f7d322b1a22c48 1-17,20-28
+  s_bc8c702bc683f3::t_c61aafdd515057 18-19
+packages/@n8n/api-types/src/dto/service-accounts/__tests__/create-service-account.dto.test.ts
+  s_bc8c702bc683f3::t_9627f1be8a0212 1-37
+packages/@n8n/backend-common/src/modules/__tests__/module-registry.test.ts
+  s_bc8c702bc683f3::t_eafb420917eb56 174,225
+packages/@n8n/backend-common/src/modules/modules.config.ts
+  s_bc8c702bc683f3::t_0ec17cb399553c 49
+packages/cli/test/integration/shared/types.ts
+  s_bc8c702bc683f3::t_77e6fd06eae35f 66,96
+packages/cli/src/eventbus/event-message-classes/index.ts
+  s_bc8c702bc683f3::t_5c501d3e5d5b25 125
+  s_bc8c702bc683f3::t_86bebe844eae1c 126-129
+packages/@n8n/api-types/src/dto/index.ts
+  s_bc8c702bc683f3::t_9627f1be8a0212 1047
+  s_bc8c702bc683f3::t_c61aafdd515057 1048
+packages/cli/src/modules/service-accounts/__tests__/service-accounts.module.test.ts
+  s_bc8c702bc683f3::t_0557266388a264 1-78,80-85,107-108
+  s_bc8c702bc683f3::t_4bff529fc36ca3 79,86-101,106
+  s_bc8c702bc683f3::t_779bf0e051be51 102-105
+packages/@n8n/api-types/src/index.ts
+  s_bc8c702bc683f3::t_9627f1be8a0212 9
+packages/@n8n/api-types/src/dto/service-accounts/create-service-account.dto.ts
+  s_bc8c702bc683f3::t_f7d322b1a22c48 1-14
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_bc8c702bc683f3::t_5c501d3e5d5b25 135,455-463
+  s_bc8c702bc683f3::t_3fb69ad76438f3 464-466
+  s_bc8c702bc683f3::t_7cf8a660658f8f 827-835
+  s_bc8c702bc683f3::t_86bebe844eae1c 136-143,467-485
+  s_bc8c702bc683f3::t_bf43855ce7253d 486-489
+packages/cli/test/integration/service-accounts/service-accounts.api.test.ts
+  s_bc8c702bc683f3::t_37e72b68bd2030 294-299
+  s_bc8c702bc683f3::t_209dbc522c6325 219-222,224,226-228,230
+  s_bc8c702bc683f3::t_34962569aecdc9 10,70-71
+  s_bc8c702bc683f3::t_aa1e10960abeca 1-9,11-16,17,19-23,24-26,28-36,43-62,63-69,72-90,92-105,106-123,132-143,145-152,154-164,179-186,192-194,198-207,209-218,223,225,229,231-293,300-367,369-373
+  s_bc8c702bc683f3::t_e81e7de935b01e 91
+  s_bc8c702bc683f3::t_f3de1e1a817b15 188-191
+  s_bc8c702bc683f3::t_9c8090b170e8c8 18,187,195,197
+  s_bc8c702bc683f3::t_0d14c018c48d7d 27
+  s_bc8c702bc683f3::t_c4b24da6529667 208
+  s_bc8c702bc683f3::t_f382fb1772bc3e 124-131,153,166,176
+  s_bc8c702bc683f3::t_590800a7e102cf 165,167-175,177-178
+  s_bc8c702bc683f3::t_9d1e92414ec8eb 368
+  s_bc8c702bc683f3::t_b4e73c684c31b6 37-44,144,196
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_bc8c702bc683f3::t_9d6b7669c0f936 3,12,266-279
+  s_bc8c702bc683f3::t_05558d9a7e3128 1-2,4-5,7-11,13-20,23,25,26,28,30-31,35-42,43-44,46-61,62-66,68-75,77-85,87-91,92-101,219,221-224,227-243,248,250-263,265,280-281
+  s_bc8c702bc683f3::t_37e72b68bd2030 24,215-216,218
+  s_bc8c702bc683f3::t_f1a17d5d75c547 67
+  s_bc8c702bc683f3::t_f3de1e1a817b15 21
+  s_bc8c702bc683f3::t_c4b24da6529667 76
+  s_bc8c702bc683f3::t_65b7829788ee08 225-226,244-247,249
+  s_bc8c702bc683f3::t_b6556a826d8c0f 22,29
+  s_bc8c702bc683f3::t_9d1e92414ec8eb 86,217
+  s_bc8c702bc683f3::t_ae93ccd40fadc9 6,27,32-34,45,102-149,151-175,177-179,182-214,220,264
+  s_bc8c702bc683f3::t_b12ae9b8001568 150,176,180-181
+packages/cli/src/modules/service-accounts/service-accounts.module.ts
+  s_bc8c702bc683f3::t_0ec17cb399553c 1
+  s_bc8c702bc683f3::t_34962569aecdc9 20
+  s_bc8c702bc683f3::t_9b4e68bb7402f0 2-16,18,21-31
+  s_bc8c702bc683f3::t_b6d7b91f0c6261 19
+  s_bc8c702bc683f3::t_98a728c2f5467d 17
+packages/cli/test/integration/shared/utils/test-server.ts
+  s_bc8c702bc683f3::t_77e6fd06eae35f 467-470
+packages/@n8n/backend-common/src/modules/module-registry.ts
+  s_bc8c702bc683f3::t_0ec17cb399553c 65
+  s_bc8c702bc683f3::t_b6d7b91f0c6261 63-64
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_bc8c702bc683f3::t_2e67584ffa4f50 1519-1528,1530-1542,1544-1549
+  s_bc8c702bc683f3::t_c4b24da6529667 1529,1543
+  s_bc8c702bc683f3::t_348b34113e5dd0 1419,1445,1459-1518,5373
+packages/cli/test/integration/services/project.service.test.ts
+  s_bc8c702bc683f3::t_502f834c04c738 467
+  s_bc8c702bc683f3::t_bc98fe4bb497ff 4-9,481-517
+  s_bc8c702bc683f3::t_78ceae850b5d07 518-519
+packages/cli/src/services/__tests__/project.service.ee.test.ts
+  s_bc8c702bc683f3::t_578941e9ebeb22 286-287,289
+  s_bc8c702bc683f3::t_9a32a7a6bf7284 1
+  s_bc8c702bc683f3::t_1fdefbd76c0c7e 267-269,271
+  s_bc8c702bc683f3::t_e4e471cb6bac47 170,180,182-183
+  s_bc8c702bc683f3::t_1d5403836a05c7 40
+  s_bc8c702bc683f3::t_248168c2d3962b 81-82,102-103,161-169,171,172-179,181,184-190,195-196,198-201,206-207,209-218,220-222,224-231,234-243,250
+  s_bc8c702bc683f3::t_46229b98d69ec9 251-252
+  s_bc8c702bc683f3::t_a117ffca9e3dc7 2,191-194,197,202-205,208,219,223,232-233,244-249,270,288
+packages/cli/src/services/project.service.ee.ts
+  s_bc8c702bc683f3::t_97fda00f4f5564 58
+  s_bc8c702bc683f3::t_7c22912855fcfe 492,497,535-538,549-550,553-555,560,569
+  s_bc8c702bc683f3::t_b646ca6c282a55 563
+  s_bc8c702bc683f3::t_f0f2456595c543 493-494
+  s_bc8c702bc683f3::t_9d1e92414ec8eb 498-499
+  s_bc8c702bc683f3::t_a210bd999940cc 26,496,500,506,515,534,551-552,557,561-562,564-565,567,572
+packages/cli/test/integration/project.api.test.ts
+  s_bc8c702bc683f3::t_502f834c04c738 327,415
+  s_bc8c702bc683f3::t_c220c332c45848 19
+packages/@n8n/permissions/src/__tests__/service-account-scopes.test.ts
+  s_bc8c702bc683f3::t_5beb94eb2509b0 1-77
+packages/@n8n/db/src/repositories/project.repository.ts
+  s_bc8c702bc683f3::t_bc98fe4bb497ff 417-419,422-424
+  s_bc8c702bc683f3::t_189228b280dab7 160-162,164-166,168-169,382,396-397,402-404,409,416,420-421,425-427,470-471,552-554,556-569
+  s_bc8c702bc683f3::t_f3832ca36c2df5 3-7
+packages/@n8n/db/src/repositories/index.ts
+  s_bc8c702bc683f3::t_12b85741e4d52f 88
+packages/cli/test/integration/service-accounts/service-accounts-lifecycle.api.test.ts
+  s_bc8c702bc683f3::t_b12ae9b8001568 24,121,309-319
+  s_bc8c702bc683f3::t_be9ad627d7e54d 1-23,25-120,122-148,150-156,161-289,291-308,320-322,342,351-369,389-401
+  s_bc8c702bc683f3::t_b2bdd207b3f0d9 149,157-160
+  s_bc8c702bc683f3::t_a30a107ee3349b 290,370-388
+  s_bc8c702bc683f3::t_977983e0dc9397 323-341,343-350
+packages/cli/test/integration/agents/agent-service-accounts.test.ts
+  s_bc8c702bc683f3::t_c622a7be0bdbcd 650-651,653,656,658-660
+packages/cli/src/services/__tests__/user.service.test.ts
+  s_bc8c702bc683f3::t_527e5e8813f8db 1335-1337,1339-1340,1342-1346,1357-1361,1363,1455
+  s_bc8c702bc683f3::t_c622a7be0bdbcd 1308-1317,1347-1348,1350-1356
+packages/@n8n/api-types/src/dto/service-accounts/update-service-account.dto.ts
+  s_bc8c702bc683f3::t_c61aafdd515057 1-16
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_bc8c702bc683f3::t_7cf8a660658f8f 3216,3219-3220
+packages/@n8n/api-types/src/dto/service-accounts/__tests__/update-service-account.dto.test.ts
+  s_bc8c702bc683f3::t_c61aafdd515057 1-25
+packages/cli/src/services/user.service.ts
+  s_bc8c702bc683f3::t_92fc8cfa82481a 853
+  s_bc8c702bc683f3::t_246fd6ac25a134 670,675-677,679-681,691,703,705,733,740-742,846,852,854-855
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_bc8c702bc683f3::t_348b34113e5dd0 4471,4501
+  s_bc8c702bc683f3::t_207842e33387bb 4448-4459
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7cb1602f0a65907754910c74d8c54a52b32eb09b",
+  "prompts": {},
+  "humans": {
+    "h_21437a83314767": {
+      "author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,62 @@
+packages/nodes-base/nodes/MySql/test/v1/GenericFunctions.test.ts
+  s_23c269e8d83c31::t_899f54680b2d08 115-116
+  s_23c269e8d83c31::t_5c953d07efc566 5,95-114
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_23c269e8d83c31::t_fc00eaeef674cf 211-224,226-229,255,276,413-415,420,426-427,440,454-458,460-461,463,467,469-470
+  s_23c269e8d83c31::t_4b11e3e51e66f7 377-379,416-417,479
+  s_23c269e8d83c31::t_21b32e42ae028c 253-254,380,405-412,471-473,477-478,480,485-486,491,500,517,526,529-530,564,567-568,587-591,594-595
+  s_23c269e8d83c31::t_a2e43abd852ee0 225
+  s_23c269e8d83c31::t_2121c9c03e21b9 391-392,421-423
+  s_23c269e8d83c31::t_2680761f49546e 230-246,275,381-390,393-404,418-419,424-425,464-466,468,528,531-536,566,569-574
+packages/nodes-base/nodes/MySql/test/v2/transport.test.ts
+  s_23c269e8d83c31::t_4a3463a7d4d89f 1,81-86
+  s_23c269e8d83c31::t_e04e2c69449ccb 94-98,100-108,134
+  s_23c269e8d83c31::t_992956c0a5f571 87-93,99
+  s_23c269e8d83c31::t_e06c10978c5a99 109-133,135-141
+packages/nodes-base/nodes/MySql/v1/MySqlV1.node.ts
+  s_23c269e8d83c31::t_5f4d1e9d21fe33 22-27,365-372
+packages/nodes-base/nodes/MySql/test/v1/executeQuery.unreadableQueryText.test.ts
+  s_23c269e8d83c31::t_21f357733d43a0 1-81
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_23c269e8d83c31::t_5bb37b9dfc96c3 57
+  s_23c269e8d83c31::t_e58d3855eab141 3,22-27,31
+  s_23c269e8d83c31::t_4b11e3e51e66f7 170,357-369,459-461,463-464,466-477
+  s_23c269e8d83c31::t_a8d16936a240bd 28-30,150-153,201-204,280,295,314,334-337,370-371,385-425,430-441,443-458,462,465,491-494,505,508-542,556-571,573-601,603-605,607-608,610-618,660-668
+  s_23c269e8d83c31::t_e86e97104c263e 382
+  s_23c269e8d83c31::t_65b62c1a89771d 550-553
+  s_23c269e8d83c31::t_8550b0708e897c 372-381,383-384,426-429,442,543-549,554-555
+  s_23c269e8d83c31::t_bed585d09fc632 602,606,609
+  s_23c269e8d83c31::t_7ef3b8106a594e 34,58-60,70,149,168-169,171,200,223-226,478-490,495-504,506-507,572,619,621-659,669-679
+  s_23c269e8d83c31::t_3d88af73928315 620
+  s_23c269e8d83c31::t_e45ad14e498bd4 274-279,281-294,296-313,315-333,338-356
+packages/nodes-base/nodes/MySql/test/v2/mysql.integration.test.ts
+  s_23c269e8d83c31::t_6ad44188bda90f 1
+  s_23c269e8d83c31::t_2121c9c03e21b9 547-557,559
+  s_23c269e8d83c31::t_e3ea331f680f7f 4-5,57-60,197-546,558,560-605
+  s_23c269e8d83c31::t_a2e43abd852ee0 51-54
+packages/nodes-base/nodes/MySql/v1/GenericFunctions.ts
+  s_23c269e8d83c31::t_093fef32c13e47 31-33
+packages/nodes-base/nodes/MySql/test/v2/operations.test.ts
+  s_23c269e8d83c31::t_852f0709af0945 33-35,38,63-66,293-295,328,330,1219,1408
+  s_23c269e8d83c31::t_4b11e3e51e66f7 291-292
+packages/nodes-base/nodes/MySql/v2/transport/index.ts
+  s_23c269e8d83c31::t_093fef32c13e47 26-28
+packages/nodes-base/nodes/MySql/test/v2/utils.test.ts
+  s_23c269e8d83c31::t_de03aa94e43c82 1,4,18,526-558
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6d69b8f38d9086174f03f961fac54eaae83e48bf",
+  "prompts": {},
+  "sessions": {
+    "s_23c269e8d83c31": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b8fd26d6-c56c-4189-a912-f0d9b595ef9e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

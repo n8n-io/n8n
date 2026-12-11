@@ -1,0 +1,34 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_f8b427917eda26 9547-9548
+packages/frontend/editor-ui/src/experiments/agentBuilderFullWidthAiPanel/components/AgentAssistantPanelEmptyState.vue
+  h_f8b427917eda26 1-38
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderIntro.test.ts
+  h_f8b427917eda26 16-17
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_f8b427917eda26 841,5031,5043,5045,5047,8950-8989,9061-9063
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  h_f8b427917eda26 483,951-972
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderIntro.vue
+  h_f8b427917eda26 21-22,25
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_f8b427917eda26 165-166,242,1378-1395,1398-1399,1405-1408,1411-1412
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_f8b427917eda26 171,2531,3819,3840-3843
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/AssistantAgentPanelThread.vue
+  h_f8b427917eda26 89-90,92,320-321,383,385
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/InstanceAiChatPanel.vue
+  h_f8b427917eda26 100-101,103,885
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/__tests__/InstanceAiChatPanel.test.ts
+  h_f8b427917eda26 135-143,176,1269-1282
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a18df5433a5101366ea0ec6689a2e0166077c750",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

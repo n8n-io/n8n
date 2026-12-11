@@ -1,0 +1,19 @@
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_db583f53b8c434::t_0b143d97bed132 174,197,208,219,382,384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5c318d49e00509bf7f6002efe9d80d2bcba38f8b",
+  "prompts": {},
+  "sessions": {
+    "s_db583f53b8c434": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a955b149-2a53-4dd8-8cee-3b18b179abd6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

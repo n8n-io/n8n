@@ -1,0 +1,24 @@
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_2b4105044356ff::t_f8e069adf051e4 185-210
+  s_2b4105044356ff::t_88b0cf251c16b6 183-184
+packages/@n8n/db/src/migrations/common/1796810781930-AddCredentialToOAuthAccessTokens.ts
+  s_2b4105044356ff::t_e508a3b58f6332 1-50
+packages/cli/test/migration/1796810781930-add-credential-to-oauth-access-tokens.test.ts
+  s_2b4105044356ff::t_e508a3b58f6332 1-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d268226a192de2f0a8eaa642b97854c3941071b4",
+  "prompts": {},
+  "sessions": {
+    "s_2b4105044356ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "142dfba0-9e04-4eb8-9ce1-2ab3f61a966d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

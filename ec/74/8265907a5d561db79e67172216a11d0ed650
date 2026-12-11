@@ -1,0 +1,51 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentChatStream.test.ts
+  s_700a419120e6cd::t_e8691f987adb00 4247,4768,5153,6126,6183,6586
+  s_700a419120e6cd::t_c71a8196072fdb 266,408-425,3565,6420
+packages/cli/src/__tests__/form-shell.template.test.ts
+  s_700a419120e6cd::t_4aea91d8614553 28,50-56,61,75-77,85,99,127-142
+  s_700a419120e6cd::t_9608f2c218e0ff 143
+packages/frontend/@n8n/rest-api-client/src/browserId.test.ts
+  s_700a419120e6cd::t_aee86a44d20e79 1-49
+packages/cli/src/__tests__/chat-shell.template.test.ts
+  s_700a419120e6cd::t_ef6b29bca3d856 311-312
+  s_700a419120e6cd::t_4aea91d8614553 307-310,313-345
+packages/cli/templates/chat-shell.handlebars
+  s_700a419120e6cd::t_7fd147c189ec17 751-752,755-757
+packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/__test__/templates.test.ts
+  s_700a419120e6cd::t_7b71a18078ba06 641-649
+packages/frontend/editor-ui/src/features/agents/composables/useAgentChatStream.ts
+  s_700a419120e6cd::t_8dec57131805fc 1853
+  s_700a419120e6cd::t_664ad183481506 27
+packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/templates.ts
+  s_700a419120e6cd::t_126c93b996f273 406-407
+  s_700a419120e6cd::t_4bd40d1acee8e8 416-418
+packages/@n8n/constants/src/browser.ts
+  s_700a419120e6cd::t_ef5b42d6dab4b9 5-9,18-25
+  s_b9752e010b965f::t_c58bcd6cfd9eef 4
+packages/cli/templates/form-shell.handlebars
+  s_700a419120e6cd::t_b4a50b02c76b51 528-529,532-534
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec748265907a5d561db79e67172216a11d0ed650",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    },
+    "s_b9752e010b965f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d70bf6a4-b0f7-43ec-b45d-fcfabe865bba",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

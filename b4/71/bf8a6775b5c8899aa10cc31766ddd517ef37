@@ -1,0 +1,38 @@
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.stories.ts
+  h_f8b427917eda26 135,143,268,272-281,284,288
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.test.ts
+  h_f8b427917eda26 28,38-39,94-120
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.types.ts
+  h_f8b427917eda26 79-84
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.vue
+  h_f8b427917eda26 24,27,34,69-71,77,153
+packages/frontend/@n8n/design-system/src/components/N8nItem/ItemGroup.context.ts
+  h_f8b427917eda26 9-10
+packages/frontend/@n8n/design-system/src/components/N8nItem/ItemGroup.vue
+  h_f8b427917eda26 16-19,40,42-44,62-66,68-70,72-76
+packages/frontend/@n8n/design-system/src/components/N8nItem/component-item.md
+  h_f8b427917eda26 84-89,107,125-126,138,145-147,153-154,156,175-176,182-183,243
+packages/frontend/@n8n/design-system/src/components/N8nSettingsEnableRow/SettingsEnableRow.test.ts
+  h_f8b427917eda26 176-177,185-186
+packages/frontend/@n8n/design-system/src/components/N8nSettingsEnableRow/SettingsEnableRow.vue
+  h_f8b427917eda26 6,81-105,108-116,118-133,140,155-158
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRow/SettingsRow.test.ts
+  h_f8b427917eda26 43-46,53,62,71,80,89-99,108,117,172-173,181-182,195-210,486-487
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRow/SettingsRow.vue
+  h_f8b427917eda26 2,4-5,14,101-113,138-143,146-147,149-151,154-159,199-205,219-220,225,227-239,242-248,250-256,258-268,285,330,332,348,361-362,389,398,414
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowGroup/SettingsRowGroup.test.ts
+  h_f8b427917eda26 26,40-44,47-48,60-81
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowGroup/SettingsRowGroup.vue
+  h_f8b427917eda26 2-3,17,19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b471bf8a6775b5c8899aa10cc31766ddd517ef37",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

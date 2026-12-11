@@ -1,0 +1,35 @@
+packages/@n8n/telemetry/src/events/service-accounts.ts
+  s_b9752e010b965f::t_8db61f6d4907b2 30
+packages/cli/src/modules/oauth-server/service-account-usage-telemetry.event-relay.ts
+  s_b9752e010b965f::t_cde16ac62614ff 1-24
+packages/cli/src/modules/oauth-server/oauth-server.module.ts
+  s_b9752e010b965f::t_4118097e62d6be 42,44-51
+  s_b9752e010b965f::t_0d5a9c39823e64 43
+packages/cli/src/modules/oauth-server/service-account-usage-telemetry.service.ts
+  s_b9752e010b965f::t_aa46b99cbc770a 1-64
+packages/cli/src/modules/oauth-server/__tests__/service-account-usage-telemetry.test.ts
+  s_b9752e010b965f::t_8d253f0e3bcb71 65,69-74
+  s_b9752e010b965f::t_64b76d89ba7d5d 24,81,83,111,128,147,172,182
+  s_b9752e010b965f::t_2b7e559332c089 1-23,25-64,66-68,75-80,82,84-110,112-127,129-146,148-171,173-181,183-251
+packages/@n8n/telemetry/src/__tests__/service-account-usage.test.ts
+  s_b9752e010b965f::t_e346a2daba3511 30-33
+packages/cli/src/modules/oauth-server/__tests__/oauth-server.module.test.ts
+  s_b9752e010b965f::t_47139bf375472f 73-96
+  s_b9752e010b965f::t_d6e53f3c9f843d 15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "20e79348afd6d4356262932c690c9dfb1332a9b4",
+  "prompts": {},
+  "sessions": {
+    "s_b9752e010b965f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d70bf6a4-b0f7-43ec-b45d-fcfabe865bba",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

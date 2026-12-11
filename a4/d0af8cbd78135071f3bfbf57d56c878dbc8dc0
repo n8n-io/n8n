@@ -1,0 +1,31 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useInstanceAiHandoffCapability.test.ts
+  s_94867ba4b34b97::t_2d5693f34f9b0e 10,15,51-53,73-74,168,172,226-243
+  s_94867ba4b34b97::t_07b89ef7781216 244-245
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useInstanceAiHandoff.ts
+  s_94867ba4b34b97::t_4d211e5fbf2479 950
+  s_94867ba4b34b97::t_8fecf1482cbe73 430-445
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsList.test.ts
+  s_94867ba4b34b97::t_ffe936ce1ff13a 24-25,30,32,41-45,283-286,294,300-314,317,323-324,327-355,357,369
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsList.vue
+  s_94867ba4b34b97::t_a339a240a7fc0a 11,70
+  s_94867ba4b34b97::t_ea73a5677a6555 15,331,336-345
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useInstanceAiHandoffCapability.ts
+  s_94867ba4b34b97::t_5af9a96494b5f0 79
+  s_94867ba4b34b97::t_0c34070080cd07 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a4d0af8cbd78135071f3bfbf57d56c878dbc8dc0",
+  "prompts": {},
+  "sessions": {
+    "s_94867ba4b34b97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c940bbd-f948-456a-9086-fb659d1cbfd1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+packages/cli/src/services/__tests__/project.service.ee.test.ts
+  s_bc8c702bc683f3::t_a117ffca9e3dc7 2,191-194,197,202-205,208,219,223,232-233,244-249,270,288
+packages/cli/test/integration/service-accounts/service-accounts.api.test.ts
+  s_bc8c702bc683f3::t_b4e73c684c31b6 37-44,144,196
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_2a841dd1032647 3
+packages/@n8n/db/src/repositories/project.repository.ts
+  s_bc8c702bc683f3::t_bc98fe4bb497ff 417-419,422-424
+  s_bc8c702bc683f3::t_189228b280dab7 160-162,164-166,168-169,382,396-397,402-404,409,416,420-421,425-427,470-471,552-554,556-569
+  s_bc8c702bc683f3::t_f3832ca36c2df5 3-7
+packages/cli/src/services/project.service.ee.ts
+  s_bc8c702bc683f3::t_a210bd999940cc 26,496,500,506,515,534,551-552,557,561-562,564-565,567,572
+packages/@n8n/db/src/repositories/index.ts
+  s_bc8c702bc683f3::t_12b85741e4d52f 86
+packages/cli/test/integration/services/project.service.test.ts
+  s_bc8c702bc683f3::t_bc98fe4bb497ff 4-9,481-517
+  s_bc8c702bc683f3::t_78ceae850b5d07 518-519
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74f1da78b927f794f749af156f5579d4bf01a6da",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

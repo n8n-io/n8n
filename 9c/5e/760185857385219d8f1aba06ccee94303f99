@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/execution/executions/components/global/ExecutionsSelfHealingButton.test.ts
+  s_94867ba4b34b97::t_5845e938948757 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9c5e760185857385219d8f1aba06ccee94303f99",
+  "prompts": {},
+  "sessions": {
+    "s_94867ba4b34b97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c940bbd-f948-456a-9086-fb659d1cbfd1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

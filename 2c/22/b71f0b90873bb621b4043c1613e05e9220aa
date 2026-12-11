@@ -1,0 +1,24 @@
+packages/packaging/recipes/code-runtime/smoke.mjs
+  s_ddf912a0c3cba6::t_4ef90481f3aa5b 4-5,7,14-17,25-26,28,30,34-42,50-52,54-61,65,76
+packages/packaging/recipes/code-runtime/Dockerfile
+  s_ddf912a0c3cba6::t_4ef90481f3aa5b 40
+packages/packaging/recipes/code-runtime/smoke-task.json
+  s_ddf912a0c3cba6::t_6a78db2cfc6080 19,27,46,60,75
+  s_ddf912a0c3cba6::t_4ef90481f3aa5b 1-18,20-26,28-45,47-59,61-74,76-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2c22b71f0b90873bb621b4043c1613e05e9220aa",
+  "prompts": {},
+  "sessions": {
+    "s_ddf912a0c3cba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7360bff-291d-4623-97be-49c945644dfb",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

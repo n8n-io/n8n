@@ -1,0 +1,85 @@
+packages/cli/src/services/locales/read-locale-file.ts
+  s_53fec5bcb5440e::t_e0948a9108aa85 1-51
+packages/frontend/editor-ui/src/app/utils/typeFilesLocale.test.ts
+  s_53fec5bcb5440e::t_e6ca0da5731d83 1-34
+packages/frontend/editor-ui/docs/adr/ADR-20261208-load-operator-translations-from-a-locales-folder-in-canvas-only-mode.md
+  s_53fec5bcb5440e::t_7ccf541a865a0a 133,155-157
+packages/frontend/@n8n/rest-api-client/src/api/nodeTypes.ts
+  s_53fec5bcb5440e::t_2a1e71255f480f 38-44
+packages/cli/src/services/locales/__tests__/node-translations.test.ts
+  s_53fec5bcb5440e::t_4f13e9783bc005 267,278,280
+  s_53fec5bcb5440e::t_870de326f8b952 1-266,268-277,279,281-358
+packages/cli/src/controllers/__tests__/node-types.controller.test.ts
+  s_53fec5bcb5440e::t_fad0d42637ca34 1-11,13-45,51-73
+  s_53fec5bcb5440e::t_2a1e71255f480f 12
+  s_53fec5bcb5440e::t_7ccf541a865a0a 46-50
+packages/cli/src/services/locales/translated-type-files.service.ts
+  s_53fec5bcb5440e::t_61ffe930ffc59e 1-101
+packages/frontend/editor-ui/src/features/credentials/credentials.store.ts
+  s_53fec5bcb5440e::t_f556e443e514b1 22
+  s_53fec5bcb5440e::t_2a1e71255f480f 373
+packages/cli/src/utils/write-json-array-file.ts
+  s_53fec5bcb5440e::t_61ffe930ffc59e 1-27
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.ts
+  s_53fec5bcb5440e::t_2a1e71255f480f 428
+  s_53fec5bcb5440e::t_f556e443e514b1 15
+packages/frontend/editor-ui/src/features/credentials/credentials.api.ts
+  s_53fec5bcb5440e::t_2a1e71255f480f 39-48
+packages/cli/test/integration/server-static-assets.test.ts
+  s_53fec5bcb5440e::t_c370909b833473 26,123-130,161-164,263-265,295-296,298,304,307-317
+  s_53fec5bcb5440e::t_196e98630d624c 318
+packages/cli/src/services/locales/__tests__/canvas-only-locales.service.test.ts
+  s_53fec5bcb5440e::t_eb1c15f87dfec4 11,32
+packages/cli/src/server.ts
+  s_53fec5bcb5440e::t_113c9daeb95949 34-35,615-635
+  s_53fec5bcb5440e::t_104b3efc1b565e 636-637
+packages/cli/src/auth/auth.service.ts
+  s_53fec5bcb5440e::t_113c9daeb95949 153-154
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.test.ts
+  s_53fec5bcb5440e::t_cc3b18ce7234b8 356-365,371,413,424,435
+packages/cli/src/services/locales/locales.service.ts
+  s_53fec5bcb5440e::t_4f13e9783bc005 7,11-12,49,59,110,248-250,252-253,258
+packages/cli/src/services/frontend.service.ts
+  s_53fec5bcb5440e::t_113c9daeb95949 38
+  s_53fec5bcb5440e::t_61ffe930ffc59e 18,160,499,826
+packages/cli/src/services/locales/node-translations.service.ts
+  s_53fec5bcb5440e::t_f76601319e797a 1-110
+packages/cli/src/services/locales/__tests__/locales.service.test.ts
+  s_53fec5bcb5440e::t_eb1c15f87dfec4 20,33
+packages/cli/src/controllers/node-types.controller.ts
+  s_53fec5bcb5440e::t_113c9daeb95949 9,34
+  s_53fec5bcb5440e::t_54a651b0daafc9 10,35,42-43,63,71-87
+  s_53fec5bcb5440e::t_a50a0501a255e5 88
+packages/cli/src/services/__tests__/frontend.service.test.ts
+  s_53fec5bcb5440e::t_eb1c15f87dfec4 268
+  s_53fec5bcb5440e::t_fad0d42637ca34 25
+packages/cli/src/services/locales/node-translations.ts
+  s_53fec5bcb5440e::t_db11c4f9d42598 1-88,90-92,94-112,115-120,122,124-126,128-134,137-157,159-163,165-167,170-171,173-250
+  s_53fec5bcb5440e::t_7ccf541a865a0a 113-114,135-136
+  s_53fec5bcb5440e::t_c9edc19ab4820f 89,93,121,123,127,158,164,168-169,172
+packages/cli/src/services/locales/__tests__/translated-type-files.service.test.ts
+  s_53fec5bcb5440e::t_fad0d42637ca34 1-207
+packages/frontend/editor-ui/src/app/utils/typeFilesLocale.ts
+  s_53fec5bcb5440e::t_2a1e71255f480f 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7b246b531563f9919233af6ebec35e20bae48087",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_53fec5bcb5440e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec7460d8-c053-407f-aad9-891ccd1af957",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

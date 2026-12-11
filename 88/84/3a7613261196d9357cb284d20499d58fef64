@@ -1,0 +1,118 @@
+packages/nodes-base/nodes/Crypto/v2/CryptoV2.node.ts
+  s_3978265b66703c::t_039352744fb8fd 699
+  s_3978265b66703c::t_b400d14ce666bb 700
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/authentication.ts
+  s_3978265b66703c::t_039352744fb8fd 73-74,76-79,81-93,95-96,98-105,107,109-111,113,115-120,122-123,125-126,130-142,144-155,157-170,172,181-186,189,191,193,197,201,207-209,211-223,225-227,229-231,238,240,242-247,249,257-258,260-261,263-275,277-345,348-362,364
+  s_3978265b66703c::t_8b4270c0bffb73 75,80,94,97,128,143,156
+packages/@n8n/nodes-langchain/nodes/vendors/GoogleGemini/helpers/utils.ts
+  s_3978265b66703c::t_039352744fb8fd 224
+  s_3978265b66703c::t_95ab7e596cdf7b 208-218,220-223,225-240,303-304,325
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/oauth.ts
+  s_3978265b66703c::t_039352744fb8fd 9,442,444-446,448-451,453-478,481-493,495-496,499-546,548-558,560-572,574-575,577-578,581-591,594-595,597-630,640,642,644-646,648-650,652-673,675,677-680,682-683,685-689,691-695,697-703
+  s_3978265b66703c::t_fa43855a4f1185 479,494,497,596,696
+packages/nodes-base/nodes/Telegram/Telegram.node.ts
+  s_3978265b66703c::t_039352744fb8fd 2519
+  s_3978265b66703c::t_283f230cb2e71c 17,2504-2512,2514,2516-2518,2520-2527
+packages/nodes-base/nodes/Google/CloudStorage/ObjectDescription.ts
+  s_3978265b66703c::t_039352744fb8fd 303,358
+  s_3978265b66703c::t_fa83aa14387b62 240-251,253-258,266-269,273-295,297-302,304-332,334-356,359-378
+packages/nodes-base/nodes/Crypto/v1/CryptoV1.node.ts
+  s_3978265b66703c::t_039352744fb8fd 503
+  s_3978265b66703c::t_64d9982abbb25a 504
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/oauth.test.ts
+  s_3978265b66703c::t_039352744fb8fd 17
+packages/nodes-base/nodes/Google/YouTube/YouTube.node.ts
+  s_3978265b66703c::t_039352744fb8fd 901,944
+  s_3978265b66703c::t_8cde5a28a64148 872,880-887,889-900,902-912,914-915,917-942,945-948
+packages/core/src/execution-engine/node-execution-context/utils/file-system-helper-functions.ts
+  s_3978265b66703c::t_039352744fb8fd 348-351,353-361,363,365-368,370-378,380-389,391-396,400-413,416-421,423-444
+  s_3978265b66703c::t_1a74d79dc79bd2 414
+packages/@n8n/nodes-langchain/nodes/vendors/GoogleGemini/helpers/utils.test.ts
+  s_3978265b66703c::t_12020e3ce31fca 1184-1286
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v1/OpenAi.node.test.ts
+  s_3978265b66703c::t_60402a9bc4b8d9 729-785
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/v1/actions/file/upload.operation.ts
+  s_3978265b66703c::t_348d6d8b236bbf 4,73-77,100-103
+packages/nodes-base/nodes/Aws/S3/V2/AwsS3V2.node.ts
+  s_3978265b66703c::t_161ec4c61a25d1 12,880-902,904-924,926-929
+packages/nodes-base/nodes/Aws/S3/test/V2/AwsS3.node.operation.test.ts
+  s_3978265b66703c::t_5499f89e2e1466 714-778
+packages/nodes-base/nodes/Crypto/v1/test/CryptoV1.stream.test.ts
+  s_3978265b66703c::t_c77a56f728d7c6 1-61
+packages/nodes-base/nodes/Crypto/v2/test/Crypto.node.test.ts
+  s_3978265b66703c::t_752658ea75fcad 767-812
+packages/nodes-base/nodes/Ftp/Ftp.node.ts
+  s_3978265b66703c::t_cb714d92f3e409 21,789-795,930-933
+packages/nodes-base/nodes/Ftp/__test__/Ftp.node.test.ts
+  s_3978265b66703c::t_fce142029234a2 16,392-521
+packages/nodes-base/nodes/Google/CloudStorage/test/ObjectDescription.resumableUpload.test.ts
+  s_3978265b66703c::t_e213a1bd658130 439-466
+packages/nodes-base/nodes/Google/Drive/test/v1/GoogleDriveV1.node.test.ts
+  s_3978265b66703c::t_bc400f8b733d40 3,35-115
+packages/nodes-base/nodes/Google/Drive/test/v2/node/file/update.test.ts
+  s_3978265b66703c::t_25d2d7dbe228c2 2,56-124
+packages/nodes-base/nodes/Google/Drive/test/v2/node/file/upload.test.ts
+  s_3978265b66703c::t_5bfd83b0f7e376 166-190
+packages/nodes-base/nodes/Google/Drive/test/v2/utils.test.ts
+  s_3978265b66703c::t_6dc6a49a0a2a79 1-4,6,131-173
+packages/nodes-base/nodes/Google/Drive/v1/GoogleDriveV1.node.ts
+  s_3978265b66703c::t_39bee0d262b6fd 11,2467,2480-2481,2483-2495,2497-2498,2500-2501,2503-2539,2541-2544
+packages/nodes-base/nodes/Google/Drive/v2/actions/file/update.operation.ts
+  s_3978265b66703c::t_e385751fabbca5 8,182-191,193-194,196-197,199-231,233,235-238
+packages/nodes-base/nodes/Google/Drive/v2/actions/file/upload.operation.ts
+  s_3978265b66703c::t_3dd6b6d7a7497b 2,93-96,98-99,101-103,105-130,132-137,139-154,156,158-186
+packages/nodes-base/nodes/Google/Drive/v2/helpers/utils.ts
+  s_3978265b66703c::t_ca3240da8df81b 47
+packages/nodes-base/nodes/Google/YouTube/__test__/node/video.upload.test.ts
+  s_3978265b66703c::t_595e2e86d515aa 119-183
+packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts
+  s_3978265b66703c::t_e55d461a88dba5 31,189-197,437-438,506-507,798-800,804-807,811-812,814-816,821-822,831-840,865-868
+packages/nodes-base/nodes/HttpRequest/test/node/HttpRequestV3.test.ts
+  s_3978265b66703c::t_4fea73b09c5063 2229-2365
+packages/nodes-base/nodes/Jira/Jira.node.ts
+  s_3978265b66703c::t_6f6be6c710b252 20,1277-1291,1295-1300
+packages/nodes-base/nodes/Jira/__test__/Jira.node.test.ts
+  s_3978265b66703c::t_4105c1efd7332c 659-721
+packages/nodes-base/nodes/MondayCom/V2/actions/item/item.execute.ts
+  s_3978265b66703c::t_5c6b4b990635e4 1,556-565,568-576,578-579,582,585-586,588-616
+packages/nodes-base/nodes/MondayCom/V2/actions/update/update.execute.ts
+  s_3978265b66703c::t_177173f4514e06 1-2,53-55,65-69,71-79
+packages/nodes-base/nodes/MondayCom/V2/helpers/fileTransfer.ts
+  s_3978265b66703c::t_adafa03393265d 31-32
+packages/nodes-base/nodes/MondayCom/V2/test/fileTransfer.test.ts
+  s_3978265b66703c::t_468607a224789f 128-141
+packages/nodes-base/nodes/MondayCom/V2/test/item.execute.test.ts
+  s_3978265b66703c::t_5e3c057656beac 748-840
+packages/nodes-base/nodes/MondayCom/V2/test/update.execute.test.ts
+  s_3978265b66703c::t_6e33d4f9f38a5f 1-3,5-6,29-82
+packages/nodes-base/nodes/Slack/V2/SlackV2.node.ts
+  s_3978265b66703c::t_0bb755286e69df 23,1396,1402-1410,1412-1429,1431-1467
+packages/nodes-base/nodes/Slack/test/v2/Slack.node.test.ts
+  s_3978265b66703c::t_4eb1f77ff6c2ed 2558-2639
+packages/nodes-base/nodes/SpreadsheetFile/test/fromFile.operation.test.ts
+  s_3978265b66703c::t_7b70f9a18c4d75 1054-1150
+packages/nodes-base/nodes/SpreadsheetFile/v2/fromFile.operation.ts
+  s_3978265b66703c::t_4af578d93df8c4 145-164
+packages/nodes-base/nodes/Ssh/Ssh.node.ts
+  s_3978265b66703c::t_cb205bb2afc17e 21,440,442-447,470-472
+packages/nodes-base/nodes/Ssh/test/Ssh.node.test.ts
+  s_3978265b66703c::t_13564baa459098 1-111
+packages/nodes-base/nodes/Telegram/tests/Telegram.node.test.ts
+  s_3978265b66703c::t_77f0d51376a9b8 1338-1394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "88843a7613261196d9357cb284d20499d58fef64",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

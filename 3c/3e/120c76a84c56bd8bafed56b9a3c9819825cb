@@ -1,0 +1,37 @@
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_d017d02b8dac1d::t_5016fd04e68400 175,181
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_d017d02b8dac1d::t_5e64ed6aba0dbd 981-985,989,1004,1029
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_d017d02b8dac1d::t_1fa77ce7e692b5 377
+  s_d017d02b8dac1d::t_12f371b71fa4fb 513,515-516,519-528,531
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_d017d02b8dac1d::t_1fa77ce7e692b5 162,211
+  s_d017d02b8dac1d::t_877710e9c81fc3 41
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_d017d02b8dac1d::t_a0684af5979f51 92-98,109,133-139,148
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  s_d017d02b8dac1d::t_5016fd04e68400 58-67,74,97-100,103-104,112-121
+packages/cli/src/modules/promotions.ee/constants.ts
+  s_d017d02b8dac1d::t_8cf7239b0f49cb 3-4,20-21
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_d017d02b8dac1d::t_c096235970770b 60,564,983-989,1001,1143,1461,1483-1484,1487,1501,1505-1507,1594,1605-1607,1667-1674,1697,1855
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_d017d02b8dac1d::t_92d1d8475cfb3f 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3c3e120c76a84c56bd8bafed56b9a3c9819825cb",
+  "prompts": {},
+  "sessions": {
+    "s_d017d02b8dac1d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6e3fc59-6e53-490b-b9cf-0cd43e22bfff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

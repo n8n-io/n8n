@@ -1,0 +1,64 @@
+packages/cli/src/modules/n8n-packages/io/directory/directory-package-reader.ts
+  s_49b08ab387b87a::t_183436b430ec06 26,34
+packages/cli/test/integration/public-api/n8n-packages-export.test.ts
+  s_49b08ab387b87a::t_cc0edbc8b839ee 16,257
+packages/cli/src/modules/n8n-packages/engine/__tests__/skill-snapshot-package-parser.test.ts
+  s_49b08ab387b87a::t_f5e958b5ef58b6 19-22,25-35,38-40,47-48,61-62,70-72,84-85,112-113
+  s_49b08ab387b87a::t_2cb91c44438cb2 5-6,18,24
+  s_49b08ab387b87a::t_c0ec3365509d2b 1-4,7-17,23,36-37,41-46,49-60,63-69,73-83,86-111,114-133
+packages/cli/src/modules/n8n-packages/spec/constants.ts
+  s_49b08ab387b87a::t_183436b430ec06 8-10
+packages/cli/src/modules/n8n-packages/spec/skill-snapshots.md
+  s_49b08ab387b87a::t_da3eea0a01da3a 1-37
+packages/cli/src/modules/n8n-packages/spec/serialized/skill-snapshot.schema.ts
+  s_49b08ab387b87a::t_2cb91c44438cb2 26,56
+  s_49b08ab387b87a::t_85a6d686a7cc29 1-6,11-25,27-55
+  s_49b08ab387b87a::t_f5e958b5ef58b6 7-10
+packages/cli/src/modules/n8n-packages/spec/__tests__/skill-snapshot.schema.test.ts
+  s_49b08ab387b87a::t_2cb91c44438cb2 4,7,9,79,81,91,100,113,124
+  s_49b08ab387b87a::t_c0ec3365509d2b 1,10-27,33-35,39-64,69,76-78,83-90,92-94,105-111,118-123,125-140
+  s_49b08ab387b87a::t_f5e958b5ef58b6 2-3,5-6,8,28-32,36-38,65-68,70-75,80,82,95-99,101-104,112,114-117
+packages/cli/src/modules/n8n-packages/spec/serialized/versioned-agent.schema.ts
+  s_49b08ab387b87a::t_2cb91c44438cb2 1-26
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.format.test.ts
+  s_49b08ab387b87a::t_da3eea0a01da3a 1-11,16-25,28-30,39-46,49-57,61-62,72-73
+  s_49b08ab387b87a::t_f5e958b5ef58b6 12-15,26-27,47-48,58-60,63-71
+  s_49b08ab387b87a::t_5fc1cfaec7f15f 31,37-38
+  s_49b08ab387b87a::t_74deee525f413b 32-36
+packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
+  s_49b08ab387b87a::t_e1e1345648b3db 1056-1066,1068-1074
+packages/cli/src/modules/n8n-packages/io/package-reader.ts
+  s_49b08ab387b87a::t_183436b430ec06 2
+packages/cli/src/modules/n8n-packages/spec/manifest.schema.ts
+  s_49b08ab387b87a::t_70a3327683bb7c 92
+  s_49b08ab387b87a::t_f5e958b5ef58b6 5-9,55-59,78
+  s_49b08ab387b87a::t_183436b430ec06 76-77,79-91,93-117,126-131,136-137
+packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
+  s_49b08ab387b87a::t_183436b430ec06 21,47,74-86
+packages/cli/src/modules/n8n-packages/engine/skill-snapshot-package-parser.ts
+  s_49b08ab387b87a::t_8c7bcadca29d89 71,75
+  s_49b08ab387b87a::t_c0ec3365509d2b 13-14,19-20,66-70,72
+  s_49b08ab387b87a::t_85a6d686a7cc29 1-2,4-7,10-12,33-65,73-74,76-85
+  s_49b08ab387b87a::t_e1e1345648b3db 15-18
+  s_49b08ab387b87a::t_2cb91c44438cb2 8-9,25,31
+  s_49b08ab387b87a::t_f5e958b5ef58b6 21-24,26-30,32
+  s_49b08ab387b87a::t_5fc1cfaec7f15f 3
+packages/cli/src/modules/n8n-packages/io/tar/tar-package-reader.ts
+  s_49b08ab387b87a::t_183436b430ec06 27,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "571a6af31daeb37659c6895145fbfd82d43a3447",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

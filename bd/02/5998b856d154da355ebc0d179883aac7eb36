@@ -1,0 +1,42 @@
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.stories.ts
+  h_f8b427917eda26 19,205-238
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.test.ts
+  h_f8b427917eda26 66-78
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.types.ts
+  h_f8b427917eda26 8,49-50
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.vue
+  h_f8b427917eda26 32-36,65,129-151,180,185
+packages/frontend/@n8n/design-system/src/components/N8nItem/component-item.md
+  h_f8b427917eda26 54-55,58,104,108,182-183
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  h_f8b427917eda26 57-59
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentInfoPanel.spec.ts
+  h_f8b427917eda26 76-78
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentMemoryPanel.test.ts
+  h_f8b427917eda26 18-20
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSubAgentsPanel.spec.ts
+  h_f8b427917eda26 144-145
+packages/frontend/editor-ui/src/features/agents/components/AgentBudgetPanel.vue
+  h_f8b427917eda26 4-11,209-216,218-267,306-307,310-315
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSection.vue
+  h_f8b427917eda26 21,105-106,689-738,740-741,743-795,797-834,836-838,840-846,848-850,852-876,878-882,885-887,889,893-894,896,898-903,905-927,929-947,949-955,957-1015,1030-1035,1101,1103-1104
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSubSection.vue
+  h_f8b427917eda26 2,36-55,70-71,75-77
+packages/frontend/editor-ui/src/features/agents/components/AgentMemoryPanel.vue
+  h_f8b427917eda26 10,131-132,152-173
+packages/frontend/editor-ui/src/features/agents/components/AgentPanel.vue
+  h_f8b427917eda26 2,23-38,43,45-47,49-67
+packages/frontend/editor-ui/src/features/agents/components/AgentWebSearchSection.vue
+  h_f8b427917eda26 10-11,340-353,355-373,389-398,402,411-420,429-440,455-457,461-465,468-469,472,474,476-486
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd025998b856d154da355ebc0d179883aac7eb36",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

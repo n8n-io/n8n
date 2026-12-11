@@ -1,0 +1,42 @@
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.vue
+  s_4c6e263f185b3e::t_fb99aa90c3df6b 27-31,56-57,93-94,96-97,319-320
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsList.test.ts
+  s_4c6e263f185b3e::t_0047268859fd29 439
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.test.ts
+  s_4c6e263f185b3e::t_0047268859fd29 4,161,173,192,248-250
+  s_4c6e263f185b3e::t_64c47c6300e638 251-254,256-269
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsCard.vue
+  s_4c6e263f185b3e::t_fb99aa90c3df6b 17-20,48,165,167,169
+  s_4c6e263f185b3e::t_ddf0cad707e1a2 75
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsList.vue
+  s_4c6e263f185b3e::t_fb99aa90c3df6b 68,483
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsCard.test.ts
+  s_4c6e263f185b3e::t_329a75519e003f 385,389,391,400-408
+  s_4c6e263f185b3e::t_6d80b6f159c285 75
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsSelfHealingPrompt.test.ts
+  s_4c6e263f185b3e::t_2579170a3ab52f 130-134
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_4c6e263f185b3e::t_fb99aa90c3df6b 2308
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsSelfHealingPrompt.vue
+  s_4c6e263f185b3e::t_dd952780d1c7cf 36-37
+  s_4c6e263f185b3e::t_6d0c827cc6e15a 105-106
+packages/frontend/editor-ui/src/features/execution/executions/executions.utils.ts
+  s_4c6e263f185b3e::t_fb99aa90c3df6b 45,265-271
+  s_4c6e263f185b3e::t_2d7b012cf03ca2 272-273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "46ed65b8badfc40093c3643de29fb22f38b7ae35",
+  "prompts": {},
+  "sessions": {
+    "s_4c6e263f185b3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "29341317-4224-4246-9737-e3998e3521d5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+packages/frontend/@n8n/composables/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 47
+packages/frontend/@n8n/design-system/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 72,126,136
+packages/frontend/@n8n/frontend-test-utils/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 26
+packages/modules/insights/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 37,53,57
+packages/modules/inbox/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 33,63
+packages/modules/log-streaming.ee/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 51
+packages/modules/api-keys/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 38,52
+packages/modules/mcp/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 39,53
+packages/modules/otel/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 44
+packages/modules/promotions/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 35,39,53,57
+packages/frontend/editor-ui/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 88,97,135,163
+packages/modules/roles/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 33,49,53
+packages/modules/type-availability-policies/frontend/package.json
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 47
+pnpm-workspace.yaml
+  s_c4c633d7cd327d::t_ccc54df6bb1e0b 338,344,353,357
+pnpm-lock.yaml
+  s_c4c633d7cd327d::t_854da1a70e5f18 903-905,921-923,948-950,960-962,6267,6381,6411,6463,6711,7339,7366,7480,7564,7717,7754,8645,8685,8863,8906,8918,9106,9402,9439,9557,9638,9650,9687,9699,9841,9884,9896,10114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "557ae2d624981671992cbcb17058b426f94085bc",
+  "prompts": {},
+  "sessions": {
+    "s_c4c633d7cd327d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6971021d-8e57-4603-9316-73cb9408a6fb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

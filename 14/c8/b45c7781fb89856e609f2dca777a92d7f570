@@ -1,0 +1,32 @@
+packages/cli/src/webhooks/__tests__/webhook-helpers.test.ts
+  s_9cba6bdb1d5c84::t_4fa58a3b0cf835 40,2355-2407,2416,2423,2440,2457,2462,2469,2477
+  s_9cba6bdb1d5c84::t_cb49b6895a3e3f 2408-2415,2417-2422,2424-2439,2441-2456,2458-2461,2463-2468,2470-2476,2478-2488
+  s_9cba6bdb1d5c84::t_322687cd438933 2489-2490
+packages/core/src/execution-engine/execution-context.ts
+  s_9cba6bdb1d5c84::t_e8ad4d13feae38 6,181-196,309-318,320-338,344-345,350
+packages/workflow/src/execution-context.ts
+  s_9cba6bdb1d5c84::t_4b9ea46ab7e77d 273-280
+packages/core/src/execution-engine/__tests__/execution-context.test.ts
+  s_9cba6bdb1d5c84::t_a0c9fb8e99696a 1770-1910
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "14c8b45c7781fb89856e609f2dca777a92d7f570",
+  "prompts": {},
+  "humans": {
+    "h_21437a83314767": {
+      "author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_9cba6bdb1d5c84": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ecc7e5df-b716-41b3-a20f-7a51021a04e5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
