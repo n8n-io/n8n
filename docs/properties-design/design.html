@@ -145,6 +145,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <li>Tags stay in their tables</li>
 </ul>
 <p>Later types: free text first, then number and date. The API comes first, and the UI uses the same endpoints.</p>
+<p>Phase 3 moves the tag rows into the property tables. Its cost is known and is in the appendix of the document: about 45 production call sites read or write tags directly.</p>
 <p class="plain"><b>Plain words:</b> tags stay as they are. New properties are a small typed layer beside them. Each type plugs in at one place.</p>
 </section>
 
@@ -225,13 +226,13 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 </table></div>
 <p>The internal names use <code>assetProperty</code>, because <code>properties</code> clashes with <code>INodeProperties</code>. The new repositories follow the composition rule in <code>AGENTS.md</code>: a plain <code>@Service()</code> with a file-private table class.</p>
 <h3>Open: a workspace module or a cli module</h3>
-<p>The entities, the migrations and <code>buildPropertyValueSubquery()</code> stay in <code>@n8n/db</code> with each option. <code>WorkflowRepository.applyFilters</code> is in <code>@n8n/db</code>, and <code>@n8n/db</code> imports neither <code>packages/cli</code> nor a module. The real choice is where the rest goes. This is <a href="#od4">open decision 4</a>.</p>
+<p>The entities, the migrations and <code>buildPropertyValueSubquery()</code> stay in <code>@n8n/db</code> with each option. <code>WorkflowRepository.applyFilters</code> is there, and the list filter and the module repositories share the table names and the typed column names. The real choice is where the rest goes. This is <a href="#od4">open decision 4</a>.</p>
 <div class="scroll"><table>
   <thead><tr><th></th><th>A: cli module</th><th>B: workspace module <span class="pill better">Recommended</span></th></tr></thead>
   <tbody>
     <tr><th scope="row">Location</th><td><code>packages/cli/src/modules/asset-properties</code></td><td><code>packages/modules/asset-properties/backend</code> and <code>/frontend</code>, like <code>packages/modules/data-table/backend</code></td></tr>
     <tr><th scope="row">For</th><td>Every caller is in cli. The scope check is one direct call. No new package and no build step</td><td>The backend module guide sends new modules here. cli is the only caller, and data-table already proves each path. The frontend parts sit next to the backend parts</td></tr>
-    <tr><th scope="row">Against</th><td>The guide permits a cli module only when it depends on cli code, "which should be rare". A later move to a package costs a second change</td><td>One adapter for the scope check. A new package with its own build. cli imports the package statically, so the package loads also when the module is off</td></tr>
+    <tr><th scope="row">Against</th><td>The guide permits a cli module only when it depends on cli code, "which should be rare". A later move to a package costs a second change</td><td>One adapter for the scope check. A new package with its own build. A static import in cli loads the package also when the module is off. A lazy import after <code>moduleRegistry.isActive('data-table')</code> is the other way</td></tr>
     <tr><th scope="row">Workflow and Agent <code>GET</code> and <code>PATCH</code>, source control, <code>.n8np</code> packages, public API</th><td>Direct call in cli</td><td>cli → module. Data-table is the worked reference</td></tr>
     <tr><th scope="row">Option create: the update scope on the resource</th><td>Direct <code>userHasScopes</code></td><td>Module → cli through an access adapter</td></tr>
     <tr><th scope="row">Picker and filter bar</th><td>editor-ui shell</td><td>The shell imports the module components. The settings page uses <code>settingsPages</code> in the module descriptor</td></tr>
@@ -378,6 +379,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <li><b>Step 5, the database holds the rule.</b> <code>.orIgnore()</code> emits <code>ON CONFLICT DO NOTHING</code> on Postgres and <code>INSERT OR IGNORE</code> on SQLite. A label that matches an existing option without case returns that option.</li>
   <li><b>Step 6, a missing row is an error.</b> The method throws when no row exists, because SQLite <code>INSERT OR IGNORE</code> also ignores NOT NULL and CHECK failures.</li>
   <li><b>Step 8, single-value replace.</b> For single-select and user values, the service locks the workflow or Agent row with <code>SELECT ... FOR UPDATE</code>. Without the lock, two writes on Postgres READ COMMITTED can leave two rows.</li>
+  <li><b>The transaction is new.</b> A workflow <code>PATCH</code> opens no shared transaction today, and the Agent config update and its tag write are separate writes. So the property write needs a new <code>txRunner.run</code> in both callers, and the module locks the row inside it.</li>
   <li><b>Step 9, required rule.</b> It runs only when the request includes <code>properties</code>. Every other save passes. Existing resources with no value show a "missing required" signal.</li>
 </ul>
 <p class="plain"><b>Plain words:</b> one <code>PATCH</code> saves everything, new options included. An abandoned picker leaves no unused option.</p>
@@ -568,7 +570,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <tr><td>A value write and an option create need no new scope.</td><td>A value is part of the resource, so the update scope of the resource applies.</td></tr>
     <tr><td>Every new option goes through <code>PropertyOptionService.findOrCreate</code>.</td><td>One method holds one check. A later permission on option create changes one step.</td></tr>
     <tr><td>Internal names use <code>assetProperty</code>.</td><td><code>properties</code> clashes with <code>INodeProperties</code> everywhere in the code base.</td></tr>
-    <tr><td>The code splits over <code>@n8n/db</code> and the module.</td><td>The list filter runs inside <code>@n8n/db</code>, and <code>@n8n/db</code> imports neither <code>packages/cli</code> nor a module.</td></tr>
+    <tr><td>The code splits over <code>@n8n/db</code> and the module.</td><td>The list filter runs inside <code>@n8n/db</code>, because <code>WorkflowRepository.applyFilters</code> is there.</td></tr>
     <tr><td><code>userId</code> uses <code>ON DELETE CASCADE</code>.</td><td>A deleted user deletes the value row, so the value clears. <code>n8n user-management:reset</code> and <code>n8n ldap:reset</code> delete users without the module handler, so the FK must handle them.</td></tr>
     <tr><td>A pull never archives an option. An import only adds options.</td><td>Users create options on every instance. If a pull archived them, validation would reject values that exist on the target.</td></tr>
     <tr><td>All pickers use <code>N8nCombobox2</code>.</td><td>Only the data source changes by type.</td></tr>
@@ -592,7 +594,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <article class="card">
     <div class="id">OPEN DECISION 2</div>
     <h4>Tag-family conversion</h4>
-    <p>Many teams encode properties in tag names: <code>tier:1</code>, <code>Tier 1</code>, <code>env-prod</code>. A conversion turns such a family into a custom property. "Promotion" meant environment promotion, so this is no longer a v1 item.</p>
+    <p>A conversion turns a tag family such as <code>tier:1</code>, <code>Tier 1</code> into a custom property. "Promotion" meant environment promotion, so this is no longer a v1 item.</p>
     <p class="rec"><b>Recommendation:</b> leave it out of v1. A script against the public API can do it.</p>
   </article>
   <article class="card">
@@ -639,27 +641,24 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   </article>
   <article class="card">
     <div class="id">OPEN DECISION 5</div>
+    <h4>Tag filters keep names in the public API</h4>
+    <p>The public API and the n8n API node filter tags by name. The new API uses ids.</p>
+    <p class="rec"><b>Recommendation:</b> keep both shapes in v1, because a change to names breaks callers.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 6</div>
+    <h4>The limit of 50 custom properties</h4>
+    <p>The limit keeps the filter bar and the definition response small.</p>
+    <p class="rec"><b>Recommendation:</b> keep 50. Raise it when a customer asks, with data.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 7</div>
     <h4>MCP and Instance AI tag case handling</h4>
     <p>Today MCP <code>update_workflow</code> and Instance AI handle tag case in different ways. Instance AI replaces all tags on a write.</p>
     <p class="rec"><b>Recommendation:</b> both use the <code>PATCH</code> partial map, and a tool never replaces all values. Tag writes match names case-insensitively before they create a new tag. This is a separate change.</p>
   </article>
-  <article class="card">
-    <div class="id">OPEN QUESTION Q1</div>
-    <h4>Do Tags keep AND-by-name filters, or move to ids?</h4>
-    <ul>
-      <li><b>A.</b> Names in the public API, ids in the new API. No breaking change, but two filter shapes for one concept.</li>
-      <li><b>B.</b> Names everywhere. One shape, but case-sensitive names are fragile.</li>
-    </ul>
-    <p class="rec"><b>Recommendation:</b> A. The public API and the n8n API node use names, and v1 changes nothing there.</p>
-  </article>
-  <article class="card">
-    <div class="id">OPEN QUESTION Q2</div>
-    <h4>Is the limit of 50 custom properties enough?</h4>
-    <p>The limit keeps the filter bar and the definition response small.</p>
-    <p class="rec"><b>Recommendation:</b> keep 50. Raise it when a customer asks, with data.</p>
-  </article>
   <article class="card" id="q3">
-    <div class="id">OPEN QUESTION Q3</div>
+    <div class="id">OPEN QUESTION Q1</div>
     <h4>Does a <code>PATCH</code> with only <code>properties</code> make a new workflow version?</h4>
     <p>No answer is decided yet. Today <code>WorkflowService.update</code> makes a new <code>versionId</code> only when <code>nodes</code>, <code>connections</code>, <code>nodeGroups</code> or a versioned setting change. A <code>PATCH</code> that carries only <code>tags</code> makes no version, and a <code>PATCH</code> with only <code>properties</code> follows the same path.</p>
     <p class="rec"><b>Position of the document:</b> a separate <code>PUT /workflows/:id/properties</code> route is not needed for this reason.</p>
@@ -732,7 +731,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
     <h4>Does a <code>PATCH</code> with only <code>properties</code> create a workflow version?</h4>
     <p><b>Problem:</b> if a workflow <code>PATCH</code> with only <code>properties</code> creates a new workflow version or changes <code>versionId</code>, a value write from the list or the API conflicts with an open editor session.</p>
     <p class="rec"><b>Suggested change:</b> check the behaviour. The public API already has <code>PUT /workflows/:id/tags</code> as a separate route. A separate <code>PUT /workflows/:id/properties</code> route can be the safer shape.</p>
-    <p class="rec"><b>In the design now:</b> <a href="#q3">Q3</a> records what the code does today. A <code>PATCH</code> with only <code>properties</code> makes no version.</p>
+    <p class="rec"><b>In the design now:</b> <a href="#q3">Q1</a> records what the code does today. A <code>PATCH</code> with only <code>properties</code> makes no version.</p>
   </article>
 </div>
 <p class="plain"><b>Plain words:</b> open options change the import rules. An import must only add, a type clash needs one rule, and options need a limit.</p>
