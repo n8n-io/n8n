@@ -58,7 +58,6 @@ import {
 } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { createArtifactTestRouter } from './artifactTestRouter';
 import {
 	defaultModuleSettings,
 	InstanceAiInputStub,
@@ -68,7 +67,6 @@ import {
 	makeThread,
 } from './createThreadComponentRenderer';
 
-const artifactRouter = createArtifactTestRouter();
 const previewContextKey = handoffContextKey({
 	source: 'agent-preview',
 	agentId: 'agent-1',
@@ -205,7 +203,6 @@ vi.mock('vue-router', async (importOriginal) => {
 		useRouter: () => ({
 			push: routerPushSpy,
 			replace: routerReplaceSpy,
-			resolve: artifactRouter.resolve,
 			currentRoute: {
 				get value() {
 					return { params: mockRouteState.params };

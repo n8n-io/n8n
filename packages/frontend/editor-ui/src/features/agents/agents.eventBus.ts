@@ -29,11 +29,6 @@ export interface AgentUpdatedEvent {
 	source?: string;
 }
 
-export interface AgentOpenVersionHistoryRequest {
-	projectId: string;
-	agentId: string;
-}
-
 export interface AgentsEventBusEvents {
 	/** Fired when an agent's config, skills, name or metadata are written */
 	agentUpdated: AgentUpdatedEvent | undefined;
@@ -41,8 +36,6 @@ export interface AgentsEventBusEvents {
 	credentialHelpRequested: AgentCredentialHelpRequest;
 	/** The workflow tool modal cannot inject the mounted Agent builder. */
 	workflowPublishHelpRequested: AgentWorkflowPublishHelpRequest;
-	/** Requests the mounted Agent builder to open its version history drawer. */
-	openVersionHistory: AgentOpenVersionHistoryRequest;
 }
 
 export const agentsEventBus = createEventBus<AgentsEventBusEvents>();

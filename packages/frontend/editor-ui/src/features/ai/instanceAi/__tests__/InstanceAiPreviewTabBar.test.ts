@@ -8,7 +8,6 @@ import { N8nTabsRoot } from '@n8n/design-system';
 import { readFileSync } from 'node:fs';
 import { mock } from 'vitest-mock-extended';
 import { createComponentRenderer } from '@/__tests__/render';
-import { createTestWorkflow } from '@/__tests__/mocks';
 import InstanceAiPreviewTabBar from '../components/InstanceAiPreviewTabBar.vue';
 import {
 	useCanvasPreview,
@@ -18,56 +17,17 @@ import {
 } from '../useCanvasPreview';
 import type { ArtifactThread } from '../artifactThread';
 import { HOVER_DELAY } from '@/app/constants/durations';
-import { MODAL_CONFIRM } from '@/app/constants';
-import {
-	createWorkflowDocumentId,
-	disposeWorkflowDocumentStore,
-	useWorkflowDocumentStore,
-} from '@/app/stores/workflowDocument.store';
-import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
-import { agentsEventBus } from '@/features/agents/agents.eventBus';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
 import { createArtifactTestRouter } from './artifactTestRouter';
 
 const mockCopy = vi.fn();
 const mockShowMessage = vi.fn();
-const mockShowError = vi.fn();
-const mockShowToast = vi.fn(() => ({ close: vi.fn() }));
-const mockConfirm = vi.hoisted(() => vi.fn(async () => MODAL_CONFIRM));
-const mockOpenAgentConfirmationModal = vi.hoisted(() => vi.fn(async () => MODAL_CONFIRM));
 const mockSearchWorkflows = vi.hoisted(() => vi.fn());
-const mockFetchWorkflow = vi.hoisted(() => vi.fn());
-const mockDeleteWorkflow = vi.hoisted(() => vi.fn());
-const mockWorkflowsById = vi.hoisted(() => ({
-	value: {} as Record<string, ReturnType<typeof createTestWorkflow>>,
-}));
 const mockFetchDataTablesApi = vi.hoisted(() => vi.fn());
 const mockListAgentsPage = vi.hoisted(() => vi.fn());
-const mockGetAgent = vi.hoisted(() => vi.fn());
-const mockGetAgentConfig = vi.hoisted(() => vi.fn());
-const mockUpdateAgentConfig = vi.hoisted(() => vi.fn());
-const mockDeleteAgent = vi.hoisted(() => vi.fn());
-const mockArchiveAgent = vi.hoisted(() => vi.fn());
-const mockUnarchiveAgent = vi.hoisted(() => vi.fn());
 
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	listAgentsPage: mockListAgentsPage,
-	getAgent: mockGetAgent,
-	getAgentConfig: mockGetAgentConfig,
-	updateAgentConfig: mockUpdateAgentConfig,
-	deleteAgent: mockDeleteAgent,
-	archiveAgent: mockArchiveAgent,
-	unarchiveAgent: mockUnarchiveAgent,
-}));
-
-vi.mock('@/features/agents/composables/useAgentConfirmationModal', () => ({
-	useAgentConfirmationModal: () => ({ openAgentConfirmationModal: mockOpenAgentConfirmationModal }),
-}));
-
-vi.mock('@/app/composables/useMessage', () => ({
-	useMessage: () => ({ confirm: mockConfirm }),
 }));
 
 vi.mock('@/features/core/dataTable/dataTable.api', () => ({
@@ -75,15 +35,7 @@ vi.mock('@/features/core/dataTable/dataTable.api', () => ({
 }));
 
 vi.mock('@/app/stores/workflowsList.store', () => ({
-	useWorkflowsListStore: () => ({
-		searchWorkflows: mockSearchWorkflows,
-		fetchWorkflow: mockFetchWorkflow,
-		deleteWorkflow: mockDeleteWorkflow,
-		get workflowsById() {
-			return mockWorkflowsById.value;
-		},
-		getWorkflowById: (id: string) => mockWorkflowsById.value[id],
-	}),
+	useWorkflowsListStore: () => ({ searchWorkflows: mockSearchWorkflows }),
 }));
 
 vi.mock('@n8n/composables/useClipboard', () => ({
@@ -91,11 +43,7 @@ vi.mock('@n8n/composables/useClipboard', () => ({
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({
-		showMessage: mockShowMessage,
-		showError: mockShowError,
-		showToast: mockShowToast,
-	}),
+	useToast: () => ({ showMessage: mockShowMessage }),
 }));
 
 const workflowTab: ArtifactTab = {
@@ -204,40 +152,13 @@ describe('InstanceAiPreviewTabBar', () => {
 	beforeEach(() => {
 		mockCopy.mockReset();
 		mockShowMessage.mockReset();
-		mockShowError.mockReset();
-		mockShowToast.mockReset();
-		mockShowToast.mockReturnValue({ close: vi.fn() });
-		mockConfirm.mockReset();
-		mockConfirm.mockResolvedValue(MODAL_CONFIRM);
-		mockOpenAgentConfirmationModal.mockReset();
-		mockOpenAgentConfirmationModal.mockResolvedValue(MODAL_CONFIRM);
 		mockCopy.mockResolvedValue(undefined);
 		mockSearchWorkflows.mockReset();
 		mockSearchWorkflows.mockResolvedValue([]);
-		mockFetchWorkflow.mockReset();
-		mockFetchWorkflow.mockResolvedValue(createTestWorkflow({ id: 'wf-1', name: 'My Workflow' }));
-		mockDeleteWorkflow.mockReset();
-		mockDeleteWorkflow.mockResolvedValue(undefined);
-		mockWorkflowsById.value = {};
 		mockFetchDataTablesApi.mockReset();
 		mockFetchDataTablesApi.mockResolvedValue({ count: 0, data: [] });
 		mockListAgentsPage.mockReset();
 		mockListAgentsPage.mockResolvedValue({ count: 0, data: [] });
-		mockGetAgent.mockReset();
-		mockGetAgent.mockResolvedValue({
-			id: 'agent-1',
-			projectId: 'proj-1',
-			name: 'SEO Auditor',
-			parentFolderId: null,
-			isArchived: false,
-			activeVersionId: null,
-		});
-		mockGetAgentConfig.mockReset();
-		mockUpdateAgentConfig.mockReset();
-		mockDeleteAgent.mockReset();
-		mockDeleteAgent.mockResolvedValue(undefined);
-		mockArchiveAgent.mockReset();
-		mockUnarchiveAgent.mockReset();
 		vi.spyOn(window, 'open').mockImplementation(() => null);
 	});
 
@@ -540,291 +461,14 @@ describe('InstanceAiPreviewTabBar', () => {
 
 			expect(window.open).toHaveBeenCalledWith('/home/agents', '_blank', 'noopener');
 		});
-
-		it('renders agent object actions below existing tab actions with a divider', async () => {
-			const pinia = createTestingPinia();
-			const projectsStore = useProjectsStore(pinia);
-			projectsStore.myProjects = [
-				{
-					...createProjectListItem('team'),
-					id: 'proj-1',
-					name: 'Team Project',
-					scopes: ['agent:read', 'agent:update', 'agent:delete'],
-				},
-			];
-
-			const { container } = renderComponent({
-				pinia,
-				props: { tabs: [agentTab], activeTabId: 'agent-1' },
-			});
-
-			await openAgentTabContextMenu(container, 'agent-1');
-
-			await waitFor(() => {
-				expect(document.body.querySelector('[data-test-id="context-menu"]')).not.toBeNull();
-			});
-
-			const menu = document.body.querySelector<HTMLElement>('[data-test-id="context-menu"]')!;
-			const labels = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) =>
-				item.textContent?.trim(),
-			);
-			expect(labels).toEqual([
-				'Open in editor',
-				'Copy link',
-				'Edit description',
-				'Favorite',
-				'Export JSON',
-				'Import JSON',
-				'Version history',
-				'Archive',
-			]);
-
-			// First object action group sits in a separated group below tab actions.
-			const openInEditorItem = menu.querySelector<HTMLElement>(
-				'[data-test-id="context-menu-item-tab:open-in-editor"]',
-			);
-			const editDescriptionItem = menu.querySelector<HTMLElement>(
-				'[data-test-id="context-menu-item-edit-description"]',
-			);
-			expect(openInEditorItem?.closest('[class*="separated"]')).toBeNull();
-			expect(editDescriptionItem?.closest('[class*="separated"]')).not.toBeNull();
-		});
-
-		it('emits openVersionHistory for the active agent tab and disables it for an inactive agent tab', async () => {
-			const pinia = createTestingPinia();
-			const emitSpy = vi.spyOn(agentsEventBus, 'emit');
-
-			const { container, rerender } = renderComponent({
-				pinia,
-				props: { tabs: [workflowTab, agentTab], activeTabId: 'wf-1' },
-			});
-
-			await openAgentTabContextMenu(container, 'agent-1');
-			await waitFor(() => {
-				expect(
-					document.body.querySelector('[data-test-id="context-menu-item-version-history"]'),
-				).toHaveAttribute('data-disabled');
-			});
-
-			await rerender({ tabs: [workflowTab, agentTab], activeTabId: 'agent-1' });
-			await openAgentTabContextMenu(container, 'agent-1');
-			await selectContextMenuItem('Version history');
-
-			expect(emitSpy).toHaveBeenCalledWith('openVersionHistory', {
-				agentId: 'agent-1',
-				projectId: 'proj-1',
-			});
-		});
-
-		it.each(['agent-pending', agentTabWithoutProject.id])(
-			'omits agent object actions for a pending or projectless agent tab (%s)',
-			async (tabId) => {
-				const pendingAgentTab: ArtifactTab = { ...agentTab, id: 'agent-pending', pending: true };
-				const { container } = renderComponent({
-					props: { tabs: [pendingAgentTab, agentTabWithoutProject], activeTabId: 'agent-pending' },
-				});
-
-				await openAgentTabContextMenu(container, tabId);
-				await waitFor(() => {
-					const menu = document.body.querySelector<HTMLElement>('[data-test-id="context-menu"]');
-					expect(menu).not.toBeNull();
-					const labels = [...menu!.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) =>
-						item.textContent?.trim(),
-					);
-					expect(labels).toEqual(['Open in editor', 'Copy link']);
-				});
-			},
-		);
-
-		it('deletes an archived agent from the tab context menu and closes its tab', async () => {
-			const pinia = createTestingPinia();
-			const projectsStore = useProjectsStore(pinia);
-			projectsStore.myProjects = [
-				{
-					...createProjectListItem('team'),
-					id: 'proj-1',
-					name: 'Team Project',
-					scopes: ['agent:read', 'agent:delete'],
-				},
-			];
-			mockGetAgent.mockResolvedValue({
-				id: 'agent-1',
-				projectId: 'proj-1',
-				name: 'SEO Auditor',
-				parentFolderId: null,
-				isArchived: true,
-				activeVersionId: null,
-			});
-
-			const { container, emitted } = renderComponent({
-				pinia,
-				props: { tabs: [agentTab], activeTabId: 'agent-1' },
-			});
-
-			await openAgentTabContextMenu(container, 'agent-1');
-			await waitFor(() => {
-				expect(
-					document.body.querySelector('[data-test-id="context-menu-item-delete"]'),
-				).not.toBeNull();
-			});
-
-			await selectContextMenuItem('Delete agent');
-
-			await waitFor(() => {
-				expect(mockDeleteAgent).toHaveBeenCalledWith(expect.anything(), 'proj-1', 'agent-1');
-			});
-			expect(emitted().closeTab).toEqual([['agent-1']]);
-		});
-	});
-
-	describe('workflow artifact context menu', () => {
-		it('renders workflow object actions below existing tab actions with a divider', async () => {
-			const pinia = createTestingPinia({ stubActions: false });
-			const docStore = useWorkflowDocumentStore(createWorkflowDocumentId('wf-1'));
-			docStore.setName('My Workflow');
-			docStore.setScopes(['workflow:read', 'workflow:update', 'workflow:delete']);
-
-			try {
-				const { container } = renderComponent({
-					pinia,
-					props: { tabs: [workflowTab], activeTabId: 'wf-1' },
-				});
-
-				await openAgentTabContextMenu(container, 'wf-1');
-
-				await waitFor(() => {
-					expect(document.body.querySelector('[data-test-id="context-menu"]')).not.toBeNull();
-				});
-
-				const menu = document.body.querySelector<HTMLElement>('[data-test-id="context-menu"]')!;
-				const labels = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) =>
-					item.textContent?.trim(),
-				);
-				expect(labels).toEqual([
-					'Open in editor',
-					'Copy link',
-					'Rename',
-					'Edit description and tags',
-					'Favorite',
-					'Duplicate',
-					'Export JSON',
-					'Import JSON',
-					'Version history',
-					'Settings',
-					'Archive',
-				]);
-
-				const openInEditorItem = menu.querySelector<HTMLElement>(
-					'[data-test-id="context-menu-item-tab:open-in-editor"]',
-				);
-				const renameItem = menu.querySelector<HTMLElement>(
-					'[data-test-id="context-menu-item-rename"]',
-				);
-				expect(openInEditorItem?.closest('[class*="separated"]')).toBeNull();
-				expect(renameItem?.closest('[class*="separated"]')).not.toBeNull();
-			} finally {
-				disposeWorkflowDocumentStore(docStore);
-			}
-		});
-
-		it('omits editor-only workflow actions on an inactive workflow tab', async () => {
-			mockWorkflowsById.value = {
-				'wf-1': createTestWorkflow({
-					id: 'wf-1',
-					name: 'My Workflow',
-					scopes: ['workflow:read', 'workflow:update', 'workflow:delete'],
-				}),
-			};
-
-			const { container } = renderComponent({
-				props: { tabs: [workflowTab, dataTableTab], activeTabId: 'dt-1' },
-			});
-
-			await openAgentTabContextMenu(container, 'wf-1');
-
-			await waitFor(() => {
-				expect(document.body.querySelector('[data-test-id="context-menu"]')).not.toBeNull();
-			});
-
-			const menu = document.body.querySelector<HTMLElement>('[data-test-id="context-menu"]')!;
-			const labels = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) =>
-				item.textContent?.trim(),
-			);
-			expect(labels).not.toContain('Rename');
-			expect(labels).not.toContain('Import JSON');
-			expect(labels).not.toContain('Settings');
-			expect(labels).toEqual([
-				'Open in editor',
-				'Copy link',
-				'Edit description and tags',
-				'Favorite',
-				'Duplicate',
-				'Export JSON',
-				'Version history',
-				'Archive',
-			]);
-		});
-
-		it.each(['draft:wf.json', dataTableTab.id])(
-			'omits workflow object actions for a draft workflow or data table tab (%s)',
-			async (tabId) => {
-				const draftWorkflowTab: ArtifactTab = { ...workflowTab, id: 'draft:wf.json', draft: true };
-				const { container } = renderComponent({
-					props: { tabs: [draftWorkflowTab, dataTableTab], activeTabId: 'dt-1' },
-				});
-
-				await openAgentTabContextMenu(container, tabId);
-				await waitFor(() => {
-					const menu = document.body.querySelector<HTMLElement>('[data-test-id="context-menu"]');
-					expect(menu).not.toBeNull();
-					const labels = [...menu!.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) =>
-						item.textContent?.trim(),
-					);
-					expect(labels).toEqual(['Open in editor', 'Copy link']);
-				});
-			},
-		);
-
-		it('toggles favorite and closes the tab when deleting an archived workflow', async () => {
-			const pinia = createTestingPinia();
-			const favoritesStore = useFavoritesStore(pinia);
-			mockWorkflowsById.value = {
-				'wf-1': createTestWorkflow({
-					id: 'wf-1',
-					name: 'My Workflow',
-					isArchived: true,
-					scopes: ['workflow:read', 'workflow:delete'],
-				}),
-			};
-
-			const { container, emitted } = renderComponent({
-				pinia,
-				props: { tabs: [workflowTab], activeTabId: 'wf-1' },
-			});
-
-			await openAgentTabContextMenu(container, 'wf-1');
-			await selectContextMenuItem('Favorite');
-			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('wf-1', 'workflow');
-
-			await openAgentTabContextMenu(container, 'wf-1');
-			await selectContextMenuItem('Delete');
-
-			await waitFor(() => {
-				expect(mockDeleteWorkflow).toHaveBeenCalledWith('wf-1');
-			});
-			expect(emitted().closeTab).toEqual([['wf-1']]);
-		});
 	});
 
 	it('opens and copies tab links with the router base', async () => {
 		const href = '/n8n/projects/proj-1/datatables/dt-1';
-		const router = createArtifactTestRouter('/n8n/');
-		const resolve = vi.spyOn(router, 'resolve');
 		const { container } = renderComponent({
 			props: { tabs: [dataTableTab], activeTabId: 'dt-1' },
-			global: { plugins: [router] },
+			global: { plugins: [createArtifactTestRouter('/n8n/')] },
 		});
-		expect(resolve).not.toHaveBeenCalled();
 
 		await openAgentTabContextMenu(container, 'dt-1');
 		await selectContextMenuItem('Open in editor');

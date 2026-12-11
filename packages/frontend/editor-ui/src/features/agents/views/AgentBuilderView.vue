@@ -31,9 +31,10 @@ import {
 	N8nResizeWrapper,
 	N8nButton,
 	N8nSpinner,
+	type ActionDropdownItem,
 	type ResizeData,
 } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import {
 	N8N_CHAT_INTEGRATION_TYPE,
 	addMissingAgentPersonalisation,
@@ -141,15 +142,10 @@ import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { isRecord } from '@n8n/utils/is-record';
 import {
 	agentsEventBus,
-	type AgentOpenVersionHistoryRequest,
 	type AgentUpdatedEvent,
 	type AgentCredentialHelpRequest,
 	type AgentWorkflowPublishHelpRequest,
 } from '../agents.eventBus';
-import {
-	downloadAgentConfigJson,
-	useAgentMenuActions,
-} from '@/features/agents/composables/useAgentMenuActions';
 import { AGENTS_MODALS } from '../modals';
 import {
 	AGENT_TEMPLATES,
@@ -887,6 +883,7 @@ const agentBuilderHref = computed(function getAgentBuilderHref() {
 		query: { [CONTINUE_SESSION_ID_PARAM]: effectiveSessionId.value },
 	}).href;
 });
+const isFavorite = computed(() => favoritesStore.isFavorite(agentId.value, 'agent'));
 
 const {
 	canUpdate: canEditAgent,
@@ -2901,13 +2898,7 @@ async function replayPendingExternalRefresh() {
 	await refreshAndMarkUpdated(projectId.value, agentId.value, source);
 }
 
-function onExternalOpenVersionHistory(request: AgentOpenVersionHistoryRequest) {
-	if (request.agentId !== agentId.value || request.projectId !== projectId.value) return;
-	onOpenVersionHistory();
-}
-
 agentsEventBus.on('agentUpdated', onExternalAgentUpdated);
-agentsEventBus.on('openVersionHistory', onExternalOpenVersionHistory);
 pushConnectionStore.pushConnect();
 const removeAgentUpdateListener = pushConnectionStore.addEventListener(onAgentPushMessage);
 
@@ -2933,6 +2924,91 @@ watch(
 );
 
 const folderMoveAction = ref<AgentFolderAction | null>(null);
+
+const headerActions = computed(() => {
+	const actions: Array<ActionDropdownItem<string>> = [];
+
+	if (
+		agent.value &&
+		!isUnsaved.value &&
+		effectiveCanEditAgent.value &&
+		settingsStore.isFoldersFeatureEnabled
+	) {
+		actions.push({
+			id: 'move-folder',
+			label: locale.baseText('agents.folders.move'),
+			icon: 'folder',
+		});
+	}
+
+	// Same order as the workflow menu: description and favorite first, then import/export.
+	if (effectiveCanEditAgent.value) {
+		actions.push({
+			id: 'edit-description',
+			label: locale.baseText('agents.builder.editDescription'),
+			icon: 'tags',
+		});
+	}
+
+	if (agent.value) {
+		actions.push({
+			id: 'toggleFavorite',
+			label:
+				isFavorite.value === true
+					? locale.baseText('favorites.remove')
+					: locale.baseText('favorites.add'),
+			icon: isFavorite.value === true ? 'star-filled' : 'star',
+		});
+	}
+
+	actions.push({
+		id: 'export-json',
+		label: locale.baseText('agents.builder.exportJson' as BaseTextKey),
+		icon: 'arrow-block-up',
+		divided: actions.length > 0,
+	});
+
+	if (effectiveCanEditAgent.value) {
+		actions.push({
+			id: 'import-json',
+			label: locale.baseText('agents.builder.importJson' as BaseTextKey),
+			icon: 'arrow-block-down',
+		});
+	}
+
+	actions.push({
+		id: 'version-history',
+		label: locale.baseText('menuActions.versionHistory'),
+		icon: 'history',
+		disabled: !agent.value || isUnsaved.value || isAiPanelFullWidth.value,
+		divided: true,
+	});
+
+	return [...actions, ...archiveHeaderActions.value];
+});
+
+const archiveHeaderActions = computed((): Array<ActionDropdownItem<string>> => {
+	if (!canDeleteAgent.value || isUnsaved.value) return [];
+	if (!isAgentArchived.value) {
+		return [
+			{
+				id: 'archive',
+				label: locale.baseText('menuActions.archive'),
+				icon: 'archive',
+				divided: true,
+			},
+		];
+	}
+	return [
+		{
+			id: 'unarchive',
+			label: locale.baseText('menuActions.unarchive'),
+			icon: 'archive-restore',
+			divided: true,
+		},
+		{ id: 'delete', label: locale.baseText('agents.builder.deleteAgent'), icon: 'trash-2' },
+	];
+});
 
 async function onArchiveAgent() {
 	const target = agent.value;
@@ -2966,7 +3042,19 @@ async function exportAgentJson() {
 	}
 	if (!localConfig.value) return;
 
-	downloadAgentConfigJson(localConfig.value);
+	const blob = new Blob([`${JSON.stringify(localConfig.value, null, 2)}\n`], {
+		type: 'application/json',
+	});
+	const url = URL.createObjectURL(blob);
+	const name = localConfig.value.name.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'agent';
+	const link = Object.assign(document.createElement('a'), {
+		href: url,
+		download: `${name}.json`,
+	});
+	document.body.appendChild(link);
+	link.click();
+	link.remove();
+	URL.revokeObjectURL(url);
 }
 
 function openImportJsonModal() {
@@ -3023,100 +3111,112 @@ async function saveN8nChatDescription(description: string): Promise<void> {
 	}
 }
 
-async function onDeleteAgent() {
-	const confirmed = await openAgentConfirmationModal({
-		title: locale.baseText('agents.delete.modal.title', {
-			interpolate: { name: agentName.value },
-		}),
-		description: locale.baseText('agents.delete.modal.description', {
-			interpolate: { name: agentName.value },
-		}),
-		isDestructive: true,
-		confirmButtonText: locale.baseText('agents.delete.modal.button.delete'),
-		cancelButtonText: locale.baseText('generic.cancel'),
-	});
-	if (confirmed !== MODAL_CONFIRM) return;
+async function onHeaderAction(action: string) {
+	if (action === 'move-folder') {
+		if (isUnsaved.value) {
+			return;
+		}
 
-	// Drop any pending edits before navigation — the agent is being deleted and
-	// the unmount flush must not save against it.
-	await settleAutosave();
-	configAutosave.cancelPendingAutosave();
-	skillAutosave.cancelPendingAutosave();
-	const capturedProjectId = projectId.value;
+		folderMoveAction.value = {
+			mode: 'moveAgent',
+			id: agentId.value,
+			name: agent.value?.name,
+			parentFolderId: agent.value?.parentFolderId,
+		};
 
-	try {
-		await deleteAgent(rootStore.restApiContext, capturedProjectId, agentId.value);
-		removeProjectAgentFromListCache(capturedProjectId, agentId.value);
-		favoritesStore.removeFavoriteLocally(agentId.value, 'agent');
-	} catch (error) {
-		showError(error, locale.baseText('agents.builder.deleteError'));
 		return;
 	}
 
-	// Clear local agent state before router.replace so the component teardown
-	// doesn't keep rendering data for an agent that no longer exists.
-	agent.value = null;
-	localConfig.value = null;
-	// Targeted: an untargeted emit clears the whole capability-summary cache
-	// and forces every mounted card/NDV for *unrelated* agents to refetch.
-	agentsEventBus.emit('agentUpdated', { agentId: agentId.value, source: 'agent-builder' });
-
-	// Target path. Built as a plain string rather than via a named route so
-	// there's no risk of a named-route resolution race during the agent
-	// component's teardown (a cause of the navigation silently failing).
-	const targetPath = `/projects/${capturedProjectId}/agents`;
-
-	try {
-		await router.replace(targetPath);
-	} catch {
-		// Vue Router occasionally rejects with NavigationFailure during
-		// teardown; fall through to the hard-navigate below so the user
-		// always ends up on the list page.
+	if (action === 'edit-description') {
+		openDescriptionModal();
+		return;
 	}
+	if (action === 'version-history') {
+		onOpenVersionHistory();
+		return;
+	}
+	if (action === 'export-json') {
+		await exportAgentJson();
+		return;
+	}
+	if (action === 'import-json') {
+		openImportJsonModal();
+		return;
+	}
+	if (action === 'toggleFavorite') {
+		await favoritesStore.toggleFavorite(agentId.value, 'agent');
+		return;
+	}
+	if (action === 'archive') {
+		await onArchiveAgent();
+		return;
+	}
+	if (action === 'unarchive') {
+		await onUnarchiveAgent();
+		return;
+	}
+	if (action === 'delete') {
+		const confirmed = await openAgentConfirmationModal({
+			title: locale.baseText('agents.delete.modal.title', {
+				interpolate: { name: agentName.value },
+			}),
+			description: locale.baseText('agents.delete.modal.description', {
+				interpolate: { name: agentName.value },
+			}),
+			isDestructive: true,
+			confirmButtonText: locale.baseText('agents.delete.modal.button.delete'),
+			cancelButtonText: locale.baseText('generic.cancel'),
+		});
+		if (confirmed !== MODAL_CONFIRM) return;
 
-	// Safety net: if the SPA router didn't actually leave the agent route
-	// (a guard rejected, a redirect kicked in, etc.), force a full browser
-	// navigation to the list page. Without this, a failed SPA navigation
-	// leaves the user stranded on a page for an agent that no longer
-	// exists server-side.
-	await nextTick();
-	if (route.params.agentId) {
-		window.location.assign(targetPath);
+		// Drop any pending edits before navigation — the agent is being deleted and
+		// the unmount flush must not save against it.
+		await settleAutosave();
+		configAutosave.cancelPendingAutosave();
+		skillAutosave.cancelPendingAutosave();
+		const capturedProjectId = projectId.value;
+
+		try {
+			await deleteAgent(rootStore.restApiContext, capturedProjectId, agentId.value);
+			removeProjectAgentFromListCache(capturedProjectId, agentId.value);
+			favoritesStore.removeFavoriteLocally(agentId.value, 'agent');
+		} catch (error) {
+			showError(error, locale.baseText('agents.builder.deleteError'));
+			return;
+		}
+
+		// Clear local agent state before router.replace so the component teardown
+		// doesn't keep rendering data for an agent that no longer exists.
+		agent.value = null;
+		localConfig.value = null;
+		// Targeted: an untargeted emit clears the whole capability-summary cache
+		// and forces every mounted card/NDV for *unrelated* agents to refetch.
+		agentsEventBus.emit('agentUpdated', { agentId: agentId.value, source: 'agent-builder' });
+
+		// Target path. Built as a plain string rather than via a named route so
+		// there's no risk of a named-route resolution race during the agent
+		// component's teardown (a cause of the navigation silently failing).
+		const targetPath = `/projects/${capturedProjectId}/agents`;
+
+		try {
+			await router.replace(targetPath);
+		} catch {
+			// Vue Router occasionally rejects with NavigationFailure during
+			// teardown; fall through to the hard-navigate below so the user
+			// always ends up on the list page.
+		}
+
+		// Safety net: if the SPA router didn't actually leave the agent route
+		// (a guard rejected, a redirect kicked in, etc.), force a full browser
+		// navigation to the list page. Without this, a failed SPA navigation
+		// leaves the user stranded on a page for an agent that no longer
+		// exists server-side.
+		await nextTick();
+		if (route.params.agentId) {
+			window.location.assign(targetPath);
+		}
 	}
 }
-
-const { headerActions, onAgentMenuSelect: onHeaderAction } = useAgentMenuActions({
-	agent: () =>
-		agent.value
-			? {
-					id: agentId.value,
-					projectId: projectId.value,
-					name: agent.value.name,
-					parentFolderId: agent.value.parentFolderId,
-					isArchived: isAgentArchived.value,
-					activeVersionId: agent.value.activeVersionId,
-				}
-			: null,
-	isUnsaved,
-	canEdit: effectiveCanEditAgent,
-	canDelete: canDeleteAgent,
-	isVersionHistoryDisabled: isAiPanelFullWidth,
-	onMoveFolder: (target) => {
-		folderMoveAction.value = {
-			mode: 'moveAgent',
-			id: target.id,
-			name: target.name,
-			parentFolderId: target.parentFolderId,
-		};
-	},
-	onEditDescription: openDescriptionModal,
-	onExportJson: exportAgentJson,
-	onImportJson: openImportJsonModal,
-	onOpenVersionHistory: () => onOpenVersionHistory(),
-	onArchive: onArchiveAgent,
-	onUnarchive: onUnarchiveAgent,
-	onDelete: onDeleteAgent,
-});
 
 /**
  * Stand-in for the resource the create endpoint would have returned, so the
@@ -3455,7 +3555,6 @@ onBeforeUnmount(async () => {
 	cancelQueuedAiHandoff();
 	latestSessionsFetchRequestId++;
 	agentsEventBus.off('agentUpdated', onExternalAgentUpdated);
-	agentsEventBus.off('openVersionHistory', onExternalOpenVersionHistory);
 	agentsEventBus.off('credentialHelpRequested', onCredentialHelpRequested);
 	agentsEventBus.off('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
 	removeAgentUpdateListener();
