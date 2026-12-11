@@ -1,0 +1,24 @@
+packages/@n8n/instance-ai/src/skills/context-cues/workflow-builder.cues.ts
+  s_11ca87181f5ab0::t_027ccebf0d26d5 207,213-214
+packages/@n8n/instance-ai/src/skills/__tests__/skills.test.ts
+  s_11ca87181f5ab0::t_4d8662b988f8d5 496-497
+packages/@n8n/instance-ai/src/skills/__tests__/context-cue-retrieval.test.ts
+  s_11ca87181f5ab0::t_ca9291092ff106 1-2,4-27,29,31-47,49-64
+  s_11ca87181f5ab0::t_02198291e3bd0e 3,28,30,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8f0c91ba2156d20fe6092090be7de7ce0e6e2c5b",
+  "prompts": {},
+  "sessions": {
+    "s_11ca87181f5ab0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "238630b2-b60f-470e-85e4-fbf42d212c27",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
