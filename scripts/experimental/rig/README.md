@@ -188,7 +188,8 @@ keep the raw lines. `rig logs --raw` shows them.
   the next slot.
 - They need queue mode. Engine v2 does not support them.
 - Ports: `webhook-N` listens on `5888 + 10 × (N - 1)`, plus the slot offset.
-  Mains start at `5678`, workers at `5778`, and the engine at `5878`.
+  Mains start at `5678`, workers at `5778`, and the engine's port block at
+  `5878`. The engine's HTTP port is `3000 + 10 × slot`.
 - A webhook process serves only production webhook URLs. Call its port, for
   example `http://localhost:5888/webhook/<path>`. The editor shows the URLs of
   the main, and the mains also serve production webhooks.
