@@ -2983,6 +2983,44 @@ describe('Execution Lifecycle Hooks', () => {
 				},
 			);
 
+			it.each(['subexecution', 'worker'] as const)(
+				'should keep the binary data ids of a waiting %s that has a parent',
+				async (hookType) => {
+					if (hookType === 'worker') {
+						lifecycleHooks = getLifecycleHooksForScalingWorker(
+							mock<IWorkflowExecutionDataProcess>({ executionMode: 'integrated', workflowData }),
+							executionId,
+						);
+					}
+					const ownBinaryDataId = `database:${databaseFileId}`;
+					const waitingSubRun = mock<IRun>({
+						status: 'waiting',
+						finished: false,
+						waitTill: new Date(),
+						storedAt: 'db',
+					});
+					waitingSubRun.data = createRunExecutionData({
+						resultData: { runData: runDataWithBinary(ownBinaryDataId), lastNodeExecuted: nodeName },
+						parentExecution,
+					});
+					binaryDataService.duplicateBinaryData.mockResolvedValue([
+						[
+							{
+								json: {},
+								binary: { data: { id: 'database:parent-copy', data: '', mimeType: 'text/plain' } },
+							},
+						],
+					]);
+
+					await lifecycleHooks.runHook('workflowExecuteAfter', [waitingSubRun, {}]);
+
+					expect(binaryDataService.duplicateBinaryData).not.toHaveBeenCalled();
+					expect(databaseManager.assignToExecution).not.toHaveBeenCalled();
+					const [item] = waitingSubRun.data.resultData.runData[nodeName][0].data!.main[0]!;
+					expect(item.binary!.data.id).toBe(ownBinaryDataId);
+				},
+			);
+
 			it('should not duplicate binary data when there is no output data', async () => {
 				successfulRun.data.resultData.runData = {};
 				successfulRun.data.resultData.lastNodeExecuted = undefined;
