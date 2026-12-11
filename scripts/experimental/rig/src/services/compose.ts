@@ -531,6 +531,7 @@ export async function servicesUp(
 	assertRuntimeRunning(runtime);
 	if (shared.length > 0) {
 		await sharedServicesUp(runtime);
+		writeFileSync(paths.sharedServicesMarker, '');
 		if (shared.includes('postgres')) {
 			sharedPsql(runtime, createDatabasesSql(sharedDatabases(envName, topology)));
 		}

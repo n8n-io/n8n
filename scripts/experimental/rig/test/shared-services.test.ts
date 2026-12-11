@@ -353,6 +353,7 @@ describe('shared data', () => {
 			env.paths.instancesFile,
 			JSON.stringify({ b: { checkout: '/gone', retired: true } }),
 		);
+		writeFileSync(env.paths.sharedServicesMarker, '');
 		createdSharedStack();
 		const log = fakeDocker();
 
@@ -367,7 +368,8 @@ describe('shared data', () => {
 	});
 
 	it('should drop the shared data on destroy after the environment turned dedicated', async () => {
-		saveEnv('web', PRESETS.sqlite.topology);
+		const env = saveEnv('web', PRESETS.sqlite.topology);
+		writeFileSync(env.paths.sharedServicesMarker, '');
 		createdSharedStack();
 		const log = fakeDocker();
 
@@ -409,6 +411,25 @@ describe('shared data', () => {
 		await runCommand(destroyCommand, { rawArgs: ['used', '--yes'] });
 
 		expect(readFileSync(log, 'utf8')).not.toContain('volume rm');
+	});
+
+	it('should not start the shared stack on destroy of an environment that never used it', async () => {
+		saveEnv('lite', PRESETS.sqlite.topology);
+		createdSharedStack();
+		const log = fakeDocker();
+
+		await runCommand(destroyCommand, { rawArgs: ['lite', '--yes'] });
+
+		expect(() => readFileSync(log, 'utf8')).toThrow();
+	});
+
+	it('should mark the environment when it starts the shared stack', async () => {
+		const env = saveEnv('web', queue);
+		fakeDocker();
+
+		await servicesUp(env.instanceKey, env.topology, env.paths);
+
+		expect(existsSync(env.paths.sharedServicesMarker)).toBe(true);
 	});
 
 	it('should not touch the container runtime when the shared stack never ran', async () => {

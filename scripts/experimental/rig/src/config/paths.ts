@@ -137,6 +137,11 @@ export class EnvPaths {
 		return join(this.instanceRoot, 'compose.yaml');
 	}
 
+	/** Present once an instance of the environment started the shared services. */
+	get sharedServicesMarker() {
+		return join(this.root, 'shared-services');
+	}
+
 	get postgresInit() {
 		return join(this.instanceRoot, 'postgres-init.sql');
 	}

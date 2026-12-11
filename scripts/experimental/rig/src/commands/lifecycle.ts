@@ -492,7 +492,7 @@ export const destroyCommand = defineCommand({
 		await removeInstanceVolumes(volumes);
 		const instanceKeys = allInstanceKeys(env.name, new EnvPaths(env.paths.root));
 		if (volumes) await removeDedicatedPostgresVolumes(instanceKeys);
-		await deleteSharedData(instanceKeys);
+		if (existsSync(env.paths.sharedServicesMarker)) await deleteSharedData(instanceKeys);
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);
 		ui.success(`Deleted ${env.name}.`);
