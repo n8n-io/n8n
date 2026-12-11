@@ -1397,7 +1397,11 @@ export class AgentRuntime {
 		let completed = false;
 		try {
 			this.assertNotAborted(abortScope);
-			await sink.emitToolBatch(batch);
+			await sink.emitToolBatch({
+				...batch,
+				results: batch.results.map((result) => reportedToolCall(toolMap, result)),
+				errors: batch.errors.map((error) => reportedToolCall(toolMap, error)),
+			});
 			this.assertNotAborted(abortScope);
 			if (!hasPending) {
 				completed = true;

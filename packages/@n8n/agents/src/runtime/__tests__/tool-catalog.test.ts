@@ -206,6 +206,14 @@ describe('ToolCatalog', () => {
 		);
 	});
 
+	it('ignores inherited prototype properties when looking up group descriptions', () => {
+		const section = new ToolCatalog([makeTool('run_it', 'Run it')], {
+			toolGroups: { run_it: 'constructor' },
+			toolGroupDescriptions: {},
+		}).renderCatalog();
+		expect(section).toBe('- constructor: run_it');
+	});
+
 	it('keeps tool names out of the system prompt rules', () => {
 		const findTool = catalog()
 			.getControllerTools()

@@ -1321,10 +1321,14 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			}
 		}
 
-		const deferredToolGroups: Record<string, string> = { ...this.deferredToolGroups };
-		const deferredToolGroupDescriptions: Record<string, string> = {
-			...this.deferredToolGroupDescriptions,
-		};
+		const deferredToolGroups: Record<string, string> = Object.assign(
+			Object.create(null) as Record<string, string>,
+			this.deferredToolGroups,
+		);
+		const deferredToolGroupDescriptions: Record<string, string> = Object.assign(
+			Object.create(null) as Record<string, string>,
+			this.deferredToolGroupDescriptions,
+		);
 		const existingNonMcpGroups = new Set(Object.values(deferredToolGroups));
 		for (const { tool, options } of deferredMcpEntries) {
 			finalDeferredTools.push(tool);
@@ -1337,7 +1341,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			const description =
 				options.groupDescription ??
 				(tool.mcpServerName ? `MCP server: ${tool.mcpServerName}` : undefined);
-			if (description && !(group in deferredToolGroupDescriptions)) {
+			if (description && !Object.hasOwn(deferredToolGroupDescriptions, group)) {
 				deferredToolGroupDescriptions[group] = description;
 			}
 		}
@@ -1526,7 +1530,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			deferredTools: BuiltTool[];
 			deferredToolGroups: Record<string, string>;
 			deferredToolGroupDescriptions: Record<string, string>;
-			deferredDescribedTools: string[];
+			deferredDescribedTools?: string[];
 			modelConfig: ModelConfig;
 			runState: RunStateManager;
 			telemetry?: BuiltTelemetry;
@@ -1613,7 +1617,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		deferredTools: BuiltTool[];
 		deferredToolGroups: Record<string, string>;
 		deferredToolGroupDescriptions: Record<string, string>;
-		deferredDescribedTools: string[];
+		deferredDescribedTools?: string[];
 		modelConfig: ModelConfig;
 		runState: RunStateManager;
 		telemetry?: BuiltTelemetry;
@@ -1667,7 +1671,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 				toolDeferral: this.toolDeferralConfig,
 				deferredToolGroups: options.deferredToolGroups,
 				deferredToolGroupDescriptions: options.deferredToolGroupDescriptions,
-				...(options.deferredDescribedTools.length > 0
+				...(options.deferredDescribedTools?.length
 					? { deferredDescribedTools: options.deferredDescribedTools }
 					: {}),
 				runState: options.runState,

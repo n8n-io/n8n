@@ -139,10 +139,14 @@ export class ToolCatalog {
 			if (this.entries.has(tool.name)) {
 				throw new Error(`Duplicate deferred tool name "${tool.name}"`);
 			}
+			const group =
+				options.toolGroups && Object.hasOwn(options.toolGroups, tool.name)
+					? options.toolGroups[tool.name]
+					: DEFAULT_TOOL_GROUP;
 			this.entries.set(tool.name, {
 				name: tool.name,
 				description: tool.description,
-				group: options.toolGroups?.[tool.name] ?? DEFAULT_TOOL_GROUP,
+				group,
 				tool,
 			});
 		}
@@ -201,8 +205,13 @@ export class ToolCatalog {
 		const lines = [...byGroup.entries()]
 			.sort(([left], [right]) => left.localeCompare(right))
 			.map(([group, groupEntries]) => {
-				const rawDescription = this.toolGroupDescriptions[group];
-				const description = rawDescription ? rawDescription.replace(/\s+/g, ' ').trim() : undefined;
+				const rawDescription = Object.hasOwn(this.toolGroupDescriptions, group)
+					? this.toolGroupDescriptions[group]
+					: undefined;
+				const description =
+					typeof rawDescription === 'string'
+						? rawDescription.replace(/\s+/g, ' ').trim()
+						: undefined;
 				const label = description ? `${group} (${description})` : group;
 				const sorted = groupEntries.sort((left, right) => left.name.localeCompare(right.name));
 				const hasDescribedTool = sorted.some((entry) => this.describedTools.has(entry.name));

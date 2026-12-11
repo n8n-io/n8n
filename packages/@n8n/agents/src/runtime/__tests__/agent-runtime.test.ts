@@ -1635,8 +1635,54 @@ describe('AgentRuntime — execution counters', () => {
 		expect(resumed.error).toBeUndefined();
 		expect(resumed.pendingSuspend).toBeUndefined();
 		expect(resumed.toolCalls).toEqual(
-			expect.arrayContaining([expect.objectContaining({ output: { approved: true } })]),
+			expect.arrayContaining([
+				expect.objectContaining({
+					tool: 'call_tool',
+					dispatchedTool: 'approve',
+					output: { approved: true },
+				}),
+			]),
 		);
+	});
+
+	it('emits resumed tool-result chunks under the real dispatched tool name for call_tool streams', async () => {
+		const runtime = new AgentRuntime({
+			name: 'test',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			deferredTools: [makeInterruptibleTool()],
+			toolDeferral: { mode: 'tool-catalog' },
+			checkpointStorage: 'memory',
+		});
+
+		streamText.mockReturnValueOnce(
+			makeStreamWithToolCalls([
+				{
+					toolCallId: 'tc-stream-1',
+					toolName: 'call_tool',
+					args: { tool: 'approve', arguments: { question: 'continue?' } },
+				},
+			]),
+		);
+
+		const firstStream = await runtime.stream('needs approval');
+		const firstChunks = await collectChunks(firstStream.stream);
+		const suspended = firstChunks.find((chunk) => chunk.type === 'tool-call-suspended');
+		expect(suspended).toMatchObject({ toolName: 'approve', input: { question: 'continue?' } });
+
+		streamText.mockReturnValueOnce(makeStreamSuccess('approved'));
+		const resumedStream = await runtime.resume(
+			'stream',
+			{ approved: true },
+			{ runId: firstStream.runId, toolCallId: 'tc-stream-1' },
+		);
+		const resumedChunks = await collectChunks(resumedStream.stream);
+		const toolResult = resumedChunks.find((chunk) => chunk.type === 'tool-result');
+		expect(toolResult).toMatchObject({
+			toolCallId: 'tc-stream-1',
+			toolName: 'approve',
+			output: { approved: true },
+		});
 	});
 
 	it('persists dynamic suspension state privately and validates resume before claiming', async () => {
