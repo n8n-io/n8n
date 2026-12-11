@@ -66,7 +66,12 @@ import {
 } from '@/features/ai/shared/agentsChat/messageMappers';
 import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { getMessageThinkingSegments } from '@/features/ai/shared/agentsChat/thinking';
-import type { ChatMessage, ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
+import type {
+	ChatMessage,
+	ChatMessageRenderPart,
+	ThinkingSegment,
+	ToolCall,
+} from '@/features/ai/shared/agentsChat/types';
 import { CHAT_MESSAGE_ROLE, CHAT_MESSAGE_STATUS, TOOL_CALL_STATE } from '../constants';
 import { summariseToolCall } from '@/features/ai/shared/agentsChat/interactiveSummary';
 import {
@@ -848,6 +853,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		openReasoning: Map<string, ThinkingSegment>;
 		/** The streamed input of each call_tool call, until it names the tool that the call runs. */
 		toolCatalogInputPrefixes: Map<string, string>;
+		/** Epoch ms when the execution started. The minted messages carry it as the turn start. */
+		startedAt?: number;
 	}
 
 	/**
@@ -865,6 +872,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			toolCalls: [],
 			status: CHAT_MESSAGE_STATUS.STREAMING,
 			executionId: session.executionId,
+			turnStartedAt: (session.startedAt ??= Date.now()),
 			...(session.stopReport ? { stopReport: true } : {}),
 		});
 		messages.value.push(msg);
@@ -1121,6 +1129,23 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		if (forTarget.size === 0) pendingBudgetNotices.delete(targetKey());
 	}
 
+	/** Keeps the parts of a message in the order the agent made them. Adjacent text joins one part. */
+	function appendRenderPart(msg: ChatMessage, part: ChatMessageRenderPart): void {
+		const parts = (msg.renderParts ??= []);
+		const last = parts.at(-1);
+		if (part.type === 'text' && last?.type === 'text') {
+			last.text += part.text;
+			return;
+		}
+		parts.push(part);
+	}
+
+	/** Marks the end of the turn on the messages of the stream. */
+	function stopTurn(session: StreamSession): void {
+		const stoppedAt = Date.now();
+		for (const msg of session.minted) msg.turnStoppedAt ??= stoppedAt;
+	}
+
 	function ensureReasoningSegment(session: StreamSession, id: string): ThinkingSegment {
 		const existing = session.openReasoning.get(id);
 		if (existing) return existing;
@@ -1132,6 +1157,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			startTime: session.reasoningStartedAt.get(id) ?? Date.now(),
 		});
 		msg.thinkingSegments = [...(msg.thinkingSegments ?? []), segment];
+		appendRenderPart(msg, { type: 'reasoning', segmentId: id });
 		session.openReasoning.set(id, segment);
 		return segment;
 	}
@@ -1413,6 +1439,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				}
 				abortController.value = session.controller;
 				isStreamOpen.value = true;
+				session.startedAt ??= Date.now();
 				streamVersion++;
 				fatalError.value = null;
 				warnings.value = [];
@@ -1470,6 +1497,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			case 'text-delta': {
 				const msg = ensureCurrent(session);
 				msg.content += event.delta;
+				appendRenderPart(msg, { type: 'text', text: event.delta });
 				break;
 			}
 			case 'reasoning-delta': {
@@ -1493,6 +1521,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 						toolCallId: event.toolCallId,
 						state: TOOL_CALL_STATE.PENDING,
 					});
+					appendRenderPart(msg, { type: 'tool-call', toolCallId: event.toolCallId });
 				}
 				break;
 			}
@@ -1518,6 +1547,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 						state: TOOL_CALL_STATE.PENDING,
 						displaySummary: summariseToolCall(call.tool, undefined, call.input),
 					});
+					appendRenderPart(msg, { type: 'tool-call', toolCallId: event.toolCallId });
 				} else {
 					existing.tool = call.tool;
 					existing.input = call.input;
@@ -1751,6 +1781,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (session.stopReport && session.minted.size === 0) ensureCurrent(session);
 
 				settleOpenReasoning(session);
+				stopTurn(session);
 				dropOrphanMintedBubbles(session);
 				markInFlightStateFailed(session);
 				if (event.errorCode === AGENT_CHAT_ERROR_CODES.agentMisconfigured) {
@@ -1780,6 +1811,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (session.stopReport && session.minted.size === 0) ensureCurrent(session);
 				if (event.executionId === activeExecutionId.value) activeExecutionId.value = null;
 				settleOpenReasoning(session);
+				stopTurn(session);
 				if (event.executionId) {
 					for (const msg of session.minted) {
 						msg.executionId = event.executionId;

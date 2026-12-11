@@ -8,7 +8,7 @@ import {
 } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
-import { computed, inject } from 'vue';
+import { computed, inject, type FunctionalComponent } from 'vue';
 import {
 	buildTimelineBlocks,
 	extractArtifacts,
@@ -33,10 +33,18 @@ import InstanceAiMcpConnect from './InstanceAiMcpConnect.vue';
 import PreferenceCard from './PreferenceCard.vue';
 import TaskChecklist from './TaskChecklist.vue';
 import TimelineTextSegment from './TimelineTextSegment.vue';
-import { AiActivityTrace } from '../../shared/components/AiActivityTrace';
+import {
+	AiActivityTrace,
+	AiActivityWorkGroup,
+	elapsedSec,
+	splitSettledTurn,
+	type AiTurnPartRole,
+	type AiTurnSection,
+} from '../../shared/components/AiActivityTrace';
 import AiTypingIndicator from '../../shared/components/AiTypingIndicator.vue';
 import { useInstanceAiActivityItems } from '../composables/useInstanceAiActivityItems';
 import { useQuietPeriod } from '../composables/useQuietPeriod';
+import { useActivityTraceV2Enabled } from '@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled';
 
 const i18n = useI18n();
 const thread = useThread();
@@ -87,6 +95,7 @@ const preferencesEnabled = computed(() => isContextPreferencesEnabled());
 const timelineEntries = computed(() => props.visibleEntries ?? props.agentNode.timeline);
 
 const { activityItems } = useInstanceAiActivityItems(() => props.agentNode);
+const activityTraceV2 = useActivityTraceV2Enabled();
 
 /**
  * Changes whenever the run visibly advances: a new run, a new timeline entry,
@@ -129,6 +138,7 @@ const renderBlocks = computed(() =>
 		childrenById.value,
 		props.agentNode.status,
 		preferencesEnabled.value,
+		activityTraceV2.value,
 	),
 );
 
@@ -202,43 +212,137 @@ type AnswerItem =
 	| { type: 'artifact'; key: string; artifact: ArtifactInfo }
 	| Extract<TimelineBlock, { type: 'text' }>;
 
+type TurnPart = AnswerItem | { type: 'block'; key: string; block: TimelineBlock };
+
 type RenderGroup =
 	| { type: 'activity'; key: string; block: TimelineBlock }
 	| { type: 'answer'; key: string; items: AnswerItem[] };
 
-/** Keep cards and adjacent answer text together without changing activity spacing. */
-const renderGroups = computed(() => {
-	const groups: RenderGroup[] = [];
+interface RenderSection {
+	key: string;
+	/** Settled work collapses into one closed step. */
+	collapsed: boolean;
+	durationSec?: number;
+	groups: RenderGroup[];
+}
 
-	function appendAnswerItem(item: AnswerItem) {
-		const previous = groups.at(-1);
-		if (previous?.type === 'answer') {
-			previous.items.push(item);
-		} else {
-			groups.push({ type: 'answer', key: item.key, items: [item] });
-		}
-	}
-
+/** Blocks and built artifacts, in the order they show. */
+const turnParts = computed(() => {
+	const parts: TurnPart[] = [];
 	for (const block of renderBlocks.value) {
 		if (block.type === 'text') {
-			appendAnswerItem(block);
+			parts.push(block);
 			continue;
 		}
 
-		groups.push({ type: 'activity', key: block.key, block });
+		parts.push({ type: 'block', key: block.key, block });
 		if (block.type === 'child' && props.visibleEntries) continue;
 
 		for (const artifact of blockArtifacts(block)) {
-			appendAnswerItem({
-				type: 'artifact',
-				key: `${block.key}-${artifact.resourceId}`,
-				artifact,
-			});
+			parts.push({ type: 'artifact', key: `${block.key}-${artifact.resourceId}`, artifact });
 		}
 	}
-
-	return groups;
+	return parts;
 });
+
+function turnPartRole(part: TurnPart): AiTurnPartRole {
+	if (part.type === 'text') return 'text';
+	if (part.type === 'artifact') return 'stop';
+	const { type } = part.block;
+	return type === 'thinking' || type === 'child' || type === 'activity' ? 'work' : 'stop';
+}
+
+/**
+ * In the variant of the activity trace v2 experiment, the work of a turn
+ * collapses once the turn is over or waits for the user.
+ * A failed turn stays open, so the steps that led to the error stay in view.
+ */
+const collapsesWork = computed(() => {
+	if (!activityTraceV2.value || props.visibleEntries) return false;
+	const { status } = props.agentNode;
+	if (status === 'error') return false;
+	return status !== 'active' || thread.isAwaitingConfirmation;
+});
+
+function partToolCall(part: TurnPart | undefined): InstanceAiToolCallState | undefined {
+	return part?.type === 'block' && 'toolCall' in part.block ? part.block.toolCall : undefined;
+}
+
+function toMs(iso: string | undefined): number | undefined {
+	return iso ? Date.parse(iso) : undefined;
+}
+
+/** Earliest start and latest end of the tool calls in the parts. */
+function toolCallBounds(parts: TurnPart[]): { start?: number; end?: number } {
+	let start: number | undefined;
+	let end: number | undefined;
+	const toolCalls = parts.flatMap((part) =>
+		part.type === 'block' ? blockToolCalls(part.block) : [],
+	);
+	for (const toolCall of toolCalls) {
+		const startedAt = toMs(toolCall.startedAt);
+		/** A swept interrupted call has an end time long after the work stopped. */
+		const completedAt = toolCall.interrupted ? undefined : toMs(toolCall.completedAt);
+		if (startedAt !== undefined) start = Math.min(start ?? startedAt, startedAt);
+		if (completedAt !== undefined) end = Math.max(end ?? completedAt, completedAt);
+	}
+	return { start, end };
+}
+
+/**
+ * How long a work section ran: from the stop before it, or the start of the
+ * turn, to the stop after it, or the end of the turn. A section between two
+ * stops without times falls back to the times of its own tool calls.
+ */
+function workDurationSec(section: AiTurnSection<TurnPart>, isFirst: boolean, isLast: boolean) {
+	const parts = turnParts.value;
+	const own = toolCallBounds(section.parts);
+	const start =
+		toMs(partToolCall(parts[section.start - 1])?.completedAt) ??
+		(isFirst ? toMs(props.agentNode.startedAt) : undefined) ??
+		own.start;
+	const end =
+		toMs(partToolCall(parts[section.end])?.startedAt) ??
+		(isLast ? toMs(props.agentNode.completedAt) : undefined) ??
+		own.end;
+	return elapsedSec(start, end);
+}
+
+/** Keep cards and adjacent answer text together without changing activity spacing. */
+function toRenderGroups(parts: TurnPart[]): RenderGroup[] {
+	const groups: RenderGroup[] = [];
+	for (const part of parts) {
+		if (part.type === 'block') {
+			groups.push({ type: 'activity', key: part.key, block: part.block });
+			continue;
+		}
+		const previous = groups.at(-1);
+		if (previous?.type === 'answer') previous.items.push(part);
+		else groups.push({ type: 'answer', key: part.key, items: [part] });
+	}
+	return groups;
+}
+
+const renderSections = computed((): RenderSection[] => {
+	const parts = turnParts.value;
+	if (!collapsesWork.value) {
+		return [{ key: 'turn', collapsed: false, groups: toRenderGroups(parts) }];
+	}
+	const sections = splitSettledTurn(parts, turnPartRole);
+	const work = sections.filter((section) => section.kind === 'work');
+	return sections.map((section) => ({
+		key: `${section.kind}-${section.start}`,
+		collapsed: section.kind === 'work',
+		durationSec:
+			section.kind === 'work'
+				? workDurationSec(section, section === work[0], section === work.at(-1))
+				: undefined,
+		groups: toRenderGroups(section.parts),
+	}));
+});
+
+/** Renders the groups of a section that stays open without a wrapper. */
+const PassThrough: FunctionalComponent = (_, { slots }) => slots.default?.();
 
 /** An in-transcript card is read-only once its tool call has settled OR its
  *  confirmation was resolved client-side. Without the resolvedConfirmationIds
@@ -280,102 +384,111 @@ function handleOpenTestChat(card: AssistantTestRunCardView, testChatId: string):
 
 <template>
 	<div v-if="renderBlocks.length > 0" :class="$style.timeline">
-		<template v-for="group in renderGroups" :key="group.key">
-			<div v-if="group.type === 'answer'" :class="$style.answerGroup">
-				<template v-for="item in group.items" :key="item.key">
-					<ArtifactCard
-						v-if="item.type === 'artifact'"
-						:type="item.artifact.type"
-						:name="resolveArtifactName(item.artifact)"
-						:resource-id="item.artifact.resourceId"
-						:project-id="item.artifact.projectId"
-						:archived="thread.producedArtifacts.get(item.artifact.resourceId)?.archived"
-						:completed-at="item.artifact.completedAt"
-					/>
-					<TimelineTextSegment
-						v-else
-						:entry="item.entry"
-						:compact="props.compact"
-						:streaming="isStreamingTimelineEntry(props.agentNode, item.entry)"
-						:class="$style.timelineItem"
-					/>
-				</template>
-			</div>
-			<template v-else>
-				<template v-for="block in [group.block]" :key="block.key">
-					<!-- Thinking, then the tool calls and notices of the block -->
-					<AiActivityTrace
-						v-if="block.type === 'thinking'"
-						:items="
-							activityItems({
-								entries: block.entries,
-								active: block.active,
-								awaitingInput: block.active && thread.isAwaitingConfirmation,
-							})
-						"
-					/>
+		<template v-for="section in renderSections" :key="section.key">
+			<component
+				:is="section.collapsed ? AiActivityWorkGroup : PassThrough"
+				v-bind="section.collapsed ? { durationSec: section.durationSec } : {}"
+			>
+				<template v-for="group in section.groups" :key="group.key">
+					<div v-if="group.type === 'answer'" :class="$style.answerGroup">
+						<template v-for="item in group.items" :key="item.key">
+							<ArtifactCard
+								v-if="item.type === 'artifact'"
+								:type="item.artifact.type"
+								:name="resolveArtifactName(item.artifact)"
+								:resource-id="item.artifact.resourceId"
+								:project-id="item.artifact.projectId"
+								:archived="thread.producedArtifacts.get(item.artifact.resourceId)?.archived"
+								:completed-at="item.artifact.completedAt"
+							/>
+							<TimelineTextSegment
+								v-else
+								:entry="item.entry"
+								:compact="props.compact"
+								:streaming="isStreamingTimelineEntry(props.agentNode, item.entry)"
+								:class="$style.timelineItem"
+							/>
+						</template>
+					</div>
+					<template v-else>
+						<template v-for="block in [group.block]" :key="block.key">
+							<!-- Thinking, then the tool calls and notices of the block -->
+							<AiActivityTrace
+								v-if="block.type === 'thinking'"
+								:items="
+									activityItems({
+										entries: block.entries,
+										active: block.active,
+										awaitingInput: block.active && thread.isAwaitingConfirmation,
+									})
+								"
+							/>
 
-					<TaskChecklist v-else-if="block.type === 'tasks'" :tasks="props.agentNode.tasks" />
+							<TaskChecklist v-else-if="block.type === 'tasks'" :tasks="props.agentNode.tasks" />
 
-					<InstanceAiMcpConnect
-						v-else-if="
-							block.type === 'mcp-connect' && block.toolCall.confirmation?.mcpConnectRequest
-						"
-						:key="block.toolCall.confirmation.requestId"
-						:request-id="block.toolCall.confirmation.requestId"
-						:input-thread-id="block.toolCall.confirmation.inputThreadId"
-						:servers="block.toolCall.confirmation.mcpConnectRequest.servers"
-						:read-only="isCardReadOnly(block.toolCall)"
-						:expired="block.toolCall.confirmation.expired"
-					/>
+							<InstanceAiMcpConnect
+								v-else-if="
+									block.type === 'mcp-connect' && block.toolCall.confirmation?.mcpConnectRequest
+								"
+								:key="block.toolCall.confirmation.requestId"
+								:request-id="block.toolCall.confirmation.requestId"
+								:input-thread-id="block.toolCall.confirmation.inputThreadId"
+								:servers="block.toolCall.confirmation.mcpConnectRequest.servers"
+								:read-only="isCardReadOnly(block.toolCall)"
+								:expired="block.toolCall.confirmation.expired"
+							/>
 
-					<InstanceAiAppBlueprint
-						v-else-if="block.type === 'app-blueprint' && block.toolCall.confirmation?.appBlueprint"
-						:key="block.toolCall.confirmation.requestId"
-						:request-id="block.toolCall.confirmation.requestId"
-						:input-thread-id="block.toolCall.confirmation.inputThreadId"
-						:blueprint="resolveAppBlueprint(block.toolCall)!"
-						:failed="hasAppCreateError(block.toolCall)"
-						:read-only="isCardReadOnly(block.toolCall)"
-						:expired="block.toolCall.confirmation.expired"
-					/>
+							<InstanceAiAppBlueprint
+								v-else-if="
+									block.type === 'app-blueprint' && block.toolCall.confirmation?.appBlueprint
+								"
+								:key="block.toolCall.confirmation.requestId"
+								:request-id="block.toolCall.confirmation.requestId"
+								:input-thread-id="block.toolCall.confirmation.inputThreadId"
+								:blueprint="resolveAppBlueprint(block.toolCall)!"
+								:failed="hasAppCreateError(block.toolCall)"
+								:read-only="isCardReadOnly(block.toolCall)"
+								:expired="block.toolCall.confirmation.expired"
+							/>
 
-					<!-- Answered questions (read-only after resolution) -->
-					<template v-else-if="block.type === 'questions'">
-						<AnsweredQuestions :tool-call="toAnsweredQuestionsToolCall(block.toolCall)" />
+							<!-- Answered questions (read-only after resolution) -->
+							<template v-else-if="block.type === 'questions'">
+								<AnsweredQuestions :tool-call="toAnsweredQuestionsToolCall(block.toolCall)" />
+							</template>
+
+							<!-- A preference the assistant saved: edit or undo it from the latest turn -->
+							<PreferenceCard
+								v-else-if="block.type === 'preference'"
+								:tool-call="block.toolCall"
+								:run-id="props.runId ?? ''"
+								:read-only="!canActOnPreferenceCard"
+								:class="$style.timelineItem"
+							/>
+
+							<!-- Simulated agent test run card -->
+							<AgentAssistantTestRunCard
+								v-else-if="block.type === 'assistant-test-run'"
+								:agent-name="testRunAgentName(block.card)"
+								:calls="block.card.calls"
+								:test-chat-id="block.card.testChatId"
+								:class="$style.timelineItem"
+								@open-test-chat="(testChatId) => handleOpenTestChat(block.card, testChatId)"
+							/>
+
+							<!-- The run is live but a committed answer settled the block behind it -->
+							<AiTypingIndicator
+								v-else-if="block.type === 'activity' && isQuiet && !thread.isAwaitingConfirmation"
+								:class="$style.typingIndicator"
+							/>
+
+							<!-- Child agent — flat section -->
+							<template v-else-if="block.type === 'child'">
+								<AgentSection :agent-node="block.child" />
+							</template>
+						</template>
 					</template>
-
-					<!-- A preference the assistant saved: edit or undo it from the latest turn -->
-					<PreferenceCard
-						v-else-if="block.type === 'preference'"
-						:tool-call="block.toolCall"
-						:run-id="props.runId ?? ''"
-						:read-only="!canActOnPreferenceCard"
-						:class="$style.timelineItem"
-					/>
-
-					<!-- Simulated agent test run card -->
-					<AgentAssistantTestRunCard
-						v-else-if="block.type === 'assistant-test-run'"
-						:agent-name="testRunAgentName(block.card)"
-						:calls="block.card.calls"
-						:test-chat-id="block.card.testChatId"
-						:class="$style.timelineItem"
-						@open-test-chat="(testChatId) => handleOpenTestChat(block.card, testChatId)"
-					/>
-
-					<!-- The run is live but a committed answer settled the block behind it -->
-					<AiTypingIndicator
-						v-else-if="block.type === 'activity' && isQuiet && !thread.isAwaitingConfirmation"
-						:class="$style.typingIndicator"
-					/>
-
-					<!-- Child agent — flat section -->
-					<template v-else-if="block.type === 'child'">
-						<AgentSection :agent-node="block.child" />
-					</template>
 				</template>
-			</template>
+			</component>
 		</template>
 	</div>
 </template>

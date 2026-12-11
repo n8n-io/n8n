@@ -17,6 +17,11 @@ vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEna
 	useDraftWorkflowPreviewEnabled: () => draftPreviewEnabled,
 }));
 
+const activityTraceV2 = ref(false);
+vi.mock('@/experiments/aiActivityTraceV2/useActivityTraceV2Enabled', () => ({
+	useActivityTraceV2Enabled: () => activityTraceV2,
+}));
+
 /** Renders one block the same way `AgentTimeline` does. */
 const ActivityBlock = defineComponent({
 	props: {
@@ -373,6 +378,72 @@ describe('useInstanceAiActivityItems', () => {
 		expect(block.querySelector('strong')).toHaveTextContent('Deep');
 		expect(block.querySelector('code')).toHaveTextContent('credentials');
 		expect(block).not.toHaveTextContent('**');
+	});
+});
+
+describe('useInstanceAiActivityItems with activity trace v2', () => {
+	beforeEach(() => {
+		createTestingPinia({ stubActions: false });
+		activityTraceV2.value = true;
+	});
+
+	afterEach(() => {
+		activityTraceV2.value = false;
+	});
+
+	it('keeps reasoning and tool calls in the order they happened', () => {
+		const first = makeToolCall({ toolCallId: 'tc-1', toolName: 'search-nodes' });
+		const second = makeToolCall({ toolCallId: 'tc-2', toolName: 'get-node-types' });
+		const { container } = renderComponent({
+			props: {
+				agentNode: makeAgentNode({ toolCalls: [first, second] }),
+				entries: [
+					reasoning('Find the nodes.'),
+					toolEntry('tc-1'),
+					reasoning('Now read their types.'),
+					toolEntry('tc-2'),
+				],
+				active: false,
+			},
+		});
+
+		const rows = [...container.querySelectorAll('[data-test-id]')]
+			.map((row) => row.getAttribute('data-test-id'))
+			.filter((id) => id === 'ai-activity-text' || id === 'ai-activity-tool');
+		expect(rows).toEqual([
+			'ai-activity-text',
+			'ai-activity-tool',
+			'ai-activity-text',
+			'ai-activity-tool',
+		]);
+	});
+
+	it('keeps only the last thinking row active while the block runs', () => {
+		const tc = makeToolCall();
+		const { getAllByTestId, getByTestId } = renderComponent({
+			props: {
+				agentNode: makeAgentNode({ status: 'active', toolCalls: [tc] }),
+				entries: [reasoning('Find the nodes.'), toolEntry('tc-1'), reasoning('Next step.')],
+				active: true,
+			},
+		});
+
+		expect(getAllByTestId('instance-ai-thinking-block')).toHaveLength(1);
+		expect(getByTestId('instance-ai-thinking-block')).toHaveAttribute('data-active', 'true');
+		expect(getByTestId('ai-activity-text')).toHaveTextContent('Find the nodes.');
+	});
+
+	it('shows finished reasoning as markdown, not as a thinking step', () => {
+		const { getByTestId, queryByTestId } = renderComponent({
+			props: {
+				agentNode: makeAgentNode(),
+				entries: [reasoning('**Find** the nodes.')],
+				active: false,
+			},
+		});
+
+		expect(queryByTestId('instance-ai-thinking-block')).not.toBeInTheDocument();
+		expect(getByTestId('ai-activity-text').querySelector('strong')).toHaveTextContent('Find');
 	});
 });
 

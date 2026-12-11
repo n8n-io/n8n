@@ -160,6 +160,54 @@ describe('execution-to-message-mapper', () => {
 			executionError: 'Failed after input',
 		});
 	});
+
+	it('gives each assistant turn the time the agent worked on it', () => {
+		const steer = {
+			id: 'steer',
+			role: 'user' as const,
+			content: [{ type: 'text' as const, text: 'Also check Slack' }],
+		};
+		const result = executionToMessagesDto(
+			execution({
+				status: 'success',
+				startedAt: new Date('2026-01-01T00:00:00.000Z'),
+				stoppedAt: new Date('2026-01-01T00:01:00.000Z'),
+				inputMessages: [steer],
+				timeline: [
+					{ type: 'text', content: 'before', timestamp: 1, endTime: 2 },
+					{
+						type: 'input',
+						messageId: steer.id,
+						timestamp: Date.parse('2026-01-01T00:00:20.000Z'),
+					},
+					{ type: 'text', content: 'after', timestamp: 3, endTime: 4 },
+				],
+			}),
+		);
+
+		expect(
+			result
+				.filter(({ role }) => role === 'assistant')
+				.map(({ turnStartedAt, turnStoppedAt }) => ({ turnStartedAt, turnStoppedAt })),
+		).toEqual([
+			{ turnStartedAt: '2026-01-01T00:00:00.000Z', turnStoppedAt: '2026-01-01T00:00:20.000Z' },
+			{ turnStartedAt: '2026-01-01T00:00:20.000Z', turnStoppedAt: '2026-01-01T00:01:00.000Z' },
+		]);
+	});
+
+	it('leaves the stop time out while the turn runs', () => {
+		const [, assistant] = executionToMessagesDto(
+			execution({
+				status: 'running',
+				startedAt: new Date('2026-01-01T00:00:00.000Z'),
+				stoppedAt: null,
+				timeline: [{ type: 'text', content: 'Working', timestamp: 1, endTime: 2 }],
+			}),
+		);
+
+		expect(assistant.turnStartedAt).toBe('2026-01-01T00:00:00.000Z');
+		expect(assistant).not.toHaveProperty('turnStoppedAt');
+	});
 	it.each(['running', 'success', 'error', 'cancelled', 'interrupted'] as const)(
 		'keeps a signal-only turn with status %s',
 		(status) => {

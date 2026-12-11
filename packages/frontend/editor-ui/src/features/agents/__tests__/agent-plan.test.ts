@@ -166,6 +166,32 @@ describe('task summaries', () => {
 		expect([...getTaskSummaryGroupIds(messages, groups)]).toEqual([final.id]);
 	});
 
+	it('with ordered runs, folds the steps of one run into one summary group', () => {
+		const initial = planMessage(
+			planView({ document: { title: 'Research', items: [planTask(1)] } }),
+		);
+		const progress = (revision: number, status: 'in_progress' | 'done') => ({
+			...planMessage(
+				planView({ revision, document: { title: 'Research', items: [planTask(1, status)] } }),
+				{ tool: 'update_plan' },
+			),
+			executionId: 'parent',
+		});
+		const hidden = progress(2, 'in_progress');
+		const final = progress(3, 'done');
+		const messages: ChatMessage[] = [
+			initial,
+			{ id: 'user', role: 'user', content: 'Start' },
+			hidden,
+			{ id: 'empty', role: 'assistant', content: '', executionId: 'parent' },
+			final,
+		];
+		const groups = buildAgentPlanDisplayGroups(messages, { orderedRuns: true });
+
+		expect(groups.map((group) => group.id)).toEqual([initial.id, 'user', hidden.id]);
+		expect([...getTaskSummaryGroupIds(messages, groups)]).toEqual([hidden.id]);
+	});
+
 	it('keeps final result turns separate from partial result cards', () => {
 		const signal = {
 			tasks: [

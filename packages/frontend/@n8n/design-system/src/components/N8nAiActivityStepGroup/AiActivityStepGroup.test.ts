@@ -2,6 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { render, fireEvent } from '@testing-library/vue';
 
 import AiActivityStepGroup from './AiActivityStepGroup.vue';
+import N8nAiActivityStep from '../N8nAiActivityStep';
 
 describe('AiActivityStepGroup', () => {
 	it('keeps label updates in a live region without the timer', async () => {
@@ -55,4 +56,20 @@ describe('AiActivityStepGroup', () => {
 			expect(button).toHaveAttribute('aria-expanded', 'true');
 		},
 	);
+
+	it.each([
+		['visible', 1],
+		['hidden', 0],
+	] as const)('draws the rail of the steps inside when the rail is %s', async (rail, rails) => {
+		const { container, getByRole, findByText } = render(AiActivityStepGroup, {
+			props: { label: 'Worked for 12s', rail },
+			slots: { default: '<n8n-ai-activity-step label="Search nodes" :has-content="false" />' },
+			global: { components: { N8nAiActivityStep } },
+		});
+
+		await fireEvent.click(getByRole('button'));
+		await findByText('Search nodes');
+
+		expect(container.querySelectorAll('[class*="railDot"]')).toHaveLength(rails);
+	});
 });

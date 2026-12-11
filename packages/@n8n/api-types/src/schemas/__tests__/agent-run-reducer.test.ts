@@ -475,6 +475,31 @@ describe('agent-run-reducer', () => {
 			expect(state.agentsById['root'].cancellationReason).toBeUndefined();
 		});
 
+		it('stamps the start of the first run and the finish of the last run on the root', () => {
+			const state = createInitialState();
+			reduceEvent(state, {
+				...makeRunStart('run-1', 'root'),
+				ts: Date.parse('2026-01-01T00:00:00Z'),
+			});
+			reduceEvent(state, makeTextDelta('run-1', 'root', 'Working on it'));
+			reduceEvent(state, {
+				...makeRunFinish('run-1', 'root', 'completed'),
+				ts: Date.parse('2026-01-01T00:00:40Z'),
+			});
+			reduceEvent(state, {
+				...makeRunStart('run-2', 'orchestrator-run-2'),
+				ts: Date.parse('2026-01-01T00:01:00Z'),
+			});
+			reduceEvent(state, {
+				...makeRunFinish('run-2', 'orchestrator-run-2', 'completed'),
+				ts: Date.parse('2026-01-01T00:01:30Z'),
+			});
+
+			const root = toAgentTree(state);
+			expect(root.startedAt).toBe('2026-01-01T00:00:00.000Z');
+			expect(root.completedAt).toBe('2026-01-01T00:01:30.000Z');
+		});
+
 		it('run-finish(error) sets status to error', () => {
 			const state = stateWithRun('run-1', 'root');
 			reduceEvent(state, makeRunFinish('run-1', 'root', 'error'));

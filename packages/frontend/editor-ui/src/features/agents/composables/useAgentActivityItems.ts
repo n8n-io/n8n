@@ -10,7 +10,9 @@ import {
 	findToolOutputRenderer,
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { parseToolPolicyRefusal } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
-import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
+import { getThinkingDurationSec } from '@/features/ai/shared/agentsChat/thinking';
+import type { AgentTurnPart } from '@/features/ai/shared/agentsChat/turnParts';
+import type { ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
 import type {
 	AiActivityItem,
 	AiActivityOutputView,
@@ -56,6 +58,11 @@ export interface AgentActivityThinking {
 export interface AgentActivityBlock {
 	toolCalls: ToolCall[];
 	thinking?: AgentActivityThinking;
+	/**
+	 * The order of the run: reasoning, tool calls and narration. Without it, the
+	 * thinking shows first and the tool calls after it.
+	 */
+	parts?: AgentTurnPart[];
 	/** The run can send its failed calls to the assistant, so the steps hide their own callout. */
 	showFix?: boolean;
 }
@@ -323,23 +330,85 @@ export function useAgentActivityItems(options: {
 		};
 	}
 
-	/** Rows of one run, in the same order as Instance AI: thinking, then the tool calls. */
+	function thinkingItem(
+		id: string,
+		segments: AiThinkingSegment[],
+		thinking: AgentActivityThinking,
+		live: boolean,
+		durationSec: number | undefined,
+	): AiActivityThinkingItem {
+		return {
+			kind: 'thinking',
+			id,
+			segments,
+			active: live && thinking.active,
+			awaitingInput: live ? thinking.awaitingInput : undefined,
+			durationSec,
+			idleLabel: thinking.idleLabel,
+			testId: 'agent-chat-thinking-block',
+		};
+	}
+
+	/** Rows of a run in its real order. Adjacent reasoning makes one thinking row. */
+	function orderedItems(
+		parts: AgentTurnPart[],
+		block: AgentActivityBlock,
+	): Array<AiActivityItem<ToolCall>> {
+		const { thinking, toolCalls, showFix = false } = block;
+		const toolCallById = new Map(toolCalls.map((tc) => [tc.toolCallId, tc]));
+		const shownToolCallIds = new Set<string>();
+		const items: Array<AiActivityItem<ToolCall>> = [];
+		let segments: ThinkingSegment[] = [];
+
+		const flushThinking = (live: boolean) => {
+			if (segments.length === 0) return;
+			const run = segments;
+			segments = [];
+			if (!thinking) return;
+			/** Reasoning that the stream closed is done, even while the run goes on. */
+			const open = run.some((segment) => segment.endTime === undefined);
+			items.push(
+				thinkingItem(
+					`thinking-${run[0].id}`,
+					run,
+					thinking,
+					live && open,
+					getThinkingDurationSec(run),
+				),
+			);
+		};
+
+		for (const part of parts) {
+			if (part.type === 'reasoning') {
+				segments.push(part.segment);
+				continue;
+			}
+			flushThinking(false);
+			if (part.type === 'text') {
+				items.push({ kind: 'text', id: part.key, content: part.text });
+				continue;
+			}
+			const tc = toolCallById.get(part.toolCallId);
+			if (!tc || shownToolCallIds.has(tc.toolCallId)) continue;
+			shownToolCallIds.add(tc.toolCallId);
+			items.push(toolItem(tc, showFix));
+		}
+		/** Only the last reasoning of the run can still be live. */
+		flushThinking(true);
+
+		for (const tc of toolCalls) {
+			if (!shownToolCallIds.has(tc.toolCallId)) items.push(toolItem(tc, showFix));
+		}
+		return items;
+	}
+
+	/** Rows of one run. With `parts`, in the real order of the run; else thinking, then the tool calls. */
 	function activityItems(block: AgentActivityBlock): Array<AiActivityItem<ToolCall>> {
+		if (block.parts) return orderedItems(block.parts, block);
 		const { thinking, toolCalls, showFix = false } = block;
 		const thinkingItems: AiActivityThinkingItem[] =
 			thinking && thinking.segments.length > 0
-				? [
-						{
-							kind: 'thinking',
-							id: 'thinking',
-							segments: thinking.segments,
-							active: thinking.active,
-							awaitingInput: thinking.awaitingInput,
-							durationSec: thinking.durationSec,
-							idleLabel: thinking.idleLabel,
-							testId: 'agent-chat-thinking-block',
-						},
-					]
+				? [thinkingItem('thinking', thinking.segments, thinking, true, thinking.durationSec)]
 				: [];
 		return [...thinkingItems, ...toolCalls.map((tc) => toolItem(tc, showFix))];
 	}
