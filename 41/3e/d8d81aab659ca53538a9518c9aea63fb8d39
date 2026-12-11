@@ -1,0 +1,43 @@
+packages/frontend/editor-ui/src/app/init/index.ts
+  s_51a7eceeda9e43::t_41135f855da953 48-49,55-69,297-302
+  s_51a7eceeda9e43::t_9e91ac2b13e763 303-304
+packages/frontend/editor-ui/src/app/workers/coordinator/tabs.ts
+  s_51a7eceeda9e43::t_dc5da7ad88983a 2-3
+packages/frontend/editor-ui/src/app/workers/data/worker.ts
+  s_51a7eceeda9e43::t_dc5da7ad88983a 69,105,150-151,177,183-184
+  s_51a7eceeda9e43::t_7e5cabbf425521 79
+packages/frontend/editor-ui/src/app/workers/index.test.ts
+  s_51a7eceeda9e43::t_0e54b378dbafc3 16-19,57-58,106,161-163,212-214,226-237,240,282-284,286
+packages/frontend/editor-ui/src/app/workers/constants.ts
+  s_51a7eceeda9e43::t_dc5da7ad88983a 19-21
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.test.ts
+  s_51a7eceeda9e43::t_c4e3dabce7f946 464-465
+  s_51a7eceeda9e43::t_97ab33c825cb1b 449,463,478,639
+packages/frontend/editor-ui/src/app/init/index.test.ts
+  s_51a7eceeda9e43::t_3b82cb192ca0e0 95-103,106-111,498-571
+  s_51a7eceeda9e43::t_52f680c3fc8bc4 572-573
+packages/frontend/editor-ui/src/app/workers/index.ts
+  s_51a7eceeda9e43::t_09c847e3fde70c 70-71,148,200
+  s_51a7eceeda9e43::t_875d0303231447 111-112
+  s_51a7eceeda9e43::t_5c5d04aaa61de0 52-53,165,195-196
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.ts
+  s_51a7eceeda9e43::t_09c847e3fde70c 372,374-375,383,405,618
+  s_51a7eceeda9e43::t_41135f855da953 373
+  s_51a7eceeda9e43::t_d41ef20c9926d2 376-377
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "413ed8d81aab659ca53538a9518c9aea63fb8d39",
+  "prompts": {},
+  "sessions": {
+    "s_51a7eceeda9e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8bb9a005-1d90-49b2-88ef-0854a05df935",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

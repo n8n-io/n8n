@@ -1,0 +1,23 @@
+docs/properties-design/promotion-identity.svg
+  s_55c4dad400fcea::t_3d9d41c1705ccd 25,29
+docs/properties-design.md
+  s_55c4dad400fcea::t_954d23687f4565 182-187,373,525-530,534-558,641-647,653,673,701-706,723-725,728-735,745-746,748,752,763-765,778,781,836,866
+docs/properties-design/promotion-identity.excalidraw
+  s_55c4dad400fcea::t_3d9d41c1705ccd 404,406,426-427,708,710,730-731
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "cd3a3ff4eb646bf4ade55ea6663190e757b4b995",
+  "prompts": {},
+  "sessions": {
+    "s_55c4dad400fcea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b9e0691d-8a7e-4b68-84d2-de5f599e7a1e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}
