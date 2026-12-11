@@ -18,6 +18,7 @@ import {
 import { Logger } from '@n8n/backend-common';
 import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
 import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
 
@@ -43,6 +44,7 @@ import {
 	workflowMetadataFilePath,
 } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
+import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from '../spec/constants';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import { packageManifestSchema } from '../spec/manifest.schema';
 import {
@@ -69,7 +71,19 @@ export class N8nPackageParser {
 
 	async getManifest(reader: PackageReader): Promise<PackageManifest> {
 		try {
-			return packageManifestSchema.parse(await reader.readManifest());
+			const raw = await reader.readManifest();
+			const version = isRecord(raw) ? raw.packageFormatVersion : undefined;
+			if (
+				typeof version === 'string' &&
+				/^[1-9][0-9]{0,5}$/.test(version) &&
+				version !== FORMAT_VERSION &&
+				version !== EXTENDED_FORMAT_VERSION
+			) {
+				throw new BadRequestError(
+					`Package format ${version} is not supported. Update the destination n8n instance to a version that supports this package format.`,
+				);
+			}
+			return packageManifestSchema.parse(raw);
 		} catch (error) {
 			if (error instanceof BadRequestError) throw error;
 			if (error instanceof ZodError)

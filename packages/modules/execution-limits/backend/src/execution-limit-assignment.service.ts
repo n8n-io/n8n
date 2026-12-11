@@ -1,4 +1,4 @@
-import type { PutProjectExecutionLimitDto } from '@n8n/api-types';
+import type { PutProjectExecutionLimitDto, ResolvedProjectLimit } from '@n8n/api-types';
 import { isForeignKeyConstraintError, ProjectRepository, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
@@ -25,7 +25,6 @@ import type {
 	LimitWriteReport,
 	Page,
 	PageRequest,
-	ProjectLimits,
 	ProjectOfPolicy,
 	SharedPolicy,
 } from './execution-limits.types';
@@ -132,7 +131,7 @@ export class ExecutionLimitAssignmentService {
 		projectId: string,
 		write: PutProjectExecutionLimitDto,
 		actor: LimitWriteActor,
-	): Promise<ProjectLimits> {
+	): Promise<ResolvedProjectLimit> {
 		if (write.source === 'project') {
 			return await this.setProjectSpecificLimits(projectId, write, actor);
 		}
@@ -153,7 +152,7 @@ export class ExecutionLimitAssignmentService {
 		projectId: string,
 		limits: ExecutionLimits,
 		actor: LimitWriteActor,
-	): Promise<ProjectLimits> {
+	): Promise<ResolvedProjectLimit> {
 		const validLimits = toValidLimits(limits);
 		await this.rejectUnlessTeamProjects([projectId]);
 
@@ -190,7 +189,7 @@ export class ExecutionLimitAssignmentService {
 	 * `personalProjects` scope policy. A team project takes its stricter policy. `null` means
 	 * no limit. An unknown project is not found.
 	 */
-	async getProjectLimits(projectId: string): Promise<ProjectLimits | null> {
+	async getProjectLimits(projectId: string): Promise<ResolvedProjectLimit | null> {
 		const [project] = await this.projectRepository.findTypesByIds([projectId]);
 		if (!project) throw new NotFoundError(`These projects do not exist: ${projectId}`);
 
@@ -207,7 +206,7 @@ export class ExecutionLimitAssignmentService {
 	 * The limit of each project, in the order of `projectIds`, from the same rule as the limit
 	 * check. `null` means that the project has no limit. Does not check the project type.
 	 */
-	async findLimitsOfProjects(projectIds: string[]): Promise<Array<ProjectLimits | null>> {
+	async findLimitsOfProjects(projectIds: string[]): Promise<Array<ResolvedProjectLimit | null>> {
 		const rows = await this.assignmentRepository.findAssignmentsOfProjects(projectIds, {});
 		const { byProject } = resolveProjectPolicies(rows);
 

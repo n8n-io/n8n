@@ -31,6 +31,7 @@ import { useRouter } from 'vue-router';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue';
 import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
+import PromotionReviewsSection from '../components/PromotionReviewsSection.vue';
 import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
@@ -43,7 +44,6 @@ import {
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
 	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE,
-	PROMOTION_REVIEW_SETTINGS_ON_ENVIRONMENTS_PAGE,
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironment,
@@ -279,10 +279,9 @@ async function remove(environment: PromotionEnvironment) {
 		<N8nSettingsSection
 			v-if="canManageSettings"
 			:title="i18n.baseText('settings.promotions.reviews.title')"
-			:description="i18n.baseText('settings.promotions.reviews.description')"
 			data-test-id="promotion-reviews-section"
 		>
-			<PromotionSettingsRows :settings="PROMOTION_REVIEW_SETTINGS_ON_ENVIRONMENTS_PAGE" />
+			<PromotionReviewsSection />
 		</N8nSettingsSection>
 		<N8nSettingsSection
 			v-if="showProjectAccess"

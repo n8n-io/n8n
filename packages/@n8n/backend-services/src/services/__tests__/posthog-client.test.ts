@@ -1,5 +1,6 @@
 import {
 	AGENTS_APPROVALS_FLAG,
+	AGENTS_MODEL_COMPARISON_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
@@ -20,6 +21,14 @@ import { mock } from 'vitest-mock-extended';
 import { PostHogClient } from '../posthog-client';
 
 vi.mock('posthog-node');
+
+const environment = vi.hoisted(() => ({ inDevelopment: false }));
+vi.mock('@n8n/backend-common', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/backend-common')>()),
+	get inDevelopment() {
+		return environment.inDevelopment;
+	},
+}));
 
 function mockEvaluatedFlags(flags: FeatureFlags, payloads: FeatureFlagPayloads = {}) {
 	return {
@@ -484,6 +493,7 @@ describe('PostHog', () => {
 				globalConfig.evaluation.collectionsEnabled = false;
 				globalConfig.evaluation.configEvalsEnabled = false;
 				globalConfig.evaluation.agentEvalsEnabled = false;
+				environment.inDevelopment = false;
 				globalConfig.workflows.groupsWithTriggersEnabled = false;
 				globalConfig.workflows.groupsWithManyBoundariesEnabled = false;
 				globalConfig.featureFlags.override = {};
@@ -747,6 +757,43 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toMatchObject({ '101_agent_evals': true });
+			});
+
+			it('turns the model comparison flag on in development', async () => {
+				(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags({}));
+				environment.inDevelopment = true;
+
+				const ph = new PostHogClient(instanceSettings, globalConfig);
+				await ph.init();
+
+				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
+
+				expect(flags).toMatchObject({ [AGENTS_MODEL_COMPARISON_FLAG]: true });
+			});
+
+			it('keeps the model comparison flag off outside development', async () => {
+				(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags({}));
+				environment.inDevelopment = false;
+
+				const ph = new PostHogClient(instanceSettings, globalConfig);
+				await ph.init();
+
+				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
+
+				expect(flags?.[AGENTS_MODEL_COMPARISON_FLAG]).not.toBe(true);
+			});
+
+			it('lets an explicit override turn the model comparison flag off in development', async () => {
+				(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags({}));
+				environment.inDevelopment = true;
+				globalConfig.featureFlags.override = { [AGENTS_MODEL_COMPARISON_FLAG]: false };
+
+				const ph = new PostHogClient(instanceSettings, globalConfig);
+				await ph.init();
+
+				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
+
+				expect(flags).toMatchObject({ [AGENTS_MODEL_COMPARISON_FLAG]: false });
 			});
 
 			it('falls back to the agent-evals override when PostHog throws', async () => {

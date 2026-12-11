@@ -1,4 +1,4 @@
-import type { LicenseState } from '@n8n/backend-common';
+import type { LicenseState, Logger } from '@n8n/backend-common';
 import type { Settings, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
@@ -13,9 +13,10 @@ describe('McpServersSettingsService', () => {
 	const settingsRepository = mock<SettingsRepository>();
 	const servers = mock<McpServerRepository>();
 	const txRunner = mock<TransactionRunner>();
+	const logger = mock<Logger>();
 
 	const createService = () =>
-		new McpServersSettingsService(licenseState, settingsRepository, servers, txRunner);
+		new McpServersSettingsService(licenseState, settingsRepository, servers, txRunner, logger);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -142,6 +143,18 @@ describe('McpServersSettingsService', () => {
 
 			expect(settingsRepository.getOrCreateWithReadLock).not.toHaveBeenCalled();
 			expect(service.isEnabled()).toBe(false);
+		});
+
+		it('keeps the plan default and warns when the keep-on query fails', async () => {
+			servers.hasAnyActiveServer.mockRejectedValue(new Error('db down'));
+			const service = createService();
+
+			await expect(service.init()).resolves.toBeUndefined();
+
+			expect(service.isEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep custom MCP servers on at startup', {
+				error: 'db down',
+			});
 		});
 
 		it('keeps a saved false value even when an active server exists', async () => {

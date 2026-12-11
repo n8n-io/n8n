@@ -11,6 +11,7 @@ import type {
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBreadcrumbs,
+	N8nBreadcrumbsCurrentItem,
 	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
@@ -39,6 +40,7 @@ import { useCollectionsStore } from '@/features/shared/knowledge/collections.sto
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
@@ -59,6 +61,7 @@ const { checkUpload } = useKnowledgeUploadChecks();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 
 const files = ref<KnowledgeCollectionFileDto[]>([]);
 const viewedFile = ref<KnowledgeCollectionFileDto | null>(null);
@@ -67,6 +70,10 @@ const deletingFileId = ref<string | null>(null);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
+// Agents search collection files in the sandbox, so an upload without one would never be searched.
+const uploadDisabledReason = computed(() =>
+	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
+);
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
 // The name edits get the saved name, so a refused name stays in their text and the user can send it again.
@@ -411,18 +418,18 @@ watch(files, (current) => {
 					<ProjectIcon :icon="projectIcon" size="mini" />
 				</template>
 				<template v-if="collection && canEdit" #append>
-					<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
-					<N8nInlineTextEdit
-						ref="crumbNameEdit"
-						:model-value="collection.name"
-						:disabled="renaming"
-						:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
-						:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
-						:class="$style.crumbName"
-						data-test-id="collection-name-crumb-edit"
-						@update:model-value="onRename"
-						@focusin="renameError = ''"
-					/>
+					<N8nBreadcrumbsCurrentItem>
+						<N8nInlineTextEdit
+							ref="crumbNameEdit"
+							:model-value="collection.name"
+							:disabled="renaming"
+							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
+							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
+							data-test-id="collection-name-crumb-edit"
+							@update:model-value="onRename"
+							@focusin="renameError = ''"
+						/>
+					</N8nBreadcrumbsCurrentItem>
 				</template>
 			</N8nBreadcrumbs>
 			<!-- A user who cannot change the collection has no menu. -->
@@ -499,6 +506,7 @@ watch(files, (current) => {
 						:item-count="files.length"
 						:add-label="i18n.baseText('agents.builder.files.upload')"
 						:disabled="uploading"
+						:add-disabled-reason="uploadDisabledReason"
 						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>
@@ -608,17 +616,6 @@ watch(files, (current) => {
 	:global(.n8n-breadcrumbs > ul > li:first-child) {
 		display: none;
 	}
-}
-
-.crumbSeparator {
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-	font-size: var(--font-size--xl);
-	user-select: none;
-}
-
-.crumbName {
-	font-size: var(--font-size--sm);
 }
 
 .body {
