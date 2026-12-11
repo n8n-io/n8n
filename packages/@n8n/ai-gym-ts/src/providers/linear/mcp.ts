@@ -7,7 +7,19 @@ import type { StoredRecord } from '../../core/store';
 // against the golden file, field by field.
 import LINEAR_MCP_TOOLS from './mcp-tools.json';
 import { unauthorized } from './graphql';
-import { findIssue, findTeam, findUser, issueIndex, KIND, str } from './world';
+import {
+	addIssue,
+	findIssue,
+	findLabelId,
+	findTeam,
+	findUser,
+	issueIndex,
+	KIND,
+	newIssue,
+	put,
+	str,
+	viewer,
+} from './world';
 
 /**
  * The Linear MCP server (`https://mcp.linear.app/mcp`). It implements the issue, team, user and
@@ -49,7 +61,6 @@ const INITIALIZE_RESULT = {
 
 /** The tools of the reference Gym that this Gym does not have. */
 const UNSERVED_TOOLS = new Set([
-	'save_issue',
 	'get_attachment',
 	'prepare_attachment_upload',
 	'prepare_file_upload',
@@ -127,6 +138,28 @@ export const UNSUPPORTED_ARGUMENTS: Readonly<Record<string, string[]>> = {
 		'release',
 		'orderBy',
 	],
+	save_issue: [
+		'addReleases',
+		'blockedBy',
+		'blocks',
+		'cycle',
+		'delegate',
+		'duplicateOf',
+		'estimate',
+		'links',
+		'milestone',
+		'parentId',
+		'patch',
+		'relatedTo',
+		'removeBlocks',
+		'removeBlockedBy',
+		'removeRelatedTo',
+		'removeReleases',
+		'setReleases',
+		'slaBreachesAt',
+		'slaType',
+		'template',
+	],
 };
 
 /**
@@ -148,6 +181,7 @@ const TOOL_HANDLERS: Record<string, Tool> = {
 	get_team: getTeam,
 	list_issues: listIssues,
 	get_issue: getIssue,
+	save_issue: saveIssue,
 	list_comments: listComments,
 	list_users: listUsers,
 };
@@ -354,6 +388,137 @@ function getIssue(context: ServiceContext, args: Record<string, unknown>): ToolO
 	return done(renderIssue(context, issue, 'full'));
 }
 
+/** The IDs of the labels of an issue hold at most this many bytes, with commas: 13 labels. */
+const MAX_LABEL_BYTES = 512;
+
+function saveIssue(context: ServiceContext, args: Record<string, unknown>): ToolOutcome {
+	const ref = arg(args, 'id', 96);
+	const existing = ref ? findIssue(context, ref) : undefined;
+	if (ref && !existing) return notFound('Issue');
+	const teamRef = arg(args, 'team', 96);
+	if (!existing && !teamRef) return failText('Error: team is required when creating an issue');
+	const team = teamRef
+		? findTeam(context, teamRef)
+		: context.store.get(KIND.team, str(existing?.teamId));
+	if (!team) return notFound('Team');
+	const unsupported = unsupportedArgument('save_issue', args);
+	if (unsupported) return unsupported;
+	// The rules of the tool schema: `labels` replaces the labels, the other two change them.
+	if ('labels' in args && ('addLabels' in args || 'removeLabels' in args)) {
+		return failText(
+			'Error: labels cannot be combined with addLabels or removeLabels. Nothing was changed.',
+		);
+	}
+	if (!existing && !('title' in args)) {
+		return failText('Error: title is required when creating an issue');
+	}
+	if (existing && teamRef && existing.teamId !== team.id && !('state' in args)) {
+		return failText(
+			'Error: give a state of the new team when you move an issue to another team. Nothing was changed.',
+		);
+	}
+	const { maxLinearTitleBytes, maxLinearDescriptionBytes } = context.limits;
+	if (Buffer.byteLength(str(args.title)) > maxLinearTitleBytes) {
+		return failText(
+			`Error: title is too long (${maxLinearTitleBytes} bytes at most). Nothing was changed.`,
+		);
+	}
+	if (Buffer.byteLength(str(args.description)) > maxLinearDescriptionBytes) {
+		return failText(
+			`Error: description is too long (${maxLinearDescriptionBytes} bytes at most). Nothing was changed.`,
+		);
+	}
+	const edits: StoredRecord = {};
+	for (const key of ['title', 'description', 'dueDate'])
+		if (key in args) edits[key] = str(args[key]);
+	const priority = intArg(args, 'priority');
+	if (priority !== undefined) edits.priority = priority;
+	if (teamRef) edits.teamId = team.id;
+	const stateRef = arg(args, 'state', 96);
+	if (stateRef) {
+		const wanted = stateRef.toLowerCase();
+		const state = context.store
+			.list(KIND.state)
+			.find(
+				(candidate) =>
+					candidate.teamId === team.id &&
+					(candidate.id === stateRef ||
+						str(candidate.name).toLowerCase() === wanted ||
+						str(candidate.type).toLowerCase() === wanted),
+			);
+		if (!state) return notFound('WorkflowState');
+		edits.stateId = state.id;
+	}
+	if (args.assignee === null) edits.assigneeId = '';
+	if (arg(args, 'assignee', 96)) {
+		const assignee = findUser(context, arg(args, 'assignee', 96));
+		if (!assignee) return notFound('User');
+		edits.assigneeId = assignee.id;
+	}
+	if (args.project === null) edits.projectId = '';
+	// This Gym has no projects, so a reference to one is not found.
+	if (arg(args, 'project', 128)) return notFound('Project');
+	const labels = labelEdits(context, args, team.id, existing);
+	if (typeof labels === 'object') return labels;
+	if (labels !== undefined) edits.labelIds = labels;
+	const now = new Date(context.now()).toISOString();
+	const issue: StoredRecord = {
+		...(existing ?? newIssue(context, team, viewer(context)?.id ?? '', now)),
+		...edits,
+		updatedAt: now,
+	};
+	if (existing) put(context, KIND.issue, String(issue.id), issue);
+	else addIssue(context, issue);
+	context.recordChange(existing ? 'issue.updated' : 'issue.created', {
+		type: 'issue',
+		id: String(issue.id),
+	});
+	return done(renderIssue(context, issue, 'saved'));
+}
+
+/**
+ * The new label IDs of an issue, as a comma list. `labels` replaces the labels, `addLabels`
+ * and `removeLabels` change the current ones. `undefined` when the call changes no label.
+ */
+function labelEdits(
+	context: ServiceContext,
+	args: Record<string, unknown>,
+	teamId: unknown,
+	existing: StoredRecord | undefined,
+): string | ToolOutcome | undefined {
+	const replacing = 'labels' in args;
+	if (!replacing && !('addLabels' in args) && !('removeLabels' in args)) return undefined;
+	const ids = replacing ? [] : issueLabelIds(existing ?? {});
+	for (const key of ['labels', 'addLabels']) {
+		for (const ref of stringItems(args[key])) {
+			const id = findLabelId(context, teamId, ref, true);
+			if (!id) return notFound('IssueLabel');
+			if (ids.includes(id)) continue;
+			if (ids.join(',').length + id.length + 1 > MAX_LABEL_BYTES) {
+				return failText(
+					'Error: an issue holds 13 labels at most in this gym. Nothing was changed.',
+				);
+			}
+			ids.push(id);
+		}
+	}
+	const drop: string[] = [];
+	for (const ref of stringItems(args.removeLabels)) {
+		const id = findLabelId(context, teamId, ref, false);
+		if (!id) return notFound('IssueLabel');
+		drop.push(id);
+	}
+	return ids.filter((id) => !drop.includes(id)).join(',');
+}
+
+/** The strings of an array argument. The reference Gym skips an item that is not a string. */
+function stringItems(value: unknown): string[] {
+	if (!Array.isArray(value)) return [];
+	return value.filter(
+		(item): item is string => typeof item === 'string' && Buffer.byteLength(item) <= 96,
+	);
+}
+
 function issueLabelIds(issue: StoredRecord): string[] {
 	return str(issue.labelIds)
 		.split(',')
@@ -392,8 +557,8 @@ function renderTeam(team: StoredRecord) {
 	};
 }
 
-/** `row` in a list, `full` from `get_issue`. */
-type IssueMode = 'row' | 'full';
+/** `row` in a list, `saved` after a write, `full` from `get_issue`. */
+type IssueMode = 'row' | 'saved' | 'full';
 
 function renderIssue(context: ServiceContext, issue: StoredRecord, mode: IssueMode) {
 	const { store } = context;
