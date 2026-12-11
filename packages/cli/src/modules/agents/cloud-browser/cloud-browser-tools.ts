@@ -1,4 +1,10 @@
-import { zodToJsonSchema, type BuiltTool, type InterruptibleToolContext } from '@n8n/agents';
+import {
+	zodToJsonSchema,
+	type AgentDbMessage,
+	type AgentInputBoundary,
+	type BuiltTool,
+	type InterruptibleToolContext,
+} from '@n8n/agents';
 import {
 	agentUserActionResumeSchema,
 	agentUserActionSuspendSchema,
@@ -17,6 +23,7 @@ import {
 import { OperationalError, UserError } from '@n8n/errors';
 import type { AffectedResource, CallToolResult } from '@n8n/mcp-browser';
 import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
 
@@ -74,6 +81,9 @@ const START_SESSION_DESCRIPTION =
 	'To go to a different URL in the current session, use browser_navigate. ' +
 	'The result includes a snapshot of the page, with refs for its elements.';
 
+/** Marks the user's note about what they did in the browser, so the agent knows where it comes from. */
+const USER_NOTE_TAG = 'user_browser_note';
+
 const SYSTEM_INSTRUCTION = `## Cloud browser
 - Start with ${CLOUD_BROWSER_START_SESSION_TOOL_NAME}. It closes the current browser, so pages and sign-ins from before are gone. To open another URL in the same browser, use browser_navigate.
 - ${CLOUD_BROWSER_START_SESSION_TOOL_NAME} and the navigation tools, for example browser_navigate, return a snapshot of the page. Do not call browser_snapshot for a page when its snapshot is in the last result.
@@ -81,7 +91,8 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 - Use browser_content to read a page. Use browser_snapshot only to find an element to click or type into.
 - Do only what the task asks. Do not submit forms, buy, send, delete or change settings unless the task asks for it.
 - Never type passwords, codes or other secrets yourself. When a page needs a sign-in, a two-factor code, a CAPTCHA or a choice that only the user can make, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME}.
-- If a result says that the user has control of the browser, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME} to wait for them.
+- The user can take control of the browser at any time. A browser call then waits until they give it back, and does not run. Call browser_snapshot after it returns.
+- A message in <${USER_NOTE_TAG}> tags is the user's own note about what they did in the browser. Follow it as the user's words.
 - If a result says that no browser session is open, or that the session was closed, start a new session.`;
 
 const URL_ERROR = `${CLOUD_BROWSER_START_SESSION_TOOL_NAME} needs a URL.`;
@@ -94,7 +105,14 @@ const SESSION_CLOSED_MESSAGES: Record<CloudBrowserSessionClosedReason, string> =
 	connectionLost: `The browser session closed unexpectedly. Its pages, sign-ins and cookies are gone. ${START_SESSION_HINT}`,
 	userControlTimeout: `The browser session was closed because the user did not give control back within ${CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS / 60_000} minutes. Its pages, sign-ins and cookies are gone. Report the task as blocked.`,
 };
-const USER_IN_CONTROL_MESSAGE = `The user has control of the browser. Do not use the browser until they give it back. To wait for them, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME}, for example with the reason "Tell me when you are done in the browser."`;
+const USER_IN_CONTROL_MESSAGE =
+	'The user has control of the browser, so this call did not run. Another browser call waits for them. Use the browser again after that call returns.';
+/** What the user sees while a browser call waits for them after they took control. */
+const USER_TOOK_CONTROL_REASON =
+	'Finish what you are doing in the browser, then give control back.';
+const CONTROL_RETURNED_MESSAGE =
+	'The user had control of the browser and gave it back, so this call did not run. The page can be different now: call browser_snapshot before you continue.';
+const WAIT_FOR_USER_MESSAGE = `The user has control of the browser. Ending your run now closes the browser while they use it. Call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME} to wait until they give it back, then finish the task.`;
 const UNSUPPORTED_RESOURCE_MESSAGE = 'The cloud browser does not support this action.';
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
 const TOOL_NOT_AVAILABLE_MESSAGE = 'This browser tool is not available.';
@@ -148,16 +166,22 @@ const CLOSE_FIRST_WINDOW_MESSAGE =
 	'This is the first window of the session, so it cannot be closed. Only a window that a site opened can be closed.';
 
 /**
- * The card of a browser tool. A tool suspends only to ask the user about a hostname. The
- * hostname is beside the approval fields, not in `args`: the chat shows `args` to the user as JSON.
+ * The card of a browser tool that asks the user about a hostname. The hostname is beside the
+ * approval fields, not in `args`: the chat shows `args` to the user as JSON.
  */
 const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA.extend(
 	cloudBrowserHostnameApprovalSchema.shape,
 );
 
+/** A browser tool waits for the user's answer about a hostname, or for the user to give control back. */
+const BROWSER_TOOL_SUSPEND_SCHEMA = z.union([
+	HOSTNAME_APPROVAL_SCHEMA,
+	agentUserActionSuspendSchema,
+]);
+
 type BrowserToolRunContext = InterruptibleToolContext<
-	z.infer<typeof HOSTNAME_APPROVAL_SCHEMA>,
-	ApprovalResumePayload
+	z.infer<typeof BROWSER_TOOL_SUSPEND_SCHEMA>,
+	ApprovalResumePayload | AgentUserActionResumePayload
 >;
 
 /** The user's answer on the card for a hostname. */
@@ -240,6 +264,37 @@ export async function createCloudBrowserTools({
 	};
 
 	/**
+	 * While the user has control, the first browser call waits for them to give it back, and any
+	 * other call does not run. Returns nothing when the user does not have control.
+	 */
+	const waitWhileUserInControl = async (threadId: string, ctx: BrowserToolRunContext) => {
+		if (!sessions.isUserInControl(threadId)) return undefined;
+		if (!sessions.startWaitingForUser(threadId)) return errorResult(USER_IN_CONTROL_MESSAGE);
+		return await ctx.suspend(
+			{
+				type: 'userAction',
+				reason: USER_TOOK_CONTROL_REASON,
+				timeoutMs: CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
+			},
+			{ resumeSchema: agentUserActionResumeSchema },
+		);
+	};
+
+	/**
+	 * The result of a call that waited for the user, after they gave control back. The call does
+	 * not run, because the page can be different now. Returns nothing for any other call.
+	 */
+	const readControlReturned = (threadId: string, ctx: BrowserToolRunContext) => {
+		if (!agentUserActionSuspendSchema.safeParse(ctx.suspendPayload).success) return undefined;
+		const { note } = agentUserActionResumeSchema.safeParse(ctx.resumeData).data ?? {};
+		sessions.returnControlToAgent(threadId, note);
+		const closedReason = sessions.closedReason(threadId);
+		return closedReason
+			? errorResult(SESSION_CLOSED_MESSAGES[closedReason])
+			: { content: [{ type: 'text' as const, text: CONTROL_RETURNED_MESSAGE }] };
+	};
+
+	/**
 	 * Runs a toolkit tool on the session of the thread. First it checks the hostnames that
 	 * the call touches, unless the caller checked them already.
 	 */
@@ -295,13 +350,16 @@ export async function createCloudBrowserTools({
 	const runToolkitTool = async (ctx: BrowserToolRunContext, name: string, args: unknown) => {
 		const threadId = ctx.persistence?.threadId;
 		if (!threadId) return errorResult(NOT_AVAILABLE_MESSAGE);
+		const controlReturned = readControlReturned(threadId, ctx);
+		if (controlReturned) return controlReturned;
 		const decision = readHostnameDecision(ctx);
 		if (decision) {
 			await recordHostnameDecision(ctx, decision);
 			if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
 			if (decision.scope !== 'session') sessions.allowHostname(threadId, decision.hostname);
 		}
-		if (sessions.isUserInControl(threadId)) return errorResult(USER_IN_CONTROL_MESSAGE);
+		const waiting = await waitWhileUserInControl(threadId, ctx);
+		if (waiting) return waiting;
 		// The gate runs again after an answer: the page can be on another hostname by now.
 		return await runOnSession(ctx, threadId, name, args);
 	};
@@ -316,6 +374,8 @@ export async function createCloudBrowserTools({
 		const threadId = ctx.persistence?.threadId;
 		const userId = getRunOperationContext(ctx.hostContext).requester?.id;
 		if (!threadId || !userId) return errorResult(NOT_AVAILABLE_MESSAGE);
+		const controlReturned = readControlReturned(threadId, ctx);
+		if (controlReturned) return controlReturned;
 		if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
 		// A cancelled run has released its session. Do not open one that nothing releases.
 		if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
@@ -339,7 +399,8 @@ export async function createCloudBrowserTools({
 		}
 
 		// A new session would close the browser that the user works in.
-		if (sessions.isUserInControl(threadId)) return errorResult(USER_IN_CONTROL_MESSAGE);
+		const waiting = await waitWhileUserInControl(threadId, ctx);
+		if (waiting) return waiting;
 
 		let session: CloudBrowserSession;
 		try {
@@ -370,7 +431,7 @@ export async function createCloudBrowserTools({
 		.description(START_SESSION_DESCRIPTION)
 		.systemInstruction(SYSTEM_INSTRUCTION)
 		.input(startSessionInputSchema)
-		.suspend(HOSTNAME_APPROVAL_SCHEMA)
+		.suspend(BROWSER_TOOL_SUSPEND_SCHEMA)
 		.resume(APPROVAL_RESUME_SCHEMA)
 		.untrustedOutput()
 		.handler(async (input, ctx: BrowserToolRunContext) =>
@@ -392,7 +453,7 @@ export async function createCloudBrowserTools({
 			return new Tool(definition.name)
 				.description(definition.description)
 				.input(inputSchema)
-				.suspend(HOSTNAME_APPROVAL_SCHEMA)
+				.suspend(BROWSER_TOOL_SUSPEND_SCHEMA)
 				.resume(APPROVAL_RESUME_SCHEMA)
 				.untrustedOutput()
 				.handler(async (args: unknown, ctx: BrowserToolRunContext) =>
@@ -416,18 +477,16 @@ export async function createCloudBrowserTools({
 				const threadId = ctx.persistence?.threadId;
 				if (!threadId) throw new OperationalError(NOT_AVAILABLE_MESSAGE);
 
-				// The user gave control back. Their note is theirs, not page content, so it has its own field.
+				// The user gave control back. Their note reaches the agent as a user message, not here.
 				if (ctx.resumeData) {
-					sessions.returnControlToAgent(threadId);
+					sessions.returnControlToAgent(threadId, ctx.resumeData.note);
 					const closedReason = sessions.closedReason(threadId);
 					if (closedReason) {
 						return { controlReturned: false, error: SESSION_CLOSED_MESSAGES[closedReason] };
 					}
-					const { note } = ctx.resumeData;
 					return {
 						controlReturned: true,
 						next: 'Call browser_snapshot to see the page, then continue.',
-						...(note && { userNote: note }),
 					};
 				}
 
@@ -447,6 +506,44 @@ export async function createCloudBrowserTools({
 		.build();
 
 	return [startSessionTool, ...toolkitTools, requestUserActionTool];
+}
+
+/**
+ * Adds messages before the agent's next step: each note that the user wrote when they gave
+ * control back, and, once, a reminder to wait when the run ends while the user has control.
+ * Browser tool results are untrusted page content, so a note in one would not count as the user's.
+ */
+export function cloudBrowserInputMessages(
+	sessions: CloudBrowserSessionManager,
+	threadId: string,
+	{ canContinue, completing }: AgentInputBoundary,
+): AgentDbMessage[] {
+	if (!canContinue) return [];
+	const notes = sessions
+		.takeUserNotes(threadId)
+		.map((note) =>
+			toUserMessage(
+				[
+					`<${USER_NOTE_TAG}>`,
+					'The user took control of the browser and gave it back. They wrote this note about what they did:',
+					note,
+					`</${USER_NOTE_TAG}>`,
+				].join('\n'),
+			),
+		);
+	if (completing && notes.length === 0 && sessions.shouldTellAgentToWait(threadId)) {
+		return [toUserMessage(WAIT_FOR_USER_MESSAGE)];
+	}
+	return notes;
+}
+
+function toUserMessage(text: string): AgentDbMessage {
+	return {
+		id: randomUUID(),
+		createdAt: new Date(),
+		role: 'user',
+		content: [{ type: 'text', text }],
+	};
 }
 
 /**

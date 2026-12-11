@@ -9,6 +9,8 @@ import {
 	RECALL_MEMORY_TOOL_NAME,
 	WRITE_TODOS_TOOL_NAME,
 	type Agent as RuntimeAgent,
+	type AgentDbMessage,
+	type AgentInputBoundary,
 	type CreateDelegateSubAgentToolOptions,
 	BuiltTool,
 	createModel,
@@ -193,6 +195,21 @@ export interface ReconstructedAgentRuntime {
 	 * guardrail uses the approval response.
 	 */
 	guardrailApproval?: ToolGuardrailApprovalContext;
+	/**
+	 * Messages to add before the agent's next step in a thread, such as the user's note after they
+	 * used the cloud browser. Absent when the agent has no cloud browser.
+	 */
+	inputMessages?: (threadId: string, boundary: AgentInputBoundary) => Promise<AgentDbMessage[]>;
+}
+
+/** Lazy, so a runtime without the cloud browser does not load it. */
+async function cloudBrowserInputMessages(threadId: string, boundary: AgentInputBoundary) {
+	const [{ cloudBrowserInputMessages: inputMessages }, { CloudBrowserSessionManager }] =
+		await Promise.all([
+			import('./cloud-browser/cloud-browser-tools.js'),
+			import('./cloud-browser/cloud-browser-session-manager.js'),
+		]);
+	return inputMessages(Container.get(CloudBrowserSessionManager), threadId, boundary);
 }
 
 export interface SubAgentDelegationConfig {
@@ -1002,6 +1019,7 @@ export class AgentRuntimeReconstructionService {
 				: {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
 			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
+			...(cloudBrowserEnabled ? { inputMessages: cloudBrowserInputMessages } : {}),
 		};
 	}
 

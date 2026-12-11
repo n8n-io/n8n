@@ -70,8 +70,8 @@ export function useAssistantBrowserTasks(
 	}
 
 	/**
-	 * Gives control of the job's browser back to the agent. When the job waits for the user,
-	 * this answers it, with the user's note, so the agent continues.
+	 * Gives control of the job's browser back to the agent, with the user's note. When the job
+	 * waits for the user, this answers it, so the agent continues.
 	 */
 	async function returnControl(jobId: string, note?: string) {
 		const userAction = jobs().find((job) => job.id === jobId)?.userAction;
@@ -81,6 +81,7 @@ export function useAssistantBrowserTasks(
 				ASSISTANT_AGENT_ID,
 				threadId(),
 				jobId,
+				note,
 			);
 			return;
 		}

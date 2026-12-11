@@ -49,6 +49,12 @@ interface ConnectedSession {
 	pendingCalls: number;
 	/** The user has control of the browser, for example to sign in. The session then stays open longer. */
 	userInControl: boolean;
+	/** A tool call of the agent waits for the user to give control back. */
+	agentWaitsForUser: boolean;
+	/** The agent was told to wait for the user instead of ending its run. */
+	agentToldToWait: boolean;
+	/** What the user wrote about what they did, for the agent's next step. */
+	userNotes: string[];
 	idleTimer?: NodeJS.Timeout;
 }
 
@@ -135,11 +141,15 @@ export class CloudBrowserSessionManager {
 		return this.sessions.get(threadId)?.allowedHostnames.has(hostname) === true;
 	}
 
-	/** Gives the user control of the thread's session. Returns false when the thread has no session. */
+	/**
+	 * Gives the user control of the thread's session when the agent asks for it. The agent's
+	 * call then waits for the user. Returns false when the thread has no session.
+	 */
 	giveControlToUser(threadId: string): boolean {
 		const connected = this.sessions.get(threadId);
 		if (!connected) return false;
 		connected.userInControl = true;
+		connected.agentWaitsForUser = true;
 		this.scheduleIdleRelease(connected);
 		return true;
 	}
@@ -149,8 +159,11 @@ export class CloudBrowserSessionManager {
 	 * started the session gets control. Returns false otherwise, or when the thread has no session.
 	 */
 	takeControl(threadId: string, userId: string): boolean {
-		if (this.sessions.get(threadId)?.scope.userId !== userId) return false;
-		return this.giveControlToUser(threadId);
+		const connected = this.sessions.get(threadId);
+		if (connected?.scope.userId !== userId) return false;
+		connected.userInControl = true;
+		this.scheduleIdleRelease(connected);
+		return true;
 	}
 
 	/** Whether the user has control of the thread's session. */
@@ -158,12 +171,46 @@ export class CloudBrowserSessionManager {
 		return this.sessions.get(threadId)?.userInControl === true;
 	}
 
-	/** Gives control of the thread's session back to the agent. Does nothing without a session. */
-	returnControlToAgent(threadId: string) {
+	/**
+	 * Makes a tool call of the agent wait for the user while they have control. Returns false
+	 * when another call waits already, so a step that makes many calls waits only once.
+	 */
+	startWaitingForUser(threadId: string): boolean {
+		const connected = this.sessions.get(threadId);
+		if (!connected?.userInControl || connected.agentWaitsForUser) return false;
+		connected.agentWaitsForUser = true;
+		return true;
+	}
+
+	/**
+	 * Gives control of the thread's session back to the agent. The agent gets the user's note
+	 * before its next step. Does nothing without a session.
+	 */
+	returnControlToAgent(threadId: string, note?: string) {
 		const connected = this.sessions.get(threadId);
 		if (!connected) return;
 		connected.userInControl = false;
+		connected.agentWaitsForUser = false;
+		connected.agentToldToWait = false;
+		if (note) connected.userNotes.push(note);
 		this.scheduleIdleRelease(connected);
+	}
+
+	/** Returns the notes that the user wrote since the last call, once each. */
+	takeUserNotes(threadId: string): string[] {
+		return this.sessions.get(threadId)?.userNotes.splice(0) ?? [];
+	}
+
+	/**
+	 * Whether to tell an agent that ends its run to wait for the user instead: the user has
+	 * control, and nothing waits for them yet. The agent is told once each time.
+	 */
+	shouldTellAgentToWait(threadId: string): boolean {
+		const connected = this.sessions.get(threadId);
+		if (!connected?.userInControl || connected.agentWaitsForUser) return false;
+		if (connected.agentToldToWait) return false;
+		connected.agentToldToWait = true;
+		return true;
 	}
 
 	/** How many windows the session of the thread has open. */
@@ -271,6 +318,9 @@ export class CloudBrowserSessionManager {
 				windowReportedToAgent: activePageId,
 				pendingCalls: 0,
 				userInControl: false,
+				agentWaitsForUser: false,
+				agentToldToWait: false,
+				userNotes: [],
 			};
 			// The connection uses this hook to clear its own state, so ours runs after it.
 			const onDisconnect = adapter.onDisconnect;

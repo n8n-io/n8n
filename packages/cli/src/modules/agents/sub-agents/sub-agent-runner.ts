@@ -10,6 +10,7 @@ import {
 	type BuiltTelemetry,
 	type CredentialProvider,
 	type DelegateSubAgentCancelRequest,
+	type AgentInputBoundary,
 	type DelegateSubAgentResumeRequest,
 	type GenerateResult,
 	type EpisodicScopeDecision,
@@ -485,6 +486,7 @@ export class SubAgentRunner {
 					: {}),
 				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
 			};
+			const { inputMessages } = reconstructed;
 			const executionOptions = withToolGuardrails(
 				withBudgetGuardrail(
 					{
@@ -502,6 +504,10 @@ export class SubAgentRunner {
 						...modelStreamStallOptions(this.aiConfig),
 						executionCounter: context.executionCounter,
 						shouldPause: context.shouldPause,
+						...(inputMessages && {
+							onInputBoundary: async (boundary: AgentInputBoundary) =>
+								await inputMessages(threadId, boundary),
+						}),
 						...(executionLinks !== undefined
 							? {
 									onSideCallUsage: (report: SideCallUsageReport) =>
@@ -860,6 +866,12 @@ async function consumeAgentStream(
 	let finish: FinishUsage | undefined;
 
 	for await (const value of streamAgentChunks(resultStream.stream)) {
+		// The runtime waits at each input boundary until the consumer acknowledges it.
+		if (value.type === 'input-boundary') {
+			value.acknowledge();
+			continue;
+		}
+		if (value.type === 'input') continue;
 		recorder.record(value);
 		if (value.type === 'error') executionError = value.error;
 		// Recorded before the record is read, so the label reaches the child's

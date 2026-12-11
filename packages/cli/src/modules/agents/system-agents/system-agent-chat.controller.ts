@@ -10,6 +10,7 @@ import {
 	AgentChatQueueSteerDto,
 	SystemAgentChatQueueUpdateDto,
 	AgentChatResumeDto,
+	CloudBrowserReturnControlDto,
 	type AgentThreadUsageResponse,
 	ListSystemAgentThreadsQueryDto,
 	AgentChatMessagesQueryDto,
@@ -484,12 +485,15 @@ export class SystemAgentChatController {
 	@Post('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser/return-control')
 	async returnBackgroundJobCloudBrowserControl(
 		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+		_res: Response,
+		@Body payload: CloudBrowserReturnControlDto,
 	) {
 		const { agentId, threadId, jobId } = req.params;
 		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
 		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
 		if (!job) throw new NotFoundError('Background job not found');
-		if (job.childThreadId) this.cloudBrowserSessions.returnControlToAgent(job.childThreadId);
+		if (job.childThreadId)
+			this.cloudBrowserSessions.returnControlToAgent(job.childThreadId, payload.note);
 		return { userInControl: false };
 	}
 

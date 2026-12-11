@@ -618,12 +618,8 @@ describe('createCloudBrowserTools', () => {
 		});
 
 		it.each([
-			[
-				'with a note',
-				{ returned: true, note: 'Use the work account.' },
-				{ userNote: 'Use the work account.' },
-			],
-			['without a note', { returned: true }, {}],
+			['with a note', { returned: true, note: 'Use the work account.' }, 'Use the work account.'],
+			['without a note', { returned: true }, undefined],
 		])('gives control back to the agent %s', async (_, resumeData, note) => {
 			const output = await callTool(
 				'browser_request_user_action',
@@ -631,12 +627,12 @@ describe('createCloudBrowserTools', () => {
 				returned(resumeData),
 			);
 
+			// The note reaches the agent as a user message, not in the tool result.
 			expect(output).toEqual({
 				controlReturned: true,
 				next: 'Call browser_snapshot to see the page, then continue.',
-				...note,
 			});
-			expect(sessions.returnControlToAgent).toHaveBeenCalledWith('thread-1');
+			expect(sessions.returnControlToAgent).toHaveBeenCalledWith('thread-1', note);
 			expect(sessions.giveControlToUser).not.toHaveBeenCalled();
 			expect(suspend).not.toHaveBeenCalled();
 		});
