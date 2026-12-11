@@ -2,12 +2,8 @@ import WorkflowDetails from '@/app/components/MainHeader/WorkflowDetails.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { createTestWorkflow } from '@/__tests__/mocks';
-import {
-	EnterpriseEditionFeature,
-	MODAL_CONFIRM,
-	VIEWS,
-	WORKFLOW_SHARE_MODAL_KEY,
-} from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM, WORKFLOW_SHARE_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { STORES } from '@n8n/stores';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';

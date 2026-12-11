@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
-import { useTelemetry } from '@n8n/composables/useTelemetry';
 import {
 	N8nPreviewBadge,
 	N8nSegmentControl,
@@ -9,7 +8,6 @@ import {
 } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createReusableTemplate } from '@vueuse/core';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -29,12 +27,10 @@ import {
 	POLICIES_LANDING_VIEW,
 	POLICY_TAB_LABEL_KEY,
 } from '../type-availability-policies.constants';
-import { TELEMETRY_POLICY_KIND } from '../type-availability-policies.telemetry';
 
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
-const telemetry = useTelemetry();
 const { manageableKinds, entryRouteName } = usePolicyAdminAccess();
 const instancePolicy = useInstancePolicy();
 const restrictReview = useRestrictReviewStore();
@@ -55,14 +51,7 @@ const { activeTab, details, openDetails, closeDetails, onDialogCloseAutoFocus } 
 	useTypeAccessDetails({
 		typeAccess: instancePolicy.typeAccess,
 		returnFocus: (name) => tab.value?.returnFocus(name),
-		onOpened: ({ kind, name, source, access }) => {
-			telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_TYPE_ACCESS_DIALOG, {
-				kind: TELEMETRY_POLICY_KIND[kind],
-				type_name: name,
-				source,
-				current_access: access,
-			});
-		},
+		telemetryScope: () => ({ scope: 'instance' }),
 	});
 
 // The type of the active tab whose access by project shows. Another tab closes the dialog.

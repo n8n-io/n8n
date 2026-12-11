@@ -11,6 +11,8 @@ permissions:
 jobs:
   prepare-docker:
     uses: ./.github/workflows/prepare-docker-reusable.yml
+    with:
+      runner: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-bmi-n8n;scheduling=flex' || 'blacksmith-4vcpu-bmi-n8n' }}
     secrets:
       QA_METRICS_WEBHOOK_URL: ${{ secrets.QA_METRICS_WEBHOOK_URL }}
       QA_METRICS_WEBHOOK_USER: ${{ secrets.QA_METRICS_WEBHOOK_USER }}
@@ -19,7 +21,7 @@ jobs:
   image-efficiency:
     name: Image Efficiency
     needs: prepare-docker
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-ubuntu-2204' }}
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -32,7 +34,7 @@ jobs:
       QA_METRICS_WEBHOOK_PASSWORD: ${{ secrets.QA_METRICS_WEBHOOK_PASSWORD }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
 
       - name: Setup Environment
         uses: ./.github/actions/setup-nodejs

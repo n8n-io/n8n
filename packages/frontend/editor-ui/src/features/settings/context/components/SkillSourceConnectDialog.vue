@@ -6,9 +6,11 @@ import {
 	type SkillSourceConnectResponse,
 	type SkillSourceCredentialOption,
 	type SkillSourceDiscovery,
+	type SkillSourceListItem,
 	type SkillSourceRepositoryOption,
+	type SkillTelemetryContext,
 } from '@n8n/api-types';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -39,9 +41,13 @@ import { useCredentialOAuth } from '@/features/credentials/composables/useCreden
 import SkillSourceDialogHeader from './SkillSourceDialogHeader.vue';
 import SkillSourceReview from './SkillSourceReview.vue';
 import SkillScopeBadge from './SkillScopeBadge.vue';
-import { useSkillsStore } from '../skills.store';
-import { isSelectableSkill, sourceLineOf } from '../skillSourceReview.utils';
-import { parseScope, useSkillSourceReasons } from '../skills.utils';
+import { useSkillsStore } from '@/features/settings/context/skills.store';
+import {
+	isSelectableSkill,
+	resolveBlockedDuplicate,
+	sourceLineOf,
+} from '@/features/settings/context/skillSourceReview.utils';
+import { parseScope, useSkillSourceReasons } from '@/features/settings/context/skills.utils';
 
 /** What the page needs to confirm an import: the answer, and the names it shows in the toast. */
 export type SkillSourceConnected = {
@@ -51,16 +57,27 @@ export type SkillSourceConnected = {
 	scopeLabel: string;
 };
 
+export type SkillSourcePreset = {
+	name: string;
+	description: string;
+	url: string;
+	location: string;
+};
+
 const props = defineProps<{
 	open: boolean;
 	/** The scopes where the user may create skills, as the create modal lists them. */
 	scopeOptions: AgentSkillModalScopeOption[];
+	/** A catalog entry keeps the import focused on one reviewed folder. */
+	preset?: SkillSourcePreset;
+	telemetryContext?: SkillTelemetryContext;
 }>();
 
 const emit = defineEmits<{
 	'update:open': [open: boolean];
 	connected: [result: SkillSourceConnected];
 	openSource: [sourceId: string];
+	reviewSource: [source: SkillSourceListItem];
 }>();
 
 /** A loose check only: the server reads the link and answers with the exact reason. */
@@ -114,6 +131,16 @@ const credentialsStore = useCredentialsStore();
 const credentialOAuth = useCredentialOAuth();
 
 const step = ref<'repository' | 'review'>('repository');
+const dialogTitle = computed(() => {
+	if (!props.preset) return i18n.baseText('settings.context.skills.connect.title');
+	return i18n.baseText(
+		step.value === 'review'
+			? 'settings.context.skills.connect.catalog.review'
+			: 'settings.context.skills.connect.catalog.title',
+	);
+});
+const showCredential = ref(false);
+const credentialOptionsId = useId();
 const scope = ref('');
 const discovering = ref(false);
 const connecting = ref(false);
@@ -121,7 +148,12 @@ const linkError = ref('');
 const discovery = ref<SkillSourceDiscovery | null>(null);
 const selected = ref<string[]>([]);
 /** The link and credential that the shown discovery read, which connect sends again. */
-const discovered = ref<{ url: string; credentialId?: string } | null>(null);
+const discovered = ref<{
+	url: string;
+	credentialId?: string;
+	telemetry?: SkillTelemetryContext;
+} | null>(null);
+const EMPTY_DISCOVERY = { skills: [], truncated: false };
 
 /** `''` is "None, the repository is public". */
 const credentialId = ref('');
@@ -148,6 +180,8 @@ let repositoriesRun = 0;
 let dialogSession = 0;
 /** A GitHub sign-in is open. The OAuth helper holds one at a time, so the select waits. */
 const signingIn = ref(false);
+/** Closing via View source moves focus to the source row instead of restoring dialog focus. */
+let openingSource = false;
 
 function resetRepositories() {
 	repositoriesRun += 1;
@@ -188,11 +222,12 @@ watch(
 			credentialOAuth.cancelAuthorize();
 			return;
 		}
-		void loadCredentialTypes();
+		openingSource = false;
 		discoverRun += 1;
 		credentialsRun += 1;
 		discovering.value = false;
 		step.value = 'repository';
+		showCredential.value = false;
 		scope.value = props.scopeOptions[0]?.value ?? '';
 		linkError.value = '';
 		discovery.value = null;
@@ -202,10 +237,20 @@ watch(
 		credentials.value = [];
 		credentialsLoading.value = false;
 		createdCredential.value = null;
-		repository.value = '';
-		repositorySearch.value = '';
+		repository.value = props.preset?.url ?? '';
+		repositorySearch.value = props.preset?.url ?? '';
 		resetRepositories();
 		reviewed.value = false;
+	},
+	{ immediate: true },
+);
+
+watch(
+	() =>
+		props.open && (!props.preset || showCredential.value || !!credentialId.value) && scope.value,
+	(target, previous) => {
+		if (!target) return;
+		if (!previous) void loadCredentialTypes();
 		void loadCredentials();
 	},
 	{ immediate: true },
@@ -214,8 +259,10 @@ watch(
 onBeforeUnmount(() => credentialOAuth.cancelAuthorize());
 
 // A new scope, credential or repository needs a new read, so the old answer and its
-// messages go.
+// messages go. Drop a read that is still in flight, so Next can submit the new link at once.
 watch([scope, credentialId, repository], () => {
+	discoverRun += 1;
+	discovering.value = false;
 	linkError.value = '';
 	discovery.value = null;
 });
@@ -238,8 +285,16 @@ const scopeItems = computed<SelectItem[]>(() =>
 	props.scopeOptions.map((option) => ({
 		value: option.value,
 		label: option.label,
-		icon: option.icon,
+		icon: { type: 'icon', value: option.icon },
 	})),
+);
+
+const scopeLabel = computed(() =>
+	i18n.baseText(
+		props.preset
+			? 'settings.context.skills.connect.catalog.scope'
+			: 'settings.context.skills.connect.scope.label',
+	),
 );
 
 const scopeHint = computed(() => {
@@ -356,6 +411,7 @@ async function loadCredentials(select?: string) {
 
 async function loadRepositories() {
 	resetRepositories();
+	if (props.preset) return;
 	const id = credentialId.value;
 	if (!id) {
 		keepRepositoryIn([]);
@@ -399,7 +455,11 @@ const repositoryItems = computed<ComboboxItem[]>(() => {
 	if (typed) links.add(typed);
 	if (!selectedRepository.value && asLink(repository.value)) links.add(repository.value);
 	return [
-		...[...links].map((link) => ({ value: link, label: link, icon: 'link' as const })),
+		...[...links].map((link) => ({
+			value: link,
+			label: link,
+			icon: { type: 'icon', value: 'link' },
+		})),
 		...repositories.value.map((option) => ({
 			value: repositoryKey(option),
 			label: repositoryKey(option),
@@ -444,7 +504,6 @@ function onScopeChange(value: string) {
 	// The credential and the repository stay when the new scope can use them.
 	scope.value = value;
 	createdCredential.value = null;
-	void loadCredentials();
 }
 
 const credentialModalOpen = computed(
@@ -537,7 +596,10 @@ function onCredentialSelect(value: string) {
 	createdCredential.value = null;
 }
 
-const sourceLine = computed(() => (discovery.value ? sourceLineOf(discovery.value.source) : ''));
+const sourceLine = computed(() => {
+	if (discovery.value) return sourceLineOf(discovery.value.source);
+	return selectedRepository.value ? repositoryKey(selectedRepository.value) : repository.value;
+});
 
 const duplicate = computed(() => discovery.value?.duplicate ?? { kind: 'none' as const });
 
@@ -546,22 +608,70 @@ const duplicateSourceId = computed(() =>
 	duplicate.value.kind === 'blocked' ? duplicate.value.sourceId : null,
 );
 
+const catalogDuplicate = computed(() => {
+	const dup = duplicate.value;
+	if (!props.preset || dup.kind !== 'blocked') return;
+	const source = skillsStore.sources.find(({ id }) => id === dup.sourceId);
+	// A connected subfolder can block the import without containing the catalog skill.
+	if (dup.sourceId && (!source || source.path.startsWith(`${props.preset.location}/`))) return;
+
+	const reviewSource = source?.canReview && source.canImport ? source : undefined;
+	const scopeLabel =
+		dup.where === 'global'
+			? i18n.baseText('settings.context.skills.scope.instance')
+			: (selectedScope.value?.label ?? '');
+	return {
+		reviewSource,
+		message: i18n.baseText(
+			reviewSource
+				? 'settings.context.skills.connect.catalog.connected'
+				: 'settings.context.skills.connect.catalog.connectedAsk',
+			{ interpolate: { scope: scopeLabel } },
+		),
+	};
+});
+
 /** A repository that is already connected in Global or in the scope is an error of the field. */
 const duplicateError = computed(() => {
 	const dup = duplicate.value;
-	if (dup.kind !== 'blocked') return '';
-	const repo = sourceLine.value;
+	if (dup.kind !== 'blocked' || !discovery.value) return '';
+	const scope = selectedScope.value?.label ?? '';
+	const { overlap, existingLine } = resolveBlockedDuplicate(
+		dup,
+		discovery.value.source,
+		skillsStore.sources,
+	);
+	if (overlap) {
+		const repo = sourceLine.value;
+		if (existingLine) {
+			return dup.where === 'global'
+				? i18n.baseText('settings.context.skills.connect.duplicate.overlapGlobal', {
+						interpolate: { repo, existing: existingLine },
+					})
+				: i18n.baseText('settings.context.skills.connect.duplicate.overlapScope', {
+						interpolate: { repo, existing: existingLine, scope },
+					});
+		}
+		return dup.where === 'global'
+			? i18n.baseText('settings.context.skills.connect.duplicate.overlapGlobalUnknown', {
+					interpolate: { repo },
+				})
+			: i18n.baseText('settings.context.skills.connect.duplicate.overlapScopeUnknown', {
+					interpolate: { repo, scope },
+				});
+	}
+	const repo = existingLine ?? sourceLine.value;
 	return dup.where === 'global'
 		? i18n.baseText('settings.context.skills.connect.duplicate.global', {
 				interpolate: { repo },
 			})
 		: i18n.baseText('settings.context.skills.connect.duplicate.scope', {
-				interpolate: { repo, scope: selectedScope.value?.label ?? '' },
+				interpolate: { repo, scope },
 			});
 });
 
 const canGoNext = computed(
-	() => !!sourceUrl.value && !!scope.value && !discovering.value && !isBlocked.value,
+	() => !!sourceUrl.value && !!selectedScope.value && !discovering.value && !isBlocked.value,
 );
 
 // The picked skills that the review shows as needing review. A tick covers only these.
@@ -582,7 +692,8 @@ watch(needsReview, (needed) => {
 });
 
 const canImport = computed(
-	() => selected.value.length > 0 && (!needsReview.value || reviewed.value),
+	() =>
+		!!selectedScope.value && selected.value.length > 0 && (!needsReview.value || reviewed.value),
 );
 
 async function onNext() {
@@ -603,22 +714,44 @@ async function onNext() {
 		link === sourceUrl.value &&
 		requestedScope === scope.value &&
 		requestedCredential === credentialId.value;
-	const target = {
+	const target: NonNullable<typeof discovered.value> = {
 		url: link,
+		...(props.telemetryContext ? { telemetry: props.telemetryContext } : {}),
 		...(requestedCredential ? { credentialId: requestedCredential } : {}),
 	};
+	// Stay on this step until the answer arrives. A duplicate then shows here, with no review in between.
+	discovery.value = null;
+	discovered.value = null;
+	selected.value = [];
+	reviewed.value = false;
 	discovering.value = true;
 	try {
-		const result = await skillsStore.discoverSource({ ...target, ...parseScope(requestedScope) });
+		let result = await skillsStore.discoverSource({
+			...target,
+			...parseScope(requestedScope),
+		});
 		if (!isCurrent()) return;
+		if (props.preset) {
+			result = {
+				...result,
+				skills: result.skills.filter((skill) => skill.location === props.preset?.location),
+			};
+			if (result.skills.length === 0) {
+				linkError.value = reasonText('not_found');
+				return;
+			}
+		}
 		discovery.value = result;
 		discovered.value = target;
 		if (result.duplicate.kind === 'blocked') return;
+		step.value = 'review';
 		selected.value = result.skills.filter(isSelectableSkill).map((skill) => skill.key);
 		reviewed.value = false;
-		step.value = 'review';
 	} catch (error) {
-		if (isCurrent()) linkError.value = discoverErrorText(error, link);
+		if (isCurrent()) {
+			linkError.value = discoverErrorText(error, link);
+			step.value = 'repository';
+		}
 	} finally {
 		if (run === discoverRun) discovering.value = false;
 	}
@@ -704,6 +837,15 @@ function onOpenChange(open: boolean) {
 function onInteractOutside(event: Event) {
 	if (credentialModalOpen.value) event.preventDefault();
 }
+
+function onOpenExistingSource(sourceId: string) {
+	openingSource = true;
+	emit('openSource', sourceId);
+}
+
+function onCloseAutoFocus(event: Event) {
+	if (openingSource) event.preventDefault();
+}
 </script>
 
 <template>
@@ -716,9 +858,10 @@ function onInteractOutside(event: Event) {
 		data-test-id="skill-source-connect-dialog"
 		@update:open="onOpenChange"
 		@interact-outside="onInteractOutside"
+		@close-auto-focus="onCloseAutoFocus"
 	>
 		<SkillSourceDialogHeader
-			:title="i18n.baseText('settings.context.skills.connect.title')"
+			:title="dialogTitle"
 			:source-line="step === 'review' ? sourceLine : undefined"
 		>
 			<template v-if="step === 'review'" #trailing>
@@ -726,6 +869,21 @@ function onInteractOutside(event: Event) {
 			</template>
 		</SkillSourceDialogHeader>
 		<N8nDialogBody v-if="step === 'repository'" :class="$style.body">
+			<template v-if="preset">
+				<div :class="$style.catalogSelection" data-test-id="skill-source-catalog-selection">
+					<N8nText tag="h3" step="lg" bold>{{ preset.name }}</N8nText>
+					<N8nText size="medium" color="text-light">{{ preset.description }}</N8nText>
+				</div>
+				<N8nText color="text-base">
+					{{
+						i18n.baseText(
+							scopeOptions.length
+								? 'settings.context.skills.connect.catalog.description'
+								: 'settings.context.skills.catalog.noPermission',
+						)
+					}}
+				</N8nText>
+			</template>
 			<N8nCallout
 				v-if="createdCredential && createdCredential.id === credentialId"
 				theme="success"
@@ -737,13 +895,12 @@ function onInteractOutside(event: Event) {
 					})
 				}}
 			</N8nCallout>
-			<div :class="$style.field">
-				<N8nInputLabel
-					:label="i18n.baseText('settings.context.skills.connect.scope.label')"
-					color="text-dark"
-				>
+			<div v-if="scopeOptions.length" :class="$style.field">
+				<N8nInputLabel :label="scopeLabel" color="text-dark" input-name="skill-source-scope">
 					<N8nSelect2
+						id="skill-source-scope"
 						:model-value="scope"
+						:aria-label="scopeLabel"
 						:items="scopeItems"
 						size="large"
 						data-test-id="skill-source-scope-select"
@@ -754,7 +911,22 @@ function onInteractOutside(event: Event) {
 					{{ scopeHint }}
 				</N8nText>
 			</div>
-			<div :class="$style.field">
+			<N8nButton
+				v-if="preset && scopeOptions.length"
+				:class="$style.credentialToggle"
+				variant="ghost"
+				size="small"
+				:icon="showCredential ? 'chevron-down' : 'chevron-right'"
+				:label="i18n.baseText('settings.context.skills.connect.catalog.credential')"
+				:aria-expanded="showCredential"
+				:aria-controls="credentialOptionsId"
+				@click="showCredential = !showCredential"
+			/>
+			<div
+				v-show="scopeOptions.length && (!preset || showCredential)"
+				:id="credentialOptionsId"
+				:class="$style.field"
+			>
 				<N8nInputLabel
 					:label="i18n.baseText('settings.context.skills.connect.credential.label')"
 					color="text-dark"
@@ -785,8 +957,12 @@ function onInteractOutside(event: Event) {
 					{{ i18n.baseText('settings.context.skills.connect.credential.oauth2Warning') }}
 				</N8nCallout>
 			</div>
-			<div :class="$style.field">
+			<N8nCallout v-if="catalogDuplicate" theme="info" role="status">
+				{{ catalogDuplicate.message }}
+			</N8nCallout>
+			<div v-else-if="!preset || duplicateError" :class="$style.field">
 				<N8nInputLabel
+					v-if="!preset"
 					:label="i18n.baseText('settings.context.skills.connect.repository.label')"
 					color="text-dark"
 				>
@@ -827,14 +1003,14 @@ function onInteractOutside(event: Event) {
 						size="small"
 						:label="i18n.baseText('settings.context.skills.sources.view')"
 						data-test-id="skill-source-view-existing"
-						@click="emit('openSource', duplicateSourceId)"
+						@click="onOpenExistingSource(duplicateSourceId)"
 					/>
 				</N8nText>
-				<N8nText v-else size="small" color="text-light">
+				<N8nText v-else-if="!preset" size="small" color="text-light">
 					{{ i18n.baseText('settings.context.skills.connect.repository.hint') }}
 				</N8nText>
 				<N8nText
-					v-if="repositoriesTruncated"
+					v-if="!preset && repositoriesTruncated"
 					size="small"
 					color="text-light"
 					data-test-id="skill-source-repositories-truncated"
@@ -847,7 +1023,7 @@ function onInteractOutside(event: Event) {
 			</N8nCallout>
 		</N8nDialogBody>
 
-		<N8nDialogBody v-else-if="discovery" :class="$style.body">
+		<N8nDialogBody v-else-if="step === 'review'" :class="$style.body">
 			<N8nText
 				v-if="alsoConnected"
 				size="small"
@@ -858,8 +1034,10 @@ function onInteractOutside(event: Event) {
 			</N8nText>
 			<SkillSourceReview
 				v-model:selected="selected"
-				:discovery="discovery"
+				:discovery="discovery ?? EMPTY_DISCOVERY"
+				:loading="discovering"
 				:scope-label="selectedScope?.label ?? ''"
+				:project-id="scopeSkill.projectId"
 			/>
 		</N8nDialogBody>
 
@@ -888,15 +1066,28 @@ function onInteractOutside(event: Event) {
 				@click="onOpenChange(false)"
 			/>
 			<N8nButton
-				v-if="step === 'repository'"
-				:label="i18n.baseText('generic.next')"
+				v-if="catalogDuplicate?.reviewSource"
+				:label="i18n.baseText('settings.context.skills.sources.reviewSkills')"
+				@click="emit('reviewSource', catalogDuplicate.reviewSource)"
+			/>
+			<N8nButton
+				v-else-if="step === 'repository' && !catalogDuplicate"
+				:label="
+					i18n.baseText(
+						preset
+							? discovering
+								? 'settings.context.skills.catalog.loading'
+								: 'settings.context.skills.connect.catalog.review'
+							: 'generic.next',
+					)
+				"
 				:disabled="!canGoNext"
 				:loading="discovering"
 				data-test-id="skill-source-next"
 				@click="onNext"
 			/>
 			<N8nButton
-				v-else
+				v-else-if="step === 'review'"
 				:label="importLabel"
 				:disabled="!canImport"
 				:loading="connecting"
@@ -912,12 +1103,38 @@ function onInteractOutside(event: Event) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
+
+	&:has(> .catalogSelection) {
+		--n8n-dialog-body--padding-block-end: var(--spacing--sm);
+	}
 }
 
 .field {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
+}
+
+.catalogSelection {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--xs);
+	background: var(--background--subtle);
+}
+
+.credentialToggle {
+	align-self: flex-start;
+	margin-inline-start: calc(-1 * var(--spacing--xs));
+	border-radius: var(--radius--xs);
+
+	/* An expanded disclosure is not a pressed action. */
+	&[aria-expanded='true']:not(:hover):not(:active) {
+		background-color: transparent;
+	}
 }
 
 /* The OAuth2 option has a second line for its note. */

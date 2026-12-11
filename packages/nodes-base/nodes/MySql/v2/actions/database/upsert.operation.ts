@@ -12,11 +12,13 @@ import type { QueryRunner, QueryValues, QueryWithValues } from '../../helpers/in
 import { AUTO_MAP, DATA_MODE } from '../../helpers/interfaces';
 import {
 	escapeSqlIdentifier,
+	getMappedColumns,
 	getTableName,
 	prepareErrorItem,
+	quoteSqlIdentifier,
 	replaceEmptyStringsByNulls,
 } from '../../helpers/utils';
-import { optionsCollection } from '../common.descriptions';
+import { columnsResourceMapper, optionsCollection } from '../common.descriptions';
 
 const properties: INodeProperties[] = [
 	{
@@ -38,6 +40,11 @@ const properties: INodeProperties[] = [
 		default: AUTO_MAP,
 		description:
 			'Whether to map node input properties and the table data automatically or manually',
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
+			},
+		},
 	},
 	{
 		displayName: `
@@ -48,6 +55,7 @@ const properties: INodeProperties[] = [
 		default: '',
 		displayOptions: {
 			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
 				dataMode: [DATA_MODE.AUTO_MAP],
 			},
 		},
@@ -67,6 +75,11 @@ const properties: INodeProperties[] = [
 		},
 		default: '',
 		hint: "Used to find the correct row to update. Doesn't get changed. Has to be unique.",
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
+			},
+		},
 	},
 	{
 		displayName: 'Value of Column to Match On',
@@ -77,6 +90,7 @@ const properties: INodeProperties[] = [
 			'Rows with a value in the specified "Column to Match On" that corresponds to the value in this field will be updated. New rows will be created for non-matching items.',
 		displayOptions: {
 			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
 				dataMode: [DATA_MODE.MANUAL],
 			},
 		},
@@ -92,6 +106,7 @@ const properties: INodeProperties[] = [
 		},
 		displayOptions: {
 			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
 				dataMode: [DATA_MODE.MANUAL],
 			},
 		},
@@ -125,6 +140,7 @@ const properties: INodeProperties[] = [
 			},
 		],
 	},
+	columnsResourceMapper('upsert'),
 	optionsCollection,
 ];
 
@@ -150,38 +166,47 @@ export async function execute(
 
 	const items = replaceEmptyStringsByNulls(inputItems, nodeOptions.replaceEmptyStrings as boolean);
 
+	const useResourceMapper = Number(nodeOptions.nodeVersion) >= 2.7;
+	// The mapper takes the column names from SHOW COLUMNS, so a dot is part of the name
+	const escapeColumn = useResourceMapper ? quoteSqlIdentifier : escapeSqlIdentifier;
+
 	const queries: QueryWithValues[] = [];
 
 	for (let i = 0; i < items.length; i++) {
 		try {
 			const table = getTableName(this, i);
 
-			const columnToMatchOn = this.getNodeParameter('columnToMatchOn', i) as string;
-
-			const dataMode = this.getNodeParameter('dataMode', i) as string;
-
+			let columnToMatchOn: string;
 			let item: IDataObject = {};
 
-			if (dataMode === DATA_MODE.AUTO_MAP) {
-				item = items[i].json;
-			}
+			if (useResourceMapper) {
+				({ item, columnToMatchOn } = getMappedColumns(this, items[i].json, i));
+			} else {
+				columnToMatchOn = this.getNodeParameter('columnToMatchOn', i) as string;
 
-			if (dataMode === DATA_MODE.MANUAL) {
-				const valuesToSend = (this.getNodeParameter('valuesToSend', i, []) as IDataObject)
-					.values as IDataObject[];
+				const dataMode = this.getNodeParameter('dataMode', i) as string;
 
-				item = valuesToSend.reduce((acc, { column, value }) => {
-					acc[column as string] = value;
-					return acc;
-				}, {} as IDataObject);
+				if (dataMode === DATA_MODE.AUTO_MAP) {
+					item = items[i].json;
+				}
 
-				item[columnToMatchOn] = this.getNodeParameter('valueToMatchOn', i) as string;
+				if (dataMode === DATA_MODE.MANUAL) {
+					const valuesToSend = (this.getNodeParameter('valuesToSend', i, []) as IDataObject)
+						.values as IDataObject[];
+
+					item = valuesToSend.reduce((acc, { column, value }) => {
+						acc[column as string] = value;
+						return acc;
+					}, {} as IDataObject);
+
+					item[columnToMatchOn] = this.getNodeParameter('valueToMatchOn', i) as string;
+				}
 			}
 
 			const onConflict = 'ON DUPLICATE KEY UPDATE';
 
 			const columns = Object.keys(item);
-			const escapedColumns = columns.map(escapeSqlIdentifier).join(', ');
+			const escapedColumns = columns.map((column) => escapeColumn(column)).join(', ');
 			const placeholder = `${columns.map(() => '?').join(',')}`;
 
 			const insertQuery = `INSERT INTO ${escapeSqlIdentifier(
@@ -195,7 +220,7 @@ export async function execute(
 			const updates: string[] = [];
 
 			for (const column of updateColumns) {
-				updates.push(`${escapeSqlIdentifier(column)} = ?`);
+				updates.push(`${escapeColumn(column)} = ?`);
 				values.push(item[column] as string);
 			}
 

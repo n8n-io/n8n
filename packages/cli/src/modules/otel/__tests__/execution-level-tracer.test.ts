@@ -90,6 +90,22 @@ describe('ExecutionLevelTracer', () => {
 		};
 	};
 
+	const testNode = (name: string) => ({ id: `id-${name}`, name, type: 'test', typeVersion: 1 });
+
+	const endTestNode = (executionId: string, name: string) =>
+		tracer.endNode({ executionId, node: testNode(name), inputItemCount: 0, outputItemCount: 0 });
+
+	const endTestWorkflow = (executionId: string) =>
+		tracer.endWorkflow({ executionId, status: 'success', mode: 'manual', isRetry: false });
+
+	const finishedNodeSpan = (name: string) =>
+		otel
+			.getFinishedSpans()
+			.find((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === name)!;
+
+	const finishedWorkflowSpan = () =>
+		otel.getFinishedSpans().find((s) => s.name === 'workflow.execute')!;
+
 	describe('startWorkflow / endWorkflow', () => {
 		it('should create a workflow span with correct attributes', () => {
 			tracer.startWorkflow({
@@ -649,6 +665,64 @@ describe('ExecutionLevelTracer', () => {
 				expect.stringContaining('without a pre-existing parent workflow trace'),
 			);
 			expect(otel.getFinishedSpans()).toHaveLength(0);
+		});
+
+		it('should nest a node span under the open span of its caller', () => {
+			tracer.startWorkflow({ executionId: 'exec-nest', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-nest', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-nest',
+				node: testNode('Chat Model'),
+				callerNodeName: 'AI Agent',
+			});
+			endTestNode('exec-nest', 'Chat Model');
+			endTestNode('exec-nest', 'AI Agent');
+			endTestWorkflow('exec-nest');
+
+			const agentSpan = finishedNodeSpan('AI Agent');
+			expect(finishedNodeSpan('Chat Model').parentSpanContext?.spanId).toBe(
+				agentSpan.spanContext().spanId,
+			);
+			expect(agentSpan.parentSpanContext?.spanId).toBe(finishedWorkflowSpan().spanContext().spanId);
+		});
+
+		it('should parent on the workflow span when the caller span has ended', () => {
+			tracer.startWorkflow({ executionId: 'exec-ended', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-ended', node: testNode('A') });
+			endTestNode('exec-ended', 'A');
+			tracer.startNode({ executionId: 'exec-ended', node: testNode('B'), callerNodeName: 'A' });
+			endTestNode('exec-ended', 'B');
+			endTestWorkflow('exec-ended');
+
+			expect(finishedNodeSpan('B').parentSpanContext?.spanId).toBe(
+				finishedWorkflowSpan().spanContext().spanId,
+			);
+		});
+
+		it('should end a replaced span of the same node name so its children keep an exported parent', () => {
+			tracer.startWorkflow({ executionId: 'exec-replace', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-replace', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-replace',
+				node: testNode('Chat Model'),
+				callerNodeName: 'AI Agent',
+			});
+			endTestNode('exec-replace', 'Chat Model');
+			tracer.startNode({ executionId: 'exec-replace', node: testNode('AI Agent') });
+			endTestNode('exec-replace', 'AI Agent');
+			endTestWorkflow('exec-replace');
+
+			const [replacedSpan, secondRunSpan] = otel
+				.getFinishedSpans()
+				.filter((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === 'AI Agent');
+			expect(replacedSpan.attributes['n8n.node.termination_reason']).toBe(
+				'replaced_by_concurrent_run',
+			);
+			expect(replacedSpan.status.code).toBe(SpanStatusCode.UNSET);
+			expect(secondRunSpan.attributes['n8n.node.termination_reason']).toBeUndefined();
+			expect(finishedNodeSpan('Chat Model').parentSpanContext?.spanId).toBe(
+				replacedSpan.spanContext().spanId,
+			);
 		});
 
 		it('should no-op when endNode is called for a node that was never started', () => {

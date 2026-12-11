@@ -518,6 +518,7 @@ export class WorkflowRunner {
 		realtime?: boolean,
 		existingExecution?: ResumableExecution,
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+		prepareExecution?: WorkflowRunner['prepareNewExecution'],
 	): Promise<string> {
 		// The engine v2 path owns the whole run: it keeps no control-plane
 		// execution row, so everything below here does not apply to it.
@@ -606,7 +607,10 @@ export class WorkflowRunner {
 			} else {
 				let prepared: PreExecuteResult;
 				try {
-					prepared = await this.prepareNewExecution(data, loadStaticData);
+					prepared = await (prepareExecution ?? this.prepareNewExecution.bind(this))(
+						data,
+						loadStaticData,
+					);
 				} catch (error) {
 					throw PreExecuteBlockedError.unwrap(error);
 				}

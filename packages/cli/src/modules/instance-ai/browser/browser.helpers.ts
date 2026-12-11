@@ -1,5 +1,5 @@
 import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
-import { safeJoinPath } from '@n8n/backend-common';
+import { safeJoinPath, type Logger } from '@n8n/backend-common';
 import type {
 	GatewayConfirmationRequiredWirePayload,
 	InstanceAiPermissionMode,
@@ -12,6 +12,7 @@ import {
 	mcpToolCallResultSchema,
 	mcpToolSchema,
 } from '@n8n/api-types';
+import type { EventService } from '@n8n/backend-services';
 import type { UserRepository } from '@n8n/db';
 import type { DomainAccessTracker } from '@n8n/instance-ai';
 import type {
@@ -22,10 +23,13 @@ import type {
 	ToolDefinition,
 } from '@n8n/mcp-browser';
 import { UnexpectedError } from '@n8n/errors';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
+import { getCredentialEventFlags } from '@/credentials/credential-event-flags';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 
 const BROWSER_ACCESS_BLOCKED_MESSAGE = 'Browser access blocked by admin';
 
@@ -110,13 +114,24 @@ export function createInMemorySecretsBuffer(): SecretsBuffer {
 	};
 }
 
-/** Saves a credential that the browser tools assembled from captured secrets, as the given user. */
+export interface BrowserCredentialDeps {
+	userRepository: UserRepository;
+	credentialsService: CredentialsService;
+	credentialsOverwrites: CredentialsOverwrites;
+	eventService: EventService;
+	logger: Logger;
+}
+
+/**
+ * Saves a credential that the browser tools assembled from captured secrets, as the given user.
+ * Emits `credentials-created`, as the credentials controller does, so the audit log records it.
+ */
 export async function createBrowserCredential(
-	userRepository: UserRepository,
-	credentialsService: CredentialsService,
+	deps: BrowserCredentialDeps,
 	userId: string,
 	payload: CreateCredentialPayload,
 ): Promise<{ credentialId: string }> {
+	const { userRepository, credentialsService, credentialsOverwrites, eventService, logger } = deps;
 	const user = await userRepository.findOne({
 		where: { id: userId },
 		relations: ['role'],
@@ -126,6 +141,28 @@ export async function createBrowserCredential(
 	}
 
 	const credential = await credentialsService.createUnmanagedCredential(payload, user);
+	// The credential is saved, so a failed lookup must not fail the tool: a retry would save it again.
+	const project = await credentialsService
+		.findCredentialOwningProject(credential.id)
+		.catch((error: unknown) => {
+			logger.warn('Failed to read the project of a browser credential', {
+				credentialId: credential.id,
+				error: ensureError(error).message,
+			});
+			return undefined;
+		});
+	eventService.emit('credentials-created', {
+		user,
+		credentialType: credential.type,
+		credentialId: credential.id,
+		credentialName: credential.name,
+		credentialDescriptionLength: credential.description?.length ?? 0,
+		publicApi: false,
+		projectId: project?.id,
+		projectType: project?.type,
+		isDynamic: credential.isResolvable ?? false,
+		...getCredentialEventFlags(credentialsOverwrites, credential.type, payload.data),
+	});
 	return { credentialId: credential.id };
 }
 

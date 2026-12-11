@@ -9,6 +9,7 @@ import type { MockedFunction } from 'vitest';
 
 import {
 	aiClientFetch,
+	createProxyFetch,
 	getNodeProxyAgent,
 	getProxyAgent,
 	proxyFetch,
@@ -564,6 +565,42 @@ describe('proxyFetch', () => {
 
 			expect(result).toBe(errorResponse);
 		});
+	});
+});
+
+describe('createProxyFetch', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockDispatchedFetch.mockImplementation(async () => new Response('{}'));
+	});
+
+	it('builds one dispatcher for all the requests to its endpoint', async () => {
+		const fetch = createProxyFetch({
+			targetUrl: 'https://api.example.com/v1',
+			timeoutOptions: { headersTimeout: 1000 },
+			egressFilter: makeEgressFilter(),
+		});
+
+		await fetch('https://api.example.com/v1/chat/completions');
+		await fetch('https://api.example.com/v1/chat/completions');
+
+		expect(mockBuildDispatcher).toHaveBeenCalledTimes(1);
+		const [[first], [second]] = mockDispatchedFetch.mock.calls;
+		expect(second).toBe(first);
+	});
+
+	it('rejects a non-Latin-1 header before undici fetch, as proxyFetch does', async () => {
+		const fetch = createProxyFetch({
+			targetUrl: 'https://api.example.com/v1',
+			egressFilter: makeEgressFilter(),
+		});
+
+		const error = await fetch('https://api.example.com/v1/models', {
+			headers: { Authorization: 'Bearer sk-test ' },
+		}).catch((caught: unknown) => caught);
+
+		expect(mockDispatchedFetch).not.toHaveBeenCalled();
+		expect(error).toBeInstanceOf(UserError);
 	});
 });
 

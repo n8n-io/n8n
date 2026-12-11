@@ -49,8 +49,6 @@ const config: KnipConfig = {
 		'.': {
 			entry: ['scripts/**/*.{mjs,js,ts}'],
 			ignoreDependencies: [
-				// Invoked by path in the n8n-module-sdk script.
-				'@n8n/module-cli',
 				// scripts/mutation-health runs stryker through a resolved binary path.
 				'@stryker-mutator/core',
 				'@stryker-mutator/vitest-runner',
@@ -85,7 +83,12 @@ const config: KnipConfig = {
 		},
 		'packages/**': pkg(),
 		// Only tsconfig files, so the shared entry pattern has nothing to match.
-		'packages/@n8n/typescript-config': pkg({ entry: [] }),
+		'packages/@n8n/typescript-config': pkg({
+			entry: [],
+			// tsconfig.frontend-module.json names it in `types`. TypeScript resolves `types` from the
+			// directory of each module, and each frontend module declares it.
+			ignoreDependencies: ['@testing-library/jest-dom'],
+		}),
 		'packages/cli': pkg({
 			ignoreDependencies: [
 				// bin/n8n has no extension, so knip does not parse it.
@@ -121,7 +124,6 @@ const config: KnipConfig = {
 		'packages/@n8n/oxlint-config': pkg({
 			// The exported config names these plugins as strings.
 			ignoreDependencies: [
-				'@n8n/eslint-config',
 				'@n8n/eslint-plugin-design-system',
 				'@stylistic/eslint-plugin',
 				'eslint-plugin-lodash',
@@ -153,7 +155,7 @@ const config: KnipConfig = {
 			ignoreDependencies: ['@n8n/node-cli'],
 		}),
 		'packages/modules/instance-registry/frontend': pkg({
-			// tsconfig.json reaches into design-system/src through rootDirs and types.
+			// The shared module tsconfig base reaches into design-system/src through rootDirs and files.
 			ignoreDependencies: ['@n8n/design-system'],
 		}),
 		'packages/workflow': pkg({

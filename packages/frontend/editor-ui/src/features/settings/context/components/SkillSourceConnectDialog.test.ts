@@ -7,17 +7,25 @@ import type {
 	SkillSourceConnectResponse,
 	SkillSourceCredentialOption,
 	SkillSourceDiscovery,
+	SkillSourceListItem,
 	SkillSourceRepositoryList,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
+import { nextTick } from 'vue';
 
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { Project, ProjectListItem } from '@/features/collaboration/projects/projects.types';
+import {
+	CHILD_CONFIG_SOURCE,
+	CHILD_LIFECYCLE_SOURCE,
+	OVERLAPPING_SOURCE_CASES,
+} from '@/features/settings/context/__tests__/skillSourceOverlap.fixtures';
 
 import SkillSourceConnectDialog from './SkillSourceConnectDialog.vue';
 import { useSkillsStore } from '../skills.store';
@@ -45,7 +53,7 @@ vi.mock('@n8n/design-system', async () => {
 		props: ['open', 'size', 'header'],
 		emits: ['update:open'],
 		template: `
-			<div v-if="open" role="dialog">
+			<div v-if="open" role="dialog" :data-size="size">
 				<slot />
 			</div>
 		`,
@@ -214,6 +222,7 @@ async function review(view: View, link = 'https://github.com/acme/skills') {
 	await typeRepository(view, link);
 	await next(view);
 	await view.findByTestId('skill-source-review');
+	await view.findAllByTestId('skill-source-skill');
 }
 
 describe('SkillSourceConnectDialog', () => {
@@ -279,6 +288,24 @@ describe('SkillSourceConnectDialog', () => {
 				expect(skillsStore.fetchSourceCredentials).toHaveBeenCalledWith({ scope: 'instance' }),
 			);
 			expect(view.getByTestId('skill-source-next')).toBeDisabled();
+		});
+
+		it('stays on the form until the read finishes, then opens the full review', async () => {
+			const pending = createDeferredPromise<SkillSourceDiscovery>();
+			skillsStore.discoverSource.mockReturnValue(pending.promise);
+			const view = render();
+			await typeRepository(view, 'https://github.com/acme/skills');
+
+			await next(view);
+
+			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+			expect(view.getByTestId('skill-source-next')).toBeDisabled();
+
+			pending.resolve(discovery());
+
+			expect(await view.findByRole('checkbox', { name: 'brand-voice' })).toBeChecked();
+			expect(view.getByRole('dialog')).toHaveAttribute('data-size', 'full');
+			expect(view.getByTestId('skill-source-summary')).toHaveTextContent('acme/skills · main');
 		});
 
 		it('takes a pasted link with no credential, and reads it', async () => {
@@ -448,6 +475,25 @@ describe('SkillSourceConnectDialog', () => {
 			expect(error).not.toHaveTextContent('raw server text');
 		});
 
+		it('shows a duplicate on the form and does not open the review', async () => {
+			const pending = createDeferredPromise<SkillSourceDiscovery>();
+			skillsStore.discoverSource.mockReturnValue(pending.promise);
+			const view = render();
+			await typeRepository(view, 'https://github.com/acme/skills');
+			await next(view);
+
+			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+
+			pending.resolve(
+				discovery({ duplicate: { kind: 'blocked', where: 'scope', sourceId: 'source-1' } }),
+			);
+
+			const message = await view.findByTestId('skill-source-duplicate');
+			expect(message).toHaveTextContent('acme/skills · main is already connected in Global.');
+			expect(view.getByTestId('skill-source-view-existing')).toBeVisible();
+			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+		});
+
 		it('opens the visible source from the duplicate message', async () => {
 			skillsStore.discoverSource.mockResolvedValue(
 				discovery({ duplicate: { kind: 'blocked', where: 'scope', sourceId: 'source-1' } }),
@@ -503,18 +549,276 @@ describe('SkillSourceConnectDialog', () => {
 			},
 		);
 
-		it('drops a discover answer when the user changed the scope while n8n read the link', async () => {
-			let answer: (value: SkillSourceDiscovery) => void = () => {};
-			skillsStore.discoverSource.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+		// CONTEXT-598: Overlapping parent-folder and repository-root imports must not report the
+		// unconnected parent or root as already connected when only child skill folders exist.
+		describe('overlapping child folder imports (CONTEXT-598)', () => {
+			const childLifecycleSource = CHILD_LIFECYCLE_SOURCE;
+			const childConfigSource = CHILD_CONFIG_SOURCE;
+
+			beforeEach(() => {
+				skillsStore.sources = [childLifecycleSource, childConfigSource];
+			});
+
+			it('names the connected child folder when the exact same folder is re-imported', async () => {
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: childLifecycleSource.label,
+							ref: childLifecycleSource.ref,
+							path: childLifecycleSource.path,
+							webUrl: childLifecycleSource.webUrl,
+						},
+						duplicate: { kind: 'blocked', where: 'global', sourceId: childLifecycleSource.id },
+						skills: [],
+					}),
+				);
+				const view = render();
+
+				await typeRepository(view, childLifecycleSource.webUrl);
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills/n8n-workflow-lifecycle-official · main is already connected in Global.',
+				);
+				expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+				expect(view.getByTestId('skill-source-next')).toBeDisabled();
+
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
+			});
+
+			it.each(OVERLAPPING_SOURCE_CASES)(
+				'does not describe an unconnected $kind as connected and navigates to the overlapping child source',
+				async ({ url, label, path, unconnectedClaim }) => {
+					skillsStore.discoverSource.mockResolvedValue(
+						discovery({
+							source: {
+								type: 'github',
+								label,
+								ref: 'main',
+								path,
+								webUrl: url,
+							},
+							duplicate: { kind: 'blocked', where: 'global', sourceId: childLifecycleSource.id },
+							skills: [],
+						}),
+					);
+					const view = render();
+
+					await typeRepository(view, url);
+					await next(view);
+
+					const message = await view.findByTestId('skill-source-duplicate');
+					expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+					expect(view.getByTestId('skill-source-next')).toBeDisabled();
+					expect(message).not.toHaveTextContent(unconnectedClaim);
+					expect(message).toHaveTextContent(
+						`${label} · main overlaps an existing source in Global: n8n-io/skills / skills/n8n-workflow-lifecycle-official · main. Every project can use its skills.`,
+					);
+
+					await userEvent.click(view.getByTestId('skill-source-view-existing'));
+					expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
+				},
+			);
+
+			it('names the overlapping child source in a project scope and opens it from View source', async () => {
+				const projectChild = {
+					...childLifecycleSource,
+					id: '01950000-0000-7000-8000-000000000003',
+					projectId: 'team-1',
+					projectName: 'Marketing',
+					projectType: 'team' as const,
+				} satisfies SkillSourceListItem;
+				skillsStore.sources = [projectChild];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: 'n8n-io/skills / skills',
+							ref: 'main',
+							path: 'skills',
+							webUrl: 'https://github.com/n8n-io/skills/tree/main/skills',
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'scope',
+							sourceId: projectChild.id,
+							overlap: true,
+							existingSource: {
+								label: projectChild.label,
+								ref: projectChild.ref,
+								path: projectChild.path,
+							},
+						},
+						skills: [],
+					}),
+				);
+				const view = render();
+				await selectScope(view, 'project:team-1');
+
+				await typeRepository(view, 'https://github.com/n8n-io/skills/tree/main/skills');
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills · main overlaps an existing source in Marketing: n8n-io/skills / skills/n8n-workflow-lifecycle-official · main.',
+				);
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[projectChild.id]]);
+			});
+
+			it('uses existingSource from discovery when the store sources list is stale', async () => {
+				skillsStore.sources = [];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: 'n8n-io/skills',
+							ref: 'main',
+							path: '',
+							webUrl: 'https://github.com/n8n-io/skills',
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: childLifecycleSource.id,
+							overlap: true,
+							existingSource: {
+								label: childLifecycleSource.label,
+								ref: childLifecycleSource.ref,
+								path: childLifecycleSource.path,
+							},
+						},
+						skills: [],
+					}),
+				);
+				const view = render();
+
+				await typeRepository(view, 'https://github.com/n8n-io/skills');
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills · main overlaps an existing source in Global: n8n-io/skills / skills/n8n-workflow-lifecycle-official · main. Every project can use its skills.',
+				);
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
+			});
+
+			it('explains an inaccessible Global overlap without naming the unconnected parent as connected or offering View source', async () => {
+				skillsStore.sources = [];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: 'n8n-io/skills / skills',
+							ref: 'main',
+							path: 'skills',
+							webUrl: 'https://github.com/n8n-io/skills/tree/main/skills',
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: null,
+							overlap: true,
+						},
+						skills: [],
+					}),
+				);
+				const view = render();
+				await selectScope(view, 'project:team-1');
+
+				await typeRepository(view, 'https://github.com/n8n-io/skills/tree/main/skills');
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills · main overlaps an existing source in Global. Every project can use its skills.',
+				);
+				expect(message).not.toHaveTextContent('is already connected');
+				expect(view.queryByTestId('skill-source-view-existing')).not.toBeInTheDocument();
+			});
+
+			it('identifies the connected parent source when a child folder overlaps it', async () => {
+				const parentSource = {
+					...childLifecycleSource,
+					id: '01950000-0000-7000-8000-000000000004',
+					label: 'n8n-io/skills / skills',
+					path: 'skills',
+					webUrl: 'https://github.com/n8n-io/skills/tree/main/skills',
+				} satisfies SkillSourceListItem;
+				skillsStore.sources = [parentSource];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						source: {
+							type: 'github',
+							label: childLifecycleSource.label,
+							ref: 'main',
+							path: childLifecycleSource.path,
+							webUrl: childLifecycleSource.webUrl,
+						},
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: parentSource.id,
+							overlap: true,
+							existingSource: {
+								label: parentSource.label,
+								ref: parentSource.ref,
+								path: parentSource.path,
+							},
+						},
+						skills: [],
+					}),
+				);
+				const view = render();
+
+				await typeRepository(view, childLifecycleSource.webUrl);
+				await next(view);
+
+				const message = await view.findByTestId('skill-source-duplicate');
+				expect(message).toHaveTextContent(
+					'n8n-io/skills / skills/n8n-workflow-lifecycle-official · main overlaps an existing source in Global: n8n-io/skills / skills · main. Every project can use its skills.',
+				);
+				await userEvent.click(view.getByTestId('skill-source-view-existing'));
+				expect(view.emitted('openSource')).toEqual([[parentSource.id]]);
+			});
+		});
+
+		it('drops a discover answer when the link changes while n8n reads it', async () => {
+			const pending = createDeferredPromise<SkillSourceDiscovery>();
+			skillsStore.discoverSource.mockReturnValue(pending.promise);
 			const view = render();
 			await typeRepository(view, 'https://github.com/acme/skills');
 			await next(view);
+			expect(view.getByTestId('skill-source-next')).toHaveAttribute('aria-busy', 'true');
 
-			await selectScope(view, 'project:team-1');
-			answer(discovery());
+			await userEvent.clear(view.getByTestId('repository-search'));
+			await typeRepository(view, 'https://github.com/acme/other');
 
-			await waitFor(() => expect(view.getByTestId('skill-source-next')).toBeEnabled());
+			// The new link can be submitted before the old read finishes.
+			expect(view.getByTestId('skill-source-next')).toBeEnabled();
+			expect(view.getByTestId('skill-source-next')).not.toHaveAttribute('aria-busy');
+
+			const nextRead = createDeferredPromise<SkillSourceDiscovery>();
+			skillsStore.discoverSource.mockReturnValue(nextRead.promise);
+			await next(view);
+			expect(skillsStore.discoverSource).toHaveBeenLastCalledWith({
+				url: 'https://github.com/acme/other',
+				scope: 'instance',
+			});
+			expect(view.getByTestId('skill-source-next')).toHaveAttribute('aria-busy', 'true');
+
+			pending.resolve(discovery());
+			await pending.promise;
+			await nextTick();
 			expect(view.queryByTestId('skill-source-review')).not.toBeInTheDocument();
+			expect(view.getByTestId('skill-source-next')).toHaveAttribute('aria-busy', 'true');
+
+			nextRead.resolve(discovery());
+			expect(await view.findByTestId('skill-source-review')).toBeInTheDocument();
 		});
 	});
 
@@ -670,6 +974,32 @@ describe('SkillSourceConnectDialog', () => {
 			]);
 			expect(list).not.toHaveTextContent('raw');
 			expect(view.getByTestId('skill-source-select-all')).toBeDisabled();
+		});
+
+		it('names the personal project of the user as "your personal project" for a taken name', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery({ skills: [passed, taken] }));
+			const view = render();
+			await selectScope(view, 'project:personal-1');
+			await review(view);
+
+			await userEvent.click(tab(view, 'Blocked'));
+
+			expect(view.getByTestId('skill-source-skill-reason')).toHaveTextContent(
+				'A skill named taken already exists in your personal project.',
+			);
+		});
+
+		it('names the team project for a taken name', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery({ skills: [passed, taken] }));
+			const view = render();
+			await selectScope(view, 'project:team-1');
+			await review(view);
+
+			await userEvent.click(tab(view, 'Blocked'));
+
+			expect(view.getByTestId('skill-source-skill-reason')).toHaveTextContent(
+				'A skill named taken already exists in Marketing.',
+			);
 		});
 
 		it('selects and clears every skill of a tab with select all', async () => {
@@ -1143,6 +1473,144 @@ describe('SkillSourceConnectDialog', () => {
 
 			expect(view.getByTestId(testId)).toBeInTheDocument();
 		});
+	});
+
+	describe('catalog selection', () => {
+		const preset = {
+			name: 'Brand voice',
+			description: 'Write copy in a consistent voice.',
+			url: 'https://github.com/acme/skills/tree/main/skills/brand-voice',
+			location: 'skills/brand-voice',
+		};
+
+		it('shows the selected skill summary with the save scope as the main choice', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery());
+			const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+			const summary = within(view.getByTestId('skill-source-catalog-selection'));
+			expect(summary.getByRole('heading', { name: 'Brand voice' })).toBeVisible();
+			expect(summary.getByText(preset.description)).toBeVisible();
+			expect(view.getAllByRole('dialog')).toHaveLength(1);
+			expect(summary.queryByRole('link')).not.toBeInTheDocument();
+			expect(view.queryByTestId('skill-source-repository-select')).not.toBeInTheDocument();
+			expect(view.getByTestId('skill-source-credential-select')).not.toBeVisible();
+			expect(view.getByLabelText('Save to')).toBeVisible();
+
+			await selectScope(view, 'project:team-1');
+			expect(skillsStore.fetchSourceCredentials).not.toHaveBeenCalled();
+			await userEvent.click(view.getByRole('button', { name: 'Review skill' }));
+			await view.findByTestId('skill-source-review');
+			expect(view.getByRole('heading', { name: 'Review skill' })).toBeVisible();
+			expect(skillsStore.discoverSource).toHaveBeenCalledWith({
+				url: preset.url,
+				scope: 'project',
+				projectId: 'team-1',
+			});
+			await userEvent.click(view.getByTestId('skill-source-back'));
+			expect(view.getByRole('heading', { name: 'Add skill from GitHub' })).toBeVisible();
+			expect(view.getByRole('heading', { name: preset.name })).toBeVisible();
+			expect(view.getByTestId('skill-source-scope-select')).toHaveTextContent('Marketing');
+		});
+
+		it('disables review if access to the selected destination is lost', async () => {
+			const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+			await view.rerender({ scopeOptions: [] });
+			expect(view.getByRole('heading', { name: preset.name })).toBeVisible();
+			expect(view.getByText(/permission/)).toBeVisible();
+			expect(view.getByRole('button', { name: 'Review skill' })).toBeDisabled();
+			expect(view.queryByTestId('skill-source-scope-select')).not.toBeInTheDocument();
+			expect(skillsStore.fetchSourceCredentials).not.toHaveBeenCalled();
+			expect(skillsStore.discoverSource).not.toHaveBeenCalled();
+		});
+
+		it('uses the optional credential for the preset without listing repositories', async () => {
+			skillsStore.fetchSourceCredentials.mockResolvedValue([TOKEN]);
+			skillsStore.discoverSource.mockResolvedValue(discovery());
+			const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+			await userEvent.click(view.getByRole('button', { name: 'GitHub credential (optional)' }));
+			expect(view.getByTestId('skill-source-credential-select')).toBeVisible();
+			await selectCredential(view, 'Ada token');
+			await next(view);
+			await view.findByTestId('skill-source-review');
+			expect(skillsStore.discoverSource).toHaveBeenCalledWith({
+				url: preset.url,
+				scope: 'instance',
+				credentialId: TOKEN.id,
+			});
+			expect(skillsStore.fetchSourceRepositories).not.toHaveBeenCalled();
+		});
+
+		it('imports the selected folder into the chosen scope with its telemetry', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery());
+			skillsStore.connectSource.mockResolvedValue({ sourceId: 'src-1', imported: [], failed: [] });
+			const telemetryContext = {
+				navigation_source: 'agent_picker_discover' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'discover_detail' as const,
+				catalog_skill_id: 'n8n-workflow-lifecycle-official',
+			};
+			const view = renderDialog({
+				props: { open: true, scopeOptions: SCOPES, preset, telemetryContext },
+			});
+			await selectScope(view, 'project:team-1');
+			await next(view);
+			await view.findByTestId('skill-source-review');
+			expect(skillsStore.discoverSource).toHaveBeenCalledWith(
+				expect.objectContaining({ telemetry: telemetryContext }),
+			);
+			await view.rerender({ telemetryContext: undefined });
+			await userEvent.click(view.getByTestId('skill-source-import'));
+			expect(skillsStore.connectSource).toHaveBeenCalledWith(
+				expect.objectContaining({
+					url: preset.url,
+					scope: 'project',
+					projectId: 'team-1',
+					skillKeys: ['skills/brand-voice'],
+					telemetry: telemetryContext,
+				}),
+			);
+		});
+
+		it.each([undefined, 'skills/brand-voice/examples'])(
+			'falls back to View source for %s',
+			async (path) => {
+				if (path)
+					skillsStore.sources = [
+						{ id: 'src-1', path, canReview: true, canImport: true } as SkillSourceListItem,
+					];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({ duplicate: { kind: 'blocked', where: 'scope', sourceId: 'src-1' } }),
+				);
+				const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+				await next(view);
+				await userEvent.click(await view.findByText('View source'));
+				expect(view.emitted('openSource')).toEqual([['src-1']]);
+				expect(skillsStore.connectSource).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([
+			{ sourceId: 'src-1', canReview: true, canImport: false },
+			{ sourceId: 'src-1', canReview: false, canImport: true },
+			{ sourceId: null, canReview: true, canImport: true },
+		])(
+			'explains who can add the skill when source access is limited (%o)',
+			async ({ sourceId, ...permissions }) => {
+				skillsStore.sources = [{ id: 'src-1', path: '', ...permissions } as SkillSourceListItem];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						duplicate: { kind: 'blocked', where: sourceId ? 'scope' : 'global', sourceId },
+					}),
+				);
+				const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+				await selectScope(view, 'project:team-1');
+				await next(view);
+
+				expect(await view.findByRole('status')).toHaveTextContent(
+					`already connected in ${sourceId ? 'Marketing' : 'Global'}. Ask someone who manages that source to add this skill.`,
+				);
+				expect(view.queryByRole('button', { name: 'Review skills' })).not.toBeInTheDocument();
+			},
+		);
 	});
 
 	describe('the import', () => {

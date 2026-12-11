@@ -1,6 +1,11 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { ResourceAdmission } from '@n8n/inbound-auth';
+import {
+	SYSTEM_TRUSTED_SOURCE_ID,
+	type ProtectedResource,
+	type ResourceAdmission,
+} from '@n8n/inbound-auth';
+import type { Principal, SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
@@ -55,6 +60,7 @@ function setup() {
 	const ports = mockMcpServerPorts();
 
 	runCap.tryAcquire.mockReturnValue(vi.fn());
+	resources.forServer.mockReturnValue(mock<ProtectedResource>());
 	ports.clients.getName.mockResolvedValue('Claude Code');
 	tools.listByServerAndKind.mockResolvedValue([]);
 
@@ -71,6 +77,7 @@ function setup() {
 		ports.nodes,
 		ports.skills,
 		logger,
+		ports.clientUsage,
 	);
 	return { service, tools, toolCalls, runCap, events, ports };
 }
@@ -526,5 +533,65 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		).rejects.toThrow('Unknown tool');
 
 		expect(onUnknownTool).toHaveBeenCalled();
+	});
+});
+
+describe('McpServerRuntimeService.recordClientUse', () => {
+	const request = (authorization?: string) => ({
+		method: 'POST',
+		originalUrl: '/mcp-servers/sales-tools',
+		headers: authorization === undefined ? {} : { authorization },
+	});
+
+	const contextOf = (overrides: Partial<SecurityContext> = {}): SecurityContext => ({
+		subject: mock<Principal>({ id: 'user-1' }),
+		authMethod: 'oauth-access-token',
+		subjectClaim: { sourceId: SYSTEM_TRUSTED_SOURCE_ID, issuer: 'n8n', subject: 'user-1' },
+		clientId: 'client-1',
+		...overrides,
+	});
+
+	it('records the use of a token from the n8n sign-in', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(makeServer(), request('Bearer the-token'), contextOf());
+
+		expect(ports.clientUsage.recordUse).toHaveBeenCalledWith({
+			userId: 'user-1',
+			clientId: 'client-1',
+			accessToken: 'the-token',
+		});
+	});
+
+	it('skips a token from an external trusted source', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(
+			makeServer(),
+			request('Bearer the-token'),
+			contextOf({ subjectClaim: { sourceId: 'external', issuer: 'idp', subject: 'user-1' } }),
+		);
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
+	});
+
+	it('skips a caller without an OAuth client', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(
+			makeServer(),
+			request('Bearer the-token'),
+			contextOf({ clientId: undefined }),
+		);
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
+	});
+
+	it('skips a request without a bearer token', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(makeServer(), request(), contextOf());
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
 	});
 });

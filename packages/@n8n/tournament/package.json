@@ -11,6 +11,11 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./transform": {
+      "types": "./dist/transform.d.ts",
+      "require": "./dist/transform.js",
+      "import": "./dist/transform.js"
+    },
     "./*": "./*"
   },
   "scripts": {

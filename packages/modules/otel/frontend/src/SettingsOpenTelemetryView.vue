@@ -3,6 +3,7 @@ import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import {
+	N8nSpinner,
 	N8nButton,
 	N8nCheckbox,
 	N8nDialog,
@@ -10,7 +11,6 @@ import {
 	N8nDialogClose,
 	N8nDialogDescription,
 	N8nDialogFooter,
-	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
 	N8nSettingsEnableRow,
@@ -157,6 +157,12 @@ function envTooltip(field: keyof typeof OTEL_FIELD_ENV_VARS): string {
 		? `${i18n.baseText('settings.opentelemetry.envVarManagedTooltip')}. ${envVariable}`
 		: envVariable;
 }
+
+const sampleRateTooltip = computed(() =>
+	otelStore.samplerUsesSampleRate
+		? envTooltip('tracesSampleRate')
+		: i18n.baseText('settings.opentelemetry.tracesSampleRate.samplerTooltip'),
+);
 
 // The status save and the form save both send a full PUT. One must wait for the
 // other, or the request that finishes last overwrites the status.
@@ -429,7 +435,7 @@ watch(
 		/>
 
 		<div v-if="otelStore.loading" :class="$style.loading" data-test-id="otel-loading">
-			<N8nIcon icon="spinner" spin />
+			<N8nSpinner type="dots" />
 		</div>
 
 		<div v-else :class="$style.settingsContent">
@@ -683,13 +689,13 @@ watch(
 									interpolate: { max: sampleRateMax },
 								})
 							"
-							:env-tooltip="envTooltip('tracesSampleRate')"
+							:env-tooltip="sampleRateTooltip"
 						>
 							<template #action>
 								<div :class="$style.inputWithSlug">
 									<N8nInput
 										v-model="sampleRateInput"
-										:disabled="isEnvManaged('tracesSampleRate')"
+										:disabled="isEnvManaged('tracesSampleRate') || !otelStore.samplerUsesSampleRate"
 										:aria-label="i18n.baseText('settings.opentelemetry.tracesSampleRate.label')"
 										data-test-id="otel-sample-rate"
 										@blur="commitSampleRate"

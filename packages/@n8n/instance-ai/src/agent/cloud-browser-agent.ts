@@ -15,6 +15,7 @@ import { Agent, Tool, type AgentDbMessage, type ExecutionOptions } from '@n8n/ag
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
+import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { UNTRUSTED_CONTENT_DOCTRINE } from './shared-prompts';
 import { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from '../constants/cloud-browser';
 import { MAX_STEPS } from '../constants/max-steps';
@@ -234,6 +235,8 @@ export interface RunCloudBrowserAgentOptions {
 	/** Hands the task's browser to the user, for `browser_request_user_action`. */
 	userActionHost: CloudBrowserUserActionHost;
 	modelId: ModelConfig;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	threadId: string;
 	/** The orchestrator run that started the task. Events carry it, so the UI shows them under that turn. */
 	runId: string;
@@ -297,6 +300,7 @@ export async function runCloudBrowserAgent(
 		.tool(toolRegistryValues(tracedTools))
 		// The task waits for the user in this process, so its checkpoints stay in memory too.
 		.checkpoint('memory');
+	applyAgentOutputLimit(agent, options.modelId, options.maxOutputTokens);
 
 	const telemetry = tracing?.getTelemetry?.({
 		agentRole: CLOUD_BROWSER_AGENT_ROLE,

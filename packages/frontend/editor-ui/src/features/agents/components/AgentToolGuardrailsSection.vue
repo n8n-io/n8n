@@ -7,7 +7,7 @@ import type {
 } from '@n8n/api-types';
 import { N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, toValue, withDefaults, type MaybeRefOrGetter } from 'vue';
+import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 
 import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabilityIssueMessages';
 import type { AgentJsonToolRef } from '../types';
@@ -40,6 +40,8 @@ export interface ToolGuardrailsWiring {
 	getApprovalContext?: () => AgentHitlContext | undefined;
 	/** The agent's project: the check workflow picker lists its workflows. */
 	getProjectId?: () => string | undefined;
+	/** The agent that owns the guardrails, for telemetry. */
+	getAgentId?: () => string | undefined;
 	validationIssues?: MaybeRefOrGetter<AgentConfigValidationIssue[]>;
 	disabled?: MaybeRefOrGetter<boolean>;
 }

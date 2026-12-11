@@ -16,6 +16,7 @@ import {
 	inboundFrom,
 	inboundRequestOf,
 	ResourceAdmission,
+	SYSTEM_TRUSTED_SOURCE_ID,
 	type AdmissionResult,
 	type Inbound,
 } from '@n8n/inbound-auth';
@@ -29,6 +30,7 @@ import { McpServerToolRepository } from '../database/repositories/mcp-server-too
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
+import { OAuthClientUsagePort } from '../ports/oauth-client-usage.port';
 import { SkillPort } from '../ports/skill.port';
 import {
 	WorkflowToolPort,
@@ -173,6 +175,14 @@ const UNKNOWN_CLIENT_NAME = 'Unknown client';
 
 export type McpServerCaller = { userId: string; clientId?: string };
 
+/** The parts of an HTTP request that the admission reads. */
+type RuntimeHttpRequest = {
+	method: string;
+	originalUrl: string;
+	headers: Inbound['request']['headers'];
+	ip?: string;
+};
+
 export type ParsedInitializeParams = {
 	protocolVersion: string;
 	clientName?: string;
@@ -291,26 +301,41 @@ export class McpServerRuntimeService {
 		private readonly nodes: NodeToolPort,
 		private readonly skills: SkillPort,
 		private readonly logger: Logger,
+		private readonly clientUsage: OAuthClientUsagePort,
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
-	async admit(
-		server: McpServer,
-		req: {
-			method: string;
-			originalUrl: string;
-			headers: Inbound['request']['headers'];
-			ip?: string;
-		},
-	): Promise<AdmissionResult> {
+	async admit(server: McpServer, req: RuntimeHttpRequest): Promise<AdmissionResult> {
+		const { resource, inbound } = this.inboundOf(server, req);
+		const extracted = extractBearer(inbound);
+		if (!extracted.ok) return this.admission.refuse(inbound, extracted.reason);
+		return await this.admission.admit(resource, extracted.value);
+	}
+
+	/**
+	 * Sets "Last used" of the client's grant after the server answered an admitted request.
+	 * Only n8n's own authorization server keeps grants. An external trusted source can map
+	 * its client ID to a local one, so its requests are skipped.
+	 */
+	recordClientUse(server: McpServer, req: RuntimeHttpRequest, context: SecurityContext) {
+		if (context.subjectClaim?.sourceId !== SYSTEM_TRUSTED_SOURCE_ID) return;
+		if (context.clientId === undefined) return;
+		const extracted = extractBearer(this.inboundOf(server, req).inbound);
+		if (!extracted.ok) return;
+		this.clientUsage.recordUse({
+			userId: context.subject.id,
+			clientId: context.clientId,
+			accessToken: extracted.value.credential.token,
+		});
+	}
+
+	private inboundOf(server: McpServer, req: RuntimeHttpRequest) {
 		const resource = this.resources.forServer(server);
 		const inbound = inboundFrom(resource, {
 			...inboundRequestOf(req),
 			url: resource.getResourceUrl(),
 		});
-		const extracted = extractBearer(inbound);
-		if (!extracted.ok) return this.admission.refuse(inbound, extracted.reason);
-		return await this.admission.admit(resource, extracted.value);
+		return { resource, inbound };
 	}
 
 	async challenge(refused: Extract<AdmissionResult, { ok: false }>): Promise<string> {

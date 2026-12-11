@@ -1,5 +1,5 @@
 import { Time, AGENT_APPROVAL_MODULE } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
@@ -82,10 +82,20 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
+	 * Whether OpenTelemetry traces of n8n Assistant turns include prompts,
+	 * responses, and tool inputs and outputs. These can hold workflow and
+	 * execution data from the whole instance. When enabled,
+	 * `N8N_AGENTS_TRACING_RECORD_INPUTS` and `N8N_AGENTS_TRACING_RECORD_OUTPUTS`
+	 * still decide which of them n8n records.
+	 */
+	@Env('N8N_AGENTS_TRACING_RECORD_ASSISTANT')
+	tracingRecordAssistant: boolean = false;
+
+	/**
 	 * Whether users can share agent traces with the n8n team. When enabled, each
-	 * agent shows a setting to collect its traces. New agents start with collection
-	 * on, and existing agents start with it off. Only works when Gateway credits are
-	 * available on the instance.
+	 * agent shows a setting to collect its traces. Collection starts off, and users
+	 * turn it on for each agent. Only works when Gateway credits are available on
+	 * the instance.
 	 */
 	@Env('N8N_AGENTS_ALLOW_REPORTING_TRACES')
 	allowReportingTraces: boolean = false;

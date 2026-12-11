@@ -2,7 +2,15 @@
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 import type { OAuthClientResponseDto } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nInput, N8nTabs, N8nText, N8nTimeAgo } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCount,
+	N8nIcon,
+	N8nInput,
+	N8nTabs,
+	N8nText,
+	N8nTimeAgo,
+} from '@n8n/design-system';
 import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
 import type { IUser, TabOptions } from '@n8n/design-system';
 import type { TableHeader } from '@n8n/design-system/legacy';
@@ -68,12 +76,10 @@ const tabOptions = computed<Array<TabOptions<'mine' | 'all'>>>(() => [
 	{
 		label: i18n.baseText('settings.mcp.oAuthClients.tabs.mine'),
 		value: 'mine' as const,
-		tag: String(mcpStore.oauthClientTotals.mine),
 	},
 	{
 		label: i18n.baseText('settings.mcp.oAuthClients.tabs.all'),
 		value: 'all' as const,
-		tag: String(mcpStore.oauthClientTotals.all ?? 0),
 	},
 ]);
 
@@ -183,6 +189,15 @@ const tableHeaders = computed<Array<TableHeader<OAuthClientResponseDto>>>(() => 
 		},
 	},
 	{
+		title: i18n.baseText('settings.mcp.oAuthClients.table.lastUsed'),
+		key: 'lastUsedAt',
+		width: 150,
+		disableSort: true,
+		value() {
+			return;
+		},
+	},
+	{
 		title: '',
 		key: 'actions',
 		align: 'end',
@@ -238,9 +253,20 @@ function onRevoke(item: OAuthClientResponseDto) {
 					v-if="canManageAllClients"
 					:model-value="ownership"
 					:options="tabOptions"
+					style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
 					data-test-id="mcp-clients-tabs"
 					@update:model-value="onOwnershipChange"
-				/>
+				>
+					<template #trailing="{ option }">
+						<N8nCount
+							:count="
+								option.value === 'mine'
+									? mcpStore.oauthClientTotals.mine
+									: (mcpStore.oauthClientTotals.all ?? 0)
+							"
+						/>
+					</template>
+				</N8nTabs>
 				<div v-else />
 				<div :class="$style.filters">
 					<N8nInput
@@ -327,6 +353,22 @@ function onRevoke(item: OAuthClientResponseDto) {
 							capitalize
 							:locale="rootStore.defaultLocale"
 						/>
+					</N8nText>
+				</template>
+				<template #[`item.lastUsedAt`]="{ item }">
+					<N8nText
+						data-test-id="mcp-client-last-used"
+						:color="item.lastUsedAt ? 'text-base' : 'text-light'"
+					>
+						<N8nTimeAgo
+							v-if="item.lastUsedAt"
+							:date="item.lastUsedAt"
+							capitalize
+							:locale="rootStore.defaultLocale"
+						/>
+						<template v-else>
+							{{ i18n.baseText('settings.mcp.oAuthClients.lastUsed.never') }}
+						</template>
 					</N8nText>
 				</template>
 				<template #[`item.actions`]="{ item }">

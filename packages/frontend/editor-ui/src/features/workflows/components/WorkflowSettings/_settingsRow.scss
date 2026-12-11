@@ -1,0 +1,63 @@
+// Overrides for `N8nSettingsRow` in the workflow settings dialog. The dialog is a dense form,
+// and the row has no props for that yet. Move these to the design system when it has them.
+//
+// `[data-layout]` is on the row root. It makes these rules win over the row's own classes.
+// `> :first-child` is the title area of the row, and `> :first-child > *` is its text box.
+
+// One setting: 56px high, with a tighter narrow layout.
+@mixin settings-row {
+	&[data-layout] {
+		min-height: var(--height--3xl);
+	}
+
+	&[data-layout='horizontal'] > :first-child {
+		min-height: var(--height--3xl);
+	}
+
+	&[data-layout='vertical'] {
+		gap: var(--spacing--3xs);
+		padding-block: var(--spacing--xs);
+	}
+
+	&[data-layout='vertical'] > :first-child > * {
+		padding-block: 0;
+	}
+}
+
+// A row with no title. The empty title area keeps the content in the control column.
+// In the narrow layout, the content uses the full width.
+@mixin settings-control-row {
+	@include settings-row;
+
+	&[data-layout] {
+		padding-block: var(--spacing--xs);
+	}
+
+	&[data-layout] > :first-child {
+		min-height: 0;
+	}
+
+	&[data-layout] > :first-child > * {
+		padding-block: 0;
+	}
+
+	&[data-layout='vertical'] > :first-child {
+		display: none;
+	}
+}
+
+// A row with no title that adds a note to the row above it.
+@mixin settings-hint-row {
+	@include settings-control-row;
+
+	&[data-layout] {
+		min-height: 0;
+		padding-top: 0;
+	}
+}
+
+// The control fills the control column.
+@mixin settings-control {
+	width: 100%;
+	min-width: 0;
+}

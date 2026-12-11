@@ -1,7 +1,8 @@
 import type { INodeProperties } from 'n8n-workflow';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 
-import { buildProperties, renderProperties } from './build-properties';
+import { buildProperties, renderNodeFiles } from './build-properties';
 import { overridesModuleSchema } from './overrides';
 import { loadModule } from './parse';
 import { formatReport } from './report';
@@ -14,7 +15,7 @@ interface GenerateResult {
 	report: string;
 	errors: string[];
 	properties: INodeProperties[];
-	content: string;
+	files: Map<string, string>;
 }
 
 async function loadSpec(config: GenerateConfig): Promise<Spec> {
@@ -35,7 +36,15 @@ export async function generate(config: GenerateConfig): Promise<GenerateResult> 
 		}),
 	]);
 	const { rows, errors } = resolveOperations(spec, overrides, defaultResource);
-	const inNode = rows.filter((row) => row.excludeReason === undefined);
+	const resourceIds = [...new Set(rows.map((row) => row.resource.id))].sort();
+	const inNode = rows
+		.filter((row) => row.excludeReason === undefined)
+		.sort((a, b) => resourceIds.indexOf(a.resource.id) - resourceIds.indexOf(b.resource.id));
 	const properties = buildProperties(inNode, config.spec, defaultResource);
-	return { report: formatReport(rows), errors, properties, content: renderProperties(properties) };
+	return {
+		report: formatReport(rows),
+		errors,
+		properties,
+		files: renderNodeFiles(properties, resourceIds, path.basename(config.outputFile)),
+	};
 }

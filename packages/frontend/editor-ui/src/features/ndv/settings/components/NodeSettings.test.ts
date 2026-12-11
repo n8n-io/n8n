@@ -33,6 +33,10 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useHistoryStore } from '@/app/stores/history.store';
+import { ChangeNodeVersionCommand, RenameNodeCommand, historyBus } from '@/app/models/history';
+import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { getUsableCredentials } from '@/features/credentials/credentials.api';
 
@@ -848,6 +852,7 @@ describe('NodeSettings', () => {
 			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
 			expect(markStateDirty).not.toHaveBeenCalled();
 			expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toEqual({});
+			expect(useHistoryStore().undoStack).toEqual([]);
 		});
 
 		it('saves pending edits before the version change and the change after it', async () => {
@@ -943,6 +948,7 @@ describe('NodeSettings', () => {
 							removedConnections: [],
 							droppedCredentials: [],
 							fromVersion: 1,
+							toVersion: 1,
 						});
 					},
 				});
@@ -1027,6 +1033,7 @@ describe('NodeSettings', () => {
 								removedConnections: [],
 								droppedCredentials: [],
 								fromVersion: 1,
+								toVersion: 2,
 							});
 						},
 					});
@@ -1134,8 +1141,24 @@ describe('NodeSettings', () => {
 						removedConnections: [],
 						droppedCredentials: [],
 						fromVersion: 1,
+						toVersion: 2,
 					},
 				});
+			});
+
+			it('shows the banner only while the node is on the version of the change', async () => {
+				const { workflowDocumentStore, queryByTestId } = await renderAndUpdate();
+				const node = workflowDocumentStore.getNodeByName(httpNode.name)!;
+				const updatedParameters = { ...node.parameters };
+				expect(queryByTestId('node-version-change-banner')).toBeInTheDocument();
+
+				workflowDocumentStore.setNodeTypeVersion(httpNode.name, 1, httpNode.parameters);
+				await nextTick();
+				expect(queryByTestId('node-version-change-banner')).not.toBeInTheDocument();
+
+				workflowDocumentStore.setNodeTypeVersion(httpNode.name, 2, updatedParameters);
+				await nextTick();
+				expect(queryByTestId('node-version-change-banner')).toBeInTheDocument();
 			});
 
 			it('turns the banner green when the required parameter of that version gets a value', async () => {
@@ -1183,6 +1206,337 @@ describe('NodeSettings', () => {
 				expect(
 					getByTestId('node-version-change-connections').querySelector('summary'),
 				).toHaveTextContent('1 connection removed');
+			});
+
+			// The store writes into the connections it is given, so each test gets its own.
+			const bothOutputs = () => ({ main: [[main('A')], [main('B')]] });
+			const withRemovedConnection = (): RenderOptions => ({
+				nodeTypes: [{ ...typeV1, outputs: ['main', 'main'] }, typeV2],
+				nodes: [otherNode('A'), otherNode('B')],
+				connections: { [httpNode.name]: bothOutputs() },
+			});
+
+			const revertHandlers: Array<(payload: RevertChangeNodeVersionPayload) => void> = [];
+			const onRevert = (handler: (payload: RevertChangeNodeVersionPayload) => void) => {
+				revertHandlers.push(handler);
+				historyBus.on('revertChangeNodeVersion', handler);
+			};
+			const lastCommand = () => {
+				const command = useHistoryStore().undoStack.at(-1);
+				if (!(command instanceof ChangeNodeVersionCommand)) throw new Error('No version command');
+				return command;
+			};
+
+			afterEach(() => {
+				revertHandlers
+					.splice(0)
+					.forEach((handler) => historyBus.off('revertChangeNodeVersion', handler));
+			});
+
+			it('adds one history entry that holds the node and the connections from before', async () => {
+				const { workflowDocumentStore } = await renderAndUpdate(withRemovedConnection());
+				const idOf = (name: string) => workflowDocumentStore.getNodeByName(name)!.id;
+				const wire = (target: string, index: number) => [
+					{ nodeId: httpNode.id, type: 'main', index },
+					{ nodeId: idOf(target), type: 'main', index: 0 },
+				];
+
+				expect(useHistoryStore().undoStack).toHaveLength(1);
+				const payloads: RevertChangeNodeVersionPayload[] = [];
+				onRevert((payload) => payloads.push(payload));
+				await lastCommand().revert();
+
+				expect(payloads).toHaveLength(1);
+				expect(payloads[0]).toMatchObject({
+					nodeId: httpNode.id,
+					fromVersion: 2,
+					// Every wire of the node from before, by node id.
+					connections: [wire('A', 0), wire('B', 1)],
+				});
+				// The store wrote into the node object after the copy was taken.
+				expect(payloads[0].restoreTo).toEqual({
+					name: httpNode.name,
+					typeVersion: 1,
+					parameters: { url: 'https://example.com', timeout: 10 },
+				});
+			});
+
+			describe('Undo in the banner', () => {
+				const v1Parameters = { url: 'https://example.com', timeout: 10 };
+				const v2Parameters = { ...v1Parameters, timeout: 30, method: 'GET', token: '' };
+
+				beforeEach(() => {
+					onRevert((payload) => useCanvasOperations().revertChangeNodeVersion(payload));
+				});
+
+				/** Emits `undo` whatever its props are, and records the version of each render. */
+				const bannerStub = (renderedVersions: number[] = []) =>
+					defineComponent({
+						props: ['node'],
+						emits: ['undo'],
+						setup(props, { emit }) {
+							return () => {
+								renderedVersions.push(props.node.typeVersion);
+								return h('button', {
+									'data-test-id': 'node-version-change-undo',
+									onClick: () => emit('undo'),
+								});
+							};
+						},
+					});
+
+				it('puts the node and its connections back and takes the history entry', async () => {
+					const rendered = await renderAndUpdate(withRemovedConnection());
+					const { workflowDocumentStore, getByTestId, queryByTestId } = rendered;
+					const edited = { ...v2Parameters, url: 'https://edited.example' };
+					const credentials = { httpBasicAuth: { id: '2', name: 'Other' } };
+					workflowDocumentStore.setNodeParameters({ name: httpNode.name, value: edited });
+					workflowDocumentStore.updateNodeProperties({
+						name: httpNode.name,
+						properties: { credentials: structuredClone(credentials) },
+					});
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					const node = () => workflowDocumentStore.getNodeByName(httpNode.name);
+					expect(node()?.typeVersion).toBe(1);
+					expect(node()?.parameters).toEqual(v1Parameters);
+					expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual(
+						bothOutputs(),
+					);
+					expect(useHistoryStore().undoStack).toEqual([]);
+					expect(useHistoryStore().redoStack).toHaveLength(1);
+					expect(queryByTestId('node-version-change-banner')).not.toBeInTheDocument();
+
+					// Redo brings back the update with the edits made after it.
+					await (useHistoryStore().popUndoableToRedo() as ChangeNodeVersionCommand).revert();
+
+					expect(node()?.typeVersion).toBe(2);
+					expect(node()?.parameters).toEqual(edited);
+					expect(node()?.credentials).toEqual(credentials);
+					expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
+						main: [[main('A')], []],
+					});
+					// The banner returns with the version it describes.
+					expect(queryByTestId('node-version-change-banner')).toBeInTheDocument();
+				});
+
+				it('hides Undo while the save after the update runs', async () => {
+					let finishSave: (saved: boolean) => void = () => {};
+					saveCurrentWorkflow.mockImplementation(
+						async () => await new Promise<boolean>((resolve) => (finishSave = resolve)),
+					);
+					try {
+						const { findByTestId, queryByTestId } = await renderAndUpdate();
+						await findByTestId('node-version-change-banner');
+
+						expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+						finishSave(true);
+						expect(await findByTestId('node-version-change-undo')).toBeInTheDocument();
+					} finally {
+						saveCurrentWorkflow.mockReset();
+					}
+				});
+
+				it('marks the workflow as changed', async () => {
+					const { getByTestId, markStateDirty } = await renderAndUpdate();
+					markStateDirty.mockClear();
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					expect(markStateDirty).toHaveBeenCalled();
+				});
+
+				it('keeps a node that is not on the version the command expects to leave', async () => {
+					const { workflowDocumentStore } = await renderAndUpdate();
+					const edited = { ...v1Parameters, url: 'https://edited.example' };
+					// The node is on another version than the command expects to leave (2).
+					workflowDocumentStore.setNodeTypeVersion(httpNode.name, 1, edited);
+
+					await lastCommand().revert();
+
+					const node = workflowDocumentStore.getNodeByName(httpNode.name);
+					expect(node?.typeVersion).toBe(1);
+					expect(node?.parameters).toEqual(edited);
+				});
+
+				it('restores the credential that the user changed after the update', async () => {
+					const credentials = { httpBasicAuth: { id: '1', name: 'My Basic Auth' } };
+					const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+						node: { ...nodeOnVersion(1), credentials: structuredClone(credentials) },
+					});
+					workflowDocumentStore.updateNodeProperties({
+						name: httpNode.name,
+						properties: { credentials: { httpBasicAuth: { id: '2', name: 'Other' } } },
+					});
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.credentials).toEqual(
+						credentials,
+					);
+				});
+
+				it('removes the credential that the user added after the update', async () => {
+					const { workflowDocumentStore, getByTestId } = await renderAndUpdate();
+					workflowDocumentStore.updateNodeProperties({
+						name: httpNode.name,
+						properties: { credentials: { httpBasicAuth: { id: '2', name: 'Other' } } },
+					});
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.credentials).toBeUndefined();
+				});
+
+				it('shows the parameters of the version the node went back to', async () => {
+					const { findAllByTestId, getByTestId } = await renderAndUpdate();
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					await waitFor(async () => {
+						const [parameters] = await findAllByTestId('parameters-stub');
+						expect(parameters).toHaveAttribute('data-names', 'url,timeout');
+						expect(JSON.parse(parameters.getAttribute('data-values') ?? '')).toEqual(v1Parameters);
+					});
+				});
+
+				it('does not render the banner again with the old version, as an awaited revert before the clear would', async () => {
+					const renderedVersions: number[] = [];
+					const { getByTestId, queryByTestId, workflowDocumentStore } = await renderAndUpdate({
+						stubs: { ...pickerStubs, NodeVersionChangeBanner: bannerStub(renderedVersions) },
+					});
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+					await nextTick();
+
+					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
+					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+					// The banner can render again while the save runs, but never with the old version.
+					expect(new Set(renderedVersions)).toEqual(new Set([2]));
+				});
+
+				it('reverts only the last of two updates', async () => {
+					let nextVersion = 2;
+					// The first update marks the workflow as changed, so the second one saves first.
+					saveCurrentWorkflow.mockResolvedValue(true);
+					const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+						nodeTypes: [typeV1, typeV2AndV2Point1],
+						stubs: {
+							...pickerStubs,
+							NodeVersionPicker: defineComponent({
+								emits: ['update'],
+								setup: (_, { emit }) => {
+									return () =>
+										h('button', {
+											'data-test-id': 'node-version-select',
+											onClick: () => emit('update', nextVersion),
+										});
+								},
+							}),
+						},
+					});
+					nextVersion = 2.1;
+					await fireEvent.click(getByTestId('node-version-select'));
+					await waitFor(() =>
+						expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2.1),
+					);
+					const [firstUpdate] = useHistoryStore().undoStack;
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2);
+					expect(useHistoryStore().undoStack).toEqual([firstUpdate]);
+				});
+
+				it('hides the button while a newer history entry is on top', async () => {
+					const { workflowDocumentStore, getByTestId, queryByTestId } = await renderAndUpdate();
+					const command = lastCommand();
+					const rename = new RenameNodeCommand('A', 'B', 2);
+					useHistoryStore().pushCommandToUndo(rename);
+					await nextTick();
+
+					expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+
+					useHistoryStore().popUndoableToUndo();
+					await nextTick();
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
+					expect(useHistoryStore().undoStack).not.toContain(command);
+				});
+
+				it('keeps the node and the history when Undo arrives without an entry on top', async () => {
+					const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+						stubs: { ...pickerStubs, NodeVersionChangeBanner: bannerStub() },
+					});
+					const node = workflowDocumentStore.getNodeByName(httpNode.name)!;
+					const older = new ChangeNodeVersionCommand(
+						httpNode.id,
+						node,
+						{ ...node, typeVersion: 1.5 },
+						[],
+						[],
+						1,
+					);
+					useHistoryStore().clearUndoStack();
+					useHistoryStore().pushCommandToUndo(older);
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					expect(useHistoryStore().undoStack).toEqual([older]);
+					expect(node.typeVersion).toBe(2);
+					expect(node.parameters).toEqual(v2Parameters);
+					expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toHaveProperty(
+						httpNode.id,
+					);
+				});
+
+				it('hides the button when the history entry is gone', async () => {
+					const { getByTestId, queryByTestId } = await renderAndUpdate();
+					useHistoryStore().clearUndoStack();
+					await nextTick();
+
+					expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+				});
+
+				it('hides the button when the canvas turns read-only after the update', async () => {
+					const { getByTestId, queryByTestId, rerender } = await renderAndUpdate();
+					expect(getByTestId('node-version-change-undo')).toBeInTheDocument();
+
+					await rerender({ readOnly: true });
+
+					expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+				});
+
+				it('keeps the node and the history entry when Undo arrives on a canvas that turned read-only', async () => {
+					const { workflowDocumentStore, getByTestId, rerender } = await renderAndUpdate({
+						stubs: { ...pickerStubs, NodeVersionChangeBanner: bannerStub() },
+					});
+					const command = lastCommand();
+					await rerender({ readOnly: true });
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					expect(useHistoryStore().undoStack).toEqual([command]);
+					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2);
+					expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toHaveProperty(
+						httpNode.id,
+					);
+				});
+
+				it('goes back from a deprecated version, where the picker is disabled', async () => {
+					const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+						nodeTypes: [typeV1, { ...typeV2, deprecated: true }],
+					});
+					expect(getByTestId('node-version-select')).toHaveAttribute('data-disabled', 'true');
+
+					await fireEvent.click(getByTestId('node-version-change-undo'));
+
+					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
+				});
 			});
 
 			it('counts the outputs that depend on a parameter of that version', async () => {

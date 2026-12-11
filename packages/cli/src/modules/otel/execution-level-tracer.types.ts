@@ -61,6 +61,7 @@ type NodeTracingParams = Pick<INode, 'id' | 'name' | 'type' | 'typeVersion'>;
 export type StartNodeParams = {
 	executionId: string;
 	node: NodeTracingParams;
+	callerNodeName?: string;
 	emitStartSpan?: boolean;
 };
 

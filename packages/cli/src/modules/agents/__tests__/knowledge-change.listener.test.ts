@@ -34,8 +34,12 @@ function makeListener() {
 	listener.init();
 
 	return {
-		deleteCollection: (agentIds: string[]) =>
-			eventService.emit('knowledge-collection-deleted', { agentIds }),
+		removeCollection: (agentIds: string[], reason: 'deleted' | 'moved' = 'deleted') =>
+			eventService.emit('knowledge-collection-removed-from-agents', {
+				collectionId: 'collection-1',
+				agentIds,
+				reason,
+			}),
 		agentRepository,
 		runtimeCacheService,
 		knowledgeRetrievalService,
@@ -44,9 +48,9 @@ function makeListener() {
 }
 
 describe('AgentKnowledgeChangeListener', () => {
-	describe('on knowledge-collection-deleted', () => {
+	describe('on knowledge-collection-removed-from-agents', () => {
 		it('clears the runtimes of every agent, then checks the sandbox of each agent that still exists, one after another', async () => {
-			const { deleteCollection, agentRepository, runtimeCacheService, knowledgeRetrievalService } =
+			const { removeCollection, agentRepository, runtimeCacheService, knowledgeRetrievalService } =
 				makeListener();
 			agentRepository.findProjectIdsByIds.mockResolvedValue(agents);
 			const calls: string[] = [];
@@ -61,7 +65,7 @@ describe('AgentKnowledgeChangeListener', () => {
 				},
 			);
 
-			deleteCollection(['agent-1', 'agent-2', 'agent-gone']);
+			removeCollection(['agent-1', 'agent-2', 'agent-gone']);
 
 			expect(agentRepository.findProjectIdsByIds).toHaveBeenCalledWith([
 				'agent-1',
@@ -95,7 +99,7 @@ describe('AgentKnowledgeChangeListener', () => {
 		});
 
 		it('returns before the sandbox checks run, so a collection on many agents does not hold the request', async () => {
-			const { deleteCollection, agentRepository, runtimeCacheService, knowledgeRetrievalService } =
+			const { removeCollection, agentRepository, runtimeCacheService, knowledgeRetrievalService } =
 				makeListener();
 			let releaseLookup: (found: AgentProject[]) => void = () => {};
 			agentRepository.findProjectIdsByIds.mockReturnValue(
@@ -104,7 +108,7 @@ describe('AgentKnowledgeChangeListener', () => {
 				}),
 			);
 
-			deleteCollection(['agent-1']);
+			removeCollection(['agent-1']);
 
 			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledExactlyOnceWith('agent-1');
 			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
@@ -122,7 +126,7 @@ describe('AgentKnowledgeChangeListener', () => {
 
 		it('logs a failed sandbox check and still checks the agents after it, with the runtimes already cleared', async () => {
 			const {
-				deleteCollection,
+				removeCollection,
 				agentRepository,
 				runtimeCacheService,
 				knowledgeRetrievalService,
@@ -135,7 +139,7 @@ describe('AgentKnowledgeChangeListener', () => {
 				},
 			);
 
-			deleteCollection(['agent-1', 'agent-2']);
+			removeCollection(['agent-1', 'agent-2']);
 
 			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
 			await vi.waitFor(() =>
@@ -147,13 +151,19 @@ describe('AgentKnowledgeChangeListener', () => {
 			);
 			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
 				'Failed to check the knowledge sandbox of a refreshed agent',
-				{ agentId: 'agent-1', projectId: 'project-1', error: 'database is locked' },
+				{
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					collectionId: 'collection-1',
+					reason: 'deleted',
+					error: 'database is locked',
+				},
 			);
 		});
 
 		it('logs a failed agent lookup, with the runtimes already cleared', async () => {
 			const {
-				deleteCollection,
+				removeCollection,
 				agentRepository,
 				runtimeCacheService,
 				knowledgeRetrievalService,
@@ -161,7 +171,7 @@ describe('AgentKnowledgeChangeListener', () => {
 			} = makeListener();
 			agentRepository.findProjectIdsByIds.mockRejectedValue(new Error('connection lost'));
 
-			deleteCollection(['agent-1']);
+			removeCollection(['agent-1'], 'moved');
 
 			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledExactlyOnceWith('agent-1');
 			await vi.waitFor(() =>
@@ -169,6 +179,8 @@ describe('AgentKnowledgeChangeListener', () => {
 					'Failed to load the projects of refreshed agents',
 					{
 						agentIds: ['agent-1'],
+						collectionId: 'collection-1',
+						reason: 'moved',
 						error: 'connection lost',
 					},
 				),

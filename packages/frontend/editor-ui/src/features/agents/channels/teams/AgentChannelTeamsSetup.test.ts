@@ -62,7 +62,7 @@ const CLIENT_ID = '11111111-2222-3333-4444-555555555555';
 
 const renderComponent = createComponentRenderer(AgentChannelTeamsSetup);
 
-// N8nSwitch2 is a Reka UI switch: a button with aria-checked, not an input.
+// N8nSwitch is a Reka UI switch: a button with aria-checked, not an input.
 const checkedSwitch = (el: HTMLElement) => el.getAttribute('aria-checked') === 'true';
 
 // A picked credential has a bot ID, which unlocks the last two steps once verified.

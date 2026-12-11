@@ -35,10 +35,4 @@ export interface TabOptions<Value extends string | number> {
 	 * @default false
 	 */
 	notification?: boolean;
-	tag?: string;
-	/**
-	 * Shows a preview badge after the label.
-	 * @default false
-	 */
-	preview?: boolean;
 }
