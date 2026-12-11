@@ -928,4 +928,22 @@ describe('LeaseSessionManager', () => {
 		);
 		expect(session.currentSessionId).toBe(second.id);
 	});
+
+	it('is undefined before the session starts', () => {
+		expect(session.remainingMs).toBeUndefined();
+	});
+
+	it.each([
+		{ mono: 2000, wall: 5000 },
+		{ mono: 5000, wall: 2000 },
+	])(
+		'reports the smaller of the monotonic and wall time left before the deadline (%o)',
+		async (elapsed) => {
+			await session.start();
+
+			now = { mono: now.mono + elapsed.mono, wall: now.wall + elapsed.wall };
+
+			expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
+		},
+	);
 });

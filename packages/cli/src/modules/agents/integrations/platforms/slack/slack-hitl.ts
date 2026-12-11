@@ -50,7 +50,7 @@ export const slackHitl = {
 			// The browser filters these pages and asks for more only as needed.
 			return await listReviewRecipients(
 				context.query.cursor,
-				(kind, cursor) => listSlackPage(context, kind, cursor),
+				async (kind, cursor) => await listSlackPage(context, kind, cursor),
 				SLACK_PAGE_SIZE * 2,
 			);
 		}

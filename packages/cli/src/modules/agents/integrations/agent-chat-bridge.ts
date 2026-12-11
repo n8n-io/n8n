@@ -70,6 +70,7 @@ import {
 	type SuspensionHandlingResult,
 } from './agent-chat-stream-consumer';
 import { AgentOutboundFiles } from './agent-outbound-files.service';
+import { BotMessageSettler, withEditedContent } from './bot-message-settler';
 import { buildSuspendCardPayload } from './agent-chat-suspension-cards';
 import { CallbackStore, type CallbackMetadata } from './callback-store';
 import type { ComponentMapper, ShortenCallback } from './component-mapper';
@@ -240,6 +241,9 @@ function errorText(error: unknown): string {
  * 4. `onAction` — button clicks for HITL resume flow
  * 5. `onSlashCommand` — /new session reset for adapters that never deliver a
  *    leading "/" as a plain message (e.g. Telegram)
+ * 6. `onMessageUpdated` — only for platforms that set `botMessageSettleMs`:
+ *    edits to another bot's held message, so the agent answers the finished
+ *    reply rather than its first streamed chunk
  *
  * Stream consumption has two strategies, selected per integration via the
  * `disableStreaming` flag on `AgentChatIntegration`:
@@ -265,6 +269,9 @@ export class AgentChatBridge {
 	private readonly streamConsumer: AgentChatStreamConsumer;
 
 	private readonly hitlResumeHandler: AgentChatHitlResumeHandler;
+
+	/** Holds other bots' streamed messages until their edits stop (platform opt-in). */
+	private readonly botMessageSettler?: BotMessageSettler;
 
 	constructor(
 		private readonly chat: Chat,
@@ -351,6 +358,10 @@ export class AgentChatBridge {
 				return {};
 			},
 		});
+		const botMessageSettleMs = this.integrationImpl?.botMessageSettleMs;
+		if (botMessageSettleMs !== undefined) {
+			this.botMessageSettler = new BotMessageSettler(botMessageSettleMs);
+		}
 		this.registerHandlers();
 	}
 
@@ -456,8 +467,11 @@ export class AgentChatBridge {
 	// ---------------------------------------------------------------------------
 
 	private registerHandlers(): void {
-		this.chat.onNewMention(async (thread, message) => {
+		this.chat.onNewMention(async (thread, inbound) => {
 			try {
+				// Track bot edits before fetching access settings so early edits are not lost.
+				const message = await this.settleBotMessage(inbound);
+				if (!message) return;
 				const settings = await this.loadAccessSettings();
 				if (!settings) return;
 				if (
@@ -489,6 +503,14 @@ export class AgentChatBridge {
 			// decides each time, and turning read-all off takes effect at once.
 			this.chat.onNewMessage(/[\s\S]*/, async (thread, message) => {
 				await this.handleFollowUp(thread, message, { inSubscribedThread: false });
+			});
+		}
+
+		if (this.botMessageSettler) {
+			const settler = this.botMessageSettler;
+			// Edits reach a held message here. They never start a turn of their own.
+			this.chat.onMessageUpdated(async (_thread, message) => {
+				settler.update(message);
 			});
 		}
 
@@ -549,12 +571,15 @@ export class AgentChatBridge {
 	 */
 	private async handleFollowUp(
 		thread: Thread,
-		message: Message,
+		inbound: Message,
 		{ inSubscribedThread }: { inSubscribedThread: boolean },
 	): Promise<void> {
 		const unaddressed =
-			!message.isMention && this.integrationImpl?.shouldHandleUnmentionedMessage !== undefined;
+			!inbound.isMention && this.integrationImpl?.shouldHandleUnmentionedMessage !== undefined;
 		try {
+			// Track bot edits before fetching access settings so early edits are not lost.
+			const message = await this.settleBotMessage(inbound);
+			if (!message) return;
 			const settings = await this.loadAccessSettings();
 			if (!settings) return;
 			if (
@@ -615,6 +640,25 @@ export class AgentChatBridge {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
+	}
+
+	/**
+	 * Another bot's message, once the bot stops editing it. Other messages pass
+	 * through at once. `undefined` when the connection closed while it was held.
+	 */
+	private async settleBotMessage(message: Message): Promise<Message | undefined> {
+		if (!this.botMessageSettler || message.author.isBot !== true || message.author.isMe) {
+			return message;
+		}
+		const latest = await this.botMessageSettler.settle(message);
+		// The edit event lacks fields the first post carried (workspace id,
+		// mention detection), so only its content is taken.
+		return latest && withEditedContent(message, latest);
+	}
+
+	/** Releases what this bridge holds in memory. Called when the connection closes. */
+	dispose(): void {
+		this.botMessageSettler?.dispose();
 	}
 
 	private async loadAccessSettings(): Promise<AgentIntegrationConfig | undefined> {

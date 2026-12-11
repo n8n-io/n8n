@@ -6,6 +6,8 @@ import type {
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 } from '@n8n/api-types';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
@@ -17,9 +19,15 @@ import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import { DEFAULT_KNOWLEDGE_UPLOAD_LIMITS } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import CollectionView from './CollectionView.vue';
+
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 const showErrorMock = vi.fn();
 const showMessageMock = vi.fn();
@@ -94,14 +102,19 @@ const setup = async ({
 	agents = [],
 	description = 'Customer support: refunds and pricing',
 	canEdit = true,
+	sandboxConfigured = true,
 }: {
 	files?: KnowledgeCollectionFileDto[];
 	agents?: KnowledgeCollectionAgentDto[];
 	description?: string;
 	/** Whether the user holds `agent:update` in the project of the collection. */
 	canEdit?: boolean;
+	sandboxConfigured?: boolean;
 } = {}) => {
 	const pinia = createTestingPinia();
+	mockedStore(useSettingsStore).moduleSettings = {
+		knowledge: { limits: DEFAULT_KNOWLEDGE_UPLOAD_LIMITS, sandboxConfigured },
+	};
 	collectionsStore = mockedStore(useCollectionsStore);
 	collectionsStore.getCollection.mockResolvedValue(
 		collectionDto({ description, agentCount: agents.length }),
@@ -238,6 +251,33 @@ describe('CollectionView', () => {
 		expect(filePills()).toHaveLength(0);
 	});
 
+	it.each([
+		{ files: [], case: 'an empty collection' },
+		{ files: [file('f1', 'Refund policy.pdf')], case: 'a collection with files' },
+	])(
+		'disables only the upload, with the reason, while no sandbox is configured, for $case',
+		async ({ files }) => {
+			await setup({ files, sandboxConfigured: false });
+
+			const upload = screen.getByRole('button', { name: 'Upload file' });
+			expect(upload).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.hover(upload);
+			expect(await screen.findAllByText('Needs a code sandbox')).not.toHaveLength(0);
+
+			for (const pill of filePills()) {
+				expect(pill.closest('[inert]')).toBeNull();
+			}
+		},
+	);
+
+	it('enables the upload while a sandbox is configured', async () => {
+		await setup();
+
+		expect(screen.getByRole('button', { name: 'Upload file' })).not.toHaveAttribute(
+			'aria-disabled',
+		);
+	});
+
 	it('shows one pill for each file, in the order of the server', async () => {
 		await setup({ files: [file('f1', 'Refund policy.pdf'), file('f2', 'Price list.pdf')] });
 
@@ -370,6 +410,93 @@ describe('CollectionView', () => {
 				),
 			);
 			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('upload telemetry', () => {
+		const failed = (reason: string, fileCount: number) => [
+			TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+			{
+				stage: 'client',
+				collection_id: 'c1',
+				file_count: fileCount,
+				reason,
+				push_ref: 'push-ref-1',
+			},
+		];
+
+		beforeEach(() => {
+			collectionsStore = mockedStore(useCollectionsStore);
+		});
+
+		it('tracks nothing for a selection that passes every check', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'a.pdf')]);
+
+			await selectFiles([selectedFile('a.pdf')]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['a.pdf']));
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('tracks one event for each reason with its file count, and still uploads the other file', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f2', 'ok.pdf')]);
+
+			await selectFiles([
+				selectedFile('setup.exe'),
+				selectedFile('run.exe'),
+				selectedFile('big.pdf', 25 * MB + 1),
+				selectedFile('ok.pdf'),
+			]);
+
+			await waitFor(() => expect(pillNames()).toEqual(['ok.pdf']));
+			expect(track).toHaveBeenCalledTimes(2);
+			expect(track).toHaveBeenCalledWith(...failed('file_type', 2));
+			expect(track).toHaveBeenCalledWith(...failed('file_size', 1));
+		});
+
+		it('tracks the reason and uploads nothing when no file is left', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+
+			await selectFiles([selectedFile('setup.exe')]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('file_type', 1));
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+		});
+
+		it('tracks only the reason of a selection over the total limit', async () => {
+			await setup({ files: [file('f1', 'a.pdf', 6 * MB)] });
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 25 * MB, maxFilesPerUpload: 10, maxTotalSizeBytes: 10 * MB },
+				},
+			} as FrontendModuleSettings;
+
+			await selectFiles([selectedFile('b.pdf', 3 * MB), selectedFile('c.pdf', 1 * MB + 1)]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('total_limit', 2));
+		});
+
+		it('tracks only the reason of a selection over the file count limit', async () => {
+			await setup();
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+			useSettingsStore().moduleSettings = {
+				knowledge: {
+					limits: { maxFileSizeBytes: 100, maxFilesPerUpload: 1, maxTotalSizeBytes: 100 },
+				},
+			} as FrontendModuleSettings;
+
+			await selectFiles([selectedFile('a.pdf'), selectedFile('b.pdf')]);
+
+			await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+			expect(track).toHaveBeenCalledWith(...failed('too_many_files', 2));
 		});
 	});
 

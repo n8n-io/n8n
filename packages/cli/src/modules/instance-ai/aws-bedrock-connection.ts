@@ -1,6 +1,6 @@
 import type { InstanceAiConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import { Container, Service } from '@n8n/di';
+import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type { AwsBedrockModelConfig } from '@n8n/instance-ai';
 import {
@@ -18,10 +18,9 @@ import {
 	validateBedrockEndpointOverride,
 	type AWSRegion,
 } from 'n8n-nodes-base/aws-credentials';
-import { isNodeParameters, NodeHelpers } from 'n8n-workflow';
 import { createHmac, randomBytes } from 'node:crypto';
 
-import { CredentialTypes } from '@/credential-types';
+import { readSavedCredentialData } from './saved-credential-data';
 
 type AwsCredentialProvider = NonNullable<AwsBedrockModelConfig['credentialProvider']>;
 
@@ -80,19 +79,12 @@ function readSignIn(type: string, data: Record<string, unknown>): AwsBedrockSign
 	};
 }
 
-/**
- * Reads and checks an `aws` or `awsAssumeRole` credential. Sends no request. Stored data has
- * no default values and keeps the values of hidden fields, so it is read as a node reads it.
- */
+/** Reads and checks a saved `aws` or `awsAssumeRole` credential. Sends no request. */
 export function readAwsBedrockCredential(
 	type: string,
 	data: Record<string, unknown>,
 ): AwsBedrockSignIn {
-	const properties = Container.get(CredentialTypes).getProperties(type);
-	const values = isNodeParameters(data)
-		? NodeHelpers.getNodeParameters(properties, data, true, false, null, null)
-		: null;
-	return readSignIn(type, values ?? data);
+	return readSignIn(type, readSavedCredentialData(type, data));
 }
 
 /** Reads the environment variables with the checks of the saved credential types. */

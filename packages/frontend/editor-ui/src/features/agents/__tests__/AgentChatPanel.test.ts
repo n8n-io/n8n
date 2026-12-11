@@ -8,7 +8,6 @@ import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { AGENT_SUMMARY_WAIT_TIMEOUT } from '@/app/constants/durations';
 import {
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
-	AGENT_SANDBOX_FILES_FLAG,
 	APPROVAL_TOOL_NAME,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
@@ -45,12 +44,8 @@ enableAutoUnmount(afterEach);
 type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => void };
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
-const sessionFilesFlag = vi.hoisted(() => ({ value: true }));
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({
-		isFeatureEnabled: (flag?: string) =>
-			flag === AGENT_SANDBOX_FILES_FLAG ? sessionFilesFlag.value : false,
-	}),
+	usePostHog: () => ({ isFeatureEnabled: () => false }),
 }));
 
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
@@ -474,6 +469,7 @@ describe('AgentChatPanel', () => {
 			acceptedMimeTypes: string;
 			beforeSend: NonNullable<InstanceType<typeof AgentChatPanel>['$props']['beforeSend']>;
 			backgroundJobsActive: boolean;
+			sessionFilesEnabled: boolean;
 			increaseBudget: (payload: {
 				field: 'monthlyBudgetUsd' | 'sessionCostCapUsd';
 				amount: number;
@@ -1517,25 +1513,27 @@ describe('AgentChatPanel', () => {
 			await flushPromises();
 		};
 
+		const mountFilesPanel = (...[overrides, ...rest]: Parameters<typeof mountPanel>) =>
+			mountPanel({ sessionFilesEnabled: true, ...overrides }, ...rest);
+
 		beforeEach(() => {
-			sessionFilesFlag.value = true;
 			getSessionFilesMock.mockReset();
 			getSessionFilesMock.mockResolvedValue({ files: [file] });
 		});
 
 		it('shows the toggle for a session on every channel', () => {
-			expect(mountPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(true);
+			expect(mountFilesPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(true);
 			expect(
-				mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' }).find(toggle).exists(),
+				mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' }).find(toggle).exists(),
 			).toBe(true);
-			expect(mountPanel({ continueSessionId: 't1', channel: 'system' }).find(toggle).exists()).toBe(
-				true,
-			);
-			expect(mountPanel().find(toggle).exists()).toBe(false);
+			expect(
+				mountFilesPanel({ continueSessionId: 't1', channel: 'system' }).find(toggle).exists(),
+			).toBe(true);
+			expect(mountFilesPanel().find(toggle).exists()).toBe(false);
 		});
 
 		it('shows the toggle after the host controls of the footer', () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'system' }, undefined, {
+			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'system' }, undefined, {
 				'footer-start': '<button data-testid="host-menu" />',
 			});
 
@@ -1546,7 +1544,7 @@ describe('AgentChatPanel', () => {
 		});
 
 		it('lists system agent files with links to the system download route', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'system' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'system' });
 
 			await open(wrapper);
 
@@ -1562,14 +1560,17 @@ describe('AgentChatPanel', () => {
 			);
 		});
 
-		it('hides the toggle when the flag is off', () => {
-			sessionFilesFlag.value = false;
-
+		it('hides the toggle when the host does not give session files', () => {
 			expect(mountPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(false);
+			expect(
+				mountPanel({ continueSessionId: 't1', channel: 'system', sessionFilesEnabled: false })
+					.find(toggle)
+					.exists(),
+			).toBe(false);
 		});
 
 		it('lists the files with a download link when opened', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
 
 			await open(wrapper);
 
@@ -1587,7 +1588,7 @@ describe('AgentChatPanel', () => {
 		});
 
 		it('lists n8n Chat files with links to the n8n Chat download route', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
 
 			await open(wrapper);
 
@@ -1604,7 +1605,7 @@ describe('AgentChatPanel', () => {
 		});
 
 		it('closes and clears the list when the session changes', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
 			await open(wrapper);
 
 			await wrapper.setProps({ continueSessionId: 't2' });
@@ -1615,7 +1616,7 @@ describe('AgentChatPanel', () => {
 		it('ignores a failed request of the previous session', async () => {
 			const previous = createDeferredPromise<{ files: Array<typeof file> }>();
 			getSessionFilesMock.mockReturnValueOnce(previous.promise);
-			const wrapper = mountPanel({ continueSessionId: 't1' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
 			await open(wrapper);
 
 			await wrapper.setProps({ continueSessionId: 't2' });
@@ -1628,7 +1629,7 @@ describe('AgentChatPanel', () => {
 		});
 
 		it('reloads the open list when a turn ends', async () => {
-			const wrapper = mountPanel({ continueSessionId: 't1' });
+			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
 			await open(wrapper);
 
 			isStreamingMock.value = true;

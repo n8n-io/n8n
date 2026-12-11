@@ -23,6 +23,7 @@ import {
 import { AgentSandboxRuntimeService } from './agent-sandbox-runtime.service';
 import { AgentChangePublisher } from './agent-change-publisher.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import type { ModelOverride } from './agent-context.contracts';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
 import { AgentRuntimeReconstructionService } from './agent-runtime-reconstruction.service';
 import type {
@@ -33,7 +34,7 @@ import type { IAgentConfigurationTelemetryProperties } from './agent-telemetry.t
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
-import { resolveAgentRunSource } from './utils/agent-published-snapshot';
+import { resolveAgentRunSource, type AgentRunSource } from './utils/agent-published-snapshot';
 import type { SimulationSession } from './simulation/simulation-session';
 
 export interface GetRuntimeParams {
@@ -71,6 +72,24 @@ export interface GetRuntimeParams {
 	 * Nothing evicts the runtime when the session ends: it stays until the idle TTL expires.
 	 */
 	simulation?: SimulationSession;
+	/**
+	 * Run on this model and credential instead of the saved ones, for a model comparison. It is part of
+	 * the cache key, so a run without it never gets this runtime.
+	 */
+	modelOverride?: ModelOverride;
+}
+
+/** The run source with the model and credential of the override. The agent entity is not changed. */
+function withModelOverride(source: AgentRunSource, override: ModelOverride): AgentRunSource {
+	const { schema } = source.agent;
+	if (!schema) return source;
+	return {
+		...source,
+		agent: {
+			...source.agent,
+			schema: { ...schema, model: override.model, credential: override.credential },
+		},
+	};
 }
 
 /**
@@ -169,6 +188,9 @@ export class AgentRuntimeCacheService {
 		}
 		if (params.attributionUserId) parts.push(`attribution:${params.attributionUserId}`);
 		if (params.simulation) parts.push(params.simulation.runtimeCacheKey);
+		if (params.modelOverride) {
+			parts.push(`model:${params.modelOverride.model}:${params.modelOverride.credential}`);
+		}
 		// Per-user runtimes have node/workflow tools filtered by that user's
 		// access — keying by user id keeps them from colliding with each other
 		// or with the unscoped (no-user) runtime.
@@ -354,6 +376,7 @@ export class AgentRuntimeCacheService {
 			previewChat,
 			attributionUserId,
 			simulation,
+			modelOverride,
 			ctx,
 		} = params;
 
@@ -366,12 +389,15 @@ export class AgentRuntimeCacheService {
 
 		const agentAccount = await this.loadAgentAccount(agentEntity.identityId, usePublishedVersion);
 
-		const runSource = await resolveAgentRunSource(
+		const resolvedSource = await resolveAgentRunSource(
 			agentEntity,
 			usePublishedVersion === true,
 			this.agentSkillRefs,
 			{},
 		);
+		const runSource = modelOverride
+			? withModelOverride(resolvedSource, modelOverride)
+			: resolvedSource;
 
 		// `user` here is whatever `computeRuntimeCacheKey` above already keyed
 		// this build on — undefined for published/integration runs, set for

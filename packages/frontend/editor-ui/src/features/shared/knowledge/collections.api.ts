@@ -1,4 +1,5 @@
 import type {
+	AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
 	KnowledgeCollectionAgentDto,
 	KnowledgeCollectionDto,
@@ -19,6 +20,18 @@ export async function fetchCollections(
 		context,
 		'GET',
 		'/knowledge/collections',
+	);
+}
+
+/** The collections that the project owns, by name, in the shape of an agent's list with none used. */
+export async function fetchProjectCollections(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<AgentKnowledgeCollectionDto[]> {
+	return await makeRestApiRequest<AgentKnowledgeCollectionDto[]>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections`,
 	);
 }
 

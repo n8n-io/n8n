@@ -1233,6 +1233,51 @@ describe('AgentWakeService', () => {
 			expect(orchestrator.executeForWake).not.toHaveBeenCalled();
 		});
 
+		/** A job that waits for the user to answer an approval. */
+		function suspendWithApproval(context: ReturnType<typeof setupSystemAgent>) {
+			const suspended = makeJob({ ...job, status: 'suspended', settledAt: null });
+			context.jobRepository.findWakeableUnconsumed.mockResolvedValue([suspended]);
+			context.backgroundJobService.getApproval.mockResolvedValue(
+				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+					runId: 'child-run',
+					serializedState: 'checkpoint',
+				}),
+			);
+		}
+
+		it('marks the approval of a job as delivered when the user can still use the chat', async () => {
+			const context = setupSystemAgent();
+			suspendWithApproval(context);
+
+			await context.service.attemptWake('thread-1');
+
+			expect(context.cancellations.findOwnedById).toHaveBeenCalledWith(
+				'system-agent-1',
+				user.id,
+				'thread-1',
+			);
+			expect(context.jobRepository.markApprovalDelivered).toHaveBeenCalledWith(
+				'job-1',
+				'child-run',
+				'checkpoint',
+			);
+			expect(context.orchestrator.deliverBackgroundApproval).not.toHaveBeenCalled();
+			expect(context.logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('leaves the approval of a job pending when the user can no longer use the chat', async () => {
+			const context = setupSystemAgent();
+			suspendWithApproval(context);
+			context.cancellations.findOwnedById.mockResolvedValue(null);
+
+			await context.service.attemptWake('thread-1');
+
+			expect(context.jobRepository.markApprovalDelivered).not.toHaveBeenCalled();
+			expect(context.logger.warn).toHaveBeenCalledWith('Failed to deliver a background approval', {
+				jobId: 'job-1',
+			});
+		});
+
 		it('queues the shared message when the provider has no hook', async () => {
 			const { service, systemAgentExecution } = setupSystemAgent();
 

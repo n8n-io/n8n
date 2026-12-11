@@ -342,6 +342,23 @@ describe('KnowledgeFileService', () => {
 		}
 	});
 
+	it('hashes one multer upload for callers that store it themselves', async () => {
+		const directory = await mkdtemp(path.join(tmpdir(), 'knowledge-hash-single-'));
+		try {
+			const filePath = path.join(directory, 'notes.txt');
+			await writeFile(filePath, 'hello');
+
+			await expect(
+				service.hashUploadedFileForTelemetry(makeMulterFile({ path: filePath })),
+			).resolves.toBe(knowledgeHash('hello'));
+			await expect(
+				makeService(false).hashUploadedFileForTelemetry(makeMulterFile({ path: filePath })),
+			).resolves.toBeUndefined();
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+
 	it('does not hash uploads when telemetry is off', async () => {
 		service = makeService(false);
 		const directory = await mkdtemp(path.join(tmpdir(), 'knowledge-hash-disabled-'));

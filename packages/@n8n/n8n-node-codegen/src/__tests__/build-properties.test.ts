@@ -127,6 +127,25 @@ describe('buildProperties', () => {
 		});
 	});
 
+	it('should send a header field in Options as a request header with the header name', () => {
+		const properties = build(
+			row('createWorkflow', {
+				method: 'POST',
+				parameters: [
+					parameter('idempotencyKey', { location: 'header', property: 'Idempotency-Key' }),
+				],
+			}),
+		);
+
+		expect(named(properties, 'options')?.options).toEqual([
+			expect.objectContaining({
+				name: 'idempotencyKey',
+				type: 'string',
+				routing: { request: { headers: { 'Idempotency-Key': '={{ $value || undefined }}' } } },
+			}),
+		]);
+	});
+
 	it('should send a request body that is not an object as the whole body', () => {
 		const properties = build(
 			row('updateWorkflowTags', {

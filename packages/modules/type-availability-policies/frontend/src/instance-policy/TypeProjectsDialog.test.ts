@@ -7,6 +7,7 @@ import type {
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
@@ -14,14 +15,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useInstancePolicyStore } from './instance-policy.store';
 import TypeProjectsDialog from './TypeProjectsDialog.vue';
+import { mockProjectPolicy } from '../__tests__/mocks';
 import { PROJECT_POLICY_VIEW } from '../type-availability-policies.constants';
 
 const mocks = vi.hoisted(() => ({
 	fetchTypeProjectAccess: vi.fn(),
 	fetchTypeProjectPolicies: vi.fn(),
+	fetchProjectPolicies: vi.fn(),
 }));
 
+const track = vi.hoisted(() => vi.fn());
+
 vi.mock('../type-availability-policies.api', () => mocks);
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 vi.mock('@n8n/design-system', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@n8n/design-system')>();
@@ -108,6 +117,12 @@ describe('TypeProjectsDialog', () => {
 		mocks.fetchTypeProjectAccess.mockResolvedValue(
 			projectAccess('allow', { Marketing: 'allow', 'Finance Automation': 'deny', Sales: 'allow' }),
 		);
+		mocks.fetchProjectPolicies.mockResolvedValue({
+			projects: [
+				mockProjectPolicy({ projectId: 'marketing', name: 'Marketing', hasPolicy: true }),
+				mockProjectPolicy({ projectId: 'sales', name: 'Sales', hasPolicy: false }),
+			],
+		});
 	});
 
 	it('names the type, and lists the restricting projects first', async () => {
@@ -315,6 +330,26 @@ describe('TypeProjectsDialog', () => {
 		const link = (await findByText('Marketing')).closest('a');
 		expect(link).toHaveAttribute('data-route', PROJECT_POLICY_VIEW);
 		expect(link).toHaveAttribute('data-project', 'marketing');
+	});
+
+	it('reports the opening of a project that has a policy', async () => {
+		const { findByText } = await setup();
+
+		await userEvent.click(await findByText('Marketing'));
+
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_TYPE_AVAILABILITY_POLICY,
+			{ project_id: 'marketing', source: 'type_projects' },
+		);
+	});
+
+	// The event counts project policies that exist. A project without one only follows the instance.
+	it('does not report the opening of a project without a policy', async () => {
+		const { findByText } = await setup();
+
+		await userEvent.click(await findByText('Sales'));
+
+		expect(track).not.toHaveBeenCalled();
 	});
 
 	it('leaves out a project that the page has not read yet', async () => {

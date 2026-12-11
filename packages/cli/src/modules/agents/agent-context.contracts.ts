@@ -95,3 +95,9 @@ export interface AgentSessionDetail {
 	thread: AgentSessionThread;
 	executions: AgentSessionTurn[];
 }
+
+/** A model and credential that replace the saved ones for one run. The saved agent stays unchanged. */
+export interface ModelOverride {
+	model: string;
+	credential: string;
+}

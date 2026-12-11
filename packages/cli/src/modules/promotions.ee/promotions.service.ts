@@ -32,7 +32,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
-import { cp, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
@@ -49,7 +49,6 @@ import {
 	PackageDirectoryInventoryReader,
 	type PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
-import { formatEntityFile } from '@/modules/n8n-packages/io/entity-file-format';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
@@ -70,7 +69,6 @@ import { projectHolding } from './branch-placement';
 import { crossProjectMoves, describePromotedMoves } from './cross-project-moves';
 import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME, PACKAGE_SUBFOLDER } from './constants';
 import { readLeftoverManifest } from './import-manifest-bridge';
-import { markRequirementRows } from './promote-dependency-check';
 import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
@@ -345,10 +343,6 @@ export class PromotionsService {
 			}
 			const refusal = this.refuseUnconfirmed(input, check, request.confirmMissingDependencies);
 			if (refusal) return refusal;
-			const manifest = markRequirementRows(exportResult.manifest, check);
-			if (manifest !== exportResult.manifest) {
-				await writeFile(path.join(stagingFolder, MANIFEST_FILE), formatEntityFile(manifest));
-			}
 
 			// The lease can expire during the long export. Check before the package changes,
 			// because another operation can own the folder after that.
@@ -746,7 +740,7 @@ export class PromotionsService {
 			});
 			const refusal = this.refuseUnconfirmed(input, check, request.confirmMissingDependencies);
 			if (refusal) return refusal;
-			const staging = markRequirementRows(exported, check);
+			const staging = exported;
 
 			// The lease can expire during the long export. Check before the package changes,
 			// because another operation can own the folder after that.

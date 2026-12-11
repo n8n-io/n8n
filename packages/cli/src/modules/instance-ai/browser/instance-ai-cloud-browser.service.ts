@@ -37,14 +37,6 @@ import type { SavedLoginPolicy } from './cloud-browser-saved-login-policy';
 
 const TASK_NOT_RUNNING_MESSAGE = 'This browser task is not running.';
 
-/** The country sites see a browser in for each Browserbase region, without a proxy. */
-const BROWSERBASE_REGION_COUNTRIES = new Map([
-	['us-west-2', 'US'],
-	['us-east-1', 'US'],
-	['eu-central-1', 'DE'],
-	['ap-southeast-1', 'SG'],
-]);
-
 const MAX_PAGE_EVENT_ENTRIES = 1000;
 
 /** Creates the cloud browser for a background task. Each task gets its own server. */
@@ -267,15 +259,15 @@ export class InstanceAiCloudBrowserService {
 	private buildGatewaySessionProvider(): CloudBrowserSessionProvider {
 		return {
 			createSession: async ({ userId, threadId, taskId }, options) => {
-				const { id, connectUrl, region } = await this.aiGatewayBrowserUseService.createSession({
-					userId,
-					attribution: { instanceAiThreadId: threadId, instanceAiTaskId: taskId },
-					proxyCountry: options?.proxyCountry,
-					proxyCity: options?.proxyCity,
-					region: options?.regionId,
-					contextId: options?.loginProfileId,
-				});
-				const regionCountry = BROWSERBASE_REGION_COUNTRIES.get(region);
+				const { id, connectUrl, region, regionCountry } =
+					await this.aiGatewayBrowserUseService.createSession({
+						userId,
+						attribution: { instanceAiThreadId: threadId, instanceAiTaskId: taskId },
+						proxyCountry: options?.proxyCountry,
+						proxyCity: options?.proxyCity,
+						region: options?.regionId,
+						contextId: options?.loginProfileId,
+					});
 				return { id, connectUrl, regionId: region, ...(regionCountry ? { regionCountry } : {}) };
 			},
 			releaseSession: async ({ userId, threadId, taskId }, sessionId) =>

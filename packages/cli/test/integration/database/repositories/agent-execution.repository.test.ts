@@ -259,6 +259,7 @@ describe('AgentExecutionRepository', () => {
 			mock<AgentExecutionMetrics>(),
 			mock<AgentGoalBasedTelemetryService>(),
 			mock<AgentTraceCollectionService>(),
+			mock<EventService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -561,6 +562,7 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentMessageRepository),
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
+					mock<EventService>(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(

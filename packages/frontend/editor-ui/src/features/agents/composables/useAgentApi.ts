@@ -1324,7 +1324,7 @@ export const cancelAgentChatRun = async (
 		context,
 		'DELETE',
 		`${agentChatPath(projectId, agentId, channel)}/runs/${encodeURIComponent(runId)}`,
-		...(channel !== 'system' ? [{ scope: 'foreground' }] : []),
+		{ scope: 'foreground' },
 	);
 };
 
@@ -1340,7 +1340,7 @@ export const cancelAgentChatExecution = async (
 		context,
 		'DELETE',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/executions/${encodeURIComponent(executionId)}`,
-		...(channel !== 'system' ? [{ scope: 'foreground' }] : []),
+		{ scope: 'foreground' },
 	);
 };
 

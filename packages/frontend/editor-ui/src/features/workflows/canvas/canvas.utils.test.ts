@@ -864,6 +864,17 @@ describe('resolveCanonicalConnection', () => {
 			targetHandle: 'inputs/main/0',
 		});
 	});
+
+	it('should return null for a missing handle', () => {
+		const result = resolveCanonicalConnection({ source: 'node-a', target: 'node-b' });
+
+		expect(result).toEqual({
+			source: 'node-a',
+			target: 'node-b',
+			sourceHandle: null,
+			targetHandle: null,
+		});
+	});
 });
 
 describe('mapLegacyEndpointsToCanvasConnectionPort', () => {

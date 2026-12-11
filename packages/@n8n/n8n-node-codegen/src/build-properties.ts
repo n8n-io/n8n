@@ -116,6 +116,9 @@ function routingOf(
 ): INodeProperties['routing'] {
 	if (location === 'path') return undefined;
 	if (location === 'wholeBody') return { request: { body: value ?? '={{ $value }}' } };
+	if (location === 'header') {
+		return { request: { headers: { [property]: value ?? '={{ $value || undefined }}' } } };
+	}
 	return { send: { type: location, property, value } };
 }
 

@@ -49,6 +49,7 @@ import type { IExecutionTrackProperties } from '@/interfaces';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CREDENTIAL_TYPES_KIND } from '@/modules/type-availability-policies/constants';
+import { flattenRules } from '@/modules/type-availability-policies/effective-policy';
 import {
 	packageResolverFor,
 	policedTypeFor,
@@ -66,6 +67,7 @@ import { NodeTypes } from '@/node-types';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { OwnershipService } from '@/services/ownership.service';
 import { getCpuLimit, getMemoryLimit } from '@/utils/container-limits';
+import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { detectDbVendor, detectRedisVendor } from '@/utils/detect-managed-services';
 import { detectKubernetesProvider, detectRuntime } from '@/utils/detect-runtime';
 
@@ -80,6 +82,15 @@ const SCIM_REJECTION_REPORT_INTERVAL_MS = 60 * 60 * 1000;
 
 function countWorkflowCustomTelemetryTags(workflow: IWorkflowDb | IWorkflowBase): number {
 	return workflow.settings?.customTelemetryTags?.length ?? 0;
+}
+
+function toTimeSavedProperties(summary: TimeSavedSummary) {
+	return {
+		time_saved_mode: summary.mode,
+		time_saved_per_execution: summary.perExecution,
+		time_saved_node_count: summary.nodeModes.once + summary.nodeModes.perItem,
+		time_saved_node_modes: { once: summary.nodeModes.once, per_item: summary.nodeModes.perItem },
+	};
 }
 
 function countNodesWithCustomTelemetryTags(nodes: INode[]): number {
@@ -293,6 +304,8 @@ export class TelemetryEventRelay extends EventRelay {
 			'node-type-policy-document-deleted': (event) => this.nodeTypePolicyDocumentDeleted(event),
 			'node-type-policy-attachments-updated': (event) =>
 				this.nodeTypePolicyAttachmentsUpdated(event),
+			// Stryker disable next-line ArrowFunction: the scope deleted tests kill it; per-test coverage misses this map, which the relay builds once at setup
+			'node-type-policy-scope-deleted': (event) => this.nodeTypePolicyScopeDeleted(event),
 			'policy-decision-blocked': (event) => this.policyDecisionBlocked(event),
 			'external-secrets-provider-settings-saved': (event) =>
 				this.externalSecretsProviderSettingsSaved(event),
@@ -347,6 +360,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'n8n-package-export-failed': (event) => this.packageExportFailed(event),
 			'n8n-package-import-failed': (event) => this.packageImportFailed(event),
 			'workflow-saved': async (event) => await this.workflowSaved(event),
+			'workflow-imported': (event) => this.workflowImported(event),
 			'workflow-activated': async (event) => await this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'server-started': async () => await this.serverStarted(),
@@ -1312,6 +1326,7 @@ export class TelemetryEventRelay extends EventRelay {
 		rulesAfter,
 		shadowWarningCount,
 		notLoadedWarningCount,
+		blockedByInstanceWarningCount,
 		origin,
 	}: RelayEventMap['node-type-policy-saved']) {
 		if (!isPolicyKind(kind)) return;
@@ -1338,6 +1353,7 @@ export class TelemetryEventRelay extends EventRelay {
 				previous_rule_count: rulesBefore?.length ?? null,
 				shadow_warning_count: shadowWarningCount,
 				not_loaded_warning_count: notLoadedWarningCount,
+				blocked_by_instance_warning_count: blockedByInstanceWarningCount,
 				version: after.version,
 				origin: origin ?? 'save',
 			},
@@ -1425,6 +1441,27 @@ export class TelemetryEventRelay extends EventRelay {
 				attachment_count: after.attachments.length,
 				floor_attachment_count: after.attachments.filter((a) => a.isFloor).length,
 				previous_attachment_count: before.attachments.length,
+			},
+		);
+	}
+
+	/** Only a project scope can be deleted, so the event always names its project. */
+	private nodeTypePolicyScopeDeleted({
+		updatedBy,
+		kind,
+		projectId,
+		before,
+	}: RelayEventMap['node-type-policy-scope-deleted']) {
+		if (!isPolicyKind(kind)) return;
+
+		this.telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+			{
+				...policyActor(updatedBy),
+				kind,
+				project_id: projectId,
+				default_action: before.defaultAction,
+				...countRuleActions(flattenRules(before.attachments)),
 			},
 		);
 	}
@@ -2083,8 +2120,18 @@ export class TelemetryEventRelay extends EventRelay {
 			otel_workflow_custom_tags_count: countWorkflowCustomTelemetryTags(workflow),
 			otel_nodes_with_custom_tags_count: countNodesWithCustomTelemetryTags(workflow.nodes),
 			otel_node_custom_tags_count: countNodeCustomTelemetryTags(workflow.nodes),
+			...toTimeSavedProperties(summarizeTimeSaved(workflow)),
 			uiContext,
 			source,
+		});
+	}
+
+	private workflowImported({ workflowId, userId, timeSaved }: RelayEventMap['workflow-imported']) {
+		this.telemetry.track(TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW, {
+			user_id: userId,
+			workflow_id: workflowId,
+			source: 'source-control',
+			...toTimeSavedProperties(timeSaved),
 		});
 	}
 
@@ -2475,6 +2522,7 @@ export class TelemetryEventRelay extends EventRelay {
 			otel_workflow_custom_tags_count: countWorkflowCustomTelemetryTags(workflow),
 			otel_nodes_with_custom_tags_count: countNodesWithCustomTelemetryTags(workflow.nodes),
 			otel_node_custom_tags_count: countNodeCustomTelemetryTags(workflow.nodes),
+			...toTimeSavedProperties(summarizeTimeSaved(workflow)),
 			source,
 		});
 	}
@@ -3958,12 +4006,23 @@ export class TelemetryEventRelay extends EventRelay {
 		activeState,
 		workflowCount,
 		separate,
+		userId,
+		workflows,
 	}: RelayEventMap['server-cli-import']) {
 		this.telemetry.track('User imported workflows via server cli', {
 			active_state: activeState,
 			workflow_count: workflowCount,
 			separate,
 		});
+
+		for (const { workflowId, timeSaved } of workflows) {
+			this.telemetry.track(TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW, {
+				user_id: userId,
+				workflow_id: workflowId,
+				source: 'cli',
+				...toTimeSavedProperties(timeSaved),
+			});
+		}
 	}
 
 	private serverCliExportCommand({

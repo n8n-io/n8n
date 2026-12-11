@@ -19,6 +19,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 
 import {
+	EXECUTION_FAILED_HANDOFF_MESSAGE,
 	INSTANCE_AI_PROJECT_ID_QUERY,
 	INSTANCE_AI_SOURCE_QUERY,
 	INSTANCE_AI_VIEW,
@@ -27,6 +28,7 @@ import { useInstanceAiStore } from '../instanceAi.store';
 import {
 	buildInstanceAiCredentialHandoffContext,
 	buildInstanceAiCredentialQuestion,
+	resolveWorkflowThreadProjectId,
 	useInstanceAiHandoff,
 } from './useInstanceAiHandoff';
 
@@ -74,7 +76,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 	 * from the workflow response, so fall back to the personal project (their only one).
 	 */
 	function resolveEditorProjectId(): string | undefined {
-		return documentStore.value.homeProject?.id ?? projectsStore.personalProject?.id;
+		return resolveWorkflowThreadProjectId(documentStore.value) ?? projectsStore.personalProject?.id;
 	}
 
 	/**
@@ -121,10 +123,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		const executionFailed =
 			executionSnapshot?.status === 'error' || executionSnapshot?.status === 'crashed';
 		const openingMessage =
-			opener?.message ||
-			(executionFailed
-				? 'The execution failed. Look into what went wrong and help me fix it.'
-				: '');
+			opener?.message || (executionFailed ? EXECUTION_FAILED_HANDOFF_MESSAGE : '');
 		// Close any open NDV before navigating. Otherwise its children unmount during
 		// the route change — after the workflow document store is gone — and throw via
 		// injectNDVStore(), aborting the navigation and leaving a blank screen. No-op
