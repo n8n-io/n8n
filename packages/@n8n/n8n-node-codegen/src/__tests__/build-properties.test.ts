@@ -167,6 +167,83 @@ describe('buildProperties', () => {
 		});
 	});
 
+	describe('a body with variants', () => {
+		const ofVariant = (values: string[]) => ({ property: 'type', values });
+		const unionRow = () =>
+			row('createDestination', {
+				method: 'POST',
+				parameters: [
+					parameter('type', {
+						location: 'body',
+						required: true,
+						schema: { type: 'string', enum: ['webhook', 'sentry'], default: 'webhook' },
+					}),
+					parameter('url', { location: 'body', required: true, variantOf: ofVariant(['webhook']) }),
+					parameter('method', { location: 'body', variantOf: ofVariant(['webhook']) }),
+					parameter('label', { location: 'body' }),
+					parameter('dsn', { location: 'body', required: true, variantOf: ofVariant(['sentry']) }),
+				],
+			});
+		const showOf = (property?: INodeProperties) => {
+			const { resource, operation, ...rest } = property?.displayOptions?.show ?? {};
+			return rest;
+		};
+
+		it('should give the discriminator a dropdown of the variants with the first one as default', () => {
+			const type = named(build(unionRow()), 'type');
+
+			expect(type).toMatchObject({ type: 'options', required: true, default: 'webhook' });
+			expect(choicesOf(type).map((choice) => choice.value)).toEqual(['sentry', 'webhook']);
+			expect(type?.routing).toEqual({ send: { type: 'body', property: 'type' } });
+		});
+
+		it('should show the required fields of a variant only for that variant', () => {
+			const properties = build(unionRow());
+
+			expect(showOf(named(properties, 'url'))).toEqual({ type: ['webhook'] });
+			expect(showOf(named(properties, 'dsn'))).toEqual({ type: ['sentry'] });
+			expect(named(properties, 'url')?.required).toBe(true);
+		});
+
+		it('should give each variant an Options collection with its own and the shared optional fields', () => {
+			const collections = build(unionRow()).filter((property) => property.name === 'options');
+
+			expect(
+				collections.map((collection) => ({
+					show: showOf(collection),
+					options: (collection.options as INodeProperties[]).map((option) => option.name),
+				})),
+			).toEqual([
+				{ show: { type: ['webhook'] }, options: ['label', 'method'] },
+				{ show: { type: ['sentry'] }, options: ['label'] },
+			]);
+		});
+
+		it('should give variants with the same optional fields one Options collection for every variant', () => {
+			const collections = build(
+				row('createDestination', {
+					method: 'POST',
+					parameters: [
+						parameter('type', {
+							location: 'body',
+							required: true,
+							schema: { type: 'string', enum: ['webhook', 'sentry'], default: 'webhook' },
+						}),
+						parameter('url', {
+							location: 'body',
+							required: true,
+							variantOf: ofVariant(['webhook']),
+						}),
+						parameter('label', { location: 'body' }),
+					],
+				}),
+			).filter((property) => property.name === 'options');
+
+			expect(collections).toHaveLength(1);
+			expect(showOf(collections[0])).toEqual({});
+		});
+	});
+
 	it('should give a paginated operation Return All and a Limit of at least 1, and send its query on each page', () => {
 		const [, operation, returnAll, limit, collection] = build(
 			row('getWorkflows', {

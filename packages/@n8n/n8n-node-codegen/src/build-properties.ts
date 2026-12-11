@@ -212,9 +212,39 @@ function returnAllProperty(operation: SpecOperation, options: SpecOptions): INod
 	};
 }
 
+type Show = Record<string, string[]>;
+
+const showFor = (show: Show, parameter: ApiParameter): Show =>
+	parameter.variantOf
+		? { ...show, [parameter.variantOf.property]: parameter.variantOf.values }
+		: show;
+
+function optionGroups(operation: SpecOperation, optional: ApiParameter[], show: Show) {
+	const property = optional.find((parameter) => parameter.variantOf)?.variantOf?.property;
+	if (property === undefined) return optional.length > 0 ? [{ show, parameters: optional }] : [];
+
+	const selector = operation.parameters.find((parameter) => parameter.name === property);
+	const allValues = (selector?.schema.enum ?? []).map(String);
+	const groups = new Map<string, { values: string[]; parameters: ApiParameter[] }>();
+	for (const value of allValues) {
+		const parameters = optional.filter(
+			({ variantOf }) => variantOf === undefined || variantOf.values.includes(value),
+		);
+		if (parameters.length === 0) continue;
+		const key = parameters.map(({ name }) => name).join('\n');
+		const group = groups.get(key) ?? { values: [], parameters };
+		group.values.push(value);
+		groups.set(key, group);
+	}
+	return [...groups.values()].map(({ values, parameters }) => ({
+		show: values.length === allValues.length ? show : { ...show, [property]: values },
+		parameters,
+	}));
+}
+
 function operationProperties(row: OperationRow, options: SpecOptions): INodeProperties[] {
 	const { operation, resource, fields } = row;
-	const show = { resource: [resource.id], operation: [operation.operationId] };
+	const show: Show = { resource: [resource.id], operation: [operation.operationId] };
 	const locator = pathLocator(row);
 	const build = (parameter: ApiParameter, standard: Partial<INodeProperties> = {}) =>
 		propertyOf(
@@ -235,7 +265,7 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 	const properties: INodeProperties[] = required.map((parameter) => ({
 		...build(parameter),
 		required: true,
-		displayOptions: { show },
+		displayOptions: { show: showFor(show, parameter) },
 	}));
 	if (operation.paginated) {
 		properties.push({ ...returnAllProperty(operation, options), displayOptions: { show } });
@@ -253,15 +283,15 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 			displayOptions: { show: { ...show, returnAll: [false] } },
 		});
 	}
-	if (optional.length > 0) {
+	for (const group of optionGroups(operation, optional, show)) {
 		properties.push({
 			displayName: 'Options',
 			name: 'options',
 			type: 'collection',
 			placeholder: 'Add Option',
 			default: {},
-			displayOptions: { show },
-			options: optional.map((parameter) => build(parameter)).sort(byName),
+			displayOptions: { show: group.show },
+			options: group.parameters.map((parameter) => build(parameter)).sort(byName),
 		});
 	}
 	return properties;
