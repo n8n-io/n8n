@@ -87,6 +87,8 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
 				part.toolName,
 				isRecord(part.input) ? part.input : {},
 			);
+			// A `call_tool` that found no tool to run returns only an error.
+			if (name !== part.toolName && isRecord(part.output) && 'error' in part.output) continue;
 			if (AFTER_BUILD_TOOLS.has(name)) phases.add('after-build');
 			if (EDITING_TOOLS.has(name)) phases.add('editing');
 			if (name === DOMAIN_TOOL_IDS.BUILD_WORKFLOW) {

@@ -128,6 +128,24 @@ describe('buildContextCueQuery', () => {
 		]);
 
 		expect(query.step).toBe('Called search_nodes with query');
+
+		const withoutTool = buildContextCueQuery([
+			user('Build it'),
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'c2',
+						toolName: 'call_tool',
+						input: { tool: '', arguments: { query: 'slack' } },
+						state: 'resolved',
+						output: 'NODE RESULT',
+					},
+				],
+			},
+		]);
+		expect(withoutTool.step).toBe('Called call_tool with tool, arguments');
 	});
 });
 
