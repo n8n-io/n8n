@@ -1239,6 +1239,12 @@ describe('InstanceAiSettingsService', () => {
 				{ type: 'instanceAiBraveSearchApi', data: {} },
 				/apiKey/,
 			],
+			[
+				'legacy Brave Search',
+				INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
+				{ type: 'braveSearchApi', data: {} },
+				/apiKey/,
+			],
 		] as const)(
 			'should expose PATCH validation for %s connections',
 			(_name, policy, credential, error) => {
@@ -2576,6 +2582,26 @@ describe('InstanceAiSettingsService', () => {
 				await expect(service.resolveSearchConfig()).resolves.toEqual({
 					braveApiKey: 'credential-key',
 				});
+			},
+		);
+
+		it.each(['instanceAiBraveSearchApi', 'braveSearchApi'])(
+			'falls back to environment settings when a stored %s credential has no api key',
+			async (type) => {
+				globalConfig.instanceAi.braveSearchApiKey = '';
+				globalConfig.instanceAi.searxngUrl = '';
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'search-credential',
+					name: 'Search',
+					type,
+					data: { apiKey: '' },
+				});
+
+				await expect(service.resolveSearchConfig()).resolves.toEqual({
+					braveApiKey: undefined,
+					searxngUrl: undefined,
+				});
+				expect(logger.warn).toHaveBeenCalled();
 			},
 		);
 

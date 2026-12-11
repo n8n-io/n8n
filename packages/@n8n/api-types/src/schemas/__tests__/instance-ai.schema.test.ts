@@ -5,6 +5,7 @@ import {
 	exceedsAttachmentSizeLimit,
 	formatAttachmentSizeLimit,
 	formatTotalAttachmentSizeLimit,
+	isBraveSearchCredentialType,
 	MAX_ATTACHMENT_DECODED_BYTES,
 	MAX_TOTAL_ATTACHMENT_BASE64_BYTES,
 	MAX_TOTAL_ATTACHMENT_DECODED_BYTES,
@@ -1930,5 +1931,16 @@ describe('instanceAiEvalAgentRunOptionsSchema pinned clock', () => {
 		{ now: '2027-09-13T09:00:00Z', timezone: '+05:00' },
 	])('rejects %o', (options) => {
 		expect(instanceAiEvalAgentRunOptionsSchema.safeParse(options).success).toBe(false);
+	});
+});
+
+describe('isBraveSearchCredentialType', () => {
+	it.each([
+		['instanceAiBraveSearchApi', true],
+		['braveSearchApi', true],
+		['searXngApi', false],
+		[undefined, false],
+	])('returns true only for Brave Search types: %s -> %s', (type, expected) => {
+		expect(isBraveSearchCredentialType(type)).toBe(expected);
 	});
 });

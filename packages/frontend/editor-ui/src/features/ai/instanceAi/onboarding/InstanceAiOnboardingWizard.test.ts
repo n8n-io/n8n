@@ -1165,39 +1165,55 @@ describe('InstanceAiOnboardingWizard', () => {
 		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
 	});
 
-	it('hydrates a saved search credential and handles verification errors', async () => {
-		const { pinia, store, credentialsStore } = setupStore({
-			searchCredentialId: 'search-credential',
-		});
-		store.$patch({
-			serviceCredentials: [
-				{ id: 'search-credential', name: 'Brave Search', type: 'instanceAiBraveSearchApi' },
-			],
-		});
-		vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
-			data: { apiKey: 'saved-search-key' },
-		} as never);
-		vi.mocked(store.verifySearch).mockRejectedValue(new Error('request failed'));
-		const { emitted, findByText, getByTestId } = renderWizard({
-			pinia,
-			props: { step: 'search' },
-		});
+	it.each([
+		['instanceAiBraveSearchApi', 'apiKey', 'saved-search-key'],
+		// Credentials can keep the type of the Brave Search package after the rename migration.
+		['braveSearchApi', 'apiKey', 'saved-search-key'],
+		['searXngApi', 'apiUrl', 'http://saved-searxng:8080'],
+	] as const)(
+		'hydrates a saved %s credential and handles verification errors',
+		async (type, field, value) => {
+			const { pinia, store, credentialsStore } = setupStore({
+				searchCredentialId: 'search-credential',
+			});
+			store.$patch({
+				serviceCredentials: [{ id: 'search-credential', name: 'Search', type }],
+			});
+			vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
+				data: { [field]: value },
+			} as never);
+			vi.mocked(store.verifySearch).mockRejectedValue(new Error('request failed'));
+			const { emitted, findByText, getByTestId } = renderWizard({
+				pinia,
+				props: { step: 'search' },
+			});
 
-		await waitFor(() =>
-			expect(inputFor(getByTestId('assistant-search-value')).value).toBe('saved-search-key'),
-		);
-		await fireEvent.click(getByTestId('wizard-primary'));
+			await waitFor(() =>
+				expect(inputFor(getByTestId('assistant-search-value')).value).toBe(value),
+			);
+			await fireEvent.click(getByTestId('wizard-primary'));
 
-		expect(await findByText('instanceAi.onboarding.verification.provider_error')).toBeVisible();
-		expect(store.save).not.toHaveBeenCalled();
-		expect(emitted().advance).toBeUndefined();
-	});
+			await waitFor(() =>
+				expect(store.verifySearch).toHaveBeenCalledWith({
+					connection: { type: expect.any(String), data: { [field]: value } },
+				}),
+			);
+			expect(await findByText('instanceAi.onboarding.verification.provider_error')).toBeVisible();
+			expect(store.save).not.toHaveBeenCalled();
+			expect(emitted().advance).toBeUndefined();
+		},
+	);
 
-	it('selects and assigns an existing Brave Search credential in settings', async () => {
+	it.each([
+		['existing-brave', 'Existing Brave · instanceAiBraveSearchApi'],
+		['existing-legacy-brave', 'Existing legacy Brave · braveSearchApi'],
+		['existing-searxng', 'Existing SearXNG · searXngApi'],
+	])('selects and assigns the existing search credential %s in settings', async (id, label) => {
 		const { pinia, store } = setupStore();
 		store.$patch({
 			serviceCredentials: [
 				{ id: 'existing-brave', name: 'Existing Brave', type: 'instanceAiBraveSearchApi' },
+				{ id: 'existing-legacy-brave', name: 'Existing legacy Brave', type: 'braveSearchApi' },
 				{ id: 'existing-searxng', name: 'Existing SearXNG', type: 'searXngApi' },
 			],
 		});
@@ -1208,12 +1224,10 @@ describe('InstanceAiOnboardingWizard', () => {
 
 		const existingCredential = await findByTestId('n8n-agent-search-existing-credential-select');
 		await fireEvent.click(inputFor(existingCredential));
-		await fireEvent.click(await findByText('Existing Brave · instanceAiBraveSearchApi'));
+		await fireEvent.click(await findByText(label));
 		await fireEvent.click(getByTestId('n8n-agent-search-dialog-save'));
 
-		await waitFor(() =>
-			expect(store.setField).toHaveBeenCalledWith('searchCredentialId', 'existing-brave'),
-		);
+		await waitFor(() => expect(store.setField).toHaveBeenCalledWith('searchCredentialId', id));
 		expect(store.setField).toHaveBeenCalledWith('searchDisabled', false);
 		expect(store.refreshCredentials).toHaveBeenCalled();
 		await waitFor(() => expect(emitted().advance).toEqual([[]]));

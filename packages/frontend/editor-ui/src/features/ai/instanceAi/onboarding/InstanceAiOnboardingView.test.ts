@@ -247,6 +247,20 @@ describe('InstanceAiOnboardingView', () => {
 		expect(getByTestId('wizard-stub')).toHaveAttribute('data-open', 'true');
 	});
 
+	it.each([
+		// Credentials can keep the type of the Brave Search package after the rename migration.
+		['braveSearchApi', 'Brave Search'],
+		['unknownSearchApi', 'instanceAi.onboarding.search.label'],
+	])('labels a search credential of type %s as %s', (type, label) => {
+		const { pinia, store } = setupStore({ searchCredentialId: 'search-credential' });
+		store.$patch({
+			serviceCredentials: [{ id: 'search-credential', name: 'Search', type }],
+		});
+		const { getByTestId } = renderView({ pinia });
+
+		expect(getByTestId('intro-stub')).toHaveAttribute('data-search-value', label);
+	});
+
 	it('emits completion only when setup is actually complete', async () => {
 		const incomplete = setupStore({ modelEnvConfigured: true });
 		const incompleteView = renderView({ pinia: incomplete.pinia });

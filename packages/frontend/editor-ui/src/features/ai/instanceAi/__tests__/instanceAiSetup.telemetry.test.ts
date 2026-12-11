@@ -56,6 +56,20 @@ describe('buildSetupSnapshot', () => {
 		});
 	});
 
+	it.each([
+		['instanceAiBraveSearchApi', 'brave'],
+		['braveSearchApi', 'brave'],
+		['unknownSearchApi', null],
+	])('reports the search provider for a credential of type %s', (type, provider) => {
+		const snapshot = buildSetupSnapshot(
+			{ ...baseSettings, searchCredentialId: 'search-cred' },
+			[],
+			[{ id: 'search-cred', name: 'Search', type }],
+		);
+
+		expect(snapshot.web_search_provider).toBe(provider);
+	});
+
 	it.each(['aws', 'awsAssumeRole'])(
 		'reports the Bedrock provider for a model credential of type %s',
 		(type) => {
