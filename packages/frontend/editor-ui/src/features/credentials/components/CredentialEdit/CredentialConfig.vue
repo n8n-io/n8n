@@ -50,6 +50,7 @@ import {
 	N8nInlineAskAssistantButton,
 	N8nLink,
 	N8nText,
+	N8nTooltip,
 } from '@n8n/design-system';
 import CredentialTypeSelector from './CredentialTypeSelector.vue';
 import { useQuickConnect } from '../../quickConnect/composables/useQuickConnect';
@@ -77,6 +78,7 @@ type Props = {
 	isOAuthType?: boolean;
 	isOAuthConnected?: boolean;
 	isRetesting?: boolean;
+	isTestBlockedByPolicy?: boolean;
 	requiredPropertiesFilled?: boolean;
 	isManaged?: boolean;
 	isPrivateCredentialsEnabled?: boolean;
@@ -705,6 +707,30 @@ watch(showOAuthSuccessBanner, (newValue, oldValue) => {
 					data-test-id="credentials-config-container-test-success"
 					@click="$emit('retest')"
 				/>
+
+				<Banner
+					v-if="isTestBlockedByPolicy && !showValidationWarning"
+					theme="info"
+					:message="i18n.baseText('credentialEdit.credentialConfig.testBlocked')"
+					data-test-id="credential-test-blocked-banner"
+				>
+					<template #button>
+						<N8nTooltip
+							:content="i18n.baseText('credentialEdit.credentialConfig.testBlocked.tooltip')"
+							as-child
+							placement="top"
+						>
+							<N8nButton
+								variant="outline"
+								size="small"
+								disabled
+								focusable-when-disabled
+								:label="i18n.baseText('credentialEdit.credentialConfig.testConnection')"
+								data-test-id="credential-test-blocked-button"
+							/>
+						</N8nTooltip>
+					</template>
+				</Banner>
 
 				<Banner
 					v-show="showOAuthNotConnectedBanner && !showValidationWarning"

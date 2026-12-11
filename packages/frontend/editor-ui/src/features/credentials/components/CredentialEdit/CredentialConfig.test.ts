@@ -103,6 +103,39 @@ describe('CredentialConfig', () => {
 		).not.toBeInTheDocument();
 	});
 
+	it('shows a disabled Test connection button when a policy blocks the test', async () => {
+		renderComponent({
+			props: { ...defaultRenderOptions.props, isManaged: false, isTestBlockedByPolicy: true },
+		});
+
+		expect(screen.getByTestId('credential-test-blocked-banner')).toHaveTextContent(
+			'Connection test unavailable',
+		);
+		const button = screen.getByTestId('credential-test-blocked-button');
+		expect(button).toHaveTextContent('Test connection');
+		expect(button).toHaveAttribute('aria-disabled', 'true');
+
+		await userEvent.hover(button);
+		expect(
+			await screen.findAllByText(
+				"This credential type is restricted. You can't test its connection.",
+			),
+		).not.toHaveLength(0);
+	});
+
+	it('hides the blocked banner while the validation warning shows', () => {
+		renderComponent({
+			props: {
+				...defaultRenderOptions.props,
+				isManaged: false,
+				isTestBlockedByPolicy: true,
+				showValidationWarning: true,
+			},
+		});
+
+		expect(screen.queryByTestId('credential-test-blocked-banner')).not.toBeInTheDocument();
+	});
+
 	it('should show the Gateway credits nudge and emit its action', async () => {
 		const { emitted } = renderComponent(
 			{
