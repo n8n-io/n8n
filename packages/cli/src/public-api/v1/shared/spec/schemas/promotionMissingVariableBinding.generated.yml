@@ -1,0 +1,66 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - variable
+  name:
+    type: string
+    minLength: 1
+  variableType:
+    type: string
+    enum:
+      - string
+    default: string
+  scope:
+    oneOf:
+      - $ref: promotionGlobalVariableScope.generated.yml
+      - $ref: promotionProjectVariableScope.generated.yml
+    discriminator:
+      propertyName: kind
+      mapping:
+        global: promotionGlobalVariableScope.generated.yml
+        project: promotionProjectVariableScope.generated.yml
+    type: object
+  sourceValue:
+    type: string
+    maxLength: 1000
+  consumers:
+    type: array
+    items:
+      type: object
+      properties:
+        project:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+            name:
+              type: string
+          required:
+            - id
+            - name
+        workflows:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                minLength: 1
+              name:
+                type: string
+            required:
+              - id
+              - name
+          minItems: 1
+      required:
+        - project
+        - workflows
+    minItems: 1
+required:
+  - kind
+  - name
+  - scope
+  - consumers

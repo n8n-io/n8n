@@ -36,8 +36,10 @@ export const promotionBindingConsumerSchema = z.object({
 const consumersSchema = z.array(promotionBindingConsumerSchema).min(1);
 
 export const promotionVariableScopeSchema = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('global') }),
-	z.object({ kind: z.literal('project'), project: promotionBindingProjectSchema }),
+	z.object({ kind: z.literal('global') }).openapi('PromotionGlobalVariableScope'),
+	z
+		.object({ kind: z.literal('project'), project: promotionBindingProjectSchema })
+		.openapi('PromotionProjectVariableScope'),
 ]);
 
 /**
@@ -125,38 +127,50 @@ const credentialConflictSchema = z.object({
 });
 
 export const promotionDataTableChangeSchema = z.discriminatedUnion('kind', [
-	z.object({
-		kind: z.literal('add-column'),
-		column: z.string(),
-		type: dataTableColumnTypeSchema,
-		destructive: z.literal(false),
-	}),
-	z.object({
-		kind: z.literal('remove-column'),
-		column: z.string(),
-		type: dataTableColumnTypeSchema,
-		destructive: z.literal(true),
-	}),
-	z.object({
-		kind: z.literal('change-column-type'),
-		column: z.string(),
-		from: dataTableColumnTypeSchema,
-		to: dataTableColumnTypeSchema,
-		destructive: z.literal(true),
-	}),
-	z.object({
-		kind: z.literal('rename-column'),
-		from: z.string(),
-		to: z.string(),
-		destructive: z.literal(false),
-	}),
-	z.object({ kind: z.literal('reorder-columns'), destructive: z.literal(false) }),
-	z.object({
-		kind: z.literal('rename-table'),
-		from: z.string(),
-		to: z.string(),
-		destructive: z.literal(false),
-	}),
+	z
+		.object({
+			kind: z.literal('add-column'),
+			column: z.string(),
+			type: dataTableColumnTypeSchema,
+			destructive: z.literal(false),
+		})
+		.openapi('PromotionDataTableAddColumnChange'),
+	z
+		.object({
+			kind: z.literal('remove-column'),
+			column: z.string(),
+			type: dataTableColumnTypeSchema,
+			destructive: z.literal(true),
+		})
+		.openapi('PromotionDataTableRemoveColumnChange'),
+	z
+		.object({
+			kind: z.literal('change-column-type'),
+			column: z.string(),
+			from: dataTableColumnTypeSchema,
+			to: dataTableColumnTypeSchema,
+			destructive: z.literal(true),
+		})
+		.openapi('PromotionDataTableChangeColumnTypeChange'),
+	z
+		.object({
+			kind: z.literal('rename-column'),
+			from: z.string(),
+			to: z.string(),
+			destructive: z.literal(false),
+		})
+		.openapi('PromotionDataTableRenameColumnChange'),
+	z
+		.object({ kind: z.literal('reorder-columns'), destructive: z.literal(false) })
+		.openapi('PromotionDataTableReorderColumnsChange'),
+	z
+		.object({
+			kind: z.literal('rename-table'),
+			from: z.string(),
+			to: z.string(),
+			destructive: z.literal(false),
+		})
+		.openapi('PromotionDataTableRenameTableChange'),
 ]);
 
 const crossProjectMoveSchema = z.object({
@@ -178,101 +192,136 @@ const crossProjectMoveSchema = z.object({
  * The other conflicts need a package or target correction before creation can proceed.
  */
 export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
-	credentialConflictSchema.extend({ code: z.literal('missing-id') }),
-	credentialConflictSchema.extend({ code: z.literal('conflicting-types') }),
-	credentialConflictSchema.extend({ code: z.literal('unknown-type') }),
-	credentialConflictSchema.extend({
-		code: z.literal('type-mismatch'),
-		targetType: z.string(),
-	}),
-	credentialConflictSchema.extend({
-		code: z.literal('incompatible-usage-scope'),
-		usageScope: z.string(),
-	}),
-	z.object({
-		kind: z.literal('variable'),
-		code: z.literal('missing-definition'),
-		name: z.string().min(1),
-		referenceFiles: z.array(z.string()).min(1),
-		consumers: consumersSchema,
-	}),
-	z.object({
-		kind: z.literal('project'),
-		code: z.literal('project-not-team'),
-		project: promotionBindingProjectSchema,
-		filePath: z.string(),
-		workflows: z.array(workflowSchema),
-	}),
+	credentialConflictSchema
+		.extend({ code: z.literal('missing-id') })
+		.openapi('PromotionCredentialMissingIdConflict'),
+	credentialConflictSchema
+		.extend({ code: z.literal('conflicting-types') })
+		.openapi('PromotionCredentialConflictingTypesConflict'),
+	credentialConflictSchema
+		.extend({ code: z.literal('unknown-type') })
+		.openapi('PromotionCredentialUnknownTypeConflict'),
+	credentialConflictSchema
+		.extend({
+			code: z.literal('type-mismatch'),
+			targetType: z.string(),
+		})
+		.openapi('PromotionCredentialTypeMismatchConflict'),
+	credentialConflictSchema
+		.extend({
+			code: z.literal('incompatible-usage-scope'),
+			usageScope: z.string(),
+		})
+		.openapi('PromotionCredentialIncompatibleUsageScopeConflict'),
+	z
+		.object({
+			kind: z.literal('variable'),
+			code: z.literal('missing-definition'),
+			name: z.string().min(1),
+			referenceFiles: z.array(z.string()).min(1),
+			consumers: consumersSchema,
+		})
+		.openapi('PromotionVariableMissingDefinitionConflict'),
+	z
+		.object({
+			kind: z.literal('project'),
+			code: z.literal('project-not-team'),
+			project: promotionBindingProjectSchema,
+			filePath: z.string(),
+			workflows: z.array(workflowSchema),
+		})
+		.openapi('PromotionProjectNotTeamConflict'),
 	/** A full apply deletes each team project that the package does not hold. */
-	z.object({
-		kind: z.literal('project'),
-		code: z.literal('project-deletion'),
-		project: promotionBindingProjectSchema,
-	}),
-	z.object({
-		kind: z.literal('data-table'),
-		code: z.literal('destructive-change'),
-		id: sourceId,
-		name: z.string(),
-		consumers: consumersSchema,
-		/** Every change that the import would make, destructive or not. */
-		changes: z.array(promotionDataTableChangeSchema).min(1),
-	}),
+	z
+		.object({
+			kind: z.literal('project'),
+			code: z.literal('project-deletion'),
+			project: promotionBindingProjectSchema,
+		})
+		.openapi('PromotionProjectDeletionConflict'),
+	z
+		.object({
+			kind: z.literal('data-table'),
+			code: z.literal('destructive-change'),
+			id: sourceId,
+			name: z.string(),
+			consumers: consumersSchema,
+			/** Every change that the import would make, destructive or not. */
+			changes: z.array(promotionDataTableChangeSchema).min(1),
+		})
+		.openapi('PromotionDataTableDestructiveChangeConflict'),
 	/** The import refuses these workflows. `reason` holds the import detail, for logs and support. */
-	z.object({
-		kind: z.literal('workflow'),
-		code: z.enum([
-			'workflow-id-conflict',
-			'lineage-conflict',
-			'policy-violation',
-			'missing-node-type',
-			'workflow-forbidden',
-		]),
-		reason: z.string().optional(),
-		consumers: consumersSchema,
-	}),
+	z
+		.object({
+			kind: z.literal('workflow'),
+			code: z.enum([
+				'workflow-id-conflict',
+				'lineage-conflict',
+				'policy-violation',
+				'missing-node-type',
+				'workflow-forbidden',
+			]),
+			reason: z.string().optional(),
+			consumers: consumersSchema,
+		})
+		.openapi('PromotionWorkflowConflict'),
 	/**
 	 * The project role cannot create, move or rename this folder. `consumers` lists the workflows
 	 * that the import writes into it, and is empty for an empty folder.
 	 */
-	z.object({
-		kind: z.literal('folder'),
-		code: z.literal('folder-forbidden'),
-		id: sourceId,
-		name: z.string(),
-		reason: z.enum(['create', 'update']),
-		consumers: z.array(promotionBindingConsumerSchema),
-	}),
-	z.object({
-		kind: z.literal('data-table'),
-		code: z.literal('data-table-conflict'),
-		id: sourceId.optional(),
-		name: z.string().optional(),
-		/** The import's cause. The UI shows a message for each cause. */
-		reason: dataTableUnresolvedKindSchema,
-		consumers: consumersSchema,
-	}),
-	z.object({
-		kind: z.literal('tag'),
-		code: z.literal('tag-conflict'),
-		id: sourceId.optional(),
-		name: z.string().optional(),
-		/** The import's cause. The UI shows a message for each cause. */
-		reason: tagUnresolvedKindSchema,
-		consumers: consumersSchema,
-	}),
+	z
+		.object({
+			kind: z.literal('folder'),
+			code: z.literal('folder-forbidden'),
+			id: sourceId,
+			name: z.string(),
+			reason: z.enum(['create', 'update']),
+			consumers: z.array(promotionBindingConsumerSchema),
+		})
+		.openapi('PromotionFolderForbiddenConflict'),
+	z
+		.object({
+			kind: z.literal('data-table'),
+			code: z.literal('data-table-conflict'),
+			id: sourceId.optional(),
+			name: z.string().optional(),
+			/** The import's cause. The UI shows a message for each cause. */
+			reason: dataTableUnresolvedKindSchema,
+			consumers: consumersSchema,
+		})
+		.openapi('PromotionDataTableConflict'),
+	z
+		.object({
+			kind: z.literal('tag'),
+			code: z.literal('tag-conflict'),
+			id: sourceId.optional(),
+			name: z.string().optional(),
+			/** The import's cause. The UI shows a message for each cause. */
+			reason: tagUnresolvedKindSchema,
+			consumers: consumersSchema,
+		})
+		.openapi('PromotionTagConflict'),
 	/** Stops every workflow of the project. */
-	z.object({
-		kind: z.literal('project'),
-		code: z.enum(['project-conflict', 'check-not-run', 'import-blocked', 'project-not-on-branch']),
-		project: promotionBindingProjectSchema,
-		reason: z.string().optional(),
-	}),
+	z
+		.object({
+			kind: z.literal('project'),
+			code: z.enum([
+				'project-conflict',
+				'check-not-run',
+				'import-blocked',
+				'project-not-on-branch',
+			]),
+			project: promotionBindingProjectSchema,
+			reason: z.string().optional(),
+		})
+		.openapi('PromotionProjectConflict'),
 	/** Apply cannot move a workflow or folder between projects. The fields name both projects. */
-	crossProjectMoveSchema.extend({
-		kind: z.enum(['workflow', 'folder']),
-		code: z.literal('moved'),
-	}),
+	crossProjectMoveSchema
+		.extend({
+			kind: z.enum(['workflow', 'folder']),
+			code: z.literal('moved'),
+		})
+		.openapi('PromotionMovedConflict'),
 ]);
 
 const promotionVariableShadowedWarningSchema = z.object({
@@ -379,7 +428,9 @@ export const promotionDependencyWarningSchema = z
 
 /** What an Apply reports without stopping. */
 export const promotionApplyWarningSchema = z
-	.discriminatedUnion('code', [promotionVariableShadowedWarningSchema])
+	.discriminatedUnion('code', [
+		promotionVariableShadowedWarningSchema.openapi('PromotionVariableShadowedWarning'),
+	])
 	.openapi('PromotionApplyWarning');
 
 /**
@@ -397,8 +448,8 @@ export const promotionApplyCheckSchema = z
 		}),
 		missingBindings: z.array(
 			z.discriminatedUnion('kind', [
-				promotionMissingCredentialBindingSchema,
-				promotionMissingVariableBindingSchema,
+				promotionMissingCredentialBindingSchema.openapi('PromotionMissingCredentialBinding'),
+				promotionMissingVariableBindingSchema.openapi('PromotionMissingVariableBinding'),
 			]),
 		),
 		accessRequirements: z.array(promotionBindingAccessRequirementSchema),

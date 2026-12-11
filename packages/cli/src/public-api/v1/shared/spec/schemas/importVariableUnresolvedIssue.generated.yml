@@ -1,0 +1,18 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - variable-unresolved
+  name:
+    type: string
+    description: Requirement name with no match in the target project or global scope.
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+required:
+  - type
+  - name
+  - usedBy
+description: A variable reference that could not be resolved in the target project or the global scope, under `variableMissingMode=must-preexist`.

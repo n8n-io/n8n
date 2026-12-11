@@ -261,41 +261,53 @@ const folderWriteForbiddenIssueSchema = z
 /** `destructive` operations remove the values in a column. */
 const dataTableSchemaOperationSchema = z
 	.discriminatedUnion('kind', [
-		z.object({
-			kind: z.literal('add-column'),
-			column: z.string(),
-			type: dataTableColumnTypeSchema,
-			destructive: z.literal(false),
-		}),
-		z.object({
-			kind: z.literal('remove-column'),
-			column: z.string(),
-			type: dataTableColumnTypeSchema,
-			destructive: z.literal(true),
-		}),
-		z.object({
-			kind: z.literal('change-column-type'),
-			column: z.string(),
-			from: dataTableColumnTypeSchema,
-			to: dataTableColumnTypeSchema,
-			destructive: z.literal(true),
-		}),
-		z.object({
-			kind: z.literal('rename-column'),
-			from: z.string(),
-			to: z.string(),
-			destructive: z.literal(false),
-		}),
-		z.object({
-			kind: z.literal('reorder-columns'),
-			destructive: z.literal(false),
-		}),
-		z.object({
-			kind: z.literal('rename-table'),
-			from: z.string(),
-			to: z.string(),
-			destructive: z.literal(false),
-		}),
+		z
+			.object({
+				kind: z.literal('add-column'),
+				column: z.string(),
+				type: dataTableColumnTypeSchema,
+				destructive: z.literal(false),
+			})
+			.openapi('ImportDataTableAddColumnOperation'),
+		z
+			.object({
+				kind: z.literal('remove-column'),
+				column: z.string(),
+				type: dataTableColumnTypeSchema,
+				destructive: z.literal(true),
+			})
+			.openapi('ImportDataTableRemoveColumnOperation'),
+		z
+			.object({
+				kind: z.literal('change-column-type'),
+				column: z.string(),
+				from: dataTableColumnTypeSchema,
+				to: dataTableColumnTypeSchema,
+				destructive: z.literal(true),
+			})
+			.openapi('ImportDataTableChangeColumnTypeOperation'),
+		z
+			.object({
+				kind: z.literal('rename-column'),
+				from: z.string(),
+				to: z.string(),
+				destructive: z.literal(false),
+			})
+			.openapi('ImportDataTableRenameColumnOperation'),
+		z
+			.object({
+				kind: z.literal('reorder-columns'),
+				destructive: z.literal(false),
+			})
+			.openapi('ImportDataTableReorderColumnsOperation'),
+		z
+			.object({
+				kind: z.literal('rename-table'),
+				from: z.string(),
+				to: z.string(),
+				destructive: z.literal(false),
+			})
+			.openapi('ImportDataTableRenameTableOperation'),
 	])
 	.openapi(dataTableSchemaOperationOpenApi);
 
@@ -451,66 +463,76 @@ const credentialPolicyViolationIssueSchema = z
 
 export const importBlockingIssueSchema = z
 	.discriminatedUnion('type', [
-		skillImportIssueSchema,
-		z.object({
-			type: z.literal('preference-conflict'),
-			kind: z.enum(['conflict', 'forbidden', 'invalid', 'unavailable']),
-			preferenceId: z.string().optional(),
-			message: z.string(),
-		}),
-		z.object({
-			type: z.literal('agent-conflict'),
-			kind: z.enum(['existing', 'id', 'task-id']),
-			sourceAgentId: z.string(),
-			projectId: z.string(),
-			sourceTaskId: z.string().optional(),
-			targetIds: z.array(z.string()),
-		}),
-		z.object({
-			type: z.literal('agent-invalid'),
-			sourceAgentId: z.string(),
-			path: z.string(),
-			message: z.string(),
-		}),
-		z.object({
-			type: z.literal('agent-dependency-unresolved'),
-			sourceAgentId: z.string(),
-			projectId: z.string(),
-			dependencyType: z.enum(['agent', 'workflow', 'credential']),
-			referenceId: z.string(),
-			path: z.string(),
-			reason: z.enum(['missing', 'inaccessible', 'ambiguous', 'unsupported']),
-		}),
-		z.object({
-			type: z.literal('agent-policy-violation'),
-			sourceAgentId: z.string(),
-			name: z.string(),
-			violations: z.array(policyViolationSchema),
-		}),
-		workflowConflictIssueSchema,
-		workflowLineageConflictIssueSchema,
-		workflowIdConflictIssueSchema,
-		workflowFolderConflictIssueSchema,
-		workflowArchiveForbiddenIssueSchema,
-		workflowWriteForbiddenIssueSchema,
-		credentialUnresolvedIssueSchema,
-		credentialConflictIssueSchema,
-		credentialUpdateForbiddenIssueSchema,
-		projectConflictIssueSchema,
-		folderConflictIssueSchema,
-		workflowRemovalForbiddenIssueSchema,
-		workflowRemovalConflictIssueSchema,
-		folderRemovalForbiddenIssueSchema,
-		folderWriteForbiddenIssueSchema,
-		dataTableUnresolvedIssueSchema,
-		tagUnresolvedIssueSchema,
-		variableUnresolvedIssueSchema,
-		variableConflictIssueSchema,
-		variableLimitExceededIssueSchema,
-		missingNodeTypeIssueSchema,
-		policyViolationIssueSchema,
-		policyCheckFailedIssueSchema,
-		credentialPolicyViolationIssueSchema,
+		skillImportIssueSchema.openapi('ImportSkillIssue'),
+		z
+			.object({
+				type: z.literal('preference-conflict'),
+				kind: z.enum(['conflict', 'forbidden', 'invalid', 'unavailable']),
+				preferenceId: z.string().optional(),
+				message: z.string(),
+			})
+			.openapi('ImportPreferenceConflictIssue'),
+		z
+			.object({
+				type: z.literal('agent-conflict'),
+				kind: z.enum(['existing', 'id', 'task-id']),
+				sourceAgentId: z.string(),
+				projectId: z.string(),
+				sourceTaskId: z.string().optional(),
+				targetIds: z.array(z.string()),
+			})
+			.openapi('ImportAgentConflictIssue'),
+		z
+			.object({
+				type: z.literal('agent-invalid'),
+				sourceAgentId: z.string(),
+				path: z.string(),
+				message: z.string(),
+			})
+			.openapi('ImportAgentInvalidIssue'),
+		z
+			.object({
+				type: z.literal('agent-dependency-unresolved'),
+				sourceAgentId: z.string(),
+				projectId: z.string(),
+				dependencyType: z.enum(['agent', 'workflow', 'credential']),
+				referenceId: z.string(),
+				path: z.string(),
+				reason: z.enum(['missing', 'inaccessible', 'ambiguous', 'unsupported']),
+			})
+			.openapi('ImportAgentDependencyUnresolvedIssue'),
+		z
+			.object({
+				type: z.literal('agent-policy-violation'),
+				sourceAgentId: z.string(),
+				name: z.string(),
+				violations: z.array(policyViolationSchema),
+			})
+			.openapi('ImportAgentPolicyViolationIssue'),
+		workflowConflictIssueSchema.openapi('ImportWorkflowConflictIssue'),
+		workflowLineageConflictIssueSchema.openapi('ImportWorkflowLineageConflictIssue'),
+		workflowIdConflictIssueSchema.openapi('ImportWorkflowIdConflictIssue'),
+		workflowFolderConflictIssueSchema.openapi('ImportWorkflowFolderConflictIssue'),
+		workflowArchiveForbiddenIssueSchema.openapi('ImportWorkflowArchiveForbiddenIssue'),
+		workflowWriteForbiddenIssueSchema.openapi('ImportWorkflowWriteForbiddenIssue'),
+		credentialUnresolvedIssueSchema.openapi('ImportCredentialUnresolvedIssue'),
+		credentialConflictIssueSchema.openapi('ImportCredentialConflictIssue'),
+		credentialUpdateForbiddenIssueSchema.openapi('ImportCredentialUpdateForbiddenIssue'),
+		projectConflictIssueSchema.openapi('ImportProjectConflictIssue'),
+		folderConflictIssueSchema.openapi('ImportFolderConflictIssue'),
+		workflowRemovalForbiddenIssueSchema.openapi('ImportWorkflowRemovalForbiddenIssue'),
+		workflowRemovalConflictIssueSchema.openapi('ImportWorkflowRemovalConflictIssue'),
+		folderRemovalForbiddenIssueSchema.openapi('ImportFolderRemovalForbiddenIssue'),
+		folderWriteForbiddenIssueSchema.openapi('ImportFolderWriteForbiddenIssue'),
+		dataTableUnresolvedIssueSchema.openapi('ImportDataTableUnresolvedIssue'),
+		tagUnresolvedIssueSchema.openapi('ImportTagUnresolvedIssue'),
+		variableUnresolvedIssueSchema.openapi('ImportVariableUnresolvedIssue'),
+		variableConflictIssueSchema.openapi('ImportVariableConflictIssue'),
+		variableLimitExceededIssueSchema.openapi('ImportVariableLimitExceededIssue'),
+		missingNodeTypeIssueSchema.openapi('ImportMissingNodeTypeIssue'),
+		policyViolationIssueSchema.openapi('ImportPolicyViolationIssue'),
+		policyCheckFailedIssueSchema.openapi('ImportPolicyCheckFailedIssue'),
+		credentialPolicyViolationIssueSchema.openapi('ImportCredentialPolicyViolationIssue'),
 	])
 	.refine(
 		(issue) =>

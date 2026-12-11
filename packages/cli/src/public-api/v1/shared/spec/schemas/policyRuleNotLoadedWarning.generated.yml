@@ -1,0 +1,11 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - notLoaded
+  ruleId:
+    type: string
+required:
+  - kind
+  - ruleId

@@ -1,0 +1,21 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - preference-conflict
+  kind:
+    type: string
+    enum:
+      - conflict
+      - forbidden
+      - invalid
+      - unavailable
+  preferenceId:
+    type: string
+  message:
+    type: string
+required:
+  - type
+  - kind
+  - message

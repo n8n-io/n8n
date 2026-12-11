@@ -241,51 +241,14 @@ responses:
               type: array
               items:
                 oneOf:
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - project
-                      projectId:
-                        type: string
-                        minLength: 1
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - projectId
-                      - status
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - instance
-                          - user
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - status
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
             skills:
               type: array
@@ -385,51 +348,14 @@ responses:
               type: array
               items:
                 oneOf:
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - project
-                      projectId:
-                        type: string
-                        minLength: 1
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - projectId
-                      - status
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - instance
-                          - user
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - status
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
             skills:
               type: array
@@ -527,51 +453,14 @@ responses:
               type: array
               items:
                 oneOf:
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - project
-                      projectId:
-                        type: string
-                        minLength: 1
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - projectId
-                      - status
-                  - type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
-                      scope:
-                        type: string
-                        enum:
-                          - instance
-                          - user
-                      status:
-                        type: string
-                        enum:
-                          - created
-                          - updated
-                          - deleted
-                          - skipped
-                    required:
-                      - id
-                      - scope
-                      - status
+                  - $ref: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                discriminator:
+                  propertyName: scope
+                  mapping:
+                    project: ../../../../shared/spec/schemas/importedProjectPreference.generated.yml
+                    instance: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
+                    user: ../../../../shared/spec/schemas/importedInstanceOrUserPreference.generated.yml
                 type: object
             skills:
               type: array

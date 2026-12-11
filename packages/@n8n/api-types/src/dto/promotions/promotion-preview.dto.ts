@@ -247,9 +247,13 @@ const resourceDetailSchema = <Type extends PromotionResourceType, Content extend
 
 export const promotionResourceDetailSchema = z
 	.discriminatedUnion('type', [
-		resourceDetailSchema('project', serializedProjectSchema),
-		resourceDetailSchema('folder', serializedFolderSchema),
-		resourceDetailSchema('workflow', serializedWorkflowSchema),
+		resourceDetailSchema('project', serializedProjectSchema).openapi(
+			'PromotionProjectResourceDetail',
+		),
+		resourceDetailSchema('folder', serializedFolderSchema).openapi('PromotionFolderResourceDetail'),
+		resourceDetailSchema('workflow', serializedWorkflowSchema).openapi(
+			'PromotionWorkflowResourceDetail',
+		),
 		resourceDetailSchema(
 			'credential',
 			serializedCredentialSchema.extend({
@@ -259,16 +263,20 @@ export const promotionResourceDetailSchema = z
 					additionalProperties: promotionCredentialDataValueRef,
 				}),
 			}),
-		),
-		resourceDetailSchema('dataTable', serializedDataTableSchema).extend({
-			/** Column and name changes of a data table that exists on both sides. */
-			dataTableChanges: z.array(promotionDataTableChangeSchema).optional(),
-		}),
-		resourceDetailSchema('variable', serializedVariableSchema).extend({
-			/** True when variable values are left out, because the user cannot list variables. */
-			valueHidden: z.boolean().optional(),
-		}),
-		resourceDetailSchema('tag', serializedTagSchema),
+		).openapi('PromotionCredentialResourceDetail'),
+		resourceDetailSchema('dataTable', serializedDataTableSchema)
+			.extend({
+				/** Column and name changes of a data table that exists on both sides. */
+				dataTableChanges: z.array(promotionDataTableChangeSchema).optional(),
+			})
+			.openapi('PromotionDataTableResourceDetail'),
+		resourceDetailSchema('variable', serializedVariableSchema)
+			.extend({
+				/** True when variable values are left out, because the user cannot list variables. */
+				valueHidden: z.boolean().optional(),
+			})
+			.openapi('PromotionVariableResourceDetail'),
+		resourceDetailSchema('tag', serializedTagSchema).openapi('PromotionTagResourceDetail'),
 	])
 	.openapi('PromotionResourceDetail');
 
