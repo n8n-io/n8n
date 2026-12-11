@@ -130,7 +130,10 @@ function onSelected(item: INodeCreateElement) {
 	}
 
 	if (item.type === 'subcategory') {
-		pushViewStack(subcategoryStack(item, activeViewStack.value.rootView));
+		pushViewStack({
+			...subcategoryStack(item, activeViewStack.value.rootView),
+			showRestrictedNodes: activeViewStack.value.showRestrictedNodes,
+		});
 		onSubcategorySelected({ subcategory: item.key });
 	}
 
