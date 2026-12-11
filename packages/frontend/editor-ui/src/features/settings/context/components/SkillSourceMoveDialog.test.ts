@@ -22,6 +22,9 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	return {
 		...actual,
 		N8nDialog: { props: ['open'], template: '<div v-if="open" role="dialog"><slot /></div>' },
+		N8nDialogHeader: { template: '<div><slot /></div>' },
+		N8nDialogTitle: { template: '<div><slot /></div>' },
+		N8nDialogDescription: { template: '<div><slot /></div>' },
 	};
 });
 
@@ -200,8 +203,8 @@ async function select(view: ReturnType<typeof setup>, testId: string, label: str
 it('names both select triggers and focuses them when their labels are clicked', async () => {
 	const view = setup();
 	const scope = view.getByTestId('source-move-scope');
-	expect(scope).toHaveAccessibleName('Who can use these skills');
-	await userEvent.click(view.getByText('Who can use these skills', { exact: true }));
+	expect(scope).toHaveAccessibleName('Destination');
+	await userEvent.click(view.getByText('Destination', { exact: true }));
 	expect(scope).toHaveFocus();
 	await select(view, 'source-move-scope', 'Target');
 	const credential = view.getByTestId('source-move-credential');
@@ -289,12 +292,19 @@ it.each([
 it.each([
 	['project', source, 'Origin'],
 	['global', { ...source, projectId: null, projectName: null, projectType: null }, 'Global'],
+	[
+		'personal project',
+		{ ...source, projectName: 'Ada Lovelace <ada@example.com>', projectType: 'personal' },
+		'Ada Lovelace',
+	],
 ] as const)(
 	'shows the current %s scope without offering it as a destination',
 	async (_kind, currentSource, label) => {
 		const pinia = createTestingPinia();
 		const view = render({ pinia, props: { source: currentSource } });
-		expect(view.getByTestId('skill-scope-badge')).toHaveTextContent(label);
+		expect(view.getByTestId('skill-source-move-dialog')).toHaveTextContent(
+			`acme/skills" is currently in ${label}.`,
+		);
 		await userEvent.click(view.getByTestId('source-move-scope'));
 		expect(view.queryByRole('option', { name: label })).not.toBeInTheDocument();
 		expect(view.getByRole('option', { name: 'Target' })).toBeVisible();
