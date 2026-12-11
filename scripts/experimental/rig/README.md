@@ -404,7 +404,7 @@ Each instance has its own data in the shared containers:
 | `N8N_REDIS_KEY_PREFIX` | `n8n_<env>` | `n8n_<env>_<instance>` |
 
 - `rig` creates the databases at start when they do not exist. A name longer than 63 characters ends in a short hash.
-- The prefixes are in the rig defaults layer. A layer can override them.
+- rig manages the prefixes. `rig env set` warns before a layer overrides them. `reset` and `destroy` delete only the keys under these prefixes.
 - `reset` drops the database of the instance, creates it again, and deletes the Redis keys of its prefixes.
 - `destroy` drops the databases and deletes the Redis keys of all instances of the environment, also of the instances whose checkout is gone, and also when `env.yaml` no longer says `shared`.
 - `reset` and `destroy` never stop the shared containers. They start them when they do not run.

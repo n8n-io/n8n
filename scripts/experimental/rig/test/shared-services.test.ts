@@ -15,6 +15,7 @@ import { TEST_CONTAINER_IMAGES } from 'n8n-containers/test-containers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 
+import { managedConflicts } from '../src/commands/layers';
 import { createCommand, destroyCommand, resetCommand } from '../src/commands/lifecycle';
 import { servicesCommand, stopCommand } from '../src/commands/running';
 import { psqlCommand } from '../src/commands/tools';
@@ -275,11 +276,24 @@ describe('shared env vars', () => {
 			QUEUE_BULL_PREFIX: 'bull_web_b',
 			N8N_REDIS_KEY_PREFIX: 'n8n_web_b',
 		});
-		expect(resolved.trace.get('QUEUE_BULL_PREFIX')?.at(-1)?.layer).toBe('default');
+		expect(resolved.trace.get('QUEUE_BULL_PREFIX')?.at(-1)?.layer).toBe('managed');
 		expect(resolveProcessEnv(ctx, main).env.N8N_REDIS_KEY_PREFIX).toBe('n8n_web_b');
 		expect(resolveProcessEnv(ctx, engine).env).toMatchObject({
 			N8N_ENGINE_DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5431/engine_web_b',
 			N8N_REDIS_KEY_PREFIX: 'n8n_web_b',
+		});
+	});
+
+	it('should warn before a layer overrides the key prefixes', () => {
+		const env = saveEnv('web', queue);
+
+		expect(managedConflicts(env, 'shared', 'QUEUE_BULL_PREFIX')).toContainEqual({
+			component: 'worker-1',
+			value: 'bull_web',
+		});
+		expect(managedConflicts(env, 'shared', 'N8N_REDIS_KEY_PREFIX')).toContainEqual({
+			component: 'main-1',
+			value: 'n8n_web',
 		});
 	});
 

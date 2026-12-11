@@ -198,7 +198,7 @@ export function resolveProcessEnv(ctx: ResolveContext, component: ProcessCompone
 
 	const resolved = merge([
 		shellLayer(ctx),
-		fromRecord('default', 'rig default', defaultProcessEnv(ctx)),
+		fromRecord('default', 'rig default', defaultProcessEnv()),
 		fromRecord('managed', 'rig', managedProcessEnv(ctx, component)),
 		...fileLayers(
 			ctx,

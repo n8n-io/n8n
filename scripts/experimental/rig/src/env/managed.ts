@@ -124,20 +124,14 @@ function sharedStorageEnv(paths: EnvPaths): Record<string, string> {
 }
 
 /** Developer defaults. Layer files override them without a warning. */
-export function defaultProcessEnv(ctx: ManagedContext): Record<string, string> {
-	const env: Record<string, string> = {
+export function defaultProcessEnv(): Record<string, string> {
+	return {
 		N8N_DIAGNOSTICS_ENABLED: 'false',
 		N8N_LOG_LEVEL: 'info',
 		// Workers run manual executions too, so mains in queue mode need no launcher.
 		// n8n reads it only in queue mode. Set it to false on a main to give it a launcher.
 		OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS: 'true',
 	};
-	if (sharedServices(ctx.topology).includes('redis')) {
-		const prefixes = sharedRedisPrefixes(instanceKeyOf(ctx));
-		env.QUEUE_BULL_PREFIX = prefixes.bull;
-		env.N8N_REDIS_KEY_PREFIX = prefixes.n8n;
-	}
-	return env;
 }
 
 /** Values that wire the topology together. `rig env set` warns before it overrides them. */
@@ -154,6 +148,11 @@ export function managedProcessEnv(
 	};
 	if (topology.runners.mode === 'external') {
 		env.N8N_RUNNERS_BROKER_LISTEN_ADDRESS = '127.0.0.1';
+	}
+	if (sharedServices(topology).includes('redis')) {
+		const prefixes = sharedRedisPrefixes(instanceKeyOf(ctx));
+		env.QUEUE_BULL_PREFIX = prefixes.bull;
+		env.N8N_REDIS_KEY_PREFIX = prefixes.n8n;
 	}
 
 	if (component.role === 'engine') {
