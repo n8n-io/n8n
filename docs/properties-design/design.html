@@ -131,7 +131,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 <h2 id="what-h"><span class="n">1.</span>What it is: typed keys on workflows and Agents</h2>
 <ul class="three">
   <li><b>Admins define properties for the instance.</b> A property is a key with a type, allowed values, a required flag and <code>appliesTo</code>. The limit is 50 custom properties.</li>
-  <li><b>Editors set the values.</b> A user who can edit a workflow or an Agent sets its values and can add a missing option in the picker.</li>
+  <li><b>Editors set the values.</b> A user who can edit a workflow or an Agent sets its values and can add a missing option in the picker. Editors cannot create a property.</li>
   <li><b>Tags keep their data and their ids.</b> Custom properties get three new tables, and they travel with environment promotion.</li>
 </ul>
 <h3>The v1 scope is small</h3>
@@ -556,7 +556,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <tbody>
     <tr><td>Tags stay in their tables. The built-in <code>Tags</code> property is a view over them, and v1 copies no data.</td><td>Tag ids are stable external keys. Source control, public API v1, the list filter, CLI import, <code>.n8np</code> packages, MCP and the n8n API node depend on them.</td></tr>
     <tr><td>v1 types are single-select, multi-select and user (one member).</td><td>Later types use one recipe: a registry entry, a nullable column and a picker. Free text is first.</td></tr>
-    <tr><td>Options grow at the time of add.</td><td>It is the same as tags today. The option is created in the resource <code>PATCH</code>, so an abandoned picker leaves no unused option.</td></tr>
+    <tr><td>Options grow at the time of add. This adds a value to an existing property only. Only admins create properties.</td><td>It is the same as tags today. The option is created in the resource <code>PATCH</code>, so an abandoned picker leaves no unused option.</td></tr>
     <tr><td>Custom properties use three normalised tables with typed value columns, and no JSON column.</td><td>Filters use indexed columns. No filter reads JSON.</td></tr>
     <tr><td>Values store option ids, not labels.</td><td>A rename changes one <code>property_option</code> row and no value rows.</td></tr>
     <tr><td>The database holds label uniqueness, with a unique index on <code>(definitionId, labelKey)</code>.</td><td>Many users create options at the same time.</td></tr>

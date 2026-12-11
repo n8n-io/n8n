@@ -11,7 +11,8 @@ applied.
 2. **v1 types: single-select, multi-select, user.** Free text is the first
    type after v1. Number and date follow.
 3. **Options grow at the time of add.** A user who can edit a workflow or an
-   Agent can create a new option in the picker, the same as tags today.
+   Agent can create a new option in the picker, the same as tags today. This
+   adds a value to an existing property only. Only admins create properties.
 4. **Custom properties use three normalised tables.** Values hold option ids
    or user ids in typed, indexed columns. No filter reads JSON.
 5. **One type registry in code.** A new type is a registry entry, a nullable
