@@ -336,6 +336,9 @@ export class EvalAgentExecutionService {
 		},
 	});
 
+	/** Cleanups still running, by thread id. A reused thread id waits for its own. */
+	private readonly pendingCleanups = new Map<string, Promise<void>>();
+
 	/** Resource ids with a turn in flight. One turn per simulated user at a time:
 	 *  turns share the world's evidence and the thread's history. */
 	private readonly busyResources = new Set<string>();
@@ -548,6 +551,7 @@ export class EvalAgentExecutionService {
 	/** Ensure the eval thread exists in DB so plan tools and background jobs work. */
 	private async ensurePersistedThread(world: EvalAgentWorld, threadId: string): Promise<void> {
 		if (world.persistedThreadIds.has(threadId)) return;
+		await this.pendingCleanups.get(threadId);
 
 		const hostMetadata = await Container.get(AgentEvaluationService).ensureEvalThread({
 			threadId,
@@ -566,6 +570,18 @@ export class EvalAgentExecutionService {
 
 		const threadIds = [...world.persistedThreadIds];
 		world.persistedThreadIds.clear();
+		const cleanup = this.deletePersistedThreads(world, threadIds);
+		for (const threadId of threadIds) this.pendingCleanups.set(threadId, cleanup);
+		try {
+			await cleanup;
+		} finally {
+			for (const threadId of threadIds) {
+				if (this.pendingCleanups.get(threadId) === cleanup) this.pendingCleanups.delete(threadId);
+			}
+		}
+	}
+
+	private async deletePersistedThreads(world: EvalAgentWorld, threadIds: string[]): Promise<void> {
 		try {
 			await Container.get(AgentEvaluationService).deleteEvalThreads({
 				projectId: world.projectId,

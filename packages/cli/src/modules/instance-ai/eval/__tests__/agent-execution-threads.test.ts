@@ -449,6 +449,63 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		expect(persistError.thread?.threadId).toBe(THREAD_B);
 	});
 
+	describe('when a world expires', () => {
+		const IDLE_PAST_TTL_MS = 3 * 60 * 60 * 1000;
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('deletes the persisted threads of the expired world', async () => {
+			const service = buildService();
+			generate.mockResolvedValue(reply('Hi.'));
+			agentEvaluation.deleteEvalThreads.mockResolvedValue(undefined);
+
+			await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
+			expect(agentEvaluation.deleteEvalThreads).not.toHaveBeenCalled();
+
+			vi.setSystemTime(Date.now() + IDLE_PAST_TTL_MS);
+			await service.executeWithLlmMock('agent-1', user, turn(THREAD_B, 'user-b'));
+
+			expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+				projectId: 'proj-1',
+				agentId: 'agent-1',
+				userId: user.id,
+				threadIds: [THREAD_A],
+			});
+		});
+
+		it('persists a reused thread id only after its earlier cleanup finishes', async () => {
+			const service = buildService();
+			generate.mockResolvedValue(reply('Hi.'));
+			let finishCleanup = () => {};
+			agentEvaluation.deleteEvalThreads.mockImplementationOnce(
+				async () =>
+					await new Promise<void>((resolve) => {
+						finishCleanup = resolve;
+					}),
+			);
+
+			await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
+			vi.setSystemTime(Date.now() + IDLE_PAST_TTL_MS);
+			const resumed = service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
+
+			await vi.waitFor(() => expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledTimes(1));
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(1);
+
+			finishCleanup();
+			const result = await resumed;
+
+			expect(result.success).toBe(true);
+			expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(2);
+		});
+	});
+
 	it('does not add a failed turn to the thread', async () => {
 		const service = buildService();
 		generate
