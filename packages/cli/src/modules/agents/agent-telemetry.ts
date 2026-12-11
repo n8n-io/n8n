@@ -60,14 +60,17 @@ export function buildAgentCapabilityTelemetryProperties(
 	};
 }
 
-export function buildAgentConfigurationTelemetry({
-	agent,
-	skillRefs,
-}: AgentRunSource): IAgentConfigurationTelemetryProperties {
-	return buildAgentConfigurationTelemetryFromConfig(
-		agent.schema ? toAgentDocument(agent.schema, skillRefs) : null,
-		agent.integrations,
-	);
+export function buildAgentConfigurationTelemetry(
+	{ agent, skillRefs }: AgentRunSource,
+	numCollections?: number,
+): IAgentConfigurationTelemetryProperties {
+	return {
+		...buildAgentConfigurationTelemetryFromConfig(
+			agent.schema ? toAgentDocument(agent.schema, skillRefs) : null,
+			agent.integrations,
+		),
+		...(numCollections !== undefined ? { num_collections: numCollections } : {}),
+	};
 }
 
 export function buildAgentConfigurationTelemetryFromConfig(

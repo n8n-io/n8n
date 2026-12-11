@@ -76,6 +76,14 @@ describe('agent telemetry', () => {
 		});
 	});
 
+	it('adds the collection count only when it is defined', () => {
+		const runSource = storedRunSource(makeAgent(null));
+
+		expect(buildAgentConfigurationTelemetry(runSource, 0)).toMatchObject({ num_collections: 0 });
+		expect(buildAgentConfigurationTelemetry(runSource, 3)).toMatchObject({ num_collections: 3 });
+		expect(buildAgentConfigurationTelemetry(runSource)).not.toHaveProperty('num_collections');
+	});
+
 	it('reports node tools from a community package as community_node', () => {
 		const nodeTool = (nodeType: string) => ({
 			type: 'node' as const,

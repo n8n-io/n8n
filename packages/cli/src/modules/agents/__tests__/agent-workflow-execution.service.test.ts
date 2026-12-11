@@ -1,5 +1,6 @@
 import type { EventService } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
+import type { AgentCollectionTelemetryService } from '../agent-collection-telemetry.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import {
@@ -174,6 +175,8 @@ function makeService(
 	const checkpointStorage = mock<N8NCheckpointStorage>();
 	const runtimeCheckpointStorage = options.checkpointStorage ?? checkpointStorage;
 	const backgroundJobs = mock<AgentBackgroundJobRepository>();
+	const collectionTelemetry = mock<AgentCollectionTelemetryService>();
+	collectionTelemetry.countCollections.mockResolvedValue(undefined);
 	integrationMessageContextService.getLatest.mockResolvedValue(null);
 
 	executionService.startExecutionRecording.mockImplementation(async (_params, startedAt) => ({
@@ -217,6 +220,7 @@ function makeService(
 		runtimeCheckpointStorage,
 		backgroundJobs,
 		mock<AgentsConfig>({ humanReviewEnabled: options.humanReviewEnabled ?? true }),
+		collectionTelemetry,
 	);
 
 	return {
@@ -234,6 +238,7 @@ function makeService(
 		executionLevelTracer,
 		nodeToolAiGatewayService,
 		integrationMessageContextService,
+		collectionTelemetry,
 		logger,
 	};
 }
@@ -584,6 +589,40 @@ describe('AgentWorkflowExecutionService', () => {
 			expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
 		},
 	);
+
+	it('records the collection count in the run telemetry of a stored agent', async () => {
+		const {
+			service,
+			agentRepository,
+			reconstructionService,
+			executionService,
+			collectionTelemetry,
+		} = makeService();
+		collectionTelemetry.countCollections.mockResolvedValue(2);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(
+			makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+		);
+
+		await service.executeForWorkflow(
+			agentId,
+			'hello',
+			'execution-1',
+			'thread-1',
+			projectId,
+			userId,
+		);
+
+		expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId);
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				telemetry: expect.objectContaining({
+					configuration: expect.objectContaining({ num_collections: 2 }),
+				}),
+			}),
+			expect.any(Date),
+		);
+	});
 
 	it('executes workflow runs with thread-scoped persistence and tool-call output', async () => {
 		const {

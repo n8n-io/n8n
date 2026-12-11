@@ -20,6 +20,7 @@ import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { AgentRepository } from '../repositories/agent.repository';
+import type { AgentCollectionTelemetryService } from '../agent-collection-telemetry.service';
 import type { ToolRegistry } from '../tool-registry';
 import type { WorkflowToolContext } from '../tools/workflow-tool-factory';
 import type { ToolGuardrailApprovalContext } from '../guardrail-approval';
@@ -82,6 +83,8 @@ function makeService({
 	serviceAccountRepository.findWithRoleById.mockResolvedValue(agentAccount);
 
 	publisher.publishCommand.mockResolvedValue();
+	const collectionTelemetry = mock<AgentCollectionTelemetryService>();
+	collectionTelemetry.countCollections.mockResolvedValue(undefined);
 
 	const service = new AgentRuntimeCacheService(
 		mockLogger(),
@@ -93,10 +96,12 @@ function makeService({
 		createAgentSkillRefsService(),
 		goalBasedFlags,
 		serviceAccountRepository,
+		collectionTelemetry,
 	);
 
 	return {
 		service,
+		collectionTelemetry,
 		agentRepository,
 		publisher,
 		reconstructionService,
@@ -108,6 +113,31 @@ function makeService({
 describe('AgentRuntimeCacheService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	describe('num_collections', () => {
+		it('records the collection count in the run telemetry', async () => {
+			const { service, agentRepository, reconstructionService, collectionTelemetry } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			collectionTelemetry.countCollections.mockResolvedValue(2);
+
+			const runtime = await service.getRuntime({ agentId, projectId });
+
+			expect(runtime.telemetryConfiguration.num_collections).toBe(2);
+			expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId);
+		});
+
+		it('leaves the count out when there is no count', async () => {
+			const { service, agentRepository, reconstructionService } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({ agentId, projectId });
+
+			expect(runtime.telemetryConfiguration).not.toHaveProperty('num_collections');
+		});
 	});
 
 	it('reconstructs a draft runtime once and reuses the cached instance', async () => {
