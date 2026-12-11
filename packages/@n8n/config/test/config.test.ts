@@ -596,6 +596,7 @@ describe('GlobalConfig', () => {
 			backoffMaxSeconds: 300,
 			runtimeBackoffSeconds: 5,
 			handoverSeconds: 30,
+			disarmGraceSeconds: 10,
 			syncLockSeconds: 30,
 			fullPassSeconds: 300,
 		},
@@ -1346,6 +1347,7 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_BACKOFF_MAX_SECONDS', 'backoffMaxSeconds', 300, 2_147_483],
 			['N8N_LEASES_RUNTIME_BACKOFF_SECONDS', 'runtimeBackoffSeconds', 5, 2_147_483],
 			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
+			['N8N_LEASES_DISARM_GRACE_SECONDS', 'disarmGraceSeconds', 10, 2_147_483],
 			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
 			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;

@@ -22,6 +22,8 @@ describe('LeaseClaimer', () => {
 	const CHECK_TIMEOUT_MS = 1000;
 	const HANDOVER_SECONDS = 45;
 	const MARGIN_SECONDS = 2;
+	const START_TIMEOUT_SECONDS = 60;
+	const DISARM_GRACE_SECONDS = 10;
 	const FAIL_SAFE_MS = 36_500;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
@@ -53,14 +55,17 @@ describe('LeaseClaimer', () => {
 		fenceBound = { type: 'none' },
 		claimPollJitterRatio = JITTER_RATIO,
 		maxFailedStarts = 5,
+		startTimeoutSeconds = START_TIMEOUT_SECONDS,
 	}: {
 		fenceBound?: FenceBound;
 		claimPollJitterRatio?: number;
 		maxFailedStarts?: number | null;
+		startTimeoutSeconds?: number;
 	} = {}) =>
 		new LeaseClaimer({
 			kind: 'test-kind',
 			maxFailedStarts,
+			startTimeoutSeconds,
 			config: {
 				claimPollMs: POLL_MS,
 				claimPollJitterRatio,
@@ -73,6 +78,7 @@ describe('LeaseClaimer', () => {
 				renewJitterRatio: 0.1,
 				handoverSeconds: HANDOVER_SECONDS,
 				marginSeconds: MARGIN_SECONDS,
+				disarmGraceSeconds: DISARM_GRACE_SECONDS,
 			},
 			leases,
 			kinds,
@@ -640,6 +646,178 @@ describe('LeaseClaimer', () => {
 			);
 			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(2);
 			expect(heldLeases()[0].signal.aborted).toBe(false);
+		});
+	});
+
+	describe('start timeout', () => {
+		let heldAtMs = 0;
+
+		beforeEach(() => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			hold.mockImplementation(async (lease) => {
+				heldAtMs = Date.now();
+				await untilAborted(lease);
+			});
+		});
+
+		it('aborts a holder that is not ready with start-timeout at the timeout and not before, then writes start-failed', async () => {
+			await startAndPoll();
+			const [lease] = heldLeases();
+
+			await vi.advanceTimersByTimeAsync(heldAtMs + START_TIMEOUT_SECONDS * 1000 - 1 - Date.now());
+			expect(lease.signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(lease.signal.aborted).toBe(true);
+			expect(lease.signal.reason).toMatchObject({
+				name: 'LeaseEndedError',
+				reason: 'start-timeout',
+			});
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledWith(
+				expect.objectContaining({ key: 'a' }),
+				{ type: 'start-failed', error: 'Holder returned before ready' },
+				{},
+			);
+		});
+
+		it('does not abort a holder that is ready before the timeout', async () => {
+			leases.markReadyIfStillHeld.mockResolvedValue(true);
+			await startAndPoll();
+			const [lease] = heldLeases();
+			await lease.ready();
+
+			await vi.advanceTimersByTimeAsync(START_TIMEOUT_SECONDS * 1000 * 2);
+
+			expect(lease.signal.aborted).toBe(false);
+			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('disarm grace', () => {
+		const WARNING = 'Lease holder did not return after its lease ended';
+
+		const graceWarnings = () => logger.warn.mock.calls.filter(([message]) => message === WARNING);
+
+		beforeEach(() => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+		});
+
+		let heldAtMs = 0;
+		let returnHolder: () => void = () => {};
+
+		afterEach(async () => {
+			const stopping = claimer.stop();
+			await vi.advanceTimersByTimeAsync(0);
+			returnHolder();
+			returnHolder = () => {};
+			await stopping;
+		});
+
+		const holdUntilAborted = () =>
+			hold.mockImplementation(async (lease) => {
+				heldAtMs = Date.now();
+				await untilAborted(lease);
+			});
+
+		const stuckHolder = () =>
+			hold.mockImplementation(async (lease) => {
+				heldAtMs = Date.now();
+				await untilAborted(lease);
+				await new Promise<void>((resolve) => (returnHolder = resolve));
+			});
+
+		const advanceToStartTimeout = async () =>
+			await vi.advanceTimersByTimeAsync(heldAtMs + START_TIMEOUT_SECONDS * 1000 - Date.now());
+
+		const endings = [
+			{
+				reason: 'lost',
+				end: async () => claimer.onSessionLost('session-1'),
+			},
+			{
+				reason: 'shutdown',
+				end: async () => {
+					void claimer.stop();
+				},
+			},
+			{
+				reason: 'start-timeout',
+				end: async () => await advanceToStartTimeout(),
+			},
+		];
+
+		it.each(endings)(
+			'warns once when the holder is still running the grace after the lease ended with $reason',
+			async ({ reason, end }) => {
+				stuckHolder();
+				await startAndPoll();
+
+				await end();
+				await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 - 1);
+				expect(graceWarnings()).toHaveLength(0);
+
+				await vi.advanceTimersByTimeAsync(1);
+				await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
+
+				expect(graceWarnings()).toHaveLength(1);
+				expect(graceWarnings()[0]).toEqual([
+					WARNING,
+					{
+						kind: 'test-kind',
+						key: 'a',
+						reason,
+						disarmGraceSeconds: DISARM_GRACE_SECONDS,
+					},
+				]);
+
+				returnHolder();
+				await vi.advanceTimersByTimeAsync(0);
+			},
+		);
+
+		it.each(endings.filter(({ reason }) => reason !== 'start-timeout'))(
+			'logs no warning when the holder returns within the grace after the lease ended with $reason',
+			async ({ end }) => {
+				holdUntilAborted();
+				await startAndPoll();
+
+				await end();
+				await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
+
+				expect(graceWarnings()).toHaveLength(0);
+			},
+		);
+
+		it('logs no warning when the holder returns within the grace after a start timeout', async () => {
+			holdUntilAborted();
+			await startAndPoll();
+
+			await advanceToStartTimeout();
+			await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
+
+			expect(graceWarnings()).toHaveLength(0);
+		});
+
+		it('logs no warning when the lease is aborted while the release write of a returned holder is pending', async () => {
+			let finishRelease: (released: boolean) => void = () => {};
+			leases.releaseIfStillHeld.mockReturnValue(
+				new Promise<boolean>((resolve) => {
+					finishRelease = resolve;
+				}),
+			);
+			hold.mockResolvedValue();
+			await startAndPoll();
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
+
+			claimer.onSessionLost('session-1');
+			void claimer.stop();
+			await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
+			finishRelease(true);
+			await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
+
+			expect(graceWarnings()).toHaveLength(0);
 		});
 	});
 

@@ -32,6 +32,7 @@ describe('DurableLeaseService', () => {
 		backoffMaxSeconds: 300,
 		syncLockSeconds: 30,
 		handoverSeconds: 30,
+		disarmGraceSeconds: 10,
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -184,6 +185,16 @@ describe('DurableLeaseService', () => {
 		).toThrow('N8N_LEASES_HANDOVER_SECONDS must be at least 26 seconds');
 	});
 
+	it('names both settings and both values when the hand-over is below the disarm grace', () => {
+		const attempt = () => build({ handoverSeconds: 30, disarmGraceSeconds: 31 });
+
+		expect(attempt).toThrow(UserError);
+		expect(attempt).toThrow('N8N_LEASES_HANDOVER_SECONDS');
+		expect(attempt).toThrow('N8N_LEASES_DISARM_GRACE_SECONDS');
+		expect(attempt).toThrow('30');
+		expect(attempt).toThrow('31');
+	});
+
 	it.each([
 		['a lease length above the hand-over', { leaseSeconds: 31 }, 'N8N_LEASES_LEASE_SECONDS'],
 		[
@@ -235,6 +246,8 @@ describe('DurableLeaseService', () => {
 			'a hand-over equal to three renewal intervals plus the check timeout and the margin',
 			{ handoverSeconds: 24, renewSeconds: 5, renewJitterRatio: 0, marginSeconds: 5 },
 		],
+		['a hand-over equal to the disarm grace', { handoverSeconds: 30, disarmGraceSeconds: 30 }],
+		['a hand-over above the disarm grace', { handoverSeconds: 30, disarmGraceSeconds: 29 }],
 		[
 			'the default hand-over, renewal and margin',
 			{ handoverSeconds: 30, renewSeconds: 5, marginSeconds: 5 },

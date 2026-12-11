@@ -99,6 +99,42 @@ describe('HeldLease', () => {
 		resolveMarkReady(true);
 
 		await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason: 'shutdown' });
+		expect(lease.isReady).toBe(true);
+	});
+
+	it('keeps the lease ready and rejects with the abort reason when a start timeout lands during a mark that commits', async () => {
+		let resolveMarkReady: (marked: boolean) => void = () => {};
+		leases.markReadyIfStillHeld.mockReturnValue(
+			new Promise<boolean>((resolve) => {
+				resolveMarkReady = resolve;
+			}),
+		);
+
+		const result = lease.ready();
+		lease.abort('start-timeout');
+		resolveMarkReady(true);
+
+		await expect(result).rejects.toMatchObject({
+			name: 'LeaseEndedError',
+			reason: 'start-timeout',
+		});
+		expect(lease.isReady).toBe(true);
+		expect(lease.endReason).toBe('start-timeout');
+	});
+
+	it('leaves the lease not ready and rejects with the abort reason when the abort lands during a mark that does not commit', async () => {
+		let resolveMarkReady: (marked: boolean) => void = () => {};
+		leases.markReadyIfStillHeld.mockReturnValue(
+			new Promise<boolean>((resolve) => {
+				resolveMarkReady = resolve;
+			}),
+		);
+
+		const result = lease.ready();
+		lease.abort('shutdown');
+		resolveMarkReady(false);
+
+		await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason: 'shutdown' });
 		expect(lease.isReady).toBe(false);
 	});
 
