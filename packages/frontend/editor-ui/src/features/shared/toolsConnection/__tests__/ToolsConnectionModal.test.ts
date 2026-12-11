@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { createComponentRenderer, renderComponent } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import type { SlotToolsConnectionModalProps } from '@n8n/frontend-module-sdk';
@@ -840,9 +841,9 @@ describe('ToolsConnectionModal', () => {
 			{ ...connectedMcpFixture, id: 'cafe', title: 'Café Orders', status: 'none', category: 'mcp' },
 			{ ...connectedMcpFixture, id: 'other', title: 'GitHub', status: 'none', category: 'mcp' },
 		];
-		const { getByPlaceholderText, queryByText } = renderWith({ items, categories: ['mcp'] });
+		const { getByRole, queryByText } = renderWith({ items, categories: ['mcp'] });
 
-		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'CAFE');
+		await userEvent.type(getByRole('textbox'), 'CAFE');
 
 		await waitFor(() => {
 			expect(queryByText('Café Orders')).toBeTruthy();
@@ -869,9 +870,9 @@ describe('ToolsConnectionModal', () => {
 				category: 'mcp',
 			},
 		];
-		const { getByPlaceholderText, queryByText } = renderWith({ items, categories: ['mcp'] });
+		const { getByRole, queryByText } = renderWith({ items, categories: ['mcp'] });
 
-		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'mail newsletters');
+		await userEvent.type(getByRole('textbox'), 'mail newsletters');
 
 		await waitFor(() => {
 			expect(queryByText('Mailer')).toBeTruthy();

@@ -311,20 +311,26 @@ describe('ToolsManagerModal', () => {
 			};
 		});
 
-		async function search(query: string) {
-			const input = document.body.querySelector('input') as HTMLInputElement;
-			await fireEvent.update(input, query);
-		}
-
 		it('should ignore accents and letter case when filtering available tools', async () => {
-			const { queryByText } = renderComponent({ props: defaultProps() });
+			const { getByRole, queryByText } = renderComponent({ props: defaultProps() });
 
-			await search('CAFE');
+			await userEvent.type(getByRole('textbox'), 'CAFE');
 
 			await waitFor(() => {
 				expect(queryByText('Café Orders')).toBeTruthy();
 				expect(queryByText('Tool A')).toBeNull();
 				expect(queryByText('Tool B')).toBeNull();
+			});
+		});
+
+		it('should match every word of a search query across name and description', async () => {
+			const { getByRole, queryByText } = renderComponent({ props: defaultProps() });
+
+			await userEvent.type(getByRole('textbox'), 'orders looks');
+
+			await waitFor(() => {
+				expect(queryByText('Café Orders')).toBeTruthy();
+				expect(queryByText('Tool A')).toBeNull();
 			});
 		});
 
@@ -338,9 +344,9 @@ describe('ToolsManagerModal', () => {
 				createMockToolDto({ id: 'other', name: 'Other tool' }),
 			];
 
-			const { queryByText } = renderComponent({ props: defaultProps() });
+			const { getByRole, queryByText } = renderComponent({ props: defaultProps() });
 
-			await search('cafe');
+			await userEvent.type(getByRole('textbox'), 'cafe');
 
 			await waitFor(() => {
 				expect(queryByText('My orders')).toBeTruthy();
