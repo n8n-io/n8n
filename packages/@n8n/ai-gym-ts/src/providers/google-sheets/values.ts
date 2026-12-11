@@ -280,7 +280,7 @@ function clearRange(context: ServiceContext, doc: Doc, { sheet, range }: Resolve
 export function batchGet(context: ServiceContext, request: ParsedRequest, doc: Doc): ServiceReply {
 	const valueRanges: unknown[] = [];
 	for (const param of request.query.getAll('ranges')) {
-		for (const part of param.split(',')) {
+		for (const part of splitRanges(param)) {
 			if (part.trim() === '') continue;
 			const resolved = resolveRange(doc, part.trim());
 			if ('response' in resolved) return resolved;
@@ -288,6 +288,22 @@ export function batchGet(context: ServiceContext, request: ParsedRequest, doc: D
 		}
 	}
 	return reply(200, { spreadsheetId: doc.id, valueRanges });
+}
+
+/** The ranges of one `ranges` value: split on each comma outside a quoted sheet name. */
+function splitRanges(param: string): string[] {
+	const parts: string[] = [];
+	let quoted = false;
+	let start = 0;
+	for (let at = 0; at < param.length; at++) {
+		if (param[at] === "'") quoted = !quoted;
+		else if (param[at] === ',' && !quoted) {
+			parts.push(param.slice(start, at));
+			start = at + 1;
+		}
+	}
+	parts.push(param.slice(start));
+	return parts;
 }
 
 export function batchUpdateValues(

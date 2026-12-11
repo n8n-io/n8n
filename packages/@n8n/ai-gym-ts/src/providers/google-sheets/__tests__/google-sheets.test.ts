@@ -357,6 +357,24 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		]);
 	});
 
+	it('batch-reads a sheet whose name holds a comma', async () => {
+		const created = await api('POST', SHEETS, { sheets: [{ properties: { title: 'A,B' } }] });
+		const id = bodyOf(created).spreadsheetId;
+		await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent("'A,B'!A1")}`, {
+			values: [['x']],
+		});
+
+		const read = await api(
+			'GET',
+			`${SHEETS}/${id}/values:batchGet?ranges=${encodeURIComponent("'A,B'!A1,'A,B'!A2")}`,
+		);
+
+		expect(bodyOf(read).valueRanges).toEqual([
+			{ range: "'A,B'!A1", majorDimension: 'ROWS', values: [['x']] },
+			{ range: "'A,B'!A2", majorDimension: 'ROWS' },
+		]);
+	});
+
 	it('counts only the rows that get a cell in values:batchUpdate', async () => {
 		const id = await create();
 
