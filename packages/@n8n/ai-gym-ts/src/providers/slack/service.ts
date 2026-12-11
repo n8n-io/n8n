@@ -509,7 +509,7 @@ function renderUser(context: ServiceContext, record: StoredRecord) {
 function decodeListCursor(cursor: string | undefined): number | undefined {
 	if (!cursor) return 0;
 	const match = /^channel:(\d+)$/.exec(Buffer.from(cursor, 'base64').toString('utf8'));
-	return match ? Math.min(Number(match[1]), 10_000) : undefined;
+	return match ? Number(match[1]) : undefined;
 }
 
 const ID_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -676,7 +676,7 @@ function decodeCursor(cursor: string | undefined): number | undefined {
 	if (!cursor) return 0;
 	const decoded = Buffer.from(cursor, 'base64').toString('utf8');
 	const match = /^next_ts:(\d+)$/.exec(decoded);
-	return match ? Math.min(Number(match[1]), 10_000) : undefined;
+	return match ? Number(match[1]) : undefined;
 }
 
 function messageKey(channelId: string, ts: string): string {

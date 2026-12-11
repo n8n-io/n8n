@@ -322,6 +322,27 @@ describe('Slack', () => {
 			}
 		});
 
+		it('pages past 10,000 messages to the end of the history', async () => {
+			const posted = (await postInTurns(10_050, [GENERAL]))[GENERAL];
+
+			const pages = await readAll(GENERAL, 999);
+
+			expect(pages).toHaveLength(11);
+			expect(pages.at(-1)).toHaveLength(60);
+			expect(pages.flat()).toEqual([...posted].reverse());
+		});
+
+		it('gives an empty last page for a cursor past the end', async () => {
+			await postInTurns(3, [GENERAL]);
+			const cursor = Buffer.from('next_ts:20000').toString('base64');
+
+			expect(await history(`channel=${GENERAL}&cursor=${cursor}`)).toMatchObject({
+				ok: true,
+				messages: [],
+				has_more: false,
+			});
+		});
+
 		it('gives each ts once, in strictly rising order of the writes', async () => {
 			const posted = await postInTurns(500, [GENERAL, RANDOM]);
 			const all = [...posted[GENERAL], ...posted[RANDOM]];
