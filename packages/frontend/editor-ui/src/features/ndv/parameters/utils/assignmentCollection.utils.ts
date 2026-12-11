@@ -44,13 +44,21 @@ export function inputDataToAssignments(input: IDataObject): AssignmentValue[] {
 				if (typeof part === 'number') {
 					return `${fullPath}[${part}]`;
 				}
-				return `${fullPath}.${part}`;
+				// Keys such as "first name" or "user-id" are not valid JS
+				// identifiers: dot access would be a syntax error or subtract
+				// variables. Use bracket access like drag-and-drop mapping.
+				if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(part)) {
+					return `${fullPath}.${part}`;
+				}
+				return `${fullPath}[${JSON.stringify(part)}]`;
 			}, '$json');
 
 			const expression = `={{ ${stringPath} }}`;
 			assignments.push({
 				id: uuid(),
-				name: stringPath.replace('$json.', ''),
+				name: path
+					.map((part) => (typeof part === 'number' ? `[${part}]` : part))
+					.join('.'),
 				value: expression,
 				type: inferAssignmentType(value),
 			});
