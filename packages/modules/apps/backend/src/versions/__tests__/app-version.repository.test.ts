@@ -266,4 +266,12 @@ describe('AppVersionRepository build state', () => {
 
 		expect(manager.delete).toHaveBeenCalledExactlyOnceWith(AppVersion, { id: In(['v1', 'v2']) });
 	});
+
+	it.each([true, false])('looks up a version by id (found: %s)', async (found) => {
+		const { repository, manager, version } = setup();
+		manager.findOneBy.mockResolvedValue(found ? version : null);
+
+		expect(await repository.findVersionById('version', {})).toBe(found ? version : null);
+		expect(manager.findOneBy).toHaveBeenCalledExactlyOnceWith(AppVersion, { id: 'version' });
+	});
 });
