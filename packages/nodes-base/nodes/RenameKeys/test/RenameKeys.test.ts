@@ -57,6 +57,31 @@ describe('Test Rename Keys Node', () => {
 			trigger: trigger({ a: 1, b: { x: 2 } }),
 			output: { nodeData: { 'Rename Keys': [[{ json: { b: { c: 1 }, d: { x: 2 } } }]] } },
 		});
+
+		testHarness.setupTest({
+			description:
+				'should keep the value of the last rename when two renames have the same new key',
+			input: {
+				workflowData: workflow([
+					{ currentKey: 'a', newKey: 'x' },
+					{ currentKey: 'b', newKey: 'x' },
+				]),
+			},
+			trigger: trigger({ a: 1, b: 2 }),
+			output: { nodeData: { 'Rename Keys': [[{ json: { x: 2 } }]] } },
+		});
+
+		testHarness.setupTest({
+			description: 'should copy a value when two renames have the same current key',
+			input: {
+				workflowData: workflow([
+					{ currentKey: 'a', newKey: 'b' },
+					{ currentKey: 'a', newKey: 'c' },
+				]),
+			},
+			trigger: trigger({ a: 1 }),
+			output: { nodeData: { 'Rename Keys': [[{ json: { b: 1, c: 1 } }]] } },
+		});
 	});
 
 	describe('renames scoped to item data', () => {
