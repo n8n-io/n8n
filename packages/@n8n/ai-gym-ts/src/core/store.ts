@@ -299,6 +299,8 @@ export class SortedKeys {
 
 	/** Adds a key. An append is O(1) when the order is not lower than the last order. */
 	add(key: string, order: number): void {
+		// A comparison with NaN is always false, so NaN has no place in the order.
+		if (Number.isNaN(order)) throw new Error(`The key ${key} has no order.`);
 		const last = this.order.length - 1;
 		if (last < 0 || order >= this.order[last]) {
 			this.keys.push(key);
