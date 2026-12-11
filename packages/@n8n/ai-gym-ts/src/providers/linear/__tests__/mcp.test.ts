@@ -1,3 +1,6 @@
+import { join } from 'node:path';
+
+import { readGolden } from '../../../conformance/__tests__/conformance-suite';
 import { createAiGym, type Gym, type GymResponse, type RequestHandler } from '../../../index';
 import { IGNORED_ARGUMENTS, UNSUPPORTED_ARGUMENTS } from '../mcp';
 import { LINEAR_NODE_QUERIES as Q } from '../node-queries';
@@ -243,6 +246,20 @@ describe('Linear MCP', () => {
 		expect(toolOutput(await tool('list_comments', { documentId: 'd' }))).toBe(
 			'Error: comments on initiatives, documents, milestones and status updates are not available in this gym yet',
 		);
+	});
+
+	it('answers 501 for each tool that the reference Gym lists and this Gym does not serve', async () => {
+		const golden = readGolden(join(__dirname, 'golden.json'));
+		const listed = golden.modes.plain.find((reply) => reply.name === 'tools/list');
+		const referenceTools = Object.keys(listed?.paths ?? {}).flatMap(
+			(path) => /^body\.result\.tools\.([a-z_]+)\.name$/.exec(path)?.[1] ?? [],
+		);
+		const served = new Set(Object.keys(IMPLEMENTED_ARGUMENTS));
+		expect(referenceTools.length).toBeGreaterThan(50);
+
+		for (const name of referenceTools.filter((tool) => !served.has(tool))) {
+			expect({ name, status: (await tool(name))?.statusCode }).toEqual({ name, status: 501 });
+		}
 	});
 
 	it.each(['save_comment', 'get_issue', 'list_issues', 'save_issue'])(
