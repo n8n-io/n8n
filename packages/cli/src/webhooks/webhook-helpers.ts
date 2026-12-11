@@ -67,6 +67,7 @@ import { ActiveExecutions } from '@/active-executions';
 import { AuthService } from '@/auth/auth.service';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { MCP_TRIGGER_NODE_TYPE } from '@/constants';
+import { AdmissionLimitError } from '@/errors/admission-limit.error';
 import {
 	ResponseError,
 	BadRequestError,
@@ -566,6 +567,21 @@ export function setupResponseNodePromise(
 				`Error with Webhook-Response for execution "${executionId}": "${error.message}"`,
 				{ executionId, workflowId: workflow.id },
 			);
+
+			// Admission limit reached (HTTP 429).
+			// Note: this branch is unreachable when responseMode === 'onReceived' because
+			// setupResponseNodePromise() is only wired up for responseMode === 'responseNode'.
+			// It is kept here as defensive belt-and-suspenders protection in case the
+			// call-site changes in the future.
+			if (error instanceof AdmissionLimitError && !responder.hasResponded) {
+				responder.respondWith({
+					data: { message: error.message },
+					responseCode: 429,
+					headers: { 'Retry-After': '5' },
+				});
+				return;
+			}
+
 			responder.respondWithError(error);
 		});
 }
@@ -1470,6 +1486,7 @@ export async function executeWebhook(
 					}
 				: undefined,
 			responsePromise,
+			responseMode,
 		);
 
 		/**
@@ -1767,6 +1784,17 @@ export async function executeWebhook(
 		// follow. End the stream, or the caller waits for chunks that never come.
 		if (routesToEngineV2 && streamOpen) {
 			res.end();
+		}
+
+		if (error instanceof AdmissionLimitError) {
+			if (!responder.hasResponded) {
+				responder.respondWith({
+					data: { message: error.message },
+					responseCode: 429,
+					headers: { 'Retry-After': '5' },
+				});
+			}
+			return;
 		}
 
 		let responseError: Error;
