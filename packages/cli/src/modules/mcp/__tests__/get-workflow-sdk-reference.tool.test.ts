@@ -89,8 +89,9 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 
 		const result = await tool.handler({ section: 'patterns_detailed' }, {} as never);
 
-		expect(structuredOf(result)?.reference).toContain('## Workflow Patterns Detailed');
-		expect(structuredOf(result)?.reference).toContain(WORKFLOW_PATTERNS_DETAILED);
+		expect(result.structuredContent).toEqual({
+			reference: `## Workflow Patterns Detailed\n\n${WORKFLOW_PATTERNS_DETAILED}`,
+		});
 	});
 
 	describe('node groups', () => {
