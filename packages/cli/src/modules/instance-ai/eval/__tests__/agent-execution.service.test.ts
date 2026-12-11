@@ -874,6 +874,40 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(result.errors[0]).toMatch(/Model run error: rate limited/);
 	});
 
+	it('persists and cleans up an ephemeral eval thread on single-shot runs', async () => {
+		const generate = vi.fn().mockResolvedValue(makeGenerateResult());
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn() });
+		agentEvaluation.ensureEvalThread.mockResolvedValue({
+			n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' },
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.success).toBe(true);
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(1);
+		const ensureArg = agentEvaluation.ensureEvalThread.mock.calls[0][0];
+		expect(ensureArg).toEqual({
+			threadId: expect.any(String),
+			agentId: 'agent-1',
+			agentName: baseConfig.name,
+			projectId: 'proj-1',
+			userId: user.id,
+		});
+		expect(generate.mock.calls[0][1]).toMatchObject({
+			persistence: {
+				threadId: ensureArg.threadId,
+				resourceId: `eval-${ensureArg.threadId}`,
+				hostMetadata: { n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' } },
+			},
+		});
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [ensureArg.threadId],
+		});
+	});
+
 	it('records failed tool calls from GenerateResult.toolCalls with their error message', async () => {
 		buildRuntime.mockResolvedValue({
 			generate: vi.fn().mockResolvedValue(
