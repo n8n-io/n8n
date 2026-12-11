@@ -28,7 +28,6 @@ import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog
 import { RESOURCE_CENTER_EXPERIMENT, TEMPLATE_SETUP_EXPERIENCE } from '@/app/constants/experiments';
 import { useDynamicCredentials } from '@/features/resolvers/composables/useDynamicCredentials';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
-import { clearSlackAccessOptionsOnRouteExit } from '@/features/agents/channels/slack/slackAccessOptionsCache';
 // Experiment cleanup (158_build_manually_by_default)
 import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landing';
 // EOF Experiment cleanup
@@ -1195,8 +1194,6 @@ router.beforeEach(async (to: RouteLocationNormalized, from, next) => {
 		});
 	}
 });
-
-router.afterEach(clearSlackAccessOptionsOnRouteExit);
 
 router.afterEach((to, from) => {
 	try {

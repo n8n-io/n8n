@@ -8,7 +8,6 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 
 import { getAgentSlackAccessOptions } from '@/features/agents/composables/useAgentApi';
 import { AGENT_VIEW, AGENTS_LIST_VIEW, AGENT_BUILDER_VIEW } from '../../constants';
-import { clearSlackAccessOptionsOnRouteExit } from './slackAccessOptionsCache';
 import type { AgentChannelViewProps } from '../types';
 import AgentChannelSlackEditView from './AgentChannelSlackEditView.vue';
 import type { SlackChannelRuntime } from './useSlackChannelRuntime';
@@ -20,6 +19,25 @@ vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => (
 }));
 
 enableAutoUnmount(afterEach);
+
+const component = { template: '<div />' };
+let router: ReturnType<typeof createRouter>;
+
+function createTestRouter() {
+	return createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: '/', name: 'outside-agents', component },
+			{ path: '/agents', name: AGENTS_LIST_VIEW, component },
+			{
+				path: '/agents/:agentId',
+				name: AGENT_VIEW,
+				component,
+				children: [{ path: '', name: AGENT_BUILDER_VIEW, component }],
+			},
+		],
+	});
+}
 
 function mountForm(
 	overrides: Partial<AgentChannelViewProps> = {},
@@ -64,7 +82,7 @@ function mountForm(
 			runtime,
 		},
 		global: {
-			plugins: [createTestingPinia({ createSpy: vi.fn })],
+			plugins: [createTestingPinia({ createSpy: vi.fn }), router],
 			stubs: {
 				AgentIntegrationCredentialConnection: true,
 				AgentChannelSlackManagedSettings: true,
@@ -84,29 +102,12 @@ function getAccessInput(view: ReturnType<typeof within>) {
 }
 
 describe('AgentChannelSlackEditView', () => {
-	const component = { template: '<div />' };
-	const router = createRouter({
-		history: createMemoryHistory(),
-		routes: [
-			{ path: '/', name: 'outside-agents', component },
-			{ path: '/agents', name: AGENTS_LIST_VIEW, component },
-			{
-				path: '/agents/:agentId',
-				name: AGENT_VIEW,
-				component,
-				children: [{ path: '', name: AGENT_BUILDER_VIEW, component }],
-			},
-		],
-	});
-	router.afterEach(clearSlackAccessOptionsOnRouteExit);
-
 	beforeEach(async () => {
 		vi.mocked(getAgentSlackAccessOptions).mockReset();
+		router = createTestRouter();
+		// The editor app stays mounted while the Slack modal closes and reopens.
+		mount(component, { global: { plugins: [router] } });
 		await router.push('/agents/agent-1');
-	});
-
-	afterEach(async () => {
-		await router.push('/');
 	});
 
 	it('loads channels and users on open and adds both from one menu session', async () => {
@@ -183,6 +184,12 @@ describe('AgentChannelSlackEditView', () => {
 		expect(lookup).toHaveBeenCalledTimes(1);
 		wrapper.unmount();
 		await router.push('/agents');
+		const cancelExit = router.beforeEach(() => false);
+		try {
+			await router.push('/');
+		} finally {
+			cancelExit();
+		}
 		await router.push('/agents/agent-1');
 
 		const reopenedForm = mountForm(props).wrapper;

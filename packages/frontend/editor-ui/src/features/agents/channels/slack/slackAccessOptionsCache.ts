@@ -1,7 +1,7 @@
 import type { AgentHitlOption } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 import { reactive } from 'vue';
-import type { NavigationHookAfter, RouteLocationNormalized } from 'vue-router';
+import type { RouteLocationNormalized, Router } from 'vue-router';
 import { getAgentSlackAccessOptions } from '../../composables/useAgentApi';
 import { AGENT_VIEW, AGENTS_LIST_VIEW, PROJECT_AGENTS } from '../../constants';
 
@@ -16,9 +16,30 @@ interface SlackAccessOptions {
 	failure?: 'loadFailed' | 'rateLimited';
 }
 
-const cache = new Map<string, SlackAccessOptions>();
+const caches = new WeakMap<Router, Map<string, SlackAccessOptions>>();
 
-export function getSlackAccessOptions(projectId: string, agentId: string, credentialId: string) {
+function getCache(router: Router) {
+	const existing = caches.get(router);
+	if (existing) return existing;
+
+	const cache = new Map<string, SlackAccessOptions>();
+	caches.set(router, cache);
+	// Keep the cache after the modal unmounts, but not after leaving Agents.
+	const unregister = router.afterEach((to, from, failure) => {
+		if (failure || !isAgentsRoute(from) || isAgentsRoute(to)) return;
+		caches.delete(router);
+		unregister();
+	});
+	return cache;
+}
+
+export function getSlackAccessOptions(
+	router: Router,
+	projectId: string,
+	agentId: string,
+	credentialId: string,
+) {
+	const cache = getCache(router);
 	const key = JSON.stringify([projectId, agentId, credentialId]);
 	let entry = cache.get(key);
 	if (!entry) {
@@ -34,12 +55,12 @@ export function getSlackAccessOptions(projectId: string, agentId: string, creden
 }
 
 export async function loadSlackAccessOptions(
+	entry: SlackAccessOptions,
 	api: Parameters<typeof getAgentSlackAccessOptions>[0],
 	projectId: string,
 	agentId: string,
 	credentialId: string,
 ) {
-	const entry = getSlackAccessOptions(projectId, agentId, credentialId);
 	if (entry.loading || !entry.hasMore) return;
 	entry.loading = true;
 	entry.failure = undefined;
@@ -72,7 +93,3 @@ function isAgentsRoute(route: RouteLocationNormalized) {
 		({ name }) => name === AGENT_VIEW || name === AGENTS_LIST_VIEW || name === PROJECT_AGENTS,
 	);
 }
-
-export const clearSlackAccessOptionsOnRouteExit: NavigationHookAfter = (to, from, failure) => {
-	if (!failure && isAgentsRoute(from) && !isAgentsRoute(to)) cache.clear();
-};

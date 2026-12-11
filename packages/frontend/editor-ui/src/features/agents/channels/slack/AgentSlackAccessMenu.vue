@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { ElOption, ElOptionGroup } from 'element-plus';
 import { N8nText } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
@@ -21,6 +22,7 @@ const { projectId, agentId, credentialId, label, disabled } = defineProps<{
 const recipients = defineModel<SlackAccessRecipient[]>();
 
 const i18n = useI18n();
+const router = useRouter();
 const api = useRootStore().restApiContext;
 const PAGE_SIZE = 20;
 const FULL_MENU_HEIGHT = 320;
@@ -31,7 +33,7 @@ const query = ref('');
 const target = ref(PAGE_SIZE);
 const inventory = computed(() =>
 	open.value && !disabled && agentId
-		? getSlackAccessOptions(projectId, agentId, credentialId)
+		? getSlackAccessOptions(router, projectId, agentId, credentialId)
 		: undefined,
 );
 const select = useTemplateRef('select');
@@ -109,8 +111,8 @@ const groups = computed(() =>
 const hasMore = computed(() => inventory.value?.hasMore || matches.value.length > target.value);
 
 function load() {
-	if (inventory.value && agentId)
-		void loadSlackAccessOptions(api, projectId, agentId, credentialId);
+	const entry = inventory.value;
+	if (entry && agentId) void loadSlackAccessOptions(entry, api, projectId, agentId, credentialId);
 }
 
 function search(value: string) {
