@@ -155,6 +155,7 @@ function variantParameters(
 				fields.set(parameter.name, { parameter, values: [...values] });
 			} else if (isSameField(known.parameter, parameter)) {
 				known.values.push(...values);
+				if (known.parameter.description === undefined) known.parameter = parameter;
 			} else {
 				blockers.push(`variant field "${parameter.name}"`);
 			}
