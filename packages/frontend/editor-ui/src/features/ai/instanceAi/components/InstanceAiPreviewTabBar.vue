@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import {
+	N8nContextMenu,
 	N8nSpinner,
 	N8nHoverCard,
 	N8nIcon,
@@ -9,24 +10,26 @@ import {
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import {
-	ContextMenuContent,
-	ContextMenuItem,
-	ContextMenuPortal,
-	ContextMenuRoot,
-	ContextMenuTrigger,
-} from 'reka-ui';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { useTimeoutFn } from '@vueuse/core';
-import { useClipboard } from '@n8n/composables/useClipboard';
-import { useToast } from '@n8n/composables/useToast';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
+import AgentFolderDialog from '@/features/agents/components/AgentFolderDialog.vue';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { HOVER_DELAY } from '@/app/constants/durations';
-import { isArtifactTab, type ArtifactTab, type PreviewTab } from '../useCanvasPreview';
-import { useArtifactLinks } from '../artifactLinks';
-import { hasTabSummary, useArtifactTabSummaries } from '../useArtifactTabSummaries';
-import { TAB_DRAG_IGNORE_ATTRIBUTE, useTabDragReorder } from '../composables/useTabDragReorder';
+import {
+	isArtifactTab,
+	type ArtifactTab,
+	type PreviewTab,
+} from '@/features/ai/instanceAi/useCanvasPreview';
+import {
+	hasTabSummary,
+	useArtifactTabSummaries,
+} from '@/features/ai/instanceAi/useArtifactTabSummaries';
+import {
+	TAB_DRAG_IGNORE_ATTRIBUTE,
+	useTabDragReorder,
+} from '@/features/ai/instanceAi/composables/useTabDragReorder';
+import { usePreviewTabContextMenu } from '@/features/ai/instanceAi/composables/usePreviewTabContextMenu';
 import InstanceAiResourcePicker from './InstanceAiResourcePicker.vue';
 
 // Experiment cleanup: remove with openWorkflowInAssistant.
@@ -59,9 +62,6 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-const clipboard = useClipboard();
-const { artifactHref, artifactUrl, openArtifactInNewTab } = useArtifactLinks();
-const toast = useToast();
 const skillsStore = useSkillsStore();
 const tabListRef = ref<HTMLElement | null>(null);
 const sizeToggleLabel = computed(() =>
@@ -122,16 +122,6 @@ watch(
 		});
 	},
 );
-
-/** A browser tab has no page of its own, so it has no link. */
-function tabHref(tab: PreviewTab): string | undefined {
-	return isArtifactTab(tab) ? artifactHref(tab.type, tab.id, tab.projectId) : undefined;
-}
-
-function handleOpenInEditor(tab: PreviewTab) {
-	if (!isArtifactTab(tab)) return;
-	openArtifactInNewTab(tab.type, tab.id, tab.projectId);
-}
 
 type HoverTarget = { tabId: string; reference: HTMLElement };
 
@@ -261,12 +251,24 @@ const tabDrag = useTabDragReorder({
 	onDragStart: () => hideTabHoverCard(),
 });
 
-async function handleCopyLink(tab: PreviewTab) {
-	if (!isArtifactTab(tab)) return;
-	const url = artifactUrl(tab.type, tab.id, tab.projectId);
-	if (!url) return;
-	await clipboard.copy(url);
-	toast.showMessage({ title: i18n.baseText('generic.copiedToClipboard'), type: 'success' });
+const tabContextMenu = usePreviewTabContextMenu({
+	tabs: () => props.tabs,
+	activeTabId: () => props.activeTabId,
+	projectId: () => props.projectId,
+	tabName,
+	getSummary,
+	refreshSummaries,
+	onCloseTab: (tabId) => emit('closeTab', tabId),
+});
+
+function handleTabContextMenu(tab: PreviewTab) {
+	hideTabHoverCard();
+	tabContextMenu.prepareTab(tab);
+}
+
+function handleTabContextMenuOpenChange(tab: PreviewTab, open: boolean) {
+	if (open) hideTabHoverCard();
+	tabContextMenu.onOpenChange(tab, open);
 }
 </script>
 
@@ -288,8 +290,15 @@ async function handleCopyLink(tab: PreviewTab) {
 			:aria-label="i18n.baseText('instanceAi.artifactsPanel.title')"
 			:class="$style.tabList"
 		>
-			<ContextMenuRoot v-for="tab in tabs" :key="tab.id">
-				<ContextMenuTrigger as-child>
+			<N8nContextMenu
+				v-for="tab in tabs"
+				:key="tab.id"
+				:items="tabContextMenu.getItems(tab)"
+				@update:open="handleTabContextMenuOpenChange(tab, $event)"
+				@select="tabContextMenu.onSelect(tab, $event)"
+				@close-auto-focus="tabContextMenu.onCloseAutoFocus"
+			>
+				<template #trigger>
 					<!-- The close button cannot sit inside the trigger button, so both share a wrapper. -->
 					<div
 						:class="[
@@ -303,7 +312,7 @@ async function handleCopyLink(tab: PreviewTab) {
 						@pointerdown="tabDrag.onPointerDown(tab.id, $event)"
 						@mouseenter="showTabHoverCard(tab, $event)"
 						@mouseleave="scheduleHideTabHoverCard"
-						@contextmenu="hideTabHoverCard"
+						@contextmenu="handleTabContextMenu(tab)"
 						@mousedown.middle.prevent
 						@auxclick.middle.prevent="emit('closeTab', tab.id)"
 					>
@@ -355,34 +364,8 @@ async function handleCopyLink(tab: PreviewTab) {
 							/>
 						</span>
 					</div>
-				</ContextMenuTrigger>
-				<ContextMenuPortal>
-					<ContextMenuContent :class="$style.contextMenu">
-						<ContextMenuItem
-							:class="$style.contextMenuItem"
-							:disabled="!tabHref(tab)"
-							@select="handleOpenInEditor(tab)"
-						>
-							<N8nIcon icon="external-link" size="small" />
-							<span>{{
-								i18n.baseText(
-									tab.type === 'skill'
-										? 'instanceAi.previewTabBar.openInSkillHub'
-										: 'instanceAi.previewTabBar.openInEditor',
-								)
-							}}</span>
-						</ContextMenuItem>
-						<ContextMenuItem
-							:class="$style.contextMenuItem"
-							:disabled="!tabHref(tab)"
-							@select="handleCopyLink(tab)"
-						>
-							<N8nIcon icon="link" size="small" />
-							<span>{{ i18n.baseText('instanceAi.previewTabBar.copyLink') }}</span>
-						</ContextMenuItem>
-					</ContextMenuContent>
-				</ContextMenuPortal>
-			</ContextMenuRoot>
+				</template>
+			</N8nContextMenu>
 			<InstanceAiResourcePicker
 				v-if="projectId"
 				:project-id="projectId"
@@ -462,6 +445,13 @@ async function handleCopyLink(tab: PreviewTab) {
 			:title="isExpandDisabled ? undefined : sizeToggleLabel"
 			data-test-id="instance-ai-preview-expand-toggle"
 			@click="handleToggleExpanded"
+		/>
+		<AgentFolderDialog
+			v-if="tabContextMenu.folderMoveState.value"
+			:project-id="tabContextMenu.folderMoveState.value.projectId"
+			:action="tabContextMenu.folderMoveState.value.action"
+			@close="tabContextMenu.closeFolderMoveDialog"
+			@saved="tabContextMenu.onFolderMoveSaved"
 		/>
 	</div>
 </template>
@@ -754,37 +744,5 @@ async function handleCopyLink(tab: PreviewTab) {
 // Keep the hover background while the picker is open, as in the design.
 .newTabButtonOpen {
 	background-color: var(--background--hover);
-}
-
-.contextMenu {
-	min-width: 180px;
-	background-color: var(--color--foreground--tint-2);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	padding: var(--spacing--3xs);
-	box-shadow:
-		rgba(0, 0, 0, 0.1) 0 10px 15px -3px,
-		rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-	z-index: 9999;
-}
-
-.contextMenuItem {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	width: 100%;
-	height: var(--spacing--xl);
-	padding: 0 var(--spacing--2xs);
-	border-radius: var(--radius);
-	cursor: pointer;
-	user-select: none;
-	font-size: var(--font-size--2xs);
-	line-height: 1;
-	color: var(--color--text);
-	outline: none;
-
-	&[data-highlighted] {
-		background-color: var(--color--foreground--tint-1);
-	}
 }
 </style>
