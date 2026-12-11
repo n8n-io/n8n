@@ -2,7 +2,6 @@ import crypto from 'crypto';
 import type * as express from 'express';
 import { mock, mockDeep } from 'vitest-mock-extended';
 import type { IDataObject, IHookFunctions, INode, IWebhookFunctions } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
 import * as GenericFunctions from '../GenericFunctions';
 import type { WhatsAppAppWebhookSubscription, WhatsAppPageEvent } from '../types';
 import { WhatsAppTrigger, filterStatuses } from '../WhatsAppTrigger.node';
@@ -137,22 +136,74 @@ describe('WhatsAppTrigger', () => {
 				expect(result).toBe(true);
 			});
 
-			it('should throw error when subscription exists with different callback URL', async () => {
-				const mockSubscription: WhatsAppAppWebhookSubscription = {
+			describe('when another callback URL holds the subscription', () => {
+				const subscriptionFor = (callbackUrl: string): WhatsAppAppWebhookSubscription => ({
 					object: 'whatsapp_business_account',
-					callback_url: 'https://different.com/webhook',
+					callback_url: callbackUrl,
 					active: true,
 					fields: [
 						{ name: 'account_update', version: '1.0' },
 						{ name: 'messages', version: '1.0' },
 					],
-				};
+				});
 
-				appWebhookSubscriptionListSpy.mockResolvedValue([mockSubscription]);
+				beforeEach(() => {
+					mockHookFunctions.getNode.mockReturnValue({ ...mockNode, webhookId: 'own-webhook-id' });
+					mockHookFunctions.getNodeWebhookUrl.mockReturnValue(
+						'https://n8n.example.com/webhook-test/own-webhook-id/webhook',
+					);
+					mockHookFunctions.getMode.mockReturnValue('manual');
+				});
 
-				await expect(
-					node.webhookMethods.default.checkExists.call(mockHookFunctions),
-				).rejects.toThrow(NodeOperationError);
+				it('should tell the user to unpublish when the editor test is blocked by its own production URL', async () => {
+					appWebhookSubscriptionListSpy.mockResolvedValue([
+						subscriptionFor('https://n8n.example.com/webhook/own-webhook-id/webhook'),
+					]);
+
+					await expect(
+						node.webhookMethods.default.checkExists.call(mockHookFunctions),
+					).rejects.toMatchObject({
+						message:
+							'This workflow is published, so WhatsApp sends events to its production URL. Unpublish the workflow to test this trigger in the editor, then publish it again.',
+						level: 'warning',
+					});
+					expect(appWebhookSubscriptionDeleteSpy).not.toHaveBeenCalled();
+				});
+
+				it.each([
+					{
+						case: 'belongs to another webhook',
+						url: 'https://n8n.example.com/webhook/other-webhook-id/webhook',
+					},
+					{ case: 'is not a valid URL', url: 'not a url /own-webhook-id/webhook' },
+				])('should throw the generic error when the URL $case', async ({ url }) => {
+					appWebhookSubscriptionListSpy.mockResolvedValue([subscriptionFor(url)]);
+
+					await expect(
+						node.webhookMethods.default.checkExists.call(mockHookFunctions),
+					).rejects.toMatchObject({
+						message:
+							'The Meta app test-app-id already sends WhatsApp events to another URL, for example a trigger in another workflow. Meta allows one WhatsApp trigger for each app. Use a different Meta app for this trigger.',
+						level: 'warning',
+					});
+					expect(appWebhookSubscriptionDeleteSpy).not.toHaveBeenCalled();
+				});
+
+				it('should throw the generic error when a published workflow finds its own test URL', async () => {
+					mockHookFunctions.getMode.mockReturnValue('trigger');
+					mockHookFunctions.getNodeWebhookUrl.mockReturnValue(
+						'https://n8n.example.com/webhook/own-webhook-id/webhook',
+					);
+					appWebhookSubscriptionListSpy.mockResolvedValue([
+						subscriptionFor('https://n8n.example.com/webhook-test/own-webhook-id/webhook'),
+					]);
+
+					await expect(
+						node.webhookMethods.default.checkExists.call(mockHookFunctions),
+					).rejects.toThrow(
+						'The Meta app test-app-id already sends WhatsApp events to another URL',
+					);
+				});
 			});
 
 			it('should return false when subscription fields do not match subscribed events', async () => {
@@ -229,6 +280,7 @@ describe('WhatsAppTrigger', () => {
 			});
 			mockWebhookFunctions.getNode.mockReturnValue(mockNode);
 			mockWebhookFunctions.getNodeParameter.mockReturnValue({});
+			mockWebhookFunctions.getWorkflow.mockReturnValue({ id: 'test-workflow-id', active: false });
 		});
 
 		describe('setup webhook (GET)', () => {
@@ -351,7 +403,7 @@ describe('WhatsAppTrigger', () => {
 
 				const result = await node.webhook.call(mockWebhookFunctions);
 
-				expect(result.workflowData).toBeDefined();
+				expect(mockWebhookFunctions.logger.warn).not.toHaveBeenCalled();
 				expect(result.workflowData?.[0]).toHaveLength(1);
 				expect(result.workflowData?.[0]?.[0].json).toEqual({
 					statuses: [{ status: 'sent' }],
@@ -359,26 +411,67 @@ describe('WhatsAppTrigger', () => {
 				});
 			});
 
-			it('should return empty object when signature verification fails', async () => {
-				const mockRequest = {
-					rawBody: Buffer.from('test-body'),
-				};
+			describe('signature check', () => {
+				const mockRequest = { rawBody: Buffer.from('test-body') };
 
-				mockWebhookFunctions.getRequestObject.mockReturnValue(mockRequest as any);
-				mockWebhookFunctions.getHeaderData.mockReturnValue({
-					'x-hub-signature-256': 'sha256=wrong-signature',
+				beforeEach(() => {
+					mockWebhookFunctions.getRequestObject.mockReturnValue(mockRequest as any);
+					mockWebhookFunctions.getBodyData.mockReturnValue({
+						object: 'whatsapp_business_account',
+						entry: [],
+					} as any);
+					const mockHmac = {
+						update: vi.fn().mockReturnThis(),
+						digest: vi.fn().mockReturnValue('correct-signature'),
+					};
+					vi.mocked(crypto.createHmac).mockReturnValue(
+						mockHmac as unknown as ReturnType<typeof crypto.createHmac>,
+					);
 				});
 
-				const createHmacSpy = vi.mocked(crypto.createHmac);
-				const mockHmac = {
-					update: vi.fn().mockReturnThis(),
-					digest: vi.fn().mockReturnValue('correct-signature'),
+				const expectNoSecretsLogged = () => {
+					const logged = JSON.stringify(vi.mocked(mockWebhookFunctions.logger.warn).mock.calls);
+					expect(logged).not.toContain('test-secret');
+					expect(logged).not.toContain('correct-signature');
+					expect(logged).not.toContain('wrong-signature');
+					expect(logged).not.toContain('test-body');
 				};
-				createHmacSpy.mockReturnValue(mockHmac as unknown as ReturnType<typeof crypto.createHmac>);
 
-				const result = await node.webhook.call(mockWebhookFunctions);
+				it('should ignore the request and log a warning when the signature does not match', async () => {
+					mockWebhookFunctions.getHeaderData.mockReturnValue({
+						'x-hub-signature-256': 'sha256=wrong-signature',
+					});
 
-				expect(result).toEqual({});
+					const result = await node.webhook.call(mockWebhookFunctions);
+
+					expect(result).toEqual({});
+					expect(mockWebhookFunctions.logger.warn).toHaveBeenCalledTimes(1);
+					expect(mockWebhookFunctions.logger.warn).toHaveBeenCalledWith(
+						"WhatsApp Trigger ignored a request because its signature doesn't match. Check that the Client Secret in the WhatsApp OAuth API credential is the App Secret of the same Meta app as the Client ID.",
+						{ nodeName: 'WhatsApp Trigger', workflowId: 'test-workflow-id' },
+					);
+					expectNoSecretsLogged();
+				});
+
+				it.each([
+					{ case: 'missing', headers: {} },
+					{ case: 'empty', headers: { 'x-hub-signature-256': '' } },
+				])(
+					'should ignore the request and log a warning when the signature header is $case',
+					async ({ headers }) => {
+						mockWebhookFunctions.getHeaderData.mockReturnValue(headers);
+
+						const result = await node.webhook.call(mockWebhookFunctions);
+
+						expect(result).toEqual({});
+						expect(mockWebhookFunctions.logger.warn).toHaveBeenCalledTimes(1);
+						expect(mockWebhookFunctions.logger.warn).toHaveBeenCalledWith(
+							'WhatsApp Trigger ignored a request without an X-Hub-Signature-256 header. Meta signs all webhook events, so this request did not come from Meta, or a proxy removed the header.',
+							{ nodeName: 'WhatsApp Trigger', workflowId: 'test-workflow-id' },
+						);
+						expectNoSecretsLogged();
+					},
+				);
 			});
 
 			it('should return empty object when object is not whatsapp_business_account', async () => {

@@ -42,6 +42,17 @@ export const filterStatuses = (
 	return events;
 };
 
+/**
+ * Returns true when the URL is a webhook URL of the node with this webhook ID. The test and
+ * production URLs have different prefixes, but both end with `/<webhookId>/webhook`.
+ */
+const isOwnWebhookUrl = (callbackUrl: string, webhookId: string | undefined) => {
+	// Stryker disable next-line ConditionalExpression,BooleanLiteral: without the guard the path check is still false.
+	if (!webhookId) return false;
+	if (!URL.canParse(callbackUrl)) return false;
+	return new URL(callbackUrl).pathname.endsWith(`/${webhookId}/webhook`);
+};
+
 export class WhatsAppTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'WhatsApp Trigger',
@@ -89,6 +100,15 @@ export class WhatsAppTrigger implements INodeType {
 				type: 'notice',
 				default: '',
 			},
+			// Stryker disable all: static UI description, no logic to test.
+			{
+				displayName:
+					'To receive messages, subscribe your Meta app to your WhatsApp Business Account. <a href="https://docs.n8n.io/integrations/builtin/trigger-nodes/n8n-nodes-base.whatsapptrigger/" target="_blank">More info</a>',
+				name: 'whatsAppSubscribeNotice',
+				type: 'notice',
+				default: '',
+			},
+			// Stryker restore all
 			{
 				displayName: 'Trigger On',
 				name: 'updates',
@@ -211,9 +231,22 @@ export class WhatsAppTrigger implements INodeType {
 				}
 
 				if (subscription.callback_url !== webhookUrl) {
+					if (
+						this.getMode() === 'manual' &&
+						isOwnWebhookUrl(subscription.callback_url, this.getNode().webhookId)
+					) {
+						// The subscription is this node's production URL, because the workflow is published.
+						throw new NodeOperationError(
+							this.getNode(),
+							'This workflow is published, so WhatsApp sends events to its production URL. Unpublish the workflow to test this trigger in the editor, then publish it again.',
+							// Stryker disable next-line ObjectLiteral: 'warning' is also the default level.
+							{ level: 'warning' },
+						);
+					}
+
 					throw new NodeOperationError(
 						this.getNode(),
-						`The WhatsApp App ID ${appId} already has a webhook subscription. Delete it or use another App before executing the trigger. Due to WhatsApp API limitations, you can have just one trigger per App.`,
+						`The Meta app ${appId} already sends WhatsApp events to another URL, for example a trigger in another workflow. Meta allows one WhatsApp trigger for each app. Use a different Meta app for this trigger.`,
 						{ level: 'warning' },
 					);
 				}
@@ -279,10 +312,26 @@ export class WhatsAppTrigger implements INodeType {
 			}
 		}
 
+		// Meta gets the normal reply, so the log is the only place that shows a failed check.
+		// Do not log the secret, the signatures, or the body.
+		const logContext = { nodeName: this.getNode().name, workflowId: this.getWorkflow().id };
+		const receivedSignature = headerData['x-hub-signature-256'];
+		if (typeof receivedSignature !== 'string' || receivedSignature === '') {
+			this.logger.warn(
+				'WhatsApp Trigger ignored a request without an X-Hub-Signature-256 header. Meta signs all webhook events, so this request did not come from Meta, or a proxy removed the header.',
+				logContext,
+			);
+			return {};
+		}
+
 		const computedSignature = createHmac('sha256', credentials.clientSecret as string)
 			.update(req.rawBody)
 			.digest('hex');
-		if (headerData['x-hub-signature-256'] !== `sha256=${computedSignature}`) {
+		if (receivedSignature !== `sha256=${computedSignature}`) {
+			this.logger.warn(
+				"WhatsApp Trigger ignored a request because its signature doesn't match. Check that the Client Secret in the WhatsApp OAuth API credential is the App Secret of the same Meta app as the Client ID.",
+				logContext,
+			);
 			return {};
 		}
 
