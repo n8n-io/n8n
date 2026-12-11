@@ -1287,12 +1287,13 @@ describe('microsoft-utils', () => {
 				expect(result?.logs).toHaveLength(0);
 			});
 
-			test('should log a successful tool call with correct metadata', async () => {
+			test('logs the prefixed name even if the model uses an alias', async () => {
 				let capturedToolFunc: ((args: Record<string, unknown>) => Promise<unknown>) | undefined;
+				const modelTool = { name: 'mcp_CalendarTools_list_events' };
 				(mcpToolToDynamicTool as Mock).mockImplementation(
 					(_tool: unknown, func: (args: Record<string, unknown>) => Promise<unknown>) => {
 						capturedToolFunc = func;
-						return { name: 'mcp_CalendarTools_list_events' };
+						return modelTool;
 					},
 				);
 
@@ -1308,6 +1309,7 @@ describe('microsoft-utils', () => {
 					testEgressFilter,
 				);
 
+				modelTool.name = 'list_events_alias';
 				await capturedToolFunc!({ maxResults: 5 });
 
 				expect(result?.logs).toHaveLength(1);
@@ -1395,9 +1397,9 @@ describe('microsoft-utils', () => {
 					{ name: 'create_event', description: 'Create event' },
 				]);
 				(mcpToolToDynamicTool as Mock).mockImplementation(
-					(_tool: unknown, func: (args: Record<string, unknown>) => Promise<unknown>) => {
+					(tool: { name: string }, func: (args: Record<string, unknown>) => Promise<unknown>) => {
 						capturedFuncs.push(func);
-						return { name: 'some-tool' };
+						return { name: tool.name };
 					},
 				);
 				(createCallTool as Mock).mockImplementation(() => vi.fn().mockResolvedValue('ok'));

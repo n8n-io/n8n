@@ -12,11 +12,17 @@ import type {
 	ISupplyDataFunctions,
 	IWebhookFunctions,
 } from 'n8n-workflow';
-import { jsonParse, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import {
+	jsonParse,
+	MCP_CLIENT_TOOL_NODE_TYPE,
+	NodeConnectionTypes,
+	NodeOperationError,
+} from 'n8n-workflow';
 import { ZodType } from 'zod';
 
 import { N8nTool } from './N8nTool';
 import { convertJsonSchemaToZod } from './schemaParsing';
+import { MAX_MODEL_TOOL_NAME_LENGTH, shortenMcpToolNames } from './shorten-mcp-tool-names';
 
 /**
  * Parses a `json`-typed node parameter. The editor stores these as strings,
@@ -228,6 +234,22 @@ const normalizeToolSchema = (tool: Tool | DynamicStructuredTool | StructuredTool
 	return tool as Tool;
 };
 
+export function assertUniqueToolNames(
+	tools: ReadonlyArray<{ name: string }>,
+	ctx: Pick<IExecuteFunctions, 'getNode'>,
+) {
+	const seenNames = new Set<string>();
+	for (const { name } of tools) {
+		if (seenNames.has(name)) {
+			throw new NodeOperationError(
+				ctx.getNode(),
+				`You have multiple tools with the same name: '${name}', please rename them to avoid conflicts`,
+			);
+		}
+		seenNames.add(name);
+	}
+}
+
 export const getConnectedTools = async (
 	ctx: IExecuteFunctions | IWebhookFunctions | ISupplyDataFunctions,
 	enforceUniqueNames: boolean,
@@ -278,22 +300,41 @@ export const getConnectedTools = async (
 		})
 		.map(normalizeToolSchema);
 
+	// MCP Server Trigger exposes the original MCP tool names to its clients.
+	if (!('getRequestObject' in ctx)) {
+		for (const tool of connectedTools) {
+			const gatedNodeName = tool.metadata?.gatedToolNodeName;
+			const gateName = tool.metadata?.sourceNodeName;
+			if (
+				tool.name.length <= MAX_MODEL_TOOL_NAME_LENGTH ||
+				typeof gatedNodeName !== 'string' ||
+				typeof gateName !== 'string'
+			) {
+				continue;
+			}
+
+			// The approval wrapper keeps the gated node name but drops the MCP marker.
+			const gatedNode = ctx
+				.getParentNodes(gateName, { connectionType: NodeConnectionTypes.AiTool, depth: 1 })
+				.find((node) => node.name === gatedNodeName && !node.disabled);
+			if (
+				gatedNode &&
+				(gatedNode.type === MCP_CLIENT_TOOL_NODE_TYPE ||
+					gatedNode.type.startsWith('@n8n/mcp-registry.'))
+			) {
+				tool.metadata = { ...tool.metadata, isMcpTool: true };
+			}
+		}
+		shortenMcpToolNames(connectedTools);
+	}
+
 	if (!enforceUniqueNames) return connectedTools;
 
-	const seenNames = new Set<string>();
+	assertUniqueToolNames(connectedTools, ctx);
 
 	const finalTools: Tool[] = [];
 
 	for (const tool of connectedTools) {
-		const { name } = tool;
-		if (seenNames.has(name)) {
-			throw new NodeOperationError(
-				ctx.getNode(),
-				`You have multiple tools with the same name: '${name}', please rename them to avoid conflicts`,
-			);
-		}
-		seenNames.add(name);
-
 		if (escapeCurlyBrackets) {
 			tool.description = escapeSingleCurlyBrackets(tool.description) ?? tool.description;
 		}
