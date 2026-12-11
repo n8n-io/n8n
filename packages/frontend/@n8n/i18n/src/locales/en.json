@@ -7941,6 +7941,7 @@
 	"agents.modelSelector.connected": "Connected",
 	"agents.modelSelector.defaultLabel": "Select model",
 	"agents.modelSelector.includedInN8n": "Included in n8n",
+	"agents.modelSelector.installedNodes": "Installed nodes",
 	"agents.modelSelector.noMatch": "No models found",
 	"agents.modelSelector.noModels": "No models available for this provider",
 	"agents.modelSelector.modelsUnavailable": "Couldn't load models, try again",

@@ -75,3 +75,24 @@ export function getProviderCredentialTypes(
 ): readonly [string, ...string[]] {
 	return AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES[provider];
 }
+
+/** The model prefix of an installed chat model node. The credential of the agent selects the node. */
+export const CHAT_MODEL_NODE_PROVIDER = 'community';
+
+/** An installed chat model node in the model picker, with the models of its selected credential. */
+export interface InstalledChatModelGroup {
+	nodeType: string;
+	displayName: string;
+	credentialTypes: string[];
+	credentialId: string | null;
+	models: Array<{ id: string; name: string }>;
+	isLoading: boolean;
+	/** The node could not list its models, as opposed to listing none. */
+	unavailable: boolean;
+}
+
+export interface InstalledChatModelSelection {
+	nodeType: string;
+	model: string;
+	credentialId: string;
+}

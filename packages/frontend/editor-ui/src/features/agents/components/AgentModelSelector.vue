@@ -30,7 +30,11 @@ import {
 } from '@n8n/frontend-module-type-availability-policies';
 import ModelSelectorTriggerIcon from './model-selector/ModelSelectorTriggerIcon.vue';
 import ModelSelectorItemLeadingIcon from './model-selector/ModelSelectorItemLeadingIcon.vue';
-import { buildMenuItemId, parseMenuItemId } from './model-selector/menuItemId';
+import {
+	buildMenuItemId,
+	parseMenuItemId,
+	type ParsedMenuItemId,
+} from './model-selector/menuItemId';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
 	AGENT_MODEL_PROVIDER_DEFINITIONS,
@@ -43,12 +47,16 @@ import {
 	type AgentModelSelection,
 	type AgentModelsByProvider,
 	type AgentModelsForProvider,
+	type InstalledChatModelGroup,
+	type InstalledChatModelSelection,
 } from '../model-providers';
 
 const MAX_MODEL_NAME_CHARS = 45;
 const MAX_SEARCH_RESULTS_PER_PROVIDER = 10;
 const FREE_OPENAI_CREDITS_PROVIDER = 'openai';
 const FREE_OPENAI_CREDITS_MODEL = 'gpt-5-mini';
+/** Menu ids of an installed chat model node start with this prefix and the node type. */
+const INSTALLED_GROUP_PREFIX = 'installed:';
 
 interface EmptyModelsMessage {
 	label: BaseTextKey;
@@ -80,6 +88,10 @@ function emptyModelsMessage(models: AgentModelsForProvider | undefined): EmptyMo
 
 type MenuItemData = AiModelSelectorMenuItemData & {
 	provider?: AgentModelProvider;
+	/** The menu group of an installed chat model node, which has no provider. */
+	groupId?: string;
+	/** The installed chat model node, whose icon the item shows. */
+	nodeType?: string;
 	restriction?: CredentialTypeAvailability;
 };
 
@@ -96,6 +108,8 @@ const {
 	requireBoundManagedCredential = false,
 	disabled = false,
 	credentialModalAppendToBody = false,
+	installedChatModels = [],
+	selectedInstalledModel = null,
 } = defineProps<{
 	selectedModel: AgentModelOption | null;
 	credentials: AgentCredentialsByProvider | null;
@@ -118,6 +132,10 @@ const {
 	disabled?: boolean;
 	/** Render credential modals outside the current container. */
 	credentialModalAppendToBody?: boolean;
+	/** Chat model nodes from community packages and custom extensions. */
+	installedChatModels?: InstalledChatModelGroup[];
+	/** Set instead of `selectedModel` when the agent runs an installed chat model node. */
+	selectedInstalledModel?: InstalledChatModelSelection | null;
 }>();
 
 const emit = defineEmits<{
@@ -129,6 +147,8 @@ const emit = defineEmits<{
 	 */
 	change: [selection: AgentModelSelection, source?: 'user' | 'auto'];
 	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
+	selectInstalledCredential: [nodeType: string, credentialId: string];
+	changeInstalled: [selection: InstalledChatModelSelection];
 	configureCredential: [provider: AgentModelProvider];
 	close: [];
 }>();
@@ -186,9 +206,11 @@ const selectedCredential = computed(() =>
 const isManagedCredential = computed(() => selectedCredentialId.value === AI_GATEWAY_MANAGED_TAG);
 
 const selectedCredentialName = computed(() =>
-	isManagedCredential.value
-		? i18n.baseText('aiGateway.credentialMode.n8nConnect.title')
-		: selectedCredential.value?.name,
+	selectedInstalledModel
+		? credentialsStore.getCredentialById(selectedInstalledModel.credentialId)?.name
+		: isManagedCredential.value
+			? i18n.baseText('aiGateway.credentialMode.n8nConnect.title')
+			: selectedCredential.value?.name,
 );
 
 // For the main model, an unbound managed default (e.g. an Assistant-built agent) still
@@ -208,13 +230,29 @@ const isCredentialsMissing = computed(
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
 );
 
+const selectedInstalledModelName = computed(() => {
+	if (!selectedInstalledModel) return undefined;
+	const group = installedChatModels.find(
+		({ nodeType }) => nodeType === selectedInstalledModel.nodeType,
+	);
+	const model = group?.models.find(({ id }) => id === selectedInstalledModel.model);
+	return model?.name ?? selectedInstalledModel.model;
+});
+
 const selectedLabel = computed(
-	() => selectedModel?.name ?? i18n.baseText('agents.modelSelector.defaultLabel'),
+	() =>
+		selectedModel?.name ??
+		selectedInstalledModelName.value ??
+		i18n.baseText('agents.modelSelector.defaultLabel'),
 );
 
-const triggerCredentialTypeName = computed(() =>
-	selectedModel ? getProviderCredentialTypes(selectedModel.provider)[0] : null,
-);
+const triggerCredentialTypeName = computed(() => {
+	if (selectedModel) return getProviderCredentialTypes(selectedModel.provider)[0];
+	if (selectedInstalledModel) {
+		return credentialsStore.getCredentialById(selectedInstalledModel.credentialId)?.type ?? null;
+	}
+	return null;
+});
 
 const projectForPermissions = computed(() => {
 	if (projectId) {
@@ -511,6 +549,109 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 	};
 }
 
+function installedToMenuItem(group: InstalledChatModelGroup): MenuItem {
+	const groupId = `${INSTALLED_GROUP_PREFIX}${group.nodeType}`;
+	const credentialType = group.credentialTypes[0];
+	const credentialOptions = group.credentialTypes
+		.flatMap((type) => credentialsStore.getUsableCredentialByType(type))
+		.toSorted((a, b) => a.name.localeCompare(b.name));
+	const isSelectedGroup = selectedInstalledModel?.nodeType === group.nodeType;
+
+	const credentialItems = credentialOptions.map<MenuItem>((credential) => ({
+		id: buildMenuItemId(groupId, 'select', credential.id),
+		label: credential.name,
+		disabled: false,
+		checked: group.credentialId === credential.id,
+		keepOpen: true,
+		data: { groupId },
+	}));
+	const createCredentialItems: MenuItem[] = canCreateCredentials.value
+		? group.credentialTypes.map<MenuItem>((type) => ({
+				id: buildMenuItemId(groupId, 'configure', type),
+				label:
+					group.credentialTypes.length === 1
+						? i18n.baseText('agents.modelSelector.configureCredentials')
+						: getCredentialTypeDisplayName(type),
+				disabled: false,
+				data: { groupId, leadingIcon: 'plus' },
+			}))
+		: [];
+	const connectItems = [...credentialItems, ...createCredentialItems];
+
+	const modelItems = group.credentialId
+		? group.models.map<MenuItem>((model) => ({
+				id: buildMenuItemId(groupId, 'model', model.id),
+				label: truncateBeforeLast(model.name, MAX_MODEL_NAME_CHARS),
+				disabled: false,
+				checked:
+					isSelectedGroup &&
+					selectedInstalledModel?.model === model.id &&
+					selectedInstalledModel.credentialId === group.credentialId,
+				data: {
+					groupId,
+					nodeType: group.nodeType,
+					fullName: `${model.name} ${model.id}`,
+					credentialType,
+				},
+			}))
+		: [];
+	const statusItems: MenuItem[] =
+		!group.credentialId || modelItems.length > 0
+			? []
+			: [
+					{
+						id: `${groupId}::status`,
+						label: group.isLoading
+							? i18n.baseText('generic.loadingEllipsis')
+							: i18n.baseText(
+									group.unavailable
+										? 'agents.modelSelector.modelsUnavailable'
+										: 'agents.modelSelector.noModels',
+								),
+						disabled: true,
+					},
+				];
+	const modelsSection = [...modelItems, ...statusItems];
+
+	return {
+		id: groupId,
+		label: group.displayName,
+		data: {
+			groupId,
+			nodeType: group.nodeType,
+			credentialType,
+			connectedLabel: isSelectedGroup ? i18n.baseText('agents.modelSelector.connected') : undefined,
+		},
+		children: [
+			...(connectItems.length
+				? [
+						{
+							id: `${groupId}::header::connect`,
+							label: i18n.baseText('agents.modelSelector.connectTo', {
+								interpolate: { provider: group.displayName },
+							}),
+							header: true,
+							disabled: true,
+						},
+					]
+				: []),
+			...connectItems,
+			...(modelsSection.length
+				? [
+						{
+							id: `${groupId}::header::models`,
+							label: i18n.baseText('agents.modelSelector.models'),
+							header: true,
+							disabled: true,
+							divided: connectItems.length > 0,
+						},
+					]
+				: []),
+			...modelsSection,
+		],
+	};
+}
+
 function isAggregatorProvider(provider: AgentModelProvider): boolean {
 	return 'isAggregator' in AGENT_MODEL_PROVIDER_DEFINITIONS[provider];
 }
@@ -555,6 +696,13 @@ const menu = computed(() => {
 		);
 	}
 
+	// Like a selected provider, the node of the selected model is pinned to the top.
+	const selectedGroup = installedChatModels.find(
+		({ nodeType }) => nodeType === selectedInstalledModel?.nodeType,
+	);
+	if (selectedGroup) menuItems.push(installedToMenuItem(selectedGroup));
+	const otherGroups = installedChatModels.filter((group) => group !== selectedGroup);
+
 	if (aiGatewayProviders.length) {
 		menuItems.push({
 			id: 'n8nConnect::header',
@@ -569,6 +717,17 @@ const menu = computed(() => {
 		const item = providerToMenuItem(provider);
 		menuItems.push(index === 0 && aiGatewayProviders.length ? { ...item, divided: true } : item);
 	});
+
+	if (otherGroups.length) {
+		menuItems.push({
+			id: 'installed::header',
+			label: i18n.baseText('agents.modelSelector.installedNodes'),
+			header: true,
+			disabled: true,
+			divided: true,
+		});
+		menuItems.push(...otherGroups.map(installedToMenuItem));
+	}
 
 	return menuItems;
 });
@@ -603,7 +762,7 @@ const filteredMenu = computed(() => {
 
 	return menu.value.flatMap<MenuItem>((providerItem) => {
 		const results = matchingModelItems.value.filter(
-			(item) => item.data?.provider === providerItem.id,
+			(item) => (item.data?.groupId ?? item.data?.provider) === providerItem.id,
 		);
 		if (results.length <= MAX_SEARCH_RESULTS_PER_PROVIDER) return results;
 
@@ -682,7 +841,7 @@ function handleDefaultModelResolution(result: ReturnType<typeof getPendingDefaul
 
 watch(getPendingDefaultModelResolution, handleDefaultModelResolution);
 
-function openNewCredential(provider: AgentModelProvider, credentialType: string) {
+function openNewCredential(credentialType: string, onCreated: (credentialId: string) => void) {
 	if (!disabled && canCreateCredentials.value) {
 		uiStore.openNewCredential(
 			credentialType,
@@ -709,7 +868,7 @@ function openNewCredential(provider: AgentModelProvider, credentialType: string)
 					} catch (error) {
 						toast.showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
 					}
-					selectCredentialAndResolveDefaultModel(provider, credential.id);
+					onCreated(credential.id);
 				},
 				...(credentialModalAppendToBody ? { appendToBody: true } : {}),
 			},
@@ -721,12 +880,18 @@ async function onSelect(id: string) {
 	if (disabled) return;
 
 	const parsed = parseMenuItemId(id);
+	if (parsed?.provider.startsWith(INSTALLED_GROUP_PREFIX)) {
+		onSelectInstalled(parsed.provider.slice(INSTALLED_GROUP_PREFIX.length), parsed);
+		return;
+	}
 	if (!parsed || !isAgentModelProvider(parsed.provider)) return;
 	const { provider: providerId, action, value } = parsed;
 
 	if (action === 'configure') {
 		emit('configureCredential', providerId);
-		openNewCredential(providerId, value);
+		openNewCredential(value, (credentialId) =>
+			selectCredentialAndResolveDefaultModel(providerId, credentialId),
+		);
 		return;
 	}
 
@@ -759,6 +924,25 @@ async function onSelect(id: string) {
 	if (action === 'model') {
 		pendingDefaultCredential.value = null;
 		emit('change', { provider: providerId, model: value });
+	}
+}
+
+function onSelectInstalled(nodeType: string, { action, value }: ParsedMenuItemId) {
+	if (action === 'configure') {
+		openNewCredential(value, (credentialId) =>
+			emit('selectInstalledCredential', nodeType, credentialId),
+		);
+		return;
+	}
+	if (action === 'select') {
+		emit('selectInstalledCredential', nodeType, value);
+		return;
+	}
+	const credentialId = installedChatModels.find(
+		(group) => group.nodeType === nodeType,
+	)?.credentialId;
+	if (action === 'model' && credentialId) {
+		emit('changeInstalled', { nodeType, model: value, credentialId });
 	}
 }
 
@@ -797,6 +981,7 @@ defineExpose({
 			<template #trigger-leading="{ ui }">
 				<ModelSelectorTriggerIcon
 					:credential-type-name="triggerCredentialTypeName"
+					:node-type-name="selectedInstalledModel?.nodeType"
 					:class="ui.class"
 				/>
 			</template>

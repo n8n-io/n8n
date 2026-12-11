@@ -160,6 +160,25 @@ vi.mock('../composables/useModelCatalog', () => ({
 	}),
 }));
 
+const gatewayGroup = {
+	nodeType: 'CUSTOM.gatewayChatModel',
+	displayName: 'Gateway Chat Model',
+	credentialTypes: ['gatewayApi'],
+	credentialId: 'gateway-cred',
+	models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
+	isLoading: false,
+	unavailable: false,
+};
+const selectInstalledCredentialMock = vi.fn();
+
+vi.mock('@/features/agents/composables/useInstalledChatModels', () => ({
+	useInstalledChatModels: () => ({
+		groups: ref([gatewayGroup]),
+		selectCredential: selectInstalledCredentialMock,
+		groupOfCredential: (id: string) => (id.startsWith('gateway') ? gatewayGroup : undefined),
+	}),
+}));
+
 vi.mock('../components/AgentModelSelector.vue', () => ({
 	default: {
 		name: 'AgentModelSelector',
@@ -171,8 +190,17 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 			modelsByProvider: { type: null, default: null },
 			boundCredentialId: { type: null, default: undefined },
 			requireBoundManagedCredential: { type: Boolean, default: false },
+			installedChatModels: { type: null, default: undefined },
+			selectedInstalledModel: { type: null, default: undefined },
 		},
-		emits: ['change', 'select-credential', 'configure-credential', 'close'],
+		emits: [
+			'change',
+			'select-credential',
+			'configure-credential',
+			'close',
+			'change-installed',
+			'select-installed-credential',
+		],
 	},
 }));
 
@@ -742,5 +770,63 @@ describe('AgentInfoPanel', () => {
 		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Record<string, unknown>;
 		expect(last.model).toBe('azure-openai/my-chat-deployment');
 		expect(last).not.toHaveProperty('modelDeploymentName');
+	});
+
+	describe('installed chat model nodes', () => {
+		const communityConfig: AgentJsonConfig = {
+			name: 'Support agent',
+			model: 'community/mistral-small-4',
+			credential: 'gateway-cred',
+			instructions: 'Help users.',
+		};
+
+		it('saves the model of a node with the credential of that node', async () => {
+			const wrapper = mountModelPanel({
+				name: 'Support agent',
+				model: 'anthropic/claude-sonnet-5-5',
+				credential: 'credential-1',
+				instructions: 'Help users.',
+			});
+
+			wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('changeInstalled', {
+				nodeType: 'CUSTOM.gatewayChatModel',
+				model: 'mistral-small-4',
+				credentialId: 'gateway-cred',
+			});
+			await wrapper.vm.$nextTick();
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ model: 'community/mistral-small-4', credential: 'gateway-cred' }],
+			]);
+		});
+
+		it('shows a saved community model as the selected model of its node', () => {
+			const wrapper = mountModelPanel(communityConfig);
+
+			expect(selectorProps(wrapper)).toMatchObject({
+				selectedModel: null,
+				installedChatModels: [gatewayGroup],
+				selectedInstalledModel: {
+					nodeType: 'CUSTOM.gatewayChatModel',
+					model: 'mistral-small-4',
+					credentialId: 'gateway-cred',
+				},
+			});
+		});
+
+		it('saves a new credential for the node that the agent runs', async () => {
+			const wrapper = mountModelPanel(communityConfig);
+
+			wrapper
+				.findComponent({ name: 'AgentModelSelector' })
+				.vm.$emit('selectInstalledCredential', 'CUSTOM.gatewayChatModel', 'gateway-cred-2');
+			await wrapper.vm.$nextTick();
+
+			expect(selectInstalledCredentialMock).toHaveBeenCalledWith(
+				'CUSTOM.gatewayChatModel',
+				'gateway-cred-2',
+			);
+			expect(wrapper.emitted('update:config')).toEqual([[{ credential: 'gateway-cred-2' }]]);
+		});
 	});
 });
