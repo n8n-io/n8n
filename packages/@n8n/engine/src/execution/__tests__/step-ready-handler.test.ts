@@ -2302,7 +2302,7 @@ describe('StepReadyHandler spawned steps', () => {
 					nodes: graph.nodes.map((n) => (n.id === 'b' ? { ...n, type: 'batch' } : n)),
 				},
 			},
-			'spawned step step-s targets batch node "B", which is not supported',
+			'spawned step step-s of node "B" runs a batch node, which is not supported',
 		],
 	])('claims the step but throws, recording nothing, when %s', async (_, options, message) => {
 		const { handler, stepStore, queue } = setup(options);

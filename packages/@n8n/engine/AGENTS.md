@@ -14,5 +14,7 @@ pg, TypeORM, config, DI, and `database/`) is enforced by
 - **Read vs execution types:** always specify explicit column projections in
   queries — TypeScript structural typing will not catch over-fetching full
   execution entities onto read views.
-- **Errors:** name nodes using `createNodeLabeler(graph)` in user-facing error
-  messages, never raw node IDs.
+- **Errors:** name nodes in user-facing error messages, never raw node IDs. Use
+  `labelNode(graph, nodeId)` inside the error branch; for a broken step
+  invariant, throw `StepInvariantError`. Use `createNodeLabeler(graph)` only
+  when one pass labels many nodes.
