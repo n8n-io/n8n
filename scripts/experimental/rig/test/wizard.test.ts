@@ -125,7 +125,9 @@ describe('wizard services', () => {
 
 		const input = await wizard('new');
 
-		const prompt = vi.mocked(select).mock.calls.find(([message]) => message === 'Postgres and Redis');
+		const prompt = vi
+			.mocked(select)
+			.mock.calls.find(([message]) => message === 'Postgres and Redis');
 		expect(prompt?.[1].map((choice) => choice.value)).toEqual(['shared', 'dedicated']);
 		expect(input).toMatchObject({ db: 'postgres', services: 'dedicated' });
 	});

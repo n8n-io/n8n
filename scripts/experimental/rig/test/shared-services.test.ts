@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { runCommand } from 'citty';
 import { TEST_CONTAINER_IMAGES } from 'n8n-containers/test-containers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stringify } from 'yaml';
 
 import { createCommand, destroyCommand, resetCommand } from '../src/commands/lifecycle';
 import { servicesCommand, stopCommand } from '../src/commands/running';
@@ -149,7 +150,7 @@ describe('shared compose', () => {
 	});
 
 	it('should run one Postgres and one Redis with the images of a dedicated environment', () => {
-		expect(buildSharedCompose({ postgres: 5431, redis: 6378 })).toEqual({
+		expect(buildSharedCompose({ postgres: 5431, redis: 6378 }, TEST_CONTAINER_IMAGES)).toEqual({
 			name: 'rig-shared',
 			services: {
 				postgres: expect.objectContaining({
@@ -170,6 +171,46 @@ describe('shared compose', () => {
 			},
 			volumes: { pgdata: { name: 'rig-shared-pgdata', labels: { 'n8n-rig': 'shared' } } },
 		});
+	});
+});
+
+describe('shared images', () => {
+	it('should keep the images of the shared stack when a checkout uses others', async () => {
+		saveEnv('web', queue);
+		createdSharedStack();
+		writeFileSync(
+			sharedComposeFile(),
+			stringify(
+				buildSharedCompose(
+					{ postgres: 5431, redis: 6378 },
+					{ postgres: 'postgres:16', redis: 'redis:6' },
+				),
+			),
+		);
+		fakeDocker();
+
+		await runCommand(resetCommand, { rawArgs: ['--env', 'web', '--db', '--yes'] });
+
+		const compose = readFileSync(sharedComposeFile(), 'utf8');
+		expect(compose).toContain('image: postgres:16');
+		expect(compose).toContain('image: redis:6');
+		expect(console.log).toHaveBeenCalledWith(
+			expect.stringContaining(
+				`The shared postgres keeps postgres:16. This checkout uses ${TEST_CONTAINER_IMAGES.postgres} for a dedicated postgres.`,
+			),
+		);
+	});
+
+	it('should take the images of the checkout for a new shared stack', async () => {
+		saveEnv('web', queue);
+		createdSharedStack();
+		fakeDocker();
+
+		await runCommand(resetCommand, { rawArgs: ['--env', 'web', '--db', '--yes'] });
+
+		expect(readFileSync(sharedComposeFile(), 'utf8')).toContain(
+			`image: ${TEST_CONTAINER_IMAGES.postgres}`,
+		);
 	});
 });
 

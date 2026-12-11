@@ -387,7 +387,7 @@ Many environments and instances can share one Postgres and one Redis container. 
 - `rig create`, the wizard, and the presets write `services: shared`. `rig create --services dedicated` and the wizard can select `dedicated`.
 - An `env.yaml` without `services`, or with `services:` and only images or ports, is `dedicated`.
 - The long form is `services: { mode: shared }`. The `image` and `port` of `postgres` and `redis` apply only to `dedicated`.
-- The shared containers use the same images as dedicated ones. Mailpit and the tunnel stay in the containers of each instance.
+- The shared containers take the images of a dedicated environment from the checkout that first starts them, and keep them when a checkout with other images starts them. rig warns about the difference. To take the images of the current checkout, stop the shared services and delete `~/.local/share/rig/shared/compose.yaml`. A new Postgres major version cannot read the old data in `rig-shared-pgdata`. Mailpit and the tunnel stay in the containers of each instance.
 - `up`, `run`, and `services up` of a shared environment start the shared containers when they do not run.
 - `stop` keeps the shared containers running. `stop --all` stops them too.
 - `rig services down --shared` stops them. When components of a shared environment run, or an environment cannot load, it refuses. Add `--force` to stop them anyway.
