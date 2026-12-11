@@ -136,6 +136,9 @@ export class NextCloudTrigger implements INodeType {
 					failure: { cause: 'configuration-invalid' },
 				});
 			}
+			if (error instanceof NodeApiError && error.httpCode === '401') {
+				error.failure = { cause: 'credential-invalid' };
+			}
 			throw error;
 		});
 		if (!isFolder) {
@@ -195,7 +198,10 @@ export class NextCloudTrigger implements INodeType {
 		const deadline = Date.now() + this.getPollBudgetMs() / 2;
 		const changes: IDataObject[] = [];
 		let drained = since - 1;
-		let until = serverTime;
+		let until = Math.min(
+			serverTime,
+			drained + (typeof state.width === 'number' ? state.width : Infinity),
+		);
 		while (drained < serverTime && Date.now() < deadline) {
 			const from = drained + 1;
 			// One result more than the limit tells a full window from one with too many files
@@ -222,6 +228,8 @@ export class NextCloudTrigger implements INodeType {
 		changes.forEach((item) => seen.set(changeKey(item), changedAt(item)));
 		state.since = nextSince;
 		state.seen = [...seen].filter(([, time]) => time >= nextSince);
+		// A poll that runs out of time keeps its narrowed window, so a large backlog still drains over several polls
+		state.width = until < serverTime ? until - drained : undefined;
 
 		return fresh.length > 0 ? [this.helpers.returnJsonArray(fresh)] : null;
 	}

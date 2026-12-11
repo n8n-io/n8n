@@ -375,6 +375,32 @@ describe('Nextcloud Trigger', () => {
 				seen: [['302:e2', now - 3]],
 			});
 		});
+
+		it('goes on narrowing the window in the next poll when the budget runs out first', async () => {
+			const since = now - 100;
+			const state: IDataObject = { folder: '/Finance', since, seen: [] };
+			fakeFolder();
+			fakeSearch([manyFiles(WINDOW_LIMIT + 1, now - 20)], [1200]);
+
+			const first = await poll(state, { pollBudgetMs: 2000 });
+
+			expect(first.result).toBeNull();
+			expect(state).toEqual({ folder: '/Finance', since, seen: [], width: 51 });
+
+			fakeFolder();
+			const bodies = fakeSearch([[file('old.txt', 301, 'e1', now - 70)], []]);
+
+			const second = await poll(state);
+
+			expect(bodies[0]).toContain(windowOf(since, since + 50));
+			expect(bodies[1]).toContain(windowOf(since + 51, now));
+			expect(emittedPaths(second.result)).toEqual(['/Finance/old.txt']);
+			expect(state).toEqual({
+				folder: '/Finance',
+				since: now - LATE_WRITE_SECONDS,
+				seen: [],
+			});
+		});
 	});
 
 	describe('manual run', () => {
@@ -429,14 +455,23 @@ describe('Nextcloud Trigger', () => {
 			expect(error.failure).toEqual({ cause: 'configuration-invalid' });
 		});
 
-		it('passes a rejected login through unchanged', async () => {
-			nock(root)
-				.intercept(/^\/remote\.php\/webdav\/+Finance$/, 'PROPFIND')
-				.reply(401, 'Unauthorized');
+		it('reports a rejected login as a credential problem', async () => {
+			const rejected = apiError('401');
+			vi.mocked(readFolder).mockRejectedValueOnce(rejected);
 
 			const error = await failure(poll({}));
 
-			expect((error as unknown as NodeApiError).httpCode).toBe('401');
+			expect(error).toBe(rejected);
+			expect(error.failure).toEqual({ cause: 'credential-invalid' });
+		});
+
+		it('passes other folder errors through without a cause', async () => {
+			const rejected = apiError('500');
+			vi.mocked(readFolder).mockRejectedValueOnce(rejected);
+
+			const error = await failure(poll({}));
+
+			expect(error).toBe(rejected);
 			expect(error.failure).toBeUndefined();
 		});
 
