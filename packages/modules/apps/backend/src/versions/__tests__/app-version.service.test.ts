@@ -274,6 +274,18 @@ describe('AppVersionService', () => {
 		);
 	});
 
+	it('falls back to empty bindings when the replaced draft version is missing', async () => {
+		const { service, versions, sourceVersions } = createService();
+		versions.findVersionById.mockResolvedValueOnce(null);
+
+		await service.saveSource('project', appId, versionId, files);
+
+		expect(sourceVersions.createVersion).toHaveBeenCalledWith(
+			expect.objectContaining({ bindings: [] }),
+			files,
+		);
+	});
+
 	it('starts the first version without bindings', async () => {
 		const { service, apps, sourceVersions } = createService();
 		apps.findInProject.mockResolvedValue(mock<App>({ id: appId, draftVersionId: null }));

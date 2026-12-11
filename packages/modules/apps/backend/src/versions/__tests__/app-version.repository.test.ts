@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner } from '@n8n/db';
 import {
+	In,
 	IsNull,
 	LessThan,
 	type DataSource,
@@ -224,5 +225,45 @@ describe('AppVersionRepository build state', () => {
 		} else {
 			expect(manager.findOneBy).not.toHaveBeenCalled();
 		}
+	});
+
+	it.each([true, false])('checks whether an app has a running build (%s)', async (hasRunning) => {
+		const { repository, manager } = setup();
+		manager.existsBy.mockResolvedValue(hasRunning);
+
+		expect(await repository.hasRunningBuild('app', {})).toBe(hasRunning);
+		expect(manager.existsBy).toHaveBeenCalledExactlyOnceWith(AppVersion, {
+			appId: 'app',
+			buildStatus: 'running',
+		});
+	});
+
+	it('updates label and description for a single version', async () => {
+		const { repository, manager } = setup();
+		const details = { label: 'Release 1', description: 'Initial release' };
+
+		await repository.setDetails('version', details, {});
+
+		expect(manager.update).toHaveBeenCalledExactlyOnceWith(AppVersion, { id: 'version' }, details);
+	});
+
+	it('clears bundle artifact references for the given versions', async () => {
+		const { repository, manager } = setup();
+
+		await repository.clearBundles(['v1', 'v2'], {});
+
+		expect(manager.update).toHaveBeenCalledExactlyOnceWith(
+			AppVersion,
+			{ id: In(['v1', 'v2']) },
+			{ bundleArtifactId: null },
+		);
+	});
+
+	it('deletes only the given versions', async () => {
+		const { repository, manager } = setup();
+
+		await repository.removeVersions(['v1', 'v2'], {});
+
+		expect(manager.delete).toHaveBeenCalledExactlyOnceWith(AppVersion, { id: In(['v1', 'v2']) });
 	});
 });
