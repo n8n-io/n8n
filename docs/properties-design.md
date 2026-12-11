@@ -412,7 +412,7 @@ a missing one in place. Members load from the server as the user types.
 ### Definitions
 
 The endpoints exist in the REST API (`/rest/properties`) and the public API
-(`/api/v1/properties`).
+(`/api/v1/properties`). API key scopes apply to the public API only.
 
 | Method and path | Use | Scope |
 | --- | --- | --- |
@@ -683,7 +683,7 @@ version.
      orphan sweep.
    - Real delete instead of archive: a delete removes definitions and
      options, like tags. Until this is confirmed, the body uses archive.
-   - No `appliesTo`.
+   - No `appliesTo`. A definition applies to workflows and Agents.
    - Member deletion: move the value to the owner of a personal transfer
      project. `transferId` is a project id (`users.controller.ts:197`) and
      reaches `deleteAllForUser` (`ownership-transfer.service.ts:131`). A team
