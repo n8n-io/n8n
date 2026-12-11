@@ -65,6 +65,11 @@ const globalConfigSchema = z
 				redisPort: z.number().int().min(1).max(65535).optional(),
 			})
 			.strict()
+			.refine(
+				(shared) =>
+					(shared.postgresPort ?? SHARED_POSTGRES_PORT) !== (shared.redisPort ?? SHARED_REDIS_PORT),
+				'the shared Postgres and Redis need different ports',
+			)
 			.default({}),
 	})
 	.strict();

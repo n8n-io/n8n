@@ -219,6 +219,13 @@ describe('shared env vars', () => {
 		);
 	});
 
+	it('should refuse the same port for the shared Postgres and Redis', () => {
+		const config = setGlobalConfigValue(loadGlobalConfig(), 'shared.postgresPort', '6378');
+		expect(() => saveGlobalConfig(config)).toThrow(
+			'Invalid value for "shared": the shared Postgres and Redis need different ports',
+		);
+	});
+
 	it('should keep dedicated environments as they are', () => {
 		const topology = parseTopology({ name: 'web', ...PRESETS.queue.topology });
 		const { env } = resolveProcessEnv({ topology, paths }, processComponents(topology)[0]);
