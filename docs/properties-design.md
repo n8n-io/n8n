@@ -181,7 +181,9 @@ erDiagram
 
 Column notes:
 
-- `key` is unique, lower case and stable. The label can change.
+- `key` is unique, lower case and stable. The label can change. An archived
+  key blocks a new definition with that key. Unarchive is the only path to
+  reuse it.
 - `appliesTo` is `workflow`, `agent` or `both`.
 - `resourceType` is `workflow` or `agent`. `resourceId` has no database FK,
   because it points at two tables. All reads join to live workflows and
@@ -219,7 +221,9 @@ Two rules need care:
   partial indexes.
 - **One option on a single-select.** Single-select and multi-select share the
   table, so no index can express "one option". The service deletes the old
-  row and writes the new row in one transaction.
+  row and writes the new row in one transaction. It first locks the workflow
+  or Agent row (`SELECT ... FOR UPDATE`), because two writes on Postgres READ
+  COMMITTED can otherwise leave two rows.
 
 Free-text `contains` reads all rows of one definition. This is acceptable for
 v1, but it does not scale to large instances.
@@ -451,12 +455,12 @@ Validation returns HTTP 400 when:
 - the key does not apply to this resource type,
 - a select value is outside the option list,
 - a user value is not an existing member,
-- a required property has no value after a create, or after a `PATCH` that
-  writes `properties`.
+- the request includes `properties` and a required property has no value
+  after the write.
 
-The required rule runs only on create and on a `PATCH` that writes
-`properties`. Every other save passes: a canvas save, an activation, a public
-API `PUT`, a source control pull and an import. When an admin marks a property
+The required rule runs only when the request includes `properties`. Every
+other save passes, including a create without `properties`. Such creates come
+from the canvas, templates, CLI import, canvas paste and source control pull. When an admin marks a property
 required, existing resources with no value show a "missing required" signal
 in the list and in the API response. This follows the AGENTS.md principle of
 no friction for the common case.
