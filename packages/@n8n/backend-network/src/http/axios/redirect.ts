@@ -14,6 +14,7 @@ import {
 	isProxyPotentiallyActive,
 	isRedirectStatus,
 	resolveProxyOption,
+	shouldRestoreCredentialHeaderOnRedirect,
 	sniFor,
 	throwIfDomainNotAllowed,
 	tryParseUrl,
@@ -80,29 +81,6 @@ function redirectDowngradesToGet(method: string, status: number): boolean {
 }
 
 /**
- * Whether a credential header from the initial request may carry over to the next hop.
- * Mirrors `restoreCredentials` in `./utils`:
- * - `Cookie`: only when `credentialPolicy.allowCookie`
- * - `Authorization`: any case when `allowAnyCaseAuthorization`, else exact-case `Authorization`
- *   (when `auth` is set on the hop config, axios deletes any `Authorization` header itself)
- * - `Proxy-Authorization`: allowed whenever `credentialPolicy.allowCredentials` is true
- */
-function shouldRestoreCredentialHeaderOnRedirect(
-	rawName: string,
-	credentialPolicy: Extract<RedirectCredentialPolicy, { allowCredentials: true }>,
-): boolean {
-	const name = rawName.trim();
-	const lowerName = name.toLowerCase();
-
-	if (!CREDENTIAL_HEADER_PATTERN.test(name)) return false;
-	if (lowerName === 'cookie') return credentialPolicy.allowCookie;
-	if (lowerName === 'authorization') {
-		return credentialPolicy.allowAnyCaseAuthorization || name === 'Authorization';
-	}
-	return true;
-}
-
-/**
  * Builds the next-hop headers: carries non-credential headers from `prevHeaders`
  * (dropping `Host` always and `Content-*` on a GET downgrade) and restores allowed
  * credential headers from `initialHeaders` so chains that leave and return to the
@@ -126,7 +104,9 @@ function buildRedirectHopHeaders(
 	}
 
 	const restoredCredentials = Object.entries(initialHeaders).filter(([rawName]) =>
-		shouldRestoreCredentialHeaderOnRedirect(rawName, credentialPolicy),
+		shouldRestoreCredentialHeaderOnRedirect(rawName, credentialPolicy, {
+			includeProxyAuthorization: true,
+		}),
 	);
 
 	return Object.fromEntries([...carriedHeaders, ...restoredCredentials]);

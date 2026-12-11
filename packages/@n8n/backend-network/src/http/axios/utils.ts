@@ -248,54 +248,83 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
 	delete redirectedRequest.auth;
 }
 
+function hasExactCaseAuthorizationHeader(headers: AxiosRequestConfig['headers']): boolean {
+	return Object.entries(headers ?? {}).some(
+		([name, value]) => Boolean(value) && name.trim() === 'Authorization',
+	);
+}
+
+/**
+ * Whether a credential header may carry over to the next redirect hop.
+ * Shared by the axios `beforeRedirect` callback and the manual SSRF redirect follower:
+ * - `Cookie`: only when `credentialPolicy.allowCookie`
+ * - `Authorization`: any case when `allowAnyCaseAuthorization`, else exact-case `Authorization`
+ *   (or when `options.hasExactCaseAuthorization` is true, e.g. axios merged a lowercase
+ *   `authorization` param with an exact-case `Authorization` credential header)
+ * - `Proxy-Authorization`: only when `options.includeProxyAuthorization` is true
+ */
+export function shouldRestoreCredentialHeaderOnRedirect(
+	rawName: string,
+	credentialPolicy: Extract<RedirectCredentialPolicy, { allowCredentials: true }>,
+	options?: {
+		includeProxyAuthorization?: boolean;
+		hasExactCaseAuthorization?: boolean;
+	},
+): boolean {
+	const name = rawName.trim();
+	const lowerName = name.toLowerCase();
+
+	if (!CREDENTIAL_HEADER_PATTERN.test(name)) return false;
+	if (lowerName === 'cookie') return credentialPolicy.allowCookie;
+	if (lowerName === 'authorization') {
+		return (
+			credentialPolicy.allowAnyCaseAuthorization ||
+			name === 'Authorization' ||
+			options?.hasExactCaseAuthorization === true
+		);
+	}
+	return options?.includeProxyAuthorization === true;
+}
+
 /**
  * Restores credential headers and `auth` on a redirect request.
  * Axios removes `authorization` and `cookie` before `beforeRedirect` on any origin change,
  * including same-host `http:` to `https:` upgrades and subdomain hops.
- * Prefer the first hop's `requestDetails.headers` (snapshotted per redirect chain) so
+ * Uses the first hop's `requestDetails.headers` (snapshotted per redirect chain) so
  * redirects reflect the normalized, sanitized headers axios actually sent (including
  * Digest headers and Basic-auth precedence) while preserving credentials across chains
- * that leave and return to the original origin. Fall back to `axiosConfig.headers` when
- * `requestDetails` is absent.
- * Restore `cookie` only on same-origin hops and same-host `https:` upgrades.
- * Restore `authorization` in any case on those hops and on subdomain hops without protocol
- * downgrade; for unrelated cross-origin hosts restore only exact-case `Authorization`.
+ * that leave and return to the original origin.
  * When `axiosConfig.auth` or URL credentials are set and no `authorization` header was sent
- * on the first hop, restore Basic `auth`.
+ * on the first hop, restores Basic `auth`.
  */
 function restoreCredentials(
 	redirectedRequest: Record<string, any>,
 	axiosConfig: AxiosRequestConfig,
 	options: {
 		sentHeaders?: Record<string, unknown>;
-		restoreCookie: boolean;
-		restoreAnyCaseAuthorization: boolean;
+		credentialPolicy: Extract<RedirectCredentialPolicy, { allowCredentials: true }>;
 		urlCredentials: AxiosRequestConfig['auth'];
 	},
 ): void {
 	const basicAuth = axiosConfig.auth ?? options.urlCredentials;
-	const hasSentHeaders = options.sentHeaders !== undefined;
-	const sourceHeaders = options.sentHeaders ?? axiosConfig.headers;
 	let sentAuthorizationHeader = false;
 
-	if (sourceHeaders && redirectedRequest.headers) {
-		const includeAuthorization = hasSentHeaders || !basicAuth;
-		for (const [name, value] of Object.entries(sourceHeaders)) {
+	if (options.sentHeaders && redirectedRequest.headers) {
+		const hasExactCaseAuthorization = hasExactCaseAuthorizationHeader(axiosConfig.headers);
+		for (const [name, value] of Object.entries(options.sentHeaders)) {
 			if (!value) {
 				continue;
 			}
 			const trimmedName = name.trim();
 			const lowerName = trimmedName.toLowerCase();
-			if (hasSentHeaders && lowerName === 'authorization') {
+			if (lowerName === 'authorization') {
 				sentAuthorizationHeader = true;
 			}
-			const isRestorableAuthorization =
-				includeAuthorization &&
-				(options.restoreAnyCaseAuthorization
-					? lowerName === 'authorization'
-					: trimmedName === 'Authorization');
-			const isRestorableCookie = options.restoreCookie && lowerName === 'cookie';
-			if (!isRestorableAuthorization && !isRestorableCookie) {
+			if (
+				!shouldRestoreCredentialHeaderOnRedirect(trimmedName, options.credentialPolicy, {
+					hasExactCaseAuthorization,
+				})
+			) {
 				continue;
 			}
 			for (const existingName of Object.keys(redirectedRequest.headers)) {
@@ -369,8 +398,7 @@ export const getBeforeRedirectFn = (
 		if (credentialPolicy.allowCredentials) {
 			restoreCredentials(redirectedRequest, axiosConfig, {
 				sentHeaders,
-				restoreCookie: credentialPolicy.allowCookie,
-				restoreAnyCaseAuthorization: credentialPolicy.allowAnyCaseAuthorization,
+				credentialPolicy,
 				urlCredentials: extractUrlCredentials(originalHref),
 			});
 		} else {

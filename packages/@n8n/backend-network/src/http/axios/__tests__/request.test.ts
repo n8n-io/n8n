@@ -904,6 +904,41 @@ describe('httpRequest', () => {
 			expect(response.cookie).toBe('session=secret');
 		});
 
+		test('should forward Bearer credential on cross-origin redirect when a lowercase authorization header param was also configured', async () => {
+			let firstHopAuth: unknown;
+			nock(baseUrl)
+				.get('/redirect')
+				.reply(
+					301,
+					function () {
+						firstHopAuth = this.req.headers.authorization;
+						return '';
+					},
+					{ Location: 'https://otherdomain.com/test' },
+				);
+			nock('https://otherdomain.com')
+				.get('/test')
+				.reply(200, function () {
+					return this.req.headers;
+				});
+
+			const response = (await httpRequest({
+				url: `${baseUrl}/redirect`,
+				headers: {
+					authorization: 'Bearer param-token',
+					Authorization: 'Bearer cred-token',
+					Cookie: 'session=secret',
+					'X-Other-Header': 'otherHeaderContent',
+				},
+				sendCredentialsOnCrossOriginRedirect: true,
+			})) as Record<string, string | undefined>;
+
+			expect(firstHopAuth).toBe('Bearer cred-token');
+			expect(response.authorization).toBe('Bearer cred-token');
+			expect(response.cookie).toBeUndefined();
+			expect(response['x-other-header']).toBe('otherHeaderContent');
+		});
+
 		test('should preserve Digest authorization header on http-to-https redirect after 401 challenge', async () => {
 			nock('http://example.com', { badheaders: ['authorization'] })
 				.get('/redirect')
