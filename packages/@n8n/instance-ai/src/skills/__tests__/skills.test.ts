@@ -493,6 +493,8 @@ describe('Instance AI skills', () => {
 			'Do NOT wire branches as standalone statements after `export default`',
 		);
 		expect(builderCueText).toContain('calls never reach the builder');
+		expect(builderCueText).toContain('keep the `version` of each node');
+		expect(builderCueText).toContain('do not repeat that list in the reply');
 	});
 
 	it('loads the bundled one-off-operations skill', async () => {
