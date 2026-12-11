@@ -69,6 +69,7 @@ describe('Gym', () => {
 			'The Gym has no limit maxTenant.',
 		);
 		expect(Object.isFrozen(DEFAULT_LIMITS)).toBe(true);
+		expect(Object.isFrozen(gym.limits)).toBe(true);
 	});
 
 	it('keeps the state of two tenants apart', async () => {

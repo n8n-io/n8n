@@ -255,7 +255,7 @@ export class Gym {
 
 	constructor(options: GymOptions = {}) {
 		this.services = new ServiceRegistry(options.providers ?? [], options.services ?? []);
-		this.limits = withDefaults(options.limits ?? {});
+		this.limits = Object.freeze(withDefaults(options.limits ?? {}));
 		this.budget = { maxBytes: this.limits.maxBytes, usedBytes: 0 };
 	}
 
