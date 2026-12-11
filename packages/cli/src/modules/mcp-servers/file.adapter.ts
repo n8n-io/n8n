@@ -39,9 +39,9 @@ export class FileAdapter extends McpServerFilePort {
 	uploadMiddleware(): RequestHandler {
 		return (req, res, next) => {
 			void import('@/modules/knowledge/files/knowledge-upload.middleware.js')
-				.then(({ KnowledgeUploadMiddleware }) =>
-					Container.get(KnowledgeUploadMiddleware).array(FILES_FIELD)(req, res, next),
-				)
+				.then(({ KnowledgeUploadMiddleware }) => {
+					void Container.get(KnowledgeUploadMiddleware).array(FILES_FIELD)(req, res, next);
+				})
 				.catch(next);
 		};
 	}
