@@ -562,14 +562,14 @@ describe('NodeVersionChangeBanner', () => {
 			expect(url.hash).toBe('#node-version-3.4');
 		});
 
-		it('shows no link for a node without version notes', () => {
+		it('shows no link for a node type that is not in the list', () => {
 			const { getByTestId, queryByTestId } = renderBanner();
 
 			expect(getByTestId('node-version-change-banner')).toHaveTextContent(CLOSING_LINE);
 			expect(queryByTestId(NOTES_LINK)).not.toBeInTheDocument();
 		});
 
-		it('shows no link for a documented node that is not in the list', () => {
+		it('shows no link for an unlisted node type that has a docs page', () => {
 			const { queryByTestId } = renderBanner(
 				{},
 				{ type: HTTP_REQUEST_TOOL_NODE_TYPE, typeVersion: 4.5 },
