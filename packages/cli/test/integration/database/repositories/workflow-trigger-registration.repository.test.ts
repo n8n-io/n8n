@@ -20,8 +20,8 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 		repository = Container.get(WorkflowTriggerRegistrationRepository);
 		txRunner = Container.get(TransactionRunner);
 		dataSource = Container.get(DataSource);
-		({ id: workflowId } = await createWorkflow());
-		({ id: otherWorkflowId } = await createWorkflow());
+		({ id: workflowId } = await createWorkflow({ id: 'wf-trigger-reg-a' }));
+		({ id: otherWorkflowId } = await createWorkflow({ id: 'wf-trigger-reg-b' }));
 	});
 
 	beforeEach(async () => {
@@ -190,20 +190,13 @@ describe('WorkflowTriggerRegistrationRepository', () => {
 				after = seen[seen.length - 1];
 			}
 
-			const expected = [
+			expect(seen).toEqual([
 				{ workflowId, nodeId: 'node-a' },
 				{ workflowId, nodeId: 'node-b' },
 				{ workflowId, nodeId: 'node-c' },
 				{ workflowId: otherWorkflowId, nodeId: 'node-a' },
 				{ workflowId: otherWorkflowId, nodeId: 'node-b' },
-			].sort((x, y) =>
-				x.workflowId === y.workflowId
-					? x.nodeId.localeCompare(y.nodeId)
-					: x.workflowId < y.workflowId
-						? -1
-						: 1,
-			);
-			expect(seen).toEqual(expected);
+			]);
 		});
 	});
 });
