@@ -45,7 +45,8 @@ export type ApplyRepairPlanOptions = {
 	executionId: string;
 	executionState: WorkflowExecutionState;
 	rememberedRuns: RunInFlight[];
-	execution: IExecutionResponse;
+	/** The runs that the server reports, by node name. */
+	fetchedRunData: IRunData;
 };
 
 export type SequenceMark = {

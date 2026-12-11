@@ -1,5 +1,5 @@
 import type { ExecutionStatus, ITaskData } from 'n8n-workflow';
-import { planExecutionPushRepair } from './utils';
+import { planExecutionPushRepair, toRunDataByNodeName } from './utils';
 
 function task(executionStatus: ExecutionStatus | undefined, executionIndex = 0): ITaskData {
 	return {
@@ -172,5 +172,28 @@ describe('planExecutionPushRepair', () => {
 			runsToStop: [{ nodeName: 'Wait', executionIndex: 6 }],
 			tasksToWrite: [{ nodeName: 'Wait', task: { ...task('waiting', 6), startTime: 600 } }],
 		});
+	});
+});
+
+describe('toRunDataByNodeName', () => {
+	const names = new Map([
+		['id-1', 'Fast'],
+		['id-2', '__proto__'],
+	]);
+	const run = { startTime: 1, executionTime: 2, executionIndex: 0, source: [] };
+
+	it('keys the runs by node name, and leaves out a node that the workflow no longer has', () => {
+		const runData = toRunDataByNodeName({ 'id-1': [run], 'id-gone': [run] }, (nodeId) =>
+			names.get(nodeId),
+		);
+
+		expect(runData).toEqual({ Fast: [run] });
+	});
+
+	it('keeps a node named __proto__ as a key of the run data', () => {
+		const runData = toRunDataByNodeName({ 'id-2': [run] }, (nodeId) => names.get(nodeId));
+
+		expect(Object.keys(runData)).toEqual(['__proto__']);
+		expect(Object.keys(Object.prototype)).toEqual([]);
 	});
 });

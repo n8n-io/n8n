@@ -1,4 +1,5 @@
-import type { PushMessage } from '@n8n/api-types';
+import type { ExecutionProgressResponse, PushMessage } from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import { isTerminalExecutionStatus } from 'n8n-workflow';
 import {
 	createExecutionDataId,
@@ -23,6 +24,7 @@ import {
 	isSequenceGap,
 	planExecutionPushRepair,
 	startsUnderRunningParent,
+	toRunDataByNodeName,
 } from './utils';
 
 /**
@@ -69,7 +71,7 @@ export function useExecutionPushRepair({
 		executionId,
 		executionState,
 		rememberedRuns,
-		execution,
+		fetchedRunData,
 	}: ApplyRepairPlanOptions): boolean {
 		const executionDataStore = useExecutionDataStore(createExecutionDataId(executionId));
 		const startedData = executionDataStore.executionStartedData;
@@ -77,7 +79,7 @@ export function useExecutionPushRepair({
 			rememberedRuns,
 			runsInFlight: executionState.executingNode.getRunsInFlight(),
 			liveRunData: executionDataStore.execution?.data?.resultData.runData ?? {},
-			fetchedRunData: execution.data?.resultData.runData ?? {},
+			fetchedRunData,
 			startedRuns: startedData?.[0] === executionId ? startedData[1] : {},
 		});
 
@@ -112,34 +114,59 @@ export function useExecutionPushRepair({
 		const executionId = getActiveV2ExecutionId();
 		if (executionId === undefined) return;
 		const rememberedRuns = executionState.executingNode.getRunsInFlight();
+		const workflowsStore = useWorkflowsStore();
+		// Try again later. The run-end refetch also fills the canvas.
+		const backOffUnlessStale = () => {
+			if (!isStale(documentId, executionId) && !sawPushDuringFetch) silenceTimer.backOff();
+		};
 
-		let execution: IExecutionResponse | undefined;
+		let progress: ExecutionProgressResponse | undefined;
 		sawPushDuringFetch = false;
 		try {
-			execution = await useWorkflowsStore().getExecution(executionId);
-		} catch {
-			// Try again later. The run-end refetch also fills the canvas.
-			if (!isStale(documentId, executionId) && !sawPushDuringFetch) silenceTimer.backOff();
-			return;
+			// The light read: the status and the timing of each run, without output.
+			progress = await workflowsStore.getExecutionProgress(executionId);
+		} catch (error) {
+			// The server does not know the run. The full read below settles it.
+			if (!(error instanceof ResponseError && error.httpStatusCode === 404)) {
+				backOffUnlessStale();
+				return;
+			}
 		}
 
 		if (isStale(documentId, executionId)) return;
 
-		if (!execution || isTerminalExecutionStatus(execution.status)) {
-			settle(executionState, execution);
+		// A finished or unknown run needs its data on the canvas, so read the full execution once.
+		if (!progress || isTerminalExecutionStatus(progress.status)) {
+			let execution: IExecutionResponse | undefined;
+			try {
+				execution = await workflowsStore.getExecution(executionId);
+			} catch {
+				backOffUnlessStale();
+				return;
+			}
+			if (!isStale(documentId, executionId)) settle(executionState, execution);
 			return;
 		}
 
 		if (!hasExecutionDataStore(createExecutionDataId(executionId))) return;
-		const changed = applyRepairPlan({ executionId, executionState, rememberedRuns, execution });
+		const fetchedRunData = toRunDataByNodeName(
+			progress.runsByNodeId,
+			(nodeId) => workflowDocumentStore.value.getNodeById(nodeId)?.name,
+		);
+		const changed = applyRepairPlan({
+			executionId,
+			executionState,
+			rememberedRuns,
+			fetchedRunData,
+		});
 
 		// A run parked in a Wait node sends no messages for a long time. Do not poll it.
 		// Keep polling while a spinner stays, as for a step that waits for a sub-workflow:
 		// the status stays `waiting` until that step settles.
 		const hasRunsInFlight = executionState.executingNode.getRunsInFlight().length > 0;
-		if (execution.status === 'waiting' && !hasRunsInFlight) return;
-		// Each read carries all run data. Back off when nothing changed. While a node
-		// runs, the timer still fetches once a minute to catch a lost final message.
+		if (progress.status === 'waiting' && !hasRunsInFlight) return;
+		// Back off when nothing changed. While a node runs, the timer still fetches
+		// once a minute to catch a lost final message.
 		if (changed) silenceTimer.arm();
 		// A message during the fetch already armed the shortest wait. Keep it.
 		else if (!sawPushDuringFetch) silenceTimer.backOff();

@@ -1,5 +1,5 @@
-import type { PushMessage } from '@n8n/api-types';
-import { getParentNodes, NodeConnectionTypes, type ITaskData } from 'n8n-workflow';
+import type { ExecutionProgressResponse, PushMessage } from '@n8n/api-types';
+import { getParentNodes, NodeConnectionTypes, type IRunData, type ITaskData } from 'n8n-workflow';
 import type { RunInFlight } from '@/app/composables/useExecutingNode';
 import type {
 	ExecutionPushRepairInput,
@@ -106,6 +106,22 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 	}
 
 	return plan;
+}
+
+/**
+ * Keys the runs of the progress read by node name, as the canvas does. A run of
+ * a node that the workflow no longer has is left out.
+ */
+export function toRunDataByNodeName(
+	runsByNodeId: ExecutionProgressResponse['runsByNodeId'],
+	getNodeName: (nodeId: string) => string | undefined,
+): IRunData {
+	const runData = new Map<string, ITaskData[]>();
+	for (const [nodeId, runs] of Object.entries(runsByNodeId)) {
+		const nodeName = getNodeName(nodeId);
+		if (nodeName !== undefined) runData.set(nodeName, runs);
+	}
+	return Object.fromEntries(runData);
 }
 
 /** The execution that a push message belongs to, when it is an execution message. */
