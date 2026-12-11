@@ -2,10 +2,10 @@ import { isRecord, json, type ParsedRequest } from '../../core/http';
 import { notImplemented, type ServiceContext, type ServiceReply } from '../../core/service';
 import type { StoredRecord } from '../../core/store';
 import {
+	addIssue,
 	defaultState,
 	eachIssueNewestFirst,
 	findIssue,
-	indexIssue,
 	KIND,
 	newIssue,
 	put,
@@ -170,7 +170,7 @@ function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
 const ISSUE_FILTER_FIELDS = new Set(['team', 'state']);
 
 function listIssues(context: ServiceContext, doc: Doc): ServiceReply {
-	const unread = filterFields(doc).find((field) => !ISSUE_FILTER_FIELDS.has(field));
+	const unread = (filterFields(doc) ?? []).find((field) => !ISSUE_FILTER_FIELDS.has(field));
 	if (unread) {
 		return notImplemented(
 			'Linear',
@@ -297,8 +297,7 @@ function issueCreate(context: ServiceContext, doc: Doc): ServiceReply {
 		priority: argInt(doc, 'priority') ?? 0,
 		stateId: argStr(doc, 'stateId', 64) ?? defaultState(context, team.id)?.id ?? '',
 	});
-	put(context, KIND.issue, str(issue.id), issue);
-	indexIssue(context, issue);
+	addIssue(context, issue);
 	context.recordChange('issue.created', { type: 'issue', id: str(issue.id) });
 	return issuePayload(context, doc, issue);
 }
