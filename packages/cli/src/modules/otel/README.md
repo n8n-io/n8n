@@ -271,16 +271,28 @@ or a node started, before the real span ends.
 
 ### Custom attribute prefixes
 
-n8n adds a prefix to the keys of custom telemetry tags: `n8n.project.custom.`,
-`n8n.workflow.custom.` and `n8n.node.custom.`. `N8N_OTEL_TRACES_CUSTOM_ATTRIBUTE_PREFIXES`
-replaces them with a JSON object, for example `{"project":"","node":""}`.
+n8n adds a prefix to the keys of custom telemetry tags: `n8n.instance.custom.`,
+`n8n.project.custom.`, `n8n.workflow.custom.` and `n8n.node.custom.`.
+`N8N_OTEL_TRACES_CUSTOM_ATTRIBUTE_PREFIXES` replaces them with a JSON object, for example
+`{"instance":"","project":"","node":""}`.
 
 - An empty string removes the prefix for that level. A level that is left out keeps its default.
 - An invalid value logs a warning, and n8n uses the default prefixes.
-- When keys collide, the more specific level wins: node, then workflow, then project.
+- When keys collide, the more specific level wins: node, then workflow, then project, then instance.
 - n8n compares the key after it adds the prefix. If that key matches a built-in key in `ATTR`, n8n drops it and keeps the built-in value. The reserved keys are `service.name`, `service.version` and each `n8n.*` key in `ATTR`, and n8n logs one warning for each level and dropped key.
 - Node metadata from the Tools Agent (`ai.agent.*`) uses the node prefix too.
 - Set the same value on main, workers and webhook processes.
+
+### Instance custom tags
+
+`N8N_OTEL_TRACES_INSTANCE_CUSTOM_ATTRIBUTES` sets custom tags for the whole instance. n8n adds
+them to every workflow and node span, under the `instance` prefix. The value is a JSON object of
+strings, for example `{"environment":"production","region":"eu-west-1"}`.
+
+- An invalid value logs a warning, and n8n sends no instance tags.
+- The `feat:otel:customSpanAttributes` licence applies, as for the other levels.
+- Set the same value on main, workers and webhook processes.
+- For resource attributes, use `OTEL_RESOURCE_ATTRIBUTES`.
 
 ### The `otel.configure` external hook
 
