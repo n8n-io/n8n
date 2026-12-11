@@ -93,6 +93,11 @@ function onRowClick(event: MouseEvent, payload: { item: Preference }) {
 	emit('edit', payload.item);
 }
 
+/** Names each row checkbox "Select <preference>", so a screen reader can tell the rows apart. */
+function rowLabel(preference: Preference) {
+	return preference.content;
+}
+
 function rowProps(preference: Preference) {
 	return { class: { [$style.row]: permissions(preference).update } };
 }
@@ -158,6 +163,7 @@ const headers = computed<Array<TableHeader<Preference>>>(() => [
 			:row-props="rowProps"
 			show-select
 			:item-selectable="isSelectable"
+			:row-label="rowLabel"
 			@update:options="emit('update:options', $event)"
 			@click:row="onRowClick"
 		>

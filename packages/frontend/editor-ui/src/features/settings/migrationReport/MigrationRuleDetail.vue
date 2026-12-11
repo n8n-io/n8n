@@ -671,6 +671,7 @@ watch(
 			v-model:items-per-page="itemsPerPage"
 			show-select
 			:item-selectable="(item: AffectedWorkflow) => isSelectable(item, rowContext)"
+			:row-label="(item: AffectedWorkflow) => item.name"
 			:items="pagedWorkflows"
 			:items-length="sortedWorkflows.length"
 			:headers="tableHeaders"
