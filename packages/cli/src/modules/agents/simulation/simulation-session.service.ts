@@ -10,6 +10,7 @@ import { Service } from '@n8n/di';
 import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 
 import { Time } from '@n8n/constants';
+import { isRecord } from '@n8n/utils/is-record';
 import { nodeNameToToolName } from 'n8n-workflow';
 
 import { TtlMap } from '@/utils/ttl-map';
@@ -28,12 +29,18 @@ import { findWorkflowToolWorkflows } from '../tools/workflow-tool-workflow-resol
 import { nodeSimulationGap } from './non-http-node-types';
 import { SafeTestingFlagGate } from './safe-testing-flag-gate';
 import { SimulationBackendRegistry } from './simulation-backend-registry';
-import { SimulationSession } from './simulation-session';
+import {
+	type HeldActionDescriptor,
+	SimulationSession,
+	type SimulationSessionInit,
+} from './simulation-session';
+import type { SimulationWorldStore } from './simulation-world-store';
 import { SIMULATOR_BACKENDS, TestChatSimulatorFlag } from './test-chat-simulator-flag';
 import type {
 	SimulatedAgent,
 	SimulatedTool,
 	SimulationBackend,
+	SimulationBackendId,
 	SimulationWorld,
 } from './tool-simulation.contracts';
 import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
@@ -59,16 +66,39 @@ export interface OpenSimulationInput {
  */
 export const HELD_ACTIONS_MAX_SESSION_LIFETIME_MS = 4 * Time.hours.toMilliseconds;
 
+/** An idle session expires after this time, and so does its saved world. */
+export const IDLE_SESSION_TTL_MS = 30 * Time.minutes.toMilliseconds;
+
+/**
+ * The largest saved world. Above it a main does not save the world: it deletes the saved copy and
+ * keeps the world in its own memory, so another main opens a new world instead of an old one.
+ */
+export const SAVED_WORLD_MAX_BYTES = 2 * 1024 * 1024;
+
+/** The most worlds that one main holds open. A test chat past it runs with every tool blocked. */
+export const MAX_OPEN_WORLDS_PER_MAIN = 500;
+
+/** The claim of a held action replay. `token` is absent when the mains share no store. */
+export interface HeldActionClaim {
+	token?: string;
+}
+
+export interface WorldStoreLimits {
+	maxSavedWorldBytes?: number;
+	maxOpenWorlds?: number;
+}
+
 /** Decides whether a draft run is a test run. A marked test chat stays one, also with the flag off. */
 @Service()
 export class SimulationSessionService {
 	private readonly sessions = new TtlMap<string, CachedSession>(
-		30 * Time.minutes.toMilliseconds,
+		IDLE_SESSION_TTL_MS,
 		// A short sweep closes an idle world soon after it expires.
 		5 * Time.minutes.toMilliseconds,
 		// An expired world is never served again, so the backend can delete what it holds.
 		(expired) => {
 			void this.closeWorld(expired.session);
+			void this.deleteSaved(expired);
 		},
 		// The held actions exist only in the session, so it stays until they are committed.
 		// The cap stops an abandoned chat from keeping its world open for ever.
@@ -78,6 +108,18 @@ export class SimulationSessionService {
 	);
 
 	private readonly opening = new Map<string, Promise<SimulationSession | undefined>>();
+
+	private readonly restoring = new Map<string, Promise<SimulationSession | undefined>>();
+
+	/** Set when several mains serve test chats. Without it a main keeps its worlds to itself. */
+	private worldStore: SimulationWorldStore | undefined;
+
+	private maxSavedWorldBytes = SAVED_WORLD_MAX_BYTES;
+
+	private maxOpenWorlds = MAX_OPEN_WORLDS_PER_MAIN;
+
+	/** Worlds that open or restore now, and count for the cap before they are cached. */
+	private reservedWorlds = 0;
 
 	constructor(
 		private readonly logger: Logger,
@@ -104,7 +146,9 @@ export class SimulationSessionService {
 	 */
 	async getSession(params: SessionOwner): Promise<SimulationSession | undefined> {
 		const key = sessionKey(params);
-		const cached = this.sessions.get(key);
+		await this.dropIfStale(key);
+		// Another main can have run the last turn of the chat and saved its world.
+		const cached = this.sessions.get(key) ?? (await this.restore(params), this.sessions.get(key));
 		if (!cached) return undefined;
 		const valid = await this.isStillValid(params, cached);
 		// A new turn can replace the entry during the lookups. Its world is not the one read here.
@@ -132,6 +176,7 @@ export class SimulationSessionService {
 
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const key = sessionKey(input);
+		await this.dropIfStale(key);
 		// Such a world belongs to the connections of the draft, so each turn checks them again.
 		const cached = this.sessions.get(key);
 		const bound = cached
@@ -245,7 +290,19 @@ export class SimulationSessionService {
 
 	/** An expired entry is already gone and closed by `onExpire`, so it is not closed twice. */
 	private dropSession(key: string, cached: CachedSession): void {
-		if (this.sessions.delete(key)) void this.closeWorld(cached.session);
+		if (!this.sessions.delete(key)) return;
+		void this.closeWorld(cached.session);
+		void this.deleteSaved(cached);
+	}
+
+	/** Deletes the saved world of a session that ends, unless another main saved a newer one. */
+	private async deleteSaved(cached: CachedSession): Promise<void> {
+		if (!this.worldStore || cached.revision === undefined) return;
+		await this.worldStore.delete(cached.key, cached.revision).catch((error: unknown) => {
+			this.logger.warn('[SafeTesting] Failed to delete a saved world', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
 	}
 
 	/** The worlds end with the process, so the backend can delete what they hold. */
@@ -296,6 +353,11 @@ export class SimulationSessionService {
 				throw new UserError('This chat runs live. Start a new chat to run a test.');
 			}
 		}
+		if (thread?.testChat) {
+			// Another main can have run the earlier turns of this chat and saved its world.
+			const restored = await this.restore(input);
+			if (restored) return restored;
+		}
 
 		// The flag decides only when the chat starts. Later turns, a restart and another main use
 		// the simulator that the chat saved, also when the flag changed since.
@@ -332,6 +394,8 @@ export class SimulationSessionService {
 		let unavailableDetail: string | undefined;
 		if (!backend) {
 			unavailableDetail = 'No simulator is set up on this instance.';
+		} else if (!this.reserveWorld()) {
+			unavailableDetail = OPEN_WORLDS_FULL;
 		} else {
 			try {
 				world = await backend.openWorld({
@@ -351,6 +415,9 @@ export class SimulationSessionService {
 					agentId: input.agentId,
 					error: error instanceof Error ? error.message : String(error),
 				});
+			} finally {
+				// The session is cached below without a wait, so the world stays counted.
+				this.reservedWorlds--;
 			}
 		}
 		// Keep the same session, so the chat keeps its runtime while the world is missing.
@@ -359,35 +426,292 @@ export class SimulationSessionService {
 			this.sessions.touch(sessionKey(input));
 			return worldless.session;
 		}
+		return this.cacheSession(
+			input,
+			{ world, unavailableDetail, capabilities },
+			// The binding stays in this process. The backend never receives it.
+			{
+				marked,
+				choice,
+				...(binding ? { bindingDigest: binding.digest } : {}),
+				createdAt: Date.now(),
+			},
+		);
+	}
+
+	private cacheSession(
+		owner: SessionOwner,
+		init: Pick<
+			SimulationSessionInit,
+			'world' | 'unavailableDetail' | 'capabilities' | 'heldActions'
+		>,
+		state: Omit<CachedSession, 'session' | 'key'>,
+	): SimulationSession {
+		const key = sessionKey(owner);
+		const { choice } = state;
 		const session = new SimulationSession({
-			testChatId: input.testChatId,
-			world,
-			unavailableDetail,
-			capabilities,
+			testChatId: owner.testChatId,
+			...init,
 			// Runs before each turn's agent starts. Without the marker a later turn could run live.
 			markTestChat: async () => {
-				const saved = await this.threadRepository.markTestChat(input.testChatId, choice);
+				const saved = await this.threadRepository.markTestChat(owner.testChatId, choice);
 				if (!saved) {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
 				entry.marked = true;
 				// Another main saved a different simulator first. The next turn opens a session on it.
 				if (!sameChoice(saved, choice)) {
-					this.dropSession(sessionKey(input), entry);
+					this.dropSession(key, entry);
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
 			},
+			saveWorld: async () => await this.saveWorld(entry),
 		});
-		const entry: CachedSession = {
-			session,
-			// The binding stays in this process. The backend never receives it.
-			...(binding ? { bindingDigest: binding.digest } : {}),
-			marked,
-			choice,
-			createdAt: Date.now(),
-		};
-		this.sessions.set(sessionKey(input), entry);
+		const entry: CachedSession = { session, key, ...state };
+		this.sessions.set(key, entry);
 		return session;
+	}
+
+	/** Shares the worlds of test chats with the other mains, and sets the caps of this main. */
+	useWorldStore(store: SimulationWorldStore | undefined, limits: WorldStoreLimits = {}): void {
+		this.worldStore = store;
+		this.maxSavedWorldBytes = limits.maxSavedWorldBytes ?? SAVED_WORLD_MAX_BYTES;
+		this.maxOpenWorlds = limits.maxOpenWorlds ?? MAX_OPEN_WORLDS_PER_MAIN;
+	}
+
+	/**
+	 * Takes a slot for a world that opens. Counts the worlds that still open, so overlapping
+	 * opens cannot pass the cap. The caller frees the slot once the world is cached or failed.
+	 */
+	private reserveWorld(): boolean {
+		let open = this.reservedWorlds;
+		for (const [, cached] of this.sessions) if (cached.session.worldId !== undefined) open++;
+		if (open >= this.maxOpenWorlds) {
+			this.logger.warn('[SafeTesting] This main holds the most test worlds it can open', {
+				maxOpenWorlds: this.maxOpenWorlds,
+			});
+			return false;
+		}
+		this.reservedWorlds++;
+		return true;
+	}
+
+	/**
+	 * Claims the replay of a held action in the store that the mains share, so two mains cannot
+	 * run one action twice. `true` without a store: the claim of the session is enough. The claim
+	 * lives as long as a saved copy of the world from before the replay can.
+	 */
+	async claimHeldAction(
+		owner: SessionOwner,
+		actionId: string,
+	): Promise<HeldActionClaim | undefined> {
+		if (!this.worldStore) return {};
+		const key = sessionKey(owner);
+		const cached = this.sessions.get(key);
+		const ttlMs = cached ? this.savedWorldTtlMs(cached) : HELD_ACTIONS_MAX_SESSION_LIFETIME_MS;
+		const token = await this.worldStore.claimAction(key, actionId, ttlMs);
+		return token === undefined ? undefined : { token };
+	}
+
+	/**
+	 * Gives back the claim of a replay that did not start. Only this claim: a newer claim of the
+	 * action stays. Never fails the commit.
+	 */
+	async releaseHeldAction(
+		owner: SessionOwner,
+		actionId: string,
+		claim: HeldActionClaim,
+	): Promise<void> {
+		if (!this.worldStore || claim.token === undefined) return;
+		const key = sessionKey(owner);
+		await this.worldStore.releaseAction(key, actionId, claim.token).catch((error: unknown) => {
+			this.logger.warn('[SafeTesting] Failed to release a held action claim', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+	}
+
+	/**
+	 * The time a saved world lives after a save: the idle time of a session, or up to the cap of
+	 * a session whose held actions wait.
+	 */
+	private savedWorldTtlMs(entry: CachedSession): number {
+		if (!entry.session.hasPendingHeldActions()) return IDLE_SESSION_TTL_MS;
+		const left = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS - (Date.now() - entry.createdAt);
+		return Math.max(IDLE_SESSION_TTL_MS, left);
+	}
+
+	/**
+	 * Saves the world and the held actions of a session, after a turn or a commit. A failure is
+	 * logged and does not fail the turn: the next main then opens an older or a new world.
+	 */
+	private async saveWorld(entry: CachedSession): Promise<void> {
+		// A turn and a commit can save at once. One at a time, so an older export never writes
+		// over a newer one, and each save reads the revision that the save before it wrote.
+		const save = (entry.saving ?? Promise.resolve()).then(async () => await this.saveNow(entry));
+		entry.saving = save;
+		await save;
+	}
+
+	private async saveNow(entry: CachedSession): Promise<void> {
+		const store = this.worldStore;
+		const { session, key } = entry;
+		const { worldId } = session;
+		const backend = session.backend ? this.registry.get(session.backend) : undefined;
+		if (!store || !worldId || !backend?.saveWorld || this.sessions.get(key) !== entry) return;
+		try {
+			const world = await backend.saveWorld(worldId);
+			if (world === undefined) return;
+			const data = savedTestChatJson(
+				{
+					format: SAVED_TEST_CHAT_FORMAT,
+					version: SAVED_TEST_CHAT_VERSION,
+					backend: backend.id,
+					worldId,
+					choice: entry.choice,
+					heldActions: session.listHeldActions(),
+					marked: entry.marked,
+					createdAt: entry.createdAt,
+				},
+				world,
+			);
+			// A reset or a newer world can drop the session during the export. Its world must not
+			// come back in the store.
+			if (this.sessions.get(key) !== entry) return;
+			const bytes = Buffer.byteLength(data);
+			if (bytes > this.maxSavedWorldBytes) {
+				// An old copy must not answer on another main: it would miss the writes since.
+				await store.delete(key, entry.revision);
+				entry.revision = undefined;
+				this.logger.warn(
+					'[SafeTesting] The test chat world is too large to save. It stays on this main, and a turn on another main starts a new world.',
+					{ worldId, bytes, maxBytes: this.maxSavedWorldBytes },
+				);
+				return;
+			}
+			const revision = await store.save(key, data, entry.revision, this.savedWorldTtlMs(entry));
+			if (revision === undefined) {
+				this.logger.warn('[SafeTesting] Another main saved the test chat world first', {
+					worldId,
+				});
+				return;
+			}
+			entry.revision = revision;
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to save a simulated world', {
+				worldId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/** Opens the world that another main saved, with its held actions. Shares a running restore. */
+	private async restore(owner: SessionOwner): Promise<SimulationSession | undefined> {
+		if (!this.worldStore) return undefined;
+		const key = sessionKey(owner);
+		const running = this.restoring.get(key);
+		if (running) return await running;
+		const restore = this.restoreSaved(owner, key).finally(() => this.restoring.delete(key));
+		this.restoring.set(key, restore);
+		return await restore;
+	}
+
+	private async restoreSaved(
+		owner: SessionOwner,
+		key: string,
+	): Promise<SimulationSession | undefined> {
+		const store = this.worldStore;
+		if (!store) return undefined;
+		let worldId: string | undefined;
+		try {
+			// Another main can save a newer world during a restore. The turn then takes that one.
+			for (let attempt = 0; attempt < MAX_RESTORE_ATTEMPTS; attempt++) {
+				const loaded = await store.load(key);
+				if (!loaded) return undefined;
+				let saved: SavedTestChat;
+				try {
+					saved = parseSavedTestChat(loaded.data);
+				} catch (error) {
+					// No main can read it, so it goes. The next save then starts the chat again.
+					await store.delete(key, loaded.revision);
+					throw error;
+				}
+				const backend = this.backendFor(saved.choice);
+				if (!backend?.restoreWorld || backend.id !== saved.backend) return undefined;
+				worldId = saved.worldId;
+				if (!this.reserveWorld()) return undefined;
+				let world: SimulationWorld | undefined;
+				try {
+					world = await backend.restoreWorld(
+						saved.worldId,
+						saved.world,
+						saved.choice.providers ? { providers: saved.choice.providers } : {},
+					);
+					const capabilities = await this.capabilitiesFor(
+						await this.describeAgent(owner.agentId, owner.projectId),
+						saved.choice,
+					);
+					if ((await store.revision(key)) === loaded.revision) {
+						return this.cacheSession(
+							owner,
+							{ world, capabilities, heldActions: saved.heldActions },
+							{
+								marked: saved.marked,
+								choice: saved.choice,
+								createdAt: saved.createdAt,
+								revision: loaded.revision,
+							},
+						);
+					}
+				} catch (error) {
+					if (world) await backend.closeWorld?.(world.worldId);
+					throw error;
+				} finally {
+					this.reservedWorlds--;
+				}
+				if (world) await backend.closeWorld?.(world.worldId);
+			}
+			return undefined;
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to restore a simulated world', {
+				worldId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
+	}
+
+	/** Drops the cached session when another main saved a newer world of the chat. */
+	private async dropIfStale(key: string): Promise<void> {
+		const cached = this.sessions.get(key);
+		if (!cached || !this.worldStore || !cached.session.worldId) return;
+		let revision: number | undefined;
+		try {
+			revision = await this.worldStore.revision(key);
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to read the saved world revision', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return;
+		}
+		if (revision === cached.revision || this.sessions.get(key) !== cached) return;
+		// Not `dropSession`: the saved world is the newer one and stays.
+		this.sessions.delete(key);
+		await this.closeWorld(cached.session);
+	}
+
+	/** The reset route clears the saved world once. Each main then drops its own copy. */
+	async clearSavedWorld(chat: {
+		userId: string;
+		projectId: string;
+		agentId: string;
+		testChatId: string;
+	}): Promise<void> {
+		await this.worldStore?.delete(sessionKeyFromIds(chat)).catch((error: unknown) => {
+			this.logger.warn('[SafeTesting] Failed to delete a saved world', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
 	}
 
 	/** Testability of each tool, before the run starts, with the simulator a new chat would get. */
@@ -417,9 +741,10 @@ export class SimulationSessionService {
 			if (cached) this.dropSession(key, cached);
 		};
 		drop();
-		// An open that still runs caches its world after this call, so that world goes too.
-		const opening = this.opening.get(key);
-		if (opening) void opening.then(drop, () => undefined);
+		// An open or a restore that still runs caches its world after this call, so it goes too.
+		for (const running of [this.opening.get(key), this.restoring.get(key)]) {
+			if (running) void running.then(drop, () => undefined);
+		}
 	}
 
 	private async describeAgent(agentId: string, projectId: string): Promise<DescribedAgent> {
@@ -614,6 +939,11 @@ function withBindingGaps(described: DescribedAgent, binding: ConnectionBinding):
 
 interface CachedSession {
 	session: SimulationSession;
+	key: string;
+	/** The revision of the saved world that this session holds. */
+	revision?: number;
+	/** The last save of this session. The next save waits for it. */
+	saving?: Promise<void>;
 	/** Set only for a backend whose world depends on the connections of the draft. */
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
@@ -622,6 +952,66 @@ interface CachedSession {
 	choice: TestChatSimulatorChoice;
 	/** When the session opened, in milliseconds since the epoch. */
 	createdAt: number;
+}
+
+const OPEN_WORLDS_FULL =
+	'This instance holds the most test worlds it can open. Try again when other test chats end.';
+
+/** A restore that keeps losing to newer saves gives up, and the turn opens a new world. */
+const MAX_RESTORE_ATTEMPTS = 3;
+
+const SAVED_TEST_CHAT_FORMAT = 'n8n-test-chat-world';
+
+const SAVED_TEST_CHAT_VERSION = 1;
+
+/** What a main saves after each turn of a test chat, besides the world. */
+interface SavedTestChatMeta {
+	format: typeof SAVED_TEST_CHAT_FORMAT;
+	version: typeof SAVED_TEST_CHAT_VERSION;
+	backend: SimulationBackendId;
+	worldId: string;
+	choice: TestChatSimulatorChoice;
+	/** Held actions live in n8n, not in the world, so they travel with it. */
+	heldActions: HeldActionDescriptor[];
+	marked: boolean;
+	createdAt: number;
+}
+
+interface SavedTestChat extends SavedTestChatMeta {
+	/** The parsed value of `SimulationBackend.saveWorld`. */
+	world: unknown;
+}
+
+/** Adds the JSON text of the world as it is, so a large world is not encoded twice. */
+function savedTestChatJson(meta: SavedTestChatMeta, worldJson: string): string {
+	return `${JSON.stringify(meta).slice(0, -1)},"world":${worldJson}}`;
+}
+
+function isSavedTestChat(value: unknown): value is SavedTestChat {
+	if (!isRecord(value)) return false;
+	return (
+		value.format === SAVED_TEST_CHAT_FORMAT &&
+		value.version === SAVED_TEST_CHAT_VERSION &&
+		typeof value.backend === 'string' &&
+		typeof value.worldId === 'string' &&
+		isRecord(value.choice) &&
+		typeof value.choice.simulator === 'string' &&
+		Object.hasOwn(SIMULATOR_BACKENDS, value.choice.simulator) &&
+		Array.isArray(value.heldActions) &&
+		value.heldActions.every((action) => isRecord(action) && typeof action.actionId === 'string') &&
+		typeof value.marked === 'boolean' &&
+		typeof value.createdAt === 'number'
+	);
+}
+
+function parseSavedTestChat(data: string): SavedTestChat {
+	const saved: unknown = JSON.parse(data);
+	if (!isSavedTestChat(saved)) {
+		throw new UnexpectedError(
+			`The saved test chat world is not ${SAVED_TEST_CHAT_FORMAT} version ${SAVED_TEST_CHAT_VERSION}.`,
+		);
+	}
+	return saved;
 }
 
 interface DescribedAgent {

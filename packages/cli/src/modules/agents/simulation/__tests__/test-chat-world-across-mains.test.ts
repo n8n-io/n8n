@@ -1,0 +1,621 @@
+import type { BuiltTool } from '@n8n/agents';
+import type { AgentJsonConfig } from '@n8n/api-types';
+import { AGENT_TEST_CHAT_SIMULATOR_FLAG } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import { PostHogClient, type CredentialsFinderService } from '@n8n/backend-services';
+import { mockInstance } from '@n8n/backend-test-utils';
+import { AgentsConfig, GlobalConfig } from '@n8n/config';
+import {
+	CredentialAccessRepository,
+	CredentialsRepository,
+	type CredentialsEntity,
+	type User,
+	type WorkflowRepository,
+} from '@n8n/db';
+import { Container } from '@n8n/di';
+import nock from 'nock';
+import { InstanceSettings } from 'n8n-core';
+import { Slack } from 'n8n-nodes-base/dist/nodes/Slack/Slack.node';
+import type {
+	ICredentialsHelper,
+	IHttpRequestOptions,
+	INodeExecutionData,
+	INodeProperties,
+	IWorkflowExecuteAdditionalData,
+} from 'n8n-workflow';
+import { NodeHelpers } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+
+import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
+import { NodeTypes } from '@/node-types';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+
+import type { AgentRuntimeCacheService } from '../../agent-runtime-cache.service';
+import type { AgentSkillRefsService } from '../../agent-skill-refs.service';
+import type { ProjectAgent } from '../../entities/agent.entity';
+import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-integration';
+import type { AgentExecutionThreadRepository } from '../../repositories/agent-execution-thread.repository';
+import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
+import type { AgentRepository } from '../../repositories/agent.repository';
+import type { TestChatSimulatorChoice } from '../../types/test-chat-simulator';
+import { AgentSimulationGymProvider } from '../gym/agent-simulation-gym';
+import { GymSimulationBackend } from '../gym/gym-simulation-backend';
+import { TsAiGym } from '../gym/ts-ai-gym';
+import { HeldActionCommitService } from '../held-action-commit.service';
+import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
+import { SimulationBackendRegistry } from '../simulation-backend-registry';
+import type { SimulationSession } from '../simulation-session';
+import { SimulationSessionService, type WorldStoreLimits } from '../simulation-session.service';
+import { InMemorySimulationWorldStore } from '../simulation-world-store';
+import { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
+
+const mockGetBase = vi.fn();
+vi.mock('@/workflow-execute-additional-data', () => ({
+	getBase: (...args: unknown[]) => mockGetBase(...args),
+}));
+vi.mock('../../json-config/agent-document', () => ({
+	toAgentDocument: (schema: AgentJsonConfig) => schema,
+}));
+vi.mock('@/permissions.ee/check-access', () => ({
+	userHasScopes: vi.fn().mockResolvedValue(true),
+}));
+
+const GENERAL_CHANNEL = 'C01GENERAL1';
+const SLACK_VERSION = 2.3;
+const MESSAGE = 'The release is out';
+
+const slackChannel = { __rl: true, mode: 'id', value: GENERAL_CHANNEL };
+const slackCredentials = { slackApi: { id: 'cred-1', name: 'Slack' } };
+const nodeTools = {
+	Send_Slack: {
+		nodeType: 'n8n-nodes-base.slack',
+		nodeTypeVersion: SLACK_VERSION,
+		nodeParameters: {
+			authentication: 'accessToken',
+			resource: 'message',
+			operation: 'post',
+			select: 'channel',
+			channelId: slackChannel,
+			messageType: 'text',
+			text: MESSAGE,
+			otherOptions: { includeLinkToWorkflow: false },
+		},
+	},
+	Read_Slack: {
+		nodeType: 'n8n-nodes-base.slack',
+		nodeTypeVersion: SLACK_VERSION,
+		nodeParameters: {
+			authentication: 'accessToken',
+			resource: 'channel',
+			operation: 'history',
+			channelId: slackChannel,
+			returnAll: true,
+			filters: {},
+		},
+	},
+} as const;
+type ToolName = keyof typeof nodeTools;
+
+const agentConfig = {
+	name: 'Release bot',
+	instructions: 'Tell the team about each release',
+	model: 'anthropic/claude-sonnet-4-5',
+	tools: Object.entries(nodeTools).map(([name, node]) => ({
+		type: 'node',
+		name,
+		node: {
+			nodeType: node.nodeType,
+			nodeTypeVersion: node.nodeTypeVersion,
+			nodeParameters: node.nodeParameters,
+		},
+	})),
+} as unknown as AgentJsonConfig;
+
+const slackCredentialProperties: INodeProperties[] = [
+	{
+		displayName: 'Access Token',
+		name: 'accessToken',
+		type: 'string',
+		typeOptions: { password: true },
+		default: '',
+	},
+	{
+		displayName: 'Signature Secret',
+		name: 'signatureSecret',
+		type: 'string',
+		typeOptions: { password: true },
+		default: '',
+	},
+];
+
+/** One n8n main process: its own TypeScript AI Gym, session cache and commit service. */
+interface Main {
+	name: string;
+	gym: TsAiGym;
+	sessions: SimulationSessionService;
+	commit: HeldActionCommitService;
+	/** The real tool that a commit on this main runs. */
+	replay: ReturnType<typeof vi.fn>;
+}
+
+/**
+ * TRUST-1620. Two mains of a multi-main setup that share the database and a world store. Ports
+ * the cases of the multi-main spike (n8n#46758) to the TypeScript AI Gym and the in-memory
+ * store. Each main runs the production simulation classes with its own Gym, as two processes
+ * do. The agent run and the LLM are left out: a turn opens the session as the message queue
+ * consumer does, calls the real Slack node through the session, and saves the world as the end
+ * of a draft run does.
+ */
+describe('a TypeScript AI Gym test chat across two mains', () => {
+	const nodeTypes = mockInstance(NodeTypes);
+	const logger = mockInstance(Logger);
+	logger.scoped.mockReturnValue(logger);
+	const credentialsRepository = mockInstance(CredentialsRepository);
+	const executor = new EphemeralNodeExecutor(
+		nodeTypes,
+		credentialsRepository,
+		logger,
+		mockInstance(PolicyEnforcementService),
+		mockInstance(CredentialAccessRepository),
+		mockInstance(DeprecatedNodesValidationService),
+	);
+	const user = mock<User>({ id: 'user-1', createdAt: new Date('2026-01-01') });
+	/** The threads of the database, shared by the mains. */
+	const threads = new Map<
+		string,
+		{ testChat: boolean; simulator: TestChatSimulatorChoice | null }
+	>();
+	const mains: Main[] = [];
+	let store: InMemorySimulationWorldStore;
+	let toolCalls = 0;
+	let chats = 0;
+
+	/** `shared: null` starts a main without a shared store. */
+	function startMain(
+		name: string,
+		limits?: WorldStoreLimits,
+		shared: InMemorySimulationWorldStore | null = store,
+	): Main {
+		const gym = new TsAiGym(logger);
+		const gymProvider = new AgentSimulationGymProvider();
+		gymProvider.bind(gym);
+		const registry = new SimulationBackendRegistry();
+		registry.register(new GymSimulationBackend(gymProvider, logger));
+		const simulatorFlag = new TestChatSimulatorFlag(
+			new PostHogClient(
+				mock<InstanceSettings>({ instanceId: 'instance-1' }),
+				Container.get(GlobalConfig),
+			),
+			Container.get(AgentsConfig),
+		);
+		const flagGate = mock<SafeTestingFlagGate>();
+		flagGate.isEnabled.mockResolvedValue(true);
+		const agentRepository = mock<AgentRepository>();
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: 'agent-1',
+			schema: agentConfig,
+			tools: {},
+			integrations: [],
+		} as unknown as ProjectAgent);
+		const skillRefs = mock<AgentSkillRefsService>();
+		skillRefs.refsForDraft.mockResolvedValue([] as never);
+		const threadRepository = mock<AgentExecutionThreadRepository>();
+		threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
+		threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
+			const saved = threads.get(id)?.simulator ?? simulator;
+			threads.set(id, { testChat: true, simulator: saved });
+			return saved;
+		});
+		const executionRepository = mock<AgentExecutionRepository>();
+		executionRepository.hasFinishedByThread.mockResolvedValue(false);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
+		const sessions = new SimulationSessionService(
+			logger,
+			flagGate,
+			registry,
+			agentRepository,
+			skillRefs,
+			threadRepository,
+			executionRepository,
+			workflowRepository,
+			mock<ChatIntegrationRegistry>(),
+			mock<CredentialsFinderService>(),
+			simulatorFlag,
+		);
+		sessions.useWorldStore(shared ?? undefined, limits);
+		// The replay runs the real draft runtime. Here it is a Send_Slack tool that sends nothing.
+		const replay = vi.fn(async () => ({ ok: true }));
+		const runtimeCache = mock<AgentRuntimeCacheService>();
+		runtimeCache.getRuntime.mockResolvedValue({
+			agent: {
+				declaredTools: [{ name: 'Send_Slack', description: '', handler: replay }],
+				listMcpTools: async () => [],
+			},
+			toolGuardrails: [],
+			toolRegistry: {},
+		} as never);
+		const main = {
+			name,
+			gym,
+			sessions,
+			commit: new HeldActionCommitService(logger, sessions, runtimeCache),
+			replay,
+		};
+		mains.push(main);
+		return main;
+	}
+
+	beforeAll(() => {
+		vi.stubEnv(
+			'N8N_FEATURE_FLAG_OVERRIDES',
+			JSON.stringify({ [AGENT_TEST_CHAT_SIMULATOR_FLAG]: 'gym' }),
+		);
+		Container.reset();
+		nock.disableNetConnect();
+		const slack = new Slack();
+		nodeTypes.getByNameAndVersion.mockImplementation((_type, version) =>
+			NodeHelpers.getVersionedNodeType(slack, version),
+		);
+	});
+
+	afterAll(async () => {
+		// Close the worlds of a main before its Gym, in the shutdown order of a process.
+		for (const main of mains) {
+			await main.sessions.shutdown();
+			await main.gym.shutdown();
+		}
+		nock.enableNetConnect();
+		vi.unstubAllEnvs();
+		Container.reset();
+	});
+
+	beforeEach(() => {
+		store = new InMemorySimulationWorldStore();
+		const stored = [mock<CredentialsEntity>({ id: 'cred-1', name: 'Slack', type: 'slackApi' })];
+		credentialsRepository.findCredentialsUsableInProject.mockImplementation(
+			async (_projectId, ids) => stored.filter((credential) => ids?.includes(credential.id)),
+		);
+		const credentialsHelper = mock<ICredentialsHelper>();
+		credentialsHelper.getParentTypes.mockReturnValue([]);
+		credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+		credentialsHelper.getDecrypted.mockResolvedValue({
+			accessToken: 'xoxb-real-looking-token',
+			signatureSecret: 'real-secret',
+		});
+		credentialsHelper.getCredentialsProperties.mockReturnValue(slackCredentialProperties);
+		credentialsHelper.authenticate.mockImplementation(
+			async (_credentials, _type, options) => options as IHttpRequestOptions,
+		);
+		mockGetBase.mockResolvedValue({ credentialsHelper, variables: {}, restApiUrl: '' });
+	});
+
+	const newTestChat = () => `chat-${++chats}`;
+
+	/** The part of a turn that the simulation sees: open the session, then mark the chat. */
+	async function startTurn(main: Main, testChatId: string): Promise<SimulationSession> {
+		const session = await main.sessions.openForDraftRun({
+			user,
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			testChatId,
+			message: 'Post the release note',
+			testRunRequested: true,
+		});
+		if (!session) throw new Error(`The turn on ${main.name} did not open as a test run`);
+		await session.markTestChat();
+		return session;
+	}
+
+	/** Runs one node tool as the agent runtime does, and returns its output items. */
+	async function callTool(session: SimulationSession, name: ToolName) {
+		const node = nodeTools[name];
+		const toolCallId = `tc-${++toolCalls}`;
+		const tool: BuiltTool = {
+			name,
+			description: name,
+			metadata: { kind: 'node', nodeType: node.nodeType, nodeParameters: node.nodeParameters },
+			handler: async () => {
+				const result = await executor.executeInline({
+					nodeType: node.nodeType,
+					nodeTypeVersion: node.nodeTypeVersion,
+					nodeParameters: node.nodeParameters,
+					inputData: [{ json: {} }],
+					projectId: 'project-1',
+					nodeName: name,
+					credentialDetails: slackCredentials,
+					configureAdditionalData: (additionalData: IWorkflowExecuteAdditionalData) =>
+						session
+							.instrumentation()
+							.configureToolAdditionalData?.(additionalData, { toolName: name, toolKind: 'node' }),
+				});
+				if (result.status === 'error') throw new Error(result.error);
+				return result.data;
+			},
+		};
+		const output = (await session.interceptor(
+			{ tool, toolCallId, input: {} },
+			async () => await tool.handler!({}, {}),
+		)) as INodeExecutionData[];
+		return { toolCallId, output };
+	}
+
+	/** A whole turn: opens the session, calls the tool, and saves the world as a draft run does. */
+	async function turn(main: Main, testChatId: string, name: ToolName) {
+		const session = await startTurn(main, testChatId);
+		const call = await callTool(session, name);
+		await session.saveWorld();
+		return { session, ...call };
+	}
+
+	const messageTexts = (items: INodeExecutionData[]) => items.map((item) => item.json.text);
+
+	async function commitOn(main: Main, testChatId: string, actionIds: string[]) {
+		return await main.commit.commitHeldActions({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			user,
+			testChatId,
+			actionIds,
+		});
+	}
+
+	/** The reset route on one main, and its relay to each main. */
+	async function reset(testChatId: string, mainsOfChat: Main[]) {
+		const chat = { userId: user.id, projectId: 'project-1', agentId: 'agent-1', testChatId };
+		await mainsOfChat[0].sessions.clearSavedWorld(chat);
+		for (const main of mainsOfChat) main.sessions.resetForTestChat(chat);
+	}
+
+	describe('on one main (the baseline)', () => {
+		it('shows the write of turn 1 to turn 2, and runs the held action', async () => {
+			const mainA = startMain('main-a');
+			const testChatId = newTestChat();
+			const post = await turn(mainA, testChatId, 'Send_Slack');
+
+			const read = await turn(mainA, testChatId, 'Read_Slack');
+
+			expect(read.session).toBe(post.session);
+			expect(messageTexts(read.output)).toContain(MESSAGE);
+			await expect(commitOn(mainA, testChatId, [post.toolCallId])).resolves.toMatchObject({
+				results: [{ actionId: post.toolCallId, status: 'done' }],
+			});
+		});
+	});
+
+	describe('when another main runs the next turn', () => {
+		it('shows the write of turn 1 to turn 2 on the other main', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const post = await turn(mainA, testChatId, 'Send_Slack');
+
+			const read = await turn(mainB, testChatId, 'Read_Slack');
+
+			expect(read.session.worldId).toBe(post.session.worldId);
+			expect(messageTexts(read.output)).toContain(MESSAGE);
+			expect(read.session.listHeldActions().map((action) => action.actionId)).toEqual([
+				post.toolCallId,
+			]);
+		});
+
+		it('shows the writes of earlier turns to turn 3, whichever main runs each turn', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			await turn(mainA, testChatId, 'Send_Slack');
+			await turn(mainB, testChatId, 'Send_Slack');
+
+			// Main A holds the world of turn 1. It must take the newer world of turn 2.
+			const read = await turn(mainA, testChatId, 'Read_Slack');
+
+			expect(messageTexts(read.output)).toEqual([MESSAGE, MESSAGE]);
+		});
+
+		it('runs the held actions of turn 1 from the other main, once', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const post = await turn(mainA, testChatId, 'Send_Slack');
+
+			const onB = await commitOn(mainB, testChatId, [post.toolCallId]);
+			const onA = await commitOn(mainA, testChatId, [post.toolCallId]);
+
+			expect(onB.results).toEqual([
+				{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'done' },
+			]);
+			expect(onA.results).toEqual([
+				{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'already_committed' },
+			]);
+			expect(mainB.replay).toHaveBeenCalledTimes(1);
+			expect(mainA.replay).not.toHaveBeenCalled();
+		});
+
+		it('replays a held action once when two mains commit it at the same time', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const post = await turn(mainA, testChatId, 'Send_Slack');
+			// Both mains hold the world before the commits start.
+			await turn(mainB, testChatId, 'Read_Slack');
+			await turn(mainA, testChatId, 'Read_Slack');
+
+			const results = await Promise.all([
+				commitOn(mainA, testChatId, [post.toolCallId]),
+				commitOn(mainB, testChatId, [post.toolCallId]),
+			]);
+
+			expect(results.flatMap((result) => result.results.map((item) => item.status)).sort()).toEqual(
+				['already_committed', 'done'],
+			);
+			expect(mainA.replay.mock.calls.length + mainB.replay.mock.calls.length).toBe(1);
+		});
+	});
+
+	it('clears the world on each main when one main relays a reset', async () => {
+		const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+		const testChatId = newTestChat();
+		const onA = await turn(mainA, testChatId, 'Send_Slack');
+		const onB = await turn(mainB, testChatId, 'Send_Slack');
+
+		await reset(testChatId, [mainA, mainB]);
+
+		for (const [main, before] of [
+			[mainA, onA],
+			[mainB, onB],
+		] as const) {
+			const after = await turn(main, testChatId, 'Read_Slack');
+			expect(after.session.worldId, main.name).not.toBe(before.session.worldId);
+			expect(messageTexts(after.output), main.name).not.toContain(MESSAGE);
+		}
+	});
+
+	it('opens a new world when the saved world has another format', async () => {
+		const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+		const testChatId = newTestChat();
+		const key = `user-1:project-1:agent-1:${testChatId}`;
+		const post = await turn(mainA, testChatId, 'Send_Slack');
+		await store.save(key, '{"format":"other","version":9}', await store.revision(key), 60_000);
+
+		const read = await turn(mainB, testChatId, 'Read_Slack');
+
+		expect(read.session.worldId).not.toBe(post.session.worldId);
+		expect(messageTexts(read.output)).not.toContain(MESSAGE);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'[SafeTesting] Failed to restore a simulated world',
+			expect.anything(),
+		);
+		// The unreadable world went, so the new world could take its place.
+		const stored = await store.load(key);
+		expect(JSON.parse(stored!.data)).toMatchObject({ worldId: read.session.worldId });
+	});
+
+	it('runs the saves of one session one at a time, so none is lost', async () => {
+		const mainA = startMain('main-a');
+		const testChatId = newTestChat();
+		const { session } = await turn(mainA, testChatId, 'Send_Slack');
+		logger.warn.mockClear();
+
+		await Promise.all([session.saveWorld(), session.saveWorld(), session.saveWorld()]);
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		const saved = await store.load(`user-1:project-1:agent-1:${testChatId}`);
+		expect(JSON.parse(saved!.data)).toMatchObject({ worldId: session.worldId });
+	});
+
+	it('does not bring back a world that a reset cleared during its restore', async () => {
+		let releaseLoad!: () => void;
+		let loading!: () => void;
+		const loadStarted = new Promise<void>((resolve) => (loading = resolve));
+		const slowStore = new (class extends InMemorySimulationWorldStore {
+			gated = false;
+
+			async load(key: string) {
+				const loaded = await super.load(key);
+				if (this.gated) {
+					loading();
+					await new Promise<void>((resolve) => (releaseLoad = resolve));
+				}
+				return loaded;
+			}
+		})();
+		const [mainA, mainB] = [startMain('main-a', {}, slowStore), startMain('main-b', {}, slowStore)];
+		const testChatId = newTestChat();
+		const post = await turn(mainA, testChatId, 'Send_Slack');
+
+		slowStore.gated = true;
+		const restoring = startTurn(mainB, testChatId);
+		await loadStarted;
+		await reset(testChatId, [mainA, mainB]);
+		slowStore.gated = false;
+		releaseLoad();
+		await restoring;
+
+		const after = await turn(mainB, testChatId, 'Read_Slack');
+		expect(after.session.worldId).not.toBe(post.session.worldId);
+		expect(messageTexts(after.output)).not.toContain(MESSAGE);
+	});
+
+	it('gives back only its own claim of a held action', async () => {
+		const mainA = startMain('main-a');
+		const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId: newTestChat() };
+
+		const first = await mainA.sessions.claimHeldAction(owner, 'tc-x');
+		expect(first?.token).toEqual(expect.any(String));
+		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBeUndefined();
+		await mainA.sessions.releaseHeldAction(owner, 'tc-x', first!);
+		const second = await mainA.sessions.claimHeldAction(owner, 'tc-x');
+		expect(second).toBeDefined();
+
+		// A late release of the first claim keeps the second one.
+		await mainA.sessions.releaseHeldAction(owner, 'tc-x', first!);
+		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBeUndefined();
+	});
+
+	it('keeps each world to its main without a shared store', async () => {
+		const [mainA, mainB] = [startMain('main-a', {}, null), startMain('main-b', {}, null)];
+		const testChatId = newTestChat();
+		const post = await turn(mainA, testChatId, 'Send_Slack');
+
+		const read = await turn(mainB, testChatId, 'Read_Slack');
+
+		expect(read.session.worldId).not.toBe(post.session.worldId);
+		expect(messageTexts(read.output)).not.toContain(MESSAGE);
+	});
+
+	describe('caps', () => {
+		it('does not save a world above the size cap, so another main does not get an old copy', async () => {
+			const mainA = startMain('main-a', { maxSavedWorldBytes: 64 * 1024 });
+			const mainB = startMain('main-b');
+			const testChatId = newTestChat();
+			await turn(mainA, testChatId, 'Send_Slack');
+			expect(await store.revision(`user-1:project-1:agent-1:${testChatId}`)).toBeDefined();
+
+			mainA.sessions.useWorldStore(store, { maxSavedWorldBytes: 10 });
+			await turn(mainA, testChatId, 'Send_Slack');
+
+			await expect(
+				store.revision(`user-1:project-1:agent-1:${testChatId}`),
+			).resolves.toBeUndefined();
+			const read = await turn(mainB, testChatId, 'Read_Slack');
+			expect(messageTexts(read.output)).not.toContain(MESSAGE);
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('too large to save'),
+				expect.objectContaining({ maxBytes: 10 }),
+			);
+		});
+
+		it('blocks the tools of a new chat when the main holds the most worlds it can open', async () => {
+			const mainA = startMain('main-a', { maxOpenWorlds: 1 });
+			await turn(mainA, newTestChat(), 'Send_Slack');
+
+			const full = await startTurn(mainA, newTestChat());
+			await expect(callTool(full, 'Send_Slack')).rejects.toThrow('most test worlds');
+
+			expect(full.worldId).toBeUndefined();
+		});
+
+		it('counts the worlds that still open, so overlapping opens keep to the cap', async () => {
+			const mainA = startMain('main-a', { maxOpenWorlds: 1 });
+
+			const sessions = await Promise.all([
+				startTurn(mainA, newTestChat()),
+				startTurn(mainA, newTestChat()),
+			]);
+
+			expect(sessions.filter((session) => session.worldId !== undefined)).toHaveLength(1);
+		});
+
+		it('does not restore a saved world past the cap of open worlds', async () => {
+			const mainA = startMain('main-a');
+			const mainB = startMain('main-b', { maxOpenWorlds: 1 });
+			const saved = newTestChat();
+			await turn(mainA, saved, 'Send_Slack');
+			await turn(mainB, newTestChat(), 'Send_Slack');
+
+			const onB = await startTurn(mainB, saved);
+
+			expect(onB.worldId).toBeUndefined();
+			// The saved world stays for a main with room.
+			const read = await turn(mainA, saved, 'Read_Slack');
+			expect(messageTexts(read.output)).toContain(MESSAGE);
+		});
+	});
+});
