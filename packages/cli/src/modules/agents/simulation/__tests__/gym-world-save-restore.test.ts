@@ -6,7 +6,7 @@ import {
 	type AgentSimulationGym,
 	type AgentSimulationGymTenant,
 } from '../gym/agent-simulation-gym';
-import { GymSimulationBackend } from '../gym/gym-simulation-backend';
+import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
 import { TsAiGym } from '../gym/ts-ai-gym';
 import type { OpenWorldInput, SimulationWorld } from '../tool-simulation.contracts';
 
@@ -120,6 +120,37 @@ describe('saving and restoring a Gym world', () => {
 		await backend.closeWorld(world.worldId);
 
 		await expect(backend.saveWorld(world.worldId)).rejects.toThrow('closed');
+	});
+
+	it('closes a tenant whose import finishes after the deadline', async () => {
+		vi.useFakeTimers();
+		try {
+			const tenant = mock<AgentSimulationGymTenant>({ id: 'late' });
+			let finishImport!: (tenant: AgentSimulationGymTenant) => void;
+			const gym = mock<AgentSimulationGym>({
+				importTenant: vi.fn(
+					async () =>
+						await new Promise<AgentSimulationGymTenant>((resolve) => (finishImport = resolve)),
+				),
+			});
+			const provider = new AgentSimulationGymProvider();
+			provider.bind(gym);
+			const logger = mock<Logger>();
+			logger.scoped.mockReturnValue(logger);
+			const backend = new GymSimulationBackend(provider, logger);
+
+			const restoring = backend.restoreWorld('late', {});
+			const failed = expect(restoring).rejects.toThrow('did not answer in time');
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+			await failed;
+			finishImport(tenant);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(tenant.close).toHaveBeenCalledTimes(1);
+			await expect(backend.saveWorld('late')).rejects.toThrow('closed');
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('cannot save or restore with a Gym that has no export and import', async () => {

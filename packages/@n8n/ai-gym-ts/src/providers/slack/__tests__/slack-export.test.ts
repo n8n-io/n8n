@@ -87,10 +87,18 @@ describe('Slack export and import', () => {
 		const copy = await target.importTenant(JSON.parse((await tenant.exportJson()).json));
 		const copyApi = await slackClient(copy);
 
-		const original = bodyOf(await api('chat.postMessage', { channel: GENERAL, text: 'next' }));
-		const restored = bodyOf(await copyApi('chat.postMessage', { channel: GENERAL, text: 'next' }));
+		// Slack derives `ts` from the clock, so the two writes must see the same time.
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+		try {
+			const original = bodyOf(await api('chat.postMessage', { channel: GENERAL, text: 'next' }));
+			const restored = bodyOf(
+				await copyApi('chat.postMessage', { channel: GENERAL, text: 'next' }),
+			);
 
-		expect(restored).toEqual(original);
+			expect(restored).toEqual(original);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('accepts the tokens and keeps the signing secret of the original tenant', async () => {
