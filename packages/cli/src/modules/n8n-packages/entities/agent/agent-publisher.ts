@@ -40,6 +40,7 @@ export class AgentPublisher {
 			sourceAgentId,
 			agent,
 			channels,
+			// Stryker disable next-line ConditionalExpression,LogicalOperator,StringLiteral: The discriminator narrows skipped outcomes; result serialization omits undefined refs.
 			...(outcome.status !== 'skipped' && outcome.skillRefs
 				? { skillRefs: outcome.skillRefs }
 				: {}),

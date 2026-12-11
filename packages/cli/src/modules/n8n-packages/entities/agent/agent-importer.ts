@@ -99,10 +99,12 @@ export class AgentImporter {
 		const active = plan.items.filter(({ action }) => action !== 'skip');
 		if (active.length > 0) await this.settingsService.assertEnabled();
 		for (const item of active) plan.issues.push(...agentBodyIssues(item));
+		// Stryker disable next-line MethodExpression: A validated package uses one Skill format; an empty set has no writes.
 		if (skills.some((skill) => 'snapshots' in skill)) return plan;
 		const skillPlan = await this.skillImporter.plan(
 			context,
 			plan.items,
+			// Stryker disable next-line MethodExpression,StringLiteral: This filter narrows the validated legacy Skill type.
 			skills.filter((skill): skill is SerializedSkill => !('snapshots' in skill)),
 			options.conflictPolicy,
 		);

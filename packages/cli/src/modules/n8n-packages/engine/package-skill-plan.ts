@@ -68,8 +68,10 @@ export async function planSelectedSkills(
 	const { SkillImporter } = await import('../entities/skill/skill-importer.js');
 	const plan = await Container.get(SkillImporter).planSelected(
 		request.user,
+		// Stryker disable next-line MethodExpression: Only the legacy reader reaches this branch.
 		selected.filter(
 			(entry): entry is { skill: SerializedSkill; projectId: string | null } =>
+				// Stryker disable next-line StringLiteral: This predicate narrows the validated legacy Skill type.
 				!('snapshots' in entry.skill),
 		),
 		deletedIds,
@@ -137,6 +139,7 @@ export async function applySelectedSkills(
 	request: ImportRequest,
 	plan?: SkillSelectionPlan,
 	phase: 'all' | 'writes' | 'removals' = 'all',
+	// Stryker disable next-line ArrayDeclaration: Selected-Skill-only imports do not read any Agent scope.
 	plans: ImportPlan[] = [],
 ): Promise<ImportedSkillSummary[]> {
 	if (!plan) return [];

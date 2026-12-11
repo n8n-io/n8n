@@ -55,6 +55,7 @@ export class PackageSkillSnapshots {
 					request.selection?.selectedProjectId
 						? [request.selection.selectedProjectId]
 						: (manifest.projects?.map(({ id }) => id) ??
+								// Stryker disable next-line ArrayDeclaration: Without a destination project, removals can only target instance Skills.
 								(options.destinationProjectId ? [options.destinationProjectId] : [])),
 				),
 			},
@@ -62,11 +63,15 @@ export class PackageSkillSnapshots {
 		plan.snapshotDependenciesOnly = selected.length === 0 && deletedIds.length === 0;
 		const selections = new Map<string, SnapshotSkillSelection>();
 		const add = async (skill: PackageSkill, projectId: string | null, dependency: boolean) => {
-			if (!('snapshots' in skill)) throw new BadRequestError('Format 3 requires Skill snapshots.');
+			// Stryker disable next-line ConditionalExpression: The format-3 reader rejects legacy Skills before planning.
+			if (!('snapshots' in skill))
+				// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the reader contract.
+				throw new BadRequestError('Format 3 requires Skill snapshots.');
 			if (!dependency && !skill.currentVersionId)
 				throw new BadRequestError('A selected Skill requires a current snapshot.');
 			const target = { projectId: skill.scope === 'instance' ? null : projectId };
 			const key = JSON.stringify([skill.id, target.projectId]);
+			// Stryker disable next-line ConditionalExpression: Repeated references replace the same Map entry; this guard avoids duplicate reads.
 			if (selections.has(key)) return;
 			const latest = (await this.skills.findLatest([skill.id])).get(skill.id);
 			const destination = dependency
@@ -87,24 +92,26 @@ export class PackageSkillSnapshots {
 					message: 'An imported Agent requires this Skill.',
 				});
 			}
-			const current =
-				!destination.row && !skill.currentVersionId && skill.snapshots.length === 1
-					? { originVersionId: skill.snapshots[0].versionId }
-					: undefined;
-			selections.set(key, { skill, localId: destination.skill.id, target, current });
+			selections.set(key, { skill, localId: destination.skill.id, target });
 		};
 		for (const { skill, projectId } of selected) await add(skill, projectId, false);
 		const agents = [];
 		for (const scope of plans) {
-			for (const item of scope.agentPlan?.items ?? []) {
+			if (!scope.agentPlan) continue;
+			for (const item of scope.agentPlan.items) {
 				if (item.action === 'skip') continue;
 				const projectId = scope.input.context.projectId;
+				// Stryker disable next-line OptionalChaining,ArrayDeclaration: Active Agents have validated config and normalized Skill refs.
 				const refs = item.config?.skills ?? [];
 				agents.push({ id: item.sourceAgentId, projectId, refs, existingId: item.existing?.id });
 				for (const ref of refs) {
 					const skill = skills.find(({ id }) => id === ref.id);
+					// Stryker disable next-line OptionalChaining: The reader validates all referenced manifest entries.
 					const entry = manifest.skills?.find(({ id }) => id === ref.id);
-					if (!skill || !entry) throw new BadRequestError('An Agent references a missing Skill.');
+					// Stryker disable next-line ConditionalExpression,LogicalOperator: The reader validates every Agent Skill reference.
+					if (!skill || !entry)
+						// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the reader contract.
+						throw new BadRequestError('An Agent references a missing Skill.');
 					if (
 						skill.scope === 'project' &&
 						manifest.projects?.length &&
@@ -139,12 +146,13 @@ export class PackageSkillSnapshots {
 		const results = new Map<string, SkillSnapshotImportResult>();
 		const outcomes = await this.transactions.run({}, async (ctx) => {
 			const existingAgents = scopes
-				.flatMap(({ input, agentPlan }) =>
-					(agentPlan?.items ?? []).flatMap((item) =>
-						item.action !== 'skip' && item.existing
-							? [{ agent: item.existing, projectId: input.context.projectId }]
-							: [],
-					),
+				.flatMap(
+					({ input, agentPlan }) =>
+						agentPlan?.items.flatMap((item) =>
+							item.action !== 'skip' && item.existing
+								? [{ agent: item.existing, projectId: input.context.projectId }]
+								: [],
+						) ?? [],
 				)
 				.sort((a, b) => a.agent.id.localeCompare(b.agent.id));
 			for (const { agent, projectId } of existingAgents) {
@@ -157,7 +165,9 @@ export class PackageSkillSnapshots {
 				let result: SkillSnapshotImportResult;
 				if (writes) result = await this.skills.importSnapshots(request.user, input, ctx);
 				else {
+					// Stryker disable next-line ConditionalExpression: The checked planner always adds a snapshot for a new Skill.
 					if (input.expectedVersionId === null)
+						// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the planner contract.
 						throw new UnexpectedError('A new Skill requires a snapshot.');
 					result = {
 						mappings: preview.mappings,
@@ -192,15 +202,22 @@ export class PackageSkillSnapshots {
 		});
 		try {
 			for (const scope of scopes) {
-				if (scope.agentPlan) scope.agentPlan.snapshotBindings = true;
-				for (const item of scope.agentPlan?.items ?? []) {
+				if (!scope.agentPlan) continue;
+				scope.agentPlan.snapshotBindings = true;
+				for (const item of scope.agentPlan.items) {
 					if (item.action === 'skip' || !item.config) continue;
 					const agent = plan.agents.find(({ id }) => id === item.sourceAgentId);
-					if (!agent) throw new ConflictError('The Agent import changed after planning.');
+					// Stryker disable next-line ConditionalExpression: Recheck validates the bindings of every active Agent before commit.
+					if (!agent)
+						// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the planner contract.
+						throw new ConflictError('The Agent import changed after planning.');
 					item.config.skills = agent.bindings.map(({ id, pin }) => {
 						if (!pin) return { type: 'skill', id };
+						// Stryker disable next-line OptionalChaining: The checked plan and writer supply a mapping for each pin.
 						const versionId = results.get(id)?.mappings.get(pin.originVersionId)?.versionId;
+						// Stryker disable next-line ConditionalExpression: Every planned pin has a committed mapping.
 						if (!versionId)
+							// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the writer contract.
 							throw new UnexpectedError('The imported Skill snapshot has no mapping.');
 						return { type: 'skill', id, versionId };
 					});

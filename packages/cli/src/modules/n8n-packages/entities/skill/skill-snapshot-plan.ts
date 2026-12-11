@@ -194,6 +194,9 @@ export class SkillSnapshotPlanner {
 					? 'keep'
 					: sourceCurrent && { originVersionId: sourceCurrent.versionId };
 		}
+		if (!current && !latest && skill.snapshots.length === 1) {
+			current = { originVersionId: skill.snapshots[0].versionId };
+		}
 		if (!current) throw new UserError('Choose a current snapshot for this new Skill.');
 		const required = new Set(
 			request.agents

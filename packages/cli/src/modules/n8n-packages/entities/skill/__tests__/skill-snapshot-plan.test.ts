@@ -174,26 +174,30 @@ it('requires a choice for divergent current content and accepts an explicit reso
 	expect((await planner.plan(user, request)).items[0].preview.name).toBe('Old guide');
 });
 
-it('can create a pin-only Skill after an explicit current choice', async () => {
-	skills.findLatest.mockResolvedValue(new Map());
-	delete request.skills[0].skill.currentVersionId;
-	request.agents = [];
-	request.skills[0].current = 'keep';
-	expect((await planner.plan(user, request)).issues[0].message).toBe(
-		'Choose a current snapshot for this new Skill.',
-	);
-	delete request.skills[0].current;
-	expect((await planner.plan(user, request)).issues[0].message).toBe(
-		'Choose a current snapshot for this new Skill.',
-	);
-	request.skills[0].current = { originVersionId: oldId };
-	const plan = await planner.plan(user, request);
-	expect(plan.issues).toEqual([]);
-	expect(plan.items[0].input).toMatchObject({
-		expectedVersionId: null,
-		current: { originVersionId: oldId },
-	});
-});
+it.each([1, 2])(
+	'resolves current content for a new Skill with %s pinned snapshots',
+	async (count) => {
+		skills.findLatest.mockResolvedValue(new Map());
+		delete request.skills[0].skill.currentVersionId;
+		request.skills[0].skill.snapshots = request.skills[0].skill.snapshots.slice(0, count);
+		request.agents = [];
+		request.skills[0].current = 'keep';
+		expect((await planner.plan(user, request)).issues[0].message).toBe(
+			'Choose a current snapshot for this new Skill.',
+		);
+		delete request.skills[0].current;
+		const automatic = await planner.plan(user, request);
+		if (count === 1) expect(automatic.items[0].input.current).toEqual({ originVersionId: oldId });
+		else expect(automatic.issues[0].message).toBe('Choose a current snapshot for this new Skill.');
+		request.skills[0].current = { originVersionId: oldId };
+		const plan = await planner.plan(user, request);
+		expect(plan.issues).toEqual([]);
+		expect(plan.items[0].input).toMatchObject({
+			expectedVersionId: null,
+			current: { originVersionId: oldId },
+		});
+	},
+);
 
 it.each(['scope', 'read', 'write', 'sync', 'environment', 'mapping'] as const)(
 	'blocks a %s conflict',
