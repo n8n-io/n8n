@@ -286,3 +286,75 @@ function measure(value: unknown, parents: unknown[]): number {
 function isOmitted(value: unknown): boolean {
 	return value === undefined || typeof value === 'function' || typeof value === 'symbol';
 }
+
+/**
+ * Keys in ascending order of a number, for example the messages of one channel by timestamp.
+ * A read finds a range with a binary search, so its cost does not grow with the number of keys.
+ */
+export class SortedKeys {
+	private readonly keys: string[] = [];
+
+	private readonly order: number[] = [];
+
+	get length(): number {
+		return this.keys.length;
+	}
+
+	keyAt(index: number): string {
+		return this.keys[index];
+	}
+
+	/** Adds a key. An append is O(1) when the order is not lower than the last order. */
+	add(key: string, order: number): void {
+		// A comparison with NaN is always false, so NaN has no place in the order.
+		if (Number.isNaN(order)) throw new Error(`The key ${key} has no order.`);
+		const last = this.order.length - 1;
+		if (last < 0 || order >= this.order[last]) {
+			this.keys.push(key);
+			this.order.push(order);
+			return;
+		}
+		const at = this.upperBound(order);
+		this.keys.splice(at, 0, key);
+		this.order.splice(at, 0, order);
+	}
+
+	remove(key: string, order: number): boolean {
+		for (
+			let at = this.lowerBound(order);
+			at < this.order.length && this.order[at] === order;
+			at++
+		) {
+			if (this.keys[at] === key) {
+				this.keys.splice(at, 1);
+				this.order.splice(at, 1);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The first position whose order is not lower than `order`. */
+	lowerBound(order: number): number {
+		let low = 0;
+		let high = this.order.length;
+		while (low < high) {
+			const mid = (low + high) >>> 1;
+			if (this.order[mid] < order) low = mid + 1;
+			else high = mid;
+		}
+		return low;
+	}
+
+	/** The first position whose order is higher than `order`. */
+	upperBound(order: number): number {
+		let low = 0;
+		let high = this.order.length;
+		while (low < high) {
+			const mid = (low + high) >>> 1;
+			if (this.order[mid] <= order) low = mid + 1;
+			else high = mid;
+		}
+		return low;
+	}
+}

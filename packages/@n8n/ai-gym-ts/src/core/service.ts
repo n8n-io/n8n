@@ -65,3 +65,50 @@ export interface ServiceDefinition {
 	/** A readable view of the state of the service in one tenant. */
 	stateView(context: ServiceContext): Record<string, unknown>;
 }
+
+/**
+ * A service that the Gym knows by slug and hosts, and loads on its first use: the first request
+ * to one of its hosts, the first credential, or the first state view. A Gym with many services
+ * then starts without the code of the services that no test chat uses.
+ */
+export interface LazyServiceDefinition {
+	readonly slug: string;
+	readonly hosts: readonly string[];
+	load(): ServiceDefinition;
+}
+
+export function isLazyService(
+	service: ServiceDefinition | LazyServiceDefinition,
+): service is LazyServiceDefinition {
+	return 'load' in service && typeof service.load === 'function';
+}
+
+/** The reply of the reference Gym to a token of another tenant, or of no tenant that still exists. */
+export function unknownTenant(): GymResponse {
+	return {
+		statusCode: 401,
+		headers: { 'content-type': 'application/json' },
+		body: { error: 'unknown_tenant' },
+	};
+}
+
+/**
+ * The reply for a route that the Gym does not serve. A 501 tells n8n that the simulator has a
+ * gap, so the call is blocked as unsupported. n8n shows `detail` to the model and the user, so
+ * `detail` says what is missing and, where it helps, what the service serves instead.
+ */
+export function notImplemented(service: string, detail: string): ServiceReply {
+	return {
+		response: {
+			statusCode: 501,
+			headers: { 'content-type': 'application/json' },
+			body: {
+				ok: false,
+				error: 'not_implemented',
+				detail: `${service} in the test world ${detail}.`,
+			},
+		},
+		eventType: '',
+		ok: false,
+	};
+}
