@@ -80,6 +80,9 @@ interface GraphResponse {
 /** Bounds the walk over a business's system users. */
 const MAX_SYSTEM_USER_PAGES = 20;
 
+/** Bounds the walk over a business account's phone numbers. */
+const MAX_PHONE_NUMBER_PAGES = 20;
+
 @Service()
 export class WhatsAppCredentialCheckService {
 	private readonly metaStatusCache = new LruCache<
@@ -165,11 +168,8 @@ export class WhatsAppCredentialCheckService {
 			// When only the account does not load, its ID is wrong. The account read
 			// below reports that as a mismatch.
 
-			const [accountNumbers, profile] = await Promise.all([
-				get(`/${encodeURIComponent(businessAccountId)}/phone_numbers`, {
-					fields: 'id',
-					limit: '100',
-				}),
+			const [accountNumberMatch, profile] = await Promise.all([
+				this.findPhoneNumberInAccount(businessAccountId, phoneNumberId, accessToken, proof),
 				get(`/${encodeURIComponent(phoneNumberId)}/whatsapp_business_profile`, {
 					fields: 'about,description,profile_picture_url',
 				}).catch(() => undefined),
@@ -183,10 +183,10 @@ export class WhatsAppCredentialCheckService {
 				return { status: 'failed', reason: 'temporaryToken' };
 			}
 
-			if (accountNumbers.statusCode !== 200) {
-				return this.refused('business account', accountNumbers);
+			if (accountNumberMatch.status === 'refused') {
+				return this.refused('business account', accountNumberMatch.response);
 			}
-			if (!listedIds(accountNumbers.body).includes(phoneNumberId)) {
+			if (accountNumberMatch.status === 'notFound') {
 				this.logger.debug('[WhatsAppCredentialCheck] Phone number is not in the business account');
 				return { status: 'failed', reason: 'mismatch' };
 			}
@@ -377,6 +377,7 @@ export class WhatsAppCredentialCheckService {
 				...this.errorDetail(businesses),
 			});
 			for (const businessId of listedIds(businesses.body)) {
+				const seenCursors = new Set<string>();
 				let after: string | undefined;
 				for (let page = 0; page < MAX_SYSTEM_USER_PAGES; page++) {
 					const users = await this.get(
@@ -404,11 +405,10 @@ export class WhatsAppCredentialCheckService {
 						(entry: unknown) => stringProperty(entry, 'id') === systemUserId,
 					);
 					if (self) return stringProperty(self, 'role');
-					// Meta gives the cursor of the next page only when there is one.
-					const paging = users.body.paging;
-					const cursors = isRecord(paging) ? paging.cursors : undefined;
-					after = isRecord(paging) && paging.next ? stringProperty(cursors, 'after') : undefined;
-					if (!after) break;
+					const next = nextCursor(users.body);
+					if (!next || seenCursors.has(next)) break;
+					seenCursors.add(next);
+					after = next;
 				}
 			}
 			return undefined;
@@ -507,6 +507,39 @@ export class WhatsAppCredentialCheckService {
 		}
 	}
 
+	private async findPhoneNumberInAccount(
+		businessAccountId: string,
+		phoneNumberId: string,
+		accessToken: string,
+		proof: string,
+	): Promise<{ status: 'found' | 'notFound' } | { status: 'refused'; response: GraphResponse }> {
+		const seenCursors = new Set<string>();
+		let after: string | undefined;
+		for (let page = 0; page < MAX_PHONE_NUMBER_PAGES; page++) {
+			const response = await this.get(
+				`/${encodeURIComponent(businessAccountId)}/phone_numbers`,
+				accessToken,
+				{
+					fields: 'id',
+					limit: '100',
+					...(after ? { after } : {}),
+					appsecret_proof: proof,
+				},
+			);
+			if (response.statusCode !== 200) {
+				return { status: 'refused', response };
+			}
+			if (listedIds(response.body).includes(phoneNumberId)) {
+				return { status: 'found' };
+			}
+			const next = nextCursor(response.body);
+			if (!next || seenCursors.has(next)) break;
+			seenCursors.add(next);
+			after = next;
+		}
+		return { status: 'notFound' };
+	}
+
 	private errorDetail(response: GraphResponse) {
 		const error = isRecord(response.body) ? response.body.error : undefined;
 		const message = stringProperty(error, 'message');
@@ -553,6 +586,20 @@ export class WhatsAppCredentialCheckService {
 function hostOf(url: string | undefined): string | undefined {
 	try {
 		return url ? new URL(url).host : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Meta gives the cursor of the next page only when there is one. */
+function nextCursor(body: unknown): string | undefined {
+	const paging = isRecord(body) ? body.paging : undefined;
+	if (!isRecord(paging) || !paging.next) return undefined;
+	const after = stringProperty(paging.cursors, 'after');
+	if (after) return after;
+	if (typeof paging.next !== 'string') return undefined;
+	try {
+		return new URL(paging.next).searchParams.get('after') ?? undefined;
 	} catch {
 		return undefined;
 	}
