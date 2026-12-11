@@ -50,7 +50,12 @@ import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationSession } from '../simulation-session';
-import { SimulationSessionService, type WorldStoreLimits } from '../simulation-session.service';
+import {
+	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
+	LOST_WORLD_DETAILS,
+	SimulationSessionService,
+	type WorldStoreLimits,
+} from '../simulation-session.service';
 import { InMemorySimulationWorldStore } from '../simulation-world-store';
 import { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 
@@ -141,6 +146,7 @@ interface Main {
 	commit: HeldActionCommitService;
 	/** The real tool that a commit on this main runs. */
 	replay: ReturnType<typeof vi.fn>;
+	telemetry: ReturnType<typeof mock<TelemetryProxy>>;
 }
 
 /**
@@ -185,7 +191,8 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		const gymProvider = new AgentSimulationGymProvider();
 		gymProvider.bind(gym);
 		const registry = new SimulationBackendRegistry();
-		registry.register(new GymSimulationBackend(gymProvider, logger, registry, mock<TelemetryProxy>()));
+		const telemetry = mock<TelemetryProxy>();
+		registry.register(new GymSimulationBackend(gymProvider, logger, registry, telemetry));
 		const simulatorFlag = new TestChatSimulatorFlag(
 			new PostHogClient(
 				mock<InstanceSettings>({ instanceId: 'instance-1' }),
@@ -246,6 +253,7 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 			sessions,
 			commit: new HeldActionCommitService(logger, sessions, runtimeCache),
 			replay,
+			telemetry,
 		};
 		mains.push(main);
 		return main;
@@ -497,6 +505,107 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 
 		expect(read.session.worldId).not.toBe(post.session.worldId);
 		expect(messageTexts(read.output)).not.toContain(MESSAGE);
+	});
+
+	describe('when a test chat loses its world', () => {
+		const detailOf = (session: SimulationSession, toolCallId: string) =>
+			session.takeDecision(toolCallId)?.detail;
+		const lostReasons = (main: Main) =>
+			main.telemetry.track.mock.calls
+				.map(([, properties]) => properties?.world_lost_reason)
+				.filter((reason) => reason !== undefined);
+
+		it('tells the user once when the store of saved worlds does not answer', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const post = await turn(mainA, testChatId, 'Send_Slack');
+			const down = new Error('Connection is closed.');
+			vi.spyOn(store, 'load').mockRejectedValue(down);
+			vi.spyOn(store, 'revision').mockRejectedValue(down);
+			vi.spyOn(store, 'save').mockRejectedValue(down);
+
+			const first = await turn(mainB, testChatId, 'Read_Slack');
+			const second = await callTool(first.session, 'Read_Slack');
+			const nextTurn = await turn(mainB, testChatId, 'Read_Slack');
+
+			expect(detailOf(post.session, post.toolCallId)).toBeUndefined();
+			expect(messageTexts(first.output)).not.toContain(MESSAGE);
+			expect(detailOf(first.session, first.toolCallId)).toBe(
+				LOST_WORLD_DETAILS.world_store_unavailable,
+			);
+			expect(detailOf(first.session, second.toolCallId)).toBeUndefined();
+			expect(nextTurn.session).toBe(first.session);
+			expect(detailOf(nextTurn.session, nextTurn.toolCallId)).toBeUndefined();
+			expect(lostReasons(mainB)).toEqual(['world_store_unavailable']);
+			expect(lostReasons(mainA)).toEqual([]);
+		});
+
+		it('tells the user when the saved world expired', async () => {
+			let now = Date.now();
+			const clocked = new InMemorySimulationWorldStore(() => now);
+			const [mainA, mainB] = [startMain('main-a', {}, clocked), startMain('main-b', {}, clocked)];
+			const testChatId = newTestChat();
+			await turn(mainA, testChatId, 'Send_Slack');
+			// A world with a held action lives up to the cap of a session.
+			now += HELD_ACTIONS_MAX_SESSION_LIFETIME_MS + 1;
+
+			const read = await turn(mainB, testChatId, 'Read_Slack');
+
+			expect(messageTexts(read.output)).not.toContain(MESSAGE);
+			expect(detailOf(read.session, read.toolCallId)).toBe(LOST_WORLD_DETAILS.world_missing);
+			expect(lostReasons(mainB)).toEqual(['world_missing']);
+		});
+
+		it('tells the user when the main restarted without a shared store', async () => {
+			const testChatId = newTestChat();
+			await turn(startMain('main-a', {}, null), testChatId, 'Send_Slack');
+			const restarted = startMain('main-a-restarted', {}, null);
+
+			const read = await turn(restarted, testChatId, 'Read_Slack');
+
+			expect(detailOf(read.session, read.toolCallId)).toBe(LOST_WORLD_DETAILS.world_missing);
+			expect(lostReasons(restarted)).toEqual(['world_missing']);
+		});
+
+		it('tells the user when the saved world cannot be opened', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const key = `user-1:project-1:agent-1:${testChatId}`;
+			await turn(mainA, testChatId, 'Send_Slack');
+			await store.save(key, '{"format":"other","version":9}', await store.revision(key), 60_000);
+
+			const read = await turn(mainB, testChatId, 'Read_Slack');
+
+			expect(detailOf(read.session, read.toolCallId)).toBe(
+				LOST_WORLD_DETAILS.world_restore_failed,
+			);
+			expect(lostReasons(mainB)).toEqual(['world_restore_failed']);
+		});
+
+		it('says nothing after a reset that the user asked for', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			await turn(mainA, testChatId, 'Send_Slack');
+
+			await reset(testChatId, [mainA, mainB]);
+			const read = await turn(mainB, testChatId, 'Read_Slack');
+
+			expect(messageTexts(read.output)).not.toContain(MESSAGE);
+			expect(detailOf(read.session, read.toolCallId)).toBeUndefined();
+			expect(lostReasons(mainB)).toEqual([]);
+		});
+
+		it('says nothing on the first turn of a new chat or after a restore', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const post = await turn(mainA, testChatId, 'Send_Slack');
+
+			const read = await turn(mainB, testChatId, 'Read_Slack');
+
+			expect(detailOf(post.session, post.toolCallId)).toBeUndefined();
+			expect(detailOf(read.session, read.toolCallId)).toBeUndefined();
+			expect([...lostReasons(mainA), ...lostReasons(mainB)]).toEqual([]);
+		});
 	});
 
 	describe('caps', () => {

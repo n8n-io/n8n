@@ -261,6 +261,24 @@ describe('SimulationSession', () => {
 		});
 	});
 
+	it('puts the lost world first in the detail of the first call only', async () => {
+		const session = new SimulationSession({
+			testChatId: 't',
+			unavailableDetail: 'No simulator is set up on this instance.',
+			lostWorldDetail: 'The world is gone.',
+			capabilities: [slackCapability],
+		});
+		const { tool } = slackTool(session);
+
+		await expect(runTool(session, tool, 'tc-1')).rejects.toThrow(SimulationBlockedError);
+		await expect(runTool(session, tool, 'tc-2')).rejects.toThrow(SimulationBlockedError);
+
+		expect(session.takeDecision('tc-1')?.detail).toBe(
+			'The world is gone. No simulator is set up on this instance.',
+		);
+		expect(session.takeDecision('tc-2')?.detail).toBe('No simulator is set up on this instance.');
+	});
+
 	it.each([
 		['a custom code tool', { name: 'my_code', description: '' }],
 		['a chat integration action', { name: 'slack_send_message', description: '' }],
