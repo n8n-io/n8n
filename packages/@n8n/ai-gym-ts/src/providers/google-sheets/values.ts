@@ -1,7 +1,7 @@
-import type { ParsedRequest } from '../../core/http';
+import { isRecord, type ParsedRequest } from '../../core/http';
 import type { ServiceContext, ServiceReply } from '../../core/service';
 import { decodePath, formatRange, parseA1, quoteSheet, type Range } from './a1';
-import { readRow, sheetBounds, writeRow } from './cells';
+import { clearCells, readRow, sheetBounds, writeRow } from './cells';
 import {
 	type Cell,
 	changed,
@@ -91,6 +91,8 @@ function cellJson(cell: Cell | undefined, unformatted: boolean): unknown {
 
 interface WriteCounts {
 	rows: number;
+	/** The rows that got at least one cell. A row of `null` only, with `skipNull`, gets none. */
+	writtenRows: number;
 	maxCols: number;
 	cells: number;
 }
@@ -124,7 +126,7 @@ export function writeMatrix(
 	values: unknown,
 	skipNull: boolean,
 ): WriteCounts {
-	const counts: WriteCounts = { rows: 0, maxCols: 0, cells: 0 };
+	const counts: WriteCounts = { rows: 0, writtenRows: 0, maxCols: 0, cells: 0 };
 	if (!Array.isArray(values)) return counts;
 	for (const [offset, row] of values.entries()) {
 		const items = Array.isArray(row) ? row : [];
@@ -136,7 +138,10 @@ export function writeMatrix(
 			written = true;
 			counts.cells++;
 		}
-		if (written) writeRow(context, docId, sid, startRow + offset, cells);
+		if (written) {
+			writeRow(context, docId, sid, startRow + offset, cells);
+			counts.writtenRows++;
+		}
 		counts.maxCols = Math.max(counts.maxCols, items.length);
 		counts.rows++;
 	}
@@ -244,4 +249,115 @@ export function appendValues(
 			updatedRow: Math.max(0, startRow + counts.rows - 1),
 		},
 	});
+}
+
+export function clearValues(context: ServiceContext, doc: Doc, raw: string): ServiceReply {
+	const resolved = resolveRange(doc, raw);
+	if ('response' in resolved) return resolved;
+	clearRange(context, doc, resolved);
+	changed(context, doc);
+	return reply(200, {
+		spreadsheetId: doc.id,
+		clearedRange: formatRange(resolved.sheet.title, resolved.range),
+	});
+}
+
+function clearRange(context: ServiceContext, doc: Doc, { sheet, range }: Resolved) {
+	const bounds = sheetBounds(context, doc.id, sheet.sid);
+	const r2 = range.rowEnd > 0 ? range.rowEnd : bounds.maxRow;
+	const c2 = range.colEnd > 0 ? range.colEnd : bounds.maxCol;
+	clearCells(
+		context,
+		doc.id,
+		sheet.sid,
+		Math.max(range.rowStart, 1),
+		r2,
+		Math.max(range.colStart, 1),
+		c2,
+	);
+}
+
+export function batchGet(context: ServiceContext, request: ParsedRequest, doc: Doc): ServiceReply {
+	const valueRanges: unknown[] = [];
+	for (const param of request.query.getAll('ranges')) {
+		for (const part of splitRanges(param)) {
+			if (part.trim() === '') continue;
+			const resolved = resolveRange(doc, part.trim());
+			if ('response' in resolved) return resolved;
+			valueRanges.push(valueRange(context, request, doc, resolved));
+		}
+	}
+	return reply(200, { spreadsheetId: doc.id, valueRanges });
+}
+
+/** The ranges of one `ranges` value: split on each comma outside a quoted sheet name. */
+function splitRanges(param: string): string[] {
+	const parts: string[] = [];
+	let quoted = false;
+	let start = 0;
+	for (let at = 0; at < param.length; at++) {
+		if (param[at] === "'") quoted = !quoted;
+		else if (param[at] === ',' && !quoted) {
+			parts.push(param.slice(start, at));
+			start = at + 1;
+		}
+	}
+	parts.push(param.slice(start));
+	return parts;
+}
+
+export function batchUpdateValues(
+	context: ServiceContext,
+	request: ParsedRequest,
+	doc: Doc,
+): ServiceReply {
+	if (!hasBody(request)) return invalid('Invalid JSON body');
+	const data = Array.isArray(request.fields.data) ? request.fields.data : [];
+	for (const item of data) {
+		const refused = isRecord(item) ? checkMatrix(item.values) : undefined;
+		if (refused) return refused;
+	}
+	let totalRows = 0;
+	let totalCells = 0;
+	for (const item of data) {
+		if (!isRecord(item) || typeof item.range !== 'string') continue;
+		const resolved = resolveRange(doc, item.range);
+		if ('response' in resolved) return resolved;
+		if (!('values' in item)) continue;
+		const counts = writeMatrix(
+			context,
+			doc.id,
+			resolved.sheet.sid,
+			Math.max(resolved.range.rowStart, 1),
+			Math.max(resolved.range.colStart, 1),
+			item.values,
+			true,
+		);
+		totalRows += counts.writtenRows;
+		totalCells += counts.cells;
+	}
+	changed(context, doc);
+	return reply(200, {
+		spreadsheetId: doc.id,
+		totalUpdatedRows: totalRows,
+		totalUpdatedCells: totalCells,
+	});
+}
+
+export function batchClear(
+	context: ServiceContext,
+	request: ParsedRequest,
+	doc: Doc,
+): ServiceReply {
+	if (!hasBody(request)) return invalid('Invalid JSON body');
+	const clearedRanges: string[] = [];
+	for (const raw of Array.isArray(request.fields.ranges) ? request.fields.ranges : []) {
+		if (typeof raw !== 'string') continue;
+		const resolved = resolveRange(doc, raw);
+		if ('response' in resolved) return resolved;
+		clearRange(context, doc, resolved);
+		clearedRanges.push(formatRange(resolved.sheet.title, resolved.range));
+	}
+	changed(context, doc);
+	return reply(200, { spreadsheetId: doc.id, clearedRanges });
 }
