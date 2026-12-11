@@ -11,7 +11,7 @@ import type { NodeSoftExcludeSource, SoftExcludeEntry } from '../node-soft-exclu
 
 vi.mock('@/load-nodes-and-credentials.js', () => ({ LoadNodesAndCredentials: class {} }));
 
-const reason = { message: 'Risky node', link: '/settings/security-center/rule' };
+const reason = { message: 'Risky node' };
 
 const source = (entries: SoftExcludeEntry[] | (() => Promise<SoftExcludeEntry[]>), id = 'test') =>
 	({

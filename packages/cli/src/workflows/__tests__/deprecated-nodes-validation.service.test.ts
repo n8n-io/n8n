@@ -426,7 +426,7 @@ describe('DeprecatedNodesValidationService', () => {
 	});
 
 	describe('with soft exclude', () => {
-		const reason = { message: 'Risky node.', link: '/settings/security-center/rule' };
+		const reason = { message: 'Risky node.', link: 'https://example.com/risky-node' };
 		let softExclude: ReturnType<typeof mock<NodeSoftExcludeService>>;
 
 		beforeEach(() => {
@@ -454,7 +454,7 @@ describe('DeprecatedNodesValidationService', () => {
 			const nodes = [makeNode({ id: 'a', type: 'n8n-nodes-base.function' })];
 
 			expect(() => validator.validateOnCreate(nodes)).toThrow(
-				'Risky node. See /settings/security-center/rule.',
+				'Risky node. See https://example.com/risky-node.',
 			);
 		});
 	});
