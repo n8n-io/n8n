@@ -267,7 +267,7 @@ Data-table reaches cli only in the direction cli → module. cli loads it in
 `modules.manifest.ts:9` and imports it in many places, for example the rows
 above and `check-access.ts:174`. The module calls no cli code.
 
-**The one call in the other direction (proposal).** Option create checks
+**The one call in the other direction.** Option create checks
 `workflow:update` or `agent:update` on one resource. That check includes the
 sharing roles of the resource. Only `userHasScopes` in
 `packages/cli/src/permissions.ee/check-access.ts:54` does it.
@@ -277,7 +277,7 @@ gives the implementation in `modules.manifest.ts`, as the apps and
 mcp-servers modules do (`modules.manifest.ts:14-55`). This is a design
 proposal, and the product lead can change it.
 
-**Transaction ownership (verified).** A workflow `PATCH` opens no shared
+**Transaction ownership.** A workflow `PATCH` opens no shared
 transaction today: `WorkflowService.update` calls `savePreparedUpdate`
 without a context (`workflow.service.ts:616-626`). The Agent config and its
 tags are separate writes (`agents-config.controller.ts:112-129`). Both
@@ -378,10 +378,13 @@ Notes:
   `{ "label": "..." }`, and the server finds or creates the option with the
   value. A label that matches an existing option without case returns that
   option. An abandoned picker leaves no unused option.
-- **Archived options.** The picker shows them as disabled, with the hint
-  that an admin must unarchive them with `PATCH /properties/:id`. A typed
-  label that matches one gets HTTP 400 with the same message (see "Option
-  creation"). No import unarchives anything.
+- **Archived options (lead decision).** `findOrCreate` never unarchives.
+  If the matched option is archived, the server returns HTTP 400 with a
+  clear message: an admin unarchives it with `PATCH /properties/:id`. The
+  picker shows archived options as disabled, with that hint. Reason: a
+  resource editor must not revive an option that an admin removed. No
+  import unarchives anything: a member import drops the values of an
+  archived definition or option and lists them.
 - **Tags.** `GET /rest/tags` returns all tags with no limit, as today. Move
   to a server search in phase 3.
 - **Counts.** Any count must only include resources that the user can
@@ -396,9 +399,9 @@ Notes:
 ```
 
 The chip writes the filter into the URL as
-`?properties[department]=<optionId>`. The filter bar offers no "Create". The property URL uses ids only. The
-property store is a new store, not an extension of the tag store factory
-(`tags.store.ts:34`).
+`?properties[department]=<optionId>`. The filter bar offers no "Create".
+The property URL uses ids only. The property store is a new store, not an
+extension of the tag store factory (`tags.store.ts:34`).
 
 Plain words: one picker everywhere. Options load at once, and a user can add
 a missing one in place. Members load from the server as the user types.
@@ -449,7 +452,7 @@ import and the source control pull. Admins also edit options through
   (`workflow:import` or `agent:import`) for a package. Reason: the import
   creates definitions and options before any workflow exists on the target.
   This departs on purpose from the tag importer, which requires
-  instance-level `tag:create` (`tag-importer.ts:76`): options follow the
+  instance-level `tag:create` (`tag-importer.ts:77`): options follow the
   picker, where any resource editor creates one. Do not align the two.
 
 The method checks the rule for its `authority`. Then it inserts with
@@ -457,12 +460,9 @@ The method checks the rule for its `authority`. Then it inserts with
 reads the option by `labelKey`. The read throws when it finds no row,
 because SQLite `INSERT OR IGNORE` also ignores NOT NULL and CHECK failures.
 
-**Archived match (lead decision).** `findOrCreate` never unarchives. When
-the label matches an archived option, the server returns HTTP 400: the
-option is archived, and an admin must unarchive it with
-`PATCH /properties/:id`. Reason: a resource editor must not revive an option
-that an admin removed. The picker shows archived options as disabled, with
-the same hint, so that no user types a label and gets a bare error.
+**Archived match.** `findOrCreate` reports an archived match and never
+unarchives. A resource write turns it into HTTP 400, and an import turns it
+into drop-and-list. The rule is in the picker note "Archived options".
 
 The product lead expects a later permission that limits who can create a
 value. That permission changes the authority check only.
@@ -511,7 +511,8 @@ The scopes go into `constants.ee.ts`, the global role lists,
 `public-api-permissions.ee.ts`.
 
 A value write and an option create need no new scope. They use the update
-scope of the resource, because a value is part of the resource.
+scope of the resource, or the import scope for an import (see "Option
+creation").
 
 Plain words: only admins shape the definitions. Anyone who can edit a
 workflow or an Agent can set its values and add a missing option.
@@ -663,6 +664,8 @@ No answer is decided yet. What the code does today (verified):
   `isArchived`, `activeVersionId` and `nodeGroups`
   (`workflow-checksum.ts:29-40`). Properties are not in the list, so a
   properties-only write does not trip the check for another editor.
+  Whether the frontend sends `expectedChecksum` on a properties-only save is
+  not verified.
 
 So a separate `PUT /workflows/:id/properties` route is not needed for the
 version.
