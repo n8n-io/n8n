@@ -3468,12 +3468,9 @@ describe('CredentialEdit - restricted credential types', () => {
 		mockRestrictedCredentialTypes(restricted ? { slackApi: 'instance' } : {});
 		const policiesStore = useTypeAvailabilityPoliciesStore();
 		policiesStore.loadedProjectId = loadedProjectId;
-		const slackCredential = {
-			id: 'cred-1',
+		const slackCredential = createCredentialResponse({
 			name: 'Slack account',
 			type: SLACK_TYPE.name,
-			data: { accessToken: 'xoxb-1' },
-			isManaged: false,
 			homeProject: {
 				id: 'team-project',
 				name: 'Acme',
@@ -3482,12 +3479,14 @@ describe('CredentialEdit - restricted credential types', () => {
 				createdAt: '',
 				updatedAt: '',
 			},
-			sharedWithProjects: [],
 			scopes: ['credential:read', 'credential:update'],
 			createdAt: '',
 			updatedAt: '',
-		} as const;
-		credentialsStore.getCredentialData.mockResolvedValue(slackCredential);
+		});
+		credentialsStore.getCredentialData.mockResolvedValue({
+			...slackCredential,
+			data: { accessToken: 'xoxb-1' },
+		});
 		credentialsStore.updateCredential.mockResolvedValue(slackCredential);
 		credentialsStore.testCredential.mockResolvedValue({ status: 'OK', message: '' });
 		const render = () =>
@@ -3597,7 +3596,7 @@ describe('CredentialEdit - restricted credential types', () => {
 
 	it('waits for the policy before the test after Save', async () => {
 		const { credentialsStore, policiesStore, render } = setupSlackCredential({
-			restricted: true,
+			restricted: false,
 		});
 		const view = render();
 		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));
@@ -3612,11 +3611,11 @@ describe('CredentialEdit - restricted credential types', () => {
 
 		await saveChangedToken(view);
 		await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalled());
-		policiesStore.loadedProjectId = 'team-project';
-		resolveFetch();
 		await flushTimers();
-
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+
+		resolveFetch();
+		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));
 	});
 
 	it('reloads the policy on open when the store already holds the project', async () => {
@@ -3638,7 +3637,11 @@ describe('CredentialEdit - restricted credential types', () => {
 		await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
 		await flushTimers();
 		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
-		expect(fetchForProject).toHaveBeenCalledTimes(1);
+		expect(fetchForProject).toHaveBeenCalledTimes(2);
+		expect(fetchForProject).toHaveBeenLastCalledWith('team-project');
+		expect(Math.max(...fetchForProject.mock.invocationCallOrder)).toBeLessThan(
+			reload.mock.invocationCallOrder[0],
+		);
 
 		resolveReload();
 		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));

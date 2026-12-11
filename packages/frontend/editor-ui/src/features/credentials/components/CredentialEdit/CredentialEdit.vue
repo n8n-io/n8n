@@ -876,11 +876,10 @@ onBeforeUnmount(() => {
 async function waitForCredentialPolicy(refresh: boolean) {
 	const projectId = policyProjectId.value;
 	if (!projectId) return;
-	if (refresh && typeAvailabilityPoliciesStore.loadedProjectId === projectId) {
-		await typeAvailabilityPoliciesStore.reload();
-	} else {
-		await typeAvailabilityPoliciesStore.fetchForProject(projectId);
-	}
+	const isHeld = typeAvailabilityPoliciesStore.loadedProjectId === projectId;
+	// `reload` fetches the requested project, so this call makes it the credential's project.
+	await typeAvailabilityPoliciesStore.fetchForProject(projectId);
+	if (refresh && isHeld) await typeAvailabilityPoliciesStore.reload();
 }
 
 const { restriction: credentialTypeRestriction } = useCredentialTypeRestriction(
