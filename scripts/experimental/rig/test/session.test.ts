@@ -1,0 +1,143 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { runCommand } from 'citty';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { attachCommand, runCommand as rigRunCommand, upCommand } from '../src/commands/running';
+import { parseTopology, saveTopology } from '../src/config/env-yaml';
+import { envsDir } from '../src/config/paths';
+import { envPaths, RigEnv } from '../src/environment';
+import { RigError } from '../src/errors';
+import { Session, type SessionOptions } from '../src/runtime/session';
+import { readState, writeState } from '../src/runtime/state';
+import type { Supervisor } from '../src/runtime/supervisor';
+import { PrefixPrinter } from '../src/ui/output';
+
+function makeEnv(name: string): RigEnv {
+	const paths = envPaths(name);
+	mkdirSync(paths.layersDir, { recursive: true });
+	saveTopology(paths.envYaml, parseTopology({ name, slot: 9 }));
+	writeFileSync(paths.secrets, '');
+	return new RigEnv(name, paths);
+}
+
+function fakeSupervisor(ready: (name: string) => 'ready' | 'exited' = () => 'ready') {
+	const fake = {
+		start: vi.fn(async (_component: { name: string }, _owner: unknown) => 4242),
+		waitReady: vi.fn(async (component: { name: string }) => ready(component.name)),
+		isComponentReady: vi.fn(async () => true),
+		stop: vi.fn(async () => true),
+		adopt: vi.fn(),
+		follow: vi.fn(),
+		unfollowAll: vi.fn(),
+		release: vi.fn(),
+		isStopping: vi.fn(() => false),
+		exitReason: vi.fn(() => undefined),
+		setEnv: vi.fn(),
+		hash: vi.fn(() => 'hash'),
+	};
+	return { fake, supervisor: fake as unknown as Supervisor };
+}
+
+function session(env: RigEnv, supervisor: Supervisor, options: Partial<SessionOptions>) {
+	return new Session({
+		env,
+		supervisor,
+		printer: new PrefixPrinter(),
+		targets: env.components(),
+		dependencies: 'none',
+		autoRestart: false,
+		withRunners: true,
+		...options,
+	});
+}
+
+let output: string[];
+
+beforeEach(() => {
+	output = [];
+	vi.spyOn(console, 'log').mockImplementation((line: string) => output.push(String(line)));
+	vi.spyOn(console, 'error').mockImplementation(() => {});
+	vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	rmSync(envsDir(), { recursive: true, force: true });
+});
+
+describe('detached session', () => {
+	it('should start every component in the background, print the editor URL, and return', async () => {
+		const env = makeEnv('det');
+		const { fake, supervisor } = fakeSupervisor();
+
+		await session(env, supervisor, { mode: 'detach' }).run();
+
+		expect(fake.start.mock.calls.map(([c, owner]) => [c.name, owner])).toEqual([
+			['main-1', 'background'],
+			['launcher@main-1', 'background'],
+		]);
+		expect(fake.stop).not.toHaveBeenCalled();
+		expect(fake.follow).not.toHaveBeenCalled();
+		expect(output.join('\n')).toContain('http://localhost:14678/');
+	});
+
+	it('should fail when a component exits, and leave the started ones running', async () => {
+		const env = makeEnv('det-fail');
+		const { fake, supervisor } = fakeSupervisor((name) => (name === 'main-1' ? 'exited' : 'ready'));
+
+		await expect(session(env, supervisor, { mode: 'detach' }).run()).rejects.toThrow(
+			'did not start completely',
+		);
+		expect(fake.start).toHaveBeenCalledTimes(1);
+		expect(fake.stop).not.toHaveBeenCalled();
+	});
+});
+
+describe('attached session', () => {
+	it('should not adopt or stop a background component when it quits', async () => {
+		const env = makeEnv('att');
+		writeState(env.paths, {
+			component: 'main-1',
+			pid: process.pid,
+			ownerPid: null,
+			ownerTty: null,
+			startedAt: '2026-01-01T00:00:00.000Z',
+			envHash: 'hash',
+			ports: [14678],
+			processStart: '',
+			source: null,
+		});
+		const { fake, supervisor } = fakeSupervisor();
+		const main = env.components().filter((c) => c.name === 'main-1');
+
+		const running = session(env, supervisor, { mode: 'attach', targets: main }).run();
+		await vi.waitFor(() => expect(fake.follow).toHaveBeenCalledWith('main-1', true));
+		process.emit('SIGHUP', 'SIGHUP');
+		await running;
+
+		expect(fake.start).not.toHaveBeenCalled();
+		expect(fake.adopt).not.toHaveBeenCalled();
+		expect(fake.stop).not.toHaveBeenCalled();
+		expect(readState(env.paths, 'main-1')?.ownerPid).toBeNull();
+		expect(output.join('\n')).toContain('Ctrl+C to detach');
+	});
+});
+
+describe('commands', () => {
+	it('should refuse --detach with --split or --auto-restart', async () => {
+		await expect(runCommand(upCommand, { rawArgs: ['-d', '--split'] })).rejects.toThrow(RigError);
+		await expect(
+			runCommand(upCommand, { rawArgs: ['--detach', '--auto-restart'] }),
+		).rejects.toThrow(RigError);
+		await expect(
+			runCommand(rigRunCommand, { rawArgs: ['main-1', '-d', '--auto-restart'] }),
+		).rejects.toThrow(RigError);
+	});
+
+	it('should say that nothing runs when there is nothing to attach to', async () => {
+		makeEnv('idle');
+		await expect(runCommand(attachCommand, { rawArgs: ['--env', 'idle'] })).rejects.toThrow(
+			'No component of idle is running.',
+		);
+	});
+});

@@ -38,6 +38,11 @@ export interface SessionOptions {
 	autoRestart: boolean;
 	/** Also runs the launchers or direct runners that the target processes need. */
 	withRunners: boolean;
+	/**
+	 * `detach` starts the targets in the background and returns when they are ready.
+	 * `attach` shows targets that already run, and never starts, adopts or stops them on quit.
+	 */
+	mode?: 'detach' | 'attach';
 }
 
 /** Collects dependencies of the targets that are not targets themselves. */
@@ -115,6 +120,11 @@ export class Session {
 			}
 		}
 
+		if (this.options.mode === 'detach') {
+			await this.runDetached(backgroundDeps);
+			return;
+		}
+
 		const done = new Promise<void>((resolve) => (this.resolveDone = resolve));
 		this.installSignalHandlers();
 		this.installKeys();
@@ -124,10 +134,13 @@ export class Session {
 		const monitor = setInterval(() => this.monitor(), 1000);
 
 		try {
-			const started = await this.startAll(
-				[...backgroundDeps, ...this.targets],
-				new Set(backgroundDeps.map((d) => d.name)),
-			);
+			const started =
+				this.options.mode === 'attach'
+					? this.observe()
+					: await this.startAll(
+							[...backgroundDeps, ...this.targets],
+							new Set(backgroundDeps.map((d) => d.name)),
+						);
 			if (!started && !isInteractive()) {
 				// Without a terminal, nobody can press R. Stop and report the failure.
 				process.exitCode = 1;
@@ -203,9 +216,45 @@ export class Session {
 			);
 			if (results.includes(false)) {
 				ui.warn('A component did not become ready. rig does not start the next components.');
-				if (isInteractive()) ui.step('Fix the problem, then press R to restart, or q to quit.');
+				if (isInteractive() && this.options.mode !== 'detach') {
+					ui.step('Fix the problem, then press R to restart, or q to quit.');
+				}
 				return false;
 			}
+		}
+		return true;
+	}
+
+	/** Starts the dependencies and the targets in the background, waits until they are ready, and returns. */
+	private async runDetached(backgroundDeps: Component[]): Promise<void> {
+		const components = [...backgroundDeps, ...this.targets];
+		const started = await this.startAll(components, new Set(components.map((c) => c.name)));
+		this.supervisor.release();
+		if (!started) {
+			throw new RigError(
+				`${this.env.name} did not start completely. The started components keep running in the background.`,
+				`\`${RIG} status\` shows them. \`${RIG} stop\` stops them.`,
+			);
+		}
+		ui.success(`${this.env.name} runs in the background.`);
+		const urls: Array<[string, string | undefined]> = [
+			['Editor', this.editorUrl()],
+			['Public', this.env.tunnelUrl()],
+			['Mail', this.env.mailUrl()],
+		];
+		for (const [label, url] of urls) if (url) ui.step(`${label}: ${url}`);
+		ui.step(`Logs: \`${RIG} attach\`. Stop: \`${RIG} stop\`.`);
+	}
+
+	/** Follows the logs of the targets that run. Returns true, as a start would. */
+	private observe(): boolean {
+		for (const target of this.targets) {
+			const state = liveState(this.env.paths, target.name);
+			if (!state) continue;
+			this.supervisor.follow(target.name, true);
+			this.lastPid.set(target.name, state.pid);
+			this.setStatus(target.name, 'starting');
+			this.probeReady(target);
 		}
 		return true;
 	}
@@ -300,11 +349,15 @@ export class Session {
 					full || this.targets.length > 1
 						? `${pc.bold(`[1-${Math.min(9, this.targets.length)}]`)} show only some logs ${pc.bold('[0]')} all`
 						: undefined,
-					`${pc.bold('[q]')} quit`,
+					this.options.mode === 'attach'
+						? `${pc.bold('[q]')} detach, the components keep running`
+						: `${pc.bold('[q]')} quit`,
 				]
 					.filter(Boolean)
 					.join('  ')
-			: 'Press Ctrl+C to stop.';
+			: this.options.mode === 'attach'
+				? 'Press Ctrl+C to detach. The components keep running.'
+				: 'Press Ctrl+C to stop.';
 		console.log(pc.dim(`── ${keys} ──`));
 	}
 
@@ -519,9 +572,11 @@ export class Session {
 						await this.supervisor.stop(component);
 						if (this.quitting) return false;
 						// A component that another live terminal owns stays with that terminal.
-						const pid = await this.supervisor.start(component, inheritedOwner(previous, 'self'), {
-							inspect: previous?.inspect,
-						});
+						const pid = await this.supervisor.start(
+							component,
+							inheritedOwner(previous, this.options.mode === 'attach' ? 'background' : 'self'),
+							{ inspect: previous?.inspect },
+						);
 						// A component that a configuration change added has no log follower yet.
 						this.supervisor.follow(component.name, false);
 						this.lastPid.set(component.name, pid);
@@ -581,7 +636,7 @@ export class Session {
 				setTimeout(() => {
 					const next = liveState(this.env.paths, target.name);
 					if (next) {
-						this.supervisor.adopt(next);
+						if (this.options.mode !== 'attach') this.supervisor.adopt(next);
 						this.lastPid.set(target.name, next.pid);
 						this.printer.event(target.name, `restarted by another terminal (pid ${next.pid})`);
 						return;
@@ -595,7 +650,7 @@ export class Session {
 			} else if (state && previous !== undefined) {
 				this.printer.event(target.name, `restarted by another terminal (pid ${state.pid})`);
 			}
-			if (state) this.supervisor.adopt(state);
+			if (state && this.options.mode !== 'attach') this.supervisor.adopt(state);
 			this.lastPid.set(target.name, state?.pid);
 		}
 	}
@@ -711,6 +766,10 @@ export class Session {
 		}
 		this.supervisor.unfollowAll();
 		this.supervisor.release();
+		if (this.options.mode === 'attach') {
+			console.log('');
+			ui.success(`Detached. The components keep running: \`${RIG} stop\` stops them.`);
+		}
 		if (owned.length === 0) return;
 		ui.success(
 			requiredServices(this.env.topology).length > 0
