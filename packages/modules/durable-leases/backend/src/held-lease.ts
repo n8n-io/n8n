@@ -92,13 +92,13 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		if (this.abortReason !== undefined) throw new LeaseEndedError(this.abortReason);
 		if (this.readyMarked) return;
 		const marked = await this.leases.markReadyIfStillHeld(this.fence, {});
+		if (marked) this.readyMarked = true;
 		// The lease can end while `markReadyIfStillHeld` runs.
 		if (this.abortReason !== undefined) throw new LeaseEndedError(this.abortReason);
 		if (!marked) {
 			this.abort('lost');
 			throw new LeaseEndedError('lost');
 		}
-		this.readyMarked = true;
 	}
 
 	/**
