@@ -1,0 +1,19 @@
+packages/cli/src/public-api/v1/openapi-gen/__tests__/generate.test.ts
+  s_647c3cc85d21e5::t_4c6facddb69c13 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e3f252fb84db384838b38b609870f2ca667540c6",
+  "prompts": {},
+  "sessions": {
+    "s_647c3cc85d21e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69e212b0-c7b7-4a0e-9049-c5d8765b684b",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
