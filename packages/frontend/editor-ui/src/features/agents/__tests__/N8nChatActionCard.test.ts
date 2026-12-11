@@ -2,8 +2,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { N8nButton } from '@n8n/design-system';
-import { N8nSelect } from '@n8n/design-system/legacy';
+import { N8nButton, N8nSelect2 } from '@n8n/design-system';
 
 import N8nChatActionCard from '../components/interactive/N8nChatActionCard.vue';
 import type { N8nChatInteractionInput } from '@/features/ai/shared/agentsChat/n8nChatInteraction';
@@ -38,7 +37,7 @@ describe('N8nChatActionCard', () => {
 		expect(wrapper.text()).toContain('Options below');
 		expect(wrapper.text()).toContain('Yes');
 		// Select options live inside the dropdown popper, not the inline text.
-		expect(wrapper.findComponent(N8nSelect).exists()).toBe(true);
+		expect(wrapper.findComponent(N8nSelect2).exists()).toBe(true);
 	});
 
 	it('renders message text as a fallback summary when the card has no title or message', () => {
@@ -64,7 +63,7 @@ describe('N8nChatActionCard', () => {
 
 	it('select renders a dropdown and emits the select resume shape on change', async () => {
 		const wrapper = mountCard();
-		const select = wrapper.findComponent(N8nSelect);
+		const select = wrapper.findComponent(N8nSelect2);
 		expect(select.exists()).toBe(true);
 		select.vm.$emit('update:modelValue', 'high');
 		await wrapper.vm.$nextTick();
