@@ -135,6 +135,17 @@ describe('Execution Metadata functions', () => {
 		expect(metadata).toEqual(expected);
 	});
 
+	test('setWorkflowExecutionMetadata should update a stored key at the entry limit', () => {
+		const { metadata, executionData } = createExecutionDataWithMetadata();
+		for (let i = 0; i < KV_LIMIT; i++) {
+			setWorkflowExecutionMetadata(executionData, `test${i + 1}`, `value${i + 1}`);
+		}
+
+		setWorkflowExecutionMetadata(executionData, 'test1', 'changed');
+
+		expect(metadata.test1).toBe('changed');
+	});
+
 	test('getWorkflowExecutionMetadata should return a single value for an existing key', () => {
 		const { executionData } = createExecutionDataWithMetadata({ test1: 'value1' });
 
@@ -145,6 +156,13 @@ describe('Execution Metadata functions', () => {
 		const { executionData } = createExecutionDataWithMetadata({ test1: 'value1' });
 
 		expect(getWorkflowExecutionMetadata(executionData, 'test2')).toBeUndefined();
+	});
+
+	test('getWorkflowExecutionMetadata should read a long key by its truncated name', () => {
+		const key = 'a'.repeat(KEY_MAX_LENGTH);
+		const { executionData } = createExecutionDataWithMetadata({ [key]: 'value1' });
+
+		expect(getWorkflowExecutionMetadata(executionData, key + 'b')).toBe('value1');
 	});
 
 	test('getAllWorkflowExecutionMetadata should return all metadata', () => {
@@ -192,6 +210,9 @@ describe('Execution Metadata functions', () => {
 
 			expect(() => setWorkflowExecutionMetadata(executionData, '__proto__', 'v')).toThrow(
 				InvalidExecutionMetadataError,
+			);
+			expect(() => setWorkflowExecutionMetadata(executionData, '__proto__', 'v')).toThrow(
+				'reserved',
 			);
 		});
 	});
