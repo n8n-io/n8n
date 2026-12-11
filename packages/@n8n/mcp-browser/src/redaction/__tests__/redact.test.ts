@@ -280,6 +280,28 @@ describe('findRegexSecretHits', () => {
 });
 
 describe('redactCallToolResult', () => {
+	it('keeps __proto__ keys in structured content as own properties and redacts them', () => {
+		const structured: unknown = JSON.parse(
+			JSON.stringify({ result: { nested: ANTHROPIC } }).replaceAll('"nested"', '"__proto__"'),
+		);
+		const topLevel: unknown = JSON.parse(`{"__proto__":{"key":"${ANTHROPIC}"}}`);
+
+		for (const structuredContent of [structured, topLevel] as Array<Record<string, unknown>>) {
+			const result: CallToolResult = {
+				content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+				structuredContent,
+			};
+
+			redactCallToolResult(result);
+
+			expect(Object.getPrototypeOf(result.structuredContent)).toBe(Object.prototype);
+			const serialized = JSON.stringify(result.structuredContent);
+			expect(serialized).toContain('"__proto__"');
+			expect(serialized).toContain('[REDACTED:anthropic_api_key:1]');
+			expect(serialized).not.toContain(ANTHROPIC);
+		}
+	});
+
 	it('redacts both text content and structured content', () => {
 		const result: CallToolResult = {
 			content: [{ type: 'text', text: JSON.stringify({ result: ANTHROPIC }) }],

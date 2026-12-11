@@ -22,7 +22,7 @@ jobs:
     name: Run tests for workflow scripts
     runs-on: blacksmith-4vcpu-bmi-n8n
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
@@ -36,6 +36,10 @@ jobs:
       - name: Run tests
         id: run-tests
         run: npm test --prefix=.github/scripts
+
+      - name: Test release volume packaging
+        if: ${{ !cancelled() && steps.run-tests.outcome != 'skipped' }}
+        run: pnpm --filter @n8n/packaging test
 
       - name: Check cubic.yaml
         if: ${{ !cancelled() }}

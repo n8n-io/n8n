@@ -57,8 +57,17 @@ export function useAgentToolTelemetry(agentId?: MaybeRefOrGetter<string | undefi
 		});
 	}
 
+	/** Fired when the user creates a workflow from a workflow guardrail's Check workflow dropdown. */
+	function trackGuardrailCheckWorkflowCreated(workflowId: string) {
+		telemetry.track(TELEMETRY_EVENT.AGENTS.USER_CREATED_GUARDRAIL_CHECK_WORKFLOW, {
+			workflow_id: workflowId,
+			...agentProps(),
+		});
+	}
+
 	return {
 		trackAddStarted,
 		trackEdited,
+		trackGuardrailCheckWorkflowCreated,
 	};
 }

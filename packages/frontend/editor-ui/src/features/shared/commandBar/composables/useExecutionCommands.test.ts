@@ -12,7 +12,8 @@ import { mockedStore } from '@/__tests__/utils';
 import { getResourcePermissions } from '@n8n/permissions';
 import { setActivePinia } from 'pinia';
 import type { ExecutionSummary } from 'n8n-workflow';
-import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const routerPushMock = vi.fn();
 const routerReplaceMock = vi.fn();

@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import {
@@ -91,6 +92,7 @@ import {
 	readIntegrationMessageContext,
 } from '../integrations/integration-message-context';
 import type { ToolRegistry } from '../tool-registry';
+import { ToolGuardrailApprovalService } from '../guardrail-approval';
 import { AgentN8nChatUnavailableError } from '../agent-n8n-chat-unavailable.error';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
@@ -336,6 +338,7 @@ function makeService(sandboxEnabled = false) {
 			toolApprovalService,
 			knowledgeUsageTracker,
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		),
 		telemetry,
 		runtimeCacheService,
@@ -1015,6 +1018,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			automaticPreviewContinuation = false,
 			announceExecution = true,
 			onBudgetNotice,
+			onGuardrailNotice,
 			budget,
 			runtimeChunks,
 		}: {
@@ -1023,6 +1027,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			automaticPreviewContinuation?: boolean;
 			announceExecution?: boolean;
 			onBudgetNotice?: () => void;
+			onGuardrailNotice?: () => void;
 			budget?: BudgetGuardrailConfig;
 			runtimeChunks?: StreamChunk[];
 		} = {}) {
@@ -1048,6 +1053,7 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							previewChat,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							abortSignal,
 						})
 					: fixtures.service.resumeForChat({
@@ -1062,6 +1068,7 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							chatSurface: previewChat ? 'preview' : undefined,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							automaticPreviewContinuation,
 							abortSignal,
 						});
@@ -1132,6 +1139,65 @@ describe('AgentExecutionOrchestratorService', () => {
 				);
 			}
 		});
+
+		it.each([true, false])(
+			'reports a failed guardrail review request only when previewChat is %s',
+			async (previewChat) => {
+				const route = vi
+					.fn<ToolGuardrailApprovalService['route']>()
+					.mockResolvedValue({ routed: false, reason: 'no_trigger' });
+				Container.set(ToolGuardrailApprovalService, mock<ToolGuardrailApprovalService>({ route }));
+				const onGuardrailNotice = vi.fn();
+				const { stream, sdkStart, runtime } = makeTurn({ previewChat, onGuardrailNotice });
+				Object.assign(runtime, {
+					toolRegistry: new Map([
+						['read_file', { kind: 'node', nodeType: 'n8n-nodes-base.readBinaryFile' }],
+					]) as ToolRegistry,
+					toolGuardrails: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+							keywords: ['secret'],
+							tools: [{ type: 'node', name: 'read_file' }],
+						},
+					] as AgentToolGuardrailConfig[],
+					guardrailApproval: {
+						agentId,
+						projectId,
+						published: false,
+						integrations: [],
+						configurations: [
+							{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+						],
+					},
+				});
+				await collect(stream);
+
+				const options = sdkStart.mock.calls[0]?.[operation === 'start' ? 1 : 2] as
+					| (RunOptions & ExecutionOptions)
+					| undefined;
+				const decision = await options?.guardrails?.hooks.at(-1)?.beforeTool?.({
+					toolCallId: 'tc-1',
+					toolName: 'read_file',
+					input: { note: 'a secret' },
+					runId: 'run-1',
+				});
+
+				// The call continues either way. Only the preview chat shows the failure.
+				expect(decision).toBeUndefined();
+				if (previewChat) {
+					expect(onGuardrailNotice).toHaveBeenCalledExactlyOnceWith({
+						code: 'guardrail.keywords.g1',
+						reason: 'no_trigger',
+					});
+				} else {
+					expect(onGuardrailNotice).not.toHaveBeenCalled();
+				}
+			},
+		);
 
 		it.each([true, false])(
 			'wires onBudgetNotice into the budget guardrail only when previewChat is %s',

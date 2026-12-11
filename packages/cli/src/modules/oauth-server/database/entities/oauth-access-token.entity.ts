@@ -1,11 +1,15 @@
 import { User } from '@n8n/db';
-import { Column, Entity, Index, ManyToOne } from '@n8n/typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from '@n8n/typeorm';
 
 import { OAuthClient } from './oauth-client.entity';
+import { OAuthClientCredential } from './oauth-client-credential.entity';
 
 @Entity('oauth_access_tokens')
 @Index('IDX_oauth_access_tokens_resource', ['resource'], {
 	where: '"resource" IS NOT NULL',
+})
+@Index('IDX_oauth_access_tokens_credentialId', ['credentialId'], {
+	where: '"credentialId" IS NOT NULL',
 })
 export class AccessToken {
 	@Column({ type: 'varchar', primary: true })
@@ -35,4 +39,11 @@ export class AccessToken {
 	 */
 	@Column({ type: 'varchar', nullable: true })
 	resource: string | null;
+
+	@ManyToOne(() => OAuthClientCredential, { onDelete: 'CASCADE', nullable: true })
+	@JoinColumn({ name: 'credentialId' })
+	credential: OAuthClientCredential | null;
+
+	@Column({ type: 'uuid', nullable: true })
+	credentialId: string | null;
 }

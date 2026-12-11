@@ -10,6 +10,9 @@ import {
 	hitlRequestLabelKey,
 	matchesSearch,
 	isErroredToolCallTimelineItem,
+	isErroredTimelineItem,
+	timelineItemGuardrailStop,
+	timelineItemStatus,
 	matchesTimelineFilters,
 	timelineItemErrorMessage,
 	executionErrorLabel,
@@ -76,6 +79,58 @@ describe('timeline status filters', () => {
 		expect(matchesTimelineFilters(errored, new Set(['tool']))).toBe(true);
 		expect(matchesTimelineFilters(handledWorkflowError, new Set(['error']))).toBe(true);
 		expect(matchesTimelineFilters(executionError, new Set(['error']))).toBe(true);
+	});
+});
+
+describe('tool guardrail stops', () => {
+	const stopText = 'Tool call stopped by guardrail: guardrail.keywords.block-secrets';
+	const stringStop = item({
+		kind: 'tool',
+		toolOutcome: 'error',
+		toolOutput: `GuardrailStopError: ${stopText}`,
+	});
+	const objectStop = item({
+		kind: 'workflow',
+		toolOutcome: 'error',
+		toolOutput: { error: stopText },
+	});
+
+	it.each([
+		['string output', stringStop],
+		['object output', objectStop],
+	])('treats a guardrail stop as expected behavior for %s', (_name, stop) => {
+		expect(timelineItemGuardrailStop(stop)).toEqual({ kind: 'keywords', stage: 'before' });
+		expect(isErroredToolCallTimelineItem(stop)).toBe(false);
+		expect(isErroredTimelineItem(stop)).toBe(false);
+		expect(itemStatusFilterKey(stop)).toBe('guardrail');
+		expect(timelineItemStatus(stop)).toMatchObject({ kind: 'tool-guardrail', theme: 'info' });
+		expect(matchesTimelineFilters(stop, new Set(['guardrail']))).toBe(true);
+		expect(matchesTimelineFilters(stop, new Set(['error']))).toBe(false);
+		expect(matchesSearch(stop, 'guardrail', (key) => key)).toBe(true);
+	});
+
+	it('marks the result stage', () => {
+		expect(
+			timelineItemGuardrailStop(
+				item({
+					kind: 'tool',
+					toolOutcome: 'error',
+					toolOutput: 'Tool result blocked by guardrail: guardrail.pii.mask',
+				}),
+			),
+		).toEqual({ kind: 'pii', stage: 'after' });
+	});
+
+	it('keeps other tool errors as errors', () => {
+		const other = item({ kind: 'tool', toolOutcome: 'error', toolOutput: 'boom' });
+		expect(timelineItemGuardrailStop(other)).toBeUndefined();
+		expect(isErroredToolCallTimelineItem(other)).toBe(true);
+		expect(itemStatusFilterKey(other)).toBe('error');
+	});
+
+	it('ignores a stop text on a successful call', () => {
+		const success = item({ kind: 'tool', toolOutcome: 'success', toolOutput: stopText });
+		expect(timelineItemGuardrailStop(success)).toBeUndefined();
 	});
 });
 

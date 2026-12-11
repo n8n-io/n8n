@@ -222,6 +222,29 @@ describe('ChatResourceLink', () => {
 	});
 
 	it.each([
+		'/projects/project-1/agents/agent-1/preview',
+		'/projects/project-1/agents/agent-1?openPreview=true',
+	])('renders agent Preview links as Test for %s', (href) => {
+		const wrapper = mount(ChatResourceLink, {
+			props: { href, label: 'Preview', labelHtml: 'Preview' },
+		});
+
+		expect(wrapper.text()).toBe('Test');
+	});
+
+	it('keeps the original label for non-agent-preview links and custom agent preview labels', () => {
+		const agentPageLink = mount(ChatResourceLink, {
+			props: { href: '/projects/project-1/agents/agent-1', label: 'Preview' },
+		});
+		expect(agentPageLink.text()).toBe('Preview');
+
+		const customLabelLink = mount(ChatResourceLink, {
+			props: { href: '/projects/project-1/agents/agent-1?openPreview=true', label: 'Try agent' },
+		});
+		expect(customLabelLink.text()).toBe('Try agent');
+	});
+
+	it.each([
 		['/workflow/abc', 'workflow'],
 		['/projects/p1/credentials/abc', 'credential'],
 		['/home/datatables', 'data-table'],

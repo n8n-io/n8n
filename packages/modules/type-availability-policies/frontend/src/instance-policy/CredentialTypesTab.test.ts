@@ -15,7 +15,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
 import { getActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
-import { waitFor, within } from '@testing-library/vue';
+import { waitFor } from '@testing-library/vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import CredentialTypesTab from './CredentialTypesTab.vue';
@@ -25,6 +25,7 @@ import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import { FINANCE } from '../__tests__/projects';
 import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
@@ -46,7 +47,13 @@ vi.mock('@n8n/composables/useToast', () => ({
 const policy = (
 	version: number,
 	rules: InstancePolicy<'credential'>['rules'] = [],
-): InstancePolicy<'credential'> => ({ scopeId: 'scope-1', rules, defaultAction: 'allow', version });
+): InstancePolicy<'credential'> => ({
+	scopeId: 'scope-1',
+	rules,
+	defaultAction: 'allow',
+	version,
+	warnings: [],
+});
 
 const access = (
 	version: number,
@@ -74,9 +81,11 @@ const BOTH_SCOPES: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:man
 const setup = async (
 	arrangeAccessReads?: () => void,
 	scopes: Scope[] = ['credentialTypePolicy:manage'],
+	{ projectPoliciesEnabled = true } = {},
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	arrangeAccessReads?.();
@@ -131,6 +140,17 @@ describe('CredentialTypesTab', () => {
 
 		it('has no Projects column and reads no project lists without both scopes', async () => {
 			const { findByText, queryByRole, queryByTestId } = await setup();
+
+			await findByText('Bitly API');
+			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
+			expect(queryByTestId('instance-policy-projects-bitlyApi')).not.toBeInTheDocument();
+			expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+		});
+
+		it('has no Projects column and reads no project lists when project policies are off', async () => {
+			const { findByText, queryByRole, queryByTestId } = await setup(undefined, BOTH_SCOPES, {
+				projectPoliciesEnabled: false,
+			});
 
 			await findByText('Bitly API');
 			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
@@ -378,7 +398,7 @@ describe('CredentialTypesTab', () => {
 		await waitFor(() => expect(accessCell(getByTestId)).toHaveTextContent('Allowed'));
 	});
 
-	it('shows a type that a rule leaves open to project opt-in as read-only', async () => {
+	it('lets the admin change a type that a rule leaves to projects', async () => {
 		mocks.fetchInstanceAccess.mockResolvedValue(
 			access(1, [{ name: 'bitlyApi', access: 'delegate', matchedRuleId: 'rule-1' }]),
 		);
@@ -388,7 +408,7 @@ describe('CredentialTypesTab', () => {
 
 		const cell = getByTestId('instance-policy-access-bitlyApi');
 		expect(cell).toHaveTextContent('Projects decide');
-		expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
+		expect(cell).toHaveAttribute('aria-haspopup', 'menu');
 	});
 
 	it('tells the admin when the access list does not load', async () => {

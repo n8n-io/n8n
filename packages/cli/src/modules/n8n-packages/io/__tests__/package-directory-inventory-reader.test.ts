@@ -104,12 +104,14 @@ describe('PackageDirectoryInventoryReader', () => {
 				projectId: 'p1',
 				id: 'w2',
 				name: 'Deep',
+				tagIds: [],
 			},
 			{
 				path: 'projects/alpha-p1/workflows/root-w1/workflow.json',
 				projectId: 'p1',
 				id: 'w1',
 				name: 'Root',
+				tagIds: [],
 			},
 		]);
 		expect(inventory.workflows[0].content.nodes).toEqual([]);
@@ -174,6 +176,7 @@ describe('PackageDirectoryInventoryReader', () => {
 				projectId: 'p1',
 				id: 'w1',
 				name: 'Deep',
+				tagIds: [],
 			},
 		]);
 	});
@@ -197,6 +200,7 @@ describe('PackageDirectoryInventoryReader', () => {
 			credentials: [],
 			variables: [],
 			dataTables: [],
+			tags: [],
 		});
 	});
 
@@ -290,6 +294,76 @@ describe('PackageDirectoryInventoryReader', () => {
 		await expect(
 			reader.read(sourceOf({ ...shared, 'variables/y/variable.json': variable('REGION') })),
 		).rejects.toThrow('Package contains a duplicate variable name in one scope: /REGION');
+	});
+
+	it('reads a top-level tag file with includeTags', async () => {
+		const inventory = await reader.read(
+			sourceOf({
+				'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
+			}),
+			{ includeTags: true },
+		);
+
+		expect(inventory.tags).toEqual([
+			{ path: 'tags/urgent-t1/tag.json', tag: { id: 't1', name: 'Urgent' } },
+		]);
+	});
+
+	it('reads tagIds from workflow.json and uses an empty list when the key is absent', async () => {
+		const inventory = await reader.read(
+			sourceOf({
+				'projects/alpha-p1/project.json': project('p1', 'Alpha'),
+				'projects/alpha-p1/workflows/tagged-w1/workflow.json': {
+					...workflow('w1', 'Tagged'),
+					tagIds: ['t1', 't2'],
+				},
+				'projects/alpha-p1/workflows/plain-w2/workflow.json': workflow('w2', 'Plain'),
+			}),
+		);
+
+		expect(inventory.workflows.map(({ id, tagIds }) => ({ id, tagIds }))).toEqual([
+			{ id: 'w2', tagIds: [] },
+			{ id: 'w1', tagIds: ['t1', 't2'] },
+		]);
+	});
+
+	it('rejects a duplicate tag id', async () => {
+		await expect(
+			reader.read(
+				sourceOf({
+					'tags/a/tag.json': { id: 't1', name: 'A' },
+					'tags/b/tag.json': { id: 't1', name: 'B' },
+				}),
+				{ includeTags: true },
+			),
+		).rejects.toThrow('Package contains a duplicate tag id: t1');
+	});
+
+	it('rejects a tag file inside a project directory', async () => {
+		await expect(
+			reader.read(
+				sourceOf({
+					'projects/alpha-p1/project.json': project('p1', 'Alpha'),
+					'projects/alpha-p1/tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
+				}),
+				{ includeTags: true },
+			),
+		).rejects.toThrow(
+			'Package tag file at projects/alpha-p1/tags/urgent-t1/tag.json is not in a supported location.',
+		);
+	});
+
+	it('ignores tag files without includeTags', async () => {
+		const inventory = await reader.read(
+			sourceOf({
+				'tags/a/tag.json': { id: 't1', name: 'A' },
+				'tags/b/tag.json': { id: 't1', name: 'B' },
+				'projects/alpha-p1/project.json': project('p1', 'Alpha'),
+				'projects/alpha-p1/tags/urgent-t1/tag.json': 'not json',
+			}),
+		);
+
+		expect(inventory.tags).toEqual([]);
 	});
 
 	it.each([

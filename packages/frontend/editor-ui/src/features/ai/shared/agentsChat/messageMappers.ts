@@ -26,6 +26,7 @@ import { isDelegateSubAgentTool, isFailedDelegateOutput } from './delegateTool';
 import type { AgentsChatInteractionExtension } from './interactionRegistry';
 import { summariseToolCall } from './interactiveSummary';
 import { addReplyAttachments, newReplyAttachments } from './replyFiles';
+import { isToolInputValidationError, settleRejectedToolInputs } from './toolInputValidation';
 import { isPolicyRefusedToolOutput } from './toolPolicyRefusal';
 import { resolveToolCatalogCall } from './toolCatalogCall';
 import type {
@@ -362,6 +363,7 @@ export function convertDbMessages(
 			} else if (part.type === 'tool-call' && part.toolName) {
 				let state: ToolCallState;
 				let output: unknown;
+				let inputRejected = false;
 				const canceled =
 					part.canceled === true ||
 					(msg.executionStatus === 'cancelled' &&
@@ -380,8 +382,9 @@ export function convertDbMessages(
 						state = TOOL_CALL_STATE.DONE;
 					}
 				} else if (part.state === 'rejected') {
-					state = TOOL_CALL_STATE.ERROR;
 					output = part.error;
+					inputRejected = isToolInputValidationError(part.toolName, part.error);
+					state = inputRejected ? TOOL_CALL_STATE.DONE : TOOL_CALL_STATE.ERROR;
 				} else if (canceled) {
 					state = TOOL_CALL_STATE.CANCELLED;
 					output = undefined;
@@ -404,6 +407,7 @@ export function convertDbMessages(
 					input: call.input,
 					...(output !== undefined && { output }),
 					...(canceled && { canceled }),
+					...(inputRejected && { inputRejected }),
 					state,
 					...(part.startTime !== undefined && { startTime: part.startTime }),
 					...(part.endTime !== undefined && { endTime: part.endTime }),
@@ -555,5 +559,7 @@ export function applyOpenSuspensions(
 				: CHAT_MESSAGE_STATUS.SUCCESS;
 		}
 	}
+	// Last, so that a card that is no longer open on the backend does not count as a waiting run.
+	settleRejectedToolInputs(chat);
 	return chat;
 }

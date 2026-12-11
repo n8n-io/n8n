@@ -1536,6 +1536,53 @@ describe('AgentChatMessageList', () => {
 		expect(codes).toEqual(['budget.alert', 'budget.session']);
 	});
 
+	it('renders the review-failed callout when the run had only tool calls', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-tools',
+						role: 'assistant',
+						content: '',
+						toolCalls: [{ tool: 'search', toolCallId: 'tc-1', state: 'done' }],
+						status: 'success',
+						guardrailNotices: [{ id: 'g1', code: 'guardrail.keywords.g1', reason: 'no_trigger' }],
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callouts = wrapper.findAll('[data-testid="agent-chat-guardrail-review-failed"]');
+		expect(callouts).toHaveLength(1);
+		expect(callouts[0].attributes('data-reason')).toBe('no_trigger');
+	});
+
+	it('renders review-failed callouts of a text message, one for each reason', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-final',
+						role: 'assistant',
+						content: 'done',
+						status: 'success',
+						guardrailNotices: [
+							{ id: 'g1', code: 'guardrail.keywords.g1', reason: 'review_disabled' },
+							{ id: 'g2', code: 'guardrail.keywords.g1', reason: 'workflow_unavailable' },
+						],
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const reasons = wrapper
+			.findAll('[data-testid="agent-chat-guardrail-review-failed"]')
+			.map((callout) => callout.attributes('data-reason'));
+		expect(reasons).toEqual(['review_disabled', 'workflow_unavailable']);
+	});
+
 	it('forwards the increase-budget event from a folded stop card', async () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
@@ -2091,7 +2138,7 @@ describe('AgentChatMessageList', () => {
 	describe('timestamp dividers', () => {
 		const T0 = Date.parse('2026-04-26T10:00:00Z');
 
-		it('renders a divider above the first user message', () => {
+		it('does not render a divider above the first user message', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
 					messages: [
@@ -2101,10 +2148,10 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(0);
 		});
 
-		it('renders a divider again only once the gap exceeds the window', () => {
+		it('renders a divider only when the gap since the previous user message exceeds the window', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
 					messages: [
@@ -2128,7 +2175,9 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(2);
+			const dividers = wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
+			expect(dividers).toHaveLength(1);
+			expect(dividers[0].element.nextElementSibling?.textContent).toContain('Later');
 		});
 
 		it('renders a divider across midnight even inside the window', () => {
@@ -2151,7 +2200,9 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(2);
+			const dividers = wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
+			expect(dividers).toHaveLength(1);
+			expect(dividers[0].element.nextElementSibling?.textContent).toContain('Again');
 		});
 
 		it('renders no divider at all when createdAt is absent', () => {

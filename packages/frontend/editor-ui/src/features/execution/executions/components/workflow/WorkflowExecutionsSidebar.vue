@@ -6,8 +6,9 @@ import { useRoute, useRouter } from 'vue-router';
 import WorkflowExecutionsCard from './WorkflowExecutionsCard.vue';
 import WorkflowExecutionsInfoAccordion from './WorkflowExecutionsInfoAccordion.vue';
 import WorkflowExecutionsLastRunInfo from './WorkflowExecutionsLastRunInfo.vue';
+import WorkflowExecutionsSelfHealingPrompt from './WorkflowExecutionsSelfHealingPrompt.vue';
 import ExecutionsFilter from '../ExecutionsFilter.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { ExecutionSummary } from 'n8n-workflow';
 import { useExecutionsStore } from '../../executions.store';
 import type { IWorkflowDb } from '@/Interface';
@@ -20,8 +21,10 @@ import ConcurrentExecutionsHeader from '../ConcurrentExecutionsHeader.vue';
 import ExecutionStopAllText from '../ExecutionStopAllText.vue';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
+import { isFailedExecutionStatus } from '@/features/execution/executions/executions.utils';
 
-import { N8nCheckbox, N8nText } from '@n8n/design-system';
+import { N8nSwitch, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 type AutoScrollDeps = { activeExecutionSet: boolean; cardsMounted: boolean; scroll: boolean };
 
@@ -49,6 +52,7 @@ const i18n = useI18n();
 const executionsStore = useExecutionsStore();
 const settingsStore = useSettingsStore();
 const pageRedirectionHelper = usePageRedirectionHelper();
+const { fetchExecutionStatuses } = useSelfHealingStatus();
 
 const autoScrollDeps = ref<AutoScrollDeps>({
 	activeExecutionSet: false,
@@ -76,6 +80,23 @@ watch(
 		}
 	},
 	{ immediate: true, flush: 'post' },
+);
+
+// Fixes exist only for failed executions, so only their statuses are fetched.
+const failedExecutionIds = computed(() =>
+	[props.temporaryExecution, ...props.executions]
+		.filter((execution): execution is ExecutionSummary =>
+			execution ? isFailedExecutionStatus(execution.status) : false,
+		)
+		.map(({ id }) => id),
+);
+
+watch(
+	() => failedExecutionIds.value.join(),
+	(ids) => {
+		if (ids) void fetchExecutionStatuses(ids.split(','));
+	},
+	{ immediate: true },
 );
 
 const workflowPermissions = computed(() => getResourcePermissions(props.workflow?.scopes).workflow);
@@ -193,9 +214,9 @@ const goToUpgrade = () => {
 			<ExecutionStopAllText :executions="props.executions" />
 		</div>
 		<div :class="$style.controls">
-			<N8nCheckbox
+			<N8nSwitch
 				v-model="executionsStore.autoRefresh"
-				data-test-id="auto-refresh-checkbox"
+				data-test-id="auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshChange"
 			/>
@@ -207,6 +228,10 @@ const goToUpgrade = () => {
 				@filter-changed="onFilterChanged"
 			/>
 		</div>
+		<WorkflowExecutionsSelfHealingPrompt
+			v-if="workflow && failedExecutionIds.length > 0"
+			:workflow="workflow"
+		/>
 		<div
 			ref="executionListRef"
 			:class="$style.executionList"

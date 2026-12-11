@@ -5,7 +5,7 @@ import { defineComponent, h, reactive } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT } from '@/app/constants/durations';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 

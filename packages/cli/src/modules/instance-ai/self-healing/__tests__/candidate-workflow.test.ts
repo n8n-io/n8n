@@ -416,29 +416,29 @@ describe('compileCandidateWorkflow', () => {
 	);
 
 	describe('workflow engine', () => {
-		function addExecuteOnce(workflow: WorkflowJSON) {
+		function addRetryOnFail(workflow: WorkflowJSON) {
 			const request = workflow.nodes.find((node) => node.id === 'request');
 			if (!request) throw new Error('The request node is missing.');
-			request.executeOnce = true;
+			request.retryOnFail = true;
 		}
 
 		it('checks a candidate without engineType against the engine v2 of the baseline', async () => {
 			baseline.original.settings = { ...baseline.original.settings, engineType: 'v2' };
 			const workflow = generatedWorkflow();
 			delete workflow.settings?.engineType;
-			addExecuteOnce(workflow);
+			addRetryOnFail(workflow);
 			await writeCandidate(workflow);
 
 			const result = await compile();
 
 			expect(result).toMatchObject({ success: false, reason: 'candidate_invalid' });
 			if (result.success) return;
-			expect(result.errors.join('\n')).toContain('engine v2 does not support Execute Once yet');
+			expect(result.errors.join('\n')).toContain('engine v2 does not support Retry On Fail yet');
 		});
 
 		it('keeps the v1 checks for a baseline without engineType', async () => {
 			const workflow = generatedWorkflow();
-			addExecuteOnce(workflow);
+			addRetryOnFail(workflow);
 			await writeCandidate(workflow);
 
 			expect(await compile()).toMatchObject({ success: true });

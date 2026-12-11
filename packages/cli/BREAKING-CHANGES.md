@@ -114,6 +114,7 @@ Such an Apply still returns `blocked`.
 
 A Promote or an Apply with missing dependencies now stops, returns the list and changes nothing.
 To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
+In the CLI, use `--confirm-missing-dependencies`.
 The instance Promote now returns a `status`, as the selective Promote does.
 
 # 3.0.0

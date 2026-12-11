@@ -222,6 +222,7 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			judgeApproval.mockResolvedValue({
 				ok: false,
 				error: 'The judge returned no valid verdict',
+				failure: { reason: 'invalid_output' },
 				usage: { promptTokens: 800, completionTokens: 20, totalTokens: 820 },
 				model: 'claude-haiku',
 				durationMs: 420,
@@ -260,9 +261,10 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 		it('fails when the thread does not load before the deadline', async () => {
 			getMessages.mockReturnValue(new Promise(() => {}));
 
-			await expect(createReviewer({ reviewTimeoutMs: 20 }).judge(approval)).rejects.toThrow(
-				'The approval review timed out',
-			);
+			await expect(createReviewer({ reviewTimeoutMs: 20 }).judge(approval)).rejects.toMatchObject({
+				message: 'The approval review timed out',
+				failure: { reason: 'timeout' },
+			});
 			expect(judgeApproval).not.toHaveBeenCalled();
 		});
 
@@ -288,10 +290,18 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			expect(options.abortSignal.aborted).toBe(true);
 		});
 
-		it('fails when the judge fails', async () => {
-			judgeApproval.mockResolvedValue({ ok: false, error: 'timeout', durationMs: 10_000 });
+		it('fails with the cause when the judge fails', async () => {
+			judgeApproval.mockResolvedValue({
+				ok: false,
+				error: 'timeout',
+				failure: { reason: 'timeout' },
+				durationMs: 10_000,
+			});
 
-			await expect(createReviewer().judge(approval)).rejects.toThrow('timeout');
+			await expect(createReviewer().judge(approval)).rejects.toMatchObject({
+				message: 'timeout',
+				failure: { reason: 'timeout' },
+			});
 			expect(creditService.claimRunUsage).not.toHaveBeenCalled();
 			expect(logger.warn).toHaveBeenCalled();
 		});
@@ -467,8 +477,9 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			);
 		});
 
-		it('tracks a judge that failed', async () => {
-			judgeApproval.mockResolvedValue({ ok: false, error: 'timeout', durationMs: 10_000 });
+		it('tracks a judge that failed, with the cause', async () => {
+			const failure = { reason: 'http_error' as const, httpStatus: 404 };
+			judgeApproval.mockResolvedValue({ ok: false, error: 'no model', failure, durationMs: 300 });
 			const reviewer = createReviewer();
 			await reviewer.judge(approval).catch(() => {});
 
@@ -478,6 +489,7 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 				reason: 'The automatic check failed, so you confirm this action.',
 				route: 'judge',
 				judgeFailed: true,
+				judgeFailure: failure,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -486,7 +498,9 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 					decision: 'ask',
 					decided_by: 'judge',
 					judge_failed: true,
-					judge_duration_ms: 10_000,
+					judge_failure_reason: 'http_error',
+					judge_http_status: 404,
+					judge_duration_ms: 300,
 					judge_model: 'anthropic/claude-haiku',
 				}),
 			);

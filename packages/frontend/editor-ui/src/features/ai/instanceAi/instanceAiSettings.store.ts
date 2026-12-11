@@ -154,6 +154,13 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	const canManageInstanceCredentials = computed(() =>
 		hasPermission(['rbac'], { rbac: { scope: 'credential:manageInstance' } }),
 	);
+	// The usage is a page of Insights, so it needs the license of the Insights dashboard.
+	const canViewUsage = computed(
+		() =>
+			!isInstanceAiDisabled.value &&
+			settingsStore.moduleSettings?.insights?.dashboard === true &&
+			hasPermission(['rbac'], { rbac: { scope: 'instanceAi:viewUsage' } }),
+	);
 
 	async function fetch(): Promise<boolean> {
 		isLoading.value = true;
@@ -253,6 +260,11 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		return settings.value?.envManaged?.[key] ?? false;
 	}
 
+	/** Whether an env var sets this approval setting, so admins can't change it. */
+	function isEnvManagedPermission(key: keyof InstanceAiPermissions): boolean {
+		return settings.value?.envManaged?.permissions?.includes(key) ?? false;
+	}
+
 	function setField<K extends keyof InstanceAiAdminSettingsUpdateRequest>(
 		key: K,
 		value: InstanceAiAdminSettingsUpdateRequest[K],
@@ -271,6 +283,8 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	}
 
 	function setPermission(key: keyof InstanceAiPermissions, value: InstanceAiPermissionMode): void {
+		// The server refuses another value for an approval setting that an env var sets.
+		if (isEnvManagedPermission(key)) return;
 		const existing = draft.permissions ?? {};
 		draft.permissions = { ...existing, [key]: value };
 	}
@@ -515,6 +529,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		canManage,
 		canManageAiUsage,
 		canManageInstanceCredentials,
+		canViewUsage,
 		settings,
 		serviceCredentials,
 		instanceModelCredentials,
@@ -529,6 +544,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		persistEnabled,
 		setField,
 		isEnvManagedSwitch,
+		isEnvManagedPermission,
 		setPermission,
 		getPermission,
 		isInstanceAiDisabled,

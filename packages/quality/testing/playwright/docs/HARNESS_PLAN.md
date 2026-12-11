@@ -221,7 +221,6 @@ Step 4 of DEVP-1067 (DEVP-1070 merged in) · M
 | `pages/n8nPage.ts` | Require `api`. Remove the fallback `new ApiHelpers(page.context().request)`. |
 | `fixtures/base.ts` | `n8n` uses `ApiHelpers.forPage`. Remove the same-origin branch. |
 | `composables/TestEntryComposer.ts` | `forPage(page)` becomes public and replaces `wrapPage`. `withUser`, `newTab`, and `fromNewPage` use it. |
-| `chat-hub-workflow-agent.spec.ts` | Use `n8n.start.forPage()` for popup tabs |
 
 `n8n.api` keeps sharing the browser's cookies, as it did in same-origin runs.
 The call sites that switch the browser user through `n8n.api.signin()` do not

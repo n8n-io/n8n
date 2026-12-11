@@ -25,6 +25,7 @@ const stored: PromotionSettings = {
 	whoCanPromote: 'instanceAdmins',
 	whoCanApprove: 'instanceAdmins',
 	whoCanApply: 'instanceAdmins',
+	reviewsEnabled: true,
 	requireApproval: 'whenConfigured',
 	projectEnvironments: false,
 };
@@ -56,10 +57,10 @@ it.each([
 		change: { whoCanPromote: 'projectAdmins' },
 	},
 	{
-		setting: 'requireApproval',
-		name: 'Require approval',
-		option: 'Always required',
-		change: { requireApproval: 'alwaysRequired' },
+		setting: 'whoCanApply',
+		name: 'Who can apply',
+		option: 'Project admins',
+		change: { whoCanApply: 'projectAdmins' },
 	},
 ] as const)(
 	'saves the chosen option of $setting and keeps it selected',

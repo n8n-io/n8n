@@ -1,6 +1,6 @@
 import { BadRequestError } from '@n8n/errors';
 
-import { resolveOffsetPagination } from '../pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '../pagination.service';
 
 function encodeCursor(payload: object): string {
 	return Buffer.from(JSON.stringify(payload)).toString('base64');
@@ -89,5 +89,41 @@ describe('resolveOffsetPagination', () => {
 		const cursor = encodeCursor({ offset: 250, limit: 250 });
 
 		expect(resolveOffsetPagination({ limit: 50, cursor })).toEqual({ offset: 250, limit: 250 });
+	});
+
+	it('ignores extra cursor fields when resolving the page', () => {
+		const cursor = encodeCursor({ offset: 10, limit: 5, sortBy: 'name', sortOrder: 'desc' });
+
+		expect(resolveOffsetPagination({ limit: 50, cursor })).toEqual({ offset: 10, limit: 5 });
+	});
+});
+
+describe('encodeNextCursor', () => {
+	it('stores cursor state on the next page token', () => {
+		const cursor = encodeNextCursor({
+			offset: 0,
+			limit: 2,
+			numberOfTotalRecords: 5,
+			cursorState: { sortBy: 'name', sortOrder: 'asc' },
+		});
+
+		expect(cursor).not.toBeNull();
+		expect(JSON.parse(Buffer.from(cursor ?? '', 'base64').toString())).toEqual({
+			limit: 2,
+			offset: 2,
+			sortBy: 'name',
+			sortOrder: 'asc',
+		});
+	});
+
+	it('returns null on the last page', () => {
+		expect(
+			encodeNextCursor({
+				offset: 4,
+				limit: 2,
+				numberOfTotalRecords: 5,
+				cursorState: { sortBy: 'name', sortOrder: 'asc' },
+			}),
+		).toBeNull();
 	});
 });

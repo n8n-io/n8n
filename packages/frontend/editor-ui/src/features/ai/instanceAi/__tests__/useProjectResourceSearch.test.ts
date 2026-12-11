@@ -102,7 +102,7 @@ describe('useProjectResourceSearch', () => {
 			type: 'app',
 			id: 'app-1',
 			name: 'Name app-1',
-			icon: 'layout-template',
+			icon: 'app-window',
 			projectId: PROJECT_ID,
 		});
 		expect(results.value[1]).toEqual({

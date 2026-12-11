@@ -154,6 +154,9 @@ export abstract class SkillSourceClient {
 	/** A link to the stored revision, without a remote request. */
 	revisionUrl?(locator: SkillSourceLocator, revision: string): string;
 
+	/** Read a public catalog file at its reviewed revision without fetching the whole source. */
+	readPublicFile?(url: string, revision: string, path: string): Promise<string>;
+
 	/** Optional details of the stored revision. Failure must not prevent review or accept. */
 	describeRevision?(
 		locator: SkillSourceLocator,

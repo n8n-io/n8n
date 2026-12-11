@@ -117,6 +117,8 @@ export interface AgentRuntimeConfig {
 	checkpointStorage?: 'memory' | CheckpointStore;
 	thinking?: ThinkingConfig;
 	reasoning?: ReasoningLevel;
+	/** The output token limit of each model call. */
+	maxOutputTokens?: number;
 	promptCaching?: PromptCachingConfig;
 	eventBus?: AgentEventBus;
 	/** Number of tool calls to execute concurrently. Default `1` (sequential). */

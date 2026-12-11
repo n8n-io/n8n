@@ -1,0 +1,88 @@
+operationId: putProjectExecutionLimit
+tags:
+  - ExecutionLimits
+summary: 'Preview: Set the execution limit of a project'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Sets where the limit of a team project comes from. `source: project` sets limits for this project only. `source: policy` gives the project a named policy. Either one replaces what the project had, and the last write wins. Limits set with `source: project` cannot be above the instance limit when the project period fits in the instance period. A `GET` response is not a valid `PUT` body. A personal project is rejected with 400.
+
+  Requires the `executionLimit:update` API key scope.
+x-required-scope: executionLimit:update
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the project
+    name: projectId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        oneOf:
+          - type: object
+            properties:
+              source:
+                type: string
+                enum:
+                  - project
+              periodUnit:
+                type: string
+                enum:
+                  - day
+                  - week
+                  - month
+                description: The period over which the project counts its executions.
+                example: month
+              maxExecutions:
+                type: integer
+                nullable: true
+                minimum: 1
+                maximum: 2147483647
+                description: Maximum executions of the project per period, or null for no limit.
+                example: 10000
+            required:
+              - source
+              - periodUnit
+              - maxExecutions
+            additionalProperties: false
+            description: Limits for this project only.
+          - type: object
+            properties:
+              source:
+                type: string
+                enum:
+                  - policy
+              policyId:
+                type: string
+                format: uuid
+                description: The ID of the named policy to give to the project.
+            required:
+              - source
+              - policyId
+            additionalProperties: false
+            description: A named policy.
+        type: object
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/projectExecutionLimitDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

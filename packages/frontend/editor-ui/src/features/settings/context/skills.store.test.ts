@@ -72,14 +72,16 @@ describe('useSkillsStore', () => {
 		sources.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 		const store = useSkillsStore();
 		const first = store.fetchSources();
-		const second = store.fetchSources();
+		const second = store.fetchSources({ includeCatalogSkills: true });
 		const current = [{ id: 'current' }] as SkillSourceListItem[];
 		newer.settle(current);
 		expect(await second).toBe(current);
 		older.settle([]);
 		expect(await first).toBeUndefined();
 		expect(store.sources).toEqual(current);
-		expect(sources).toHaveBeenCalledWith(useRootStore().restApiContext);
+		expect(sources).toHaveBeenLastCalledWith(useRootStore().restApiContext, {
+			includeCatalogSkills: true,
+		});
 	});
 
 	it('checks a source with the REST context and returns its result', async () => {

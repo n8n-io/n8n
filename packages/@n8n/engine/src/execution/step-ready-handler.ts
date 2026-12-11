@@ -1,3 +1,5 @@
+import { isRecord } from '@n8n/utils/is-record';
+
 import { UnexpectedError, UnimplementedError, type JsonValue } from '../common';
 import type {
 	ExternalDependencies,
@@ -8,6 +10,7 @@ import type {
 } from '../dependencies';
 import {
 	compareByConcatenationOrder,
+	createNodeLabeler,
 	deriveLoops,
 	isBatchStepConfig,
 	type GraphEdge,
@@ -24,6 +27,7 @@ import {
 	isLiveExecutionStatus,
 	isSettledStatus,
 	hasResumeCondition,
+	type ActionsDeclaration,
 	type ResumeCause,
 	type SubExecutionResumeCause,
 	type StepError,
@@ -42,7 +46,7 @@ import {
 	refreshLiveStatusAndAnnounceWait,
 	stepEventFields,
 } from './step-events';
-import type { StepRecord, StepStore } from './step-store';
+import type { GraphStepRecord, SpawnedStepRecord, StepRecord, StepStore } from './step-store';
 import { createStoreLoopReader } from './store-loop-reader';
 import { validateStepContext } from './validate-step-context';
 
@@ -65,15 +69,27 @@ type Dispatch =
 			subExecutionResult?: SubExecutionResumeCause;
 	  };
 
+type StepRun =
+	| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
+	| { kind: 'wait'; wait: ExecutorWaitDeclaration }
+	| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
+	| { kind: 'actions'; actions: ActionsDeclaration }
+	| { kind: 'error'; error: StepError };
+
 /**
  * Handles the `step:ready` step event: claims the step (`queued -> running`),
  * runs it through the executor for its step type, records what came back, and
  * reports back to the orchestration worker with `step:settled`.
  *
- * What comes back is an outcome or a wait. An outcome — outputs or an error —
+ * What comes back is an outcome, a wait or actions. An outcome — outputs or an error —
  * settles the step, and is announced. A wait suspends it instead
  * (`running -> waiting`): the step still owes the execution a settlement, so
- * nothing is announced and no successor is planned until it resumes.
+ * nothing is announced and no successor is planned until it resumes. Actions
+ * suspend it too: the handler records the round and announces it with
+ * `round:recorded`, and the orchestrator creates the spawned steps.
+ *
+ * A spawned step runs as a graph step does. Only its inputs come from
+ * elsewhere: from its action in the round of the declaring step.
  *
  * A step that cannot run — no executor, an input shape we don't support yet —
  * makes the handler throw, leaving the step `running` for reconciliation
@@ -125,41 +141,93 @@ export class StepReadyHandler {
 		const lifecycleEventPublisher = this.lifecycleEventPublisherFactory.create(execution);
 		lifecycleEventPublisher.publish({ type: 'step:started', ...stepEventFields(step, node) });
 
-		// Decided outside the `try` below on purpose. Its errors are the engine's
-		// own bookkeeping, not the node's, so they leave the step `running`
-		// instead of recording it failed. The reconciliation sweeper then fails
-		// the step after the running threshold. For an idempotent node it first
-		// queues the step again, also when the error is permanent, so the same
-		// error repeats until the attempt limit.
+		// Decided outside the `try` in runDispatch on purpose. Its errors are
+		// the engine's own bookkeeping, not the node's, so they leave the step
+		// `running` instead of recording it failed. The reconciliation sweeper
+		// then fails the step after the running threshold. For an idempotent
+		// node it first queues the step again, also when the error is permanent,
+		// so the same error repeats until the attempt limit.
 		// In the future, internal consistency checks (CAT-3930) detect a
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
+		const run = await this.runDispatch(step, execution, node, dispatch);
+
+		await this.handleRun(event, step, execution, node, run);
+	}
+
+	private async runDispatch(
+		step: StepRecord,
+		execution: ExecutionRecord,
+		node: GraphNode,
+		dispatch: Dispatch,
+	): Promise<StepRun> {
 		// Only a failure to run the step fails it. A store error propagates instead —
 		// recording `failed` on a step whose side effects happened would be a lie.
-		let run:
-			| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
-			| { kind: 'wait'; wait: ExecutorWaitDeclaration }
-			| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
-			| { kind: 'error'; error: StepError };
 		try {
 			if (dispatch.kind === 'batch') {
-				run = { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
+				return { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
+			}
+			if (dispatch.kind === 'replay') {
+				return {
+					kind: 'outputs',
+					outputs: recordedOutputs(step, dispatch.cause),
+					outputSources: null,
+				};
+			}
+			const result = await this.runStep(step, execution, node, dispatch);
+			if (result.wait) {
+				return { kind: 'wait', wait: result.wait };
+			} else if (result.subExecution) {
+				return { kind: 'subExecution', subExecution: result.subExecution };
+			} else if (result.actions) {
+				return { kind: 'actions', actions: result.actions };
 			} else {
-				const result: StepExecutionResult =
-					dispatch.kind === 'replay'
-						? { outputs: recordedOutputs(step, dispatch.cause) }
-						: await this.runStep(step, execution, node, dispatch);
-				if (result.wait) {
-					run = { kind: 'wait', wait: result.wait };
-				} else if (result.subExecution) {
-					run = { kind: 'subExecution', subExecution: result.subExecution };
-				} else {
-					run = { kind: 'outputs', outputs: result.outputs, outputSources: null };
-				}
+				return { kind: 'outputs', outputs: result.outputs, outputSources: null };
 			}
 		} catch (error) {
-			run = { kind: 'error', error: toStepError(error) };
+			return { kind: 'error', error: toStepError(error) };
+		}
+	}
+
+	/** Records what the step returned, then announces it. */
+	private async handleRun(
+		event: StepReadyEvent,
+		step: StepRecord,
+		execution: ExecutionRecord,
+		node: GraphNode,
+		run: StepRun,
+	): Promise<void> {
+		const lifecycleEventPublisher = this.lifecycleEventPublisherFactory.create(execution);
+
+		// A step that declared actions must not declare a wait or a sub-execution.
+		// A failed read propagates, as in `dispatchFor`, and leaves the step `running`.
+		if (
+			(run.kind === 'wait' || run.kind === 'subExecution') &&
+			(await this.stepStore.hasRounds(step.id))
+		) {
+			const declared = run.kind === 'wait' ? 'a wait' : 'a sub-execution';
+			const nodeLabel = createNodeLabeler(execution.graph)(node.id);
+			run = {
+				kind: 'error',
+				error: toStepError(
+					new UnexpectedError(
+						`step ${step.id} of node ${nodeLabel} declares ${declared} after it declared actions`,
+					),
+				),
+			};
+		}
+
+		if (run.kind === 'actions') {
+			const recorded = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
+			if (recorded) {
+				await this.orchestrationQueue.publish({
+					type: 'round:recorded',
+					executionId: event.executionId,
+					stepId: event.stepId,
+				});
+			}
+			return;
 		}
 
 		if (run.kind === 'subExecution') {
@@ -325,7 +393,15 @@ export class StepReadyHandler {
 		if (resumeCause !== null && resumeCause.kind !== 'subExecution') {
 			return { kind: 'replay', cause: resumeCause };
 		}
-		if (node.type === 'batch') return { kind: 'batch' };
+		if (node.type === 'batch') {
+			if (step.kind === 'spawned') {
+				const nodeLabel = createNodeLabeler(execution.graph)(node.id);
+				throw new UnexpectedError(
+					`spawned step ${step.id} targets batch node ${nodeLabel}, which is not supported`,
+				);
+			}
+			return { kind: 'batch' };
+		}
 		return {
 			kind: 'run',
 			executor: this.executorFor(step, node),
@@ -406,14 +482,55 @@ export class StepReadyHandler {
 	}
 
 	/**
-	 * The step's inputs, and where the items of each slot came from. Several
-	 * live edges into one slot concatenate in `compareByConcatenationOrder`.
-	 * Dead edges add nothing. A slot with one live edge passes its value through
-	 * as is.
+	 * The step's inputs, and where the items of each slot came from. A graph step
+	 * reads them from its predecessors, a spawned step from its action.
 	 */
 	private async gatherInputs(
 		execution: ExecutionRecord,
 		step: StepRecord,
+	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
+		if (step.kind === 'spawned') {
+			return await this.spawnedInputs(step, execution);
+		} else {
+			return await this.graphInputs(execution, step);
+		}
+	}
+
+	/**
+	 * The inputs of a spawned step: the inputs of its action, which the round of
+	 * the declaring step holds. The items come from no step, so each slot has no
+	 * sources.
+	 */
+	private async spawnedInputs(
+		step: SpawnedStepRecord,
+		execution: ExecutionRecord,
+	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
+		const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
+		const action = await this.stepStore.loadAction(step.declaringStepId, step.round, step.position);
+		if (action === null) {
+			throw new UnexpectedError(
+				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, which does not exist`,
+			);
+		}
+
+		const inputs = rawActionInputs(action);
+		if (!inputs) {
+			throw new UnexpectedError(
+				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, whose inputs are of an unknown kind or shape`,
+			);
+		}
+
+		return { inputs, inputSources: inputs.map(() => []) };
+	}
+
+	/**
+	 * The inputs of a graph step, read from its predecessors. Several live edges
+	 * into one slot concatenate in `compareByConcatenationOrder`. Dead edges add
+	 * nothing. A slot with one live edge passes its value through as is.
+	 */
+	private async graphInputs(
+		execution: ExecutionRecord,
+		step: GraphStepRecord,
 	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
 		// These are all the edges that feed into the node this step runs.
 		const incomingEdges = execution.graph.edges.filter((edge) => edge.to === step.nodeId);
@@ -437,7 +554,7 @@ export class StepReadyHandler {
 
 		// One key per distinct row: a predecessor wired to two input slots is read
 		// twice but loaded once.
-		const rows = await this.stepStore.loadStepsByKeys(execution.id, [
+		const rows = await this.stepStore.loadGraphStepsByKeys(execution.id, [
 			...new Map(reads.map(({ key }) => [stepKeyId(key), key])).values(),
 		]);
 
@@ -555,6 +672,20 @@ function readEdgeValue(
 	}
 	if (row.status !== 'completed') return null;
 	return row.outputs?.[edge.outputIndex] ?? null;
+}
+
+/**
+ * The input slots that an action carries, or `undefined` when its inputs are
+ * not of the kind `raw`, the only kind that the engine knows. The round row is
+ * a write from outside the type system, so the shape is checked here.
+ */
+function rawActionInputs(action: JsonValue): StepSlots | undefined {
+	if (!isRecord(action)) return undefined;
+	const { inputs } = action;
+	if (!isRecord(inputs) || inputs.kind !== 'raw' || !Array.isArray(inputs.value)) {
+		return undefined;
+	}
+	return inputs.value;
 }
 
 function toStepError(error: unknown): StepError {
