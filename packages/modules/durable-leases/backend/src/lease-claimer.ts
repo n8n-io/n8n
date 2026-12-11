@@ -252,7 +252,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
-			// Every round writes the gauge, because the host drops writes until its metrics start.
+			// Every round with a session writes the gauges, because the host drops writes until its metrics start.
 			metrics.setLeasesHeld(kind, this.heldCount);
 			metrics.setLeasesReady(kind, this.readyCount);
 			return false;
