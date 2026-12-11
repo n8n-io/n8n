@@ -301,8 +301,17 @@ export function classifyNode(
 	const info = nodeTypes.get(node.type.replace(/Tool$/, '')) ?? nodeTypes.get(node.type);
 	const host = staticHost(node);
 
-	// A computed URL: the run's request guard decides when the node sends the request.
-	if (host === null) return { kind: 'internal' };
+	// A computed URL: the run's request guard decides when the node sends the request. A
+	// predefined credential type still names the service, so the node signs in to it.
+	if (host === null) {
+		const type =
+			params.authentication === 'predefinedCredentialType' ? params.nodeCredentialType : undefined;
+		const source =
+			typeof type === 'string' ? catalog.credentialSource(type, { services: withData }) : undefined;
+		return source && typeof type === 'string' && !source.service.modelProvider
+			? { kind: 'service', service: source.service, credentialType: type }
+			: { kind: 'internal' };
+	}
 	if (host !== undefined) {
 		const service = catalog.serviceForHost(host, withData);
 		if (!service) {

@@ -181,6 +181,29 @@ describe('classifyNode', () => {
 		});
 	});
 
+	it('signs an HTTP Request with a computed URL in to the service that its credential type names', () => {
+		const http = (parameters: Record<string, unknown>) => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url: "={{ 'https://slack.com/api/' + $json.method }}", ...parameters },
+		});
+		expect(
+			classifyNode(
+				http({ authentication: 'predefinedCredentialType', nodeCredentialType: 'slackApi' }),
+				nodeTypes,
+				catalog,
+			),
+		).toMatchObject({ kind: 'service', service: { slug: 'slack' }, credentialType: 'slackApi' });
+		expect(classifyNode(http({}), nodeTypes, catalog)).toEqual({ kind: 'internal' });
+		expect(
+			classifyNode(
+				http({ authentication: 'predefinedCredentialType', nodeCredentialType: 'githubApi' }),
+				nodeTypes,
+				catalog,
+			),
+		).toEqual({ kind: 'internal' });
+	});
+
 	it('gives a host with no vendor service to the generic service, when the simulation has it', () => {
 		const generic = service('http', []);
 		const withGeneric = buildCatalog([service('slack', ['slack.com'], ['slackApi']), generic]);
