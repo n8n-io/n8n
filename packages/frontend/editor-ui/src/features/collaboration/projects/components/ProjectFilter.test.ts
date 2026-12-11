@@ -239,4 +239,93 @@ describe('ProjectFilter', () => {
 			expect(combobox.value).toBe('Personal');
 		});
 	});
+
+	it('includes Personal in the initial dropdown when paginated results omit it without inflating the remaining count', async () => {
+		const ownPersonal = {
+			...createProjectListItem('personal'),
+			name: 'Ada Lovelace <ada@example.com>',
+			icon: null,
+		};
+		projectsStore.personalProject = createTestProject({
+			id: ownPersonal.id,
+			name: ownPersonal.name,
+			type: 'personal',
+			icon: null,
+		});
+		projectsStore.myProjects = [];
+		projectsStore.availableProjects = teamProjects;
+		// Two off-page projects: the user's own personal project plus one other project.
+		projectsStore.searchProjects.mockResolvedValue({
+			count: teamProjects.length + 2,
+			data: teamProjects,
+		});
+
+		const { emitted, getByTestId } = renderComponent({
+			props: { modelValue: null },
+		});
+
+		const select = getByTestId('project-sharing-select');
+		await userEvent.click(select);
+
+		const items = await getDropdownItems(select);
+		const labels = [...items].map((item) => item.querySelector('p')?.textContent?.trim());
+		expect(labels).toContain('Personal');
+		expect(screen.getByText('1 more results — refine your search')).toBeInTheDocument();
+
+		const personalOption = [...items].find(
+			(item) => item.querySelector('p')?.textContent?.trim() === 'Personal',
+		);
+		await userEvent.click(personalOption as Element);
+
+		await waitFor(() => {
+			expect(emitted('update:modelValue')).toEqual([[{ id: ownPersonal.id }]]);
+		});
+	});
+
+	it.each([
+		{
+			caseName: 'does not match the raw personal project name',
+			rawName: 'Ada Lovelace <ada@example.com>',
+			expectedNotice: '2 more results — refine your search',
+		},
+		{
+			caseName: 'already matches the raw personal project name',
+			rawName: 'Perseus <perseus@example.com>',
+			expectedNotice: '1 more results — refine your search',
+		},
+	])(
+		'shows the right remaining count when a paginated search $caseName',
+		async ({ rawName, expectedNotice }) => {
+			const ownPersonal = {
+				...createProjectListItem('personal'),
+				name: rawName,
+				icon: null,
+			};
+			projectsStore.personalProject = createTestProject({
+				id: ownPersonal.id,
+				name: ownPersonal.name,
+				type: 'personal',
+				icon: null,
+			});
+			projectsStore.myProjects = [ownPersonal, ...teamProjects];
+			projectsStore.availableProjects = teamProjects;
+			projectsStore.searchProjects.mockResolvedValue({
+				count: teamProjects.length + 2,
+				data: teamProjects,
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { modelValue: null },
+			});
+
+			const select = getByTestId('project-sharing-select');
+			const combobox = select.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+			await userEvent.type(combobox, 'Pers');
+
+			await waitFor(() => {
+				expect(screen.getByText('Personal')).toBeInTheDocument();
+				expect(screen.getByText(expectedNotice)).toBeInTheDocument();
+			});
+		},
+	);
 });

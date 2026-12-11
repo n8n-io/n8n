@@ -58,15 +58,14 @@ const toDisplayProject = <T extends ProjectSharingData>(project: T): T => {
 	};
 };
 
-const ownPersonalListItem = (): ProjectListItem | null => {
+const ownPersonalSource = (): ProjectListItem | null => {
 	const personal = projectsStore.personalProject;
 	if (!personal) return null;
-	const fromList = projectsStore.myProjects.find((project) => project.id === personal.id);
-	return toDisplayProject(
-		fromList ?? {
+	return (
+		projectsStore.myProjects.find((project) => project.id === personal.id) ?? {
 			...personal,
 			role: 'project:personalOwner',
-		},
+		}
 	);
 };
 
@@ -76,15 +75,20 @@ const searchFn: ProjectSearchFn = async (query) => {
 	const result = await baseSearchFn(query);
 	const data = result.data.map(toDisplayProject);
 	const trimmed = query.trim().toLowerCase();
-	const personal = ownPersonalListItem();
+	const rawPersonal = ownPersonalSource();
 
 	if (
-		personal &&
-		trimmed !== '' &&
-		i18n.baseText('projects.menu.personal').toLowerCase().includes(trimmed) &&
-		!data.some((project) => project.id === personal.id)
+		rawPersonal &&
+		(trimmed === '' || i18n.baseText('projects.menu.personal').toLowerCase().includes(trimmed)) &&
+		!data.some((project) => project.id === rawPersonal.id)
 	) {
-		return { count: result.count + 1, data: [personal, ...data] };
+		const rawName = (rawPersonal.name ?? '').toLowerCase();
+		const alreadyCounted =
+			result.count > result.data.length && (trimmed === '' || rawName.includes(trimmed));
+		return {
+			count: alreadyCounted ? result.count : result.count + 1,
+			data: [toDisplayProject(rawPersonal), ...data],
+		};
 	}
 
 	return { ...result, data };
