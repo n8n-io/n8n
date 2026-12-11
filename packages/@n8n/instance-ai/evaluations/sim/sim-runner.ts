@@ -185,6 +185,16 @@ const emptyAccountNote = (slugs: string[]) =>
 	`The case names no data for ${slugs.join(', ')}. The user has an account there with no records, and the service checks each request. A request that needs a record there fails because the case has none, not because of the workflow.`;
 
 /**
+ * Whether the user's messages or a scenario name the host. A host that only a workflow names,
+ * built or seeded, has no answers that the case defines: routes written for it would be a guess.
+ */
+export function caseNames(caseInfo: SimCaseInfo, host: string): boolean {
+	return JSON.stringify([caseInfo.userRequest, caseInfo.scenarios])
+		.toLowerCase()
+		.includes(host.toLowerCase());
+}
+
+/**
  * Method and URL of a node that calls the URL in its parameters, for the data writer: on any
  * other node, a `url` is data. The secrets of the URL stay out.
  */
@@ -272,6 +282,12 @@ export async function runScenarioInSim(input: {
 		(c.host === undefined
 			? has.services.includes(c.service.slug)
 			: routeHosts(has.worlds[GENERIC_HTTP]).some((pattern) => hostMatches(pattern, c.host ?? '')));
+	for (const [name, c] of coverage) {
+		if (c.kind !== 'service' || c.host === undefined || hasData(c, stored)) continue;
+		if (!caseNames(caseInfo, c.host)) {
+			coverage.set(name, { kind: 'mocked', reason: `the case does not name ${c.host}` });
+		}
+	}
 	const unnamed = [
 		...new Set(
 			[...coverage.values()]
