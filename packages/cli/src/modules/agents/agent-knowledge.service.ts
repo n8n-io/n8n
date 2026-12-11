@@ -9,7 +9,10 @@ import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
-import { KnowledgeCollectionCatalogService } from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
+import {
+	KnowledgeCollectionCatalogService,
+	type KnowledgeCollectionLinkChange,
+} from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
 import { KnowledgeFileCleanupService } from '@/modules/knowledge/files/knowledge-file-cleanup.service';
 import {
 	KnowledgeFileService,
@@ -26,6 +29,10 @@ import { AgentProjectDeletionRepository } from './repositories/agent-project-del
 import { AgentRepository } from './repositories/agent.repository';
 import { assertAgentNotArchived } from './utils/agent-draft.utils';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
+
+export interface AgentKnowledgeCollectionLinkResult extends KnowledgeCollectionLinkChange {
+	agentPublished: boolean;
+}
 
 /**
  * The agent-facing entry point for uploaded-file knowledge. It checks that the
@@ -120,19 +127,34 @@ export class AgentKnowledgeService {
 		return await this.collectionCatalogService.listForAgent(user, projectId, agentId);
 	}
 
-	async addCollection(user: User, agentId: string, projectId: string, collectionId: string) {
-		await this.scopeFor(agentId, projectId, { forWrite: true });
-		await this.collectionCatalogService.addAgent(
+	async addCollection(
+		user: User,
+		agentId: string,
+		projectId: string,
+		collectionId: string,
+	): Promise<AgentKnowledgeCollectionLinkResult> {
+		const { agentPublished } = await this.scopeWithAgentFor(agentId, projectId, {
+			forWrite: true,
+		});
+		const change = await this.collectionCatalogService.addAgent(
 			user,
 			{ projectId, collectionId },
 			agentId,
 			this.writeFence(projectId),
 		);
+		return { ...change, agentPublished };
 	}
 
-	async removeCollection(user: User, agentId: string, projectId: string, collectionId: string) {
-		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
-		await this.collectionCatalogService.removeAgent(
+	async removeCollection(
+		user: User,
+		agentId: string,
+		projectId: string,
+		collectionId: string,
+	): Promise<AgentKnowledgeCollectionLinkResult> {
+		const { scope, agentPublished } = await this.scopeWithAgentFor(agentId, projectId, {
+			forWrite: true,
+		});
+		const change = await this.collectionCatalogService.removeAgent(
 			user,
 			{ projectId, collectionId },
 			agentId,
@@ -148,6 +170,8 @@ export class AgentKnowledgeService {
 				error: ensureError(error).message,
 			});
 		}
+
+		return { ...change, agentPublished };
 	}
 
 	/** Cleans up files before the agent or project deletion cascades remove their references. */
@@ -175,11 +199,23 @@ export class AgentKnowledgeService {
 	private async scopeFor(
 		agentId: string,
 		projectId: string,
-		{ forWrite = false }: { forWrite?: boolean } = {},
+		options: { forWrite?: boolean } = {},
 	): Promise<KnowledgeConsumerScope> {
+		return (await this.scopeWithAgentFor(agentId, projectId, options)).scope;
+	}
+
+	/** Same checks as `scopeFor`. Also tells whether the agent has a published version. */
+	private async scopeWithAgentFor(
+		agentId: string,
+		projectId: string,
+		{ forWrite = false }: { forWrite?: boolean } = {},
+	): Promise<{ scope: KnowledgeConsumerScope; agentPublished: boolean }> {
 		this.knowledgeAvailabilityService.assertModuleActive();
 		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
 		if (forWrite) assertAgentNotArchived(agent);
-		return { kind: 'agent', projectId, agentId };
+		return {
+			scope: { kind: 'agent', projectId, agentId },
+			agentPublished: agent.activeVersionId !== null,
+		};
 	}
 }

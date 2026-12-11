@@ -8,6 +8,7 @@ import {
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
 	N8nLink,
+	N8nSelect2,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -19,8 +20,9 @@ import {
 	N8nText,
 	N8nTooltip,
 	type EmptyStateIconCards,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	type InstanceAiPermissions,
@@ -301,6 +303,13 @@ function permissionOptionsFor(key: keyof InstanceAiPermissions) {
 	return PERMISSION_OPTIONS;
 }
 
+function permissionItems(key: keyof InstanceAiPermissions) {
+	return permissionOptionsFor(key).map((option) => ({
+		value: option,
+		label: i18n.baseText(PERMISSION_OPTION_LABEL[option]),
+	}));
+}
+
 /** Exactly one dialog can be active; transitions between steps never observe an all-closed state. */
 const activeDialog = ref<InstanceAiConnectionKind | null>(null);
 /** True while walking through the missing setup items, so saving one dialog opens the next. */
@@ -481,8 +490,10 @@ function handleMcpAccessToggle(value: boolean) {
 	void store.save();
 }
 
-function handlePermissionChange(key: keyof InstanceAiPermissions, value: InstanceAiPermissionMode) {
-	store.setPermission(key, value);
+function handlePermissionChange(key: keyof InstanceAiPermissions, value: SelectValue | undefined) {
+	const mode = permissionOptionsFor(key).find((option) => option === value);
+	if (mode === undefined) return;
+	store.setPermission(key, mode);
 	void store.save();
 }
 
@@ -768,35 +779,30 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 									<N8nText size="small" color="text-dark">
 										{{ i18n.baseText(`settings.n8nAgent.permissions.${key}` as BaseTextKey) }}
 									</N8nText>
-									<N8nTooltip
-										:disabled="!permissionEnvManagedReason(key)"
-										:content="permissionEnvManagedReason(key)"
-									>
-										<N8nSelect
-											:class="$style.permissionSelect"
-											:model-value="store.getPermission(key)"
-											size="small"
-											:disabled="
-												store.isSaving || isGroupLocked(group) || store.isEnvManagedPermission(key)
-											"
-											:aria-describedby="
-												store.isEnvManagedPermission(key)
-													? permissionEnvReasonId(group.id)
-													: undefined
-											"
-											:data-test-id="`n8n-agent-permission-${key}`"
-											@update:model-value="
-												handlePermissionChange(key, $event as InstanceAiPermissionMode)
-											"
+									<div :class="$style.permissionSelect">
+										<N8nTooltip
+											:disabled="!permissionEnvManagedReason(key)"
+											:content="permissionEnvManagedReason(key)"
 										>
-											<N8nOption
-												v-for="option in permissionOptionsFor(key)"
-												:key="option"
-												:value="option"
-												:label="i18n.baseText(PERMISSION_OPTION_LABEL[option])"
+											<N8nSelect2
+												:items="permissionItems(key)"
+												:model-value="store.getPermission(key)"
+												size="small"
+												:disabled="
+													store.isSaving ||
+													isGroupLocked(group) ||
+													store.isEnvManagedPermission(key)
+												"
+												:aria-describedby="
+													store.isEnvManagedPermission(key)
+														? permissionEnvReasonId(group.id)
+														: undefined
+												"
+												:data-test-id="`n8n-agent-permission-${key}`"
+												@update:model-value="handlePermissionChange(key, $event)"
 											/>
-										</N8nSelect>
-									</N8nTooltip>
+										</N8nTooltip>
+									</div>
 								</div>
 								<N8nText
 									v-if="group.keys.some((key) => store.isEnvManagedPermission(key))"
@@ -1000,7 +1006,9 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 	gap: var(--spacing--sm);
 }
 
+// The select root is full width. This box keeps the control on the right.
+// The tooltip trigger must fill the box, or the select shrinks inside it.
 .permissionSelect {
-	width: 11rem;
+	flex: 0 0 11rem;
 }
 </style>

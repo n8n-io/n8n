@@ -8,7 +8,10 @@ import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
-import type { KnowledgeCollectionCatalogService } from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
+import type {
+	KnowledgeCollectionCatalogService,
+	KnowledgeCollectionLinkChange,
+} from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
 import type { KnowledgeFileCleanupService } from '@/modules/knowledge/files/knowledge-file-cleanup.service';
 import type {
 	KnowledgeFileService,
@@ -44,6 +47,11 @@ function makeMulterFile(overrides: Partial<Express.Multer.File> = {}): Express.M
 		...overrides,
 	};
 }
+
+const linkChange: KnowledgeCollectionLinkChange = {
+	changed: true,
+	counts: { collectionAgentCount: 2, agentCollectionCount: 3, collectionFileCount: 4 },
+};
 
 const uploadedFile: KnowledgeFileUploadResult = {
 	file: {
@@ -94,6 +102,8 @@ describe('AgentKnowledgeService', () => {
 		);
 		knowledgeFileCleanupService = mock<KnowledgeFileCleanupService>();
 		collectionCatalogService = mock<KnowledgeCollectionCatalogService>();
+		collectionCatalogService.addAgent.mockResolvedValue(linkChange);
+		collectionCatalogService.removeAgent.mockResolvedValue(linkChange);
 		logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
 		service = makeService();
@@ -378,6 +388,7 @@ describe('AgentKnowledgeService', () => {
 				collectionCatalogService[catalogMethod].mockImplementation(
 					async (_user, _ref, _agentId, writeFence) => {
 						await expect(writeFence(async (writeCtx) => writeCtx)).resolves.toBe(ctx);
+						return linkChange;
 					},
 				);
 
@@ -410,6 +421,28 @@ describe('AgentKnowledgeService', () => {
 			});
 		});
 
+		it.each([
+			['addCollection', 'addAgent', { id: agentId, projectId, activeVersionId: 'version-1' }, true],
+			['addCollection', 'addAgent', { id: agentId, projectId, activeVersionId: null }, false],
+			['removeCollection', 'removeAgent', { id: agentId, projectId, activeVersionId: 'v' }, true],
+			['removeCollection', 'removeAgent', { id: agentId, projectId, activeVersionId: null }, false],
+		] as const)(
+			'%s returns the change of the link and whether the agent is published',
+			async (method, catalogMethod, agent, agentPublished) => {
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent as never);
+				collectionCatalogService[catalogMethod].mockResolvedValue({
+					...linkChange,
+					changed: false,
+				});
+
+				await expect(service[method](user, agentId, projectId, 'collection-1')).resolves.toEqual({
+					...linkChange,
+					changed: false,
+					agentPublished,
+				});
+			},
+		);
+
 		it('keeps the sandbox as it is after an add', async () => {
 			await service.addCollection(user, agentId, projectId, 'collection-1');
 
@@ -421,6 +454,7 @@ describe('AgentKnowledgeService', () => {
 			const calls: string[] = [];
 			collectionCatalogService.removeAgent.mockImplementation(async () => {
 				calls.push('remove');
+				return linkChange;
 			});
 			knowledgeRetrievalService.destroySandboxWithoutFiles.mockImplementation(async () => {
 				calls.push('sandbox');
@@ -450,7 +484,7 @@ describe('AgentKnowledgeService', () => {
 
 			await expect(
 				service.removeCollection(user, agentId, projectId, 'collection-1'),
-			).resolves.toBeUndefined();
+			).resolves.toMatchObject({ changed: true });
 
 			expect(collectionCatalogService.removeAgent).toHaveBeenCalledOnce();
 			expect(logger.warn).toHaveBeenCalledWith(

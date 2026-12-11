@@ -89,14 +89,14 @@ const bindingsSchema = z
 		try {
 			parsed = JSON.parse(value);
 		} catch {
-			ctx.addIssue({ code: z.ZodIssueCode.custom, message: BINDINGS_ERROR_MESSAGE });
+			ctx.addIssue({ code: 'custom', message: BINDINGS_ERROR_MESSAGE });
 			return z.NEVER;
 		}
 
 		const result = bindingsObjectSchema.safeParse(parsed);
 		if (!result.success) {
 			for (const issue of result.error.issues) {
-				ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue.message, path: issue.path });
+				ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
 			}
 			return z.NEVER;
 		}
@@ -225,13 +225,13 @@ function parseIdArray(value: string, ctx: z.RefinementCtx, errorMessage: string)
 	try {
 		parsed = JSON.parse(value);
 	} catch {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, message: errorMessage });
+		ctx.addIssue({ code: 'custom', message: errorMessage });
 		return z.NEVER;
 	}
 
 	const result = idArraySchema.safeParse(parsed);
 	if (!result.success) {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, message: errorMessage });
+		ctx.addIssue({ code: 'custom', message: errorMessage });
 		return z.NEVER;
 	}
 
@@ -242,7 +242,7 @@ function parseIdArray(value: string, ctx: z.RefinementCtx, errorMessage: string)
 const requiredJsonStringIdArray = (errorMessage: string) =>
 	z.string().transform((value, ctx): string[] => {
 		if (value.trim().length === 0) {
-			ctx.addIssue({ code: z.ZodIssueCode.custom, message: errorMessage });
+			ctx.addIssue({ code: 'custom', message: errorMessage });
 			return z.NEVER;
 		}
 		return parseIdArray(value, ctx, errorMessage);

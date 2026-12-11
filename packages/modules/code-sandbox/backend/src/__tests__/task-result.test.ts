@@ -64,6 +64,12 @@ describe('readTaskResult', () => {
 		},
 	);
 
+	it('fails when the task has no inline result and no list of outputs', () => {
+		const noOutputs = { ...done, result: null, outputs: null } as unknown as CodeTaskDoneEvent;
+
+		expect(() => readTaskResult(noOutputs)).toThrow('The task has no result file.');
+	});
+
 	it('fails when the task has no inline result and no result file', () => {
 		const empty = {
 			...done,

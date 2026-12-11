@@ -51,7 +51,6 @@ const renderComponent = createComponentRenderer(PromoteInstanceDialog, {
 	props: {
 		open: true,
 		environmentId: 'environment-1',
-		baseBranchName: 'main',
 		environmentName: 'Production',
 		createBranchOnPromotion: false,
 		providerType: 'git',
@@ -75,21 +74,21 @@ describe('PromoteInstanceDialog', () => {
 			settings: { reviewsEnabled: false, requireApproval: 'alwaysRequired' },
 			providerType: 'gitlab' as const,
 			createBranchOnPromotion: true,
-			body: 'This promotes all projects on this instance to Production on branch main.',
+			body: 'This promotes all projects on this instance to Production.',
 		},
 		{
 			case: 'Always required applies to GitLab',
 			settings: { reviewsEnabled: true, requireApproval: 'alwaysRequired' },
 			providerType: 'gitlab' as const,
 			createBranchOnPromotion: false,
-			body: 'This promotes all projects on this instance to Production on a new branch and opens a merge request into branch main.',
+			body: 'This opens a merge request in GitLab. The changes reach Production when it is merged.',
 		},
 		{
 			case: 'Always required leaves Generic Git to its own setting',
 			settings: { reviewsEnabled: true, requireApproval: 'alwaysRequired' },
 			providerType: 'git' as const,
 			createBranchOnPromotion: false,
-			body: 'This promotes all projects on this instance to Production on branch main.',
+			body: 'This promotes all projects on this instance to Production.',
 		},
 		{
 			case: 'the policy is unknown and could change the branch',
@@ -103,7 +102,7 @@ describe('PromoteInstanceDialog', () => {
 			settings: undefined,
 			providerType: 'git' as const,
 			createBranchOnPromotion: false,
-			body: 'This promotes all projects on this instance to Production on branch main.',
+			body: 'This promotes all projects on this instance to Production.',
 		},
 	])(
 		'says where the promote goes when $case',
@@ -134,31 +133,33 @@ describe('PromoteInstanceDialog', () => {
 		);
 	});
 
+	// LIGO-1667: instance dialog body uses the approved copy without naming the branch.
 	it.each([
 		{
 			setup: 'Generic Git pushing directly to the base branch',
 			providerType: 'git' as const,
 			createBranchOnPromotion: false,
-			expected: 'This promotes all projects on this instance to Staging on branch release.',
+			expected: 'This promotes all projects on this instance to Staging.',
 		},
 		{
 			setup: 'GitLab pushing directly to the base branch',
 			providerType: 'gitlab' as const,
 			createBranchOnPromotion: false,
-			expected: 'This promotes all projects on this instance to Staging on branch release.',
+			expected: 'This promotes all projects on this instance to Staging.',
 		},
 		{
 			setup: 'Generic Git creating a new branch',
 			providerType: 'git' as const,
 			createBranchOnPromotion: true,
-			expected: 'This promotes all projects on this instance to Staging on a new branch.',
+			expected:
+				'This pushes all projects on this instance to a new branch. Merge it to get them to Staging.',
 		},
 		{
 			setup: 'GitLab opening a merge request',
 			providerType: 'gitlab' as const,
 			createBranchOnPromotion: true,
 			expected:
-				'This promotes all projects on this instance to Staging on a new branch and opens a merge request into branch release.',
+				'This opens a merge request in GitLab. The changes reach Staging when it is merged.',
 		},
 	])(
 		'names the destination environment in the dialog body for $setup',
@@ -166,7 +167,6 @@ describe('PromoteInstanceDialog', () => {
 			const { findByRole, findByTestId } = renderComponent({
 				props: {
 					environmentName: 'Staging',
-					baseBranchName: 'release',
 					providerType,
 					createBranchOnPromotion,
 				},
@@ -180,6 +180,33 @@ describe('PromoteInstanceDialog', () => {
 			const body = dialog.querySelector('[data-slot="dialog-body"]');
 			expect(body).toHaveTextContent(expected);
 			expect(dialog).toHaveAccessibleDescription(expected);
+		},
+	);
+
+	it.each([
+		{ projectEnvironments: true, shown: true },
+		{ projectEnvironments: false, shown: false },
+		{ projectEnvironments: undefined, shown: false },
+	])(
+		'shows the note on projects with their own environment: $shown when the setting is $projectEnvironments',
+		async ({ projectEnvironments, shown }) => {
+			if (projectEnvironments === undefined) {
+				getPromotionSettings.mockRejectedValue(new Error('Forbidden'));
+			} else {
+				getPromotionSettings.mockResolvedValue({
+					reviewsEnabled: true,
+					requireApproval: 'whenConfigured',
+					projectEnvironments,
+				});
+			}
+			const { findByTestId } = renderComponent();
+
+			const dialog = await findByTestId('promote-instance-dialog');
+			await waitAllPromises();
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			const note = 'Projects that promote to their own environment are left out.';
+			if (shown) expect(body).toHaveTextContent(note);
+			else expect(body).not.toHaveTextContent(note);
 		},
 	);
 
@@ -331,7 +358,7 @@ describe('PromoteInstanceDialog', () => {
 			const lead = "4 workflows can't be published because their dependencies can't be promoted.";
 			expect(getByTestId('promotion-unresolved-lead')).toHaveTextContent(lead);
 			expect(dialog).toHaveAccessibleDescription(
-				`This promotes all projects on this instance to Production on branch main. ${lead}`,
+				`This promotes all projects on this instance to Production. ${lead}`,
 			);
 			expect(dialog.querySelector('[data-slot="dialog-body"]')).not.toHaveTextContent(
 				'This promotes all projects on this instance',
