@@ -2114,7 +2114,7 @@ importers:
         specifier: 'catalog:'
         version: 5.0.1
       bcryptjs:
-        specifier: 2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       cache-manager:
         specifier: 'catalog:'
@@ -2157,7 +2157,7 @@ importers:
         specifier: workspace:*
         version: link:../vitest-config
       '@types/bcryptjs':
-        specifier: ^2.4.2
+        specifier: 'catalog:'
         version: 2.4.2
       '@types/jsonwebtoken':
         specifier: 'catalog:'
@@ -5504,7 +5504,7 @@ importers:
         specifier: 'catalog:'
         version: 7.0.185(zod@3.25.76)
       bcryptjs:
-        specifier: 2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       bull:
         specifier: 4.16.4
@@ -5787,7 +5787,7 @@ importers:
         specifier: 'catalog:'
         version: 2.76.0
       '@types/bcryptjs':
-        specifier: ^2.4.2
+        specifier: 'catalog:'
         version: 2.4.2
       '@types/compression':
         specifier: 'catalog:'
