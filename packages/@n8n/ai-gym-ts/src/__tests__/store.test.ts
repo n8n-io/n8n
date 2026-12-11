@@ -94,6 +94,17 @@ describe('TenantStore', () => {
 		expect(template.bytes).toBe(store.byteSize);
 	});
 
+	it('refuses a record that holds itself, and keeps the store as it was', () => {
+		const store = new TenantStore(10, 1_000);
+		const record: Record<string, unknown> = { id: 'loop' };
+		record.self = { inner: [record] };
+		expect(() => store.put('k', 'loop', record)).toThrow('The record holds itself.');
+		expect(store.size).toBe(0);
+		expect(store.byteSize).toBe(0);
+		const shared = { text: 'same' };
+		expect(store.put('k', 'twice', { a: shared, b: [shared] })).toBe(true);
+	});
+
 	it('gives the bytes of a deleted or smaller record back to the Gym budget', () => {
 		const budget = { maxBytes: 1_000, usedBytes: 0 };
 		const store = new TenantStore(10, 1_000, budget);

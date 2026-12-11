@@ -245,9 +245,9 @@ function needsEscape(text: string): boolean {
 /**
  * The UTF-8 length of the JSON form of a value. Only a string with a character that JSON
  * escapes builds its JSON. A value that JSON leaves out (a function, `undefined`) counts as
- * nothing.
+ * nothing. A value that holds itself throws a `TypeError`, as `JSON.stringify` does.
  */
-export function jsonBytes(value: unknown): number {
+export function jsonBytes(value: unknown, parents: unknown[] = []): number {
 	switch (typeof value) {
 		case 'string':
 			return needsEscape(value)
@@ -259,17 +259,23 @@ export function jsonBytes(value: unknown): number {
 			return value ? 4 : 5;
 		case 'object': {
 			if (value === null) return 4;
+			if (parents.includes(value)) throw new TypeError('The record holds itself.');
+			parents.push(value);
+			let bytes: number;
 			if (Array.isArray(value)) {
-				let bytes = 1 + value.length;
-				for (const item of value) bytes += isOmitted(item) ? 4 : jsonBytes(item);
-				return bytes > 2 ? bytes : 2;
+				bytes = 1 + value.length;
+				for (const item of value) bytes += isOmitted(item) ? 4 : jsonBytes(item, parents);
+				bytes = bytes > 2 ? bytes : 2;
+			} else {
+				bytes = 1;
+				for (const [key, item] of Object.entries(value)) {
+					// The key in quotes, a colon and a comma (or the closing brace).
+					if (!isOmitted(item)) bytes += jsonBytes(key) + 2 + jsonBytes(item, parents);
+				}
+				bytes = bytes > 1 ? bytes : 2;
 			}
-			let bytes = 1;
-			for (const [key, item] of Object.entries(value)) {
-				// The key in quotes, a colon and a comma (or the closing brace).
-				if (!isOmitted(item)) bytes += jsonBytes(key) + 2 + jsonBytes(item);
-			}
-			return bytes > 1 ? bytes : 2;
+			parents.pop();
+			return bytes;
 		}
 		default:
 			return 0;
