@@ -137,6 +137,11 @@ export {
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';
 export { WorkflowPublicationRetryStateRepository } from './workflow-publication-retry-state.repository';
 export {
+	WorkflowTriggerRegistrationRepository,
+	type WorkflowTriggerRegistrationPosition,
+	type WorkflowTriggerRegistrationRow,
+} from './workflow-trigger-registration.repository';
+export {
 	WorkflowPublicationTriggerStatusRepository,
 	type TriggerStatusRow,
 } from './workflow-publication-trigger-status.repository';
