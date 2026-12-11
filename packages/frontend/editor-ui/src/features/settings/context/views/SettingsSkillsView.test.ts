@@ -1763,7 +1763,7 @@ describe('SettingsSkillsView', () => {
 			const picker = view.getByTestId('project-sharing-select');
 			const items = await getDropdownItems(picker);
 			const item = [...items].find(
-				(el) => el.querySelector('p')?.textContent?.trim() === 'Your personal project',
+				(el) => el.querySelector('p')?.textContent?.trim() === 'Personal project',
 			);
 			expect(item).toBeDefined();
 			await clickDropdownItem(item as Element);

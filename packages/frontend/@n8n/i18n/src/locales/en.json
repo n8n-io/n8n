@@ -5116,7 +5116,6 @@
 	"settings.context.skills.moveSkill.message": "\"{name}\" is currently in {scope}.",
 	"settings.context.skills.moveSkill.destination.label": "Destination",
 	"settings.context.skills.moveSkill.placeholder": "Select a destination",
-	"settings.context.skills.moveSkill.personalProject": "Your personal project",
 	"settings.context.skills.moveSkill.noDestinations": "No other destinations are available. Ask an administrator for permission to create skills in another scope.",
 	"settings.context.skills.moveSkill.confirm": "Move skill",
 	"settings.context.skills.moveSkill.success": "Skill moved",

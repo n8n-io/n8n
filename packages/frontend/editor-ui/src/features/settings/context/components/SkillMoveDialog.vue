@@ -69,7 +69,7 @@ const destinationItems = computed<ProjectListItem[]>(() =>
 		return {
 			id: option.value,
 			name: isOwnPersonal
-				? i18n.baseText('settings.context.skills.moveSkill.personalProject')
+				? i18n.baseText('settings.context.skills.scope.personalProject')
 				: (project?.name ?? option.label),
 			type: project?.type ?? (projectId ? 'team' : 'public'),
 			icon: project?.icon ?? { type: 'icon', value: option.icon },
