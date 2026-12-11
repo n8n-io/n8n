@@ -8,6 +8,7 @@ import { changedFileCoverage } from './changed-file-coverage.js';
 import { coverageExcludes } from './coverage-excludes.js';
 import { profilingConfig, profilingReporters } from './profiling.js';
 import { retryConfig } from './retry.js';
+import { shardConfig } from './shard.js';
 
 export { profilingReporters } from './profiling.js';
 
@@ -71,6 +72,7 @@ export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig
 	server: { deps: { inline: ['vitest-mock-extended'] } },
 	...forkPoolOptions(),
 	...retryConfig(),
+	...shardConfig(),
 	outputFile: { junit: './junit.xml' },
 	...(process.env.COVERAGE_ENABLED === 'true'
 		? {

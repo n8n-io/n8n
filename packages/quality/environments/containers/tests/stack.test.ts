@@ -9,9 +9,12 @@ import {
 } from 'testcontainers';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
+import { createPrivateCa, CUSTOM_CERTIFICATES_CONTAINER_DIR } from '../helpers/tls-certs';
 import * as containerUtils from '../helpers/utils';
 import { ENGINE_SHARED_STORAGE_PATH } from '../services/engine';
+import { createN8NInstances } from '../services/n8n';
 import { createN8NStack, type N8NConfig, type N8NStack } from '../stack';
+import { StartupDeadline } from '../startup-deadline';
 
 const projectName = 'test-stack';
 const main = `${projectName}-n8n`;
@@ -37,15 +40,19 @@ const built = new Map<
 		bindMounts: BindMounts;
 		n8nContainer: NonNullable<N8NConfig['n8nContainer']>;
 		reuse: boolean;
+		command?: string[];
+		networkAliases: string[];
 	}
 >();
 let stack: N8NStack | undefined;
+let nextContainerId = 0;
 const started = new Map<string, StartedTestContainer>();
 const imageExists = vi.fn();
 
 function startedContainer(name: string): StartedTestContainer {
+	const id = `${name}-${++nextContainerId}`;
 	const container = {
-		getId: () => name,
+		getId: () => id,
 		getName: () => `/${name}`,
 		getHost: () => 'docker-host.test',
 		getMappedPort: (port: number) => (port === 80 ? 8080 : 5678),
@@ -84,6 +91,8 @@ vi.mock('testcontainers', async (importOriginal) => {
 					platform: this.createOpts.platform,
 				},
 				reuse: this.reuse,
+				command: this.createOpts.Cmd,
+				networkAliases: this.networkAliases,
 			});
 			return startedContainer(name);
 		}
@@ -122,6 +131,7 @@ vi.mock('../services/registry', async () => ({
 
 beforeEach(() => {
 	built.clear();
+	nextContainerId = 0;
 	started.clear();
 	imageExists.mockReset().mockResolvedValue(true);
 	vi.stubEnv('QA_METRICS_WEBHOOK_URL', '');
@@ -296,6 +306,38 @@ test('keeps the container settings when replacing the main', async () => {
 	await replaceN8N({ image: 'n8nio/n8n:next' });
 
 	expect(built.get(main)).toMatchObject({ n8nContainer: hardeningOptions, reuse: false });
+});
+
+test('keeps custom CA mounts by default, omits them when mountCustomCaCerts is false, keeps reuse off, and untracks stopped mains', async () => {
+	const ca = createPrivateCa();
+	onTestFinished(() => ca.cleanup());
+
+	const activeStack = await startStack({ services: [], customCaCerts: [ca.caCertPem] });
+	const initialMain = started.get(main)!;
+	expect(built.get(main)?.reuse).toBe(false);
+	expect(built.get(main)?.bindMounts).toEqual([
+		expect.objectContaining({ target: CUSTOM_CERTIFICATES_CONTAINER_DIR, mode: 'rw' }),
+	]);
+
+	built.clear();
+	await activeStack.replaceN8N({ image: 'n8nio/n8n:next' });
+	const secondMain = started.get(main)!;
+	expect(built.get(main)?.reuse).toBe(false);
+	expect(built.get(main)?.bindMounts).toEqual([
+		expect.objectContaining({ target: CUSTOM_CERTIFICATES_CONTAINER_DIR, mode: 'rw' }),
+	]);
+
+	built.clear();
+	await activeStack.replaceN8N({ image: 'n8nio/n8n:next', mountCustomCaCerts: false });
+	const thirdMain = started.get(main)!;
+	expect(built.get(main)?.reuse).toBe(false);
+	expect(built.get(main)?.bindMounts).toEqual([]);
+
+	await activeStack.stop();
+	stack = undefined;
+	expect(initialMain.stop).toHaveBeenCalledTimes(1);
+	expect(secondMain.stop).toHaveBeenCalledTimes(1);
+	expect(thirdMain.stop).toHaveBeenCalledTimes(1);
 });
 
 test.each([
@@ -473,4 +515,37 @@ test('keeps the file-based configuration when replacing the main', async () => {
 	expect(Object.hasOwn(environment, 'N8N_ENCRYPTION_KEY')).toBe(false);
 	expect(environment.N8N_ENCRYPTION_KEY_FILE).toBe(keyFile.target);
 	expect(files).toEqual(expect.arrayContaining([keyFile, serviceFile]));
+});
+
+test('starts one engine container per role with split engine roles, and none when it reuses the engine', async () => {
+	const startupDeadline = new StartupDeadline(60_000);
+	onTestFinished(() => startupDeadline.dispose());
+	const options = {
+		mains: 1,
+		workers: 0,
+		projectName,
+		network: { getName: () => 'test-network' } as unknown as StartedNetwork,
+		serviceEnvironment: { DB_TYPE: 'postgresdb', N8N_ENGINE_DATABASE_URL: 'postgres://e/db' },
+		usePostgres: true,
+		engine: 'container' as const,
+		splitEngineRoles: true,
+		engineAuthSecret: 'a'.repeat(32),
+		startupDeadline,
+	};
+	const engines = () =>
+		[...built]
+			.filter(([name]) => name.startsWith(`${main}-engine`))
+			.map(([name, { command, networkAliases }]) => ({ name, command, networkAliases }));
+
+	await createN8NInstances(options);
+	expect(engines()).toEqual(
+		['api', 'orchestrator', 'step-worker'].map((role) => {
+			const name = role === 'api' ? `${main}-engine` : `${main}-engine-${role}`;
+			return { name, command: ['engine', `--roles=${role}`], networkAliases: [name] };
+		}),
+	);
+
+	built.clear();
+	await createN8NInstances({ ...options, reuseEngine: true });
+	expect(engines()).toEqual([]);
 });

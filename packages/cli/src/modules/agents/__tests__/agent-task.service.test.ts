@@ -13,6 +13,7 @@ import { AgentChangePublisher } from '../agent-change-publisher.service';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentsSettingsService } from '../agents-settings.service';
@@ -167,6 +168,7 @@ describe('AgentTaskService', () => {
 				mock<EventService>(),
 				mock<AgentUpdateBroadcaster>(),
 				modificationTelemetry,
+				mock<AgentSkillVersionTelemetryService>(),
 			),
 			settingsService,
 			transactionRunner,
@@ -1233,6 +1235,37 @@ describe('AgentTaskService', () => {
 			await new Promise((resolve) => setImmediate(resolve));
 
 			expect(taskRepository.update).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('buildTaskTestMessage', () => {
+		it('formats the given objective like a scheduled run, with the task timezone', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(
+				makeTask({ timezone: 'Europe/London' }),
+			);
+
+			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Summarize');
+
+			expect(taskRepository.findByIdAndAgentId).toHaveBeenCalledWith('task-1', AGENT_ID);
+			expect(message).toMatch(
+				/^Summarize\n\nCurrent date and time: .+ \(timezone: UTC\)\nThis task is scheduled in Europe\/London\.$/,
+			);
+		});
+
+		it('names no schedule timezone for a task that follows the instance timezone', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(makeTask({ timezone: null }));
+
+			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Summarize');
+
+			expect(message).not.toContain('This task is scheduled in');
+		});
+
+		it('throws NotFoundError for a task that is not on the agent', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(null);
+
+			await expect(service.buildTaskTestMessage(AGENT_ID, 'other', 'Objective')).rejects.toThrow(
+				NotFoundError,
+			);
 		});
 	});
 });

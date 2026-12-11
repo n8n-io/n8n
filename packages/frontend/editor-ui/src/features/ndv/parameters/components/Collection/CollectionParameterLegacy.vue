@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, computed } from 'vue';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import ParameterInputList from '../ParameterInputList.vue';
 import type { IUpdateInformation } from '@/Interface';
 
@@ -19,7 +20,8 @@ import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nButton, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { isPresent } from '@/app/utils/typesUtils';
 
 const selectedOption = ref<string | undefined>(undefined);
@@ -254,6 +256,10 @@ function valueChanged(parameterData: IUpdateInformation) {
 							:value="item.name"
 							data-test-id="collection-parameter-option"
 						>
+							<span :class="$style.optionLabel">
+								{{ getParameterOptionLabel(item) }}
+								<ParameterNewTag :path="`${path}.${item.name}`" />
+							</span>
 						</N8nOption>
 					</N8nSelect>
 				</div>
@@ -265,6 +271,12 @@ function valueChanged(parameterData: IUpdateInformation) {
 <style lang="scss" module>
 .collectionParameter {
 	padding-left: var(--spacing--sm);
+}
+
+.optionLabel {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
 }
 
 // Legacy UI: Add margin-top and custom styling for tertiary button to look like input

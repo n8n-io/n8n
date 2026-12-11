@@ -126,10 +126,10 @@ describe('compiled-workflow trace payload fidelity through export scrubbing', ()
 		);
 
 		// Sensitive-named keys are still nuked wholesale…
-		expect(wf.nodes[3].credentials).toBe('[redacted]');
+		expect(wf.nodes[3].credentials).toBe('[REDACTED:secret]');
 		// …and secret patterns still fire inside ordinary strings.
 		expect(wf.nodes[3].parameters.text).not.toContain('sk-ant-');
-		expect(wf.nodes[3].parameters.text).toContain('[REDACTED]');
+		expect(wf.nodes[3].parameters.text).toContain('[REDACTED:secret]');
 
 		// No structural placeholders anywhere in the payload.
 		expect(completion).not.toMatch(/\[array\(\d+\)\]|\[object \d+ keys\]|\[redacted-depth-limit\]/);

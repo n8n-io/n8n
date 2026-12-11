@@ -186,6 +186,11 @@ responses:
                               type: number
                             resetsAt:
                               type: string
+                            policyId:
+                              type: string
+                            policyName:
+                              type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId
@@ -223,7 +228,7 @@ responses:
   '403':
     $ref: ../../../../shared/spec/responses/forbidden.yml
   '409':
-    description: 'The push includes files with unresolved conflicts. Retry with `force: true` to push anyway.'
+    description: 'The push includes files with unresolved conflicts, or the remote branch has commits that the instance has not pulled. To keep those remote commits, pull first. Retry with `force: true` to push anyway. A forced push overwrites remote commits that the instance has not pulled.'
     content:
       application/json:
         schema:
@@ -361,6 +366,11 @@ responses:
                               type: number
                             resetsAt:
                               type: string
+                            policyId:
+                              type: string
+                            policyName:
+                              type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId
@@ -391,7 +401,6 @@ responses:
                   - updatedAt
           required:
             - message
-            - conflicts
   '415':
     $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
   '422':

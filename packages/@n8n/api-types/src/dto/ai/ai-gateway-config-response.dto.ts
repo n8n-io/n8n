@@ -9,7 +9,7 @@ const aiGatewayProviderConfigEntryShape = {
 	// Maps a credential URL field to the gateway path it should be rewritten to.
 	// Lets a single credential fan out to multiple gateway providers. When present,
 	// it is authoritative over `urlField`/`gatewayPath`.
-	routing: z.record(z.string()).optional(),
+	routing: z.record(z.string(), z.string()).optional(),
 };
 
 export class AiGatewayProviderConfigEntry extends Z.class(aiGatewayProviderConfigEntryShape) {}
@@ -27,10 +27,10 @@ export type AiGatewayPromotion = z.infer<typeof aiGatewayPromotionSchema>;
 export class AiGatewayConfigDto extends Z.class({
 	nodes: z.array(z.string()),
 	credentialTypes: z.array(z.string()),
-	providerConfig: z.record(z.object(aiGatewayProviderConfigEntryShape)),
-	supportedActions: z.record(z.record(z.array(z.string()))).optional(),
-	minNodeTypeVersion: z.record(z.number()).optional(),
-	hiddenNodeProperties: z.record(z.array(z.string())).optional(),
+	providerConfig: z.record(z.string(), z.object(aiGatewayProviderConfigEntryShape)),
+	supportedActions: z.record(z.string(), z.record(z.string(), z.array(z.string()))).optional(),
+	minNodeTypeVersion: z.record(z.string(), z.number()).optional(),
+	hiddenNodeProperties: z.record(z.string(), z.array(z.string())).optional(),
 	// Drop each malformed promotion on its own, so it cannot hide valid promotions
 	// or make the whole config invalid.
 	promotions: z

@@ -241,11 +241,12 @@ export function getProjects(): Project[] {
 		}
 
 		// Engine v2 parity: the same e2e specs against a main that routes every
-		// workflow to the new engine, which runs in its own container with no
-		// control plane database access. Opt-in by tag while the engine matures:
-		// any `@engine:*` tag selects the spec, and the parity fixture then runs,
-		// skips or expects failure by bucket. Drop the grep once the suite is
-		// triaged. The CI job e2e-engine blocks merges, so a spec this grep selects
+		// workflow to the new engine. The engine runs as one container per role
+		// (api, orchestrator, step-worker) with no control plane database access,
+		// so the roles also prove they work together over Redis. Opt-in by tag
+		// while the engine matures: any `@engine:*` tag selects the spec, and the
+		// parity fixture then runs, skips or expects failure by bucket. Drop the
+		// grep once the suite is triaged. The CI job e2e-engine blocks merges, so a spec this grep selects
 		// fails the PR when it misses the outcome its bucket asks for.
 		projects.push({
 			name: 'engine-v2:e2e',
@@ -258,7 +259,15 @@ export function getProjects(): Project[] {
 			// Two mains, so the execution channel runs over Redis in multi-main as
 			// it does in production. The worker runs what stays on the legacy
 			// engine: in multi-main the mains send manual runs to workers.
-			use: { containerConfig: { postgres: true, engine: 'container', mains: 2, workers: 1 } },
+			use: {
+				containerConfig: {
+					postgres: true,
+					engine: 'container',
+					splitEngineRoles: true,
+					mains: 2,
+					workers: 1,
+				},
+			},
 		});
 
 		projects.push({
@@ -341,6 +350,23 @@ export function getProjects(): Project[] {
 		timeout: 60000,
 	});
 
+	// API-only, no browser: verifies Helm chart deployment profiles in K3s.
+	// Attaches to a running Helm stack when N8N_HELM_STACK_INFO is set,
+	// or creates and tears down its own K3s stack when running without N8N_BASE_URL.
+	// Excluded when N8N_BASE_URL points at a non-Helm local n8n instance.
+	if (!isLocal || Boolean(process.env.N8N_HELM_STACK_INFO?.trim())) {
+		projects.push({
+			name: 'helm',
+			testDir: './tests/helm',
+			grep: /@cell:HL[MV]-/,
+			workers: 1,
+			// Exceeds the 420s extended K3s startup budget (multi-main / s3) plus test and cleanup time.
+			timeout: 540_000,
+			retries: 0,
+			use: { trace: 'off', video: 'off', screenshot: 'off' },
+		});
+	}
+
 	projects.push({
 		name: 'performance',
 		testDir: './tests/performance',
@@ -379,6 +405,56 @@ export function getProjects(): Project[] {
 		retries: 0,
 		use: { containerConfig: {} },
 	});
+
+	// External-URL browser smoke suite (no n8n-containers, no e2e controller).
+	// Targets any already-running n8n instance via N8N_BASE_URL (default localhost:5678).
+	// Gated on PLAYWRIGHT_SKIP_WEBSERVER=true (set by `pnpm test:smoke`) so unscoped runs
+	// like `pnpm test:all` do not hit or mutate an unrelated local instance on localhost:5678.
+	// Excludes `@smoke:post-restart` by default so phase 1 does not report restart persistence
+	// as passing without a real restart; select phases exclusively via `SMOKE_PHASE`.
+	// When CI sets SMOKE_CHANNEL and SMOKE_PROFILE, the project name becomes the Currents group.
+	if (process.env.PLAYWRIGHT_SKIP_WEBSERVER === 'true') {
+		const smokeBaseUrl = (process.env.N8N_BASE_URL?.trim() || 'http://localhost:5678').replace(
+			/\/+$/,
+			'',
+		);
+		const smokeProjectName =
+			process.env.SMOKE_CHANNEL && process.env.SMOKE_PROFILE
+				? `smoke · ${process.env.SMOKE_CHANNEL} · ${process.env.SMOKE_PROFILE}`
+				: 'smoke';
+		const smokePhase = process.env.SMOKE_PHASE?.trim();
+		if (smokePhase && smokePhase !== 'pre-restart' && smokePhase !== 'post-restart') {
+			throw new Error(
+				`Invalid SMOKE_PHASE="${smokePhase}". Expected "pre-restart" or "post-restart".`,
+			);
+		}
+		const smokeGrep =
+			smokePhase === 'post-restart'
+				? /@smoke:post-restart/
+				: smokePhase === 'pre-restart'
+					? /@smoke:pre-restart/
+					: undefined;
+		const smokeGrepInvert = smokePhase ? undefined : /@smoke:post-restart/;
+		projects.push({
+			name: smokeProjectName,
+			testDir: './tests/smoke',
+			grep: smokeGrep,
+			grepInvert: smokeGrepInvert,
+			workers: 1,
+			fullyParallel: false,
+			timeout: 120_000,
+			retries: 0,
+			use: {
+				baseURL: smokeBaseUrl,
+				browserName: 'chromium',
+				ignoreHTTPSErrors: true,
+				navigationTimeout: 30_000,
+				trace: 'retain-on-failure',
+				video: 'retain-on-failure',
+				screenshot: 'only-on-failure',
+			},
+		});
+	}
 
 	return projects;
 }

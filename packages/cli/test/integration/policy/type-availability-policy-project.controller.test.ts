@@ -1,11 +1,21 @@
 import { EventService } from '@n8n/backend-services';
-import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+import {
+	createTeamProject,
+	getPersonalProject,
+	linkUserToProject,
+	mockInstance,
+	testDb,
+} from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
+import { HiddenNodeTypes } from '@/modules/type-availability-policies/hidden-node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+
+// An access write lists the node types, and the test instance has no static node file.
+mockInstance(HiddenNodeTypes).get.mockResolvedValue(new Set());
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -135,6 +145,7 @@ describe('node type availability policy project controller project admin happy p
 			rules: [],
 			defaultAction: 'allow',
 			version: 0,
+			warnings: [],
 		});
 	});
 
@@ -394,6 +405,54 @@ describe('node type availability policy project controller delegate rejection vi
 			.authAgentFor(owner)
 			.patch(`/node-type-policies/policies/${document.id}`)
 			.send({ rules: [DELEGATE_RULE], version: document.version });
+
+		expect(response.statusCode).toBe(200);
+	});
+});
+
+describe('node type availability policy project controller: team projects only', () => {
+	test('PUT for a personal project is rejected with 400 and writes nothing', async () => {
+		const personalProject = await getPersonalProject(owner);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.put(projectRoute(personalProject.id))
+			.send({ rules: [], defaultAction: 'deny', version: 0 });
+
+		expect(response.statusCode).toBe(400);
+
+		const unchanged = await testServer.authAgentFor(owner).get(projectRoute(personalProject.id));
+		expect(unchanged.body.data.version).toBe(0);
+	});
+
+	test('PATCH access for a personal project is rejected with 400 and writes nothing', async () => {
+		const personalProject = await getPersonalProject(owner);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${projectRoute(personalProject.id)}/access`)
+			.send({ changes: [{ type: 'n8n-nodes-base.slack', access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(400);
+
+		const unchanged = await testServer.authAgentFor(owner).get(projectRoute(personalProject.id));
+		expect(unchanged.body.data.version).toBe(0);
+	});
+
+	test('PUT for an unknown project is rejected with 404', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.put(projectRoute('unknown-project-id'))
+			.send({ rules: [], defaultAction: 'deny', version: 0 });
+
+		expect(response.statusCode).toBe(404);
+	});
+
+	test('PUT for a team project still succeeds for the instance owner', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.put(projectRoute(project.id))
+			.send({ rules: [], defaultAction: 'deny', version: 0 });
 
 		expect(response.statusCode).toBe(200);
 	});

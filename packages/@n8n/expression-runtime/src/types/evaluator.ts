@@ -1,4 +1,4 @@
-import type { TournamentHooks } from '@n8n/tournament';
+import type { TournamentHooks } from '@n8n/tournament/transform';
 
 import type { Logger } from './bridge';
 import type { RuntimeBridge } from './bridge';
@@ -210,11 +210,6 @@ export interface WorkflowData {
 	$fromAi?: FromAi;
 	$fromai?: FromAi;
 	$evaluateExpression?: (expression: string, itemIndex?: number) => unknown;
-	$getPairedItem?: (
-		destinationNodeName: string,
-		incomingSourceData: SourceData | null,
-		initialPairedItem: PairedItemData,
-	) => unknown;
 	[key: string]: unknown;
 }
 

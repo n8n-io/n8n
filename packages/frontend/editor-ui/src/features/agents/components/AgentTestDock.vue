@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AgentChatMode, AgentConfigValidationIssue } from '@n8n/api-types';
 import { N8nIconButton, N8nTooltip, TOOLTIP_DELAY_MS } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
@@ -19,6 +20,7 @@ import type {
 	AgentUsageUpdate,
 	AgentSendToAssistantEvent,
 	AgentJsonConfig,
+	AgentPreviewPrompt,
 	AgentResource,
 } from '../types';
 import type { BudgetAmountField } from '../utils/budget-config';
@@ -57,8 +59,11 @@ const props = withDefaults(
 		placeholder?: string;
 		effectiveSessionId?: string;
 		newSession?: boolean;
-		initialPrompt?: string;
+		initialPrompt?: AgentPreviewPrompt;
 		showTestScenarios?: boolean;
+		scheduleTestDisabledReason?: string;
+		scheduleTestValidationIssues?: AgentConfigValidationIssue[];
+		scheduleTestRunning?: boolean;
 		canSendToAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
 		canDeleteSession?: boolean;
@@ -68,6 +73,8 @@ const props = withDefaults(
 		budgetCards?: boolean;
 		/** Persists a raised budget cap. Omitted when the agent is read-only. */
 		increaseBudget?: (payload: { field: BudgetAmountField; amount: number }) => Promise<boolean>;
+		/** Safe-testing execution mode (`'test'` or `'live'`). Omitted when safe testing is off. */
+		chatMode?: AgentChatMode;
 	}>(),
 	{
 		newSession: false,
@@ -78,6 +85,7 @@ const props = withDefaults(
 		dismissedFixToolCallIds: () => [],
 		budgetCards: false,
 		increaseBudget: undefined,
+		chatMode: undefined,
 	},
 );
 
@@ -93,7 +101,10 @@ const emit = defineEmits<{
 	'open-build': [];
 	'send-to-assistant': [event?: AgentSendToAssistantEvent];
 	'initial-consumed': [];
+	'schedule-test-run-again': [taskId: string];
+	'schedule-test-chat': [];
 	'message-sent': [];
+	'first-user-message': [text: string | undefined];
 }>();
 
 const i18n = useI18n();
@@ -344,22 +355,39 @@ defineExpose({ clearBudgetStops });
 				:new-session="props.newSession"
 				:initial-prompt="props.initialPrompt"
 				:show-test-scenarios="props.showTestScenarios"
+				:schedule-test-disabled-reason="props.scheduleTestDisabledReason"
+				:schedule-test-validation-issues="props.scheduleTestValidationIssues"
+				:schedule-test-running="props.scheduleTestRunning"
 				:can-send-to-assistant="props.canSendToAssistant"
 				:dismissed-fix-tool-call-ids="props.dismissedFixToolCallIds"
 				:before-send="props.beforeSend"
 				:before-generate="props.beforeGenerate"
 				:budget-cards="props.budgetCards"
 				:increase-budget="props.increaseBudget"
+				:chat-mode="props.chatMode"
 				@continue-loaded="emit('continue-loaded', $event)"
 				@usage-updated="onUsageUpdated"
 				@session-created="emit('session-created', $event)"
 				@open-build="emit('open-build')"
 				@send-to-assistant="emit('send-to-assistant', $event)"
 				@initial-consumed="emit('initial-consumed')"
+				@schedule-test-run-again="emit('schedule-test-run-again', $event)"
+				@schedule-test-chat="emit('schedule-test-chat')"
 				@message-sent="emit('message-sent')"
+				@new-session="emit('new-session')"
+				@first-user-message="emit('first-user-message', $event)"
 			>
-				<template v-if="$slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="$slots['empty-state']" #empty-state="emptyStateProps">
+					<slot name="empty-state" v-bind="emptyStateProps" />
+				</template>
+				<template v-if="$slots['after-reply']" #after-reply="replyProps">
+					<slot name="after-reply" v-bind="replyProps" />
+				</template>
+				<template v-if="$slots['above-input']" #above-input>
+					<slot name="above-input" />
+				</template>
+				<template v-if="$slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="$slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />

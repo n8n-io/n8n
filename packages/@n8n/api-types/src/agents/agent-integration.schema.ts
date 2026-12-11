@@ -56,7 +56,12 @@ const sessionIdleTimeoutMinutes = z.number().int().positive().nullable().optiona
 
 export const AgentTelegramSettingsSchema = z
 	.object({
-		accessMode: z.enum(AGENT_TELEGRAM_ACCESS_MODES),
+		// Builders read this description in the config schema reference.
+		accessMode: z
+			.enum(AGENT_TELEGRAM_ACCESS_MODES)
+			.describe(
+				'The channel setup asks the user for this and allowedUsers. Omit settings when you add the channel',
+			),
 		allowedUsers: z
 			.array(
 				z
@@ -75,7 +80,7 @@ export const AgentTelegramSettingsSchema = z
 	.superRefine((settings, ctx) => {
 		if (settings.accessMode === 'private' && settings.allowedUsers.length === 0) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['allowedUsers'],
 				message: 'Add at least one Telegram user ID or username',
 			});
@@ -189,14 +194,14 @@ export const AgentTeamsSettingsSchema = z
 		// nothing, and would read to the user as if it were in effect.
 		if (value.readAllChannelMessages && !value.teamChannels) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['readAllChannelMessages'],
 				message: 'Turn on team channels before reading all channel messages',
 			});
 		}
 		if (value.readAllGroupMessages && !value.groupChats) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['readAllGroupMessages'],
 				message: 'Turn on group and meeting chats before reading all group messages',
 			});

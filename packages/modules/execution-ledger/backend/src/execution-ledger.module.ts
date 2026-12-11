@@ -19,7 +19,10 @@ export class ExecutionLedgerModule implements ModuleInterface {
 
 	async systemTasks() {
 		const { ExecutionLedgerFoldTask } = await import('./fold/execution-ledger-fold.task.js');
-		return [ExecutionLedgerFoldTask];
+		const { ExecutionLedgerParkedPruningTask } = await import(
+			'./parked/execution-ledger-parked-pruning.task.js'
+		);
+		return [ExecutionLedgerFoldTask, ExecutionLedgerParkedPruningTask];
 	}
 
 	async entities() {

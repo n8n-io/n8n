@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ref } from 'vue';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import { fireEvent, screen, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
+import { ResponseError } from '@n8n/rest-api-client';
 import { setActivePinia } from 'pinia';
 import { createComponentRenderer } from '@/__tests__/render';
-import { MODAL_CONFIRM } from '@/app/constants';
+import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import SettingsInstanceAiView from '../views/SettingsInstanceAiView.vue';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
@@ -13,8 +16,9 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { fetchSettings } from '../instanceAi.settings.api';
-import type { FrontendModuleSettings } from '@n8n/api-types';
+import type { FrontendModuleSettings, InstanceAiPermissions } from '@n8n/api-types';
 import type { ICredentialType } from 'n8n-workflow';
+import type { NavigationGuard } from 'vue-router';
 import { defaultModuleSettings } from './createThreadComponentRenderer';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { MODEL_TRAINING_OPT_OUT_EXPERIMENT } from '@/app/constants/experiments';
@@ -55,12 +59,14 @@ vi.mock('@/app/utils/rbac/permissions', () => ({
 const {
 	cloudBrowserExperimentMock,
 	contextSkillsEnabledMock,
+	customMcpServersEnabledMock,
 	confirmMock,
 	testSavedCredentialMock,
 	toastMock,
 } = vi.hoisted(() => ({
 	cloudBrowserExperimentMock: vi.fn(),
 	contextSkillsEnabledMock: vi.fn(() => true),
+	customMcpServersEnabledMock: vi.fn(() => false),
 	confirmMock: vi.fn(),
 	testSavedCredentialMock: vi.fn(),
 	toastMock: { showMessage: vi.fn(), showError: vi.fn() },
@@ -82,12 +88,24 @@ vi.mock('../composables/useInstanceCredentialTest', async (importOriginal) => {
 	};
 });
 
+let routeLeaveGuard: NavigationGuard | undefined;
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	onBeforeRouteLeave: (guard: NavigationGuard) => {
+		routeLeaveGuard = guard;
+	},
+}));
+
 vi.mock('@/app/composables/useMessage', () => ({
 	useMessage: () => ({ confirm: confirmMock }),
 }));
 
 vi.mock('@/features/settings/context/context.utils', () => ({
 	isContextSkillsEnabled: () => contextSkillsEnabledMock(),
+}));
+
+vi.mock('@/experiments/customMcpServers/customMcpServersEnabled', () => ({
+	customMcpServersEnabled: () => customMcpServersEnabledMock(),
 }));
 
 const renderComponent = createComponentRenderer(SettingsInstanceAiView);
@@ -98,13 +116,16 @@ const renderSearchDialog = ({ props }: { props: Record<string, unknown> }) =>
 	renderConnectionDialog({ props: { kind: 'search', ...props } });
 
 async function selectOption(select: HTMLElement, label: string) {
-	const listboxId = select.querySelector('input')?.getAttribute('aria-controls');
-	expect(listboxId).toBeTruthy();
-	const option = Array.from(
-		document.getElementById(listboxId!)?.querySelectorAll('[role="option"]') ?? [],
-	).find((element) => element.textContent === label);
-	expect(option).toBeDefined();
-	await fireEvent.click(option!);
+	// N8nSelect2 portals the menu and mounts it when the trigger opens.
+	await userEvent.click(select);
+	const option = await waitFor(() => {
+		const match = Array.from(document.querySelectorAll('[data-test-id="select-item"]')).find(
+			(element) => element.textContent?.includes(label),
+		);
+		expect(match).toBeTruthy();
+		return match as HTMLElement;
+	});
+	await userEvent.click(option);
 }
 
 function setPlanName(settingsStore: ReturnType<typeof useSettingsStore>, planName: string) {
@@ -125,6 +146,14 @@ function setModuleSettings(
 	settingsStore.moduleSettings = { 'instance-ai': instanceAi };
 }
 
+/** The error the server sends when it rejects saved login sites. */
+function invalidSitesError(invalidSites: string[]) {
+	return new ResponseError('Some saved login sites are not valid', {
+		httpStatusCode: 422,
+		meta: { invalidSites },
+	});
+}
+
 describe('SettingsInstanceAiView', () => {
 	let store: ReturnType<typeof useInstanceAiSettingsStore>;
 	let settingsStore: ReturnType<typeof useSettingsStore>;
@@ -132,6 +161,7 @@ describe('SettingsInstanceAiView', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		customMcpServersEnabledMock.mockReturnValue(false);
 		vi.mocked(fetchSettings).mockResolvedValue(null as never);
 		vi.mocked(hasPermission).mockReturnValue(true);
 		cloudBrowserExperimentMock.mockReturnValue({ isEnabled: ref(true) });
@@ -232,14 +262,16 @@ describe('SettingsInstanceAiView', () => {
 				],
 			});
 
-			const { findByTestId, findByText, queryByText } = renderModelDialog({
+			const { findByTestId } = renderModelDialog({
 				props: { open: true },
 			});
 			const existing = await findByTestId('n8n-agent-model-existing-credential-select');
-			await fireEvent.click(existing.querySelector('input')!);
+			await userEvent.click(existing);
 
-			expect(await findByText('Backup model · Anthropic')).toBeInTheDocument();
-			expect(queryByText('Current model · OpenAI')).toBeNull();
+			expect(
+				await screen.findByRole('option', { name: 'Backup model · Anthropic' }),
+			).toBeInTheDocument();
+			expect(screen.queryByRole('option', { name: 'Current model · OpenAI' })).toBeNull();
 		});
 
 		it('does not show an empty credential selector during fresh setup', async () => {
@@ -489,6 +521,38 @@ describe('SettingsInstanceAiView', () => {
 			await waitFor(() => expect(persistEnabled).toHaveBeenCalledExactlyOnceWith(true));
 			expect(save).toHaveBeenCalledOnce();
 			expect(store.settings?.sandboxEnabled).toBe(true);
+		});
+
+		it('explains why setup cannot start when an env var keeps the sandbox off', async () => {
+			disable({
+				modelEnvConfigured: true,
+				sandboxEnabled: false,
+				searchDisabled: true,
+				envManaged: {
+					model: { provider: false, apiKey: false, baseUrl: false, model: false },
+					sandbox: { provider: false, serviceUrl: false, apiKey: false },
+					search: { provider: false, apiKey: false, url: false },
+					enabled: false,
+					sandboxEnabled: true,
+					browserUseEnabled: false,
+					cloudBrowserEnabled: false,
+				},
+			});
+			const persistEnabled = mockPersistEnabled();
+			const save = mockSave();
+			const { getByTestId } = renderComponent();
+
+			await fireEvent.click(getByTestId('n8n-agent-enable-toggle'));
+
+			expect(toastMock.showMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'settings.n8nAgent.envManaged.sandboxOff.title',
+					type: 'warning',
+				}),
+			);
+			expect(getByTestId('n8n-agent-enable-toggle')).toHaveAttribute('aria-checked', 'false');
+			expect(persistEnabled).not.toHaveBeenCalled();
+			expect(save).not.toHaveBeenCalled();
 		});
 
 		describe('with a saved model credential', () => {
@@ -741,23 +805,22 @@ describe('SettingsInstanceAiView', () => {
 			vi.spyOn(store, 'save').mockResolvedValue(true);
 			vi.spyOn(store, 'verifyModel').mockResolvedValue({ ok: true });
 
-			const { findByTestId, findByText, getByTestId } = renderComponent();
+			const { findByTestId, getByTestId } = renderComponent();
 			await fireEvent.click(getByTestId('n8n-agent-model-row'));
 
 			const providerInput = await findByTestId('n8n-agent-model-provider-input');
 			const apiKeyInput = getByTestId('n8n-agent-model-api-key-input');
 			const modelField = getByTestId('n8n-agent-model-name-input');
-			const modelInput =
-				modelField.tagName === 'INPUT'
-					? (modelField as HTMLInputElement)
-					: modelField.querySelector('input')!;
 			expect(providerInput.querySelector('input') ?? providerInput).toBeDisabled();
 			expect(apiKeyInput.querySelector('input') ?? apiKeyInput).toBeDisabled();
-			expect(modelInput).not.toBeDisabled();
+			expect(modelField).not.toHaveAttribute('data-disabled');
 
-			await fireEvent.click(modelInput);
-			await fireEvent.click(
-				await findByText('claude-opus-5-5 · instanceAi.onboarding.recommended'),
+			const modelTrigger = modelField.querySelector('button') ?? modelField;
+			await userEvent.click(modelTrigger);
+			await userEvent.click(
+				await screen.findByRole('option', {
+					name: 'claude-opus-5-5 · instanceAi.onboarding.recommended',
+				}),
 			);
 			await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 			await waitFor(() => expect(store.draft).toMatchObject({ modelName: 'claude-opus-5-5' }));
@@ -851,7 +914,11 @@ describe('SettingsInstanceAiView', () => {
 
 	describe('data sharing', () => {
 		const setDataSharing = (allowSendingParameterValues: boolean) => {
-			settingsStore.settings.ai = { allowSendingParameterValues, allowModelTraining: true };
+			settingsStore.settings.ai = {
+				allowSendingParameterValues,
+				allowModelTraining: true,
+				allowModelTrainingManagedByEnv: false,
+			};
 		};
 
 		it('shows the AI usage controls inline with a docs link', () => {
@@ -944,7 +1011,11 @@ describe('SettingsInstanceAiView', () => {
 		const enableOptOut = () => {
 			setModuleSettings(settingsStore, { ...defaultModuleSettings, proxyEnabled: true });
 			usePostHog().overrides[MODEL_TRAINING_OPT_OUT_EXPERIMENT.name] = { value: true };
-			settingsStore.settings.ai = { allowSendingParameterValues: true, allowModelTraining: true };
+			settingsStore.settings.ai = {
+				allowSendingParameterValues: true,
+				allowModelTraining: true,
+				allowModelTrainingManagedByEnv: false,
+			};
 		};
 
 		it('keeps the old section copy and hides the switch while the flag is off', () => {
@@ -1015,6 +1086,24 @@ describe('SettingsInstanceAiView', () => {
 			expect(toggleAfter).not.toBeDisabled();
 		});
 
+		it('locks the switch and says why when an env var sets it', () => {
+			enableOptOut();
+			settingsStore.settings.ai = {
+				allowSendingParameterValues: true,
+				allowModelTraining: false,
+				allowModelTrainingManagedByEnv: true,
+			};
+
+			const { getByTestId } = renderComponent();
+
+			const toggle = getByTestId('n8n-agent-model-training-toggle');
+			expect(toggle).toBeDisabled();
+			expect(toggle).toHaveAttribute('aria-checked', 'false');
+			expect(getByTestId('n8n-agent-model-training-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+		});
+
 		it('locks the switch without permission to manage AI usage', () => {
 			enableOptOut();
 			vi.mocked(hasPermission).mockImplementation(
@@ -1031,6 +1120,157 @@ describe('SettingsInstanceAiView', () => {
 		it('shows the browser use toggle', () => {
 			const { getByTestId } = renderComponent();
 			expect(getByTestId('n8n-agent-browser-use-toggle')).toBeVisible();
+		});
+	});
+
+	describe('switches set by env vars', () => {
+		beforeEach(() => {
+			// The cloud browser switch shows only with Gateway credits on Cloud usage-based billing.
+			settingsStore.settings = {
+				...settingsStore.settings,
+				aiGateway: { enabled: true, budget: 0, cloudUbbEnabled: true },
+			};
+		});
+
+		function setEnvManaged(
+			switches: Record<string, boolean>,
+			overrides = {},
+			permissions: Array<keyof InstanceAiPermissions> = [],
+		) {
+			store.$patch({
+				settings: {
+					...store.settings!,
+					...overrides,
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: false, apiKey: false, url: false },
+						enabled: false,
+						sandboxEnabled: false,
+						browserUseEnabled: false,
+						cloudBrowserEnabled: false,
+						mcpAccessEnabled: false,
+						permissions,
+						...switches,
+					},
+				},
+			});
+		}
+
+		it('locks the switches that env vars set', () => {
+			setEnvManaged({ enabled: true, browserUseEnabled: true, cloudBrowserEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-enable-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-browser-use-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-cloud-browser-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).not.toBeDisabled();
+		});
+
+		it('shows why each locked switch is locked and links the reason to the switch', () => {
+			setEnvManaged({ enabled: true, browserUseEnabled: true, cloudBrowserEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			for (const [toggle, reason] of [
+				['n8n-agent-enable-toggle', 'settings-enable-row-disabled-reason'],
+				['n8n-agent-browser-use-toggle', 'n8n-agent-browser-use-env-reason'],
+				['n8n-agent-cloud-browser-toggle', 'n8n-agent-cloud-browser-env-reason'],
+			]) {
+				const reasonText = getByTestId(reason);
+				expect(reasonText).toHaveTextContent('settings.n8nAgent.envManaged.description');
+				expect(getByTestId(toggle)).toHaveAttribute('aria-describedby', reasonText.id);
+			}
+		});
+
+		it('locks the MCP access switch that an env var sets and says why', () => {
+			setEnvManaged({ mcpAccessEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			const reason = getByTestId('n8n-agent-mcp-access-env-reason');
+			expect(reason).toHaveTextContent('settings.n8nAgent.envManaged.description');
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).toHaveAttribute(
+				'aria-describedby',
+				reason.id,
+			);
+		});
+
+		it('locks only the approval settings that the env var sets and says why', async () => {
+			setEnvManaged({}, {}, ['fetchUrl']);
+			// The page loads the settings on mount, so the load returns the ones set here.
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+
+			const { getByTestId, getByLabelText, queryByTestId } = renderComponent();
+			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			await waitFor(() => expect(getByTestId('n8n-agent-permission-fetchUrl')).toBeVisible());
+
+			const lockedSelect = getByTestId('n8n-agent-permission-fetchUrl');
+			const openSelect = getByTestId('n8n-agent-permission-webSearch');
+			const reason = getByTestId('n8n-agent-permission-group-web-env-reason');
+			expect(lockedSelect).toBeDisabled();
+			expect(openSelect).not.toBeDisabled();
+			expect(reason).toHaveTextContent('settings.n8nAgent.permissions.envManaged');
+			// The locked select can't take focus to open its tooltip, so screen readers get the reason.
+			expect(reason.id).not.toBe('');
+			expect(lockedSelect).toHaveAttribute('aria-describedby', reason.id);
+			expect(openSelect).not.toHaveAttribute('aria-describedby');
+
+			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.folders'));
+			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());
+			expect(queryByTestId('n8n-agent-permission-group-folders-env-reason')).toBeNull();
+		});
+
+		it('leaves the switches unlocked when no env var sets them', () => {
+			setEnvManaged({});
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-enable-toggle')).not.toBeDisabled();
+			expect(getByTestId('n8n-agent-browser-use-toggle')).not.toBeDisabled();
+			expect(getByTestId('n8n-agent-cloud-browser-toggle')).not.toBeDisabled();
+		});
+
+		it('shows the locked switch instead of the empty state when an env var keeps it off', () => {
+			setEnvManaged({ enabled: true }, { enabled: false });
+			setModuleSettings(settingsStore, { ...defaultModuleSettings, enabled: false });
+
+			const { getByTestId, queryByText } = renderComponent();
+
+			expect(queryByText('settings.n8nAgent.empty.title')).toBeNull();
+			expect(getByTestId('n8n-agent-enable-toggle')).toBeDisabled();
+		});
+
+		it('disables enabling the sandbox when an env var keeps it off', () => {
+			setEnvManaged(
+				{ sandboxEnabled: true },
+				{ sandboxEnabled: false, sandboxEnvConfigured: true },
+			);
+
+			const { getByTestId } = renderComponent();
+
+			const button = getByTestId('n8n-agent-sandbox-enable');
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(button).toHaveAttribute(
+				'aria-describedby',
+				getByTestId('n8n-agent-sandbox-env-reason').id,
+			);
+		});
+
+		it('disables adding a sandbox when an env var keeps it off', async () => {
+			setEnvManaged({ sandboxEnabled: true }, { sandboxEnabled: false });
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			const button = getByTestId('n8n-agent-sandbox-add');
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(getByTestId('n8n-agent-sandbox-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+			await fireEvent.click(button);
+			expect(queryByTestId('n8n-agent-sandbox-dialog-save')).toBeNull();
 		});
 	});
 
@@ -1092,6 +1332,406 @@ describe('SettingsInstanceAiView', () => {
 
 			expect(setField).toHaveBeenCalledWith('cloudBrowserEnabled', false);
 			expect(save).toHaveBeenCalled();
+		});
+
+		describe('saved logins', () => {
+			const setSavedLogins = (
+				settings: Partial<{
+					cloudBrowserEnabled: boolean;
+					cloudBrowserSavedLoginsMode: 'off' | 'all' | 'only' | 'except';
+					cloudBrowserSavedLoginSites: string[];
+				}>,
+			) => {
+				store.$patch({ settings: { ...store.settings, ...settings } });
+				// The view loads the settings when it mounts, so the load returns the same ones.
+				vi.mocked(fetchSettings).mockResolvedValue(store.settings as never);
+			};
+
+			beforeEach(() => {
+				enableGatewayCredits();
+			});
+
+			it('saves the mode the admin picks', async () => {
+				const setField = vi.spyOn(store, 'setField');
+				const save = vi.spyOn(store, 'save').mockResolvedValue(true);
+				const { getByTestId } = renderComponent();
+				// The page load replaces the select. Open it after that load finishes.
+				await flushPromises();
+
+				await selectOption(
+					getByTestId('n8n-agent-saved-logins-mode'),
+					'settings.n8nAgent.savedLogins.mode.off',
+				);
+
+				expect(setField).toHaveBeenCalledWith('cloudBrowserSavedLoginsMode', 'off');
+				expect(save).toHaveBeenCalled();
+			});
+
+			describe('a mode change with sites in the list', () => {
+				beforeEach(() => {
+					setSavedLogins({
+						cloudBrowserSavedLoginsMode: 'only',
+						cloudBrowserSavedLoginSites: ['github.com', 'gitlab.com'],
+					});
+				});
+
+				it('asks before it clears the sites, then saves the mode', async () => {
+					confirmMock.mockResolvedValue(MODAL_CONFIRM);
+					const setField = vi.spyOn(store, 'setField');
+					const save = vi.spyOn(store, 'save').mockResolvedValue(true);
+					const { getByTestId } = renderComponent();
+					await flushPromises();
+
+					await selectOption(
+						getByTestId('n8n-agent-saved-logins-mode'),
+						'settings.n8nAgent.savedLogins.mode.except',
+					);
+					await flushPromises();
+
+					expect(confirmMock).toHaveBeenCalledWith(
+						'settings.n8nAgent.savedLogins.clearSites.allowedDescription',
+						expect.objectContaining({
+							title: 'settings.n8nAgent.savedLogins.clearSites.title',
+						}),
+					);
+					expect(setField).toHaveBeenCalledWith('cloudBrowserSavedLoginsMode', 'except');
+					expect(save).toHaveBeenCalled();
+				});
+
+				it('keeps the mode and the sites when the admin cancels', async () => {
+					confirmMock.mockResolvedValue(MODAL_CANCEL);
+					const save = vi.spyOn(store, 'save').mockResolvedValue(true);
+					const { getByTestId } = renderComponent();
+					await flushPromises();
+
+					await selectOption(
+						getByTestId('n8n-agent-saved-logins-mode'),
+						'settings.n8nAgent.savedLogins.mode.except',
+					);
+					await flushPromises();
+
+					expect(save).not.toHaveBeenCalled();
+					expect(getByTestId('n8n-agent-saved-login-sites')).toHaveValue('github.com\ngitlab.com');
+				});
+			});
+
+			it('says that the blocked sites will be deleted when the list blocks sites', async () => {
+				setSavedLogins({
+					cloudBrowserSavedLoginsMode: 'except',
+					cloudBrowserSavedLoginSites: ['bank.com'],
+				});
+				confirmMock.mockResolvedValue(MODAL_CANCEL);
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+
+				await selectOption(
+					getByTestId('n8n-agent-saved-logins-mode'),
+					'settings.n8nAgent.savedLogins.mode.all',
+				);
+				await flushPromises();
+
+				expect(confirmMock).toHaveBeenCalledWith(
+					'settings.n8nAgent.savedLogins.clearSites.blockedDescription',
+					expect.anything(),
+				);
+			});
+
+			it('empties the box when the mode changes, also of sites that were not saved', async () => {
+				setSavedLogins({ cloudBrowserSavedLoginsMode: 'only' });
+				confirmMock.mockResolvedValue(MODAL_CONFIRM);
+				vi.spyOn(store, 'save').mockResolvedValue(true);
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+				const sites = getByTestId('n8n-agent-saved-login-sites');
+				await fireEvent.update(sites, 'bank.com');
+
+				await selectOption(
+					getByTestId('n8n-agent-saved-logins-mode'),
+					'settings.n8nAgent.savedLogins.mode.except',
+				);
+				await flushPromises();
+
+				expect(sites).toHaveValue('');
+			});
+
+			it('keeps the box when the mode change is not saved', async () => {
+				setSavedLogins({ cloudBrowserSavedLoginsMode: 'only' });
+				confirmMock.mockResolvedValue(MODAL_CONFIRM);
+				vi.spyOn(store, 'save').mockResolvedValue(false);
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+				const sites = getByTestId('n8n-agent-saved-login-sites');
+				await fireEvent.update(sites, 'bank.com');
+
+				await selectOption(
+					getByTestId('n8n-agent-saved-logins-mode'),
+					'settings.n8nAgent.savedLogins.mode.except',
+				);
+				await flushPromises();
+
+				expect(sites).toHaveValue('bank.com');
+			});
+
+			it('changes the mode without asking when the list is empty', async () => {
+				setSavedLogins({ cloudBrowserSavedLoginsMode: 'only' });
+				const save = vi.spyOn(store, 'save').mockResolvedValue(true);
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+
+				await selectOption(
+					getByTestId('n8n-agent-saved-logins-mode'),
+					'settings.n8nAgent.savedLogins.mode.all',
+				);
+				await flushPromises();
+
+				expect(confirmMock).not.toHaveBeenCalled();
+				expect(save).toHaveBeenCalled();
+			});
+
+			it('locks the mode when the virtual browser is off', () => {
+				setSavedLogins({ cloudBrowserEnabled: false });
+
+				const { getByTestId } = renderComponent();
+
+				expect(getByTestId('n8n-agent-saved-logins-mode')).toHaveAttribute('data-disabled');
+			});
+
+			it.each(['off', 'all'] as const)('hides the site list in the %s mode', (mode) => {
+				setSavedLogins({ cloudBrowserSavedLoginsMode: mode });
+
+				const { queryByTestId } = renderComponent();
+
+				expect(queryByTestId('n8n-agent-saved-login-sites')).toBeNull();
+			});
+
+			it.each([
+				{ mode: 'only' as const, label: 'settings.n8nAgent.savedLogins.sites.allowedLabel' },
+				{ mode: 'except' as const, label: 'settings.n8nAgent.savedLogins.sites.blockedLabel' },
+			])('shows the site list with the $mode label', ({ mode, label }) => {
+				setSavedLogins({
+					cloudBrowserSavedLoginsMode: mode,
+					cloudBrowserSavedLoginSites: ['github.com', 'linkedin.com'],
+				});
+
+				const { getByLabelText } = renderComponent();
+
+				expect(getByLabelText(label)).toHaveValue('github.com\nlinkedin.com');
+			});
+
+			it('saves the sites from lines, commas and spaces with the Save button', async () => {
+				setSavedLogins({ cloudBrowserSavedLoginsMode: 'only' });
+				const setField = vi.spyOn(store, 'setField');
+				const save = vi.spyOn(store, 'save').mockResolvedValue(true);
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+				const sites = getByTestId('n8n-agent-saved-login-sites');
+
+				await fireEvent.update(sites, 'github.com\nlinkedin.com, example.com  gitlab.com');
+				await fireEvent.click(getByTestId('n8n-agent-saved-login-sites-save'));
+
+				expect(setField).toHaveBeenCalledWith('cloudBrowserSavedLoginSites', [
+					'github.com',
+					'linkedin.com',
+					'example.com',
+					'gitlab.com',
+				]);
+				expect(save).toHaveBeenCalled();
+			});
+
+			it('shows the Save button only while the list has unsaved changes', async () => {
+				setSavedLogins({
+					cloudBrowserSavedLoginsMode: 'only',
+					cloudBrowserSavedLoginSites: ['github.com'],
+				});
+				const { getByTestId, queryByTestId } = renderComponent();
+				await flushPromises();
+
+				expect(queryByTestId('n8n-agent-saved-login-sites-save')).toBeNull();
+
+				await fireEvent.update(
+					getByTestId('n8n-agent-saved-login-sites'),
+					'github.com\ngitlab.com',
+				);
+
+				expect(getByTestId('n8n-agent-saved-login-sites-save')).toBeVisible();
+			});
+
+			it('does not save when the list loses focus', async () => {
+				setSavedLogins({ cloudBrowserSavedLoginsMode: 'only' });
+				const save = vi.spyOn(store, 'save').mockResolvedValue(true);
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+				const sites = getByTestId('n8n-agent-saved-login-sites');
+
+				await fireEvent.update(sites, 'github.com');
+				await fireEvent.blur(sites);
+
+				expect(save).not.toHaveBeenCalled();
+			});
+
+			it('keeps the typed list and shows the error when the server rejects a site', async () => {
+				setSavedLogins({
+					cloudBrowserSavedLoginsMode: 'only',
+					cloudBrowserSavedLoginSites: ['github.com'],
+				});
+				vi.spyOn(store, 'save').mockImplementation(async () => {
+					store.lastSaveError = invalidSitesError(['localhost', 'notion']);
+					return false;
+				});
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+				const sites = getByTestId('n8n-agent-saved-login-sites');
+
+				await fireEvent.update(sites, 'github.com\nlinkedin.com\nlocalhost');
+				await fireEvent.click(getByTestId('n8n-agent-saved-login-sites-save'));
+				await flushPromises();
+
+				expect(sites).toHaveValue('github.com\nlinkedin.com\nlocalhost');
+				// This file's i18n mock returns the key.
+				expect(getByTestId('n8n-agent-saved-login-sites-error')).toHaveTextContent(
+					'settings.n8nAgent.savedLogins.sites.invalid',
+				);
+			});
+
+			it('keeps the typed list without a message when the save fails for another reason', async () => {
+				setSavedLogins({ cloudBrowserSavedLoginsMode: 'only' });
+				vi.spyOn(store, 'save').mockImplementation(async () => {
+					store.lastSaveError = new Error('Network error');
+					return false;
+				});
+				const { getByTestId, queryByTestId } = renderComponent();
+				await flushPromises();
+				const sites = getByTestId('n8n-agent-saved-login-sites');
+
+				await fireEvent.update(sites, 'github.com');
+				await fireEvent.click(getByTestId('n8n-agent-saved-login-sites-save'));
+				await flushPromises();
+
+				expect(sites).toHaveValue('github.com');
+				expect(queryByTestId('n8n-agent-saved-login-sites-error')).toBeNull();
+			});
+
+			describe('leaving the page', () => {
+				async function leave() {
+					const next = vi.fn();
+					await routeLeaveGuard?.({} as never, {} as never, next);
+					await flushPromises();
+					return next;
+				}
+
+				async function renderWithUnsavedSites() {
+					setSavedLogins({ cloudBrowserSavedLoginsMode: 'except' });
+					const rendered = renderComponent();
+					await flushPromises();
+					await fireEvent.update(rendered.getByTestId('n8n-agent-saved-login-sites'), 'bank.com');
+					return rendered;
+				}
+
+				it('leaves without asking when the list has no unsaved changes', async () => {
+					setSavedLogins({ cloudBrowserSavedLoginsMode: 'except' });
+					renderComponent();
+					await flushPromises();
+
+					const next = await leave();
+
+					expect(confirmMock).not.toHaveBeenCalled();
+					expect(next).toHaveBeenCalledWith();
+				});
+
+				it('saves the list and leaves when the admin chooses Save', async () => {
+					await renderWithUnsavedSites();
+					confirmMock.mockResolvedValue(MODAL_CONFIRM);
+					vi.spyOn(store, 'save').mockImplementation(async () => {
+						store.settings = { ...store.settings!, cloudBrowserSavedLoginSites: ['bank.com'] };
+						return true;
+					});
+
+					const next = await leave();
+
+					expect(store.save).toHaveBeenCalledTimes(1);
+					expect(next).toHaveBeenCalledWith(true);
+				});
+
+				it('stays on the page when the save fails', async () => {
+					await renderWithUnsavedSites();
+					confirmMock.mockResolvedValue(MODAL_CONFIRM);
+					const save = vi.spyOn(store, 'save').mockResolvedValue(false);
+
+					const next = await leave();
+
+					expect(save).toHaveBeenCalledTimes(1);
+					expect(next).toHaveBeenCalledWith(false);
+				});
+
+				it('leaves without saving when the admin chooses that', async () => {
+					await renderWithUnsavedSites();
+					confirmMock.mockResolvedValue(MODAL_CANCEL);
+					const save = vi.spyOn(store, 'save');
+
+					const next = await leave();
+
+					expect(save).not.toHaveBeenCalled();
+					expect(next).toHaveBeenCalledWith();
+				});
+
+				it('stays on the page when the admin closes the dialog', async () => {
+					await renderWithUnsavedSites();
+					confirmMock.mockResolvedValue(MODAL_CLOSE);
+
+					const next = await leave();
+
+					expect(next).toHaveBeenCalledWith(false);
+				});
+			});
+
+			it('keeps the typed list when another setting is saved', async () => {
+				setSavedLogins({
+					cloudBrowserSavedLoginsMode: 'only',
+					cloudBrowserSavedLoginSites: ['github.com'],
+				});
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+				const sites = getByTestId('n8n-agent-saved-login-sites');
+				await fireEvent.update(sites, 'github.com\ngitlab.com');
+
+				// A save of another setting replaces the settings, with the same stored sites.
+				store.settings = { ...store.settings!, cloudBrowserSavedLoginSites: ['github.com'] };
+				await flushPromises();
+
+				expect(sites).toHaveValue('github.com\ngitlab.com');
+			});
+
+			it('shows the stored list when the stored sites change', async () => {
+				setSavedLogins({
+					cloudBrowserSavedLoginsMode: 'only',
+					cloudBrowserSavedLoginSites: ['github.com'],
+				});
+				const { getByTestId } = renderComponent();
+				await flushPromises();
+
+				store.settings = { ...store.settings!, cloudBrowserSavedLoginSites: ['gitlab.com'] };
+				await flushPromises();
+
+				expect(getByTestId('n8n-agent-saved-login-sites')).toHaveValue('gitlab.com');
+			});
+
+			it('hides the error when the admin edits the list', async () => {
+				setSavedLogins({ cloudBrowserSavedLoginsMode: 'only' });
+				vi.spyOn(store, 'save').mockImplementation(async () => {
+					store.lastSaveError = invalidSitesError(['localhost']);
+					return false;
+				});
+				const { getByTestId, queryByTestId } = renderComponent();
+				await flushPromises();
+				const sites = getByTestId('n8n-agent-saved-login-sites');
+				await fireEvent.update(sites, 'localhost');
+				await fireEvent.click(getByTestId('n8n-agent-saved-login-sites-save'));
+				await flushPromises();
+
+				await fireEvent.update(sites, 'github.com');
+
+				expect(queryByTestId('n8n-agent-saved-login-sites-error')).toBeNull();
+			});
 		});
 	});
 
@@ -1178,31 +1818,22 @@ describe('SettingsInstanceAiView', () => {
 		});
 
 		it('offers only always_allow and blocked for createPreference', async () => {
-			// N8nSelect (element-plus) teleports its option list to the document
-			// body and only mounts it once open, so the options never show up in
-			// `select.textContent`. Open the select and read the teleported list
-			// instead of the select's own DOM subtree.
-			const { getByTestId, getByLabelText } = renderComponent();
+			// The menu is portaled and mounts when the trigger opens.
+			const { getByTestId, getByLabelText, queryAllByText } = renderComponent();
 			await fireEvent.click(
 				getByLabelText('Toggle settings.n8nAgent.permissions.group.preferences'),
 			);
 			const select = await waitFor(() => getByTestId('n8n-agent-permission-createPreference'));
 			expect(select).toBeVisible();
 
-			const input = select.querySelector('input')!;
-			await fireEvent.click(input);
-			const listboxId = input.getAttribute('aria-controls');
-			const options = await waitFor(() => {
-				const listbox = document.getElementById(listboxId!);
-				expect(listbox).not.toBeNull();
-				return Array.from(listbox!.querySelectorAll('[role="option"]')).map(
-					(option) => option.textContent,
-				);
-			});
-			expect(options).toEqual([
-				'settings.n8nAgent.permissions.alwaysAllow',
-				'settings.n8nAgent.permissions.blocked',
-			]);
+			await userEvent.click(select);
+			await waitFor(() =>
+				expect(queryAllByText('settings.n8nAgent.permissions.alwaysAllow').length).toBeGreaterThan(
+					0,
+				),
+			);
+			expect(queryAllByText('settings.n8nAgent.permissions.blocked').length).toBeGreaterThan(0);
+			expect(queryAllByText('settings.n8nAgent.permissions.needsApproval')).toHaveLength(0);
 		});
 	});
 
@@ -1289,6 +1920,31 @@ describe('SettingsInstanceAiView', () => {
 			expect(queryByTestId('n8n-agent-permission-group-skills')).toBeNull();
 		});
 
+		it('shows the delete permission of custom MCP servers while the module and the flag are on', () => {
+			customMcpServersEnabledMock.mockReturnValue(true);
+			vi.spyOn(settingsStore, 'isModuleActive').mockImplementation(
+				(name) => name === 'mcp-servers',
+			);
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-permission-group-customMcpServers').textContent).toContain(
+				'settings.n8nAgent.permissions.group.default',
+			);
+		});
+
+		it.each([
+			{ name: 'the flag is off', flag: false, module: true },
+			{ name: 'the module is off', flag: true, module: false },
+		])('hides the custom MCP servers group when $name', ({ flag, module }) => {
+			customMcpServersEnabledMock.mockReturnValue(flag);
+			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(module);
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-permission-group-customMcpServers')).toBeNull();
+		});
+
 		it('summarises the untouched Preferences group as the default', () => {
 			// createPreference defaults to always_allow. A summary that compares
 			// against require_approval would read the untouched group as an
@@ -1308,11 +1964,86 @@ describe('SettingsInstanceAiView', () => {
 			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());
 
 			const select = getByTestId('n8n-agent-permission-createFolder');
-			await fireEvent.click(select.querySelector('input')!);
-			await fireEvent.click(getAllByText('settings.n8nAgent.permissions.alwaysAllow')[0]);
+			await userEvent.click(select);
+			await userEvent.click(getAllByText('settings.n8nAgent.permissions.alwaysAllow')[0]);
 
 			expect(setPermission).toHaveBeenCalledWith('createFolder', 'always_allow');
 			expect(save).toHaveBeenCalled();
+		});
+	});
+
+	describe('usage insights', () => {
+		const insightsSettings = {
+			summary: true,
+			dashboard: true,
+			dateRanges: [],
+			earliestDataDate: null,
+		};
+		const useInsights = () => {
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: insightsSettings,
+			};
+			settingsStore.settings.activeModules = ['insights'];
+		};
+
+		it('links to the Assistant tab of Insights', () => {
+			useInsights();
+
+			const { getByTestId } = renderComponent({
+				global: {
+					stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' } },
+				},
+			});
+
+			expect(getByTestId('n8n-agent-usage-insights-section')).toHaveTextContent(
+				'settings.n8nAgent.usageInsights.title',
+			);
+			expect(getByTestId('n8n-agent-usage-insights-link')).toHaveAttribute(
+				'data-to',
+				VIEWS.INSIGHTS_ASSISTANT,
+			);
+		});
+
+		it('hides the section when the Assistant is off', () => {
+			setModuleSettings(settingsStore, { ...defaultModuleSettings, enabled: false });
+			settingsStore.settings.activeModules = ['insights'];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when Insights is off', () => {
+			useInsights();
+			settingsStore.settings.activeModules = [];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when the license has no Insights dashboard', () => {
+			useInsights();
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: { ...insightsSettings, dashboard: false },
+			};
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section from a viewer who cannot see the usage', () => {
+			useInsights();
+			vi.mocked(hasPermission).mockImplementation(
+				(_permissionNames, options) => options?.rbac?.scope !== 'instanceAi:viewUsage',
+			);
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
 		});
 	});
 });

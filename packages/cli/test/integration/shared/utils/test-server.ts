@@ -464,6 +464,10 @@ export const setupTestServer = ({
 						await import('@/modules/inbound-auth-core/trusted-source.controller.js');
 						break;
 
+					case 'service-accounts':
+						await import('@/modules/service-accounts/service-accounts.controller.js');
+						break;
+
 					case 'test-webhooks':
 						await import('@/webhooks/test-webhooks.controller.js');
 						break;
@@ -472,6 +476,10 @@ export const setupTestServer = ({
 						await import(
 							'@/modules/type-availability-policies/type-availability-policies.module.js'
 						);
+						break;
+
+					case 'execution-limits':
+						await import('@n8n/backend-module-execution-limits/module');
 						break;
 				}
 			}

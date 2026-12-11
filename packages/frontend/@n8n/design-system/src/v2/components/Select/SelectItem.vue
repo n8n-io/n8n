@@ -6,23 +6,40 @@
 import { SelectItem as RekaSelectItem, SelectItemIndicator, SelectItemText } from 'reka-ui';
 import { computed, useCssModule } from 'vue';
 
-import type { SelectItemSlots, SelectOptionBase } from './Select.types';
+import type { SelectItemOverflow, SelectItemSlots, SelectOptionBase } from './Select.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '../../../components/N8nIcon/IconOrEmojiGlyph.vue';
+import type { IconOrEmojiGlyphProps } from '../../../utils/iconOrEmoji';
+import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
 
 defineOptions({ inheritAttrs: false });
 
 type SelectItemComponentProps = SelectOptionBase & {
 	class?: string | Record<string, boolean> | Array<string | Record<string, boolean>>;
-	strokeWidth?: number;
+	/** Leading glyph stroke width. The select sets this from the field size. */
+	strokeWidth?: IconOrEmojiGlyphProps['strokeWidth'];
+	/** Leading glyph size. The select sets this from the field size. */
+	iconSize?: IconOrEmojiGlyphProps['size'];
+	/**
+	 * How the label fits when it is wider than the row.
+	 * @default 'truncate'
+	 */
+	itemOverflow?: SelectItemOverflow;
 };
 
-const props = defineProps<SelectItemComponentProps>();
+const props = withDefaults(defineProps<SelectItemComponentProps>(), {
+	disabled: false,
+	iconSize: defaultLeadingIconSize,
+	strokeWidth: defaultLeadingIconStrokeWidth,
+	itemOverflow: 'truncate',
+});
 defineSlots<SelectItemSlots>();
 const $style = useCssModule();
 
 const leadingProps = computed(() => ({
 	class: $style.itemLeading,
 	strokeWidth: props.strokeWidth,
+	size: props.iconSize,
 }));
 
 const trailingProps = computed(() => ({
@@ -43,10 +60,19 @@ const typeaheadText = computed(() => props.textValue ?? props.label);
 		@select="props.onSelect?.($event)"
 	>
 		<slot name="item-leading" :item="props" :ui="leadingProps">
-			<Icon v-if="props.icon" :icon="props.icon" color="text-base" v-bind="leadingProps" />
+			<IconOrEmojiGlyph
+				v-if="props.icon"
+				:icon="props.icon"
+				color="text-base"
+				:disabled="props.disabled"
+				v-bind="leadingProps"
+			/>
 		</slot>
 
-		<SelectItemText :class="$style.itemText">
+		<SelectItemText
+			:class="[$style.itemText, props.itemOverflow === 'truncate' && $style.itemTextTruncate]"
+			:data-overflow="props.itemOverflow"
+		>
 			<slot name="item-label" :item="props">
 				{{ props.label }}
 			</slot>
@@ -59,7 +85,9 @@ const typeaheadText = computed(() => props.textValue ?? props.label);
 	</RekaSelectItem>
 </template>
 
-<style module>
+<style lang="scss" module>
+@use '../../../css/mixins/utils';
+
 .itemLeading {
 	flex-shrink: 0;
 	margin-top: var(--spacing--5xs);
@@ -68,10 +96,12 @@ const typeaheadText = computed(() => props.textValue ?? props.label);
 .itemText {
 	flex-grow: 1;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: break-word;
 	line-height: var(--line-height--lg);
+}
+
+.itemTextTruncate {
+	@include utils.utils-ellipsis;
 }
 
 .itemIndicator,

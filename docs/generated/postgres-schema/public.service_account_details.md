@@ -5,14 +5,17 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
+| createdById | uuid |  | true |  | [public.user](public.user.md) | ID of the user who created the service account. NULL when n8n created it, or when the user was deleted |
+| description | text |  | true |  |  | What the service account is for, as an admin describes it |
 | name | varchar(128) |  | false |  |  | Display name of the service account |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| userId | uuid |  | false |  | [public.user](public.user.md) | ID of the service account in the user table |
+| userId | uuid |  | false | [public.oauth_clients](public.oauth_clients.md) [public.service_account_client_credential](public.service_account_client_credential.md) | [public.user](public.user.md) | ID of the service account in the user table |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| FK_service_account_details_createdById | FOREIGN KEY | FOREIGN KEY ("createdById") REFERENCES "user"(id) ON DELETE SET NULL |
 | FK_service_account_details_userId | FOREIGN KEY | FOREIGN KEY ("userId") REFERENCES "user"(id) ON DELETE CASCADE |
 | PK_77005c3f2e094b2bd756d1f2ee0 | PRIMARY KEY | PRIMARY KEY ("userId") |
 | service_account_details_createdAt_not_null | n | NOT NULL "createdAt" |
@@ -24,6 +27,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_service_account_details_createdById | CREATE INDEX "IDX_service_account_details_createdById" ON public.service_account_details USING btree ("createdById") |
 | PK_77005c3f2e094b2bd756d1f2ee0 | CREATE UNIQUE INDEX "PK_77005c3f2e094b2bd756d1f2ee0" ON public.service_account_details USING btree ("userId") |
 
 ## Relations
@@ -31,10 +35,15 @@
 ```mermaid
 erDiagram
 
+"public.service_account_details" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.service_account_details" |o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
+"public.oauth_clients" }o--o| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
+"public.service_account_client_credential" }o--|| "public.service_account_details" : "FOREIGN KEY (#quot;serviceAccountId#quot;) REFERENCES service_account_details(#quot;userId#quot;) ON DELETE CASCADE"
 
 "public.service_account_details" {
   timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  text description
   varchar_128_ name
   timestamp_3__with_time_zone updatedAt
   uuid userId FK
@@ -54,7 +63,30 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
+  timestamp_3__with_time_zone updatedAt
+}
+"public.oauth_clients" {
+  varchar_255_ clientSecret
+  bigint clientSecretExpiresAt
+  timestamp_3__with_time_zone createdAt
+  json grantTypes
+  varchar id
+  boolean isFirstParty
+  varchar_255_ name
+  json redirectUris
+  uuid serviceAccountId FK
+  varchar_255_ tokenEndpointAuthMethod
+  timestamp_3__with_time_zone updatedAt
+}
+"public.service_account_client_credential" {
+  varchar clientId
+  timestamp_3__with_time_zone createdAt
+  text secret
+  uuid serviceAccountId FK
+  varchar_36_ trustedSourceId FK
+  varchar_32_ type
   timestamp_3__with_time_zone updatedAt
 }
 ```

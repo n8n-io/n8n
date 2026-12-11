@@ -4,6 +4,7 @@ import {
 	getConnectionHintNoticeField,
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
+	openAiTokensUsageParser,
 } from '@n8n/ai-utilities';
 import {
 	NodeConnectionTypes,
@@ -35,6 +36,7 @@ import {
 	RESPONSES_FORMAT,
 	SEARCH_ALIASES,
 } from '@utils/custom-model-endpoint/descriptions';
+import { transportFailureMessage } from '@utils/custom-model-endpoint/error-handling';
 import { searchModels } from '@utils/custom-model-endpoint/models';
 
 interface Options {
@@ -73,13 +75,9 @@ function responsesKwargs(options: Options): Record<string, unknown> {
  * on `cause`. Without it the user cannot tell a refused port from a name that does not resolve.
  */
 function nameTransportFault(error: unknown): void {
-	if (!isRecord(error) || typeof error.message !== 'string') return;
-	if (error.message !== 'Connection error.') return;
+	if (!isRecord(error) || error.message !== 'Connection error.') return;
 
-	const code = isRecord(error.cause) ? error.cause.code : undefined;
-	if (typeof code !== 'string') return;
-
-	error.message = `Connection error (${code})`;
+	error.message = transportFailureMessage(error) ?? error.message;
 }
 
 function modelKwargsFor(
@@ -221,7 +219,9 @@ export class LmChatCustomEndpoint implements INodeType {
 			timeout: options.timeout,
 			maxRetries: options.maxRetries ?? 2,
 			modelKwargs: modelKwargsFor(this, options, extraBody, itemIndex, usesResponses),
-			callbacks: [new N8nLlmTracing(this)],
+			// The Responses API reports real counts in the message's
+			// usage_metadata, which only openAiTokensUsageParser reads.
+			callbacks: [new N8nLlmTracing(this, { tokensUsageParser: openAiTokensUsageParser })],
 			// The gateways this node exists for (vLLM, LM Studio and the rest) reject
 			// `strict: null` in a tool definition, so the OpenAI sub-node turns this off too
 			supportsStrictToolCalling: false,

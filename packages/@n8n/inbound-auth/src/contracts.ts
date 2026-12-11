@@ -18,6 +18,14 @@ export interface ConsentUiHints {
 	consentType?: string;
 }
 
+/** Why a resource refused a user, for the refusal screen of the consent page. */
+export interface ConsentRefusal {
+	/** A reason the frontend resolves to copy, for the `consentType` of the resource. */
+	reason: string;
+	/** The project that owns the resource, when the refusal is about access to the project. */
+	projectName?: string;
+}
+
 /**
  * Descriptor for an OAuth 2.1 protected resource served by this instance.
  *
@@ -61,11 +69,22 @@ export interface ProtectedResource {
 	/** Trusted sources this resource accepts, when it narrows the surface's set (a trigger's selection). */
 	getAcceptedSourceIds?(): string[];
 
-	/** OAuth scopes advertised for this resource in discovery documents. */
+	/**
+	 * Every OAuth scope this resource supports. Do not advertise it directly:
+	 * read advertised scopes with `advertisedScopesOf` from
+	 * `@n8n/backend-services/auth`, which applies {@link getAdvertisedScopes}.
+	 */
 	scopes: string[];
 
 	/**
-	 * Scopes *this user* may actually grant, narrowing {@link scopes}. Omit when
+	 * Async override of {@link scopes} when advertised scopes depend on an async
+	 * check (such as an instance feature flag). `advertisedScopesOf` prefers it.
+	 */
+	getAdvertisedScopes?(): Promise<string[]>;
+
+	/**
+	 * Scopes *this user* may actually grant, narrowing the advertised scopes
+	 * (see `advertisedScopesOf`). Omit when
 	 * every authenticated user can grant everything the resource supports.
 	 */
 	getGrantableScopes?(user: ResourceUser): Promise<string[]>;
@@ -99,6 +118,12 @@ export interface ProtectedResource {
 
 	/** Whether `user` may access this resource at all. */
 	authorize(user: ResourcePrincipal): Promise<boolean>;
+
+	/**
+	 * Why {@link authorize} refuses `user`, for the consent page. Called only after a refusal.
+	 * Omit it to keep the generic refusal message.
+	 */
+	describeRefusal?(user: ResourceUser): Promise<ConsentRefusal | undefined>;
 
 	/** The grant sealed into a run, so the worker re-takes the same decision without the resource. */
 	getGrant?(): OAuthResourceGrant;

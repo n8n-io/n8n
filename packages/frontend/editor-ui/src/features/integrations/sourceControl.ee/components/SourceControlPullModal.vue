@@ -2,7 +2,7 @@
 import { useLoadingService } from '@/app/composables/useLoadingService';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	SOURCE_CONTROL_PULL_MODAL_KEY,
 	SOURCE_CONTROL_PULL_RESULT_MODAL_KEY,
@@ -51,12 +51,11 @@ import {
 	N8nLink,
 	N8nNewBadge,
 	N8nNotice,
-	N8nOption,
 	N8nScrollArea,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 defineOptions({ inheritAttrs: false });
 type SourceControlledFileType = SourceControlledFile['type'];

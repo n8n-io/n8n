@@ -10,7 +10,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 
 import type { IFormBoxConfig } from '@/Interface';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import AuthView from './AuthView.vue';
 

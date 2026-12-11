@@ -2,7 +2,7 @@ import type { DropdownMenuContentProps } from 'reka-ui';
 import type { InjectionKey, Ref } from 'vue';
 
 import type { IconSize } from '../../types';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 
 /** Injection key for passing portalTarget to nested DropdownMenuItem sub-menus */
 export const DropdownMenuPortalTargetKey: InjectionKey<Ref<string | HTMLElement | undefined>> =
@@ -184,7 +184,7 @@ export interface DropdownMenuProps<T = string, D = never> {
 	searchable?: boolean;
 	/** Select whether search focus stays inside the menu or in an external text control. */
 	searchMode?: DropdownMenuSearchMode;
-	/** Text control that owns focus when searchMode is external. */
+	/** Text control that owns focus when searchMode is external: an input, a textarea or a rich editor. */
 	externalFocusTarget?: HTMLElement | null;
 	/** Search input placeholder */
 	searchPlaceholder?: string;

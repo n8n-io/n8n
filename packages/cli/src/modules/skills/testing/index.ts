@@ -13,6 +13,7 @@ export { toSkillContent } from '../utils/skill-content';
 export { FakeSkillUsage } from './skill-usage.fake';
 export { SkillSourceRequestError } from '../errors/skill-source-request.error';
 export { SkillSyncedError } from '../errors/skill-synced.error';
+export { linkSkill } from '../__tests__/test-utils/skill-source-fixtures';
 export {
 	describeSkillUsageContract,
 	type SeededSkillUsageWorld,
@@ -98,6 +99,11 @@ export async function readSkillTables(): Promise<unknown[]> {
 /** Deletes one skill. Its versions, files, agent refs and pins go by cascade. */
 export async function deleteSkill(id: string): Promise<void> {
 	await Container.get(SkillRepository).deleteSkill(id);
+}
+
+/** Moves one skill to another project, or to the instance with `null`. */
+export async function moveSkill(id: string, projectId: string | null): Promise<void> {
+	await Container.get(SkillRepository).updateTarget(id, { projectId });
 }
 
 export async function deleteAllSkills(): Promise<void> {

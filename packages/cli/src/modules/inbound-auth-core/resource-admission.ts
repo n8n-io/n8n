@@ -59,7 +59,8 @@ export class InboundResourceAdmission extends ResourceAdmission {
 		// SHOULD NOT get an error code.
 		if (reason === undefined || reason === 'no-credential') return challenge;
 		const error = reason === 'insufficient_scope' ? 'insufficient_scope' : 'invalid_token';
-		return `${challenge}, error="${error}", error_description="${reason}"`;
+		const separator = challenge.includes(' ') ? ', ' : ' ';
+		return `${challenge}${separator}error="${error}", error_description="${reason}"`;
 	}
 
 	/**

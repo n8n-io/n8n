@@ -22,7 +22,8 @@ export const ARTIFACT_TAB_ICONS: Record<ArtifactTab['type'], IconName> = {
 	'data-table': 'table',
 	agent: 'robot',
 	skill: 'book-open',
-	app: 'layout-template',
+	app: 'app-window',
+	'mcp-server': 'mcp',
 };
 
 type TabsLayout = Pick<AssistantThreadTabsState, 'tabs' | 'closedTabs'>;

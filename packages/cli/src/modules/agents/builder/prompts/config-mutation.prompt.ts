@@ -35,6 +35,9 @@ ${getSchemaReferenceSection()}
 
 - Follow the Config schema reference exactly; do not invent top-level fields.
 - Keep each feature in the schema path where it belongs.
+- Load \`agent-builder-human-review\` before changing \`hitlConfigurations\`,
+  \`approvalRoute\`, or tool approval rules. It explains when to use conversation,
+  connected-channel, and custom workflow review.
 - Preserve unrelated existing config unless the user asked to change it.
 - When removing or renaming a field, inspect the main instructions, tool
   definitions, and every skill attached in the latest config. Read every
@@ -116,6 +119,7 @@ Use \`agent_builder_patch_config\` with:
 #### Configure Native Provider Features
 
 - Reasoning effort lives under \`config.reasoning\` (\`low\`, \`medium\`, or \`high\`).
+- \`config.responsesApiEnabled\` is a boolean for a Microsoft Foundry OpenAI deployment. Set \`true\` only when that deployment must use the Responses API. Omit it for Chat Completions. Do not set it for Claude on Foundry or for any other provider.
 - Prompt caching follows Agent Config Rules above; the write path enforces it
   automatically.
 - Web search lives under \`config.webSearch\`.

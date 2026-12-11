@@ -38,7 +38,6 @@ function setup({ bindings = [], ...app }: Partial<App> & { bindings?: AppBinding
 	const stored = {
 		id: APP_ID,
 		projectId: 'p1',
-		visibility: 'project',
 		draftVersionId: DRAFT_ID,
 		publishedVersionId: null,
 		...app,
@@ -281,6 +280,23 @@ describe('AppBindingsService', () => {
 		expect(bindings).toEqual([expect.objectContaining({ key: 'support', name: 'Support' })]);
 	});
 
+	it('describes a binding that the user can grant', async () => {
+		const { service, dataTables } = setup();
+
+		const described = await service.describeBinding(user, 'p1', tableRead);
+
+		expect(dataTables.assertCanBind).toHaveBeenCalledWith(user, 'p1', tableRead);
+		expect(described).toMatchObject({ key: 'tasks', name: 'Table' });
+	});
+
+	it('does not describe a binding that the user cannot grant', async () => {
+		const { service, workflows } = setup();
+		workflows.assertCanBind.mockRejectedValue(new Error('no access'));
+
+		await expect(service.describeBinding(user, 'p1', workflow)).rejects.toThrow('no access');
+		expect(workflows.describe).not.toHaveBeenCalled();
+	});
+
 	it('warns about an unpublished workflow', async () => {
 		const { service, workflows } = setup({ bindings: [workflow] });
 		workflows.describe.mockResolvedValue({
@@ -476,13 +492,13 @@ describe('AppBindingsService', () => {
 			expect(agents.publish).toHaveBeenCalledWith(user, 'p1', agentChat);
 		});
 
-		it('publishes a published resource whose draft changed and skips an unchanged one', async () => {
-			const { service, workflows, agents } = setupPublish(changed, published);
+		it('does not publish a published resource whose draft changed', async () => {
+			const { service, workflows, agents } = setupPublish(changed, unpublished);
 
 			await service.publishResources(user, 'p1', APP_ID, DRAFT_ID);
 
-			expect(workflows.publish).toHaveBeenCalledWith(user, 'p1', workflow);
-			expect(agents.publish).not.toHaveBeenCalled();
+			expect(workflows.publish).not.toHaveBeenCalled();
+			expect(agents.publish).toHaveBeenCalledWith(user, 'p1', agentChat);
 		});
 
 		it('stops at the first failure and names the resource and the reason', async () => {
@@ -509,7 +525,7 @@ describe('AppBindingsService', () => {
 		});
 
 		it('skips a resource that the user cannot publish and publishes the rest', async () => {
-			const { service, workflows, agents } = setupPublish(changed, unpublished);
+			const { service, workflows, agents } = setupPublish(unpublished, unpublished);
 			workflows.canPublish.mockResolvedValue(false);
 
 			await service.publishResources(user, 'p1', APP_ID, DRAFT_ID);

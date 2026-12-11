@@ -18,20 +18,34 @@
  * (can carry module-resolution keys — see {@link tsconfigForcesBroad}).
  */
 
+const RUNTIME_BUILD_SCRIPTS = [
+	/^scripts\/build-n8n\.mjs$/,
+	/^scripts\/dockerize-n8n\.mjs$/,
+	/^scripts\/smoke-n8n-image\.mjs$/,
+	/^scripts\/scan-n8n-image\.mjs$/,
+	/^scripts\/prepare\.mjs$/,
+	/^scripts\/generate-[^/]+\.mjs$/,
+	/^scripts\/os-normalize\.mjs$/,
+	/^scripts\/ensure-zx\.mjs$/,
+];
+
 const NON_IMPACTFUL: Array<(f: string) => boolean> = [
-	// Agent / editor / repo tooling
-	(f) => f.startsWith('.claude/'),
-	(f) => /^\.(vscode|idea)\//.test(f),
+	// Agent / editor / repo tooling (aligned with @non_ci in .github/ci-filters/pull-requests.yml)
+	(f) => /^\.(agents|claude|claude-plugin|opencode|devcontainer|vscode|idea)\//.test(f),
 	(f) =>
 		/(^|\/)\.(editorconfig|gitattributes|gitignore|npmrc|nvmrc|prettierignore|eslintignore)$/.test(
+			f,
+		),
+	(f) =>
+		/^(OWNERS|cubic\.yaml|codecov\.yml|\.poutine\.yml|lefthook\.yml|\.actrc|\.aikido|agent-harness\.lock\.json)$/.test(
 			f,
 		),
 	// Docs + dictionaries + doc assets
 	(f) => /\.mdx?$/.test(f) || /(^|\/)(LICENSE|CHANGELOG\.md)$/.test(f),
 	(f) => /cspell|\.dic$/i.test(f),
 	(f) => /^(docs|assets)\/.*\.(png|jpe?g|gif|svg|webp)$/.test(f),
-	// Repo automation scripts (not shipped, not exercised by E2E)
-	(f) => f.startsWith('scripts/'),
+	// Repo automation scripts — except build/docker/runtime scripts (aligned with @non_runtime_scripts)
+	(f) => f.startsWith('scripts/') && !RUNTIME_BUILD_SCRIPTS.some((re) => re.test(f)),
 	// Named build / lint / test-runner config (NOT all json/yaml). `tsconfig*` is
 	// deliberately absent — it's routed through tsconfigForcesBroad instead.
 	(f) =>
@@ -78,6 +92,7 @@ const FORCES_BROAD: Array<(f: string) => boolean> = [
 	(f) => f.startsWith('packages/quality/environments/containers/'),
 	(f) => f.startsWith('packages/nodes-base/credentials/'),
 	(f) => /^packages\/@n8n\/backend-common\/src\/modules\/[^/]+\.ts$/.test(f),
+	(f) => RUNTIME_BUILD_SCRIPTS.some((re) => re.test(f)),
 ];
 
 /** True if a changed file defines the E2E runtime → the whole suite must run. */

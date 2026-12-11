@@ -17,6 +17,7 @@ import { AgentMessageSteeringService } from './agent-message-steering.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionService, type StartExecutionParams } from './agent-execution.service';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentMessageQueue } from './entities/agent-message-queue.entity';
 import type { AgentTaskStopSurface } from './types/agent-task-stop';
@@ -90,6 +91,7 @@ export class AgentMessageQueueService {
 		private readonly steering: AgentMessageSteeringService,
 		private readonly settingsService: AgentsSettingsService,
 		private readonly systemAgents: SystemAgentRegistry,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	/** Save a pending message. It is durably accepted when the transaction commits. */
@@ -116,10 +118,12 @@ export class AgentMessageQueueService {
 
 		const messageId = queuedMessageId(input.agentId, input.threadId, payload);
 		let item: AgentMessageQueue;
+		let threadCreated = false;
 		try {
 			item = await this.txRunner.run({}, async (ctx) => {
 				await this.settingsService.assertEnabledFor(input.agentId, ctx);
-				await this.executionService.prepareThread(
+				const testTaskId = payload.kind === 'preview' ? payload.taskId : undefined;
+				const { thread, created } = await this.executionService.prepareThread(
 					{
 						...input,
 						agentName: agent.name,
@@ -129,9 +133,11 @@ export class AgentMessageQueueService {
 							payload.kind === 'integration'
 								? { accessScope: 'project', ownerId: null }
 								: { accessScope: 'user', ownerId: payload.userId },
+						...(testTaskId ? { threadMetadata: { testTaskId } } : {}),
 					},
 					ctx,
 				);
+				threadCreated = created;
 				const inserted = await this.enqueueMessage(
 					input.threadId,
 					input.source,
@@ -139,6 +145,19 @@ export class AgentMessageQueueService {
 					ctx,
 					messageId,
 				);
+				// A schedule test runs once, like the scheduled run. `executeForChat` refuses
+				// every other turn. This check also refuses a follow-up before it is stored,
+				// so it can never steer into the running test turn. It runs after the
+				// insert, so a re-sent first message still counts as a duplicate.
+				if (!created && thread.testTaskId && payload.kind !== 'integration' && !payload.hidden) {
+					throw new UserError(
+						'A schedule test runs once. Start a new session to chat with the agent.',
+					);
+				}
+				// The client picks the session ID. A test must not land in an existing chat.
+				if (!created && testTaskId) {
+					throw new UserError('A schedule test must start a new session');
+				}
 				// Register delivery before another main can see the committed item.
 				onInserted?.(inserted.id);
 				return inserted;
@@ -149,6 +168,15 @@ export class AgentMessageQueueService {
 				return { status: 'duplicate' };
 			}
 			throw error;
+		}
+		if (threadCreated && payload.kind !== 'system' && !this.systemAgents.has(input.agentId)) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: input.agentId,
+				threadId: input.threadId,
+				userId: payload.kind === 'integration' ? undefined : payload.userId,
+				runType: payload.kind === 'preview' ? 'test' : 'production',
+				source: input.source,
+			});
 		}
 		if (payload.kind !== 'integration') this.updates.notifyQueueUpdated(item.threadId);
 		this.onAvailable?.(item.threadId);
@@ -644,7 +672,9 @@ export class AgentMessageQueueService {
 	private async isBlocked(thread: AgentExecutionThread, ctx: OperationContext): Promise<boolean> {
 		if (await this.executionRepository.existsRunningByThread(thread.id, ctx)) return true;
 		return (
-			(await this.checkpointStorage.findSuspendedForThread(thread.agentId, thread.id, ctx)) !== null
+			(await this.checkpointStorage.findSuspendedForThread(thread.agentId, thread.id, ctx, {
+				includeBackground: false,
+			})) !== null
 		);
 	}
 

@@ -13,9 +13,10 @@ describe('provider-capabilities', () => {
 		expect([...REASONING_EFFORT_OPTIONS]).toEqual(['low', 'medium', 'high']);
 	});
 
-	it('uses budget-tokens for Anthropic and reasoning-effort for OpenAI/xAI/custom', () => {
+	it('uses budget-tokens for Anthropic and reasoning-effort for OpenAI/Google/xAI/custom', () => {
 		expect(PROVIDER_CAPABILITIES.anthropic.thinking).toBe('budgetTokens');
 		expect(PROVIDER_CAPABILITIES.openai.thinking).toBe('reasoningEffort');
+		expect(PROVIDER_CAPABILITIES.google.thinking).toBe('reasoningEffort');
 		expect(PROVIDER_CAPABILITIES.openrouter.thinking).toBe(false);
 		expect(PROVIDER_CAPABILITIES.xai.thinking).toBe('reasoningEffort');
 		expect(PROVIDER_CAPABILITIES.custom.thinking).toBe('reasoningEffort');
@@ -49,7 +50,7 @@ describe('provider-capabilities', () => {
 	});
 
 	it('marks providers without thinking support as `false`', () => {
-		const noThinking = ['google', 'groq', 'deepseek', 'mistral', 'cohere', 'ollama'];
+		const noThinking = ['groq', 'deepseek', 'mistral', 'cohere', 'ollama'];
 		for (const provider of noThinking) {
 			expect(PROVIDER_CAPABILITIES[provider]?.thinking).toBe(false);
 		}

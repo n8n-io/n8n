@@ -101,11 +101,21 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 		return activityLabel ?? idleLabel ?? thinkingWord.value ?? i18n.baseText('ai.thinking.active');
 	});
 
+	/**
+	 * Key of the label transition. A streamed activity label changes with every
+	 * token, so it keeps one key and updates in place. A new key for each token
+	 * stacks the fading copies of the label on top of each other.
+	 */
+	const labelKey = computed(() => {
+		const { active, awaitingInput, activityLabel } = source();
+		return active && awaitingInput !== true && activityLabel ? 'activity' : label.value;
+	});
+
 	const meta = computed(() =>
 		isCounting.value && elapsedSec.value >= 1
 			? formatThinkingDuration(elapsedSec.value)
 			: undefined,
 	);
 
-	return { label, meta };
+	return { label, labelKey, meta };
 }

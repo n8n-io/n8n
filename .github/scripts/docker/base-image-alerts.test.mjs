@@ -2,10 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+	NODE_WAIT_MS,
 	REPEAT_MS,
 	STALE_MS,
 	WAIT_MS,
 	findPublishedRun,
+	isReady,
+	nodeMismatch,
 	planAlerts,
 	renderAlerts,
 } from './base-image-alerts.mjs';
@@ -52,6 +55,54 @@ describe('planAlerts', () => {
 		assert.equal(second.alerts.length, 1);
 	});
 
+	it('alerts when the newest digest fails the publisher check and an earlier digest is pinned', () => {
+		const pinned = result('DHI_REF', 'ready', {
+			notPinned: {
+				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				status: 'unverified',
+				publishedAt: null,
+				error: 'no signatures found',
+			},
+		});
+		const { alerts } = planAlerts([pinned], {}, { now });
+		assert.equal(alerts.length, 1);
+		assert.match(
+			alerts[0],
+			/`DHI_REF`: the publisher check failed for `sha256:cccccccccccc…`: no signatures found\. The refresh pins an earlier digest of the tag instead\.$/,
+		);
+	});
+
+	it('sends no alert when the newest digest only waits for the gate', () => {
+		const pinned = result('DHI_REF', 'ready', {
+			notPinned: {
+				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				status: 'in-24h-gate',
+				publishedAt: '2026-12-01T20:00:00.000Z',
+				error: null,
+			},
+		});
+		assert.deepEqual(planAlerts([pinned], {}, { now }).alerts, []);
+	});
+
+	it('sends no publisher alert for a Node pin that only waits for another Node pin', () => {
+		const held = result('DHI_REF', 'unverified', { heldBy: ['BUILDER_IMAGE'] });
+		const missing = result('DEBIAN_DHI_REF', 'no-publish-time', { heldBy: ['BUILDER_IMAGE'] });
+		const first = planAlerts([held, missing], {}, { now });
+		const second = planAlerts([held, missing], first.state, { now: now + DAY });
+		assert.deepEqual(first.alerts, []);
+		assert.deepEqual(second.alerts, []);
+	});
+
+	it('alerts when the Node patch check fails for 2 runs', () => {
+		const failed = result('NODE_VERSION', 'node-check-failed', { error: 'fetch failed' });
+		const first = planAlerts([failed], {}, { now });
+		const second = planAlerts([failed], first.state, { now: now + DAY });
+		const back = planAlerts([], second.state, { now: now + 2 * DAY });
+		assert.deepEqual(first.alerts, []);
+		assert.match(second.alerts[0], /could not check for a Node patch for 2 runs: fetch failed/);
+		assert.equal(back.state.nodeCheckFailed, 0);
+	});
+
 	it('alerts when the publish time stays missing for 2 runs', () => {
 		const missing = result('DISTROLESS_BASE_IMAGE', 'no-publish-time');
 		const first = planAlerts([missing], {}, { now });
@@ -84,7 +135,10 @@ describe('planAlerts', () => {
 		const skipped = result('DHI_REF', 'ready', { gateSkipped: true, autoMerge: false });
 		const { alerts } = planAlerts([skipped], {}, { now, manual: true, actor: 'octocat' });
 		assert.match(alerts[0], /manual run by @octocat skipped the 24-hour gate/);
+		assert.match(alerts[0], /The pin is in the review PR\./);
 		assert.deepEqual(planAlerts([skipped], {}, { now }).alerts, []);
+		const node = { ...skipped, group: 'node' };
+		assert.match(planAlerts([node], {}, { now, manual: true }).alerts[0], /in the Node PR\./);
 	});
 
 	it('alerts on a version update, then again after 7 days', () => {
@@ -181,12 +235,151 @@ describe('planAlerts', () => {
 	});
 });
 
+describe('nodeMismatch', () => {
+	const bake = (versions) =>
+		[
+			`variable "NODE_VERSION" { default = "26.13.1" }`,
+			...Object.entries(versions).map(
+				([name, tag]) => `variable "${name}" {\n  default = "repo:${tag}@${digest('a')}"\n}`,
+			),
+		].join('\n');
+	const aligned = {
+		DHI_REF: '26.13.1-alpine3.24-dev',
+		DEBIAN_DHI_REF: '26.13.1-debian13-dev',
+		BUILDER_IMAGE: '26.13.1-alpine3.24',
+		DEBIAN_BUILDER_IMAGE: '26.13.1-trixie-slim',
+		RUNTIME_IMAGE: `26.13.1-${'a'.repeat(40)}`,
+		DEBIAN_RUNTIME_IMAGE: `26.13.1-debian-${'a'.repeat(40)}`,
+		N8N_BUILDER_IMAGE: `26.13.1-${'a'.repeat(40)}-dev`,
+		N8N_DEBIAN_BUILDER_IMAGE: `26.13.1-debian-${'a'.repeat(40)}-dev`,
+		PC_BUILDER_IMAGE: `26.13.1-${'a'.repeat(40)}-dev`,
+	};
+
+	it('finds no pin when all are on NODE_VERSION', () => {
+		assert.deepEqual(nodeMismatch(bake(aligned)), { version: '26.13.1', lagging: [] });
+	});
+
+	it('lists the pins on another Node version', () => {
+		const stopped = {
+			...aligned,
+			N8N_BUILDER_IMAGE: `26.13.0-${'b'.repeat(40)}-dev`,
+			N8N_DEBIAN_BUILDER_IMAGE: `26.13.0-debian-${'b'.repeat(40)}-dev`,
+			PC_BUILDER_IMAGE: `26.13.0-${'b'.repeat(40)}-dev`,
+		};
+		assert.deepEqual(nodeMismatch(bake(stopped)).lagging, [
+			'N8N_BUILDER_IMAGE',
+			'N8N_DEBIAN_BUILDER_IMAGE',
+			'PC_BUILDER_IMAGE',
+		]);
+	});
+});
+
+describe('planAlerts for the Node pins', () => {
+	const node = { version: '26.13.1', lagging: ['N8N_BUILDER_IMAGE'] };
+
+	it('alerts when a Node pin stays on another version for 48 hours, then every 7 days', () => {
+		const first = planAlerts([], {}, { now, node });
+		const early = planAlerts([], first.state, { now: now + DAY, node });
+		const late = planAlerts([], early.state, { now: now + WAIT_MS, node });
+		const quiet = planAlerts([], late.state, { now: now + WAIT_MS + DAY, node });
+		const repeat = planAlerts([], quiet.state, { now: now + WAIT_MS + REPEAT_MS, node });
+		assert.deepEqual(first.alerts, []);
+		assert.deepEqual(early.alerts, []);
+		assert.match(
+			late.alerts[0],
+			/`NODE_VERSION` is `26\.13\.1`, but `N8N_BUILDER_IMAGE` still use another Node version after 2 days/,
+		);
+		assert.deepEqual(quiet.alerts, []);
+		assert.equal(repeat.alerts.length, 1);
+	});
+
+	it('starts the count again when the pins are aligned', () => {
+		const first = planAlerts([], {}, { now, node });
+		const aligned = planAlerts([], first.state, {
+			now: now + DAY,
+			node: { version: '26.13.1', lagging: [] },
+		});
+		const again = planAlerts([], aligned.state, { now: now + WAIT_MS, node });
+		assert.equal(aligned.state.nodeMismatchSince, undefined);
+		assert.deepEqual(again.alerts, []);
+	});
+
+	it('skips the check when the Node pins could not be read', () => {
+		assert.deepEqual(planAlerts([], {}, { now, node: [] }).alerts, []);
+	});
+});
+
+describe('isReady', () => {
+	it('reads the auto-merge decision from the PR body', () => {
+		assert.equal(isReady('Intro.\n\n**Ready for auto-merge: yes.**\n'), true);
+		assert.equal(isReady('**Ready for auto-merge: no.** A person must review this PR.'), false);
+		assert.equal(isReady(null), false);
+	});
+});
+
+describe('planAlerts for a Node update that waits', () => {
+	const waiting = (security = false) => ({
+		source: 'NODE_VERSION',
+		status: 'node-waiting',
+		platforms: [],
+		waiting: { version: '26.14.2', tags: ['dhi.io/node:26.14.2-alpine3.24-dev'], security },
+	});
+
+	it('alerts after 3 days, then every 7 days', () => {
+		const first = planAlerts([waiting()], {}, { now });
+		const early = planAlerts([waiting()], first.state, { now: now + 2 * DAY });
+		const late = planAlerts([waiting()], first.state, { now: now + NODE_WAIT_MS });
+		const quiet = planAlerts([waiting()], late.state, { now: now + NODE_WAIT_MS + DAY });
+		assert.deepEqual(first.alerts, []);
+		assert.deepEqual(first.state.nodeWaiting, {
+			version: '26.14.2',
+			since: new Date(now).toISOString(),
+		});
+		assert.deepEqual(early.alerts, []);
+		assert.deepEqual(late.alerts, [
+			'Node `26.14.2` waits for 3 days, because these tags are missing: `dhi.io/node:26.14.2-alpine3.24-dev`. Check the tags, or update the Node pins by hand.',
+		]);
+		assert.deepEqual(quiet.alerts, []);
+	});
+
+	it('alerts after 48 hours for a security release', () => {
+		const first = planAlerts([waiting(true)], {}, { now });
+		const late = planAlerts([waiting(true)], first.state, { now: now + WAIT_MS });
+		assert.match(late.alerts[0], /^Node `26\.14\.2` \(security release\) waits for 2 days/);
+	});
+
+	it('keeps the start of the wait through a run that could not check for a Node update', () => {
+		const failed = {
+			source: 'NODE_VERSION',
+			status: 'node-check-failed',
+			platforms: [],
+			error: 'timeout',
+		};
+		const first = planAlerts([waiting()], {}, { now });
+		const gap = planAlerts([failed], first.state, { now: now + DAY });
+		const late = planAlerts([waiting()], gap.state, { now: now + NODE_WAIT_MS });
+		assert.deepEqual(gap.state.nodeWaiting, first.state.nodeWaiting);
+		assert.match(late.alerts[0], /^Node `26\.14\.2` waits for 3 days/);
+	});
+
+	it('starts again for a new version, and forgets a version that no longer waits', () => {
+		const first = planAlerts([waiting()], {}, { now });
+		const other = { ...waiting(), waiting: { ...waiting().waiting, version: '26.14.3' } };
+		const next = planAlerts([other], first.state, { now: now + NODE_WAIT_MS });
+		const done = planAlerts([], first.state, { now: now + NODE_WAIT_MS });
+		assert.deepEqual(next.alerts, []);
+		assert.equal(next.state.nodeWaiting.version, '26.14.3');
+		assert.equal(done.state.nodeWaiting, undefined);
+	});
+});
+
 describe('planAlerts for the refresh PRs and the chains', () => {
 	const pr = (branch, extra = {}) => ({
 		number: 45000,
 		url: 'https://github.com/n8n-io/n8n/pull/45000',
 		branch,
 		createdAt: ago(DAY),
+		ready: branch !== 'base-image-refresh/review',
 		failedChecks: [],
 		...extra,
 	});
@@ -209,11 +402,21 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 		]);
 	});
 
-	it('alerts when the daily or the review PR stays open for 48 hours', () => {
+	it('alerts when the daily, the review, the Node or the rebuild PR stays open for 48 hours', () => {
 		const old = { createdAt: ago(WAIT_MS + DAY) };
 		const young = planAlerts([], {}, { now, prs: [pr('base-image-refresh/review')] });
 		const review = planAlerts([], {}, { now, prs: [pr('base-image-refresh/review', old)] });
 		const daily = planAlerts([], {}, { now, prs: [pr('base-image-refresh/daily', old)] });
+		const node = planAlerts([], {}, { now, prs: [pr('base-image-refresh/node', old)] });
+		const held = planAlerts(
+			[],
+			{},
+			{
+				now,
+				prs: [pr('base-image-refresh/node', { ...old, ready: false })],
+			},
+		);
+		const rebuild = planAlerts([], {}, { now, prs: [pr('base-image-refresh/rebuild', old)] });
 		const chain = planAlerts(
 			[],
 			{},
@@ -225,6 +428,9 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 		assert.deepEqual(young.alerts, []);
 		assert.match(review.alerts[0], /#45000> waits for a review\. It is open for 3 days\./);
 		assert.match(daily.alerts[0], /#45000> is open for 3 days without a merge\./);
+		assert.match(node.alerts[0], /#45000> is open for 3 days without a merge\./);
+		assert.match(held.alerts[0], /#45000> waits for a review\. It is open for 3 days\./);
+		assert.match(rebuild.alerts[0], /#45000> is open for 3 days without a merge\./);
 		assert.deepEqual(chain.alerts, []);
 		assert.deepEqual(chain.state.lastAlert, {});
 	});

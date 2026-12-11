@@ -334,7 +334,7 @@ describe('useResponseFeedback - submitFeedback', () => {
 			'User submitted workflow generation feedback',
 			expect.objectContaining({
 				response_id: 'resp-1',
-				feedback: 'broke for [REDACTED] with key [REDACTED]',
+				feedback: 'broke for [REDACTED:email] with key [REDACTED:secret]',
 			}),
 		);
 	});

@@ -7,6 +7,22 @@ import type { AgentTriggerChannelItem } from '../components/AgentTriggersList.ty
 
 enableAutoUnmount(afterEach);
 
+vi.mock('../composables/useAgentsN8nChatVariantC', async () => {
+	const { ref } = await import('vue');
+	return { useAgentsN8nChatVariantC: () => ({ isVariantC: ref(false) }) };
+});
+
+vi.mock('../composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canExecute: { value: true } }),
+}));
+
+vi.mock('../composables/useTalkToAgent', () => ({
+	useTalkToAgent: () => ({
+		isTalkToAgentEnabled: { value: false },
+		agentChatHref: (agentId: string) => `/assistant/agents/${agentId}`,
+	}),
+}));
+
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));
@@ -27,8 +43,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	const { defineComponent } = await import('vue');
 	return {
 		...original,
-		N8nSwitch2: defineComponent({
-			name: 'N8nSwitch2',
+		N8nSwitch: defineComponent({
+			name: 'N8nSwitch',
 			props: ['modelValue', 'disabled'],
 			emits: ['update:modelValue'],
 			template: '<input type="checkbox" />',
@@ -99,10 +115,56 @@ describe('AgentTriggersList', () => {
 			expect(text).toContain('agents.builder.triggers.channel.source:{"channel":"Slack"}');
 		});
 
-		it('uses the channel label as title when no credential is known', () => {
+		it('uses a new session title and the channel as source when no credential is known', () => {
 			const wrapper = mountList({ channels: [makeChannel()] });
 
-			expect(wrapper.get('[data-testid="agent-triggers-channel"]').text()).toBe('Slack');
+			const text = wrapper.get('[data-testid="agent-triggers-channel"]').text();
+			expect(text).toContain('agents.builder.triggers.channel.newSession');
+			expect(text).toContain('agents.builder.triggers.channel.source:{"channel":"Slack"}');
+		});
+
+		it('uses a new chat thread title and n8n Chat as source for n8n Chat', () => {
+			const wrapper = mountList({
+				channels: [makeChannel({ type: 'n8n_chat', label: 'n8n Chat' })],
+			});
+
+			const text = wrapper.get('[data-testid="agent-triggers-channel"]').text();
+			expect(text).toContain('agents.builder.triggers.channel.newChatThread');
+			expect(text).toContain('agents.builder.triggers.channel.source:{"channel":"n8n Chat"}');
+		});
+
+		it('names the agent in the n8n Chat title when the agent has a name', () => {
+			const wrapper = mountList({
+				agentName: 'Support bot',
+				channels: [makeChannel({ type: 'n8n_chat', label: 'n8n Chat' })],
+			});
+
+			const text = wrapper.get('[data-testid="agent-triggers-channel"]').text();
+			expect(text).toContain('agents.builder.triggers.channel.newChatWith:{"agent":"Support bot"}');
+			expect(text).toContain('agents.builder.triggers.channel.source:{"channel":"n8n Chat"}');
+		});
+
+		it('shows a switch only for n8n Chat', () => {
+			const wrapper = mountList({
+				channels: [
+					makeChannel(),
+					makeChannel({ type: 'n8n_chat', label: 'n8n Chat', connected: false }),
+				],
+			});
+
+			const toggles = wrapper.findAll('[data-testid="agent-triggers-channel-toggle"]');
+			expect(toggles).toHaveLength(1);
+			expect(wrapper.findComponent({ name: 'N8nSwitch' }).props('modelValue')).toBe(false);
+		});
+
+		it('emits toggle-channel when the n8n Chat switch changes', () => {
+			const wrapper = mountList({
+				channels: [makeChannel({ type: 'n8n_chat', label: 'n8n Chat', connected: false })],
+			});
+
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', true);
+
+			expect(wrapper.emitted('toggle-channel')).toEqual([[{ type: 'n8n_chat', enabled: true }]]);
 		});
 
 		it('emits open-channel when a channel is clicked', async () => {
@@ -151,7 +213,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList({ taskRefs });
 			await flushPromises();
 
-			expect(wrapper.findComponent({ name: 'N8nSwitch2' }).props('modelValue')).toBe(false);
+			expect(wrapper.findComponent({ name: 'N8nSwitch' }).props('modelValue')).toBe(false);
 		});
 
 		it('emits toggle-task when the switch changes', async () => {
@@ -159,7 +221,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList();
 			await flushPromises();
 
-			wrapper.findComponent({ name: 'N8nSwitch2' }).vm.$emit('update:modelValue', false);
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', false);
 
 			expect(wrapper.emitted('toggle-task')).toEqual([[{ id: 'task-1', enabled: false }]]);
 		});
@@ -169,7 +231,7 @@ describe('AgentTriggersList', () => {
 			const wrapper = mountList({ disabled: true });
 			await flushPromises();
 
-			wrapper.findComponent({ name: 'N8nSwitch2' }).vm.$emit('update:modelValue', false);
+			wrapper.findComponent({ name: 'N8nSwitch' }).vm.$emit('update:modelValue', false);
 
 			expect(wrapper.emitted('toggle-task')).toBeUndefined();
 		});
@@ -244,6 +306,33 @@ describe('AgentTriggersList', () => {
 
 			expect(wrapper.emitted('add-channel')).toHaveLength(1);
 			expect(openModalWithDataSpy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('suggested channels', () => {
+		it('shows suggestions when the channel list is empty', () => {
+			const wrapper = mountList();
+
+			const suggestions = wrapper.get('[data-testid="agent-triggers-suggested-channels"]');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.slack');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.telegram');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.discord');
+		});
+
+		it('shows suggestions when only n8n Chat is configured', () => {
+			const wrapper = mountList({
+				channels: [makeChannel({ type: 'n8n_chat', label: 'n8n Chat' })],
+			});
+
+			expect(wrapper.find('[data-testid="agent-triggers-suggested-channels"]').exists()).toBe(true);
+		});
+
+		it('hides suggestions when another channel is configured', () => {
+			const wrapper = mountList({ channels: [makeChannel()] });
+
+			expect(wrapper.find('[data-testid="agent-triggers-suggested-channels"]').exists()).toBe(
+				false,
+			);
 		});
 	});
 });

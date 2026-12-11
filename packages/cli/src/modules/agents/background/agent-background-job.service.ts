@@ -1,3 +1,4 @@
+import type { SerializableAgentState } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
 import type { AgentBackgroundJobDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -10,7 +11,7 @@ import { isTerminalExecutionStatus, WorkflowOperationError } from 'n8n-workflow'
 import { createHash } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
-import { Publisher } from '@n8n/backend-services';
+import { EventService, Publisher } from '@n8n/backend-services';
 import {
 	collectResultData,
 	collectResultItems,
@@ -20,6 +21,8 @@ import { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broad
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { AgentFileBridge } from '../agent-file-bridge.service';
 import { APPROVAL_EXPIRED_ERROR, hasApprovalExpired } from '../approval/approval-expiry';
+import { getBackgroundApproval } from '../approval/decision-continuation';
+import { readReviewRequester, type AgentReviewRequester } from '../approval/review-requester';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { isApprovalSuspendPayload } from '../integrations/agent-chat-suspension-cards';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
@@ -148,6 +151,7 @@ export class AgentBackgroundJobService {
 		private readonly messageRepository: AgentMessageRepository,
 		private readonly plans: AgentPlanRepository,
 		private readonly fileBridge: AgentFileBridge,
+		private readonly eventService: EventService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -786,6 +790,9 @@ export class AgentBackgroundJobService {
 		} catch (error) {
 			// Reconciliation retries while the terminal job retains a checkpoint.
 			this.logger.warn('Failed to clear background child checkpoints', { jobId: job.id, error });
+		} finally {
+			// The job ended, so the run of its child thread cannot continue.
+			this.eventService.emit('agent-run-ended', { threadId: job.childThreadId });
 		}
 	}
 
@@ -794,11 +801,9 @@ export class AgentBackgroundJobService {
 		jobIds: string[],
 		includePauseReports = false,
 	): Promise<number> {
-		if (this.agentsConfig.backgroundTasksEnabled) {
-			const { AgentWakeService } = await import('./agent-wake.service.js');
-			// A tool can read these results during a wake. Wait for chat delivery before marking them.
-			if (Container.get(AgentWakeService).isWakeActive(parentThreadId)) return 0;
-		}
+		const { AgentWakeService } = await import('./agent-wake.service.js');
+		// A tool can read these results during a wake. Wait for chat delivery before marking them.
+		if (Container.get(AgentWakeService).isWakeActive(parentThreadId)) return 0;
 		return await this.consumeMail(parentThreadId, jobIds, includePauseReports);
 	}
 
@@ -951,12 +956,79 @@ export class AgentBackgroundJobService {
 		expected?: ExpectedBackgroundJobState,
 	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
 		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId]);
+		return job ? await this.cancelJob(job, expected) : 'not-found';
+	}
+
+	/**
+	 * Cancel a job for the user. The result is not marked as delivered, so the
+	 * wake tells the parent agent that the user cancelled the job.
+	 */
+	async cancelForUser(
+		parentAgentId: string,
+		parentThreadId: string,
+		jobId: string,
+	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+		const job = await this.findJobOfThread(parentAgentId, parentThreadId, jobId);
 		if (!job) return 'not-found';
+		return await this.cancelJob(job, undefined, { wakeParent: true });
+	}
+
+	/** The job, when the agent started it on the thread. */
+	async findJobOfThread(
+		parentAgentId: string,
+		parentThreadId: string,
+		jobId: string,
+	): Promise<AgentBackgroundJob | undefined> {
+		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId]);
+		return job?.parentAgentId === parentAgentId ? job : undefined;
+	}
+
+	async cancelFromTool(
+		parentThreadId: string,
+		jobId: string,
+		requester: AgentReviewRequester | undefined,
+	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId]);
+		if (!job) return 'not-found';
+		if (job.kind === 'approval') {
+			if (!job.parentRunId || !job.childExecutionId || !requester) return 'not-found';
+			const status = await this.checkpointStorage.getStatus(job.parentRunId, job.parentAgentId);
+			if (
+				status.status === 'not-found' ||
+				!status.checkpoint ||
+				getBackgroundApproval(status.checkpoint, { includeClaimed: true })?.executionId !==
+					job.childExecutionId
+			)
+				return 'not-found';
+			const original = readReviewRequester(status.checkpoint.persistence);
+			if (original?.id !== requester.id || original.source !== requester.source) return 'not-found';
+			if (job.notifiedAt !== null || status.checkpoint.status !== 'suspended')
+				return 'already-settled';
+
+			// Claim the suspension before stopping the workflow. Stopping can trigger its resume hook.
+			if (
+				status.status === 'active' &&
+				!(await this.expireBackgroundApproval(job, status.checkpoint))
+			)
+				return 'already-settled';
+			const result = await this.cancelJob(job);
+			await this.consumeCancelledApproval(job, job.childExecutionId);
+			return status.status === 'active' ? 'cancelled' : result;
+		}
+		return await this.cancelJob(job);
+	}
+
+	private async cancelJob(
+		job: AgentBackgroundJob,
+		expected?: ExpectedBackgroundJobState,
+		options: { wakeParent?: boolean } = {},
+	): Promise<'cancelled' | 'already-settled'> {
+		const { id: jobId } = job;
 		if (job.status !== 'running' && job.status !== 'suspended' && job.status !== 'paused')
 			return 'already-settled';
 
 		if (job.kind === 'workflow' || job.kind === 'approval')
-			return await this.cancelWorkflowJob(job);
+			return await this.cancelWorkflowJob(job, options);
 
 		const claimed = await this.jobRepository.settleIfActive(
 			jobId,
@@ -983,7 +1055,7 @@ export class AgentBackgroundJobService {
 		}
 
 		await this.clearChildCheckpoint(job);
-		await this.consumeCancelledMail(parentThreadId, jobId);
+		await this.reportCancel(job, options);
 		return 'cancelled';
 	}
 
@@ -1028,14 +1100,56 @@ export class AgentBackgroundJobService {
 		const jobs = await this.jobRepository.findByParentThread(parentThreadId);
 		for (const job of jobs) {
 			if (
-				(job.kind === 'subagent' || job.kind === 'approval') &&
-				job.parentAgentId === parentAgentId &&
-				(parentResourceId === undefined || job.parentResourceId === parentResourceId) &&
-				(job.status === 'running' || job.status === 'suspended')
-			) {
-				await this.cancel(parentThreadId, job.id, { status: job.status });
+				job.parentAgentId !== parentAgentId ||
+				(parentResourceId !== undefined && job.parentResourceId !== parentResourceId)
+			)
+				continue;
+
+			const { status } = job;
+			const activeStatus = status === 'running' || status === 'suspended' ? status : undefined;
+			if (job.kind === 'approval' && job.childExecutionId && job.notifiedAt === null) {
+				// An approval that settled just before Stop may still be waiting to resume.
+				const checkpointClosed = await this.closeBackgroundApprovalCheckpoint(job);
+				if (activeStatus) await this.cancel(parentThreadId, job.id, { status: activeStatus });
+				if (checkpointClosed) {
+					await this.consumeCancelledApproval(job, job.childExecutionId);
+				}
+			} else if ((job.kind === 'subagent' || job.kind === 'approval') && activeStatus) {
+				await this.cancel(parentThreadId, job.id, { status: activeStatus });
 			}
 		}
+	}
+
+	private async consumeCancelledApproval(
+		job: AgentBackgroundJob,
+		executionId: string,
+	): Promise<void> {
+		await this.jobRepository.consumeApprovalJob(executionId);
+		this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
+	}
+
+	private async closeBackgroundApprovalCheckpoint(job: AgentBackgroundJob): Promise<boolean> {
+		if (!job.parentRunId) return false;
+		const status = await this.checkpointStorage.getStatus(job.parentRunId, job.parentAgentId);
+		if (status.status !== 'active') return true;
+		// Foreground approvals still need the receipt to resume and close the wait.
+		return await this.expireBackgroundApproval(job, status.checkpoint);
+	}
+
+	private async expireBackgroundApproval(
+		job: AgentBackgroundJob,
+		checkpoint: SerializableAgentState,
+	): Promise<boolean> {
+		if (!job.parentRunId || !job.childExecutionId) return false;
+		if (getBackgroundApproval(checkpoint)?.executionId !== job.childExecutionId) return false;
+		return await this.checkpointStorage.cancelSuspended(
+			job.parentRunId,
+			checkpoint,
+			job.parentAgentId,
+			{
+				allowConcurrentTurn: true,
+			},
+		);
 	}
 
 	private markPendingChildrenCancelled(
@@ -1078,8 +1192,6 @@ export class AgentBackgroundJobService {
 	}
 
 	private async requestWakeSafely(parentThreadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled && !this.agentsConfig.planToolsEnabled) return;
-
 		try {
 			const { AgentWakeService } = await import('./agent-wake.service.js');
 			await Container.get(AgentWakeService).requestWake(parentThreadId);
@@ -1158,7 +1270,7 @@ export class AgentBackgroundJobService {
 			...(await this.jobRepository.findRunningJobs('approval')),
 		];
 		await this.settleFinishedWorkflowJobs(jobs, signal);
-		await this.reconcileSettledApprovals(signal);
+		await this.reconcileSettledApprovals({ signal });
 		for (const job of jobs) {
 			if (signal?.aborted) return;
 			if (!job.pauseRequestId) continue;
@@ -1204,8 +1316,14 @@ export class AgentBackgroundJobService {
 		}
 	}
 
-	private async reconcileSettledApprovals(signal?: AbortSignal): Promise<void> {
-		for (const job of await this.jobRepository.findUnconsumedSettledApprovals()) {
+	async reconcileSettledApprovals({
+		signal,
+		threadId,
+	}: { signal?: AbortSignal; threadId?: string } = {}): Promise<void> {
+		const jobs = await this.jobRepository.findUnconsumedSettledApprovals(
+			threadId ? { threadId } : undefined,
+		);
+		for (const job of jobs) {
 			if (signal?.aborted) return;
 			if (!job.childExecutionId || !job.parentRunId) continue;
 			try {
@@ -1300,6 +1418,7 @@ export class AgentBackgroundJobService {
 	 */
 	private async cancelWorkflowJob(
 		job: AgentBackgroundJob,
+		options: { wakeParent?: boolean } = {},
 	): Promise<'cancelled' | 'already-settled'> {
 		if (!(await this.stopWorkflowJobExecution(job))) {
 			if (job.pauseRequestId || job.kind === 'approval')
@@ -1323,8 +1442,21 @@ export class AgentBackgroundJobService {
 		if (settled) {
 			this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 		}
-		await this.consumeCancelledMail(job.parentThreadId, job.id);
+		// Reconciliation still needs the receipt to close a suspended approval call.
+		if (job.kind !== 'approval') await this.reportCancel(job, options);
 		return 'cancelled';
+	}
+
+	/**
+	 * A cancel that the parent did not ask for, such as one from the user, wakes it.
+	 * Otherwise the parent already knows, so the result is marked as delivered.
+	 */
+	private async reportCancel(
+		job: AgentBackgroundJob,
+		options: { wakeParent?: boolean },
+	): Promise<void> {
+		if (options.wakeParent) await this.requestWakeSafely(job.parentThreadId);
+		else await this.consumeCancelledMail(job.parentThreadId, job.id);
 	}
 
 	/**
@@ -1494,11 +1626,12 @@ export class AgentBackgroundJobService {
 
 		const statuses = await this.executionRepository.findLatestStatusesByThreadIds(
 			orphans.map(({ childThreadId }) => childThreadId),
+			{ includeTimeline: false },
 		);
 		let settledAny = false;
 		for (const { job, childThreadId } of orphans) {
 			if (signal?.aborted) break;
-			const childStatus = statuses.get(childThreadId);
+			const childStatus = statuses.get(childThreadId)?.status;
 			if (childStatus !== 'running' && (await this.suspend(job.id))) {
 				settledAny = true;
 				continue;

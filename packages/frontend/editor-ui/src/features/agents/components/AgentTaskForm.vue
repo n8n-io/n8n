@@ -11,11 +11,10 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nMarkdownEditor,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { IValidator, Validatable } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -338,16 +337,6 @@ function onTimezoneChange(value: unknown) {
 	scheduleTouched.value = true;
 }
 
-/**
- * Marks the objective as touched and returns it when it is valid. The host
- * uses it to preview the task before it saves.
- */
-function previewObjective(): string | undefined {
-	objectiveTouched.value = true;
-	if (objectiveError.value) return undefined;
-	return objective.value.trim();
-}
-
 /** Deletes the saved task. Returns true when the task was deleted. */
 async function remove(): Promise<boolean> {
 	const current = task.value;
@@ -369,10 +358,22 @@ async function remove(): Promise<boolean> {
 	}
 }
 
-/** Creates or updates the task. Returns true when the task was saved. */
-async function save(): Promise<boolean> {
+/** Whether the form differs from the saved task. A new task has nothing to compare with. */
+const isDirty = computed(() => {
+	const current = task.value;
+	if (!current) return false;
+	return (
+		name.value.trim() !== current.name.trim() ||
+		objective.value.trim() !== current.objective.trim() ||
+		cronExpression.value !== current.cronExpression ||
+		(followsInstanceTimezone.value ? null : timezone.value) !== (current.timezone ?? null)
+	);
+});
+
+/** Creates or updates the task. Returns the saved task, or undefined when it was not saved. */
+async function save(): Promise<AgentTaskDto | undefined> {
 	saveAttempted.value = true;
-	if (!canSave.value) return false;
+	if (!canSave.value) return undefined;
 
 	saving.value = true;
 	errorMessage.value = '';
@@ -386,35 +387,41 @@ async function save(): Promise<boolean> {
 
 	try {
 		if (task.value) {
-			await updateAgentTask(
+			return await updateAgentTask(
 				rootStore.restApiContext,
 				props.projectId,
 				props.agentId,
 				task.value.id,
 				base,
 			);
-		} else {
-			/** Save the agent only on submit, so closing does not create an empty agent. */
-			await props.ensureAgentPersisted?.();
-			/** New tasks start running once the agent is published. */
-			await createAgentTask(rootStore.restApiContext, props.projectId, props.agentId, {
-				...base,
-				enabled: true,
-			});
 		}
-		return true;
+		/** Save the agent only on submit, so closing does not create an empty agent. */
+		await props.ensureAgentPersisted?.();
+		/** New tasks start running once the agent is published. */
+		return await createAgentTask(rootStore.restApiContext, props.projectId, props.agentId, {
+			...base,
+			enabled: true,
+		});
 	} catch (error) {
 		errorMessage.value =
 			error instanceof Error && error.message
 				? error.message
 				: i18n.baseText('agents.builder.tasks.saveError');
-		return false;
+		return undefined;
 	} finally {
 		saving.value = false;
 	}
 }
 
-defineExpose({ save, remove, previewObjective, saving, deleting, visibleNameError, isEditing });
+defineExpose({
+	save,
+	remove,
+	isDirty,
+	saving,
+	deleting,
+	visibleNameError,
+	isEditing,
+});
 </script>
 
 <template>

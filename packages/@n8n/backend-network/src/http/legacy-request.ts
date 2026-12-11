@@ -105,7 +105,7 @@ async function sendLegacyRequest(
 		maxContentLength: -1,
 	};
 
-	const url = resolveLegacyRequestUrl(requestObject);
+	const url = ssrfBridge ? resolveLegacyRequestUrl(requestObject) : undefined;
 	await validateUrlSsrf(url, ssrfBridge);
 	await validateProxySsrf(requestObject.proxy, ssrfBridge);
 

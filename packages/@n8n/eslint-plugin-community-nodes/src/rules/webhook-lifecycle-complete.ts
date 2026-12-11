@@ -4,6 +4,8 @@ import {
 	createRule,
 	findClassProperty,
 	findObjectProperty,
+	findStaticProperty,
+	getBooleanLiteralValue,
 	getPropertyKeyName,
 	isNodeTypeClass,
 	WEBHOOK_LIFECYCLE_METHODS,
@@ -42,7 +44,9 @@ function asObjectExpression(
  * node is a webhook-based trigger that needs a complete lifecycle.
  *
  * Polling triggers (group `['trigger']` without a `webhooks` array) do not
- * register remote webhooks and are intentionally out of scope.
+ * register remote webhooks and are intentionally out of scope. Restart webhooks
+ * (`restartWebhook: true`, used by send-and-wait nodes) are skipped too, since
+ * n8n never runs the lifecycle methods for them.
  */
 function hasWebhooksDeclared(descriptionValue: TSESTree.ObjectExpression): boolean {
 	const webhooksProperty = findObjectProperty(descriptionValue, 'webhooks');
@@ -50,7 +54,17 @@ function hasWebhooksDeclared(descriptionValue: TSESTree.ObjectExpression): boole
 
 	const webhooks = unwrapTypeAnnotations(webhooksProperty.value);
 	if (webhooks.type !== AST_NODE_TYPES.ArrayExpression) return false;
-	return webhooks.elements.length > 0;
+	return webhooks.elements.some((element) => !isRestartWebhook(element));
+}
+
+/** Entries that can't be read statically count as regular webhooks. */
+function isRestartWebhook(element: TSESTree.Node | null): boolean {
+	const webhook = asObjectExpression(element);
+	if (!webhook) return false;
+
+	const restartWebhook = findStaticProperty(webhook, 'restartWebhook');
+	if (!restartWebhook) return false;
+	return getBooleanLiteralValue(unwrapTypeAnnotations(restartWebhook.value)) === true;
 }
 
 /** Only explicit nullish values prove that a method is missing. */

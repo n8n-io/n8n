@@ -1,0 +1,250 @@
+import { buildCatalog, classifyNode, indexNodeTypes, staticHost } from '../coverage';
+import type { SimService } from '../sim-admin-client';
+
+const service = (slug: string, hosts: string[], n8nTypes: string[] = []): SimService => ({
+	slug,
+	hosts,
+	credentialInfo: n8nTypes.map((n8nType, i) => ({ id: `c${i}`, n8nType, isDefault: i === 0 })),
+	modelProvider: false,
+	faultFlags: [],
+});
+
+const nodeTypes = indexNodeTypes([
+	{
+		name: 'n8n-nodes-base.slack',
+		group: ['output'],
+		credentials: [
+			{ name: 'slackApi', displayOptions: { show: { authentication: ['accessToken'] } } },
+			{ name: 'slackOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
+		],
+	},
+	{ name: 'n8n-nodes-base.set', group: ['input'] },
+	{ name: 'n8n-nodes-base.scheduleTrigger', group: ['trigger', 'schedule'] },
+	{ name: 'n8n-nodes-base.github', group: ['input'], credentials: [{ name: 'githubApi' }] },
+	{
+		name: 'n8n-nodes-base.gmailTrigger',
+		version: [1, 1.1],
+		group: ['trigger'],
+		polling: true,
+		credentials: [
+			{ name: 'googleApi', displayOptions: { show: { authentication: ['serviceAccount'] } } },
+			{ name: 'gmailOAuth2', displayOptions: { show: { authentication: ['oAuth2'] } } },
+		],
+		properties: [{ name: 'authentication', default: 'oAuth2' }],
+	},
+	{
+		name: 'n8n-nodes-base.googleDocs',
+		version: [1, 2],
+		group: ['input'],
+		credentials: [
+			{ name: 'googleApi', displayOptions: { show: { authentication: ['serviceAccount'] } } },
+			{ name: 'googleDocsOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
+		],
+		properties: [
+			{
+				name: 'authentication',
+				default: 'serviceAccount',
+				displayOptions: { show: { '@version': [1] } },
+			},
+			{
+				name: 'authentication',
+				default: 'oAuth2',
+				displayOptions: { show: { '@version': [{ _cnd: { gte: 2 } }] } },
+			},
+		],
+	},
+]);
+
+const catalog = buildCatalog([
+	service('slack', ['slack.com', 'hooks.slack.com'], ['slackApi']),
+	service('shop', ['*.myshopify.com']),
+	service('gmail', ['gmail.googleapis.com'], ['gmailOAuth2']),
+	service('sheets', ['sheets.googleapis.com'], ['googleSheetsOAuth2Api', 'googleApi']),
+]);
+
+describe('indexNodeTypes', () => {
+	it('reads credentials with the authentication values that select them, and trigger kinds', () => {
+		expect(nodeTypes.get('n8n-nodes-base.slack')?.versions.get(1)?.credentials).toEqual([
+			{ type: 'slackApi', show: { authentication: ['accessToken'] } },
+			{ type: 'slackOAuth2Api', show: { authentication: ['oAuth2'] } },
+		]);
+		expect(nodeTypes.get('n8n-nodes-base.scheduleTrigger')).toMatchObject({
+			isTrigger: true,
+			isPolling: false,
+		});
+		expect(nodeTypes.get('n8n-nodes-base.gmailTrigger')?.isPolling).toBe(true);
+	});
+
+	it('takes the default of a property from the type version that shows it', () => {
+		const versions = nodeTypes.get('n8n-nodes-base.googleDocs')?.versions;
+		expect(versions?.get(1)?.defaults.authentication).toBe('serviceAccount');
+		expect(versions?.get(2)?.defaults.authentication).toBe('oAuth2');
+	});
+});
+
+describe('classifyNode', () => {
+	it('gives a vendor node the credential the simulation issues, with its authentication value', () => {
+		const coverage = classifyNode(
+			{ name: 'Post', type: 'n8n-nodes-base.slack', parameters: { authentication: 'oAuth2' } },
+			nodeTypes,
+			catalog,
+		);
+		expect(coverage).toMatchObject({
+			kind: 'service',
+			credentialType: 'slackApi',
+			authValue: 'accessToken',
+		});
+	});
+
+	it('uses the default authentication when the node keeps it', () => {
+		const coverage = classifyNode(
+			{ name: 'New Email', type: 'n8n-nodes-base.gmailTrigger', typeVersion: 1.1 },
+			nodeTypes,
+			catalog,
+		);
+		expect(coverage).toMatchObject({ kind: 'service', credentialType: 'gmailOAuth2' });
+	});
+
+	it('treats a node whose authentication needs no credential as internal', () => {
+		const webhookTypes = indexNodeTypes([
+			{
+				name: 'n8n-nodes-base.webhook',
+				version: 2,
+				group: ['trigger'],
+				credentials: [
+					{ name: 'httpBasicAuth', displayOptions: { show: { authentication: ['basicAuth'] } } },
+				],
+				properties: [{ name: 'authentication', default: 'none' }],
+			},
+		]);
+		expect(
+			classifyNode(
+				{ name: 'Hook', type: 'n8n-nodes-base.webhook', typeVersion: 2 },
+				webhookTypes,
+				catalog,
+			),
+		).toEqual({ kind: 'internal' });
+	});
+
+	it('needs no credential when the parameter that requires it has another value', () => {
+		const respondTypes = indexNodeTypes([
+			{
+				name: 'n8n-nodes-base.respondToWebhook',
+				version: [1, 1.1],
+				credentials: [{ name: 'jwtAuth', displayOptions: { show: { respondWith: ['jwt'] } } }],
+				properties: [{ name: 'respondWith', default: 'firstIncomingItem' }],
+			},
+		]);
+		const respond = (parameters: Record<string, unknown>) =>
+			classifyNode(
+				{ name: 'Respond', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, parameters },
+				respondTypes,
+				catalog,
+			);
+		expect(respond({})).toEqual({ kind: 'internal' });
+		expect(respond({ respondWith: 'jwt' })).toMatchObject({ kind: 'mocked' });
+	});
+
+	it('treats a node without credentials as internal', () => {
+		expect(classifyNode({ name: 'Set', type: 'n8n-nodes-base.set' }, nodeTypes, catalog)).toEqual({
+			kind: 'internal',
+		});
+	});
+
+	it('leaves a vendor node to the LLM mock when no simulated service issues its credentials', () => {
+		expect(
+			classifyNode({ name: 'GH', type: 'n8n-nodes-base.github' }, nodeTypes, catalog),
+		).toMatchObject({
+			kind: 'mocked',
+		});
+	});
+
+	it('routes an HTTP Request by host, wildcards included, and leaves unknown hosts to the LLM mock', () => {
+		const http = (url: string) => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url },
+		});
+		expect(
+			classifyNode(http('https://hooks.slack.com/services/x'), nodeTypes, catalog),
+		).toMatchObject({
+			kind: 'service',
+		});
+		expect(
+			classifyNode(http('=https://acme.myshopify.com/admin/{{ $json.id }}'), nodeTypes, catalog),
+		).toMatchObject({
+			kind: 'service',
+		});
+		expect(classifyNode(http('https://api.example.com/x'), nodeTypes, catalog)).toEqual({
+			kind: 'mocked',
+			reason: 'no simulated service for api.example.com',
+		});
+	});
+
+	it('names the service of a call it cannot sign in to, so the run leaves that service to the mock', () => {
+		const coverage = classifyNode(
+			{
+				name: 'HTTP',
+				type: 'n8n-nodes-base.httpRequest',
+				parameters: {
+					url: 'https://hooks.slack.com/services/x',
+					authentication: 'genericCredentialType',
+				},
+			},
+			nodeTypes,
+			catalog,
+		);
+		expect(coverage).toMatchObject({ kind: 'mocked', service: { slug: 'slack' } });
+	});
+
+	it('routes a GraphQL node by its static endpoint host', () => {
+		const graphql = {
+			name: 'GQL',
+			type: 'n8n-nodes-base.graphql',
+			parameters: { endpoint: 'https://acme.myshopify.com/admin/api/graphql.json' },
+		};
+		expect(classifyNode(graphql, nodeTypes, catalog)).toMatchObject({ kind: 'service' });
+	});
+
+	it('gives a shared host or credential type to the dedicated service before a combined one', () => {
+		const shared = buildCatalog([
+			service(
+				'google',
+				['sheets.googleapis.com', 'gmail.googleapis.com', 'www.googleapis.com'],
+				['googleSheetsOAuth2Api'],
+			),
+			service(
+				'google-sheets',
+				['sheets.googleapis.com', 'www.googleapis.com'],
+				['googleSheetsOAuth2Api'],
+			),
+		]);
+		expect(shared.serviceForHost('sheets.googleapis.com')?.slug).toBe('google-sheets');
+		expect(shared.serviceForHost('gmail.googleapis.com')?.slug).toBe('google');
+		expect(shared.credentialSource('googleSheetsOAuth2Api')?.service.slug).toBe('google-sheets');
+	});
+});
+
+describe('staticHost', () => {
+	it('reads a static host, also from an expression, and gives up on a computed one', () => {
+		const node = (url: string) => ({
+			name: 'n',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url },
+		});
+		expect(staticHost(node('https://Slack.com:443/api'))).toBe('slack.com');
+		expect(staticHost(node('=https://api.notion.com/v1/pages/{{ $json.id }}'))).toBe(
+			'api.notion.com',
+		);
+		expect(staticHost(node('={{ $json.url }}'))).toBeNull();
+	});
+
+	it('reads no host from a node whose `url` parameter is data', () => {
+		const node = {
+			name: 'Read',
+			type: 'n8n-nodes-base.jinaAi',
+			parameters: { url: 'https://example.com/post' },
+		};
+		expect(staticHost(node)).toBeUndefined();
+	});
+});

@@ -46,9 +46,9 @@ export const createUnpublishWorkflowTool = (
 		annotations: {
 			title: 'Unpublish Workflow',
 			readOnlyHint: false,
-			destructiveHint: false,
+			destructiveHint: true,
 			idempotentHint: true,
-			openWorldHint: false,
+			openWorldHint: true,
 		},
 	},
 	handler: async ({ workflowId }: z.infer<typeof inputSchema>) => {

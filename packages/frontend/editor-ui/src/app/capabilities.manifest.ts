@@ -1,14 +1,18 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import type {
 	CreateEnvironmentVariable,
+	CreateSampleSubworkflow,
 	CredentialEditorOptions,
 	ResourceEditorKind,
+	SkillPicker,
 	VariableEditorOptions,
 } from '@n8n/frontend-module-sdk';
 
 import type { IWorkflowSettings, ModalKey } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useModalPrefetch } from '@/app/composables/usePrefetchModals';
+import { useWorkflowDocument } from '@/app/composables/useWorkflowDocument';
 import { useUIStore } from '@/app/stores/ui.store';
 import {
 	createWorkflowDocumentId,
@@ -28,11 +32,13 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useExposeAllWorkflowsToMcpStore } from '@/experiments/exposeAllWorkflowsToMcp/stores/exposeAllWorkflowsToMcp.store';
 import { useSelfHealingChatHandoff } from '@/features/ai/instanceAi/composables/useSelfHealingChatHandoff';
 import { useAppAssistantHandoff } from '@/features/ai/instanceAi/composables/useAppAssistantHandoff';
+import { useMcpServerAssistantHandoff } from '@/features/ai/instanceAi/composables/useMcpServerAssistantHandoff';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import { mcpDiscoverySettings } from '@/experiments/surfaceMcpToClaudeTrialUsers/mcpDiscoverySettings';
 // EOF Experiment cleanup
 import { mcpPreferencesEntryPoints } from '@/experiments/mcpPreferencesEntryPoints/mcpPreferencesEntryPoints';
-import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { customMcpServersFlagEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 
 /**
  * Shell actions that a module calls but cannot import — the counterpart to
@@ -46,6 +52,10 @@ const modalOpeners = {
 	openModal: (name: ModalKey) => useUIStore().openModal(name),
 	openModalWithData: (payload: { name: ModalKey; data: Record<string, unknown> }) =>
 		useUIStore().openModalWithData(payload),
+};
+
+const modalCloser = {
+	closeModal: (name: ModalKey) => useUIStore().closeModal(name),
 };
 
 const syncWorkflowMcpAccess = (workflowIds: string[], availableInMCP: boolean) => {
@@ -194,12 +204,42 @@ const typeDescriptions = {
 		await typeDescriptionsLoad;
 	},
 	nodeTypes: () => useNodeTypesStore().allNodeTypes,
+	toolNodeTypes: async () => {
+		const { useAgentToolCatalog } = await import(
+			'@/features/agents/composables/useAgentToolCatalog'
+		);
+		return useAgentToolCatalog().availableToolTypes.value;
+	},
 	credentialTypeDisplayName: (name: string) =>
 		useCredentialsStore().getCredentialTypeByName(name)?.displayName,
 };
 
+const createSampleSubworkflow: CreateSampleSubworkflow = async ({ projectId }) => {
+	const [{ createSampleSubworkflowInProject }, { SAMPLE_SUBWORKFLOW_TRIGGER_ID }] =
+		await Promise.all([import('@/app/utils/sampleSubworkflow'), import('@/app/constants/samples')]);
+	const workflow = await createSampleSubworkflowInProject(projectId);
+	return {
+		id: workflow.id,
+		name: workflow.name,
+		triggerNodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID,
+	};
+};
+
+// The skill modal code loads lazily: the boot chunk does not need it.
+const skillPicker: SkillPicker = {
+	open: async (options) => {
+		const { openSkillPicker } = await import('@/features/agents/skillPicker');
+		openSkillPicker(options);
+	},
+};
+
+const assistantUsageAvailable = () => useInstanceAiSettingsStore().canViewUsage;
+
 export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.modalOpeners, modalOpeners);
+	capabilityRegistry.provide(capabilities.modalCloser, modalCloser);
+	capabilityRegistry.provide(capabilities.modalPrefetch, useModalPrefetch);
+	capabilityRegistry.provide(capabilities.workflowDocument, useWorkflowDocument);
 	capabilityRegistry.provide(capabilities.projectPermissions, projectPermissions);
 	capabilityRegistry.provide(capabilities.workflowMcpAccessSync, syncWorkflowMcpAccess);
 	capabilityRegistry.provide(capabilities.mcpExposeAllOffer, mcpExposeAllOffer);
@@ -210,8 +250,15 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.tagNames, tagNames);
 	capabilityRegistry.provide(capabilities.typeDescriptions, typeDescriptions);
 	capabilityRegistry.provide(capabilities.createAppAssistantHandoff, useAppAssistantHandoff);
+	capabilityRegistry.provide(
+		capabilities.createMcpServerAssistantHandoff,
+		useMcpServerAssistantHandoff,
+	);
+	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
+	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
-	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersEnabled);
+	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
+	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	capabilityRegistry.provide(capabilities.mcpDiscoverySettings, mcpDiscoverySettings);
 	// EOF Experiment cleanup

@@ -25,6 +25,8 @@ import {
 	WAIT_NODE_TYPE,
 	WorkflowConfigurationError,
 	jsonParse,
+	recordConsumedAuth,
+	redactedHeaders,
 	tryToParseUrl,
 	BINARY_MODE_COMBINED,
 	tryToParseJsonToFormFields,
@@ -479,12 +481,31 @@ export function addFormResponseDataToReturnItem(
 	}
 }
 
+/** First Form Trigger version that hides the headers used by its built-in authentication. */
+export const HIDE_CONSUMED_AUTH_HEADERS_VERSION = 2.8;
+
+/**
+ * Request headers for the "Show Headers" output. From version 2.8, the Form Trigger shows the
+ * headers that its built-in authentication used as hidden, so their values are not stored.
+ */
+export function getFormOutputHeaders(context: IWebhookFunctions) {
+	const { type, typeVersion } = context.getNode();
+
+	if (type === FORM_TRIGGER_NODE_TYPE && typeVersion >= HIDE_CONSUMED_AUTH_HEADERS_VERSION) {
+		return redactedHeaders(context.getRequestObject());
+	}
+
+	return context.getHeaderData();
+}
+
 export async function prepareFormReturnItem(
 	context: IWebhookFunctions,
 	formFields: FormFieldsParameter,
 	mode: 'test' | 'production',
 	useWorkflowTimezone: boolean = false,
 	authedUser?: IUser,
+	// A node that embeds the Form fields can use a Form version that differs from its own version
+	formNodeVersion: number = context.getNode().typeVersion,
 ) {
 	const req = context.getRequestObject() as MultiPartFormData.Request;
 	a.ok(req.contentType === 'multipart/form-data', 'Expected multipart/form-data');
@@ -529,7 +550,7 @@ export async function prepareFormReturnItem(
 
 		const entryIndex = Number(key.replace(/field-/g, ''));
 		const field = isNaN(entryIndex) ? null : formFields[entryIndex];
-		const fieldLabel = field ? getFieldIdentifier(field, context.getNode().typeVersion) : key;
+		const fieldLabel = field ? getFieldIdentifier(field, formNodeVersion) : key;
 
 		let fileCount = 0;
 		for (const file of processFiles) {
@@ -560,7 +581,7 @@ export async function prepareFormReturnItem(
 		}
 	}
 
-	addFormResponseDataToReturnItem(returnItem, formFields, bodyData, context.getNode().typeVersion);
+	addFormResponseDataToReturnItem(returnItem, formFields, bodyData, formNodeVersion);
 
 	const timezone = useWorkflowTimezone ? context.getTimezone() : 'UTC';
 	returnItem.json.submittedAt = DateTime.now().setZone(timezone).toISO();
@@ -568,7 +589,7 @@ export async function prepareFormReturnItem(
 	returnItem.json.formMode = mode;
 
 	if (context.getNodeParameter('options.showHeaders', false)) {
-		returnItem.json.headers = context.getHeaderData();
+		returnItem.json.headers = getFormOutputHeaders(context);
 	}
 
 	if (
@@ -1183,6 +1204,12 @@ async function authenticateFormUserOrRespond(
 			const token = typeof formToken === 'string' ? formToken : '';
 			const validation = await context.validateN8nOAuth2Token(token, resourceUrl);
 			if (validation.valid) {
+				// The OAuth cookie is normally gone by now, but when a submission still carries
+				// it, it holds a token of the same kind as `x-auth-token`.
+				recordConsumedAuth(
+					req,
+					readFormOAuthToken(req) === null ? ['x-auth-token'] : ['x-auth-token', 'cookie'],
+				);
 				// Seeds the run. The subject rides in the seal, so a worker never needs the token.
 				await context.establishTriggerIdentity(token, resourceUrl, validation.user.id);
 				return {

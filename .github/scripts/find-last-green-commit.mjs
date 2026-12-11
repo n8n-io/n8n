@@ -42,11 +42,28 @@ export function workflowFileFromRef(workflowRef) {
 	return match[1];
 }
 
+/**
+ * Finds the timestamp of the latest `ready_for_review` event on a PR.
+ * Draft runs skip E2E, so a ready PR must not reuse a draft-era green run.
+ *
+ * @param {Array<{ event?: string, created_at?: string }>} events
+ */
+export function findLastReadyForReviewAt(events) {
+	let latest = '';
+	for (const event of events) {
+		if (event?.event === 'ready_for_review' && event.created_at && event.created_at > latest) {
+			latest = event.created_at;
+		}
+	}
+	return latest;
+}
+
 export async function main() {
 	try {
 		const pr = getEventFromGithubEventPath().pull_request;
-		// Read the labels from the API: a re-run reuses the labels of the original event.
-		if (readPrLabels(await getPullRequestById(pr.number)).includes(FULL_CI_LABEL)) {
+		// Read live PR state from the API: a re-run reuses the labels and draft flag of the original event.
+		const livePr = await getPullRequestById(pr.number);
+		if (readPrLabels(livePr).includes(FULL_CI_LABEL)) {
 			console.log(`The PR has the ${FULL_CI_LABEL} label`);
 			return '';
 		}
@@ -59,6 +76,19 @@ export async function main() {
 			pull_number: pr.number,
 			per_page: 100,
 		});
+		let minCreatedAt = pr.created_at;
+		if (!livePr.draft) {
+			const issueEvents = await octokit.paginate(octokit.rest.issues.listEvents, {
+				owner,
+				repo,
+				issue_number: pr.number,
+				per_page: 100,
+			});
+			const lastReadyAt = findLastReadyForReviewAt(issueEvents);
+			if (lastReadyAt && lastReadyAt > minCreatedAt) {
+				minCreatedAt = lastReadyAt;
+			}
+		}
 		// Older runs on the same branch name cannot belong to this PR.
 		const runs = await octokit.paginate(octokit.rest.actions.listWorkflowRuns, {
 			owner,
@@ -67,7 +97,7 @@ export async function main() {
 			event: 'pull_request',
 			branch: pr.head.ref,
 			status: 'success',
-			created: `>=${pr.created_at}`,
+			created: `>=${minCreatedAt}`,
 			per_page: 100,
 		});
 

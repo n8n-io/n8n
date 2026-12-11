@@ -6,14 +6,14 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	countGrantedInstancePermissions,
 	countInstancePermissions,
-} from '@/features/roles/instance/instanceRoleScopes';
-import { useHiddenRoleResources } from '@/features/roles/composables/useHiddenRoleResources';
-import RoleSelectDropdown from '@/features/roles/components/RoleSelectDropdown.vue';
-import CustomRolesUpgradeModal from '@/features/roles/components/CustomRolesUpgradeModal.vue';
+	CustomRolesUpgradeModal,
+	RoleSelectDropdown,
+	useHiddenRoleResources,
+} from '@n8n/frontend-module-roles';
 
 const {
 	disabled = false,

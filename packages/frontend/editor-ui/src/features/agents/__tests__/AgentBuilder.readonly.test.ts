@@ -23,6 +23,14 @@ vi.mock('../composables/useAgentTriggerRedesignFlag', async () => {
 	};
 });
 
+const capabilitiesSubSectionsFlag = vi.hoisted(() => ({ value: false }));
+vi.mock('../composables/useAgentCapabilitiesSubSectionsFlag', async () => {
+	const { computed } = await import('vue');
+	return {
+		useAgentCapabilitiesSubSectionsFlag: () => computed(() => capabilitiesSubSectionsFlag.value),
+	};
+});
+
 // First mount of these SFCs eats the Vite transform cost; give them headroom.
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -47,6 +55,7 @@ describe('AgentBuilderEditorColumn — childrenDisabled composes streaming and c
 				agentFiles: [],
 				agentFilesLoading: false,
 				agentFilesUploading: false,
+				loadAgentFileContent: vi.fn(),
 				knowledgeBaseEnabled: true,
 				appliedSkills: [],
 				connectedTriggers: [],
@@ -57,14 +66,13 @@ describe('AgentBuilderEditorColumn — childrenDisabled composes streaming and c
 				plugins: [createTestingPinia({ createSpy: vi.fn })],
 				stubs: {
 					N8nCard: { template: '<div><slot /></div>' },
-					N8nHeading: { template: '<div><slot /></div>' },
 					N8nButton: { template: '<button><slot /><slot name="icon" /></button>' },
 					N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 					N8nIconButton: { template: '<button />' },
 					N8nOption: { template: '<div />', props: ['value', 'label', 'disabled'] },
 					N8nScrollArea: { template: '<div><slot /></div>' },
 					N8nSelect: { template: '<div><slot /></div>', props: ['modelValue', 'disabled'] },
-					N8nSwitch2: { template: '<button />', props: ['modelValue', 'disabled'] },
+					N8nSwitch: { template: '<button />', props: ['modelValue', 'disabled'] },
 					N8nTabs: { template: '<div />', props: ['modelValue', 'options'] },
 					N8nText: { template: '<span><slot /></span>' },
 					N8nTooltip: { template: '<div><slot /></div>' },
@@ -146,6 +154,7 @@ describe('AgentBuilderEditorColumn — childrenDisabled composes streaming and c
 				agentFiles: [],
 				agentFilesLoading: false,
 				agentFilesUploading: false,
+				loadAgentFileContent: vi.fn(),
 				knowledgeBaseEnabled: true,
 				appliedSkills: [],
 				connectedTriggers: [],
@@ -156,13 +165,12 @@ describe('AgentBuilderEditorColumn — childrenDisabled composes streaming and c
 				plugins: [createTestingPinia({ createSpy: vi.fn })],
 				stubs: {
 					N8nCard: { template: '<div><slot /></div>' },
-					N8nHeading: { template: '<div><slot /></div>' },
 					N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 					N8nIconButton: { template: '<button />' },
 					N8nOption: { template: '<div />', props: ['value', 'label', 'disabled'] },
 					N8nScrollArea: { template: '<div><slot /></div>' },
 					N8nSelect: { template: '<div><slot /></div>', props: ['modelValue', 'disabled'] },
-					N8nSwitch2: { template: '<button />', props: ['modelValue', 'disabled'] },
+					N8nSwitch: { template: '<button />', props: ['modelValue', 'disabled'] },
 					N8nTabs: { template: '<div />', props: ['modelValue', 'options'] },
 					N8nText: { template: '<span><slot /></span>' },
 					N8nTooltip: { template: '<div><slot /></div>' },
@@ -208,14 +216,33 @@ const DEFAULT_PANEL_ORDER = [
 	'agent-memory-panel',
 ];
 
+const REDESIGN_SUB_SECTIONS_PANEL_ORDER = [
+	'agent-triggers-panel',
+	'agent-info-panel',
+	'agent-capabilities-panel',
+	'agent-memory-panel',
+];
+
+const DEFAULT_SUB_SECTIONS_PANEL_ORDER = [
+	'agent-info-panel',
+	'agent-triggers-panel',
+	'agent-capabilities-panel',
+	'agent-memory-panel',
+];
+
+const ALL_PANEL_IDS = [...REDESIGN_PANEL_ORDER];
+
 describe('AgentBuilderEditorColumn — Agent tab panel order', () => {
 	it.each([
-		{ flag: true, expected: REDESIGN_PANEL_ORDER },
-		{ flag: false, expected: DEFAULT_PANEL_ORDER },
+		{ flag: true, subSections: false, expected: REDESIGN_PANEL_ORDER },
+		{ flag: false, subSections: false, expected: DEFAULT_PANEL_ORDER },
+		{ flag: true, subSections: true, expected: REDESIGN_SUB_SECTIONS_PANEL_ORDER },
+		{ flag: false, subSections: true, expected: DEFAULT_SUB_SECTIONS_PANEL_ORDER },
 	])(
-		'renders panels in order when the trigger redesign flag is $flag',
-		async ({ flag, expected }) => {
+		'renders panels in order when the trigger redesign flag is $flag and capability sub-sections is $subSections',
+		async ({ flag, subSections, expected }) => {
 			triggerRedesignFlag.value = flag;
+			capabilitiesSubSectionsFlag.value = subSections;
 
 			const { default: AgentBuilderEditorColumn } = await import(
 				'../components/AgentBuilderEditorColumn.vue'
@@ -232,6 +259,7 @@ describe('AgentBuilderEditorColumn — Agent tab panel order', () => {
 					agentFiles: [],
 					agentFilesLoading: false,
 					agentFilesUploading: false,
+					loadAgentFileContent: vi.fn(),
 					knowledgeBaseEnabled: true,
 					appliedSkills: [],
 					connectedTriggers: [],
@@ -254,7 +282,7 @@ describe('AgentBuilderEditorColumn — Agent tab panel order', () => {
 			});
 
 			const tabContent = wrapper.get('[data-testid="agent-tab-content"]');
-			const selector = expected.map((id) => `[data-testid="${id}"]`).join(',');
+			const selector = ALL_PANEL_IDS.map((id) => `[data-testid="${id}"]`).join(',');
 			/** querySelectorAll returns matches in document (tree) order. */
 			const renderedOrder = Array.from(tabContent.element.querySelectorAll(selector)).map((el) =>
 				el.getAttribute('data-testid'),

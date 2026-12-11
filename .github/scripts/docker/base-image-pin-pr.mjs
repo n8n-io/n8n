@@ -3,33 +3,85 @@
  * Prepares a pin PR from the result of base-image-candidates.mjs.
  *
  * The daily PR takes the ready candidates with auto-merge. The review PR takes
- * the ready candidates without auto-merge (they add a package, a manual run
- * skipped the 24-hour gate, or they update the version), so a person reviews
- * them. The script updates their pins in docker/docker-bake.hcl and writes the
- * PR body.
+ * the ready candidates without auto-merge (see reviewReasons), so a person
+ * reviews them. The Node PR takes the Node update (a newer minor or patch): all
+ * Node pins and NODE_VERSION. The script updates the pins in
+ * docker/docker-bake.hcl and writes the PR body.
  *
- * Usage: node base-image-pin-pr.mjs --candidates <json> --group daily|review
+ * Usage: node base-image-pin-pr.mjs --candidates <json> --group daily|review|node
  *   --body <file>
- * Writes changed=true|false and sources=<names> to $GITHUB_OUTPUT, and the PR
- * body to $GITHUB_STEP_SUMMARY, so a preview run shows the PR.
+ * Writes changed=true|false, sources=<names>, title=<PR title>,
+ * auto-merge=true|false, auto-merge-reason=<reasons> and node-update=minor|patch
+ * (empty for the other PRs) to $GITHUB_OUTPUT, and the PR body to
+ * $GITHUB_STEP_SUMMARY, so a preview run shows the PR. The backport labels will
+ * read node-update.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { SEVERITIES } from './base-image-candidates.mjs';
+import { SEVERITIES, notPinnedReason, reviewReasons } from './base-image-candidates.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
+/** The PR title of each group. The chain continues after the merge of these PRs. */
 export const GROUPS = {
-	daily: (result) => result.autoMerge === true,
-	review: (result) => result.autoMerge === false,
+	daily: 'build: Update base image digests with fewer OS findings',
+	review: 'build: Update base image digests that need a review',
+	node: 'build: Update Node to',
 };
+
+/** The group of a ready result. A result from before the `group` field has only `autoMerge`. */
+const groupOf = (result) => result.group ?? (result.autoMerge ? 'daily' : 'review');
 
 /** The ready candidates of a group. */
 export function selectGroup(results, group) {
-	return results.filter((result) => result.status === 'ready' && GROUPS[group](result));
+	return results.filter((result) => result.status === 'ready' && groupOf(result) === group);
+}
+
+/** The PR title of a group. The Node PR names the new version. */
+export function titleOf(group, results) {
+	return group === 'node' ? `${GROUPS.node} ${results[0].nodePatch.to}` : GROUPS[group];
+}
+
+/**
+ * The auto-merge decision of a refresh PR, from the pins that it changes. Each
+ * script that opens a PR writes it to the PR body and to `auto-merge` in
+ * $GITHUB_OUTPUT. No step merges on this decision yet.
+ */
+export function autoMergeOf(pins) {
+	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin)))];
+	return { ready: pins.length > 0 && reasons.length === 0, reasons };
+}
+
+/** The auto-merge outputs of a PR: `auto-merge`, and `auto-merge-reason` (empty when ready). */
+export const autoMergeOutput = ({ ready, reasons }) =>
+	`auto-merge=${ready}\nauto-merge-reason=${reasons.join('; ')}\n`;
+
+/** The line of the body of a PR that is ready for auto-merge. */
+export const READY_LINE = '**Ready for auto-merge: yes.**';
+
+/** The line of the PR body that tells the auto-merge decision. */
+export function renderAutoMerge({ ready, reasons }) {
+	if (ready) return READY_LINE;
+	const why = reasons.length > 0 ? ` Reasons: ${reasons.join('; ')}.` : '';
+	return `**Ready for auto-merge: no.** A person must review this PR before the merge.${why}`;
+}
+
+/** The kind of a Node update in the PR body. */
+const kindText = (kind) => (kind === 'minor' ? 'a newer minor' : 'a newer patch');
+
+/** The kind of the Node update of a PR, `minor` or `patch`, or empty for another PR. */
+export const nodeUpdateOf = (group, results) =>
+	group === 'node' && results.length > 0 ? results[0].nodePatch.kind : '';
+
+/** Sets NODE_VERSION from `from` to `to`. */
+export function updateNodeVersion(hcl, { from, to }) {
+	const line = (version) => `variable "NODE_VERSION" { default = "${version}" }`;
+	const count = hcl.split(line(from)).length - 1;
+	if (count !== 1) throw new Error(`NODE_VERSION ${from} is in ${BAKE_FILE} ${count} times`);
+	return hcl.replace(line(from), line(to));
 }
 
 /** Replaces the pinned ref of each result with its newest ref. */
@@ -65,16 +117,30 @@ export function removedFindings(result) {
 
 /** The Markdown body of the pin PR. */
 export function renderBody(results, { group, runUrl }) {
-	const lines = [
-		'This PR updates the base image pins below to digests with fewer fixable OS findings.',
-		'',
-	];
-	if (group === 'review') {
+	const lines = [];
+	const autoMerge = renderAutoMerge(autoMergeOf(results));
+	if (group === 'node') {
+		const { from, to, kind, security } = results[0].nodePatch;
 		lines.push(
-			'This PR has no auto-merge. Review each pin below before you merge: it adds packages to the image, a manual run skipped the 24-hour gate, or it updates the version.',
+			`This PR updates Node from \`${from}\` to \`${to}\` (${kindText(kind)}): \`NODE_VERSION\` and all the Node pins below. The Alpine and the Debian images stay on the same Node, and CI reads \`NODE_VERSION\`.`,
+			'',
+		);
+		if (security)
+			lines.push(
+				`nodejs.org marks a release up to \`${to}\` as a security release: see the [Node.js security releases](https://nodejs.org/en/blog/vulnerability).`,
+				'',
+			);
+		lines.push(
+			'After the merge, master compiles `n8nio/node-pc` and `n8nio/node-patched` from the new Node, and the chain PRs pin the new images.',
+			'',
+		);
+	} else {
+		lines.push(
+			'This PR updates the base image pins below to digests with fewer fixable OS findings.',
 			'',
 		);
 	}
+	lines.push(autoMerge, '');
 	for (const result of results) {
 		lines.push(
 			`### \`${result.source}\``,
@@ -84,24 +150,39 @@ export function renderBody(results, { group, runUrl }) {
 			`Publisher: ${result.publisher.publisher}, verified. Published: ${result.publisher.publishedAt ?? 'unknown'}.`,
 			'',
 		);
-		if (result.versionBump)
-			lines.push(
-				`This pin updates the version from \`${result.versionBump.from}\` to \`${result.versionBump.to}\`: the pinned tag gets no new digest. Only the OS packages change: the n8n images replace this Node with the Node that they compile from \`NODE_VERSION\`.`,
-				'',
-			);
 		if (result.gateSkipped)
 			lines.push(
 				`A manual run skipped the 24-hour gate: ${result.publisher.publishedAt ? 'this digest is less than 24 hours old' : 'the publish time of this digest is unknown'}.`,
 				'',
 			);
+		if (result.publisher.timeSource === 'dhi-log')
+			lines.push(
+				'The signature of this digest has no Rekor entry. The publisher check used the DHI key without the transparency log, and the publish time comes from the [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log. The refresh accepts this publish time, because the DHI key verified the signature.',
+				'',
+			);
+		if (result.notPinned)
+			lines.push(
+				`The newest digest \`${digestOf(result.notPinned.newest)}…\` ${notPinnedReason(result.notPinned)}. This PR pins the newest earlier digest of the tag that passed the publisher check and the 24-hour gate.`,
+				'',
+			);
 		const added = [...new Set(result.platforms.flatMap((platform) => platform.addedPackages))];
 		if (added.length > 0)
 			lines.push(`New packages: ${added.map((name) => `\`${name}\``).join(', ')}.`, '');
+		const removed = removedFindings(result);
+		if (removed.length === 0) {
+			lines.push(
+				result.platforms.length === 0
+					? 'The release images take only the Node of this image, so no scan covers it.'
+					: 'This pin removes no fixable OS finding.',
+				'',
+			);
+			continue;
+		}
 		lines.push(
 			'| CVE | Severity | Package | Installed | Fixed | Platforms |',
 			'| --- | --- | --- | --- | --- | --- |',
 		);
-		for (const finding of removedFindings(result)) {
+		for (const finding of removed) {
 			lines.push(
 				`| ${finding.id} | ${finding.severity} | ${finding.pkg} | ${finding.installed} | ${finding.fixed} | ${finding.platforms.join(', ')} |`,
 			);
@@ -121,12 +202,14 @@ function main() {
 		},
 	});
 	if (!values.candidates || !GROUPS[values.group] || !values.body) {
-		throw new Error('--candidates, --group daily|review and --body are required');
+		throw new Error('--candidates, --group daily|review|node and --body are required');
 	}
 
 	const results = selectGroup(JSON.parse(readFileSync(values.candidates, 'utf8')), values.group);
 	if (results.length > 0) {
-		writeFileSync(BAKE_FILE, updatePins(readFileSync(BAKE_FILE, 'utf8'), results));
+		let hcl = updatePins(readFileSync(BAKE_FILE, 'utf8'), results);
+		if (values.group === 'node') hcl = updateNodeVersion(hcl, results[0].nodePatch);
+		writeFileSync(BAKE_FILE, hcl);
 		const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 		const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 		const body = renderBody(results, { group: values.group, runUrl });
@@ -138,9 +221,10 @@ function main() {
 	const sources = results.map((result) => result.source).join(',');
 	console.log(`${values.group}: ${sources || 'no ready candidate'}`);
 	if (process.env.GITHUB_OUTPUT) {
+		const title = results.length > 0 ? titleOf(values.group, results) : '';
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${results.length > 0}\nsources=${sources}\n`,
+			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\n${autoMergeOutput(autoMergeOf(results))}node-update=${nodeUpdateOf(values.group, results)}\n`,
 		);
 	}
 }

@@ -1,7 +1,7 @@
 # check=skip=InvalidDefaultArgInFrom
 # Node.js compiled from source, with the V8 patches in ./patches applied.
 #
-# Three images build from this file:
+# These images build from this file:
 #   node-pc         - Node 26 with V8 pointer compression, for the n8n `-pc`
 #                     image variant. No official pointer-compressed Node
 #                     binaries exist (nodejs.org publishes none, and Docker Hub
@@ -9,6 +9,7 @@
 #   node-patched-24 - stock-configured Node 24 for the 1.x image, so that the
 #                     1.x line also runs a Node whose V8 we control.
 #   node-patched-26 - stock-configured Node 26 for the release images.
+#   node-patched-26-debian - the same build for Debian 13 (glibc).
 #
 # All follow the source-build path of the official docker-node Alpine recipe.
 # The build applies the V8 patches in ./patches: upstream V8 fixes that Node
@@ -16,7 +17,7 @@
 # -n8n.N suffix of the V8 version, and check-v8-patches.js proves that the
 # compiled Node carries the patches and the expected configure flags.
 #
-# Publishes the `dev` target per image: plain Alpine with our compiled Node,
+# Publishes the `dev` target per image: Alpine or Debian with our compiled Node,
 # npm, and headers under /usr/local. The n8n image builds native addons in this
 # image and copies /usr/local/bin and /usr/local/lib onto n8nio/base, so OS base
 # refreshes do not recompile Node.
@@ -24,38 +25,38 @@
 # The node-pc and node-patched-* targets in docker/docker-bake.hcl set these.
 # Do not use plain `docker build`.
 ARG NODE_VERSION
-ARG ALPINE_IMAGE
+ARG BASE_IMAGE
+ARG BUILD_OS=alpine
 ARG ENABLE_POINTER_COMPRESSION=true
 # Compiling V8 needs 1.5-2 GB of memory per parallel job. Lower this on
 # builders whose memory-to-core ratio cannot cover all cores.
 ARG MAKE_JOBS=
 
-FROM ${ALPINE_IMAGE} AS builder
+FROM ${BASE_IMAGE} AS toolchain
+ARG BUILD_OS
+RUN set -eu; \
+    case "$BUILD_OS" in \
+      alpine) apk add --no-cache binutils-gold curl g++ gcc gnupg libgcc linux-headers make patch python3 py-setuptools rust cargo ;; \
+      debian) echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list \
+        && apt-get update \
+        && apt-get install -y --no-install-recommends -t trixie-backports \
+          build-essential ca-certificates cargo curl dirmngr gnupg patch python3 python3-setuptools rustc xz-utils \
+        && rm -rf /var/lib/apt/lists/* ;; \
+      *) echo "Unsupported build OS: $BUILD_OS" >&2; exit 1 ;; \
+    esac
+
+FROM toolchain AS builder
 ARG NODE_VERSION
 ARG MAKE_JOBS
 ARG ENABLE_POINTER_COMPRESSION
 
 COPY docker/images/node-pc/patches/ /patches/
 RUN case "$ENABLE_POINTER_COMPRESSION" in true|false) ;; *) echo "ENABLE_POINTER_COMPRESSION must be true or false, got '$ENABLE_POINTER_COMPRESSION'" && exit 1;; esac \
-    && apk add --no-cache --virtual .build-deps \
-        binutils-gold \
-        curl \
-        g++ \
-        gcc \
-        gnupg \
-        libgcc \
-        linux-headers \
-        make \
-        patch \
-        python3 \
-        py-setuptools \
-        rust \
-        cargo \
-    && OPENSSL_ARCH= && alpineArch="$(apk --print-arch)" \
-    && case "${alpineArch##*-}" in \
+    && arch="$(uname -m)" \
+    && case "$arch" in \
         x86_64) OPENSSL_ARCH=linux-x86_64;; \
         aarch64) OPENSSL_ARCH=linux-aarch64;; \
-        *) echo "unsupported architecture: $alpineArch" && exit 1;; \
+        *) echo "unsupported architecture: $arch" && exit 1;; \
     esac \
     && export GNUPGHOME="$(mktemp -d)" \
     # gpg keys listed at https://github.com/nodejs/node#release-keys
@@ -109,12 +110,22 @@ RUN set -eu; \
     tar -xzf "$archive" --strip-components=1 -C brace-expansion; \
     rm "$archive"
 
-FROM ${ALPINE_IMAGE} AS base
+FROM ${BASE_IMAGE} AS base
+ARG BUILD_OS
 ARG ENABLE_POINTER_COMPRESSION
 
-RUN addgroup -g 1000 node \
-    && adduser -u 1000 -G node -s /bin/sh -D node \
-    && apk add --no-cache libstdc++
+RUN set -eu; \
+    case "$BUILD_OS" in \
+      alpine) addgroup -g 1000 node \
+        && adduser -u 1000 -G node -s /bin/sh -D node \
+        && apk add --no-cache libstdc++ ;; \
+      debian) groupadd --gid 1000 node \
+        && useradd --uid 1000 --gid node --create-home --shell /bin/sh node \
+        && apt-get update \
+        && apt-get install -y --no-install-recommends ca-certificates libatomic1 libstdc++6 \
+        && rm -rf /var/lib/apt/lists/* ;; \
+      *) echo "Unsupported build OS: $BUILD_OS" >&2; exit 1 ;; \
+    esac
 COPY --from=builder /node-install/usr/local /usr/local
 COPY docker/images/node-pc/check-v8-patches.js /tmp/check-v8-patches.js
 RUN node --version && npm --version \

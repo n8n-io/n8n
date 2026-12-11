@@ -1,3 +1,4 @@
+import { ModuleRegistry } from '@n8n/backend-common';
 import { AgentJsonConfigSchema } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
@@ -91,6 +92,7 @@ beforeAll(async () => {
 	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
 	await testDb.init();
 	registerSkillUsage();
+	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
 	agentRepository = Container.get(AgentRepository);
 	historyRepository = Container.get(AgentHistoryRepository);
 	taskRepository = Container.get(AgentTaskRepository);
@@ -320,6 +322,19 @@ it('rejects a stale draft through the definition service', async () => {
 	await expect(exporter.prepare({ ...agent, revision: agent.revision - 1 })).rejects.toThrow(
 		ConflictError,
 	);
+});
+
+it('keeps format 1 when exporting Skills as Agent dependencies', async () => {
+	const agent = sources[0].agent;
+	const writer = new CapturingWriter();
+	const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
+		{ user: owner, agentIds: [agent.id] },
+		writer,
+	);
+
+	expect(manifest.packageFormatVersion).toBe('1');
+	expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
+	expect(writer.files.some(({ path }) => path.endsWith('/skill.json'))).toBe(true);
 });
 
 it('exports channels without credential IDs and requires no channel-only credential', async () => {

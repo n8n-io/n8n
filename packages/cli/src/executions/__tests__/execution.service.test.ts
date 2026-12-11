@@ -27,6 +27,7 @@ import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
+import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import type { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
@@ -98,6 +99,7 @@ describe('ExecutionService', () => {
 		engineDataPlane,
 		new WorkflowVersionedSettingsService(moduleRegistry),
 		executionCancelService,
+		mock(),
 	);
 
 	beforeEach(() => {
@@ -335,6 +337,7 @@ describe('ExecutionService', () => {
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
+				mock(),
 			);
 
 			const mockUser = mock<User>({ id: 'user-1' });
@@ -397,6 +400,7 @@ describe('ExecutionService', () => {
 		const buildRetryService = () => {
 			const workflowRunner = mock<WorkflowRunner>();
 			const redactionProxy = mock<ExecutionRedactionServiceProxy>();
+			const binaryDataAccessService = mock<BinaryDataAccessService>();
 			const service = new ExecutionService(
 				globalConfig,
 				mock(),
@@ -420,6 +424,7 @@ describe('ExecutionService', () => {
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
+				binaryDataAccessService,
 			);
 
 			workflowRunner.run.mockResolvedValue('retried-123');
@@ -435,7 +440,7 @@ describe('ExecutionService', () => {
 			);
 			redactionProxy.processExecution.mockImplementation(async (exec) => exec);
 
-			return { service, workflowRunner, redactionProxy };
+			return { service, workflowRunner, redactionProxy, binaryDataAccessService };
 		};
 
 		const retryArgs = (): Parameters<ExecutionService['retry']>[0] => ({
@@ -556,6 +561,22 @@ describe('ExecutionService', () => {
 			);
 		});
 
+		it('should pass the telemetry metadata to the run', async () => {
+			const { service, workflowRunner } = buildRetryService();
+			executionPersistence.findWithUnflattenedData.mockResolvedValue(
+				buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} }),
+			);
+
+			await service.retry({
+				...retryArgs(),
+				telemetryMetadata: { origin: { caller: 'public_api' } },
+			});
+
+			expect(workflowRunner.run).toHaveBeenCalledWith(
+				expect.objectContaining({ telemetryMetadata: { origin: { caller: 'public_api' } } }),
+			);
+		});
+
 		it('should not carry the root execution mode of the original run into the retry', async () => {
 			const { service, workflowRunner } = buildRetryService();
 			const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
@@ -565,6 +586,19 @@ describe('ExecutionService', () => {
 			await service.retry(retryArgs());
 
 			expect(workflowRunner.run.mock.calls[0][0].executionData?.rootExecutionMode).toBeUndefined();
+		});
+
+		it('keeps the recorded trigger of the original run', async () => {
+			const { service, workflowRunner } = buildRetryService();
+			const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+			execution.data.startData = { triggerNodeType: 'n8n-nodes-base.webhook' };
+			executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+			await service.retry(retryArgs());
+
+			expect(workflowRunner.run.mock.calls[0][0].executionData?.startData?.triggerNodeType).toBe(
+				'n8n-nodes-base.webhook',
+			);
 		});
 
 		it('should not throw when retrying a crashed execution whose runData is undefined', async () => {
@@ -713,6 +747,83 @@ describe('ExecutionService', () => {
 
 				await expect(service.retry(retryArgs())).resolves.toBeDefined();
 				expect(workflowRunner.run).toHaveBeenCalledTimes(1);
+			});
+		});
+
+		describe('with a binary data grant', () => {
+			const withGrant = (grantedIds: string[]) => {
+				const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+				execution.data.binaryDataAccess = grantedIds;
+				return execution;
+			};
+
+			it('keeps only the granted files that the user who retries can read', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					withGrant(['filesystem-v2:readable', 'filesystem-v2:other']),
+				);
+				binaryDataAccessService.hasReadAccess.mockImplementation(
+					async (_user, id) => id === 'filesystem-v2:readable',
+				);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toEqual(['filesystem-v2:readable']);
+				expect(binaryDataAccessService.hasReadAccess).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'user-1' }),
+					'filesystem-v2:other',
+				);
+			});
+
+			it('drops the grant when the user who retries can read none of its files', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					withGrant(['filesystem-v2:other']),
+				);
+				binaryDataAccessService.hasReadAccess.mockResolvedValue(false);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toBeUndefined();
+			});
+
+			it('keeps the grant for the user who started the run', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				const execution = withGrant(['filesystem-v2:chat-file']);
+				execution.data.manualData = { userId: 'user-1' };
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toEqual(['filesystem-v2:chat-file']);
+				expect(binaryDataAccessService.hasReadAccess).not.toHaveBeenCalled();
+			});
+
+			it('filters the grant when another user started the run', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				const execution = withGrant(['filesystem-v2:chat-file']);
+				execution.data.manualData = { userId: 'user-2' };
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+				binaryDataAccessService.hasReadAccess.mockResolvedValue(false);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toBeUndefined();
+			});
+
+			it('checks nothing when the run has no grant', async () => {
+				const { service, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} }),
+				);
+
+				await service.retry(retryArgs());
+
+				expect(binaryDataAccessService.hasReadAccess).not.toHaveBeenCalled();
 			});
 		});
 
@@ -1469,6 +1580,169 @@ describe('ExecutionService', () => {
 				});
 			});
 		});
+
+		describe.each(['regular', 'queue'] as const)(
+			'sub-executions of a waiting parent in %s mode',
+			(mode) => {
+				const execution = (
+					id: string,
+					status: IExecutionResponse['status'],
+					waitingChildExecutionIds?: string[],
+				) =>
+					({
+						id,
+						workflowId: `workflow-of-${id}`,
+						mode: 'webhook',
+						status,
+						startedAt: new Date(),
+						data: {
+							resultData: {},
+							executionData: {
+								nodeExecutionStack: [{ metadata: { waitingChildExecutionIds } }],
+							},
+						},
+					}) as unknown as IExecutionResponse;
+
+				// Only the parent goes through the access-checked read.
+				const arrange = (parent: IExecutionResponse, executions: IExecutionResponse[]) => {
+					executionPersistence.findWithUnflattenedData.mockResolvedValue(parent);
+					executionPersistence.findSingleExecution.mockImplementation(
+						async (id: string) => executions.find((e) => e.id === id) as never,
+					);
+					executionPersistence.findStatusesByIds.mockImplementation(async (ids: string[]) =>
+						executions.filter((e) => ids.includes(e.id)).map(({ id, status }) => ({ id, status })),
+					);
+				};
+
+				const stoppedIds = () =>
+					executionPersistence.saveExecutionOutcome.mock.calls.map(([id]) => id);
+
+				beforeEach(() => {
+					globalConfig.executions.mode = mode;
+					concurrencyControl.has.mockReturnValue(false);
+					activeExecutions.has.mockReturnValue(false);
+					waitTracker.has.mockReturnValue(false);
+					executionPersistence.saveExecutionOutcome.mockResolvedValue({
+						updated: true,
+						ended: true,
+					});
+					executionStopService.requestStop.mockResolvedValue(undefined);
+				});
+
+				it('stops each child after the parent, also in a workflow the caller cannot access', async () => {
+					arrange(execution('parent', 'waiting', ['child-1', 'child-2']), [
+						execution('child-1', 'waiting'),
+						execution('child-2', 'running'),
+					]);
+
+					const result = await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(result.status).toBe('canceled');
+					expect(stoppedIds()).toEqual(['parent', 'child-1', 'child-2']);
+				});
+
+				it('stops the children of a waiting child', async () => {
+					arrange(execution('parent', 'waiting', ['child']), [
+						execution('child', 'waiting', ['grandchild']),
+						execution('grandchild', 'waiting'),
+					]);
+
+					await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(stoppedIds()).toEqual(['parent', 'child', 'grandchild']);
+				});
+
+				it('skips a child that has already ended without loading its data', async () => {
+					arrange(execution('parent', 'waiting', ['child']), [execution('child', 'success')]);
+
+					await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(stoppedIds()).toEqual(['parent']);
+					expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
+				});
+
+				it('skips a child whose execution is gone when it is loaded', async () => {
+					arrange(execution('parent', 'waiting', ['child-1', 'child-2']), [
+						execution('child-1', 'waiting'),
+						execution('child-2', 'waiting'),
+					]);
+					executionPersistence.findSingleExecution.mockResolvedValueOnce(undefined);
+
+					const result = await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(result.status).toBe('canceled');
+					expect(stoppedIds()).toEqual(['parent', 'child-2']);
+					// A missing child is skipped on purpose, not reported as a failed stop.
+					expect(executionService['logger'].warn).not.toHaveBeenCalled();
+				});
+
+				it('keeps the parent stopped when the child status lookup fails', async () => {
+					arrange(execution('parent', 'waiting', ['child']), [execution('child', 'waiting')]);
+					executionPersistence.findStatusesByIds.mockRejectedValueOnce(
+						new Error('database unavailable'),
+					);
+
+					const result = await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(result.status).toBe('canceled');
+					expect(stoppedIds()).toEqual(['parent']);
+				});
+
+				it('stops the other children when one child fails to stop', async () => {
+					arrange(execution('parent', 'waiting', ['child-1', 'child-2']), [
+						execution('child-1', 'waiting'),
+						execution('child-2', 'waiting'),
+					]);
+					executionPersistence.findSingleExecution.mockRejectedValueOnce(
+						new Error('database unavailable'),
+					);
+
+					const result = await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(result.status).toBe('canceled');
+					expect(stoppedIds()).toEqual(['parent', 'child-2']);
+				});
+
+				it('does not stop the children when the parent ended before the stop', async () => {
+					const parent = execution('parent', 'waiting', ['child']);
+					arrange(parent, [execution('child', 'waiting')]);
+					executionPersistence.saveExecutionOutcome.mockResolvedValueOnce({
+						updated: false,
+						ended: false,
+					});
+					executionPersistence.findWithUnflattenedData
+						.mockResolvedValueOnce(parent)
+						.mockResolvedValue({ ...parent, status: 'success' });
+
+					await expect(executionService.stop('parent', ['workflow-of-parent'])).rejects.toThrow(
+						'currently success',
+					);
+
+					expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
+				});
+
+				it.runIf(mode === 'queue')('stops the children when the stop broadcast fails', async () => {
+					arrange(execution('parent', 'waiting', ['child']), [execution('child', 'waiting')]);
+					executionStopService.requestStop.mockImplementation(async (id) => {
+						if (id === 'parent') throw new Error('publish failed');
+					});
+
+					await expect(executionService.stop('parent', ['workflow-of-parent'])).rejects.toThrow(
+						'publish failed',
+					);
+
+					expect(stoppedIds()).toEqual(['parent', 'child']);
+				});
+
+				it('does not look for children when the parent is running', async () => {
+					arrange(execution('parent', 'running', ['child']), [execution('child', 'waiting')]);
+
+					await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(stoppedIds()).toEqual(['parent']);
+				});
+			},
+		);
 	});
 	describe('stopMany', () => {
 		it('should call stop function for the given filters', async () => {

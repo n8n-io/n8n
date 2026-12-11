@@ -21,6 +21,7 @@ export const localRulesPlugin = {
 				// Seal entity content writes to the token-gated repository methods.
 				'n8n-local-rules/no-unsealed-workflow-entity-write': 'error',
 				'n8n-local-rules/no-unsealed-credentials-entity-write': 'error',
+				'n8n-local-rules/no-unsealed-execution-entity-write': 'error',
 				'n8n-local-rules/no-uncaught-json-parse': 'error',
 				'n8n-local-rules/no-json-parse-json-stringify': 'error',
 				'n8n-local-rules/no-unneeded-backticks': 'error',

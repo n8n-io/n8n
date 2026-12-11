@@ -638,6 +638,28 @@ describe('VectorStoreOracleDB.node', () => {
 			expect(similaritySearchSpy).not.toHaveBeenCalled();
 		});
 
+		it('keeps a __proto__ key of a merged filter as a plain field', async () => {
+			const node = createNode();
+			const vectorStore = await node.getVectorStoreClient(
+				context,
+				{ project: 'n8n' } as OracleFilter,
+				embeddings,
+				0,
+			);
+			const runtimeFilter = JSON.parse(
+				'{"__proto__":{"$and":[{"x\'":"alice"}]},"author":"Author1"}',
+			) as OracleFilter;
+
+			await vectorStore.similaritySearchVectorWithScore([0.1], 3, runtimeFilter);
+
+			const mergedFilter = similaritySearchSpy.mock.calls[0]?.[2];
+			expect(Object.getPrototypeOf(mergedFilter)).toBe(Object.prototype);
+			expect('$and' in (mergedFilter as object)).toBe(false);
+			expect(JSON.stringify(mergedFilter)).toBe(
+				'{"project":"n8n","__proto__":{"$and":[{"x\'":"alice"}]},"author":"Author1"}',
+			);
+		});
+
 		it('accepts a filter whose names are plain identifiers', async () => {
 			const node = createNode();
 			const filter = { userId: 'alice', user_id: 'alice' } as OracleFilter;

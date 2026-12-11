@@ -141,9 +141,7 @@ project under a key. The app uses the key, never a resource ID.
 3. Remove a binding that the app no longer uses with `unbind_app_resource` and
    its `key`.
 4. Grant only the permissions that the app uses. Every visitor who can open
-   the app can use its bindings. On an `instance` app, this is every user of
-   the instance. Ask the user before you give an `instance` app write access, a
-   workflow or agent chat.
+   the app can use its bindings.
 5. Read `warnings` in each result. A missing resource or an unpublished
    workflow or agent gives the app an error. Tell the user about it.
 
@@ -165,7 +163,7 @@ const run = await n8n.workflows.submit.run({ email });
 if (run.status !== 'success') throw new Error(run.error ?? run.status);
 
 // Data table: each call needs the matching permission. Without `read`,
-// `update` and `delete` return only the `id` of each row.
+// `update` and `delete` return an empty list.
 const { data, count } = await n8n.tables.tasks.list({ sortBy: 'createdAt:desc', take: 50 });
 await n8n.tables.tasks.insert([{ title: 'New task' }]);
 await n8n.tables.tasks.update({ filters: [{ columnName: 'id', value: 1 }] }, { done: true });
@@ -225,12 +223,20 @@ The value has the format `user:<id>`. Read `appVisitor` only in a Code node.
 ## Several apps
 
 One conversation can build several apps for one requirement, for example a
-dashboard for all users and an admin app for the project. Create one app for
-each audience or access level. Each app has its own folder. Commit each app separately and always pass
-the right `appId`.
+form and a dashboard. Each app has its own folder. Commit each app separately
+and always pass the right `appId`.
 
 ## Publishing and access
 
 You cannot publish apps. Tell the user to publish with the Publish button of
-the app. The app uses the visibility that the user approved in the blueprint.
-The user can change it in the app settings.
+the app. Only members of the app's project who can view apps can open it.
+Instance owners and admins can open every app. To give other users access to an
+app in a team project, the user adds them to that project. A personal project
+cannot have other members, so only its owner and the instance owners and admins
+can open its apps. To share such an app, build it in a team project. An app
+cannot be open to the whole instance.
+
+`create_app`, `get_app` and `list_apps` return `url`, the address of the app.
+Use it when a workflow, an agent or a message must link to the app. The link
+works only after the user publishes the app, so tell the user to publish it.
+If the user changes the namespace, the address changes and old links break.

@@ -8,12 +8,14 @@ import { getToolApprovalDisplayName, wrapToolForApproval } from '@n8n/agents/too
 import {
 	AGENT_DECISION_TRIGGER_NODE_TYPE,
 	AgentDecisionSchema,
+	N8N_CHAT_INTEGRATION_TYPE,
+	WEBHOOK_INTEGRATION_TYPE,
 	WORKFLOW_WAIT_SUSPEND_TYPE,
 	type AgentApprovalRoute,
 	type AgentJsonConfig,
 	type AgentIntegrationConfig,
 } from '@n8n/api-types';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Container, Service } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
@@ -34,6 +36,7 @@ import type { AgentBackgroundJob } from '../entities/agent-background-job.entity
 import { buildApprovalArgs } from '../execution-recorder';
 import { buildApprovalCardPayload } from '../integrations/agent-chat-suspension-cards';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
+import { buildToolRegistry } from '../tool-registry';
 import { executeWorkflow } from '../tools/workflow-tool-factory';
 import { AgentChannelHitlService } from './agent-channel-hitl.service';
 import { getAgentRuntimeDefinitionHash } from '../utils/agent-config-hash';
@@ -52,6 +55,7 @@ interface ApprovalRunIdentity {
 	userId?: string;
 	previewChat?: boolean;
 	publishedN8nChat?: boolean;
+	allowBackgroundTasks?: boolean;
 }
 
 const RESUME_SCHEMA = z.object({ type: z.string().optional(), value: z.string().optional() });
@@ -86,6 +90,20 @@ export class AgentDecisionWorkflowService {
 			toolCodeByName,
 			identity.integrations,
 		);
+		const hasAsyncChat =
+			identity.previewChat === true ||
+			identity.publishedN8nChat === true ||
+			(identity.published &&
+				identity.integrationType !== undefined &&
+				identity.integrationType !== 'task' &&
+				identity.integrationType !== WEBHOOK_INTEGRATION_TYPE &&
+				identity.integrationType !== N8N_CHAT_INTEGRATION_TYPE);
+		const canBackgroundInChat =
+			this.config.backgroundTasksEnabled &&
+			identity.allowBackgroundTasks !== false &&
+			hasAsyncChat &&
+			// A protected tool's own suspension needs the original foreground turn.
+			tool.suspendSchema === undefined;
 		const handler = tool.handler;
 		const reviewed: BuiltTool = {
 			...tool,
@@ -162,6 +180,7 @@ export class AgentDecisionWorkflowService {
 						identity,
 						definitionHash,
 						workflowVersionId,
+						canBackgroundInChat || (pending.success && pending.data.backgroundApproval === true),
 					);
 				};
 				return await review(firstIndex);
@@ -246,6 +265,7 @@ export class AgentDecisionWorkflowService {
 		identity: ApprovalRunIdentity,
 		definitionHash: string,
 		reviewedWorkflowVersionId?: string,
+		backgroundApproval = false,
 	): Promise<unknown> {
 		const pending = DECISION_CONTINUATION_SCHEMA.safeParse(ctx.continuation);
 		const argumentsRedacted = ctx.persistence?.hostMetadata?.approvalArgumentsRedacted === true;
@@ -260,7 +280,7 @@ export class AgentDecisionWorkflowService {
 				);
 			executionId = pending.data.executionId;
 		} else {
-			if (!this.config.humanReviewEnabled)
+			if (!(await isHumanReviewEnabled(this.config)))
 				throw new UserError('Human review is not enabled on this instance');
 			if (tool.metadata?.kind === 'workflow' && typeof tool.metadata.workflowId === 'string') {
 				const target = await this.loader.loadWorkflow(
@@ -313,7 +333,8 @@ export class AgentDecisionWorkflowService {
 			if (!scope) throw new OperationalError('Approval execution scope is unavailable');
 			const { WorkflowRunner } = await import('@/workflow-runner.js');
 			const requestedAt = new Date();
-			const args = argumentsRedacted ? undefined : buildApprovalArgs(input);
+			// Keep the original argument shape. Redact secrets because child executions are saved.
+			const toolInput = argumentsRedacted ? undefined : buildApprovalArgs(input);
 			const timeoutAt = configuration.expirySeconds
 				? new Date(
 						requestedAt.getTime() + configuration.expirySeconds * Time.seconds.toMilliseconds,
@@ -347,7 +368,7 @@ export class AgentDecisionWorkflowService {
 					...(ctx.approvalDescription && !argumentsRedacted
 						? { description: ctx.approvalDescription }
 						: {}),
-					...(argumentsRedacted ? { argumentsRedacted: true } : { toolInput: args }),
+					...(argumentsRedacted ? { argumentsRedacted: true } : { toolInput }),
 					requestedAt: requestedAt.toISOString(),
 					...(timeoutAt ? { expiresAt: timeoutAt.toISOString() } : {}),
 				},
@@ -411,7 +432,10 @@ export class AgentDecisionWorkflowService {
 					displayName: getToolApprovalDisplayName(tool),
 					...(argumentsRedacted
 						? { argumentsRedacted: true }
-						: { args, description: ctx.approvalDescription }),
+						: {
+								args: buildApprovalArgs(input, buildToolRegistry([tool]).get(tool.name)),
+								description: ctx.approvalDescription,
+							}),
 					...(configuration.method === 'workflow'
 						? { workflowId: workflow.id, workflowExecutionId: executionId }
 						: {}),
@@ -455,10 +479,13 @@ export class AgentDecisionWorkflowService {
 		job = await this.expireIfPastDeadline(job, executionId);
 		if (!job) throw new OperationalError('The approval job is unavailable');
 		if (job.status === 'running') {
+			const canBackground =
+				backgroundApproval && !readWorkflowCaller(ctx.persistence?.hostMetadata?.workflowCaller);
 			return await ctx.suspend(
 				{
 					type: WORKFLOW_WAIT_SUSPEND_TYPE,
 					approval: true,
+					...(canBackground ? { backgroundApproval: true } : {}),
 					displayName: getToolApprovalDisplayName(tool),
 					...(configuration.method === 'workflow'
 						? { workflowId: job.workflowId, workflowExecutionId: executionId }
@@ -479,6 +506,7 @@ export class AgentDecisionWorkflowService {
 						__agentDecisionWorkflow: true,
 						executionId,
 						definitionHash,
+						...(canBackground ? { backgroundApproval: true } : {}),
 						...(workflowVersionId ? { workflowVersionId } : {}),
 					},
 					resumeSchema: RESUME_SCHEMA,

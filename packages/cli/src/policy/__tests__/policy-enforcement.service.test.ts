@@ -30,6 +30,7 @@ const cleared: PolicyDecision = { violations: [] };
 const admissionContext: ExecutionAdmissionContext = {
 	artifact: { kind: 'workflow', id: 'wf-1', name: 'My workflow' },
 	projectId: 'proj-1',
+	projectType: 'team',
 	mode: 'webhook',
 	source: null,
 	engine: 'v1',

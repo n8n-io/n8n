@@ -8,11 +8,12 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import { DbLock, DbLockService, type User } from '@n8n/db';
+import { DbLock, DbLockService, TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
 import type { AppActor } from './app-events';
+import { AppGrantRevocation } from './auth/app-grant-revocation';
 import { appStorageLockSubKey } from './storage/app-storage-lock';
 import { AppVersionRepository } from './versions/app-version.repository';
 import { AppWorkspaceService } from './build/app-workspace.service';
@@ -26,7 +27,6 @@ function toResponse(app: App, hosts: AppHostService): AppResponse {
 		projectId: app.projectId,
 		name: app.name,
 		namespace: app.namespace,
-		visibility: app.visibility,
 		draftVersionId: app.draftVersionId,
 		publishedVersionId: app.publishedVersionId,
 		publishedUrl: app.publishedVersionId ? hosts.origin(app.namespace) : null,
@@ -46,6 +46,8 @@ export class AppsService {
 		private readonly logger: Logger,
 		private readonly hosts: AppHostService,
 		private readonly events: EventService,
+		private readonly grants: AppGrantRevocation,
+		private readonly txRunner: TransactionRunner,
 	) {}
 
 	async createApp(
@@ -64,7 +66,6 @@ export class AppsService {
 			...options.actor,
 			appId: app.id,
 			projectId,
-			visibility: app.visibility,
 		});
 		return toResponse(app, this.hosts);
 	}
@@ -87,38 +88,37 @@ export class AppsService {
 		return { data: data.map((app) => toResponse(app, this.hosts)), count };
 	}
 
+	/** The address where the app is served once published. Null for a namespace that has no valid host. */
+	appUrl(namespace: string): string | null {
+		return this.hosts.origin(namespace);
+	}
+
 	async listAppsForUser(user: User, query: ListAppsQueryDto): Promise<AppListResponse> {
 		const projectIds = await this.projectScopeService.getProjectIds(user, ['app:list']);
 		const { data, count } = await this.appRepository.list(projectIds, query);
 		return { data: data.map((app) => toResponse(app, this.hosts)), count };
 	}
 
-	async updateApp(
-		projectId: string,
-		appId: string,
-		dto: UpdateAppDto,
-		actor?: AppActor,
-	): Promise<AppResponse> {
+	async updateApp(projectId: string, appId: string, dto: UpdateAppDto): Promise<AppResponse> {
 		if (Object.keys(dto).length === 0) {
 			throw new BadRequestError('Select an app field to update.');
 		}
 		this.assertValidAppId(appId);
 		if (dto.namespace !== undefined) this.assertValidNamespace(dto.namespace);
-		const before =
-			dto.visibility !== undefined
-				? await this.appRepository.findInProject(projectId, appId)
-				: null;
-		const app = await this.appRepository.updateApp(projectId, appId, dto);
+		const app = await this.txRunner.run({}, async (ctx) => {
+			const before =
+				dto.namespace !== undefined
+					? await this.appRepository.findInProject(projectId, appId, ctx)
+					: null;
+			const updated = await this.appRepository.updateApp(projectId, appId, dto, ctx);
+			// The callback URLs change with the namespace. Revoke the clients of the old URLs.
+			if (updated && before && before.namespace !== updated.namespace) {
+				await this.grants.revokeApps([before], ctx);
+			}
+			return updated;
+		});
 		if (!app) throw new NotFoundError('App not found');
 		this.logger.debug('Updated app.', { projectId, appId });
-		if (before && before.visibility !== app.visibility) {
-			this.events.emit('app-visibility-changed', {
-				...actor,
-				appId,
-				from: before.visibility,
-				to: app.visibility,
-			});
-		}
 		return toResponse(app, this.hosts);
 	}
 
@@ -134,7 +134,9 @@ export class AppsService {
 						'The app has a running build. Wait for the build to finish before deleting it.',
 					);
 				}
-				return (await this.appRepository.deleteInProject(projectId, appId, ctx)) ? app : null;
+				if (!(await this.appRepository.deleteInProject(projectId, appId, ctx))) return null;
+				await this.grants.revokeApps([app], ctx);
+				return app;
 			},
 			{ subKey: appStorageLockSubKey(appId) },
 		);

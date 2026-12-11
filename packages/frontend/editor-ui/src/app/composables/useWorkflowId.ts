@@ -1,6 +1,6 @@
 import { computed, hasInjectionContext, inject, type ComputedRef } from 'vue';
 import { useRoute } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 
 /**

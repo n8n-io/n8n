@@ -6,24 +6,47 @@ import {
 	type InstanceAiMessage,
 } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT, type AssistantRuntime } from '@n8n/telemetry';
 import { useEventListener } from '@vueuse/core';
-import { computed, onScopeDispose, watch } from 'vue';
+import { computed, onScopeDispose, watch, type Ref } from 'vue';
 
 import { INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { isStagingDraft } from '@/features/ai/instanceAi/instanceAi.workflowStaging';
+import type { WorkflowDraft } from '@/features/ai/instanceAi/instanceAi.workflowDrafts';
 
 type Variant =
 	| typeof INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.control
 	| typeof INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.variant;
 type CanvasKind = 'staging' | 'draft' | 'saved';
 
-/** The part of a thread runtime this telemetry reads. */
+interface WorkflowBuildStart {
+	isNewWorkflow: boolean;
+}
+
+/** The runs of one thread, as this telemetry reads them. Both Assistant runtimes give them. */
+export interface DraftWorkflowPreviewTelemetryRuns {
+	threadId: string;
+	activeRunId: () => string | null;
+	isSendingMessage: () => boolean;
+	/** The first workflow build step of a run, when the run has one. */
+	buildStartOf: (runId: string) => WorkflowBuildStart | undefined;
+	isRunCancelled: (runId: string) => boolean;
+	/** Absent on the current runtime, whose events carry no `runtime`. */
+	runtime?: AssistantRuntime;
+}
+
+/** The part of a current-runtime thread that this telemetry reads. */
 export interface DraftWorkflowPreviewTelemetryThread {
 	id: string;
 	activeRunId: string | null;
 	isSendingMessage: boolean;
 	messages: InstanceAiMessage[];
+}
+
+interface BuildToolCall {
+	toolName: string;
+	args: Record<string, unknown>;
 }
 
 interface TrackedRun {
@@ -53,20 +76,10 @@ function isWorkflowSourceWrite(toolName: string, args: Record<string, unknown>):
 	);
 }
 
-/**
- * The run's first workflow build step, the same signal in both arms. A new
- * workflow is a build without a saved target, or a source file written whole.
- */
-export function findWorkflowBuildStart(
-	node: InstanceAiAgentNode,
-): { isNewWorkflow: boolean } | undefined {
-	if (
-		node.targetResource?.type === 'workflow' &&
-		(node.kind === 'builder' || node.role === 'workflow-builder')
-	) {
-		return { isNewWorkflow: typeof node.targetResource.id !== 'string' };
-	}
-	for (const call of node.toolCalls) {
+export function findWorkflowBuildStartInToolCalls(
+	toolCalls: readonly BuildToolCall[],
+): WorkflowBuildStart | undefined {
+	for (const call of toolCalls) {
 		if (resolveBuilderToolName(call.toolName) === WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW) {
 			return { isNewWorkflow: typeof call.args.workflowId !== 'string' };
 		}
@@ -74,6 +87,22 @@ export function findWorkflowBuildStart(
 			return { isNewWorkflow: call.toolName === 'workspace_write_file' };
 		}
 	}
+	return undefined;
+}
+
+/**
+ * The run's first workflow build step, the same signal in both arms. A new
+ * workflow is a build without a saved target, or a source file written whole.
+ */
+export function findWorkflowBuildStart(node: InstanceAiAgentNode): WorkflowBuildStart | undefined {
+	if (
+		node.targetResource?.type === 'workflow' &&
+		(node.kind === 'builder' || node.role === 'workflow-builder')
+	) {
+		return { isNewWorkflow: typeof node.targetResource.id !== 'string' };
+	}
+	const start = findWorkflowBuildStartInToolCalls(node.toolCalls);
+	if (start) return start;
 	for (const child of node.children) {
 		const start = findWorkflowBuildStart(child);
 		if (start) return start;
@@ -91,7 +120,7 @@ function canvasState(run: TrackedRun): 'none' | CanvasKind {
  * Exposure, first canvas render and abandon events for the draft workflow
  * preview experiment. Both arms report, so the arms share a denominator.
  */
-export function useDraftWorkflowPreviewTelemetry(thread: DraftWorkflowPreviewTelemetryThread) {
+export function useDraftWorkflowPreviewTelemetry(runs: DraftWorkflowPreviewTelemetryRuns) {
 	const telemetry = useTelemetry();
 	const posthog = usePostHog();
 	const variant = computed(() => {
@@ -105,24 +134,26 @@ export function useDraftWorkflowPreviewTelemetry(thread: DraftWorkflowPreviewTel
 
 	function baseProps(current: TrackedRun, assigned: Variant) {
 		return {
-			thread_id: thread.id,
+			thread_id: runs.threadId,
 			run_id: current.runId,
 			variant: assigned,
 			'$feature/137_instance_ai_draft_workflow_preview': assigned,
+			...(runs.runtime ? { runtime: runs.runtime } : {}),
 		};
 	}
 
-	const runTree = computed(() => {
-		const runId = thread.activeRunId ?? run?.runId;
-		return thread.messages.find((m) => m.runId === runId || m.runIds?.includes(runId ?? ''))
-			?.agentTree;
-	});
+	// A run that ended keeps its build start, for a canvas that renders late.
+	const trackedRunId = () => runs.activeRunId() ?? run?.runId;
+	// Not a computed: a canvas render must read the build step again, also when no
+	// tracked change announced it.
+	function buildStart() {
+		const runId = trackedRunId();
+		return runId ? runs.buildStartOf(runId) : undefined;
+	}
 
 	function checkExposure() {
-		const tree = runTree.value;
-		if (!run || run.exposed || !variant.value || !tree) return;
-		const start = findWorkflowBuildStart(tree);
-		if (!start) return;
+		const start = buildStart();
+		if (!run || run.exposed || !variant.value || !start) return;
 		run.exposed = true;
 		isNewWorkflow = start.isNewWorkflow;
 		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.DRAFT_WORKFLOW_PREVIEW_EXPOSED, {
@@ -176,17 +207,17 @@ export function useDraftWorkflowPreviewTelemetry(thread: DraftWorkflowPreviewTel
 	}
 
 	function leaveIfRunning() {
-		if (run && thread.activeRunId === run.runId) trackAbandon('left');
+		if (run && runs.activeRunId() === run.runId) trackAbandon('left');
 	}
 
 	watch(
-		() => thread.isSendingMessage,
+		() => runs.isSendingMessage(),
 		(sending) => {
 			if (sending) sentAt = Date.now();
 		},
 	);
 	watch(
-		() => thread.activeRunId,
+		() => runs.activeRunId(),
 		(runId) => {
 			if (!runId || runId === run?.runId) return;
 			run = {
@@ -201,18 +232,57 @@ export function useDraftWorkflowPreviewTelemetry(thread: DraftWorkflowPreviewTel
 		},
 	);
 	// The reducer changes the live tree in place, so watch the values, not the tree.
+	watch([() => buildStart() !== undefined, variant], checkExposure);
 	watch(
-		[() => runTree.value && findWorkflowBuildStart(runTree.value) !== undefined, variant],
-		checkExposure,
-	);
-	watch(
-		() => runTree.value?.status,
-		(status) => {
-			if (status === 'cancelled') trackAbandon('stopped');
+		() => {
+			const runId = trackedRunId();
+			return runId !== undefined && runs.isRunCancelled(runId);
+		},
+		(cancelled) => {
+			if (cancelled) trackAbandon('stopped');
 		},
 	);
 	useEventListener(window, 'pagehide', leaveIfRunning);
 	onScopeDispose(leaveIfRunning);
 
 	return { trackCanvasRendered };
+}
+
+/** The runs of a current-runtime thread, read from the agent tree of each run. */
+export function draftWorkflowPreviewTelemetryRunsOf(
+	thread: DraftWorkflowPreviewTelemetryThread,
+): DraftWorkflowPreviewTelemetryRuns {
+	const treeOf = (runId: string) =>
+		thread.messages.find((m) => m.runId === runId || m.runIds?.includes(runId))?.agentTree;
+	return {
+		threadId: thread.id,
+		activeRunId: () => thread.activeRunId,
+		isSendingMessage: () => thread.isSendingMessage,
+		buildStartOf: (runId) => {
+			const tree = treeOf(runId);
+			return tree && findWorkflowBuildStart(tree);
+		},
+		isRunCancelled: (runId) => treeOf(runId)?.status === 'cancelled',
+	};
+}
+
+/** Reports the draft canvas that the preview shows. */
+export function useDraftCanvasRenderTelemetry(
+	preview: {
+		isPreviewVisible: Ref<boolean>;
+		activeWorkflowDraft: Ref<WorkflowDraft | undefined>;
+	},
+	trackCanvasRendered: (kind: CanvasKind) => void,
+) {
+	watch(
+		() => {
+			const draft = preview.activeWorkflowDraft.value;
+			if (!preview.isPreviewVisible.value || !draft) return undefined;
+			return isStagingDraft(draft) ? 'staging' : 'draft';
+		},
+		(kind) => {
+			if (kind) trackCanvasRendered(kind);
+		},
+		{ immediate: true },
+	);
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from '@n8n/i18n';
 
-import { N8nOption, N8nPagination, N8nSelect } from '@n8n/design-system';
+import { N8nPagination } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 const { pageSize, total, currentPage } = defineProps<{
 	pageSize: number;
 	total: number;

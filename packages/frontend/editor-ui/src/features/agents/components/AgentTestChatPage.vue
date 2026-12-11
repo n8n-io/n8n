@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { MANAGED_CREDENTIAL_TOKEN } from '@n8n/api-types';
+import {
+	MANAGED_CREDENTIAL_TOKEN,
+	type AgentChatMode,
+	type AgentConfigValidationIssue,
+} from '@n8n/api-types';
 import { computed, inject, ref, useTemplateRef, watch } from 'vue';
 
 import { deriveAgentStatus } from '@/features/agents/composables/agentTelemetry.utils';
@@ -8,9 +12,11 @@ import type {
 	AgentUsageUpdate,
 	AgentSendToAssistantEvent,
 	AgentJsonConfig,
+	AgentPreviewPrompt,
 	AgentResource,
 } from '@/features/agents/types';
 import type { BudgetAmountField } from '@/features/agents/utils/budget-config';
+import { useAgentSandboxFilesFlag } from '@/features/agents/composables/useAgentSandboxFilesFlag';
 import AgentChatPanel from './AgentChatPanel.vue';
 import AgentTestScenariosEmptyState from './AgentTestScenariosEmptyState.vue';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
@@ -28,8 +34,11 @@ const props = withDefaults(
 		connectedTriggers: string[];
 		effectiveSessionId?: string;
 		newSession?: boolean;
-		initialPrompt?: string;
+		initialPrompt?: AgentPreviewPrompt;
 		showTestScenarios?: boolean;
+		scheduleTestDisabledReason?: string;
+		scheduleTestValidationIssues?: AgentConfigValidationIssue[];
+		scheduleTestRunning?: boolean;
 		placeholder?: string;
 		composerHeight?: string;
 		canSendToAssistant?: boolean;
@@ -40,6 +49,8 @@ const props = withDefaults(
 		budgetCards?: boolean;
 		/** Persists a raised budget cap. Omitted when the agent is read-only. */
 		increaseBudget?: (payload: { field: BudgetAmountField; amount: number }) => Promise<boolean>;
+		/** Safe-testing execution mode (`'test'` or `'live'`). Omitted when safe testing is off. */
+		chatMode?: AgentChatMode;
 	}>(),
 	{
 		visible: true,
@@ -50,6 +61,7 @@ const props = withDefaults(
 		dismissedFixToolCallIds: () => [],
 		budgetCards: false,
 		increaseBudget: undefined,
+		chatMode: undefined,
 	},
 );
 
@@ -60,10 +72,15 @@ const emit = defineEmits<{
 	'open-build': [];
 	'send-to-assistant': [event?: AgentSendToAssistantEvent];
 	'initial-consumed': [];
+	'schedule-test-run-again': [taskId: string];
+	'schedule-test-chat': [];
 	'message-sent': [];
+	'new-session': [];
+	'first-user-message': [text: string | undefined];
 }>();
 
 const inputDraft = ref('');
+const sessionFilesEnabled = useAgentSandboxFilesFlag();
 const chatPanel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('chatPanel');
 
 const canShowTestScenarios = computed(() => {
@@ -78,10 +95,12 @@ const canShowTestScenarios = computed(() => {
 });
 
 function onFirstUserMessage(text: string | undefined) {
+	emit('first-user-message', text);
 	if (text !== undefined) emit('message-sent');
 }
 
-function onSelectTestScenario(prompt: string) {
+/** Sends an empty state's prompt without touching the user's composer draft. */
+function sendHostPrompt(prompt: string) {
 	void chatPanel.value?.sendHostMessage(prompt);
 }
 
@@ -101,7 +120,7 @@ watch(
 	[() => props.initialPrompt, chatPanel],
 	([prompt, panel]) => {
 		if (!prompt || !panel) return;
-		panel.sendMessageFromOutside(prompt);
+		panel.sendMessageFromOutside(prompt.text, undefined, undefined, prompt.scheduleTest);
 	},
 	{ immediate: true, flush: 'post' },
 );
@@ -128,6 +147,7 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				:attach-button-icon="standaloneBuilder ? 'plus' : 'paperclip'"
 				:visible="visible"
 				:background-jobs-active="visible"
+				:session-files-enabled="sessionFilesEnabled"
 				mode="inline"
 				:continue-session-id="effectiveSessionId"
 				:new-session="newSession"
@@ -139,24 +159,39 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				:before-send="beforeSend"
 				:budget-cards="budgetCards"
 				:increase-budget="increaseBudget"
+				:schedule-test-disabled-reason="scheduleTestDisabledReason"
+				:schedule-test-validation-issues="scheduleTestValidationIssues"
+				:schedule-test-running="scheduleTestRunning"
+				:chat-mode="chatMode"
 				@continue-loaded="emit('continue-loaded', $event)"
 				@usage-updated="emit('usage-updated', $event)"
 				@session-created="emit('session-created', $event)"
 				@initial-consumed="emit('initial-consumed')"
+				@schedule-test-run-again="emit('schedule-test-run-again', $event)"
+				@schedule-test-chat="emit('schedule-test-chat')"
 				@open-build="emit('open-build')"
 				@send-to-assistant="emit('send-to-assistant', $event)"
 				@first-user-message="onFirstUserMessage"
+				@new-test-run="emit('new-session')"
 			>
-				<template v-if="canShowTestScenarios" #empty-state>
+				<template v-if="$slots['empty-state'] || canShowTestScenarios" #empty-state>
+					<slot v-if="$slots['empty-state']" name="empty-state" :send-prompt="sendHostPrompt" />
 					<AgentTestScenariosEmptyState
+						v-else
 						:project-id="projectId"
 						:agent-id="agentId"
 						:before-generate="beforeGenerate"
-						@select="onSelectTestScenario"
+						@select="sendHostPrompt"
 					/>
 				</template>
-				<template v-if="$slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="$slots['after-reply']" #after-reply="replyProps">
+					<slot name="after-reply" v-bind="replyProps" />
+				</template>
+				<template v-if="$slots['above-input']" #above-input>
+					<slot name="above-input" />
+				</template>
+				<template v-if="$slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="$slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />

@@ -357,12 +357,9 @@ export async function extractResolvedNodeParameters(
 			return value.map((item, i) => walk(item, `${path}[${i}]`));
 		}
 		if (value !== null && typeof value === 'object') {
-			const out: Record<string, unknown> = {};
-			for (const [k, v] of Object.entries(value)) {
-				const childPath = path === '' ? k : `${path}.${k}`;
-				out[k] = walk(v, childPath);
-			}
-			return out;
+			return Object.fromEntries(
+				Object.entries(value).map(([k, v]) => [k, walk(v, path === '' ? k : `${path}.${k}`)]),
+			);
 		}
 		return value;
 	};

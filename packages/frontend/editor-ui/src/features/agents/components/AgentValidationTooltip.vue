@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AgentCapabilityKind, AgentConfigValidationIssue } from '@n8n/api-types';
 import { N8nTooltip } from '@n8n/design-system';
+import type { N8nTooltipProps } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, inject } from 'vue';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
@@ -17,8 +18,9 @@ const props = withDefaults(
 		fallback: string;
 		action: 'publish' | 'preview';
 		issues?: AgentConfigValidationIssue[];
+		placement?: N8nTooltipProps['placement'];
 	}>(),
-	{ issues: () => [] },
+	{ issues: () => [], placement: 'top' },
 );
 
 const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
@@ -227,6 +229,7 @@ function actionIssueMessage(
 ): string {
 	if (skillWorkflowIdOfIssue(issue) && !issue.reason) return issueMessage(issue);
 	const { kind, toolType } = issue.capability;
+	if (kind === 'humanReview') return issueMessage(issue);
 	const pathKey = previewPathKey(issue);
 	const key =
 		(issue.reason ? reasonSpecificKeys[issue.reason] : undefined) ??
@@ -279,6 +282,7 @@ const overflowLabel = computed(() =>
 	<N8nTooltip
 		as-child
 		:disabled="props.disabled"
+		:placement="props.placement"
 		:content="props.fallback"
 		:content-class="$style.tooltip"
 	>

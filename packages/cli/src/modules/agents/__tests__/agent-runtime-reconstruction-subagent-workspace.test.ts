@@ -119,6 +119,30 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 	});
 
+	it('gives the build a model from outside the config', async () => {
+		const { service } = makeService();
+		const model = { id: 'openai/gpt-4o', apiKey: 'host-key' };
+
+		await service.reconstructFromResolvedSource({
+			config,
+			memoryOwnerAgentId: 'child-agent-1',
+			projectId: 'project-1',
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+			model,
+		});
+
+		expect(buildFromJsonMock).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({ model }),
+		);
+	});
+
 	it('attaches the parent-scoped workspace for sub-agent runs instead of acquiring a sandbox', async () => {
 		const { service, workspaceService } = makeService();
 		const handle = mock<AgentSandboxRuntime>();

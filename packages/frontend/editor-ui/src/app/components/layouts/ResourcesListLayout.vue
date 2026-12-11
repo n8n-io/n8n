@@ -25,12 +25,11 @@ import {
 	N8nInfoTip,
 	N8nInput,
 	N8nLink,
-	N8nOption,
 	N8nPagination,
 	N8nRecycleScroller,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 const route = useRoute();
 const router = useRouter();
 const { callDebounced } = useDebounce();
@@ -88,6 +87,7 @@ const emit = defineEmits<{
 
 const slots = defineSlots<{
 	header(): unknown;
+	unavailable?(): unknown;
 	empty(): unknown;
 	preamble(): unknown;
 	postamble(): unknown;
@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
 
 //methods
 const captureSearchHotKey = (e: KeyboardEvent) => {
-	if (!props.uiConfig.searchEnabled) return;
+	if (slots.unavailable || !props.uiConfig.searchEnabled) return;
 	if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
 		e.preventDefault();
 		focusSearchInput();
@@ -570,7 +570,10 @@ defineExpose({
 		<template #header>
 			<slot name="header" />
 		</template>
-		<ResourcesListSkeleton v-if="showLoadingState" />
+		<div v-if="$slots.unavailable">
+			<slot name="unavailable" />
+		</div>
+		<ResourcesListSkeleton v-else-if="showLoadingState" />
 		<template v-else>
 			<div v-if="showEmptyState">
 				<slot name="empty">

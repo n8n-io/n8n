@@ -15,6 +15,8 @@ export default defineConfig({
 				'src/database/migrations/1795046400000-AddFinishedAtIndexToWorkflowExecution.ts',
 				'src/database/migrations/1795050000000-WidenStepStaleAfterIndex.ts',
 				'src/database/migrations/1795132800000-AddErrorWorkflowColumnsToWorkflowExecution.ts',
+				'src/database/migrations/1795136400000-AddStepAttempt.ts',
+				'src/database/migrations/1796083200000-AddStepKindsAndWorkflowStepRound.ts',
 			],
 			rules: { 'unicorn/filename-case': 'off' },
 		},

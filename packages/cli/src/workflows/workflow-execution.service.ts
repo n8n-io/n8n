@@ -15,6 +15,7 @@ import type {
 	PollLeaseFence,
 } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -37,6 +38,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 	WorkflowExecuteMode,
 	IWorkflowExecutionDataProcess,
+	IWorkflowExecutionTelemetryMetadata,
 	IWorkflowBase,
 	PollCursor,
 } from 'n8n-workflow';
@@ -131,7 +133,7 @@ export class WorkflowExecutionService {
 			},
 		});
 
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -146,6 +148,7 @@ export class WorkflowExecutionService {
 			deduplicationKey,
 			projectId,
 			projectName,
+			projectType,
 			callerAwaitsOutcome,
 		};
 
@@ -193,7 +196,7 @@ export class WorkflowExecutionService {
 			},
 		});
 
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -206,6 +209,7 @@ export class WorkflowExecutionService {
 			workflowData,
 			projectId,
 			projectName,
+			projectType,
 			callerAwaitsOutcome,
 		};
 
@@ -227,8 +231,9 @@ export class WorkflowExecutionService {
 			return undefined;
 		}
 
+		let admission: PolicyCleared<'executionAdmission'>;
 		try {
-			await this.workflowRunner.prepareNewExecution(runData, true);
+			({ admission } = await this.workflowRunner.prepareNewExecution(runData, true));
 		} catch (error) {
 			if (error instanceof PreExecuteBlockedError) {
 				this.logger.error('Blocked a polled execution before its row was committed', {
@@ -280,6 +285,7 @@ export class WorkflowExecutionService {
 			payload,
 			projectId,
 			fence,
+			admission,
 		});
 
 		if (commitResult === null) {
@@ -418,6 +424,7 @@ export class WorkflowExecutionService {
 		pushRef,
 		n8nAuthCookie,
 		waitForWebhook = true,
+		telemetryMetadata,
 	}: {
 		workflowData: IWorkflowBase;
 		payload: WorkflowRequest.ManualRunPayload;
@@ -425,6 +432,7 @@ export class WorkflowExecutionService {
 		pushRef?: string;
 		n8nAuthCookie?: string;
 		waitForWebhook?: boolean;
+		telemetryMetadata?: IWorkflowExecutionTelemetryMetadata;
 	}): Promise<ManualRunResponse> {
 		this.assertManualExecutionAllowed();
 
@@ -579,20 +587,21 @@ export class WorkflowExecutionService {
 				if (binaryDataAccess.length > 0) data.binaryDataAccess = binaryDataAccess;
 			}
 
-			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+			const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 				this.ownershipService,
 				workflowData.id,
 			);
 			data.projectId = projectId;
 			data.projectName = projectName;
+			data.projectType = projectType;
+
+			if (telemetryMetadata) {
+				data.telemetryMetadata = telemetryMetadata;
+			}
 
 			data.encryptedRunnerIdentity = n8nAuthCookie
 				? await this.executionContextService.buildManualExecutionCredentials(n8nAuthCookie)
 				: undefined;
-
-			const offloadingManualExecutionsInQueueMode =
-				this.globalConfig.executions.mode === 'queue' &&
-				process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true';
 
 			/**
 			 * Historically, manual executions in scaling mode ran in the main process,
@@ -601,7 +610,7 @@ export class WorkflowExecutionService {
 			 * Currently, manual executions in scaling mode are offloaded to workers,
 			 * so we persist all details to give workers full access to them.
 			 */
-			if (data.executionMode === 'manual' && offloadingManualExecutionsInQueueMode) {
+			if (data.executionMode === 'manual' && this.globalConfig.executions.mode === 'queue') {
 				data.executionData = createRunExecutionData({
 					binaryDataAccess: data.binaryDataAccess,
 					startData: {
@@ -647,7 +656,7 @@ export class WorkflowExecutionService {
 		executionMode: WorkflowExecuteMode = 'chat',
 		pushRef?: string,
 	) {
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -662,6 +671,7 @@ export class WorkflowExecutionService {
 			pushRef,
 			projectId,
 			projectName,
+			projectType,
 		};
 
 		const executionId = await this.workflowRunner.run(data, undefined, true);
@@ -799,7 +809,7 @@ export class WorkflowExecutionService {
 						workflowId: workflowData.id,
 					};
 
-					await this.executionPersistence.create(fullExecutionData);
+					await this.executionPersistence.createRecordWithoutRun(fullExecutionData);
 				}
 				this.logger.info('Error workflow execution blocked due to subworkflow settings', {
 					erroredWorkflowId: workflowErrorData.workflow.id,

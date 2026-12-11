@@ -35,6 +35,7 @@ import type {
 	INode,
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
+	IWorkflowExecutionTelemetryMetadata,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import {
@@ -43,11 +44,13 @@ import {
 	WorkflowOperationError,
 	createEmptyRunExecutionData,
 	createErrorExecutionData,
+	isTerminalExecutionStatus,
 	runDataUsedDynamicCredentials,
 	WORKFLOW_ENGINE_TYPES,
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
@@ -147,6 +150,7 @@ export class ExecutionService {
 		private readonly engineDataPlane: EngineDataPlaneProxyService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly executionCancelService: ExecutionCancelService,
+		private readonly binaryDataAccessService: BinaryDataAccessService,
 	) {}
 
 	/**
@@ -293,11 +297,13 @@ export class ExecutionService {
 			options = {},
 			sharedWorkflowIds,
 			user,
+			telemetryMetadata,
 		}: {
 			executionId: string;
 			options?: { loadWorkflow?: boolean; redactExecutionData?: boolean };
 			sharedWorkflowIds: string[];
 			user: User;
+			telemetryMetadata?: IWorkflowExecutionTelemetryMetadata;
 		},
 		ctx: OperationContext = {},
 	): Promise<RetriedExecution> {
@@ -350,6 +356,18 @@ export class ExecutionService {
 			delete runtimeData.secureArtifacts;
 		}
 
+		// The saved run can grant read access to stored files that its own workflow
+		// does not own, such as chat files. The grant is for the user who started
+		// the run. Chat hub and the Assistant record that user in `manualData`, and
+		// that user keeps the grant. For other users, or when the run records no
+		// user, keep only the files that the user who retries can read, as a manual
+		// run does. Chat files never pass this check.
+		const grantedIds = execution.data.binaryDataAccess;
+		if (grantedIds?.length && execution.data.manualData?.userId !== user.id) {
+			const readable = await this.filterReadableBinaryDataIds(user, grantedIds);
+			execution.data.binaryDataAccess = readable.length > 0 ? readable : undefined;
+		}
+
 		const executionMode = 'retry';
 
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -366,6 +384,7 @@ export class ExecutionService {
 			userId: user.id,
 			// The retry caller awaits the result below, so a worker must not park it.
 			callerAwaitsOutcome: 'completion',
+			...(telemetryMetadata ? { telemetryMetadata } : {}),
 		};
 
 		const { lastNodeExecuted } = data.executionData!.resultData;
@@ -495,6 +514,13 @@ export class ExecutionService {
 		return response;
 	}
 
+	private async filterReadableBinaryDataIds(user: User, ids: string[]): Promise<string[]> {
+		const readable = await Promise.all(
+			ids.map(async (id) => await this.binaryDataAccessService.hasReadAccess(user, id)),
+		);
+		return ids.filter((_, index) => readable[index]);
+	}
+
 	async delete(user: User, payload: DeleteExecutionsDto, sharedWorkflowIds: string[]) {
 		const { deleteBefore, ids, filters: requestFiltersRaw } = payload;
 
@@ -566,7 +592,7 @@ export class ExecutionService {
 			status: 'error',
 		};
 
-		await this.executionPersistence.create(fullExecutionData);
+		await this.executionPersistence.createRecordWithoutRun(fullExecutionData);
 	}
 
 	// ----------------------------------
@@ -625,6 +651,10 @@ export class ExecutionService {
 			throw new MissingExecutionStopError(executionId);
 		}
 
+		return await this.stopV1Execution(execution);
+	}
+
+	private async stopV1Execution(execution: IExecutionResponse): Promise<StopResult> {
 		this.assertStoppable(execution);
 
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -661,6 +691,49 @@ export class ExecutionService {
 		}
 
 		return stopped;
+	}
+
+	/**
+	 * Stop the sub-executions that a waiting parent waits for. The caller may not have access to
+	 * a child's workflow. The child is stopped anyway, because it only runs for the parent.
+	 */
+	private async stopWaitingChildren(parentId: string, childIds: string[]) {
+		if (childIds.length === 0) return;
+
+		let unfinishedIds: string[];
+		try {
+			unfinishedIds = await this.findUnfinishedIds(childIds);
+		} catch (error) {
+			this.logger.warn('Failed to find the sub-executions of a stopped parent', {
+				parentExecutionId: parentId,
+				error: ensureError(error).message,
+			});
+			return;
+		}
+
+		for (const childId of unfinishedIds) {
+			try {
+				const child = await this.executionPersistence.findSingleExecution(childId, {
+					includeData: true,
+					unflattenData: true,
+				});
+				if (!child || isTerminalExecutionStatus(child.status)) continue;
+
+				await this.stopV1Execution(child);
+			} catch (error) {
+				this.logger.warn('Failed to stop a sub-execution of a stopped parent', {
+					parentExecutionId: parentId,
+					executionId: childId,
+					error: ensureError(error).message,
+				});
+			}
+		}
+	}
+
+	/** Reads only the status column, so the data of executions that ended is never loaded. */
+	private async findUnfinishedIds(executionIds: string[]) {
+		const statuses = await this.executionPersistence.findStatusesByIds(executionIds);
+		return statuses.filter(({ status }) => !isTerminalExecutionStatus(status)).map(({ id }) => id);
 	}
 
 	private assertStoppable(execution: IExecutionResponse) {
@@ -778,6 +851,7 @@ export class ExecutionService {
 
 	private async stopDuringRun(execution: IExecutionResponse): Promise<IExecutionResponse> {
 		const expectedStatus = execution.status;
+		const waitingChildIds = expectedStatus === 'waiting' ? getWaitingChildIds(execution) : [];
 		const error = new ManualExecutionCancelledError(execution.id);
 
 		execution.data = execution.data ?? createEmptyRunExecutionData();
@@ -815,6 +889,10 @@ export class ExecutionService {
 				? await this.stopInRegularMode(current)
 				: await this.stopInScalingMode(current);
 		}
+
+		// The parent is canceled now, so a child that ends cannot resume it. The queue-mode
+		// broadcast runs after this, so a failed broadcast does not skip the children.
+		await this.stopWaitingChildren(execution.id, waitingChildIds);
 
 		return execution;
 	}
@@ -1055,4 +1133,10 @@ export class ExecutionService {
 			createdAt: v.createdAt,
 		}));
 	}
+}
+
+function getWaitingChildIds(execution: IExecutionResponse): string[] {
+	return (
+		execution.data?.executionData?.nodeExecutionStack?.[0]?.metadata?.waitingChildExecutionIds ?? []
+	);
 }

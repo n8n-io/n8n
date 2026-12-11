@@ -1,8 +1,9 @@
 import { Container } from '@n8n/di';
 import fs from 'fs';
-import { z } from 'zod';
+import { z as z3 } from 'zod';
+import { z } from 'zod/v4';
 
-import { Config, Env } from '../src/decorators';
+import { Config, Env, readEnvValue } from '../src/decorators';
 
 vi.mock('fs');
 const mockFs = vi.mocked(fs);
@@ -31,6 +32,22 @@ describe('decorators', () => {
 		}).toThrow(
 			'Invalid decorator metadata on key "value" on InvalidConfig\n Please use explicit typing on all config fields',
 		);
+	});
+
+	// Packages move to zod 4 one at a time, so config classes can pass schemas from either version.
+	it.each([
+		['zod 3', z3.union([z3.literal('auto'), z3.coerce.number()])],
+		['zod 4', z.union([z.literal('auto'), z.coerce.number()])],
+	])('should parse a %s schema on a field without a primitive type', (_version, schema) => {
+		process.env = { LIMIT: '5' };
+
+		@Config
+		class SchemaConfig {
+			@Env('LIMIT', schema)
+			limit: 'auto' | number = 'auto';
+		}
+
+		expect(Container.get(SchemaConfig).limit).toBe(5);
 	});
 
 	it('should treat a set-but-blank number env value as unset', () => {
@@ -185,5 +202,33 @@ describe('decorators', () => {
 		expect(config.value).toBe('legacy');
 		expect(consoleWarnSpy).toHaveBeenCalledWith(expect.stringContaining('the value was trimmed'));
 		consoleWarnSpy.mockRestore();
+	});
+
+	describe('readEnvValue', () => {
+		it('should return undefined when the env var is not set', () => {
+			expect(readEnvValue('TEST_VALUE')).toBeUndefined();
+		});
+
+		it('should return the value when set', () => {
+			process.env.TEST_VALUE = 'default';
+
+			expect(readEnvValue('TEST_VALUE')).toBe('default');
+		});
+
+		it('should strip surrounding quotes and whitespace', () => {
+			process.env.TEST_VALUE = ' "default" ';
+
+			expect(readEnvValue('TEST_VALUE')).toBe('default');
+		});
+
+		it('should read and trim the _FILE variant', () => {
+			process.env.TEST_VALUE_FILE = '/path/to/secret';
+			mockFs.readFileSync.mockReturnValueOnce('default\n');
+			const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+			expect(readEnvValue('TEST_VALUE')).toBe('default');
+
+			consoleWarnSpy.mockRestore();
+		});
 	});
 });

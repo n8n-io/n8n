@@ -27,6 +27,7 @@ import {
 	RestController,
 } from '@n8n/decorators';
 import type { NextFunction, Response } from 'express';
+import { sanitizeFilename } from '@n8n/utils/files/sanitize-filename';
 import { DataTableRowReturn } from 'n8n-workflow';
 
 import {
@@ -302,23 +303,25 @@ export class DataTableController {
 	@ProjectScope('dataTable:readRow')
 	async downloadDataTableCsv(
 		req: AuthenticatedRequest<{ projectId: string; dataTableId: string }>,
-		_res: Response,
+		res: Response,
 		@Query query: DownloadDataTableCsvQueryDto,
 	) {
 		try {
 			const { projectId, dataTableId } = req.params;
 
-			// Generate CSV content - this will validate that the table exists
-			const { csvContent, dataTableName } = await this.dataTableService.generateDataTableCsv(
+			const { csvStream, dataTableName } = await this.dataTableService.generateDataTableCsv(
 				dataTableId,
 				projectId,
 				query.includeSystemColumns,
 			);
 
-			return {
-				csvContent,
-				dataTableName,
-			};
+			const filename = `${sanitizeFilename(dataTableName)}.csv`;
+			res.attachment(filename);
+			res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+			res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+			res.setHeader('Cache-Control', 'no-store');
+			res.setHeader('X-Accel-Buffering', 'no');
+			return csvStream;
 		} catch (e: unknown) {
 			if (e instanceof DataTableNotFoundError) {
 				throw new NotFoundError(e.message);

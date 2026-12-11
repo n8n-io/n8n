@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
 import { ROLE } from '@n8n/api-types';
-import { N8nCallout, N8nOption, N8nSelect } from '@n8n/design-system';
+import { N8nCallout } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { type SupportedProtocolType } from '../../sso.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';

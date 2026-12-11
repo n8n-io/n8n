@@ -17,16 +17,14 @@ import {
 	LifecycleEventPublisherFactory,
 	noopLifecycleEventPublisher,
 } from '../../lifecycle-events';
-import {
-	InMemoryWorkQueue,
-	type OrchestrationMessage,
-	type StepMessage,
-	type WorkQueue,
-} from '../../queue';
+import { InMemoryWorkQueue, type OrchestrationMessage, type StepMessage } from '../../queue';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
+import type { ErrorWorkflowStarter } from '../error-workflow-starter';
 import { ExecutionStartHandler } from '../execution-start-handler';
 import { OrchestrationWorker } from '../orchestration-worker';
+import { RoundRecordedHandler } from '../round-recorded-handler';
 import { StartExecutionService } from '../start-execution.service';
 import { StepSettledHandler } from '../step-settled-handler';
 
@@ -86,6 +84,13 @@ describe('execution start (integration)', () => {
 				noopExecutionResponseSender,
 				{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
 				{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+				{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
+			),
+			new RoundRecordedHandler(
+				executionStore,
+				stepStore,
+				stepQueue,
+				lifecycleEventPublisherFactory,
 			),
 		);
 		worker.start();
@@ -142,13 +147,8 @@ describe('execution start (integration)', () => {
 
 	it('is idempotent across duplicate execution:enqueued deliveries', async () => {
 		const { executionStore, stepStore } = stores();
-		const publish = vi.fn();
-		const queue: WorkQueue<OrchestrationMessage> = {
-			publish,
-			start: vi.fn(),
-			stop: vi.fn(),
-			size: vi.fn(),
-		};
+		const queue = fakeWorkQueuePublisher<OrchestrationMessage>();
+		const { publish } = queue;
 		const handler = new ExecutionStartHandler(
 			executionStore,
 			stepStore,

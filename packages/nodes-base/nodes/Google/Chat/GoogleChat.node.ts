@@ -51,6 +51,7 @@ import {
 	getSendAndWaitProperties,
 	SEND_AND_WAIT_WAITING_TOOLTIP,
 	sendAndWaitWebhook,
+	FORM_VERSION_OVERWRITE,
 } from '../../../utils/sendAndWait/utils';
 
 export class GoogleChat implements INodeType {
@@ -59,7 +60,7 @@ export class GoogleChat implements INodeType {
 		name: 'googleChat',
 		icon: 'file:googleChat.svg',
 		group: ['input'],
-		version: 1,
+		version: [1, 1.1],
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Consume Google Chat API',
 		schemaPath: 'Google/Chat',
@@ -160,6 +161,7 @@ export class GoogleChat implements INodeType {
 				noButtonStyle: true,
 				defaultApproveLabel: '✅ Approve',
 				defaultDisapproveLabel: '❌ Decline',
+				formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.googleChat'],
 			}).filter((p) => p.name !== 'subject'),
 		],
 	};
