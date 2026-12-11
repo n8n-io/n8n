@@ -4,8 +4,12 @@ import { CodeSandboxConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 
 import { CodeSandboxBackend } from './code-sandbox-backend';
+import { ScopeClient } from './scope-client';
 import { MAX_RESULT_BYTES } from './task-result';
 import { validateCodeSandboxConfig } from './validate-code-sandbox-config';
+
+/** The part of the module that sends group drains. */
+export type CodeSandboxGroupDrains = Pick<ScopeClient, 'closeGloballyUniqueExecutionGroup'>;
 
 /**
  * Runs code tasks on the sandbox service. n8n starts either this module or
@@ -28,5 +32,17 @@ export class CodeSandboxModule {
 		this.logger.warn(
 			`The code sandbox backend is experimental. It runs only JavaScript code, and a result over ${MAX_RESULT_BYTES / 1024 / 1024} MiB fails.`,
 		);
+	}
+
+	/**
+	 * Starts only the part that sends group drains, and nothing that runs code tasks. Returns
+	 * that part. It can run more than once, also after `start`.
+	 *
+	 * @throws {InvalidCodeSandboxConfigError} when the sandbox settings are invalid
+	 */
+	startGroupDrains(): CodeSandboxGroupDrains {
+		validateCodeSandboxConfig(this.config);
+
+		return Container.get(ScopeClient);
 	}
 }
