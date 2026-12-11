@@ -6,6 +6,7 @@ import { isRecord } from '@n8n/utils/is-record';
 
 import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
 
+import { isDiscriminator } from '../component-refs';
 import { getDecoratorGeneratedOperations } from '../decorator-routes';
 import { buildRequestBodyJsonSchema } from '../request-body-json-schema';
 
@@ -42,7 +43,7 @@ function resolveFileRefs(node: unknown, dir: string): unknown {
 
 	return Object.fromEntries(
 		Object.entries(node).map(([key, value]) =>
-			key === 'discriminator' && isRecord(value) && typeof value.propertyName === 'string'
+			key === 'discriminator' && isDiscriminator(value)
 				? [key, { propertyName: value.propertyName }]
 				: [key, resolveFileRefs(value, dir)],
 		),

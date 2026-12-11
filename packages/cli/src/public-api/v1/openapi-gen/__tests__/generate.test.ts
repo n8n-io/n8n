@@ -290,8 +290,9 @@ describe('shared schema registry', () => {
 				]),
 			);
 
-			const operation = artifacts.find((a) => a.outputPath === target.outputPath)?.content;
-			expect(parse(operation ?? '').requestBody.content['application/json'].schema).toEqual({
+			const operation = artifacts.find((a) => a.outputPath === target.outputPath);
+			assert(operation, 'expected an artifact for the operation');
+			expect(parse(operation.content).requestBody.content['application/json'].schema).toEqual({
 				type: 'object',
 				oneOf: [
 					{ $ref: '../../../../shared/spec/schemas/webhookDestination.generated.yml' },

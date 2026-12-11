@@ -13,9 +13,9 @@ import {
 	type NamedResponseDto,
 	type SchemaResolver,
 } from './decorator-routes';
+import { componentNameOf, isDiscriminator } from './component-refs';
 import { applySchemaModifiers } from './schema-modifiers';
 
-const COMPONENT_SCHEMA_REF = /^#\/components\/schemas\/(.+)$/;
 const SHARED_SCHEMA_DIR = 'shared/spec/schemas';
 const YAML_OPTS = { aliasDuplicateObjects: false, singleQuote: true, lineWidth: 0 } as const;
 
@@ -55,8 +55,8 @@ function rewriteDiscriminatorMapping(
 	if (!isRecord(mapping)) return;
 
 	Object.entries(mapping).forEach(([value, ref]) => {
-		const match = typeof ref === 'string' && COMPONENT_SCHEMA_REF.exec(ref);
-		if (match) mapping[value] = toRef(match[1]);
+		const name = componentNameOf(ref);
+		if (name) mapping[value] = toRef(name);
 	});
 }
 
@@ -76,14 +76,10 @@ function rewriteComponentRefs(node: unknown, toRef: (componentName: string) => s
 
 	const record = node as Record<string, unknown>;
 	Object.entries(record).forEach(([key, value]) => {
-		const match = key === '$ref' && typeof value === 'string' && COMPONENT_SCHEMA_REF.exec(value);
-		if (match) {
-			record[key] = toRef(match[1]);
-		} else if (
-			key === 'discriminator' &&
-			isRecord(value) &&
-			typeof value.propertyName === 'string'
-		) {
+		const name = key === '$ref' ? componentNameOf(value) : undefined;
+		if (name) {
+			record[key] = toRef(name);
+		} else if (key === 'discriminator' && isDiscriminator(value)) {
 			rewriteDiscriminatorMapping(value, toRef);
 		} else {
 			rewriteComponentRefs(value, toRef);
