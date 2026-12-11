@@ -375,6 +375,17 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		]);
 	});
 
+	it('names the unknown sheet in a values:batchClear error', async () => {
+		const id = await create();
+
+		const refused = await api('POST', `${SHEETS}/${id}/values:batchClear`, {
+			ranges: ['Nope!A1'],
+		});
+
+		expect(refused?.statusCode).toBe(400);
+		expect(bodyOf(refused).error?.message).toBe('Sheet with name Nope not found');
+	});
+
 	it('counts only the rows that get a cell in values:batchUpdate', async () => {
 		const id = await create();
 

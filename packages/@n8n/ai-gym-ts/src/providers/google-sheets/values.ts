@@ -354,7 +354,7 @@ export function batchClear(
 	for (const raw of Array.isArray(request.fields.ranges) ? request.fields.ranges : []) {
 		if (typeof raw !== 'string') continue;
 		const resolved = resolveRange(doc, raw);
-		if ('response' in resolved) return invalid('Sheet not found');
+		if ('response' in resolved) return resolved;
 		clearRange(context, doc, resolved);
 		clearedRanges.push(formatRange(resolved.sheet.title, resolved.range));
 	}
