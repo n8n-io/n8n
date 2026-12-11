@@ -94,6 +94,7 @@ describe('Linear MCP issue tools', () => {
 			stateHistory: [],
 		});
 		expect(await tool('get_issue', { id: issue.id })).toEqual(full);
+		expect(await tool('get_issue', { id: issue.id.toUpperCase() })).toEqual(full);
 		expect(
 			await tool('get_issue', { id: 'ENG-1', fields: ['title'], includeRelations: true }),
 		).toEqual(full);
