@@ -5,7 +5,7 @@ import {
 	type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { isRecord } from '@n8n/utils/is-record';
-import { type IDataObject } from 'n8n-workflow';
+import { jsonStringify, type IDataObject } from 'n8n-workflow';
 import { z } from 'zod';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
@@ -59,16 +59,34 @@ export const getErrorDescriptionFromToolCall = (result: unknown): string | undef
 	return undefined;
 };
 
+export function getStructuredMcpErrorText(result: unknown): string | undefined {
+	if (!isRecord(result) || result.isError !== true) return undefined;
+
+	const { content, structuredContent } = result;
+	if (
+		Array.isArray(content) &&
+		content.length === 0 &&
+		isStructuredContent(structuredContent) &&
+		Object.keys(structuredContent).length > 0
+	) {
+		return jsonStringify(structuredContent);
+	}
+	return undefined;
+}
+
 export const createCallTool =
 	(
 		name: string,
 		client: Client,
 		timeout: number,
 		onError: (error: string) => void,
-		getAbortSignal?: () => AbortSignal | undefined,
+		options?: {
+			getAbortSignal?: () => AbortSignal | undefined;
+			includeStructuredErrorDetails?: boolean;
+		},
 	) =>
 	async (args: IDataObject) => {
-		const signal = getAbortSignal?.();
+		const signal = options?.getAbortSignal?.();
 		if (signal?.aborted) {
 			return 'Execution was cancelled';
 		}
@@ -79,21 +97,24 @@ export const createCallTool =
 			const errorDescription =
 				getErrorDescriptionFromToolCall(error) ?? `Failed to execute tool "${name}"`;
 			onError(errorDescription);
+			const structuredError = options?.includeStructuredErrorDetails
+				? getStructuredMcpErrorText(error)
+				: undefined;
 			const content =
 				isRecord(error) && isMcpContentArray(error.content)
 					? error.content
-					: [{ type: 'text' as const, text: errorDescription }];
+					: [{ type: 'text' as const, text: structuredError ?? errorDescription }];
 			return { isError: true, content };
 		}
 
 		try {
 			result = await client.callTool({ name, arguments: args }, CompatibilityCallToolResultSchema, {
 				timeout,
-				signal: getAbortSignal?.(),
+				signal: options?.getAbortSignal?.(),
 			});
 		} catch (error) {
 			// If the execution was cancelled mid-flight, treat it as cancellation, not a tool error
-			if (getAbortSignal?.()?.aborted) {
+			if (options?.getAbortSignal?.()?.aborted) {
 				return 'Execution was cancelled';
 			}
 			return handleError(error);

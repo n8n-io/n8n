@@ -290,6 +290,34 @@ describe('runtime', () => {
 			expect(closeSpy).toHaveBeenCalled();
 		});
 
+		it('includes the error details when the server only returns structured content', async () => {
+			const structuredContent = { error: { code: 'INVALID_QUERY', message: 'Use one word' } };
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [sampleTool] });
+			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({
+				isError: true,
+				content: [],
+				structuredContent,
+			});
+
+			const ctx = createSupplyDataCtx();
+			const result = await buildMcpToolkit(ctx, 0, baseConfig);
+			const [tool] = (result.response as StructuredToolkit).getTools();
+			const output = await tool.invoke({ query: 'two words' });
+			await result.closeFunction?.();
+
+			expect(output).toBe(
+				JSON.stringify({
+					isError: true,
+					content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+				}),
+			);
+			expect(ctx.logger.error).toHaveBeenCalledWith('MCP client: Tool "search" failed to execute', {
+				error: expect.objectContaining({ message: 'Failed to execute tool "search"' }),
+			});
+		});
+
 		it('applies the tool filter (selected mode)', async () => {
 			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
 			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({
@@ -499,6 +527,27 @@ describe('runtime', () => {
 		// A tool result flagged `isError` must throw rather than be returned as node
 		// output. Only a thrown error reaches the execution engine's node-failure
 		// handling, which is what routes the error back to the calling agent.
+		it('includes structured-only MCP error details in the node error (v1.3+)', async () => {
+			const structuredContent = { error: { code: 'INVALID_QUERY', message: 'Use one word' } };
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [sampleTool] });
+			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({
+				isError: true,
+				content: [],
+				structuredContent,
+			});
+
+			const ctx = createExecuteCtx(
+				[{ json: { tool: buildMcpToolName('MCP', 'search'), query: 'two words' } }],
+				{ getNode: vi.fn(() => mock<INode>({ typeVersion: 1.3, name: 'MCP', type: 'mcp' })) },
+			);
+
+			await expect(executeMcpTool(ctx, () => baseConfig)).rejects.toThrow(
+				JSON.stringify(structuredContent),
+			);
+		});
+
 		it('throws with the tool error text when the tool result is flagged isError (v1.3+)', async () => {
 			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
 			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [sampleTool] });

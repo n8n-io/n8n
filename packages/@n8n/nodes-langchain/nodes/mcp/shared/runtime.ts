@@ -36,6 +36,7 @@ import {
 	buildMcpToolName,
 	createCallTool,
 	getErrorDescriptionFromToolCall,
+	getStructuredMcpErrorText,
 	getSelectedTools,
 	mcpToolToDynamicTool,
 } from '../McpClientTool/utils';
@@ -185,7 +186,10 @@ export async function buildMcpToolkit(
 								error: callError,
 							});
 						},
-						() => ctx.getExecutionCancelSignal(),
+						{
+							getAbortSignal: () => ctx.getExecutionCancelSignal(),
+							includeStructuredErrorDetails: true,
+						},
 					),
 					attribution,
 				),
@@ -284,7 +288,9 @@ async function runToolCall(opts: {
 
 		if (node.typeVersion >= 1.3 && result.isError) {
 			const errorMessage =
-				getErrorDescriptionFromToolCall(result) ?? `Tool "${tool.name}" returned an error`;
+				getErrorDescriptionFromToolCall(result) ??
+				getStructuredMcpErrorText(result) ??
+				`Tool "${tool.name}" returned an error`;
 			throw new NodeOperationError(node, errorMessage, { itemIndex });
 		}
 
