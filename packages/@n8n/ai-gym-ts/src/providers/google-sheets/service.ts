@@ -274,7 +274,6 @@ function spreadsheet(
 	if (method === 'POST') {
 		if (range.endsWith(':append')) return appendValues(context, request, doc, range.slice(0, -7));
 		if (range.endsWith(':clear')) return clearValues(context, doc, range.slice(0, -6));
-		if (range.endsWith(':batchUpdate')) return batchUpdateValues(context, request, doc);
 		return notFound();
 	}
 	if (/:(append|clear|batchUpdate)$/.test(range)) return notFound();
@@ -290,7 +289,7 @@ function served(method: string, rest: string): boolean {
 		return true;
 	}
 	if (!rest.startsWith('/values/')) return false;
-	if (method === 'POST') return /:(append|clear|batchUpdate)$/.test(rest);
+	if (method === 'POST') return /:(append|clear)$/.test(rest);
 	return !/:(append|clear|batchUpdate)$/.test(rest);
 }
 

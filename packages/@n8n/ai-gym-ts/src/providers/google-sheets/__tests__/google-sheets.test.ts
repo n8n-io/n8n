@@ -375,6 +375,17 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		]);
 	});
 
+	it('answers 404 to a batchUpdate on one range, which Sheets does not have', async () => {
+		const id = await create();
+
+		const reply = await api('POST', `${SHEETS}/${id}/values/Sheet1!A1:batchUpdate`, {
+			data: [{ range: 'Sheet1!A1', values: [['x']] }],
+		});
+
+		expect(reply?.statusCode).toBe(404);
+		expect(bodyOf(await api('GET', `${SHEETS}/${id}/values/Sheet1`)).values).toBeUndefined();
+	});
+
 	it('names the unknown sheet in a values:batchClear error', async () => {
 		const id = await create();
 
