@@ -1370,6 +1370,103 @@ describe('N8nLlmTracing', () => {
 			expect(outputData.tokenUsageEstimate).toBeUndefined();
 		});
 	});
+
+	describe('model usage capture', () => {
+		const llm: Serialized = { lc: 1, type: 'constructor', id: ['test'], kwargs: {} };
+		const nodeContext = {
+			callerType: 'node' as const,
+			workflowId: 'wf-1',
+			executionId: 'exec-1',
+			nodeName: 'Test Node',
+			nodeType: 'n8n-nodes-base.testNode',
+		};
+		const chatOutput = (): LLMResult => {
+			const generation: ChatGeneration = {
+				text: 'hi',
+				message: new AIMessage({
+					content: 'hi',
+					id: 'chatcmpl-1',
+					response_metadata: { model_name: 'deepseek-chat' },
+					usage_metadata: { input_tokens: 12, output_tokens: 4, total_tokens: 16 },
+				}),
+			};
+			return { generations: [[generation]] };
+		};
+		let sink: { write: Mock };
+
+		beforeEach(() => {
+			sink = { write: vi.fn() };
+			mockNode.credentials = { deepSeekApi: { id: 'cred-1', name: 'DeepSeek' } };
+			mockExecutionFunctions.getModelUsageSink = vi.fn().mockReturnValue(sink);
+			mockExecutionFunctions.getModelUsageContext = vi.fn().mockReturnValue(nodeContext);
+		});
+
+		const runToEnd = async (tracer: N8nLlmTracing, output = chatOutput()) => {
+			await tracer.handleLLMStart(llm, ['hi'], 'run-1', undefined, undefined, undefined, {
+				ls_provider: 'openai',
+			});
+			await tracer.handleLLMEnd(output, 'run-1');
+		};
+
+		it('reports one record with the workflow, node, execution and credential', async () => {
+			await runToEnd(new N8nLlmTracing(mockExecutionFunctions));
+
+			expect(sink.write).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					model: 'deepseek-chat',
+					inputTokens: 12,
+					outputTokens: 4,
+					capturedBy: 'langchain',
+					credential: { id: 'cred-1' },
+					context: nodeContext,
+				}),
+			);
+		});
+
+		it('reports the provider of the credential, not the client that LangChain names', async () => {
+			await runToEnd(new N8nLlmTracing(mockExecutionFunctions));
+
+			expect(sink.write).toHaveBeenCalledWith(expect.objectContaining({ provider: 'deepseek' }));
+		});
+
+		it('reports nothing for a failed run', async () => {
+			const tracer = new N8nLlmTracing(mockExecutionFunctions);
+
+			await tracer.handleLLMStart(llm, ['hi'], 'run-1');
+			await tracer.handleLLMError(new NodeOperationError(mockNode, 'failed'), 'run-1');
+
+			expect(sink.write).not.toHaveBeenCalled();
+		});
+
+		it('leaves the logs panel output unchanged', async () => {
+			await runToEnd(new N8nLlmTracing(mockExecutionFunctions));
+			const withCapture = mockExecutionFunctions.addOutputData.mock.calls;
+			mockExecutionFunctions.addOutputData.mockClear();
+			mockExecutionFunctions.getModelUsageSink = vi.fn().mockReturnValue(undefined);
+
+			await runToEnd(new N8nLlmTracing(mockExecutionFunctions));
+
+			expect(mockExecutionFunctions.addOutputData.mock.calls).toEqual(withCapture);
+		});
+
+		it('keeps the node running when the sink throws', async () => {
+			sink.write.mockImplementation(() => {
+				throw new Error('sink failed');
+			});
+
+			await runToEnd(new N8nLlmTracing(mockExecutionFunctions));
+
+			expect(mockExecutionFunctions.addOutputData).toHaveBeenCalled();
+		});
+
+		it('reads no node context while capture is off', async () => {
+			mockExecutionFunctions.getModelUsageSink = vi.fn().mockReturnValue(undefined);
+
+			await runToEnd(new N8nLlmTracing(mockExecutionFunctions));
+
+			expect(mockExecutionFunctions.getModelUsageContext).not.toHaveBeenCalled();
+		});
+	});
 });
 
 describe('anthropicTokensUsageParser', () => {

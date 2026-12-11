@@ -1,4 +1,9 @@
-import type { INodeCredentials, ModelUsageNodeContext } from 'n8n-workflow';
+import type {
+	INodeCredentials,
+	ModelUsageNodeContext,
+	ModelUsageNodeRecord,
+	ModelUsageNodeSink,
+} from 'n8n-workflow';
 
 import {
 	createModelUsageRecord,
@@ -14,6 +19,7 @@ import {
 	type ModelCallContext,
 	type ModelUsage,
 	type ModelUsageRecord,
+	type ModelUsageSink,
 } from '..';
 
 const FINISHED_AT = new Date('2026-12-10T10:00:00.000Z');
@@ -102,6 +108,7 @@ describe('model-usage', () => {
 				usage({
 					inputTokens: Number.NaN,
 					outputTokens: 2.6,
+					reasoningTokens: 1.4,
 					cacheReadTokens: -1,
 					cacheWriteTokens: Number.POSITIVE_INFINITY,
 				}),
@@ -110,6 +117,7 @@ describe('model-usage', () => {
 			expect(records[0]).toMatchObject({
 				inputTokens: 0,
 				outputTokens: 3,
+				reasoningTokens: 1,
 				cacheReadTokens: 0,
 				cacheWriteTokens: 0,
 			});
@@ -250,6 +258,12 @@ describe('model-usage', () => {
 		it('accepts the node context of n8n-workflow as a call context', () => {
 			// n8n-workflow keeps its own copy of the type. The type check fails when the two differ.
 			expectTypeOf<ModelUsageNodeContext>().toExtend<ModelCallContext>();
+		});
+
+		it('keeps the record and the sink of n8n-workflow the same as its own', () => {
+			// n8n-workflow keeps its own copy, so nodes can report without this package.
+			expectTypeOf<ModelUsageNodeRecord>().toEqualTypeOf<ModelUsageRecord>();
+			expectTypeOf<ModelUsageSink>().toExtend<ModelUsageNodeSink>();
 		});
 
 		it('adds fields to the current scope, so later reports carry them', async () => {
