@@ -33,11 +33,13 @@ function generatedFile(files: Map<string, string>, relativePath: string): string
 	return content;
 }
 
-/** The body of `export type <name> = { ... };` in a generated file. */
+/** The text of `type <name> = { ... }` in a generated file, up to the next type or comment. */
 function outputTypeBody(content: string, typeName: string): string {
-	const start = content.indexOf(`export type ${typeName} = {`);
+	const start = content.indexOf(`type ${typeName} = {`);
 	if (start === -1) throw new Error(`${typeName} not found in:\n${content}`);
-	return content.slice(start, content.indexOf('\n};', start));
+	const rest = content.slice(start);
+	const end = rest.search(/\n(?:\/\/|type )/);
+	return end === -1 ? rest : rest.slice(0, end);
 }
 
 describe('generated output types for nodes split by operation only', () => {
@@ -89,7 +91,7 @@ describe('generated output types for nodes split by operation only', () => {
 		}, 60_000);
 
 		it('types the sign output with the token field', () => {
-			const body = outputTypeBody(generatedFile(files, 'v1/operation_sign.ts'), 'JwtV1SignOutput');
+			const body = outputTypeBody(generatedFile(files, 'v1/operation_sign.ts'), 'OutputItem');
 
 			expect(body).toContain('token?: string');
 			expect(body).not.toContain('payload');
@@ -99,11 +101,17 @@ describe('generated output types for nodes split by operation only', () => {
 			expect(generatedFile(files, 'v1/index.ts')).toContain(' * Default operation: sign\n');
 		});
 
-		it('types the decode output with the payload field', () => {
-			const body = outputTypeBody(
-				generatedFile(files, 'v1/operation_decode.ts'),
-				'JwtV1DecodeOutput',
+		it('names the operation value in the first line of each operation file', () => {
+			expect(generatedFile(files, 'v1/operation_sign.ts').split('\n')[0]).toMatch(
+				/^\/\/ JWT v1 — operation=sign(?:: |$)/,
 			);
+			expect(generatedFile(files, 'v1/operation_decode.ts').split('\n')[0]).toMatch(
+				/^\/\/ JWT v1 — operation=decode(?:: |$)/,
+			);
+		});
+
+		it('types the decode output with the payload field', () => {
+			const body = outputTypeBody(generatedFile(files, 'v1/operation_decode.ts'), 'OutputItem');
 
 			expect(body).toContain('payload?:');
 			expect(body).not.toContain('token?:');
@@ -151,14 +159,8 @@ describe('generated output types for nodes split by operation only', () => {
 		it('gives each operation its own output type', () => {
 			const files = readGeneratedTypeFiles(outputDir, 'opSplitTest');
 
-			const aBody = outputTypeBody(
-				generatedFile(files, 'v1/operation_a.ts'),
-				'OpSplitTestV1AOutput',
-			);
-			const bBody = outputTypeBody(
-				generatedFile(files, 'v1/operation_b.ts'),
-				'OpSplitTestV1BOutput',
-			);
+			const aBody = outputTypeBody(generatedFile(files, 'v1/operation_a.ts'), 'OutputItem');
+			const bBody = outputTypeBody(generatedFile(files, 'v1/operation_b.ts'), 'OutputItem');
 			expect(aBody).toContain('aField?: string');
 			expect(aBody).not.toContain('bField');
 			expect(bBody).toContain('bField?: boolean');
@@ -169,9 +171,7 @@ describe('generated output types for nodes split by operation only', () => {
 			const files = readGeneratedTypeFiles(outputDir, 'opSplitTest');
 			const content = generatedFile(files, 'v1/operation_a.ts');
 
-			expect(outputTypeBody(content, 'OpSplitTestV1ASimpleFalseOutput')).toContain(
-				'aRawField?: number',
-			);
+			expect(outputTypeBody(content, 'OutputItemSimpleFalse')).toContain('aRawField?: number');
 		});
 	});
 
@@ -280,6 +280,6 @@ describe('generated output types for nodes split by operation only', () => {
 		await orchestrateGeneration({ nodes: [node], outputDir });
 
 		const content = generatedFile(readGeneratedTypeFiles(outputDir, 'triggerOutputTest'), 'v1.ts');
-		expect(outputTypeBody(content, 'TriggerOutputTestV1Output')).toContain('triggerField?: string');
+		expect(outputTypeBody(content, 'OutputItem')).toContain('triggerField?: string');
 	});
 });

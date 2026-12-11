@@ -5,7 +5,8 @@
  * Used as a post-build step in node packages (nodes-base, nodes-langchain).
  *
  * Features:
- * - Hash-based skip: computes SHA-256 of nodes.json + SDK version, skips if unchanged
+ * - Hash-based skip: computes SHA-256 of nodes.json + SDK version + definition
+ *   format version, skips if unchanged
  * - Parallel writes: files are written in batches for I/O performance
  *
  * Usage:
@@ -18,6 +19,7 @@ import * as fs from 'fs';
 import { jsonParse } from 'n8n-workflow';
 import * as path from 'path';
 
+import { DEFINITION_FORMAT_VERSION } from './definition-text';
 import type { NodeTypeDescription } from './generate-types';
 import { computeSchemaCorpusHash, orchestrateGeneration } from './generate-types';
 
@@ -31,19 +33,23 @@ export interface GenerateNodeDefinitionsOptions {
 }
 
 /**
- * Compute a SHA-256 hash of the nodes.json content, SDK package version, and
- * discovered `__schema__` corpus. The corpus hash isn't part of nodes.json, so
- * without it, editing/adding an output schema wouldn't invalidate the hash-skip.
+ * Compute a SHA-256 hash of the nodes.json content, SDK package version,
+ * discovered `__schema__` corpus, and definition format version. The corpus
+ * hash isn't part of nodes.json, so without it, editing/adding an output schema
+ * wouldn't invalidate the hash-skip. The format version changes when the text
+ * of the definitions changes, while the SDK package version can stay the same.
  */
 export function computeInputHash(
 	content: string,
 	sdkVersion: string,
 	schemaCorpusHash = '',
+	formatVersion: number = DEFINITION_FORMAT_VERSION,
 ): string {
 	return createHash('sha256')
 		.update(content)
 		.update(sdkVersion)
 		.update(schemaCorpusHash)
+		.update(`definition-format:${formatVersion}`)
 		.digest('hex');
 }
 

@@ -7,7 +7,10 @@
  * - packages/nodes-base/dist/types/nodes.json
  * - packages/@n8n/nodes-langchain/dist/types/nodes.json
  *
- * And generates typed interfaces with JSDoc documentation.
+ * And generates one compact definition file per node version (and per
+ * resource/operation or mode). A builder agent reads these files as plain
+ * text. They are never compiled, so the text is TypeScript-like, not valid
+ * TypeScript: it carries the parameters in as few tokens as possible.
  *
  * Usage:
  *   pnpm generate-types
@@ -24,6 +27,17 @@ import { deepCopy } from 'n8n-workflow';
 import * as path from 'path';
 
 import {
+	TAB,
+	cleanText,
+	commentLines,
+	formatConditions,
+	formatDefault,
+	includesText,
+	quote,
+	repeatsName,
+	unique,
+} from './definition-text';
+import {
 	generateSingleVersionSchemaFile,
 	isPropertyOptional,
 	planSplitVersionSchemaFiles,
@@ -37,6 +51,7 @@ import {
 	getPropertiesForCombination,
 	isCustomApiCall,
 	narrowDisplayOptionsByDisabled,
+	propertyAppliesToVersion,
 	type AIInputTypeInfo,
 	type BuilderHintVariation,
 	type DiscriminatorCombination,
@@ -46,6 +61,7 @@ import {
 	type NodePropertyOption,
 	type NodeTypeDescription,
 } from './node-type-description';
+import { NODE_TYPES } from '../constants/node-types';
 import { NODE_DEPRECATION_NOTICE } from '../node-deprecation';
 import { checkConditions } from '../validation/display-options';
 
@@ -73,7 +89,7 @@ export {
 // Configuration
 // =============================================================================
 
-/** Indentation string for generated code (2 spaces per level) */
+/** Indentation of the index files and the subnode union types file (2 spaces per level) */
 const INDENT = '  ';
 
 export const NODES_BASE_TYPES = path.resolve(
@@ -90,73 +106,83 @@ const DEV_OUTPUT_PATH = path.resolve(__dirname, '../../dist/node-definitions');
 // Path to nodes-base dist for finding output schemas
 const NODES_BASE_DIST = path.resolve(__dirname, '../../../../nodes-base/dist/nodes');
 
-function buildNodeConfigType(
-	paramsTypeName: string,
-	options: {
-		credentialsTypeName?: string;
-		subnodeConfigTypeName?: string;
-		subnodesRequired?: boolean;
-	} = {},
-): string {
-	const parts = [`NodeConfig<${paramsTypeName}>`];
-
-	if (options.credentialsTypeName) {
-		parts.push(`{ credentials?: ${options.credentialsTypeName} }`);
-	}
-
-	if (options.subnodeConfigTypeName) {
-		const optionalMark = options.subnodesRequired ? '' : '?';
-		parts.push(`{ subnodes${optionalMark}: ${options.subnodeConfigTypeName} }`);
-	}
-
-	return parts.join(' & ');
-}
-
 /**
  * Runtime shape for `type: 'icon'` properties (see N8nIconPicker).
  * Values are stored as `{ type: 'icon' | 'emoji'; value: string }`.
  */
-const ICON_TS_TYPE = "{ type: 'icon' | 'emoji'; value: string }";
+const ICON_TS_TYPE = "{ type: 'icon'|'emoji'; value: string }";
 
 /**
  * Runtime shape for `type: 'workflowSelector'` and `type: 'agentSelector'` properties.
  * Both hardcode two modes (`list` and `id`); see useResourceLocatorModes.ts.
- * Stored as an INodeParameterResourceLocator, or as an Expression string.
+ * Stored as an INodeParameterResourceLocator.
  */
 const WORKFLOW_SELECTOR_TS_TYPE =
-	"{ __rl: true; mode: 'list' | 'id'; value: string | number; cachedResultName?: string; cachedResultUrl?: string } | Expression<string>";
+	"{ __rl: true; mode: 'list'|'id'; value: string | number; cachedResultName?: string; cachedResultUrl?: string }";
 
-const ASSIGNMENT_TYPE_JSDOC = `/**
- * Assignment type determines how the value is interpreted.
- * - string: Direct string value or expression evaluating to string
- * - number: Direct number value or expression evaluating to number
- * - boolean: Direct boolean value or expression evaluating to boolean
- * - array: Expression that evaluates to an array, e.g. ={{ [1, 2, 3] }} or ={{ $json.items }}
- * - object: Expression that evaluates to a plain object (not an array — use the array type for arrays), e.g. ={{ { key: 'value' } }} or ={{ $json.data }}
- * - binary: Property name of binary data in the input item, or expression to access binary data from previous nodes, e.g. ={{ $('Node').item.binary.data }}
- */`;
+// -----------------------------------------------------------------------------
+// Helper types of a definition file
+// -----------------------------------------------------------------------------
 
-function generateFilterTypeDeclaration(exported: boolean): string {
-	const prefix = exported ? 'export type' : 'type';
-	return [
-		`${prefix} FilterOptionsValue = { caseSensitive?: boolean; leftValue?: string; typeValidation?: 'strict' | 'loose' };`,
-		`${prefix} FilterConditionValue = { id?: string; leftValue: unknown; operator: { type: string; operation: string }; rightValue: unknown };`,
-		`${prefix} FilterValue = { options: FilterOptionsValue; conditions: FilterConditionValue[]; combinator: 'and' | 'or' };`,
-	].join('\n');
+const ASSIGNMENT_TYPES = "'string'|'number'|'boolean'|'array'|'object'|'binary'";
+
+const FULL_FILTER_HELPER = [
+	'type FilterCondition = { leftValue: unknown; operator: { type: string; operation: string }; rightValue: unknown }',
+	"type FilterValue = { conditions: FilterCondition[]; combinator: 'and'|'or'; options: { caseSensitive?: boolean; leftValue?: string; typeValidation?: 'strict'|'loose' } }",
+];
+
+const FULL_ASSIGNMENT_HELPER = [
+	"// type: 'array' and 'object' take an expression that gives an array or a plain object. 'binary' takes a binary property name or an expression that gives binary data.",
+	`type AssignmentCollectionValue = { assignments: Array<{ id: string; name: string; value: unknown; type: ${ASSIGNMENT_TYPES} }> }`,
+];
+
+const RESOURCE_MAPPER_HELPER = [
+	'type ResourceMapperValue = { mappingMode: string; value?: null | Record<string, unknown>; matchingColumns?: string[]; schema?: Array<{ id?: string; displayName?: string; required?: boolean; defaultMatch?: boolean; display?: boolean; type?: string; canBeUsedToMatch?: boolean }>; cachedResultName?: string }',
+];
+
+const RESOURCE_LOCATOR_HELPER =
+	'type ResourceLocator<Mode> = { __rl: true; mode: Mode; value: string; cachedResultName?: string }';
+
+/** The inline resource locator type that `generateResourceLocatorType` emits. */
+const INLINE_RESOURCE_LOCATOR =
+	/\{ __rl: true; mode: ([^;{}]+); value: string; cachedResultName\?: string \}/g;
+
+/** A file with fewer resource locators than this is shorter with the inline type. */
+const RESOURCE_LOCATOR_ALIAS_MIN_USES = 2;
+
+/** True when a parameter of the definition body has the given helper type. */
+function usesHelperType(body: string, typeName: string): boolean {
+	return new RegExp(`(?:: |<|\\| )${typeName}\\b`).test(body);
 }
 
-function generateAssignmentTypeDeclarations(exported: boolean): string {
-	const prefix = exported ? 'export type' : 'type';
-	return `${ASSIGNMENT_TYPE_JSDOC}
-${prefix} AssignmentType = 'string' | 'number' | 'boolean' | 'array' | 'object' | 'binary';
-${prefix} AssignmentCollectionValue = { assignments: Array<{ id: string; name: string; value: unknown; type: AssignmentType }> };`;
-}
+/**
+ * Add the helper types that a definition body refers to.
+ * Returns the lines to put above the body, and the body itself.
+ */
+function addHelperTypes(
+	body: string,
+	_nodeName: string,
+	_version: number,
+): { helpers: string[]; body: string } {
+	const helpers: string[] = [];
 
-function generateResourceMapperTypeDeclaration(exported: boolean): string {
-	const prefix = exported ? 'export type' : 'type';
-	return `${prefix} ResourceMapperField = { id?: string; displayName?: string; required?: boolean; defaultMatch?: boolean; display?: boolean; type?: string; canBeUsedToMatch?: boolean; [key: string]: unknown };
-${prefix} ResourceMapperCommon = { matchingColumns?: string[]; cachedResultName?: string; [key: string]: unknown };
-${prefix} ResourceMapperValue = ResourceMapperCommon & { mappingMode: string; value?: null | Record<string, unknown>; schema?: ResourceMapperField[] };`;
+	if (usesHelperType(body, 'FilterValue')) {
+		helpers.push(...FULL_FILTER_HELPER);
+	}
+	if (usesHelperType(body, 'AssignmentCollectionValue')) {
+		helpers.push(...FULL_ASSIGNMENT_HELPER);
+	}
+	if (usesHelperType(body, 'ResourceMapperValue')) {
+		helpers.push(...RESOURCE_MAPPER_HELPER);
+	}
+
+	const locatorUses = body.match(INLINE_RESOURCE_LOCATOR)?.length ?? 0;
+	if (locatorUses >= RESOURCE_LOCATOR_ALIAS_MIN_USES) {
+		helpers.push(RESOURCE_LOCATOR_HELPER);
+		return { helpers, body: body.replace(INLINE_RESOURCE_LOCATOR, 'ResourceLocator<$1>') };
+	}
+
+	return { helpers, body };
 }
 
 // TypeScript reserved words that need quoting
@@ -217,77 +243,86 @@ const GENERIC_AUTH_TYPE_VALUES = [
 ] as const;
 
 /**
- * Mapping from AI input types to their corresponding subnode config field info
+ * For each AI connection type: the `subnodes` slot of the parent node that
+ * takes it, and the SDK factory that creates a sub-node of that type.
  */
 const AI_TYPE_TO_SUBNODE_FIELD: Record<
 	string,
 	{
 		fieldName: string;
-		instanceType: string;
+		factory: string;
 		isArray: boolean;
 		canBeMultiple: boolean; // Whether it can be single or array (like model)
 	}
 > = {
 	ai_languageModel: {
 		fieldName: 'model',
-		instanceType: 'LanguageModelInstance',
+		factory: 'languageModel',
 		isArray: false,
 		canBeMultiple: true,
 	},
 	ai_memory: {
 		fieldName: 'memory',
-		instanceType: 'MemoryInstance',
+		factory: 'memory',
 		isArray: false,
 		canBeMultiple: false,
 	},
 	ai_tool: {
 		fieldName: 'tools',
-		instanceType: 'ToolInstance',
+		factory: 'tool',
 		isArray: true,
 		canBeMultiple: false,
 	},
 	ai_outputParser: {
 		fieldName: 'outputParser',
-		instanceType: 'OutputParserInstance',
+		factory: 'outputParser',
 		isArray: false,
 		canBeMultiple: false,
 	},
 	ai_embedding: {
 		fieldName: 'embedding',
-		instanceType: 'EmbeddingInstance',
+		factory: 'embedding',
 		isArray: false,
 		canBeMultiple: true,
 	},
 	ai_vectorStore: {
 		fieldName: 'vectorStore',
-		instanceType: 'VectorStoreInstance',
+		factory: 'vectorStore',
 		isArray: false,
 		canBeMultiple: false,
 	},
 	ai_retriever: {
 		fieldName: 'retriever',
-		instanceType: 'RetrieverInstance',
+		factory: 'retriever',
 		isArray: false,
 		canBeMultiple: false,
 	},
 	ai_document: {
 		fieldName: 'documentLoader',
-		instanceType: 'DocumentLoaderInstance',
+		factory: 'documentLoader',
 		isArray: false,
 		canBeMultiple: true,
 	},
 	ai_textSplitter: {
 		fieldName: 'textSplitter',
-		instanceType: 'TextSplitterInstance',
+		factory: 'textSplitter',
 		isArray: false,
 		canBeMultiple: false,
 	},
 	ai_reranker: {
 		fieldName: 'reranker',
-		instanceType: 'RerankerInstance',
+		factory: 'reranker',
 		isArray: false,
 		canBeMultiple: false,
 	},
+};
+
+/** Nodes that the SDK creates with a factory of their own, without a node type argument. */
+const FIXED_TYPE_FACTORIES: Record<string, string> = {
+	[NODE_TYPES.IF]: 'ifElse',
+	[NODE_TYPES.SWITCH]: 'switchCase',
+	[NODE_TYPES.MERGE]: 'merge',
+	[NODE_TYPES.SPLIT_IN_BATCHES]: 'splitInBatches',
 };
 
 // =============================================================================
@@ -340,20 +375,9 @@ export interface JsonSchema {
 }
 
 // =============================================================================
-// JSDoc emission helpers
+// Node-level hint helpers
 // =============================================================================
 
-/**
- * Emit `@builderHint` JSDoc plus optional multi-line `extraTypeDefContent` lines.
- *
- * `message` is HTML-escaped (`<` / `>` → entities) because it round-trips through
- * the search engine's `<builder_hint>...</builder_hint>` XML envelope, where bare
- * angle brackets would corrupt the wrapping tag.
- *
- * `extraTypeDefContent` does NOT escape angle brackets — author-written tags such
- * as `<patterns>` must round-trip into the `.d.ts` verbatim so the LLM sees them
- * as structural cues. Only `*\/` is escaped to keep the JSDoc block well-formed.
- */
 /**
  * Determines whether a variation should be emitted in the current scope.
  *
@@ -397,31 +421,6 @@ function variationApplies(
 	return true;
 }
 
-function emitBuilderHint(
-	lines: string[],
-	indent: string,
-	hint: { propertyHint?: string; extraTypeDefContent?: BuilderHintVariation[] },
-	combo?: DiscriminatorCombination,
-): void {
-	if (hint.propertyHint) {
-		const safePropertyHint = hint.propertyHint
-			.replace(/\*\//g, '*\\/')
-			.replace(/</g, '&lt;')
-			.replace(/>/g, '&gt;');
-		lines.push(`${indent} * @builderHint ${safePropertyHint}`);
-	}
-
-	if (!hint.extraTypeDefContent) return;
-
-	for (const variation of hint.extraTypeDefContent) {
-		if (!variationApplies(variation, combo)) continue;
-		const safe = variation.content.replace(/\*\//g, '*\\/');
-		for (const line of safe.split('\n')) {
-			lines.push(`${indent} * ${line}`);
-		}
-	}
-}
-
 /**
  * `builderHint` is an extended n8n property not part of the upstream
  * `NodeTypeDescription`. Centralized cast keeps the rest of the file clean.
@@ -431,23 +430,18 @@ function getNodeBuilderHint(node: NodeTypeDescription): NodeBuilderHint | undefi
 }
 
 /**
- * Emit a JSDoc block for the node-level builderHint scoped to a single
- * discriminator combination — only variations whose `displayOptions` match the
- * combo are rendered. The `propertyHint` is intentionally not re-emitted per combo
- * (it already lands in the file-level node header).
+ * The comment lines of the node-level `extraTypeDefContent` for one scope:
+ * the unconditional variations when there is no `combo`, or the variations
+ * that match the `combo`.
+ *
+ * The content is not cleaned. Its tags, such as `<patterns>`, are cues that
+ * the author wrote for the reader.
  */
-function emitNodeHintForCombo(
-	lines: string[],
-	node: NodeTypeDescription,
-	combo: DiscriminatorCombination,
-): void {
-	const hint = getNodeBuilderHint(node);
-	if (!hint?.extraTypeDefContent?.some((v) => variationApplies(v, combo))) return;
-
-	const hintLines: string[] = [`${INDENT}/**`];
-	emitBuilderHint(hintLines, INDENT, { extraTypeDefContent: hint.extraTypeDefContent }, combo);
-	hintLines.push(`${INDENT} */`);
-	lines.push(...hintLines);
+function extraTypeDefLines(node: NodeTypeDescription, combo?: DiscriminatorCombination): string[] {
+	const variations = getNodeBuilderHint(node)?.extraTypeDefContent ?? [];
+	return variations
+		.filter((variation) => variationApplies(variation, combo))
+		.flatMap((variation) => commentLines([variation.content], ''));
 }
 
 // =============================================================================
@@ -905,19 +899,104 @@ function indexSignatureType(
 }
 
 /**
+ * One member of an object type: its comment lines (`// ...`, without
+ * indentation) and its declaration, which can span several lines.
+ */
+interface TypeMember {
+	comment: string[];
+	declaration: string;
+}
+
+/**
+ * The lines of a member. A one-line comment goes at the end of the first
+ * line of the declaration, which saves a line. A longer comment goes above.
+ */
+function memberLines(member: TypeMember, indent: string): string[] {
+	if (member.comment.length === 1) {
+		const [first, ...rest] = member.declaration.split('\n');
+		return [`${indent}${first} ${member.comment[0]}`, ...rest];
+	}
+	return [...member.comment.map((line) => `${indent}${line}`), `${indent}${member.declaration}`];
+}
+
+/** An object type without comments goes on one line when it is not longer than this. */
+const INLINE_OBJECT_MAX_LENGTH = 80;
+
+/**
+ * Render an object type. Its members are at `depth + 1` and its closing brace
+ * is at `depth`. Members have no trailing semicolon: the text is not compiled.
+ */
+function renderObjectType(members: TypeMember[], depth: number): string {
+	if (members.length === 0) return '{}';
+
+	const isPlain = members.every(
+		(member) => member.comment.length === 0 && !member.declaration.includes('\n'),
+	);
+	if (isPlain) {
+		const inline = `{ ${members.map((member) => member.declaration).join('; ')} }`;
+		if (inline.length <= INLINE_OBJECT_MAX_LENGTH) return inline;
+	}
+
+	const lines = members.flatMap((member) => memberLines(member, TAB.repeat(depth + 1)));
+	return `{\n${lines.join('\n')}\n${TAB.repeat(depth)}}`;
+}
+
+/**
+ * Declare the members that share one simple type together: `id?, name?: string`.
+ * An output schema has many fields of few types, so this form is much shorter.
+ * The group takes the position of its first member.
+ */
+function groupMembersByType(
+	members: Array<{ name: string; type: string }>,
+): Array<{ name: string; type: string }> {
+	const groups = new Map<string, { name: string; type: string }>();
+	const result: Array<{ name: string; type: string }> = [];
+	for (const member of members) {
+		const isSimple = !/[{\n]/.test(member.type);
+		const group = isSimple ? groups.get(member.type) : undefined;
+		if (group) {
+			group.name += `, ${member.name}`;
+			continue;
+		}
+		const entry = { ...member };
+		if (isSimple) groups.set(member.type, entry);
+		result.push(entry);
+	}
+	return result;
+}
+
+/**
+ * A union of literal values, such as `'GET'|'POST'`, without duplicates.
+ * It has no spaces: `'a'|'b'` is one token shorter for each member than `'a' | 'b'`.
+ */
+function literalUnion(literals: string[]): string {
+	return unique(literals).join('|');
+}
+
+/** `string[]` for a plain type name, `Array<...>` for every other type. */
+function arrayOf(type: string): string {
+	return /^\w+$/.test(type) ? `${type}[]` : `Array<${type}>`;
+}
+
+/**
  * Convert a JSON Schema to TypeScript type string
  *
  * @param schema The JSON Schema to convert
- * @param indent Current indentation level
+ * @param indent Nesting depth of the line that the type starts on
+ * @param groupFields Declare the fields that share a simple type together
+ *   (`id?, name?: string`). This is shorter, but it is not valid TypeScript.
  * @returns TypeScript type string
  */
-export function jsonSchemaToTypeScript(schema: JsonSchema, indent = 0): string {
-	const indentStr = INDENT.repeat(indent);
-	const nextIndent = INDENT.repeat(indent + 1);
-
+export function jsonSchemaToTypeScript(
+	schema: JsonSchema,
+	indent = 0,
+	groupFields = false,
+): string {
 	// Handle array of types (e.g., ["string", "null"])
 	if (Array.isArray(schema.type)) {
-		const types = schema.type.map((t) => jsonSchemaToTypeScript({ ...schema, type: t }, indent));
+		const types = schema.type.map((t) =>
+			jsonSchemaToTypeScript({ ...schema, type: t }, indent, groupFields),
+		);
 		return types.join(' | ');
 	}
 
@@ -946,12 +1025,12 @@ export function jsonSchemaToTypeScript(schema: JsonSchema, indent = 0): string {
 	// Handle oneOf/anyOf
 	if (schema.oneOf || schema.anyOf) {
 		const variants = schema.oneOf ?? schema.anyOf ?? [];
-		return variants.map((v) => jsonSchemaToTypeScript(v, indent)).join(' | ');
+		return variants.map((v) => jsonSchemaToTypeScript(v, indent, groupFields)).join(' | ');
 	}
 
 	// Handle allOf (intersection)
 	if (schema.allOf) {
-		return schema.allOf.map((v) => jsonSchemaToTypeScript(v, indent)).join(' & ');
+		return schema.allOf.map((v) => jsonSchemaToTypeScript(v, indent, groupFields)).join(' & ');
 	}
 
 	// Handle type-specific conversions
@@ -967,37 +1046,42 @@ export function jsonSchemaToTypeScript(schema: JsonSchema, indent = 0): string {
 			return 'null';
 		case 'array':
 			if (schema.items) {
-				return `Array<${jsonSchemaToTypeScript(schema.items, indent)}>`;
+				return arrayOf(jsonSchemaToTypeScript(schema.items, indent, groupFields));
 			}
 			return 'unknown[]';
 		case 'object':
 			if (schema.properties && Object.keys(schema.properties).length > 0) {
 				const required = new Set(schema.required ?? []);
 				const declaredTypes: string[] = [];
-				const props = Object.entries(schema.properties).map(([key, propSchema]) => {
-					const optional = required.has(key) ? '' : '?';
-					const quotedKey = needsQuoting(key) ? `'${key}'` : key;
-					const propType = jsonSchemaToTypeScript(propSchema, indent + 1);
+				const fields = Object.entries(schema.properties).map(([key, propSchema]) => {
+					const propType = jsonSchemaToTypeScript(propSchema, indent + 1, groupFields);
 					declaredTypes.push(propType);
-					return `${nextIndent}${quotedKey}${optional}: ${propType};`;
+					return {
+						name: `${quotePropertyName(key)}${required.has(key) ? '' : '?'}`,
+						type: propType,
+					};
 				});
+				const members: TypeMember[] = (groupFields ? groupMembersByType(fields) : fields).map(
+					(field) => ({ comment: [], declaration: `${field.name}: ${field.type}` }),
+				);
 				if (schema.additionalProperties) {
 					const additionalType =
 						schema.additionalProperties === true
 							? 'unknown'
-							: jsonSchemaToTypeScript(schema.additionalProperties, indent + 1);
+							: jsonSchemaToTypeScript(schema.additionalProperties, indent + 1, groupFields);
 					const hasOptional = Object.keys(schema.properties).some((key) => !required.has(key));
-					props.push(
-						`${nextIndent}[key: string]: ${indexSignatureType(additionalType, declaredTypes, hasOptional)};`,
-					);
+					members.push({
+						comment: [],
+						declaration: `[key: string]: ${indexSignatureType(additionalType, declaredTypes, hasOptional)}`,
+					});
 				}
-				return `{\n${props.join('\n')}\n${indentStr}}`;
+				return renderObjectType(members, indent);
 			}
 			if (schema.additionalProperties) {
 				if (typeof schema.additionalProperties === 'boolean') {
 					return 'Record<string, unknown>';
 				}
-				return `Record<string, ${jsonSchemaToTypeScript(schema.additionalProperties, indent)}>`;
+				return `Record<string, ${jsonSchemaToTypeScript(schema.additionalProperties, indent, groupFields)}>`;
 			}
 			return 'Record<string, unknown>';
 		default:
@@ -1067,6 +1151,9 @@ function findRootSchemasForDiscriminator(
 
 /**
  * Info about a generated config type for linking with output types
+ *
+ * The generator does not use this type: the compact definitions have no config
+ * types. It stays for callers of the public API.
  */
 export interface ConfigTypeInfo {
 	/** The TypeScript type name (e.g., 'FreshserviceV1TicketGetConfig') */
@@ -1081,6 +1168,9 @@ export interface ConfigTypeInfo {
 
 /**
  * Result of generating discriminated union types
+ *
+ * The generator does not use this type: `generateDiscriminatedUnion` returns the
+ * text only. It stays for callers of the public API.
  */
 export interface DiscriminatedUnionResult {
 	/** The generated TypeScript code */
@@ -1098,82 +1188,69 @@ export interface DiscriminatedUnionResult {
  */
 function generateResourceLocatorType(prop: NodeProperty): string {
 	if (prop.modes && prop.modes.length > 0) {
-		const modeNames = prop.modes.map((m) => `'${m.name}'`).join(' | ');
+		const modeNames = literalUnion(prop.modes.map((m) => `'${m.name}'`));
 		return `{ __rl: true; mode: ${modeNames}; value: string; cachedResultName?: string }`;
 	}
 	return '{ __rl: true; mode: string; value: string; cachedResultName?: string }';
 }
 
 /**
- * Generate inline type for a nested property (used in fixedCollection)
- * This is a forward declaration - the actual function is defined below
+ * The type of a nested property (a collection option or a fixedCollection value).
+ * `depth` is the nesting depth of the line that the property is on.
  */
 function mapNestedPropertyType(
 	prop: NodeProperty,
-	discriminatorContext?: DiscriminatorCombination,
+	discriminatorContext: DiscriminatorCombination | undefined,
+	depth: number,
 ): string {
-	const result = mapNestedPropertyTypeInner(prop, discriminatorContext);
-	const expressionAwareResult = prop.noDataExpression ? stripExpressionFromType(result) : result;
-	return wrapMultipleValuesType(prop, expressionAwareResult);
+	return wrapMultipleValuesType(
+		prop,
+		mapNestedPropertyTypeInner(prop, discriminatorContext, depth),
+	);
 }
 
 function mapNestedPropertyTypeInner(
 	prop: NodeProperty,
-	discriminatorContext?: DiscriminatorCombination,
+	discriminatorContext: DiscriminatorCombination | undefined,
+	depth: number,
 ): string {
 	// Handle dynamic options (loadOptionsMethod)
 	if (prop.typeOptions?.loadOptionsMethod || prop.typeOptions?.loadOptionsDependsOn) {
 		// Dynamic options fallback to string, but preserve complex types
 		switch (prop.type) {
 			case 'options':
-				return 'string | Expression<string>';
+				return 'string';
 			case 'multiOptions':
 				return 'string[]';
 			case 'resourceLocator':
 				return generateResourceLocatorType(prop);
 			case 'resourceMapper':
-				return 'ResourceMapperValue | Expression<string>';
+				return 'ResourceMapperValue';
 			case 'filter':
 				return 'FilterValue';
 			case 'assignmentCollection':
 				return 'AssignmentCollectionValue';
 			default:
-				return 'string | Expression<string>';
+				return 'string';
 		}
 	}
 
 	switch (prop.type) {
 		case 'string': {
-			return 'string | Expression<string>';
+			return 'string';
 		}
 		case 'number':
-			return 'number | Expression<number>';
+			return 'number';
 		case 'boolean':
-			return 'boolean | Expression<boolean>';
+			return 'boolean';
 		case 'options':
 			if (prop.options && prop.options.length > 0 && prop.options[0].value !== undefined) {
 				const values = prop.options.map((opt) => {
-					if (typeof opt.value === 'string') {
-						const escaped = opt.value
-							.replace(/\\/g, '\\\\')
-							.replace(/'/g, "\\'")
-							.replace(/\n/g, '\\n')
-							.replace(/\r/g, '\\r')
-							.replace(/\t/g, '\\t');
-						return `'${escaped}'`;
-					}
-					return String(opt.value);
+					return typeof opt.value === 'string' ? quote(opt.value) : String(opt.value);
 				});
-				const valueType = typeof prop.options[0].value;
-				const expressionType =
-					valueType === 'number'
-						? 'Expression<number>'
-						: valueType === 'boolean'
-							? 'Expression<boolean>'
-							: 'Expression<string>';
-				return `${values.join(' | ')} | ${expressionType}`;
+				return literalUnion(values);
 			}
-			return 'string | Expression<string>';
+			return 'string';
 		case 'multiOptions':
 			if (prop.options && prop.options.length > 0 && prop.options[0].value !== undefined) {
 				const values = prop.options.map((opt) => {
@@ -1182,27 +1259,27 @@ function mapNestedPropertyTypeInner(
 					}
 					return String(opt.value);
 				});
-				return `Array<${values.join(' | ')}>`;
+				return `Array<${literalUnion(values)}>`;
 			}
 			return 'string[]';
 		case 'json':
-			return 'IDataObject | string | Expression<string>';
+			return 'object | string';
 		case 'resourceLocator':
 			return generateResourceLocatorType(prop);
 		case 'resourceMapper':
-			return 'ResourceMapperValue | Expression<string>';
+			return 'ResourceMapperValue';
 		case 'filter':
 			return 'FilterValue';
 		case 'assignmentCollection':
 			return 'AssignmentCollectionValue';
 		case 'fixedCollection':
-			return generateFixedCollectionType(prop, discriminatorContext);
+			return generateFixedCollectionType(prop, discriminatorContext, depth);
 		case 'collection':
-			return generateCollectionType(prop, discriminatorContext);
+			return generateCollectionType(prop, discriminatorContext, depth);
 		case 'dateTime':
-			return 'string | Expression<string>';
+			return 'string';
 		case 'color':
-			return 'string | Expression<string>';
+			return 'string';
 		case 'hidden':
 			return 'unknown';
 		case 'notice':
@@ -1217,7 +1294,7 @@ function mapNestedPropertyTypeInner(
 			return WORKFLOW_SELECTOR_TS_TYPE;
 		case 'credentialsSelect':
 			// credentialsSelect is a string value (credential type name)
-			return 'string | Expression<string>';
+			return 'string';
 		default:
 			return 'unknown';
 	}
@@ -1240,84 +1317,130 @@ function quotePropertyName(name: string): string {
 	return name;
 }
 
+export interface PropertyCommentOptions {
+	discriminatorContext?: DiscriminatorCombination;
+	/**
+	 * The displayOptions of every same-named declaration that the comment
+	 * stands for. Default: the displayOptions of the property.
+	 */
+	displayOptionsVariants?: Array<NodeProperty['displayOptions']>;
+	/** The property is required while its display condition holds. */
+	conditionallyRequired?: boolean;
+}
+
 /**
- * Generate a compact JSDoc comment for a nested property (used in fixedCollections)
- * Returns a multi-line JSDoc that can be placed before property definitions
+ * The description of a property, or undefined when it only repeats the name.
+ * A property without a description falls back to its display name, because a
+ * display name such as "Fields to Set" on `assignments` says more than the name.
  */
-function generateNestedPropertyJSDoc(
+function describeProperty(
+	prop: Pick<NodeProperty, 'name' | 'description' | 'displayName'>,
+): string | undefined {
+	const label = cleanText(prop.description ?? prop.displayName ?? '');
+	return label && !repeatsName(label, prop.name) ? label : undefined;
+}
+
+/** True for a default that holds no value: `''`, `{}`, `[{ name: '', value: '' }]`. */
+function isBlankDefault(value: unknown): boolean {
+	if (value === undefined || value === null || value === '') return true;
+	if (Array.isArray(value)) return value.every(isBlankDefault);
+	if (typeof value === 'object') return Object.values(value).every(isBlankDefault);
+	return false;
+}
+
+/**
+ * `@default` text of a property. A blank default is left out: it is the
+ * empty row or the empty picker that the editor starts with, not a value.
+ */
+function describeDefault(prop: NodeProperty): string | undefined {
+	const value = prop.default;
+	if (isBlankDefault(value)) return undefined;
+	if (
+		prop.type === 'resourceLocator' &&
+		typeof value === 'object' &&
+		value !== null &&
+		'value' in value &&
+		isBlankDefault(value.value)
+	) {
+		return undefined;
+	}
+	return formatDefault(value);
+}
+
+/**
+ * Generate the comment lines of a property: its description and its tags,
+ * packed into as few `//` lines as possible.
+ *
+ * Builder agent instructions refer to the tags by name (`@builderHint`,
+ * `@searchListMethod`, `@loadOptionsMethod`, `@displayOptions`, `@default`),
+ * so the tag names must not change.
+ */
+export function generatePropertyComment(
 	prop: NodeProperty,
-	indent: string,
-	discriminatorContext?: DiscriminatorCombination,
-	displayOptionsVariants?: Array<NodeProperty['displayOptions']>,
-): string {
-	const lines: string[] = [];
+	options: PropertyCommentOptions = {},
+): string[] {
+	const { discriminatorContext } = options;
 
-	// Description
-	const description = prop.description ?? prop.displayName;
-	if (description) {
-		const safeDescription = description
-			.replace(/\*\//g, '*\\/')
-			.replace(/</g, '&lt;')
-			.replace(/>/g, '&gt;');
-		lines.push(`${indent}/** ${safeDescription}`);
-	} else {
-		lines.push(`${indent}/**`);
+	let description = describeProperty(prop);
+	let hint = prop.hint ? cleanText(prop.hint) : undefined;
+	const builderHint = prop.builderHint?.propertyHint
+		? cleanText(prop.builderHint.propertyHint)
+		: undefined;
+
+	// Say each text once. The builder hint wins, because agents look for its tag.
+	if (builderHint && hint && includesText(builderHint, hint)) hint = undefined;
+	const label = description;
+	if (label && [builderHint, hint].some((text) => text && includesText(text, label))) {
+		description = undefined;
+	}
+	if (description && hint && includesText(description, hint)) hint = undefined;
+
+	const parts: Array<string | undefined> = [
+		description,
+		hint && `@hint ${hint}`,
+		builderHint && `@builderHint ${builderHint}`,
+	];
+
+	// The content is not cleaned, and it gets lines of its own: its tags,
+	// such as `<patterns>`, are cues that the author wrote for the reader.
+	for (const variation of prop.builderHint?.extraTypeDefContent ?? []) {
+		if (variationApplies(variation, undefined)) parts.push(`\n${variation.content}\n`);
 	}
 
-	// Hint
-	if (prop.hint) {
-		const safeHint = prop.hint.replace(/\*\//g, '*\\/').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-		lines.push(`${indent} * @hint ${safeHint}`);
-	}
-
-	// Builder hint - guidance for AI/workflow builders
-	if (prop.builderHint) {
-		emitBuilderHint(lines, indent, prop.builderHint);
-	}
-
-	// Placeholder support flag — signals to the builder agent (and the runtime
-	// guard) that placeholder() is rejected for this parameter.
+	// The builder agent and the runtime guard reject placeholder() for this parameter.
 	if (prop.builderHint?.placeholderSupported === false) {
-		lines.push(`${indent} * @placeholderSupported false`);
+		parts.push('@placeholderSupported false');
 	}
 
-	// Search/load method annotations — signals to the builder agent that
-	// explore-node-resources can resolve real IDs for this parameter.
-	if (prop.modes) {
-		for (const mode of prop.modes) {
-			if (typeof mode.typeOptions?.searchListMethod === 'string') {
-				lines.push(`${indent} * @searchListMethod ${mode.typeOptions.searchListMethod}`);
-				break; // one annotation per property is enough
-			}
-		}
-	}
+	// The method names that explore-node-resources takes to resolve real IDs.
+	const searchListMethod = prop.modes
+		?.map((mode) => mode.typeOptions?.searchListMethod)
+		.find((method): method is string => typeof method === 'string');
+	if (searchListMethod) parts.push(`@searchListMethod ${searchListMethod}`);
 	if (typeof prop.typeOptions?.loadOptionsMethod === 'string') {
-		lines.push(`${indent} * @loadOptionsMethod ${prop.typeOptions.loadOptionsMethod}`);
+		parts.push(`@loadOptionsMethod ${prop.typeOptions.loadOptionsMethod}`);
 	}
 
-	// Display options. When the same key is declared several times with the
-	// same type, every variant's condition is listed.
-	const variants = displayOptionsVariants ?? [prop.displayOptions];
+	// `@version` and the discriminators of the file are implicit. When the same
+	// key is declared several times with the same type, every condition is listed.
+	const variants = options.displayOptionsVariants ?? [prop.displayOptions];
 	for (const displayOptions of mergeDisplayOptionsVariants(variants, discriminatorContext)) {
-		lines.push(...formatDisplayOptionsJSDocLines(displayOptions, indent, discriminatorContext));
-	}
-
-	// Default value - skip multi-line strings to avoid breaking JSDoc comments
-	if (prop.default !== undefined && prop.default !== null && prop.default !== '') {
-		let defaultStr: string;
-		if (typeof prop.default === 'object') {
-			defaultStr = JSON.stringify(prop.default);
-		} else {
-			// eslint-disable-next-line @typescript-eslint/no-base-to-string -- Object case handled above
-			defaultStr = String(prop.default);
+		if (displayOptions.show) {
+			parts.push(`@displayOptions.show ${formatConditions(displayOptions.show)}`);
 		}
-		if (!defaultStr.includes('\n')) {
-			lines.push(`${indent} * @default ${defaultStr}`);
+		if (displayOptions.hide) {
+			parts.push(`@displayOptions.hide ${formatConditions(displayOptions.hide)}`);
 		}
 	}
 
-	lines.push(`${indent} */`);
-	return lines.join('\n');
+	// The type marks a conditionally shown property as optional, so state the
+	// requirement here where the condition is visible.
+	if (options.conditionallyRequired) parts.push('@required when shown');
+
+	const defaultText = describeDefault(prop);
+	if (defaultText) parts.push(`@default ${defaultText}`);
+
+	return commentLines(parts, '');
 }
 
 type PropertyDisplayOptions = NonNullable<NodeProperty['displayOptions']>;
@@ -1358,23 +1481,6 @@ function hasResidualDisplayOptions(
 ): boolean {
 	const residual = getResidualDisplayOptions(displayOptions, discriminatorContext);
 	return residual.show !== undefined || residual.hide !== undefined;
-}
-
-function formatDisplayOptionsJSDocLines(
-	displayOptions: NodeProperty['displayOptions'],
-	indent: string,
-	discriminatorContext?: DiscriminatorCombination,
-): string[] {
-	const residual = getResidualDisplayOptions(displayOptions, discriminatorContext);
-	const format = (conditions: Record<string, unknown[]>): string =>
-		Object.entries(conditions)
-			.map(([key, values]) => `${key}: [${values.map((v) => JSON.stringify(v)).join(', ')}]`)
-			.join(', ');
-
-	const lines: string[] = [];
-	if (residual.show) lines.push(`${indent} * @displayOptions.show { ${format(residual.show)} }`);
-	if (residual.hide) lines.push(`${indent} * @displayOptions.hide { ${format(residual.hide)} }`);
-	return lines;
 }
 
 /**
@@ -1465,28 +1571,30 @@ function appliesToCombination(
 /**
  * Emit one type member per nested property name. Collection options and
  * fixedCollection values often declare the same name several times with
- * different displayOptions. One key per name keeps the type valid: identical
- * types share one member, different types become a union whose members carry
- * their own JSDoc.
+ * different displayOptions. One key per name keeps the type readable:
+ * identical types share one member, different types become a union whose
+ * members carry their own comment.
+ *
+ * `depth` is the nesting depth of the member lines.
  */
-function emitNestedPropertyLines(
+function nestedTypeMembers(
 	properties: NodeProperty[],
-	indent: string,
+	depth: number,
 	discriminatorContext?: DiscriminatorCombination,
-): string[] {
+): TypeMember[] {
 	const variantsByName = new Map<string, Array<{ prop: NodeProperty; type: string }>>();
 	for (const prop of properties) {
 		// Skip notice and other display-only types
 		if (DISPLAY_ONLY_PROPERTY_TYPES.has(prop.type)) continue;
 		if (!appliesToCombination(prop.displayOptions, discriminatorContext)) continue;
-		const type = mapNestedPropertyType(prop, discriminatorContext);
+		const type = mapNestedPropertyType(prop, discriminatorContext, depth);
 		if (!type) continue;
 		const variants = variantsByName.get(prop.name) ?? [];
 		variants.push({ prop, type });
 		variantsByName.set(prop.name, variants);
 	}
 
-	const lines: string[] = [];
+	const members: TypeMember[] = [];
 	for (const [name, variants] of variantsByName) {
 		const quotedName = quotePropertyName(name);
 		const variantsByType = new Map<string, NodeProperty[]>();
@@ -1498,45 +1606,55 @@ function emitNestedPropertyLines(
 
 		if (variantsByType.size === 1) {
 			const [type, props] = Array.from(variantsByType.entries())[0];
-			const jsDoc = generateNestedPropertyJSDoc(
-				props[0],
-				indent,
-				discriminatorContext,
-				props.map((p) => p.displayOptions),
-			);
-			lines.push(`${jsDoc}\n${indent}${quotedName}?: ${type}`);
+			members.push({
+				comment: generatePropertyComment(props[0], {
+					discriminatorContext,
+					displayOptionsVariants: props.map((p) => p.displayOptions),
+				}),
+				declaration: `${quotedName}?: ${type}`,
+			});
 			continue;
 		}
 
-		const memberIndent = indent + INDENT;
-		const members = Array.from(variantsByType.entries()).map(([type, props]) => {
-			const jsDoc = generateNestedPropertyJSDoc(
-				props[0],
-				memberIndent,
-				discriminatorContext,
-				props.map((p) => p.displayOptions),
-			);
-			return `${jsDoc}\n${memberIndent}| ${type}`;
-		});
-		lines.push(`${indent}${quotedName}?:\n${members.join('\n')}`);
+		// A union member sits one level deeper than the property name.
+		const unionLines = Array.from(variantsByType.values()).flatMap((props) =>
+			memberLines(
+				{
+					comment: generatePropertyComment(props[0], {
+						discriminatorContext,
+						displayOptionsVariants: props.map((p) => p.displayOptions),
+					}),
+					declaration: `| ${mapNestedPropertyType(props[0], discriminatorContext, depth + 1)}`,
+				},
+				TAB.repeat(depth + 1),
+			),
+		);
+		members.push({ comment: [], declaration: `${quotedName}?:\n${unionLines.join('\n')}` });
 	}
-	return lines;
+	return members;
 }
 
 /**
  * Generate inline type for a fixedCollection property
  * This generates proper nested types instead of Record<string, unknown>
+ *
+ * `depth` is the nesting depth of the line that the property is on.
  */
 function generateFixedCollectionType(
 	prop: NodeProperty,
-	discriminatorContext?: DiscriminatorCombination,
+	discriminatorContext: DiscriminatorCombination | undefined,
+	depth: number,
 ): string {
 	if (!prop.options || prop.options.length === 0) {
 		return 'Record<string, unknown>';
 	}
 
 	const isMultipleValues = prop.typeOptions?.multipleValues === true;
-	const groups: string[] = [];
+	const minRequired = prop.typeOptions?.minRequiredFields;
+	const maxAllowed = prop.typeOptions?.maxAllowedFields;
+	const hasMinRequired = typeof minRequired === 'number' && minRequired > 0;
+	const hasMaxAllowed = typeof maxAllowed === 'number' && maxAllowed > 0;
+	const groups: TypeMember[] = [];
 
 	for (const group of prop.options) {
 		// Skip if this is an option value (not a fixedCollection group)
@@ -1544,84 +1662,45 @@ function generateFixedCollectionType(
 			continue;
 		}
 
-		const groupName = quotePropertyName(group.name);
-		const nestedProps = emitNestedPropertyLines(
-			group.values,
-			INDENT.repeat(3),
-			discriminatorContext,
-		);
+		const valueMembers = nestedTypeMembers(group.values, depth + 2, discriminatorContext);
+		if (valueMembers.length === 0) continue;
 
-		if (nestedProps.length > 0) {
-			const innerType = `{\n${nestedProps.join(';\n')};\n${INDENT.repeat(2)}}`;
+		const itemType = renderObjectType(valueMembers, depth + 1);
 
-			const minRequired = prop.typeOptions?.minRequiredFields;
-			const maxAllowed = prop.typeOptions?.maxAllowedFields;
-			const hasMinRequired = typeof minRequired === 'number' && minRequired > 0;
+		// The group label often repeats the name of the collection ("Query
+		// Parameter" in `queryParameters.parameters`), so both names count.
+		const builderHint = group.builderHint?.propertyHint
+			? cleanText(group.builderHint.propertyHint)
+			: undefined;
+		const label = cleanText(group.description ?? group.displayName ?? '');
+		const isLabelUseful =
+			label !== '' &&
+			!repeatsName(label, `${prop.name} ${group.name}`) &&
+			!(builderHint && includesText(builderHint, label));
 
-			let groupType: string;
-			if (isMultipleValues) {
-				if (hasMinRequired) {
-					// Express the min-length constraint at the type level so the
-					// generated reference tells the builder the array must have
-					// at least N items (not just optional).
-					const requiredHead = Array(minRequired).fill(innerType).join(', ');
-					groupType = `[${requiredHead}, ...Array<${innerType}>]`;
-				} else {
-					groupType = `Array<${innerType}>`;
-				}
-			} else {
-				groupType = innerType;
-			}
-
-			// When minRequiredFields > 0, the group key itself is required —
+		groups.push({
+			comment: commentLines(
+				[
+					isLabelUseful ? label : undefined,
+					builderHint && `@builderHint ${builderHint}`,
+					isMultipleValues && hasMinRequired ? `@minItems ${minRequired}` : undefined,
+					isMultipleValues && hasMaxAllowed ? `@maxItems ${maxAllowed}` : undefined,
+				],
+				'',
+			),
+			// When minRequiredFields > 0, the group key itself is required:
 			// omitting it produces 0 entries and violates the constraint.
-			const groupOptional = hasMinRequired ? '' : '?';
-
-			// Generate JSDoc for the group if it has builderHint, description,
-			// or field-count constraints.
-			const groupJsDocLines: string[] = [];
-			if (group.displayName || group.description) {
-				const desc = (group.description ?? group.displayName ?? '')
-					.replace(/\*\//g, '*\\/')
-					.replace(/</g, '&lt;')
-					.replace(/>/g, '&gt;');
-				groupJsDocLines.push(`${INDENT.repeat(2)}/** ${desc}`);
-			}
-			if (group.builderHint) {
-				if (groupJsDocLines.length === 0) {
-					groupJsDocLines.push(`${INDENT.repeat(2)}/**`);
-				}
-				emitBuilderHint(groupJsDocLines, INDENT.repeat(2), group.builderHint);
-			}
-			if (isMultipleValues && hasMinRequired) {
-				if (groupJsDocLines.length === 0) {
-					groupJsDocLines.push(`${INDENT.repeat(2)}/**`);
-				}
-				groupJsDocLines.push(`${INDENT.repeat(2)} * @minItems ${minRequired}`);
-			}
-			if (isMultipleValues && typeof maxAllowed === 'number' && maxAllowed > 0) {
-				if (groupJsDocLines.length === 0) {
-					groupJsDocLines.push(`${INDENT.repeat(2)}/**`);
-				}
-				groupJsDocLines.push(`${INDENT.repeat(2)} * @maxItems ${maxAllowed}`);
-			}
-
-			if (groupJsDocLines.length > 0) {
-				groupJsDocLines.push(`${INDENT.repeat(2)} */`);
-				groups.push(
-					`${groupJsDocLines.join('\n')}\n${INDENT.repeat(2)}${groupName}${groupOptional}: ${groupType}`,
-				);
-			} else {
-				groups.push(`${groupName}${groupOptional}: ${groupType}`);
-			}
-		}
+			declaration: `${quotePropertyName(group.name)}${hasMinRequired ? '' : '?'}: ${
+				isMultipleValues ? `Array<${itemType}>` : itemType
+			}`,
+		});
 	}
 
 	if (groups.length === 0) {
 		return 'Record<string, unknown>';
 	}
 
-	return `{\n${INDENT.repeat(2)}${groups.join(`;\n${INDENT.repeat(2)}`)};\n${INDENT}}`;
+	return renderObjectType(groups, depth);
 }
 
 /**
@@ -1808,7 +1887,8 @@ function mergeCollectionProperties(properties: NodeProperty[]): NodeProperty[] {
  */
 function generateCollectionType(
 	prop: NodeProperty,
-	discriminatorContext?: DiscriminatorCombination,
+	discriminatorContext: DiscriminatorCombination | undefined,
+	depth: number,
 ): string {
 	if (!prop.options || prop.options.length === 0) {
 		return 'Record<string, unknown>';
@@ -1818,37 +1898,29 @@ function generateCollectionType(
 	const nestedProperties = prop.options
 		.filter((option) => option.values === undefined)
 		.filter(isNodeProperty);
-	const nestedProps = emitNestedPropertyLines(
-		nestedProperties,
-		INDENT.repeat(2),
-		discriminatorContext,
-	);
+	const members = nestedTypeMembers(nestedProperties, depth + 1, discriminatorContext);
 
-	if (nestedProps.length === 0) {
+	if (members.length === 0) {
 		return 'Record<string, unknown>';
 	}
 
-	return `{\n${nestedProps.join(';\n')};\n${INDENT}}`;
+	return renderObjectType(members, depth);
 }
 
 /**
- * Strip Expression<...> from a type string.
- * Used when noDataExpression is true to produce plain types.
- */
-function stripExpressionFromType(typeStr: string): string {
-	return typeStr.replace(/\s*\|\s*Expression<[^>]+>/g, '').trim();
-}
-
-/**
- * Map n8n property types to TypeScript types with Expression wrappers
+ * Map an n8n property type to a TypeScript-like type.
+ *
+ * Every parameter value may also be an n8n expression string. The types do
+ * not say so: it holds for all of them, and the reader knows it.
+ *
+ * `depth` is the nesting depth of the line that the property is on.
  */
 export function mapPropertyType(
 	prop: NodeProperty,
 	discriminatorContext?: DiscriminatorCombination,
+	depth = 1,
 ): string {
-	const result = mapPropertyTypeInner(prop, discriminatorContext);
-	const expressionAwareResult = prop.noDataExpression ? stripExpressionFromType(result) : result;
-	return wrapMultipleValuesType(prop, expressionAwareResult);
+	return wrapMultipleValuesType(prop, mapPropertyTypeInner(prop, discriminatorContext, depth));
 }
 
 function wrapMultipleValuesType(prop: NodeProperty, typeStr: string): string {
@@ -1856,17 +1928,17 @@ function wrapMultipleValuesType(prop: NodeProperty, typeStr: string): string {
 		return typeStr;
 	}
 
-	return prop.typeOptions?.multipleValues === true ? `Array<${typeStr}>` : typeStr;
+	return prop.typeOptions?.multipleValues === true ? arrayOf(typeStr) : typeStr;
 }
 
 function mapPropertyTypeInner(
 	prop: NodeProperty,
-	discriminatorContext?: DiscriminatorCombination,
+	discriminatorContext: DiscriminatorCombination | undefined,
+	depth: number,
 ): string {
 	// Special handling for known credentialsSelect fields with fixed values
 	if (prop.type === 'credentialsSelect' && prop.name === 'genericAuthType') {
-		const values = GENERIC_AUTH_TYPE_VALUES.map((v) => `'${v}'`).join(' | ');
-		return `${values} | Expression<string>`;
+		return literalUnion(GENERIC_AUTH_TYPE_VALUES.map((v) => `'${v}'`));
 	}
 
 	// Handle dynamic options (loadOptionsMethod)
@@ -1874,58 +1946,41 @@ function mapPropertyTypeInner(
 		// Dynamic options fallback to string, but preserve complex types
 		switch (prop.type) {
 			case 'options':
-				return 'string | Expression<string>';
+				return 'string';
 			case 'multiOptions':
 				return 'string[]';
 			case 'resourceLocator':
 				return generateResourceLocatorType(prop);
 			case 'resourceMapper':
-				return 'ResourceMapperValue | Expression<string>';
+				return 'ResourceMapperValue';
 			case 'filter':
 				return 'FilterValue';
 			case 'assignmentCollection':
 				return 'AssignmentCollectionValue';
 			default:
-				return 'string | Expression<string>';
+				return 'string';
 		}
 	}
 
 	switch (prop.type) {
 		case 'string': {
-			return 'string | Expression<string>';
+			return 'string';
 		}
 
 		case 'number':
-			return 'number | Expression<number>';
+			return 'number';
 
 		case 'boolean':
-			return 'boolean | Expression<boolean>';
+			return 'boolean';
 
 		case 'options':
 			if (prop.options && prop.options.length > 0) {
 				const values = prop.options.map((opt) => {
-					if (typeof opt.value === 'string') {
-						// Escape special characters in string literals
-						const escaped = opt.value
-							.replace(/\\/g, '\\\\')
-							.replace(/'/g, "\\'")
-							.replace(/\n/g, '\\n')
-							.replace(/\r/g, '\\r')
-							.replace(/\t/g, '\\t');
-						return `'${escaped}'`;
-					}
-					return String(opt.value);
+					return typeof opt.value === 'string' ? quote(opt.value) : String(opt.value);
 				});
-				const valueType = typeof prop.options[0].value;
-				const expressionType =
-					valueType === 'number'
-						? 'Expression<number>'
-						: valueType === 'boolean'
-							? 'Expression<boolean>'
-							: 'Expression<string>';
-				return `${values.join(' | ')} | ${expressionType}`;
+				return literalUnion(values);
 			}
-			return 'string | Expression<string>';
+			return 'string';
 
 		case 'multiOptions':
 			if (prop.options && prop.options.length > 0) {
@@ -1935,18 +1990,18 @@ function mapPropertyTypeInner(
 					}
 					return String(opt.value);
 				});
-				return `Array<${values.join(' | ')}>`;
+				return `Array<${literalUnion(values)}>`;
 			}
 			return 'string[]';
 
 		case 'json':
-			return 'IDataObject | string | Expression<string>';
+			return 'object | string';
 
 		case 'resourceLocator':
 			return generateResourceLocatorType(prop);
 
 		case 'resourceMapper':
-			return 'ResourceMapperValue | Expression<string>';
+			return 'ResourceMapperValue';
 
 		case 'filter':
 			return 'FilterValue';
@@ -1955,16 +2010,16 @@ function mapPropertyTypeInner(
 			return 'AssignmentCollectionValue';
 
 		case 'fixedCollection':
-			return generateFixedCollectionType(prop, discriminatorContext);
+			return generateFixedCollectionType(prop, discriminatorContext, depth);
 
 		case 'collection':
-			return generateCollectionType(prop, discriminatorContext);
+			return generateCollectionType(prop, discriminatorContext, depth);
 
 		case 'dateTime':
-			return 'string | Expression<string>';
+			return 'string';
 
 		case 'color':
-			return 'string | Expression<string>';
+			return 'string';
 
 		case 'hidden':
 			return 'unknown';
@@ -1984,7 +2039,7 @@ function mapPropertyTypeInner(
 
 		case 'credentialsSelect':
 			// credentialsSelect is a string value (credential type name)
-			return 'string | Expression<string>';
+			return 'string';
 
 		default:
 			return 'unknown';
@@ -1992,236 +2047,401 @@ function mapPropertyTypeInner(
 }
 
 // =============================================================================
-// Discriminated Union Generation
+// Definition File Rendering
 // =============================================================================
 
 /**
- * Generate discriminated union types for a node
+ * One parameter set of a node: all the parameters of a node without
+ * discriminators, or the parameters of one resource/operation or mode.
  */
-export function generateDiscriminatedUnion(node: NodeTypeDescription): string {
-	const combinations = extractDiscriminatorCombinations(node);
-	const prefix = getPackagePrefix(node.name);
-	const nodeName = prefix + toPascalCase(getNodeBaseName(node.name));
-	const version = getHighestVersion(node.version);
-	const versionSuffix = versionToTypeName(version);
-	const lines: string[] = [];
-
-	if (combinations.length === 0) {
-		// No discriminators - generate simple interface
-		const configName = `${nodeName}${versionSuffix}Params`;
-		lines.push(`export interface ${configName} {`);
-
-		// Merge duplicate collection properties (e.g., multiple 'options' collections with different displayOptions)
-		const mergedProps = mergeCollectionProperties(node.properties);
-		for (const prop of mergedProps) {
-			const propLine = generatePropertyLine(prop, isPropertyOptional(prop));
-			if (propLine) {
-				lines.push(propLine);
-			}
-		}
-
-		lines.push('}');
-		return lines.join('\n');
-	}
-
-	// Generate individual config types for each combination
-	const configTypeNames: string[] = [];
-
-	for (const combo of combinations) {
-		// Build config name from all discriminator values
-		const comboValues = Object.entries(combo)
-			.filter(([_, v]) => v !== undefined)
-			.map(([_, v]) => toPascalCase(v!));
-		const configName = `${nodeName}${comboValues.join('')}Params`;
-		configTypeNames.push(configName);
-
-		// Get properties for this combination
-		const props = getPropertiesForCombination(node, combo);
-
-		// Find description for JSDoc from any discriminator property
-		let description: string | undefined;
-		for (const [key, value] of Object.entries(combo)) {
-			if (value === undefined) continue;
-			const discProp = node.properties.find(
-				(p) => p.name === key && p.options?.some((o) => o.value === value),
-			);
-			if (discProp) {
-				description = discProp.options?.find((o) => o.value === value)?.description;
-				if (description) break;
-			}
-		}
-
-		if (description) {
-			lines.push(`/** ${description} */`);
-		}
-
-		lines.push(`export type ${configName} = {`);
-
-		emitNodeHintForCombo(lines, node, combo);
-
-		// Discriminator literal fields for this combo.
-		for (const [key, value] of Object.entries(combo)) {
-			if (value !== undefined) {
-				lines.push(`${INDENT}${key}: '${value}';`);
-			}
-		}
-
-		// Merge same-named declarations (e.g. UX forks like BigQuery's sqlQuery)
-		// so the emitted type def reflects the OR of variants accurately.
-		const mergedProps = mergeCollectionProperties(props);
-		for (const prop of mergedProps) {
-			// Pass combo as discriminator context to filter redundant displayOptions
-			const propLine = generatePropertyLine(prop, isPropertyOptional(prop), combo);
-			if (propLine) {
-				lines.push(propLine);
-			}
-		}
-
-		lines.push('};');
-		lines.push('');
-	}
-
-	return lines.join('\n');
+export interface DefinitionSection {
+	combo?: DiscriminatorCombination;
+	/** The properties of the section, already filtered by version and combination. */
+	properties: NodeProperty[];
+	/** JSON schema of the output items, when one is known. */
+	schema?: JsonSchema;
+	/** Output schemas that apply when one parameter has another value. */
+	variantSchemas?: OutputSchema[];
 }
 
-// =============================================================================
-// JSDoc Generation
-// =============================================================================
+export interface DefinitionOptions {
+	/**
+	 * The version that the SDK uses when builder code gives none. The usage
+	 * line leaves out `version` for this version only.
+	 * Default: the default version of the node description.
+	 */
+	defaultVersion?: number;
+}
+
+/** `resource=message, operation=send` */
+function describeCombination(combo: DiscriminatorCombination): string {
+	return Object.entries(combo)
+		.filter(([, value]) => value !== undefined)
+		.map(([key, value]) => `${key}=${value}`)
+		.join(', ');
+}
 
 /**
- * Generate JSDoc comment for a property
+ * The description of the option that a discriminator value selects.
+ *
+ * A node declares `operation` once for each resource, and often again for
+ * another version. Only the declaration that this combination and version
+ * show has the right description: "get" of a contact is not "get" of a deal.
+ */
+function findCombinationDescription(
+	node: NodeTypeDescription,
+	combo: DiscriminatorCombination,
+	version: number,
+): string | undefined {
+	for (const [key, value] of Object.entries(combo)) {
+		if (value === undefined) continue;
+		for (const prop of node.properties) {
+			if (prop.name !== key) continue;
+			if (!propertyAppliesToVersion(prop, version)) continue;
+			if (!appliesToCombination(prop.displayOptions, combo)) continue;
+			const description = prop.options?.find((option) => option.value === value)?.description;
+			if (description) return description;
+		}
+	}
+	return undefined;
+}
+
+/** `MessageSend` for `{ resource: 'message', operation: 'send' }`. */
+function combinationTypePrefix(combo: DiscriminatorCombination | undefined): string {
+	if (!combo) return '';
+	return Object.values(combo)
+		.filter((value): value is string => value !== undefined)
+		.map(toPascalCase)
+		.join('');
+}
+
+/**
+ * The sections of a node: one for each discriminator combination, or one for
+ * all the properties when the node has no discriminators. Custom API Call
+ * operations have no fixed parameters, so they get no section.
+ */
+function buildSections(node: NodeTypeDescription): DefinitionSection[] {
+	const sections = extractDiscriminatorCombinations(node)
+		.filter((combo) => !combo.operation || !isCustomApiCall(combo.operation))
+		.map((combo) => ({ combo, properties: getPropertiesForCombination(node, combo) }));
+	return sections.length > 0 ? sections : [{ properties: node.properties }];
+}
+
+/** The `Params` type of one section. */
+function renderParamsType(typeName: string, section: DefinitionSection): string[] {
+	const members: string[] = [];
+
+	// Discriminator literal fields for this combo.
+	for (const [key, value] of Object.entries(section.combo ?? {})) {
+		if (value !== undefined) members.push(`${TAB}${key}: ${quote(value)}`);
+	}
+
+	// Merge same-named declarations (e.g. several `options` collections, or UX
+	// forks like BigQuery's sqlQuery), so that each name has one member.
+	for (const prop of mergeCollectionProperties(section.properties)) {
+		const propLine = generatePropertyLine(prop, isPropertyOptional(prop), section.combo);
+		if (propLine) members.push(propLine);
+	}
+
+	return members.length > 0 ? [`type ${typeName} = {`, ...members, '}'] : [`type ${typeName} = {}`];
+}
+
+/**
+ * The `OutputItem` types of one section. Builder agents use them to write
+ * `$json.field` expressions for the nodes that follow.
+ */
+function renderOutputTypes(prefix: string, section: DefinitionSection): string[] {
+	if (!section.schema) return [];
+
+	// The name says that the type is one output item, the `$json` of an expression.
+	const typeName = `${prefix}OutputItem`;
+	const outputType = jsonSchemaToTypeScript(section.schema, 0, true);
+	const variants = resolveParameterVariants(section.properties, section.variantSchemas ?? []);
+	if (!variants) return [`type ${typeName} = ${outputType}`];
+
+	// The output shape depends on one parameter. The plain schema describes
+	// the default value of that parameter.
+	const lines = [
+		`// when ${variants.param}=${variants.defaultValue} (default)`,
+		`type ${typeName} = ${outputType}`,
+	];
+	for (const { value, schema } of variants.others) {
+		const suffix = `${toPascalCase(variants.param)}${parameterValueSuffix(variants.valueType, value)}`;
+		lines.push(
+			`// when ${variants.param}=${value}`,
+			`type ${typeName}${suffix} = ${jsonSchemaToTypeScript(schema, 0, true)}`,
+		);
+	}
+	return lines;
+}
+
+/** Credential keys that the node accepts. A key with `?` is optional. */
+function credentialKeys(node: NodeTypeDescription): string[] {
+	const keys = new Map<string, string>();
+	for (const credential of node.credentials ?? []) {
+		if (!keys.has(credential.name)) {
+			keys.set(credential.name, `${credential.name}${credential.required ? '' : '?'}`);
+		}
+	}
+
+	// The `genericAuthType` parameter selects one of the generic credentials.
+	const hasGenericAuthType = node.properties.some(
+		(p) => p.name === 'genericAuthType' && p.type === 'credentialsSelect',
+	);
+	if (hasGenericAuthType) {
+		for (const name of GENERIC_AUTH_TYPE_VALUES) {
+			if (!keys.has(name)) keys.set(name, `${name}?`);
+		}
+	}
+
+	return [...keys.values()];
+}
+
+/**
+ * The AI connection type that the node gives to its parent node, if any.
+ * Nodes with dynamic outputs declare them per mode in `builderHint.outputs`.
+ */
+function getSubnodeOutputKind(
+	node: NodeTypeDescription,
+	combo?: DiscriminatorCombination,
+): string | undefined {
+	if (Array.isArray(node.outputs)) {
+		return extractOutputTypes(node).find((type) => type in AI_TYPE_TO_SUBNODE_FIELD);
+	}
+
+	const declared = getNodeBuilderHint(node)?.outputs ?? {};
+	for (const [type, config] of Object.entries(declared)) {
+		if (!(type in AI_TYPE_TO_SUBNODE_FIELD)) continue;
+		const show = Object.entries(config.displayOptions?.show ?? {});
+		// Without a combination, an output that depends on a parameter is unknown.
+		if (show.length > 0 && !combo) continue;
+		if (show.every(([key, values]) => combo?.[key] === undefined || values.includes(combo[key]))) {
+			return type;
+		}
+	}
+	return undefined;
+}
+
+/** `{ model (one or array), memory?, tools? (array) }` — a slot with `?` is optional. */
+function formatSubnodeSlots(aiInputTypes: AIInputTypeInfo[]): string | undefined {
+	const slots = aiInputTypes.flatMap((aiInput) => {
+		const field = AI_TYPE_TO_SUBNODE_FIELD[aiInput.type];
+		if (!field) return [];
+		const shape = field.isArray ? ' (array)' : field.canBeMultiple ? ' (one or array)' : '';
+		return [`${field.fieldName}${aiInput.required ? '' : '?'}${shape}`];
+	});
+	return slots.length > 0 ? `{ ${slots.join(', ')} }` : undefined;
+}
+
+/** A comment line for each sub-node slot that the node takes only on a condition. */
+function subnodeConditionLines(aiInputTypes: AIInputTypeInfo[]): string[] {
+	return aiInputTypes.flatMap((aiInput) => {
+		const field = AI_TYPE_TO_SUBNODE_FIELD[aiInput.type];
+		const { show, hide } = aiInput.displayOptions ?? {};
+		const hasShow = show !== undefined && Object.keys(show).length > 0;
+		const hasHide = hide !== undefined && Object.keys(hide).length > 0;
+		if (!field || (!hasShow && !hasHide)) return [];
+		return commentLines(
+			[
+				`subnodes.${field.fieldName}`,
+				hasShow ? `@displayOptions.show ${formatConditions(show)}` : undefined,
+				hasHide ? `@displayOptions.hide ${formatConditions(hide)}` : undefined,
+			],
+			'',
+		);
+	});
+}
+
+/**
+ * The line that shows the SDK call to copy, for example
+ * `// node('gmail', name, params, { credentials: { gmailOAuth2 | googleApi } })`.
+ * The call names the version only when it is not the default version.
+ */
+function renderUsageLine(
+	node: NodeTypeDescription,
+	version: number,
+	aiInputTypes: AIInputTypeInfo[],
+	combo: DiscriminatorCombination | undefined,
+	_defaultVersion: number,
+): string {
+	const fixedFactory = FIXED_TYPE_FACTORIES[node.name];
+	const subnodeKind = getSubnodeOutputKind(node, combo);
+	const factory =
+		fixedFactory ??
+		(subnodeKind ? AI_TYPE_TO_SUBNODE_FIELD[subnodeKind].factory : undefined) ??
+		(isTriggerNode(node) ? 'trigger' : 'node');
+
+	const config = ['name', 'parameters'];
+	const credentials = credentialKeys(node);
+	if (credentials.length > 0) config.push(`credentials: { ${credentials.join(' | ')} }`);
+	const slots = formatSubnodeSlots(aiInputTypes);
+	if (slots) config.push(`subnodes: ${slots}`);
+	const head = [...(fixedFactory ? [] : [`type: ${quote(node.name)}`]), `version: ${version}`];
+
+	return `// ${factory}({ ${head.join(', ')}, config: { ${config.join(', ')} } })`;
+}
+
+type RenderOptions = DefinitionOptions & {
+	/**
+	 * Add the node-level builder hint to the header. The definition files on
+	 * disk do not have it: the node search returns it.
+	 */
+	includeNodeHint?: boolean;
+};
+
+/**
+ * The header of a definition: what it describes, the SDK call to copy, and
+ * the conditions of the sub-node slots.
+ *
+ * @param combo The combination, when the definition has one section only
+ */
+function renderHeader(
+	node: NodeTypeDescription,
+	version: number,
+	combo: DiscriminatorCombination | undefined,
+	options: RenderOptions = {},
+): string[] {
+	// Line 1: what the file describes.
+	let title = `// ${node.displayName} v${version}`;
+	const summary = cleanText(
+		(combo ? findCombinationDescription(node, combo, version) : node.description) ?? '',
+	).replace(/\n/g, ' ');
+	if (combo) title += ` — ${describeCombination(combo)}`;
+	if (summary) title += combo ? `: ${summary}` : ` — ${summary}`;
+	const header = [title];
+
+	// A hidden node is retired. On-disk generation skips it, so this only lands
+	// on a definition synthesized at run time. Keep it above the usage line:
+	// the reader must see it before it reads the parameters.
+	if (node.hidden) header.push(`// @deprecated ${NODE_DEPRECATION_NOTICE}`);
+
+	// Line 2: the call to copy.
+	const aiInputTypes = extractAIInputTypesFromBuilderHint(node, combo);
+	header.push(
+		renderUsageLine(node, version, aiInputTypes, combo, options.defaultVersion ?? version),
+	);
+	if (node.usableAsTool) {
+		// A node that an AI agent can call has a tool variant with the same parameters.
+		header.push(`// As AI tool: tool({ type: ${quote(`${node.name}Tool`)}, ... })`);
+	}
+	header.push(...subnodeConditionLines(aiInputTypes));
+
+	// Variations with `displayOptions` go to the section that they match.
+	if (options.includeNodeHint) {
+		const searchHint = getNodeBuilderHint(node)?.searchHint;
+		if (searchHint) header.push(...commentLines([`@builderHint ${cleanText(searchHint)}`], ''));
+		header.push(...extraTypeDefLines(node));
+	}
+
+	return header;
+}
+
+/**
+ * Render the definition of one node version.
+ *
+ * With one section the types are `Params` and `OutputItem`. With several
+ * sections (a node with discriminators in one file) each section has its own
+ * type names, such as `MessageSendParams`.
+ *
+ * @param node The node, with the properties of this version only
+ */
+function renderDefinition(
+	node: NodeTypeDescription,
+	version: number,
+	sections: DefinitionSection[],
+	options: RenderOptions = {},
+): string {
+	const single = sections.length === 1 ? sections[0] : undefined;
+	const header = renderHeader(node, version, single?.combo, options);
+
+	const blocks = sections.map((section) => {
+		const lines: string[] = [];
+		if (section.combo && !single) {
+			const description = cleanText(
+				findCombinationDescription(node, section.combo, version) ?? '',
+			).replace(/\n/g, ' ');
+			lines.push(
+				...commentLines(
+					[`${describeCombination(section.combo)}${description ? `: ${description}` : ''}`],
+					'',
+				),
+			);
+		}
+		if (section.combo) lines.push(...extraTypeDefLines(node, section.combo));
+		const prefix = single ? '' : combinationTypePrefix(section.combo);
+		lines.push(...renderParamsType(`${prefix}Params`, section));
+		lines.push(...renderOutputTypes(prefix, section));
+		return lines.join('\n');
+	});
+
+	const { helpers, body } = addHelperTypes(blocks.join('\n\n'), node.name, version);
+	// An empty line keeps the comment of the first of several sections apart from the header.
+	return [...header, ...helpers, ...(single ? [] : ['']), body].join('\n');
+}
+
+/**
+ * Generate the parameter types of a node: `Params`, or one type for each
+ * discriminator combination.
+ */
+export function generateDiscriminatedUnion(node: NodeTypeDescription): string {
+	const sections = buildSections(node);
+	const isSingle = sections.length === 1;
+	return sections
+		.map((section) => {
+			const prefix = isSingle ? '' : combinationTypePrefix(section.combo);
+			return [
+				...(section.combo ? extraTypeDefLines(node, section.combo) : []),
+				...renderParamsType(`${prefix}Params`, section),
+			].join('\n');
+		})
+		.join('\n\n');
+}
+
+/**
+ * The comment of a property as one text.
+ *
+ * @deprecated Use `generatePropertyComment`. This stays for callers of the public API.
  */
 export function generatePropertyJSDoc(
 	prop: NodeProperty,
 	discriminatorContext?: DiscriminatorCombination,
 	options?: { conditionallyRequired?: boolean },
 ): string {
-	const lines: string[] = ['/**'];
-
-	// Description
-	const description = prop.description ?? prop.displayName;
-	// Escape potential JSDoc breakers
-	const safeDescription = description
-		.replace(/\*\//g, '*\\/')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;');
-	lines.push(` * ${safeDescription}`);
-
-	// Hint - additional guidance for users
-	if (prop.hint) {
-		const safeHint = prop.hint.replace(/\*\//g, '*\\/').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-		lines.push(` * @hint ${safeHint}`);
-	}
-
-	// Builder hint - guidance for AI/workflow builders
-	if (prop.builderHint) {
-		emitBuilderHint(lines, '', prop.builderHint);
-	}
-
-	// Placeholder support flag — signals to the builder agent (and the runtime
-	// guard) that placeholder() is rejected for this parameter.
-	if (prop.builderHint?.placeholderSupported === false) {
-		lines.push(' * @placeholderSupported false');
-	}
-
-	// Search/load method annotations — signals to the builder agent that
-	// explore-node-resources can resolve real IDs for this parameter.
-	if (prop.modes) {
-		for (const mode of prop.modes) {
-			if (typeof mode.typeOptions?.searchListMethod === 'string') {
-				lines.push(` * @searchListMethod ${mode.typeOptions.searchListMethod}`);
-				break;
-			}
-		}
-	}
-	if (typeof prop.typeOptions?.loadOptionsMethod === 'string') {
-		lines.push(` * @loadOptionsMethod ${prop.typeOptions.loadOptionsMethod}`);
-	}
-
-	// Display options - conditions for when this property is shown/hidden.
-	// @version and satisfied discriminators are implicit from the file.
-	lines.push(...formatDisplayOptionsJSDocLines(prop.displayOptions, '', discriminatorContext));
-
-	// The type marks a conditionally shown property as optional, so state the
-	// requirement here where the condition is visible.
-	if (options?.conditionallyRequired) {
-		lines.push(' * @required when the displayOptions conditions above match');
-	}
-
-	// Default value - skip multi-line strings to avoid breaking JSDoc comments
-	if (prop.default !== undefined && prop.default !== null && prop.default !== '') {
-		let defaultStr: string;
-		if (typeof prop.default === 'object') {
-			defaultStr = JSON.stringify(prop.default);
-		} else {
-			// eslint-disable-next-line @typescript-eslint/no-base-to-string -- Object case handled above
-			defaultStr = String(prop.default);
-		}
-		if (!defaultStr.includes('\n')) {
-			lines.push(` * @default ${defaultStr}`);
-		}
-	}
-
-	lines.push(' */');
-	return lines.join('\n');
+	return generatePropertyComment(prop, { discriminatorContext, ...options }).join('\n');
 }
 
 /**
- * Generate JSDoc comment for a node type
+ * The header of the definition of the default version of a node, as one text.
+ *
+ * @deprecated The definition files have the header. This stays for callers of the public API.
  */
 export function generateNodeJSDoc(node: NodeTypeDescription): string {
-	const lines: string[] = ['/**'];
-	lines.push(` * ${node.displayName} Node Types`);
-	lines.push(' *');
-
-	// A hidden node is retired. On-disk generation skips it, so this only lands
-	// on a definition synthesized at run time — the one path that still hands a
-	// retired built-in to a builder. Keep it above the description: the reader
-	// must see it before it reads the parameters.
-	if (node.hidden) {
-		lines.push(` * @deprecated ${NODE_DEPRECATION_NOTICE}`);
-		lines.push(' *');
-	}
-
-	if (node.description) {
-		lines.push(` * ${node.description}`);
-	}
-
-	// Check if this is an AI subnode
-	const subnodeType = getSubnodeOutputType(node);
-	if (subnodeType) {
-		lines.push(` * @subnodeType ${subnodeType}`);
-	}
-
-	// Node-level builder hint — searchHint and unconditional extraTypeDefContent.
-	// `relatedNodes` and `inputs` are consumed elsewhere (search engine, subnode
-	// extraction). Variations with `displayOptions` are skipped here — they're
-	// emitted per-combo in narrowed config types via `emitNodeHintForCombo`.
-	const nodeHint = getNodeBuilderHint(node);
-	if (nodeHint && (nodeHint.searchHint || nodeHint.extraTypeDefContent?.length)) {
-		emitBuilderHint(lines, '', {
-			propertyHint: nodeHint.searchHint,
-			extraTypeDefContent: nodeHint.extraTypeDefContent,
-		});
-	}
-
-	lines.push(' */');
-
-	return lines.join('\n');
+	return renderHeader(node, getDefaultVersion(node), undefined, { includeNodeHint: true }).join(
+		'\n',
+	);
 }
 
 /**
- * Generate a single property line for an interface
+ * Generate a single property line for a parameter type, with its comment.
+ *
+ * `depth` is the nesting depth of the line that the property is on.
  */
 export function generatePropertyLine(
 	prop: NodeProperty,
 	optional: boolean,
 	discriminatorContext?: DiscriminatorCombination,
+	depth = 1,
 ): string {
 	// Steer generic-auth selection at the moment the model reads this type: a
 	// bare union invites httpBearerAuth for any provider documenting
-	// `Authorization: Bearer <token>`.
-	if (prop.type === 'credentialsSelect' && prop.name === 'genericAuthType' && !prop.description) {
+	// `Authorization: Bearer <token>`. A node that has a builder hint of its
+	// own already says this.
+	if (
+		prop.type === 'credentialsSelect' &&
+		prop.name === 'genericAuthType' &&
+		!prop.description &&
+		!prop.builderHint?.propertyHint
+	) {
 		prop = {
 			...prop,
 			description:
@@ -2229,43 +2449,25 @@ export function generatePropertyLine(
 		};
 	}
 
-	const tsType = mapPropertyType(prop, discriminatorContext);
+	const tsType = mapPropertyType(prop, discriminatorContext, depth);
 	if (!tsType) {
 		return ''; // Skip this property
 	}
 
-	const lines: string[] = [];
-
 	// A property that is required only while a displayOptions condition holds
 	// cannot be required in the type: the other branch must omit it. The Zod
-	// schema enforces the condition at run time; the JSDoc documents it.
+	// schema enforces the condition at run time; the comment documents it.
 	const conditionallyRequired =
 		!optional && hasResidualDisplayOptions(prop.displayOptions, discriminatorContext);
 
-	// JSDoc - generate if description, displayOptions, hint, builderHint, or non-trivial default exists
-	// This ensures LLMs can see dependency information even for properties without descriptions
-	/* eslint-disable @typescript-eslint/prefer-nullish-coalescing -- Logical OR for boolean combination */
-	const hasDisplayOptions =
-		prop.displayOptions &&
-		((prop.displayOptions.show && Object.keys(prop.displayOptions.show).length > 0) ||
-			(prop.displayOptions.hide && Object.keys(prop.displayOptions.hide).length > 0));
-	/* eslint-enable @typescript-eslint/prefer-nullish-coalescing */
-	if (prop.description || hasDisplayOptions || prop.hint || prop.builderHint) {
-		lines.push(generatePropertyJSDoc(prop, discriminatorContext, { conditionallyRequired }));
-	}
-
-	// Property name (quote if reserved word, has spaces, or other invalid chars)
-	let propName = prop.name;
-	const needsQuoting = RESERVED_WORDS.has(propName) || !/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(propName);
-	if (needsQuoting) {
-		// Escape any quotes in the property name
-		propName = `'${propName.replace(/'/g, "\\'")}'`;
-	}
-
 	const optionalMarker = optional || conditionallyRequired ? '?' : '';
-	lines.push(`${INDENT}${propName}${optionalMarker}: ${tsType};`);
-
-	return lines.join(`\n${INDENT}`);
+	return memberLines(
+		{
+			comment: generatePropertyComment(prop, { discriminatorContext, conditionallyRequired }),
+			declaration: `${quotePropertyName(prop.name)}${optionalMarker}: ${tsType}`,
+		},
+		TAB.repeat(depth),
+	).join('\n');
 }
 
 // =============================================================================
@@ -2310,6 +2512,25 @@ export function getHighestVersion(version: number | number[]): number {
 		return Math.max(...version);
 	}
 	return version;
+}
+
+/**
+ * The version that a new node gets: `defaultVersion` when the description has
+ * that version, otherwise its highest version. A node can ship a newer version
+ * that is opt-in, so the highest version is not always the default.
+ *
+ * With several descriptions of one node, the first description that has its
+ * own `defaultVersion` decides.
+ */
+export function getDefaultVersion(nodes: NodeTypeDescription | NodeTypeDescription[]): number {
+	const versionLists = (Array.isArray(nodes) ? nodes : [nodes]).map((node) => ({
+		defaultVersion: node.defaultVersion,
+		versions: Array.isArray(node.version) ? node.version : [node.version],
+	}));
+	for (const { defaultVersion, versions } of versionLists) {
+		if (defaultVersion !== undefined && versions.includes(defaultVersion)) return defaultVersion;
+	}
+	return Math.max(...versionLists.flatMap(({ versions }) => versions));
 }
 
 /**
@@ -2444,108 +2665,6 @@ export function hasDiscriminatorPattern(node: NodeTypeDescription): boolean {
 }
 
 /**
- * Generate the _shared.ts file for a split version directory
- * Contains credentials, base type, and helper types shared across all discriminator files
- *
- * @param node The node type description
- * @param version The specific version number
- * @param importDepth How many levels deep (for import paths)
- */
-export function generateSharedFile(
-	node: NodeTypeDescription,
-	version: number,
-	_importDepth: number = 5,
-): string {
-	const prefix = getPackagePrefix(node.name);
-	const nodeName = prefix + toPascalCase(getNodeBaseName(node.name));
-	const isTrigger = isTriggerNode(node);
-	const versionSuffix = versionToTypeName(version);
-
-	// Filter properties for this version
-	const filteredProperties = filterPropertiesForVersion(node.properties, version);
-
-	const lines: string[] = [];
-
-	// Header
-	lines.push('/**');
-	lines.push(` * ${node.displayName} Node - Version ${version} - Shared Types`);
-	lines.push(' * ');
-	lines.push(' * Contains credentials, base type, and helper types shared across all');
-	lines.push(' * resource/operation combinations.');
-	lines.push(' */');
-	lines.push('');
-	lines.push('');
-
-	// Check properties
-	const outputProps = filteredProperties.filter((p) => !DISPLAY_ONLY_PROPERTY_TYPES.has(p.type));
-
-	// Helper types
-	const needsFilter = outputProps.some((p) => p.type === 'filter');
-	const needsAssignment = outputProps.some((p) => p.type === 'assignmentCollection');
-	const needsResourceMapper = outputProps.some((p) => p.type === 'resourceMapper');
-
-	if (needsFilter || needsAssignment || needsResourceMapper) {
-		lines.push('// Helper types for special n8n fields');
-		if (needsFilter) {
-			lines.push(generateFilterTypeDeclaration(true));
-		}
-		if (needsAssignment) {
-			lines.push(generateAssignmentTypeDeclarations(true));
-		}
-		if (needsResourceMapper) {
-			lines.push(generateResourceMapperTypeDeclaration(true));
-		}
-		lines.push('');
-	}
-
-	const credTypeName =
-		node.credentials && node.credentials.length > 0
-			? `${nodeName}${versionSuffix}Credentials`
-			: undefined;
-
-	if (node.credentials && node.credentials.length > 0) {
-		lines.push(`export interface ${credTypeName} {`);
-		const seenCreds = new Set<string>();
-		for (const cred of node.credentials) {
-			if (seenCreds.has(cred.name)) continue;
-			seenCreds.add(cred.name);
-			const optional = !cred.required ? '?' : '';
-			lines.push(`${INDENT}${cred.name}${optional}: CredentialReference;`);
-		}
-
-		// Add generic auth credentials if node supports genericAuthType
-		const hasGenericAuthType = node.properties.some(
-			(p) => p.name === 'genericAuthType' && p.type === 'credentialsSelect',
-		);
-		if (hasGenericAuthType) {
-			lines.push(
-				`${INDENT}/** Generic auth credentials - set the 'genericAuthType' config parameter to select which one to use */`,
-			);
-			for (const credName of GENERIC_AUTH_TYPE_VALUES) {
-				if (!seenCreds.has(credName)) {
-					seenCreds.add(credName);
-					lines.push(`${INDENT}${credName}?: CredentialReference;`);
-				}
-			}
-		}
-
-		lines.push('}');
-		lines.push('');
-	}
-
-	const baseTypeName = `${nodeName}${versionSuffix}NodeBase`;
-	lines.push(`export interface ${baseTypeName} {`);
-	lines.push(`${INDENT}type: '${node.name}';`);
-	lines.push(`${INDENT}version: ${version};`);
-	if (isTrigger) {
-		lines.push(`${INDENT}isTrigger: true;`);
-	}
-	lines.push('}');
-
-	return lines.join('\n');
-}
-
-/**
  * The parameter that selects between several output shapes of one operation,
  * with the shape for each of its values.
  */
@@ -2553,7 +2672,7 @@ type ParameterValueType = 'boolean' | 'number' | 'string';
 
 interface ParameterVariants {
 	param: string;
-	/** Primitive type of the parameter values: it decides the literal and expression types. */
+	/** Primitive type of the parameter values: it decides how a value becomes a type name. */
 	valueType: ParameterValueType;
 	/** The value used when the parameter is absent. The plain schema describes it. */
 	defaultValue: string;
@@ -2627,20 +2746,6 @@ function findPropertyAtPath(props: NodeProperty[], param: string): VariantProper
 	return current;
 }
 
-/**
- * The TypeScript constraint that sets a variant parameter, nesting a dotted
- * path: `options.simplifyOutput` → `options: { simplifyOutput: false }`.
- */
-function parameterConstraint(param: string, valueType: string, optional: boolean): string {
-	const mark = optional ? '?:' : ':';
-	return param
-		.split('.')
-		.reduceRight(
-			(inner, name) => (inner ? `${name}${mark} { ${inner} }` : `${name}${mark} ${valueType}`),
-			'',
-		);
-}
-
 /** The value type of a boolean parameter, or of an options parameter whose default is a string, number or boolean. */
 function getParameterValueType(property: VariantProperty): ParameterValueType | undefined {
 	if (property.type === 'boolean') {
@@ -2670,71 +2775,14 @@ function isTypeSafeValue(valueType: ParameterValueType, value: string): boolean 
 	return /^[\w-]+$/.test(value);
 }
 
-/** `true` / `'raw'` — the TypeScript literal for a parameter value. */
-function parameterValueLiteral(variants: ParameterVariants, value: string): string {
-	return variants.valueType === 'string' ? `'${value}'` : value;
-}
-
 /**
- * Emit the output types and node types of an operation whose output shape
- * depends on one parameter: a node type for each value, plus one for an
- * expression (which can be either), and a union of them under `nodeTypeName`.
- */
-function generateParameterVariantTypes(
-	variants: ParameterVariants,
-	names: { base: string; output: string; node: string },
-	nodeBody: (typeName: string, paramsConstraint: string, outputType: string) => string[],
-): string[] {
-	const { param, defaultValue, others } = variants;
-	const suffixOf = (value: string) =>
-		`${toPascalCase(param)}${parameterValueSuffix(variants.valueType, value)}`;
-	const outputOf = (value: string) => `${names.base}${suffixOf(value)}Output`;
-	const nodeOf = (value: string) => `${names.base}${suffixOf(value)}Node`;
-	const lines: string[] = [];
-
-	for (const { value, schema: variantSchema } of others) {
-		lines.push(`export type ${outputOf(value)} = ${jsonSchemaToTypeScript(variantSchema)};`, '');
-	}
-
-	const members = [
-		{
-			node: nodeOf(defaultValue),
-			constraint: parameterConstraint(param, parameterValueLiteral(variants, defaultValue), true),
-			output: names.output,
-		},
-		...others.map(({ value }) => ({
-			node: nodeOf(value),
-			constraint: parameterConstraint(param, parameterValueLiteral(variants, value), false),
-			output: outputOf(value),
-		})),
-	];
-	const allOutputs = members.map((member) => member.output).join(' | ');
-	members.push({
-		node: `${names.base}${toPascalCase(param)}ExpressionNode`,
-		constraint: parameterConstraint(param, `Expression<${variants.valueType}>`, false),
-		output: allOutputs,
-	});
-
-	for (const member of members) {
-		lines.push(...nodeBody(member.node, `{ ${member.constraint} }`, member.output), '');
-	}
-	lines.push(`export type ${names.node} =`);
-	members.forEach((member, index) => {
-		lines.push(`${INDENT}| ${member.node}${index === members.length - 1 ? ';' : ''}`);
-	});
-
-	return lines;
-}
-
-/**
- * Generate a discriminator file for a single resource/operation (or mode, etc.) combination
+ * Generate the definition file of one resource/operation (or mode) combination.
  *
  * @param node The node type description
  * @param version The specific version number
  * @param combo The discriminator combination (e.g., { resource: 'ticket', operation: 'get' })
  * @param props Properties applicable to this combination
  * @param schema Optional JSON schema for output type
- * @param sharedImportPath Relative path to _shared.ts
  */
 export function generateDiscriminatorFile(
 	node: NodeTypeDescription,
@@ -2742,195 +2790,14 @@ export function generateDiscriminatorFile(
 	combo: DiscriminatorCombination,
 	props: NodeProperty[],
 	schema?: JsonSchema,
-	_importDepth: number = 5,
-	variantSchemas: OutputSchema[] = [],
+	options: DefinitionOptions & { variantSchemas?: OutputSchema[] } = {},
 ): string {
-	const prefix = getPackagePrefix(node.name);
-	const nodeName = prefix + toPascalCase(getNodeBaseName(node.name));
-	const versionSuffix = versionToTypeName(version);
-	const isTrigger = isTriggerNode(node);
-
-	// Build type name from discriminator values
-	const comboValues = Object.entries(combo)
-		.filter(([_, v]) => v !== undefined)
-		.map(([_, v]) => toPascalCase(v!));
-	const comboSuffix = comboValues.join('');
-	const configName = `${nodeName}${versionSuffix}${comboSuffix}Params`;
-	const outputTypeName = `${nodeName}${versionSuffix}${comboSuffix}Output`;
-	const nodeTypeName = `${nodeName}${versionSuffix}${comboSuffix}Node`;
-
-	// Extract AI input types for subnode configuration (use builderHint if available)
-	const aiInputTypes = extractAIInputTypesFromBuilderHint(node, combo);
-	const subnodeConfigTypeName =
-		aiInputTypes.length > 0 ? `${nodeName}${versionSuffix}${comboSuffix}SubnodeConfig` : undefined;
-
-	const lines: string[] = [];
-
-	// Build description from discriminator values
-	const comboDesc = Object.entries(combo)
-		.filter(([_, v]) => v !== undefined)
-		.map(([k, v]) => `${k}=${v}`)
-		.join(', ');
-
-	// Header
-	lines.push('/**');
-	lines.push(` * ${node.displayName} Node - Version ${version}`);
-	lines.push(` * Discriminator: ${comboDesc}`);
-	lines.push(' */');
-	lines.push('');
-	lines.push('');
-
-	// Check what helper types we need
-	const needsFilter = props.some((p) => p.type === 'filter');
-	const needsAssignment = props.some((p) => p.type === 'assignmentCollection');
-	const needsResourceMapper = props.some((p) => p.type === 'resourceMapper');
-
-	// Inline helper types (only the ones needed)
-	if (needsFilter || needsAssignment || needsResourceMapper) {
-		lines.push('// Helper types for special n8n fields');
-		if (needsFilter) {
-			lines.push(generateFilterTypeDeclaration(false));
-		}
-		if (needsAssignment) {
-			lines.push(generateAssignmentTypeDeclarations(false));
-		}
-		if (needsResourceMapper) {
-			lines.push(generateResourceMapperTypeDeclaration(false));
-		}
-		lines.push('');
-	}
-
-	// Inline credentials interface (if node has credentials)
-	if (node.credentials && node.credentials.length > 0) {
-		lines.push('interface Credentials {');
-		const seenCreds = new Set<string>();
-		for (const cred of node.credentials) {
-			if (seenCreds.has(cred.name)) continue;
-			seenCreds.add(cred.name);
-			const optional = !cred.required ? '?' : '';
-			lines.push(`${INDENT}${cred.name}${optional}: CredentialReference;`);
-		}
-
-		// Add generic auth credentials if node supports genericAuthType
-		const hasGenericAuthType = node.properties.some(
-			(p) => p.name === 'genericAuthType' && p.type === 'credentialsSelect',
-		);
-		if (hasGenericAuthType) {
-			lines.push(
-				`${INDENT}/** Generic auth credentials - set the 'genericAuthType' config parameter to select which one to use */`,
-			);
-			for (const credName of GENERIC_AUTH_TYPE_VALUES) {
-				if (!seenCreds.has(credName)) {
-					seenCreds.add(credName);
-					lines.push(`${INDENT}${credName}?: CredentialReference;`);
-				}
-			}
-		}
-		lines.push('}');
-		lines.push('');
-	}
-
-	// Find description for JSDoc from discriminator option
-	let description: string | undefined;
-	for (const [key, value] of Object.entries(combo)) {
-		if (value === undefined) continue;
-		const discProp = node.properties.find(
-			(p) => p.name === key && p.options?.some((o) => o.value === value),
-		);
-		if (discProp) {
-			description = discProp.options?.find((o) => o.value === value)?.description;
-			if (description) break;
-		}
-	}
-
-	if (description) {
-		lines.push(`/** ${description} */`);
-	}
-	lines.push(`export type ${configName} = {`);
-
-	emitNodeHintForCombo(lines, node, combo);
-
-	// Discriminator literal fields for this combo.
-	for (const [key, value] of Object.entries(combo)) {
-		if (value !== undefined) {
-			lines.push(`${INDENT}${key}: '${value}';`);
-		}
-	}
-
-	// Merge same-named declarations (e.g. UX forks like BigQuery's sqlQuery)
-	// so the emitted type def reflects the OR of variants accurately.
-	const mergedProps = mergeCollectionProperties(props);
-	for (const prop of mergedProps) {
-		// Pass combo as discriminator context to filter redundant displayOptions
-		const propLine = generatePropertyLine(prop, isPropertyOptional(prop), combo);
-		if (propLine) {
-			lines.push(propLine);
-		}
-	}
-
-	lines.push('};');
-	lines.push('');
-
-	// Output type (if schema provided)
-	if (schema) {
-		lines.push(`export type ${outputTypeName} = ${jsonSchemaToTypeScript(schema)};`);
-		lines.push('');
-	}
-
-	// Subnode Configuration (if AI inputs exist)
-	if (subnodeConfigTypeName && aiInputTypes.length > 0) {
-		const subnodeConfigCode = generateNarrowedSubnodeConfig(
-			aiInputTypes,
-			nodeName,
-			versionSuffix,
-			comboSuffix,
-		);
-		if (subnodeConfigCode) {
-			lines.push(subnodeConfigCode);
-			lines.push('');
-		}
-	}
-
-	// Include subnodes in config if AI inputs exist
-	// subnodes field is required if any AI input type is required
-	const hasRequiredSubnodes = aiInputTypes.some((input) => input.required);
-	const nodeBody = (typeName: string, paramsConstraint?: string, outputType?: string) => {
-		const paramsType = paramsConstraint ? `${configName} & ${paramsConstraint}` : configName;
-		const configType = buildNodeConfigType(paramsType, {
-			credentialsTypeName:
-				node.credentials && node.credentials.length > 0 ? 'Credentials' : undefined,
-			subnodeConfigTypeName: subnodeConfigTypeName ?? undefined,
-			subnodesRequired: hasRequiredSubnodes,
-		});
-		return [
-			`export type ${typeName} = {`,
-			`${INDENT}type: '${node.name}';`,
-			`${INDENT}version: ${version};`,
-			...(isTrigger ? [`${INDENT}isTrigger: true;`] : []),
-			`${INDENT}config: ${configType};`,
-			...(outputType ? [`${INDENT}output?: Items<${outputType}>;`] : []),
-			'};',
-		];
-	};
-
-	const variants = schema ? resolveParameterVariants(props, variantSchemas) : undefined;
-	if (variants) {
-		lines.push(
-			...generateParameterVariantTypes(
-				variants,
-				{
-					base: `${nodeName}${versionSuffix}${comboSuffix}`,
-					output: outputTypeName,
-					node: nodeTypeName,
-				},
-				nodeBody,
-			),
-		);
-	} else {
-		lines.push(...nodeBody(nodeTypeName, undefined, schema ? outputTypeName : undefined));
-	}
-
-	return lines.join('\n');
+	return renderDefinition(
+		node,
+		version,
+		[{ combo, properties: props, schema, variantSchemas: options.variantSchemas }],
+		{ defaultVersion: options.defaultVersion ?? getDefaultVersion(node) },
+	);
 }
 
 /**
@@ -3100,8 +2967,10 @@ export function generateSplitVersionIndexFile(
 export function planSplitVersionFiles(
 	node: NodeTypeDescription,
 	version: number,
+	options: DefinitionOptions = {},
 ): Map<string, string> {
 	const files = new Map<string, string>();
+	const defaultVersion = options.defaultVersion ?? getDefaultVersion(node);
 
 	// Get discriminator combinations
 	const combinations = extractDiscriminatorCombinations(node);
@@ -3110,7 +2979,7 @@ export function planSplitVersionFiles(
 	// Discover output schemas for this node/version
 	const outputSchemas = discoverSchemasForNode(node.name, version, node.schemaPath);
 
-	// No _shared.ts - each discriminator file is self-contained
+	// Each discriminator file is self-contained
 
 	if (tree.type === 'resource_operation' && tree.resources) {
 		// Resource/operation pattern: nested directories
@@ -3133,15 +3002,16 @@ export function planSplitVersionFiles(
 				// Find matching output schema for this resource/operation
 				const matchingSchema = findSchemaForOperation(outputSchemas, resource, operation);
 
-				// Import depth: 6 levels deep (node/version/resource_x/operation.ts -> base)
 				const content = generateDiscriminatorFile(
 					node,
 					version,
 					combo,
 					props,
 					matchingSchema?.schema,
-					6,
-					findVariantSchemasForOperation(outputSchemas, resource, operation),
+					{
+						defaultVersion,
+						variantSchemas: findVariantSchemasForOperation(outputSchemas, resource, operation),
+					},
 				);
 				files.set(filePath, content);
 			}
@@ -3169,15 +3039,13 @@ export function planSplitVersionFiles(
 			const fileName = `${discName}_${toSnakeCase(value)}.ts`;
 
 			const schemas = findRootSchemasForDiscriminator(outputSchemas, discName, value);
-			// Import depth: 5 levels deep (node/version/mode.ts -> base)
 			const content = generateDiscriminatorFile(
 				node,
 				version,
 				combo,
 				props,
 				schemas.schema?.schema,
-				5,
-				schemas.variants,
+				{ defaultVersion, variantSchemas: schemas.variants },
 			);
 			files.set(fileName, content);
 		}
@@ -3198,14 +3066,20 @@ export function planSplitVersionFiles(
 /**
  * Check if node is a trigger.
  *
- * Triggers produce main data without consuming any: they emit on the `main`
- * output and have no `main` input. AI sub-tool nodes (mcpClientTool,
- * `*Tool` variants, etc.) also have no `main` input, but they emit on
- * `ai_tool` rather than `main` — so a heuristic that only inspects inputs
- * misclassifies them. Check outputs explicitly.
+ * A node in the `trigger` group is a trigger. That also covers triggers with
+ * dynamic or no outputs (Webhook, MCP Server Trigger).
+ *
+ * For other nodes: triggers produce main data without consuming any. They
+ * emit on the `main` output and have no `main` input. AI sub-tool nodes
+ * (mcpClientTool, `*Tool` variants, etc.) also have no `main` input, but they
+ * emit on `ai_tool` rather than `main`, so the outputs are checked too. Inputs
+ * that are an expression (AI Agent, Merge) are unknown, not absent.
  */
 function isTriggerNode(node: NodeTypeDescription): boolean {
-	return hasMainConnection(node.outputs) && !hasMainConnection(node.inputs);
+	if (Array.isArray(node.group) && node.group.includes('trigger')) return true;
+	return (
+		Array.isArray(node.inputs) && hasMainConnection(node.outputs) && !hasMainConnection(node.inputs)
+	);
 }
 
 function hasMainConnection(connections: NodeTypeDescription['inputs']): boolean {
@@ -3223,15 +3097,46 @@ export function versionToFileName(version: number): string {
 }
 
 /**
- * Generate type file for a single specific version of a node
- * This creates files like v3.ts, v31.ts, v34.ts containing only that version's types
- * Properties are filtered to only include those that apply to the specific version
+ * A section for each discriminator combination of a node version, with the
+ * output schema of each.
  *
- * The generated file includes:
- * - Config types for each resource/operation combination
- * - Output types (from JSON schemas if available)
- * - Individual node types pairing each config with its specific output
- * - A union type of all node types for type narrowing
+ * A node without resource and operation uses the root-level `output.json`, as
+ * the runtime does. Other root-level files belong to operations, and a trigger
+ * can share its schema folder with an action.
+ */
+function buildSectionsWithSchemas(
+	node: NodeTypeDescription,
+	outputSchemas: OutputSchema[],
+): DefinitionSection[] {
+	return buildSections(node).map((section) => {
+		const { resource, operation } = section.combo ?? {};
+		if (resource && operation) {
+			return {
+				...section,
+				schema: findSchemaForOperation(outputSchemas, resource, operation)?.schema,
+				variantSchemas: findVariantSchemasForOperation(outputSchemas, resource, operation),
+			};
+		}
+		if (!resource && !operation) {
+			return {
+				...section,
+				schema: findSchemaForOperation(outputSchemas, '', 'output')?.schema,
+				variantSchemas: findVariantSchemasForOperation(outputSchemas, '', 'output'),
+			};
+		}
+		return section;
+	});
+}
+
+/**
+ * Generate the definition file for a single specific version of a node.
+ * This creates files like v3.ts, v31.ts, v34.ts containing only that version.
+ * Properties are filtered to only include those that apply to the specific version.
+ *
+ * The file has:
+ * - A header with the SDK call to copy, the credentials and the sub-node slots
+ * - The parameters as one type (or one type for each resource/operation)
+ * - The output type (from JSON schemas if available)
  *
  * @param node The node type description
  * @param specificVersion The specific version number to generate for
@@ -3239,252 +3144,24 @@ export function versionToFileName(version: number): string {
 export function generateSingleVersionTypeFile(
 	node: NodeTypeDescription,
 	specificVersion: number,
+	options: DefinitionOptions = {},
 ): string {
-	const prefix = getPackagePrefix(node.name);
-	const nodeName = prefix + toPascalCase(getNodeBaseName(node.name));
-	const isTrigger = isTriggerNode(node);
-	const versionSuffix = versionToTypeName(specificVersion);
-
-	// Filter properties to only include those that apply to this specific version
-	const filteredProperties = filterPropertiesForVersion(node.properties, specificVersion);
-
-	// Create a filtered node description for use in type generation
+	// Create a description with only the properties of this version
 	const filteredNode: NodeTypeDescription = {
 		...node,
-		properties: filteredProperties,
+		properties: filterPropertiesForVersion(node.properties, specificVersion),
 		version: specificVersion, // Single version for this file
 	};
 
 	// Discover output schemas for this node/version
 	const outputSchemas = discoverSchemasForNode(node.name, specificVersion, node.schemaPath);
 
-	const lines: string[] = [];
-
-	// Header with JSDoc
-	lines.push('/**');
-	lines.push(` * ${node.displayName} Node - Version ${specificVersion}`);
-	if (node.description) {
-		lines.push(` * ${node.description}`);
-	}
-	lines.push(' */');
-	lines.push('');
-	lines.push('');
-
-	// Extract AI input types for narrowed subnode config (use builderHint if available)
-	const aiInputTypes = extractAIInputTypesFromBuilderHint(node);
-	const subnodeConfigTypeName =
-		aiInputTypes.length > 0 ? `${nodeName}${versionSuffix}SubnodeConfig` : undefined;
-
-	// Check filtered properties that will actually be output
-	const outputProps = filteredProperties.filter((p) => !DISPLAY_ONLY_PROPERTY_TYPES.has(p.type));
-
-	// Helper types (if needed) based on filtered properties
-	const needsFilter = outputProps.some((p) => p.type === 'filter');
-	const needsAssignment = outputProps.some((p) => p.type === 'assignmentCollection');
-	const needsResourceMapper = outputProps.some((p) => p.type === 'resourceMapper');
-
-	if (needsFilter || needsAssignment || needsResourceMapper) {
-		lines.push('// Helper types for special n8n fields');
-		if (needsFilter) {
-			lines.push(generateFilterTypeDeclaration(false));
-		}
-		if (needsAssignment) {
-			lines.push(generateAssignmentTypeDeclarations(false));
-		}
-		if (needsResourceMapper) {
-			lines.push(generateResourceMapperTypeDeclaration(false));
-		}
-		lines.push('');
-	}
-
-	// Use filtered node for discriminated union generation
-	const unionResult = generateDiscriminatedUnionForEntry(filteredNode, nodeName, versionSuffix);
-	lines.push(unionResult.code);
-	lines.push('');
-
-	// Map from config type name to output type name (only populated when schema exists)
-	const configToOutputType = new Map<string, string>();
-	// Parameter variants of `output.json` (`output.<param>-<value>.json`), by config type name
-	const configToVariants = new Map<string, ParameterVariants>();
-
-	// Collect output types that have schemas
-	const outputTypesToGenerate: Array<{ typeName: string; schema: JsonSchema }> = [];
-
-	for (const configInfo of unionResult.configTypes) {
-		// Try to find matching schema
-		let matchingSchema =
-			configInfo.resource && configInfo.operation
-				? findSchemaForOperation(outputSchemas, configInfo.resource, configInfo.operation)
-				: undefined;
-
-		// Fallback for nodes without resource/operation discriminators: use the
-		// root-level `output.json`, as the runtime does. Other root-level files belong
-		// to operations, and a trigger can share its schema folder with an action.
-		if (!matchingSchema && !configInfo.resource && !configInfo.operation) {
-			matchingSchema = findSchemaForOperation(outputSchemas, '', 'output');
-			const outputVariants = outputSchemas.filter(
-				(s) => s.resource === '' && s.operation === 'output' && s.variant !== undefined,
-			);
-			const variants =
-				matchingSchema?.operation === 'output' && outputVariants.length > 0
-					? resolveParameterVariants(filteredProperties, outputVariants)
-					: undefined;
-			if (variants) configToVariants.set(configInfo.typeName, variants);
-		}
-
-		if (matchingSchema) {
-			// Generate output type name by replacing 'Params' with 'Output'
-			let outputTypeName = configInfo.typeName.replace(/Params$/, 'Output');
-			// Handle case where type name doesn't end with Params (simple interface)
-			if (outputTypeName === configInfo.typeName) {
-				outputTypeName = `${configInfo.typeName}Output`;
-			}
-
-			outputTypesToGenerate.push({ typeName: outputTypeName, schema: matchingSchema.schema });
-			configToOutputType.set(configInfo.typeName, outputTypeName);
-		}
-		// If no schema found, don't add to map - output field will be omitted
-	}
-
-	// Only generate Output Types section if there are schemas
-	if (outputTypesToGenerate.length > 0) {
-		for (const { typeName, schema } of outputTypesToGenerate) {
-			lines.push(`export type ${typeName} = ${jsonSchemaToTypeScript(schema)};`);
-			lines.push('');
-		}
-	}
-
-	// Subnode Config section (for AI nodes)
-	if (subnodeConfigTypeName) {
-		const subnodeConfigCode = generateNarrowedSubnodeConfig(aiInputTypes, nodeName, versionSuffix);
-		if (subnodeConfigCode) {
-			lines.push(subnodeConfigCode);
-			lines.push('');
-		}
-	}
-
-	const credTypeName =
-		node.credentials && node.credentials.length > 0
-			? `${nodeName}${versionSuffix}Credentials`
-			: undefined;
-
-	if (node.credentials && node.credentials.length > 0) {
-		lines.push(`export interface ${credTypeName} {`);
-		const seenCreds = new Set<string>();
-		for (const cred of node.credentials) {
-			if (seenCreds.has(cred.name)) continue;
-			seenCreds.add(cred.name);
-			const optional = !cred.required ? '?' : '';
-			lines.push(`${INDENT}${cred.name}${optional}: CredentialReference;`);
-		}
-
-		// Add generic auth credentials if node supports genericAuthType
-		const hasGenericAuthType = node.properties.some(
-			(p) => p.name === 'genericAuthType' && p.type === 'credentialsSelect',
-		);
-		if (hasGenericAuthType) {
-			lines.push(
-				`${INDENT}/** Generic auth credentials - set the 'genericAuthType' config parameter to select which one to use */`,
-			);
-			for (const credName of GENERIC_AUTH_TYPE_VALUES) {
-				if (!seenCreds.has(credName)) {
-					seenCreds.add(credName);
-					lines.push(`${INDENT}${credName}?: CredentialReference;`);
-				}
-			}
-		}
-
-		lines.push('}');
-		lines.push('');
-	}
-
-	// Generate base type with common fields to avoid repetition
-	const baseTypeName = `${nodeName}${versionSuffix}NodeBase`;
-	lines.push(`interface ${baseTypeName} {`);
-	lines.push(`${INDENT}type: '${node.name}';`);
-	lines.push(`${INDENT}version: ${specificVersion};`);
-	if (isTrigger) {
-		lines.push(`${INDENT}isTrigger: true;`);
-	}
-	lines.push('}');
-	lines.push('');
-
-	// Generate individual node types pairing each config with its output (if available)
-	// Using explicit named types for LLM clarity and self-documentation
-	const individualNodeTypes: string[] = [];
-
-	for (const configInfo of unionResult.configTypes) {
-		const outputTypeName = configToOutputType.get(configInfo.typeName);
-		// Generate individual node type name from config type
-		const individualTypeName = configInfo.typeName.replace(/Config$/, 'Node');
-		// Handle case where type name doesn't end with Config
-		const finalTypeName =
-			individualTypeName === configInfo.typeName
-				? `${configInfo.typeName}Node`
-				: individualTypeName;
-
-		individualNodeTypes.push(finalTypeName);
-
-		// Include narrowed subnode config in the NodeConfig if available
-		// subnodes field is required if any AI input type is required
-		const hasRequiredSubnodes = aiInputTypes.some((input) => input.required);
-		const nodeBody = (typeName: string, paramsConstraint?: string, output?: string) => {
-			const configType = buildNodeConfigType(
-				paramsConstraint ? `${configInfo.typeName} & ${paramsConstraint}` : configInfo.typeName,
-				{
-					credentialsTypeName: credTypeName,
-					subnodeConfigTypeName: subnodeConfigTypeName ?? undefined,
-					subnodesRequired: hasRequiredSubnodes,
-				},
-			);
-			return [
-				`export type ${typeName} = ${baseTypeName} & {`,
-				`${INDENT}config: ${configType};`,
-				...(output ? [`${INDENT}output?: Items<${output}>;`] : []),
-				'};',
-				'',
-			];
-		};
-
-		const variants = configToVariants.get(configInfo.typeName);
-		if (variants && outputTypeName) {
-			const base = finalTypeName.replace(/Node$/, '');
-			lines.push(
-				...generateParameterVariantTypes(
-					variants,
-					{ base, output: outputTypeName, node: finalTypeName },
-					nodeBody,
-				),
-				'',
-			);
-		} else {
-			lines.push(...nodeBody(finalTypeName, undefined, outputTypeName));
-		}
-	}
-
-	// Generate union type of all individual node types
-	const nodeTypeName = `${nodeName}${versionSuffix}Node`;
-
-	if (individualNodeTypes.length === 1) {
-		// Single node type - just export as alias
-		lines.push(`export type ${nodeTypeName} = ${individualNodeTypes[0]};`);
-	} else if (individualNodeTypes.length > 1) {
-		// Multiple node types - create union
-		lines.push(`export type ${nodeTypeName} =`);
-		for (let i = 0; i < individualNodeTypes.length; i++) {
-			lines.push(`${INDENT}| ${individualNodeTypes[i]}`);
-		}
-		lines.push(`${INDENT};`);
-	} else {
-		// No config types - shouldn't happen, but handle gracefully
-		lines.push(`export type ${nodeTypeName} = ${baseTypeName} & {`);
-		lines.push(
-			`${INDENT}config: ${buildNodeConfigType('Record<string, unknown>', { credentialsTypeName: credTypeName })};`,
-		);
-		lines.push('};');
-	}
-
-	return lines.join('\n');
+	return renderDefinition(
+		filteredNode,
+		specificVersion,
+		buildSectionsWithSchemas(filteredNode, outputSchemas),
+		{ defaultVersion: options.defaultVersion ?? getDefaultVersion(node) },
+	);
 }
 
 /**
@@ -3492,11 +3169,15 @@ export function generateSingleVersionTypeFile(
  * Creates files like set/index.ts that exports from v3.ts, v31.ts, v34.ts and creates union type
  * @param node A sample node description (used for display name and name)
  * @param versions Array of individual version numbers to include
+ * @param defaultVersion The version that a new node gets. The SDK reads it from
+ *   the header when no host gives the version. Default: `defaultVersion` of the
+ *   sample node when it is one of the versions, otherwise the highest version.
  */
 export function generateVersionIndexFile(
 	node: NodeTypeDescription,
 	versions: number[],
 	splitVersions: Set<number> = new Set(),
+	defaultVersion: number = getDefaultVersion({ ...node, version: versions }),
 ): string {
 	const prefix = getPackagePrefix(node.name);
 	const typeName = prefix + toPascalCase(getNodeBaseName(node.name));
@@ -3510,6 +3191,7 @@ export function generateVersionIndexFile(
 	lines.push(` * ${node.displayName} Node Types`);
 	lines.push(' *');
 	lines.push(' * Re-exports all version-specific types and provides combined union type.');
+	lines.push(` * Default version: ${defaultVersion}`);
 	lines.push(' */');
 	lines.push('');
 
@@ -3546,282 +3228,36 @@ export function generateVersionIndexFile(
 }
 
 /**
- * Generate complete type file for a single node (or multiple version entries of the same node)
- * @deprecated Use generateSingleVersionTypeFile and generateVersionIndexFile instead
+ * Generate the complete definition of a node in one text, from one description
+ * or from several version entries of the same node.
+ *
+ * This is the run-time path for nodes that have no definition files on disk:
+ * community nodes, custom nodes and MCP registry nodes. An entry describes the
+ * default version of the node when it has that version, otherwise its highest
+ * version. A node with resource/operation or mode discriminators gets one
+ * parameter type for each combination.
  */
 export function generateNodeTypeFile(nodes: NodeTypeDescription | NodeTypeDescription[]): string {
-	// Handle single node for backwards compatibility
-	const nodeArray = Array.isArray(nodes) ? nodes : [nodes];
-	const node = nodeArray[0]; // Use first node for metadata
-	const prefix = getPackagePrefix(node.name);
-	const nodeName = prefix + toPascalCase(getNodeBaseName(node.name));
-	const isTrigger = isTriggerNode(node);
+	const entries = Array.isArray(nodes) ? nodes : [nodes];
+	const defaultVersion = getDefaultVersion(entries);
 
-	// Collect all versions across all entries
-	const allVersions: number[] = [];
-	for (const n of nodeArray) {
-		const versions = Array.isArray(n.version) ? n.version : [n.version];
-		allVersions.push(...versions);
-	}
-
-	const lines: string[] = [];
-
-	// Header with JSDoc
-	lines.push(generateNodeJSDoc(node));
-	lines.push('');
-	lines.push('');
-
-	// Check properties that will actually be output across all node entries
-	const outputProps = nodeArray.flatMap((n) =>
-		n.properties.filter((p) => !DISPLAY_ONLY_PROPERTY_TYPES.has(p.type)),
-	);
-
-	// Helper types (if needed) - only add if they'll actually be used in output
-	const needsFilter = outputProps.some((p) => p.type === 'filter');
-	const needsAssignment = outputProps.some((p) => p.type === 'assignmentCollection');
-	const needsResourceMapper = outputProps.some((p) => p.type === 'resourceMapper');
-
-	if (needsFilter || needsAssignment || needsResourceMapper) {
-		lines.push('// Helper types for special n8n fields');
-		if (needsFilter) {
-			lines.push(generateFilterTypeDeclaration(false));
-		}
-		if (needsAssignment) {
-			lines.push(generateAssignmentTypeDeclarations(false));
-		}
-		if (needsResourceMapper) {
-			lines.push(generateResourceMapperTypeDeclaration(false));
-		}
-		lines.push('');
-	}
-
-	// Note: fixedCollection types are represented as Record<string, unknown>
-	// to avoid naming conflicts across nodes with different structures
-
-	// Generate discriminated union or simple interface for each node entry
-	// Sort by highest version descending so newest is first
-	const sortedNodes = [...nodeArray].sort((a, b) => {
-		const aHighest = getHighestVersion(a.version);
-		const bHighest = getHighestVersion(b.version);
-		return bHighest - aHighest;
-	});
-
-	for (const n of sortedNodes) {
-		const entryVersion = getHighestVersion(n.version);
-		const entryVersionSuffix = versionToTypeName(entryVersion);
-		const unionResult = generateDiscriminatedUnionForEntry(n, nodeName, entryVersionSuffix);
-		lines.push(unionResult.code);
-		lines.push('');
-	}
-
-	// Collect all credentials from all node entries
-	const allCredentials: Array<{ name: string; required?: boolean }> = [];
-	const seenCreds = new Set<string>();
-	for (const n of nodeArray) {
-		if (n.credentials) {
-			for (const cred of n.credentials) {
-				if (!seenCreds.has(cred.name)) {
-					seenCreds.add(cred.name);
-					allCredentials.push(cred);
-				}
-			}
-		}
-	}
-
-	for (const n of sortedNodes) {
-		const entryVersion = getHighestVersion(n.version);
-		const entryVersionSuffix = versionToTypeName(entryVersion);
-
-		if (n.credentials && n.credentials.length > 0) {
-			lines.push(`export interface ${nodeName}${entryVersionSuffix}Credentials {`);
-			const seenCreds = new Set<string>();
-			for (const cred of n.credentials) {
-				if (seenCreds.has(cred.name)) continue;
-				seenCreds.add(cred.name);
-				const optional = !cred.required ? '?' : '';
-				lines.push(`${INDENT}${cred.name}${optional}: CredentialReference;`);
-			}
-
-			// Add generic auth credentials if node supports genericAuthType
-			const hasGenericAuthType = n.properties.some(
-				(p) => p.name === 'genericAuthType' && p.type === 'credentialsSelect',
-			);
-			if (hasGenericAuthType) {
-				lines.push(
-					`${INDENT}/** Generic auth credentials - set the 'genericAuthType' config parameter to select which one to use */`,
-				);
-				for (const credName of GENERIC_AUTH_TYPE_VALUES) {
-					if (!seenCreds.has(credName)) {
-						seenCreds.add(credName);
-						lines.push(`${INDENT}${credName}?: CredentialReference;`);
-					}
-				}
-			}
-
-			lines.push('}');
-			lines.push('');
-		}
-	}
-
-	const nodeTypeNames: string[] = [];
-
-	for (const n of sortedNodes) {
-		const entryVersion = getHighestVersion(n.version);
-		const entryVersionSuffix = versionToTypeName(entryVersion);
-		const versions = Array.isArray(n.version) ? n.version : [n.version];
-		const versionUnion = versions
-			.sort((a, b) => a - b)
-			.map((v) => String(v))
-			.join(' | ');
-
-		const nodeTypeName = `${nodeName}${entryVersionSuffix}Node`;
-		nodeTypeNames.push(nodeTypeName);
-
-		const credType =
-			n.credentials && n.credentials.length > 0
-				? `${nodeName}${entryVersionSuffix}Credentials`
-				: undefined;
-
-		lines.push(`export type ${nodeTypeName} = {`);
-		lines.push(`${INDENT}type: '${n.name}';`);
-		lines.push(`${INDENT}version: ${versionUnion};`);
-		lines.push(
-			`${INDENT}config: ${buildNodeConfigType(`${nodeName}${entryVersionSuffix}Params`, {
-				credentialsTypeName: credType,
-			})};`,
-		);
-
-		if (isTrigger) {
-			lines.push(`${INDENT}isTrigger: true;`);
-		}
-
-		lines.push('};');
-		lines.push('');
-	}
-
-	// Generate union type for all node versions (for backwards compatibility)
-	lines.push(`export type ${nodeName}Node = ${nodeTypeNames.join(' | ')};`);
-
-	return lines.join('\n');
-}
-
-/**
- * Generate discriminated union for a specific node entry with a given version suffix
- * Returns structured result with config type info for linking with output types
- */
-function generateDiscriminatedUnionForEntry(
-	node: NodeTypeDescription,
-	nodeName: string,
-	versionSuffix: string,
-): DiscriminatedUnionResult {
-	const combinations = extractDiscriminatorCombinations(node);
-	const lines: string[] = [];
-	const configTypes: ConfigTypeInfo[] = [];
-
-	if (combinations.length === 0) {
-		// No discriminators - generate simple interface
-		const configName = `${nodeName}${versionSuffix}Params`;
-		lines.push(`export interface ${configName} {`);
-
-		// Merge duplicate collection properties (e.g., multiple 'options' collections with different displayOptions)
-		const mergedProps = mergeCollectionProperties(node.properties);
-		for (const prop of mergedProps) {
-			const propLine = generatePropertyLine(prop, isPropertyOptional(prop));
-			if (propLine) {
-				lines.push(propLine);
-			}
-		}
-
-		lines.push('}');
-
-		// Single config type with no discriminators
-		configTypes.push({
-			typeName: configName,
-			discriminators: {},
-		});
-
-		return {
-			code: lines.join('\n'),
-			configTypes,
-		};
-	}
-
-	// Generate individual config types for each combination
-	// Include version suffix to avoid duplicate type names when multiple versions exist
-	const configTypeNames: string[] = [];
-
-	for (const combo of combinations) {
-		// Build config name from all discriminator values + version suffix
-		const comboValues = Object.entries(combo)
-			.filter(([_, v]) => v !== undefined)
-			.map(([_, v]) => toPascalCase(v!));
-		const configName = `${nodeName}${versionSuffix}${comboValues.join('')}Params`;
-		configTypeNames.push(configName);
-
-		// Track config info for linking with output types
-		const configInfo: ConfigTypeInfo = {
-			typeName: configName,
-			resource: combo.resource,
-			operation: combo.operation,
-			discriminators: {},
-		};
-		for (const [key, value] of Object.entries(combo)) {
-			if (value !== undefined) {
-				configInfo.discriminators[key] = value;
-			}
-		}
-		configTypes.push(configInfo);
-
-		// Get properties for this combination
-		const props = getPropertiesForCombination(node, combo);
-
-		// Find description for JSDoc from any discriminator property
-		let description: string | undefined;
-		for (const [key, value] of Object.entries(combo)) {
-			if (value === undefined) continue;
-			const discProp = node.properties.find(
-				(p) => p.name === key && p.options?.some((o) => o.value === value),
-			);
-			if (discProp) {
-				description = discProp.options?.find((o) => o.value === value)?.description;
-				if (description) break;
-			}
-		}
-
-		if (description) {
-			lines.push(`/** ${description} */`);
-		}
-
-		lines.push(`export type ${configName} = {`);
-
-		emitNodeHintForCombo(lines, node, combo);
-
-		// Discriminator literal fields for this combo.
-		for (const [key, value] of Object.entries(combo)) {
-			if (value !== undefined) {
-				lines.push(`${INDENT}${key}: '${value}';`);
-			}
-		}
-
-		// Merge same-named declarations (e.g. UX forks like BigQuery's sqlQuery)
-		// so the emitted type def reflects the OR of variants accurately.
-		const mergedProps = mergeCollectionProperties(props);
-		for (const prop of mergedProps) {
-			// Pass combo as discriminator context to filter redundant displayOptions
-			const propLine = generatePropertyLine(prop, isPropertyOptional(prop), combo);
-			if (propLine) {
-				lines.push(propLine);
-			}
-		}
-
-		lines.push('};');
-		lines.push('');
-	}
-
-	return {
-		code: lines.join('\n'),
-		configTypes,
-	};
+	return [...entries]
+		.sort((a, b) => getHighestVersion(b.version) - getHighestVersion(a.version))
+		.map((entry) => {
+			const versions = Array.isArray(entry.version) ? entry.version : [entry.version];
+			const version = versions.includes(defaultVersion)
+				? defaultVersion
+				: getHighestVersion(versions);
+			const filteredNode: NodeTypeDescription = {
+				...entry,
+				properties: filterPropertiesForVersion(entry.properties, version),
+			};
+			return renderDefinition(filteredNode, version, buildSections(filteredNode), {
+				defaultVersion,
+				includeNodeHint: true,
+			});
+		})
+		.join('\n\n');
 }
 
 /**
@@ -3942,115 +3378,6 @@ const AI_SUBNODE_TYPES: Array<{
 		factoryName: 'textSplitter',
 	},
 ];
-
-// =============================================================================
-// AI Input Type Extraction and Narrowed Subnode Config Generation
-// =============================================================================
-/**
- * Format displayOptions as a JSDoc annotation string.
- * Format: @displayOptions.show { key: [values] }
- */
-function formatSubnodeDisplayOptionsAsJSDoc(
-	displayOptions: AIInputTypeInfo['displayOptions'],
-): string | undefined {
-	if (!displayOptions) return undefined;
-
-	const parts: string[] = [];
-
-	if (displayOptions.show && Object.keys(displayOptions.show).length > 0) {
-		const showObj = Object.entries(displayOptions.show)
-			.map(([key, values]) => `${key}: ${JSON.stringify(values)}`)
-			.join(', ');
-		parts.push(`@displayOptions.show { ${showObj} }`);
-	}
-
-	if (displayOptions.hide && Object.keys(displayOptions.hide).length > 0) {
-		const hideObj = Object.entries(displayOptions.hide)
-			.map(([key, values]) => `${key}: ${JSON.stringify(values)}`)
-			.join(', ');
-		parts.push(`@displayOptions.hide { ${hideObj} }`);
-	}
-
-	return parts.length > 0 ? parts.join(`\n${INDENT} * `) : undefined;
-}
-
-/**
- * Generate a narrowed SubnodeConfig interface for a node based on its accepted AI input types.
- *
- * @param aiInputTypes Array of AI input types with required status
- * @param nodeName The node name (PascalCase, e.g., 'LcAgent')
- * @param versionSuffix The version suffix (e.g., 'V31')
- * @param comboSuffix Optional suffix for discriminator combinations (e.g., 'RetrieveAsTool')
- * @returns TypeScript interface code, or null if no AI inputs
- */
-export function generateNarrowedSubnodeConfig(
-	aiInputTypes: AIInputTypeInfo[],
-	nodeName: string,
-	versionSuffix: string,
-	comboSuffix: string = '',
-): string | null {
-	if (aiInputTypes.length === 0) {
-		return null;
-	}
-
-	const lines: string[] = [];
-	const interfaceName = `${nodeName}${versionSuffix}${comboSuffix}SubnodeConfig`;
-
-	lines.push(`export interface ${interfaceName} {`);
-
-	for (const aiInput of aiInputTypes) {
-		const fieldInfo = AI_TYPE_TO_SUBNODE_FIELD[aiInput.type];
-		if (!fieldInfo) {
-			continue;
-		}
-
-		let typeStr: string;
-		if (fieldInfo.isArray) {
-			typeStr = `${fieldInfo.instanceType}[]`;
-		} else if (fieldInfo.canBeMultiple) {
-			typeStr = `${fieldInfo.instanceType} | ${fieldInfo.instanceType}[]`;
-		} else {
-			typeStr = fieldInfo.instanceType;
-		}
-
-		// Add JSDoc comment for displayOptions if present
-		if (aiInput.displayOptions) {
-			const displayOptionsJSDoc = formatSubnodeDisplayOptionsAsJSDoc(aiInput.displayOptions);
-			if (displayOptionsJSDoc) {
-				lines.push(`${INDENT}/**`);
-				lines.push(`${INDENT} * ${displayOptionsJSDoc}`);
-				lines.push(`${INDENT} */`);
-			}
-		}
-
-		// Mark field as optional only if not required
-		const optional = aiInput.required ? '' : '?';
-		lines.push(`${INDENT}${fieldInfo.fieldName}${optional}: ${typeStr};`);
-	}
-
-	lines.push('}');
-
-	return lines.join('\n');
-}
-
-/**
- * Get the instance type imports needed for a set of AI input types.
- *
- * @param aiInputTypes Array of AI input types
- * @returns Array of instance type names to import
- */
-export function getSubnodeInstanceTypeImports(aiInputTypes: AIInputTypeInfo[]): string[] {
-	const imports: string[] = [];
-
-	for (const aiInput of aiInputTypes) {
-		const fieldInfo = AI_TYPE_TO_SUBNODE_FIELD[aiInput.type];
-		if (fieldInfo && !imports.includes(fieldInfo.instanceType)) {
-			imports.push(fieldInfo.instanceType);
-		}
-	}
-
-	return imports;
-}
 
 /**
  * Extract output types from a node definition
@@ -4323,13 +3650,12 @@ async function writeFilesInBatches(files: Array<{ path: string; content: string 
 }
 
 /**
- * Generate version-specific type files for a package
+ * Generate version-specific definition files for a package
  * Creates directory structure: nodes/{package}/{nodeName}/v{version}.ts (or v{version}/) and index.ts
  * Each individual version gets its own file or directory (for split structure) with filtered properties
  *
- * For nodes with resource/operation or mode discriminators, creates split structure:
+ * For nodes with resource/operation, operation or mode discriminators, creates split structure:
  *   v1/
- *     _shared.ts
  *     index.ts
  *     resource_ticket/
  *       operation_get.ts
@@ -4375,6 +3701,11 @@ async function generateVersionSpecificFiles(
 				}
 			}
 
+			// The SDK uses the default version when builder code gives none, so only
+			// the definitions of the other versions name their version.
+			const defaultVersion = getDefaultVersion(nodes);
+			const definitionOptions: DefinitionOptions = { defaultVersion };
+
 			for (const version of allVersions) {
 				const sourceNode = versionToNode.get(version)!;
 				const fileName = versionToFileName(version);
@@ -4382,11 +3713,11 @@ async function generateVersionSpecificFiles(
 
 				if (hasDiscriminatorPattern(versionNode)) {
 					const versionDir = path.join(nodeDir, fileName);
-					const plan = planSplitVersionFiles(versionNode, version);
+					const plan = planSplitVersionFiles(versionNode, version, definitionOptions);
 					nodeSplitPlans.push({ baseDir: versionDir, plan });
 					splitVersionsSet.add(version);
 				} else {
-					const content = generateSingleVersionTypeFile(sourceNode, version);
+					const content = generateSingleVersionTypeFile(sourceNode, version, definitionOptions);
 					nodeWrites.push({ path: path.join(nodeDir, `${fileName}.ts`), content });
 
 					const schemaContent = generateSingleVersionSchemaFile(sourceNode, version);
@@ -4397,7 +3728,12 @@ async function generateVersionSpecificFiles(
 				}
 			}
 
-			const indexContent = generateVersionIndexFile(nodes[0], allVersions, splitVersionsSet);
+			const indexContent = generateVersionIndexFile(
+				nodes[0],
+				allVersions,
+				splitVersionsSet,
+				defaultVersion,
+			);
 			nodeWrites.push({ path: path.join(nodeDir, 'index.ts'), content: indexContent });
 
 			// Commit: all generation succeeded for this node, merge into global arrays

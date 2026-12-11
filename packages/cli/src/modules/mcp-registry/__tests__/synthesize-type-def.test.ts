@@ -58,7 +58,8 @@ describe('synthesizeNodeTypeDef', () => {
 		const content = synthesizeNodeTypeDef(description!);
 
 		expect(content).toContain('notionMcpOAuth2Api');
-		expect(content).toContain('export');
+		expect(content).toContain("node('notion', name, params");
+		expect(content).toContain('type Params = {');
 		// Hidden fields should not leak into the agent-facing schema.
 		expect(content).not.toContain('endpointUrl');
 		expect(content).not.toContain('serverTransport');
@@ -75,7 +76,8 @@ describe('synthesizeNodeTypeDef', () => {
 		const content = synthesizeNodeTypeDef(description!);
 
 		expect(content).toContain('linearMcpOAuth2Api');
-		expect(content).toContain('export');
+		expect(content).toContain("node('linear', name, params");
+		expect(content).toContain('type Params = {');
 	});
 
 	describe('expression (dynamic) connections', () => {
@@ -91,7 +93,8 @@ describe('synthesizeNodeTypeDef', () => {
 
 			const content = synthesizeNodeTypeDef(description);
 
-			expect(content).toContain('export');
+			expect(content).toContain("node('n8n-nodes-firecrawl.firecrawl', name, params");
+			expect(content).toContain('type Params = {');
 			expect(content).toContain('url');
 		});
 
@@ -107,7 +110,8 @@ describe('synthesizeNodeTypeDef', () => {
 
 			const content = synthesizeNodeTypeDef(description);
 
-			expect(content).toContain('export');
+			expect(content).toContain("node('n8n-nodes-custom.customAgent', name, params");
+			expect(content).toContain('type Params = {');
 			expect(content).toContain('prompt');
 		});
 

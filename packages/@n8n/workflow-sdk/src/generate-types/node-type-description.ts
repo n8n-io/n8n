@@ -49,6 +49,12 @@ export interface BuilderHintVariation {
 export interface ParameterBuilderHint {
 	propertyHint: string;
 	placeholderSupported?: boolean;
+	/**
+	 * Multi-line content, such as code examples, that goes below the hint.
+	 * A property has no discriminator scope, so only the variations without
+	 * `displayOptions` are used.
+	 */
+	extraTypeDefContent?: BuilderHintVariation[];
 }
 
 export interface NodePropertyOption {
@@ -583,6 +589,8 @@ export interface NodeBuilderHint {
 	searchHint?: string;
 	relatedNodes?: Array<{ nodeType: string; relationHint: string }>;
 	inputs?: Record<string, BuilderHintInput>;
+	/** Connection types of a node whose outputs depend on a parameter, such as `mode`. */
+	outputs?: Record<string, BuilderHintInput>;
 	/**
 	 * Multi-line content (typically code examples wrapped in `<patterns>...</patterns>`)
 	 * emitted into the generated `.d.ts` but NOT surfaced in

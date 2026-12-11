@@ -136,13 +136,23 @@ function flatDiscriminatorValue(fileName: string, prefix: string): string | unde
 	return fileName.slice(prefix.length, -'.ts'.length);
 }
 
-/** The header line that the SDK type generator writes into each operation file. */
-const OPERATION_HEADER_PATTERN = /^ \* Discriminator: operation=(\S+)$/m;
+/**
+ * The first line that the SDK definition generator writes into each operation file:
+ * `// <Node> v<N> — operation=<value>`, then `: <description>` when the operation has one.
+ */
+const OPERATION_HEADER_PATTERN = /^\/\/ .+ — operation=(\S+?)(?:: .*)?$/;
+
+/** The header line of an operation file in the definition format before the compact one. */
+const LEGACY_OPERATION_HEADER_PATTERN = /^ \* Discriminator: operation=(\S+)$/m;
 
 /** The `operation` value in the header of a generated file, or undefined. */
 function readOperationHeader(filePath: string): string | undefined {
 	try {
-		return OPERATION_HEADER_PATTERN.exec(readFileSync(filePath, 'utf-8'))?.[1];
+		const content = readFileSync(filePath, 'utf-8');
+		const [firstLine] = content.split('\n', 1);
+		const match =
+			OPERATION_HEADER_PATTERN.exec(firstLine) ?? LEGACY_OPERATION_HEADER_PATTERN.exec(content);
+		return match?.[1];
 	} catch {
 		return undefined;
 	}
