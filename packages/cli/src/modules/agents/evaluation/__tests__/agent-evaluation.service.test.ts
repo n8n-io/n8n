@@ -51,6 +51,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const backgroundJobs = mock<Dependencies[9]>();
 	const backgroundJobRepository = mock<Dependencies[10]>();
 	const chatAttachments = mock<Dependencies[11]>();
+	const executionLogs = mock<Dependencies[12]>();
 	const txCtx = { transaction: mock() } as unknown as Parameters<
 		Parameters<Dependencies[8]['run']>[1]
 	>[0];
@@ -80,6 +81,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			backgroundJobs,
 			backgroundJobRepository,
 			chatAttachments,
+			executionLogs,
 		),
 		settings,
 		executions,
@@ -94,6 +96,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 		backgroundJobs,
 		backgroundJobRepository,
 		chatAttachments,
+		executionLogs,
 		saved,
 	};
 }
@@ -542,6 +545,35 @@ describe('AgentEvaluationService', () => {
 			expect(chatAttachments.deleteStoredData).toHaveBeenCalledWith(['bin-parent'], {
 				threadId: 'thread-1',
 			});
+		});
+
+		it('removes externally stored execution logs of deleted eval threads', async () => {
+			const { service, threads, executionLogs } = setup();
+			const storedAt = { type: 'fs' } as unknown as Exclude<
+				Parameters<typeof executionLogs.delete>[0][number]['storedAt'],
+				undefined
+			>;
+			threads.deleteSession.mockResolvedValueOnce({
+				status: 'deleted',
+				refs: {
+					executionLogs: [
+						{ id: 'exec-blob', storedAt },
+						{ id: 'exec-db', storedAt: 'db' },
+					],
+					attachmentBinaryDataIds: [],
+				},
+			});
+
+			await service.deleteEvalThreads({
+				projectId: 'proj-1',
+				agentId: 'agent-1',
+				userId: 'user-1',
+				threadIds: ['thread-1'],
+			});
+
+			expect(executionLogs.delete).toHaveBeenCalledWith([
+				{ agentId: 'agent-1', threadId: 'thread-1', executionId: 'exec-blob', storedAt },
+			]);
 		});
 
 		it('deletes all eval threads best-effort and continues past per-thread errors', async () => {

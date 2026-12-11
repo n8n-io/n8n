@@ -21,6 +21,7 @@ import {
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { AgentExecutionLogStore } from '../execution-log/agent-execution-log-store';
 import { Agent, type ProjectAgent } from '../entities/agent.entity';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
@@ -38,6 +39,11 @@ import type {
 import { EvalAgentMemoryReader, type StoredMemory } from './agent-evaluation-memory-reader';
 import { pruneConfigForEval, summarizeTools } from './evaluation-config';
 
+type EvalThreadDeletionRefs = Extract<
+	Awaited<ReturnType<AgentExecutionThreadRepository['deleteSession']>>,
+	{ status: 'deleted' }
+>['refs'];
+
 @Service()
 export class AgentEvaluationService {
 	constructor(
@@ -53,6 +59,7 @@ export class AgentEvaluationService {
 		private readonly backgroundJobs: AgentBackgroundJobService,
 		private readonly backgroundJobRepository: AgentBackgroundJobRepository,
 		private readonly chatAttachments: AgentChatAttachmentService,
+		private readonly executionLogs: AgentExecutionLogStore,
 	) {}
 
 	/** The zone that `get_environment` reports to an Agent run with this clock. */
@@ -110,7 +117,11 @@ export class AgentEvaluationService {
 					await this.backgroundJobs.cancelForSession(entry.agentId, entry.threadId);
 				}
 
-				const externalCleanups: Array<{ threadId: string; attachmentBinaryDataIds: string[] }> = [];
+				const externalCleanups: Array<{
+					threadId: string;
+					agentId: string;
+					refs: EvalThreadDeletionRefs;
+				}> = [];
 				await this.txRunner.run({}, async (ctx) => {
 					await this.backgroundJobRepository.deleteByParentThreadIds(
 						lineage.map((entry) => entry.threadId),
@@ -125,27 +136,34 @@ export class AgentEvaluationService {
 							params.userId,
 							ctx,
 						);
-						if (
-							deletion?.status === 'deleted' &&
-							deletion.refs.attachmentBinaryDataIds.length > 0
-						) {
-							externalCleanups.push({
-								threadId: entry.threadId,
-								attachmentBinaryDataIds: deletion.refs.attachmentBinaryDataIds,
-							});
+						if (deletion?.status === 'deleted') {
+							externalCleanups.push({ ...entry, refs: deletion.refs });
 						}
 					}
 				});
 
-				for (const cleanup of externalCleanups) {
-					await this.chatAttachments.deleteStoredData(cleanup.attachmentBinaryDataIds, {
-						threadId: cleanup.threadId,
-					});
+				for (const { threadId, agentId, refs } of externalCleanups) {
+					if (refs.attachmentBinaryDataIds.length > 0) {
+						await this.chatAttachments.deleteStoredData(refs.attachmentBinaryDataIds, { threadId });
+					}
+					await this.deleteExternalExecutionLogs(agentId, threadId, refs.executionLogs);
 				}
 			} catch {
 				// Best-effort cleanup: ignore missing or already-removed eval threads.
 			}
 		}
+	}
+
+	/** Timelines stored outside the database are not removed with the thread row. */
+	private async deleteExternalExecutionLogs(
+		agentId: string,
+		threadId: string,
+		executionLogs: EvalThreadDeletionRefs['executionLogs'],
+	): Promise<void> {
+		const refs = executionLogs.flatMap(({ id, storedAt }) =>
+			storedAt === 'db' ? [] : [{ agentId, threadId, executionId: id, storedAt }],
+		);
+		if (refs.length > 0) await this.executionLogs.delete(refs);
 	}
 
 	private async collectThreadLineage(
