@@ -923,6 +923,19 @@ describe('AgentBackgroundJobRepository', () => {
 		expect((await repository.findById(olderId))?.skippedFiles).toBeNull();
 	});
 
+	it('deletes the jobs of the requested parent threads and keeps the jobs of other threads', async () => {
+		const [threadA, threadB, otherThread] = [uuid(), uuid(), uuid()];
+		const [jobA, jobB, otherJob] = [uuid(), uuid(), uuid()];
+		await insertJob({ id: jobA, parentThreadId: threadA });
+		await insertJob({ id: jobB, parentThreadId: threadB });
+		await insertJob({ id: otherJob, parentThreadId: otherThread });
+
+		await repository.deleteByParentThreadIds([threadA, threadB]);
+
+		const remaining = await repository.find({ select: ['id'] });
+		expect(remaining.map(({ id }) => id)).toEqual([otherJob]);
+	});
+
 	it('deletes old settled jobs only if their results are marked as delivered', async () => {
 		const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
 		const consumedId = uuid();

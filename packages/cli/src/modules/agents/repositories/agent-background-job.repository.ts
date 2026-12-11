@@ -817,10 +817,9 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 		parentThreadIds: string[],
 		ctx: OperationContext = {},
 	): Promise<void> {
-		if (parentThreadIds.length === 0) return;
-
-		await this.managerFor(ctx).delete(AgentBackgroundJob, {
-			parentThreadId: In(parentThreadIds),
-		});
+		const manager = this.managerFor(ctx);
+		for (const batch of chunkIds(parentThreadIds)) {
+			await manager.delete(AgentBackgroundJob, { parentThreadId: In(batch) });
+		}
 	}
 }
