@@ -281,7 +281,7 @@ export class TenantStore {
 		let bytes = 0;
 		for (const [, rows] of snapshot.kinds) {
 			records += rows.length;
-			if (this.counts) for (const [key, record] of rows) bytes += key.length + jsonBytes(record);
+			for (const [key, record] of rows) bytes += Buffer.byteLength(key, 'utf8') + jsonBytes(record);
 		}
 		if (
 			this.records + records > this.maxRecords ||
