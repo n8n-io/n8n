@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { CodeSandboxClient } from './code-sandbox-client';
+import { GroupDrainBatch } from './group-drain-batch';
 import type { ScopeKey } from './scope-key';
 import type { CodeTaskOutcome } from './task-outcome';
 
@@ -41,6 +42,7 @@ export class ScopeClient {
 		private readonly client: CodeSandboxClient,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly logger: Logger,
+		private readonly groupDrainBatch: GroupDrainBatch,
 	) {}
 
 	async runTask(
@@ -56,6 +58,14 @@ export class ScopeClient {
 				void this.releaseScope(scopeKey, options);
 			}
 		}
+	}
+
+	/**
+	 * Closes the group of the execution. Returns at once and never throws. The sandboxes of the
+	 * group finish their running tasks, and a later task of the execution gets a new sandbox.
+	 */
+	closeExecutionGroup(executionId: string): void {
+		this.groupDrainBatch.add(this.executionGroup(executionId));
 	}
 
 	private async runInScope(
@@ -171,7 +181,12 @@ export class ScopeClient {
 
 	/** Returns the group of the execution of the scope. A scope with no execution has no group. */
 	private sandboxGroup({ executionId }: ScopeKey) {
-		return executionId ? `${this.instanceHash()}:e:${executionId}` : undefined;
+		return executionId ? this.executionGroup(executionId) : undefined;
+	}
+
+	/** Returns the group of the sandboxes of the execution. */
+	private executionGroup(executionId: string) {
+		return `${this.instanceHash()}:e:${executionId}`;
 	}
 
 	/** Returns a hash of the instance id. An instance id can be any string, and its hash always follows the group rule of the sandbox service. */

@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { mock } from 'vitest-mock-extended';
 
 import type { CodeSandboxClient } from '../code-sandbox-client';
+import type { GroupDrainBatch } from '../group-drain-batch';
 import { CodeSandboxesFullError, ScopeClient, type SandboxOptions } from '../scope-client';
 import type { ScopeKey } from '../scope-key';
 import type { CodeTaskDone } from '../task-outcome';
@@ -40,6 +41,7 @@ describe('ScopeClient', () => {
 	const limits = { maxConcurrency: 2, memoryMb: 512, idleTimeoutMs: 60_000 };
 
 	let client: ReturnType<typeof mock<CodeSandboxClient>>;
+	let groupDrainBatch: ReturnType<typeof mock<GroupDrainBatch>>;
 	let scopeClient: ScopeClient;
 	let logger: ReturnType<typeof mockLogger>;
 
@@ -53,10 +55,12 @@ describe('ScopeClient', () => {
 			limits,
 		}));
 		logger = mockLogger();
+		groupDrainBatch = mock<GroupDrainBatch>();
 		scopeClient = new ScopeClient(
 			client,
 			mock<InstanceSettings>({ instanceId: 'instance-1' }),
 			logger,
+			groupDrainBatch,
 		);
 	});
 
@@ -174,6 +178,7 @@ describe('ScopeClient', () => {
 			otherProcess,
 			mock<InstanceSettings>({ instanceId: 'instance-1' }),
 			logger,
+			groupDrainBatch,
 		).runTask(scopeKey, options, task);
 
 		expect(otherProcess.getOrCreateSandbox.mock.calls[0][0].name).toBe(
@@ -196,11 +201,12 @@ describe('ScopeClient', () => {
 			});
 			sandboxClient.runTask.mockResolvedValue(done);
 
-			await new ScopeClient(sandboxClient, mock<InstanceSettings>({ instanceId }), logger).runTask(
-				scope,
-				options,
-				task,
-			);
+			await new ScopeClient(
+				sandboxClient,
+				mock<InstanceSettings>({ instanceId }),
+				logger,
+				groupDrainBatch,
+			).runTask(scope, options, task);
 
 			return sandboxClient.getOrCreateSandbox.mock.calls[0][0].group;
 		}
@@ -242,6 +248,14 @@ describe('ScopeClient', () => {
 
 		it('sends no group for a single-use scope', async () => {
 			expect(await createdGroup({ value: 'r:1', singleUse: true })).toBeUndefined();
+		});
+
+		it('closes the group that it sent for the sandboxes of the execution', async () => {
+			scopeClient.closeExecutionGroup('42');
+
+			expect(groupDrainBatch.add).toHaveBeenCalledExactlyOnceWith(
+				await createdGroup(executionScope),
+			);
 		});
 	});
 
