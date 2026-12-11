@@ -140,7 +140,9 @@ describe('AgentIntegrationManagementService', () => {
 			await connecting;
 
 			expect(implementation.validateConfig).toHaveBeenCalledWith(integration);
-			expect(chatService.connect).toHaveBeenCalledWith(agent.id, integration, agent.projectId);
+			expect(chatService.connect).toHaveBeenCalledWith(agent.id, integration, agent.projectId, {
+				actingUserId: user.id,
+			});
 			expect(persistenceService.applyIntegrationDelta).toHaveBeenCalledWith(
 				agent,
 				{ add: integration },
@@ -270,6 +272,7 @@ describe('AgentIntegrationManagementService', () => {
 				agent.id,
 				integration,
 				agent.projectId,
+				user.id,
 			);
 			expect(chatService.connect).not.toHaveBeenCalled();
 			expect(chatService.broadcastIntegrationChange).not.toHaveBeenCalled();
@@ -513,7 +516,9 @@ describe('AgentIntegrationManagementService', () => {
 			const { savedAgent } = await service.connect({ agent, user: user as never, integration });
 
 			expect(chatService.validateBeforeConnect).toHaveBeenCalled();
-			expect(chatService.connect).toHaveBeenCalledWith(agent.id, integration, agent.projectId);
+			expect(chatService.connect).toHaveBeenCalledWith(agent.id, integration, agent.projectId, {
+				actingUserId: user.id,
+			});
 			// The controller reports "configured" vs "connected" off this value, so a
 			// started runtime must not come back looking unpublished.
 			expect(savedAgent.activeVersionId).not.toBeNull();

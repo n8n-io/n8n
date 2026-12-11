@@ -104,6 +104,8 @@ interface ConnectOptions {
 	ingressEnabled?: boolean;
 	skipExternalHooks?: boolean;
 	settings?: AgentIntegrationSettings;
+	/** User initiating a connect or pre-connect check. Used as personal-route fallback. */
+	actingUserId?: string;
 }
 
 interface DisconnectOptions {
@@ -259,6 +261,7 @@ export class ChatIntegrationService {
 		agentId: string,
 		integration: AgentIntegrationConfig,
 		projectId: string,
+		actingUserId?: string,
 	): Promise<void> {
 		if (!hasChannelRuntime(integration)) return;
 		const implementation = this.integrationRegistry.require(integration.type);
@@ -269,6 +272,7 @@ export class ChatIntegrationService {
 			integration.credentialId,
 			projectId,
 			agentId,
+			actingUserId,
 		);
 		await implementation.onBeforeConnect({
 			agentId,
@@ -401,7 +405,13 @@ export class ChatIntegrationService {
 
 		const integrationImpl = this.integrationRegistry.require(integration.type);
 
-		const ctx = await this.createConnectionContext(agentId, projectId, integration, ingressEnabled);
+		const ctx = await this.createConnectionContext(
+			agentId,
+			projectId,
+			integration,
+			ingressEnabled,
+			options.actingUserId,
+		);
 
 		// Pre-connect hook — webhook-based platforms use this to detect
 		// credential conflicts (e.g. a Telegram bot token already in use) and
@@ -1133,6 +1143,7 @@ export class ChatIntegrationService {
 		credentialId: string,
 		projectId: string,
 		agentId: string,
+		actingUserId?: string,
 	): Promise<Record<string, unknown>> {
 		const projectCredentials =
 			await this.credentialsService.findAllCredentialIdsForProject(projectId);
@@ -1140,10 +1151,11 @@ export class ChatIntegrationService {
 		const carried =
 			projectCredentials.find((c) => c.id === credentialId) ??
 			globalCredentials.find((c) => c.id === credentialId);
-		// The publisher is a fallback. A project credential stays usable after
-		// the publisher loses their own access to it.
+		// The acting user or publisher is a fallback. A project credential stays
+		// usable after they lose their own access to it.
 		const credential =
-			carried ?? (await this.publisherPersonalCredential(agentId, projectId, credentialId));
+			carried ??
+			(await this.personalRouteCredential(agentId, projectId, credentialId, actingUserId));
 		if (!credential) {
 			throw new Error(
 				`Credential ${credentialId} not found or not accessible to project ${projectId}`,
@@ -1159,16 +1171,19 @@ export class ChatIntegrationService {
 		);
 	}
 
-	private async publisherPersonalCredential(
+	private async personalRouteCredential(
 		agentId: string,
 		projectId: string,
 		credentialId: string,
+		actingUserId?: string,
 	): Promise<{ id: string; name: string; type: string } | undefined> {
-		const agent = await this.agentRepository.findByIdAndProjectId(agentId, projectId);
-		const publisherId = agent?.activeVersion?.publishedById;
-		if (!publisherId) return undefined;
+		const userId =
+			actingUserId ??
+			(await this.agentRepository.findByIdAndProjectId(agentId, projectId))?.activeVersion
+				?.publishedById;
+		if (!userId) return undefined;
 		const [personal] = await this.credentialsService.findPersonalRouteCredentials(
-			publisherId,
+			userId,
 			projectId,
 			[credentialId],
 		);
@@ -1196,12 +1211,14 @@ export class ChatIntegrationService {
 		projectId: string,
 		integration: AgentIntegrationConfig,
 		ingressEnabled: boolean,
+		actingUserId?: string,
 	): Promise<AgentChatIntegrationContext> {
 		// Decrypt the integration credential to get platform tokens
 		const decryptedData = await this.decryptCredentialForProject(
 			integration.credentialId,
 			projectId,
 			agentId,
+			actingUserId,
 		);
 
 		return {

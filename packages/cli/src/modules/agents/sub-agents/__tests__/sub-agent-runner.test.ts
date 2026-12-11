@@ -561,6 +561,24 @@ describe('SubAgentRunner', () => {
 		expect(startedAt.getTime()).toBe(finalizedRecord.startTime);
 	});
 
+	it('forwards attributionUserId and publishedById to sub-agent reconstruction', async () => {
+		await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+			attributionUserId: 'caller-1',
+			publishedById: 'publisher-1',
+		});
+
+		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+			expect.objectContaining({
+				attributionUserId: 'caller-1',
+				publishedById: 'publisher-1',
+			}),
+		);
+	});
+
 	it('appends the MCP registry attribution to the child answer and forwards it to the parent', async () => {
 		reconstructionService.reconstructFromResolvedSource.mockResolvedValue({
 			agent: childAgent as never,

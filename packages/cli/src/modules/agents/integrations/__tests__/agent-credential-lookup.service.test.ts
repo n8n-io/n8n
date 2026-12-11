@@ -129,30 +129,62 @@ describe('AgentCredentialLookupService', () => {
 		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 	});
 
+	it('falls back to the acting user personal route when project and global miss', async () => {
+		credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+			{ id: CREDENTIAL_ID, name: 'Personal Teams', type: TYPE },
+		]);
+
+		expect(
+			await service.decryptForProject(PROJECT_ID, CREDENTIAL_ID, TYPE, undefined, 'publisher-1'),
+		).toEqual({ clientId: 'a-client' });
+		expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+			'publisher-1',
+			PROJECT_ID,
+			[CREDENTIAL_ID],
+		);
+		expectDecryptedAs({ id: CREDENTIAL_ID, name: 'Personal Teams' }, SYSTEM_ACTOR);
+	});
+
+	it('does not consult the acting user when the project already carries the credential', async () => {
+		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
+			mock<CredentialsEntity>({ id: CREDENTIAL_ID, name: 'Project Teams', type: TYPE }),
+		]);
+
+		expect(
+			await service.decryptForProject(PROJECT_ID, CREDENTIAL_ID, TYPE, undefined, 'publisher-1'),
+		).toEqual({ clientId: 'a-client' });
+		expect(credentialsService.findPersonalRouteCredentials).not.toHaveBeenCalled();
+	});
+
 	describe('decryptForUser', () => {
 		const user = mock<User>({ id: 'user-1' });
 
-		beforeEach(() => {
-			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
-				mock<CredentialsEntity>({ id: CREDENTIAL_ID, name: 'Teams', type: TYPE }),
-			]);
-		});
-
-		it('asks for the credentials the user can use, including the personal route', async () => {
+		it('decrypts a personal-route credential even when project and global lists do not carry it', async () => {
 			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-				{ id: CREDENTIAL_ID },
+				{ id: CREDENTIAL_ID, name: 'Personal Teams', type: TYPE },
 			] as never);
 
 			expect(await service.decryptForUser(user, PROJECT_ID, CREDENTIAL_ID, TYPE)).toEqual({
 				clientId: 'a-client',
 			});
-			expectDecryptedAs({ id: CREDENTIAL_ID, name: 'Teams' }, { kind: 'user', user });
+			expectDecryptedAs({ id: CREDENTIAL_ID, name: 'Personal Teams' }, { kind: 'user', user });
 			// Expressions resolve in the user's context, as for a workflow they run.
 			expect(getBaseMock).toHaveBeenCalledWith({ projectId: PROJECT_ID, userId: 'user-1' });
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId: PROJECT_ID,
 				excludeResolvable: true,
 			});
+			expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
+			expect(credentialsService.findAllGlobalCredentialIds).not.toHaveBeenCalled();
+		});
+
+		it('refuses a credential of another type', async () => {
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+				{ id: CREDENTIAL_ID, name: 'Personal Slack', type: 'slackApi' },
+			] as never);
+
+			expect(await service.decryptForUser(user, PROJECT_ID, CREDENTIAL_ID, TYPE)).toBeNull();
+			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 		});
 
 		it('refuses a credential that is not in the usable list', async () => {

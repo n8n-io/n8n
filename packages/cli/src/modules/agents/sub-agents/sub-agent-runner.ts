@@ -121,6 +121,11 @@ export interface SubAgentRunContext {
 	 */
 	user?: User;
 	/**
+	 * Attribution user of the parent run (published n8n Chat or Public API).
+	 * Inherited so child tool checks use the same acting user as the parent.
+	 */
+	attributionUserId?: string;
+	/**
 	 * Publisher of the parent run. A published parent has no interactive user,
 	 * so the child uses this id for the personal route.
 	 */
@@ -448,6 +453,9 @@ export class SubAgentRunner {
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
+				...(context.attributionUserId !== undefined
+					? { attributionUserId: context.attributionUserId }
+					: {}),
 				...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),

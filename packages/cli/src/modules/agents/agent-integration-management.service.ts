@@ -177,6 +177,7 @@ export class AgentIntegrationManagementService {
 				add,
 				connected,
 				result.published,
+				options.user,
 			);
 		}
 		const warning = await this.cleanupRemovedIntegration(
@@ -240,12 +241,12 @@ export class AgentIntegrationManagementService {
 	}
 
 	private async startAddedRuntime(
-		{ agent, add }: IntegrationChangeOptions,
+		{ agent, add, user }: IntegrationChangeOptions,
 		previous: IntegrationRuntimeState,
 	): Promise<boolean> {
 		if (!add) return false;
 		try {
-			return await this.startRuntime(agent, add, previous.published);
+			return await this.startRuntime(agent, add, previous.published, user);
 		} catch (error) {
 			// A failed reconnect has already released the previous runtime.
 			if (previous.wasLive) await this.restorePersistedRuntime(agent, previous.persisted);
@@ -287,6 +288,7 @@ export class AgentIntegrationManagementService {
 		add: AgentIntegrationConfig,
 		connected: boolean,
 		published: boolean,
+		user: User,
 	): Promise<boolean> {
 		if (connected && !published) {
 			this.logger.info(
@@ -304,7 +306,7 @@ export class AgentIntegrationManagementService {
 				'[AgentIntegrationManagementService] Channel runtime went away while the mutation was in flight — restarting it',
 				{ agentId: agent.id, type: add.type },
 			);
-			return await this.startRuntimeQuietly(agent, add);
+			return await this.startRuntimeQuietly(agent, add, user);
 		}
 
 		if (!connected && published) {
@@ -314,7 +316,7 @@ export class AgentIntegrationManagementService {
 			);
 			// Already durable, so a failure here leaves it persisted-but-not-live —
 			// the same contract `publishAgent` runs under via `syncToConfig`.
-			return await this.startRuntimeQuietly(agent, add);
+			return await this.startRuntimeQuietly(agent, add, user);
 		}
 
 		return connected;
@@ -327,9 +329,10 @@ export class AgentIntegrationManagementService {
 	private async startRuntimeQuietly(
 		agent: ProjectAgent,
 		add: AgentIntegrationConfig,
+		user: User,
 	): Promise<boolean> {
 		try {
-			return await this.startRuntime(agent, add, true);
+			return await this.startRuntime(agent, add, true, user);
 		} catch (error) {
 			this.logger.warn('[AgentIntegrationManagementService] Could not start the channel runtime', {
 				agentId: agent.id,
@@ -353,17 +356,18 @@ export class AgentIntegrationManagementService {
 		agent: ProjectAgent,
 		add: AgentIntegrationConfig,
 		published: boolean,
+		user: User,
 	): Promise<boolean> {
 		// A channel without a platform runtime is the persisted entry alone.
 		if (!hasChannelRuntime(add)) return false;
 		if (!published) {
-			await this.chatService.validateBeforeConnect(agent.id, add, agent.projectId);
+			await this.chatService.validateBeforeConnect(agent.id, add, agent.projectId, user.id);
 			return false;
 		}
 
 		// `connect` runs the pre-connect hook itself; running it twice would repeat
 		// an external call for no benefit.
-		await this.chatService.connect(agent.id, add, agent.projectId);
+		await this.chatService.connect(agent.id, add, agent.projectId, { actingUserId: user.id });
 		return true;
 	}
 

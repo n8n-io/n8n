@@ -593,6 +593,67 @@ describe('ChatIntegrationService', () => {
 				expect.objectContaining({ credentialId: 'cred-1' }),
 			);
 		});
+
+		it('decrypts the acting user personal-route credential before publish when no active version exists', async () => {
+			const onBeforeConnect = vi.fn();
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({ activeVersion: null, activeVersionId: null }),
+			);
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
+
+			await service.validateBeforeConnect('agent-1', slackIntegration, 'project-1', 'user-1');
+
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'user-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
+		});
+
+		it('uses actingUserId on connect when the project does not carry the credential', async () => {
+			const onBeforeConnect = vi.fn().mockRejectedValue(new Error('stop after decrypt'));
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const { service } = buildServiceWith({ registry, credentialsService });
+
+			await expect(
+				service.connect('agent-1', slackIntegration, 'project-1', { actingUserId: 'user-1' }),
+			).rejects.toThrow('stop after decrypt');
+
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'user-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
+		});
 	});
 
 	describe('disconnectAll', () => {

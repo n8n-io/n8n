@@ -1897,6 +1897,7 @@ export class AgentRuntimeReconstructionService {
 			workflowToolExecutionMode,
 			subAgentDelegation,
 			user,
+			attributionUserId,
 			publishedById,
 			instrumentation,
 			backgroundTasksEnabled,
@@ -1910,6 +1911,7 @@ export class AgentRuntimeReconstructionService {
 			workflowToolExecutionMode,
 			delegation: subAgentDelegation,
 			user,
+			attributionUserId,
 			publishedById,
 			instrumentation,
 			abortSignal: params.abortSignal,
@@ -1987,6 +1989,7 @@ export class AgentRuntimeReconstructionService {
 		delegation: SubAgentDelegationConfig;
 		parentWorkspaceHandle?: AgentSandboxRuntime;
 		user?: User;
+		attributionUserId?: string;
 		publishedById?: string;
 		instrumentation?: AgentRuntimeInstrumentation;
 		rootSessionId?: string;
@@ -2006,6 +2009,7 @@ export class AgentRuntimeReconstructionService {
 			delegation,
 			parentWorkspaceHandle,
 			user,
+			attributionUserId,
 			publishedById,
 			instrumentation,
 			rootSessionId,
@@ -2031,6 +2035,7 @@ export class AgentRuntimeReconstructionService {
 				workflowToolExecutionMode,
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				user,
+				attributionUserId,
 				publishedById,
 				instrumentation,
 				parentBudget: config.config?.guardrails?.budget,
@@ -2094,6 +2099,7 @@ export class AgentRuntimeReconstructionService {
 		workflowToolExecutionMode: WorkflowToolExecutionMode;
 		delegation: SubAgentDelegationConfig;
 		user?: User;
+		attributionUserId?: string;
 		publishedById?: string;
 		instrumentation?: AgentRuntimeInstrumentation;
 		parentWorkspaceHandle?: AgentSandboxRuntime;
