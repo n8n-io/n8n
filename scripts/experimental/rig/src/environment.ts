@@ -1,12 +1,5 @@
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	realpathSync,
-	writeFileSync,
-} from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
 	ENV_NAME_PATTERN,
@@ -21,7 +14,6 @@ import {
 	displayPath,
 	EnvPaths,
 	envsDir,
-	expandHome,
 	globalSecretsFile,
 	profileFile,
 	profilesDir,
@@ -35,12 +27,12 @@ import {
 	type ResolveContext,
 	type ResolvedEnv,
 } from './env/resolve';
-import { NoEnvironmentError, RigError } from './errors';
+import { RigError } from './errors';
 import { launcherSource, type LauncherSource } from './launcher/binary';
 import { buildLauncherConfig, type LauncherConfig } from './launcher/config';
 import { mailpitUrl } from './services/compose';
 import { readTunnelUrl } from './services/tunnel';
-import { findMonorepoRoot, type ResolvedSource, resolveSource } from './source';
+import { type ResolvedSource, resolveSource } from './source';
 import {
 	launcherComponents,
 	runnerComponents,
@@ -104,57 +96,14 @@ export function envPaths(name: string): EnvPaths {
 	return new EnvPaths(join(envsDir(), name));
 }
 
-function realPath(path: string): string | undefined {
-	try {
-		return realpathSync(path);
-	} catch {
-		return undefined;
-	}
-}
-
-/** The environment whose `source: repo:<path>` is the checkout of the current directory. */
-export function checkoutEnvName(): string | undefined {
-	const checkout = findMonorepoRoot();
-	const root = checkout && realPath(checkout);
-	if (!root) return undefined;
-	const matches = listEnvNames().filter((name) => {
-		try {
-			const { source } = loadTopology(envPaths(name).envYaml);
-			return (
-				source.startsWith('repo:') && realPath(expandHome(source.slice('repo:'.length))) === root
-			);
-		} catch {
-			return false;
-		}
-	});
-	if (matches.length > 1) {
-		throw new RigError(
-			`Environments ${matches.join(', ')} all use the checkout ${displayPath(root)}.`,
-			'Pick one with `--env <name>`.',
-		);
-	}
-	return matches[0];
-}
-
-/** An environment name from the directory name of a checkout. */
-export function envNameForCheckout(root: string): string {
-	const name = basename(root)
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '');
-	return name || 'local';
-}
-
-/**
- * Picks the environment: the `--env` flag, then `RIG_ENV`, then the environment
- * of the current checkout, then the default environment.
- */
+/** Picks the environment: the `--env` flag, then `RIG_ENV`, then the default environment. */
 export function selectEnvName(flag: string | undefined): string {
-	const name = flag ?? process.env.RIG_ENV ?? checkoutEnvName() ?? currentEnvName();
+	const name = flag ?? process.env.RIG_ENV ?? currentEnvName();
 	if (!name) {
 		const names = listEnvNames();
 		if (names.length === 1) return names[0];
-		throw new NoEnvironmentError(
+		throw new RigError(
+			'No environment selected.',
 			names.length === 0
 				? `Create one with \`${RIG} create\`.`
 				: `Run \`${RIG} use <name>\`. Environments: ${names.join(', ')}.`,

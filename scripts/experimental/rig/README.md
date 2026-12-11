@@ -88,12 +88,6 @@ External task runners need the
 one environment to another checkout, set `source: repo:<path>` in its
 `env.yaml`.
 
-An environment with `source: repo:<path>` is the environment of that
-checkout. In that checkout, `rig` selects it without `--env` or `rig use`.
-When no environment is selected, `rig up` and `rig run` in a checkout offer
-to create one for it. The wizard suggests the directory name as the
-environment name and sets `source: repo:<path>`.
-
 To run `rig` from a subdirectory, use `pnpm -w rig`, or add an alias:
 
 ```bash
@@ -543,9 +537,7 @@ To select an environment, `rig` uses the first of these:
 
 1. `--env <name>` after the command
 2. `RIG_ENV`
-3. The environment whose `source: repo:<path>` is the checkout of the current
-   directory. When more than one matches, `rig` fails and asks for `--env`
-4. The default environment from `rig use`
+3. The default environment from `rig use`
 
 ## Files
 
