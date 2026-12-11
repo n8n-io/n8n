@@ -1,5 +1,8 @@
 export type StoredRecord = Record<string, unknown>;
 
+/** An import gets a value of a different format, version or shape. */
+export class SnapshotFormatError extends Error {}
+
 /** A byte budget that the stores of the tenants of one Gym share. */
 export interface ByteBudget {
 	readonly maxBytes: number;
@@ -305,19 +308,24 @@ function decodeIndex(value: unknown): unknown {
 	if (value === null || typeof value !== 'object') return value;
 	if (Array.isArray(value)) return value.map(decodeIndex);
 	if (isTagged(value, '$sorted')) return SortedKeys.fromJSON(value.$sorted);
-	if (isTagged(value, '$map') && Array.isArray(value.$map)) {
-		return new Map(
-			value.$map.map((pair: unknown) => {
-				const [key, item] = Array.isArray(pair) ? pair : [];
-				return [decodeIndex(key), decodeIndex(item)];
-			}),
-		);
+	if (isTagged(value, '$map')) {
+		const pairs = value.$map;
+		if (!Array.isArray(pairs) || !pairs.every((pair) => Array.isArray(pair) && pair.length === 2)) {
+			throw new SnapshotFormatError('A map index of the snapshot is not valid.');
+		}
+		return new Map(pairs.map(([key, item]) => [decodeIndex(key), decodeIndex(item)]));
 	}
-	if (isTagged(value, '$set') && Array.isArray(value.$set)) {
+	if (isTagged(value, '$set')) {
+		if (!Array.isArray(value.$set)) {
+			throw new SnapshotFormatError('A set index of the snapshot is not valid.');
+		}
 		return new Set(value.$set.map(decodeIndex));
 	}
 	const out: Record<string, unknown> = {};
-	for (const [key, item] of Object.entries(value)) out[key] = decodeIndex(item);
+	for (const [key, item] of Object.entries(value)) {
+		if (key.startsWith('$')) throw new SnapshotFormatError(`The index key ${key} is not valid.`);
+		out[key] = decodeIndex(item);
+	}
 	return out;
 }
 
@@ -365,19 +373,26 @@ export class SortedKeys {
 
 	private readonly order: number[] = [];
 
-	/** The keys of `toJSON()`. A value of another shape gives no keys. */
+	/** The keys of `toJSON()`. Throws `SnapshotFormatError` for a value of another shape. */
 	static fromJSON(value: unknown): SortedKeys {
-		const sorted = new SortedKeys();
-		if (typeof value !== 'object' || value === null) return sorted;
-		if (!('keys' in value) || !('order' in value)) return sorted;
-		const { keys, order } = value;
-		if (!Array.isArray(keys) || !Array.isArray(order)) return sorted;
-		for (const [at, key] of keys.entries()) {
-			if (typeof key === 'string' && typeof order[at] === 'number') {
-				sorted.keys.push(key);
-				sorted.order.push(order[at]);
-			}
+		const object = typeof value === 'object' && value !== null ? value : {};
+		const keys: unknown = Reflect.get(object, 'keys');
+		const order: unknown = Reflect.get(object, 'order');
+		if (
+			!Array.isArray(keys) ||
+			!Array.isArray(order) ||
+			keys.length !== order.length ||
+			!keys.every((key): key is string => typeof key === 'string') ||
+			!order.every(
+				(item, at): item is number =>
+					typeof item === 'number' && Number.isFinite(item) && (at === 0 || item >= order[at - 1]),
+			)
+		) {
+			throw new SnapshotFormatError('A sorted index of the snapshot is not valid.');
 		}
+		const sorted = new SortedKeys();
+		sorted.keys.push(...keys);
+		sorted.order.push(...order);
 		return sorted;
 	}
 

@@ -3,7 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { bearerToken, isAdminPath, json, parseTarget, textBodyBytes, withBody } from './http';
 import type { ProviderAuth, ProviderDefinition } from './provider';
 import { type ServiceContext, type ServiceDefinition, unknownTenant } from './service';
-import { type ByteBudget, type SeedTemplate, type StoreSnapshot, TenantStore } from './store';
+import {
+	type ByteBudget,
+	type SeedTemplate,
+	SnapshotFormatError,
+	type StoreSnapshot,
+	TenantStore,
+} from './store';
 import type { CredentialResult, GymEvent, GymLimits, GymRequest, GymResponse } from './types';
 
 export const TENANT_SNAPSHOT_FORMAT = 'ai-gym-ts-tenant';
@@ -52,8 +58,7 @@ export interface TenantExport {
 	records: number;
 }
 
-/** An import gets a value of a different format or version. */
-export class SnapshotFormatError extends Error {}
+export { SnapshotFormatError };
 
 function field(value: unknown, name: keyof TenantSnapshot): unknown {
 	return typeof value === 'object' && value !== null && name in value

@@ -1,4 +1,4 @@
-import { SeedTemplate, type StoreSnapshot, TenantStore } from '../core/store';
+import { SeedTemplate, SortedKeys, type StoreSnapshot, TenantStore } from '../core/store';
 import {
 	Gym,
 	type GymResponse,
@@ -248,6 +248,31 @@ describe('TenantStore snapshot', () => {
 		expect(back.restore(overTheWire(without.snapshot()), [withSeed])).toBe(true);
 		expect(back.get('channel', 'a')).toBeUndefined();
 		expect(back.size).toBe(0);
+	});
+
+	it.each([
+		['a sorted index of another shape', { $sorted: { keys: ['a'] } }],
+		['a sorted index that is not in order', { $sorted: { keys: ['a', 'b'], order: [2, 1] } }],
+		['a sorted index with a key that is not text', { $sorted: { keys: [1], order: [1] } }],
+		['a map index with a pair of another shape', { $map: [['a']] }],
+		['a set index that is not a list', { $set: 'a' }],
+	])('refuses %s', (_name, index) => {
+		const snapshot: StoreSnapshot = { kinds: [], deleted: [], indexes: [['x.index', index]] };
+
+		expect(() => new TenantStore(100).restore(snapshot, [])).toThrow(SnapshotFormatError);
+	});
+
+	it('restores a sorted index that keeps its order', () => {
+		const store = new TenantStore(100);
+		const snapshot: StoreSnapshot = {
+			kinds: [],
+			deleted: [],
+			indexes: [['x.index', { $sorted: { keys: ['a', 'b', 'c'], order: [1, 1, 2] } }]],
+		};
+		expect(store.restore(snapshot, [])).toBe(true);
+
+		const index = store.index('x.index', () => new SortedKeys());
+		expect(index.toJSON()).toEqual({ keys: ['a', 'b', 'c'], order: [1, 1, 2] });
 	});
 
 	it('refuses a snapshot that does not fit, and stays empty', () => {
