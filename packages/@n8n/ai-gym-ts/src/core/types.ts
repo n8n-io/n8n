@@ -92,7 +92,7 @@ const MIB = 1_048_576;
  * stop the others. The JSON depth and the text sizes are the ones of the reference Gym
  *, so the two Gyms answer the same request in the same way.
  */
-export const DEFAULT_LIMITS: GymLimits = {
+export const DEFAULT_LIMITS: Readonly<GymLimits> = Object.freeze({
 	maxRecordsPerTenant: 65_536,
 	maxBytesPerTenant: 8 * MIB,
 	maxBytes: 32 * MIB,
@@ -102,4 +102,4 @@ export const DEFAULT_LIMITS: GymLimits = {
 	maxSlackMessageBytes: 8_192,
 	maxLinearTitleBytes: 512,
 	maxLinearDescriptionBytes: 1_024,
-};
+});
