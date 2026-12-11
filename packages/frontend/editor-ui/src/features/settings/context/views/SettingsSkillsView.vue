@@ -530,7 +530,22 @@ async function searchAgents(term = '') {
 	}
 }
 
-const onAgentSearch = useDebounceFn(searchAgents, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+const searchAgentsDebounced = useDebounceFn(
+	searchAgents,
+	getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH),
+);
+
+// The combobox writes the selected label, or the raw id, into the input and emits it
+// as a search, including when the menu closes. That text is not a query.
+let requestedAgentQuery = '';
+
+function onAgentSearch(term: string) {
+	const selected = selectedAgent.value;
+	const query = term === selected?.id || term === selected?.name ? '' : term;
+	if (query === requestedAgentQuery) return;
+	requestedAgentQuery = query;
+	void searchAgentsDebounced(query);
+}
 
 // Only the newest read fills the creators, so a slow earlier one cannot win.
 const { next: nextCreatorsLoad } = useLatestFetch();
