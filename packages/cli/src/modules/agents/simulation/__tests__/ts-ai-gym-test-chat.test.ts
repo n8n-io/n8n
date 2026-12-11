@@ -153,16 +153,22 @@ describe('a test chat on the TypeScript AI Gym', () => {
 	let overridesFromEnv: GlobalConfig['featureFlags']['override'];
 	let toolCalls = 0;
 
-	/** One main: its own process caches, the database and the flag service of the instance. */
-	function startMain(): SimulationSessionService {
+	/**
+	 * One main: its own process caches and its own view of the flag, which can differ from the
+	 * view of another main. The mains share the database.
+	 */
+	function startMain(flags: GlobalConfig['featureFlags']['override']): SimulationSessionService {
 		const gymProvider = new AgentSimulationGymProvider();
 		gymProvider.bind(new TsAiGym(logger));
 		const registry = new SimulationBackendRegistry();
 		registry.register(new GymSimulationBackend(gymProvider, logger));
 		registry.register(llmMock);
+		const mainConfig = Object.assign(Object.create(globalConfig) as GlobalConfig, {
+			featureFlags: { ...globalConfig.featureFlags, override: flags },
+		});
 		const postHog = new PostHogClient(
 			mock<InstanceSettings>({ instanceId: 'instance-1' }),
-			globalConfig,
+			mainConfig,
 		);
 		const simulatorFlag = new TestChatSimulatorFlag(postHog, Container.get(AgentsConfig));
 
@@ -204,8 +210,9 @@ describe('a test chat on the TypeScript AI Gym', () => {
 	}
 
 	const mains: SimulationSessionService[] = [];
-	function main() {
-		const service = startMain();
+	/** Without `flags`, the main sees the flag that N8N_FEATURE_FLAG_OVERRIDES sets. */
+	function main(flags = overridesFromEnv) {
+		const service = startMain(flags);
 		mains.push(service);
 		return service;
 	}
@@ -235,8 +242,6 @@ describe('a test chat on the TypeScript AI Gym', () => {
 	beforeEach(() => {
 		nock.cleanAll();
 		llmMock.openWorld.mockReset();
-		// Each test starts with the flag that N8N_FEATURE_FLAG_OVERRIDES sets. A test can change it.
-		globalConfig.featureFlags.override = overridesFromEnv;
 		const stored = [mock<CredentialsEntity>({ id: 'cred-1', name: 'Slack', type: 'slackApi' })];
 		credentialsRepository.findCredentialsUsableInProject.mockImplementation(
 			async (_projectId, ids) => stored.filter((credential) => ids?.includes(credential.id)),
@@ -307,6 +312,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 	}
 
 	const messageTexts = (history: INodeExecutionData[]) => history.map((item) => item.json.text);
+	const flagOff = { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: 'llm-mock' };
 
 	it('posts to Slack and reads the post back from the AI Gym, with the flag on', async () => {
 		expect(overridesFromEnv).toEqual({ [AGENT_TEST_CHAT_SIMULATOR_FLAG]: 'gym' });
@@ -333,9 +339,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 	});
 
 	it('uses the LLM mock with the flag off', async () => {
-		globalConfig.featureFlags.override = { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: 'llm-mock' };
-
-		await openTestChat(main(), 'chat-llm-mock');
+		await openTestChat(main(flagOff), 'chat-llm-mock');
 
 		expect(llmMock.openWorld).toHaveBeenCalledWith(
 			expect.objectContaining({ testChatId: 'chat-llm-mock' }),
@@ -343,12 +347,12 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		expect(threads.get('chat-llm-mock')?.simulator).toEqual({ simulator: 'llm-mock' });
 	});
 
-	it('keeps the AI Gym for a chat when the flag turns off, also on another main', async () => {
+	it('keeps the AI Gym on a main whose view of the flag differs', async () => {
 		const first = await openTestChat(main(), 'chat-keeps-gym');
 		await callTool(first, 'Send_Slack');
-		globalConfig.featureFlags.override = { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: 'llm-mock' };
 
-		const later = await openTestChat(main(), 'chat-keeps-gym');
+		// This main reads the flag as off, for example from an older cache.
+		const later = await openTestChat(main(flagOff), 'chat-keeps-gym');
 		const read = await callTool(later, 'Read_Slack');
 
 		expect(llmMock.openWorld).not.toHaveBeenCalled();
@@ -361,10 +365,12 @@ describe('a test chat on the TypeScript AI Gym', () => {
 	});
 
 	it('limits the AI Gym to the providers of the flag payload', async () => {
-		globalConfig.featureFlags.override = {
-			[AGENT_TEST_CHAT_SIMULATOR_FLAG]: { value: 'gym', payload: { providers: ['linear'] } },
-		};
-		const session = await openTestChat(main(), 'chat-no-slack');
+		const session = await openTestChat(
+			main({
+				[AGENT_TEST_CHAT_SIMULATOR_FLAG]: { value: 'gym', payload: { providers: ['linear'] } },
+			}),
+			'chat-no-slack',
+		);
 
 		await expect(callTool(session, 'Send_Slack')).rejects.toThrow();
 
