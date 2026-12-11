@@ -32,6 +32,11 @@ import type { AgentSkillModalData } from '@/features/agents/components/AgentSkil
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
+import {
+	CHILD_CONFIG_SOURCE,
+	CHILD_LIFECYCLE_SOURCE,
+	OVERLAPPING_SOURCE_CASES,
+} from '@/features/settings/context/__tests__/skillSourceOverlap.fixtures';
 
 import SettingsSkillsView from './SettingsSkillsView.vue';
 import * as skillsApi from '../skills.api';
@@ -2671,61 +2676,32 @@ describe('SettingsSkillsView', () => {
 				expect(
 					JSON.parse(localStorage.getItem('n8n-skills-collapsed-sources:anonymous') ?? '[]'),
 				).toEqual([]);
-				await waitFor(() => expect(view.getByTestId('skill-group-header')).toHaveFocus());
+				const header = view.getByTestId('skill-group-header');
+				await waitFor(() => expect(header).toHaveFocus());
+				expect(header.className).toMatch(/groupFocused/);
 			});
 
 			// CONTEXT-598: Overlapping parent-folder and repository-root imports must identify an
 			// actual connected child source instead of the entered parent/root, and View source
 			// must close the dialog and focus that connected source.
-			it.each([
-				{
-					kind: 'parent folder',
-					url: 'https://github.com/n8n-io/skills/tree/main/skills',
-					label: 'n8n-io/skills / skills',
-					path: 'skills',
-					unconnectedClaim: 'n8n-io/skills / skills · main is already connected',
-				},
-				{
-					kind: 'repository root',
-					url: 'https://github.com/n8n-io/skills',
-					label: 'n8n-io/skills',
-					path: '',
-					unconnectedClaim: 'n8n-io/skills · main is already connected',
-				},
-			])(
+			it.each(OVERLAPPING_SOURCE_CASES)(
 				'identifies the connected child source and focuses it from View source for an overlapping $kind (CONTEXT-598)',
 				async ({ url, label, path, unconnectedClaim }) => {
 					enableSkillSync();
 					setPermissions({ instance: true });
-					const childLifecycleSource: SkillSourceListItem = {
-						...source,
-						id: '01950000-0000-7000-8000-000000000001',
-						label: 'n8n-io/skills / skills/n8n-workflow-lifecycle-official',
-						path: 'skills/n8n-workflow-lifecycle-official',
-						webUrl:
-							'https://github.com/n8n-io/skills/tree/main/skills/n8n-workflow-lifecycle-official',
-					};
-					const childConfigSource: SkillSourceListItem = {
-						...source,
-						id: '01950000-0000-7000-8000-000000000002',
-						label: 'n8n-io/skills / skills/n8n-node-configuration-official',
-						path: 'skills/n8n-node-configuration-official',
-						webUrl:
-							'https://github.com/n8n-io/skills/tree/main/skills/n8n-node-configuration-official',
-					};
-					skillsStore.sources = [childLifecycleSource, childConfigSource];
-					skillsStore.fetchSources.mockResolvedValue([childLifecycleSource, childConfigSource]);
+					skillsStore.sources = [CHILD_LIFECYCLE_SOURCE, CHILD_CONFIG_SOURCE];
+					skillsStore.fetchSources.mockResolvedValue([CHILD_LIFECYCLE_SOURCE, CHILD_CONFIG_SOURCE]);
 					skillsStore.fetchSourceCredentials.mockResolvedValue([]);
 					skillsStore.skills = [
 						skill({
 							id: 's1',
 							name: 'n8n-workflow-lifecycle-official',
-							sourceId: childLifecycleSource.id,
+							sourceId: CHILD_LIFECYCLE_SOURCE.id,
 						}),
 						skill({
 							id: 's2',
 							name: 'n8n-node-configuration-official',
-							sourceId: childConfigSource.id,
+							sourceId: CHILD_CONFIG_SOURCE.id,
 						}),
 					];
 					skillsStore.count = 2;
@@ -2743,7 +2719,17 @@ describe('SettingsSkillsView', () => {
 							path,
 							webUrl: url,
 						},
-						duplicate: { kind: 'blocked', where: 'global', sourceId: childLifecycleSource.id },
+						duplicate: {
+							kind: 'blocked',
+							where: 'global',
+							sourceId: CHILD_LIFECYCLE_SOURCE.id,
+							overlap: true,
+							existingSource: {
+								label: CHILD_LIFECYCLE_SOURCE.label,
+								ref: CHILD_LIFECYCLE_SOURCE.ref,
+								path: CHILD_LIFECYCLE_SOURCE.path,
+							},
+						},
 						skills: [],
 						truncated: false,
 					});
@@ -2771,11 +2757,11 @@ describe('SettingsSkillsView', () => {
 					);
 					await waitFor(() =>
 						expect(skillsStore.fetchSkills).toHaveBeenCalledWith(
-							expect.objectContaining({ focusSourceId: childLifecycleSource.id }),
+							expect.objectContaining({ focusSourceId: CHILD_LIFECYCLE_SOURCE.id }),
 						),
 					);
-					const targetHeader = document.getElementById(`skill-source-${childLifecycleSource.id}`);
-					const siblingHeader = document.getElementById(`skill-source-${childConfigSource.id}`);
+					const targetHeader = document.getElementById(`skill-source-${CHILD_LIFECYCLE_SOURCE.id}`);
+					const siblingHeader = document.getElementById(`skill-source-${CHILD_CONFIG_SOURCE.id}`);
 					await waitFor(() => expect(targetHeader).toHaveFocus());
 					expect(targetHeader?.className).toMatch(/groupFocused/);
 					expect(siblingHeader?.className).not.toMatch(/groupFocused/);

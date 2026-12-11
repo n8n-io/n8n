@@ -1904,6 +1904,62 @@ describe('SkillSourceController', () => {
 			}
 		});
 
+		it('blocks overlapping folders in a project scope and reports overlap errors on connect and public tool callers', async () => {
+			const scope = { scope: 'project', projectId: team.id } as const;
+			const { data: child } = await connectFolder('skills/pdf', editor, scope);
+
+			const parentDiscovery = await discover(editor, { url: `${REPO}/tree/main/skills`, ...scope });
+			expect(parentDiscovery.data.duplicate).toEqual({
+				kind: 'blocked',
+				where: 'scope',
+				sourceId: child.sourceId,
+				overlap: true,
+				existingSource: {
+					label: 'acme/skills / skills/pdf',
+					ref: 'main',
+					path: 'skills/pdf',
+				},
+			});
+
+			const scopeConflict = await connect(
+				editor,
+				{ url: `${REPO}/tree/main/skills`, ...scope, skillKeys: ['skills/pdf'] },
+				409,
+			);
+			expect(scopeConflict.message).toBe(
+				'This location overlaps an existing source in this scope.',
+			);
+
+			const { data: globalChild } = await connectFolder('skills/docx');
+			const service = Container.get(SkillSourceService);
+			for (const url of [`${REPO}/tree/main/skills`, REPO]) {
+				const preview = await service.discoverPublic(ownerUser, { url, scope: 'instance' }, 'mcp');
+				expect(preview.duplicate).toEqual({
+					kind: 'blocked',
+					where: 'global',
+					sourceId: globalChild.sourceId,
+					overlap: true,
+					existingSource: {
+						label: 'acme/skills / skills/docx',
+						ref: 'main',
+						path: 'skills/docx',
+					},
+				});
+				expect(preview.skills).toEqual([]);
+				await expect(
+					service.checkPublicImport(
+						ownerUser,
+						{ url, scope: 'instance', revision: 'rev-1', skillKeys: ['skills/docx'] },
+						'assistant',
+					),
+				).rejects.toMatchObject({
+					message:
+						'This location overlaps an existing source in Global. Every project can use its skills.',
+					meta: { reason: 'duplicate_source' },
+				});
+			}
+		});
+
 		it('applies Global and hidden-project rules to overlapping folders only', async () => {
 			await connectFolder('skills/pdf');
 			const scope = { scope: 'project', projectId: team.id };

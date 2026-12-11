@@ -21,6 +21,11 @@ import type { AgentSkillModalScopeOption } from '@/features/agents/components/Ag
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { Project, ProjectListItem } from '@/features/collaboration/projects/projects.types';
+import {
+	CHILD_CONFIG_SOURCE,
+	CHILD_LIFECYCLE_SOURCE,
+	OVERLAPPING_SOURCE_CASES,
+} from '@/features/settings/context/__tests__/skillSourceOverlap.fixtures';
 
 import SkillSourceConnectDialog from './SkillSourceConnectDialog.vue';
 import { useSkillsStore } from '../skills.store';
@@ -547,38 +552,8 @@ describe('SkillSourceConnectDialog', () => {
 		// CONTEXT-598: Overlapping parent-folder and repository-root imports must not report the
 		// unconnected parent or root as already connected when only child skill folders exist.
 		describe('overlapping child folder imports (CONTEXT-598)', () => {
-			const childLifecycleSource = {
-				id: '01950000-0000-7000-8000-000000000001',
-				type: 'github',
-				label: 'n8n-io/skills / skills/n8n-workflow-lifecycle-official',
-				ref: 'main',
-				path: 'skills/n8n-workflow-lifecycle-official',
-				webUrl: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-workflow-lifecycle-official',
-				projectId: null,
-				projectName: null,
-				projectType: null,
-				projectIcon: null,
-				skillCount: 1,
-				updatesAvailable: 0,
-				newSkillsAvailable: 0,
-				updatesBlocked: 0,
-				health: 'connected',
-				lastCheckedAt: null,
-				missingSkills: [],
-				canReplaceCredential: false,
-				canReview: true,
-				canImport: true,
-				canMove: true,
-				canDelete: true,
-			} satisfies SkillSourceListItem;
-
-			const childConfigSource = {
-				...childLifecycleSource,
-				id: '01950000-0000-7000-8000-000000000002',
-				label: 'n8n-io/skills / skills/n8n-node-configuration-official',
-				path: 'skills/n8n-node-configuration-official',
-				webUrl: 'https://github.com/n8n-io/skills/tree/main/skills/n8n-node-configuration-official',
-			} satisfies SkillSourceListItem;
+			const childLifecycleSource = CHILD_LIFECYCLE_SOURCE;
+			const childConfigSource = CHILD_CONFIG_SOURCE;
 
 			beforeEach(() => {
 				skillsStore.sources = [childLifecycleSource, childConfigSource];
@@ -614,22 +589,7 @@ describe('SkillSourceConnectDialog', () => {
 				expect(view.emitted('openSource')).toEqual([[childLifecycleSource.id]]);
 			});
 
-			it.each([
-				{
-					kind: 'parent folder',
-					url: 'https://github.com/n8n-io/skills/tree/main/skills',
-					label: 'n8n-io/skills / skills',
-					path: 'skills',
-					unconnectedClaim: 'n8n-io/skills / skills · main is already connected',
-				},
-				{
-					kind: 'repository root',
-					url: 'https://github.com/n8n-io/skills',
-					label: 'n8n-io/skills',
-					path: '',
-					unconnectedClaim: 'n8n-io/skills · main is already connected',
-				},
-			])(
+			it.each(OVERLAPPING_SOURCE_CASES)(
 				'does not describe an unconnected $kind as connected and navigates to the overlapping child source',
 				async ({ url, label, path, unconnectedClaim }) => {
 					skillsStore.discoverSource.mockResolvedValue(
