@@ -499,7 +499,10 @@ describe('LeaseClaimer', () => {
 
 			await startAndPoll();
 
-			expectEnding({ type: 'start-failed', error: 'start timed out' });
+			expectEnding({
+				type: 'start-failed',
+				error: `Holder did not become ready within ${START_TIMEOUT_SECONDS} seconds`,
+			});
 		});
 
 		it.each(endTriggers.flatMap((end) => outcomes.map((outcome) => ({ ...end, ...outcome }))))(
@@ -676,7 +679,10 @@ describe('LeaseClaimer', () => {
 			});
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledWith(
 				expect.objectContaining({ key: 'a' }),
-				{ type: 'start-failed', error: 'Holder returned before ready' },
+				{
+					type: 'start-failed',
+					error: `Holder did not become ready within ${START_TIMEOUT_SECONDS} seconds`,
+				},
 				{},
 			);
 		});

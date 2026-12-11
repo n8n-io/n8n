@@ -317,6 +317,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (!lease.isReady) {
 			// A lost session or a shutdown aborts the holder before it had a fair start.
 			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
+			if (endReason === 'start-timeout') {
+				return {
+					type: 'start-failed',
+					error: `Holder did not become ready within ${this.deps.startTimeoutSeconds} seconds`,
+				};
+			}
 			return { type: 'start-failed', error: threw ? message : 'Holder returned before ready' };
 		}
 		if (endReason === undefined && threw) {
