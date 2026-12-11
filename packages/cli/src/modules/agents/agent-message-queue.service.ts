@@ -243,6 +243,9 @@ export class AgentMessageQueueService {
 				...(dispatch.stopReportId ? { stopReportId: dispatch.stopReportId } : {}),
 				...(dispatch.options ? { options: dispatch.options } : {}),
 				...(dispatch.mode ? { mode: dispatch.mode } : {}),
+				...(dispatch.backgroundJobSignal
+					? { backgroundJobSignal: dispatch.backgroundJobSignal }
+					: {}),
 			};
 
 			if (dispatch.hidden) origin.hidden = true;

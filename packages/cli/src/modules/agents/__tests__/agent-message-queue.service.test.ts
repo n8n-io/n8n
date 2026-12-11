@@ -1,3 +1,4 @@
+import type { AgentBackgroundJobSignal } from '@n8n/api-types';
 import type { TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
@@ -561,6 +562,9 @@ describe('AgentMessageQueueService', () => {
 		it('stores a hidden message with a hidden origin, outside the dispatch', async () => {
 			messages.createInput.mockResolvedValue(mock({ id: 'message-1' }));
 			repository.enqueue.mockResolvedValue(mock<AgentMessageQueue>({ threadId: 'thread-1' }));
+			const backgroundJobSignal = {
+				tasks: [{ id: 'job-1', title: 'Read page title', kind: 'subagent', status: 'completed' }],
+			} satisfies AgentBackgroundJobSignal;
 
 			await service.enqueue({
 				agentId: 'system-agent',
@@ -575,6 +579,7 @@ describe('AgentMessageQueueService', () => {
 					resourceId: 'system-chat:user-1',
 					options: { followUp: true },
 					hidden: true,
+					backgroundJobSignal,
 				},
 			});
 
@@ -585,7 +590,8 @@ describe('AgentMessageQueueService', () => {
 			expect(repository.enqueue).toHaveBeenCalledWith(
 				'thread-1',
 				'message-1',
-				{ kind: 'system', options: { followUp: true } },
+				// The chat shows the step of the ended jobs from the signal.
+				{ kind: 'system', options: { followUp: true }, backgroundJobSignal },
 				expect.anything(),
 			);
 		});

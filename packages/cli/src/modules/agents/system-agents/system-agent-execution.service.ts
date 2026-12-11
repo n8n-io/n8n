@@ -1,6 +1,7 @@
 import type { JSONObject, SerializableAgentState } from '@n8n/agents';
 import {
 	resolveModelCapabilities,
+	type AgentBackgroundJobSignal,
 	type AgentExecutionUsage,
 	type AgentExecutionUsageEntry,
 	type AgentSseEvent,
@@ -96,6 +97,8 @@ interface SystemMessageInput {
 	messageId?: string;
 	/** A machine turn: it stays out of the transcript. */
 	hidden?: boolean;
+	/** The ended jobs that a hidden turn reports. The chat shows them as a step. */
+	backgroundJobSignal?: AgentBackgroundJobSignal;
 }
 
 interface ResumeParams {
@@ -848,6 +851,7 @@ export class SystemAgentExecutionService {
 			send,
 			controller,
 			admission,
+			backgroundJobSignal: payload.backgroundJobSignal,
 			prepare: async () => ({
 				type: 'start',
 				input,
@@ -1032,6 +1036,7 @@ export class SystemAgentExecutionService {
 				...(input.messageId ? { messageId: input.messageId } : {}),
 				...(input.options ? { options: input.options } : {}),
 				...(input.hidden ? { hidden: true } : {}),
+				...(input.backgroundJobSignal ? { backgroundJobSignal: input.backgroundJobSignal } : {}),
 			},
 		};
 	}
@@ -1601,6 +1606,7 @@ export class SystemAgentExecutionService {
 		send,
 		controller,
 		admission,
+		backgroundJobSignal,
 		onExecutionStarted,
 		prepare,
 	}: {
@@ -1614,6 +1620,8 @@ export class SystemAgentExecutionService {
 		controller: AbortController;
 		/** Set when the queue admitted the turn. A resume admits its own turn. */
 		admission?: AgentExecutionAdmission;
+		/** Only a hidden turn that reports ended jobs has one. */
+		backgroundJobSignal?: AgentBackgroundJobSignal;
 		onExecutionStarted?: ExecutionStartedCallback;
 		prepare: () => Promise<AgentTurnRequest>;
 	}): Promise<void> {
@@ -1646,6 +1654,7 @@ export class SystemAgentExecutionService {
 				context: { projectId: thread.projectId, agentId: thread.agentId, threadId: thread.id },
 				// The reads of the system chat find the sandbox files of the turn by this resource.
 				fileResourceId: resourceId,
+				...(backgroundJobSignal ? { backgroundJobSignal } : {}),
 				chatSurface: 'system',
 				chatController: controller,
 				...(handle.onCompletingBoundary

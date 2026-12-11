@@ -291,6 +291,11 @@ describe('resumePaused', () => {
 			planId: 'plan-1',
 			planTaskId: 'task-1',
 		});
+		// The approved run keeps "for session" answers and its budget in the parent thread.
+		expect(runner.resumeForeground.mock.lastCall?.[1]).toMatchObject({
+			rootSessionId: 'thread-1',
+			budgetForwarded: true,
+		});
 	});
 
 	it('rejects an expired checkpoint without starting replacement work', async () => {
