@@ -285,7 +285,7 @@ function onActionClick(event: MouseEvent) {
 					<N8nText
 						v-if="disclosureLabel"
 						:class="$style.disclosureLabel"
-						step="sm"
+						step="2xs"
 						color="text-base"
 					>
 						{{ disclosureLabel }}
