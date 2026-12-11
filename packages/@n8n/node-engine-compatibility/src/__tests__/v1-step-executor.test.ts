@@ -244,29 +244,53 @@ describe('V1StepExecutor', () => {
 		expect(result.outputs).toEqual([[expect.objectContaining({ json: { list: 0 } })]]);
 	});
 
-	it('runs a node with Execute Once on the first input item, with every item in expressions', async () => {
-		const graph = converter.convert(
-			v1Workflow(
-				[
-					{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
-					{
-						id: 'n',
-						name: 'Subject',
-						type: 'test.echoParam',
-						parameters: { message: '={{ $json.a }} of {{ $input.all().length }}' },
-						executeOnce: true,
-					},
-				],
-				manualTriggerTo('Subject'),
-			),
-		);
+	describe('Execute Once', () => {
+		const input = items({ a: 1 }, { a: 2 }, { a: 3 });
 
-		const result = await testStepExecutor(graph).execute(
-			stepRequest(graph, 'n', items({ a: 1 }, { a: 2 }, { a: 3 })),
-		);
+		const executeOnceGraph = (
+			type: string,
+			parameters = {},
+			settings: { onError?: 'continueRegularOutput' } = {},
+		): WorkflowGraph =>
+			converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'n', name: 'Subject', type, parameters, executeOnce: true, ...settings },
+					],
+					manualTriggerTo('Subject'),
+				),
+			);
 
-		// As in v1, expressions still see every input item.
-		expect(result.outputs).toEqual([[{ json: { message: '1 of 3' } }]]);
+		it('runs the node on the first input item, with every item in expressions', async () => {
+			const graph = executeOnceGraph('test.echoParam', {
+				message: '={{ $json.a }} of {{ $input.all().length }}',
+			});
+
+			const result = await testStepExecutor(graph).execute(stepRequest(graph, 'n', input));
+
+			// As in v1, expressions still see every input item.
+			expect(result.outputs).toEqual([[{ json: { message: '1 of 3' } }]]);
+		});
+
+		// v1 passes every input item through on these two paths.
+		it('passes only the first item through when the node fails and continues', async () => {
+			const graph = executeOnceGraph('test.alwaysFails', {}, { onError: 'continueRegularOutput' });
+
+			const result = await testStepExecutor(graph).execute(stepRequest(graph, 'n', input));
+
+			expect(result.outputs).toEqual([[{ json: { a: 1 }, pairedItem: { item: 0 } }]]);
+		});
+
+		it('emits only the first item at the deadline of a timed wait', async () => {
+			const graph = executeOnceGraph('test.waitsUntil', { waitTill: '2026-10-01T12:00:00.000Z' });
+
+			const result = await testStepExecutor(graph).execute(stepRequest(graph, 'n', input));
+
+			expect(result.wait).toMatchObject({
+				outputsAtDeadline: [[{ json: { a: 1 }, pairedItem: { item: 0 } }]],
+			});
+		});
 	});
 
 	it('rejects non-v1-node steps', async () => {

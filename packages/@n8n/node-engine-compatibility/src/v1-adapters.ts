@@ -412,6 +412,8 @@ export function toV1ExecuteContext({
 	};
 	// As v1 does (`WorkflowExecute.handleExecuteOnce`): with Execute Once on, the
 	// node gets only the first item of each input. Expressions keep every item.
+	// Unlike v1, the outputs that pass the input through (a failure with
+	// continueOnFail, a timed wait's deadline) also carry only that first item.
 	const inputData: ITaskDataConnections = node.executeOnce
 		? { main: allInputData.main.map((items) => items?.slice(0, 1) ?? null) }
 		: allInputData;
