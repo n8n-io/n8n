@@ -194,7 +194,8 @@ function checkMcpServers(provider: ProviderDefinition): void {
 		let host: string | undefined;
 		try {
 			const parsed = new URL(url);
-			if (parsed.protocol === 'https:' || parsed.protocol === 'http:') host = parsed.host;
+			// The router matches the host name without the port.
+			if (parsed.protocol === 'https:' || parsed.protocol === 'http:') host = parsed.hostname;
 		} catch {
 			host = undefined;
 		}

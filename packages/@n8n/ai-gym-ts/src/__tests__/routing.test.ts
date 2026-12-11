@@ -371,6 +371,9 @@ describe('Service registry', () => {
 		);
 		provider.n8n.mcpServers = { 'https://mcp.example.com/mcp': 'mcp' };
 		expect(() => new Gym({ providers: [provider] })).not.toThrow();
+		// The router matches the host name without the port.
+		provider.n8n.mcpServers = { 'https://mcp.example.com:8443/mcp': 'mcp' };
+		expect(() => new Gym({ providers: [provider] })).not.toThrow();
 	});
 });
 
