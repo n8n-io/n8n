@@ -1,7 +1,15 @@
 import { UserError } from '@n8n/errors';
 
 // Timers take at most 2147483647 ms, so a value in seconds must stay below that once multiplied by 1000.
-const MAX_LEASE_SECONDS = 2_147_483;
+const MAX_TIMER_SECONDS = 2_147_483;
+
+export function assertStartTimeoutSeconds(startTimeoutSeconds: number, name: string): void {
+	if (startTimeoutSeconds > MAX_TIMER_SECONDS) {
+		throw new UserError(
+			`${name} must be at most ${MAX_TIMER_SECONDS} seconds, got ${startTimeoutSeconds}`,
+		);
+	}
+}
 
 export interface LeaseTimings {
 	leaseSeconds: number;
@@ -19,9 +27,9 @@ export function assertLeaseTimings(
 	if (leaseSeconds < 8) {
 		throw new UserError(`${leaseName} must be at least 8 seconds, got ${leaseSeconds}`);
 	}
-	if (leaseSeconds > MAX_LEASE_SECONDS) {
+	if (leaseSeconds > MAX_TIMER_SECONDS) {
 		throw new UserError(
-			`${leaseName} must be at most ${MAX_LEASE_SECONDS} seconds, got ${leaseSeconds}`,
+			`${leaseName} must be at most ${MAX_TIMER_SECONDS} seconds, got ${leaseSeconds}`,
 		);
 	}
 	// A holder whose renewals stop aborts at its session deadline, which must come before another instance may claim its revoked leases.

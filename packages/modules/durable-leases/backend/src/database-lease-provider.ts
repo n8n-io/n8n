@@ -6,7 +6,7 @@ import type {
 	LeaseSessionRepository,
 	TransactionRunner,
 } from '@n8n/db';
-import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { raceAbort } from '@n8n/utils/race-abort';
@@ -21,7 +21,7 @@ import {
 	type LeaseSessionListener,
 	type SessionClock,
 } from './lease-session-manager';
-import { assertLeaseTimings } from './lease-timings';
+import { assertLeaseTimings, assertStartTimeoutSeconds } from './lease-timings';
 import { track } from './promises';
 
 export interface DatabaseLeaseProviderDeps {
@@ -35,9 +35,6 @@ export interface DatabaseLeaseProviderDeps {
 	clock: SessionClock;
 	logger: Logger;
 }
-
-// Largest number of seconds whose milliseconds fit in a `setTimeout` delay.
-const MAX_START_TIMEOUT_SECONDS = 2_147_483;
 
 type Holder = (lease: Lease<LeaseTransaction>) => Promise<void>;
 
@@ -80,16 +77,17 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		if (this.skipIfStopped(kind)) return;
 		const { config } = this.deps;
 		const leaseSeconds = options.leaseSeconds ?? config.leaseSeconds;
-		if (options.startTimeoutSeconds > MAX_START_TIMEOUT_SECONDS) {
+		try {
+			assertStartTimeoutSeconds(
+				options.startTimeoutSeconds,
+				`The startTimeoutSeconds option of lease kind "${kind}"`,
+			);
+		} catch (error) {
 			throw new InvalidLeaseKindOptionsError(
 				kind,
 				'startTimeoutSeconds',
 				options.startTimeoutSeconds,
-				{
-					cause: new UserError(
-						`The startTimeoutSeconds option of lease kind "${kind}" must be at most ${MAX_START_TIMEOUT_SECONDS} seconds, got ${options.startTimeoutSeconds}`,
-					),
-				},
+				{ cause: error },
 			);
 		}
 		try {
