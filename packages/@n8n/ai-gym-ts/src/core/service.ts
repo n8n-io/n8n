@@ -48,7 +48,10 @@ export interface ServiceDefinition {
 	 */
 	seedRecords?(): Iterable<[kind: string, key: string, record: StoredRecord]>;
 
-	/** Mints a token and the secrets the service signs its events with. */
+	/**
+	 * Builds the credential from the token and the signing secret that the tenant made. The
+	 * service does not make them; it adds the fields that its n8n credential needs.
+	 */
 	mintCredential(context: ServiceContext, token: string, secret: string): CredentialResult;
 
 	handle(context: ServiceContext, request: ParsedRequest): ServiceReply;
