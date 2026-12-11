@@ -254,7 +254,7 @@ describe('Tenant export and import', () => {
 	});
 
 	it.each([
-		['seq', 1e400],
+		['seq', Number.POSITIVE_INFINITY],
 		['seq', 1.5],
 		['eventSeq', -1],
 		['eventSeq', Number.NaN],
@@ -262,6 +262,28 @@ describe('Tenant export and import', () => {
 		const snapshot = { ...(await original.export()), [name]: bad };
 
 		await expect(gymB.importTenant(snapshot)).rejects.toThrow(SnapshotFormatError);
+	});
+
+	it.each<[string, (other: TenantSnapshot['providers'][number]) => void]>([
+		['a seeded service', (other) => other.seeded.push('notes')],
+		['a token', (other) => other.tokens.push(['nt-x', 'notes'])],
+		['a record kind', (other) => other.store.kinds.push(['notes.note', []])],
+		['an index', (other) => other.store.indexes.push(['notes.byOrder', null])],
+		['an unknown service', (other) => other.seeded.push('nowhere')],
+	])('refuses %s under a provider that does not own it', async (name, move) => {
+		const otherToken = (await original.mintCredential('other')).token;
+		await caller(original, otherToken, 'other.example.com')('POST', '/notes', 'x');
+		const snapshot = overTheWire(await original.export());
+		const other = snapshot.providers.find((provider) => provider.id === 'other');
+		if (!other) throw new Error('no records of other');
+		move(other);
+		await original.destroy();
+
+		await expect(gymA.importTenant(snapshot)).rejects.toThrow('does not own it');
+		// A Gym without the provider `other` still knows that `notes` is not its own.
+		if (name !== 'an unknown service') {
+			await expect(gymB.importTenant(snapshot)).rejects.toThrow(SnapshotFormatError);
+		}
 	});
 
 	it('fails with SnapshotFormatError on JSON text that does not parse', async () => {
