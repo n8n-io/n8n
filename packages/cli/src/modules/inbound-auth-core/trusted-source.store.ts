@@ -511,6 +511,19 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		return { rows: await this.removeSsoLoginFromHolders(protocol, undefined, ctx) };
 	}
 
+	/**
+	 * The source that holds the SSO login of `protocol`, as the database has it now. Not cached: a
+	 * login must see the save of another instance at once. An SSO save leaves one holder. With
+	 * more than one, no source can say which provider the login trusts, so the answer is none.
+	 * The status is not part of the answer: discovery does not check what the login reads.
+	 */
+	async findSsoLoginSource(protocol: SsoLoginProtocol): Promise<TrustedSource | undefined> {
+		const holders = await this.findSsoLoginHolders(protocol, {});
+		if (holders.length !== 1) return undefined;
+		const [{ row, config }] = holders;
+		return this.toRuntime(row, config);
+	}
+
 	/** Removes the `protocol` part from every holder except `keepId`. Returns the rows it wrote. */
 	private async removeSsoLoginFromHolders(
 		protocol: SsoLoginProtocol,
