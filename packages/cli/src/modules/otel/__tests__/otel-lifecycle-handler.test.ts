@@ -19,7 +19,7 @@ import type { OwnershipService } from '@/services/ownership.service';
 import type { ExecutionLevelTracer } from '../execution-level-tracer';
 import { OtelLifecycleHandler, countInputItems, countOutputItems } from '../otel-lifecycle-handler';
 import type { OtelSettingsService } from '../otel-settings.service';
-import type { OtelConfig } from '../otel.config';
+import { OtelCustomAttributesConfig, type OtelConfig } from '../otel.config';
 import type { OtelService } from '../otel.service';
 import type { TracingContext, TraceContextService } from '../tracing-context';
 
@@ -30,6 +30,7 @@ const emptyExecutionData = {
 
 const nodeTypes = mock<INodeTypes>();
 const workflowRepository = mock<WorkflowRepository>();
+const customAttributesConfig = new OtelCustomAttributesConfig();
 
 function createWorkflowInstance() {
 	return new Workflow({
@@ -108,6 +109,7 @@ describe('OtelLifecycleHandler', () => {
 
 		beforeEach(() => {
 			vi.clearAllMocks();
+			customAttributesConfig.instanceAttributes = {};
 			otelSettingsService = makeOtelSettingsService({ productionExecutionsOnly: false });
 			handler = new OtelLifecycleHandler(
 				tracer,
@@ -119,10 +121,40 @@ describe('OtelLifecycleHandler', () => {
 				logger,
 				licenseState,
 				mock<EventService>(),
+				customAttributesConfig,
 			);
 			licenseState.isOtelCustomSpanAttributesLicensed.mockReturnValue(true);
 			tracer.startWorkflow.mockReturnValue(generatedSpanContext);
 			ownershipService.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-default' } as never);
+		});
+
+		it('should pass the instance customAttributes to the tracer when custom OTel span attributes are licensed', async () => {
+			customAttributesConfig.instanceAttributes = { region: 'eu' };
+			traceContextService.get.mockResolvedValueOnce(undefined);
+
+			await handler.onWorkflowStart(baseCtx);
+
+			expect(tracer.startWorkflow).toHaveBeenCalledWith(
+				expect.objectContaining({ instance: { customAttributes: { region: 'eu' } } }),
+			);
+		});
+
+		it('should omit the instance customAttributes when custom OTel span attributes are not licensed', async () => {
+			licenseState.isOtelCustomSpanAttributesLicensed.mockReturnValue(false);
+			customAttributesConfig.instanceAttributes = { region: 'eu' };
+			traceContextService.get.mockResolvedValueOnce(undefined);
+
+			await handler.onWorkflowStart(baseCtx);
+
+			expect(tracer.startWorkflow.mock.calls[0][0].instance).toBeUndefined();
+		});
+
+		it('should omit the instance customAttributes when no instance tags are configured', async () => {
+			traceContextService.get.mockResolvedValueOnce(undefined);
+
+			await handler.onWorkflowStart(baseCtx);
+
+			expect(tracer.startWorkflow.mock.calls[0][0].instance).toBeUndefined();
 		});
 
 		it('should look up project via OwnershipService and pass id to the tracer', async () => {
@@ -545,6 +577,7 @@ describe('OtelLifecycleHandler', () => {
 
 		beforeEach(() => {
 			vi.clearAllMocks();
+			customAttributesConfig.instanceAttributes = {};
 			otelSettingsService = makeOtelSettingsService({ productionExecutionsOnly: false });
 			handler = new OtelLifecycleHandler(
 				tracer,
@@ -556,10 +589,28 @@ describe('OtelLifecycleHandler', () => {
 				logger,
 				licenseState,
 				mock<EventService>(),
+				customAttributesConfig,
 			);
 			licenseState.isOtelCustomSpanAttributesLicensed.mockReturnValue(true);
 			tracer.startWorkflow.mockReturnValue(resumedSpanContext);
 			ownershipService.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-default' } as never);
+		});
+
+		it('should pass the instance customAttributes to the tracer on resume', async () => {
+			customAttributesConfig.instanceAttributes = { region: 'eu' };
+			traceContextService.get.mockResolvedValueOnce(undefined);
+
+			await handler.onWorkflowResume({
+				type: 'workflowExecuteResume',
+				workflow: { id: 'wf-1', name: 'Test', versionId: 'v1', nodes: [], connections: {} },
+				workflowInstance: undefined as never,
+				executionData: undefined as never,
+				executionId: 'exec-resume-instance',
+			} as never);
+
+			expect(tracer.startWorkflow).toHaveBeenCalledWith(
+				expect.objectContaining({ instance: { customAttributes: { region: 'eu' } } }),
+			);
 		});
 
 		it('should look up project via OwnershipService on resume', async () => {
@@ -799,6 +850,7 @@ describe('OtelLifecycleHandler', () => {
 				logger,
 				licenseState,
 				mock<EventService>(),
+				customAttributesConfig,
 			);
 		});
 
@@ -896,10 +948,23 @@ describe('OtelLifecycleHandler', () => {
 				logger,
 				licenseState,
 				eventService ?? mock<EventService>(),
+				customAttributesConfig,
 			);
 
 		beforeEach(() => {
 			vi.clearAllMocks();
+			customAttributesConfig.instanceAttributes = {};
+		});
+
+		it('should pass the instance customAttributes when ending a crashed workflow', async () => {
+			licenseState.isOtelCustomSpanAttributesLicensed.mockReturnValue(true);
+			customAttributesConfig.instanceAttributes = { region: 'eu' };
+
+			await makeHandler().onExecutionCrashed(makeEvent());
+
+			expect(tracer.endCrashedWorkflow).toHaveBeenCalledWith(
+				expect.objectContaining({ instance: { customAttributes: { region: 'eu' } } }),
+			);
 		});
 
 		it('should handle the `execution-crashed` event once initialised', async () => {
@@ -1060,6 +1125,7 @@ describe('OtelLifecycleHandler', () => {
 				logger,
 				licenseState,
 				mock<EventService>(),
+				customAttributesConfig,
 			);
 			licenseState.isOtelCustomSpanAttributesLicensed.mockReturnValue(true);
 		});
@@ -1076,6 +1142,7 @@ describe('OtelLifecycleHandler', () => {
 				logger,
 				licenseState,
 				mock<EventService>(),
+				customAttributesConfig,
 			);
 
 			handler.onNodeStart(makeStartCtx());
@@ -1500,6 +1567,7 @@ describe('productionExecutionsOnly filter', () => {
 			logger,
 			licenseState,
 			mock<EventService>(),
+			customAttributesConfig,
 		);
 		licenseState.isOtelCustomSpanAttributesLicensed.mockReturnValue(true);
 	});
@@ -1594,6 +1662,7 @@ describe('onReloadOtelConfig', () => {
 			mock<Logger>(),
 			licenseState,
 			mock<EventService>(),
+			customAttributesConfig,
 		);
 	}
 

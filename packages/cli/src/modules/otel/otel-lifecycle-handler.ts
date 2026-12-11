@@ -21,6 +21,7 @@ import { ExecutionLevelTracer } from './execution-level-tracer';
 import { buildNodeGenAiAttributes } from './gen-ai-attributes';
 import type { CustomAttributes, ProjectContext } from './execution-level-tracer.types';
 import { OtelSettingsService } from './otel-settings.service';
+import { OtelCustomAttributesConfig } from './otel.config';
 import { OtelService } from './otel.service';
 import { TraceContextService } from './tracing-context';
 import { OwnershipService } from '../../services/ownership.service';
@@ -64,6 +65,7 @@ export class OtelLifecycleHandler {
 		private readonly logger: Logger,
 		private readonly licenseState: LicenseState,
 		private readonly eventService: EventService,
+		private readonly customAttributesConfig: OtelCustomAttributesConfig,
 	) {}
 
 	init() {
@@ -121,6 +123,7 @@ export class OtelLifecycleHandler {
 			tracingContext,
 			savedIdentity,
 			emitStartSpan: this.otelSettingsService.getSettings().emitWorkflowStartSpan,
+			instance: this.buildInstanceContext(),
 			project: this.buildProjectContext(project),
 			workflow: {
 				id: ctx.workflow.id,
@@ -165,6 +168,7 @@ export class OtelLifecycleHandler {
 			linkTo: previousWorkflowExecution,
 			savedIdentity: toExecutionIdentity(previousWorkflowExecution?.identity),
 			emitStartSpan: this.otelSettingsService.getSettings().emitWorkflowStartSpan,
+			instance: this.buildInstanceContext(),
 			project: this.buildProjectContext(project),
 			workflow: {
 				id: ctx.workflow.id,
@@ -215,6 +219,7 @@ export class OtelLifecycleHandler {
 						customAttributes: this.buildProjectCustomAttributes(event.project.customTelemetryTags),
 					}
 				: undefined,
+			instance: this.buildInstanceContext(),
 		});
 	}
 
@@ -299,6 +304,15 @@ export class OtelLifecycleHandler {
 			});
 			return workflow.name;
 		}
+	}
+
+	private buildInstanceContext(): { customAttributes: CustomAttributes } | undefined {
+		if (!this.areCustomSpanAttributesLicensed()) return undefined;
+
+		const { instanceAttributes } = this.customAttributesConfig;
+		if (Object.keys(instanceAttributes).length === 0) return undefined;
+
+		return { customAttributes: instanceAttributes };
 	}
 
 	private buildProjectContext(project: Project | undefined): ProjectContext | undefined {
