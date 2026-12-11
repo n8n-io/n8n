@@ -17,8 +17,9 @@ import type {
 	IBinaryKeyData,
 	IPairedItemData,
 	ExecutionTracingContext,
+	WorkflowEngineType,
 } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import type { OperationContext } from '../services/transaction';
 import type { CredentialUsageScope, CredentialsEntity } from './credentials-entity';
@@ -233,6 +234,7 @@ export namespace ExecutionSummaries {
 		workflowVersionId: string;
 		isArchived: boolean;
 		workflowBooleanSettings: Array<{ key: string; value: boolean }>;
+		engine: WorkflowEngineType;
 	}>;
 
 	export type StopExecutionFilterQuery = { workflowId: string } & Pick<
@@ -423,6 +425,7 @@ export interface IGetExecutionsQueryFilter {
 	metadata?: Array<{ key: string; value: string; exactMatch?: boolean }>;
 	startedAfter?: string;
 	startedBefore?: string;
+	engine?: WorkflowEngineType;
 }
 
 export type ResourceType = 'folder' | 'workflow';

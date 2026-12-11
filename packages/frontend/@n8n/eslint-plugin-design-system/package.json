@@ -12,8 +12,7 @@
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json",
-    "build:unchecked": "tsc --project tsconfig.json --noCheck",
+    "build:lint-config": "tsc --project tsconfig.json",
     "clean": "rimraf dist .turbo",
     "format": "biome format --write .",
     "format:check": "biome ci .",

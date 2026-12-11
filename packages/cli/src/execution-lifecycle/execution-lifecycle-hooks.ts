@@ -4,7 +4,6 @@ import {
 	type RedactableExecution,
 	ExecutionRedactionServiceProxy,
 } from '@n8n/backend-services';
-import { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { ExecutionRepository, UserRepository } from '@n8n/db';
 import { LifecycleMetadata } from '@n8n/decorators';
@@ -22,16 +21,22 @@ import type {
 	IRun,
 	IRunData,
 	IRunExecutionData,
+	ITaskData,
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
+	RelatedAgentRun,
 	RelatedExecution,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
-import { runDataAttemptedDynamicCredentials, runDataUsedDynamicCredentials } from 'n8n-workflow';
+import {
+	redactExecutionError,
+	runDataAttemptedDynamicCredentials,
+	runDataUsedDynamicCredentials,
+} from 'n8n-workflow';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { executeErrorWorkflow } from './execute-error-workflow';
-import { restoreBinaryDataId } from './restore-binary-data-id';
+import { assignDatabaseFilesToExecution, restoreBinaryDataId } from './restore-binary-data-id';
 import { saveExecutionProgress } from './save-execution-progress';
 import {
 	determineFinalExecutionStatus,
@@ -42,6 +47,7 @@ import {
 import { type ExecutionSaveSettings, toSaveSettings } from './to-save-settings';
 import { UnsavedManualExecutionService } from './unsaved-manual-execution.service';
 
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { ExternalHooks } from '@/external-hooks';
@@ -176,6 +182,8 @@ function hookFunctionsWorkflowEvents(
 	projectName?: string,
 	source?: IWorkflowExecutionDataProcess['source'],
 	telemetryMetadata?: IWorkflowExecutionDataProcess['telemetryMetadata'],
+	parentAgentRun?: RelatedAgentRun,
+	triggerNodeType?: string | null,
 ) {
 	const eventService = Container.get(EventService);
 	hooks.addHandler('workflowExecuteBefore', function () {
@@ -187,6 +195,7 @@ function hookFunctionsWorkflowEvents(
 			mode,
 			projectId,
 			projectName,
+			...(parentAgentRun ? { parentAgentRun } : {}),
 		});
 	});
 	hooks.addHandler('workflowExecuteAfter', function (runData) {
@@ -210,6 +219,11 @@ function hookFunctionsWorkflowEvents(
 
 		const { executionId, workflowData: workflow } = this;
 
+		// Early failures can return a new run object without the recorded start data.
+		if (runData.data.startData?.triggerNodeType === undefined && triggerNodeType !== undefined) {
+			(runData.data.startData ??= {}).triggerNodeType = triggerNodeType;
+		}
+
 		if (runData.data.startData) {
 			const originalDestination = runData.data.startData.originalDestinationNode;
 			if (originalDestination) {
@@ -227,6 +241,7 @@ function hookFunctionsWorkflowEvents(
 			projectName,
 			...(source ? { source } : {}),
 			...(telemetryMetadata ? { telemetryMetadata } : {}),
+			...(parentAgentRun ? { parentAgentRun } : {}),
 		});
 	});
 }
@@ -298,6 +313,23 @@ function buildRedactableExecution(
 }
 
 /**
+ * Task data for the node metadata push when the redaction decision is not known.
+ * Keeps only the metadata that redaction keeps, so the editor can still show the node status.
+ */
+function toMinimalTaskMetadata(taskData: ITaskData): Omit<ITaskData, 'data'> {
+	const { data: _, inputOverride: __, error, metadata, ...rest } = taskData;
+	const result: Omit<ITaskData, 'data'> = { ...rest };
+	if (metadata) {
+		const { subNodeExecutionData: ___, ...safeMetadata } = metadata;
+		result.metadata = safeMetadata;
+	}
+	if (error) {
+		result.redactedError = redactExecutionError(error);
+	}
+	return result;
+}
+
+/**
  * Returns hook functions to push data to Editor-UI
  */
 function hookFunctionsPush(
@@ -363,25 +395,26 @@ function hookFunctionsPush(
 		});
 
 		const itemCountByConnectionType = getItemCountByConnectionType(data?.data);
-		const { data: _, ...taskData } = data;
-
-		pushInstance.send(
-			{
-				type: 'nodeExecuteAfter',
-				data: {
-					executionId,
-					nodeName,
-					sequenceNumber: nodeEventSequence++,
-					itemCountByConnectionType,
-					data: taskData,
+		// Take the sequence number before any await to keep engine order.
+		const sequenceNumber = nodeEventSequence++;
+		const sendMetadata = (taskData: Omit<ITaskData, 'data'>) =>
+			pushInstance.send(
+				{
+					type: 'nodeExecuteAfter',
+					data: {
+						executionId,
+						nodeName,
+						sequenceNumber,
+						itemCountByConnectionType,
+						data: taskData,
+					},
 				},
-			},
-			pushRef,
-			pushRefUserId,
-		);
+				pushRef,
+				pushRefUserId,
+			);
 
-		// Fail-closed redaction: if user cannot be resolved, skip the data push
-		// entirely rather than sending unredacted data to the client.
+		// Fail-closed redaction: if user cannot be resolved, send only minimal
+		// metadata and skip the data push.
 		const user = await getUser();
 		if (!user) {
 			logger.warn('Skipping execution data push: unable to resolve user for redaction', {
@@ -389,14 +422,17 @@ function hookFunctionsPush(
 				nodeName,
 				userId: pushRefUserId,
 			});
+			if (!memoryStoppedExecutions.isStopped(executionId)) {
+				sendMetadata(toMinimalTaskMetadata(data));
+			}
 			return;
 		}
 
 		// Apply copy-on-write redaction before sending binary data.
 		// Returns the original data if no redaction is needed (zero-copy),
 		// or a structuredClone with redaction applied.
-		// Fail-closed: if redaction throws, skip the data push rather than
-		// sending unredacted data. The metadata-only push above already fired.
+		// Fail-closed: if redaction throws, send only minimal metadata and skip
+		// the data push.
 		let dataToSend = data;
 		try {
 			const dummy = buildRedactableExecution(this, { [nodeName]: [data] }, executionData);
@@ -413,11 +449,17 @@ function hookFunctionsPush(
 				nodeName,
 				error,
 			});
+			if (!memoryStoppedExecutions.isStopped(executionId))
+				sendMetadata(toMinimalTaskMetadata(data));
 			return;
 		}
 
 		// The guard can stop the execution while the user or the redaction is awaited.
 		if (memoryStoppedExecutions.isStopped(executionId)) return;
+
+		// The metadata comes from the same redacted task data as the data push.
+		const { data: _, ...taskData } = dataToSend;
+		sendMetadata(taskData);
 
 		// We send the node execution data as a WS binary message to the FE. Not
 		// because it's more efficient on the wire: the content is a JSON string
@@ -523,21 +565,6 @@ function hookFunctionsPush(
 	});
 }
 
-function hookFunctionsPreExecute(
-	hooks: ExecutionLifecycleHooks,
-	source?: IWorkflowExecutionDataProcess['source'],
-) {
-	if (!Container.get(ExecutionsConfig).preExecuteErrorCreatesExecution) {
-		return;
-	}
-
-	const externalHooks = Container.get(ExternalHooks);
-	const workflowContext = Container.get(WorkflowHookContextService);
-	hooks.addHandler('workflowExecuteBefore', async function (workflow) {
-		await externalHooks.run('workflow.preExecute', [workflow, this.mode, workflowContext, source]);
-	});
-}
-
 function hookFunctionsPostExecute(hooks: ExecutionLifecycleHooks) {
 	const externalHooks = Container.get(ExternalHooks);
 	const workflowContext = Container.get(WorkflowHookContextService);
@@ -593,12 +620,21 @@ function hookFunctionsStatistics(
  * This ensures the parent can access the binary data after the subworkflow
  * execution is cleaned up. The duplicateBinaryData method also updates
  * the binary data IDs in the data to point to the new location.
+ * Only binary data that the subworkflow may read is duplicated. Other IDs stay
+ * unchanged, so the read check of the parent applies to them. Call this before
+ * the subworkflow execution is deleted, because the check looks it up.
  */
 async function duplicateBinaryDataToParent(
 	fullRunData: IRun,
 	parentExecution: RelatedExecution,
+	subWorkflowId: string,
 	binaryDataService: BinaryDataService,
 ) {
+	const grantedIds = fullRunData.data.binaryDataAccess;
+	const shouldDuplicate = async (binaryDataId: string) =>
+		grantedIds?.includes(binaryDataId) === true ||
+		(await Container.get(BinaryDataAccessService).isOwnedByWorkflow(subWorkflowId, binaryDataId));
+
 	const outputRuns =
 		fullRunData.data.subWorkflowOutput?.lastRunOnly === false
 			? getLastExecutedNodeRuns(fullRunData)
@@ -608,6 +644,7 @@ async function duplicateBinaryDataToParent(
 		const duplicatedData = await binaryDataService.duplicateBinaryData(
 			FileLocation.ofExecution(parentExecution.workflowId, parentExecution.executionId),
 			outputData.data.main,
+			{ shouldDuplicate },
 		);
 		// Update the run data with the new binary data IDs
 		outputData.data.main = duplicatedData;
@@ -654,7 +691,15 @@ function hookFunctionsSave(
 		// data, and updates the binary data IDs in fullRunData to point to the parent location.
 		const parent = parentExecution ?? fullRunData.data.parentExecution;
 		if (parent) {
-			await duplicateBinaryDataToParent(fullRunData, parent, binaryDataService);
+			await duplicateBinaryDataToParent(
+				fullRunData,
+				parent,
+				this.workflowData.id,
+				binaryDataService,
+			);
+		} else {
+			// Not for a sub-execution: its run data refers to files of its parent.
+			await assignDatabaseFilesToExecution(fullRunData, this.executionId);
 		}
 
 		const isManualMode = this.mode === 'manual';
@@ -853,9 +898,19 @@ function hookFunctionsSaveWorker(
 		});
 		runsEndedBySave.delete(fullRunData);
 
+		await restoreBinaryDataId(fullRunData, this.executionId, this.mode);
+
 		const { parentExecution } = fullRunData.data;
 		if (parentExecution) {
-			await duplicateBinaryDataToParent(fullRunData, parentExecution, binaryDataService);
+			await duplicateBinaryDataToParent(
+				fullRunData,
+				parentExecution,
+				this.workflowData.id,
+				binaryDataService,
+			);
+		} else {
+			// Not for a sub-execution: its run data refers to files of its parent.
+			await assignDatabaseFilesToExecution(fullRunData, this.executionId);
 		}
 
 		const isManualMode = this.mode === 'manual';
@@ -959,13 +1014,13 @@ export function getLifecycleHooksForSubExecutions(
 	const hooks = new ExecutionLifecycleHooks(mode, executionId, workflowData);
 	const saveSettings = toSaveSettings(workflowData.settings);
 	hookFunctionsMemoryGuard(hooks);
+	// No `parentAgentRun`: only the execution that an agent's workflow tool starts names the agent.
 	hookFunctionsWorkflowEvents(hooks, userId, projectId, projectName, undefined, telemetryMetadata);
 	hookFunctionsNodeEvents(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
 	hookFunctionsSave(hooks, { saveSettings, parentExecution });
 	hookFunctionsSaveProgress(hooks, { saveSettings });
 	hookFunctionsStatistics(hooks);
-	hookFunctionsPreExecute(hooks);
 	hookFunctionsPostExecute(hooks);
 	Container.get(ModulesHooksRegistry).addHooks(hooks);
 	return hooks;
@@ -977,7 +1032,9 @@ export function getLifecycleHooksForSubExecutions(
  * execution and carry no transient top-level fields, so fall back to the copy
  * kept in `manualData`.
  */
-function resolveSuppressErrorWorkflow(data: IWorkflowExecutionDataProcess): boolean | undefined {
+export function resolveSuppressErrorWorkflow(
+	data: IWorkflowExecutionDataProcess,
+): boolean | undefined {
 	return data.suppressErrorWorkflow ?? data.executionData?.manualData?.suppressErrorWorkflow;
 }
 
@@ -1026,7 +1083,6 @@ export function getLifecycleHooksForScalingWorker(
 	hookFunctionsSaveWorker(hooks, optionalParameters);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsStatistics(hooks, source);
-	hookFunctionsPreExecute(hooks, source);
 	hookFunctionsPostExecute(hooks);
 
 	if (executionMode === 'manual' && Container.get(InstanceSettings).isWorker) {
@@ -1071,9 +1127,18 @@ export function getLifecycleHooksForScalingMain(
 	const executionPersistence = Container.get(ExecutionPersistence);
 	const unsavedManualExecutionService = Container.get(UnsavedManualExecutionService);
 
-	hookFunctionsWorkflowEvents(hooks, userId, projectId, projectName, source, telemetryMetadata);
+	// Read the marker here: the run that main gets back from a worker can be a slim summary without it.
+	hookFunctionsWorkflowEvents(
+		hooks,
+		userId,
+		projectId,
+		projectName,
+		source,
+		telemetryMetadata,
+		data.executionData?.parentAgentRun,
+		data.executionData?.startData?.triggerNodeType,
+	);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
-	hookFunctionsPreExecute(hooks, source);
 	hookFunctionsPostExecute(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
 
@@ -1182,14 +1247,23 @@ export function getLifecycleHooksForRegularMain(
 		suppressErrorWorkflow,
 	};
 	hookFunctionsMemoryGuard(hooks);
-	hookFunctionsWorkflowEvents(hooks, userId, projectId, projectName, source, telemetryMetadata);
+	// Read the marker here, so that a failed run without run data still names the agent.
+	hookFunctionsWorkflowEvents(
+		hooks,
+		userId,
+		projectId,
+		projectName,
+		source,
+		telemetryMetadata,
+		data.executionData?.parentAgentRun,
+		data.executionData?.startData?.triggerNodeType,
+	);
 	hookFunctionsNodeEvents(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
 	hookFunctionsSave(hooks, optionalParameters);
 	hookFunctionsPush(hooks, optionalParameters, source);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsStatistics(hooks, source);
-	hookFunctionsPreExecute(hooks, source);
 	hookFunctionsPostExecute(hooks);
 	Container.get(ModulesHooksRegistry).addHooks(
 		hooks,

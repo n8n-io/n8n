@@ -1,4 +1,4 @@
-import type { ActionToggleItem } from '../N8nActionToggle/ActionToggle.types';
+import type { ActionDropdownItem } from '../../types';
 
 export type VersionHistoryStatus = 'published' | 'latest' | 'default';
 
@@ -31,12 +31,12 @@ export interface VersionHistoryItem {
 	/** Accessible name for the status dot. */
 	statusLabel?: string;
 	/**
-	 * Menu items for the row. Each item is an `ActionToggleItem`, so `icon` draws an icon before the label.
+	 * Menu items for the row. Each item is an `ActionDropdownItem`, so `icon` draws an icon before the label.
 	 * The row hides the menu when this list is empty.
 	 * The compare control stays. Use the `actions` slot to replace both controls.
 	 * @default []
 	 */
-	actions?: Array<ActionToggleItem<string>>;
+	actions?: Array<ActionDropdownItem<string>>;
 	/**
 	 * The user cannot select this row. Compare and the menu stay available.
 	 * @default false

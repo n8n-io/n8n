@@ -1,4 +1,4 @@
-import type { AppVisibility, CreateAppDto, ListAppsQueryDto, UpdateAppDto } from '@n8n/api-types';
+import type { CreateAppDto, ListAppsQueryDto, UpdateAppDto } from '@n8n/api-types';
 import {
 	BaseRepository,
 	escapeLike,
@@ -38,13 +38,12 @@ export class AppRepository extends BaseRepository<App> {
 		projectId: string,
 		appId: string,
 		versionId: string | null,
-		visibility: AppVisibility | undefined,
 		ctx: OperationContext,
 	) {
 		await this.managerFor(ctx).update(
 			App,
 			{ id: appId, projectId },
-			{ publishedVersionId: versionId, ...(visibility && { visibility }) },
+			{ publishedVersionId: versionId },
 		);
 		return await this.findInProject(projectId, appId, ctx);
 	}
@@ -79,6 +78,17 @@ export class AppRepository extends BaseRepository<App> {
 	async deleteInProject(projectId: string, appId: string, ctx: OperationContext): Promise<boolean> {
 		const result = await this.managerFor(ctx).delete(App, { id: appId, projectId });
 		return result.affected === 1;
+	}
+
+	async findHostsInProjects(
+		projectIds: readonly string[],
+		ctx: OperationContext,
+	): Promise<Array<Pick<App, 'id' | 'namespace'>>> {
+		if (projectIds.length === 0) return [];
+		return await this.managerFor(ctx).find(App, {
+			select: { id: true, namespace: true },
+			where: { projectId: In([...projectIds]) },
+		});
 	}
 
 	async projectExists(projectId: string, ctx: OperationContext = {}) {

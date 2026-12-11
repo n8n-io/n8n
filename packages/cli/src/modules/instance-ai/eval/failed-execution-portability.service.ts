@@ -221,10 +221,11 @@ export class FailedExecutionPortabilityService {
 
 		let executionId: string | undefined;
 		try {
-			executionId = await this.executionPersistence.create(
+			executionId = await this.executionPersistence.createRecordWithoutRun(
 				{
 					data,
 					workflowData,
+					// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy execution field for existing consumers.
 					finished: false,
 					mode: envelope.execution.mode,
 					status: envelope.execution.status,

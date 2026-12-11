@@ -6,7 +6,7 @@ import {
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
-import { ExecutionRepository, type User } from '@n8n/db';
+import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { stringify } from 'flatted';
 import { createEmptyRunExecutionData, type IRunExecutionData } from 'n8n-workflow';
@@ -15,6 +15,7 @@ import { createExecution } from '../shared/db/executions';
 import { createMember, createOwner } from '../shared/db/users';
 
 import { ExecutionRedactionServiceProxy, TelemetryProxy } from '@n8n/backend-services';
+import { ExecutionService } from '@/executions/execution.service';
 import { createGetExecutionTool } from '@/modules/mcp/tools/get-execution.tool';
 import { RedactionModule } from '@/modules/redaction/redaction.module';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -60,13 +61,16 @@ const runExecutionData = (): IRunExecutionData => ({
 	},
 });
 
+const MAX_DATA_SIZE_BYTES = 1024 * 1024;
+
 const callTool = async (user: User, workflowId: string, executionId: string) => {
 	const tool = createGetExecutionTool(
 		user,
-		Container.get(ExecutionRepository),
+		Container.get(ExecutionService),
 		Container.get(WorkflowFinderService),
 		telemetry,
 		Container.get(ExecutionRedactionServiceProxy),
+		MAX_DATA_SIZE_BYTES,
 	);
 
 	return await tool.handler(
@@ -146,5 +150,52 @@ describe('get_workflow_execution applies the workflow redaction policy', () => {
 
 		expect(itemOf(result)?.json).toEqual({ secret: SECRET });
 		expect(redactionInfoOf(result)).toBeUndefined();
+	});
+});
+
+describe('get_workflow_execution applies the display size limit', () => {
+	let owner: User;
+
+	beforeEach(async () => {
+		await testDb.truncate(['ExecutionEntity', 'WorkflowEntity', 'SharedWorkflow', 'User']);
+		owner = await createOwner();
+	});
+
+	test('does not load execution data that is larger than the limit', async () => {
+		const workflow = await createWorkflow({ settings: { availableInMCP: true } }, owner);
+		const execution = await createExecution(
+			{
+				status: 'success',
+				data: stringify(runExecutionData()),
+				jsonSizeBytes: MAX_DATA_SIZE_BYTES + 1,
+			},
+			workflow,
+		);
+
+		const result = await callTool(owner, workflow.id, execution.id);
+
+		expect(result.structuredContent).toMatchObject({
+			execution: { id: execution.id, status: 'success' },
+			data: null,
+			dataTooLargeToDisplay: true,
+		});
+		expect(JSON.stringify(result.structuredContent)).not.toContain(SECRET);
+	});
+
+	test('loads execution data that is within the limit', async () => {
+		const workflow = await createWorkflow({ settings: { availableInMCP: true } }, owner);
+		const execution = await createExecution(
+			{
+				status: 'success',
+				data: stringify(runExecutionData()),
+				jsonSizeBytes: MAX_DATA_SIZE_BYTES - 1,
+			},
+			workflow,
+		);
+
+		const result = await callTool(owner, workflow.id, execution.id);
+
+		expect(itemOf(result)?.json).toEqual({ secret: SECRET });
+		expect(result.structuredContent).not.toHaveProperty('dataTooLargeToDisplay');
 	});
 });

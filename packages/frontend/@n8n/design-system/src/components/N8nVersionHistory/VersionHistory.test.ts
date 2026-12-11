@@ -139,11 +139,11 @@ describe('N8nVersionHistory', () => {
 	});
 
 	it('tabs through the row buttons and keeps arrow keys on the row', async () => {
-		const { getByRole, getAllByTestId } = renderHistory({ selectedId: 'v2' });
+		const { getByRole, getAllByRole, getAllByTestId } = renderHistory({ selectedId: 'v2' });
 		await nextTick();
 		const current = getByRole('option', { name: /v2/ });
 		const compare = getAllByTestId('version-history-compare')[0];
-		const menu = getAllByTestId('action-toggle')[0]?.querySelector('button');
+		const menu = getAllByRole('button', { name: 'Actions' })[0];
 		current.focus();
 
 		await userEvent.tab();
@@ -225,10 +225,10 @@ describe('N8nVersionHistory', () => {
 	});
 
 	it('hides compare and keeps the menu', () => {
-		const { queryByTestId, getAllByTestId } = renderHistory({ showCompare: false });
+		const { queryByTestId, getAllByRole } = renderHistory({ showCompare: false });
 
 		expect(queryByTestId('version-history-compare')).toBeNull();
-		expect(getAllByTestId('action-toggle').length).toBeGreaterThan(0);
+		expect(getAllByRole('button', { name: 'Actions' }).length).toBeGreaterThan(0);
 	});
 
 	it('shows the compare tooltip from the version', async () => {
@@ -337,14 +337,14 @@ describe('N8nVersionHistory', () => {
 			compareDisabled: true,
 			actionsDisabled: true,
 		}));
-		const { getAllByTestId } = renderHistory({ items: disabledItems });
+		const { getAllByRole, getAllByTestId } = renderHistory({ items: disabledItems });
 
 		for (const compare of getAllByTestId('version-history-compare')) {
 			expect(compare).toBeDisabled();
 		}
 
-		for (const menu of getAllByTestId('action-toggle')) {
-			expect(menu.querySelector('button')).toBeDisabled();
+		for (const menu of getAllByRole('button', { name: 'Actions' })) {
+			expect(menu).toBeDisabled();
 		}
 	});
 

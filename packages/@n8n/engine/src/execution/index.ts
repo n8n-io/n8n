@@ -1,13 +1,17 @@
 export { InvalidParentLinkError, StartExecutionService } from './start-execution.service';
 export { CancelExecutionService } from './cancel-execution.service';
 export type { CancelExecutionResult } from './cancel-execution.service';
+export { ErrorWorkflowStarter } from './error-workflow-starter';
+export type { ErrorWorkflowStartOutcome } from './error-workflow-starter';
 export type {
 	InvalidParentLinkReason,
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { stepKeyId } from './execution.types';
+export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
 export type {
+	ActionDeclaration,
+	ActionsDeclaration,
 	CallerContext,
 	SubExecutionOutcome,
 	SubExecutionResult,
@@ -15,13 +19,17 @@ export type {
 	ExecutionMode,
 	ExecutionStatus,
 	ExecutorWaitDeclaration,
+	ErrorSourceLink,
 	ParentLink,
 	StepError,
 	StepKey,
 	StepKeyId,
+	StepKind,
 	ResumeBinding,
 	ResumeCause,
 	StepSlots,
+	ItemSource,
+	StepOutputSources,
 	StepStatus,
 	SeededSteps,
 	TriggerOutputs,
@@ -30,9 +38,15 @@ export type {
 } from './execution.types';
 export { ExecutionNotFoundError } from './execution-store';
 export type {
+	CreateExecutionResult,
+	DueErrorWorkflow,
+	ErrorWorkflowState,
 	ExecutionRecord,
 	ExecutionStore,
+	ExecutionWaitSummary,
 	NewExecutionRecord,
+	PrunableExecution,
+	PrunableExecutionQuery,
 	StaleQueuedExecution,
 } from './execution-store';
 export type {
@@ -43,13 +57,30 @@ export type {
 	StepView,
 } from './execution-view-store';
 export { StepNotFoundError } from './step-store';
-export type { DueStep, NewStepRecord, StepRecord, StepStore, StepSummary } from './step-store';
+export { announceStepFailed } from './step-events';
+export { validateStepContext } from './validate-step-context';
+export type {
+	DueStep,
+	NewSpawnedSteps,
+	NewStepRecord,
+	RoundRecord,
+	StaleQueuedStep,
+	StaleRunningStep,
+	StaleSettledStep,
+	GraphStepRecord,
+	SpawnedStepRecord,
+	StepRecord,
+	StepRecordBase,
+	StepStore,
+	StepSummary,
+} from './step-store';
 export { assertValidStalenessThresholds, DEFAULT_STALENESS_THRESHOLDS } from './staleness';
 export type { StalenessThresholds } from './staleness';
 export { ExecutionStartHandler } from './execution-start-handler';
 export { ExecutionQueryService } from './execution-query.service';
 export { OrchestrationWorker } from './orchestration-worker';
 export { StepSettledHandler } from './step-settled-handler';
+export { RoundRecordedHandler } from './round-recorded-handler';
 export { StepReadyHandler } from './step-ready-handler';
 export { attachStepErrorDetails, stepErrorDetails } from './step-error-details';
 export { StepWorker } from './step-worker';

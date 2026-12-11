@@ -5,7 +5,10 @@ export interface SerializedMessageList {
 	historyIds: string[];
 	inputIds: string[];
 	responseIds: string[];
-	/** IDs only. Resumed runs load their content from the current skill catalog. */
-	activeSkillIds?: string[];
-	activeSkillVersions?: Record<string, string | null>;
+	/** Model context for settling a resumed tool call. Keep it across checkpoints only. */
+	toolContinuation?: { toolCallId: string; instruction?: string; ready?: true };
+	/** Skills loaded in thread messages that the list does not hold. */
+	earlierLoadedSkillIds?: string[];
+	/** Bounded references to calls in thread messages excluded at turn start. */
+	earlierCompactedToolCalls?: string[];
 }

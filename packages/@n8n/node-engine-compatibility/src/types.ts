@@ -1,12 +1,14 @@
 import type {
 	StepExecutionContext,
 	StepSlots,
+	StepOutputSources,
 	SubExecutionResumeCause,
 	TriggerOutputs,
 	WorkflowDocument,
 	WorkflowGraph,
 } from '@n8n/engine';
 
+import type { ItemLinks } from './item-links';
 import type { SubWorkflowCalls } from './sub-workflow-calls';
 import type { DurableWaitExecuteContext } from './v1-adapters';
 import type {
@@ -20,6 +22,7 @@ import type {
 	ISourceData,
 	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
+	NodeConnectionType,
 	Workflow,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
@@ -36,8 +39,24 @@ export interface V1NodeStepConfig {
 	typeVersion: number;
 	parameters: INodeParameters;
 	continueOnFail: boolean;
+	/** Set when the node has Always Output Data on. Absent otherwise. */
+	alwaysOutputData?: true;
 	/** The credential references of the v1 node, kept so a step can resolve them at run time. */
 	credentials?: INodeCredentials;
+	subNodes?: SubNode[];
+}
+
+/**
+ * A node connected to its parent over a connection other than `main`, such
+ * as a chat model or a tool of an AI Agent. This config gets passed opaquely to the node
+ */
+export interface SubNode {
+	id: string;
+	name: string;
+	connectionType: NodeConnectionType;
+	/** The input slot of that type on the parent node. */
+	connectionIndex: number;
+	config: V1NodeStepConfig;
 }
 
 export interface V1Execution extends Pick<IWorkflowBase, 'nodes' | 'connections'> {
@@ -48,6 +67,8 @@ export interface StepData {
 	graph: WorkflowGraph;
 	/** Completed step outputs, by node id then by iteration. */
 	outputsByNode: Record<string, Record<number, StepSlots>>;
+	/** Where a loop node's outputs came from, by node id then by iteration; absent for every other step. */
+	outputSourcesByNode?: Record<string, Record<number, StepOutputSources>>;
 }
 
 export type StepDataLoader = (context: StepExecutionContext) => Promise<StepData>;
@@ -89,6 +110,11 @@ export interface SubWorkflowResolveResult {
 	graph: WorkflowGraph;
 	workflow: WorkflowDocument;
 	triggerOutputs: TriggerOutputs | null;
+	/**
+	 * Whether a failure of the sub-execution resolves an error workflow. The
+	 * host decides, because the engine does not read the workflow settings.
+	 */
+	resolveErrorWorkflowOnFailure: boolean;
 }
 
 /** The options of `executeWorkflow` that the shim reads. */
@@ -144,6 +170,8 @@ export interface CreateExecuteContextParams {
 	source: Array<ISourceData | null>;
 	additionalData: IWorkflowExecuteAdditionalData;
 	itemsByConnection: INodeExecutionData[][];
+	/** The links `itemLinks` made for `itemsByConnection`. */
+	itemLinks: ItemLinks;
 	stepContext: StepExecutionContext;
 	resumeToken?: string;
 	subWorkflowCalls: SubWorkflowCalls;

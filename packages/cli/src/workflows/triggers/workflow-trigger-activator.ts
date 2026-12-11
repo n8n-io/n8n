@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 
 import { Logger } from '@n8n/backend-common';
 import { WorkflowsConfig } from '@n8n/config';
+import { Time } from '@n8n/constants';
 import type { IWorkflowDb, WorkflowEntity, WorkflowPublicationTriggerKind } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ErrorReporter, SpanStatus, Tracing } from 'n8n-core';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { createResultError, createResultOk, type Result } from '@n8n/utils/result';
 import { sleep } from '@n8n/utils/sleep';
 import type {
@@ -26,7 +28,7 @@ import {
 	Workflow,
 	WorkflowActivationError,
 } from 'n8n-workflow';
-import { UserError } from '@n8n/errors';
+import { OperationalError, UserError } from '@n8n/errors';
 
 import { ActivationErrorsService } from '@/activation-errors.service';
 import {
@@ -40,9 +42,10 @@ import type {
 } from '@/events/maps/workflow-publication-metrics.event-map';
 import { NodeTypes } from '@/node-types';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import { WorkflowPublicationLifecycleLock } from '@/workflows/publication/workflow-publication-lifecycle-lock';
+import type { AsyncTriggerRegistrar } from '@/workflows/triggers/async-trigger-registrar';
 import type { WorkflowTriggerVersion } from '@/workflows/triggers/enabled-trigger-nodes';
 import { getEnabledTriggerNodes } from '@/workflows/triggers/enabled-trigger-nodes';
-import type { PreparedNonWebhookTriggerRegistration } from '@/workflows/triggers/non-webhook-trigger-registrar';
 import { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-trigger-registrar';
 import { retryTriggerActivation } from '@/workflows/triggers/trigger-activation-retry';
 import { TriggerCountService } from '@/workflows/triggers/trigger-count.service';
@@ -64,36 +67,50 @@ export interface TriggerOperationAbort {
 	onDetached: (work: Promise<unknown>) => void;
 }
 
-/**
- * Resolves with `promise`, or rejects with the abort reason once the signal
- * fires — reporting the abandoned promise through `onDetached`.
- */
-async function raceAbort<T>(promise: Promise<T>, abort: TriggerOperationAbort): Promise<T> {
-	const { signal } = abort;
-	if (signal.aborted) {
-		abort.onDetached(promise);
-		throw ensureError(signal.reason);
-	}
+/** A trigger on the retry schedule gets one try, because the schedule already spaces its attempts. */
+function maxActivationAttempts(
+	nodeId: INode['id'],
+	retriedNodeIds: ReadonlySet<INode['id']>,
+): number {
+	return retriedNodeIds.has(nodeId) ? 1 : TRIGGER_ACTIVATION_MAX_ATTEMPTS;
+}
 
+/** Resolves with `promise`, or rejects with the abort reason once the signal fires. */
+async function raceSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 	let onAbort!: () => void;
 	const aborted = new Promise<never>((_resolve, reject) => {
 		onAbort = () => reject(ensureError(signal.reason));
-		signal.addEventListener('abort', onAbort, { once: true });
+		if (signal.aborted) onAbort();
+		else signal.addEventListener('abort', onAbort, { once: true });
 	});
 	try {
-		return await Promise.race([promise, aborted]);
-	} catch (error) {
-		// Reporting a promise that lost to its own rejection is harmless.
-		if (signal.aborted) abort.onDetached(promise);
-		throw error;
+		// `aborted` goes first, so a signal that already fired wins over a settled promise.
+		return await Promise.race([aborted, promise]);
 	} finally {
 		signal.removeEventListener('abort', onAbort);
 	}
 }
 
+/**
+ * Resolves with `promise`, or rejects with the abort reason once the signal
+ * fires — reporting the abandoned promise through `onDetached`.
+ */
+async function raceAbort<T>(promise: Promise<T>, abort: TriggerOperationAbort): Promise<T> {
+	try {
+		return await raceSignal(promise, abort.signal);
+	} catch (error) {
+		// Reporting a promise that lost to its own rejection is harmless.
+		if (abort.signal.aborted) abort.onDetached(promise);
+		throw error;
+	}
+}
+
+/** How long runtime recovery waits under the workflow lock for the activation error to be recorded. */
+const ACTIVATION_ERROR_LOCK_HOLD_MS = 5 * Time.seconds.toMilliseconds;
+
 // Their trigger() is a no-op — fired by the execution engine, never the
 // registry — so reconciling them against the registry would re-enqueue forever.
-const PSEUDO_TRIGGER_NODE_TYPES = new Set<string>([
+export const PSEUDO_TRIGGER_NODE_TYPES = new Set<string>([
 	MANUAL_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	ERROR_TRIGGER_NODE_TYPE,
@@ -141,6 +158,8 @@ export type TriggerActivationOutcome = {
  */
 @Service()
 export class WorkflowTriggerActivator {
+	private asyncTriggerRegistrar: AsyncTriggerRegistrar | undefined;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly errorReporter: ErrorReporter,
@@ -155,12 +174,31 @@ export class WorkflowTriggerActivator {
 		private readonly activationErrorsService: ActivationErrorsService,
 		private readonly tracing: Tracing,
 		private readonly eventService: EventService,
+		private readonly lifecycleLock: WorkflowPublicationLifecycleLock,
 	) {
 		assert(
 			this.workflowsConfig.useWorkflowPublicationService,
 			'WorkflowTriggerActivator requires workflow publication service to be enabled',
 		);
 		this.logger = this.logger.scoped(['workflow-activation']);
+	}
+
+	/** Sets the registrar for the trigger types it handles. With none set, every trigger registers on the leader. */
+	setAsyncTriggerRegistrar(registrar: AsyncTriggerRegistrar): void {
+		this.asyncTriggerRegistrar = registrar;
+	}
+
+	private isHandledByAsyncRegistrar(node: INode): boolean {
+		return this.asyncTriggerRegistrar?.handles(node) ?? false;
+	}
+
+	private splitAsyncTriggerNodes(nodes: INode[], nodeIds: Set<INode['id']>) {
+		const asyncNodes = nodes.filter(
+			(node) => nodeIds.has(node.id) && this.isHandledByAsyncRegistrar(node),
+		);
+		const leaderNodeIds = new Set(nodeIds);
+		for (const node of asyncNodes) leaderNodeIds.delete(node.id);
+		return { asyncNodes, leaderNodeIds };
 	}
 
 	/**
@@ -179,6 +217,7 @@ export class WorkflowTriggerActivator {
 	 * `webhook_entity`. The pseudo triggers (manual, executeWorkflow, error) are
 	 * `persisted` despite their `trigger` function: it is a no-op fired by the
 	 * execution engine, so the registry holds nothing worth reconciling for them.
+	 * Nodes that the `AsyncTriggerRegistrar` handles are `persisted` too.
 	 * Used by reconciliation to tell which triggers should be in the in-memory
 	 * registry.
 	 */
@@ -194,7 +233,10 @@ export class WorkflowTriggerActivator {
 
 		const inMemoryNodeIds = new Set(
 			[...workflow.getPollNodes(), ...workflow.getTriggerNodes()]
-				.filter((node) => !PSEUDO_TRIGGER_NODE_TYPES.has(node.type))
+				.filter(
+					(node) =>
+						!PSEUDO_TRIGGER_NODE_TYPES.has(node.type) && !this.isHandledByAsyncRegistrar(node),
+				)
 				.map((node) => node.id),
 		);
 
@@ -210,7 +252,8 @@ export class WorkflowTriggerActivator {
 	 * Returns the desired non-webhook trigger nodes (active, schedule and poll
 	 * triggers) that are not currently registered in memory for the workflow.
 	 * Webhook triggers are excluded because they live in the `webhook_entity`
-	 * table rather than the in-memory registry. `desiredNodes` are the enabled
+	 * table rather than the in-memory registry. Nodes that the
+	 * `AsyncTriggerRegistrar` handles are excluded too. `desiredNodes` are the enabled
 	 * trigger-like nodes of the version being published.
 	 *
 	 * This is how publication reconciles a record ("be at version X") against
@@ -237,12 +280,17 @@ export class WorkflowTriggerActivator {
 	 * counterpart to {@link getUnregisteredNonWebhookTriggerNodeIds}: it lets
 	 * publication reconcile a re-enqueued version whose webhooks were never (or only
 	 * partly) registered, e.g. after a crash that advanced the published version.
+	 * It leaves out nodes that the `AsyncTriggerRegistrar` handles.
 	 */
 	async getNodesWithUnregisteredWebhooks(
 		dbWorkflow: WorkflowEntity,
 		version: WorkflowTriggerVersion,
 	): Promise<Set<INode['id']>> {
-		const desiredNodes = new Set(this.getEnabledTriggerNodes(version).map((node) => node.id));
+		const desiredNodes = new Set(
+			this.getEnabledTriggerNodes(version)
+				.filter((node) => !this.isHandledByAsyncRegistrar(node))
+				.map((node) => node.id),
+		);
 		if (desiredNodes.size === 0) return new Set();
 
 		this.applyVersionToDbWorkflow(dbWorkflow, version);
@@ -260,10 +308,50 @@ export class WorkflowTriggerActivator {
 		);
 	}
 
+	/** Returns the enabled handled nodes of the version that the registrar does not list in `registeredNodeIds`. */
+	async getUnregisteredAsyncTriggerNodeIds(
+		workflowId: WorkflowId,
+		version: WorkflowTriggerVersion,
+		abort: TriggerOperationAbort,
+	): Promise<Set<INode['id']>> {
+		const registrar = this.asyncTriggerRegistrar;
+		if (!registrar) return new Set();
+		const asyncNodeIds = this.getEnabledAsyncTriggerNodeIds(version);
+		if (asyncNodeIds.length === 0) return new Set();
+
+		const registered = await raceSignal(registrar.registeredNodeIds(workflowId), abort.signal);
+		return new Set(asyncNodeIds.filter((nodeId) => !registered.has(nodeId)));
+	}
+
+	/** Returns the handled nodes to register again: every enabled one when the registrar cannot list its registrations. */
+	async getAsyncTriggerNodeIdsToRegister(
+		workflowId: WorkflowId,
+		version: WorkflowTriggerVersion,
+		abort: TriggerOperationAbort,
+	): Promise<Set<INode['id']>> {
+		try {
+			return await this.getUnregisteredAsyncTriggerNodeIds(workflowId, version, abort);
+		} catch (error) {
+			if (abort.signal.aborted) throw error;
+			this.logger.warn(
+				'Could not read registered async triggers, so every handled trigger registers again',
+				{ workflowId, error: ensureError(error).message },
+			);
+			return new Set(this.getEnabledAsyncTriggerNodeIds(version));
+		}
+	}
+
+	private getEnabledAsyncTriggerNodeIds(version: WorkflowTriggerVersion): Array<INode['id']> {
+		return this.getEnabledTriggerNodes(version)
+			.filter((node) => this.isHandledByAsyncRegistrar(node))
+			.map((node) => node.id);
+	}
+
 	/**
 	 * Filters the given nodes to the non-webhook trigger nodes (active, schedule
 	 * and poll triggers), matching the registration logic in
-	 * `NonWebhookTriggerRegistrar`.
+	 * `NonWebhookTriggerRegistrar`, leaving out nodes that the
+	 * `AsyncTriggerRegistrar` handles.
 	 */
 	private getNonWebhookTriggerNodeIds(nodes: INode[]): string[] {
 		const workflow = new Workflow({
@@ -275,11 +363,13 @@ export class WorkflowTriggerActivator {
 			nodeTypes: this.nodeTypes,
 		});
 
-		return [...workflow.getTriggerNodes(), ...workflow.getPollNodes()].map((node) => node.id);
+		return [...workflow.getTriggerNodes(), ...workflow.getPollNodes()]
+			.filter((node) => !this.isHandledByAsyncRegistrar(node))
+			.map((node) => node.id);
 	}
 
 	/**
-	 * Registers only the given trigger nodes (webhook and non-webhook) of the
+	 * Registers only the given trigger nodes (webhook, non-webhook and async) of the
 	 * given workflow version, leaving any other already-active triggers
 	 * untouched. The "add" side of a publication trigger diff; runs on the leader
 	 * after the published version has been advanced.
@@ -287,7 +377,9 @@ export class WorkflowTriggerActivator {
 	 * Activation is per-node resilient: a node that fails to register is recorded
 	 * in the returned outcome's `failures` and the remaining nodes are still
 	 * attempted, so a single broken trigger does not prevent the others from
-	 * running. The caller decides whether the result is a full or partial success.
+	 * running. Nodes that the `AsyncTriggerRegistrar` handles register in one call
+	 * and fail together. The caller decides whether the result is a full or partial success.
+	 * A node in `retriedNodeIds` gets a single in-process try.
 	 */
 	async activate(
 		dbWorkflow: WorkflowEntity,
@@ -295,6 +387,7 @@ export class WorkflowTriggerActivator {
 		nodeIds: Set<INode['id']>,
 		activationMode: WorkflowActivateMode,
 		abort: TriggerOperationAbort,
+		retriedNodeIds: ReadonlySet<INode['id']> = new Set(),
 	): Promise<TriggerActivationOutcome> {
 		const startedAt = Date.now();
 		try {
@@ -304,6 +397,7 @@ export class WorkflowTriggerActivator {
 				nodeIds,
 				activationMode,
 				abort,
+				retriedNodeIds,
 			);
 			this.emitTriggerOperation(
 				'activate',
@@ -324,6 +418,7 @@ export class WorkflowTriggerActivator {
 		nodeIds: Set<INode['id']>,
 		activationMode: WorkflowActivateMode,
 		abort: TriggerOperationAbort,
+		retriedNodeIds: ReadonlySet<INode['id']>,
 	): Promise<TriggerActivationOutcome> {
 		return await this.tracing.startSpan(
 			{
@@ -337,6 +432,9 @@ export class WorkflowTriggerActivator {
 			async (span) => {
 				this.applyVersionToDbWorkflow(dbWorkflow, version);
 				const workflow = this.createWorkflow(dbWorkflow);
+				// Registered triggers share one static data object, kept by the trigger registry.
+				// Swap it in before both phases: webhook setup also writes to it (for example a webhook ID).
+				this.nonWebhookTriggerRegistrar.shareStaticData(workflow, nodeIds);
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
@@ -344,33 +442,37 @@ export class WorkflowTriggerActivator {
 				});
 
 				const outcome: TriggerActivationOutcome = { activated: [], failures: [] };
+				const { asyncNodes, leaderNodeIds } = this.splitAsyncTriggerNodes(version.nodes, nodeIds);
 
 				let triggerCount = 0;
 				await workflow.expression.acquireIsolate();
 				try {
 					const resolveWorkflowData = this.createWorkflowDataResolver(dbWorkflow);
 
-					// The two phases share the single isolate acquired here and mutate
+					// The phases share the single isolate acquired here and mutate
 					// `outcome` via synchronous pushes, so overlapping them is safe.
 					const phaseResults = await Promise.allSettled([
 						this.registerWebhookTriggers(
 							workflow,
 							additionalData,
-							nodeIds,
+							leaderNodeIds,
 							outcome,
 							activationMode,
 							abort,
+							retriedNodeIds,
 						),
 						this.registerNonWebhookTriggers(
 							dbWorkflow,
 							workflow,
 							additionalData,
 							resolveWorkflowData,
-							nodeIds,
+							leaderNodeIds,
 							outcome,
 							activationMode,
 							abort,
+							retriedNodeIds,
 						),
+						this.registerAsyncTriggers(workflow.id, asyncNodes, outcome, abort),
 					]);
 					this.throwRejectedPhaseError(phaseResults);
 
@@ -397,7 +499,7 @@ export class WorkflowTriggerActivator {
 	}
 
 	/**
-	 * Deregisters only the given trigger nodes (webhook and non-webhook) of the
+	 * Deregisters only the given trigger nodes (webhook, non-webhook and async) of the
 	 * given workflow version, leaving the rest active. The caller passes the
 	 * currently published version so the right webhooks are deregistered.
 	 *
@@ -412,6 +514,9 @@ export class WorkflowTriggerActivator {
 	 *   deleted (before any external call). Such failures resolve into
 	 *   `externalTeardownFailures` for the caller to surface — retrying the
 	 *   operation forever would block the publication on a third party.
+	 *
+	 * An `AsyncTriggerRegistrar` teardown failure other than a `UserError` rejects
+	 * deactivation for retry, like a non-webhook teardown failure.
 	 */
 	async deactivate(
 		dbWorkflow: WorkflowEntity,
@@ -441,7 +546,8 @@ export class WorkflowTriggerActivator {
 	 * webhook rows, in-memory registrations and durable jobs go even though no
 	 * `Workflow` can be built around these nodes. External webhook
 	 * deregistration needs the node type and is left behind, as an abandoned
-	 * teardown would be.
+	 * teardown would be. Nodes that the `AsyncTriggerRegistrar` handles, matched
+	 * by type and version alone, are deregistered there instead.
 	 */
 	async deregisterUnresolvableNodes(
 		workflowId: WorkflowId,
@@ -454,17 +560,23 @@ export class WorkflowTriggerActivator {
 			workflowId,
 			nodes.map((node) => node.name),
 		);
+		const asyncNodeIds = new Set(
+			nodes.filter((node) => this.isHandledByAsyncRegistrar(node)).map((node) => node.id),
+		);
 		// Settle every node before rethrowing: the caller releases the workflow
 		// lock on a throw, and a sibling still tearing down must not outlive it.
-		const results = await Promise.allSettled(
-			nodes.map(
-				async (node) =>
-					await raceAbort(
-						this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
-						abort,
-					),
-			),
-		);
+		const results = await Promise.allSettled([
+			...nodes
+				.filter((node) => !asyncNodeIds.has(node.id))
+				.map(
+					async (node) =>
+						await raceAbort(
+							this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
+							abort,
+						),
+				),
+			this.deregisterAsyncTriggers(workflowId, [...asyncNodeIds], abort),
+		]);
 		this.throwRejectedPhaseError(results);
 	}
 
@@ -492,13 +604,20 @@ export class WorkflowTriggerActivator {
 					workflowSettings: dbWorkflow.settings,
 				});
 
+				const { asyncNodes, leaderNodeIds } = this.splitAsyncTriggerNodes(version.nodes, nodeIds);
+
 				// The non-webhook phase doesn't touch the expression isolate that the
 				// webhook deregister acquires, so the two phases can overlap.
-				const [webhookPhase, nonWebhookPhase] = await Promise.allSettled([
-					this.deregisterWebhookTriggers(workflow, additionalData, nodeIds, abort),
-					this.deregisterNonWebhookTriggers(dbWorkflow.id, workflow, nodeIds, abort),
+				const [webhookPhase, nonWebhookPhase, asyncPhase] = await Promise.allSettled([
+					this.deregisterWebhookTriggers(workflow, additionalData, leaderNodeIds, abort),
+					this.deregisterNonWebhookTriggers(dbWorkflow.id, workflow, leaderNodeIds, abort),
+					this.deregisterAsyncTriggers(
+						dbWorkflow.id,
+						asyncNodes.map((node) => node.id),
+						abort,
+					),
 				]);
-				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase]);
+				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase, asyncPhase]);
 
 				span.setStatus({ code: SpanStatus.ok });
 
@@ -543,6 +662,46 @@ export class WorkflowTriggerActivator {
 				span.setStatus({ code: SpanStatus.ok });
 			},
 		);
+	}
+
+	/**
+	 * Registers an activation error for a node of the published version and runs the error workflow.
+	 * The registrar reports only for its current registration of the node, in order with its recoveries.
+	 */
+	async reportAsyncTriggerFailure(workflowId: string, nodeId: string, error: Error): Promise<void> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		const node = workflowData?.nodes.find((candidate) => candidate.id === nodeId);
+
+		if (workflowData && node) {
+			const mode = 'trigger';
+			const activationError = this.createRuntimeFailureError(node, error);
+			this.errorReporter.warn(activationError, {
+				extra: { workflowId, nodeId, nodeName: node.name, mode },
+				shouldBeLogged: true,
+			});
+			this.triggerExecutionContextFactory.executeErrorWorkflow(activationError, workflowData, mode);
+			try {
+				await this.activationErrorsService.register(workflowId, error.message);
+			} catch (e) {
+				this.logger.error('Failed to record the activation error of an async trigger node', {
+					workflowId,
+					nodeId,
+					error: ensureError(e),
+				});
+			}
+		}
+	}
+
+	/**
+	 * Clears the activation error of a published workflow.
+	 * The registrar calls it only when none of its nodes of the workflow fail.
+	 */
+	async reportAsyncTriggerRecovered(workflowId: string): Promise<void> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+
+		if (workflowData) await this.activationErrorsService.deregister(workflowId);
 	}
 
 	private emitTriggerOperation(
@@ -612,6 +771,7 @@ export class WorkflowTriggerActivator {
 		outcome: TriggerActivationOutcome,
 		activationMode: WorkflowActivateMode,
 		abort: TriggerOperationAbort,
+		retriedNodeIds: ReadonlySet<INode['id']>,
 	) {
 		const webhooksByNode = this.groupWebhookTriggersByNode(workflow, additionalData, nodeIds);
 
@@ -624,6 +784,7 @@ export class WorkflowTriggerActivator {
 					webhooks,
 					activationMode,
 					abort,
+					maxActivationAttempts(nodeId, retriedNodeIds),
 				),
 		);
 
@@ -645,6 +806,7 @@ export class WorkflowTriggerActivator {
 		webhooks: IWebhookData[],
 		activationMode: WorkflowActivateMode,
 		abort: TriggerOperationAbort,
+		maxAttempts: number,
 	): Promise<Result<{ nodeId: INode['id'] }, TriggerActivationFailure>> {
 		try {
 			for (const webhookData of webhooks) {
@@ -657,7 +819,7 @@ export class WorkflowTriggerActivator {
 								mode: 'trigger',
 								activation: activationMode,
 							}),
-						TRIGGER_ACTIVATION_MAX_ATTEMPTS,
+						maxAttempts,
 						abort.signal,
 					),
 					abort,
@@ -857,6 +1019,7 @@ export class WorkflowTriggerActivator {
 		outcome: TriggerActivationOutcome,
 		activationMode: WorkflowActivateMode,
 		abort: TriggerOperationAbort,
+		retriedNodeIds: ReadonlySet<INode['id']>,
 	) {
 		const triggerNodeIds = this.getNonWebhookTriggerNodeIdsForNodeIds(workflow, nodeIds);
 		if (triggerNodeIds.length === 0) return;
@@ -866,15 +1029,22 @@ export class WorkflowTriggerActivator {
 			executionMode: 'trigger',
 			additionalData,
 			resolveWorkflowData,
-			onTriggerFailure: ({ error, node, workflowData, mode, activation }) => {
+			onTriggerFailure: ({
+				error,
+				node,
+				workflowData,
+				mode,
+				activation,
+				isCurrentRegistration,
+			}) => {
 				void this.recoverFromRuntimeTriggerFailure({
 					error,
 					node,
 					workflow,
 					workflowData,
-					registration,
 					mode,
 					activation,
+					isCurrentRegistration,
 				});
 			},
 		});
@@ -888,7 +1058,7 @@ export class WorkflowTriggerActivator {
 						retryTriggerActivation(
 							async () =>
 								await this.nonWebhookTriggerRegistrar.register(workflow, registration, nodeId),
-							TRIGGER_ACTIVATION_MAX_ATTEMPTS,
+							maxActivationAttempts(nodeId, retriedNodeIds),
 							abort.signal,
 						),
 						abort,
@@ -910,6 +1080,47 @@ export class WorkflowTriggerActivator {
 				outcome.activated.push(result.result);
 			} else {
 				outcome.failures.push(result.error);
+			}
+		}
+	}
+
+	private async registerAsyncTriggers(
+		workflowId: WorkflowId,
+		nodes: INode[],
+		outcome: TriggerActivationOutcome,
+		abort: TriggerOperationAbort,
+	) {
+		if (!this.asyncTriggerRegistrar || nodes.length === 0) return;
+
+		try {
+			abort.signal.throwIfAborted();
+			await raceAbort(this.asyncTriggerRegistrar.register(workflowId, nodes), abort);
+			outcome.activated.push(...nodes.map((node) => node.id));
+		} catch (e) {
+			const error = ensureError(e);
+			outcome.failures.push(
+				...nodes.map((node) => ({ nodeId: node.id, nodeName: node.name, error })),
+			);
+		}
+	}
+
+	private async deregisterAsyncTriggers(
+		workflowId: WorkflowId,
+		nodeIds: Array<INode['id']>,
+		abort: TriggerOperationAbort,
+	) {
+		if (!this.asyncTriggerRegistrar || nodeIds.length === 0) return;
+
+		try {
+			await raceAbort(this.asyncTriggerRegistrar.deregister(workflowId, nodeIds), abort);
+		} catch (error) {
+			if (!this.shouldAbandonFailedTeardown(ensureError(error))) throw error;
+			for (const nodeId of nodeIds) {
+				this.logger.warn('Abandoned trigger whose deregistration can never succeed', {
+					workflowId,
+					nodeId,
+					error: ensureError(error).message,
+				});
 			}
 		}
 	}
@@ -984,74 +1195,158 @@ export class WorkflowTriggerActivator {
 	}
 
 	/**
-	 * Recovers in-process from a runtime failure of an active trigger node, scoped
-	 * to the single failed node: tear it down, surface the activation error, run
-	 * the error workflow, then re-activate it with the activation backoff. The
-	 * error is cleared once the node is running again, or left surfaced if
-	 * reactivation gives up. Fired with `void`, so it owns its error handling.
+	 * Tears down a trigger node that failed at runtime and surfaces the failure.
+	 * The reconciler starts it again once its teardown has settled. A teardown that fails or hangs leaves the node registered.
 	 */
 	private async recoverFromRuntimeTriggerFailure({
 		error,
 		node,
 		workflow,
 		workflowData,
-		registration,
 		mode,
 		activation,
+		isCurrentRegistration,
 	}: {
 		error: Error;
 		node: INode;
 		workflow: Workflow;
 		workflowData: IWorkflowDb;
-		registration: PreparedNonWebhookTriggerRegistration;
 		mode: WorkflowExecuteMode;
 		activation: WorkflowActivateMode;
+		isCurrentRegistration: () => boolean;
 	}): Promise<void> {
 		const workflowId = workflow.id;
-
-		const activationError = new WorkflowActivationError(
-			`The trigger node "${node.name}" failed at runtime and was deactivated`,
-			{ cause: error, node, level: 'warning' },
-		);
-		this.errorReporter.warn(activationError, {
-			extra: { workflowId, nodeId: node.id, nodeName: node.name, mode, activation },
-			shouldBeLogged: true,
-		});
+		const recordActivationError = async () => {
+			try {
+				await this.activationErrorsService.register(workflowId, error.message);
+			} catch (e) {
+				this.logger.error(
+					`Failed to record the activation error of trigger node "${node.name}" of workflow "${workflowData.name}" after a runtime failure`,
+					{ workflowId, nodeId: node.id, nodeName: node.name, error: ensureError(e) },
+				);
+			}
+		};
+		// Stays true when the teardown throws, so a trigger left stuck is still surfaced.
+		let isFailureCurrent = true;
+		let isErrorRecorded = false;
 
 		try {
-			await this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id);
-
-			await this.activationErrorsService.register(workflowId, error.message);
-
-			this.triggerExecutionContextFactory.executeErrorWorkflow(activationError, workflowData, mode);
-
-			// `addTriggers` does not own the expression isolate, so acquire it per attempt.
-			await retryTriggerActivation(
-				async () => {
-					await workflow.expression.acquireIsolate();
-					try {
-						await this.nonWebhookTriggerRegistrar.register(workflow, registration, node.id);
-					} finally {
-						await workflow.expression.releaseIsolate();
+			isFailureCurrent = await this.lifecycleLock.runExclusive({
+				workflowId,
+				fn: async () => {
+					const isTornDown = await this.tearDownCurrentRegistration(
+						workflow,
+						node.id,
+						isCurrentRegistration,
+					);
+					// Under the lock, so the publication that restarts the node clears this error after it is recorded.
+					if (isTornDown) {
+						isErrorRecorded = true;
+						const recording = recordActivationError();
+						// A stalled cache must not hold the lock; the write then ends after the lock is released.
+						await withTimeout(
+							recording,
+							ACTIVATION_ERROR_LOCK_HOLD_MS,
+							() => new OperationalError('Recording the activation error timed out'),
+						).catch((e: unknown) =>
+							this.logger.warn(
+								'Released the workflow lock while the activation error is still being recorded',
+								{ workflowId, nodeId: node.id, error: ensureError(e) },
+							),
+						);
 					}
+					return isTornDown;
 				},
-				TRIGGER_ACTIVATION_MAX_ATTEMPTS,
-				// Runtime reactivation has no abort context; never aborts.
-				new AbortController().signal,
-			);
-
-			await this.workflowStaticDataService.saveStaticData(workflow);
-
-			await this.activationErrorsService.deregister(workflowId);
+				// Runtime recovery has no abort context; it waits for the lock however long it takes.
+				signal: new AbortController().signal,
+			});
 		} catch (e) {
-			const reactivationError = ensureError(e);
+			const recoveryError = ensureError(e);
 			this.logger.error(
-				`Failed to reactivate trigger node "${node.name}" of workflow "${workflowData.name}" after a runtime failure`,
-				{ workflowId, nodeId: node.id, nodeName: node.name, error: reactivationError },
+				`Failed to tear down trigger node "${node.name}" of workflow "${workflowData.name}" after a runtime failure`,
+				{ workflowId, nodeId: node.id, nodeName: node.name, error: recoveryError },
 			);
-			this.errorReporter.error(reactivationError, {
+			this.errorReporter.error(recoveryError, {
 				extra: { workflowId, nodeId: node.id, nodeName: node.name },
 			});
 		}
+
+		if (isFailureCurrent) {
+			const activationError = this.createRuntimeFailureError(node, error);
+			this.errorReporter.warn(activationError, {
+				extra: { workflowId, nodeId: node.id, nodeName: node.name, mode, activation },
+				shouldBeLogged: true,
+			});
+			this.triggerExecutionContextFactory.executeErrorWorkflow(activationError, workflowData, mode);
+
+			if (!isErrorRecorded) await recordActivationError();
+		} else {
+			this.logger.info(
+				`Ignored a runtime error of trigger node "${node.name}" from a connection that is not the current one`,
+				{ workflowId, nodeId: node.id, nodeName: node.name, error },
+			);
+		}
+	}
+
+	/** Whether a teardown of the failing registration started; one that outlives the lock hold is reported and left running. */
+	private async tearDownCurrentRegistration(
+		workflow: Workflow,
+		nodeId: INode['id'],
+		isCurrentRegistration: () => boolean,
+	): Promise<boolean> {
+		const shouldTearDown = isCurrentRegistration();
+
+		if (shouldTearDown) {
+			const teardown = this.deregisterAndSaveStaticData(workflow, nodeId);
+			const pendingTeardown = new OperationalError(
+				'Released the workflow lock while a runtime trigger teardown is still pending',
+				{ level: 'error' },
+			);
+			const extra = { workflowId: workflow.id, nodeId };
+
+			try {
+				await withTimeout(teardown, this.runtimeTeardownLockHoldMs, () => pendingTeardown);
+			} catch (error) {
+				if (error !== pendingTeardown) throw error;
+				this.errorReporter.error(pendingTeardown, { extra, shouldBeLogged: true });
+				void teardown.catch((lateError: unknown) =>
+					this.errorReporter.error(ensureError(lateError), { extra, shouldBeLogged: true }),
+				);
+			}
+		}
+
+		return shouldTearDown;
+	}
+
+	/** Settles only after the in-memory teardown a failed deregister left pending. */
+	private async deregisterAndSaveStaticData(
+		workflow: Workflow,
+		nodeId: INode['id'],
+	): Promise<void> {
+		const detachedWork: Array<Promise<unknown>> = [];
+		try {
+			await this.nonWebhookTriggerRegistrar.deregister(workflow.id, nodeId, (work) =>
+				detachedWork.push(work),
+			);
+			await this.workflowStaticDataService.saveStaticData(workflow);
+		} finally {
+			await Promise.allSettled(detachedWork);
+		}
+	}
+
+	/**
+	 * Half a lease for each recovery, below the 0.7-lease deadline of a publication queued on the same lock.
+	 * Recoveries of several nodes of one workflow queue on the lock, so their holds add up.
+	 */
+	private get runtimeTeardownLockHoldMs(): number {
+		return (this.workflowsConfig.publicationOutboxLeaseSeconds * Time.seconds.toMilliseconds) / 2;
+	}
+
+	private createRuntimeFailureError(node: INode, error: Error): WorkflowActivationError {
+		return new WorkflowActivationError(`The trigger node "${node.name}" failed at runtime`, {
+			cause: error,
+			node,
+			level: 'warning',
+		});
 	}
 }

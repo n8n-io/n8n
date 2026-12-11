@@ -28,10 +28,9 @@ import { MfaService } from '@/mfa/mfa.service';
 import { LogStreamingDestinationService } from '@/modules/log-streaming.ee/log-streaming-destination.service';
 import { Push } from '@/push';
 import { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-job-owner';
-import { CacheService } from '@n8n/backend-services';
+import { CacheService, PasswordUtility } from '@n8n/backend-services';
 import { FrontendService } from '@/services/frontend.service';
 import { HeapDiagnosticsService } from '@/services/heap-diagnostics.service';
-import { PasswordUtility } from '@/services/password.utility';
 import { ProcessInternalsService } from '@/services/process-internals.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
@@ -43,6 +42,8 @@ if (!inE2ETests) {
 }
 
 const tablesToTruncate = [
+	// Before `user`: an agent's identity is a user that it must not lose.
+	'agents',
 	'auth_identity',
 	'auth_provider_sync_history',
 	'credentials_entity',
@@ -125,7 +126,6 @@ export class E2EController {
 		[LICENSE_FEATURES.PROJECT_ROLE_VIEWER]: false,
 		[LICENSE_FEATURES.AI_ASSISTANT]: false,
 		[LICENSE_FEATURES.COMMUNITY_NODES_CUSTOM_REGISTRY]: false,
-		[LICENSE_FEATURES.ASK_AI]: false,
 		[LICENSE_FEATURES.AI_CREDITS]: false,
 		[LICENSE_FEATURES.AI_GATEWAY]: false,
 		[LICENSE_FEATURES.AI_GATEWAY_CLOUD_UBB]: false,

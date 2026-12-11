@@ -2,12 +2,14 @@
 import { onMounted } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nButton, N8nCard, N8nIcon, N8nText } from '@n8n/design-system';
+import SkillAddedLabel from '@/features/shared/skills/SkillAddedLabel.vue';
 
 import {
 	RECOMMENDED_SKILLS,
 	type RecommendedSkill,
 	type RecommendedSkillSelection,
 } from '../recommendedSkills';
+import RecommendedSkillSource from './RecommendedSkillSource.vue';
 import { useRecommendedSkillLoader } from '../useRecommendedSkillLoader';
 import {
 	type RecommendedSkillsEntryPoint,
@@ -45,20 +47,17 @@ onMounted(() => {
 						</span>
 						<N8nText bold color="text-dark">{{ recommended.name }}</N8nText>
 					</span>
-					<N8nText
+					<SkillAddedLabel
 						v-if="entryPoint === 'create_menu' && addedSkillIds.includes(recommended.id)"
-						:class="$style.added"
-						size="small"
-						color="success"
 						data-test-id="recommended-skill-added"
 					>
-						<N8nIcon icon="check" size="small" />
 						{{ i18n.baseText('tools.connection.action.added') }}
-					</N8nText>
+					</SkillAddedLabel>
 				</template>
 				<N8nText tag="p" size="small" color="text-base" :class="$style.cardText">
 					{{ i18n.baseText(recommended.cardTextKey) }}
 				</N8nText>
+				<RecommendedSkillSource :skill="recommended" :class="$style.source" />
 				<template #footer>
 					<N8nButton
 						variant="outline"
@@ -110,15 +109,12 @@ onMounted(() => {
 	color: var(--text-color--subtle);
 }
 
-.added {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	white-space: nowrap;
-}
-
 .cardText {
 	flex: 1;
-	padding: var(--spacing--2xs) 0 var(--spacing--sm);
+	padding: var(--spacing--2xs) 0 var(--spacing--3xs);
+}
+
+.source {
+	padding-bottom: var(--spacing--sm);
 }
 </style>

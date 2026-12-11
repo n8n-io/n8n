@@ -17,6 +17,7 @@ import {
 	applyPendingSetupCredentialSelections,
 	markSetupCredentialSelectionsApplied,
 } from '../setup-credential-selections';
+import { buildSetupItemsFromSetupRequests } from '../setup-items';
 
 const itemId = 'workflow-1:credential:slackApi';
 const selection: InstanceAiSetupCredentialSelection = {
@@ -165,6 +166,88 @@ describe('setup credential selections', () => {
 		]);
 		expect(Object.keys(result.resolvedCredentialsByNode)).toEqual(['First', 'Second']);
 		expect(result.consumedSelections).toEqual([{ itemId, selection }]);
+	});
+
+	describe('when nodes of one type use different stored credentials', () => {
+		const twoWorkspaces: CredentialMap = new Map([
+			[
+				'slackApi',
+				[
+					{ id: 'cred-1', name: 'Workspace A', type: 'slackApi' },
+					{ id: 'cred-2', name: 'Workspace B', type: 'slackApi' },
+					{ id: 'cred-3', name: 'Workspace C', type: 'slackApi' },
+				],
+			],
+		]);
+
+		function twoWorkspaceWorkflow() {
+			return workflow([
+				node('Post to A', 'slackApi', {
+					credentials: { slackApi: { id: 'cred-1', name: 'Workspace A' } },
+				}),
+				node('Post to B', 'slackApi', {
+					credentials: { slackApi: { id: 'cred-2', name: 'Workspace B' } },
+				}),
+			]);
+		}
+
+		function slackRequest(json: WorkflowJSON, nodeName: string) {
+			const current = json.nodes.find((candidate) => candidate.name === nodeName);
+			const bound = current?.credentials?.slackApi;
+			return {
+				node: {
+					id: nodeName,
+					name: nodeName,
+					type: 'slackApi',
+					typeVersion: 1,
+					parameters: {},
+					position: [0, 0] as [number, number],
+					credentials: { slackApi: { id: bound?.id ?? '', name: bound?.name ?? '' } },
+				},
+				credentialType: 'slackApi',
+				isTrigger: false,
+				needsAction: false,
+			};
+		}
+
+		it('applies a per-node choice from the row only to that node', async () => {
+			const json = twoWorkspaceWorkflow();
+			const [row] = buildSetupItemsFromSetupRequests('workflow-1', [
+				slackRequest(json, 'Post to A'),
+				slackRequest(json, 'Post to B'),
+			]);
+			if (row?.kind !== 'credential') throw new Error('Expected a credential row');
+			// The panel shows one account picker for each node when the accounts differ.
+			const { apply } = createContext({
+				[instanceAiSetupCredentialSelectionKey(`${row.id}:Post to A`)]: {
+					...selection,
+					credentialId: 'cred-3',
+					nodeNames: ['Post to A'],
+				},
+			});
+
+			await apply(json, twoWorkspaces);
+
+			expect(row.nodeBindings).toEqual([{ nodeName: 'Post to A' }, { nodeName: 'Post to B' }]);
+			expect(json.nodes.map((current) => current.credentials?.slackApi?.id)).toEqual([
+				'cred-3',
+				'cred-2',
+			]);
+		});
+
+		it('does not apply a choice without node names to a node with another stored credential', async () => {
+			const json = twoWorkspaceWorkflow();
+			const { apply } = createContext({
+				[instanceAiSetupCredentialSelectionKey(itemId)]: { ...selection, credentialId: 'cred-3' },
+			});
+
+			await apply(json, twoWorkspaces);
+
+			expect(json.nodes.map((current) => current.credentials?.slackApi?.id)).toEqual([
+				'cred-3',
+				'cred-2',
+			]);
+		});
 	});
 
 	it('keeps an unavailable choice open and removes its previous binding', async () => {

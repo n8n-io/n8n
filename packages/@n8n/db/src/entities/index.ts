@@ -6,6 +6,7 @@ import {
 	type ActivityResourceType,
 } from './activity-event';
 import { AgentEvalDataset, type AgentEvalColumnMapping } from './agent-eval-dataset.ee';
+import { AgentExecutionStatistics } from './agent-execution-statistics';
 import { AgentEvalRating, type AgentEvalVote } from './agent-eval-rating.ee';
 import { AgentEvalResult, type AgentEvalResultStatus } from './agent-eval-result.ee';
 import { AgentEvalRun, type AgentEvalRunStatus } from './agent-eval-run.ee';
@@ -46,10 +47,14 @@ import {
 } from './idempotency-key';
 import { InstanceCredentialAssignment } from './instance-credential-assignment';
 import { InvalidAuthToken } from './invalid-auth-token';
+import { Lease } from './lease';
+import { LeaseKind } from './lease-kind';
+import { LeaseSession } from './lease-session';
 import { PollerState } from './poller-state';
 import { ProcessedData } from './processed-data';
 import { Project } from './project';
 import { ProjectPoolSettings } from './project-pool-settings.ee';
+import { ProjectWorkflowReviewSettings } from './project-workflow-review-settings.ee';
 import { ProjectRelation } from './project-relation';
 import { ProjectSecretsProviderAccess } from './project-secrets-provider-access';
 import type { SecretsProviderAccessRole } from './project-secrets-provider-access';
@@ -81,6 +86,7 @@ import { TestCaseExecution } from './test-case-execution.ee';
 import { TestRun } from './test-run.ee';
 import { Person } from './person';
 import { ServiceAccount } from './service-account';
+import { ServiceAccountClientCredential } from './service-account-client-credential';
 import { ServiceAccountDetails } from './service-account-details';
 import { User, type UserKind } from './user';
 import { Variables } from './variables';
@@ -121,9 +127,11 @@ import { WorkflowStatistics } from './workflow-statistics';
 import { WorkflowTagMapping } from './workflow-tag-mapping';
 
 export {
+	AgentExecutionStatistics,
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	type UserKind,
 	ActivityEvent,
 	activityEventCategories,
@@ -145,6 +153,9 @@ export {
 	type IdempotencyKeyStatus,
 	InvalidAuthToken,
 	InstanceCredentialAssignment,
+	Lease,
+	LeaseKind,
+	LeaseSession,
 	AiBuilderTemporaryWorkflow,
 	PollerState,
 	ProcessedData,
@@ -227,12 +238,14 @@ export {
 	TestCaseExecution,
 	ExecutionEntity,
 	ProjectPoolSettings,
+	ProjectWorkflowReviewSettings,
 	ProjectSecretsProviderAccess,
 	type SecretsProviderAccessRole,
 	SecretsProviderConnection,
 };
 
 export const entities = {
+	AgentExecutionStatistics,
 	ActivityEvent,
 	AgentEvalDataset,
 	AgentEvalRun,
@@ -242,6 +255,9 @@ export const entities = {
 	IdempotencyKey,
 	InvalidAuthToken,
 	InstanceCredentialAssignment,
+	Lease,
+	LeaseKind,
+	LeaseSession,
 	AiBuilderTemporaryWorkflow,
 	PollerState,
 	ProcessedData,
@@ -269,6 +285,7 @@ export const entities = {
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	WorkflowDependency,
 	WorkflowEntity,
 	WorkflowStatistics,
@@ -299,6 +316,7 @@ export const entities = {
 	ScheduledJob,
 	ScheduledTask,
 	ProjectPoolSettings,
+	ProjectWorkflowReviewSettings,
 	ProjectSecretsProviderAccess,
 	SecretsProviderConnection,
 };

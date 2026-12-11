@@ -241,7 +241,7 @@ describe('POST /workflows', () => {
 
 	test('should retain accept `workflow.id`', async () => {
 		const payload = {
-			id: 'HDssU5Ce250UWyLg_MNG4',
+			id: 'HDssU5Ce250UWyLg',
 			name: 'name',
 			nodes: [],
 			connections: {},
@@ -255,9 +255,36 @@ describe('POST /workflows', () => {
 		expect(response.body.data.id).toBe(payload.id);
 	});
 
+	test('rejects a custom `workflow.id` when custom ids are disabled', async () => {
+		const payload = { id: 'my-workflow', name: 'name', nodes: [], connections: {} };
+
+		const response = await authMemberAgent.post('/workflows').send(payload).expect(400);
+
+		expect(response.body.message).toContain('Custom workflow ids are disabled');
+	});
+
+	test('rejects an empty `workflow.id`', async () => {
+		const payload = { id: '', name: 'name', nodes: [], connections: {} };
+
+		await authMemberAgent.post('/workflows').send(payload).expect(400);
+	});
+
+	test('accepts a custom `workflow.id` when custom ids are enabled', async () => {
+		workflowsConfig.allowCustomIds = true;
+		try {
+			const payload = { id: 'my-workflow', name: 'name', nodes: [], connections: {} };
+
+			const response = await authMemberAgent.post('/workflows').send(payload).expect(200);
+
+			expect(response.body.data.id).toBe(payload.id);
+		} finally {
+			workflowsConfig.allowCustomIds = false;
+		}
+	});
+
 	test('fails if a workflow with that id already exists', async () => {
 		const payload1 = {
-			id: 'HDssU5Ce250UWyLg_MNG4',
+			id: 'HDssU5Ce250UWyLg',
 			name: 'testing with context',
 			nodes: [],
 			connections: {},
@@ -1718,6 +1745,27 @@ describe('GET /workflows', () => {
 			expect(response.body).toEqual({
 				count: 1,
 				data: [objectContaining({ id: workflow1.id })],
+			});
+		});
+
+		test('should leave out workflows from the personal projects of other users', async () => {
+			const ownWorkflow = await createWorkflow({ name: 'Own' }, owner);
+			const teamProject = await createTeamProject('Team', member);
+			await createWorkflow({ name: 'Team' }, teamProject);
+			await createWorkflow({ name: 'Member' }, member);
+			const sharedWorkflow = await createWorkflow({ name: 'Shared' }, anotherMember);
+			await shareWorkflowWithUsers(sharedWorkflow, [owner]);
+
+			const response = await authOwnerAgent
+				.get('/workflows')
+				.query('filter={ "excludePersonalProjectsOfOthers": true }')
+				.query('sortBy=name:asc')
+				.query('take=1')
+				.expect(200);
+
+			expect(response.body).toEqual({
+				count: 2,
+				data: [objectContaining({ id: ownWorkflow.id })],
 			});
 		});
 
@@ -3453,9 +3501,9 @@ describe('PATCH /workflows/:workflowId', () => {
 				},
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3638,9 +3686,9 @@ describe('PATCH /workflows/:workflowId', () => {
 			nodes: [
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3670,9 +3718,9 @@ describe('PATCH /workflows/:workflowId', () => {
 			nodes: [
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3944,8 +3992,7 @@ describe('PATCH /workflows/:workflowId', () => {
 				timezone: 'America/New_York',
 			},
 		});
-
-		expect(response.statusCode).toBe(200);
+		expect(response.statusCode, JSON.stringify(response.body, null, 2)).toBe(200);
 
 		expect(activeWorkflowManagerLike.remove).toHaveBeenCalledWith(workflow.id);
 		expect(activeWorkflowManagerLike.add).toHaveBeenCalledWith(workflow.id, 'update', undefined, {
@@ -5955,7 +6002,7 @@ describe('POST /workflows/:workflowId/unarchive', () => {
 				nodes: [
 					{
 						id: 'trigger-1',
-						parameters: {},
+						parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
 						name: 'Schedule Trigger',
 						type: 'n8n-nodes-base.scheduleTrigger',
 						typeVersion: 1,

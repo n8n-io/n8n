@@ -10,6 +10,7 @@ import { computed, ref } from 'vue';
 import type {
 	CanvasConnection,
 	CanvasConnectionData,
+	CanvasConnectionEndpoints,
 	CanvasNode,
 	CanvasNodeData,
 	NodeExecutionSnapshot,
@@ -37,7 +38,6 @@ import {
 } from 'n8n-workflow';
 import type { INodeUi } from '@/Interface';
 import { MarkerType } from '@vue-flow/core';
-import type { Connection } from '@vue-flow/core';
 import * as workflowUtils from 'n8n-workflow/common';
 
 // Highest priority first — single source of precedence for connection status.
@@ -59,6 +59,7 @@ export function useCanvasMapping({
 	allGroups = ref([]),
 	nodeGroupView,
 	isExperimentalNdvActive = ref(false),
+	isNodeSetupRequired,
 	getAgentNodeHeight,
 }: {
 	nodes: Ref<INodeUi[]>;
@@ -67,6 +68,8 @@ export function useCanvasMapping({
 	allGroups?: Ref<IWorkflowGroup[]>;
 	nodeGroupView?: CanvasNodeGroupView;
 	isExperimentalNdvActive?: Ref<boolean>;
+	/** True when the host shows the node's missing credentials as "setup required". */
+	isNodeSetupRequired?: (id: string) => boolean;
 	getAgentNodeHeight?: (id: string) => number | undefined;
 }) {
 	const i18n = useI18n();
@@ -95,13 +98,16 @@ export function useCanvasMapping({
 			status === 'crashed' ||
 			(executionIssues?.length ?? 0) > 0 ||
 			Boolean(tasks?.at(-1)?.error);
+		const hasValidationError = (rd.validationErrorsByNodeId.get(id)?.value?.length ?? 0) > 0;
 
 		return {
 			running: rd.executionRunningByNodeId.get(id)?.value ?? false,
 			waitingForNext: rd.executionWaitingForNextByNodeId.get(id)?.value ?? false,
 			waiting: rd.executionWaitingByNodeId.get(id)?.value,
 			hasExecutionError,
-			hasValidationError: (rd.validationErrorsByNodeId.get(id)?.value?.length ?? 0) > 0,
+			hasValidationError,
+			// Only nodes with validation errors can need setup; skip the node lookup for the rest.
+			needsCredentialSetup: hasValidationError && (isNodeSetupRequired?.(id) ?? false),
 			status,
 			dirty:
 				render?.type === CanvasNodeRenderType.Default && render.options.dirtiness !== undefined,
@@ -166,6 +172,7 @@ export function useCanvasMapping({
 			const data: CanvasNodeData = {
 				id: node.id,
 				name: node.name,
+				label: getCanvasNodeLabel(node),
 				subtitle: rd.subtitleByNodeId.get(node.id)?.value ?? '',
 				type: node.type,
 				typeVersion: node.typeVersion,
@@ -177,6 +184,7 @@ export function useCanvasMapping({
 				issues: {
 					validation: rd.validationErrorsByNodeId.get(node.id)?.value ?? [],
 					visible: rd.hasIssuesByNodeId.get(node.id)?.value ?? false,
+					setupRequired: executionSnapshot.needsCredentialSetup,
 				},
 				execution: {
 					status: executionSnapshot.status,
@@ -198,7 +206,6 @@ export function useCanvasMapping({
 
 			return {
 				id: node.id,
-				label: getCanvasNodeLabel(node),
 				type: 'canvas-node',
 				position: applyOffset(node.position, offset),
 				data,
@@ -225,7 +232,9 @@ export function useCanvasMapping({
 		}));
 	});
 
-	function getConnectionStatus(connection: Connection): CanvasConnectionData['status'] {
+	function getConnectionStatus(
+		connection: CanvasConnectionEndpoints,
+	): CanvasConnectionData['status'] {
 		const rd = renderData.value;
 		const { type, index } = parseCanvasConnectionHandleString(connection.sourceHandle);
 		const hasPinnedSourceOutput = Boolean(getVisiblePinDataByNodeId(connection.source));
@@ -261,7 +270,7 @@ export function useCanvasMapping({
 		// For edges remapped to `group:*` ids, the real endpoints live on
 		// `data.canonicals` (multiple when same-endpoint edges were merged).
 		// The edge surfaces the highest-priority status among them.
-		const canonicals: Connection[] = connection.data?.canonicals ?? [connection];
+		const canonicals: CanvasConnectionEndpoints[] = connection.data?.canonicals ?? [connection];
 
 		let status: CanvasConnectionData['status'];
 		if (canonicals.length === 1) {

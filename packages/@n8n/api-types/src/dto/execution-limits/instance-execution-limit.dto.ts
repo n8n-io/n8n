@@ -1,0 +1,26 @@
+import '../../openapi-extend';
+
+import {
+	executionLimitMaxExecutionsSchema,
+	executionLimitPeriodUnitSchema,
+} from '../../schemas/execution-limit-settings.schema';
+import { Z } from '../../zod-class';
+
+const instanceExecutionLimitShape = {
+	periodUnit: executionLimitPeriodUnitSchema.openapi({
+		description: 'The period over which executions are counted.',
+		example: 'month',
+	}),
+	maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+		description: 'Maximum executions allowed across the instance per period, or null for no limit.',
+		example: 100_000,
+	}),
+};
+
+/** Instance execution limit returned by `GET` and `PUT` on both internal and public APIs. */
+export class InstanceExecutionLimitDto extends Z.class(instanceExecutionLimitShape) {}
+
+/** Full-object `PUT` body for updating the instance execution limit. */
+export class PutInstanceExecutionLimitDto extends Z.class(instanceExecutionLimitShape, {
+	strict: true,
+}) {}

@@ -100,7 +100,7 @@ test.describe(
 			await expect(
 				n8n.notifications.getNotificationByTitleOrContent('Data redaction enforced'),
 			).toBeVisible();
-			await expect(n8n.securitySettings.getEnforcementSummary()).toContainText(
+			await expect(n8n.securitySettings.getEnforcementScopeSelect()).toContainText(
 				'Production executions',
 			);
 			expect(await n8n.api.securitySettings.getRedactionFloor()).toBe('production');
@@ -109,7 +109,7 @@ test.describe(
 			await expect(
 				n8n.notifications.getNotificationByTitleOrContent('Redaction scope updated'),
 			).toBeVisible();
-			await expect(n8n.securitySettings.getEnforcementSummary()).toContainText(
+			await expect(n8n.securitySettings.getEnforcementScopeSelect()).toContainText(
 				'Manual and production executions',
 			);
 			expect(await n8n.api.securitySettings.getRedactionFloor()).toBe('all');
@@ -184,9 +184,7 @@ test.describe(
 					'This execution data is redacted',
 				);
 
-				// The disabled button sits inside the debug route's link. A click on it must
-				// not reach the link: the route change is synchronous, so the URL would
-				// already be the debug one here, before the pin path could redirect back.
+				// A disabled action must keep the current execution open.
 				await memberN8n.executions.getDebugButton().click({ force: true });
 				await expect(memberN8n.executions.getPreview()).toBeVisible();
 				await expect(memberN8n.page).toHaveURL(
@@ -259,7 +257,9 @@ test.describe(
 				const memberN8n = await n8n.start.withUser(member);
 				await memberN8n.navigate.toWorkflow(created.id);
 				await memberN8n.workflowSettingsModal.open();
-				await expect(memberN8n.workflowSettingsModal.getRedactProductionInput()).toBeDisabled();
+				await expect(memberN8n.workflowSettingsModal.getRedactProductionCombobox()).toHaveAttribute(
+					'data-disabled',
+				);
 
 				await memberN8n.workflowSettingsModal.hoverRedactProductionSelect();
 				await expect(memberN8n.workflowSettingsModal.getTooltip()).toHaveText(
@@ -278,15 +278,19 @@ test.describe(
 				await n8n.navigate.toWorkflow(workflow.id);
 				await n8n.workflowSettingsModal.open();
 
-				await expect(n8n.workflowSettingsModal.getRedactProductionInput()).toHaveValue('Redact');
-				await expect(n8n.workflowSettingsModal.getRedactProductionInput()).toBeDisabled();
+				await expect(n8n.workflowSettingsModal.getRedactProductionCombobox()).toHaveText('Redact');
+				await expect(n8n.workflowSettingsModal.getRedactProductionCombobox()).toHaveAttribute(
+					'data-disabled',
+				);
 
 				await n8n.workflowSettingsModal.hoverRedactProductionSelect();
 				await expect(n8n.workflowSettingsModal.getTooltip()).toHaveText(
 					/This option is enforced by your instance's redaction policy./,
 				);
 
-				await expect(n8n.workflowSettingsModal.getRedactManualInput()).toBeEnabled();
+				await expect(n8n.workflowSettingsModal.getRedactManualCombobox()).not.toHaveAttribute(
+					'data-disabled',
+				);
 			});
 
 			test('lets set stricter policy in the workflow settings', async ({ n8n }) => {
@@ -294,7 +298,9 @@ test.describe(
 				await n8n.navigate.toWorkflow(workflow.id);
 
 				await n8n.workflowSettingsModal.open();
-				await expect(n8n.workflowSettingsModal.getRedactManualInput()).toBeEnabled();
+				await expect(n8n.workflowSettingsModal.getRedactManualCombobox()).not.toHaveAttribute(
+					'data-disabled',
+				);
 
 				await n8n.workflowSettingsModal.selectManualRedactMode('Redact');
 				await n8n.workflowSettingsModal.clickSave();
@@ -365,10 +371,14 @@ test.describe(
 				await n8n.navigate.toWorkflow(workflow.id);
 				await n8n.workflowSettingsModal.open();
 
-				await expect(n8n.workflowSettingsModal.getRedactProductionInput()).toHaveValue('Redact');
-				await expect(n8n.workflowSettingsModal.getRedactManualInput()).toHaveValue('Redact');
-				await expect(n8n.workflowSettingsModal.getRedactProductionInput()).toBeDisabled();
-				await expect(n8n.workflowSettingsModal.getRedactManualInput()).toBeDisabled();
+				await expect(n8n.workflowSettingsModal.getRedactProductionCombobox()).toHaveText('Redact');
+				await expect(n8n.workflowSettingsModal.getRedactManualCombobox()).toHaveText('Redact');
+				await expect(n8n.workflowSettingsModal.getRedactProductionCombobox()).toHaveAttribute(
+					'data-disabled',
+				);
+				await expect(n8n.workflowSettingsModal.getRedactManualCombobox()).toHaveAttribute(
+					'data-disabled',
+				);
 
 				await n8n.workflowSettingsModal.hoverRedactProductionSelect();
 				await expect(n8n.workflowSettingsModal.getTooltip()).toHaveText(
@@ -483,8 +493,11 @@ test.describe(
 			n8n.page.on('console', (msg) => consoleMessages.push(msg.text()));
 
 			await n8n.navigate.toWorkflow(workflow.id);
+			// This is the only Code node in the isolated queue-mode stack. The external
+			// task runner starts cold on its first task, so the run can exceed the 5s default.
 			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
 				'Workflow executed successfully',
+				{ timeout: 15_000 },
 			);
 
 			await expect

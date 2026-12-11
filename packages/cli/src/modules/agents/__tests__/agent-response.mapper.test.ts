@@ -3,6 +3,7 @@ import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { FolderService } from '@/services/folder.service';
 
 import type { AgentPublishService } from '../agent-publish.service';
 import { AgentResponseMapper, mapAgentListItem } from '../agent-response.mapper';
@@ -30,6 +31,7 @@ function agentFixture(
 		id: 'agent-1',
 		name: 'Support',
 		projectId: 'project-1',
+		parentFolderId: 'folder-1',
 		project: { id: 'project-1', name: 'Team', type: 'team' },
 		availableInMCP: true,
 		versionId: 'v2',
@@ -68,7 +70,7 @@ describe('AgentResponseMapper', () => {
 			publish,
 			skillRefs,
 		);
-		return { mapper: new AgentResponseMapper(runnable), skillRefs };
+		return { mapper: new AgentResponseMapper(runnable, mock<FolderService>()), skillRefs };
 	}
 
 	it('returns the composed config and leaves storage columns off the response', async () => {
@@ -91,6 +93,7 @@ describe('AgentResponseMapper', () => {
 			versionId: 'v1',
 			integrations: publishedIntegrations,
 		});
+		expect(dto.parentFolderId).toBe('folder-1');
 		expect(dto.project).toEqual({ id: 'project-1', name: 'Team', type: 'team' });
 		expect(dto.tools).toEqual(agent.tools);
 		expect(dto.isRunnable).toBe(true);
@@ -116,6 +119,15 @@ describe('AgentResponseMapper', () => {
 		expect(agent).not.toHaveProperty('config');
 	});
 
+	it('returns whether the agent collects traces', async () => {
+		const agent = Object.assign(agentFixture(null), { collectTraces: true });
+		const { mapper } = makeMapper();
+
+		const dto = await mapper.toAgentDto(agent, 'project-1', mock<User>());
+
+		expect(dto.collectTraces).toBe(true);
+	});
+
 	it('returns a null config when the draft has no schema', async () => {
 		const agent = agentFixture(null);
 		const { mapper } = makeMapper();
@@ -136,11 +148,16 @@ describe('AgentResponseMapper', () => {
 			name: 'Support',
 			personalisation: { icon: 'bot' },
 		};
-		const item = mapAgentListItem(agentFixture(schema as never));
+		const item = mapAgentListItem({
+			...agentFixture(schema as never),
+			folderPath: ['Support', 'Triage'],
+		});
 
 		expect(item).toMatchObject({
 			id: 'agent-1',
 			name: 'Support',
+			parentFolderId: 'folder-1',
+			folderPath: ['Support', 'Triage'],
 			hasConfig: true,
 			personalisation: { icon: 'bot' },
 			createdAt: createdAt.toISOString(),
@@ -149,6 +166,32 @@ describe('AgentResponseMapper', () => {
 		expect(item).not.toHaveProperty('config');
 		expect(item).not.toHaveProperty('schema');
 		expect(mapAgentListItem(agentFixture(null)).hasConfig).toBe(false);
+	});
+
+	describe('publishedIncludesN8nChat', () => {
+		it('is true when the published version includes n8n Chat', () => {
+			const item = mapAgentListItem(agentFixture({ name: 'Support' } as never));
+
+			expect(item.publishedIncludesN8nChat).toBe(true);
+		});
+
+		it('is false when the published version has no n8n Chat, even if the draft does', () => {
+			const agent = agentFixture({ name: 'Support' } as never);
+			// The draft carries n8n Chat; the published snapshot does not.
+			Object.assign(agent, { integrations: [{ type: 'n8n_chat', credentialId: '' }] });
+			Object.assign(agent.activeVersion!, {
+				schema: { name: 'Support', integrations: [{ type: 'slack', credentialId: 'c' }] },
+			});
+
+			expect(mapAgentListItem(agent).publishedIncludesN8nChat).toBe(false);
+		});
+
+		it('is false for an unpublished agent', () => {
+			const agent = agentFixture({ name: 'Support' } as never);
+			Object.assign(agent, { activeVersionId: null, activeVersion: null });
+
+			expect(mapAgentListItem(agent).publishedIncludesN8nChat).toBe(false);
+		});
 	});
 
 	it('copies list-attached skill versions onto a list item', () => {

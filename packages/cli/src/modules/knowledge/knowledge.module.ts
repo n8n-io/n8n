@@ -2,6 +2,7 @@ import type { FrontendModuleSettings } from '@n8n/api-types';
 import type { EntityClass, ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { InstanceSettings } from 'n8n-core';
 
 /**
  * Shared knowledge retrieval layer: uploaded files and their retrieval, and external
@@ -13,6 +14,8 @@ export class KnowledgeModule implements ModuleInterface {
 	 * Settings exposed to the frontend under `/rest/module-settings`. The editor
 	 * rejects an upload with these limits before the request, so a configured
 	 * limit shows up as the friendly client message and not as a server error.
+	 * `collectionsEnabled` is the operator override of the collections flag.
+	 * `sandboxConfigured` tells the editor whether agents can search collections.
 	 */
 	async settings() {
 		const { KnowledgeConfig } = await import('./knowledge.config.js');
@@ -24,7 +27,21 @@ export class KnowledgeModule implements ModuleInterface {
 				maxFilesPerUpload: config.maxFilesPerUpload,
 				maxTotalSizeBytes: config.maxTotalSizeBytes,
 			},
+			collectionsEnabled: config.collectionsEnabled,
+			sandboxConfigured: await this.isSandboxConfigured(),
 		} satisfies FrontendModuleSettings['knowledge'];
+	}
+
+	/**
+	 * Not `KnowledgeAvailabilityService`: the registry calls `settings()` during init, before
+	 * the module counts as active, so its module check would always answer false. Only the
+	 * editor reads the answer, so other instance types skip the credential read.
+	 */
+	private async isSandboxConfigured(): Promise<boolean> {
+		if (Container.get(InstanceSettings).instanceType !== 'main') return false;
+
+		const { SandboxSettingsService } = await import('@/services/sandbox-settings.service.js');
+		return await Container.get(SandboxSettingsService).isAgentSandboxConfigured();
 	}
 
 	async init() {
@@ -35,9 +52,7 @@ export class KnowledgeModule implements ModuleInterface {
 		// reached — so a live process in s3/az mode always has that location
 		// registered here.
 		const { KnowledgeFileStore } = await import('./files/knowledge-file-store.js');
-		const { ExecutionDataJsonStore } = await import(
-			'@/executions/execution-data/execution-data-json-store.js'
-		);
+		const { ExecutionDataJsonStore } = await import('@n8n/backend-services');
 		const { registerKnowledgeByteStores } = await import(
 			'./files/register-knowledge-byte-stores.js'
 		);
@@ -45,11 +60,32 @@ export class KnowledgeModule implements ModuleInterface {
 			executionDataJsonStore: Container.get(ExecutionDataJsonStore),
 			knowledgeFileStore: Container.get(KnowledgeFileStore),
 		});
+
+		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
+		registerUserDeletionHandler();
+
+		await import('./collections/knowledge-collections.controller.js');
+		await import('./collections/knowledge-collection-files.controller.js');
+		await import('./collections/knowledge-collection-list.controller.js');
 	}
 
 	async entities(): Promise<EntityClass[]> {
-		const { KnowledgeFile } = await import('./entities/knowledge-file.entity.js');
+		const {
+			AgentFile,
+			KnowledgeCollection,
+			SharedKnowledgeCollection,
+			KnowledgeFile,
+			KnowledgeVectorStore,
+			AgentKnowledgeDependency,
+		} = await import('./entities/index.js');
 
-		return [KnowledgeFile];
+		return [
+			AgentFile,
+			KnowledgeCollection,
+			SharedKnowledgeCollection,
+			KnowledgeFile,
+			KnowledgeVectorStore,
+			AgentKnowledgeDependency,
+		];
 	}
 }

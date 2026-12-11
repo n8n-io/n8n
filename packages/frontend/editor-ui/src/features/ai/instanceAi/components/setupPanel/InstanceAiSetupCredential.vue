@@ -24,6 +24,7 @@ import { AI_GATEWAY_UNSUPPORTED_NODE_TYPES, BUILTIN_CREDENTIALS_DOCS_URL } from 
 import { useUIStore } from '@/app/stores/ui.store';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
+import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import type { InstanceAiCredentialContext } from '@/app/composables/useInstanceAiEditorCapability';
 import { useCredentialForm } from '@/features/credentials/composables/useCredentialForm';
@@ -159,12 +160,14 @@ const connected = computed(
 		!needsAuthorization.value,
 );
 const usableCredentials = computed(() =>
-	credentialsStore.hasUsableCredentialsForScope({
-		workflowId: props.workflowId,
-		forAssistant: true,
-	})
-		? credentialsStore.getUsableCredentialByType(props.item.credentialType)
-		: [],
+	Object.values(
+		credentialsStore.getUsableCredentialsForScope({
+			workflowId: props.workflowId,
+			forAssistant: true,
+		}) ?? {},
+	)
+		.filter(({ type }) => type === props.item.credentialType)
+		.sort((a, b) => a.name.localeCompare(b.name)),
 );
 const storedCredential = computed(() =>
 	binding.value?.id
@@ -294,14 +297,8 @@ const valueLabel = computed(() =>
 			? i18n.baseText('instanceAi.setupPanel.account')
 			: i18n.baseText('instanceAi.setupPanel.credential'),
 );
-const balanceLabel = computed(() =>
-	gateway.balance.value === undefined
-		? ''
-		: gateway.balance.value <= 0
-			? i18n.baseText('aiGateway.wallet.noCredits')
-			: i18n.baseText('aiGateway.wallet.balanceRemaining', {
-					interpolate: { balance: `$${Number(gateway.balance.value).toFixed(2)}` },
-				}),
+const balanceLabel = computed(
+	() => getAiGatewayBalancePill(gateway.balance.value, i18n)?.text ?? '',
 );
 const value = computed(() =>
 	binding.value?.__aiGatewayManaged
@@ -561,6 +558,7 @@ async function connect() {
 				{
 					projectId: props.projectId,
 					workflowId: props.workflowId,
+					credentialFetchScope: { workflowId: props.workflowId, forAssistant: true },
 					data: submittedData,
 					name: form.credentialName.value || undefined,
 					onAuthorizationStarted: (reopen) => {
@@ -777,24 +775,21 @@ onScopeDispose(() => {
 			</template>
 			<template #action-leading>
 				<N8nText v-if="useCredits && balanceLabel" step="xs">{{ balanceLabel }}</N8nText>
-				<N8nTooltip
-					v-else-if="!useCredits"
-					as-child
-					:disabled="!helpDisabled"
-					:content="i18n.baseText('instanceAi.setupPanel.helpUnavailableWhileBuilding')"
-				>
-					<span :class="$style.helpTrigger" :tabindex="helpDisabled ? 0 : undefined">
-						<N8nButton
-							variant="ghost"
-							size="small"
-							:class="$style.help"
-							:disabled="helpDisabled || busy"
-							@click="askForHelp"
-						>
-							<N8nIcon icon="sparkles" size="small" />
-							{{ helpLabel }}
-						</N8nButton>
-					</span>
+				<N8nTooltip v-else-if="!useCredits" as-child :disabled="!helpDisabled">
+					<template #content>{{
+						i18n.baseText('instanceAi.setupPanel.helpUnavailableWhileBuilding')
+					}}</template>
+					<N8nButton
+						variant="ghost"
+						size="small"
+						:class="$style.help"
+						:disabled="helpDisabled || busy"
+						:focusable-when-disabled="helpDisabled"
+						@click="askForHelp"
+					>
+						<N8nIcon icon="sparkles" size="small" />
+						{{ helpLabel }}
+					</N8nButton>
 				</N8nTooltip>
 			</template>
 			<N8nText v-if="needsAuthorization" size="small">{{ value }}</N8nText>
@@ -862,15 +857,9 @@ onScopeDispose(() => {
 	color: var(--text-color--subtle);
 }
 
-// The tooltip anchors to this wrapper. Inline-flex keeps it the size of the
-// button; a plain inline span around the button spans the full row.
-.helpTrigger {
-	display: inline-flex;
-	// Offset the button padding so the label aligns with the content above
-	margin-inline-start: calc(-1 * var(--spacing--2xs));
-}
-
 .help {
+	// Offset the button padding so the label aligns with the content above.
+	margin-inline-start: calc(-1 * var(--spacing--2xs));
 	--button--color: var(--text-color--subtler);
 	padding-inline: var(--spacing--2xs);
 }

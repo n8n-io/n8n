@@ -8,6 +8,26 @@ import { mock } from 'vitest-mock-extended';
 import { useSettingsStore } from './settings.store';
 
 it.each([
+	{ activeModules: ['engine-v2'], expected: true },
+	{ activeModules: ['data-table'], expected: false },
+])(
+	'gates engine v2 on its module (activeModules=$activeModules)',
+	({ activeModules, expected }) => {
+		setActivePinia(createPinia());
+		const store = useSettingsStore();
+		store.settings.activeModules = activeModules;
+
+		expect(store.isEngineV2Enabled).toBe(expected);
+	},
+);
+
+it('keeps engine v2 off before the settings load', () => {
+	setActivePinia(createPinia());
+
+	expect(useSettingsStore().isEngineV2Enabled).toBe(false);
+});
+
+it.each([
 	{ active: true, enabled: true, expected: true },
 	{ active: true, enabled: undefined, expected: true },
 	{ active: true, enabled: false, expected: false },
@@ -30,6 +50,19 @@ it.each([
 		expect(store.isAgentsKnowledgeBaseFeatureEnabled).toBe(expected);
 	},
 );
+
+it.each(['approval', 'human-review'])('enables approval with the %s module token', (token) => {
+	setActivePinia(createPinia());
+	const store = useSettingsStore();
+	store.settings.activeModules = ['agents'];
+	store.moduleSettings.agents = {
+		modules: [token],
+		knowledgeBaseEnabled: true,
+		proxyEnabled: false,
+	};
+
+	expect(store.isAgentModuleActive('approval')).toBe(true);
+});
 
 const mockRootStore = {
 	restApiContext: {},
@@ -312,6 +345,46 @@ describe('settings.store', () => {
 			await settingsStore.getSettings();
 
 			expect(settingsStore.isCrdtCollaborationEnabled).toBe(false);
+		});
+	});
+
+	describe('isServiceAccountsEnabled', () => {
+		it.each([true, false])('should return %s when the backend sends %s', async (enabled) => {
+			getSettings.mockResolvedValueOnce({
+				...mockSettings,
+				serviceAccounts: { enabled },
+			});
+
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			expect(settingsStore.isServiceAccountsEnabled).toBe(enabled);
+		});
+
+		it('should return false when serviceAccounts is missing', async () => {
+			getSettings.mockResolvedValueOnce({
+				...mockSettings,
+				serviceAccounts: undefined,
+			});
+
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			expect(settingsStore.isServiceAccountsEnabled).toBe(false);
+		});
+
+		// The backend computes the value; a raw env flag must not turn the UI on by itself.
+		it('should ignore the raw env feature flag', async () => {
+			getSettings.mockResolvedValueOnce({
+				...mockSettings,
+				serviceAccounts: { enabled: false },
+				envFeatureFlags: { N8N_ENV_FEAT_SERVICE_ACCOUNTS: '1' },
+			});
+
+			const settingsStore = useSettingsStore();
+			await settingsStore.getSettings();
+
+			expect(settingsStore.isServiceAccountsEnabled).toBe(false);
 		});
 	});
 

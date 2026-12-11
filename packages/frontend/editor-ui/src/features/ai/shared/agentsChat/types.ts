@@ -2,7 +2,10 @@ import {
 	type AgentMessageAuthor,
 	type APPROVAL_TOOL_NAME,
 	type AgentBackgroundJobSignal,
+	type GuardrailRouteFailureReason,
+	type InstanceAiApprovalAskReason,
 	type N8N_CHAT_ACTION_TOOL_NAME,
+	type ToolCallSimulation,
 	type WAIT_TOOL_NAME,
 } from '@n8n/api-types';
 
@@ -30,6 +33,8 @@ export interface ToolCall {
 	input?: unknown;
 	output?: unknown;
 	canceled?: boolean;
+	/** The input did not match the tool schema. The model got the error and can retry. */
+	inputRejected?: boolean;
 	state: ToolCallState;
 	/** Run id for a currently suspended call, used to cancel non-card HITL waits. */
 	runId?: string;
@@ -39,7 +44,7 @@ export interface ToolCall {
 	endTime?: number;
 	/**
 	 * One-line answer label rendered next to the tool name in
-	 * `AgentChatToolSteps`. Set when an interactive tool resolves so the user
+	 * `AgentChatActivity`. Set when an interactive tool resolves so the user
 	 * sees what they picked (e.g. "Slack") instead of just "ask_user".
 	 */
 	displaySummary?: string;
@@ -57,6 +62,8 @@ export interface ToolCall {
 		reasoningSegments: ThinkingSegment[];
 		steps: Array<{ toolCallId: string; toolName: string; running: boolean }>;
 	};
+	/** How the tool call ran in a test run (safe testing). */
+	simulation?: ToolCallSimulation;
 }
 
 interface InteractivePayloadBase {
@@ -79,8 +86,11 @@ export interface ApprovalInput {
 	type: 'approval';
 	toolName: string;
 	displayName?: string;
+	description?: string;
 	supportsSessionApproval?: boolean;
 	args: unknown;
+	/** Why the "Approve for me" mode of the n8n Assistant showed the card. */
+	askReason?: InstanceAiApprovalAskReason;
 }
 
 export interface ApprovalResume {
@@ -173,11 +183,28 @@ export interface AgentsChatMessage {
 	thinking?: string;
 	toolCalls?: ToolCall[];
 	status?: ChatMessageStatus;
+	/**
+	 * Set on the message that shows the error of a failed run. The chat shows
+	 * only this message in the error style. A reply that the failure cut off
+	 * also has the `error` status, but it keeps the normal style.
+	 */
+	errorNotice?: boolean;
 	interactives?: InteractivePayload[];
 	interactive?: InteractivePayload;
 	attachments?: ChatMessageAttachment[];
+	/**
+	 * Resources that a user turn sent, for example mentioned workflows. The chat
+	 * host gives them for a message it sends, and a system agent gives them in
+	 * the history. The chat host owns the shape and shows them.
+	 */
+	references?: unknown[];
 	/** Persisted agent execution id for this turn (history parse or live SSE `done`). */
 	executionId?: string;
+	/**
+	 * Live only. Set on a user message that continues the running agent run, a
+	 * steering message or a cancelled approval with text. It does not start a new turn.
+	 */
+	continuesRun?: boolean;
 	/** Epoch ms when this turn was sent. Drives the chat's timestamp dividers. */
 	createdAt?: number;
 	/** Live preview only. Budget stop or alert cards for this turn. */
@@ -185,6 +212,12 @@ export interface AgentsChatMessage {
 		id: string;
 		code: 'budget.monthly' | 'budget.session' | 'budget.alert' | 'budget.credits';
 		agentId?: string;
+	}>;
+	/** Live preview only. Review requests of this turn that did not reach a reviewer. */
+	guardrailNotices?: Array<{
+		id: string;
+		code: string;
+		reason: GuardrailRouteFailureReason;
 	}>;
 	/** Host events of this turn, in arrival order. Host extensions render them. */
 	hostEvents?: AgentsChatHostEvent[];

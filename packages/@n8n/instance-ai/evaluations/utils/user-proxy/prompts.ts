@@ -10,6 +10,8 @@ export interface PromptContext {
 	/** What's actually been said this run, both sides. */
 	actualTranscript: ConversationTurn[];
 	savedWorkflows?: Array<{ id: string; name: string }>;
+	/** What the user knows of their own accounts on the services of the run: names and ids. */
+	accountNotes?: string;
 }
 
 export const SYSTEM_PROMPT = `You are simulating a real user in a workflow-building conversation with an AI assistant.
@@ -94,6 +96,7 @@ On each event, pick exactly one action from the schema. The action represents wh
 export function buildConfirmationPrompt(ctx: PromptContext, event: CapturedEvent): string {
 	return [
 		formatScriptSection(ctx),
+		...formatAccountsSection(ctx),
 		formatTranscriptSection(ctx),
 		formatEventSection(event),
 		'A widget is on screen: the agent paused mid-run and is waiting for the user to respond to the event above. Pick one action to respond to this confirmation as the user.',
@@ -103,6 +106,7 @@ export function buildConfirmationPrompt(ctx: PromptContext, event: CapturedEvent
 export function buildFollowUpPrompt(ctx: PromptContext): string {
 	return [
 		formatScriptSection(ctx),
+		...formatAccountsSection(ctx),
 		formatTranscriptSection(ctx),
 		...(ctx.savedWorkflows?.length
 			? [
@@ -119,6 +123,23 @@ export function buildFollowUpPrompt(ctx: PromptContext): string {
 // ---------------------------------------------------------------------------
 // Section formatters
 // ---------------------------------------------------------------------------
+
+/**
+ * The run's services are real accounts: a value that names something in them must exist there.
+ * The list is reference only. The script still decides what the user wants.
+ */
+function formatAccountsSection(ctx: PromptContext): string[] {
+	if (!ctx.accountNotes) return [];
+	return [
+		[
+			"## The user's accounts (reference only)",
+			'What the accounts of the user hold on the services that are simulated in this run. Use this list for one thing only: when the assistant asks you for a resource (a channel, a spreadsheet, a tab, a database, a team), or a setup field needs one, and the script does not give it, answer with the entry the user would mean. Give its id where the list has one, else its exact name. Do not invent a resource of these services: an invented one does not exist, and the workflow fails. This overrides "invented but plausible" for these resources only. When no entry fits, leave the field unset or say that you do not have one: for these resources that is allowed, next to the stage directions, as an exception to "never leave fields blank".',
+			'The user is signed in to these services. When the assistant or a setup card asks to connect or set up one of them, do it now: complete the card, fill each resource field from this list, and fill a credential slot by the setup-card rules. Do not answer that you will set it up later, unless a stage direction says so. For these services only, this replaces the default of putting credentials off.',
+			'The script still decides what the user wants. Never bring up this list, or anything from it, on your own. Never add a request, a rule or a correction because of it, and never move a step to another service or resource because of it. A service that is not in the list is not a reason to say that the user lacks it.',
+			ctx.accountNotes,
+		].join('\n'),
+	];
+}
 
 function formatScriptSection(ctx: PromptContext): string {
 	const lines: string[] = [

@@ -1,5 +1,5 @@
 import { InvalidGrantError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { Logger } from '@n8n/backend-common';
+import type { Logger } from '@n8n/backend-common';
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { AuthIdentity, type Person, User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -9,9 +9,13 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mock } from 'vitest-mock-extended';
 
-import { ProtectedResourceRegistry, type UrlService } from '@n8n/backend-services';
+import {
+	type EventService,
+	ProtectedResourceRegistry,
+	type UrlService,
+	UserDeactivationHooks,
+} from '@n8n/backend-services';
 import { processUsers } from '@/modules/ldap.ee/helpers.ee';
-import { UserDeactivationHooks } from '@/services/user-deactivation-hooks.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { createManyUsers, createUser } from '@test-integration/db/users';
 
@@ -107,6 +111,7 @@ beforeAll(async () => {
 		registry,
 		urls,
 		gate,
+		mock<EventService>(),
 	);
 	server = new OAuthServerService(
 		mock(),
@@ -165,6 +170,7 @@ async function seedGrant(userId: string) {
 		resource: resourceUrl,
 		scope: [],
 		expiresAt: Date.now() + 60_000,
+		familyId: randomUUID(),
 	});
 	await Container.get(AuthorizationCodeRepository).insertCode(
 		{

@@ -1,0 +1,42 @@
+type: object
+properties:
+  source:
+    type: string
+    enum:
+      - none
+      - project
+      - policy
+    description: 'Where the limit of the project comes from: `none` (no limit), `project` (the limits of this project only) or `policy` (a named policy).'
+    example: policy
+  policyId:
+    type: string
+    nullable: true
+    format: uuid
+    description: The ID of the named policy when `source` is `policy`, else null.
+  policyName:
+    type: string
+    nullable: true
+    description: The name of the named policy when `source` is `policy`, else null.
+    example: Standard team
+  periodUnit:
+    type: string
+    nullable: true
+    enum:
+      - day
+      - week
+      - month
+    description: The period over which the project counts its executions. Null when `source` is `none`.
+    example: month
+  maxExecutions:
+    type: integer
+    nullable: true
+    minimum: 1
+    maximum: 2147483647
+    description: Maximum executions of the project per period, or null for no limit.
+    example: 10000
+required:
+  - source
+  - policyId
+  - policyName
+  - periodUnit
+  - maxExecutions

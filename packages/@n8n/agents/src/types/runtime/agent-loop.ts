@@ -66,6 +66,8 @@ export interface ModelCallContext {
 	providerOptions?: ProviderOptions;
 	outputSpec?: ReturnType<typeof Output.object>;
 	maxOutputTokens?: number;
+	/** The limit set on the agent, for the error when the model reaches it. */
+	outputLimit?: number;
 	onInputRejected?: (error: unknown) => Promise<void>;
 	/** Called when the model begins to stream a tool call's input. Must not throw. */
 	onToolInputStart?: (toolName: string) => void;
@@ -105,7 +107,6 @@ export interface RunServices {
 	readonly modelId: string;
 	applyCost(usage: TokenUsage | undefined): TokenUsage | undefined;
 	saveToMemory(list: AgentMessageList, options: RunCallOptions): Promise<void>;
-	maybeGenerateTitle(list: AgentMessageList, options: RunCallOptions): Promise<void>;
 	flushTelemetry(options: RunCallOptions): Promise<void>;
 	cleanupRun(): Promise<void>;
 	updateState(patch: Partial<SerializableAgentState>): void;

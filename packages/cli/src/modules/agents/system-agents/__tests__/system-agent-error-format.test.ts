@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { StreamChunk } from '@n8n/agents';
 import type { AgentSseEvent } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
@@ -71,7 +72,9 @@ function claim(): ClaimedAgentMessage {
 function runtimeAgent(behavior: { chunks: StreamChunk[] } | { throws: Error }) {
 	return {
 		fileStore: vi.fn(),
-		snapshot: { model: { provider: 'anthropic' } },
+		snapshot: {
+			model: { provider: 'anthropic', name: null },
+		},
 		stream: vi.fn(async () => {
 			if ('throws' in behavior) throw behavior.throws;
 			return {
@@ -110,6 +113,7 @@ function setup(
 		toolApprovalService,
 		mock<AgentKnowledgeUsageTracker>(),
 		mock<AgentSandboxFilesService>(),
+		mock<EventService>(),
 	);
 
 	const registry = new SystemAgentRegistry();
@@ -120,6 +124,7 @@ function setup(
 	const provider = {
 		agentId: AGENT_ID,
 		name: 'Test Assistant',
+		authorizeUser: vi.fn(async () => true),
 		authorize: vi.fn(async () => true),
 		prepareTurn: vi.fn(async () => handle),
 	} satisfies SystemAgentProvider;
@@ -139,6 +144,13 @@ function setup(
 		chatExecutionService,
 		mock<N8NCheckpointStorage>(),
 		mock<TransactionRunner>(),
+		mock(),
+		mock(),
+		mock(),
+		mock(),
+		mock(),
+		mock(),
+		mock(),
 		mock(),
 		mock(),
 		mock(),

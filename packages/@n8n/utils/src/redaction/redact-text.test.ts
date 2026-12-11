@@ -1,5 +1,5 @@
 import { SUPPORTED_PII_CATEGORIES } from './pii-patterns';
-import { redactDeep, redactText } from './redact-text';
+import { categorizedPlaceholder, redactDeep, redactText } from './redact-text';
 
 describe('redactText', () => {
 	it('redacts secrets and PII while keeping URL structure', () => {
@@ -34,6 +34,112 @@ describe('redactText', () => {
 			expect(
 				redactText('addr 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb', { detect: ['crypto-wallet'] }).text,
 			).toBe('addr [REDACTED]');
+		});
+	});
+
+	describe('date detection', () => {
+		const redactDates = (input: string) =>
+			redactText(input, { secrets: false, detect: ['date'], placeholder: categorizedPlaceholder })
+				.text;
+
+		it.each([
+			['born 1990-04-12', 'born [REDACTED:date]'],
+			['at 2026-12-03T12:18:43.199Z.', 'at [REDACTED:date].'],
+			['at 2026-12-03 12:18:43+02:00', 'at [REDACTED:date]'],
+			['syntymäaika 12.04.1990', 'syntymäaika [REDACTED:date]'],
+			['Geburtsdatum: 12. 4. 1990', 'Geburtsdatum: [REDACTED:date]'],
+			['DOB 4/12/1990', 'DOB [REDACTED:date]'],
+			['DOB 12-31-1990', 'DOB [REDACTED:date]'],
+			['born on 12th of April 1990', 'born on [REDACTED:date]'],
+			['born on April 12, 1990', 'born on [REDACTED:date]'],
+			['born Apr. 12th', 'born [REDACTED:date]'],
+			['born 1 May', 'born [REDACTED:date]'],
+			['since March 1990', 'since [REDACTED:date]'],
+			['born 12 may 1990', 'born [REDACTED:date]'],
+			['born may 12, 1990', 'born [REDACTED:date]'],
+			['born in may 1990', 'born in [REDACTED:date]'],
+			['{"dob":"1990/04/12"}', '{"dob":"[REDACTED:date]"}'],
+		])('redacts %j', (input, expected) => {
+			expect(redactDates(input)).toBe(expected);
+		});
+
+		it.each([
+			'model claude-sonnet-4-5-20250929',
+			'model gpt-4o-mini-2024-07-18',
+			'n8n 2.10.15',
+			'DOB 12.04.90',
+			'version 1.12.3 and 10.4.123',
+			'12.04.199 is too short a year',
+			'id 3f2b1990-12a4-4c1d-9e2f-0a1b2c3d4e5f',
+			'2024-13-45 is not a date',
+			'32/13/1990 is not a date',
+			'chain 1.2.12.2024 of numbers',
+			'cron 0 9 * * 1-5',
+			'12 Marketing leads',
+			'it may 2x the cost',
+			'step 1 may fail',
+			'ip 192.168.1.10',
+		])('keeps %j', (input) => {
+			expect(redactDates(input)).toBe(input);
+		});
+
+		it('is not part of the default category set', () => {
+			expect(SUPPORTED_PII_CATEGORIES).not.toContain('date');
+		});
+	});
+
+	describe('categorized placeholder', () => {
+		const options = {
+			secrets: true,
+			detect: [...SUPPORTED_PII_CATEGORIES, 'date' as const],
+			preserveUrlStructure: true,
+			placeholder: categorizedPlaceholder,
+		};
+
+		it('names the category of each match', () => {
+			expect(
+				redactText(
+					'mail jane@example.com, key sk-ant-abcdefghijklmnopqrst, born 1990-04-12',
+					options,
+				).text,
+			).toBe('mail [REDACTED:email], key [REDACTED:secret], born [REDACTED:date]');
+		});
+
+		it('keeps a bare, URL-safe placeholder inside a kept URL', () => {
+			const once = redactText(
+				'see https://api.example.com/hooks/T0A1B2C3D4E5F6G7H8/v1?token=abc123xyz&user=jane',
+				options,
+			).text;
+
+			expect(once).toBe(
+				'see https://api.example.com/hooks/REDACTED/v1?token=REDACTED&user=REDACTED',
+			);
+			expect(redactText(once, options).text).toBe(once);
+		});
+
+		it('reads a hyphenated category placeholder as part of the URL', () => {
+			expect(
+				redactText('see https://x.com/cards/[REDACTED:credit-card]/pay?ref=abc123', options).text,
+			).toBe('see https://x.com/cards/[REDACTED:credit-card]/pay?ref=REDACTED');
+		});
+
+		it('is idempotent', () => {
+			const input =
+				'"password": "hunter2", token=abc, mail jane@example.com, ' +
+				'born 1990-04-12, https://example.com/patients/1990-04-12?token=abc';
+			const once = redactText(input, options).text;
+
+			expect(redactText(once, options).text).toBe(once);
+			expect(once).not.toContain('1990');
+		});
+
+		it('names the secret category for sensitive keys', () => {
+			expect(
+				redactDeep(
+					{ password: 'hunter2' },
+					{ redactSensitiveKeys: true, placeholder: categorizedPlaceholder },
+				).value,
+			).toEqual({ password: '[REDACTED:secret]' });
 		});
 	});
 });
@@ -86,5 +192,14 @@ describe('redactDeep', () => {
 
 	it('leaves primitives at the depth bound alone', () => {
 		expect(redactDeep(nest(8, 42)).value).toEqual(nest(8, 42));
+	});
+
+	it('keeps a __proto__ key as an own property and redacts inside it', () => {
+		const input: unknown = JSON.parse('{"__proto__":{"api_key":"secret one","note":"hi"}}');
+
+		const { value } = redactDeep(input, { redactSensitiveKeys: true });
+
+		expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+		expect(JSON.stringify(value)).toBe('{"__proto__":{"api_key":"[REDACTED]","note":"hi"}}');
 	});
 });

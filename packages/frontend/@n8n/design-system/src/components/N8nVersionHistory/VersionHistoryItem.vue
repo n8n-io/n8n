@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import type { VersionHistoryItem, VersionHistoryStatus } from './VersionHistory.types';
 import VersionHistoryRail from './VersionHistoryRail.vue';
 import { useI18n } from '../../composables/useI18n';
-import N8nActionToggle from '../N8nActionToggle/ActionToggle.vue';
+import N8nActionDropdown from '../N8nActionDropdown/ActionDropdown.vue';
 import N8nIconButton from '../N8nIconButton/IconButton.vue';
 import { N8nListboxItem } from '../N8nListbox';
 import N8nStatusDot, { type StatusDotAppearance, type StatusDotVariant } from '../N8nStatusDot';
@@ -207,12 +207,12 @@ function onAction(action: string) {
 								@click.stop="onCompare"
 							/>
 						</N8nTooltip>
-						<N8nActionToggle
+						<N8nActionDropdown
 							v-if="actions.length"
-							:actions="actions"
+							:items="actions"
 							:disabled="item.actionsDisabled"
 							placement="bottom-end"
-							@action="onAction"
+							@select="onAction"
 						/>
 					</slot>
 				</div>

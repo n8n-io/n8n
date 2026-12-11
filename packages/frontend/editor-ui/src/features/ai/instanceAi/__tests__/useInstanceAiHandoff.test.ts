@@ -62,6 +62,7 @@ import {
 import {
 	buildInstanceAiAgentPreviewHandoffContext,
 	buildInstanceAiCredentialHandoffContext,
+	claimPendingFirstMessage,
 	clearPendingAgentAttachment,
 	clearPendingComposerDraft,
 	clearPendingFirstMessage,
@@ -76,8 +77,10 @@ import {
 	getPendingWorkflowAttachment,
 	provisionContextOnlyThread,
 	provisionLaunchedThread,
+	provisionLaunchedSubjectThread,
 	provisionSubjectThread,
 	provisionWorkflowThread,
+	readPendingFirstMessage,
 	stashPendingAgentAttachment,
 	stashPendingComposerDraft,
 	stashPendingFirstMessage,
@@ -570,6 +573,22 @@ describe('useInstanceAiHandoff', () => {
 		expect(consumePendingFirstMessage('thread-1')).toBeNull();
 	});
 
+	it('reads a stashed opening message without removing it, until one reader claims it', () => {
+		const payload: PendingFirstMessage = {
+			message: 'The execution failed. Look into what went wrong and help me fix it.',
+			authorship: { kind: 'prefill', prefillType: 'handoff_execution_error' },
+			attachments: [{ type: 'workflow', id: 'wf-1', executionId: 'exec-1' }],
+		};
+		stashPendingFirstMessage('thread-1', payload);
+
+		expect(readPendingFirstMessage('thread-1')).toEqual(payload);
+		expect(readPendingFirstMessage('thread-1')).toEqual(payload);
+
+		expect(claimPendingFirstMessage('thread-1')).toBe(true);
+		expect(claimPendingFirstMessage('thread-1')).toBe(false);
+		expect(readPendingFirstMessage('thread-1')).toBeNull();
+	});
+
 	it('round-trips an opening message with its attachments so a refused send can requeue it', () => {
 		const payload: PendingFirstMessage = {
 			message: 'Fix this workflow',
@@ -630,6 +649,19 @@ describe('useInstanceAiHandoff', () => {
 			instanceAiPendingAgentTarget: { projectId: 'project-1', agentId: 'agent-1' },
 			instanceAiAgentPreviewView: { agentId: 'agent-1', threadId: 'preview-1' },
 		});
+	});
+
+	it('binds the subject of a launched thread on the current runtime', async () => {
+		const threadId = await provisionLaunchedSubjectThread(
+			{ type: 'app', id: 'app-1', projectId: 'project-1' },
+			{ source: 'app_builder_page', origin: 'internal' },
+		);
+
+		expect(threadId).toBe('thread-1');
+		expect(mocks.updateThreadMetadata).toHaveBeenCalledWith('thread-1', {
+			instanceAiAppTargets: [{ appId: 'app-1', projectId: 'project-1' }],
+		});
+		expect(getAssistantAgentLaunch('thread-1')).toBeUndefined();
 	});
 
 	it('mints a thread bound to an existing app', async () => {
@@ -834,6 +866,38 @@ describe('useInstanceAiHandoff', () => {
 				runtime: 'agents',
 			});
 			expect(consumePendingFirstMessage('thread-1')?.message).toBe('Adjust template 42');
+		});
+
+		it('keeps the subject of a launched thread for its first message', async () => {
+			const subject = {
+				type: 'app' as const,
+				id: '019a4012-272c-7313-91af-5c94a3d819a9',
+				projectId: 'project-1',
+				name: 'Portal',
+			};
+
+			const threadId = await provisionLaunchedSubjectThread(subject, {
+				source: 'app_builder_page',
+				origin: 'internal',
+			});
+
+			expect(threadId).toBe('thread-1');
+			expect(mocks.syncThread).not.toHaveBeenCalled();
+			expect(mocks.updateThreadMetadata).not.toHaveBeenCalled();
+			expect(getAssistantAgentLaunch('thread-1')).toEqual({ projectId: 'project-1', subject });
+			expect(mocks.telemetryTrack).toHaveBeenCalledWith(
+				'User launched Instance AI thread',
+				expect.objectContaining({ source: 'app_builder_page', runtime: 'agents' }),
+			);
+		});
+
+		it('keeps the launch marker when its subject is not valid', () => {
+			localStorage.setItem(
+				'n8n-assistant-agent-launch:thread-x',
+				JSON.stringify({ projectId: 'project-1', subject: { type: 'app', id: 'not-a-uuid' } }),
+			);
+
+			expect(getAssistantAgentLaunch('thread-x')).toEqual({ projectId: 'project-1' });
 		});
 
 		it('links a thread from a self-healing result to that result in the launch event', async () => {

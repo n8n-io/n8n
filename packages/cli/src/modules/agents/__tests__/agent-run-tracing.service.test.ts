@@ -181,6 +181,36 @@ describe('AgentRunTracingService', () => {
 		expect(slackBuilt?.rootAnchored).toBeUndefined();
 	});
 
+	it('records inputs and outputs as the config says when the caller does not restrict them', async () => {
+		const service = new AgentRunTracingService(
+			mock<AgentsConfig>({
+				tracingEnabled: true,
+				tracingRecordInputs: true,
+				tracingRecordOutputs: false,
+			}),
+		);
+
+		const built = await service.build({ ...baseMetadata, recordContent: true });
+
+		expect(built?.recordInputs).toBe(true);
+		expect(built?.recordOutputs).toBe(false);
+	});
+
+	it('records no inputs or outputs when the caller turns content recording off', async () => {
+		const service = new AgentRunTracingService(
+			mock<AgentsConfig>({
+				tracingEnabled: true,
+				tracingRecordInputs: true,
+				tracingRecordOutputs: true,
+			}),
+		);
+
+		const built = await service.build({ ...baseMetadata, recordContent: false });
+
+		expect(built?.recordInputs).toBe(false);
+		expect(built?.recordOutputs).toBe(false);
+	});
+
 	it('includes user_id and model_id only when provided', async () => {
 		const agentsConfig = mock<AgentsConfig>({ tracingEnabled: true });
 		const service = new AgentRunTracingService(agentsConfig);

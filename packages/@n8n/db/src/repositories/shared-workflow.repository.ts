@@ -6,12 +6,7 @@ import {
 	type WorkflowSharingRole,
 } from '@n8n/permissions';
 import { DataSource, In, Not } from '@n8n/typeorm';
-import type {
-	EntityManager,
-	FindManyOptions,
-	FindOptionsWhere,
-	SelectQueryBuilder,
-} from '@n8n/typeorm';
+import type { EntityManager, FindOptionsWhere, SelectQueryBuilder } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
 import {
@@ -190,6 +185,33 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		return new Map(ownerRows.map(({ workflowId, project }) => [workflowId, project]));
 	}
 
+	/** Summary of a workflow owned by the given project, or null when the project does not own it. */
+	async findOwnedWorkflowSummary(
+		projectId: string,
+		workflowId: string,
+	): Promise<{ id: string; name: string; isArchived: boolean } | null> {
+		const row = await this.findOne({
+			where: {
+				projectId,
+				workflowId,
+				role: 'workflow:owner',
+			},
+			relations: { workflow: true },
+			select: {
+				projectId: true,
+				workflowId: true,
+				role: true,
+				workflow: { id: true, name: true, isArchived: true },
+			},
+		});
+		if (!row?.workflow) return null;
+		return {
+			id: row.workflow.id,
+			name: row.workflow.name,
+			isArchived: row.workflow.isArchived,
+		};
+	}
+
 	async findSharingRole(
 		userId: string,
 		workflowId: string,
@@ -239,15 +261,21 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		);
 	}
 
-	async findWithFields(
-		workflowIds: string[],
-		{ select }: Pick<FindManyOptions<SharedWorkflow>, 'select'>,
-	) {
-		return await this.find({
-			where: {
-				workflowId: In(workflowIds),
-			},
-			select,
+	/** Assigns the imported owner. Returns true only for a transfer from another project. */
+	async syncImportedWorkflowOwner(
+		workflowId: string,
+		targetProjectId: string,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		return await this.runInTransaction(ctx, async (manager, txCtx) => {
+			const ownerProjectId = await this.getWorkflowOwningProjectId(workflowId, txCtx);
+			if (ownerProjectId === targetProjectId) return false;
+
+			if (ownerProjectId !== undefined) {
+				await this.deleteByIds([workflowId], ownerProjectId, manager);
+			}
+			await this.makeOwner([workflowId], targetProjectId, manager);
+			return ownerProjectId !== undefined;
 		});
 	}
 
@@ -310,6 +338,22 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 			where: { workflowId, role: 'workflow:owner' },
 		});
 		return row?.projectId;
+	}
+
+	/** Whether the project owns every workflow. Pass `ctx` inside a transaction. */
+	async isOwnerOfAllWorkflows(
+		projectId: string,
+		workflowIds: string[],
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		const uniqueIds = [...new Set(workflowIds)];
+		let ownedCount = 0;
+		for (const chunk of chunkIds(uniqueIds)) {
+			ownedCount += await this.managerFor(ctx).count(SharedWorkflow, {
+				where: { projectId, workflowId: In(chunk), role: 'workflow:owner' },
+			});
+		}
+		return ownedCount === uniqueIds.length;
 	}
 
 	/**

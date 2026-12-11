@@ -19,6 +19,7 @@ import { PromotionEnvironmentLockService } from '../promotion-environment-lock.s
 import { PromotionProvidersService } from '../promotion-providers.service';
 import type { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import type { PromotionsGitService } from '../promotions-git.service';
+import { holdEnvironmentLock } from './utils/environment-lock';
 
 describe('PromotionProvidersService', () => {
 	const ctx: OperationContext = { security: mock<SecurityContext>({ subIdentityId: 'login-1' }) };
@@ -218,9 +219,13 @@ describe('PromotionProvidersService', () => {
 			await service.update('prov1', { name: 'renamed' } as UpdatePromotionProviderDto, actor);
 
 			expect(gitService.generateSshKeyPair).not.toHaveBeenCalled();
-			expect(providerRepository.updateProvider).toHaveBeenCalledWith('prov1', {
-				name: 'renamed',
-			});
+			expect(providerRepository.updateProvider).toHaveBeenCalledWith(
+				'prov1',
+				{
+					name: 'renamed',
+				},
+				{},
+			);
 			expect(providerRepository.updateProviderIfUnchanged).not.toHaveBeenCalled();
 		});
 
@@ -395,20 +400,8 @@ describe('PromotionProvidersService', () => {
 				),
 			);
 
-			const holdLock = async (environmentId: string) => {
-				let release!: () => void;
-				let acquired!: () => void;
-				const held = new Promise<void>((resolve) => (acquired = resolve));
-				const done = environmentLock.run(environmentId, async () => {
-					acquired();
-					await new Promise<void>((resolve) => (release = resolve));
-				});
-				await held;
-				return async () => {
-					release();
-					await done;
-				};
-			};
+			const holdLock = async (environmentId: string) =>
+				await holdEnvironmentLock(environmentLock, environmentId);
 
 			const isLockFree = async (environmentId: string) =>
 				await environmentLock.run(environmentId, async () => true).catch(() => false);
@@ -465,6 +458,32 @@ describe('PromotionProvidersService', () => {
 				);
 				await release();
 			});
+		});
+	});
+
+	describe('list', () => {
+		it('forwards pagination options and returns provider summaries without config or auth', async () => {
+			const provider = sshProvider();
+			providerRepository.listProviders.mockResolvedValue({ count: 7, data: [provider] });
+
+			const result = await service.list(10, 25);
+
+			expect(providerRepository.listProviders).toHaveBeenCalledWith({ offset: 10, limit: 25 }, {});
+			expect(result).toEqual({
+				count: 7,
+				data: [
+					{
+						id: 'prov1',
+						name: 'Deploy key',
+						type: 'git',
+						authType: 'ssh-key',
+						createdAt: provider.createdAt.toISOString(),
+						updatedAt: provider.updatedAt.toISOString(),
+					},
+				],
+			});
+			expect(result.data[0]).not.toHaveProperty('config');
+			expect(result.data[0]).not.toHaveProperty('auth');
 		});
 	});
 

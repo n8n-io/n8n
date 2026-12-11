@@ -1,10 +1,9 @@
-import { createRuntimeSkillSource } from '../../../skills/registry';
+import { MockLanguageModelV3 } from 'ai/test';
+
 import type { BuiltMemory, BuiltTool } from '../../../types';
 import type { ModelConfig } from '../../../types/sdk/agent';
 import { READ_HISTORY_TOOL_NAME } from '../../memory/history-recall-tool';
 import { getCatalogModelId, getModelIdString } from '../../../utils/model';
-import { AgentMessageList } from '../../model/message-list';
-import { ActiveSkills } from '../../skills/active-skills';
 import { RuntimeContextBuilder } from '../runtime-context';
 
 describe('getModelIdString', () => {
@@ -101,53 +100,6 @@ describe('read_history wiring', () => {
 	});
 });
 
-describe('OpenRouter recovered skills', () => {
-	it('keeps the caller instruction marker without copying it to recovered skills', async () => {
-		const marker = { anthropic: { cacheControl: { type: 'ephemeral', ttl: '1h' } } };
-		const builder = new RuntimeContextBuilder(
-			{
-				name: 'test',
-				model: 'openrouter/anthropic/claude-sonnet-4.5',
-				instructions: 'Base instructions',
-				instructionProviderOptions: marker,
-				promptCaching: { enabled: true },
-			},
-			undefined,
-		);
-		const list = new AgentMessageList();
-		list.addInput([{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }]);
-		const source = createRuntimeSkillSource([
-			{
-				id: 'notes',
-				name: 'Notes',
-				description: 'Summarize notes.',
-				instructions: 'Extract decisions.',
-			},
-		]);
-		const activeSkills = new ActiveSkills(source, 'test');
-		await activeSkills.restore(list);
-		await activeSkills.load('notes');
-		const before = list.serialize();
-
-		const prompt = builder.buildModelPrompt({
-			list,
-			tools: await builder.buildToolLoopContext({}),
-			instructionProviderOptions: builder.buildInstructionProviderOptions(),
-			providerOptions: { openrouter: { user: 'test-user' } },
-			hostVolatileInstructions: 'Current context',
-			activeSkills,
-		});
-
-		expect(prompt.system).toHaveLength(3);
-		expect(JSON.stringify(prompt.system).match(/"cacheControl":/g)).toHaveLength(1);
-		expect(prompt.system).toContainEqual(expect.objectContaining({ providerOptions: marker }));
-		expect(prompt.providerOptions).toEqual({
-			openrouter: { user: 'test-user', cacheControl: { type: 'ephemeral', ttl: '1h' } },
-		});
-		expect(list.serialize()).toEqual(before);
-	});
-});
-
 describe('Vertex thinking options', () => {
 	it.each([
 		{
@@ -207,6 +159,25 @@ describe('Vertex thinking options', () => {
 		expect(builder.buildStaticLoopContext().providerOptions).toEqual(expected);
 		expect(builder.modelId).toBe(modelId);
 	});
+
+	it('maps thinking options for a pre-built Vertex Claude model', () => {
+		const builder = new RuntimeContextBuilder(
+			{
+				name: 'test',
+				model: new MockLanguageModelV3({
+					provider: 'googleVertex.anthropic.messages',
+					modelId: 'claude-sonnet-4-5',
+				}),
+				instructions: '',
+				thinking: { budgetTokens: 4096 },
+			},
+			undefined,
+		);
+
+		expect(builder.buildStaticLoopContext().providerOptions).toEqual({
+			anthropic: { thinking: { type: 'enabled', budgetTokens: 4096 } },
+		});
+	});
 });
 
 describe('Foundry reasoning', () => {
@@ -240,4 +211,50 @@ describe('Foundry reasoning', () => {
 			expect(builder.buildStaticLoopContext().reasoning).toBe(expected);
 		},
 	);
+});
+
+describe('output token limit', () => {
+	const alias = { id: 'anthropic/my-gateway-alias', apiKey: 'key', url: 'https://gateway.test/v1' };
+	const thinking = { mode: 'adaptive' as const };
+	const agentLimit = 5_000;
+
+	it.each([
+		{
+			name: 'keeps the thinking budget inside the limit of the agent',
+			config: { model: alias, thinking, maxOutputTokens: agentLimit },
+			expected: { maxOutputTokens: 2_500, budgetTokens: 2_500, outputLimit: agentLimit },
+		},
+		{
+			name: 'sends the limit of the run unchanged, before the limit of the agent',
+			config: { model: alias, thinking, maxOutputTokens: agentLimit },
+			execOptions: { maxOutputTokens: 7_000 },
+			expected: { maxOutputTokens: 7_000, budgetTokens: 10_000, outputLimit: undefined },
+		},
+		{
+			name: 'sends the default of the model unchanged',
+			config: { model: { ...alias, id: 'anthropic/kimi-k3' }, thinking },
+			expected: { maxOutputTokens: 65_536, budgetTokens: 10_000, outputLimit: undefined },
+		},
+		{
+			name: 'sets no limit for an unknown model id without a limit on the agent',
+			config: { model: alias, thinking },
+			expected: { maxOutputTokens: undefined, budgetTokens: 10_000, outputLimit: undefined },
+		},
+	])('$name', ({ config, execOptions, expected }) => {
+		const builder = new RuntimeContextBuilder(
+			{ name: 'test', instructions: '', ...config },
+			undefined,
+		);
+
+		const { maxOutputTokens, providerOptions, outputLimit } =
+			builder.buildStaticLoopContext(execOptions);
+
+		expect({ maxOutputTokens, outputLimit }).toEqual({
+			maxOutputTokens: expected.maxOutputTokens,
+			outputLimit: expected.outputLimit,
+		});
+		expect(providerOptions).toMatchObject({
+			anthropic: { thinking: { type: 'enabled', budgetTokens: expected.budgetTokens } },
+		});
+	});
 });

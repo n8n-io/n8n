@@ -4,12 +4,13 @@ import {
 	linkUserToProject,
 	testDb,
 } from '@n8n/backend-test-utils';
-import { ExecutionRepository } from '@n8n/db';
+import { ExecutionsConfig } from '@n8n/config';
 import type { User, WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { ExecutionListService } from '@/executions/execution-list.service';
+import { ExecutionService } from '@/executions/execution.service';
 import { ExecutionRedactionServiceProxy, type TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { createSuccessfulExecution } from '@test-integration/db/executions';
@@ -49,10 +50,11 @@ afterAll(async () => {
 const getExecution = async (user: User, includeData: boolean) =>
 	await createGetExecutionTool(
 		user,
-		Container.get(ExecutionRepository),
+		Container.get(ExecutionService),
 		Container.get(WorkflowFinderService),
 		mock<TelemetryProxy>(),
 		Container.get(ExecutionRedactionServiceProxy),
+		Container.get(ExecutionsConfig).maxDisplaySize,
 	).handler(
 		{
 			workflowId: workflow.id,

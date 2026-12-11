@@ -14,7 +14,13 @@ export type AgentContextLookup =
 	| { type: 'integrations'; queries?: string[] }
 	| { type: 'attachable-workflows'; searchTerm?: string }
 	| { type: 'config' | 'skills' | 'tasks' | 'custom-tools'; agentId: string }
-	| { type: 'skill'; agentId: string; skillId: string; referencePaths?: string[] }
+	| {
+			type: 'skill';
+			agentId: string;
+			skillId: string;
+			referencePaths?: string[];
+			referenceOffset?: number;
+	  }
 	| { type: 'custom-tool'; agentId: string; toolId: string }
 	| {
 			type: 'sessions';
@@ -88,4 +94,10 @@ export interface AgentSessionTurn {
 export interface AgentSessionDetail {
 	thread: AgentSessionThread;
 	executions: AgentSessionTurn[];
+}
+
+/** A model and credential that replace the saved ones for one run. The saved agent stays unchanged. */
+export interface ModelOverride {
+	model: string;
+	credential: string;
 }

@@ -96,6 +96,18 @@ describe('checkEngineV2Eligibility', () => {
 			],
 			connections: {},
 		},
+		{
+			rule: 'graph',
+			nodes: [
+				manualTrigger,
+				{ ...manualTrigger, id: 'a-id', name: 'A', type: 'n8n-nodes-base.noOp' },
+				{ ...manualTrigger, id: 'b-id', name: 'B', type: 'n8n-nodes-base.noOp' },
+			],
+			connections: {
+				A: { main: [[{ node: 'B', type: 'main', index: 0 }]] },
+				B: { main: [[{ node: 'A', type: 'main', index: 0 }]] },
+			},
+		},
 	])('ignores nodes that no live trigger reaches in the $rule rule', ({ nodes, connections }) => {
 		expect(checkEngineV2Eligibility({ nodes, connections, settings: {} })).toEqual({
 			eligible: true,
@@ -107,10 +119,10 @@ describe('checkEngineV2Eligibility', () => {
 	it.each<{ case: string; nodes: INode[]; connections: IConnections; settings: IWorkflowSettings }>(
 		[
 			{
-				case: 'an error workflow',
+				case: 'a credential resolver',
 				nodes: [manualTrigger],
 				connections: {},
-				settings: { errorWorkflow: 'wf-123' },
+				settings: { credentialResolverId: 'resolver-1' },
 			},
 			{
 				case: 'a trigger that takes credentials from the request',

@@ -1,6 +1,7 @@
 import { configure, fireEvent } from '@testing-library/vue';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
+import { nextTick } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
@@ -22,10 +23,10 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 
 const stubs = {
 	N8nPopover: {
-		props: ['open'],
+		props: ['open', 'sideOffset'],
 		emits: ['update:open'],
 		template:
-			'<div><slot name="trigger" /><div v-if="open"><slot name="content" /><button data-test-id="outside" @click="$emit(\'update:open\', false)" /></div></div>',
+			'<div data-test-id="popover-stub" :data-side-offset="sideOffset"><slot name="trigger" /><div v-if="open"><slot name="content" /><button data-test-id="outside" @click="$emit(\'update:open\', false)" /></div></div>',
 	},
 	N8nText: { template: '<span><slot /></span>' },
 	N8nButton: {
@@ -34,7 +35,13 @@ const stubs = {
 	},
 };
 
-const renderComponent = createComponentRenderer(N8nChatHintPopover, { global: { stubs } });
+const renderComponent = createComponentRenderer(N8nChatHintPopover, {
+	global: { stubs },
+	slots: { default: '<button data-test-id="target" />' },
+});
+
+// jsdom has no `scrollIntoView`.
+const scrollIntoView = vi.fn();
 
 const baseProps = {
 	hint: 'channel_chip' as const,
@@ -49,6 +56,12 @@ describe('N8nChatHintPopover', () => {
 		localStorage.removeItem(N8N_CHAT_HINT_DISMISSED_STORAGE_KEYS.channel_chip);
 		trackViewedN8nChatHint.mockClear();
 		trackDismissedN8nChatHint.mockClear();
+		scrollIntoView.mockClear();
+		Element.prototype.scrollIntoView = scrollIntoView;
+	});
+
+	afterEach(() => {
+		Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 	});
 
 	it('shows the hint and tracks the view when active', () => {
@@ -68,6 +81,25 @@ describe('N8nChatHintPopover', () => {
 		await rerender({ ...baseProps, active: true });
 
 		expect(trackViewedN8nChatHint).toHaveBeenCalledTimes(1);
+	});
+
+	it('scrolls the target into view when the hint opens', async () => {
+		const { getByTestId, rerender } = renderComponent({ props: { ...baseProps, active: false } });
+		expect(scrollIntoView).not.toHaveBeenCalled();
+
+		await rerender({ ...baseProps, active: true });
+
+		expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+		expect(scrollIntoView.mock.contexts[0]).toBe(getByTestId('target'));
+	});
+
+	it('scrolls the target into view when the hint is open at mount', async () => {
+		const { getByTestId } = renderComponent({ props: { ...baseProps, active: true } });
+
+		await nextTick();
+
+		expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+		expect(scrollIntoView.mock.contexts[0]).toBe(getByTestId('target'));
 	});
 
 	it('stays closed and tracks nothing when inactive', () => {
@@ -109,5 +141,13 @@ describe('N8nChatHintPopover', () => {
 
 		expect(queryByTestId('n8n-chat-hint-channel_chip')).toBeNull();
 		expect(trackViewedN8nChatHint).not.toHaveBeenCalled();
+	});
+
+	it('forwards sideOffset to N8nPopover when provided', () => {
+		const { getByTestId } = renderComponent({
+			props: { ...baseProps, active: true, sideOffset: 13 },
+		});
+
+		expect(getByTestId('popover-stub')).toHaveAttribute('data-side-offset', '13');
 	});
 });

@@ -1,5 +1,8 @@
 import { componentRegistry } from '@n8n/frontend-module-sdk';
-import { loadPromotionReviewChanges } from '@n8n/frontend-module-promotions';
+import {
+	loadPromotionReviewChanges,
+	loadPromotionReviewIssues,
+} from '@n8n/frontend-module-promotions';
 import { defineAsyncComponent } from 'vue';
 
 /**
@@ -33,6 +36,7 @@ export const registerComponentSlots = () => {
 	);
 
 	componentRegistry.register('promotion-changes', defineAsyncComponent(loadPromotionReviewChanges));
+	componentRegistry.register('promotion-issues', defineAsyncComponent(loadPromotionReviewIssues));
 
 	componentRegistry.register(
 		'project-filter',
@@ -60,6 +64,58 @@ export const registerComponentSlots = () => {
 		'resources-list-layout',
 		defineAsyncComponent(
 			async () => await import('@/app/components/layouts/ResourcesListLayout.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'node-type-icon',
+		defineAsyncComponent(async () => await import('@/app/components/NodeIcon.vue')),
+	);
+
+	componentRegistry.register(
+		'credential-type-icon',
+		defineAsyncComponent(
+			async () => await import('@/features/credentials/components/CredentialIcon.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'agent-modal-multi-step',
+		defineAsyncComponent(
+			async () => await import('@/features/agents/components/modals/AgentModalMultiStep.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'tools-connection-modal',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolsConnection/ToolsConnectionModal.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'node-tool-settings',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolConfig/NodeToolSettingsSlot.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'parameter-input-list',
+		defineAsyncComponent(
+			async () => await import('@/features/ndv/parameters/components/ParameterInputList.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'save-button',
+		defineAsyncComponent(async () => await import('@/app/components/SaveButton.vue')),
+	);
+
+	componentRegistry.register(
+		'assistant-usage',
+		defineAsyncComponent(
+			async () => await import('@/features/ai/instanceAi/components/usage/AssistantUsage.vue'),
 		),
 	);
 };

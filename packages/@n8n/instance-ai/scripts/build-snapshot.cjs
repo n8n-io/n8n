@@ -38,11 +38,7 @@
  */
 
 const { Daytona } = require('@daytona/sdk');
-const {
-	BuilderTemplatesService,
-	SnapshotManager,
-	builderTemplatesOptionsFromEnv,
-} = require('@n8n/instance-ai');
+const { SnapshotManager } = require('@n8n/instance-ai');
 
 function parseVersion(argv) {
 	const flagIdx = argv.indexOf('--version');
@@ -223,13 +219,7 @@ async function main() {
 
 	const daytona = new Daytona({ apiKey, apiUrl });
 	const baseImage = process.env.SANDBOX_IMAGE || undefined;
-	const templatesService = new BuilderTemplatesService({
-		...builderTemplatesOptionsFromEnv({ logger: consoleLogger }),
-		fetch,
-	});
-	const manager = new SnapshotManager(baseImage, consoleLogger, version, templatesService, {
-		packWorkspacePackages: true,
-	});
+	const manager = new SnapshotManager(baseImage, consoleLogger, version);
 	if (isImageVerification(argv)) {
 		await verifyImage(daytona, await manager.ensureImage());
 		return;

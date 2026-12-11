@@ -1,12 +1,12 @@
 import type { AgentSseEvent, AppBinding } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import { Person } from '@n8n/db';
 import { NotFoundError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
 import type { App } from '../../app.entity';
+import type { AppsConfig } from '../../apps.config';
 import type { AppAuthService } from '../../auth/app-auth.service';
 import type {
 	AppAgentPort,
@@ -18,6 +18,7 @@ import type { AppPreviewService } from '../../preview/app-preview.service';
 import type { AppHostService } from '../../serving/app-host.service';
 import type { AppVersion } from '../../versions/app-version.entity';
 import type { AppVersionRepository } from '../../versions/app-version.repository';
+import { AppAgentTurnLimiter } from '../app-agent-turn-limiter';
 import { AppRuntimeController, type AppRuntimeRequest } from '../app-runtime.controller';
 
 const ORIGIN = 'https://crm.apps.example.com';
@@ -43,7 +44,6 @@ const app = {
 	id: 'app-1',
 	namespace: 'crm',
 	projectId: 'project-1',
-	visibility: 'project',
 	draftVersionId: DRAFT_ID,
 	publishedVersionId: PUBLISHED_ID,
 } as App;
@@ -55,6 +55,7 @@ const draftBindings: AppBinding[] = [
 ];
 
 const user = { id: 'user-1', email: 'a@b.c', firstName: 'Ada', lastName: undefined };
+const editor = { id: 'editor-1', email: 'e@b.c', firstName: 'Eve', lastName: undefined };
 
 function request(
 	options: {
@@ -99,19 +100,29 @@ function response() {
 	return res;
 }
 
-function setup({ host = 'published' }: { host?: 'published' | 'preview' } = {}) {
+function setup({
+	host = 'published',
+	agentMaxConcurrentTurnsPerVisitor = 2,
+	agentTurnsPerVisitorPerHour = 100,
+}: {
+	host?: 'published' | 'preview';
+	agentMaxConcurrentTurnsPerVisitor?: number;
+	agentTurnsPerVisitorPerHour?: number;
+} = {}) {
 	const auth = mock<AppAuthService>();
-	auth.admit.mockResolvedValue({ ok: true, app, security: { subject: user } as never });
+	auth.admit.mockResolvedValue({
+		ok: true,
+		app,
+		security: { subject: user } as never,
+		token: 'app-token',
+	});
+	auth.sealVisitor.mockResolvedValue('sealed-identity');
 	const preview = mock<AppPreviewService>();
 	preview.admit.mockResolvedValue({
 		app,
 		versionId: DRAFT_ID,
-		user: Object.assign(new Person(), {
-			id: 'editor-1',
-			email: 'e@b.c',
-			firstName: 'Eve',
-			lastName: null,
-		}),
+		security: { subject: editor } as never,
+		token: 'preview-token',
 	});
 	const versions = mock<AppVersionRepository>();
 	// Plain objects: `mock()` does not keep arrays such as `bindings`.
@@ -133,6 +144,13 @@ function setup({ host = 'published' }: { host?: 'published' | 'preview' } = {}) 
 	const workflows = mock<AppWorkflowPort>();
 	const agents = mock<AppAgentPort>();
 	const events = mock<EventService>();
+	const agentTurns = new AppAgentTurnLimiter(
+		mock<AppsConfig>({
+			agentMaxConcurrentTurns: 20,
+			agentMaxConcurrentTurnsPerVisitor,
+			agentTurnsPerVisitorPerHour,
+		}),
+	);
 	const controller = new AppRuntimeController(
 		auth,
 		preview,
@@ -143,6 +161,7 @@ function setup({ host = 'published' }: { host?: 'published' | 'preview' } = {}) 
 		agents,
 		mock<Logger>(),
 		events,
+		agentTurns,
 	);
 	return { controller, auth, preview, versions, dataTables, workflows, agents, events };
 }
@@ -242,6 +261,30 @@ describe('AppRuntimeController', () => {
 			expect(req.appRuntime?.user).toEqual(user);
 		});
 
+		it('runs a bound workflow with the sealed identity of the visitor', async () => {
+			const { controller, auth, workflows } = setup();
+			workflows.run.mockResolvedValue({ executionId: '1', status: 'success', output: [] });
+			const req = request({ method: 'POST', runtime: false });
+			await controller.prepare(req, response(), vi.fn());
+
+			await controller.runWorkflow(
+				Object.assign(req, { params: { key: 'submit' }, body: {} }),
+				response(),
+			);
+
+			expect(auth.sealVisitor).toHaveBeenCalledExactlyOnceWith(
+				app,
+				'app-token',
+				user.id,
+				'published',
+			);
+			expect(workflows.run).toHaveBeenCalledWith(
+				expect.objectContaining({ userId: user.id, runnerIdentity: 'sealed-identity' }),
+				'workflow-1',
+				{},
+			);
+		});
+
 		it('serves the bindings of the published version', async () => {
 			const { controller, versions, preview } = setup();
 			const req = request({ runtime: false });
@@ -286,12 +329,7 @@ describe('AppRuntimeController', () => {
 			expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID);
 			expect(req.appRuntime?.bindings).toEqual(draftBindings);
 			expect(req.appRuntime).toMatchObject({ versionId: DRAFT_ID, isPreview: true });
-			expect(req.appRuntime?.user).toEqual({
-				id: 'editor-1',
-				email: 'e@b.c',
-				firstName: 'Eve',
-				lastName: undefined,
-			});
+			expect(req.appRuntime?.user).toEqual(editor);
 		});
 
 		it('works for an app that was never published', async () => {
@@ -299,7 +337,8 @@ describe('AppRuntimeController', () => {
 			preview.admit.mockResolvedValue({
 				app: { ...app, publishedVersionId: null } as App,
 				versionId: DRAFT_ID,
-				user: Object.assign(new Person(), { id: 'editor-1', email: 'e@b.c' }),
+				security: { subject: editor } as never,
+				token: 'preview-token',
 			});
 			const req = request({ headers: sameOrigin, runtime: false });
 			const next = vi.fn();
@@ -329,6 +368,30 @@ describe('AppRuntimeController', () => {
 			);
 		});
 
+		it('runs a bound workflow with the sealed identity of the preview user', async () => {
+			const { controller, auth, workflows } = setup({ host: 'preview' });
+			workflows.run.mockResolvedValue({ executionId: '1', status: 'success', output: [] });
+			const req = request({ method: 'POST', headers: sameOrigin, runtime: false });
+			await controller.prepare(req, response(), vi.fn());
+
+			await controller.runWorkflow(
+				Object.assign(req, { params: { key: 'submit' }, body: {} }),
+				response(),
+			);
+
+			expect(auth.sealVisitor).toHaveBeenCalledExactlyOnceWith(
+				app,
+				'preview-token',
+				editor.id,
+				'preview',
+			);
+			expect(workflows.run).toHaveBeenCalledWith(
+				expect.objectContaining({ userId: editor.id, runnerIdentity: 'sealed-identity' }),
+				'workflow-1',
+				{},
+			);
+		});
+
 		it('rejects the origin of the published host', async () => {
 			const { controller, preview } = setup({ host: 'preview' });
 			const res = response();
@@ -342,6 +405,17 @@ describe('AppRuntimeController', () => {
 			expect(res.status).toHaveBeenCalledWith(403);
 			expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'forbidden_origin' }));
 			expect(preview.admit).not.toHaveBeenCalled();
+		});
+
+		it('answers 404 when the preview host has no app', async () => {
+			const { controller, preview } = setup({ host: 'preview' });
+			preview.admit.mockRejectedValue(new NotFoundError('App not found.'));
+			const res = response();
+
+			await controller.prepare(request({ headers: sameOrigin, runtime: false }), res, vi.fn());
+
+			expect(res.status).toHaveBeenCalledWith(404);
+			expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'app_not_found' }));
 		});
 
 		it('answers 401 when the preview session ended', async () => {
@@ -366,7 +440,6 @@ describe('AppRuntimeController', () => {
 
 		expect(res.json).toHaveBeenCalledWith({
 			user: { id: 'user-1', email: 'a@b.c', firstName: 'Ada', lastName: null },
-			visibility: 'project',
 		});
 	});
 
@@ -516,18 +589,24 @@ describe('AppRuntimeController', () => {
 		it.each([
 			['updated', 'updateRows', { filter, data: { done: true } }],
 			['deleted', 'deleteRows', { filter }],
-		] as const)(
-			'returns only the IDs of %s rows without the read permission',
-			async (_, route, body) => {
-				const { controller, dataTables } = setup();
-				dataTables[route].mockResolvedValue([{ id: 1, title: 'Private', done: true }]);
-				const res = response();
+		] as const)('returns no %s rows without the read permission', async (_, route, body) => {
+			const { controller, dataTables } = setup();
+			dataTables[route].mockResolvedValue([
+				{ id: 1, title: 'Private', done: true },
+				{ id: 2, title: 'Other', done: true },
+			]);
+			const res = response();
 
-				await controller[route](request({ method: 'POST', params: { key: 'inbox' }, body }), res);
+			await controller[route](request({ method: 'POST', params: { key: 'inbox' }, body }), res);
 
-				expect(res.json).toHaveBeenCalledWith({ data: [{ id: 1 }] });
-			},
-		);
+			expect(dataTables[route]).toHaveBeenCalledWith(
+				expect.objectContaining({ bindingKey: 'inbox' }),
+				'table-3',
+				...(route === 'updateRows' ? [expect.anything(), { done: true }] : [expect.anything()]),
+			);
+			expect(res.status).toHaveBeenCalledWith(200);
+			expect(res.json).toHaveBeenCalledWith({ data: [] });
+		});
 
 		it('requires the update permission to update rows', async () => {
 			const { controller, dataTables } = setup();
@@ -709,6 +788,117 @@ describe('AppRuntimeController', () => {
 			expect(res.status).toHaveBeenCalledWith(400);
 			expect(res.flushHeaders).not.toHaveBeenCalled();
 			expect(agents.resume).not.toHaveBeenCalled();
+		});
+
+		describe('turn limits', () => {
+			const chatRequest = () =>
+				request({ method: 'POST', params: { key: 'support' }, body: { message: 'Hi', sessionId } });
+
+			it('refuses a turn above the visitor limit before the stream opens', async () => {
+				const { controller, agents } = setup({ agentMaxConcurrentTurnsPerVisitor: 1 });
+				let finish = () => {};
+				const finished = new Promise<void>((resolve) => (finish = resolve));
+				async function* longTurn(): AsyncGenerator<AgentSseEvent> {
+					await finished;
+					yield { type: 'done', sessionId };
+				}
+				agents.chat.mockResolvedValueOnce({ events: longTurn() });
+
+				const first = controller.chat(chatRequest(), response());
+				await vi.waitFor(() => expect(agents.chat).toHaveBeenCalledTimes(1));
+
+				const refused = response();
+				await controller.chat(chatRequest(), refused);
+				expect(refused.status).toHaveBeenCalledWith(429);
+				expect(refused.flushHeaders).not.toHaveBeenCalled();
+				expect(agents.chat).toHaveBeenCalledTimes(1);
+
+				finish();
+				await first;
+			});
+
+			it('frees the slot when the stream ends', async () => {
+				const { controller, agents } = setup({ agentMaxConcurrentTurnsPerVisitor: 1 });
+				async function* turn(): AsyncGenerator<AgentSseEvent> {
+					yield { type: 'done', sessionId };
+				}
+				agents.chat.mockImplementation(async () => ({ events: turn() }));
+
+				await controller.chat(chatRequest(), response());
+				const second = response();
+				await controller.chat(chatRequest(), second);
+
+				expect(second.status).not.toHaveBeenCalledWith(429);
+				expect(agents.chat).toHaveBeenCalledTimes(2);
+			});
+
+			it('frees the slot when the turn is refused before it starts', async () => {
+				const { controller, agents } = setup({ agentMaxConcurrentTurnsPerVisitor: 1 });
+				agents.chat.mockRejectedValueOnce(
+					new AppRuntimeError(409, 'run_in_progress', 'The agent is waiting for an answer.'),
+				);
+				async function* turn(): AsyncGenerator<AgentSseEvent> {
+					yield { type: 'done', sessionId };
+				}
+				agents.chat.mockResolvedValueOnce({ events: turn() });
+
+				const refused = response();
+				await controller.chat(chatRequest(), refused);
+				expect(refused.status).toHaveBeenCalledWith(409);
+
+				const next = response();
+				await controller.chat(chatRequest(), next);
+				expect(next.flushHeaders).toHaveBeenCalled();
+			});
+
+			it('does not count a refused turn toward the hourly limit', async () => {
+				const { controller, agents } = setup({ agentTurnsPerVisitorPerHour: 1 });
+				agents.chat.mockRejectedValueOnce(
+					new AppRuntimeError(409, 'run_in_progress', 'The agent is waiting for an answer.'),
+				);
+				async function* turn(): AsyncGenerator<AgentSseEvent> {
+					yield { type: 'done', sessionId };
+				}
+				agents.chat.mockImplementation(async () => ({ events: turn() }));
+
+				const refused = response();
+				await controller.chat(chatRequest(), refused);
+				expect(refused.status).toHaveBeenCalledWith(409);
+
+				const accepted = response();
+				await controller.chat(chatRequest(), accepted);
+				expect(accepted.flushHeaders).toHaveBeenCalled();
+
+				const overLimit = response();
+				await controller.chat(chatRequest(), overLimit);
+				expect(overLimit.status).toHaveBeenCalledWith(429);
+			});
+
+			it('counts a resumed turn against the visitor limit', async () => {
+				const { controller, agents } = setup({ agentMaxConcurrentTurnsPerVisitor: 1 });
+				let finish = () => {};
+				const finished = new Promise<void>((resolve) => (finish = resolve));
+				async function* longTurn(): AsyncGenerator<AgentSseEvent> {
+					await finished;
+					yield { type: 'done', sessionId };
+				}
+				agents.chat.mockResolvedValueOnce({ events: longTurn() });
+
+				const first = controller.chat(chatRequest(), response());
+				await vi.waitFor(() => expect(agents.chat).toHaveBeenCalledTimes(1));
+
+				const refused = response();
+				const body = { sessionId, runId: 'r1', toolCallId: 't1', resumeData: { approved: true } };
+				await controller.resume(
+					request({ method: 'POST', params: { key: 'support' }, body }),
+					refused,
+				);
+				expect(refused.status).toHaveBeenCalledWith(429);
+				expect(agents.resume).not.toHaveBeenCalled();
+
+				finish();
+				await first;
+			});
 		});
 
 		it('requires the history permission to read messages', async () => {

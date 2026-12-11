@@ -108,7 +108,7 @@ RUN pip install --no-cache-dir "pip>=26.0"
 # ==============================================================================
 FROM ${ALPINE_IMAGE} AS launcher-downloader
 ARG TARGETPLATFORM
-ARG LAUNCHER_VERSION=1.6.0
+ARG LAUNCHER_VERSION=1.6.1
 
 RUN set -e; \
     case "$TARGETPLATFORM" in \

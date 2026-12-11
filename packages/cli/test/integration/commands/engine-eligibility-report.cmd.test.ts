@@ -56,11 +56,11 @@ test('counts eligible workflows and each workflow once per reason code, without 
 	await createWorkflow({ nodes: [manualTrigger], settings: { redactionPolicy: 'all' } });
 	await createWorkflow({
 		nodes: [manualTrigger],
-		settings: { redactionPolicy: 'all', errorWorkflow: 'error-workflow-id' },
+		settings: { redactionPolicy: 'all', credentialResolverId: 'resolver-1' },
 	});
 	await createWorkflow({
 		nodes: [manualTrigger],
-		settings: { errorWorkflow: 'error-workflow-id' },
+		settings: { credentialResolverId: 'resolver-1' },
 		isArchived: true,
 	});
 
@@ -71,7 +71,7 @@ test('counts eligible workflows and each workflow once per reason code, without 
 		eligible: 2,
 		eligiblePercent: 50,
 		published: { total: 0, eligible: 0, eligiblePercent: 0 },
-		reasons: { REDACTION_POLICY: 2, ERROR_WORKFLOW: 1, TRIGGER_EXTERNAL_IDENTITY: 1 },
+		reasons: { REDACTION_POLICY: 2, END_USER_CREDENTIALS: 1, TRIGGER_EXTERNAL_IDENTITY: 1 },
 	});
 });
 

@@ -17,6 +17,7 @@ function detail(version: number): SkillVersionDetail {
 		version,
 		createdBy: null,
 		createdAt: '2026-10-20T00:00:00.000Z',
+		versionNote: null,
 		skill: { name: 'Tone', description: `v${version}`, instructions: 'Be brief.' },
 	};
 }

@@ -1,8 +1,15 @@
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent } from '@testing-library/vue';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import WontExecuteFilter from './WontExecuteFilter.vue';
+
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 const renderComponent = createComponentRenderer(WontExecuteFilter);
 
@@ -38,6 +45,34 @@ describe('WontExecuteFilter', () => {
 		await fireEvent.click(getByTestId('wont-execute-filter-restrictedNode'));
 
 		expect(emitted('update:modelValue')).toEqual([[[]]]);
+	});
+
+	it('reports the causes the user selects', async () => {
+		const { getByTestId } = renderComponent({ props: { modelValue: [] } });
+
+		await fireEvent.click(getByTestId('wont-execute-filter-all'));
+
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CHANGED_WILL_NOT_EXECUTE_FILTER,
+			{ selected_causes: ['restrictedNode'] },
+		);
+	});
+
+	it('reports a cleared filter with no causes', async () => {
+		const { getByTestId } = renderComponent({ props: { modelValue: ['restrictedNode'] } });
+
+		await fireEvent.click(getByTestId('wont-execute-filter-restrictedNode'));
+
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CHANGED_WILL_NOT_EXECUTE_FILTER,
+			{ selected_causes: [] },
+		);
+	});
+
+	it('does not report a selection that it only renders', () => {
+		renderComponent({ props: { modelValue: ['restrictedNode'] } });
+
+		expect(track).not.toHaveBeenCalled();
 	});
 
 	it('labels the parent and each cause', () => {

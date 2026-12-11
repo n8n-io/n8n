@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { OperationalError, UserError } from '@n8n/errors';
 import { createPublicKey } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 const TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -13,7 +13,6 @@ const MAX_TTL_SECONDS = 86_400;
 
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 const HttpsUrl = z
-	.string()
 	.url()
 	.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' });
 
@@ -25,7 +24,7 @@ export const AuthorizationServerMetadataSchema = z
 		authorization_endpoint: HttpsUrl.optional(),
 		token_endpoint: HttpsUrl.optional(),
 	})
-	.passthrough();
+	.loose();
 export type AuthorizationServerMetadata = z.infer<typeof AuthorizationServerMetadataSchema>;
 
 export const JwkSchema = z
@@ -35,7 +34,7 @@ export const JwkSchema = z
 		use: z.string().optional(),
 		alg: z.string().optional(),
 	})
-	.passthrough();
+	.loose();
 export type Jwk = z.infer<typeof JwkSchema>;
 
 export type Fetched<T> = { document: T; ttlSeconds: number };

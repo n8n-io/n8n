@@ -4,8 +4,13 @@ import path from 'node:path';
 
 import { N8N_VERSION } from '@/constants';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
+import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
 
-import { readLeftoverManifest, writeImportManifest } from '../import-manifest-bridge';
+import {
+	readLeftoverManifest,
+	rewriteImportManifestAfterRemoval,
+	writeImportManifest,
+} from '../import-manifest-bridge';
 
 describe('import-manifest-bridge', () => {
 	let exportFolder: string;
@@ -54,6 +59,49 @@ describe('import-manifest-bridge', () => {
 
 		await writeFile(path.join(exportFolder, 'manifest.json'), '{not-json');
 		expect(await readLeftoverManifest(exportFolder)).toBeUndefined();
+	});
+
+	it('leaves a manifest that n8n cannot read unchanged after a project removal', async () => {
+		await writeTree({
+			'manifest.json': '{not-json',
+			'projects/beta-p2/project.json': JSON.stringify({ id: 'p2', name: 'Beta' }),
+		});
+
+		await rewriteImportManifestAfterRemoval(exportFolder, 'inst-1');
+
+		expect(await readFile(path.join(exportFolder, 'manifest.json'), 'utf-8')).toBe('{not-json');
+	});
+
+	it('keeps exported skills when rebuilding the manifest for a workflow selection', async () => {
+		const skill = serializedSkillSchema.parse({
+			id: 'skill_triage',
+			scope: 'project',
+			skill: {
+				name: 'Triage',
+				description: 'Triage support requests',
+				instructions: 'Read requests.',
+			},
+			frontmatter: null,
+		});
+		await writeTree({
+			'projects/alpha/skills/skill_triage/skill.json': JSON.stringify(skill),
+		});
+
+		await writeImportManifest({
+			exportFolder,
+			staging: packageManifestSchema.parse({
+				packageFormatVersion: '1',
+				sourceN8nVersion: '1.0.0',
+				sourceId: 'inst-1',
+			}),
+			sourceId: 'inst-test',
+		});
+
+		const written = await readLeftoverManifest(exportFolder);
+
+		expect(written?.skills).toEqual([
+			{ id: skill.id, name: skill.skill.name, target: 'projects/alpha/skills/skill_triage' },
+		]);
 	});
 
 	it('carries the archive flag of each workflow file through the rebuild, selected or not', async () => {
@@ -261,6 +309,8 @@ describe('import-manifest-bridge', () => {
 			{
 				name: 'REGION',
 				usedBy: [
+					{ kind: 'agent', id: 'w1' },
+					{ kind: 'agent', id: 'w2' },
 					{ kind: 'workflow', id: 'w1' },
 					{ kind: 'workflow', id: 'w2' },
 				],

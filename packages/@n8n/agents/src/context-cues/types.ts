@@ -23,7 +23,7 @@ export interface ContextCue {
 	/**
 	 * Retrieval skips the cue until one of these strings appears in the
 	 * user's messages or the agent's tool inputs, such as a node type or a tag.
-	 * Omit to allow it in any thread.
+	 * The match ignores letter case. Omit to allow it in any thread.
 	 */
 	requiresAny?: readonly string[];
 }
@@ -36,7 +36,7 @@ export interface ContextCueSet {
 	id: string;
 	/**
 	 * Retrieval scores the set only when this returns true. Omit to score it
-	 * before every model call. See `whileSkillActive` and `whenSkillLoads`.
+	 * before every model call. See `whileSkillLoaded` and `whenSkillLoads`.
 	 */
 	isActive?: ContextCueSetPredicate;
 	cues: readonly ContextCue[];

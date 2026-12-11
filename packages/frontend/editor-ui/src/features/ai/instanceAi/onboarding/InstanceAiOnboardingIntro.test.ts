@@ -49,6 +49,14 @@ describe('InstanceAiOnboardingIntro', () => {
 		expect(emitted().turnOff).toEqual([[]]);
 	});
 
+	it('hides turn-off when an env var keeps the Assistant on', () => {
+		const { queryByTestId } = renderIntro({
+			props: { returnVisit: true, turnOffLocked: true },
+		});
+
+		expect(queryByTestId('assistant-turn-off')).toBeNull();
+	});
+
 	it('uses the connect-model CTA for the compose fast path', () => {
 		const { getByText } = renderIntro({ props: { connectModelOnly: true } });
 

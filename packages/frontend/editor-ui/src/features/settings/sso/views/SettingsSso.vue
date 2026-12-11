@@ -14,13 +14,12 @@ import {
 	N8nDialogFooter,
 	N8nEmptyState,
 	N8nCallout,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nText,
 } from '@n8n/design-system';
-import { VIEWS } from '@/app/constants';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import SamlSettingsForm from '../components/SamlSettingsForm.vue';
 import OidcSettingsForm from '../components/OidcSettingsForm.vue';
 import ScimProvisioningSection from '../components/ScimProvisioningSection.vue';
@@ -68,16 +67,9 @@ const hasAnySsoEnabled = computed(
 	() => ssoStore.isEnterpriseSamlEnabled || ssoStore.isEnterpriseOidcEnabled,
 );
 
-/**
- * SCIM needs the `feat:scim` license, the pre-GA opt-in `N8N_ENV_FEAT_SCIM`
- * and the `scim:manage` scope. The backend accepts only `'true'` for the
- * opt-in, so the page does not use the looser `useEnvFeatureFlag` check.
- */
+/** SCIM needs the `feat:scim` license, which activates the module, and the `scim:manage` scope. */
 const showScimSection = computed(
-	() =>
-		settingsStore.isModuleActive('scim') &&
-		settingsStore.settings.envFeatureFlags?.N8N_ENV_FEAT_SCIM === 'true' &&
-		rbacStore.hasScope('scim:manage'),
+	() => settingsStore.isModuleActive('scim') && rbacStore.hasScope('scim:manage'),
 );
 
 const isSsoLoginEnabled = computed(

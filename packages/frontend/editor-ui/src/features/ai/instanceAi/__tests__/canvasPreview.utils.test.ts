@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import type { InstanceAiAgentNode, InstanceAiToolCallState } from '@n8n/api-types';
 import { toArtifactTurns } from '../agentTreeArtifactTurns';
+import type { ArtifactToolCall, ArtifactTurn } from '../artifactTurns';
 import * as utils from '../canvasPreview.utils';
 import { getAppArtifactFromToolCall, getSkillArtifactFromToolCall } from '../canvasPreview.utils';
 
@@ -21,8 +22,8 @@ const turns = (agentTree: InstanceAiAgentNode) =>
 const getLatestBuildResult = (node: InstanceAiAgentNode) => utils.getLatestBuildResult(turns(node));
 const getLatestDataTableResult = (node: InstanceAiAgentNode) =>
 	utils.getLatestDataTableResult(turns(node));
-const getLatestDeletedDataTableId = (node: InstanceAiAgentNode) =>
-	utils.getLatestDeletedDataTableId(turns(node));
+const getLatestDeletedDataTableIds = (node: InstanceAiAgentNode) =>
+	utils.getLatestDeletedDataTableIds(turns(node));
 const getLatestWorkflowUpdateResult = (node: InstanceAiAgentNode) =>
 	utils.getLatestWorkflowUpdateResult(turns(node));
 const getLatestAgentArtifactResult = (node: InstanceAiAgentNode) =>
@@ -39,8 +40,9 @@ const getActiveSelectedAgentIds = (node: InstanceAiAgentNode) =>
 	utils.getActiveSelectedAgentIds(turns(node));
 const getLatestSkillArtifactResult = (node: InstanceAiAgentNode) =>
 	utils.getLatestSkillArtifactResult(turns(node));
-const getLatestAppArtifactResult = (node: InstanceAiAgentNode) =>
-	utils.getLatestAppArtifactResult(turns(node));
+const getLatestAppPreviewResult = (node: InstanceAiAgentNode) =>
+	utils.getLatestAppPreviewResult(turns(node));
+const getAppVersionWrites = (node: InstanceAiAgentNode) => utils.getAppVersionWrites(turns(node));
 
 function makeToolCall(overrides: Partial<InstanceAiToolCallState>): InstanceAiToolCallState {
 	return {
@@ -64,6 +66,23 @@ function makeAgentNode(overrides: Partial<InstanceAiAgentNode> = {}): InstanceAi
 		timeline: [],
 		...overrides,
 	};
+}
+
+/** A finished `change_data_tables` call with the given result. */
+function batchCall(
+	result: Record<string, unknown>,
+	toolCallId = 'tc-batch',
+): InstanceAiToolCallState {
+	return makeToolCall({
+		toolCallId,
+		toolName: 'change_data_tables',
+		args: { changes: [] },
+		result,
+	});
+}
+
+function applied(index: number, action: string, id: string) {
+	return { index, action, table: { id, name: `Table ${id}`, projectId: 'proj-1' }, result: {} };
 }
 
 describe('getLatestBuildResult', () => {
@@ -581,9 +600,72 @@ describe('getLatestDataTableResult', () => {
 	});
 });
 
-describe('getLatestDeletedDataTableId', () => {
+describe('getLatestDataTableResult for batch data table changes', () => {
+	test('returns the last table that the batch changed', () => {
+		const node = makeAgentNode({
+			toolCalls: [
+				batchCall({
+					success: true,
+					applied: [applied(0, 'create', 'dt-a'), applied(1, 'insert-rows', 'dt-b')],
+					skipped: [],
+				}),
+			],
+		});
+		expect(getLatestDataTableResult(node)).toEqual({
+			dataTableId: 'dt-b',
+			toolCallId: 'tc-batch',
+		});
+	});
+
+	test('ignores tables that the batch deleted', () => {
+		const node = makeAgentNode({
+			toolCalls: [
+				batchCall({
+					success: true,
+					applied: [
+						applied(0, 'insert-rows', 'dt-a'),
+						applied(1, 'insert-rows', 'dt-b'),
+						applied(2, 'delete', 'dt-b'),
+					],
+					skipped: [],
+				}),
+			],
+		});
+		expect(getLatestDataTableResult(node)?.dataTableId).toBe('dt-a');
+	});
+
+	test('returns an applied table of a batch that failed later', () => {
+		const node = makeAgentNode({
+			toolCalls: [
+				batchCall({
+					success: false,
+					applied: [applied(0, 'add-column', 'dt-a')],
+					failed: { index: 1, action: 'insert-rows', error: 'Bad value' },
+					skipped: [2],
+				}),
+			],
+		});
+		expect(getLatestDataTableResult(node)?.dataTableId).toBe('dt-a');
+	});
+
+	test('skips a batch that only deleted tables, or that is still loading', () => {
+		const node = makeAgentNode({
+			toolCalls: [
+				batchCall(
+					{ success: true, applied: [applied(0, 'create', 'dt-old')], skipped: [] },
+					'tc-1',
+				),
+				batchCall({ success: true, applied: [applied(0, 'delete', 'dt-x')], skipped: [] }, 'tc-2'),
+				{ ...batchCall({}, 'tc-3'), isLoading: true, result: undefined },
+			],
+		});
+		expect(getLatestDataTableResult(node)).toEqual({ dataTableId: 'dt-old', toolCallId: 'tc-1' });
+	});
+});
+
+describe('getLatestDeletedDataTableIds', () => {
 	test('returns undefined for node with no tool calls', () => {
-		expect(getLatestDeletedDataTableId(makeAgentNode())).toBeUndefined();
+		expect(getLatestDeletedDataTableIds(makeAgentNode())).toEqual([]);
 	});
 
 	test('returns undefined for non-delete-data-table tool calls', () => {
@@ -596,7 +678,7 @@ describe('getLatestDeletedDataTableId', () => {
 				}),
 			],
 		});
-		expect(getLatestDeletedDataTableId(node)).toBeUndefined();
+		expect(getLatestDeletedDataTableIds(node)).toEqual([]);
 	});
 
 	test('returns undefined for loading delete-data-table call', () => {
@@ -609,7 +691,7 @@ describe('getLatestDeletedDataTableId', () => {
 				}),
 			],
 		});
-		expect(getLatestDeletedDataTableId(node)).toBeUndefined();
+		expect(getLatestDeletedDataTableIds(node)).toEqual([]);
 	});
 
 	test('returns undefined when delete-data-table result has success: false', () => {
@@ -622,7 +704,7 @@ describe('getLatestDeletedDataTableId', () => {
 				}),
 			],
 		});
-		expect(getLatestDeletedDataTableId(node)).toBeUndefined();
+		expect(getLatestDeletedDataTableIds(node)).toEqual([]);
 	});
 
 	test('returns undefined when args lacks dataTableId', () => {
@@ -635,7 +717,7 @@ describe('getLatestDeletedDataTableId', () => {
 				}),
 			],
 		});
-		expect(getLatestDeletedDataTableId(node)).toBeUndefined();
+		expect(getLatestDeletedDataTableIds(node)).toEqual([]);
 	});
 
 	test('returns dataTableId from successful delete-data-table', () => {
@@ -648,7 +730,7 @@ describe('getLatestDeletedDataTableId', () => {
 				}),
 			],
 		});
-		expect(getLatestDeletedDataTableId(node)).toBe('dt-deleted');
+		expect(getLatestDeletedDataTableIds(node)).toEqual(['dt-deleted']);
 	});
 
 	test('returns the latest result when multiple deletes exist', () => {
@@ -668,7 +750,7 @@ describe('getLatestDeletedDataTableId', () => {
 				}),
 			],
 		});
-		expect(getLatestDeletedDataTableId(node)).toBe('dt-new');
+		expect(getLatestDeletedDataTableIds(node)).toEqual(['dt-new']);
 	});
 
 	test('finds result in child agent nodes', () => {
@@ -683,7 +765,39 @@ describe('getLatestDeletedDataTableId', () => {
 			],
 		});
 		const parent = makeAgentNode({ children: [child] });
-		expect(getLatestDeletedDataTableId(parent)).toBe('dt-child');
+		expect(getLatestDeletedDataTableIds(parent)).toEqual(['dt-child']);
+	});
+
+	test('returns every table that the latest batch deleted', () => {
+		const node = makeAgentNode({
+			toolCalls: [
+				batchCall({
+					success: false,
+					applied: [
+						applied(0, 'delete', 'dt-a'),
+						applied(1, 'insert-rows', 'dt-b'),
+						applied(2, 'delete', 'dt-c'),
+					],
+					failed: { index: 3, action: 'delete', error: 'Not found' },
+					skipped: [],
+				}),
+			],
+		});
+		expect(getLatestDeletedDataTableIds(node)).toEqual(['dt-a', 'dt-c']);
+	});
+
+	test('skips a batch that deleted no table', () => {
+		const node = makeAgentNode({
+			toolCalls: [
+				makeToolCall({
+					toolName: 'data_tables',
+					args: { action: 'delete', dataTableId: 'dt-old' },
+					result: { success: true },
+				}),
+				batchCall({ success: true, applied: [applied(0, 'insert-rows', 'dt-b')], skipped: [] }),
+			],
+		});
+		expect(getLatestDeletedDataTableIds(node)).toEqual(['dt-old']);
 	});
 });
 
@@ -718,6 +832,25 @@ describe('getExecutionResultsByWorkflow', () => {
 		});
 		const results = getExecutionResultsByWorkflow(node);
 		expect(results.get('wf-1')).toEqual({ executionId: 'exec-1', status: 'success' });
+	});
+
+	test('extracts a failed verify-built-workflow result, so the saved canvas marks its nodes', () => {
+		const node = makeAgentNode({
+			toolCalls: [
+				makeToolCall({
+					toolName: 'workflow_builder_verify_built_workflow',
+					args: { workflowId: 'wf-1' },
+					result: {
+						success: false,
+						executionId: 'exec-2',
+						status: 'error',
+						nodeErrors: [{ nodeName: 'HTTP Request', message: 'Bad request' }],
+					},
+				}),
+			],
+		});
+		const results = getExecutionResultsByWorkflow(node);
+		expect(results.get('wf-1')).toEqual({ executionId: 'exec-2', status: 'error' });
 	});
 
 	test('extracts simulated node names from a verify-built-workflow result', () => {
@@ -1478,42 +1611,83 @@ describe('getAppArtifactFromToolCall', () => {
 	const expected = { appId: 'app-1', name: 'Todos', projectId: 'project-1' };
 
 	test.each([
-		['create', { action: 'create', name: 'Todos', namespace: 'todos' }, { app }],
-		['commit', { action: 'commit', appId: 'app-1', label: 'Add list' }, { app, versionId: 'v1' }],
-	])('returns the app of a successful %s', (_label, args, result) => {
-		expect(getAppArtifactFromToolCall(makeToolCall({ toolName: 'apps', args, result }))).toEqual(
-			expected,
-		);
+		['create_app', { blueprint: { name: 'Todos', namespace: 'todos' } }, { app }],
+		['commit_app', { appId: 'app-1', label: 'Add list' }, { app, versionId: 'v1' }],
+	])('returns the app of a successful %s', (toolName, args, result) => {
+		expect(getAppArtifactFromToolCall(makeToolCall({ toolName, args, result }))).toEqual(expected);
 	});
 
 	test.each([
-		['a get', { action: 'get', appId: 'app-1' }, { app }],
-		['an open', { action: 'open', appId: 'app-1' }, { app, path: 'apps/app-1' }],
-		['an error', { action: 'commit', appId: 'app-1' }, { error: 'There are no staged changes.' }],
-	])('returns undefined for %s', (_label, args, result) => {
-		expect(
-			getAppArtifactFromToolCall(makeToolCall({ toolName: 'apps', args, result })),
-		).toBeUndefined();
+		['get_app', { appId: 'app-1' }, { app }],
+		['open_app', { appId: 'app-1' }, { app, path: 'apps/app-1' }],
+		['commit_app', { appId: 'app-1' }, { error: 'There are no staged changes.' }],
+	])('returns undefined for a %s call without a written app', (toolName, args, result) => {
+		expect(getAppArtifactFromToolCall(makeToolCall({ toolName, args, result }))).toBeUndefined();
 	});
 
 	test('returns undefined for a call that is still running', () => {
 		expect(
 			getAppArtifactFromToolCall(
-				makeToolCall({ toolName: 'apps', args: { action: 'create' }, isLoading: true }),
+				makeToolCall({ toolName: 'create_app', args: {}, isLoading: true }),
 			),
 		).toBeUndefined();
 	});
 });
 
-describe('getLatestAppArtifactResult', () => {
-	test('returns the latest app write, also from a child agent', () => {
+describe('getAppVersionWrites', () => {
+	test('returns the versions of app commits and binding changes with their bases, also from a child agent', () => {
 		const root = makeAgentNode({
 			toolCalls: [
 				makeToolCall({
-					toolCallId: 'tc-create',
-					toolName: 'apps',
-					args: { action: 'create' },
-					result: { app: { id: 'app-1', name: 'One', projectId: 'project-1' } },
+					toolName: 'commit_app',
+					result: { app: { id: 'app-1' }, baseVersionId: null, versionId: 'v1' },
+				}),
+				makeToolCall({
+					toolName: 'bind_app_resource',
+					result: { baseVersionId: 'v1', versionId: 'v2', bindings: [] },
+				}),
+			],
+			children: [
+				makeAgentNode({
+					agentId: 'child',
+					toolCalls: [
+						makeToolCall({ toolName: 'unbind_app_resource', result: { versionId: 'v3' } }),
+					],
+				}),
+			],
+		});
+
+		expect(getAppVersionWrites(root)).toEqual([
+			{ versionId: 'v1', baseVersionId: null },
+			{ versionId: 'v2', baseVersionId: 'v1' },
+			{ versionId: 'v3', baseVersionId: undefined },
+		]);
+	});
+
+	test('ignores other tools, failed writes and running calls', () => {
+		const root = makeAgentNode({
+			toolCalls: [
+				makeToolCall({ toolName: 'get_app', result: { versionId: 'v1' } }),
+				makeToolCall({ toolName: 'commit_app', result: { error: 'There are no staged changes.' } }),
+				makeToolCall({ toolName: 'commit_app', isLoading: true }),
+			],
+		});
+
+		expect(getAppVersionWrites(root)).toEqual([]);
+	});
+});
+
+describe('getLatestAppPreviewResult', () => {
+	const app = { id: 'app-1', name: 'One', projectId: 'project-1' };
+
+	test('returns the latest app commit, also from a child agent', () => {
+		const root = makeAgentNode({
+			toolCalls: [
+				makeToolCall({
+					toolCallId: 'tc-open',
+					toolName: 'open_app',
+					args: { appId: 'app-1' },
+					result: { path: 'apps/app-1', baseVersionId: 'v1' },
 				}),
 			],
 			children: [
@@ -1522,8 +1696,8 @@ describe('getLatestAppArtifactResult', () => {
 					toolCalls: [
 						makeToolCall({
 							toolCallId: 'tc-commit',
-							toolName: 'apps',
-							args: { action: 'commit', appId: 'app-2' },
+							toolName: 'commit_app',
+							args: { appId: 'app-2' },
 							result: { app: { id: 'app-2', name: 'Two', projectId: 'project-1' } },
 						}),
 					],
@@ -1531,11 +1705,141 @@ describe('getLatestAppArtifactResult', () => {
 			],
 		});
 
-		expect(getLatestAppArtifactResult(root)).toEqual({
-			appId: 'app-2',
-			name: 'Two',
-			projectId: 'project-1',
-			toolCallId: 'tc-commit',
+		expect(getLatestAppPreviewResult(root)).toEqual({ appId: 'app-2', toolCallId: 'tc-commit' });
+	});
+
+	test('returns an app that the assistant opened', () => {
+		const root = makeAgentNode({
+			toolCalls: [
+				makeToolCall({
+					toolCallId: 'tc-open',
+					toolName: 'open_app',
+					args: { appId: 'app-1' },
+					result: { path: 'apps/app-1', baseVersionId: 'v1' },
+				}),
+			],
 		});
+
+		expect(getLatestAppPreviewResult(root)).toEqual({ appId: 'app-1', toolCallId: 'tc-open' });
+	});
+
+	test.each([
+		['create_app', {}, { app }],
+		[
+			'open_app',
+			{ appId: 'app-1' },
+			{ path: 'apps/app-1', baseVersionId: 'v1', alreadyOpen: true },
+		],
+		['open_app', { appId: 'app-1' }, { error: 'App not found' }],
+		['commit_app', { appId: 'app-1' }, { error: 'There are no staged changes.' }],
+	])('ignores a %s call with result %j', (toolName, args, result) => {
+		const root = makeAgentNode({ toolCalls: [makeToolCall({ toolName, args, result })] });
+
+		expect(getLatestAppPreviewResult(root)).toBeUndefined();
+	});
+});
+
+describe('isAppInLiveTurn', () => {
+	const call = (
+		toolName: string,
+		args: Record<string, unknown>,
+		result?: unknown,
+		isLoading = false,
+	): ArtifactToolCall => ({ toolCallId: `${toolName}-1`, toolName, args, result, isLoading });
+	const turn = (isLive: boolean, toolCalls: ArtifactToolCall[]): ArtifactTurn => ({
+		id: 'turn-1',
+		role: 'assistant',
+		isLive,
+		toolCalls,
+	});
+	const created = call(
+		'create_app',
+		{ blueprint: {} },
+		{ app: { id: 'app-1', name: 'Todos', projectId: 'project-1' } },
+	);
+
+	test('is true when the live turn created the app', () => {
+		expect(utils.isAppInLiveTurn([turn(true, [created])], 'app-1')).toBe(true);
+	});
+
+	test('is true while the live turn commits the app', () => {
+		const committing = call('commit_app', { appId: 'app-1', label: 'Add tasks' }, undefined, true);
+
+		expect(utils.isAppInLiveTurn([turn(true, [committing])], 'app-1')).toBe(true);
+	});
+
+	test.each(['open_app', 'bind_app_resource', 'unbind_app_resource', 'discard_app_changes'])(
+		'is true while the live turn works on the app with %s',
+		(toolName) => {
+			expect(
+				utils.isAppInLiveTurn([turn(true, [call(toolName, { appId: 'app-1' })])], 'app-1'),
+			).toBe(true);
+		},
+	);
+
+	test('is false for another app', () => {
+		expect(utils.isAppInLiveTurn([turn(true, [created])], 'app-2')).toBe(false);
+	});
+
+	test('is false when only a finished turn worked on the app', () => {
+		const unrelated = call('list_workflows', {});
+
+		expect(utils.isAppInLiveTurn([turn(false, [created]), turn(true, [unrelated])], 'app-1')).toBe(
+			false,
+		);
+	});
+
+	test('is false while the plan card waits for approval', () => {
+		const waiting = call('create_app', { blueprint: {} }, undefined, true);
+
+		expect(utils.isAppInLiveTurn([turn(true, [waiting])], 'app-1')).toBe(false);
+	});
+});
+
+describe('isMcpServerInLiveTurn', () => {
+	const call = (
+		args: Record<string, unknown>,
+		result?: unknown,
+		isLoading = false,
+		toolName = utils.CUSTOM_MCP_SERVERS_TOOL_NAME,
+	): ArtifactToolCall => ({ toolCallId: `${toolName}-1`, toolName, args, result, isLoading });
+	const turn = (isLive: boolean, toolCalls: ArtifactToolCall[]): ArtifactTurn => ({
+		id: 'turn-1',
+		role: 'assistant',
+		isLive,
+		toolCalls,
+	});
+
+	test('is true while the live turn works on the server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' }, undefined, true);
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [adding])], 'srv-1')).toBe(true);
+	});
+
+	test('is true when the live turn created the server', () => {
+		const created = call(
+			{ action: 'create', name: 'Support' },
+			{ success: true, server: { id: 'srv-1', name: 'Support', projectId: 'project-1' } },
+		);
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [created])], 'srv-1')).toBe(true);
+	});
+
+	test('is false for another server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' });
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [adding])], 'srv-2')).toBe(false);
+	});
+
+	test('is false when only a finished turn worked on the server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' });
+
+		expect(utils.isMcpServerInLiveTurn([turn(false, [adding])], 'srv-1')).toBe(false);
+	});
+
+	test('is false for another tool with the same server id', () => {
+		const other = call({ serverId: 'srv-1' }, undefined, false, 'list_workflows');
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [other])], 'srv-1')).toBe(false);
 	});
 });

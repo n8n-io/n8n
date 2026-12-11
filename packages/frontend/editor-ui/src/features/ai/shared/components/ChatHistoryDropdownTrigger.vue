@@ -5,7 +5,11 @@ import { computed } from 'vue';
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<{ title?: string }>();
+const props = defineProps<{
+	title?: string;
+	/** Disables the tooltip (it would otherwise reopen when focus returns to the button). */
+	hideTooltip?: boolean;
+}>();
 const i18n = useI18n();
 const label = computed(() => props.title || i18n.baseText('instanceAi.sidebar.chatHistory'));
 </script>
@@ -14,7 +18,7 @@ const label = computed(() => props.title || i18n.baseText('instanceAi.sidebar.ch
 	<N8nTooltip
 		as-child
 		:content="i18n.baseText('instanceAi.sidebar.chatHistory')"
-		:disabled="!props.title"
+		:disabled="!props.title || props.hideTooltip"
 		placement="bottom"
 		:show-after="TOOLTIP_DELAY_MS"
 	>

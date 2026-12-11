@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { manifestEntrySchema, packageManifestSchema } from '../manifest.schema';
 
 const validManifest = {
@@ -40,6 +42,11 @@ describe('packageManifestSchema', () => {
 	])('validates target "%s": %s', (target, valid) => {
 		const entry = { ...validManifest.workflows[0], target };
 		expect(manifestEntrySchema.safeParse(entry).success).toBe(valid);
+	});
+
+	it.each(['__proto__', 'constructor', 'prototype'])('rejects the reserved entry id "%s"', (id) => {
+		const entry = { ...validManifest.workflows[0], id };
+		expect(manifestEntrySchema.safeParse(entry).success).toBe(false);
 	});
 
 	it('keeps the archive flag of a workflow entry and reads an entry without it as active', () => {
@@ -228,5 +235,130 @@ describe('packageManifestSchema', () => {
 		};
 
 		expect(() => packageManifestSchema.parse(manifest)).not.toThrow();
+	});
+});
+
+describe('Preference package compatibility', () => {
+	const preferences = [
+		{ id: '7dfb1649-a8b9-49bf-bbed-5a3c933584b2', name: 'Preference', target: 'preferences/rule' },
+	];
+	const skills = [{ id: 'skill-1', name: 'Skill', target: 'skills/skill-1' }];
+
+	it('requires format 2 for Preferences, including an empty collection', () => {
+		for (const entries of [preferences, []]) {
+			expect(
+				packageManifestSchema.safeParse({ ...validManifest, preferences: entries }).success,
+			).toBe(false);
+			expect(
+				packageManifestSchema.safeParse({
+					...validManifest,
+					packageFormatVersion: '2',
+					preferences: entries,
+				}).success,
+			).toBe(true);
+		}
+	});
+
+	it('accepts format 2 with Agent Skill dependencies, with or without Preferences', () => {
+		const agents = [{ id: 'agent-1', name: 'Agent', target: 'agents/agent-1' }];
+		for (const manifest of [
+			{ ...validManifest, packageFormatVersion: '2', agents, skills },
+			{ ...validManifest, packageFormatVersion: '2', preferences, agents, skills },
+		]) {
+			expect(packageManifestSchema.parse(manifest)).toEqual({
+				...manifest,
+				workflows: [{ ...validManifest.workflows[0], isArchived: false }],
+			});
+		}
+	});
+
+	it('accepts explicit Skill selections with or without Preferences', () => {
+		for (const collections of [{ skills }, { preferences, skills }]) {
+			expect(
+				packageManifestSchema.safeParse({
+					packageFormatVersion: '2',
+					sourceId: validManifest.sourceId,
+					sourceN8nVersion: validManifest.sourceN8nVersion,
+					...collections,
+					selectedSkillIds: ['skill-1'],
+				}).success,
+			).toBe(true);
+		}
+	});
+
+	it.each([undefined, ['missing']])(
+		'rejects a missing or invalid Skill selection: %s',
+		(selectedSkillIds) => {
+			expect(
+				packageManifestSchema.safeParse({
+					...validManifest,
+					packageFormatVersion: '2',
+					skills,
+					selectedSkillIds,
+				}).success,
+			).toBe(false);
+		},
+	);
+
+	it('accepts an empty Skill selection without importing bundled Skills', () => {
+		expect(
+			packageManifestSchema.parse({
+				...validManifest,
+				packageFormatVersion: '2',
+				preferences,
+				skills,
+				selectedSkillIds: [],
+			}).selectedSkillIds,
+		).toEqual([]);
+	});
+
+	it('rejects unknown fields in format 2', () => {
+		expect(
+			packageManifestSchema.safeParse({
+				...validManifest,
+				packageFormatVersion: '2',
+				preferences,
+				unknownEntities: [],
+			}).success,
+		).toBe(false);
+	});
+
+	it('rejects the unreleased format 3', () => {
+		expect(
+			packageManifestSchema.safeParse({
+				...validManifest,
+				packageFormatVersion: '3',
+				preferences,
+			}).success,
+		).toBe(false);
+	});
+
+	it('makes readers that support only format 1 reject format-2 packages', () => {
+		// Released readers accept only format 1 and ignore unknown fields.
+		const formatOneReader = z.object({ packageFormatVersion: z.literal('1') }).passthrough();
+		const formatTwo = {
+			...validManifest,
+			packageFormatVersion: '2',
+			preferences,
+			skills,
+			selectedSkillIds: ['skill-1'],
+		};
+
+		expect(packageManifestSchema.safeParse(formatTwo).success).toBe(true);
+		expect(formatOneReader.safeParse(formatTwo).success).toBe(false);
+	});
+	it('rejects duplicate or invalid Preference identities', () => {
+		for (const entries of [
+			[...preferences, ...preferences],
+			[{ ...preferences[0], id: 'invalid' }],
+		]) {
+			expect(
+				packageManifestSchema.safeParse({
+					...validManifest,
+					packageFormatVersion: '2',
+					preferences: entries,
+				}).success,
+			).toBe(false);
+		}
 	});
 });

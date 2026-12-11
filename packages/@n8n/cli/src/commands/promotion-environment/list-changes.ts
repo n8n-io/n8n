@@ -1,6 +1,7 @@
 import { Args } from '@oclif/core';
 
 import { directionArg, toDirection } from './direction';
+import { applyDependencyLines, promoteDependencyLines } from './missing-dependencies';
 import { BaseCommand } from '../../base-command';
 import type { PromotionPreview } from '../../client';
 
@@ -9,7 +10,7 @@ const MAX_LISTED_WORKFLOWS = 3;
 
 export default class PromotionEnvironmentListChanges extends BaseCommand {
 	static override description =
-		'Preview what Promote or Apply changes in a project: its projects, folders, workflows, credentials, data tables, variables and tags. The table lists each changed resource with its ID, so you can select it. Select workflows with --workflow and folders with --folder. Credentials, data tables and variables come with the workflows in USEDBY. Use --json for the full preview, including the revision for --expected-preview-revision.';
+		'Preview what Promote or Apply changes in a project: its projects, folders, workflows, credentials, data tables, variables and tags. The table lists each changed resource with its ID, so you can select it. Select workflows with --workflow, folders with --folder and credentials with --credential. Data tables and variables come with the workflows in USEDBY. A credential also shows the workflows that use it. After the table, the command lists the missing dependencies of the workflows by group, and for Promote the warnings. It names the project of a dependency only in the group "In another project". Use --json for the full preview, including the revision for --expected-preview-revision.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment list-changes proj-abc promote',
@@ -28,9 +29,10 @@ export default class PromotionEnvironmentListChanges extends BaseCommand {
 	async run() {
 		const { args, flags } = await this.parse(PromotionEnvironmentListChanges);
 		await this.execute(async () => {
+			const direction = toDirection(args.direction);
 			const preview = await this.getClient(flags).listProjectPromotionChanges(
 				args.projectId,
-				toDirection(args.direction),
+				direction,
 			);
 			if (this.isJsonMode(flags)) {
 				this.output(preview, flags);
@@ -44,6 +46,14 @@ export default class PromotionEnvironmentListChanges extends BaseCommand {
 			this.output(changedRows(preview), flags, {
 				columns: ['type', 'id', 'name', 'change', 'folder', 'usedBy', 'selectable'],
 			});
+			const dependencies =
+				direction === 'promote'
+					? promoteDependencyLines(preview.missingDependencies, preview.warnings)
+					: applyDependencyLines(preview.check?.missingDependencies);
+			// On stderr, so stdout holds only the table or the IDs.
+			if (dependencies.length > 0 && !flags.quiet) {
+				this.logToStderr(['', ...dependencies].join('\n'));
+			}
 		});
 	}
 }
@@ -51,8 +61,8 @@ export default class PromotionEnvironmentListChanges extends BaseCommand {
 /** One row for each changed resource. Unchanged resources only give context, so they stay in --json. */
 export function changedRows({ resources, dependencies }: PromotionPreview) {
 	const byKey = new Map(resources.map((resource) => [resource.key, resource]));
-	// Until credentials, data tables and variables can be selected (LIGO-1390), users send them by
-	// selecting a workflow that carries them. Remove the column when they become selectable.
+	// Until data tables and variables can be selected (LIGO-1390), users send them by selecting a
+	// workflow that carries them. Remove the column when they become selectable.
 	const usedBy = new Map<string, string[]>();
 	for (const { workflowKey, resourceKey, included } of dependencies) {
 		const workflow = byKey.get(workflowKey);
@@ -68,11 +78,24 @@ export function changedRows({ resources, dependencies }: PromotionPreview) {
 				id,
 				name,
 				change,
+				project: projectOf(parentKey, byKey),
 				folder: parent?.type === 'folder' ? parent.name : undefined,
 				usedBy: listIds(usedBy.get(key) ?? []),
 				selectable,
 			};
 		});
+}
+
+/** The name of the project that holds the resource, through any number of folders. */
+function projectOf(
+	parentKey: string | null,
+	byKey: Map<string, PromotionPreview['resources'][number]>,
+): string | undefined {
+	let parent = parentKey === null ? undefined : byKey.get(parentKey);
+	while (parent && parent.type !== 'project') {
+		parent = parent.parentKey === null ? undefined : byKey.get(parent.parentKey);
+	}
+	return parent?.name;
 }
 
 function listIds(ids: string[]): string | undefined {

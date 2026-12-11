@@ -106,6 +106,8 @@ export interface SearchableNodeType {
 	displayName: string;
 	description: string;
 	version: number | number[];
+	/** Version a new node gets, when it is not the latest one. */
+	defaultVersion?: number;
 	inputs: SearchableConnections;
 	outputs: SearchableConnections;
 	/** Only the `alias` array is consumed, by sublimeSearch. */

@@ -137,6 +137,7 @@ export async function rewriteAgentInstructions(
 		config.model,
 		config.credential,
 		credentialProvider,
+		{ responsesApiEnabled: config.config?.responsesApiEnabled },
 	);
 
 	// Lazy-loaded: `@n8n/agents` is heavy, and this only runs when a user applies a suggestion.

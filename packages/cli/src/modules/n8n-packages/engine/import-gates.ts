@@ -18,10 +18,36 @@ import type {
 import type { WorkflowRemovalPlan } from '../entities/workflow/workflow-removal.types';
 import type { CredentialConflictPolicy } from '../n8n-packages.types';
 import type { PackageManifest } from '../spec/manifest.schema';
+import { isSkillsOnlyPackage } from './package-layout';
+
+/** Preference-only transfers need no workflow import grant or workflow destination. */
+export function isPreferenceOnlyPackage(manifest: PackageManifest): boolean {
+	return (
+		manifest.preferences !== undefined &&
+		![
+			manifest.workflows,
+			manifest.agents,
+			manifest.projects,
+			manifest.folders,
+			manifest.credentials,
+			manifest.dataTables,
+			manifest.variables,
+			manifest.tags,
+			manifest.skills,
+		].some((entries) => entries?.length) &&
+		!Object.values(manifest.requirements ?? {}).some((entries) => entries?.length)
+	);
+}
 
 export function packageImportScopes(manifest: PackageManifest): Scope[] {
 	const scopes: Scope[] = [];
-	if (manifest.workflows?.length || (!manifest.agents?.length && !manifest.projects?.length)) {
+	if (
+		manifest.workflows?.length ||
+		(!manifest.agents?.length &&
+			!manifest.projects?.length &&
+			!isPreferenceOnlyPackage(manifest) &&
+			!isSkillsOnlyPackage(manifest))
+	) {
 		scopes.push('workflow:import');
 	}
 	if (manifest.agents?.length) scopes.push('agent:import');
@@ -116,10 +142,7 @@ export function assertWorkflowRemovalsAllowed(
 	}
 }
 
-/**
- * Plan-derived: requires a scope only when a plan creates or changes a table. Project packages
- * have no pre-plan create gate, so this gate also covers them.
- */
+/** Plan-derived: requires a scope only when a plan creates or changes a table. */
 export function assertDataTableWritesAllowed(
 	apiKeyScopes: string[] | undefined,
 	dataTablePlans: DataTableImportPlan[],
@@ -154,13 +177,15 @@ export function requiredSharedSkillScopes(
 }
 
 /**
- * Plan-derived: requires the scope only when the import writes a matched credential. `fail`
- * never writes, so it needs no scope.
+ * Plan-derived: requires the scope only when the import writes a credential. A selected
+ * credential update writes under every policy.
  */
 export function assertCredentialUpdatesAllowed(
 	apiKeyScopes: string[] | undefined,
 	policy: CredentialConflictPolicy,
-	credentialPlans: Array<Pick<CredentialImportPlan, 'updates'>>,
+	credentialPlans: Array<
+		Pick<CredentialImportPlan, 'updates'> & Partial<Pick<CredentialImportPlan, 'selected'>>
+	>,
 ): void {
 	if (plannedCredentialUpdates(policy, credentialPlans).size > 0) {
 		assertPackageImportApiKeyScopes(apiKeyScopes, ['credential:update']);

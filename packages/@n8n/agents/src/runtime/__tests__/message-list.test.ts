@@ -361,68 +361,6 @@ describe('buildSystemMessages — volatile tool-instruction fragments', () => {
 	});
 });
 
-describe('buildSystemMessages — recovered skill instructions', () => {
-	const cacheOptions = { anthropic: { cacheControl: { type: 'ephemeral' as const } } };
-	const skills = { content: '<active_skills>\nBuild one workflow.\n</active_skills>' };
-
-	it('places skills in their own cached message between the base and volatile messages', () => {
-		const system = buildSystemMessages(
-			'Base instructions',
-			'<observations>\n* Some memory.\n</observations>',
-			cacheOptions,
-			undefined,
-			undefined,
-			true,
-			{ ...skills, providerOptions: cacheOptions },
-		);
-
-		expect(system).toEqual([
-			{ role: 'system', content: 'Base instructions', providerOptions: cacheOptions },
-			{ role: 'system', content: `\n\n${skills.content}`, providerOptions: cacheOptions },
-			{ role: 'system', content: '\n\n<observations>\n* Some memory.\n</observations>' },
-		]);
-	});
-
-	it('leaves the skills message uncached when it has no cache options', () => {
-		const system = buildSystemMessages(
-			'Base instructions',
-			undefined,
-			cacheOptions,
-			undefined,
-			undefined,
-			true,
-			skills,
-		);
-
-		expect(system).toEqual([
-			{ role: 'system', content: 'Base instructions', providerOptions: cacheOptions },
-			{ role: 'system', content: `\n\n${skills.content}` },
-		]);
-	});
-
-	it('merges skills after the base instructions when split messages are unsupported', () => {
-		const system = buildSystemMessages(
-			'Base instructions',
-			'<observations>\n* Some memory.\n</observations>',
-			cacheOptions,
-			undefined,
-			undefined,
-			false,
-			{ ...skills, providerOptions: cacheOptions },
-		);
-
-		expect(system).toEqual({
-			role: 'system',
-			content: [
-				'Base instructions',
-				skills.content,
-				'<observations>\n* Some memory.\n</observations>',
-			].join('\n\n'),
-			providerOptions: cacheOptions,
-		});
-	});
-});
-
 // ---------------------------------------------------------------------------
 // Input / response messages use existing createdAt as a hint
 // ---------------------------------------------------------------------------
@@ -684,6 +622,262 @@ describe('AgentMessageList — observation masking', () => {
 		expect(list.turnDelta().map((m) => m.id)).toEqual(['m2', 'm3']);
 		expect(list.responseDelta().map((m) => m.id)).toEqual(['m3']);
 		expect(list.serialize().messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
+	});
+
+	it('does not replay Anthropic signatures from earlier turns once the mask hides what precedes them', () => {
+		const signed = (id: string, createdAt: Date, text: string): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{ type: 'text', text },
+			],
+		});
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			signed('m2', at(2), 'unobserved answer'),
+		]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'follow-up' }],
+			},
+		]);
+		list.addResponse([signed('m4', at(4), 'current answer')]);
+
+		const unmasked = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(unmasked).toContain('sig-m2');
+
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+		const masked = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(masked).toContain('unobserved answer');
+		expect(masked).not.toContain('sig-m2');
+		// The current turn keeps its own signed block.
+		expect(masked).toContain('sig-m4');
+	});
+
+	it('keeps the signatures of the running tool loop when a synthetic user message sits inside it', () => {
+		const signedStep = (id: string, createdAt: Date, toolCallId: string): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{
+					type: 'tool-call',
+					toolCallId,
+					toolName: 'lookup',
+					input: {},
+					state: 'resolved',
+					output: 'ok',
+				},
+			],
+		});
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			{
+				id: 'm2',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'reasoning',
+						text: 'thinking',
+						providerMetadata: { anthropic: { signature: 'sig-m2' } },
+					},
+					{ type: 'text', text: 'earlier run answer' },
+				],
+			},
+		]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'real request' }],
+			},
+		]);
+		list.addResponse([signedStep('m4', at(4), 'call-1')]);
+		// A cue the runtime inserts between two tool steps: not a turn boundary.
+		list.addInput([
+			{
+				id: 'm5',
+				createdAt: at(5),
+				role: 'user',
+				content: [{ type: 'text', text: 'injected context cue' }],
+			},
+		]);
+		list.addResponse([signedStep('m6', at(6), 'call-2')]);
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+
+		const prompt = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(prompt).not.toContain('sig-m2');
+		expect(prompt).toContain('sig-m4');
+		expect(prompt).toContain('sig-m6');
+	});
+
+	it('keeps the signatures of the suspended run after a checkpoint round-trip and history refresh', () => {
+		const signedStep = (id: string, createdAt: Date): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{
+					type: 'tool-call',
+					toolCallId: `call-${id}`,
+					toolName: 'send_email',
+					input: {},
+					state: 'resolved',
+					output: 'approved',
+				},
+			],
+		});
+		const earlierRun = signedStep('m2', at(2));
+		const list = new AgentMessageList();
+		list.addHistory([dbMsgWithId('m1', 'observed question', at(1)), earlierRun]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'send the report' }],
+			},
+		]);
+		list.addResponse([signedStep('m4', at(4))]);
+
+		// The run suspends for approval: the checkpoint is JSON, and the resumed run
+		// reloads history from the store, which already holds the suspended step.
+		const restored = AgentMessageList.deserialize(structuredClone(list.serialize()));
+		restored.refreshHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			earlierRun,
+			signedStep('m4', at(4)),
+		]);
+		restored.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+		restored.addResponse([signedStep('m5', at(5))]);
+
+		const prompt = JSON.stringify(
+			restored.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(prompt).not.toContain('sig-m2');
+		expect(prompt).toContain('sig-m4');
+		expect(prompt).toContain('sig-m5');
+	});
+
+	it('drops every signature when the masked window holds no user message', () => {
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			{
+				id: 'm2',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'reasoning',
+						text: 'thinking',
+						providerMetadata: { anthropic: { signature: 'sig-m2' } },
+					},
+					{ type: 'text', text: 'unobserved answer' },
+				],
+			},
+		]);
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+
+		const { messages } = list.forLlm('base', undefined, undefined, true, 'anthropic');
+		expect(JSON.stringify(messages)).toContain('unobserved answer');
+		expect(JSON.stringify(messages)).not.toContain('sig-m2');
+	});
+
+	it('refreshes history and preserves the resumed tool context through an observation mask and checkpoint', () => {
+		const list = new AgentMessageList();
+		list.addHistory([dbMsgWithId('deleted', 'Deleted input', at(1))]);
+		list.addResponse([
+			{
+				id: 'call-host',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'call',
+						toolName: 'ledger',
+						input: {},
+						state: 'resolved',
+						output: 82,
+					},
+				],
+			},
+		]);
+		list.refreshHistory([dbMsgWithId('latest', 'Newer conversation', at(3))]);
+		list.setToolContinuation('call', 'Continue with the ledger result.');
+		list.completeToolContinuation('call');
+
+		const restored = AgentMessageList.deserialize(list.serialize());
+		restored.maskObservedMessages({ lastObservedAt: at(2), lastObservedMessageId: 'call-host' });
+		const prompt = JSON.stringify(restored.forLlm('base').messages);
+		expect(restored.messages().map(({ id }) => id)).toEqual(['call-host', 'latest']);
+		expect(prompt).toContain('82');
+		expect(prompt).toContain('Continue with the ledger result.');
+		expect(prompt).toContain('Newer conversation');
+		expect(JSON.stringify(restored.turnDelta())).not.toContain('Continue with the ledger result.');
+		restored.clearToolContinuationInstruction();
+		const followingPrompt = JSON.stringify(restored.forLlm('base').messages);
+		expect(followingPrompt).toContain('82');
+		expect(followingPrompt).not.toContain('Continue with the ledger result.');
+	});
+
+	it('reports loaded skills from masked messages and from earlier history it does not hold', () => {
+		const list = new AgentMessageList();
+		list.addHistory([
+			{
+				id: 'm1',
+				createdAt: at(1),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'load-1',
+						toolName: 'load_skill',
+						input: { skillId: 'workflow-builder' },
+						state: 'resolved',
+						output: { type: 'content', value: [{ type: 'text', text: 'Skill body' }] },
+					},
+				],
+			},
+			dbMsgWithId('m2', 'later', at(2)),
+		]);
+		list.addEarlierLoadedSkills(['post-build-flow']);
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+
+		expect(list.loadedSkillIds()).toEqual(new Set(['post-build-flow', 'workflow-builder']));
+		expect(AgentMessageList.deserialize(list.serialize()).loadedSkillIds()).toEqual(
+			new Set(['post-build-flow', 'workflow-builder']),
+		);
 	});
 
 	it('splits messages sharing the cursor createdAt by id, matching store keyset semantics', () => {

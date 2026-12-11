@@ -1,6 +1,12 @@
-import type { InboxCounts, InboxState, SelfHealingReviewState } from '@n8n/api-types';
+import type {
+	ExecutionSelfHealingStatus,
+	InboxCounts,
+	InboxState,
+	SelfHealingReviewState,
+} from '@n8n/api-types';
 import {
 	BaseRepository,
+	chunkIds,
 	SharedWorkflow,
 	SharedWorkflowRepository,
 	TransactionRunner,
@@ -9,7 +15,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
-import type { Scope } from '@n8n/permissions';
+import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 
 import { WorkflowSuggestion } from '../../workflow-suggestions/database/workflow-suggestion.entity';
@@ -68,7 +74,10 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 	}
 
 	private inboxQuery({ user, ...roles }: SelfHealingInboxAccess) {
-		const accessible = this.sharedWorkflows.buildSharedWorkflowIdsSubquery(user, roles);
+		const hasGlobalWorkflowAccess = hasGlobalScope(user, roles.globalScopes, { mode: 'allOf' });
+		const accessible = hasGlobalWorkflowAccess
+			? null
+			: this.sharedWorkflows.buildSharedWorkflowIdsSubquery(user, roles);
 		const query = this.createQueryBuilder('result')
 			.innerJoin(
 				SharedWorkflow,
@@ -76,9 +85,12 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 				'owner.workflowId = result.workflowId AND owner.projectId = result.projectId AND owner.role = :resultOwnerRole',
 				{ resultOwnerRole: 'workflow:owner' },
 			)
-			.innerJoin('result.configuration', 'configuration')
-			.where(`result.workflowId IN (${accessible.getQuery()})`)
-			.setParameters(accessible.getParameters());
+			.innerJoin('result.configuration', 'configuration');
+		if (accessible) {
+			query
+				.where(`result.workflowId IN (${accessible.getQuery()})`)
+				.setParameters(accessible.getParameters());
+		}
 		const inaccessibleSuggestion = query
 			.subQuery()
 			.select('1')
@@ -90,7 +102,9 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 			)
 			.where('target.selfHealingResultId = result.id')
 			.andWhere(
-				`(target.workflowId NOT IN (${accessible.getQuery()}) OR targetOwner.workflowId IS NULL)`,
+				accessible
+					? `(target.workflowId NOT IN (${accessible.getQuery()}) OR targetOwner.workflowId IS NULL)`
+					: 'targetOwner.workflowId IS NULL',
 			)
 			.getQuery();
 		query.andWhere(`NOT EXISTS ${inaccessibleSuggestion}`).setParameter('reviewerId', user.id);
@@ -213,6 +227,94 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 		};
 	}
 
+	/**
+	 * Counts reviewer-visible open results per workflow. Like `openResultsForWorkflowQuery`, a
+	 * result counts for its triggering workflow and for each workflow that a pending suggestion changes.
+	 */
+	async countOpenByWorkflowIds(
+		access: SelfHealingInboxAccess,
+		workflowIds: string[],
+	): Promise<Map<string, number>> {
+		if (workflowIds.length === 0) return new Map();
+
+		// Look up candidate result-workflow pairs with separate indexed queries instead of an OR
+		// across a LEFT JOIN, which would prevent index use on self_healing_result.workflowId.
+		const [triggered, targeted] = await Promise.all([
+			this.createQueryBuilder('result')
+				.select('result.id', 'resultId')
+				.addSelect('result.workflowId', 'workflowId')
+				.where('result.workflowId IN (:...workflowIds)', { workflowIds })
+				.andWhere("result.reviewState = 'open'")
+				.getRawMany<{ resultId: string; workflowId: string }>(),
+			this.manager
+				.createQueryBuilder(WorkflowSuggestion, 'suggestion')
+				.select('suggestion.selfHealingResultId', 'resultId')
+				.addSelect('suggestion.workflowId', 'workflowId')
+				.innerJoin('suggestion.selfHealingResult', 'result')
+				.where('suggestion.workflowId IN (:...workflowIds)', { workflowIds })
+				.andWhere("suggestion.state = 'pending'")
+				.andWhere("result.reviewState = 'open'")
+				.getRawMany<{ resultId: string; workflowId: string }>(),
+		]);
+		const candidates = [...triggered, ...targeted];
+		if (candidates.length === 0) return new Map();
+
+		const candidateIds = [...new Set(candidates.map(({ resultId }) => resultId))];
+		const visibleIds = new Set<string>();
+		for (const chunk of chunkIds(candidateIds)) {
+			const visibleRows = await this.inboxQuery(access)
+				.select('result.id', 'resultId')
+				.andWhere('result.id IN (:...candidateIds)', { candidateIds: chunk })
+				.andWhere("result.reviewState = 'open'")
+				.getRawMany<{ resultId: string }>();
+			for (const { resultId } of visibleRows) visibleIds.add(resultId);
+		}
+		if (visibleIds.size === 0) return new Map();
+		const resultIdsByWorkflowId = new Map<string, Set<string>>();
+		for (const { resultId, workflowId } of candidates) {
+			if (!visibleIds.has(resultId)) continue;
+			const resultIds = resultIdsByWorkflowId.get(workflowId) ?? new Set<string>();
+			resultIdsByWorkflowId.set(workflowId, resultIds.add(resultId));
+		}
+		return new Map(
+			[...resultIdsByWorkflowId].map(([workflowId, resultIds]) => [workflowId, resultIds.size]),
+		);
+	}
+
+	async findOpenByExecutionIds(
+		access: SelfHealingInboxAccess,
+		executionIds: string[],
+	): Promise<Map<string, ExecutionSelfHealingStatus>> {
+		if (executionIds.length === 0) return new Map();
+
+		const rows = await this.inboxQuery(access)
+			.select([
+				'result.id',
+				'result.executionId',
+				'result.projectId',
+				'result.workflowId',
+				'result.outcome',
+			])
+			.andWhere('result.executionId IN (:...executionIds)', { executionIds })
+			.andWhere("result.reviewState = 'open'")
+			.orderBy('result.updatedAt', 'DESC')
+			.addOrderBy('result.id', 'ASC')
+			.getMany();
+
+		const byExecutionId = new Map<string, ExecutionSelfHealingStatus>();
+		for (const row of rows) {
+			if (!byExecutionId.has(row.executionId)) {
+				byExecutionId.set(row.executionId, {
+					resultId: row.id,
+					projectId: row.projectId,
+					workflowId: row.workflowId,
+					outcome: row.outcome,
+				});
+			}
+		}
+		return byExecutionId;
+	}
+
 	async getResult(
 		id: string,
 		scope: Pick<SelfHealingResult, 'workflowId' | 'projectId'>,
@@ -229,6 +331,10 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 
 	async findById(id: string) {
 		return await this.findOneBy({ id });
+	}
+
+	async hasAnyResults(): Promise<boolean> {
+		return await this.exists();
 	}
 
 	async createResult(input: CreateSelfHealingResult, ctx: OperationContext) {

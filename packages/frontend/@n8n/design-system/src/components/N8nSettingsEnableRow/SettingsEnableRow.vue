@@ -5,6 +5,7 @@ import N8nEnterpriseReadinessBadge from '../EnterpriseReadinessBadge/EnterpriseR
 import N8nPreviewBadge from '../PreviewBadge/PreviewBadge.vue';
 import N8nSwitch from '../N8nSwitch';
 import N8nText from '../N8nText';
+import N8nTooltip from '../N8nTooltip';
 
 export interface SettingsEnableRowProps {
 	/** Row title. The switch uses it as its accessible name. */
@@ -16,6 +17,11 @@ export interface SettingsEnableRowProps {
 	 * @default false
 	 */
 	disabled?: boolean;
+	/**
+	 * Why the switch is disabled. Shows under the description and in a tooltip on the
+	 * switch, and describes the switch for screen readers. Nothing shows when unset.
+	 */
+	disabledReason?: string;
 	/** Test id for the switch. */
 	switchTestId?: string;
 	/**
@@ -48,6 +54,7 @@ defineOptions({ name: 'N8nSettingsEnableRow' });
 
 const props = withDefaults(defineProps<SettingsEnableRowProps>(), {
 	disabled: false,
+	disabledReason: undefined,
 	switchTestId: undefined,
 	showPreviewBadge: false,
 	showEnterpriseReadinessBadge: false,
@@ -57,6 +64,7 @@ const props = withDefaults(defineProps<SettingsEnableRowProps>(), {
 const emit = defineEmits<SettingsEnableRowEmits>();
 
 const switchId = useId();
+const disabledReasonId = useId();
 const hasBadges = computed(() => props.showPreviewBadge || props.showEnterpriseReadinessBadge);
 
 const settingsSwitchProps = {
@@ -93,16 +101,28 @@ function onEnabledChange(value: boolean) {
 					{{ description }}
 				</N8nText>
 			</label>
+			<N8nText
+				v-if="disabledReason"
+				:id="disabledReasonId"
+				size="small"
+				color="text-light"
+				data-test-id="settings-enable-row-disabled-reason"
+			>
+				{{ disabledReason }}
+			</N8nText>
 		</div>
-		<N8nSwitch
-			v-bind="settingsSwitchProps"
-			:id="switchId"
-			:model-value="enabled"
-			:disabled="disabled"
-			:aria-label="title"
-			:data-test-id="switchTestId"
-			@update:model-value="onEnabledChange"
-		/>
+		<N8nTooltip :disabled="!disabledReason" :content="disabledReason">
+			<N8nSwitch
+				v-bind="settingsSwitchProps"
+				:id="switchId"
+				:model-value="enabled"
+				:disabled="disabled"
+				:aria-label="title"
+				:aria-describedby="disabledReason ? disabledReasonId : undefined"
+				:data-test-id="switchTestId"
+				@update:model-value="onEnabledChange"
+			/>
+		</N8nTooltip>
 		<span :class="$style.divider" data-test-id="settings-row-divider" aria-hidden="true" />
 	</div>
 </template>
