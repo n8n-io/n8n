@@ -8,7 +8,7 @@ import {
 } from './provider';
 import type { LazyServiceDefinition, ServiceDefinition } from './service';
 import { type ByteBudget, SeedTemplate } from './store';
-import { Tenant, type TenantServices } from './tenant';
+import { parseTenantSnapshot, Tenant, type TenantServices } from './tenant';
 import { DEFAULT_LIMITS, type GymLimits, type GymManifest } from './types';
 
 export interface GymOptions {
@@ -128,6 +128,12 @@ export class ServiceRegistry implements TenantServices {
 		return this.bySlug.get(slug)?.provider;
 	}
 
+	/** The ID of the provider that owns a store kind or index, by its namespace. */
+	providerOfStoreName(name: string): string | undefined {
+		const dot = name.indexOf('.');
+		return dot < 0 ? undefined : this.byNamespace.get(name.slice(0, dot));
+	}
+
 	provider(id: string): ProviderDefinition | undefined {
 		return this.providers.get(id);
 	}
@@ -226,6 +232,35 @@ export class Gym {
 		do key = randomBytes(7).toString('hex');
 		while (this.keys.has(key));
 		return this.add(new Tenant(id, key, ...this.tenantParts()));
+	}
+
+	/**
+	 * A tenant from `Tenant.export()` or `Tenant.exportJson()` of this Gym or of another Gym. It
+	 * answers each call as the original did: the same records in the same order, the ID counter,
+	 * the tokens and secrets, the deleted seed records and the event position. Its event log
+	 * starts empty. The records of a provider that this Gym does not have stay in the tenant for
+	 * its next export.
+	 */
+	async importTenant(snapshot: unknown, options: CreateTenantOptions = {}): Promise<Tenant> {
+		const parsed = parseTenantSnapshot(snapshot);
+		// The seed records of a service come with its code.
+		for (const provider of parsed.providers) {
+			if (this.services.provider(provider.id)?.version !== provider.version) continue;
+			for (const slug of provider.seeded) await this.services.load(slug);
+		}
+		const id = this.freeId(options.id ?? parsed.id);
+		// The tokens of the snapshot carry its key, so the key must not name a live tenant.
+		if (this.keys.has(parsed.key)) {
+			throw new Error(`The Gym already has a tenant with the token key of tenant ${parsed.id}.`);
+		}
+		const tenant = new Tenant(id, parsed.key, ...this.tenantParts());
+		try {
+			tenant.restore(parsed);
+		} catch (error) {
+			await tenant.destroy();
+			throw error;
+		}
+		return this.add(tenant);
 	}
 
 	private freeId(id: string): string {
