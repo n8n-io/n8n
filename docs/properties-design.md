@@ -58,7 +58,7 @@ on them:
 | --- | --- | --- |
 | Source control | `tags.json`, all tags keyed by id | `packages/cli/src/modules/source-control.ee/constants.ts:9` |
 | Public API v1 | `tags: [{ id }]`, `GET/PUT /workflows/:id/tags` | `packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts:927` |
-| Public API list filter | `?tags=a,b`, names, exact, case-sensitive, AND | `workflows.public.controller.ts:128`, `packages/@n8n/db/src/repositories/workflow.repository.ts:1959` |
+| Workflow list filter (UI and public API) | `?tags=a,b`, names, exact, case-sensitive, AND | `workflows.public.controller.ts:128`, shared filter `packages/@n8n/db/src/repositories/workflow.repository.ts:1963` |
 | CLI import, canvas paste, templates | Resolve by name, create missing tags | Old exports carry `tags: [{ id, name, createdAt, updatedAt }]` |
 | `.n8np` packages, MCP, Instance AI | Tag ids and names | n8n packages module, MCP `update_workflow` |
 | n8n API node | Public API tag endpoints | `packages/nodes-base` |
@@ -74,8 +74,8 @@ Facts about tags today:
   (`packages/@n8n/db/src/entities/agent-tag-mapping.ts:5`).
 - Execution annotation tags (`annotation_tag_entity`) are a separate system.
 - `GET /rest/tags?withUsageCount=true` counts usage across the whole instance
-  (`packages/@n8n/db/src/repositories/tag.repository.ts:54`). It has no page
-  limit.
+  (`findAllWithUsageCount`, `packages/@n8n/db/src/repositories/tag.repository.ts:48`).
+  The function accepts a limit, but the REST controller passes none.
 
 **Agents.** Agents already have `agents_tags` in the backend (added in
 #43324), with no UI. The Tags property for Agents reads that table. Agent
@@ -106,14 +106,21 @@ Steps:
 1. The admin selects source tags by a pattern (`tier:*`) or by a list of
    tag ids.
 2. The admin gives the target key, label and type.
-3. The server maps each tag name to an option. The match is
-   case-insensitive and ignores spaces and separators.
+3. The server maps each tag name to an option. It removes the key prefix
+   of the pattern: `tier:1` becomes the label `1`. The match is
+   case-insensitive and ignores spaces and separators. The admin can edit
+   each proposed label.
 4. The server returns a dry-run report. The report lists the proposed
    options, the merge groups, the resource count for each option and each
-   conflict.
+   conflict. It also returns a hash of the source tags and their mappings.
 5. The admin confirms the merge list and a choice for each conflict.
-6. The server applies all writes in one transaction.
-7. Optional: the server removes the old tags from the promoted resources.
+6. The apply request sends the hash back. The server computes it again and
+   rejects the request with HTTP 409 if the tags changed after the dry run.
+7. The server applies all writes in one transaction.
+8. Optional: the server removes the old tags from the promoted resources.
+
+Option labels have a maximum of 64 characters. Tag names have a maximum of
+24 characters, so a promoted label always fits.
 
 Conflict cases:
 
@@ -121,7 +128,7 @@ Conflict cases:
 | --- | --- | --- | --- |
 | Two values on a single-select | A workflow has `tier:1` and `tier:2` | Skip the resource, list it | Pick one value, or change the type to multi-select |
 | Case twins | `Prod` and `prod` | One merge group, one option | Split the group, or pick the label |
-| Name longer than the limit | Free-text limit is shorter than the tag | Flag it | Edit the value, or skip it |
+| Name longer than the limit | Free-text limit is shorter than the tag (rare: tags are at most 24 characters) | Flag it | Edit the value, or skip it |
 | Existing value | The resource already has a value for the key | Keep the existing value | Overwrite |
 | Resource out of scope | Tag is on a folder | Ignore, list it | None in v1 |
 
@@ -177,13 +184,22 @@ Column notes:
 - `key` is unique, lower case and stable. The label can change.
 - `appliesTo` is `workflow`, `agent` or `both`.
 - `resourceType` is `workflow` or `agent`. `resourceId` has no database FK,
-  because it points at two tables. The module deletes values when a resource
-  is deleted, through the existing delete events.
+  because it points at two tables. Some paths delete workflows with no
+  `workflow-deleted` event (`execute-node.service.ts:301`,
+  `agent-hitl-workflow.repository.ts:70`, project deletion). So a periodic
+  sweep deletes values whose resource no longer exists. Orphan rows are
+  harmless between sweeps: the list filter joins to existing resources, and
+  the distinct-values endpoint reads only accessible resources.
 - A multi-select value is one row for each selected option.
 - Exactly one typed column is set on each row. A check constraint enforces
   it where the database supports it.
-- `optionId` references `property_option` with `ON DELETE RESTRICT`. Options
-  are archived, never deleted, while values use them.
+- `definitionId` references `property_definition` with `ON DELETE RESTRICT`.
+  `optionId` references `property_option` with `ON DELETE RESTRICT`.
+  Definitions and options are archived, never deleted. This applies to the
+  API and to a source control pull.
+- Option labels are unique for each definition, case-insensitive. The
+  service checks this on create and on rename. Only admins write options,
+  so a race is unlikely.
 - `userId` references `user` with `ON DELETE SET NULL`. See the open question
   on member deletion.
 
@@ -191,10 +207,25 @@ Indexes:
 
 | Index | Use |
 | --- | --- |
-| `(definitionId, optionId)` | Filter by a select value |
-| `(definitionId, userId)` | Filter by a user value |
+| `(definitionId, optionId, resourceType, resourceId)` | Filter by a select value (covering) |
+| `(definitionId, userId, resourceType, resourceId)` | Filter by a user value (covering) |
+| `(definitionId, textValue)` | Free-text `eq` filter and distinct values |
 | `(resourceType, resourceId)` | Load all values of one resource |
 | Unique `(definitionId, resourceType, resourceId, optionId)` | No duplicate multi-select rows |
+| Partial unique `(definitionId, resourceType, resourceId) WHERE optionId IS NULL` | One user or text row for each resource |
+
+Two rules need care:
+
+- **NULLs in unique indexes.** SQLite and Postgres before 15 treat NULLs as
+  distinct. The first unique index therefore permits duplicate user and text
+  rows. The partial unique index closes this gap. Both databases support
+  partial indexes.
+- **One option on a single-select.** Single-select and multi-select share the
+  table, so no index can express "one option". The service deletes the old
+  row and writes the new row in one transaction.
+
+Free-text `contains` reads all rows of one definition. This is acceptable for
+v1, but it does not scale to large instances.
 
 We store option ids, not labels. A rename changes one `property_option` row
 and no value rows.
@@ -219,6 +250,14 @@ internal names use `assetProperty`:
 Build it as a backend module. Follow
 `docs/backend/how-to/build-a-backend-module.md`.
 
+The code splits over two packages, because the list filter runs inside
+`@n8n/db` and `@n8n/db` cannot import from `packages/cli`:
+
+| Package | Contents |
+| --- | --- |
+| `@n8n/db` | The three entities, the migrations, and `buildPropertyValueSubquery()` for the list filters |
+| `packages/cli/src/modules/asset-properties` | Repositories, services, controllers, the type registry, the promotion flow, the sweep |
+
 The new repositories follow the composition rule in `AGENTS.md`. Each one is
 a plain `@Service()` with a file-private table class. The worked example is
 `packages/cli/src/modules/inbound-auth-core/database/repositories/trusted-source.repository.ts`.
@@ -238,22 +277,39 @@ workflow.id IN (
 )
 ```
 
-Two filters on different keys add two `AND` clauses.
+Two filters on different keys add two `AND` clauses. The multi-select "all"
+operator uses the same shape as `applyTagsFilter`:
 
-The filter must go into three places:
+```sql
+workflow.id IN (
+  SELECT pv.resourceId FROM property_value pv
+  WHERE pv.resourceType = 'workflow'
+    AND pv.definitionId = :definitionId
+    AND pv.optionId IN (:...optionIds)
+  GROUP BY pv.resourceId
+  HAVING COUNT(DISTINCT pv.optionId) = :optionCount
+)
+```
 
-| Path | File |
-| --- | --- |
-| Workflow list | `getManyQuery`, `packages/@n8n/db/src/repositories/workflow.repository.ts:1740` |
-| Folder and workflow list (UNION) | `buildBaseUnionQuery`, `workflow.repository.ts:982`, and `buildBaseUnionQueryWithSharingSubquery`, `:1346` |
-| Agent list | `agent.repository.ts:518` |
+The filter goes into two places:
+
+| Path | File | Reach |
+| --- | --- | --- |
+| Workflows | `applyFilters`, `packages/@n8n/db/src/repositories/workflow.repository.ts:1764` | `getManyQuery` and `getManyQueryWithSharingSubquery` call it. Both UNION builders (`:982`, `:1346`) and the public API (`workflow-finder.service.ts:506`) get the filter from this one change |
+| Agents | `agent.repository.ts:518` | Agent list |
+
+**Folders.** The UNION builders pass the same filter object to
+`FolderRepository.getManyQuery`, which applies tag filters to folders
+(`folder.repository.ts:288`). Folders have no property values. The frontend
+hides folders when a tag filter is on (`WorkflowsView.vue:948`). Properties
+use the same rule: the frontend hides folders when a property filter is on,
+and `FolderRepository` ignores the `properties` key.
 
 `WorkflowRepository` (`workflow.repository.ts:131`) and `AgentRepository`
 (`agent.repository.ts:94`) are legacy classes that extend `BaseRepository`.
-The filter must sit inside them, because it is part of their query. The
-property module exports a function that builds the subquery from plain
-parameters. The legacy repositories call it. The module keeps its own tables
-behind the composition rule.
+The filter must sit inside them, because it is part of their query. They call
+`buildPropertyValueSubquery()` from `@n8n/db` with plain parameters. The
+module keeps its own tables behind the composition rule.
 
 Plain words: one row for each value, ids instead of labels, indexes for the
 two questions we ask ("which resources have X" and "what does this resource
@@ -334,7 +390,7 @@ Notes:
   server search when we make the tags API an alias.
 - **Counts.** Any count must only include resources that the user can
   access. Tag usage counts today are instance-wide
-  (`tag.repository.ts:54`). This shows tag names from projects that the user
+  (`tag.repository.ts:48`). This shows tag names from projects that the user
   cannot open. New endpoints must not copy this.
 
 ### The filter bar: key first, then value
@@ -362,6 +418,10 @@ Plain words: one picker everywhere. Small lists load at once. Big lists
 ## API shape
 
 ### Definitions
+
+The endpoints exist in the internal REST API (`/rest/properties`) and in the
+public API (`/api/v1/properties`). API key scopes apply to the public API
+only.
 
 | Method and path | Use | Scope |
 | --- | --- | --- |
@@ -394,7 +454,15 @@ Validation returns HTTP 400 when:
 - the key does not apply to this resource type,
 - a select value is outside the option list,
 - a user value is not an existing member,
-- a required property has no value after the write.
+- the request includes `properties` and a required property has no value
+  after the write.
+
+The required rule runs only when the request includes `properties`. A canvas
+save, an activation, a public API `PUT` without `properties`, a source
+control pull and an import never fail on it. When an admin marks a property
+required, existing resources with no value show a "missing required" signal
+in the list and in the API response. This follows the AGENTS.md principle of
+no friction for the common case.
 
 List filter: `?properties[department]=finance`. The API accepts an option id
 or the option label. The label match is case-insensitive.
@@ -409,8 +477,8 @@ workflow and Agent objects, so one `PATCH` saves everything.
 | Scope | Owner, admin | Member | API key (admin) | API key (member) |
 | --- | --- | --- | --- | --- |
 | `property:create`, `property:update`, `property:delete` | yes | no | yes | no |
-| `property:list`, `property:read` | yes | yes | yes | yes |
-| Write a value | Needs `workflow:update` or the Agent update scope on the resource | same | same | same |
+| `property:list` | yes | yes | yes | yes |
+| Write a value | Needs `workflow:update` or `agent:update` on the resource | same | same | same |
 
 Facts today: `tag:*` is global. Members have no `tag:delete`
 (`packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts:236`). API
@@ -422,6 +490,8 @@ Work items:
 1. Add the `property` resource to `packages/@n8n/permissions/src/constants.ee.ts`.
 2. Add the scopes to the global role lists.
 3. Add them to `custom-role-scopes.ee.ts` so custom roles can hold them.
+   Copy the tag entry (`custom-role-scopes.ee.ts:198`), which maps tag scopes
+   to View and Manage bundles.
 4. Add them to the API key scope lists.
 
 A value write needs no new scope. It uses the update scope of the resource,
@@ -438,14 +508,22 @@ workflow or an Agent can set its values.
 | Tags | Yes, as today | `tags.json` |
 | Values | Open question | See below |
 
-Pull rules for definitions copy the tag rules. A pull deletes local-only
-definitions. A key clash with a different id stops the pull with a clear
-message. Today the tag pull does the same: it deletes local-only tags
-(`source-control-import.service.ee.ts:2127`) and stops on a name clash
-(`:1465`).
+Pull rules for definitions differ from the tag rules in one point. Today a
+pull deletes local-only tags (`source-control-import.service.ee.ts:2127`)
+and stops on a name clash (`:1463`). For definitions:
 
-An archived definition stays in the file with `archivedAt` set. Values that
-point at it stay readable.
+1. A pull archives local-only definitions and options. It never deletes
+   them, because values reference them with `ON DELETE RESTRICT`. Values
+   stay readable.
+2. A key clash with a different id stops the pull with a clear message, the
+   same as tags.
+3. The import applies `properties.json` before the workflow and Agent files,
+   so that values always find their definitions and options.
+
+`properties.json` needs a new `SourceControlledFile` type in
+`@n8n/api-types`. Status, push and pull must handle it.
+
+An archived definition stays in the file with `archivedAt` set.
 
 Plain words: definitions travel between instances, the same as tags do
 today.
@@ -496,9 +574,14 @@ required" signal in the list and in the API.
 | B. No, values stay local | Each instance owns its values. No diff noise | Values set on dev do not reach prod |
 
 **Recommendation: A for workflows and Agents.** Tags already travel with the
-workflow file. Properties that do not travel feel broken next to tags. User
-values travel as user ids. A pull clears an id that does not exist on the
-target.
+workflow file. Properties that do not travel feel broken next to tags.
+
+User ids are different on each instance, so user values travel as email
+addresses. The pull maps each email to the member on the target. Source
+control already maps owners by email (`personalEmail`,
+`source-control-context.ts:52`). If no member matches, the pull clears the
+value. A cleared required value shows "missing required" and never blocks the
+pull.
 
 ### Q3. Owner: built-in property or custom property?
 
@@ -537,9 +620,9 @@ ways. Instance AI replaces all tags on a write.
 all values. Tag writes through these tools match names case-insensitively
 before they create a new tag. This is a separate change.
 
-## Decisions that need James
+## Decisions to confirm
 
 1. Q1: clear and flag, plus move to the transferee.
-2. Q2: values travel with source control.
+2. Q2: values travel with source control, user values by email.
 3. Q3: owner as a built-in property.
 4. Q6: align MCP and Instance AI tag writes as a separate change.
