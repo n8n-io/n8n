@@ -1,5 +1,6 @@
 import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
+import { waitFor } from '@testing-library/vue';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getTooltip, hoverTooltipTrigger } from '@/__tests__/utils';
@@ -104,7 +105,7 @@ describe('ExecutionRunBy', () => {
 			expect(avatar).toHaveAttribute('aria-label', 'Run by a deleted agent');
 
 			await hoverTooltipTrigger(avatar);
-			expect(getTooltip()).toHaveTextContent('Run by a deleted agent');
+			await waitFor(() => expect(getTooltip()).toHaveTextContent('Run by a deleted agent'));
 		});
 	});
 });
