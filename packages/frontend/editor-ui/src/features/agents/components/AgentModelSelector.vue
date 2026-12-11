@@ -90,6 +90,8 @@ type MenuItemData = AiModelSelectorMenuItemData & {
 	provider?: AgentModelProvider;
 	/** The menu group of an installed chat model node, which has no provider. */
 	groupId?: string;
+	/** The installed chat model node, whose icon the item shows. */
+	nodeType?: string;
 	restriction?: CredentialTypeAvailability;
 };
 
@@ -585,7 +587,12 @@ function installedToMenuItem(group: InstalledChatModelGroup): MenuItem {
 					isSelectedGroup &&
 					selectedInstalledModel?.model === model.id &&
 					selectedInstalledModel.credentialId === group.credentialId,
-				data: { groupId, fullName: `${model.name} ${model.id}`, credentialType },
+				data: {
+					groupId,
+					nodeType: group.nodeType,
+					fullName: `${model.name} ${model.id}`,
+					credentialType,
+				},
 			}))
 		: [];
 	const statusItems: MenuItem[] =
@@ -611,6 +618,7 @@ function installedToMenuItem(group: InstalledChatModelGroup): MenuItem {
 		label: group.displayName,
 		data: {
 			groupId,
+			nodeType: group.nodeType,
 			credentialType,
 			connectedLabel: isSelectedGroup ? i18n.baseText('agents.modelSelector.connected') : undefined,
 		},
@@ -973,6 +981,7 @@ defineExpose({
 			<template #trigger-leading="{ ui }">
 				<ModelSelectorTriggerIcon
 					:credential-type-name="triggerCredentialTypeName"
+					:node-type-name="selectedInstalledModel?.nodeType"
 					:class="ui.class"
 				/>
 			</template>
