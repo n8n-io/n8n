@@ -12,6 +12,7 @@ import type {
 	InstanceAiConfirmation,
 	InstanceAiHandoffContext,
 	SkillDetail,
+	WorkflowSelfHealingStatus,
 } from '@n8n/api-types';
 import { USER_TYPED_MESSAGE } from '../prefills';
 import { setActivePinia } from 'pinia';
@@ -50,7 +51,10 @@ import {
 	type ProjectListItem,
 } from '@/features/collaboration/projects/projects.types';
 import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
-import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
+import {
+	clearSelfHealingStatusCache,
+	useSelfHealingStatus,
+} from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
@@ -4325,6 +4329,47 @@ describe('InstanceAiThreadView', () => {
 				dismissedContextKeys: ['post-publish:wf-1'],
 			});
 			expect(thread.sendMessage).not.toHaveBeenCalled();
+		});
+
+		it('keeps the card closed when the dismissal does not save', async () => {
+			const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+			onTestFinished(() => consoleError.mockRestore());
+			store.updateThreadMetadata.mockImplementation(async (threadId, metadata) => {
+				const entry = store.threads.find((item) => item.id === threadId);
+				if (entry) entry.metadata = { ...entry.metadata, ...metadata };
+				throw new Error('Network error');
+			});
+			const user = userEvent.setup();
+			const { findByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await user.click(await findByTestId('instance-ai-post-publish-continue'));
+
+			await vi.waitFor(() => {
+				expect(consoleError).toHaveBeenCalledWith(
+					'Failed to save the dismissed Assistant offer',
+					new Error('Network error'),
+				);
+			});
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+		});
+
+		it('waits for a fresh status, so a stale cached status does not show the card', async () => {
+			// An earlier page cached the workflow as not covered.
+			await useSelfHealingStatus().fetchWorkflowStatuses(['wf-1']);
+			let finishStatus!: (statuses: Record<string, WorkflowSelfHealingStatus>) => void;
+			vi.mocked(getWorkflowSelfHealingStatuses).mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishStatus = resolve;
+				}),
+			);
+			const { queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+
+			finishStatus({ 'wf-1': { covered: true, configurationId: 3, openFixCount: 0 } });
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
 		});
 
 		it('opens a new self-healing configuration with the published workflow selected', async () => {

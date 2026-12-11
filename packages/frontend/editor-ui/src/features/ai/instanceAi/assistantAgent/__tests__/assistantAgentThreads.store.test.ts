@@ -348,6 +348,30 @@ describe('useAssistantAgentThreadsStore', () => {
 		await saving;
 	});
 
+	it('keeps a dismissed offer hidden over a response that the dismissal overtook', async () => {
+		let finishList!: (response: SystemAgentThreadsResponse) => void;
+		const page = { data: [thread('a', '2026-01-02T00:00:00.000Z')], nextCursor: null };
+		vi.mocked(listSystemAgentThreads)
+			.mockResolvedValueOnce(page)
+			.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishList = resolve;
+				}),
+			);
+		const store = useAssistantAgentThreadsStore();
+		await store.fetchRecent();
+
+		// The list request starts before the dismissal and answers after it, without the key.
+		const staleFetch = store.fetchRecent();
+		await store.dismissContextKey('a', 'post-publish:wf-1');
+		finishList(page);
+		await staleFetch;
+
+		expect(store.threadsById.get('a')?.metadata).toEqual({
+			dismissedContextKeys: ['post-publish:wf-1'],
+		});
+	});
+
 	it('adds a thread that the route view looked up, so the thread view does not load it again', async () => {
 		const store = useAssistantAgentThreadsStore();
 

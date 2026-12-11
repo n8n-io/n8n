@@ -1,6 +1,6 @@
 import type { InstanceAiWorkflowAttachment } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import type { ArtifactThread } from '@/features/ai/instanceAi/artifactThread';
@@ -19,7 +19,7 @@ interface UsePostPublishOfferOptions {
 	/** The `dismissedContextKeys` of the thread metadata. */
 	dismissedKeys: () => readonly string[];
 	/** Hides the offer at once, and keeps the key in the thread metadata. */
-	dismiss: (key: string) => unknown;
+	dismiss: (key: string) => Promise<void>;
 }
 
 /**
@@ -45,16 +45,22 @@ export function usePostPublishOffer({
 		return dismissedKeys().includes(postPublishOfferKey(workflowId)) ? undefined : workflowId;
 	});
 
+	// The candidate whose status this offer fetched. The status cache can hold an
+	// older status, for example from before the user set up self-healing.
+	const checkedId = ref<string>();
+
 	watch(
 		candidate,
-		(workflowId) => {
+		async (workflowId) => {
+			checkedId.value = undefined;
 			if (!workflowId) return;
-			void selfHealingStatus.fetchWorkflowStatuses([workflowId]);
 			// A thread that only published the workflow has no name for the attachment chip.
 			// Without the name the chip says "Workflow", so a failed fetch is not an error.
 			if (!thread.producedArtifacts.has(workflowId)) {
 				void workflowsListStore.fetchWorkflow(workflowId).catch(() => undefined);
 			}
+			await selfHealingStatus.fetchWorkflowStatuses([workflowId]);
+			if (candidate.value === workflowId) checkedId.value = workflowId;
 		},
 		{ immediate: true },
 	);
@@ -62,12 +68,15 @@ export function usePostPublishOffer({
 	// Waits for the status, so the card does not flash for a workflow that self-healing already covers.
 	const workflowId = computed(() => {
 		const id = candidate.value;
-		if (!id) return undefined;
+		if (!id || checkedId.value !== id) return undefined;
 		return selfHealingStatus.getWorkflowStatus(id)?.covered === false ? id : undefined;
 	});
 
 	function dismissOffer(id: string) {
-		void dismiss(postPublishOfferKey(id));
+		// Best effort: the offer stays hidden in this session.
+		dismiss(postPublishOfferKey(id)).catch((error: unknown) => {
+			console.error('Failed to save the dismissed Assistant offer', error);
+		});
 	}
 
 	function setUpSelfHealing(id: string) {
