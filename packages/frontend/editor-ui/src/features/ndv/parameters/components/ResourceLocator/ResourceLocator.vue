@@ -68,8 +68,7 @@ import FromAiOverrideButton from '../ParameterInputOverrides/FromAiOverrideButto
 import FromAiOverrideField from '../ParameterInputOverrides/FromAiOverrideField.vue';
 import ParameterOverrideSelectableList from '../ParameterInputOverrides/ParameterOverrideSelectableList.vue';
 
-import { N8nIcon, N8nInput, N8nLink, N8nNotice, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nIcon, N8nInput, N8nLink, N8nNotice, N8nSelect2, N8nText } from '@n8n/design-system';
 /**
  * Regular expression to check if the error message contains credential-related phrases.
  */
@@ -807,7 +806,23 @@ function onInputContainerClick(): void {
 	inputRef.value?.focus();
 }
 
-function onModeSelected(value: string): void {
+const modeItems = computed(() =>
+	(props.parameter.modes ?? []).map((mode) => ({
+		value: mode.name,
+		label: getModeLabel(mode) || mode.name,
+		disabled: props.isValueExpression && mode.name === 'list',
+	})),
+);
+
+function modeOptionTitle(value: string | number): string {
+	if (props.isValueExpression && value === 'list') {
+		return i18n.baseText('resourceLocator.mode.list.disabled.title');
+	}
+	return '';
+}
+
+function onModeSelected(value: unknown): void {
+	if (typeof value !== 'string') return;
 	if (typeof props.modelValue !== 'object') {
 		emit('update:modelValue', { __rl: true, value: props.modelValue, mode: value });
 	} else if (value === 'url' && props.modelValue?.cachedResultUrl) {
@@ -1214,30 +1229,26 @@ function removeOverride() {
 				}"
 			>
 				<div v-if="hasMultipleModes" :class="$style.modeSelector">
-					<N8nSelect
+					<N8nSelect2
 						:model-value="selectedMode"
+						:items="modeItems"
 						:size="inputSize"
 						:disabled="isReadOnly"
 						:placeholder="i18n.baseText('resourceLocator.modeSelector.placeholder')"
+						menu-width="content"
+						content-class="ignore-key-press-canvas"
 						data-test-id="rlc-mode-selector"
 						@update:model-value="onModeSelected"
 					>
-						<N8nOption
-							v-for="mode in parameter.modes"
-							:key="mode.name"
-							:data-test-id="`mode-${mode.name}`"
-							:value="mode.name"
-							:label="getModeLabel(mode)"
-							:disabled="isValueExpression && mode.name === 'list'"
-							:title="
-								isValueExpression && mode.name === 'list'
-									? i18n.baseText('resourceLocator.mode.list.disabled.title')
-									: ''
-							"
-						>
-							{{ getModeLabel(mode) }}
-						</N8nOption>
-					</N8nSelect>
+						<template #item-label="{ item }">
+							<span
+								:data-test-id="`mode-${item.value}`"
+								:title="modeOptionTitle(item.value) || undefined"
+							>
+								{{ item.label }}
+							</span>
+						</template>
+					</N8nSelect2>
 				</div>
 
 				<div

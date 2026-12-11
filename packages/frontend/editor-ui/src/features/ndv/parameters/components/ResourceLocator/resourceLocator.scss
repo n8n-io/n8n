@@ -6,16 +6,21 @@ $--mode-selector-width: 92px;
 	--input--border-color: initial;
 	width: $--mode-selector-width;
 
-	input {
+	// The mode control joins the value field on the right. The select trigger is a div.
+	[data-test-id='rlc-mode-selector'] {
+		// Match the value field. That field still uses the 30px height override.
+		--input--height: 30px;
+		min-height: 30px;
 		border-radius: var(--radius) 0 0 var(--radius);
 		border-right: none;
 		overflow: hidden;
 
-		&:focus {
+		&:focus,
+		&:focus-visible {
 			border-right: var(--border);
 		}
 
-		&:disabled {
+		&[data-disabled] {
 			cursor: not-allowed !important;
 		}
 	}

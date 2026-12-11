@@ -48,8 +48,9 @@ export class ResourceLocator {
 		return this.getContainer(paramName).getByTestId('rlc-mode-selector');
 	}
 
+	/** The mode control is the select trigger. The label is text on that trigger. */
 	getModeSelectorInput(paramName: string): Locator {
-		return this.getModeSelector(paramName).locator('input');
+		return this.getModeSelector(paramName);
 	}
 
 	getErrorMessage(paramName: string): Locator {
