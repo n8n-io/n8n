@@ -111,7 +111,7 @@ describe('get-workflow-details MCP tool', () => {
 					{ credentials: { httpHeaderAuth: { id: 'cred-2', name: 'HeaderAuth2' } } },
 				],
 			});
-			expect(payload.workflow.scopes).toEqual(['workflow:read', 'workflow:execute']);
+			expect('scopes' in payload.workflow).toBe(false);
 			expect(payload.workflow.canExecute).toBe(true);
 		});
 
@@ -243,7 +243,7 @@ describe('get-workflow-details MCP tool', () => {
 			expect(payload.triggerInfo).toContain('MOCK_TRIGGER_DETAILS');
 			expect(payload.workflow.id).toBe('wf-1');
 			expect(payload.workflow.active).toBe(true);
-			expect(payload.workflow.scopes).toEqual(['workflow:read', 'workflow:execute']);
+			expect('scopes' in payload.workflow).toBe(false);
 			expect(payload.workflow.canExecute).toBe(true);
 			expect(payload.workflow.description).toBeUndefined();
 			// settings carries timezone and errorWorkflow, which shape how a run behaves
@@ -341,11 +341,53 @@ describe('get-workflow-details MCP tool', () => {
 
 			// Guards the full-mode contract: every conditional field must be present,
 			// since the output schema marks them optional and cannot enforce this.
-			expect(payload.workflow.nodes).toBeDefined();
-			expect(payload.workflow.connections).toBeDefined();
-			expect(payload.workflow.nodeGroups).toBeDefined();
-			expect(payload.workflow.activeVersion).toBeDefined();
-			expect(payload.workflow.meta).toBeDefined();
+			expect(payload.workflow.nodes).toHaveLength(2);
+			expect(payload.workflow.connections).toEqual({});
+			expect(payload.workflow.nodeGroups).toEqual([]);
+			expect(payload.workflow.activeVersion).toMatchObject({ sameAsDraft: false });
+			expect(payload.workflow.meta).toBeNull();
+		});
+
+		test('sets canExecute to false and omits scopes from the payload and output schema', async () => {
+			const readOnlyRoleService = mockInstance(RoleService, {
+				addScopes: vi.fn((wf) => ({
+					...wf,
+					scopes: ['workflow:read'],
+				})) as unknown as RoleService['addScopes'],
+			});
+			const workflow = createWorkflow({ activeVersionId: uuid() });
+			const workflowFinderService = mockInstance(WorkflowFinderService, {
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
+			});
+			const credentialsService = mockInstance(CredentialsService, {});
+			const telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
+			const endpoints = { webhook: 'webhook', webhookTest: 'webhook-test' };
+
+			const tool = createWorkflowDetailsTool(
+				user,
+				baseWebhookUrl,
+				workflowFinderService,
+				credentialsService,
+				credentialsFinderService,
+				nodeTypes,
+				endpoints,
+				telemetry,
+				readOnlyRoleService,
+				projectService,
+			);
+
+			const result = await tool.handler({
+				workflowId: 'wf-1',
+				detailLevel: 'execution',
+				includePinData: false,
+			});
+
+			expect('scopes' in workflowDetailsOutputSchema.shape.workflow.shape).toBe(false);
+			const parsed = JSON.parse((result.content[0] as { text: string }).text) as {
+				workflow: Record<string, unknown>;
+			};
+			expect('scopes' in parsed.workflow).toBe(false);
+			expect(parsed.workflow.canExecute).toBe(false);
 		});
 
 		test('includes activeVersionTriggerInfo only when published triggers diverge from the draft', async () => {
