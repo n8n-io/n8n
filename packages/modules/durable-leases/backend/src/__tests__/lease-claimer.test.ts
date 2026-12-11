@@ -802,7 +802,7 @@ describe('LeaseClaimer', () => {
 
 		it('warns when the holder aborts the lease before its first await and never returns', async () => {
 			hold.mockImplementation(async (lease) => {
-				lease.abort('lost');
+				(lease as HeldLease).abort('lost');
 				await new Promise<void>((resolve) => (returnHolder = resolve));
 			});
 			await startAndPoll();
