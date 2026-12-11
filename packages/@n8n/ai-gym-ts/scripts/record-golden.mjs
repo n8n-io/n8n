@@ -79,7 +79,7 @@ for (const [provider, conformance] of providers) {
 		services: conformance.services,
 		modes,
 	};
-	const file = join(packageDir, 'src', 'providers', provider, 'golden.json');
+	const file = join(packageDir, 'src', 'providers', provider, '__tests__', 'golden.json');
 	writeFileSync(file, `${JSON.stringify(golden, null, '\t')}\n`);
 	const served = modes.plain.filter((reply) => reply.served).length;
 	console.log(`${provider}: ${modes.plain.length} cases, ${served} served (plain) -> ${file}`);
