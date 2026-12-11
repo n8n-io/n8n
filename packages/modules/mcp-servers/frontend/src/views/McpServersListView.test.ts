@@ -3,6 +3,7 @@ import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/fronte
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import type { Scope } from '@n8n/permissions';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/vue';
 import { defineComponent, h, onMounted, type PropType } from 'vue';
@@ -13,6 +14,9 @@ import McpServersListView from './McpServersListView.vue';
 
 const api = vi.hoisted(() => ({ listMcpServers: vi.fn() }));
 vi.mock('../mcp-servers.api', () => api);
+
+const track = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 /** The same route, reactive, so a test can move it to another project. */
@@ -48,7 +52,13 @@ const LayoutStub = defineComponent({
 });
 const ProjectHeaderStub = defineComponent({
 	props: { mainButton: String },
-	setup: (props) => () => h('div', { 'data-test-id': 'project-header' }, props.mainButton),
+	setup:
+		(props, { slots }) =>
+		() =>
+			h('div', { 'data-test-id': 'project-header' }, [props.mainButton, slots.default?.()]),
+});
+const InsightsSummaryStub = defineComponent({
+	setup: () => () => h('div', { 'data-test-id': 'insights-summary' }),
 });
 
 function server(overrides: Partial<McpServerListItem>): McpServerListItem {
@@ -86,6 +96,7 @@ const renderComponent = createComponentRenderer(McpServersListView, {
 function setUp(scopes: Scope[] = ['mcpServer:list', 'mcpServer:create']) {
 	componentRegistry.register('resources-list-layout', LayoutStub);
 	componentRegistry.register('project-header', ProjectHeaderStub);
+	componentRegistry.register('insights-summary', InsightsSummaryStub);
 	capabilityRegistry.provide(capabilities.projectPermissions, {
 		scopesFor: () => scopes,
 		defaultProjectId: () => 'personal-1',
@@ -101,6 +112,7 @@ describe('McpServersListView', () => {
 	afterEach(() => {
 		componentRegistry.unregister('resources-list-layout');
 		componentRegistry.unregister('project-header');
+		componentRegistry.unregister('insights-summary');
 		capabilityRegistry.clear();
 		useCreateMcpServerDialog().close();
 		vi.clearAllMocks();
@@ -199,6 +211,22 @@ describe('McpServersListView', () => {
 		expect(screen.getByTestId('project-header')).toHaveTextContent('mcpServer');
 	});
 
+	it('shows the insights summary in the header on Overview only', async () => {
+		api.listMcpServers.mockResolvedValue([server({})]);
+		setUp();
+		const overview = renderComponent();
+		await overview.findByTestId('mcp-server-card');
+		expect(
+			within(overview.getByTestId('project-header')).getByTestId('insights-summary'),
+		).toBeInTheDocument();
+		overview.unmount();
+
+		route.params = { projectId: 'project-1' };
+		const project = renderComponent();
+		await project.findByTestId('mcp-server-card');
+		expect(project.queryByTestId('insights-summary')).not.toBeInTheDocument();
+	});
+
 	it('links each card to its server page', async () => {
 		api.listMcpServers.mockResolvedValue([server({})]);
 		setUp();
@@ -266,5 +294,22 @@ describe('McpServersListView', () => {
 		await screen.findByTestId('mcp-servers-empty-state');
 
 		expect(screen.queryByTestId('mcp-servers-empty-create')).not.toBeInTheDocument();
+		expect(track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_VIEWED_CUSTOM_MCP_SERVERS_TAB,
+			{ project_id: 'project-1', server_count: 0 },
+		);
+	});
+
+	it('tracks opening the tab on Overview without project_id', async () => {
+		api.listMcpServers.mockResolvedValue([server({}), server({ id: 'server-2' })]);
+		setUp();
+		renderComponent();
+
+		await screen.findAllByTestId('mcp-server-card');
+
+		expect(track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_VIEWED_CUSTOM_MCP_SERVERS_TAB,
+			{ server_count: 2 },
+		);
 	});
 });

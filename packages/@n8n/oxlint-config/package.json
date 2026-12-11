@@ -30,15 +30,14 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "build:unchecked": "tsc --noCheck",
+    "build:lint-config": "tsc",
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "node -e \"process.exit(0)\"",
-    "test": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs",
-    "test:unit": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs",
+    "test": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs && node --test dist/configs/vize.test.js dist/configs/frontend.test.js",
+    "test:unit": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs && node --test dist/configs/vize.test.js dist/configs/frontend.test.js",
     "typecheck": "tsc --noEmit",
     "watch": "tsc --watch"
   },

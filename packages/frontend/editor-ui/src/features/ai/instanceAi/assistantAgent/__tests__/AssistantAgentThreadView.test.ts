@@ -17,6 +17,7 @@ import { defineComponent, h, inject, ref, type Ref } from 'vue';
 import { formatChatToken } from '@n8n/utils/chat-tokens';
 
 import type { AgentChatComposerAttachment } from '@/features/agents/utils/composer-attachments';
+import type { AgentChatSend } from '@/features/agents/types'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
@@ -27,6 +28,7 @@ import { INSTANCE_AI_THREAD_SESSION_VIEW, INSTANCE_AI_VIEW } from '../../constan
 import { useAssistantCreditsStore } from '../../assistantCredits.store';
 import { useInstanceAiStore } from '../../instanceAi.store';
 import { USER_TYPED_MESSAGE } from '../../prefills';
+import { createOnboardingPromptTracking } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 
 import { createComponentRenderer } from '@/__tests__/render';
 import {
@@ -95,6 +97,9 @@ const {
 		emit: undefined as ((event: string, ...args: unknown[]) => void) | undefined,
 		targets: undefined as ArtifactAgentTargets | undefined,
 		thread: undefined as ArtifactThread | undefined,
+		openChatPreview: undefined as
+			| ((agentId: string, projectId: string, sessionId?: string) => boolean)
+			| undefined,
 	},
 }));
 
@@ -319,6 +324,8 @@ vi.mock('../../components/InstanceAiAgentPreview.vue', async () => {
 				agentPreview.thread = useArtifactThread();
 				agentPreview.targets = useArtifactAgentTargets();
 				agentPreview.emit = emit as (event: string, ...args: unknown[]) => void;
+				// The view provides this to the test run cards of the timeline.
+				agentPreview.openChatPreview = inject('openAgentChatPreview', undefined);
 				return () => {
 					agentPreview.props = { ...attrs };
 					return h('div', { 'data-test-id': 'agent-preview-stub' });
@@ -719,6 +726,7 @@ describe('AssistantAgentThreadView', () => {
 		agentPreview.emit = undefined;
 		agentPreview.targets = undefined;
 		agentPreview.thread = undefined;
+		agentPreview.openChatPreview = undefined;
 	});
 
 	describe('draft workflow preview experiment', () => {
@@ -1046,6 +1054,65 @@ describe('AssistantAgentThreadView', () => {
 		expect(clientContext()).not.toHaveProperty('attachments');
 		expect(telemetryTrack).not.toHaveBeenCalled();
 	});
+
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	it.each([false, true])(
+		'reports the accepted onboarding prompt once (manual retry: %s)',
+		async (retry) => {
+			const original = 'Build a digest';
+			const tracking = createOnboardingPromptTracking(original, 'build', () => true, {
+				track: telemetryTrack,
+			});
+			stashPendingAssistantAgentMessage({
+				threadId: 'thread-onboarding',
+				text: original,
+				files: [],
+				references: [],
+				authorship: { kind: 'prefill', prefillType: 'cloud_onboarding_build' },
+				onboardingPrompt: { tracking, mode: 'auto' },
+			});
+			renderView({ props: { threadId: 'thread-onboarding', projectId: 'project-1' } });
+			await flushPromises();
+
+			const beforeSend = panelProps.current['before-send'] as (message: AgentChatSend) => void;
+			const onAccepted = vi.fn<AgentChatSend['onAccepted']>();
+			const accepted = TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_ACCEPTED_ONBOARDING_PROMPT;
+			const payloads = () =>
+				telemetryTrack.mock.calls
+					.filter(([name]) => name === accepted)
+					.map(([, payload]) => payload);
+			beforeSend({
+				text: original,
+				isFirstMessage: true,
+				fromQueuedMessage: true,
+				onAccepted,
+			});
+			expect(onAccepted).toHaveBeenCalledOnce();
+			expect(payloads()).toEqual([]);
+			if (retry) {
+				onAccepted.mockClear();
+				beforeSend({ text: original + ' every Monday', isFirstMessage: true, onAccepted });
+				expect(onAccepted).toHaveBeenCalledOnce();
+				expect(payloads()).toEqual([]);
+			}
+			const [[admit]] = onAccepted.mock.calls;
+			admit();
+			admit();
+			onAccepted.mockClear();
+			beforeSend({ text: 'Thanks', isFirstMessage: false, onAccepted });
+			expect(onAccepted).not.toHaveBeenCalled();
+			expect(payloads()).toEqual([
+				{
+					onboarding_action: 'build',
+					variant: 'variant',
+					'$feature/162_onboarding_builds_prompt': 'variant',
+					submission_mode: retry ? 'manual' : 'auto',
+					prompt_change: retry ? 'edited' : 'unchanged',
+				},
+			]);
+		},
+	);
+	// EOF Experiment cleanup
 
 	it('reports who wrote each message on send, starting with the first message of the empty view', async () => {
 		const mentionCounts = { ...EMPTY_ASSISTANT_MENTION_COUNTS, workflow: 1, total: 1 };
@@ -1830,6 +1897,87 @@ describe('AssistantAgentThreadView', () => {
 		await flushPromises();
 
 		expect(getByTestId('header-title')).toBeEmptyDOMElement();
+	});
+
+	describe('browser tab title', () => {
+		it('names the tab after the stored thread title', () => {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: 'Weekly digest',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+
+			expect(document.title).toBe('Weekly digest - n8n');
+		});
+
+		it('falls back to the first user message when the thread has no stored title', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			chatMessages.value = [{ id: 'u1', role: 'user', content: 'Build a digest' }];
+			await flushPromises();
+
+			expect(document.title).toBe('Build a digest - n8n');
+		});
+
+		it('falls back to the summary firstMessage when the thread has no stored title', async () => {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: null,
+					firstMessage: 'Help me build a webhook notifier',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(document.title).toBe('Help me build a webhook notifier - n8n');
+		});
+
+		it('falls back to the feature title for an untitled empty thread', () => {
+			document.title = 'Previous thread - n8n';
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+
+			expect(document.title).toBe('n8n Assistant - n8n');
+		});
+
+		it('falls back to the feature title when the first message is blank', async () => {
+			document.title = 'Previous thread - n8n';
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			chatMessages.value = [{ id: 'u1', role: 'user', content: '   ' }];
+			await flushPromises();
+
+			expect(document.title).toBe('n8n Assistant - n8n');
+		});
+
+		it('updates the tab title when the thread gets a title or is renamed', async () => {
+			const threadsStore = useAssistantAgentThreadsStore();
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			expect(document.title).toBe('n8n Assistant - n8n');
+
+			threadsStore.recentThreads = [
+				{
+					id: 'thread-1',
+					title: 'Generated title',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+			await flushPromises();
+			expect(document.title).toBe('Generated title - n8n');
+
+			threadsStore.renamedTitles.set('thread-1', 'Renamed thread');
+			await flushPromises();
+			expect(document.title).toBe('Renamed thread - n8n');
+		});
 	});
 
 	it('opens a new Assistant thread from the header', async () => {
@@ -2856,6 +3004,62 @@ describe('AssistantAgentThreadView', () => {
 			onStreaming(false);
 			await flushPromises();
 			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-2' });
+		});
+
+		it('shows the session of a clicked test run card instead of the hand-off and stored sessions', async () => {
+			await renderAgentTab();
+			agentPreview.emit?.('assistant-handoff', {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'session-2',
+			});
+			await flushPromises();
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-2' });
+
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({
+				'agent-id': 'agent-1',
+				'preview-session-id': 'test-chat-42',
+			});
+		});
+
+		it('drops the clicked card session on a later hand-off for the same agent', async () => {
+			await renderAgentTab();
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			agentPreview.emit?.('assistant-handoff', {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'session-3',
+			});
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-3' });
+		});
+
+		it('drops the clicked card session when the test chat dock closes', async () => {
+			await renderAgentTab();
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			agentPreview.emit?.('preview-open-change', false);
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-1' });
+		});
+
+		it('goes back to the stored session when the preview opens without a card session', async () => {
+			await renderAgentTab();
+
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+			agentPreview.openChatPreview?.('agent-1', 'project-1');
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-1' });
 		});
 
 		it('keeps the stored session of another agent after a hand-off', async () => {

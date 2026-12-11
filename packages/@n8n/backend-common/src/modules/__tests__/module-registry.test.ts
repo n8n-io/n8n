@@ -171,6 +171,7 @@ describe('eligibleModules', () => {
 			'oauth-server',
 			'mcp',
 			'mcp-servers',
+			'service-accounts',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
@@ -221,6 +222,7 @@ describe('eligibleModules', () => {
 			'oauth-server',
 			'mcp',
 			'mcp-servers',
+			'service-accounts',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
@@ -758,5 +760,23 @@ describe('nodeLoaders', () => {
 		await moduleRegistry.loadModules([]); // empty to skip dynamic imports
 
 		expect(moduleRegistry.nodeLoaders).toEqual([TEST_LOADER]);
+	});
+});
+
+describe('registerFoldSteps', () => {
+	it('should invoke registerFoldSteps on modules that define it and skip the rest', async () => {
+		const WithFoldSteps = {
+			registerFoldSteps: vi.fn().mockResolvedValue(undefined),
+		};
+		const WithoutFoldSteps = {};
+		const moduleMetadata = mock<ModuleMetadata>({
+			getClasses: vi.fn().mockReturnValue([WithFoldSteps, WithoutFoldSteps]),
+		});
+		Container.get = vi.fn().mockImplementation((moduleClass: unknown) => moduleClass);
+		const moduleRegistry = new ModuleRegistry(moduleMetadata, mock(), mock(), mock(), mock());
+
+		await moduleRegistry.registerFoldSteps();
+
+		expect(WithFoldSteps.registerFoldSteps).toHaveBeenCalledTimes(1);
 	});
 });

@@ -1,3 +1,4 @@
+import type { WorkflowPublicationDetails } from '@n8n/api-types';
 import type { WorkflowsConfig } from '@n8n/config';
 import { GLOBAL_ADMIN_ROLE, GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, WorkflowEntity } from '@n8n/db';
 import type { User, WorkflowRepository } from '@n8n/db';
@@ -8,10 +9,7 @@ import type { ActivationErrorsService } from '@/activation-errors.service';
 import { BadRequestError } from '@n8n/errors';
 import type { ProjectScopeService, WorkflowSharingService } from '@n8n/backend-services';
 import { ActiveWorkflowsService } from '@/services/active-workflows.service';
-import type {
-	WorkflowPublicationStatusService,
-	WorkflowPublicationStatusWithDetails,
-} from '@/workflows/publication/workflow-publication-status.service';
+import type { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 describe('ActiveWorkflowsService', () => {
@@ -118,17 +116,11 @@ describe('ActiveWorkflowsService', () => {
 			workflowRepository.getActiveIds.mockResolvedValue(['1', '2', '3', '4', '5']);
 			workflowPublicationStatusService.getSettledStatusesByWorkflowIds.mockResolvedValue(
 				new Map([
-					[
-						'2',
-						mock<WorkflowPublicationStatusWithDetails>({ status: 'failed', liveVersionId: null }),
-					],
-					[
-						'3',
-						mock<WorkflowPublicationStatusWithDetails>({ status: 'partial', liveVersionId: 'v-1' }),
-					],
+					['2', mock<WorkflowPublicationDetails>({ status: 'failed', liveVersionId: null })],
+					['3', mock<WorkflowPublicationDetails>({ status: 'partial', liveVersionId: 'v-1' })],
 					[
 						'5',
-						mock<WorkflowPublicationStatusWithDetails>({
+						mock<WorkflowPublicationDetails>({
 							status: 'published',
 							liveVersionId: 'v-1',
 						}),
@@ -163,10 +155,7 @@ describe('ActiveWorkflowsService', () => {
 		it('keeps the previous running version after a refused republish', async () => {
 			workflowPublicationStatusService.getSettledStatusesByWorkflowIds.mockResolvedValue(
 				new Map([
-					[
-						'2',
-						mock<WorkflowPublicationStatusWithDetails>({ status: 'failed', liveVersionId: 'v-1' }),
-					],
+					['2', mock<WorkflowPublicationDetails>({ status: 'failed', liveVersionId: 'v-1' })],
 				]),
 			);
 

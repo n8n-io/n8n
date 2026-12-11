@@ -34,7 +34,8 @@ env:
 jobs:
   lint:
     name: Lint (${{ matrix.name }})
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -48,7 +49,7 @@ jobs:
             command: pnpm turbo run lint lint:styles --concurrency=2 --filter=./packages/frontend/** --filter=./packages/modules/*/frontend --filter=./packages/extensions/**
             run-global-checks: false
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 

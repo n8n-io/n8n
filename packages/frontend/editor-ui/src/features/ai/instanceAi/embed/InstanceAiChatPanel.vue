@@ -97,8 +97,10 @@ const props = withDefaults(
 		beforeNewThread?: () => Promise<void>;
 		/** Runs before every message send (e.g. flush a pending autosave). */
 		beforeSend?: () => Promise<void>;
+		/** Centers the empty state and the composer until a new agent thread gets its first message. */
+		centerEmptyState?: boolean;
 	}>(),
-	{ visible: true, closable: true, showOpenFullAssistant: true },
+	{ visible: true, closable: true, showOpenFullAssistant: true, centerEmptyState: false },
 );
 
 const emit = defineEmits<{
@@ -113,7 +115,7 @@ const emit = defineEmits<{
 const slots = defineSlots<{
 	/** A host's welcome state, rendered by the conversation until the thread has its first message. */
 	empty?: () => unknown;
-	'composer-start'?: () => unknown;
+	'composer-header'?: () => unknown;
 	'composer-footer'?: () => unknown;
 }>();
 
@@ -366,13 +368,26 @@ function handoff(context: InstanceAiHandoffContext, initialDraft?: PendingCompos
  * Puts n8n-authored text into the conversation's composer without sending it.
  * The host (e.g. the agent builder) owns the wording and the pre-fill tag.
  * Before a conversation mounts, the text waits for the thread that the panel
- * opens next.
+ * opens next. When `preserveDirty` is set, refuses to overwrite an existing
+ * user draft and returns `false`.
  */
-function setPrefill(prefill: InstanceAiPrefillPayload) {
+function setPrefill(
+	prefill: InstanceAiPrefillPayload,
+	options?: { preserveDirty?: boolean },
+): boolean {
 	const conversation = activeChat.value;
 	if (conversation) {
+		if (options?.preserveDirty && conversation.isDirty()) {
+			toast.showMessage({
+				title: i18n.baseText('instanceAi.input.finishDraftBeforeHandoff.title'),
+				message: i18n.baseText('instanceAi.input.finishDraftBeforePrefill.message'),
+				type: 'warning',
+			});
+			return false;
+		}
 		conversation.setPrefill(prefill);
-		return;
+		if (options?.preserveDirty) conversation.focus();
+		return true;
 	}
 	queuedPrefill.value = {
 		draft: {
@@ -383,6 +398,7 @@ function setPrefill(prefill: InstanceAiPrefillPayload) {
 		subjectKey: subjectKeyOf(props.subject),
 	};
 	if (activeThreadId.value) flushQueuedPrefill(activeThreadId.value);
+	return true;
 }
 
 /**
@@ -396,7 +412,6 @@ function submitSuggestion(payload: SuggestionSelectionPayload) {
 
 defineExpose({
 	handoff,
-	/** Forwards to the mounted conversation's composer; a no-op while no thread is mounted. */
 	setPrefill,
 	submitSuggestion,
 });
@@ -771,7 +786,7 @@ const ThreadScope = defineComponent({
 				},
 				{
 					...(slots.empty ? { empty: slots.empty } : {}),
-					...(slots['composer-start'] ? { 'composer-start': slots['composer-start'] } : {}),
+					...(slots['composer-header'] ? { 'composer-header': slots['composer-header'] } : {}),
 					...(slots['composer-footer'] ? { 'composer-footer': slots['composer-footer'] } : {}),
 					'composer-controls': () => h(ApprovalModeSelector, { threadId: scopeProps.threadId }),
 				},
@@ -880,6 +895,7 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				:visible="props.visible"
 				:composer-height="props.composerHeight"
 				:before-send="props.beforeSend"
+				:center-empty-state="props.centerEmptyState"
 				:class="$style.conversation"
 				@update:building="onBuildingChange"
 				@update:working="emit('update:working', $event)"
@@ -888,8 +904,8 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				@session-created="onAgentSessionCreated"
 			>
 				<template v-if="slots.empty" #empty><slot name="empty" /></template>
-				<template v-if="slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />

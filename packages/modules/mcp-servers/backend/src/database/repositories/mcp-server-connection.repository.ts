@@ -142,6 +142,24 @@ export class McpServerConnectionRepository {
 		return new Map(rows.map((row) => [row.serverId, Number(row.count)]));
 	}
 
+	/** Total non-blocked AI client connections across all non-deleted servers, for the daily snapshot. */
+	async countActiveConnections(ctx: OperationContext = {}): Promise<number> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerConnection, 'connection')
+			.innerJoin(McpServer, 'server', 'server.id = connection.serverId')
+			.leftJoin(
+				McpServerBlock,
+				'block',
+				'block.serverId = connection.serverId AND block.userId = connection.userId',
+			)
+			.select('COUNT(*)', 'count')
+			.where('server.deletedAt IS NULL')
+			.andWhere('block.userId IS NULL')
+			.getRawOne<{ count: string | number }>();
+		return Number(row?.count ?? 0);
+	}
+
 	/** Deletes every client of the person on the server. */
 	async deleteForPerson(
 		serverId: string,

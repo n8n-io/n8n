@@ -74,7 +74,6 @@ vi.mock('@n8n/design-system', () => ({
 	N8nDialogHeader: { template: '<div><slot /></div>' },
 	N8nDialogBody: { template: '<div><slot /></div>' },
 	N8nDialogTitle: { template: '<div><slot /></div>' },
-	N8nHeading: { template: '<h2><slot /></h2>', props: ['size'] },
 	N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 	N8nIconButton: {
 		template: '<button><slot /></button>',
@@ -82,8 +81,10 @@ vi.mock('@n8n/design-system', () => ({
 	},
 	N8nSegmentControl: { template: '<div />', props: ['modelValue', 'options'] },
 	N8nScrollArea: { template: '<div><slot /></div>', props: ['maxHeight', 'type'] },
-	N8nSwitch: { template: '<button data-test-id="agent-memory-toggle"></button>' },
-	N8nSwitch2: { template: '<button />', props: ['modelValue', 'disabled'] },
+	N8nSwitch: {
+		template: '<button data-test-id="agent-memory-toggle"></button>',
+		props: ['modelValue', 'disabled'],
+	},
 	N8nText: { template: '<span><slot /></span>', props: ['tag', 'bold', 'size', 'color'] },
 	N8nTabs: {
 		name: 'N8nTabs',
@@ -157,6 +158,27 @@ vi.mock('../components/AgentFilesPanel.vue', () => ({
 		template: '<div data-testid="agent-files-panel" />',
 		props: ['agentId', 'files', 'disabled', 'loading', 'uploading', 'deletingFileId'],
 		emits: ['upload-files', 'delete-file'],
+	},
+}));
+
+const collectionsEnabled = vi.hoisted(() => ({ value: false }));
+vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
+	const { computed } = await import('vue');
+	return { useIsCollectionsEnabled: () => computed(() => collectionsEnabled.value) };
+});
+
+vi.mock('../components/AgentKnowledgeCollectionsPanel.vue', () => ({
+	default: {
+		name: 'AgentKnowledgeCollectionsPanel',
+		template: '<div data-testid="agent-collections-panel" />',
+		props: [
+			'projectId',
+			'agentId',
+			'agentName',
+			'agentUnsaved',
+			'ensureAgentPersisted',
+			'disabled',
+		],
 	},
 }));
 
@@ -257,6 +279,7 @@ async function mountColumn(
 		agent: AgentResource | null;
 		localConfig: AgentJsonConfig;
 		agentUnsaved: boolean;
+		ensureAgentPersisted: () => Promise<void>;
 		humanReviewEnabled: boolean;
 		tasks: Array<SetupTask<SetupTaskId>>;
 		hidePreviewButton: boolean;
@@ -298,9 +321,11 @@ async function mountColumn(
 			projectId: 'project-1',
 			agentId: 'agent-1',
 			agentUnsaved: overrides.agentUnsaved,
+			ensureAgentPersisted: overrides.ensureAgentPersisted,
 			agentFiles: [],
 			agentFilesLoading: false,
 			agentFilesUploading: false,
+			loadAgentFileContent: vi.fn(),
 			knowledgeBaseEnabled: overrides.knowledgeBaseEnabled ?? true,
 			appliedSkills: [],
 			connectedTriggers: [],
@@ -342,6 +367,7 @@ describe('AgentBuilderEditorColumn', () => {
 		vi.clearAllMocks();
 		triggerRedesignEnabled.value = false;
 		capabilitiesSubSectionsEnabled.value = false;
+		collectionsEnabled.value = false;
 	});
 
 	describe('validation issues given to the Triggers section (n8n Chat variant C)', () => {
@@ -663,6 +689,36 @@ describe('AgentBuilderEditorColumn', () => {
 				})
 				?.props('description'),
 		).toBe('agents.builder.files.titleTooltip');
+	});
+
+	it.each([
+		{ agentUnsaved: false, ensureAgentPersisted: undefined },
+		{ agentUnsaved: true, ensureAgentPersisted: vi.fn(async () => {}) },
+	])(
+		'shows the collections panel on the Knowledge tab when agentUnsaved is $agentUnsaved',
+		async ({ agentUnsaved, ensureAgentPersisted }) => {
+			collectionsEnabled.value = true;
+			const wrapper = await mountColumn({
+				activeMainTab: 'knowledge',
+				agentUnsaved,
+				ensureAgentPersisted,
+			});
+
+			expect(wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props()).toEqual({
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				agentUnsaved,
+				ensureAgentPersisted,
+				disabled: false,
+			});
+		},
+	);
+
+	it('hides the collections panel while collections are off', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'knowledge' });
+
+		expect(wrapper.find('[data-testid="agent-collections-panel"]').exists()).toBe(false);
 	});
 
 	it('keeps vector stores under the collapsed Advanced disclosure on the Knowledge tab', async () => {

@@ -53,14 +53,6 @@ describe('Icon', () => {
 		expect(wrapper.html()).toMatchSnapshot();
 	});
 
-	it('should render correctly with spin enabled', () => {
-		const wrapper = render(Icon, {
-			props: { icon: 'check', spin: true },
-			...renderOptions,
-		});
-		expect(wrapper.html()).toMatchSnapshot();
-	});
-
 	it('should render correctly with a custom color', () => {
 		const wrapper = render(Icon, {
 			props: { icon: 'check', color: 'primary' },
@@ -181,6 +173,19 @@ describe('Icon', () => {
 			expect(isSupportedIconName(icon)).toBe(true);
 		},
 	);
+
+	it('should render custom n8n brand icon from the supported icon set', () => {
+		const wrapper = render(Icon, {
+			props: { icon: 'n8n', size: 'xlarge' },
+			...renderOptions,
+		});
+		const svg = wrapper.container.querySelector('svg[data-icon="n8n"]');
+		expect(svg).toBeTruthy();
+		expect(svg?.getAttribute('viewBox')).toBe('0 0 240 96');
+		expect(svg?.getAttribute('fill')).toBe('currentColor');
+		expect(svg?.querySelector('path')).toBeTruthy();
+		expect(isSupportedIconName('n8n')).toBe(true);
+	});
 });
 
 describe('isSupportedIconName', () => {

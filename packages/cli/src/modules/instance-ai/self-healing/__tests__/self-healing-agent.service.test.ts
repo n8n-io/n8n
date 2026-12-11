@@ -110,6 +110,7 @@ describe('SelfHealingAgentService', () => {
 		instanceAi: {
 			workflowSuggestionsEnabled: true,
 			thinkingEnabled: false,
+			maxOutputTokens: 20_000,
 			modelRequestLabels: true,
 		},
 		ai: {},
@@ -398,6 +399,7 @@ describe('SelfHealingAgentService', () => {
 			expect.objectContaining({
 				context: expect.objectContaining({ threadId: options.threadId, runId: options.runId }),
 				modelFetch,
+				maxOutputTokens: 20_000,
 				requestLabels: true,
 			}),
 		);
@@ -966,9 +968,11 @@ describe('SelfHealingAgentService', () => {
 				nodes: [expect.objectContaining({ id: 'sub-node-id' })],
 			});
 			expect(await workflows.get(subWorkflow.workflowId)).toEqual(detail);
-			expect(dependencies.isCalledBy).toHaveBeenCalledExactlyOnceWith(subWorkflow.workflowId, [
-				'v1',
-			]);
+			expect(dependencies.isCalledBy).toHaveBeenCalledExactlyOnceWith(
+				subWorkflow.workflowId,
+				['v1'],
+				{},
+			);
 			expect(suggestions.getPendingResultId).toHaveBeenCalledWith(subWorkflow.workflowId);
 			expect(configurations.canActOn).toHaveBeenCalledWith(user, subWorkflow.workflowId);
 			expect(configurations.hasReviewerWhoCanEditAll).toHaveBeenCalledExactlyOnceWith(

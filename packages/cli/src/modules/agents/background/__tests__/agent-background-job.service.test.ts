@@ -12,7 +12,7 @@ import { mock } from 'vitest-mock-extended';
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionService } from '@/executions/execution.service';
-import type { Publisher } from '@n8n/backend-services';
+import type { EventService, Publisher } from '@n8n/backend-services';
 
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
@@ -85,6 +85,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 	const fileBridge = mock<AgentFileBridge>();
 	const executionPersistence = mock<ExecutionPersistence>();
 	const publisher = mock<Publisher>();
+	const eventService = mock<EventService>();
 	const logger = mock<Logger>();
 	const updateBroadcaster = mock<AgentExecutionUpdateBroadcaster>();
 	const agentsConfig = mock<AgentsConfig>({
@@ -126,6 +127,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		messageRepository,
 		plans,
 		fileBridge,
+		eventService,
 	);
 	cancellation.findProjectId.mockResolvedValue('project-1');
 
@@ -143,6 +145,7 @@ function setup(options: { backgroundTasksEnabled?: boolean } = {}) {
 		publisher,
 		logger,
 		updateBroadcaster,
+		eventService,
 	};
 }
 
@@ -979,9 +982,10 @@ describe('settle', () => {
 		// with the handle gone, listing consults the child execution status.
 		jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
 		await service.listForThread('thread-1');
-		expect(executionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith([
-			'child-thread-1',
-		]);
+		expect(executionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith(
+			['child-thread-1'],
+			{ includeTimeline: false },
+		);
 	});
 
 	it('keeps the active abort handle when a stale settlement loses', async () => {
@@ -1034,7 +1038,7 @@ describe('listForThread', () => {
 			.mockResolvedValueOnce([stale])
 			.mockResolvedValueOnce([settledView]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
-			new Map([['child-thread-1', 'interrupted']]),
+			new Map([['child-thread-1', { status: 'interrupted', timeline: null }]]),
 		);
 
 		const jobs = await service.listForThread('thread-1');
@@ -1199,6 +1203,19 @@ describe('result consumption updates', () => {
 });
 
 describe('cancel', () => {
+	it('tells that the run of a suspended sub-agent job ended when the job is cancelled', async () => {
+		const { service, jobRepository, eventService } = setup();
+		const job = makeJob({ id: 'suspended', status: 'suspended', childThreadId: 'child-thread-9' });
+		jobRepository.findByParentThread.mockResolvedValue([job]);
+		jobRepository.settleIfActive.mockResolvedValue(true);
+
+		await service.cancelForSession('agent-1', 'thread-1');
+
+		expect(eventService.emit.mock.calls).toEqual([
+			['agent-run-ended', { threadId: 'child-thread-9' }],
+		]);
+	});
+
 	it.each([false, true])('settles cancellable jobs (resource scoped: %s)', async (scoped) => {
 		const { service, jobRepository, checkpointStorage } = setup();
 		checkpointStorage.getStatus.mockResolvedValue({ status: 'not-found' });
@@ -1441,7 +1458,7 @@ describe('reconcile', () => {
 		const { service, jobRepository, executionRepository } = setup();
 		jobRepository.findRunningJobs.mockResolvedValue([makeJob()]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
-			new Map([['child-thread-1', 'error']]),
+			new Map([['child-thread-1', { status: 'error', timeline: null }]]),
 		);
 
 		await service.reconcile();
@@ -1457,7 +1474,7 @@ describe('reconcile', () => {
 		const { service, jobRepository, executionRepository } = setup();
 		jobRepository.findRunningJobs.mockResolvedValue([makeJob()]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
-			new Map([['child-thread-1', 'running']]),
+			new Map([['child-thread-1', { status: 'running', timeline: null }]]),
 		);
 
 		await service.reconcile();
@@ -1495,8 +1512,8 @@ describe('reconcile', () => {
 		]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
 			new Map([
-				['child-thread-1', 'error'],
-				['child-thread-2', 'error'],
+				['child-thread-1', { status: 'error', timeline: null }],
+				['child-thread-2', { status: 'error', timeline: null }],
 			]),
 		);
 		const run = new AbortController();
@@ -2172,7 +2189,7 @@ describe('background task update failures', () => {
 		Container.set(AgentWakeService, wake);
 		jobRepository.findGroupCandidates.mockResolvedValue([makeJob(), makeWorkflowJob()]);
 		executionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
-			new Map([['child-thread-1', 'error']]),
+			new Map([['child-thread-1', { status: 'error', timeline: null }]]),
 		);
 		executionPersistence.findStatusesByIds.mockResolvedValue([{ id: 'exec-1', status: 'success' }]);
 

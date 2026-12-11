@@ -92,3 +92,27 @@ jobs:
           node .github/scripts/slack/notify.mjs \
             --channel C036AELNMV0 \
             --text ":rocket: Patch release PR created for *${TRACK}* track. <${PR_URL}|View PR> — close it to cancel the release."
+
+  notify-on-failure:
+    name: Notify Slack on failure
+    needs: [create-release-pr]
+    if: ${{ always() && needs.create-release-pr.result == 'failure' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          persist-credentials: false
+          sparse-checkout: .github/scripts/slack
+          sparse-checkout-cone-mode: false
+      - name: Notify Slack
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+          TRACK: ${{ inputs.track }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node .github/scripts/slack/notify.mjs \
+            --channel '#updates-and-product-releases' \
+            --text "Failed to create the patch release PR for the *${TRACK}* track. <${RUN_URL}|View workflow run>. <!subteam^S08FYH9C9ME|@release-captain>"

@@ -205,6 +205,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					matchedRuleId: 'deny-slack',
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'deny',
 				},
 				{
 					name: NOTION,
@@ -213,6 +214,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'delegate',
 				},
 				{
 					name: GMAIL,
@@ -221,6 +223,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					matchedRuleId: null,
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'allow',
 				},
 			],
 		});
@@ -254,6 +257,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 			matchedRuleId: 'delegate-notion',
 			optInAvailable: true,
 			blockedAllow: false,
+			instanceAccess: 'delegate',
 		});
 	});
 
@@ -302,6 +306,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				matchedRuleId: 'deny-gmail-tool',
 				optInAvailable: false,
 				blockedAllow: false,
+				instanceAccess: 'allow',
 			});
 		});
 
@@ -329,6 +334,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				matchedRuleId: 'deny-gmail-tool',
 				optInAvailable: false,
 				blockedAllow: false,
+				instanceAccess: 'deny',
 			});
 		});
 
@@ -345,6 +351,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				matchedRuleId: 'deny-gmail',
 				optInAvailable: false,
 				blockedAllow: false,
+				instanceAccess: 'allow',
 			});
 		});
 
@@ -375,6 +382,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				matchedRuleId: 'deny-gmail',
 				optInAvailable: false,
 				blockedAllow: false,
+				instanceAccess: 'deny',
 			});
 		});
 	});
@@ -405,6 +413,7 @@ describe('GET /projects/:projectId/credential-type-policies/project/access', () 
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'delegate',
 				},
 				{
 					name: 'slackApi',
@@ -413,8 +422,80 @@ describe('GET /projects/:projectId/credential-type-policies/project/access', () 
 					matchedRuleId: null,
 					optInAvailable: false,
 					blockedAllow: false,
+					instanceAccess: 'allow',
 				},
 			],
 		});
+	});
+});
+
+describe('PATCH /projects/:projectId/<kind>/project/access returns the access of the version that it wrote', () => {
+	const patchAccess = async (kindRoute: string, changes: unknown[], version: number) =>
+		await testServer
+			.authAgentFor(projectAdmin)
+			.patch(accessRoute(kindRoute, project.id))
+			.send({ changes, version });
+
+	test.each([
+		[NODE_KIND_ROUTE, NOTION],
+		[CREDENTIAL_KIND_ROUTE, 'notionApi'],
+	])('%s returns what a read after the write returns', async (kindRoute, type) => {
+		await putInstancePolicy(kindRoute, [rule('delegate', 'delegate', type)]);
+
+		const response = await patchAccess(kindRoute, [{ type, access: 'allow' }], 0);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access).toMatchObject({ instanceVersion: 1, projectVersion: 1 });
+		expect(response.body.data.access.types).toContainEqual(
+			expect.objectContaining({ name: type, access: 'allow', scope: 'project' }),
+		);
+		expect(response.body.data.access).toEqual((await readAccess(kindRoute)).body.data);
+	});
+
+	test.each([
+		[NODE_KIND_ROUTE, NOTION],
+		[CREDENTIAL_KIND_ROUTE, 'notionApi'],
+	])(
+		'%s returns what a read returns after a save that updates the policy',
+		async (kindRoute, type) => {
+			await putInstancePolicy(kindRoute, [rule('delegate', 'delegate', type)]);
+			const first = await patchAccess(kindRoute, [{ type, access: 'allow' }], 0);
+			expect(first.statusCode).toBe(200);
+
+			const response = await patchAccess(
+				kindRoute,
+				[{ type, access: 'deny' }],
+				first.body.data.version,
+			);
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(first.body.data.version + 1);
+			expect(response.body.data.access.projectVersion).toBe(response.body.data.version);
+			expect(response.body.data.access).toEqual((await readAccess(kindRoute)).body.data);
+		},
+	);
+
+	test.each([
+		[NODE_KIND_ROUTE, SLACK],
+		[CREDENTIAL_KIND_ROUTE, 'slackApi'],
+	])('%s returns the access of the read version when nothing changes', async (kindRoute, type) => {
+		const response = await patchAccess(kindRoute, [{ type, access: 'inherit' }], 0);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.version).toBe(0);
+		expect(response.body.data.access).toEqual((await readAccess(kindRoute)).body.data);
+	});
+
+	test('keeps a row for a hidden node type that the project write names', async () => {
+		hiddenNodeTypes.get.mockResolvedValue(new Set([GMAIL]));
+
+		const response = await patchAccess(NODE_KIND_ROUTE, [{ type: GMAIL, access: 'deny' }], 0);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.types.map((type: { name: string }) => type.name)).toEqual([
+			SLACK,
+			NOTION,
+			GMAIL,
+		]);
 	});
 });
