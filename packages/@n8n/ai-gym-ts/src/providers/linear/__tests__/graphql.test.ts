@@ -1,0 +1,197 @@
+import { createAiGym, type Gym, type GymResponse, type RequestHandler } from '../../../index';
+
+interface GqlBody {
+	data?: Record<string, Record<string, unknown>>;
+	errors?: Array<{ message: string; extensions: { code: string } }>;
+}
+
+const bodyOf = (reply: GymResponse | undefined) => reply?.body as GqlBody;
+
+// The documents of the n8n Linear node (`nodes/Linear/Queries.ts`), in short.
+const TEAMS = `query Teams ($first: Int, $after: String){
+	teams (first: $first, after: $after){ nodes { id name } pageInfo { hasNextPage endCursor } }}`;
+const STATES = `query States ($first: Int, $after: String, $filter: WorkflowStateFilter){
+	workflowStates (first: $first, after: $after, filter: $filter){ nodes { id name } }}`;
+const CREATE = `mutation IssueCreate ($title: String!, $teamId: String!, $description: String,
+	$assigneeId: String, $priorityId: Int, $stateId: String){
+	issueCreate(input: { title: $title description: $description teamId: $teamId
+		assigneeId: $assigneeId priority: $priorityId stateId: $stateId }) {
+		success issue { id, identifier, title, priority archivedAt assignee { id } state { id name }
+			createdAt creator { id displayName email } team { id name } description dueDate cycle { id } }
+	}}`;
+const GET =
+	'query Issue($issueId: String!) { issue(id: $issueId) { id, identifier, title, state { name } } }';
+const UPDATE = `mutation IssueUpdate ($issueId: String!, $title: String, $stateId: String){
+	issueUpdate(id: $issueId, input: { title: $title stateId: $stateId }) { success issue { id title state { name } } }}`;
+const ISSUES = `query Issue ($first: Int, $after: String){
+	issues (first: $first, after: $after){ nodes { identifier } pageInfo { hasNextPage endCursor } }}`;
+const COMMENT = `mutation CommentCreate ($issueId: String!, $body: String!, $parentId: String) {
+	commentCreate(input: {issueId: $issueId, body: $body, parentId: $parentId}) { success comment { id } } }`;
+const DELETE = 'mutation IssueDelete ($issueId: String!) { issueDelete(id: $issueId) { success } }';
+
+describe('Linear GraphQL API', () => {
+	let gym: Gym;
+	let call: RequestHandler;
+	let token: string;
+
+	beforeEach(async () => {
+		gym = await createAiGym();
+		const tenant = await gym.createTenant({ id: 'linear-graphql' });
+		({ token } = await tenant.mintCredential('linear'));
+		call = tenant.requestHandler({ services: ['linear'] });
+	});
+
+	afterEach(() => gym.close());
+
+	const gql = async (
+		query: string,
+		variables?: Record<string, unknown>,
+		auth = `Bearer ${token}`,
+	) =>
+		await call({
+			method: 'POST',
+			url: 'https://api.linear.app/graphql',
+			headers: { authorization: auth, 'content-type': 'application/json' },
+			body: { query, ...(variables ? { variables } : {}) },
+		});
+
+	const teamId = async () => {
+		const teams = bodyOf(await gql(TEAMS, { first: 50, after: null })).data?.teams as {
+			nodes: Array<{ id: string }>;
+		};
+		return teams.nodes[0].id;
+	};
+
+	it('lists the teams and the states of a team, with the fields that the node asks for', async () => {
+		const teams = await gql(TEAMS, { first: 50, after: null });
+
+		expect(teams?.statusCode).toBe(200);
+		expect(teams?.headers['content-type']).toBe('application/json; charset=utf-8');
+		expect(bodyOf(teams).data).toEqual({
+			teams: {
+				nodes: [{ id: expect.any(String), name: 'Engineering' }],
+				pageInfo: { hasNextPage: false, endCursor: Buffer.from('c:1').toString('base64') },
+			},
+		});
+		const states = await gql(STATES, { filter: { team: { id: { eq: await teamId() } } } });
+		const nodes = (bodyOf(states).data?.workflowStates.nodes ?? []) as Array<{ name: string }>;
+		// A state is always whole, with its team, as in the reference Gym.
+		expect(nodes.map((state) => state.name)).toEqual([
+			'Canceled',
+			'Done',
+			'In Progress',
+			'Todo',
+			'Backlog',
+		]);
+		expect(nodes[0]).toMatchObject({ type: 'canceled', position: 4, team: { key: 'ENG' } });
+	});
+
+	it('creates, reads, updates, lists, comments on and deletes an issue as the node does', async () => {
+		const created = await gql(CREATE, {
+			title: 'Fix login',
+			teamId: await teamId(),
+			description: 'desc',
+			priorityId: 2,
+		});
+		const issue = bodyOf(created).data?.issueCreate.issue as Record<string, unknown>;
+		expect(bodyOf(created).data?.issueCreate.success).toBe(true);
+		expect(issue).toMatchObject({
+			identifier: 'ENG-1',
+			title: 'Fix login',
+			priority: 2,
+			archivedAt: null,
+			assignee: null,
+			state: { name: 'Backlog', type: 'backlog' },
+			creator: { displayName: 'Mia Ops', email: 'mia@acme.test' },
+			team: { name: 'Engineering', key: 'ENG' },
+			description: 'desc',
+			dueDate: null,
+			cycle: null,
+		});
+
+		const read = await gql(GET, { issueId: 'ENG-1' });
+		expect(bodyOf(read).data?.issue).toEqual({
+			id: issue.id,
+			identifier: 'ENG-1',
+			title: 'Fix login',
+			state: { id: expect.any(String), name: 'Backlog', type: 'backlog', color: '#bec2c8' },
+		});
+
+		const updated = await gql(UPDATE, { issueId: issue.id, title: 'Fixed login' });
+		expect(bodyOf(updated).data?.issueUpdate).toMatchObject({
+			success: true,
+			issue: { title: 'Fixed login', state: { name: 'Backlog' } },
+		});
+
+		await gql(CREATE, { title: 'Second', teamId: await teamId() });
+		const page = await gql(ISSUES, { first: 1, after: null });
+		expect(bodyOf(page).data?.issues).toEqual({
+			nodes: [{ identifier: 'ENG-2' }],
+			pageInfo: { hasNextPage: true, endCursor: Buffer.from('c:1').toString('base64') },
+		});
+		const next = await gql(ISSUES, { first: 1, after: Buffer.from('c:1').toString('base64') });
+		expect(bodyOf(next).data?.issues.nodes).toEqual([{ identifier: 'ENG-1' }]);
+
+		const comment = await gql(COMMENT, { issueId: issue.id, body: 'hello' });
+		expect(bodyOf(comment).data?.commentCreate).toMatchObject({
+			success: true,
+			comment: { body: 'hello', issueId: issue.id, user: { name: 'Mia Ops' } },
+		});
+
+		expect(bodyOf(await gql(DELETE, { issueId: issue.id })).data).toEqual({
+			issueDelete: { success: true },
+		});
+		expect(bodyOf(await gql(GET, { issueId: issue.id })).errors?.[0]).toMatchObject({
+			message: 'Entity not found: Issue',
+			extensions: { code: 'ENTITY_NOT_FOUND' },
+		});
+	});
+
+	it.each([
+		[CREATE, { title: 'x' }, 400, 'teamId is required'],
+		[CREATE, { teamId: 't' }, 400, 'title is required'],
+		[CREATE, { title: 'x', teamId: 'nope' }, 200, 'Entity not found: Team'],
+		[GET, {}, 400, 'Missing id'],
+		['{ nope }', undefined, 400, 'Cannot query field on type Query'],
+		['mutation { nope }', undefined, 400, 'Cannot query field on type Mutation'],
+		['subscription { x }', undefined, 400, 'Failed to parse GraphQL document'],
+	])('answers %s %j with %i %s', async (query, variables, status, message) => {
+		const reply = await gql(query, variables);
+
+		expect(reply?.statusCode).toBe(status);
+		expect(bodyOf(reply).errors?.[0]?.message).toBe(message);
+	});
+
+	it.each([
+		'{ projects { nodes { id } } }',
+		'{ organization { id } }',
+		'{ comments { nodes { id } } }',
+		'mutation { issueArchive(id: "ENG-1") { success } }',
+	])('answers 501 for a field that only the reference Gym serves: %s', async (query) => {
+		expect((await gql(query))?.statusCode).toBe(501);
+	});
+
+	it('filters issues by team and state, and answers 501 for another filter', async () => {
+		await gql(CREATE, { title: 'In the backlog', teamId: await teamId() });
+		const byState = async (type: string) =>
+			await gql('query ($f: IssueFilter) { issues(filter: $f) { nodes { identifier } } }', {
+				f: { team: { key: { eq: 'eng' } }, state: { type: { eq: type } } },
+			});
+
+		expect(bodyOf(await byState('backlog')).data?.issues.nodes).toEqual([{ identifier: 'ENG-1' }]);
+		expect(bodyOf(await byState('started')).data?.issues.nodes).toEqual([]);
+
+		const labels = await gql(
+			'{ issues(filter: { labels: { name: { eq: "Bug" } } }) { nodes { id } } }',
+		);
+		expect(labels?.statusCode).toBe(501);
+		expect(JSON.stringify(labels?.body)).toContain('issues filter labels');
+	});
+
+	it('refuses a token that the tenant did not mint, and accepts one without `Bearer`', async () => {
+		expect((await gql('{ viewer { id } }', undefined, 'lin_api_made_up'))?.statusCode).toBe(401);
+		expect(bodyOf(await gql('{ viewer { id name } }', undefined, token)).data).toEqual({
+			viewer: { id: expect.any(String), name: 'Mia Ops' },
+		});
+	});
+});
