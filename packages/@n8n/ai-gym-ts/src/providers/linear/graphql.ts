@@ -150,7 +150,7 @@ function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
 		case 'issues':
 			return listIssues(context, doc);
 	}
-	const list = LISTS[doc.field];
+	const list = Object.hasOwn(LISTS, doc.field) ? LISTS[doc.field] : undefined;
 	if (!list) return undefined;
 	const teamId = filterNestedEq(doc, 'team', 'id', 64);
 	const includeArchived = argBool(doc, 'includeArchived') ?? false;

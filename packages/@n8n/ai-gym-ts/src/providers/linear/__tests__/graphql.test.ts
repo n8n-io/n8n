@@ -153,6 +153,8 @@ describe('Linear GraphQL API', () => {
 		[CREATE, { title: 'x', teamId: 'nope' }, 200, 'Entity not found: Team'],
 		[GET, {}, 400, 'Missing id'],
 		['{ nope }', undefined, 400, 'Cannot query field on type Query'],
+		['{ constructor { nodes { id } } }', undefined, 400, 'Cannot query field on type Query'],
+		['{ toString { nodes { id } } }', undefined, 400, 'Cannot query field on type Query'],
 		['mutation { nope }', undefined, 400, 'Cannot query field on type Mutation'],
 		['subscription { x }', undefined, 400, 'Failed to parse GraphQL document'],
 	])('answers %s %j with %i %s', async (query, variables, status, message) => {
