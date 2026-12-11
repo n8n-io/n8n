@@ -200,7 +200,7 @@ async function stopEnvironment(env: RigEnv): Promise<void> {
 	}
 }
 
-/** Stops every environment. A failure in one environment does not stop the others. */
+/** Stops every environment. A failure in one instance does not stop the others. */
 async function stopAllEnvironments(): Promise<void> {
 	const names = listEnvNames();
 	if (names.length === 0) {
@@ -209,14 +209,23 @@ async function stopAllEnvironments(): Promise<void> {
 	}
 	const failed: string[] = [];
 	for (const name of names) {
+		let envs: RigEnv[];
 		try {
-			for (const env of RigEnv.load(name).instances()) {
-				ui.step(pc.bold(instanceLabel(name, env.instance)));
-				await stopEnvironment(env);
-			}
+			envs = RigEnv.load(name).instances();
 		} catch (error) {
 			printError(error);
 			failed.push(name);
+			continue;
+		}
+		for (const env of envs) {
+			const label = instanceLabel(name, env.instance);
+			ui.step(pc.bold(label));
+			try {
+				await stopEnvironment(env);
+			} catch (error) {
+				printError(error);
+				failed.push(label);
+			}
 		}
 	}
 	if (failed.length > 0) throw new RigError(`Could not stop ${failed.join(', ')}.`);
