@@ -64,7 +64,15 @@ function listFiles(context: ServiceContext, request: ParsedRequest, owner: strin
 /** The clauses of a Drive query that Sheets needs: on the name and on the MIME type. */
 function driveQuery(q: string): (file: StoredRecord) => boolean {
 	const tests: Array<(file: StoredRecord) => boolean> = [];
-	for (const clause of q.split(/\s+and\s+/i)) {
+	// A quoted value, with its escapes, or text outside quotes: `and` splits only the latter.
+	const pieces = q.match(/'(?:[^'\\]|\\.)*'|[^']+/g) ?? [];
+	const clauses = [''];
+	for (const piece of pieces) {
+		const parts = piece.startsWith("'") ? [piece] : piece.split(/\s+and\s+/i);
+		clauses[clauses.length - 1] += parts[0];
+		clauses.push(...parts.slice(1));
+	}
+	for (const clause of clauses) {
 		const match = /^\s*(name|mimeType)\s*(contains|=|!=)\s*'((?:[^'\\]|\\.)*)'\s*$/.exec(clause);
 		if (!match) continue;
 		const [, field, op, quoted] = match;

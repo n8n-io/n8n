@@ -442,6 +442,18 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		});
 	});
 
+	it('finds a spreadsheet by a name that holds " and "', async () => {
+		const id = await create('Profit and loss');
+		await create('Other');
+
+		const files = await api(
+			'GET',
+			`${DRIVE}?q=${encodeURIComponent("name = 'Profit and loss' and trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet'")}&fields=${encodeURIComponent('files(id)')}`,
+		);
+
+		expect(bodyOf(files)).toEqual({ files: [{ id }] });
+	});
+
 	it('removes the Drive file and keeps the spreadsheet on a Drive delete, as the reference Gym does', async () => {
 		const id = await create();
 
