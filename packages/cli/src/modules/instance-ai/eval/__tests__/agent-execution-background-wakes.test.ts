@@ -15,7 +15,10 @@ import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evalua
 
 import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
+import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+
+import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 	AgentEvaluationService: class AgentEvaluationService {},
@@ -385,5 +388,108 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 			assistantText('Final report: the EV market grows 20% a year.'),
 			userText('Thanks'),
 		]);
+	});
+	describe('calls that background sub-agents make while the harness waits', () => {
+		const mcpConfig = {
+			...config,
+			mcpServers: [{ name: 'Search', url: 'https://search.example.com/mcp' }],
+		} as unknown as AgentJsonConfig;
+
+		/** Simulate a background sub-agent's mocked MCP call, as the runtime reports it. */
+		async function subAgentMcpCall() {
+			const mcpMockOptions = vi.mocked(createMcpMockFetch).mock.calls[0][0];
+			mcpMockOptions.onToolCall({
+				serverName: 'Search',
+				toolName: 'search_market',
+				args: { query: 'EV market' },
+				result: { text: 'EV sales grow', isError: false },
+			});
+			const instrumentation = buildRuntime.mock.calls[0][0] as {
+				onMcpToolCallSettled: (event: {
+					serverName: string;
+					toolName: string;
+					modelToolName?: string;
+					success: boolean;
+				}) => Promise<void> | void;
+			};
+			await instrumentation.onMcpToolCallSettled({
+				serverName: 'Search',
+				toolName: 'search_market',
+				modelToolName: 'Search_search_market',
+				success: true,
+			});
+		}
+
+		it('reports them in the wake turn that receives the results', async () => {
+			agentEvaluation.prepare.mockResolvedValue({
+				preparation: { config: mcpConfig, tools: [], skippedFeatures: [], buildRuntime },
+			});
+			agentEvaluation.evalBackgroundJobs
+				.mockImplementationOnce(async () => {
+					await subAgentMcpCall();
+					return RUNNING;
+				})
+				.mockResolvedValueOnce(SETTLED)
+				.mockResolvedValueOnce(NO_JOBS);
+			generate.mockResolvedValueOnce(delegated).mockResolvedValueOnce(reported);
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+			expect(result.toolCalls.map((call) => call.tool)).toEqual([
+				'delegate_subagent',
+				'Search_search_market',
+				'update_plan',
+			]);
+			expect(result.toolCalls[1]).toMatchObject({ kind: 'mcp', mocked: true });
+			expect(result.toolCalls[1].interceptedRequests).toEqual([
+				expect.objectContaining({ requestBody: { query: 'EV market' } }),
+			]);
+			expect(result.backgroundWakes?.wakes[0].toolCallCount).toBe(2);
+		});
+
+		it('reports them after the last wake turn when no further wake runs', async () => {
+			agentEvaluation.prepare.mockResolvedValue({
+				preparation: { config: mcpConfig, tools: [], skippedFeatures: [], buildRuntime },
+			});
+			agentEvaluation.evalBackgroundJobs
+				.mockResolvedValueOnce(SETTLED)
+				.mockImplementationOnce(async () => {
+					await subAgentMcpCall();
+					return NO_JOBS;
+				});
+			generate.mockResolvedValueOnce(delegated).mockResolvedValueOnce(reported);
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+			expect(result.toolCalls.map((call) => call.tool)).toEqual([
+				'delegate_subagent',
+				'update_plan',
+				'Search_search_market',
+			]);
+			expect(result.backgroundWakes?.wakes[0].toolCallCount).toBe(2);
+		});
+
+		it('records their model calls, also after a wake turn', async () => {
+			vi.mocked(createAiProxyFetch).mockReturnValue(async () => new Response('{}'));
+			agentEvaluation.evalBackgroundJobs
+				.mockResolvedValueOnce(SETTLED)
+				.mockImplementationOnce(async () => {
+					const instrumentation = buildRuntime.mock.calls[0][0] as {
+						modelFetch: (url: string, init?: RequestInit) => Promise<Response>;
+					};
+					await instrumentation.modelFetch('https://api.openai.com/v1/sub-agent', {
+						method: 'POST',
+						body: '{}',
+					});
+					return NO_JOBS;
+				});
+			generate.mockResolvedValueOnce(delegated).mockResolvedValueOnce(reported);
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+			expect(result.modelTurns).toEqual([
+				expect.objectContaining({ url: 'https://api.openai.com/v1/sub-agent' }),
+			]);
+		});
 	});
 });

@@ -131,6 +131,12 @@ interface AgentRunEvidence {
 	credentialHelpers: EvalMockedCredentialsHelper[];
 }
 
+/** What background sub-agents recorded while the harness waited. */
+type BackgroundCalls = Pick<
+	InstanceAiEvalAgentExecutionResult,
+	'toolCalls' | 'modelTurns' | 'mockedCredentials'
+>;
+
 interface AgentRunOutput {
 	result: GenerateResult;
 	segmentToolCalls: NonNullable<GenerateResult['toolCalls']>;
@@ -825,12 +831,21 @@ export class EvalAgentExecutionService {
 		const wakes: InstanceAiEvalAgentBackgroundWake[] = [];
 		const { threadId } = turnContext.persistence;
 		for (let index = 0; ; index++) {
+			const waitEvidence = this.newEvidence();
+			world.evidence.current = waitEvidence;
 			const jobs = await this.waitForBackgroundJobs(threadId, deadline);
+			const background = await this.backgroundCalls(world, waitEvidence);
 			const stopReason =
 				'error' in jobs ? jobs.error : backgroundStopReason(jobs, index, deadline - Date.now());
 			if ('error' in jobs || stopReason !== undefined || !jobs.wakeMessage) {
+				output = withBackgroundCalls(output, background);
 				return {
-					output: withBackgroundWakes(output, wakes, first.output, stopReason),
+					output: withBackgroundWakes(
+						output,
+						countInLastWake(wakes, background),
+						first.output,
+						stopReason,
+					),
 					threadMessages,
 				};
 			}
@@ -843,8 +858,8 @@ export class EvalAgentExecutionService {
 				deadline,
 				budgetMs,
 			});
-			wakes.push(wakeRecord(jobs, wake.output));
-			output = mergeWakeOutput(output, wake.output);
+			wakes.push(wakeRecord(jobs, wake.output, background.toolCalls.length));
+			output = mergeWakeOutput(withBackgroundCalls(output, background), wake.output);
 			if (!wake.threadMessages) {
 				return { output: withBackgroundWakes(output, wakes, first.output, wake.consumeError) };
 			}
@@ -888,6 +903,26 @@ export class EvalAgentExecutionService {
 		);
 		const consumeError = await this.consumeBackgroundResults(persistence.threadId, jobs);
 		return { ...wake, consumeError };
+	}
+
+	/**
+	 * The calls that background sub-agents made while the harness waited. The
+	 * mocks record into the current evidence, and no turn reads this one.
+	 */
+	private async backgroundCalls(
+		world: EvalAgentWorld,
+		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
+	): Promise<BackgroundCalls> {
+		await recorder.flush();
+		return {
+			toolCalls: unreportedLedgerCalls(
+				toolLedger,
+				new Set(),
+				toolKindResolver(world.preparation, toolLedger),
+			),
+			modelTurns: recorder.turns,
+			mockedCredentials: credentialHelpers.flatMap((helper) => helper.mockedCredentials),
+		};
 	}
 
 	/** Poll the thread's background jobs until none runs or the budget ends. */
@@ -943,7 +978,12 @@ export class EvalAgentExecutionService {
 		world.evidence.current = evidence;
 		const turn = await this.executePreparedRuntime(
 			world.preparation,
-			{ ...world.instrumentation, modelFetch: evidence.recorder.fetch },
+			{
+				...world.instrumentation,
+				// Background sub-agents keep this fetch after the turn ends. Their
+				// later model calls go to the evidence that is current then.
+				modelFetch: async (input, init) => await world.evidence.current.recorder.fetch(input, init),
+			},
 			world.seed,
 			evidence,
 			input,
@@ -1317,8 +1357,7 @@ export class EvalAgentExecutionService {
 		seed: InstanceAiEvalAgentScenarioSeed,
 		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
 	): InstanceAiEvalAgentExecutionResult {
-		const { tools: toolSummaries, skippedFeatures, config } = preparation;
-		const mcpServers = config.mcpServers ?? [];
+		const { skippedFeatures } = preparation;
 		const errors: string[] = [];
 		if ((result.pendingSuspend?.length ?? 0) > 0) {
 			errors.push(`Run still suspended after ${MAX_AUTO_APPROVALS} approval decisions`);
@@ -1329,16 +1368,7 @@ export class EvalAgentExecutionService {
 			);
 		}
 
-		const kindByToolName = new Map(toolSummaries.map((tool) => [tool.name, tool.kind]));
-		// MCP summaries are keyed by SERVER name; the model calls the client-side
-		// prefixed `<server>_<tool>` names. Sub-agent-brought servers aren't in
-		// this agent's summaries — their ledger entries carry an `mcp:` nodeType.
-		const kindForTool = (tool: string): InstanceAiEvalAgentToolCallRecord['kind'] =>
-			kindByToolName.get(tool) ??
-			(mcpServers.some((server) => tool.startsWith(sanitizeMcpToolName(`${server.name}_`))) ||
-			(toolLedger.get(tool) ?? []).some((request) => request.nodeType?.startsWith('mcp:'))
-				? 'mcp'
-				: 'other');
+		const kindForTool = toolKindResolver(preparation, toolLedger);
 		// A policy decides by tool name, so every call of one tool gets the same decision.
 		const approvalFlags = (tool: string) => ({
 			...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
@@ -1362,23 +1392,8 @@ export class EvalAgentExecutionService {
 				...approvalFlags(tool),
 			};
 		});
-		// Ledger entries with no matching toolCalls record are either errored
-		// calls (GenerateResult omits those) or a delegated sub-agent's calls
-		// (never reported on the parent) — surface them without asserting
-		// failure so the judge can weigh the intercepted traffic itself.
 		const reportedTools = new Set(toolCalls.map((entry) => entry.tool));
-		for (const [tool, interceptedRequests] of toolLedger) {
-			if (reportedTools.has(tool)) continue;
-			toolCalls.push({
-				tool,
-				kind: kindForTool(tool),
-				error:
-					'Not attributed to a reported tool call (a delegated sub-agent call, or an errored call) — see interceptedRequests',
-				mocked: interceptedRequests.length > 0,
-				interceptedRequests,
-				...approvalFlags(tool),
-			});
-		}
+		toolCalls.push(...unreportedLedgerCalls(toolLedger, reportedTools, kindForTool, approvalFlags));
 
 		return {
 			runId: result.runId,
@@ -1497,15 +1512,46 @@ function backgroundStopReason(
 	return undefined;
 }
 
+/** The wake turn's calls include the background calls before it. */
 function wakeRecord(
 	jobs: AgentEvaluationBackgroundJobs,
 	wake: InstanceAiEvalAgentExecutionResult,
+	backgroundCallCount: number,
 ): InstanceAiEvalAgentBackgroundWake {
 	return {
 		jobs: jobs.unreceived.map(({ title, status }) => ({ title, status })),
 		finalText: wake.finalText,
-		toolCallCount: wake.toolCalls.length,
+		toolCallCount: backgroundCallCount + wake.toolCalls.length,
 	};
+}
+
+/** Append the calls that background sub-agents made while the harness waited. */
+function withBackgroundCalls(
+	output: InstanceAiEvalAgentExecutionResult,
+	background: BackgroundCalls,
+): InstanceAiEvalAgentExecutionResult {
+	return {
+		...output,
+		toolCalls: [...output.toolCalls, ...background.toolCalls],
+		modelTurns: [...output.modelTurns, ...background.modelTurns],
+		mockedCredentials: [...output.mockedCredentials, ...background.mockedCredentials],
+	};
+}
+
+/**
+ * Background calls after the last wake turn belong to that turn: the
+ * transcript splits the tool calls by each wake's count.
+ */
+function countInLastWake(
+	wakes: InstanceAiEvalAgentBackgroundWake[],
+	background: BackgroundCalls,
+): InstanceAiEvalAgentBackgroundWake[] {
+	const last = wakes.at(-1);
+	if (!last) return wakes;
+	return [
+		...wakes.slice(0, -1),
+		{ ...last, toolCallCount: last.toolCallCount + background.toolCalls.length },
+	];
 }
 
 function sumTokens(a: number | undefined, b: number | undefined): number | undefined {
@@ -1602,6 +1648,49 @@ function withTurnExtras(
  * tools, `sanitizeToolName` for workflow tools, the stored descriptor name
  * for custom tools.
  */
+/** The kind of a tool call, from the Agent's tool summaries and the ledger. */
+function toolKindResolver(
+	{ tools, config }: AgentEvaluationPreparation,
+	toolLedger: ToolLedger,
+): (tool: string) => InstanceAiEvalAgentToolCallRecord['kind'] {
+	const kindByToolName = new Map(tools.map((tool) => [tool.name, tool.kind]));
+	const mcpServers = config.mcpServers ?? [];
+	// MCP summaries are keyed by SERVER name; the model calls the client-side
+	// prefixed `<server>_<tool>` names. Sub-agent-brought servers aren't in
+	// this agent's summaries — their ledger entries carry an `mcp:` nodeType.
+	return (tool) =>
+		kindByToolName.get(tool) ??
+		(mcpServers.some((server) => tool.startsWith(sanitizeMcpToolName(`${server.name}_`))) ||
+		(toolLedger.get(tool) ?? []).some((request) => request.nodeType?.startsWith('mcp:'))
+			? 'mcp'
+			: 'other');
+}
+
+/**
+ * Ledger entries with no matching toolCalls record are either errored calls
+ * (GenerateResult omits those) or a delegated sub-agent's calls (never
+ * reported on the parent). Surface them without asserting failure, so the
+ * judge can weigh the intercepted traffic itself.
+ */
+function unreportedLedgerCalls(
+	toolLedger: ToolLedger,
+	reportedTools: Set<string>,
+	kindForTool: (tool: string) => InstanceAiEvalAgentToolCallRecord['kind'],
+	approvalFlags: (tool: string) => Partial<InstanceAiEvalAgentToolCallRecord> = () => ({}),
+): InstanceAiEvalAgentToolCallRecord[] {
+	return [...toolLedger]
+		.filter(([tool]) => !reportedTools.has(tool))
+		.map(([tool, interceptedRequests]) => ({
+			tool,
+			kind: kindForTool(tool),
+			error:
+				'Not attributed to a reported tool call (a delegated sub-agent call, or an errored call) — see interceptedRequests',
+			mocked: interceptedRequests.length > 0,
+			interceptedRequests,
+			...approvalFlags(tool),
+		}));
+}
+
 /**
  * Best-effort kind for a salvaged ledger entry on the failure path, where the
  * summary map is gone: MCP and web-search entries are self-describing via
