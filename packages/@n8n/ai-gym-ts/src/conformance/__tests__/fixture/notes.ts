@@ -54,7 +54,7 @@ export const notesService: ServiceDefinition = {
 			context.recordChange('note.created', { type: 'note', id: note.id });
 			return reply(201, { ok: true, note });
 		}
-		if (request.path === '/v1/stats') {
+		if (request.path === '/v1/stats' && request.method === 'GET') {
 			return reply(200, { ok: true, count: context.store.list('notes.note').length });
 		}
 		const match = /^\/v1\/notes\/([\w-]+)$/.exec(request.path);

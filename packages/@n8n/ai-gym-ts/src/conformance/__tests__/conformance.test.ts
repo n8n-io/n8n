@@ -50,10 +50,9 @@ describe('flattenReply', () => {
 		});
 	});
 
-	it('masks the paths that a case names', () => {
-		expect(flattenReply(json({ channel: 'C123' }), [/^body\.channel$/])['body.channel']).toBe(
-			'<masked>',
-		);
+	it('masks the paths that a case names, also with a global pattern', () => {
+		const paths = flattenReply(json({ a: 'C1', b: 'C2' }), [/^body\.[ab]$/g]);
+		expect([paths['body.a'], paths['body.b']]).toEqual(['<masked>', '<masked>']);
 	});
 
 	it('keys an MCP tool list by name and compares JSON in a text result field by field', () => {
@@ -141,6 +140,23 @@ describe('compareWithGolden', () => {
 		expect(result.accepted).toHaveLength(6);
 	});
 
+	it('fails on an allow-list entry without a reason', () => {
+		expect(() =>
+			compareWithGolden(golden(want), { plain: want, seeded: want }, [
+				{ calls: ['a'], reason: ' ' },
+			]),
+		).toThrow('The allowed difference of a has no reason.');
+	});
+
+	it('matches a global path pattern on each path', () => {
+		const got = [recorded('a', { 'body.x': '9', 'body.y': '8' }), want[1]];
+		const result = compareWithGolden(golden(want), { plain: got, seeded: got }, [
+			{ calls: ['a'], path: /^body\./g, reason: 'differs on purpose' },
+		]);
+		expect(result.unexpected).toEqual([]);
+		expect(result.accepted).toHaveLength(4);
+	});
+
 	it('lists the calls of an allow-list entry that have no difference', () => {
 		const result = compareWithGolden(golden(want), { plain: want, seeded: want }, [
 			{ calls: ['a', 'b'], reason: 'stale' },
@@ -154,7 +170,12 @@ describe('compareWithGolden', () => {
 
 describe('runConformance', () => {
 	function fakeGym(answer: (url: string) => ConformanceReply | undefined) {
-		const calls: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
+		const calls: Array<{
+			method: string;
+			url: string;
+			headers: Record<string, string>;
+			body: unknown;
+		}> = [];
 		const tenant: ConformanceTenant = {
 			seed: vi.fn(async () => ({})),
 			mintCredential: vi.fn(async (service: string) => ({ token: `tok-${service}` })),
@@ -218,8 +239,13 @@ describe('runConformance', () => {
 			['throws', false, 'throws'],
 		]);
 		expect(replies[3].paths).toEqual({});
-		expect(calls[0].headers).toEqual({ authorization: 'Bearer tok-notes' });
-		expect(calls[1]).toMatchObject({ url: 'https://n/n1', body: { id: 'n1' } });
+		expect(calls[0]).toEqual({
+			method: 'POST',
+			url: 'https://n/create',
+			headers: { authorization: 'Bearer tok-notes' },
+			body: { a: 1 },
+		});
+		expect(calls[1]).toMatchObject({ method: 'GET', url: 'https://n/n1', body: { id: 'n1' } });
 		expect(calls[2].headers).toEqual({});
 		expect(tenant.seed).not.toHaveBeenCalled();
 		expect(tenant.destroy).toHaveBeenCalledTimes(1);
@@ -259,5 +285,21 @@ describe('runConformance', () => {
 			't4',
 		);
 		expect(calls[0].headers).toEqual({ authorization: 'Bearer ya-1' });
+	});
+
+	it('sends the token in the header and with the prefix of the credential', async () => {
+		const { gym, tenant, calls } = fakeGym(() => json({}));
+		vi.mocked(tenant.mintCredential).mockResolvedValue({
+			token: 'k-1',
+			header: 'x-api-key',
+			prefix: '',
+		});
+		await runConformance(
+			gym,
+			provider([{ name: 'x', service: 'notes', method: 'GET', url: 'https://n/' }]),
+			'plain',
+			't5',
+		);
+		expect(calls[0].headers).toEqual({ 'x-api-key': 'k-1' });
 	});
 });
