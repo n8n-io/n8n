@@ -132,7 +132,11 @@ function propertyParameters(schema: Schema): ApiParameter[] {
 const selectorValuesOf = (variant: Schema, property: string) =>
 	variant.properties?.[property]?.enum?.filter((value) => typeof value === 'string') ?? [];
 
-const withoutVariantOf = ({ variantOf, ...parameter }: ApiParameter) => parameter;
+const withoutDescription = ({ description, ...schema }: Schema) => schema;
+
+const isSameField = (known: ApiParameter, parameter: ApiParameter) =>
+	known.required === parameter.required &&
+	isDeepStrictEqual(withoutDescription(known.schema), withoutDescription(parameter.schema));
 
 function variantParameters(
 	variants: Schema[],
@@ -140,39 +144,40 @@ function variantParameters(
 	blockers: string[],
 ): ApiParameter[] {
 	const allValues = variants.flatMap((variant) => selectorValuesOf(variant, property));
-	const parameters = new Map<string, ApiParameter>();
+	const fields = new Map<string, { parameter: ApiParameter; values: string[] }>();
 	for (const variant of variants) {
 		const values = selectorValuesOf(variant, property);
 		if (values.length === 0) blockers.push(`variant without "${property}"`);
 		for (const parameter of propertyParameters(variant)) {
 			if (parameter.name === property) continue;
-			const known = parameters.get(parameter.name);
+			const known = fields.get(parameter.name);
 			if (!known) {
-				parameters.set(parameter.name, {
-					...parameter,
-					variantOf: { property, values: [...values] },
-				});
-			} else if (isDeepStrictEqual(withoutVariantOf(known), parameter)) {
-				known.variantOf?.values.push(...values);
+				fields.set(parameter.name, { parameter, values: [...values] });
+			} else if (isSameField(known.parameter, parameter)) {
+				known.values.push(...values);
 			} else {
 				blockers.push(`variant field "${parameter.name}"`);
 			}
 		}
 	}
 
+	const description = variants
+		.map((variant) => variant.properties?.[property]?.description)
+		.find((text) => typeof text === 'string');
 	const selector: ApiParameter = {
 		name: property,
 		location: 'body',
 		required: true,
 		deprecated: false,
 		schema: { type: 'string', enum: allValues, default: allValues[0] },
+		...(description === undefined ? {} : { description }),
 	};
-	const fields = [...parameters.values()].map((parameter) =>
-		parameter.variantOf?.values.length === allValues.length
-			? withoutVariantOf(parameter)
-			: parameter,
+	const parameters = [...fields.values()].map(({ parameter, values }) =>
+		values.length === allValues.length
+			? parameter
+			: { ...parameter, variantOf: { property, values } },
 	);
-	return [selector, ...fields];
+	return [selector, ...parameters];
 }
 
 function readBodyParameters(operation: Operation, blockers: string[]): ApiParameter[] {
