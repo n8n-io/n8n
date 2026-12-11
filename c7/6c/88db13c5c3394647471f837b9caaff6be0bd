@@ -1,0 +1,31 @@
+packages/cli/templates/chat-shell.handlebars
+  s_700a419120e6cd::t_d4320a86e4d641 754,756
+  s_700a419120e6cd::t_690496ac65f874 765-767
+packages/cli/templates/form-shell.handlebars
+  s_700a419120e6cd::t_d4320a86e4d641 531,533
+  s_700a419120e6cd::t_690496ac65f874 542-544
+packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/__test__/templates.test.ts
+  s_700a419120e6cd::t_38d236bbb42b65 643-668,670-679
+packages/cli/src/__tests__/form-shell.template.test.ts
+  s_700a419120e6cd::t_38d236bbb42b65 148-155
+packages/cli/src/__tests__/chat-shell.template.test.ts
+  s_700a419120e6cd::t_38d236bbb42b65 346-350
+packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/templates.ts
+  s_700a419120e6cd::t_690496ac65f874 418-423,426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c76c88db13c5c3394647471f837b9caaff6be0bd",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

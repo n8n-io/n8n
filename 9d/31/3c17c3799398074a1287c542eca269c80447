@@ -1,0 +1,102 @@
+packages/@n8n/api-types/src/agents/types.ts
+  h_f8b427917eda26 674-677
+packages/@n8n/api-types/src/schemas/__tests__/agent-run-reducer.test.ts
+  h_f8b427917eda26 478-502
+packages/@n8n/api-types/src/schemas/agent-run-reducer.ts
+  h_f8b427917eda26 266,272-276,732
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  h_f8b427917eda26 2553-2556
+packages/cli/src/modules/agents/__tests__/execution-to-message-mapper.test.ts
+  h_f8b427917eda26 163-210
+packages/cli/src/modules/agents/utils/execution-to-message-mapper.ts
+  h_f8b427917eda26 20-21,188-193,205,278-279
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepGroup/AiActivityStepGroup.stories.ts
+  h_f8b427917eda26 173-196
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepGroup/AiActivityStepGroup.test.ts
+  h_f8b427917eda26 5,59-74
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepGroup/AiActivityStepGroup.vue
+  h_f8b427917eda26 10,22-23,30,40-41
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_f8b427917eda26 10799-10802
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  h_f8b427917eda26 155-163,347
+packages/frontend/editor-ui/src/experiments/aiActivityTraceV2/useActivityTraceV2Enabled.test.ts
+  h_f8b427917eda26 1-30
+packages/frontend/editor-ui/src/experiments/aiActivityTraceV2/useActivityTraceV2Enabled.ts
+  h_f8b427917eda26 1-17
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatActivity.test.ts
+  h_f8b427917eda26 220-285
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatMessageList.test.ts
+  h_f8b427917eda26 3-4,110-114,145-147,172-176,2772-2853
+packages/frontend/editor-ui/src/features/agents/__tests__/agent-plan.test.ts
+  h_f8b427917eda26 169-194
+packages/frontend/editor-ui/src/features/agents/__tests__/agentChatMessages.test.ts
+  h_f8b427917eda26 289
+packages/frontend/editor-ui/src/features/agents/components/AgentChatActivity.vue
+  h_f8b427917eda26 21-22,27,30-35,66-71,88-93,96-101,145-147,149-193
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageList.vue
+  h_f8b427917eda26 44-50,83,222-223,225-230,250-252,255,329-334,572,587-657,855-859,861-863,914,934,939,984,1032-1036,1038-1040,1148-1152
+packages/frontend/editor-ui/src/features/agents/composables/useAgentActivityItems.ts
+  h_f8b427917eda26 13-15,61-65,333-405,407,411
+packages/frontend/editor-ui/src/features/agents/composables/useAgentChatStream.ts
+  h_f8b427917eda26 59-64,826-827,845,1047-1063,1075,1357,1415,1439,1465,1692,1722
+packages/frontend/editor-ui/src/features/agents/utils/agent-plan.ts
+  h_f8b427917eda26 7,265-268,327
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/AgentTimeline.collapse.test.ts
+  h_f8b427917eda26 1-139
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/agentTimeline.utils.test.ts
+  h_f8b427917eda26 1045-1101
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/useInstanceAiActivityItems.test.ts
+  h_f8b427917eda26 20-24,384-449
+packages/frontend/editor-ui/src/features/ai/instanceAi/agentTimeline.utils.ts
+  h_f8b427917eda26 135-139,243,313-319
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/AgentTimeline.vue
+  h_f8b427917eda26 11,36-43,47,98,141,215-216,221-227,229-231,234,238,242,245-290,292-322,324-341,344-346,387-488,491
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useInstanceAiActivityItems.ts
+  h_f8b427917eda26 14,22-23,62,85,106-201,252-253,260,285-291
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/__tests__/displayGroups.test.ts
+  h_f8b427917eda26 360-415
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/__tests__/interactionExtensions.test.ts
+  h_f8b427917eda26 199-202
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/__tests__/messageMappers.hostEvents.test.ts
+  h_f8b427917eda26 73
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/__tests__/turnParts.test.ts
+  h_f8b427917eda26 1-121
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/displayGroups.ts
+  h_f8b427917eda26 52-53,69-70,165-172,277-335,360,362-378,381,385-392,404
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/messageMappers.ts
+  h_f8b427917eda26 357-358,360,422-423,441-442,465-466
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/turnParts.ts
+  h_f8b427917eda26 1-133
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/types.ts
+  h_f8b427917eda26 141-144,147-149,216-219
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityTrace.test.ts
+  h_f8b427917eda26 3-4,9-13,48-51,68-101
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityTrace.vue
+  h_f8b427917eda26 11,20,44-45,49-63,66-71,183-188,212-216
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/AiActivityWorkGroup.vue
+  h_f8b427917eda26 1-43
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/groupActivityItems.test.ts
+  h_f8b427917eda26 46,48,51
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/index.ts
+  h_f8b427917eda26 3,5-6
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/splitSettledTurn.test.ts
+  h_f8b427917eda26 1-68
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/splitSettledTurn.ts
+  h_f8b427917eda26 1-77
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/types.ts
+  h_f8b427917eda26 79-87,91-92
+packages/frontend/editor-ui/src/features/ai/shared/components/AiActivityTrace/useThinkingLabel.ts
+  h_f8b427917eda26 3,28,32,43-44,89,105,117-119,123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d313c17c3799398074a1287c542eca269c80447",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

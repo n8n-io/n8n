@@ -1,0 +1,23 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  s_e2382b62ce0213::t_b32ec784831dd1 1249-1252
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_e2382b62ce0213::t_b32ec784831dd1 372-375
+packages/@n8n/cli/src/commands/promotion-environment/remove-project.ts
+  s_e2382b62ce0213::t_b32ec784831dd1 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "32c482d3773aed5d11523db91be9457ad743c288",
+  "prompts": {},
+  "sessions": {
+    "s_e2382b62ce0213": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f47c2102-21f8-4a04-a54c-39c700886ec1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

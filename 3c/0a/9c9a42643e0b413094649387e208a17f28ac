@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentBudgetPanel.vue
+  h_f8b427917eda26 211,249
+packages/frontend/editor-ui/src/features/agents/components/AgentMemoryPanel.vue
+  h_f8b427917eda26 131
+packages/frontend/editor-ui/src/features/agents/components/AgentWebSearchSection.vue
+  h_f8b427917eda26 342,371,397,420,439
+packages/frontend/editor-ui/src/features/agents/styles/agent-panel.module.scss
+  h_f8b427917eda26 42-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3c0a9c9a42643e0b413094649387e208a17f28ac",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

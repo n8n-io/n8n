@@ -1,0 +1,19 @@
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_3a364912cdc21e::t_306e8235fc8ea8 346-347
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97f2bf4e8ce47cf34d52e4acd61d78ce66dfbd21",
+  "prompts": {},
+  "sessions": {
+    "s_3a364912cdc21e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ff2612fc-2973-4b0b-b592-b6f63a5d8e3c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

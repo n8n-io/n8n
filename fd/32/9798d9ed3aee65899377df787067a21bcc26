@@ -1,0 +1,47 @@
+packages/cli/src/services/locales/node-translations.ts
+  s_1f2da70b6b2f63::t_b5e7b694bbad03 38-84
+packages/cli/src/services/locales/translated-type-files.service.ts
+  s_1f2da70b6b2f63::t_b5e7b694bbad03 12,48,56,80-90
+  s_1f2da70b6b2f63::t_5db3106eddbfa8 91-93
+packages/frontend/editor-ui/docs/adr/ADR-20261208-load-operator-translations-from-a-locales-folder-in-canvas-only-mode.md
+  s_1f2da70b6b2f63::t_15c26019c73edf 173-175
+  s_1f2da70b6b2f63::t_fca75c51ae548c 162-172
+packages/cli/src/services/locales/node-translations.service.ts
+  s_1f2da70b6b2f63::t_b5e7b694bbad03 3,6,9-10,14,19,22,26-28,32-34,39,67-81,83-116,124-130,157-182,185-186,188,192,196-202
+  s_1f2da70b6b2f63::t_361885f16a0bc6 82
+packages/cli/src/controllers/node-types.controller.ts
+  s_1f2da70b6b2f63::t_b5e7b694bbad03 76-77
+packages/cli/src/services/locales/package-translation-sources.ts
+  s_1f2da70b6b2f63::t_b5e7b694bbad03 1-78
+packages/cli/src/services/locales/__tests__/package-translation-sources.test.ts
+  s_1f2da70b6b2f63::t_361885f16a0bc6 90,95-98,102-109
+  s_1f2da70b6b2f63::t_b1503e62b67384 1-89,91-94,99-101,110-115
+packages/cli/src/services/locales/__tests__/translated-type-files.service.test.ts
+  s_1f2da70b6b2f63::t_369ae16ca13c91 278-283,310-315,353-358
+  s_1f2da70b6b2f63::t_b1503e62b67384 3,56,94-98,104,211-277,284-309,316-352,359-438
+  s_1f2da70b6b2f63::t_6200a70ee58d5e 439
+packages/cli/src/services/locales/__tests__/node-translations.test.ts
+  s_1f2da70b6b2f63::t_b1503e62b67384 5,360-387
+  s_1f2da70b6b2f63::t_51f4d2a8cbc40f 388
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd329798d9ed3aee65899377df787067a21bcc26",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_1f2da70b6b2f63": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e6ddbc34-ddf6-40e8-bbea-f0c7c664d5c6",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+packages/modules/durable-leases/backend/src/__tests__/database-lease-provider.test.ts
+  s_3a364912cdc21e::t_af7ee2bd706e51 345,347-350,352-354,356,359-364
+  s_3a364912cdc21e::t_20024664ae2e38 342-344,346,351,355,357-358,365-379,381-384,386-391,393-394
+  s_3a364912cdc21e::t_71f2ec78c46a59 385,392
+  s_3a364912cdc21e::t_32c86200006d23 380
+packages/modules/durable-leases/backend/src/database-lease-provider.ts
+  s_3a364912cdc21e::t_3280eaf87071a8 11-12
+  s_3a364912cdc21e::t_bf2bc322ccca25 56-57
+  s_3a364912cdc21e::t_8ff873cf31c742 77-83
+  s_3a364912cdc21e::t_4f680515864f0c 164,166-170
+  s_3a364912cdc21e::t_decabb395f0e71 247
+  s_3a364912cdc21e::t_0c9b8aac767413 179,181
+  s_3a364912cdc21e::t_29dab79d8ecfd7 159,161,163
+  s_3a364912cdc21e::t_5efd3ba29a6ac3 158,160,162,165,171-176
+  s_3a364912cdc21e::t_eb61adba67e757 177-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5023c398fbbef4e2085d0312f38209a850a5eabd",
+  "prompts": {},
+  "sessions": {
+    "s_3a364912cdc21e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ff2612fc-2973-4b0b-b592-b6f63a5d8e3c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

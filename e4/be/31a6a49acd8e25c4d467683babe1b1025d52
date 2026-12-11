@@ -1,0 +1,28 @@
+packages/cli/src/modules/promotions.ee/database/repositories/promotion-environment-project.repository.ts
+  s_ec13910ebe4a55::t_7fbab932c7c532 40-42
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_ec13910ebe4a55::t_00d65488d128e4 2521-2523,2536-2538,2564-2603,2609-2611,2653-2655,2666-2668,2677-2678,2711-2713
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environments.service.test.ts
+  s_ec13910ebe4a55::t_7ea684010c920b 142,688
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_ec13910ebe4a55::t_cac49f87bd85d7 446,487-498
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_ec13910ebe4a55::t_b49ddb4123a721 17-23,110,336-337,357,382-411,565-571
+  s_ec13910ebe4a55::t_00d65488d128e4 52-55,359-363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e4be31a6a49acd8e25c4d467683babe1b1025d52",
+  "prompts": {},
+  "sessions": {
+    "s_ec13910ebe4a55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dac1219c-6b6e-4f4d-bd2e-b2f12d0c20c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

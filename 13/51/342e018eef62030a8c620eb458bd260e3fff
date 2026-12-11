@@ -1,0 +1,63 @@
+packages/modules/inbox/frontend/package.json
+  s_f9d08b1887da5f::t_0baa298a6937f5 7-8
+packages/modules/otel/frontend/src/index.ts
+  s_f9d08b1887da5f::t_0baa298a6937f5 1-4
+packages/modules/type-availability-policies/frontend/package.json
+  s_f9d08b1887da5f::t_0baa298a6937f5 8
+packages/modules/engine-v2/frontend/src/index.ts
+  s_f9d08b1887da5f::t_0baa298a6937f5 1-4
+packages/@n8n/module-cli/src/frontend.test.mjs
+  s_f9d08b1887da5f::t_7bbd6572de0689 18,251-252,256-282,451-456,461-468
+  s_f9d08b1887da5f::t_021f66913b23f7 469
+  s_f9d08b1887da5f::t_831ec9cd71d59a 457-460
+packages/@n8n/module-cli/src/frontend.mjs
+  s_f9d08b1887da5f::t_61ab6322124ea1 70-72,77-80,87,162-164,173
+packages/modules/html-display-mode/frontend/src/index.ts
+  s_f9d08b1887da5f::t_0baa298a6937f5 1-4
+packages/modules/instance-registry/frontend/src/index.ts
+  s_f9d08b1887da5f::t_0baa298a6937f5 1-4
+packages/modules/mcp-servers/frontend/package.json
+  s_f9d08b1887da5f::t_0baa298a6937f5 7-8
+packages/@n8n/module-cli/src/templates/frontend/index.ts.template
+  s_f9d08b1887da5f::t_0baa298a6937f5 1-4
+packages/modules/apps/frontend/package.json
+  s_f9d08b1887da5f::t_0baa298a6937f5 7-8
+packages/modules/html-display-mode/frontend/package.json
+  s_f9d08b1887da5f::t_0baa298a6937f5 7-8
+packages/frontend/editor-ui/src/app/modules.manifest.test.ts
+  s_f9d08b1887da5f::t_061da5a7772317 1-65
+packages/frontend/@n8n/frontend-module-sdk/README.md
+  s_f9d08b1887da5f::t_9ee106d865d74f 48-55
+packages/modules/instance-registry/frontend/package.json
+  s_f9d08b1887da5f::t_0baa298a6937f5 7-8
+packages/@n8n/module-cli/src/templates/frontend/module.ts.template
+  s_f9d08b1887da5f::t_9ee106d865d74f 4-9
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_f9d08b1887da5f::t_9ee106d865d74f 105,114-115,137,142-158,358-361,376-379,572
+packages/modules/otel/frontend/package.json
+  s_f9d08b1887da5f::t_0baa298a6937f5 7-8
+packages/frontend/editor-ui/src/app/modules.manifest.ts
+  s_f9d08b1887da5f::t_18bb01f2727e4b 7-9,14-18
+packages/modules/mcp-servers/frontend/src/index.ts
+  s_f9d08b1887da5f::t_0baa298a6937f5 1-4
+packages/@n8n/module-cli/src/templates/frontend/package.json.template
+  s_f9d08b1887da5f::t_61ab6322124ea1 7-8
+packages/modules/engine-v2/frontend/package.json
+  s_f9d08b1887da5f::t_0baa298a6937f5 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1351342e018eef62030a8c620eb458bd260e3fff",
+  "prompts": {},
+  "sessions": {
+    "s_f9d08b1887da5f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a380738f-9a0e-49bc-836a-360d21feadd0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
