@@ -75,7 +75,11 @@ import {
 	type ResolvedImportRequest,
 } from './n8n-packages.types';
 import { compactRequirements } from './spec/compact-requirements';
-import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from './spec/constants';
+import {
+	EXTENDED_FORMAT_VERSION,
+	FORMAT_VERSION,
+	SKILL_SNAPSHOT_FORMAT_VERSION,
+} from './spec/constants';
 import {
 	packageManifestSchema,
 	type ManifestEntry,
@@ -238,13 +242,43 @@ export class N8nPackagesService {
 			request.credentialExportPolicy ?? CredentialExportPolicy.ExpressionValuesOnly;
 		const includeArchived = request.includeArchived ?? false;
 
+		const selectedSkillIds = [...new Set(request.skillIds ?? [])];
+		if (request.includeSkills && !request.projectIds?.length) {
+			throw new BadRequestError('includeSkills requires at least one project ID.');
+		}
+		const exportProjectSkills = request.includeSkills && request.projectIds?.length;
+		const hasSkillSelection = selectedSkillIds.length > 0 || Boolean(exportProjectSkills);
+		if (hasSkillSelection) {
+			const { SkillAccessService, SkillService, SkillsGate } = await import('../skills/index.js');
+			if (!Container.get(SkillsGate).isEnabled) {
+				throw new BadRequestError(
+					'Skills are unavailable. The requested export cannot be completed.',
+				);
+			}
+			if (exportProjectSkills) {
+				const canRead = await Container.get(SkillAccessService).accessCheck(request.user, 'read');
+				if (request.projectIds?.some((projectId) => !canRead({ projectId }))) {
+					throw new ForbiddenError(
+						'You do not have permission to export Skills from every selected project.',
+					);
+				}
+				selectedSkillIds.push(
+					...(await Container.get(SkillService).findIdsInProjects(request.projectIds ?? [])),
+				);
+			}
+		}
+
 		const { folderExportResult, workflowExportResult, projectExportResult, agentExportResult } =
-			await this.exportSelectedEntities(writer, request, {
-				includeTags,
-				versionPolicy,
-				dependencyPolicy,
-				includeArchived,
-			});
+			await this.exportSelectedEntities(
+				writer,
+				{ ...request, skillIds: selectedSkillIds },
+				{
+					includeTags,
+					versionPolicy,
+					dependencyPolicy,
+					includeArchived,
+				},
+			);
 
 		const allFoldersBeforeAutoInclude = [
 			...(folderExportResult?.entries ?? []),
@@ -421,41 +455,20 @@ export class N8nPackagesService {
 			projectTargetsById,
 		);
 		const agentEntries = agentExportResult?.agentEntries ?? [];
-		const selectedSkillIds = [...new Set(request.skillIds ?? [])];
 		let selectedSkillEntries: ManifestEntry[] = [];
-		if (request.includeSkills && !request.projectIds?.length) {
-			throw new BadRequestError('includeSkills requires at least one project ID.');
-		}
-		const exportProjectSkills = request.includeSkills && request.projectIds?.length;
-		const hasSkillSelection = selectedSkillIds.length > 0 || Boolean(exportProjectSkills);
 		if (hasSkillSelection) {
-			const { SkillAccessService, SkillService, SkillsGate } = await import('../skills/index.js');
-			if (!Container.get(SkillsGate).isEnabled) {
-				throw new BadRequestError(
-					'Skills are unavailable. The requested export cannot be completed.',
-				);
-			}
-			if (exportProjectSkills) {
-				const canRead = await Container.get(SkillAccessService).accessCheck(request.user, 'read');
-				if (request.projectIds?.some((projectId) => !canRead({ projectId }))) {
-					throw new ForbiddenError(
-						'You do not have permission to export Skills from every selected project.',
-					);
-				}
-				selectedSkillIds.push(
-					...(await Container.get(SkillService).findIdsInProjects(request.projectIds ?? [])),
-				);
-			}
 			const { SkillExporter } = await import('./entities/skill/skill.exporter.js');
-			selectedSkillEntries = await Container.get(SkillExporter).export({
-				user: request.user,
-				writer,
-				agents: [],
-				skillIds: selectedSkillIds.filter(
-					(id) => !agentExportResult?.skillEntries.some((entry) => entry.id === id),
-				),
-				projectTargetsById,
-			});
+			selectedSkillEntries = (
+				await Container.get(SkillExporter).export({
+					user: request.user,
+					writer,
+					agents: [],
+					skillIds: selectedSkillIds.filter(
+						(id) => !agentExportResult?.skillEntries.some((entry) => entry.id === id),
+					),
+					projectTargetsById,
+				})
+			).entries;
 		}
 		const skillEntries = this.dedupeManifestEntries([
 			...selectedSkillEntries,
@@ -463,7 +476,11 @@ export class N8nPackagesService {
 		]);
 		const written = {
 			packageFormatVersion:
-				preferencesIncluded || hasSkillSelection ? EXTENDED_FORMAT_VERSION : FORMAT_VERSION,
+				skillEntries.length > 0
+					? SKILL_SNAPSHOT_FORMAT_VERSION
+					: preferencesIncluded || hasSkillSelection
+						? EXTENDED_FORMAT_VERSION
+						: FORMAT_VERSION,
 			...(preferencesIncluded ? { preferences: preferenceEntries } : {}),
 			sourceN8nVersion: getN8nVersion(),
 			sourceId: this.instanceSettings.instanceId,
@@ -579,6 +596,7 @@ export class N8nPackagesService {
 						user: request.user,
 						writer,
 						agentIds: request.agentIds,
+						skillIds: request.skillIds,
 						folderIds: folderExportResult?.entries.map(({ id }) => id),
 						projectIds,
 						projectWorkflowIds: request.projectWorkflowIds,

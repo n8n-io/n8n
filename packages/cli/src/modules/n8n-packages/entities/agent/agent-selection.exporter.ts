@@ -108,8 +108,23 @@ export class AgentSelectionExporter {
 			request.user,
 			['folder:read'],
 		);
+		const { SkillExporter } = await import('../skill/skill.exporter.js');
+		const { entries, snapshotIds } = await Container.get(SkillExporter).export({
+			user: request.user,
+			writer: request.writer,
+			skillIds: request.skillIds,
+			agents: prepared.map(({ snapshot }) => ({
+				projectId: snapshot.projectId,
+				skills: snapshot.content.config?.skills ?? [],
+			})),
+			projectTargetsById: projectIds.length > 0 ? result.projectTargetsById : undefined,
+		});
+		result.skillEntries = entries;
 
 		for (const { snapshot } of prepared) {
+			for (const ref of snapshot.content.config?.skills ?? []) {
+				if (ref.versionId) ref.versionId = snapshotIds.get(ref.versionId)!;
+			}
 			let prefix = projectIds.length > 0 ? result.projectTargetsById.get(snapshot.projectId) : '';
 
 			if (snapshot.parentFolderId) {
@@ -155,17 +170,6 @@ export class AgentSelectionExporter {
 
 			result.agentEntries.push(await exporter.write(snapshot, request.writer, prefix));
 		}
-		const { SkillExporter } = await import('../skill/skill.exporter.js');
-		result.skillEntries = await Container.get(SkillExporter).export({
-			user: request.user,
-			writer: request.writer,
-			agents: prepared.map(({ snapshot }) => ({
-				agentId: snapshot.content.id,
-				projectId: snapshot.projectId,
-				skillIds: (snapshot.content.config?.skills ?? []).map(({ id }) => id),
-			})),
-			projectTargetsById: projectIds.length > 0 ? result.projectTargetsById : undefined,
-		});
 		result.requirements = mergeRequirements(...prepared.map(({ requirements }) => requirements));
 		result.workflowRequirements = prepared.flatMap(({ requirements }) => requirements.workflows);
 		result.agentRequirements = this.collectAgentRequirements(prepared);

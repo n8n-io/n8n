@@ -22,8 +22,14 @@ import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.s
 import { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentPublishHistoryRepository } from '@/modules/agents/repositories/agent-publish-history.repository';
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
-import { SkillAccessService, SkillService } from '@/modules/skills';
+import {
+	SkillAccessService,
+	SkillService,
+	SkillSyncFlagGate,
+	getSkillHash,
+} from '@/modules/skills';
 import { ForbiddenError } from '@n8n/errors';
 import {
 	createSkill,
@@ -32,6 +38,8 @@ import {
 	findSkill,
 	findSkillIds,
 	findLatestSkillVersion,
+	linkSkill,
+	readSkillTables,
 } from '@/modules/skills/testing';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
@@ -50,6 +58,7 @@ import { N8nPackageParser } from '../engine/n8n-package-parser';
 import { ImportOrchestrator } from '../engine/import-orchestrator';
 import { PackageImportConfig } from '../n8n-packages.config';
 import type { SerializedSkill } from '../spec/serialized/skill.schema';
+import { parseSkillSnapshotPackage } from '../engine/skill-snapshot-package-parser';
 
 mockInstance(TelemetryProxy);
 mockInstance(AgentRuntimeCacheService);
@@ -179,7 +188,7 @@ it.each(['project', 'instance'] as const)(
 		expect(exported.counts.skills).toBe(1);
 		const reader = new TarPackageReader(packageBuffer, new PackageImportConfig());
 		expect(await Container.get(N8nPackageParser).getManifest(reader)).toMatchObject({
-			packageFormatVersion: '2',
+			packageFormatVersion: '3',
 			selectedSkillIds: [id],
 		});
 		await deleteAllSkills();
@@ -195,6 +204,142 @@ it.each(['project', 'instance'] as const)(
 		expect(await findLatestSkillVersion(id)).toMatchObject({ version: 1 });
 	},
 );
+
+it.each(['follower', 'selected', 'pins only'] as const)(
+	'round-trips only required versions with %s and retains their transfer identities',
+	async (mode) => {
+		const source = await createTeamProject('Versioned Skills', owner);
+		const { id } = await createSkill({ projectId: source.id, content });
+		await createSkillVersion(id, { ...content, instructions: 'Version 2.' });
+		const pinned = await createSkillVersion(id, {
+			...content,
+			instructions: 'Version 3.',
+			frontmatter: { edition: 3 },
+			files: [{ path: 'references/style.md', content: 'Version 3 file.' }],
+		});
+		await createSkillVersion(id, { ...content, instructions: 'Version 4.' });
+		const current = await createSkillVersion(id, { ...content, instructions: 'Version 5.' });
+		const refs = Container.get(AgentSkillRefsService);
+		const agents = [];
+		for (const name of ['Pinned', 'Shared pin', ...(mode === 'follower' ? ['Follower'] : [])]) {
+			const agent = await createAgent({ projectId: source.id, name, schema: agentSchema });
+			await refs.replaceDraftRefs(
+				agent,
+				[{ type: 'skill', id, ...(name === 'Follower' ? {} : { versionId: pinned.versionId }) }],
+				{},
+			);
+			agents.push(agent);
+		}
+		const exported = await service.exportPackage({
+			user: owner,
+			agentIds: agents.map(({ id }) => id),
+			...(mode === 'selected' ? { skillIds: [id] } : {}),
+		});
+		const buffer = await streamToBuffer(exported.stream);
+		const parsed = await parseSkillSnapshotPackage(
+			new TarPackageReader(buffer, new PackageImportConfig()),
+		);
+		expect(parsed.skills).toHaveLength(1);
+		const skill = parsed.skills[0];
+		expect(skill.currentVersionId).toBe(mode === 'pins only' ? undefined : current.versionId);
+		expect(skill.snapshots).toHaveLength(mode === 'pins only' ? 1 : 2);
+		expect(skill.snapshots.find(({ versionId }) => versionId === pinned.versionId)).toEqual({
+			versionId: pinned.versionId,
+			skill: {
+				name: content.name,
+				description: content.description,
+				instructions: 'Version 3.',
+				references: [{ path: 'references/style.md', content: 'Version 3 file.' }],
+			},
+			frontmatter: { edition: 3 },
+		});
+		expect(parsed.agents.map(({ config }) => config!.skills)).toEqual([
+			[{ type: 'skill', id, versionId: pinned.versionId }],
+			[{ type: 'skill', id, versionId: pinned.versionId }],
+			...(mode === 'follower' ? [[{ type: 'skill', id }]] : []),
+		]);
+		await deleteAllSkills();
+		await Container.get(AgentRepository).delete(agents.map(({ id }) => id));
+		const imported = await importSkills(buffer);
+		const skills = Container.get(SkillService);
+		const firstVersion = await skills.getVersion(owner, id, 1);
+		expect(firstVersion).toMatchObject({
+			skill: {
+				instructions: 'Version 3.',
+				references: [{ path: 'references/style.md', content: 'Version 3 file.' }],
+			},
+		});
+		expect(await findLatestSkillVersion(id)).toMatchObject({
+			version: mode === 'pins only' ? 1 : 2,
+			instructions: mode === 'pins only' ? 'Version 3.' : 'Version 5.',
+		});
+		const localPin = imported.agents[0].skillRefs![0].versionId;
+		expect(localPin).toBe(firstVersion.id);
+		expect(localPin).not.toBe(pinned.versionId);
+		expect(imported.agents[1].skillRefs).toEqual([{ type: 'skill', id, versionId: localPin }]);
+		if (mode === 'follower') expect(imported.agents[2].skillRefs).toEqual([{ type: 'skill', id }]);
+		const transferred = await service.exportPackage({
+			user: owner,
+			agentIds: imported.agents.map(({ localId }) => localId),
+			...(mode === 'selected' ? { skillIds: [id] } : {}),
+		});
+		const transferredBuffer = await streamToBuffer(transferred.stream);
+		const next = await parseSkillSnapshotPackage(
+			new TarPackageReader(transferredBuffer, new PackageImportConfig()),
+		);
+		expect(next.skills).toEqual(parsed.skills);
+		expect(next.agents.map(({ config }) => config!.skills)).toEqual(
+			parsed.agents.map(({ config }) => config!.skills),
+		);
+		const repeated = await importSkills(transferredBuffer);
+		expect(repeated.counts.skills).toMatchObject({ created: 0, updated: 0, unchanged: 1 });
+	},
+);
+
+it.each([true, false])('exports saved source content with an active link: %s', async (linked) => {
+	vi.spyOn(Container.get(SkillSyncFlagGate), 'isAvailable', 'get').mockReturnValue(false);
+	const source = await createTeamProject('Saved source content', owner);
+	const { id } = await createSkill({ projectId: source.id, source: 'github', content });
+	if (linked)
+		await linkSkill(
+			id,
+			{ projectId: source.id, createdById: owner.id },
+			{ pendingContentHash: 'pending' },
+		);
+	const before = await readSkillTables();
+	const exported = await service.exportPackage({ user: owner, skillIds: [id] });
+	const buffer = await streamToBuffer(exported.stream);
+	const parsed = await parseSkillSnapshotPackage(
+		new TarPackageReader(buffer, new PackageImportConfig()),
+	);
+	expect(parsed.skills[0].snapshots).toEqual([
+		{
+			versionId: expect.any(String),
+			skill: {
+				name: content.name,
+				description: content.description,
+				instructions: content.instructions,
+				references: content.files,
+			},
+			frontmatter: content.frontmatter,
+		},
+	]);
+	expect(Object.keys(parsed.skills[0]).sort()).toEqual([
+		'currentVersionId',
+		'id',
+		'scope',
+		'snapshots',
+	]);
+	expect(await readSkillTables()).toEqual(before);
+	await deleteAllSkills();
+	await importSkills(buffer);
+	expect(await findSkill(id)).toMatchObject({ source: 'import', projectId: destination.id });
+	await Container.get(SkillService).update(owner, id, {
+		name: 'Editable copy',
+		baseSkillHash: getSkillHash(parsed.skills[0].snapshots[0].skill),
+	});
+	expect(await findLatestSkillVersion(id)).toMatchObject({ name: 'Editable copy' });
+});
 
 it.each([false, true])(
 	'checks Skill read access before including project Skills (allowed: %s)',
@@ -257,7 +402,7 @@ it.each([
 			new TarPackageReader(buffer, new PackageImportConfig()),
 		);
 		expect(manifest).toMatchObject({
-			packageFormatVersion: '2',
+			packageFormatVersion: '3',
 			selectedSkillIds: [id],
 			preferences: [expect.objectContaining({ id: preference.id })],
 		});

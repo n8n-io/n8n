@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 import { ZodError } from 'zod';
 
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
+import type { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import type { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
 import { Agent } from '@/modules/agents/entities/agent.entity';
 import type { AgentDefinition } from '@/modules/agents/utils/agent-definition';
@@ -67,12 +68,14 @@ function setup() {
 	const definitions = mock<AgentDefinitionService>();
 	definitions.readDraft.mockResolvedValue(draft);
 	definitions.readVersion.mockResolvedValue(published);
+	const skillRefs = mock<AgentSkillRefsService>();
+	skillRefs.pinnedRefsForVersion.mockResolvedValue(published.schema!.skills ?? []);
 	return {
 		agent,
 		draft,
 		published,
 		definitions,
-		exporter: new AgentExporter(definitions, new AgentSerializer()),
+		exporter: new AgentExporter(definitions, new AgentSerializer(), skillRefs),
 	};
 }
 
@@ -265,12 +268,24 @@ describe('AgentExporter', () => {
 		expect(snapshot?.content.tasks).toEqual({ [taskId]: { ...task, timezone: null } });
 	});
 
-	it('exports skill refs without version pins', async () => {
+	it('preserves Skill version pins and followers', async () => {
 		const { agent, draft, exporter } = setup();
-		draft.schema!.skills = [{ type: 'skill', id: 'support_source_skill', versionId: 'pinned' }];
+		draft.schema!.skills = [
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000001',
+			},
+			{ type: 'skill', id: 'follower' },
+		];
 		const snapshot = await exporter.prepare(agent);
 		expect(snapshot?.content.config?.skills).toEqual([
-			{ type: 'skill', id: 'support_source_skill' },
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000001',
+			},
+			{ type: 'skill', id: 'follower' },
 		]);
 	});
 

@@ -49,7 +49,7 @@ import { ExportVersionPolicy } from '../n8n-packages.types';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import { serializedAgentSchema, type SerializedAgent } from '../spec/serialized/agent.schema';
 import { serializedSkillSchema } from '../spec/serialized/skill.schema';
-import { SkillExporter } from '../entities/skill/skill.exporter';
+import { SkillExporter, type SkillExportRequest } from '../entities/skill/skill.exporter';
 import { looseAgentsFixture } from './fixtures/agent-package-fixtures';
 import { streamToBuffer } from './utils/tar-support';
 
@@ -126,6 +126,7 @@ beforeAll(async () => {
 			projectId: project.id,
 			content: toSkillContent(publishedSkill, frontmatter),
 		});
+		published.config.skills = [{ type: 'skill', id: skillId, versionId: publishedSkillVersionId }];
 		await createSkillVersion(skillId, toSkillContent(draftSkill, frontmatter));
 		published.tools.shared_tool.code = 'throw new Error("Published tool must not run");';
 		published.tasks[`${entry.id}_task`] = {
@@ -212,7 +213,7 @@ it.each([
 		const archive = new TarPackageWriter();
 		const loose = new DirectoryPackageWriter(directory);
 		const entries: ManifestEntry[] = [];
-		const skillUsers: Array<{ agentId: string; projectId: string; skillIds: string[] }> = [];
+		const skillUsers: SkillExportRequest['agents'] = [];
 		for (const { agent } of sources) {
 			const snapshot = (await exporter.prepare(agent, policy))!;
 			expect(snapshot.projectId).toBe(project.id);
@@ -220,14 +221,13 @@ it.each([
 			expect(await exporter.write(snapshot, loose, prefix)).toEqual(entry);
 			entries.push(entry);
 			skillUsers.push({
-				agentId: agent.id,
 				projectId: project.id,
-				skillIds: (snapshot.content.config?.skills ?? []).map(({ id }) => id),
+				skills: snapshot.content.config?.skills ?? [],
 			});
 		}
 		const projectTargetsById = prefix ? new Map([[project.id, prefix]]) : undefined;
 		const skillExporter = Container.get(SkillExporter);
-		const skillEntries = await skillExporter.export({
+		const skillExport = await skillExporter.export({
 			user: owner,
 			writer: archive,
 			agents: skillUsers,
@@ -240,11 +240,12 @@ it.each([
 				agents: skillUsers,
 				projectTargetsById,
 			}),
-		).toEqual(skillEntries);
+		).toEqual(skillExport);
 		const manifest: PackageManifest = {
 			...looseAgentsFixture().manifest,
 			agents: entries,
-			skills: skillEntries,
+			packageFormatVersion: '3',
+			skills: skillExport.entries,
 			requirements: undefined,
 			projects: prefix ? [{ id: project.id, name: project.name, target: prefix }] : undefined,
 		};
@@ -279,18 +280,29 @@ it.each([
 				},
 			});
 		}
-		// Every policy exports the latest saved skill version, with its frontmatter.
 		const skills = await parser.getSkills(archiveReader);
 		expect(await parser.getSkills(directoryReader)).toEqual(skills);
-		expect(skillEntries.every(({ target }) => target.startsWith(`${basePrefix}skills/`))).toBe(
-			true,
-		);
+		expect(
+			skillExport.entries.every(({ target }) => target.startsWith(`${basePrefix}skills/`)),
+		).toBe(true);
 		expect(skills).toEqual(
-			sources.map(({ agent }) => ({
+			sources.map(({ agent, published }) => ({
 				id: `${agent.id}_skill`,
 				scope: 'project',
-				skill: expect.objectContaining({ instructions: 'Read references/guide.md.' }),
-				frontmatter: { license: 'MIT' },
+				...(selected === 'draft' ? { currentVersionId: expect.any(String) } : {}),
+				snapshots: [
+					{
+						versionId:
+							selected === 'published'
+								? published.config!.skills![0].versionId
+								: expect.any(String),
+						skill: expect.objectContaining({
+							instructions:
+								selected === 'published' ? 'Published skill' : 'Read references/guide.md.',
+						}),
+						frontmatter: { license: 'MIT' },
+					},
+				],
 			})),
 		);
 		expect(await readSourceRecords()).toEqual(before);
@@ -306,10 +318,10 @@ it('exports a skill whose ID contains hyphens', async () => {
 		content: toSkillContent(body),
 	});
 	const writer = new DirectoryPackageWriter(directory);
-	const entries = await Container.get(SkillExporter).export({
+	const { entries } = await Container.get(SkillExporter).export({
 		user: owner,
 		writer,
-		agents: [{ agentId: sources[0].agent.id, projectId: project.id, skillIds: ['release-notes'] }],
+		agents: [{ projectId: project.id, skills: [{ id: 'release-notes' }] }],
 	});
 	expect(entries).toEqual([
 		{ id: 'release-notes', name: 'Release notes', target: 'skills/release-notes-release-notes' },
@@ -324,7 +336,7 @@ it('rejects a stale draft through the definition service', async () => {
 	);
 });
 
-it('keeps format 1 when exporting Skills as Agent dependencies', async () => {
+it('uses format 3 when exporting Skills as Agent dependencies', async () => {
 	const agent = sources[0].agent;
 	const writer = new CapturingWriter();
 	const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
@@ -332,7 +344,7 @@ it('keeps format 1 when exporting Skills as Agent dependencies', async () => {
 		writer,
 	);
 
-	expect(manifest.packageFormatVersion).toBe('1');
+	expect(manifest.packageFormatVersion).toBe('3');
 	expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
 	expect(writer.files.some(({ path }) => path.endsWith('/skill.json'))).toBe(true);
 });
