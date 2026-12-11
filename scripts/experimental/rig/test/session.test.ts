@@ -121,6 +121,19 @@ describe('attached session', () => {
 		expect(readState(env.paths, 'main-1')?.ownerPid).toBeNull();
 		expect(output.join('\n')).toContain('Ctrl+C to detach');
 	});
+
+	it('should follow the logs of a target that does not run yet', async () => {
+		const env = makeEnv('att-later');
+		const { fake, supervisor } = fakeSupervisor();
+
+		const running = session(env, supervisor, { mode: 'attach' }).run();
+		await vi.waitFor(() => expect(fake.follow).toHaveBeenCalledWith('main-1', true));
+		process.emit('SIGHUP', 'SIGHUP');
+		await running;
+
+		expect(fake.follow).toHaveBeenCalledWith('launcher@main-1', true);
+		expect(fake.start).not.toHaveBeenCalled();
+	});
 });
 
 describe('commands', () => {

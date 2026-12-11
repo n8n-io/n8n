@@ -249,9 +249,10 @@ export class Session {
 	/** Follows the logs of the targets that run. Returns true, as a start would. */
 	private observe(): boolean {
 		for (const target of this.targets) {
+			// A target that does not run yet gets its follower too, so its logs show when it starts.
+			this.supervisor.follow(target.name, true);
 			const state = liveState(this.env.paths, target.name);
 			if (!state) continue;
-			this.supervisor.follow(target.name, true);
 			this.lastPid.set(target.name, state.pid);
 			this.setStatus(target.name, 'starting');
 			this.probeReady(target);
