@@ -768,15 +768,16 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 									<N8nText size="small" color="text-dark">
 										{{ i18n.baseText(`settings.n8nAgent.permissions.${key}` as BaseTextKey) }}
 									</N8nText>
-									<N8nSelect2
-										:class="$style.permissionSelect"
-										:items="permissionItems(key)"
-										:model-value="store.getPermission(key)"
-										size="small"
-										:disabled="store.isSaving || isGroupLocked(group)"
-										:data-test-id="`n8n-agent-permission-${key}`"
-										@update:model-value="handlePermissionChange(key, $event)"
-									/>
+									<div :class="$style.permissionSelect">
+										<N8nSelect2
+											:items="permissionItems(key)"
+											:model-value="store.getPermission(key)"
+											size="small"
+											:disabled="store.isSaving || isGroupLocked(group)"
+											:data-test-id="`n8n-agent-permission-${key}`"
+											@update:model-value="handlePermissionChange(key, $event)"
+										/>
+									</div>
 								</div>
 							</div>
 						</template>
@@ -971,7 +972,9 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 	gap: var(--spacing--sm);
 }
 
+// The select root is full width. This box keeps the control on the right.
 .permissionSelect {
 	width: 11rem;
+	flex-shrink: 0;
 }
 </style>
