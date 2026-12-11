@@ -265,8 +265,9 @@ Successful Agent results include `skillRefs` with the committed local pins. Use
 `--json` to inspect these fields. A later failure includes only committed Skill results.
 This import path keeps workflow mentions within snapshots unchanged.
 
-Exports with Skills use format 3. Packages with Preferences and no Skills use format 2.
-Packages without either keep format 1. This destination reads all three formats.
+Exports with Skill snapshots, including `--skill-id` exports, use format 3.
+Without snapshots, packages with Preferences or an explicitly selected empty Skills
+collection use format 2. Other packages use format 1. This destination reads all three formats.
 Destinations that do not support the package format reject
 the import. Update the destination to a version that supports that format, including format 3 for snapshots.
 Enable Skills on the destination. Unsupported formats and files fail validation before writes.
@@ -446,8 +447,8 @@ needs only `aiPreference:import`. The user must still have access to each
 Preference. Project permissions and permissions for other package entities still
 apply.
 
-Packages with Skill versions use format `3`. Other packages with Preferences or
-explicit Skill selections use format `2`. Remaining packages use format `1`.
+Packages with Preferences and no Skill snapshots use format `2`.
+Packages that also include Skill snapshots use format `3`.
 The destination must support the format and have Preferences enabled to import
 Preferences. Unknown manifest fields and unsupported formats fail before writes.
 The source n8n version does not override this check. Do not change the format
