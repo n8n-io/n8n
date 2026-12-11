@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/app/composables/useFocusedNode.test.ts
+  s_c9fa108da5f313::t_93a2a5bcbe5e81 1,47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e708317eb857a44245b693f7f4004dbecb59bfef",
+  "prompts": {},
+  "sessions": {
+    "s_c9fa108da5f313": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "019bde72-2a24-48aa-9156-ac08bfdeb602",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
