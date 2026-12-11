@@ -27523,13 +27523,8 @@ packages:
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
-<<<<<<< HEAD
-  zod@4.5.4:
-    resolution: {integrity: sha512-sC95tT5iHHH9gtpj6A81kh+NEaRAUFN+qlUPDUbRfOMvNf5QCBqsb3WgvnpVtK5Y+4UfA6KqufotuTvMGiTlsA==}
-=======
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
->>>>>>> ff51abe5 (build: Raise the zod-v4 catalog to ^4.6.7 (no-changelog) (#46999))
 
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
@@ -41908,11 +41903,7 @@ snapshots:
       tinyglobby: 0.2.17
       unbash: 4.0.11
       yaml: 2.9.0
-<<<<<<< HEAD
-      zod: 4.5.4
-=======
       zod: 4.6.7
->>>>>>> ff51abe5 (build: Raise the zod-v4 catalog to ^4.6.7 (no-changelog) (#46999))
 
   known-css-properties@0.36.0: {}
 
@@ -48469,11 +48460,7 @@ snapshots:
 
   zod@3.25.76: {}
 
-<<<<<<< HEAD
-  zod@4.5.4: {}
-=======
   zod@4.6.7: {}
->>>>>>> ff51abe5 (build: Raise the zod-v4 catalog to ^4.6.7 (no-changelog) (#46999))
 
   zwitch@2.0.4: {}
 
