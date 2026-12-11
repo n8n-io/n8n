@@ -367,6 +367,8 @@ function commentCreate(context: ServiceContext, doc: Doc): ServiceReply {
 		issueId: issue.id,
 		userId: viewer(context)?.id ?? '',
 		body,
+		// The node sends the comment that this one replies to. The MCP server shows it.
+		parentId: argStr(doc, 'parentId', 64) ?? '',
 		createdAt: now,
 		updatedAt: now,
 	};

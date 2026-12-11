@@ -1,4 +1,10 @@
-import { createAiGym, type Gym, type GymResponse, type RequestHandler } from '../../../index';
+import {
+	createAiGym,
+	type Gym,
+	type GymResponse,
+	type RequestHandler,
+	type Tenant,
+} from '../../../index';
 
 interface GqlBody {
 	data?: Record<string, Record<string, unknown>>;
@@ -33,10 +39,11 @@ describe('Linear GraphQL API', () => {
 	let gym: Gym;
 	let call: RequestHandler;
 	let token: string;
+	let tenant: Tenant;
 
 	beforeEach(async () => {
 		gym = await createAiGym();
-		const tenant = await gym.createTenant({ id: 'linear-graphql' });
+		tenant = await gym.createTenant({ id: 'linear-graphql' });
 		({ token } = await tenant.mintCredential('linear'));
 		call = tenant.requestHandler({ services: ['linear'] });
 	});
@@ -215,6 +222,21 @@ describe('Linear GraphQL API', () => {
 		const none = await gql(STATES, { filter: { team: { id: { eq: 'nope' } } } });
 		expect(bodyOf(none).data?.workflowStates.nodes).toEqual([]);
 		expect(bodyOf(await gql(STATES, { filter: null })).data?.workflowStates.nodes).toHaveLength(5);
+	});
+
+	it('keeps the comment that a reply answers', async () => {
+		const created = await gql(CREATE, { title: 'Discussed', teamId: await teamId() });
+		const issueId = (bodyOf(created).data?.issueCreate.issue as { id: string }).id;
+		const first = await gql(COMMENT, { issueId, body: 'first' });
+		const parentId = (bodyOf(first).data?.commentCreate.comment as { id: string }).id;
+
+		await gql(COMMENT, { issueId, body: 'reply', parentId });
+
+		const { comments } = await tenant.state('linear');
+		expect(comments).toEqual([
+			expect.objectContaining({ body: 'first', parentId: '' }),
+			expect.objectContaining({ body: 'reply', parentId }),
+		]);
 	});
 
 	it('refuses a token that the tenant did not mint, and accepts one without `Bearer`', async () => {
