@@ -1,0 +1,31 @@
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  ai_agent 519-520,522-540,542
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  ai_agent 71,684,1105-1111,1123,1265,1604,1626-1627,1630,1671,1676-1679,1771,1794-1796,1852-1859,1882,2040
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  ai_agent 1681,1688-1690
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  ai_agent 181,187
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  ai_agent 59-68,75,98-101,104-105,113-122
+packages/cli/src/modules/promotions.ee/constants.ts
+  ai_agent 3-4,20-21
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  ai_agent 224-225,228,233-234,240-244,264,982-986,990,1005,1030
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  ai_agent 104-107,181,184-205,221-226,238-241
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  ai_agent 42,208,264
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  ai_agent 662-671,673-676
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  ai_agent 74,268-272
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  ai_agent 93-99,110,134-140,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "828775a98dd319c31dc7ba93734dfc18aa733123",
+  "prompts": {}
+}

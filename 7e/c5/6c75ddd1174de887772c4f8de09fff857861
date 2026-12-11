@@ -1,0 +1,28 @@
+packages/cli/src/public-api/v1/openapi-gen/__tests__/generate.test.ts
+  s_ec5f13d5360aea::t_169987cb6a82da 293-295
+packages/cli/src/public-api/v1/openapi-gen/component-refs.ts
+  s_ec5f13d5360aea::t_df0d277376379a 1-14
+packages/cli/src/public-api/v1/openapi-gen/request-body-json-schema.ts
+  s_ec5f13d5360aea::t_c23069dafe57aa 18,20,26,33
+  s_ec5f13d5360aea::t_867ae1ad9d2995 8,25,30
+packages/cli/src/public-api/v1/openapi-gen/generate.ts
+  s_ec5f13d5360aea::t_867ae1ad9d2995 16,58-59,79-82
+packages/cli/src/public-api/v1/openapi-gen/__tests__/request-body-schema-parity.test.ts
+  s_ec5f13d5360aea::t_c53207870c10a1 9,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7ec56c75ddd1174de887772c4f8de09fff857861",
+  "prompts": {},
+  "sessions": {
+    "s_ec5f13d5360aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34b680c3-213d-42c5-92e4-2286f9c92d80",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

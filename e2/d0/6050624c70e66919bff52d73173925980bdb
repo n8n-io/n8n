@@ -1,0 +1,21 @@
+packages/modules/code-sandbox/backend/src/task-output-download.ts
+  s_82e963a535049c::t_08a9e2729ca140 45,49-51,53,60
+packages/modules/code-sandbox/backend/src/__tests__/task-output-download.test.ts
+  s_82e963a535049c::t_78e24e4c5ae9c8 18-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e2d06050624c70e66919bff52d73173925980bdb",
+  "prompts": {},
+  "sessions": {
+    "s_82e963a535049c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be64bb82-01cf-4e6a-b195-cae2628ead5d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
