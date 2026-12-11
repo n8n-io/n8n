@@ -9,7 +9,7 @@
  *   node scripts/record-golden.mjs --reference=<folder with @n8n/ai-gym installed> [--provider=<id>]
  *   pnpm exec biome format --write src/providers
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -79,7 +79,8 @@ for (const [provider, conformance] of providers) {
 		services: conformance.services,
 		modes,
 	};
-	const file = join(packageDir, 'src', 'providers', provider, 'golden.json');
+	const file = join(packageDir, 'src', 'providers', provider, '__tests__', 'golden.json');
+	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, `${JSON.stringify(golden, null, '\t')}\n`);
 	const served = modes.plain.filter((reply) => reply.served).length;
 	console.log(`${provider}: ${modes.plain.length} cases, ${served} served (plain) -> ${file}`);
