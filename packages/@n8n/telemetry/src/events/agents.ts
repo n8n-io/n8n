@@ -361,6 +361,12 @@ const simulatedTestRequest = {
 		.optional()
 		.describe('The node that sent the request. Absent for MCP and web search requests'),
 	protocol: z.enum(['http', 'mcp', 'web_search']),
+	world_lost_reason: z
+		.enum(['world_store_unavailable', 'world_missing', 'world_restore_failed'])
+		.optional()
+		.describe(
+			'Set only on the first answered request after the test chat lost the world of its earlier turns and started a new, empty one. Absent after a reset that the user asked for. world_store_unavailable: the store of saved worlds (Redis) did not answer. world_missing: the world expired, the store evicted it, or the instance restarted. world_restore_failed: the saved world was found but could not be opened again',
+		),
 };
 
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
@@ -1713,7 +1719,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEST_REQUEST_SIMULATED: {
 		name: 'Agent test request simulated',
 		description:
-			'A tool of an agent test chat that uses the AI Gym sent one request, and the Gym answered it, or the LLM mock made up the reply in place of the Gym. Fires once for each answered request, so one tool call can send more than one event. A reply of the LLM mock always carries a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm-mock. Not sent for a test chat that uses only the LLM mock. Never carries the request, the reply, the URL or the host.',
+			'A tool of an agent test chat that uses the AI Gym sent one request, and the Gym answered it, or the LLM mock made up the reply in place of the Gym. Fires once for each answered request, so one tool call can send more than one event. A reply of the LLM mock always carries a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm-mock. The first answered request after the chat lost its world carries a world_lost_reason. Not sent for a test chat that uses only the LLM mock. Never carries the request, the reply, the URL or the host.',
 		properties: z.discriminatedUnion('served_by', [
 			z
 				.object({

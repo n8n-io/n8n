@@ -73,7 +73,17 @@ export interface OpenWorldInput extends SimulatorScope {
 	agent: SimulatedAgent;
 	/** Can seed the world. */
 	firstMessage: string;
+	/** Set when this world replaces a world of earlier turns that the chat lost. */
+	lostWorld?: WorldLostReason;
 }
+
+/**
+ * Why a test chat lost the world of its earlier turns, so that it runs on a new, empty world.
+ * - `world_store_unavailable`: the store of saved worlds did not answer, for example Redis is down.
+ * - `world_missing`: the world expired, the store evicted it, or the instance restarted.
+ * - `world_restore_failed`: the saved world was found, but this main could not open it again.
+ */
+export type WorldLostReason = 'world_store_unavailable' | 'world_missing' | 'world_restore_failed';
 
 export interface SimulationWorld {
 	readonly worldId: string;
