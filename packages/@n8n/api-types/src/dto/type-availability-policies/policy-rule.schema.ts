@@ -33,28 +33,14 @@ export const nonDelegatingPolicyActionSchema = policyActionSchema.exclude([
 function rejectDuplicateRuleIds(rules: ReadonlyArray<{ id: string }>, ctx: z.RefinementCtx): void {
 	const seenIds = new Set<string>();
 
-<<<<<<< HEAD
 	for (const [index, rule] of rules.entries()) {
 		if (seenIds.has(rule.id)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Duplicate rule id: ${rule.id}`,
 				path: [index, 'id'],
 			});
 			continue;
-=======
-		for (const [index, item] of items.entries()) {
-			if (seen.has(item[key])) {
-				ctx.addIssue({
-					code: 'custom',
-					message: `Duplicate ${label}: ${item[key]}`,
-					path: [index, key],
-				});
-				continue;
-			}
-
-			seen.add(item[key]);
->>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 		}
 
 		seenIds.add(rule.id);

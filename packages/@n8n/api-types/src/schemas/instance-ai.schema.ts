@@ -3534,72 +3534,6 @@ export const instanceAiEvalAgentToolBodiesSchema = z.record(
 		.strict(),
 );
 
-<<<<<<< HEAD
-=======
-/** The most knowledge files one seeded agent can carry. */
-export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT = 10;
-/** The largest seeded knowledge file, in UTF-8 bytes. */
-export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES = 200 * 1024;
-/** The largest total of seeded knowledge files across all agents of a seed, in
- *  UTF-8 bytes. The case and the restore request carry every file. */
-export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES = 512 * 1024;
-
-/** A base name before the extension: a bare `.md` has no extension to the knowledge base. */
-const SEED_KNOWLEDGE_FILE_EXTENSION = /.\.(md|txt|csv)$/i;
-
-const isControlCharacter = (character: string) => {
-	const code = character.charCodeAt(0);
-	return code < 32 || code === 127;
-};
-
-/** No path separator and no control character, so the name stays one file. */
-const isPlainFileName = (name: string) =>
-	!/[\\/]/.test(name) && ![...name].some(isControlCharacter);
-
-const utf8ByteLength = (value: string) => new TextEncoder().encode(value).length;
-
-/** A synthetic document attached to a seeded agent as an uploaded knowledge
- *  file. Text only: a seed carries no binary, so a PDF cannot be seeded. */
-export const instanceAiEvalSeedKnowledgeFileSchema = z
-	.object({
-		name: z
-			.string()
-			.max(255)
-			.refine((name) => isPlainFileName(name) && SEED_KNOWLEDGE_FILE_EXTENSION.test(name), {
-				message: 'must be a plain file name ending in .md, .txt or .csv',
-			}),
-		content: z
-			.string()
-			.min(1)
-			.refine(
-				(content) => utf8ByteLength(content) <= INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
-				{
-					message: `is larger than ${INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES / 1024} KB`,
-				},
-			),
-	})
-	.strict();
-
-export type InstanceAiEvalSeedKnowledgeFile = z.infer<typeof instanceAiEvalSeedKnowledgeFileSchema>;
-
-const instanceAiEvalSeedKnowledgeFilesSchema = z
-	.array(instanceAiEvalSeedKnowledgeFileSchema)
-	.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT)
-	.superRefine((files, ctx) => {
-		const seen = new Set<string>();
-		for (const [index, file] of files.entries()) {
-			if (seen.has(file.name)) {
-				ctx.addIssue({
-					code: 'custom',
-					path: [index, 'name'],
-					message: `Duplicate knowledge file name "${file.name}"; an agent's files are named uniquely`,
-				});
-			}
-			seen.add(file.name);
-		}
-	});
-
->>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 /** An agent a conversation seed references, recreated at its given id in the
  *  thread's project. `config`/`skills` are the shapes the agent's own config and
  *  skills routes return, so a seed can be authored from a fetched agent verbatim.
@@ -3695,12 +3629,6 @@ export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 			// Unlike `workflows`, this array carries no uniqueness invariant of its own —
 			// and the harness remaps ids through a Set, so duplicates collapse to ONE
 			// fresh id and the second `create` aborts the whole restore on the pinned id.
-<<<<<<< HEAD
-=======
-			for (const message of findSeedKnowledgeFileIssues(agents)) {
-				ctx.addIssue({ code: 'custom', message });
-			}
->>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 			const seenIds = new Set<string>();
 			for (const [index, agent] of agents.entries()) {
 				if (seenIds.has(agent.id)) {

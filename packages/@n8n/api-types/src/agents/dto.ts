@@ -525,62 +525,6 @@ export class AgentListPublicDto extends Z.class({
 	nextCursor: z.string().nullable(),
 }) {}
 
-<<<<<<< HEAD
-=======
-const agentVersionLastPublishedSchema = z.object({
-	author: z.string(),
-	createdAt: z.string(),
-	isLegacy: z.boolean(),
-});
-
-/**
- * Row of the Public API version list. Editor-only fields such as
- * `includesN8nChat` stay off this shape.
- */
-export const agentVersionListItemPublicSchema = z.object({
-	versionId: z.string(),
-	agentId: z.string(),
-	name: z.string().nullable(),
-	description: z.string().nullable(),
-	author: z.string(),
-	createdAt: z.string(),
-	updatedAt: z.string(),
-	isActive: z.boolean(),
-	isCurrent: z.boolean(),
-	lastPublished: agentVersionLastPublishedSchema.optional(),
-});
-
-/** Query of the Public API `GET /agents/:agentId/versions`. `offset` stays inside the cursor. */
-export class ListAgentVersionsPublicQueryDto extends Z.class({
-	cursor: z.string().optional(),
-	limit: publicApiPaginationSchema.limit,
-}) {}
-
-/** Response of the Public API `GET /agents/:agentId/versions`: one cursor page of versions. */
-export class AgentVersionListPublicDto extends Z.class({
-	data: z.array(agentVersionListItemPublicSchema),
-	nextCursor: z.string().nullable(),
-}) {}
-
-/**
- * Stored skill bodies predate the current write schema. A strict skill schema
- * would reject a saved row and turn the version GET into a 500.
- */
-const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().openapi({
-	type: 'object',
-	description: 'A skill body saved with this version.',
-	additionalProperties: true,
-});
-
-/** Response of the Public API `GET /agents/:agentId/versions/:versionId`. */
-export class AgentVersionPublicDto extends Z.class({
-	...agentVersionListItemPublicSchema.shape,
-	config: agentConfigResponseSchema,
-	tools: z.record(z.string(), agentToolEntrySchema),
-	skills: z.record(z.string(), agentVersionSkillResponseSchema),
-}) {}
-
->>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 const agentListItemShape = {
 	id: z.string(),
 	name: z.string(),
@@ -865,25 +809,7 @@ const agentChatMessageShape = {
 	 * The Agents layer does not read it. A system agent's provider defines its
 	 * shape and validates it. Project agents ignore it.
 	 */
-<<<<<<< HEAD
-	clientContext: z.record(z.unknown()).optional(),
-=======
 	clientContext: z.record(z.string(), z.unknown()).optional(),
-	/**
-	 * Only the preview chat has test runs. Every other surface accepts `live` and rejects
-	 * `test`, so a message that asked for a test run fails instead of running live.
-	 */
-	mode: z.literal('live').optional(),
-};
-
-const agentPreviewChatMessageShape = {
-	...agentChatMessageShape,
-	/**
-	 * `test` starts a test run (safe testing flag on). A chat that is already a test run
-	 * stays one. Absent or `live` runs the draft against real services.
-	 */
-	mode: agentChatModeSchema.optional(),
->>>>>>> 6f270c81 (refactor(core): Use zod 3 and 4 compatible forms in @n8n/api-types (no-changelog) (#47002))
 };
 
 /** Rules that every chat message DTO applies on top of its shape. */
