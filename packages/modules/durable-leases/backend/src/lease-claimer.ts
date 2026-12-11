@@ -313,7 +313,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private endingOf(lease: HeldLease, threw: boolean, message: string): LeaseHoldEnding {
-		const { endReason } = lease;
+		const endReason = lease.getEndReason();
 		if (!lease.isReady) {
 			// A lost session or a shutdown aborts the holder before it had a fair start.
 			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
