@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUpdate, onUpdated, useTemplateRef } from 'vue';
+import { useTemplateRef, watch } from 'vue';
 
 import N8nIcon from '../N8nIcon';
 import { N8nListboxItem } from '../N8nListbox';
@@ -32,27 +32,28 @@ const emit = defineEmits<{
 const itemRef = useTemplateRef('item');
 
 // reka-ui ListboxItem redraws only when highlight or selection changes.
-// The open state is not one of those, so the option keeps the old aria-expanded.
-// A new option shows the current state. That replacement drops focus.
-let renderedExpanded = props.expanded;
-let restoreFocus = false;
-
-onBeforeUpdate(() => {
+// The open state is not one of those, so the option keeps the old aria-expanded and chevron.
+// Write both on the existing option. A new option drops the listbox highlight.
+function syncExpanded(expanded: boolean) {
 	const root = itemRef.value?.$el;
-	const active = document.activeElement;
-	const focused =
-		root instanceof HTMLElement &&
-		(active === root || (active instanceof Node && root.contains(active)));
-	restoreFocus = focused && renderedExpanded !== props.expanded;
-});
+	const option = root instanceof Element ? root : null;
+	if (!option) return;
 
-onUpdated(() => {
-	renderedExpanded = props.expanded;
-	if (!restoreFocus) return;
-	restoreFocus = false;
-	const el = itemRef.value?.$el;
-	if (el instanceof HTMLElement) el.focus();
-});
+	option.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+	for (const icon of option.querySelectorAll('[data-group-chevron]')) {
+		if (!(icon instanceof HTMLElement) && !(icon instanceof SVGElement)) continue;
+		const open = icon.getAttribute('data-group-chevron') === 'open';
+		icon.style.display = open === expanded ? '' : 'none';
+	}
+}
+
+watch(
+	() => props.expanded,
+	(expanded) => {
+		syncExpanded(expanded);
+	},
+	{ flush: 'post' },
+);
 
 function onSelect(event: Event) {
 	event.preventDefault();
@@ -68,7 +69,6 @@ const iconProps = {
 <template>
 	<N8nListboxItem
 		ref="item"
-		:key="expanded ? 'open' : 'closed'"
 		:value="id"
 		:class="$style.group"
 		:aria-expanded="expanded"
@@ -79,7 +79,19 @@ const iconProps = {
 		<span :class="$style.row">
 			<VersionHistoryRail mark="icon" :connect-above="connectAbove" :connect-below="connectBelow">
 				<span :class="$style.chevron">
-					<N8nIcon v-bind="iconProps" :icon="expanded ? 'chevron-down' : 'chevron-right'" />
+					<!-- Both marks stay mounted. The list item does not redraw this slot on toggle. -->
+					<N8nIcon
+						v-show="!expanded"
+						v-bind="iconProps"
+						icon="chevron-right"
+						data-group-chevron="closed"
+					/>
+					<N8nIcon
+						v-show="expanded"
+						v-bind="iconProps"
+						icon="chevron-down"
+						data-group-chevron="open"
+					/>
 				</span>
 			</VersionHistoryRail>
 			<N8nText size="small" color="text-base" :class="$style.label">{{ label }}</N8nText>

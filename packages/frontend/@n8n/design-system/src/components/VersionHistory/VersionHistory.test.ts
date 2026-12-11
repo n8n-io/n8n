@@ -185,23 +185,52 @@ describe('VersionHistory', () => {
 		];
 		const { getByRole, queryByRole } = renderHistory({ items: grouped });
 		await nextTick();
-		let toggle = getByRole('option', { name: '2 versions' });
+		const toggle = getByRole('option', { name: '2 versions' });
 		toggle.focus();
 
 		await userEvent.keyboard('{ArrowRight}');
 
-		// The option is replaced so it can show the open state.
-		toggle = getByRole('option', { name: '2 versions' });
 		expect(toggle).toHaveAttribute('aria-expanded', 'true');
-		expect(toggle.querySelector('[data-icon]')).toHaveAttribute('data-icon', 'chevron-down');
+		expect(toggle.querySelector('[data-group-chevron="open"]')).toBeVisible();
+		expect(toggle.querySelector('[data-group-chevron="closed"]')).not.toBeVisible();
 		expect(getByRole('option', { name: /v2/ })).toBeTruthy();
 
 		await userEvent.keyboard('{ArrowLeft}');
 
-		toggle = getByRole('option', { name: '2 versions' });
 		expect(toggle).toHaveAttribute('aria-expanded', 'false');
-		expect(toggle.querySelector('[data-icon]')).toHaveAttribute('data-icon', 'chevron-right');
+		expect(toggle.querySelector('[data-group-chevron="closed"]')).toBeVisible();
+		expect(toggle.querySelector('[data-group-chevron="open"]')).not.toBeVisible();
 		expect(queryByRole('option', { name: /v2/ })).toBeNull();
+	});
+
+	it('keeps the group highlighted after it opens', async () => {
+		const grouped: VersionHistoryEntry[] = [
+			{ id: 'v3', label: 'v3' },
+			{ type: 'group', id: 'unnamed', label: '2 versions', items },
+		];
+		const { getByRole } = renderHistory({ items: grouped });
+		await nextTick();
+		const first = getByRole('option', { name: 'v3' });
+		first.focus();
+
+		await userEvent.keyboard('{ArrowDown}');
+		const group = getByRole('option', { name: '2 versions' });
+		expect(group).toHaveAttribute('data-highlighted');
+
+		await userEvent.keyboard('{ArrowRight}');
+
+		expect(group).toHaveAttribute('aria-expanded', 'true');
+		expect(group).toHaveAttribute('data-highlighted');
+		expect(group).toHaveAttribute('tabindex', '0');
+
+		await userEvent.keyboard('{Enter}');
+		expect(group).toHaveAttribute('aria-expanded', 'false');
+
+		await userEvent.keyboard('{ArrowRight}');
+		await userEvent.keyboard('{ArrowDown}');
+
+		expect(getByRole('option', { name: /v2/ })).toHaveAttribute('data-highlighted');
+		expect(first).not.toHaveAttribute('data-highlighted');
 	});
 
 	it('emits selectSeparate when Command or Control is held', async () => {
@@ -468,15 +497,13 @@ describe('VersionHistory', () => {
 			},
 		];
 		const { getByRole, queryByRole, emitted } = renderHistory({ items: grouped });
-		let toggle = getByRole('option', { name: '2 versions' });
+		const toggle = getByRole('option', { name: '2 versions' });
 
 		expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		expect(queryByRole('option', { name: /v2/ })).toBeNull();
 
 		await fireEvent.click(toggle);
 
-		// The option is replaced so it can show the open state.
-		toggle = getByRole('option', { name: '2 versions' });
 		expect(emitted('select')).toBeUndefined();
 		expect(toggle).toHaveAttribute('aria-expanded', 'true');
 		expect(getByRole('option', { name: /v2/ })).toBeTruthy();
@@ -484,7 +511,6 @@ describe('VersionHistory', () => {
 
 		await fireEvent.click(toggle);
 
-		toggle = getByRole('option', { name: '2 versions' });
 		expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		expect(queryByRole('option', { name: /v2/ })).toBeNull();
 	});

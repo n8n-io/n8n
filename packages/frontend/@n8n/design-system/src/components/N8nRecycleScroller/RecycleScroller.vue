@@ -144,7 +144,8 @@ function updateItemSizeCache(items: Item[]) {
 	}
 }
 
-function onUpdateItemSize(item: Item) {
+// Callers pass the key field only. The full row is not required.
+function onUpdateItemSize(item: Pick<Item, Key>) {
 	void nextTick(() => {
 		const itemId = item[props.itemKey];
 		const itemRef = itemRefs.value[itemId] as HTMLElement;
