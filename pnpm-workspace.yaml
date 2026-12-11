@@ -325,6 +325,8 @@ catalog:
   '@sigstore/bundle': 5.0.1
   '@sigstore/protobuf-specs': 0.5.2
   '@sigstore/verify': 4.1.4
+  bcryptjs: 2.4.3
+  '@types/bcryptjs': ^2.4.2
 
 catalogMode: strict
 
