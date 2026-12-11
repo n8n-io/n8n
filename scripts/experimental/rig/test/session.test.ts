@@ -210,4 +210,17 @@ describe('commands', () => {
 			'No component of idle is running.',
 		);
 	});
+
+	it('should attach without starting runners that do not run', async () => {
+		const env = makeEnv('att-cmd');
+		writeState(env.paths, liveMain());
+		const run = vi.spyOn(Session.prototype, 'run').mockResolvedValue();
+
+		await runCommand(attachCommand, { rawArgs: ['--env', 'att-cmd'] });
+
+		expect(Reflect.get(run.mock.contexts[0] as Session, 'options')).toMatchObject({
+			mode: 'attach',
+			withRunners: false,
+		});
+	});
 });

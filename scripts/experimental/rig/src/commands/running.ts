@@ -235,7 +235,7 @@ export const attachCommand = defineCommand({
 			targets,
 			dependencies: 'none',
 			autoRestart: false,
-			withRunners: true,
+			withRunners: false,
 			mode: 'attach',
 		}).run();
 	},
