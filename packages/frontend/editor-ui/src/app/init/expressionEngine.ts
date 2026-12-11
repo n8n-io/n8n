@@ -12,7 +12,9 @@ import { loadLegacyExpressionEvaluator } from './legacyExpressionEvaluator';
  * backend evaluates with vm. `vm` is not an option here — isolated-vm is a
  * native module.
  *
- * `legacy` loads the legacy evaluator.
+ * `legacy` loads the legacy evaluator. It is not in the editor until then, so
+ * without an engine each expression throws `ExpressionEngineError`
+ * (`not_started`).
  *
  * A failure to load the engine leaves `Expression` with `quickjs` selected and
  * no evaluator. Native evaluation still resolves simple previews, and
