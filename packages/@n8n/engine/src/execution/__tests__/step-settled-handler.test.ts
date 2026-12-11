@@ -159,7 +159,7 @@ function makeStepStore(
 		loadAction: vi.fn(),
 		createSpawnedSteps: vi.fn(),
 		loadRoundProgress: vi.fn(),
-		loadRoundSummaries: vi.fn(),
+		loadRounds: vi.fn(),
 		loadSpawnedStepOutcomes: vi.fn(),
 		resumeAfterRound: vi.fn().mockResolvedValue(true),
 		cancelStep: vi.fn(),

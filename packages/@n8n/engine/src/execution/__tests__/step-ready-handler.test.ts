@@ -17,6 +17,7 @@ import {
 } from '../execution-store';
 import {
 	stepKeyId,
+	type ActionDeclaration,
 	type ActionsDeclaration,
 	type ResumeCause,
 	type StepSlots,
@@ -27,6 +28,7 @@ import { InvalidParentLinkError, type StartExecutionService } from '../start-exe
 import { attachStepErrorDetails } from '../step-error-details';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
 import type {
+	NumberedRoundRecord,
 	RoundRecord,
 	SpawnedStepOutcome,
 	StepRecord,
@@ -199,7 +201,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		loadAction: vi.fn().mockResolvedValue(null),
 		createSpawnedSteps: vi.fn().mockResolvedValue([]),
 		loadRoundProgress: vi.fn(),
-		loadRoundSummaries: vi.fn().mockResolvedValue([]),
+		loadRounds: vi.fn().mockResolvedValue([]),
 		loadSpawnedStepOutcomes: vi.fn().mockResolvedValue([]),
 		resumeAfterRound: vi.fn(),
 		...overrides,
@@ -2001,9 +2003,19 @@ describe('StepReadyHandler continuations', () => {
 		waitDeclaration: { round: 1 },
 		resumeCause: { kind: 'round', round: 1 },
 	} as const;
-	const rounds = [
-		{ round: 0, payload: { messages: ['hi'] }, actionCount: 2 },
-		{ round: 1, payload: 'second', actionCount: 0 },
+	const toolA: ActionDeclaration = {
+		nodeId: 'tool-a',
+		inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] },
+		metadata: { id: 1 },
+	};
+	const toolB: ActionDeclaration = {
+		nodeId: 'tool-b',
+		inputs: { kind: 'raw', value: [null] },
+		metadata: null,
+	};
+	const rounds: NumberedRoundRecord[] = [
+		{ round: 0, actions: [toolA, toolB], payload: { messages: ['hi'] } },
+		{ round: 1, actions: [], payload: 'second' },
 	];
 	const failed = { name: 'Error', message: 'tool broke' };
 	// In reverse order, so the test does not depend on the order of the rows.
@@ -2012,9 +2024,9 @@ describe('StepReadyHandler continuations', () => {
 		{ round: 0, position: 0, status: 'completed', outputs: [[{ json: { a: 1 } }]], error: null },
 	];
 
-	it('runs the node again with its inputs and every earlier round, outcomes in declared order, when a round resume dispatches the step', async () => {
+	it('runs the node again with its inputs and every earlier round, each action with its outcome in declared order, when a round resume dispatches the step', async () => {
 		const stepStore = makeStepStore(roundResume, {
-			loadRoundSummaries: vi.fn().mockResolvedValue(rounds),
+			loadRounds: vi.fn().mockResolvedValue(rounds),
 			loadSpawnedStepOutcomes: vi.fn().mockResolvedValue(outcomes),
 		});
 		const executor = makeExecutor({ outputs: [[{ json: { done: true } }]] });
@@ -2024,7 +2036,7 @@ describe('StepReadyHandler continuations', () => {
 
 		await handler.handle(event);
 
-		expect(stepStore.loadRoundSummaries).toHaveBeenCalledExactlyOnceWith('step-a');
+		expect(stepStore.loadRounds).toHaveBeenCalledExactlyOnceWith('step-a');
 		expect(stepStore.loadSpawnedStepOutcomes).toHaveBeenCalledExactlyOnceWith('step-a');
 		expect(executor.execute).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -2032,12 +2044,12 @@ describe('StepReadyHandler continuations', () => {
 				continuation: [
 					{
 						payload: { messages: ['hi'] },
-						outcomes: [
-							{ status: 'completed', outputs: [[{ json: { a: 1 } }]] },
-							{ status: 'failed', error: failed },
+						actions: [
+							{ ...toolA, outcome: { status: 'completed', outputs: [[{ json: { a: 1 } }]] } },
+							{ ...toolB, outcome: { status: 'failed', error: failed } },
 						],
 					},
-					{ payload: 'second', outcomes: [] },
+					{ payload: 'second', actions: [] },
 				],
 			}),
 		);
@@ -2051,33 +2063,42 @@ describe('StepReadyHandler continuations', () => {
 	it.each<[string, Partial<StepStore>, string]>([
 		[
 			'the step has no row of the round it resumes on',
-			{ loadRoundSummaries: vi.fn().mockResolvedValue(rounds.slice(0, 1)) },
+			{ loadRounds: vi.fn().mockResolvedValue(rounds.slice(0, 1)) },
 			'step step-a of node "A" continues after round 1, but has 1 rounds',
 		],
 		[
 			'the step has a round after the one it resumes on',
-			{ loadRoundSummaries: vi.fn().mockResolvedValue([...rounds, { ...rounds[1], round: 2 }]) },
+			{ loadRounds: vi.fn().mockResolvedValue([...rounds, { ...rounds[1], round: 2 }]) },
 			'step step-a of node "A" continues after round 1, but has 3 rounds',
+		],
+		[
+			'an action of the round is not an action declaration',
+			{
+				loadRounds: vi
+					.fn()
+					.mockResolvedValue([{ ...rounds[0], actions: [toolA, { nodeId: 'tool-b' }] }, rounds[1]]),
+			},
+			'step step-a of node "A" continues with action 1 of round 0, which is of an unknown kind or shape',
 		],
 		[
 			'a completed spawned step has no outputs',
 			withOutcomes(outcomes[0], { ...outcomes[1], outputs: null }),
-			'step step-a of node "A" continues with action 0 of round 0, which has no outcome',
+			'step step-a of node "A" continues with action 0 of round 0, which is completed but has no outputs',
 		],
 		[
 			'a failed spawned step has no error',
 			withOutcomes({ ...outcomes[0], error: null }, outcomes[1]),
-			'step step-a of node "A" continues with action 1 of round 0, which has no outcome',
+			'step step-a of node "A" continues with action 1 of round 0, which is failed but has no error',
 		],
 		[
 			'a spawned step of the round is missing',
 			withOutcomes(outcomes[1]),
-			'step step-a of node "A" continues with action 1 of round 0, which has no outcome',
+			'step step-a of node "A" continues with action 1 of round 0, which has no spawned step',
 		],
 		[
 			'a spawned step of the round has not settled',
 			withOutcomes({ ...outcomes[0], status: 'running', error: null }, outcomes[1]),
-			'step step-a of node "A" continues with action 1 of round 0, which has no outcome',
+			'step step-a of node "A" continues with action 1 of round 0, which is running, not settled',
 		],
 		[
 			'the store read fails',
@@ -2086,7 +2107,7 @@ describe('StepReadyHandler continuations', () => {
 		],
 	])('throws, running nothing and recording nothing, when %s', async (_, overrides, message) => {
 		const stepStore = makeStepStore(roundResume, {
-			loadRoundSummaries: vi.fn().mockResolvedValue(rounds),
+			loadRounds: vi.fn().mockResolvedValue(rounds),
 			loadSpawnedStepOutcomes: vi.fn().mockResolvedValue(outcomes),
 			...overrides,
 		});
@@ -2347,7 +2368,7 @@ describe('StepReadyHandler lifecycle events', () => {
 		const stepStore = makeStepStore(
 			{ resumeCause: cause, waitDeclaration: wait },
 			{
-				loadRoundSummaries: vi.fn().mockResolvedValue([{ round: 0, payload: {}, actionCount: 0 }]),
+				loadRounds: vi.fn().mockResolvedValue([{ round: 0, actions: [], payload: {} }]),
 			},
 		);
 		const handler = makeHandler(

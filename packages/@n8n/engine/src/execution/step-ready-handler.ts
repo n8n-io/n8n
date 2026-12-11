@@ -27,10 +27,11 @@ import {
 	isLiveExecutionStatus,
 	isSettledStatus,
 	hasResumeCondition,
+	type ActionDeclaration,
 	type ActionOutcome,
 	type ActionsDeclaration,
+	type Continuation,
 	type ResumeCause,
-	type RoundContinuation,
 	type SubExecutionResumeCause,
 	type StepError,
 	type StepKey,
@@ -76,7 +77,7 @@ type Dispatch =
 			inputs: StepSlots;
 			inputSources: StepInputSources;
 			subExecutionResult?: SubExecutionResumeCause;
-			continuation?: RoundContinuation[];
+			continuation?: Continuation;
 	  };
 
 type StepRun =
@@ -435,9 +436,9 @@ export class StepReadyHandler {
 		step: StepRecord,
 		execution: ExecutionRecord,
 		round: number,
-	): Promise<RoundContinuation[]> {
+	): Promise<Continuation> {
 		const [rounds, spawnedSteps] = await Promise.all([
-			this.stepStore.loadRoundSummaries(step.id),
+			this.stepStore.loadRounds(step.id),
 			this.stepStore.loadSpawnedStepOutcomes(step.id),
 		]);
 		const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
@@ -447,22 +448,26 @@ export class StepReadyHandler {
 			);
 		}
 
-		const outcomes = new Map(
-			spawnedSteps.map((spawned) => [
-				`${spawned.round}:${spawned.position}`,
-				actionOutcome(spawned),
-			]),
+		const spawnedByAction = new Map(
+			spawnedSteps.map((spawned) => [`${spawned.round}:${spawned.position}`, spawned]),
 		);
-		return rounds.map(({ round: earlier, payload, actionCount }) => ({
+		return rounds.map(({ round: earlier, payload, actions }) => ({
 			payload,
-			outcomes: Array.from({ length: actionCount }, (_, position) => {
-				const outcome = outcomes.get(`${earlier}:${position}`);
-				if (!outcome) {
+			actions: actions.map((stored, position) => {
+				const action = actionDeclaration(stored);
+				if (!action) {
 					throw new UnexpectedError(
-						`step ${step.id} of node ${nodeLabel} continues with action ${position} of round ${earlier}, which has no outcome`,
+						`step ${step.id} of node ${nodeLabel} continues with action ${position} of round ${earlier}, which is of an unknown kind or shape`,
 					);
 				}
-				return outcome;
+				const spawned = spawnedByAction.get(`${earlier}:${position}`);
+				const outcome = spawned ? actionOutcome(spawned) : undefined;
+				if (!outcome) {
+					throw new UnexpectedError(
+						`step ${step.id} of node ${nodeLabel} continues with action ${position} of round ${earlier}, which ${missingOutcomeReason(spawned)}`,
+					);
+				}
+				return { ...action, outcome };
 			}),
 		}));
 	}
@@ -752,10 +757,28 @@ function rawActionInputs(action: JsonValue): StepSlots | undefined {
 	return inputs.value;
 }
 
+/** A stored action as an `ActionDeclaration`, or `undefined` when it does not have that shape. */
+function actionDeclaration(action: JsonValue): ActionDeclaration | undefined {
+	const value = rawActionInputs(action);
+	if (!value || !isRecord(action) || typeof action.nodeId !== 'string') return undefined;
+	return {
+		nodeId: action.nodeId,
+		inputs: { kind: 'raw', value },
+		metadata: action.metadata ?? null,
+	};
+}
+
 function actionOutcome({ status, outputs, error }: SpawnedStepOutcome): ActionOutcome | undefined {
 	if (status === 'completed' && outputs) return { status, outputs };
 	if (status === 'failed' && error) return { status, error };
 	return undefined;
+}
+
+function missingOutcomeReason(spawned: SpawnedStepOutcome | undefined): string {
+	if (!spawned) return 'has no spawned step';
+	if (spawned.status === 'completed') return 'is completed but has no outputs';
+	if (spawned.status === 'failed') return 'is failed but has no error';
+	return `is ${spawned.status}, not settled`;
 }
 
 function toStepError(error: unknown): StepError {
