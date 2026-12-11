@@ -231,14 +231,13 @@ export class GymSimulationBackend implements SimulationBackend {
 			worldId: mock.worldId,
 			// This backend closes the world, so the session asks this backend.
 			backend: this.id,
-			handleRequest: async (request, call) =>
-				this.asFallback(
-					await mock.handleRequest(request, call),
-					scope,
-					request,
-					call,
-					'gym_not_loaded',
-				),
+			handleRequest: async (request, call) => {
+				if (!this.fallbackOnlyWorlds.has(mock.worldId)) return WORLD_CLOSED;
+				const reply = await mock.handleRequest(request, call);
+				// A reply from a world that closed during the request is never served.
+				if (!this.fallbackOnlyWorlds.has(mock.worldId)) return WORLD_CLOSED;
+				return this.asFallback(reply, scope, request, call, 'gym_not_loaded');
+			},
 			...(mock.credentialValues
 				? {
 						credentialValues: async (credentialType: string, call?: { signal?: AbortSignal }) =>

@@ -968,5 +968,29 @@ describe('GymSimulationBackend', () => {
 				expect.objectContaining({ served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' }),
 			);
 		});
+
+		it('serves no reply from the LLM mock after the world closes', async () => {
+			const fallback = llmMock();
+			const { backend } = setup({ ...options, fallback: fallback.backend });
+			const closed = await backend.openWorld(openInput);
+			await backend.closeWorld(closed.worldId);
+
+			await expect(closed.handleRequest(post('hi'), call)).resolves.toEqual({
+				outcome: 'unavailable',
+				detail: 'The test world is closed.',
+			});
+			expect(fallback.world.handleRequest).not.toHaveBeenCalled();
+
+			const closing = await backend.openWorld(openInput);
+			vi.mocked(fallback.world.handleRequest).mockImplementation(async () => {
+				await backend.closeWorld(closing.worldId);
+				return { outcome: 'served', source: 'made_up', status: 200, body: {} };
+			});
+
+			await expect(closing.handleRequest(post('hi'), call)).resolves.toEqual({
+				outcome: 'unavailable',
+				detail: 'The test world is closed.',
+			});
+		});
 	});
 });

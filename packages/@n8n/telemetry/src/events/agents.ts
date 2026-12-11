@@ -1719,7 +1719,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEST_REQUEST_SIMULATED: {
 		name: 'Agent test request simulated',
 		description:
-			'A tool of an agent test chat that uses the AI Gym sent one request, and the Gym answered it, or the LLM mock made up the reply in place of the Gym. Fires once for each answered request, so one tool call can send more than one event. A reply of the LLM mock always carries a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm-mock. The first answered request after the chat lost its world carries a world_lost_reason. Not sent for a test chat that uses only the LLM mock. Never carries the request, the reply, the URL or the host.',
+			'A tool of an agent test chat that uses the AI Gym sent one request, and the Gym answered it, or the LLM mock made up the reply in place of the Gym. Fires once for each answered request, so one tool call can send more than one event. A reply of the LLM mock always carries a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm-mock. When the Gym did not load, each request of the chat sends an event with served_by llm-mock and fallback_reason gym_not_loaded. The first answered request after the chat lost its world carries a world_lost_reason. Not sent for a test chat whose simulator is the LLM mock. Never carries the request, the reply, the URL or the host.',
 		properties: z.discriminatedUnion('served_by', [
 			z
 				.object({
