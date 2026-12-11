@@ -4,8 +4,9 @@ import { Service } from '@n8n/di';
  * What a test chat needs from the in-process AI Gym (`@n8n/ai-gym`). The module that loads the Gym
  * binds it to `AgentSimulationGymProvider`.
  *
- * The port speaks in Gym vendors and requests, never in n8n credentials: the Gym mints the token a
- * tenant accepts and signs the request itself, so no stored secret reaches it.
+ * The port speaks in Gym vendors and requests. The Gym mints the token a tenant accepts and signs
+ * the request itself, so no stored credential reaches it. The port gives n8n only the signing
+ * secret that a world signs its events with, for example Slack's, and never a stored credential.
  */
 export interface AgentSimulationGym {
 	/** The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`. */
