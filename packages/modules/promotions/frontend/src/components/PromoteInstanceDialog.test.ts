@@ -179,10 +179,34 @@ describe('PromoteInstanceDialog', () => {
 			// The heading already names the environment, so inspect the visible dialog body itself.
 			const body = dialog.querySelector('[data-slot="dialog-body"]');
 			expect(body).toHaveTextContent(expected);
-			expect(body).toHaveTextContent(
-				'Projects that promote to their own environment are left out.',
-			);
 			expect(dialog).toHaveAccessibleDescription(expected);
+		},
+	);
+
+	it.each([
+		{ projectEnvironments: true, shown: true },
+		{ projectEnvironments: false, shown: false },
+		{ projectEnvironments: undefined, shown: false },
+	])(
+		'shows the note on projects with their own environment: $shown when the setting is $projectEnvironments',
+		async ({ projectEnvironments, shown }) => {
+			if (projectEnvironments === undefined) {
+				getPromotionSettings.mockRejectedValue(new Error('Forbidden'));
+			} else {
+				getPromotionSettings.mockResolvedValue({
+					reviewsEnabled: true,
+					requireApproval: 'whenConfigured',
+					projectEnvironments,
+				});
+			}
+			const { findByTestId } = renderComponent();
+
+			const dialog = await findByTestId('promote-instance-dialog');
+			await waitAllPromises();
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			const note = 'Projects that promote to their own environment are left out.';
+			if (shown) expect(body).toHaveTextContent(note);
+			else expect(body).not.toHaveTextContent(note);
 		},
 	);
 

@@ -46,7 +46,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
-const { isAlwaysRequired, isReviewsOff } = usePromotionReviewPolicy();
+const { isAlwaysRequired, isReviewsOff, isProjectEnvironmentsOn } = usePromotionReviewPolicy();
 
 const commitMessage = ref('');
 const isSubmitting = ref(false);
@@ -138,6 +138,15 @@ const bodyText = computed(() => {
 		: i18n.baseText('settings.promotions.promote.dialog.body.toBranch', {
 				interpolate: { environment: props.environmentName },
 			});
+});
+
+// The note about projects with their own environment shows only while that feature is on.
+const introText = computed(() => {
+	const parts = unresolved.value.length === 0 ? [bodyText.value] : [];
+	if (isProjectEnvironmentsOn.value === true) {
+		parts.push(i18n.baseText('settings.promotions.promote.dialog.body.ownEnvironments'));
+	}
+	return parts.join(' ');
 });
 
 const ariaDescription = computed(() => {
@@ -244,10 +253,8 @@ async function submit() {
 		<template v-if="!result">
 			<N8nDialogBody>
 				<form id="promote-instance-form" :class="$style.body" @submit.prevent="submit">
-					<N8nText v-if="unresolved.length === 0" color="text-base">{{ bodyText }}</N8nText>
-					<N8nText color="text-base">{{
-						i18n.baseText('settings.promotions.promote.dialog.body.ownEnvironments')
-					}}</N8nText>
+					<!-- One paragraph: the body, then the note on projects that are left out. -->
+					<N8nText v-if="introText" color="text-base">{{ introText }}</N8nText>
 
 					<!-- The region is in the page before the list, so a list that arrives later is announced. -->
 					<div
