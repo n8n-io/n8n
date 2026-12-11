@@ -221,6 +221,100 @@ export class TenantStore {
 		this.gymBudget.usedBytes -= this.bytes;
 		this.bytes = 0;
 	}
+
+	/**
+	 * What the tenant wrote: its own records in write order, the seed records it deleted and its
+	 * indexes. The shared seed records are not in it. The records are the objects of the store,
+	 * so serialise the snapshot before the next write.
+	 */
+	snapshot(): StoreSnapshot {
+		return {
+			kinds: [...this.kinds].map(([kind, rows]) => [
+				kind,
+				[...rows].map(([key, entry]) => [key, entry.record]),
+			]),
+			deleted: [...(this.deleted ?? [])],
+			indexes: [...this.indexes].map(([name, value]) => [name, encodeIndex(value)]),
+		};
+	}
+
+	/**
+	 * Adds the records of a snapshot on top of the shared seed records. Returns `false` when the
+	 * records do not fit the budgets. The store is then cleared.
+	 */
+	restore(snapshot: StoreSnapshot, seeds: readonly SeedTemplate[]): boolean {
+		for (const template of seeds) this.attach(template);
+		for (const deletedKey of snapshot.deleted) {
+			const at = deletedKey.indexOf('\u0000');
+			if (at >= 0) this.delete(deletedKey.slice(0, at), deletedKey.slice(at + 1));
+		}
+		for (const [kind, rows] of snapshot.kinds) {
+			for (const [key, record] of rows) {
+				if (!this.put(kind, key, record)) {
+					this.clear();
+					return false;
+				}
+			}
+		}
+		for (const [name, value] of snapshot.indexes) this.indexes.set(name, decodeIndex(value));
+		return true;
+	}
+}
+
+/** The records that a tenant wrote, in a JSON form. See `TenantStore.snapshot()`. */
+export interface StoreSnapshot {
+	kinds: Array<[kind: string, rows: Array<[key: string, record: StoredRecord]>]>;
+	/** Seed records that the tenant deleted, as `kind\0key`. */
+	deleted: string[];
+	indexes: Array<[name: string, value: unknown]>;
+}
+
+/**
+ * An index in a JSON form. The indexes hold plain values, arrays, plain objects, maps, sets and
+ * `SortedKeys`. A tag names each map, set and `SortedKeys`, so no plain object of an index can
+ * have a key that starts with `$`.
+ */
+function encodeIndex(value: unknown): unknown {
+	if (value === null || typeof value !== 'object') return value;
+	if (value instanceof SortedKeys) return { $sorted: value.toJSON() };
+	if (value instanceof Map) {
+		return { $map: [...value].map(([key, item]) => [encodeIndex(key), encodeIndex(item)]) };
+	}
+	if (value instanceof Set) return { $set: [...value].map(encodeIndex) };
+	if (Array.isArray(value)) return value.map(encodeIndex);
+	if (Object.getPrototypeOf(value) !== Object.prototype) {
+		throw new Error('The store cannot save an index that holds an instance of a class.');
+	}
+	const out: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		if (key.startsWith('$')) throw new Error(`The store cannot save the index key ${key}.`);
+		out[key] = encodeIndex(item);
+	}
+	return out;
+}
+
+function isTagged<K extends string>(value: object, tag: K): value is Record<K, unknown> {
+	return Object.hasOwn(value, tag);
+}
+
+function decodeIndex(value: unknown): unknown {
+	if (value === null || typeof value !== 'object') return value;
+	if (Array.isArray(value)) return value.map(decodeIndex);
+	if (isTagged(value, '$sorted')) return SortedKeys.fromJSON(value.$sorted);
+	if (isTagged(value, '$map') && Array.isArray(value.$map)) {
+		return new Map(
+			value.$map.map((pair: unknown) => {
+				const [key, item] = Array.isArray(pair) ? pair : [];
+				return [decodeIndex(key), decodeIndex(item)];
+			}),
+		);
+	}
+	if (isTagged(value, '$set') && Array.isArray(value.$set)) {
+		return new Set(value.$set.map(decodeIndex));
+	}
+	const out: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) out[key] = decodeIndex(item);
+	return out;
 }
 
 /**
@@ -267,8 +361,28 @@ export class SortedKeys {
 
 	private readonly order: number[] = [];
 
+	/** The keys of `toJSON()`. A value of another shape gives no keys. */
+	static fromJSON(value: unknown): SortedKeys {
+		const sorted = new SortedKeys();
+		if (typeof value !== 'object' || value === null) return sorted;
+		if (!('keys' in value) || !('order' in value)) return sorted;
+		const { keys, order } = value;
+		if (!Array.isArray(keys) || !Array.isArray(order)) return sorted;
+		for (const [at, key] of keys.entries()) {
+			if (typeof key === 'string' && typeof order[at] === 'number') {
+				sorted.keys.push(key);
+				sorted.order.push(order[at]);
+			}
+		}
+		return sorted;
+	}
+
 	get length(): number {
 		return this.keys.length;
+	}
+
+	toJSON(): { keys: string[]; order: number[] } {
+		return { keys: [...this.keys], order: [...this.order] };
 	}
 
 	keyAt(index: number): string {
