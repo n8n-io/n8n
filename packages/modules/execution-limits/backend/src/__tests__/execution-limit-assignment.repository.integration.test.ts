@@ -526,6 +526,22 @@ describe('ExecutionLimitAssignmentRepository', () => {
 		});
 	});
 
+	describe('setInstanceLimits', () => {
+		it('returns the id of the instance policy, the same one on each write', async () => {
+			const first = await repository.setInstanceLimits(
+				{ periodUnit: 'week', maxExecutions: 50 },
+				{},
+			);
+			const second = await repository.setInstanceLimits(
+				{ periodUnit: 'month', maxExecutions: 60 },
+				{},
+			);
+
+			expect(second).toBe(first);
+			expect(await repository.findScopePolicyId('instance', {})).toBe(first);
+		});
+	});
+
 	describe('findProjectsOfPolicy', () => {
 		it('returns only the projects of that policy, as id and name', async () => {
 			const [policy, other] = [await insertPolicy(), await insertPolicy()];

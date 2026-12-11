@@ -56,7 +56,7 @@ export function notIncludedNote(
 		: '';
 }
 
-/** Toast body for a selection promote. A link or a warning keeps the toast open. */
+/** Toast body for a selection promote. Warnings keep the toast open. A merge request link uses the standard duration. */
 export function promoteSuccessToast(
 	result: PromoteOutcome,
 	text: {
@@ -88,7 +88,7 @@ export function promoteSuccessToast(
 				h('div', warningNodes(warning, text.reviewNotRecorded, text.mergeRequest)),
 			),
 		]),
-		duration: 0,
+		...(warnings.length > 0 ? { duration: 0 as const } : {}),
 	};
 }
 

@@ -122,6 +122,38 @@ describe('supplyModel', () => {
 			);
 		});
 
+		it('sends the headers of resolveHeaders on each request of the workflow model', async () => {
+			aiClientFetch.mockImplementation(async () => new Response('{}'));
+			const resolveHeaders = vi
+				.fn<() => Promise<Record<string, string>>>()
+				.mockResolvedValueOnce({ Authorization: 'Bearer token-1' })
+				.mockResolvedValueOnce({ Authorization: 'Bearer token-2' });
+			supplyModel(mockCtx, {
+				type: 'openai',
+				baseUrl: 'https://gateway.example.com/v1',
+				model: 'gpt-4',
+				apiKey: 'unused',
+				resolveHeaders,
+			});
+			const { fetch } = ChatOpenAI.mock.calls[0][0]?.configuration ?? {};
+			const send = async () =>
+				await fetch?.('https://gateway.example.com/v1/chat/completions', {
+					method: 'POST',
+					headers: { Authorization: 'Bearer unused', 'X-Custom': 'value' },
+					redirect: 'manual',
+				});
+
+			await send();
+			await send();
+
+			const sentHeaders = aiClientFetch.mock.calls.map(([, init]) => new Headers(init?.headers));
+			expect(sentHeaders.map((headers) => headers.get('authorization'))).toEqual([
+				'Bearer token-1',
+				'Bearer token-2',
+			]);
+			expect(sentHeaders[0].get('x-custom')).toBe('value');
+		});
+
 		it('includes providerTools in metadata when model has providerTools', () => {
 			const result = supplyModel(mockCtx, {
 				type: 'openai' as const,

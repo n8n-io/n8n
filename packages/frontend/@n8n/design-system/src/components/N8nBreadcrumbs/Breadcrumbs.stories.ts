@@ -3,9 +3,11 @@ import { action } from 'storybook/actions';
 
 import AsyncLoadingCacheDemo from './AsyncLoadingCacheDemo.vue';
 import Breadcrumbs from './Breadcrumbs.vue';
+import BreadcrumbsCurrentItem from './BreadcrumbsCurrentItem.vue';
 import type { PathItem } from './Breadcrumbs.vue';
 import type { ActionDropdownItem } from '../../types';
 import ActionDropdown from '../N8nActionDropdown/ActionDropdown.vue';
+import InlineTextEdit from '../N8nInlineTextEdit/InlineTextEdit.vue';
 import Tags from '../N8nTags/Tags.vue';
 
 export default {
@@ -283,6 +285,28 @@ WithSlots.args = {
 		{ id: '3', label: 'Parent 1', href: '/hidden1' },
 		{ id: '4', label: 'Parent 2', href: '/hidden2' },
 	],
+};
+
+const withCurrentItemTemplate: StoryFn = (args, { argTypes }) => ({
+	setup: () => ({ args }),
+	components: { Breadcrumbs, BreadcrumbsCurrentItem, InlineTextEdit },
+	props: Object.keys(argTypes),
+	template: `<Breadcrumbs v-bind="args">
+	<template #prepend>
+		<n8n-text>My Project</n8n-text>
+	</template>
+	<template #append>
+		<BreadcrumbsCurrentItem>
+			<InlineTextEdit model-value="Editable name" />
+		</BreadcrumbsCurrentItem>
+	</template>
+</Breadcrumbs>`,
+});
+/** A page-owned last crumb, such as an editable name, aligned with the other crumbs. */
+export const WithCurrentItem = withCurrentItemTemplate.bind({});
+WithCurrentItem.args = {
+	items: items.slice(0, 2),
+	highlightLastItem: false,
 };
 
 const smallWithSlotsTemplate: StoryFn = (args, { argTypes }) => ({

@@ -17,6 +17,7 @@ import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import { DEFAULT_KNOWLEDGE_UPLOAD_LIMITS } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 import CollectionView from './CollectionView.vue';
@@ -94,14 +95,19 @@ const setup = async ({
 	agents = [],
 	description = 'Customer support: refunds and pricing',
 	canEdit = true,
+	sandboxConfigured = true,
 }: {
 	files?: KnowledgeCollectionFileDto[];
 	agents?: KnowledgeCollectionAgentDto[];
 	description?: string;
 	/** Whether the user holds `agent:update` in the project of the collection. */
 	canEdit?: boolean;
+	sandboxConfigured?: boolean;
 } = {}) => {
 	const pinia = createTestingPinia();
+	mockedStore(useSettingsStore).moduleSettings = {
+		knowledge: { limits: DEFAULT_KNOWLEDGE_UPLOAD_LIMITS, sandboxConfigured },
+	};
 	collectionsStore = mockedStore(useCollectionsStore);
 	collectionsStore.getCollection.mockResolvedValue(
 		collectionDto({ description, agentCount: agents.length }),
@@ -236,6 +242,33 @@ describe('CollectionView', () => {
 			"No agents use this collection yet. Add it from an agent's Knowledge tab.",
 		);
 		expect(filePills()).toHaveLength(0);
+	});
+
+	it.each([
+		{ files: [], case: 'an empty collection' },
+		{ files: [file('f1', 'Refund policy.pdf')], case: 'a collection with files' },
+	])(
+		'disables only the upload, with the reason, while no sandbox is configured, for $case',
+		async ({ files }) => {
+			await setup({ files, sandboxConfigured: false });
+
+			const upload = screen.getByRole('button', { name: 'Upload file' });
+			expect(upload).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.hover(upload);
+			expect(await screen.findAllByText('Needs a code sandbox')).not.toHaveLength(0);
+
+			for (const pill of filePills()) {
+				expect(pill.closest('[inert]')).toBeNull();
+			}
+		},
+	);
+
+	it('enables the upload while a sandbox is configured', async () => {
+		await setup();
+
+		expect(screen.getByRole('button', { name: 'Upload file' })).not.toHaveAttribute(
+			'aria-disabled',
+		);
 	});
 
 	it('shows one pill for each file, in the order of the server', async () => {
@@ -457,7 +490,7 @@ describe('CollectionView', () => {
 			expect(collectionsStore.getCollectionFileContent).toHaveBeenCalledWith('p1', 'c1', 'f1');
 		});
 
-		it('deletes the viewed file after the confirmation and closes the viewer', async () => {
+		it('deletes the viewed file after the viewer confirmation and closes the viewer', async () => {
 			await setup({ files: [file('f1', 'Refund policy.pdf')] });
 			collectionsStore.getCollectionFileContent.mockResolvedValue({
 				content: 'Refunds within 30 days',
@@ -468,8 +501,9 @@ describe('CollectionView', () => {
 			await screen.findByText('Refunds within 30 days');
 
 			await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
+			await userEvent.click(await screen.findByRole('button', { name: 'Yes, delete' }));
 
-			expect(openAgentConfirmationModal).toHaveBeenCalledTimes(1);
+			expect(openAgentConfirmationModal).not.toHaveBeenCalled();
 			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
 			await waitFor(() =>
 				expect(screen.queryByText('Refunds within 30 days')).not.toBeInTheDocument(),

@@ -45,7 +45,12 @@ import {
 import { ApplyDependencyCheckService } from './apply-dependency-check.service';
 import { plannedChanges, toPreviewCheck } from './apply-preview';
 import { PACKAGE_SUBFOLDER } from './constants';
-import { crossProjectMoves, foldersInScope, type CrossProjectMoves } from './cross-project-moves';
+import {
+	crossProjectMoves,
+	foldersInScope,
+	type CrossProjectMove,
+	type CrossProjectMoves,
+} from './cross-project-moves';
 import { GitCommitPackageReader } from './git-commit-package-reader';
 import { LocalPackageEntities } from './local-package-entities.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
@@ -145,15 +150,31 @@ const INSTANCE_IMPORT_POLICY: Omit<ImportRequest, 'user' | 'publicApi'> = {
 export function instanceApplyRequest(
 	user: User,
 	publicApi: PublicApiCaller,
+	projectIdsWithOwnEnvironment: ReadonlySet<string>,
 	confirmDestructiveChanges = false,
 ): Parameters<N8nPackagesService['planPackage']>[0] {
 	// Both Apply flows share the policies of a selection.
 	return {
 		...INSTANCE_IMPORT_POLICY,
 		...applySelectionRequest(user, publicApi, confirmDestructiveChanges),
+		excludedProjectIds: projectIdsWithOwnEnvironment,
 		// The whole instance stays with instance owners and admins.
 		projectWriteScope: 'project:update',
 	};
+}
+
+/**
+ * Drops a move between two projects with their own Apply environment: the instance Apply writes
+ * neither project, so the move is not its concern. A move that touches a kept project still blocks.
+ */
+export function withoutMovesBetweenProjectsWithOwnEnvironment(
+	moves: CrossProjectMoves,
+	projectIdsWithOwnEnvironment: ReadonlySet<string>,
+): CrossProjectMoves {
+	const kept = ({ project, instanceProject }: CrossProjectMove) =>
+		!projectIdsWithOwnEnvironment.has(project.id) ||
+		!projectIdsWithOwnEnvironment.has(instanceProject.id);
+	return { workflows: moves.workflows.filter(kept), folders: moves.folders.filter(kept) };
 }
 
 /**
@@ -239,23 +260,30 @@ export class ApplyPreviewService {
 	async buildInstance({
 		user,
 		files,
+		projectIdsWithOwnEnvironment,
 	}: {
 		user: User;
 		files: ReadonlyMap<string, Buffer>;
+		projectIdsWithOwnEnvironment: ReadonlySet<string>;
 	}): Promise<ApplyPreview> {
 		const { reader, inventory } = await this.readPackage(files);
-		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
-		const [moves, deletedProjects, instance] = await Promise.all([
+		const teamProjectIds = await this.coveredTeamProjectIds(projectIdsWithOwnEnvironment);
+		const [allMoves, deletedProjects, instance] = await Promise.all([
 			this.findCrossProjectMoves(inventory),
 			this.deletionsOf(inventory, teamProjectIds),
 			exportInstancePackage(this.packagesService, user, teamProjectIds),
 		]);
 		const plan = await this.packagesService.planPackage(
-			instanceApplyRequest(user, false),
+			instanceApplyRequest(user, false, projectIdsWithOwnEnvironment),
 			reader,
 			'check',
 		);
-		const planCheck = await this.check(plan, inventory, undefined, moves);
+		const planCheck = await this.check(
+			plan,
+			inventory,
+			undefined,
+			withoutMovesBetweenProjectsWithOwnEnvironment(allMoves, projectIdsWithOwnEnvironment),
+		);
 		const check = { ...planCheck, conflicts: [...planCheck.conflicts, ...deletedProjects] };
 
 		const deletedProjectIds = deletedProjects.flatMap((conflict) =>
@@ -272,7 +300,14 @@ export class ApplyPreviewService {
 					...owned.map(({ key }) => key),
 				]),
 			},
-			projectIds: [...new Set([...teamProjectIds, ...inventory.projects.map(({ id }) => id)])],
+			projectIds: [
+				...new Set([
+					...teamProjectIds,
+					...inventory.projects
+						.map(({ id }) => id)
+						.filter((id) => !projectIdsWithOwnEnvironment.has(id)),
+				]),
+			],
 			instance,
 			files,
 			manifest: plan.manifest,
@@ -288,8 +323,17 @@ export class ApplyPreviewService {
 	/** A whole-instance Apply deletes the team projects that the package does not hold. */
 	async projectDeletions(
 		inventory: PackageDirectoryInventory,
+		projectIdsWithOwnEnvironment: ReadonlySet<string>,
 	): Promise<PromotionBindingConflict[]> {
-		return await this.deletionsOf(inventory, await this.projectRepository.findTeamProjectIds());
+		return await this.deletionsOf(
+			inventory,
+			await this.coveredTeamProjectIds(projectIdsWithOwnEnvironment),
+		);
+	}
+
+	private async coveredTeamProjectIds(projectIdsWithOwnEnvironment: ReadonlySet<string>) {
+		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
+		return teamProjectIds.filter((id) => !projectIdsWithOwnEnvironment.has(id));
 	}
 
 	private async deletionsOf(
@@ -376,8 +420,8 @@ export class ApplyPreviewService {
 
 	/**
 	 * What stops the Apply of a plan, and what its workflows cannot use after the Apply. Without a
-	 * selection, it checks the whole package. It reads references only from the workflows that the
-	 * plan imports.
+	 * selection, it checks the whole package, except the projects that the plan leaves out. It
+	 * reads references only from the workflows that the plan imports.
 	 *
 	 * `selectionOpen` is for the preview of a project: the user applies a part of `selection`, so an
 	 * entry of the missing dependencies can depend on that part.
@@ -390,11 +434,13 @@ export class ApplyPreviewService {
 		selectionOpen = false,
 	): Promise<PromotionPreviewCheck> {
 		const selected = selection && new Set(selection.selectedWorkflowIds);
+		const excluded = plan.request.excludedProjectIds;
 		const scoped = {
 			...inventory,
-			workflows: inventory.workflows.filter(
-				({ id, projectId }) =>
-					!selection || (projectId === selection.selectedProjectId && selected?.has(id)),
+			workflows: inventory.workflows.filter(({ id, projectId }) =>
+				selection
+					? projectId === selection.selectedProjectId && selected?.has(id)
+					: !excluded?.has(projectId),
 			),
 		};
 		const workflows = collectWorkflowReferences(scoped);

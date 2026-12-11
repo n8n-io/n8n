@@ -9,6 +9,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AgentTestChatPage from '@/features/agents/components/AgentTestChatPage.vue';
 
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({ isFeatureEnabled: () => false }),
+}));
+
 function makeLocalConfig(overrides: Partial<AgentJsonConfig> = {}): AgentJsonConfig {
 	return {
 		name: 'Support Triage',

@@ -31,6 +31,12 @@ describe('applyAgentOutputLimit', () => {
 			configured: 0,
 			limit: UNKNOWN_ANTHROPIC_MODEL_MAX_OUTPUT_TOKENS,
 		},
+		{
+			name: 'the default for a Claude deployment on Foundry with a name that is not a model id',
+			model: 'azure-openai/anthropic/opus-prod',
+			configured: 0,
+			limit: UNKNOWN_ANTHROPIC_MODEL_MAX_OUTPUT_TOKENS,
+		},
 	])('sets $name', ({ model, configured, limit }) => {
 		const agent = { maxOutputTokens: vi.fn() };
 
@@ -44,6 +50,8 @@ describe('applyAgentOutputLimit', () => {
 		'openai/my-gateway-alias',
 		'custom/my-gateway-alias',
 		'aws-bedrock/amazon.nova-pro-v1:0',
+		'azure-openai/anthropic/claude-opus-5-5',
+		'azure-openai/gpt-6-luna',
 	])('sets no limit for %s without an operator limit', (model) => {
 		const agent = { maxOutputTokens: vi.fn() };
 

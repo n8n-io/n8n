@@ -145,6 +145,7 @@
       "dist/credentials/FormstackOAuth2Api.credentials.js",
       "dist/credentials/FortiGateApi.credentials.js",
       "dist/credentials/FreshdeskApi.credentials.js",
+      "dist/credentials/FreshdeskOAuth2Api.credentials.js",
       "dist/credentials/FreshserviceApi.credentials.js",
       "dist/credentials/FreshworksCrmApi.credentials.js",
       "dist/credentials/Ftp.credentials.js",

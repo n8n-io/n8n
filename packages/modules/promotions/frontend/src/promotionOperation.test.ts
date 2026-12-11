@@ -346,7 +346,7 @@ describe('promotion operation', () => {
 		expect(blocked([])).toEqual([]);
 	});
 
-	it('should mark a shadowed variable, and no row for a reference that was broken on the source', () => {
+	it('should mark a shadowed variable as a warning', () => {
 		const blockers = listBlockers(
 			check({
 				warnings: [
@@ -356,13 +356,6 @@ describe('promotion operation', () => {
 						name: 'API_URL',
 						scope: { kind: 'global' },
 						consumers: consumer('w3'),
-					},
-					{
-						kind: 'credential',
-						code: 'missing-on-source',
-						id: 'c9',
-						name: 'Old CRM key',
-						consumers: consumer('w1'),
 					},
 				],
 			}),

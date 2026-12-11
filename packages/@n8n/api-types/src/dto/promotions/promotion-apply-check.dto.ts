@@ -377,12 +377,9 @@ export const promotionDependencyWarningSchema = z
 	})
 	.openapi('PromotionDependencyWarning');
 
-/** What an Apply reports without stopping. A `missing-on-source` warning needs no confirmation. */
+/** What an Apply reports without stopping. */
 export const promotionApplyWarningSchema = z
-	.discriminatedUnion('code', [
-		promotionVariableShadowedWarningSchema,
-		promotionDependencyWarningSchema,
-	])
+	.discriminatedUnion('code', [promotionVariableShadowedWarningSchema])
 	.openapi('PromotionApplyWarning');
 
 /**

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, useId } from 'vue';
 import {
 	N8nBadge,
 	N8nButton,
@@ -8,6 +8,7 @@ import {
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
 	N8nLink,
+	N8nSelect2,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -17,9 +18,11 @@ import {
 	N8nSettingsSection,
 	N8nSwitch,
 	N8nText,
+	N8nTooltip,
 	type EmptyStateIconCards,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	type InstanceAiPermissions,
@@ -45,7 +48,11 @@ import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfigur
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useSetupPageViewTelemetry } from '../instanceAiSetup.telemetry';
-import { INSTANCE_AI_SWITCH_ENV_VARS, type InstanceAiConnectionKind } from '../constants';
+import {
+	INSTANCE_AI_PERMISSIONS_ENV_VAR,
+	INSTANCE_AI_SWITCH_ENV_VARS,
+	type InstanceAiConnectionKind,
+} from '../constants';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
 import LockableSwitchSettingsRow from '../components/settings/LockableSwitchSettingsRow.vue';
 import SandboxSettingsRow from '../components/settings/SandboxSettingsRow.vue';
@@ -69,7 +76,17 @@ const {
 	searchState,
 } = useInstanceAiConfiguration();
 
-const { isEnvManaged, envManagedReason, isSandboxLockedOff } = useEnvManagedSwitches();
+const {
+	isEnvManaged,
+	envManagedReason,
+	permissionEnvManagedReason,
+	modelTrainingEnvManagedReason,
+	isSandboxLockedOff,
+} = useEnvManagedSwitches();
+
+// A locked select can't take focus, so its tooltip never opens; screen readers get the group's reason instead.
+const permissionEnvReasonIdPrefix = useId();
+const permissionEnvReasonId = (groupId: string) => `${permissionEnvReasonIdPrefix}-${groupId}-env`;
 
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
@@ -286,6 +303,13 @@ function permissionOptionsFor(key: keyof InstanceAiPermissions) {
 	return PERMISSION_OPTIONS;
 }
 
+function permissionItems(key: keyof InstanceAiPermissions) {
+	return permissionOptionsFor(key).map((option) => ({
+		value: option,
+		label: i18n.baseText(PERMISSION_OPTION_LABEL[option]),
+	}));
+}
+
 /** Exactly one dialog can be active; transitions between steps never observe an all-closed state. */
 const activeDialog = ref<InstanceAiConnectionKind | null>(null);
 /** True while walking through the missing setup items, so saving one dialog opens the next. */
@@ -466,8 +490,10 @@ function handleMcpAccessToggle(value: boolean) {
 	void store.save();
 }
 
-function handlePermissionChange(key: keyof InstanceAiPermissions, value: InstanceAiPermissionMode) {
-	store.setPermission(key, value);
+function handlePermissionChange(key: keyof InstanceAiPermissions, value: SelectValue | undefined) {
+	const mode = permissionOptionsFor(key).find((option) => option === value);
+	if (mode === undefined) return;
+	store.setPermission(key, mode);
 	void store.save();
 }
 
@@ -706,20 +732,16 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 				:description="i18n.baseText('settings.n8nAgent.mcp.description')"
 			>
 				<N8nSettingsRowGroup>
-					<N8nSettingsRow
+					<LockableSwitchSettingsRow
 						:title="i18n.baseText('settings.n8nAgent.mcpAccess.label')"
 						:description="i18n.baseText('settings.n8nAgent.mcpAccess.description')"
-					>
-						<template #action>
-							<N8nSwitch
-								:model-value="!isOff && isMcpAccessEnabled"
-								:disabled="store.isSaving || isOff"
-								:aria-label="i18n.baseText('settings.n8nAgent.mcpAccess.label')"
-								data-test-id="n8n-agent-mcp-access-toggle"
-								@update:model-value="handleMcpAccessToggle"
-							/>
-						</template>
-					</N8nSettingsRow>
+						:enabled="!isOff && isMcpAccessEnabled"
+						:disabled="store.isSaving || isOff"
+						:lock-reason="isOff ? undefined : envManagedReason('mcpAccessEnabled')"
+						switch-test-id="n8n-agent-mcp-access-toggle"
+						reason-test-id="n8n-agent-mcp-access-env-reason"
+						@update:enabled="handleMcpAccessToggle"
+					/>
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
@@ -757,24 +779,44 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 									<N8nText size="small" color="text-dark">
 										{{ i18n.baseText(`settings.n8nAgent.permissions.${key}` as BaseTextKey) }}
 									</N8nText>
-									<N8nSelect
-										:class="$style.permissionSelect"
-										:model-value="store.getPermission(key)"
-										size="small"
-										:disabled="store.isSaving || isGroupLocked(group)"
-										:data-test-id="`n8n-agent-permission-${key}`"
-										@update:model-value="
-											handlePermissionChange(key, $event as InstanceAiPermissionMode)
-										"
-									>
-										<N8nOption
-											v-for="option in permissionOptionsFor(key)"
-											:key="option"
-											:value="option"
-											:label="i18n.baseText(PERMISSION_OPTION_LABEL[option])"
-										/>
-									</N8nSelect>
+									<div :class="$style.permissionSelect">
+										<N8nTooltip
+											:disabled="!permissionEnvManagedReason(key)"
+											:content="permissionEnvManagedReason(key)"
+										>
+											<N8nSelect2
+												:items="permissionItems(key)"
+												:model-value="store.getPermission(key)"
+												size="small"
+												:disabled="
+													store.isSaving ||
+													isGroupLocked(group) ||
+													store.isEnvManagedPermission(key)
+												"
+												:aria-describedby="
+													store.isEnvManagedPermission(key)
+														? permissionEnvReasonId(group.id)
+														: undefined
+												"
+												:data-test-id="`n8n-agent-permission-${key}`"
+												@update:model-value="handlePermissionChange(key, $event)"
+											/>
+										</N8nTooltip>
+									</div>
 								</div>
+								<N8nText
+									v-if="group.keys.some((key) => store.isEnvManagedPermission(key))"
+									:id="permissionEnvReasonId(group.id)"
+									size="small"
+									color="text-light"
+									:data-test-id="`n8n-agent-permission-group-${group.id}-env-reason`"
+								>
+									{{
+										i18n.baseText('settings.n8nAgent.permissions.envManaged', {
+											interpolate: { envVar: INSTANCE_AI_PERMISSIONS_ENV_VAR },
+										})
+									}}
+								</N8nText>
 							</div>
 						</template>
 					</N8nSettingsRow>
@@ -858,22 +900,18 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 				data-test-id="n8n-agent-model-training-section"
 			>
 				<N8nSettingsRowGroup>
-					<N8nSettingsRow
+					<LockableSwitchSettingsRow
 						:title="i18n.baseText('settings.n8nAgent.modelTraining.label')"
 						:description="i18n.baseText('settings.n8nAgent.modelTraining.description')"
 						:max-description-lines="3"
+						:enabled="isModelTrainingAllowed"
+						:disabled="!store.canManageAiUsage || isSavingModelTraining"
+						:lock-reason="modelTrainingEnvManagedReason"
 						data-test-id="n8n-agent-model-training-row"
-					>
-						<template #action>
-							<N8nSwitch
-								:model-value="isModelTrainingAllowed"
-								:disabled="!store.canManageAiUsage || isSavingModelTraining"
-								:aria-label="i18n.baseText('settings.n8nAgent.modelTraining.label')"
-								data-test-id="n8n-agent-model-training-toggle"
-								@update:model-value="handleModelTrainingToggle"
-							/>
-						</template>
-					</N8nSettingsRow>
+						switch-test-id="n8n-agent-model-training-toggle"
+						reason-test-id="n8n-agent-model-training-env-reason"
+						@update:enabled="handleModelTrainingToggle"
+					/>
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
@@ -968,7 +1006,9 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 	gap: var(--spacing--sm);
 }
 
+// The select root is full width. This box keeps the control on the right.
+// The tooltip trigger must fill the box, or the select shrinks inside it.
 .permissionSelect {
-	width: 11rem;
+	flex: 0 0 11rem;
 }
 </style>

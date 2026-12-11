@@ -7,13 +7,46 @@ import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { resolveCredentialAwareModelConfig } from '../model-config';
-import type { AiGatewayModelCredentialResolver } from '../../agent-credential-provider.contracts';
+import type {
+	AiGatewayModelCredentialResolver,
+	ChatModelNodeResolver,
+} from '../../agent-credential-provider.contracts';
 import { AzureFoundryDeploymentsService } from '../../azure-foundry-deployments.service';
 
 const { getCachedCatalog } = vi.hoisted(() => ({ getCachedCatalog: vi.fn() }));
 vi.mock('@n8n/agents/catalog', () => ({ getCachedCatalog }));
 
 describe('resolveCredentialAwareModelConfig', () => {
+	describe('a model from a chat model node', () => {
+		it('builds a community model from the node that reads the credential', async () => {
+			const credentialProvider = mock<CredentialProvider & ChatModelNodeResolver>();
+			const built = createModel('openai/gpt-4o-mini');
+			credentialProvider.resolveChatModelNode.mockResolvedValue(built);
+
+			const config = await resolveCredentialAwareModelConfig(
+				'community/mistral-small-4',
+				'cred-1',
+				credentialProvider,
+			);
+
+			expect(config).toBe(built);
+			expect(credentialProvider.resolveChatModelNode).toHaveBeenCalledWith(
+				'community/mistral-small-4',
+				'cred-1',
+			);
+			expect(credentialProvider.resolve).not.toHaveBeenCalled();
+		});
+
+		it('refuses a community model when the provider cannot build it', async () => {
+			await expect(
+				resolveCredentialAwareModelConfig('community/mistral-small-4', 'cred-1', {
+					resolve: vi.fn(),
+					list: vi.fn(),
+				} satisfies CredentialProvider),
+			).rejects.toThrow('This agent cannot run a model from a chat model node here.');
+		});
+	});
+
 	it.each([
 		{ mode: 'none', allowedDomains: '', calls: 0 },
 		{ mode: 'domains', allowedDomains: ' ', calls: 0 },

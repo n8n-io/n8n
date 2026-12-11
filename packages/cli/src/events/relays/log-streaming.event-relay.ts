@@ -28,6 +28,17 @@ const SCIM_SETTINGS_AUDIT_EVENTS = {
 	token_revoked: 'n8n.audit.scim.token.revoked',
 } as const satisfies Record<RelayEventMap['scim-settings-updated']['change'], EventNamesAuditType>;
 
+const EXECUTION_LIMIT_AUDIT_EVENTS = {
+	created: 'n8n.audit.execution-limit.policy.created',
+	updated: 'n8n.audit.execution-limit.policy.updated',
+	deleted: 'n8n.audit.execution-limit.policy.deleted',
+	assigned: 'n8n.audit.execution-limit.policy.assigned',
+	unassigned: 'n8n.audit.execution-limit.policy.unassigned',
+} as const satisfies Record<
+	RelayEventMap['execution-limit-audit-recorded']['action'],
+	EventNamesAuditType
+>;
+
 type WorkflowExecutedEvent = RelayEventMap['workflow-executed'];
 type WorkflowExecutedEventWithUser = WorkflowExecutedEvent & { user: UserLike };
 
@@ -181,7 +192,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'node-type-policy-attachments-updated': (event) =>
 				this.nodeTypePolicyAttachmentsUpdated(event),
 			'policy-decision-blocked': (event) => this.policyDecisionBlocked(event),
-			'execution-limit-updated': (event) => this.executionLimitUpdated(event),
+			'execution-limit-audit-recorded': (event) => this.executionLimitAuditRecorded(event),
 			'external-secrets-provider-settings-saved': (event) =>
 				this.externalSecretsProviderSettingsSaved(event),
 			'external-secrets-provider-reloaded': (event) => this.externalSecretsProviderReloaded(event),
@@ -245,6 +256,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'token-exchange-role-updated': (event) => this.tokenExchangeRoleUpdated(event),
 			'embed-login': (event) => this.embedLogin(event),
 			'embed-login-failed': (event) => this.embedLoginFailed(event),
+			'service-account-login-succeeded': (event) => this.serviceAccountLoginSucceeded(event),
+			'service-account-login-failed': (event) => this.serviceAccountLoginFailed(event),
 			'expression-mapping-roles-resolved': (event) => this.expressionMappingRolesResolved(event),
 			'role-mapping-rule-created': (event) => this.roleMappingRuleCreated(event),
 			'role-mapping-rule-updated': (event) => this.roleMappingRuleUpdated(event),
@@ -1234,15 +1247,17 @@ export class LogStreamingEventRelay extends EventRelay {
 		});
 	}
 
-	private executionLimitUpdated(event: RelayEventMap['execution-limit-updated']) {
+	private executionLimitAuditRecorded(event: RelayEventMap['execution-limit-audit-recorded']) {
 		void this.eventBus.sendAuditEvent({
-			eventName: 'n8n.audit.execution-limit.updated',
+			eventName: EXECUTION_LIMIT_AUDIT_EVENTS[event.action],
 			payload: {
-				updatedBy: event.updatedBy,
+				action: event.action,
+				policyId: event.policyId,
 				projectId: event.projectId,
-				field: event.field,
-				oldValue: event.oldValue,
-				newValue: event.newValue,
+				scope: event.scope,
+				before: event.before ? { ...event.before } : null,
+				after: event.after ? { ...event.after } : null,
+				updatedBy: event.updatedBy,
 				...(event.loginId !== undefined && { loginId: event.loginId }),
 			},
 		});
@@ -2025,6 +2040,24 @@ export class LogStreamingEventRelay extends EventRelay {
 	private embedLoginFailed(event: RelayEventMap['embed-login-failed']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.token-exchange.embed-login-failed',
+			payload: event,
+		});
+	}
+
+	// #endregion
+
+	// #region Service account login
+
+	private serviceAccountLoginSucceeded(event: RelayEventMap['service-account-login-succeeded']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.login.succeeded',
+			payload: event,
+		});
+	}
+
+	private serviceAccountLoginFailed(event: RelayEventMap['service-account-login-failed']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.login.failed',
 			payload: event,
 		});
 	}

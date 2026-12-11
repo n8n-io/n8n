@@ -5,6 +5,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect } from 'vitest';
 
 import TypeAccessTable, { type TypeAccessTableRow } from './TypeAccessTable.vue';
+import {
+	INSTANCE_ACCESS_OPTIONS,
+	OPT_IN_ACCESS_OPTIONS,
+	PROJECT_ACCESS_OPTIONS,
+} from './accessOptions';
 import { findPopupItem, MENU_ITEM, OPTION, popupLabels } from '../__tests__/popups';
 import { FINANCE } from '../__tests__/projects';
 import { accessFilter, rowCheckbox } from '../__tests__/table';
@@ -21,6 +26,7 @@ const row = (
 	access,
 	matchedRuleId: null,
 	editable,
+	options: INSTANCE_ACCESS_OPTIONS,
 	checking: false,
 	icon: { type: 'icon', name: 'key-round' },
 	usage,
@@ -114,6 +120,7 @@ describe('TypeAccessTable source filter', () => {
 		expect(popupLabels(MENU_ITEM)).toEqual([
 			'All (2)',
 			'Allowed (1)',
+			'Projects decide (0)',
 			'Restricted (1)',
 			'All (2)',
 			'Built-in (1)',
@@ -123,9 +130,10 @@ describe('TypeAccessTable source filter', () => {
 		await userEvent.click(await findPopupItem(MENU_ITEM, 'Community (1)'));
 		await openFilter(getByRole);
 
-		expect(popupLabels(MENU_ITEM).slice(0, 3)).toEqual([
+		expect(popupLabels(MENU_ITEM).slice(0, 4)).toEqual([
 			'All (1)',
 			'Allowed (0)',
+			'Projects decide (0)',
 			'Restricted (1)',
 		]);
 	});
@@ -153,7 +161,7 @@ describe('TypeAccessTable source filter', () => {
 			]),
 		);
 		await openFilter(getByRole);
-		expect(popupLabels(MENU_ITEM).slice(3)).toEqual(['All (1)', 'Built-in (0)', 'Community (1)']);
+		expect(popupLabels(MENU_ITEM).slice(4)).toEqual(['All (1)', 'Built-in (0)', 'Community (1)']);
 		await userEvent.click(await findPopupItem(MENU_ITEM, 'Built-in (0)'));
 		await waitFor(() => expect(queryByTestId('instance-policy-no-match')).toBeInTheDocument());
 	});
@@ -164,7 +172,12 @@ describe('TypeAccessTable source filter', () => {
 		expect(accessFilter(getByRole)).toHaveAccessibleName('Filter by access');
 		await openFilter(getByRole);
 
-		expect(popupLabels(MENU_ITEM)).toEqual(['All (2)', 'Allowed (1)', 'Restricted (1)']);
+		expect(popupLabels(MENU_ITEM)).toEqual([
+			'All (2)',
+			'Allowed (1)',
+			'Projects decide (0)',
+			'Restricted (1)',
+		]);
 	});
 });
 
@@ -197,7 +210,7 @@ describe('TypeAccessTable', () => {
 		expect(await findPopupItem(MENU_ITEM, 'All (3)')).toBeInTheDocument();
 		expect(await findPopupItem(MENU_ITEM, 'Allowed (2)')).toBeInTheDocument();
 		expect(await findPopupItem(MENU_ITEM, 'Restricted (1)')).toBeInTheDocument();
-		expect(popupLabels(MENU_ITEM)).not.toContain('Projects decide (0)');
+		expect(await findPopupItem(MENU_ITEM, 'Projects decide (0)')).toBeInTheDocument();
 	});
 
 	it('shows only the rows with the chosen access value', async () => {
@@ -565,6 +578,31 @@ describe('TypeAccessTable', () => {
 		expect(emitted('change')).toEqual([['airtableApi', 'deny', 'Airtable API']]);
 	});
 
+	it('offers Allowed, Projects decide and Restricted on the instance, each with its help line', async () => {
+		const { getByTestId } = setup();
+
+		await userEvent.click(accessTrigger(getByTestId, 'airtableApi'));
+
+		await findPopupItem(MENU_ITEM, 'Projects decide');
+		expect(popupLabels(MENU_ITEM)).toEqual(['Allowed', 'Projects decide', 'Restricted']);
+		expect(
+			[...document.querySelectorAll(MENU_ITEM)].map((item) => item.textContent?.trim()),
+		).toEqual([
+			'AllowedProjects can restrict it',
+			'Projects decideRestricted until a project allows it',
+			"RestrictedProjects can't allow it",
+		]);
+	});
+
+	it('emits Projects decide for a row', async () => {
+		const { getByTestId, emitted } = setup();
+
+		await userEvent.click(accessTrigger(getByTestId, 'airtableApi'));
+		await userEvent.click(await findPopupItem(MENU_ITEM, 'Projects decide'));
+
+		expect(emitted('change')).toEqual([['airtableApi', 'delegate', 'Airtable API']]);
+	});
+
 	it('emits open for a click on a row, but not for a click on its Access menu', async () => {
 		const { getByTestId, getByText, emitted } = setup();
 
@@ -575,7 +613,7 @@ describe('TypeAccessTable', () => {
 		expect(emitted('open')).toEqual([['notionApi']]);
 	});
 
-	it('offers the opt-in filter when a row has that access', async () => {
+	it('counts the rows that projects decide on in the filter', async () => {
 		const { getByRole } = setup([...ROWS, row('slackApi', 'Slack API', 'delegate')]);
 
 		await openFilter(getByRole);
@@ -623,11 +661,11 @@ describe('TypeAccessTable', () => {
 		expect(rowNames(table)).toEqual(remainingRows.map(({ displayName }) => displayName));
 	});
 
-	it('shows a type that a rule leaves open to project opt-in as read-only', () => {
-		const { getByTestId } = setup([row('slackApi', 'Slack API', 'delegate', false)]);
+	it('shows a read-only row without a menu', () => {
+		const { getByTestId } = setup([row('slackApi', 'Slack API', 'deny', false)]);
 
 		const cell = getByTestId('instance-policy-access-slackApi');
-		expect(cell).toHaveTextContent('Projects decide');
+		expect(cell).toHaveTextContent('Restricted');
 		expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
 	});
 
@@ -873,6 +911,26 @@ describe('TypeAccessTable', () => {
 			]);
 		});
 
+		it('lets projects decide on the selected types, only on a page that can set it', async () => {
+			const { getByRole, getByTestId, emitted } = setup();
+			await userEvent.click(rowCheckbox(getByRole, 'Airtable API'));
+
+			await userEvent.click(getByTestId('policy-bulk-delegate'));
+
+			expect(emitted('bulkChange')).toEqual([
+				[[{ name: 'airtableApi', label: 'Airtable API' }], 'delegate'],
+			]);
+		});
+
+		it('has no Let projects decide action for rows that cannot have it', async () => {
+			const projectRows = ROWS.map((r) => ({ ...r, options: PROJECT_ACCESS_OPTIONS }));
+			const { getByRole, queryByTestId } = setup(projectRows);
+
+			await userEvent.click(rowCheckbox(getByRole, 'Airtable API'));
+
+			expect(queryByTestId('policy-bulk-delegate')).not.toBeInTheDocument();
+		});
+
 		it('disables the action that would change no selected row', async () => {
 			const { getByRole, getByTestId } = setup();
 
@@ -1041,7 +1099,12 @@ describe('TypeAccessTable', () => {
 
 			expect(queryByRole('columnheader', { name: 'Set by' })).not.toBeInTheDocument();
 			await openFilter(getByRole);
-			expect(popupLabels(MENU_ITEM)).toEqual(['All (3)', 'Allowed (1)', 'Restricted (2)']);
+			expect(popupLabels(MENU_ITEM)).toEqual([
+				'All (3)',
+				'Allowed (1)',
+				'Projects decide (0)',
+				'Restricted (2)',
+			]);
 			expect(getByTestId('instance-policy-table')).not.toHaveTextContent('This project');
 		});
 
@@ -1066,6 +1129,7 @@ describe('TypeAccessTable', () => {
 				'All (1)',
 				'Allowed (1)',
 				'Restricted (0)',
+				'Restricted by default (0)',
 				'Set by this project (0)',
 				'Locked by instance (0)',
 			]);
@@ -1083,6 +1147,55 @@ describe('TypeAccessTable', () => {
 			await waitFor(() => expect(rowNames(getByTestId('instance-policy-table'))).toEqual([name]));
 		});
 
+		describe('a type that the instance leaves to projects', () => {
+			const OPT_IN_ROWS = [
+				{
+					...row('airtableApi', 'Airtable API', 'allow'),
+					options: PROJECT_ACCESS_OPTIONS,
+					setBy: 'instance' as const,
+				},
+				{
+					...row('notionApi', 'Notion API', 'deny'),
+					options: OPT_IN_ACCESS_OPTIONS,
+					setBy: 'instance' as const,
+				},
+				{
+					...row('slackApi', 'Slack API', 'allow'),
+					options: OPT_IN_ACCESS_OPTIONS,
+					setBy: 'project' as const,
+				},
+			];
+
+			it('shows Restricted by default and offers Allowed or Restricted by default', async () => {
+				const { getByTestId } = setup(OPT_IN_ROWS, { showSetBy: true });
+
+				expect(accessTrigger(getByTestId, 'notionApi')).toHaveTextContent('Restricted by default');
+				await userEvent.click(accessTrigger(getByTestId, 'slackApi'));
+
+				await findPopupItem(MENU_ITEM, 'Restricted by default');
+				expect(popupLabels(MENU_ITEM)).toEqual(['Allowed', 'Restricted by default']);
+			});
+
+			it('counts it under Restricted and under Restricted by default', async () => {
+				const { getByTestId, getByRole } = setup(OPT_IN_ROWS, { showSetBy: true });
+
+				await openFilter(getByRole);
+				expect(popupLabels(MENU_ITEM)).toEqual([
+					'All (3)',
+					'Allowed (2)',
+					'Restricted (1)',
+					'Restricted by default (1)',
+					'Set by this project (1)',
+					'Locked by instance (0)',
+				]);
+
+				await userEvent.click(await findPopupItem(MENU_ITEM, 'Restricted by default (1)'));
+				await waitFor(() =>
+					expect(rowNames(getByTestId('instance-policy-table'))).toEqual(['Notion API']),
+				);
+			});
+		});
+
 		it('counts the filters by the rows that the search keeps', async () => {
 			const { getByRole, getByPlaceholderText } = setup(SET_BY_ROWS, { showSetBy: true });
 
@@ -1094,6 +1207,7 @@ describe('TypeAccessTable', () => {
 					'All (1)',
 					'Allowed (0)',
 					'Restricted (1)',
+					'Restricted by default (0)',
 					'Set by this project (0)',
 					'Locked by instance (1)',
 				]),

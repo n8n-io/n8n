@@ -120,7 +120,7 @@ interface SystemAgentTurnBase<TLease> {
 	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
-	 * the sandbox files flag is on.
+	 * `usesSandboxFiles` of the provider gives `true`.
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
 	/**
@@ -449,6 +449,13 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * its own `telemetry` in the run options replaces these spans.
 	 */
 	recordsTraceContent?(): boolean;
+	/**
+	 * Whether the turns get the sandbox files of project agents: copy thread
+	 * files into the sandbox, store its output files and list the thread files.
+	 * The runtime asks before each turn, so a provider can read a feature flag.
+	 * Without it, the turns get no sandbox files.
+	 */
+	usesSandboxFiles?(): Promise<boolean>;
 	prepareTurn(turn: SystemAgentTurn<TLease>): Promise<SystemAgentTurnHandle>;
 	/**
 	 * The user-facing text and code of an error that `prepareTurn` threw. The
@@ -502,6 +509,12 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * the stop result.
 	 */
 	onUserStoppedTurn?(scope: SystemAgentUserStopScope): void | Promise<void>;
+	/**
+	 * Whether the cloud browser is enabled for `agentId`. `agentId` can be this
+	 * agent or one of its sub-agents. Without this hook, or when it fails, the
+	 * run gets no browser tools.
+	 */
+	isCloudBrowserEnabled?(agentId: string): boolean | Promise<boolean>;
 	/**
 	 * Returns the model that a sub-agent of this agent runs on.
 	 *

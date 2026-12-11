@@ -2,6 +2,7 @@ import type { Agent, AnthropicThinkingEffort, ModelConfig } from '@n8n/agents';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import {
 	getGoogleVertexUnderlyingProvider,
+	isAzureFoundryAnthropicModel,
 	isGoogleVertexAnthropicModel,
 	resolveModelCapabilities,
 	splitModelId,
@@ -60,6 +61,18 @@ export function applyAgentThinking(
 
 	if (provider === 'openrouter') {
 		const reasoningEffort = effort ?? getConfiguredEffort();
+		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
+		return;
+	}
+
+	// A Foundry deployment name does not say what the model can do, so only a Claude deployment
+	// gets a default effort. The runtime drops it when it does not know the served Claude model.
+	// Any other deployment gets only the effort that the operator set: an effort from a helper
+	// agent would fail on a model that cannot reason.
+	if (provider === 'azure-openai') {
+		const reasoningEffort = isAzureFoundryAnthropicModel(resolvedModelId)
+			? (effort ?? getConfiguredEffort() ?? 'medium')
+			: parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
 		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
 		return;
 	}

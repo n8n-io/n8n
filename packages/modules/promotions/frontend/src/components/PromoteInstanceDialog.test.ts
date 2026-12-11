@@ -1,5 +1,5 @@
 import type { PromotionPromoteCheck } from '@n8n/api-types';
-import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -21,9 +21,11 @@ const api = vi.hoisted(() => ({
 	fetchPromoteCheck: vi.fn<typeof PromotionsApi.fetchPromoteCheck>(),
 }));
 
+const getPromotionSettings = vi.hoisted(() => vi.fn());
+
 vi.mock('../promotionsSettings.api', () => api);
 vi.mock('../promotions.api', () => ({
-	getPromotionSettings: async () => ({ requireApproval: 'whenConfigured' }),
+	getPromotionSettings,
 }));
 
 const mockShowError = vi.fn();
@@ -49,7 +51,6 @@ const renderComponent = createComponentRenderer(PromoteInstanceDialog, {
 	props: {
 		open: true,
 		environmentId: 'environment-1',
-		baseBranchName: 'main',
 		environmentName: 'Production',
 		createBranchOnPromotion: false,
 		providerType: 'git',
@@ -61,7 +62,63 @@ describe('PromoteInstanceDialog', () => {
 		vi.resetAllMocks();
 		createTestingPinia();
 		api.fetchPromoteCheck.mockResolvedValue(promoteCheck());
+		getPromotionSettings.mockResolvedValue({
+			reviewsEnabled: true,
+			requireApproval: 'whenConfigured',
+		});
 	});
+
+	it.each([
+		{
+			case: 'reviews are off',
+			settings: { reviewsEnabled: false, requireApproval: 'alwaysRequired' },
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+		{
+			case: 'Always required applies to GitLab',
+			settings: { reviewsEnabled: true, requireApproval: 'alwaysRequired' },
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+			body: 'This opens a merge request in GitLab. The changes reach Production when it is merged.',
+		},
+		{
+			case: 'Always required leaves Generic Git to its own setting',
+			settings: { reviewsEnabled: true, requireApproval: 'alwaysRequired' },
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+		{
+			case: 'the policy is unknown and could change the branch',
+			settings: undefined,
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+		{
+			case: 'the policy is unknown but cannot add a branch',
+			settings: undefined,
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+	])(
+		'says where the promote goes when $case',
+		async ({ settings, providerType, createBranchOnPromotion, body }) => {
+			if (settings) getPromotionSettings.mockResolvedValue(settings);
+			else getPromotionSettings.mockRejectedValue(new Error('Forbidden'));
+			const { findByTestId } = renderComponent({
+				props: { providerType, createBranchOnPromotion },
+			});
+
+			const dialog = await findByTestId('promote-instance-dialog');
+			await waitAllPromises();
+			expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveTextContent(body);
+			expect(dialog).toHaveAccessibleDescription(body);
+		},
+	);
 
 	it('promotes without a commit message when the field is empty or blank', async () => {
 		api.promotePackage.mockResolvedValue(promoteResult('main'));
@@ -75,6 +132,83 @@ describe('PromoteInstanceDialog', () => {
 			expect(api.promotePackage).toHaveBeenCalledWith(expect.anything(), 'environment-1', {}),
 		);
 	});
+
+	// LIGO-1667: instance dialog body uses the approved copy without naming the branch.
+	it.each([
+		{
+			setup: 'Generic Git pushing directly to the base branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes all projects on this instance to Staging.',
+		},
+		{
+			setup: 'GitLab pushing directly to the base branch',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes all projects on this instance to Staging.',
+		},
+		{
+			setup: 'Generic Git creating a new branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: true,
+			expected:
+				'This pushes all projects on this instance to a new branch. Merge it to get them to Staging.',
+		},
+		{
+			setup: 'GitLab opening a merge request',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			expected:
+				'This opens a merge request in GitLab. The changes reach Staging when it is merged.',
+		},
+	])(
+		'names the destination environment in the dialog body for $setup',
+		async ({ providerType, createBranchOnPromotion, expected }) => {
+			const { findByRole, findByTestId } = renderComponent({
+				props: {
+					environmentName: 'Staging',
+					providerType,
+					createBranchOnPromotion,
+				},
+			});
+
+			const dialog = await findByTestId('promote-instance-dialog');
+			await waitAllPromises();
+			expect(await findByRole('heading', { name: 'Promote changes to Staging' })).toBeVisible();
+
+			// The heading already names the environment, so inspect the visible dialog body itself.
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			expect(body).toHaveTextContent(expected);
+			expect(dialog).toHaveAccessibleDescription(expected);
+		},
+	);
+
+	it.each([
+		{ projectEnvironments: true, shown: true },
+		{ projectEnvironments: false, shown: false },
+		{ projectEnvironments: undefined, shown: false },
+	])(
+		'shows the note on projects with their own environment: $shown when the setting is $projectEnvironments',
+		async ({ projectEnvironments, shown }) => {
+			if (projectEnvironments === undefined) {
+				getPromotionSettings.mockRejectedValue(new Error('Forbidden'));
+			} else {
+				getPromotionSettings.mockResolvedValue({
+					reviewsEnabled: true,
+					requireApproval: 'whenConfigured',
+					projectEnvironments,
+				});
+			}
+			const { findByTestId } = renderComponent();
+
+			const dialog = await findByTestId('promote-instance-dialog');
+			await waitAllPromises();
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			const note = 'Projects that promote to their own environment are left out.';
+			if (shown) expect(body).toHaveTextContent(note);
+			else expect(body).not.toHaveTextContent(note);
+		},
+	);
 
 	it('promotes with the trimmed message and shows the result in the dialog', async () => {
 		api.promotePackage.mockResolvedValue(promoteResult('main'));
@@ -149,6 +283,20 @@ describe('PromoteInstanceDialog', () => {
 		expect(emitted('update:open')).toBeUndefined();
 	});
 
+	it('shows the commit message character count before typing and keeps it when cleared', async () => {
+		const { findByTestId, getByTestId } = renderComponent();
+
+		const field = await findByTestId('promote-commit-message');
+		expect(field).toHaveAttribute('maxlength', '1000');
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
+
+		await userEvent.type(field, 'Deploy today');
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('12/1000');
+
+		await userEvent.clear(field);
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
+	});
+
 	describe('missing dependencies', () => {
 		const statusOf = (row: HTMLElement) =>
 			within(row).queryByTestId('promotion-missing-dependency-status');
@@ -202,12 +350,18 @@ describe('PromoteInstanceDialog', () => {
 			const { findByTestId, findByRole, getAllByTestId, getByTestId } = renderComponent();
 
 			const summary = await findByTestId('promotion-unresolved-summary');
+			const dialog = getByTestId('promote-instance-dialog');
 			// The title and the button never mention the dependencies, as in the project dialog.
 			expect(await findByRole('heading', { name: 'Promote changes to Production' })).toBeVisible();
 			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 			expect(getByTestId('promote-confirm-button')).toBeEnabled();
-			expect(getByTestId('promotion-unresolved-lead')).toHaveTextContent(
-				"4 workflows can't be published because their dependencies can't be promoted.",
+			const lead = "4 workflows can't be published because their dependencies can't be promoted.";
+			expect(getByTestId('promotion-unresolved-lead')).toHaveTextContent(lead);
+			expect(dialog).toHaveAccessibleDescription(
+				`This promotes all projects on this instance to Production. ${lead}`,
+			);
+			expect(dialog.querySelector('[data-slot="dialog-body"]')).not.toHaveTextContent(
+				'This promotes all projects on this instance',
 			);
 			expect(summaryRows(getAllByTestId)).toEqual([
 				'Invoice reconciliationMissing CRM key, Send audit log.',

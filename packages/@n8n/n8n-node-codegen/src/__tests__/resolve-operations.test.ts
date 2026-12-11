@@ -230,18 +230,31 @@ describe('resolveOperations', () => {
 			},
 		});
 		const name = { ...list('name'), schema: { type: 'string' } };
+		const idempotencyKey = {
+			...list('idempotencyKey'),
+			location: 'header' as const,
+			property: 'Idempotency-Key',
+			required: false,
+			schema: { type: 'string' },
+		};
 		const { errors } = resolveOperations(
 			spec(
 				operation('createUser', { parameters: [list('body', 'wholeBody')] }),
 				operation('createTags', { parameters: [name, list('tags')] }),
+				operation('addUsersToProject', { parameters: [idempotencyKey, list('relations')] }),
 			),
-			{ createUser: { flatten: 'body', default: true }, createTags: { flatten: 'tags' } },
+			{
+				createUser: { flatten: 'body', default: true },
+				createTags: { flatten: 'tags' },
+				addUsersToProject: { flatten: 'relation' },
+			},
 			'workflow',
 		);
 
 		expect(errors).toEqual([
 			'flatten: "createUser" has no body field "body" that is an object or a list of objects.',
 			'flatten: "createTags" gets two fields with the name "name".',
+			'flatten: "addUsersToProject" has no body field "relation" that is an object or a list of objects.',
 		]);
 	});
 

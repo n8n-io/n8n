@@ -875,6 +875,47 @@ describe('createOpenAiConfigModel', () => {
 		expect(requests[0].headers.authorization).not.toContain('host-key');
 	});
 
+	it('sends the headers of resolveHeaders on each request, over the key and the default headers', async () => {
+		responders.push(json(completion({ content: 'One' })), json(completion({ content: 'Two' })));
+		const resolveHeaders = vi
+			.fn<() => Promise<Record<string, string>>>()
+			.mockResolvedValueOnce({ Authorization: 'Bearer token-1', 'X-Agent-Id': 'agent-7' })
+			.mockResolvedValueOnce({ Authorization: 'Bearer token-2', 'X-Agent-Id': 'agent-7' });
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), resolveHeaders },
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Hi' });
+		await generateText({ model, prompt: 'Hi again' });
+
+		expect(requests.map(({ headers }) => headers.authorization)).toEqual([
+			'Bearer token-1',
+			'Bearer token-2',
+		]);
+		expect(requests[1].headers).toMatchObject({ 'x-agent-id': 'agent-7', 'x-title': 'n8n' });
+	});
+
+	it('resolves the headers below a wrapper, so a recording sees no token', async () => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const recorded: Array<string | null> = [];
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), resolveHeaders: async () => ({ Authorization: 'Bearer token-1' }) },
+			allowAll,
+			{
+				wrapFetch: (transport) => async (input, init) => {
+					recorded.push(new Headers(init?.headers).get('authorization'));
+					return await transport(input, init);
+				},
+			},
+		);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		expect(recorded).toEqual(['Bearer vendor-key']);
+		expect(requests[0].headers.authorization).toBe('Bearer token-1');
+	});
+
 	it('sends n, logit_bias, user and verbosity to the chat completions endpoint', async () => {
 		responders.push(json(completion({ content: 'Hello' })));
 		const model = await createOpenAiConfigModel(

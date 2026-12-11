@@ -68,3 +68,14 @@ export type PromotionSettings = PromotionProjectAccessSettings & {
 	requireApproval: PromotionRequireApproval;
 	projectEnvironments: boolean;
 };
+
+/** The review rule that the server applies to every promote. */
+export type PromotionReviewPolicy = 'off' | 'perEnvironment' | 'alwaysRequired';
+
+export const toPromotionReviewPolicy = ({
+	reviewsEnabled,
+	requireApproval,
+}: Pick<PromotionSettings, 'reviewsEnabled' | 'requireApproval'>): PromotionReviewPolicy => {
+	if (!reviewsEnabled) return 'off';
+	return requireApproval === 'alwaysRequired' ? 'alwaysRequired' : 'perEnvironment';
+};

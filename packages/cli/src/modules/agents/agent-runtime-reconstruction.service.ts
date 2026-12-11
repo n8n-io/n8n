@@ -127,6 +127,8 @@ import {
 	createMarkSessionFailedTool,
 	MARK_SESSION_FAILED_TOOL_NAME,
 } from './tools/mark-session-failed.tool';
+import { CLOUD_BROWSER_START_SESSION_TOOL_NAME } from './cloud-browser/cloud-browser.constants';
+import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 import { createSendFeedbackTool, SEND_FEEDBACK_TOOL_NAME } from './tools/send-feedback.tool';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
 import {
@@ -305,6 +307,8 @@ interface RuntimeDependencies
 	planToolsEnabled: boolean;
 	/** The agent shares its traces with the n8n team, so the run gets `send_feedback`. */
 	feedbackToolEnabled?: boolean;
+	/** The cloud browser is on for the agent of the run, so the run gets the browser tools. */
+	cloudBrowserEnabled?: boolean;
 }
 
 interface ToolRunIdentity {
@@ -353,6 +357,9 @@ function harnessEagerToolNames(params: RuntimeDependencies): string[] {
 		...(params.backgroundTasksEnabled ? [BACKGROUND_JOBS_TOOL_NAME] : []),
 		// The model must see send_feedback to use it. Nothing would make it search for it.
 		...(params.feedbackToolEnabled ? [SEND_FEEDBACK_TOOL_NAME] : []),
+		// The model must see browser_start_session to know that it has a browser. The other
+		// browser tools stay deferred: the model finds them with a tool search.
+		...(params.cloudBrowserEnabled ? [CLOUD_BROWSER_START_SESSION_TOOL_NAME] : []),
 	];
 }
 
@@ -920,6 +927,10 @@ export class AgentRuntimeReconstructionService {
 			async () => await this.isFeedbackToolEnabled(options),
 			options.abortSignal,
 		);
+		const cloudBrowserEnabled = await raceWithAbort(
+			async () => await this.isCloudBrowserEnabled(options),
+			options.abortSignal,
+		);
 		const runtime = await this.buildCancellableRuntime(
 			options,
 			backgroundTasksEnabled,
@@ -945,6 +956,7 @@ export class AgentRuntimeReconstructionService {
 						backgroundTasksEnabled,
 						planToolsEnabled,
 						feedbackToolEnabled,
+						cloudBrowserEnabled,
 					}),
 				options.abortSignal,
 			);
@@ -1546,6 +1558,51 @@ export class AgentRuntimeReconstructionService {
 		);
 	}
 
+	/** Whether the run gets the cloud browser tools. */
+	private async isCloudBrowserEnabled(options: RuntimeReconstructionOptions): Promise<boolean> {
+		// An inline agent has no thread that could own a browser session.
+		if (options.runtimeProfile === 'inline') return false;
+		const agentId = options.memoryOwnerAgentId;
+		const rootAgentId = options.parentAgentIdForDelegation ?? agentId;
+		// Only a system agent can turn the browser on, so the run of a project agent stops here.
+		if (!Container.get(SystemAgentRegistry).has(rootAgentId)) return false;
+		const { CloudBrowserAvailabilityService } = await import(
+			'./cloud-browser/cloud-browser-availability.service.js'
+		);
+		return await Container.get(CloudBrowserAvailabilityService).isAvailable({
+			rootAgentId,
+			agentId,
+		});
+	}
+
+	private async attachCloudBrowserTools({
+		agent,
+		agentId,
+		projectId,
+		parentAgentIdForDelegation,
+	}: RuntimeDependencies) {
+		const [
+			{ createCloudBrowserTools },
+			{ CloudBrowserSessionManager },
+			{ CloudBrowserAvailabilityService },
+		] = await Promise.all([
+			import('./cloud-browser/cloud-browser-tools.js'),
+			import('./cloud-browser/cloud-browser-session-manager.js'),
+			import('./cloud-browser/cloud-browser-availability.service.js'),
+		]);
+		const availability = Container.get(CloudBrowserAvailabilityService);
+		agent.tool(
+			await createCloudBrowserTools({
+				sessions: Container.get(CloudBrowserSessionManager),
+				isAvailable: async () =>
+					await availability.isAvailable({ rootAgentId: parentAgentIdForDelegation, agentId }),
+				agentId,
+				projectId,
+				logger: this.logger,
+			}),
+		);
+	}
+
 	private async injectRuntimeDependencies(params: RuntimeDependencies): Promise<void> {
 		const { agent, agentId, projectId, runtimeProfile, config, abortSignal } = params;
 
@@ -1555,6 +1612,10 @@ export class AgentRuntimeReconstructionService {
 		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
 		throwIfAborted(abortSignal);
+		if (params.cloudBrowserEnabled) {
+			await this.attachCloudBrowserTools(params);
+			throwIfAborted(abortSignal);
+		}
 		if (runtimeProfile === 'top-level') {
 			await this.attachIntegrationTools(params);
 			throwIfAborted(abortSignal);

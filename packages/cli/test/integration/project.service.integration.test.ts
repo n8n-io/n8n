@@ -11,7 +11,7 @@ import {
 import {
 	ExecutionLimitAssignmentService,
 	ExecutionLimitPolicyService,
-	ExecutionLimitsService,
+	ExecutionLimitsSnapshot,
 } from '@n8n/backend-module-execution-limits';
 import { EventService } from '@n8n/backend-services';
 import {
@@ -90,7 +90,9 @@ describe('ProjectService', () => {
 		beforeAll(() => {
 			policyService = Container.get(ExecutionLimitPolicyService);
 			assignmentService = Container.get(ExecutionLimitAssignmentService);
-			Container.get(EventService).on('execution-limit-updated', (event) => changes.push(event));
+			Container.get(EventService).on('execution-limit-audit-recorded', (event) =>
+				changes.push(event),
+			);
 		});
 
 		beforeEach(async () => {
@@ -106,6 +108,7 @@ describe('ProjectService', () => {
 				actor(),
 			);
 			const [ownPolicyId] = await assignmentsOf(project.id);
+			changes.length = 0;
 
 			await projectService.deleteProject(owner, project.id);
 
@@ -114,6 +117,17 @@ describe('ProjectService', () => {
 					.getRepository('ExecutionLimitPolicy')
 					.findOneBy({ id: ownPolicyId }),
 			).toBeNull();
+			expect(changes).toEqual([
+				{
+					action: 'deleted',
+					policyId: ownPolicyId,
+					projectId: project.id,
+					scope: null,
+					before: { name: null, periodUnit: 'week', maxExecutions: 10 },
+					after: null,
+					updatedBy: owner.id,
+				},
+			]);
 		});
 
 		describe('deleteProject', () => {
@@ -139,7 +153,17 @@ describe('ProjectService', () => {
 						.getRepository('ExecutionLimitPolicy')
 						.findOneBy({ id: policyId }),
 				).not.toBeNull();
-				expect(changes).toEqual([]);
+				expect(changes).toEqual([
+					{
+						action: 'unassigned',
+						policyId,
+						projectId: project.id,
+						scope: null,
+						before: { name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
+						after: null,
+						updatedBy: owner.id,
+					},
+				]);
 			});
 
 			it('keeps the policy when the project delete fails', async () => {
@@ -176,7 +200,7 @@ describe('ProjectService', () => {
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
 				expect(
-					Container.get(ExecutionLimitsService).getApplicableLimits(project.id, 'team')?.project,
+					Container.get(ExecutionLimitsSnapshot).read(project.id, 'team')?.project,
 				).toMatchObject({ policy: { id: policyId }, maxExecutions: 10 });
 			});
 
@@ -194,8 +218,7 @@ describe('ProjectService', () => {
 				expect(await assignmentsOf(personal.id)).toEqual([]);
 				expect(await assignmentsOf(team.id)).toEqual([newProjectsPolicy]);
 				expect(
-					Container.get(ExecutionLimitsService).getApplicableLimits(personal.id, 'personal')
-						?.project,
+					Container.get(ExecutionLimitsSnapshot).read(personal.id, 'personal')?.project,
 				).toMatchObject({ policy: { id: personalPolicy }, maxExecutions: 10 });
 			});
 

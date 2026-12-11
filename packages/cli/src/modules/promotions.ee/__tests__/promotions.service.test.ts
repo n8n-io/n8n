@@ -234,6 +234,7 @@ describe('PromotionsService', () => {
 		logger.scoped.mockReturnValue(logger);
 		publisher.publishCommand.mockResolvedValue();
 		folderService.getFoldersByIds.mockResolvedValue([]);
+		resolver.findProjectIdsWithOwnEnvironment.mockResolvedValue(new Set());
 		// Projects p1 and p2 exist on this instance.
 		projectRepository.findTypesByIds.mockImplementation(async (ids) =>
 			ids.filter((id) => ['p1', 'p2'].includes(id)).map((id) => ({ id, type: 'team' as const })),
@@ -495,6 +496,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 			gitService.commitAndPush.mockResolvedValue({ commitSha: 'newsha' });
@@ -1083,7 +1085,7 @@ describe('PromotionsService', () => {
 				});
 			});
 
-			it('pushes with the confirmation, marks the requirement rows and lists the entries in the commit message', async () => {
+			it('pushes with the confirmation, keeps the requirement rows and lists the entries in the commit message', async () => {
 				const result = await service.promote(ENVIRONMENT_ID, actor, {
 					commitMessage: 'sync projects',
 					confirmMissingDependencies: true,
@@ -1094,8 +1096,8 @@ describe('PromotionsService', () => {
 					missingDependencies: [missingCredential],
 				});
 				expect(JSON.parse(await readPackageManifest()).requirements).toEqual({
-					credentials: [{ ...requirementsWithMissing.credentials[0], reason: 'confirmed-missing' }],
-					workflows: [{ ...requirementsWithMissing.workflows[0], reason: 'missing-on-source' }],
+					credentials: [requirementsWithMissing.credentials[0]],
+					workflows: [requirementsWithMissing.workflows[0]],
 				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({
@@ -1134,7 +1136,7 @@ describe('PromotionsService', () => {
 				expect(result).toMatchObject({ status: 'promoted', missingDependencies: [] });
 				expect(JSON.parse(await readPackageManifest()).requirements).toEqual({
 					credentials: requirementsWithMissing.credentials,
-					workflows: [{ ...requirementsWithMissing.workflows[0], reason: 'missing-on-source' }],
+					workflows: [requirementsWithMissing.workflows[0]],
 				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({ commitMessage: 'sync projects' }),
@@ -2165,7 +2167,7 @@ describe('PromotionsService', () => {
 				});
 			});
 
-			it('writes the reasons to the manifest and lists the entries after the message of the caller', async () => {
+			it('keeps the requirement rows and lists the entries after the message of the caller', async () => {
 				const result = await service.promoteProjectSelection('p1', actor, {
 					workflowIds: ['w1'],
 					commitMessage: 'm',
@@ -2175,8 +2177,8 @@ describe('PromotionsService', () => {
 				expectPushed(result);
 				expect(result.missingDependencies).toEqual([missingCredential]);
 				expect(JSON.parse(await readExported('manifest.json')).requirements).toEqual({
-					credentials: [{ ...requirementsWithMissing.credentials[0], reason: 'confirmed-missing' }],
-					workflows: [{ ...requirementsWithMissing.workflows[0], reason: 'missing-on-source' }],
+					credentials: [requirementsWithMissing.credentials[0]],
+					workflows: [requirementsWithMissing.workflows[0]],
 				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({ commitMessage: `m\n\n${missingDependenciesSection}` }),
@@ -2227,7 +2229,7 @@ describe('PromotionsService', () => {
 				expect(result.missingDependencies).toEqual([]);
 				expect(JSON.parse(await readExported('manifest.json')).requirements).toEqual({
 					credentials: requirementsWithMissing.credentials,
-					workflows: [{ ...requirementsWithMissing.workflows[0], reason: 'missing-on-source' }],
+					workflows: [requirementsWithMissing.workflows[0]],
 				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({ commitMessage: 'm' }),
@@ -2840,6 +2842,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 
 			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
@@ -3037,6 +3040,7 @@ describe('PromotionsService', () => {
 			credentials: [],
 			variables: [],
 			dataTables: [],
+			tags: [],
 		};
 		const checked = (applyCheck: PromotionApplyCheck) => ({
 			...applyCheck,
@@ -3101,6 +3105,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			});
 			const movedConflict = async () => {
 				const result = await service.apply(ENVIRONMENT_ID, actor);
@@ -3190,6 +3195,7 @@ describe('PromotionsService', () => {
 					tagConflictPolicy: 'rename',
 					layoutConflictPolicy: 'follow-package',
 					credentialPersonalRoute: 'exclude',
+					excludedProjectIds: new Set(),
 					projectWriteScope: 'project:update',
 					ctx: {},
 				},
@@ -3530,32 +3536,6 @@ describe('PromotionsService', () => {
 			expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledExactlyOnceWith(plan);
 		});
 
-		it('plans again without a credential that Promote marked as broken on the source, without a confirmation', async () => {
-			const warning = {
-				kind: 'credential' as const,
-				code: 'missing-on-source' as const,
-				id: 'c2',
-				name: 'Header',
-				consumers,
-			};
-			check.mockResolvedValue(
-				checked({ ...withDependency(false), missingDependencies: [], warnings: [warning] }),
-			);
-
-			const result = await service.apply(ENVIRONMENT_ID, actor);
-
-			expect(result).toMatchObject({
-				status: 'applied',
-				warnings: [warning],
-				missingDependencies: [],
-			});
-			expect(n8nPackagesService.planPackage).toHaveBeenLastCalledWith(
-				expect.objectContaining({ allowUnresolvedCredentialIds: ['c2'] }),
-				expect.any(GitCommitPackageReader),
-				'enforce',
-			);
-		});
-
 		it('writes nothing when the second plan has an issue, because the instance changed after the check', async () => {
 			check.mockResolvedValue(checked(withDependency(false)));
 			n8nPackagesService.planPackage.mockResolvedValueOnce(plan).mockResolvedValueOnce(
@@ -3631,6 +3611,25 @@ describe('PromotionsService', () => {
 			);
 		});
 
+		it('stops before deleting a project when the own Apply environments cannot be read', async () => {
+			projectRepository.findTeamProjectIds.mockResolvedValue(['p1', 'p2', 'p3']);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([
+				{ id: 'p3', name: 'Gamma' },
+			] as never);
+			resolver.findProjectIdsWithOwnEnvironment
+				.mockResolvedValueOnce(new Set())
+				.mockRejectedValueOnce(new Error('Settings read failed'));
+
+			await expect(
+				service.continueApply(ENVIRONMENT_ID, actor, {
+					...request,
+					confirmDestructiveChanges: true,
+				}),
+			).rejects.toThrow('Settings read failed');
+			expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledOnce();
+			expect(projectService.deleteProject).not.toHaveBeenCalled();
+		});
+
 		it('keeps importer errors and does not reconcile projects after failure', async () => {
 			n8nPackagesService.applyPackagePlan.mockRejectedValueOnce(
 				new BadRequestError('Import blocked'),
@@ -3694,6 +3693,7 @@ describe('PromotionsService', () => {
 				credentials: [],
 				variables: [],
 				dataTables: [],
+				tags: [],
 			};
 			const payments = (projectId: string) => ({
 				path: 'projects/any/folders/payments/folder.json',

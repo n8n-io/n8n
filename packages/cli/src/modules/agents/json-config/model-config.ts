@@ -1,21 +1,17 @@
-import {
-	isAzureEntraCredential,
-	type ModelConfig,
-	type ResolvedCredential,
-	mapCredentialForProvider,
-} from '@n8n/agents';
+import { type ModelConfig, type ResolvedCredential, mapCredentialForProvider } from '@n8n/agents';
 import type { AgentCredentialProvider } from '../agent-credential-provider.contracts';
 import { limitAiResponseBody } from '@n8n/ai-utilities';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import { AI_GATEWAY_MANAGED_TAG, isAzureFoundryAnthropicModel } from '@n8n/api-types';
-import { OutboundHttp, SsrfProtectionService } from '@n8n/backend-network';
-import { SsrfProtectionConfig } from '@n8n/config';
+import { OutboundHttp } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
+import { entraSsrfBridge } from '@/utils/entra-ssrf-bridge';
 import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 import { AzureFoundryDeploymentsService } from '../azure-foundry-deployments.service';
+import { CHAT_MODEL_NODE_PROVIDER } from './chat-model-node';
 
 export async function resolveCredentialAwareModelConfig(
 	model: string,
@@ -26,6 +22,12 @@ export async function resolveCredentialAwareModelConfig(
 	const apply = (modelConfig: ModelConfig) =>
 		applyAzureResponsesApiStyle(modelConfig, options?.responsesApiEnabled);
 	const { provider, model: modelName } = splitModelId(model);
+	if (provider === CHAT_MODEL_NODE_PROVIDER) {
+		if (!credentialProvider.resolveChatModelNode) {
+			throw new UserError('This agent cannot run a model from a chat model node here.');
+		}
+		return await credentialProvider.resolveChatModelNode(model, credential);
+	}
 	if (provider === 'google-vertex') {
 		const selected = (await credentialProvider.list()).find((entry) => entry.id === credential);
 		if (selected?.type !== 'googleVertexAiApi') {
@@ -107,13 +109,6 @@ function isFoundryOpenAiModelConfig(
 	if (!modelConfig.id.startsWith('azure-openai/')) return false;
 	if (isAzureFoundryAnthropicModel(modelConfig.id)) return false;
 	return 'endpointType' in modelConfig && modelConfig.endpointType === 'foundry';
-}
-
-/** Entra ID token mints for Azure OpenAI must follow the instance's outbound policy. */
-function entraSsrfBridge(raw: ResolvedCredential) {
-	if (!isAzureEntraCredential(raw)) return {};
-	if (!Container.get(SsrfProtectionConfig).enabled) return {};
-	return { ssrfBridge: Container.get(SsrfProtectionService) };
 }
 
 /**

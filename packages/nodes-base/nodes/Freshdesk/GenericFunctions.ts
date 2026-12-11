@@ -19,7 +19,9 @@ export async function freshdeskApiRequest(
 	uri?: string,
 	option: Pick<IRequestOptions, 'resolveWithFullResponse'> = {},
 ) {
-	const credentials = await this.getCredentials('freshdeskApi');
+	const authentication = this.getNodeParameter('authentication', 0);
+	const credentialType = authentication === 'oAuth2' ? 'freshdeskOAuth2Api' : 'freshdeskApi';
+	const credentials = await this.getCredentials(credentialType);
 
 	let options: Omit<IRequestOptions, 'uri' | 'url' | 'baseURL'> = {
 		headers: {
@@ -37,17 +39,14 @@ export async function freshdeskApiRequest(
 		delete options.qs;
 	}
 	options = Object.assign({}, options, option);
+	const requestOptions = uri
+		? { ...options, uri }
+		: {
+				...options,
+				uri: requestUrl`https://${credentials.domain}.freshdesk.com/api/v2${resource}`,
+			};
 	try {
-		return await this.helpers.requestWithAuthentication.call(
-			this,
-			'freshdeskApi',
-			uri
-				? { ...options, uri }
-				: {
-						...options,
-						uri: requestUrl`https://${credentials.domain}.freshdesk.com/api/v2${resource}`,
-					},
-		);
+		return await this.helpers.requestWithAuthentication.call(this, credentialType, requestOptions);
 	} catch (error) {
 		throw new NodeApiError(this.getNode(), error as JsonObject);
 	}
