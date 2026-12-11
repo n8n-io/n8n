@@ -171,6 +171,25 @@ describe('Linear GraphQL API', () => {
 		expect(bodyOf(reply).errors?.[0]?.message).toBe(message);
 	});
 
+	it('updates an issue only with a known team and a state of that team', async () => {
+		const MOVE = `mutation ($issueId: String!, $teamId: String, $stateId: String){
+	issueUpdate(id: $issueId, input: { teamId: $teamId stateId: $stateId }) { success issue { title } }}`;
+		const team = await teamId();
+		await gql(CREATE, { title: 'Stays', teamId: team });
+		const error = async (variables: Record<string, unknown>) =>
+			bodyOf(await gql(MOVE, { issueId: 'ENG-1', ...variables })).errors?.[0]?.message;
+
+		expect(await error({ teamId: 'nope' })).toBe('Entity not found: Team');
+		expect(await error({ stateId: 'nope' })).toBe('Entity not found: WorkflowState');
+		expect(await error({ teamId: team })).toBeUndefined();
+		const issue = bodyOf(await gql(GET, { issueId: 'ENG-1' })).data?.issue;
+		expect(issue).toMatchObject({
+			identifier: 'ENG-1',
+			title: 'Stays',
+			state: { name: 'Backlog' },
+		});
+	});
+
 	it.each([
 		'{ projects { nodes { id } } }',
 		'{ organization { id } }',
