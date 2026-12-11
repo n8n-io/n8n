@@ -120,4 +120,8 @@ describe('isEngineRequest', () => {
 	it('returns false for a request with an entry in actions that is not an action', () => {
 		expect(isEngineRequest({ actions: [action, { nodeName: 'Tool' }], metadata: {} })).toBe(false);
 	});
+
+	it('returns false for an object without an actions array', () => {
+		expect(isEngineRequest({ metadata: {} })).toBe(false);
+	});
 });
