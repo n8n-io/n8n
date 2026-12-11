@@ -1,6 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { N8N_CHAT_INTEGRATION_TYPE, type AgentToolSkippedFile } from '@n8n/api-types';
-import { ExecutionsConfig, GlobalConfig } from '@n8n/config';
+import { type AgentsConfig, ExecutionsConfig, GlobalConfig } from '@n8n/config';
 import type { WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -24,6 +24,7 @@ import type { WorkflowRunner } from '@/workflow-runner';
 import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 
 import { noAgentAccess } from '../../access/agent-access-clearance';
+import { AgentConnectionService } from '../../agent-connection.service';
 import { AgentFileBridge } from '../../agent-file-bridge.service';
 import {
 	encodeAgentSandboxHostMetadata,
@@ -1023,6 +1024,57 @@ describe('workflow tool → Wait-node handoff', () => {
 		expect(run).not.toHaveBeenCalled();
 		expect(suspend).toHaveBeenCalledTimes(1);
 		expect(suspend.mock.calls[0][1]).toEqual({ continuation: { executionId: 'exec-1' } });
+	});
+});
+
+describe('workflow tool → published run as the agent account', () => {
+	beforeEach(() => {
+		Container.set(ExecutionPersistence, {
+			findSingleExecution: vi
+				.fn()
+				.mockResolvedValue({ status: 'success', data: { resultData: { runData: {} } } }),
+		} as unknown as ExecutionPersistence);
+		Container.set(
+			AgentConnectionService,
+			new AgentConnectionService(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock<AgentsConfig>({ connectionsEnforced: false }),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock<Logger>(),
+			),
+		);
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('runs the workflow with the clearance that the connection check gives for this tool', async () => {
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(workflow);
+		const run = vi.fn().mockResolvedValue('exec-1');
+		const tool = await resolveWorkflowTool({ type: 'workflow', workflow: 'Lookup workflow' }, {
+			...buildContext(run, { workflowLoader, agentId: 'agent-1' }),
+			projectId: 'project-1',
+			executionMode: 'integrated',
+		} as WorkflowToolContext);
+
+		await tool.handler?.({}, {
+			suspend: vi.fn(),
+			runId: 'run-1',
+			toolCallId: 'call-1',
+			hostContext: { security: { authMethod: 'agent-run', subject: { id: 'sa-1' } } },
+		} as never);
+
+		expect(run).toHaveBeenCalledTimes(1);
 	});
 });
 

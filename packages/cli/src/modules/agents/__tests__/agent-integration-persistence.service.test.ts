@@ -9,6 +9,7 @@ import {
 } from '@n8n/backend-services';
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
+import type { AgentsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { BadRequestError, OperationalError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -57,6 +58,8 @@ type SetupOptions = {
 	versionId?: string | null;
 	activeVersionId?: string | null;
 	schema?: AgentJsonConfig | null;
+	/** `N8N_AGENTS_CONNECTIONS_ENFORCED`. Defaults to on. */
+	connectionsEnforced?: boolean;
 };
 
 /**
@@ -130,6 +133,7 @@ function setup(options: SetupOptions = {}) {
 			historyTransactionRunner(),
 			urlService,
 			mock<AgentSkillVersionTelemetryService>(),
+			mock<AgentsConfig>({ connectionsEnforced: options.connectionsEnforced ?? true }),
 		),
 		agent,
 		row,
@@ -195,6 +199,31 @@ describe('AgentIntegrationPersistenceService', () => {
 		]);
 		expect(chatIntegrationRegistry.listPublic).toHaveBeenCalled();
 		expect(chatIntegrationRegistry.list).not.toHaveBeenCalled();
+	});
+
+	// A restriction that nothing enforces would tell the builder the agent cannot
+	// run a capability that it can still run.
+	it('offers no channel capabilities while the connection checks are off', () => {
+		const { service, chatIntegrationRegistry } = setup({ connectionsEnforced: false });
+		chatIntegrationRegistry.listPublic.mockReturnValue([
+			{
+				type: 'slack',
+				displayLabel: 'Slack',
+				displayIcon: 'slack',
+				credentialTypes: ['slackApi'],
+				actionToolDefinitions: [{ name: 'respond' }],
+			},
+		] as never);
+
+		expect(service.listChatIntegrations()).toEqual([
+			{
+				type: 'slack',
+				label: 'Slack',
+				icon: 'slack',
+				credentialTypes: ['slackApi'],
+				approvableActions: [{ name: 'respond', sensitive: false }],
+			},
+		]);
 	});
 
 	describe('listBuilderChatIntegrations', () => {

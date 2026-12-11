@@ -7,6 +7,7 @@ import {
 	type ChatIntegrationDescriptor,
 } from '@n8n/api-types';
 import { EventService, UrlService } from '@n8n/backend-services';
+import { AgentsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
@@ -104,7 +105,14 @@ function projectIntegrations(
 	return next.map((entry) => (matchesIntegrationRef(entry, add) ? add : entry));
 }
 
-function toChatIntegrationDescriptor(i: AgentChatIntegration): ChatIntegrationDescriptor {
+/**
+ * `offerCapabilities` is false while the connection checks are off: a
+ * restriction that nothing enforces would mislead the builder.
+ */
+function toChatIntegrationDescriptor(
+	i: AgentChatIntegration,
+	offerCapabilities: boolean,
+): ChatIntegrationDescriptor {
 	return {
 		type: i.type,
 		label: i.displayLabel,
@@ -114,12 +122,16 @@ function toChatIntegrationDescriptor(i: AgentChatIntegration): ChatIntegrationDe
 			name,
 			sensitive: sensitive === true,
 		})),
-		selectableCapabilities: [
-			...(i.contextToolDefinitions ?? [])
-				.map(({ name }) => name)
-				.filter((name) => !CURRENT_CONTEXT_QUERIES.has(name)),
-			...(i.actionToolDefinitions ?? []).map(({ name }) => name),
-		],
+		...(offerCapabilities
+			? {
+					selectableCapabilities: [
+						...(i.contextToolDefinitions ?? [])
+							.map(({ name }) => name)
+							.filter((name) => !CURRENT_CONTEXT_QUERIES.has(name)),
+						...(i.actionToolDefinitions ?? []).map(({ name }) => name),
+					],
+				}
+			: {}),
 		...(i.builderGuidance
 			? {
 					capabilities: i.builderGuidance.capabilities,
@@ -133,10 +145,11 @@ function toChatIntegrationDescriptor(i: AgentChatIntegration): ChatIntegrationDe
 function toBuilderChatIntegrationDescriptor(
 	i: AgentChatIntegration,
 	webhookUrlWarning: string | undefined,
+	offerCapabilities: boolean,
 ): ChatIntegrationDescriptor {
 	const setupSteps = i.builderGuidance?.setupSteps;
 	return {
-		...toChatIntegrationDescriptor(i),
+		...toChatIntegrationDescriptor(i, offerCapabilities),
 		...(setupSteps ? { setupSteps } : {}),
 		...(webhookUrlWarning ? { webhookUrlWarning } : {}),
 	};
@@ -158,6 +171,7 @@ export class AgentIntegrationPersistenceService {
 		private readonly transactionRunner: TransactionRunner,
 		private readonly urlService: UrlService,
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
+		private readonly agentsConfig: AgentsConfig,
 	) {}
 
 	/**
@@ -165,7 +179,9 @@ export class AgentIntegrationPersistenceService {
 	 * FE display metadata. Used by `GET /agents/integrations`.
 	 */
 	listChatIntegrations(): ChatIntegrationDescriptor[] {
-		return this.chatIntegrationRegistry.listPublic().map(toChatIntegrationDescriptor);
+		return this.chatIntegrationRegistry
+			.listPublic()
+			.map((i) => toChatIntegrationDescriptor(i, this.agentsConfig.connectionsEnforced));
 	}
 
 	/**
@@ -174,7 +190,11 @@ export class AgentIntegrationPersistenceService {
 	 */
 	async listBuilderChatIntegrations(user: User): Promise<ChatIntegrationDescriptor[]> {
 		const toDescriptor = (i: AgentChatIntegration) =>
-			toBuilderChatIntegrationDescriptor(i, this.webhookUrlWarning(i));
+			toBuilderChatIntegrationDescriptor(
+				i,
+				this.webhookUrlWarning(i),
+				this.agentsConfig.connectionsEnforced,
+			);
 		const integrations = this.chatIntegrationRegistry.listPublic().map(toDescriptor);
 		const n8nChat = this.chatIntegrationRegistry.get(N8N_CHAT_INTEGRATION_TYPE);
 		if (!n8nChat || !(await this.n8nChatFlag.isEnabledFor(user))) return integrations;

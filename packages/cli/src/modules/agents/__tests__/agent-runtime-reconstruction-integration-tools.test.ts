@@ -381,6 +381,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			transactionRunner,
 			mock<UrlService>(),
 			skillVersionTelemetry,
+			mock<AgentsConfig>({ connectionsEnforced: true }),
 		);
 		agentValidationService = new AgentValidationService(
 			agentRepository,

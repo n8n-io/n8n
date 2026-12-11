@@ -375,6 +375,7 @@ export async function executeWorkflow(
 		accountId: context.runAccountId,
 		resourceType: 'workflow',
 		resourceId: workflow.id,
+		usageKey: workflowToolUsageKey(workflow.id),
 	});
 	context.abortSignal?.throwIfAborted();
 	await subworkflowPolicyChecker.checkForProject(workflow, context.projectId);
