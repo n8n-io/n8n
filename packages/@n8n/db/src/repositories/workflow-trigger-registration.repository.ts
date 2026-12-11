@@ -56,6 +56,7 @@ export class WorkflowTriggerRegistrationRepository {
 				nodeId,
 				registrationId,
 				versionId,
+				// Upsert skips `@BeforeUpdate`.
 				updatedAt: new Date(),
 			})),
 			['workflowId', 'nodeId'],
@@ -76,6 +77,7 @@ export class WorkflowTriggerRegistrationRepository {
 	): Promise<WorkflowTriggerRegistrationRow[]> {
 		if (nodeIds.length === 0) return [];
 		const manager = this.table.managerFor(ctx);
+		// Select first: SQLite has no `RETURNING` through TypeORM.
 		const existing = await manager
 			.createQueryBuilder(WorkflowTriggerRegistration, 'r')
 			.where('r.workflowId = :workflowId', { workflowId })
