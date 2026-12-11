@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/vue';
+import { fireEvent, render, screen } from '@testing-library/vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 import N8nBadge from './Badge.vue';
@@ -68,11 +68,13 @@ describe('components', function describeComponents() {
 				});
 				await router.push('/');
 				await router.isReady();
+				const onClick = vi.fn();
 
 				render(N8nBadge, {
 					props: {
 						to: { name: 'Inbox' },
 						variant: 'warning',
+						onClick,
 					},
 					slots: {
 						default: '1 fix to review',
@@ -86,13 +88,35 @@ describe('components', function describeComponents() {
 				expect(link).toHaveAttribute('href', '/inbox');
 				expect(link).toHaveClass('n8n-badge');
 				expect(link).not.toHaveAttribute('type');
+
+				await fireEvent.click(link);
+				expect(onClick).toHaveBeenCalledTimes(1);
 			});
 
-			it('should render a disabled span instead of a link when `to` and `disabled` are both set', function testDisabledLink() {
+			it('should render an external anchor when `to` is an external URL', function testExternalLink() {
+				render(N8nBadge, {
+					props: {
+						to: 'https://n8n.io',
+					},
+					slots: {
+						default: 'External docs',
+					},
+				});
+
+				const link = screen.getByRole('link', { name: 'External docs' });
+				expect(link).toHaveAttribute('href', 'https://n8n.io');
+				expect(link).toHaveAttribute('target', '_blank');
+				expect(link).toHaveClass('n8n-badge');
+			});
+
+			it('should render a disabled span and suppress clicks when `to` and `disabled` are both set', async function testDisabledLink() {
+				const onClick = vi.fn();
+
 				render(N8nBadge, {
 					props: {
 						to: '/inbox',
 						disabled: true,
+						onClick,
 					},
 					slots: {
 						default: 'Disabled link badge',
@@ -103,6 +127,9 @@ describe('components', function describeComponents() {
 				const badge = screen.getByText('Disabled link badge').closest('.n8n-badge');
 				expect(badge?.tagName).toBe('SPAN');
 				expect(badge).toHaveAttribute('aria-disabled', 'true');
+
+				await fireEvent.click(badge!);
+				expect(onClick).not.toHaveBeenCalled();
 			});
 
 			it('should apply the icon class when leading and trailing icons are present', function testIconClass() {

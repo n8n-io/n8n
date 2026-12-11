@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 import { Primitive } from 'reka-ui';
 import { computed } from 'vue';
-import { RouterLink } from 'vue-router';
 
 import type { IconSize } from '../../types';
 import N8nIcon from '../N8nIcon';
+import N8nRoute from '../N8nRoute';
 import N8nText from '../N8nText';
 import type { BadgeProps } from './Badge.type';
 
@@ -16,7 +16,18 @@ const props = withDefaults(defineProps<BadgeProps>(), {
 	clickable: false,
 });
 
+const emit = defineEmits<{
+	click: [event: MouseEvent];
+}>();
+
 const isLink = computed(() => props.to !== undefined);
+
+function onClick(event: MouseEvent) {
+	if (props.disabled) {
+		return;
+	}
+	emit('click', event);
+}
 
 const effectiveIconSize = computed(function getEffectiveIconSize(): IconSize {
 	switch (props.size) {
@@ -46,7 +57,7 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 
 <template>
 	<Primitive
-		:as="isLink ? (props.disabled ? 'span' : RouterLink) : props.clickable ? 'button' : 'span'"
+		:as="isLink ? (props.disabled ? 'span' : N8nRoute) : props.clickable ? 'button' : 'span'"
 		:to="isLink && !props.disabled ? props.to : undefined"
 		:type="!isLink && props.clickable ? 'button' : undefined"
 		:disabled="!isLink && props.clickable ? props.disabled : undefined"
@@ -61,6 +72,7 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 				[$style.disabled]: isLink && props.disabled,
 			},
 		]"
+		@click="onClick"
 	>
 		<N8nIcon
 			v-if="props.leadingIcon"
@@ -146,7 +158,7 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 
 .disabled {
 	opacity: 0.6;
-	cursor: not-allowed;
+	pointer-events: none;
 }
 
 .xxsmall {
