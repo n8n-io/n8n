@@ -55,6 +55,16 @@ export interface LeaseHolderFence {
 	fencingToken: number;
 }
 
+export type LeaseHoldEnding =
+	| { type: 'released' }
+	| { type: 'start-failed'; error: string }
+	| { type: 'start-given-back' }
+	| { type: 'run-failed'; error: string; backoffSeconds: number };
+
+export type FencedTransactionLimits =
+	| { transactionTimeoutMs: number }
+	| { statementTimeoutMs: number; idleInTransactionTimeoutMs: number };
+
 export interface HeldLeaseToken {
 	key: string;
 	fencingToken: number;
@@ -88,6 +98,9 @@ const REPLACE_CHUNK_SIZE = 100;
 const REMOVE_CHUNK_SIZE = 500;
 
 const MARK_LOCK_TIMEOUT_MS = 2000;
+
+// Length of the lastError column.
+const LAST_ERROR_MAX_LENGTH = 2048;
 
 const isLockTimeoutError = (error: unknown): boolean => {
 	if (!(error instanceof QueryFailedError)) return false;
@@ -227,13 +240,24 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
-	/** Removes the holder when the fence matches and keeps the attempt count, so the backoff of the claim still applies; deletes the row instead when sync marked it removed. */
-	async releaseIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+	/** Removes the holder when the fence matches and writes the row as the ending decides; deletes the row instead when sync marked it removed. */
+	async releaseIfStillHeld(
+		fence: LeaseHolderFence,
+		ending: LeaseHoldEnding,
+		ctx: OperationContext,
+	): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
+		if (
+			ending.type === 'run-failed' &&
+			(!Number.isFinite(ending.backoffSeconds) || ending.backoffSeconds < 0)
+		) {
+			// The backoff goes into the SQL text as a literal, so it is validated first.
+			throw new UnexpectedError('backoffSeconds must be finite and non-negative');
+		}
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const lockQuery = manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.key', 'l.removedAt'])
+				.select(['l.key', 'l.removedAt', 'l.revokedAt'])
 				.where(
 					'l.leaseKind = :leaseKind AND l.key = :key AND l.leaseSessionId = :leaseSessionId AND l.fencingToken = :fencingToken',
 					fence,
@@ -252,14 +276,49 @@ export class LeaseRepository {
 					.execute();
 				return true;
 			}
+			// Sync reset this row for new data, so the old holder's failure does not apply to it.
+			const effective: LeaseHoldEnding = row?.revokedAt ? { type: 'released' } : ending;
 			const query = manager
 				.createQueryBuilder()
 				.update(Lease)
-				.set({ leaseSessionId: null, readyAt: null });
+				.set(this.getColumnValuesToReleaseWithEnding(effective));
 			this.whereFenceMatches(query, fence);
 			const result = await query.execute();
 			return result.affected === 1;
 		});
+	}
+
+	private getColumnValuesToReleaseWithEnding(
+		ending: LeaseHoldEnding,
+	): QueryDeepPartialEntity<Lease> {
+		const cleared = { leaseSessionId: null, readyAt: null };
+		switch (ending.type) {
+			case 'released':
+				return cleared;
+			case 'start-failed':
+				return {
+					...cleared,
+					// Postgres text columns reject NUL characters.
+					lastError: ending.error.replaceAll('\u0000', '').slice(0, LAST_ERROR_MAX_LENGTH),
+					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
+				};
+			case 'start-given-back':
+				// The holder never had a fair start, so the attempt is not counted against the lease.
+				return {
+					...cleared,
+					failedStartAttempts: () =>
+						'CASE WHEN "failedStartAttempts" > 0 THEN "failedStartAttempts" - 1 ELSE 0 END',
+					nextStartAttemptAt: null,
+				};
+			case 'run-failed':
+				return {
+					...cleared,
+					nextStartAttemptAt: () =>
+						dbStatementStartPlusMsLiteral(this.isPostgres, ending.backoffSeconds * 1000),
+					lastError: ending.error.replaceAll('\u0000', '').slice(0, LAST_ERROR_MAX_LENGTH),
+					lastErrorAt: () => dbStatementStartLiteral(this.isPostgres),
+				};
+		}
 	}
 
 	/** Returns the key, token and revoked mark of each lease of the kind that the session holds; on Postgres the database cancels the read after `timeoutMs`. */
@@ -302,6 +361,76 @@ export class LeaseRepository {
 			fencingToken: row.fencingToken,
 			revoked: row.revokedAt !== null,
 		}));
+	}
+
+	/** Returns true when the fence matches a live, unrevoked lease whose session has not expired. */
+	async lockAndCheckStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
+		const manager = this.table.managerFor(ctx);
+		const query = manager
+			.createQueryBuilder(Lease, 'l')
+			.select('1', 'found')
+			.where('l.leaseKind = :leaseKind', { leaseKind: fence.leaseKind })
+			.andWhere('l.key = :key', { key: fence.key })
+			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId: fence.leaseSessionId })
+			.andWhere('l.fencingToken = :fencingToken', { fencingToken: fence.fencingToken })
+			.andWhere('l.revokedAt IS NULL');
+		if (!this.isPostgres) {
+			const row = await query
+				.innerJoin(LeaseSession, 's', 's.id = l.leaseSessionId')
+				.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
+				.limit(1)
+				.getRawOne();
+			return row !== undefined;
+		}
+		const sessionAlive = async () =>
+			(await manager
+				.createQueryBuilder(LeaseSession, 's')
+				.select('1', 'found')
+				.where('s.id = :sessionId', { sessionId: fence.leaseSessionId })
+				.andWhere(`s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`)
+				.getRawOne()) !== undefined;
+		// Checked before the lock too, so an expired session takes no row lock; a savepoint would cost a subtransaction on every call.
+		if (!(await sessionAlive())) return false;
+		// FOR KEY SHARE makes a claim's FOR UPDATE SKIP LOCKED skip the row, while the holder's own non-key updates do not wait.
+		const locked = await query.setLock('for_key_share').getRawOne();
+		if (locked === undefined) return false;
+		// Read again after any lock wait; a session that expired during the wait keeps the lock until the transaction ends.
+		return await sessionAlive();
+	}
+
+	/** Sets transaction-local timeouts that bound the current transaction. */
+	async limitFencedTransaction(
+		limits: FencedTransactionLimits,
+		ctx: OperationContext,
+	): Promise<void> {
+		// A timeout of 0 turns the Postgres timeout off.
+		for (const [name, value] of Object.entries(limits)) assertPositiveSafeInteger(value, name);
+		const manager = this.table.managerFor(ctx);
+		if ('transactionTimeoutMs' in limits) {
+			await manager.query(`SET LOCAL transaction_timeout = ${limits.transactionTimeoutMs}`);
+			return;
+		}
+		await manager.query(`SET LOCAL statement_timeout = ${limits.statementTimeoutMs}`);
+		await manager.query(
+			`SET LOCAL idle_in_transaction_session_timeout = ${limits.idleInTransactionTimeoutMs}`,
+		);
+	}
+
+	/** Returns `server_version_num` on Postgres and undefined on other databases. */
+	async readPostgresServerVersion(ctx: OperationContext): Promise<number | undefined> {
+		if (!this.isPostgres) return undefined;
+		const rows: unknown = await this.table
+			.managerFor(ctx)
+			.query("SELECT current_setting('server_version_num')::int AS version");
+		const version: unknown =
+			Array.isArray(rows) && typeof rows[0] === 'object' && rows[0] !== null && 'version' in rows[0]
+				? rows[0].version
+				: undefined;
+		if (typeof version !== 'number' || !Number.isSafeInteger(version)) {
+			throw new UnexpectedError('server_version_num must be a safe integer');
+		}
+		return version;
 	}
 
 	/** Returns up to `limit` keys of the kind in ascending order, starting after `afterKey`. */

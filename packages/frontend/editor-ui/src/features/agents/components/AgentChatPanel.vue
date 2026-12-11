@@ -49,10 +49,8 @@ import {
 	getProviderAttachmentCapabilities,
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
-	AGENT_SANDBOX_FILES_FLAG,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { usePostHog } from '@/app/stores/posthog.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
@@ -152,6 +150,11 @@ const props = withDefaults(
 		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
+		/**
+		 * Shows the session files list. Set it when the backend gives this agent
+		 * sandbox files, so that the list can show the files the agent made.
+		 */
+		sessionFilesEnabled?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
 		channel?: AgentChatChannel;
 		/** Safe-testing execution mode for preview chats (`'test'` or `'live'`). Omitted when the flag is off. */
@@ -1872,11 +1875,9 @@ function handleChipRemove(id: string) {
 	emit('composer-attachment-removed', id);
 }
 
-// Session files: every channel has the list route.
-const posthog = usePostHog();
+// Session files: every channel has the list route. The host decides if the agent has them.
 const showSessionFilesToggle = computed(
-	() =>
-		posthog.isFeatureEnabled(AGENT_SANDBOX_FILES_FLAG) === true && Boolean(props.continueSessionId),
+	() => props.sessionFilesEnabled && Boolean(props.continueSessionId),
 );
 
 const safeTestingFlag = useAgentSafeTestingFlag();
@@ -2474,7 +2475,6 @@ onBeforeUnmount(() => {
 				:budget-increase-pending="budgetIncreasePending"
 				:retry-message-id="retryMessageId"
 				:retry-disabled="retryDisabled"
-				:has-older-messages="hasOlderMessages"
 				:loading-older-messages="isLoadingOlderMessages"
 				:load-older-messages-failed="loadOlderMessagesFailed"
 				:thinking-label="props.thinkingLabel"

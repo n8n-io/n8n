@@ -1,5 +1,5 @@
 import type { PromotionDirection, PromotionProviderType } from '@n8n/api-types';
-import { promotionProviderTypeSchema } from '@n8n/api-types';
+import { promotionProviderTypeSchema, supportsPromotionReviews } from '@n8n/api-types';
 import { ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -141,7 +141,7 @@ export class PromotionEnvironmentResolver {
 	/**
 	 * The instance review settings override the stored setting of a Promote environment.
 	 * Reviews off push to the base branch. "Always required" pushes to a new branch, only for
-	 * GitLab: a Generic Git provider cannot enforce a review. The stored setting stays as it is,
+	 * providers that support reviews: the others cannot enforce one. The stored setting stays,
 	 * so the environment uses it again with "When configured".
 	 */
 	private async applyApprovalPolicy(
@@ -151,7 +151,7 @@ export class PromotionEnvironmentResolver {
 		if (config.direction !== 'promote') return config;
 		const policy = await this.promotionSettings.getReviewPolicy();
 		if (policy === 'perEnvironment') return config;
-		if (policy === 'alwaysRequired' && providerType !== 'gitlab') return config;
+		if (policy === 'alwaysRequired' && !supportsPromotionReviews(providerType)) return config;
 		const createBranchOnPromotion = policy === 'alwaysRequired';
 		if (config.settings.createBranchOnPromotion === createBranchOnPromotion) return config;
 		return { ...config, settings: { ...config.settings, createBranchOnPromotion } };

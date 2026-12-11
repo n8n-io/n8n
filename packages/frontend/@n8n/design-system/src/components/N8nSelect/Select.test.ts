@@ -419,5 +419,82 @@ describe('components', () => {
 				).toBe('none');
 			});
 		});
+
+		describe('input height stability', () => {
+			let themeStyle: HTMLStyleElement | null = null;
+
+			beforeAll(async () => {
+				themeStyle = await mountDesignSystemThemeStyle();
+			}, 60_000);
+
+			afterAll(() => {
+				themeStyle?.remove();
+				themeStyle = null;
+			});
+
+			beforeEach(() => {
+				// jsdom reports offsetParent as null, which makes Element Plus resetInputHeight() bail out.
+				vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (
+					this: HTMLElement,
+				) {
+					return this.isConnected ? document.body : null;
+				});
+			});
+
+			afterEach(() => {
+				vi.restoreAllMocks();
+			});
+
+			function getEffectiveHeightPx(element: HTMLElement): number {
+				const style = getComputedStyle(element);
+				const height = Number.parseFloat(style.height);
+				const minHeight = Number.parseFloat(style.minHeight);
+				const maxHeight = Number.parseFloat(style.maxHeight);
+				const effective = Math.max(
+					Number.isNaN(height) ? 0 : height,
+					Number.isNaN(minHeight) ? 0 : minHeight,
+				);
+				return Number.isNaN(maxHeight) ? effective : Math.min(effective, maxHeight);
+			}
+
+			it.each([
+				{ initialDisabled: false, label: 'enabled to disabled' },
+				{ initialDisabled: true, label: 'disabled to enabled' },
+			])(
+				'keeps large select input height at 42px when toggling from $label',
+				async ({ initialDisabled }) => {
+					const { container, rerender } = render(N8nSelect, {
+						props: { disabled: initialDisabled },
+					});
+					const input = container.querySelector<HTMLInputElement>('input.el-input__inner');
+					expect(input).not.toBeNull();
+					expect(getEffectiveHeightPx(input!)).toBe(42);
+
+					await rerender({ disabled: !initialDisabled });
+					await nextTick();
+					await nextTick();
+
+					expect(input!.style.height).not.toBe('');
+					expect(getEffectiveHeightPx(input!)).toBe(42);
+
+					await rerender({ disabled: initialDisabled });
+					await nextTick();
+					await nextTick();
+
+					expect(getEffectiveHeightPx(input!)).toBe(42);
+				},
+			);
+
+			it('still allows a large multiple select input to grow beyond 42px', () => {
+				const { container } = render(N8nSelect, {
+					props: { multiple: true, modelValue: [] },
+				});
+				const input = container.querySelector<HTMLInputElement>('input.el-input__inner');
+				expect(input).not.toBeNull();
+
+				input!.style.height = '70px';
+				expect(getEffectiveHeightPx(input!)).toBe(70);
+			});
+		});
 	});
 });

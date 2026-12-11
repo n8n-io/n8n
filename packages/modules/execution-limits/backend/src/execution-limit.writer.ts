@@ -1,5 +1,5 @@
 import { EventService } from '@n8n/backend-services';
-import { SettingsRepository, TransactionRunner, type OperationContext } from '@n8n/db';
+import { DbLock, DbLockService, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
@@ -26,18 +26,15 @@ export type LimitWrite<T> = (
 	instance: ExecutionLimits | null,
 ) => Promise<LimitWriteResult<T>>;
 
-// Every write locks this row, so two writes run one after the other. It holds no limits.
-const LOCK_SETTINGS_KEY = 'features.executionLimits';
-
 /**
- * Runs each execution limit write. It locks the settings row, reads the instance limits and
- * records the audit rows. After the commit it emits the events. It reloads the limits in memory
- * only when the write recorded an audit row.
+ * Runs each execution limit write. It takes the write lock, so two writes run one after the
+ * other. Then it reads the instance limits and records the audit rows. After the commit it emits
+ * the events. It reloads the limits in memory only when the write recorded an audit row.
  */
 @Service()
 export class ExecutionLimitWriter {
 	constructor(
-		private readonly settingsRepository: SettingsRepository,
+		private readonly dbLockService: DbLockService,
 		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly snapshot: ExecutionLimitsSnapshot,
@@ -78,8 +75,8 @@ export class ExecutionLimitWriter {
 	}
 
 	private async apply<T>(ctx: OperationContext, origin: SystemWriteOrigin, write: LimitWrite<T>) {
-		// A lock needs a row, so this creates an empty row when none exists.
-		await this.settingsRepository.getOrCreateWithWriteLock(LOCK_SETTINGS_KEY, '{}', false, ctx);
+		// The lock stays until the transaction ends, also for a write in the caller's transaction.
+		await this.dbLockService.lockInTransaction(DbLock.EXECUTION_LIMITS, ctx);
 		const instance = await this.assignmentRepository.findInstanceLimits(ctx);
 		const { result, changes, report } = await write(ctx, instance);
 		const recorded: RecordedExecutionLimitAuditEntry[] = changes.map((change) => ({

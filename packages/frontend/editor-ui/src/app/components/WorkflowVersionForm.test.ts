@@ -10,7 +10,7 @@ describe('WorkflowVersionForm', () => {
 	});
 
 	it('should render version name and description inputs', () => {
-		const { getByTestId, queryByTestId } = renderComponent({
+		const { getByTestId } = renderComponent({
 			props: {
 				versionName: '',
 				description: '',
@@ -21,9 +21,8 @@ describe('WorkflowVersionForm', () => {
 
 		expect(getByTestId('version-name-input')).toBeInTheDocument();
 		expect(getByTestId('description-input')).toBeInTheDocument();
-		// character counters stay hidden while the fields are empty
-		expect(queryByTestId('workflow-version-name-character-count')).not.toBeInTheDocument();
-		expect(queryByTestId('workflow-version-description-character-count')).not.toBeInTheDocument();
+		expect(getByTestId('workflow-version-name-character-count')).toHaveTextContent('0/128');
+		expect(getByTestId('workflow-version-description-character-count')).toHaveTextContent('0/2048');
 	});
 
 	it('should label the description input without an optional marker', () => {

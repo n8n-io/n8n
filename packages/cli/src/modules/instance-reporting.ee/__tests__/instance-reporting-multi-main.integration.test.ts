@@ -6,6 +6,7 @@ import type { AgentExecutionStatisticsRepository, LicenseMetricsRepository } fro
 import { DataSource, ScheduledJobRepository, ScheduledTaskRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createScheduler, type Scheduler, type SchedulerPasses } from '@n8n/scheduler';
+import type { Repository } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { Tracing, type InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
@@ -24,6 +25,7 @@ import {
 import { SystemTaskScheduledJobOwner } from '@/scheduling/system-tasks/system-task-scheduled-job-owner';
 import { retryUntil } from '@test-integration/retry-until';
 
+import { InstanceMonitoringReport } from '../database/entities/instance-monitoring-report';
 import { InstanceMonitoringReportRepository } from '../database/repositories/instance-monitoring-report.repository';
 import type { InstanceReportingSettingsService } from '../instance-reporting-settings.service';
 import { InstanceReportingConfig } from '../instance-reporting.config';
@@ -37,6 +39,7 @@ const accepted: Route = { method: 'POST', pathname: INSTANCE_REPORTS_PATH, statu
 
 describe('instance reporting across mains', () => {
 	let reports: InstanceMonitoringReportRepository;
+	let reportTable: Repository<InstanceMonitoringReport>;
 	let jobs: ScheduledJobRepository;
 	let occurrences: ScheduledTaskRepository;
 	let schedulers: Array<Scheduler & SchedulerPasses> = [];
@@ -45,6 +48,7 @@ describe('instance reporting across mains', () => {
 		await testModules.loadModules(['insights', 'instance-reporting'], packagedModules);
 		await testDb.init();
 		reports = Container.get(InstanceMonitoringReportRepository);
+		reportTable = Container.get(DataSource).getRepository(InstanceMonitoringReport);
 		jobs = Container.get(ScheduledJobRepository);
 		occurrences = Container.get(ScheduledTaskRepository);
 	});
@@ -157,7 +161,7 @@ describe('instance reporting across mains', () => {
 		await expectOccurrenceStatus('succeeded');
 
 		expect(leader.httpRequest.mock.calls.length + follower.httpRequest.mock.calls.length).toBe(1);
-		expect(await reports.countBy({ status: 'delivered' })).toBe(1);
+		expect(await reportTable.countBy({ status: 'delivered' })).toBe(1);
 		await Promise.all([leader.task.run(), follower.task.run()]);
 		expect(leader.httpRequest.mock.calls.length + follower.httpRequest.mock.calls.length).toBe(1);
 	});
@@ -183,7 +187,7 @@ describe('instance reporting across mains', () => {
 			attempts: 1,
 			maxAttempts: 1,
 		});
-		const [pending] = await reports.find();
+		const [pending] = await reportTable.find();
 		expect(pending).toMatchObject({ status: 'pending', attempts: 1 });
 
 		const follower = buildMain('main-b', false);
@@ -199,7 +203,7 @@ describe('instance reporting across mains', () => {
 			batchId: pending.id,
 			dataPoints: pending.dataPoints,
 		});
-		expect(await reports.findOneByOrFail({ id: pending.id })).toMatchObject({
+		expect(await reportTable.findOneByOrFail({ id: pending.id })).toMatchObject({
 			status: 'delivered',
 			attempts: 2,
 		});
@@ -220,10 +224,10 @@ describe('instance reporting across mains', () => {
 
 		await Promise.all([leader.task.run(), follower.task.run()]);
 
-		expect(await reports.count()).toBe(1);
+		expect(await reportTable.count()).toBe(1);
 		const calls = [...leader.httpRequest.mock.calls, ...follower.httpRequest.mock.calls];
 		expect(calls).toHaveLength(1);
-		const [report] = await reports.find();
+		const [report] = await reportTable.find();
 		expect(calls[0][0].body).toMatchObject({ batchId: report.id, dataPoints: report.dataPoints });
 	});
 
@@ -231,6 +235,7 @@ describe('instance reporting across mains', () => {
 		const pending = await reports.createPending(
 			[{ kind: 'daily', name: 'billableExecutions', value: 5, date: REPORT_DAY }],
 			new Date(),
+			{},
 		);
 		const follower = buildMain('main-b', false, [{ ...accepted, status: 409 }]);
 		await provision(follower.task);
@@ -241,7 +246,7 @@ describe('instance reporting across mains', () => {
 			batchId: pending?.id,
 			dataPoints: pending?.dataPoints,
 		});
-		expect(await reports.countBy({ status: 'delivered' })).toBe(1);
+		expect(await reportTable.countBy({ status: 'delivered' })).toBe(1);
 	});
 
 	it('waits for an in-flight send before expiring its report at the next slot', async () => {
@@ -250,9 +255,10 @@ describe('instance reporting across mains', () => {
 		const pending = await reports.createPending(
 			[{ kind: 'daily', name: 'billableExecutions', value: 5, date: '2026-03-25' }],
 			new Date(),
+			{},
 		);
 		if (!pending) throw new Error('Could not create the pending report');
-		await reports.update({ id: pending.id }, { createdAt: new Date() });
+		await reportTable.update({ id: pending.id }, { createdAt: new Date() });
 
 		const leader = buildMain('main-a', true);
 		const follower = buildMain('main-b', false);
@@ -268,17 +274,17 @@ describe('instance reporting across mains', () => {
 		await requestStarted.promise;
 		vi.setSystemTime(new Date('2026-03-27T00:00:10.000Z'));
 		await follower.task.run();
-		expect(await reports.count()).toBe(1);
+		expect(await reportTable.count()).toBe(1);
 		expect(follower.httpRequest).not.toHaveBeenCalled();
 
 		releaseResponse.resolve();
 		await firstPass;
-		expect(await reports.findOneByOrFail({ id: pending.id })).toMatchObject({
+		expect(await reportTable.findOneByOrFail({ id: pending.id })).toMatchObject({
 			status: 'delivered',
 		});
 		await follower.task.run();
 		expect(follower.httpRequest).toHaveBeenCalledTimes(1);
-		expect(await reports.count()).toBe(2);
+		expect(await reportTable.count()).toBe(2);
 	});
 
 	it('resumes a claim left by a stopped main on a later pass', async () => {
@@ -287,22 +293,25 @@ describe('instance reporting across mains', () => {
 		const pending = await reports.createPending(
 			[{ kind: 'daily', name: 'billableExecutions', value: 5, date: '2026-03-25' }],
 			new Date(),
+			{},
 		);
 		if (!pending) throw new Error('Could not create the pending report');
-		await reports.update({ id: pending.id }, { createdAt: new Date() });
-		await reports.claimForSend(pending.id);
+		await reportTable.update({ id: pending.id }, { createdAt: new Date() });
+		await reports.claimForSend(pending.id, {});
 
 		const follower = buildMain('main-b', false);
 		vi.setSystemTime(new Date('2026-03-26T07:46:00.000Z'));
 		await follower.task.run();
 		expect(follower.httpRequest).not.toHaveBeenCalled();
-		expect(await reports.findOneByOrFail({ id: pending.id })).toMatchObject({ status: 'pending' });
+		expect(await reportTable.findOneByOrFail({ id: pending.id })).toMatchObject({
+			status: 'pending',
+		});
 
 		vi.setSystemTime(new Date('2026-03-26T07:48:00.000Z'));
 		await follower.task.run();
 		expect(follower.httpRequest).toHaveBeenCalledTimes(1);
 		expect(follower.httpRequest.mock.calls[0][0].body).toMatchObject({ batchId: pending.id });
-		expect(await reports.findOneByOrFail({ id: pending.id })).toMatchObject({
+		expect(await reportTable.findOneByOrFail({ id: pending.id })).toMatchObject({
 			status: 'delivered',
 		});
 	});
@@ -313,9 +322,10 @@ describe('instance reporting across mains', () => {
 		const pending = await reports.createPending(
 			[{ kind: 'daily', name: 'billableExecutions', value: 5, date: '2026-03-25' }],
 			new Date(),
+			{},
 		);
 		if (!pending) throw new Error('Could not create the pending report');
-		await reports.update({ id: pending.id }, { createdAt: new Date() });
+		await reportTable.update({ id: pending.id }, { createdAt: new Date() });
 		const leader = buildMain('main-a', true);
 		const follower = buildMain('main-b', false);
 		const firstRequestStarted = createDeferredPromise();
@@ -341,18 +351,18 @@ describe('instance reporting across mains', () => {
 		expect(follower.httpRequest.mock.calls[0][0].body).toEqual(
 			leader.httpRequest.mock.calls[0][0].body,
 		);
-		expect(await reports.findOneByOrFail({ id: pending.id })).toMatchObject({
+		expect(await reportTable.findOneByOrFail({ id: pending.id })).toMatchObject({
 			status: 'sending',
 			lastAttemptAt: new Date(),
 		});
 
 		releaseFirstResponse.resolve();
 		await firstPass;
-		const delivered = await reports.findOneByOrFail({ id: pending.id });
+		const delivered = await reportTable.findOneByOrFail({ id: pending.id });
 		releaseSecondResponse.resolve();
 		await secondResult;
 		expect(delivered).toMatchObject({ status: 'delivered', attempts: 1 });
-		expect(await reports.findOneByOrFail({ id: pending.id })).toEqual(delivered);
+		expect(await reportTable.findOneByOrFail({ id: pending.id })).toEqual(delivered);
 
 		vi.setSystemTime(new Date('2026-03-26T08:13:00.000Z'));
 		await follower.task.run();
@@ -376,9 +386,10 @@ describe('instance reporting across mains', () => {
 			const pending = await reports.createPending(
 				[{ kind: 'daily', name: 'billableExecutions', value: 5, date: '2026-03-25' }],
 				new Date(),
+				{},
 			);
 			if (!pending) throw new Error('Could not create the pending report');
-			await reports.update({ id: pending.id }, { createdAt: new Date() });
+			await reportTable.update({ id: pending.id }, { createdAt: new Date() });
 			const leader = buildMain('main-a', true);
 			const follower = buildMain('main-b', false);
 			const requestStarted = createDeferredPromise();
@@ -398,12 +409,12 @@ describe('instance reporting across mains', () => {
 			await requestStarted.promise;
 			vi.setSystemTime(new Date('2026-03-26T07:58:00.000Z'));
 			await follower.task.run();
-			const delivered = await reports.findOneByOrFail({ id: pending.id });
+			const delivered = await reportTable.findOneByOrFail({ id: pending.id });
 			expect(delivered).toMatchObject({ status: 'delivered', attempts: 1 });
 
 			releaseResponse.resolve();
 			await firstResult;
-			expect(await reports.findOneByOrFail({ id: pending.id })).toEqual(delivered);
+			expect(await reportTable.findOneByOrFail({ id: pending.id })).toEqual(delivered);
 			await follower.task.run();
 			expect(follower.httpRequest).toHaveBeenCalledTimes(1);
 		},

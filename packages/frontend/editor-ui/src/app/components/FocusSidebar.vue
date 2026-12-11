@@ -1,21 +1,17 @@
 <script setup lang="ts">
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
-import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetryContext } from '@/app/composables/useTelemetryContext';
+import { useFocusedNode } from '@/app/composables/useFocusedNode';
 import { computed, onMounted, watch, useTemplateRef, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useActiveElement, useThrottleFn } from '@vueuse/core';
-import {
-	CanvasNodeRenderType,
-	isCanvasGroupNode,
-	type CanvasNodeOrGroup,
-} from '@/features/workflows/canvas/canvas.types';
+import { type CanvasNodeOrGroup } from '@/features/workflows/canvas/canvas.types';
 import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
-import type { INodeUi, ResizeData } from '@/Interface';
+import type { ResizeData } from '@/Interface';
 import { N8nResizeWrapper } from '@n8n/design-system';
 import FocusSidebarTabs from '@/features/setupPanel/components/FocusSidebarTabs.vue';
 import SetupPanel from '@/features/setupPanel/components/SetupPanel.vue';
@@ -39,7 +35,6 @@ const emit = defineEmits<{
 const wrapperRef = useTemplateRef('wrapper');
 
 const focusPanelStore = useFocusPanelStore();
-const workflowDocumentStore = injectWorkflowDocumentStore();
 const experimentalNdvStore = useExperimentalNdvStore();
 const setupPanelStore = useSetupPanelStore();
 const telemetry = useTelemetry();
@@ -85,19 +80,7 @@ const showTabs = computed(
 	() => isSetupPanelEnabled.value || isEvaluationsWizardSidepanelEnabled.value,
 );
 
-const node = computed<INodeUi | undefined>(() => {
-	if (!experimentalNdvStore.isNdvInFocusPanelEnabled || resolvedParameter.value) {
-		return resolvedParameter.value?.node;
-	}
-
-	const selected = props.selectedNodes[0];
-
-	return selected &&
-		!isCanvasGroupNode(selected) &&
-		selected.data?.render.type === CanvasNodeRenderType.Default
-		? (workflowDocumentStore?.value?.allNodes ?? []).find((n) => n.id === selected.id)
-		: undefined;
-});
+const node = useFocusedNode(() => props.selectedNodes);
 
 const labelOverrides = computed(() => {
 	const focusLabel = resolvedParameter.value?.parameter.displayName ?? node.value?.name;

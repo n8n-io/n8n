@@ -1,0 +1,115 @@
+{
+	"name": "Execute once",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "6b1d3e40-2a7c-4f19-8e53-0c4a9d2f7b01",
+			"name": "When clicking ‘Execute workflow’",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 300]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "c2e8a510-4d6b-4a3f-9b17-5e0f2c8d1a01",
+							"name": "list",
+							"value": "={{ [1, 2, 3] }}",
+							"type": "array"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "6b1d3e40-2a7c-4f19-8e53-0c4a9d2f7b02",
+			"name": "Seed",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [220, 300]
+		},
+		{
+			"parameters": {
+				"fieldToSplitOut": "list",
+				"options": {}
+			},
+			"id": "6b1d3e40-2a7c-4f19-8e53-0c4a9d2f7b03",
+			"name": "Items",
+			"type": "n8n-nodes-base.splitOut",
+			"typeVersion": 1,
+			"position": [440, 300]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "c2e8a510-4d6b-4a3f-9b17-5e0f2c8d1a02",
+							"name": "first",
+							"value": "={{ $json.list }}",
+							"type": "number"
+						},
+						{
+							"id": "c2e8a510-4d6b-4a3f-9b17-5e0f2c8d1a03",
+							"name": "linked",
+							"value": "={{ $('Items').item.json.list }}",
+							"type": "number"
+						},
+						{
+							"id": "c2e8a510-4d6b-4a3f-9b17-5e0f2c8d1a05",
+							"name": "inputs",
+							"value": "={{ $input.all().length }}",
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "6b1d3e40-2a7c-4f19-8e53-0c4a9d2f7b04",
+			"name": "Once",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [660, 300],
+			"executeOnce": true
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "c2e8a510-4d6b-4a3f-9b17-5e0f2c8d1a04",
+							"name": "seen",
+							"value": "={{ $json.first }}",
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "6b1d3e40-2a7c-4f19-8e53-0c4a9d2f7b05",
+			"name": "After",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [880, 300]
+		}
+	],
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [[{ "node": "Seed", "type": "main", "index": 0 }]]
+		},
+		"Seed": {
+			"main": [[{ "node": "Items", "type": "main", "index": 0 }]]
+		},
+		"Items": {
+			"main": [[{ "node": "Once", "type": "main", "index": 0 }]]
+		},
+		"Once": {
+			"main": [[{ "node": "After", "type": "main", "index": 0 }]]
+		}
+	},
+	"settings": {
+		"executionOrder": "v1"
+	},
+	"pinData": {}
+}

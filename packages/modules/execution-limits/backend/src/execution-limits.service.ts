@@ -1,4 +1,4 @@
-import type { ProjectType } from '@n8n/api-types';
+import type { ProjectUsageSource, ProjectUsageWithPolicySource } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 
 import {
@@ -9,40 +9,18 @@ import { ExecutionLimitAssignmentService } from './execution-limit-assignment.se
 import { toValidLimits } from './execution-limit-policy-input';
 import { DEFAULT_INSTANCE_LIMITS, diffScopeAssignment } from './execution-limit-rules';
 import { ExecutionLimitWriter } from './execution-limit.writer';
-import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
-import type {
-	ApplicableLimits,
-	ExecutionLimits,
-	LimitWriteActor,
-	Page,
-	PageRequest,
-	ProjectUsage,
-	ProjectUsageWithPolicy,
-} from './execution-limits.types';
+import type { ExecutionLimits, LimitWriteActor, Page, PageRequest } from './execution-limits.types';
 
 @Service()
 export class ExecutionLimitsService {
 	constructor(
-		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly writer: ExecutionLimitWriter,
 		private readonly usageService: ExecutionUsageService,
 		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly assignmentService: ExecutionLimitAssignmentService,
 	) {}
-
-	/**
-	 * The limits that apply to an execution of this project. Reads memory only, so it is safe
-	 * at every execution start. `null` means that this process has not loaded the limits yet.
-	 * A `null` project has the instance limit only.
-	 */
-	getApplicableLimits(
-		projectId: string | null,
-		projectType: ProjectType | null,
-	): ApplicableLimits | null {
-		return this.snapshot.read(projectId, projectType);
-	}
 
 	/**
 	 * The period and the maximum of the instance policy. An instance with no instance policy
@@ -71,7 +49,7 @@ export class ExecutionLimitsService {
 	 * own policy. A personal project uses the `personalProjects` policy. With no policy, the usage
 	 * and the limits are `null`. Reads the database, so not for an execution start.
 	 */
-	async getProjectUsage(projectId: string): Promise<ProjectUsage> {
+	async getProjectUsage(projectId: string): Promise<ProjectUsageSource> {
 		const limits = await this.assignmentService.getProjectLimits(projectId);
 		if (!limits) return { projectId, usage: null, limits: null };
 
@@ -87,7 +65,7 @@ export class ExecutionLimitsService {
 	 * One page of team projects with a per-project assignment, sorted by project ID, each with its
 	 * usage. Personal projects are not listed. Reads the database, so not for an execution start.
 	 */
-	async listProjectUsage(page: PageRequest): Promise<Page<ProjectUsageWithPolicy>> {
+	async listProjectUsage(page: PageRequest): Promise<Page<ProjectUsageWithPolicySource>> {
 		const { items: projectIds, count } =
 			await this.assignmentRepository.findPageOfProjectsWithPolicy(page, {});
 		const limits = await this.assignmentService.findLimitsOfProjects(projectIds);

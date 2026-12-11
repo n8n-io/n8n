@@ -67,8 +67,8 @@ Its message names the design-system component to use, or tells you to add one to
 Do not use them in new code. Use the alternative instead.
 When you change code that uses a legacy export, migrate it if the alternative supports the use case.
 
-- `N8nSelect`: use `N8nSelect2`. Use `N8nCombobox2` when the user must search the options.
-- `N8nOption`: use `N8nSelect2Item` or `N8nCombobox2Item`.
+- `N8nSelect`: use `N8nSelect2`. Use `N8nCombobox` when the user must search the options.
+- `N8nOption`: use `N8nSelect2Item` or `N8nComboboxItem`.
 - `N8nLoading`: use `N8nLoading2`.
 - `N8nDataTableServer`: no other component yet. It uses Element Plus only for its loading rows. It will move back to the root entry.
 - `N8nNodeCreatorNode`: no other component yet. It uses Element Plus only for its tags. It will move back to the root entry.

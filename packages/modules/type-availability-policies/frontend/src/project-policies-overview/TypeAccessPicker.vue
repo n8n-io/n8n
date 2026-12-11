@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nCombobox2, N8nNodeIcon, type ComboboxItem } from '@n8n/design-system';
+import { N8nCombobox, N8nNodeIcon, type ComboboxItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
@@ -135,7 +135,7 @@ onMounted(async () => {
 </script>
 
 <template>
-	<N8nCombobox2
+	<N8nCombobox
 		:model-value="modelValue"
 		:items="items"
 		:loading="loading"
@@ -154,5 +154,5 @@ onMounted(async () => {
 		<template #item-leading="{ item, ui }">
 			<N8nNodeIcon v-bind="iconOf(item.value)" :size="16" :class="ui.class" />
 		</template>
-	</N8nCombobox2>
+	</N8nCombobox>
 </template>

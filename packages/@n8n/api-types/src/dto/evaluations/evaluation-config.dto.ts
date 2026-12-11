@@ -37,14 +37,14 @@ export const llmJudgeMetricConfigSchema = z
 	.superRefine((config, ctx) => {
 		if (config.preset === 'correctness' && !config.inputs.expectedAnswer) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['inputs', 'expectedAnswer'],
 				message: 'Expected answer is required for the correctness preset',
 			});
 		}
 		if (config.preset === 'helpfulness' && !config.inputs.userQuery) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['inputs', 'userQuery'],
 				message: 'User query is required for the helpfulness preset',
 			});

@@ -374,6 +374,7 @@ function handleConnect() {
 				as-child
 				:content="addDisabledReason"
 				:disabled="!addDisabledReason"
+				:show-after="0"
 				placement="top"
 			>
 				<N8nButton

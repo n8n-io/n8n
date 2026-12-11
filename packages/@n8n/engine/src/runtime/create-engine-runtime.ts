@@ -17,6 +17,7 @@ import {
 	ExecutionStartHandler,
 	OrchestrationWorker,
 	ResumeRequestService,
+	RoundRecordedHandler,
 	StartExecutionService,
 	StepReadyHandler,
 	StepSettledHandler,
@@ -348,6 +349,12 @@ export function createEngineRuntime({
 					cancelExecution,
 					logger,
 					errorWorkflowStarter,
+				),
+				new RoundRecordedHandler(
+					executionStore,
+					stepStore,
+					stepPublisher,
+					lifecycleEventPublisherFactory,
 				),
 			),
 		);

@@ -404,6 +404,8 @@ export class FrontendService {
 			ai: {
 				allowSendingParameterValues: true,
 				allowModelTraining: true,
+				// Stryker disable next-line BooleanLiteral: getSettings sets the real value on every call.
+				allowModelTrainingManagedByEnv: false,
 			},
 			aiPreferences: {
 				enabled: false,
@@ -543,6 +545,8 @@ export class FrontendService {
 			// Show the instance as opted out rather than claim its traces train models.
 			this.settings.ai.allowModelTraining = false;
 		}
+		this.settings.ai.allowModelTrainingManagedByEnv =
+			this.aiUsageService.isModelTrainingManagedByEnv;
 
 		this.settings.aiPreferences = {
 			enabled: this.aiPreferenceSettingsService.isSwitchOn,
