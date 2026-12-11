@@ -142,7 +142,7 @@
     "formidable": "3.5.4",
     "handlebars": "4.7.10",
     "helmet": "8.1.0",
-    "http-proxy-middleware": "^3.0.7",
+    "http-proxy-middleware": "^3.0.11",
     "infisical-node": "1.3.0",
     "ioredis": "6.0.0",
     "isbot": "3.6.13",
