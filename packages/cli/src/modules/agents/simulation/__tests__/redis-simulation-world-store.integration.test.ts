@@ -92,6 +92,19 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 		expect(second).toBeGreaterThan(first!);
 	});
 
+	it('refuses a save over the revision of a deleted world', async () => {
+		const first = await store.save('chat', 'one', undefined, TTL);
+		await store.delete('chat');
+
+		await expect(store.revision('chat')).resolves.toBeUndefined();
+		await expect(store.save('chat', 'stale', first, TTL)).resolves.toBeUndefined();
+		const second = await store.save('chat', 'new', undefined, TTL);
+		await expect(store.save('chat', 'stale', first, TTL)).resolves.toBeUndefined();
+
+		expect(second).toBeGreaterThan(first!);
+		await expect(store.load('chat')).resolves.toEqual({ revision: second, data: 'new' });
+	});
+
 	it('gives each save a higher revision, also many saves in one microsecond', async () => {
 		let revision = await store.save('chat', '0', undefined, TTL);
 		for (let index = 1; index < 20; index++) {
@@ -143,6 +156,17 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 
 		expect(claims.filter(Boolean)).toHaveLength(1);
 		await expect(store.claimAction('chat', 'tc-2', TTL)).resolves.toBe(true);
+	});
+
+	it('does not release the claim of another main after its own claim expired', async () => {
+		const onMainB = new RedisSimulationWorldStore(other, prefix);
+		await expect(store.claimAction('chat', 'tc-1', 50)).resolves.toBe(true);
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		await expect(onMainB.claimAction('chat', 'tc-1', TTL)).resolves.toBe(true);
+
+		await store.releaseAction('chat', 'tc-1');
+
+		await expect(store.claimAction('chat', 'tc-1', TTL)).resolves.toBe(false);
 	});
 
 	it('gives a claim again after a release or when it expires', async () => {

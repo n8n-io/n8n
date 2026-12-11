@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Logger } from '@n8n/backend-common';
 import { RedisClientService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
@@ -10,25 +12,45 @@ import { SimulationSessionService } from './simulation-session.service';
 import type { SimulationWorldStore } from './simulation-world-store';
 
 /**
- * Saves when the stored revision is still ARGV[1] ('' for nothing saved), and returns the new
- * revision. The revision is the server time in microseconds, and always above the stored one, so
- * it does not repeat after a delete. The script touches one key, so it runs on Redis Cluster.
+ * Saves when the saved revision is still ARGV[1] ('' for nothing saved), and returns the new
+ * revision. The revision is the server time in microseconds, and always above the last one in
+ * the hash, also after a delete, so a revision never repeats. The script touches one key, so it
+ * runs on Redis Cluster.
  */
 const SAVE_SCRIPT = `
-local current = redis.call('HGET', KEYS[1], 'revision')
-if (current or '') ~= ARGV[1] then return false end
+local fields = redis.call('HMGET', KEYS[1], 'revision', 'data')
+local last = fields[1]
+local saved = fields[2] and last
+if (saved or '') ~= ARGV[1] then return false end
 local time = redis.call('TIME')
 local revision = tonumber(time[1]) * 1000000 + tonumber(time[2])
-if current and tonumber(current) >= revision then revision = tonumber(current) + 1 end
+if last and tonumber(last) >= revision then revision = tonumber(last) + 1 end
 local text = string.format('%.0f', revision)
 redis.call('HSET', KEYS[1], 'revision', text, 'data', ARGV[2])
 redis.call('PEXPIRE', KEYS[1], ARGV[3])
 return text
 `;
 
-/** Deletes when ARGV[1] is '' or the stored revision. */
+/** The saved revision, or nothing when no data is saved. */
+const REVISION_SCRIPT = `
+if redis.call('HEXISTS', KEYS[1], 'data') == 0 then return false end
+return redis.call('HGET', KEYS[1], 'revision')
+`;
+
+/**
+ * Deletes the data when ARGV[1] is '' or the saved revision. The last revision stays until the
+ * key expires, so the next save gets a higher one.
+ */
 const DELETE_SCRIPT = `
-if ARGV[1] ~= '' and redis.call('HGET', KEYS[1], 'revision') ~= ARGV[1] then return 0 end
+local fields = redis.call('HMGET', KEYS[1], 'revision', 'data')
+if not fields[2] then return 0 end
+if ARGV[1] ~= '' and fields[1] ~= ARGV[1] then return 0 end
+return redis.call('HDEL', KEYS[1], 'data')
+`;
+
+/** Deletes a claim only while it holds the token ARGV[1]. */
+const RELEASE_SCRIPT = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 return redis.call('DEL', KEYS[1])
 `;
 
@@ -44,6 +66,9 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		private readonly prefix: string,
 	) {}
 
+	/** The tokens of the claims that this store holds, until they expire. */
+	private readonly ownClaims = new Map<string, { token: string; until: number }>();
+
 	/** The Redis key of a saved world. `key` is the session key of the test chat. */
 	worldKey(key: string): string {
 		return `${this.prefix}:agent-test-world:{${key}}`;
@@ -55,8 +80,8 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 	}
 
 	async revision(key: string): Promise<number | undefined> {
-		const revision = await this.client.hget(this.worldKey(key), 'revision');
-		return revision === null ? undefined : Number(revision);
+		const revision = await this.client.eval(REVISION_SCRIPT, 1, this.worldKey(key));
+		return typeof revision === 'string' ? Number(revision) : undefined;
 	}
 
 	async load(key: string): Promise<{ revision: number; data: string } | undefined> {
@@ -91,20 +116,34 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		);
 	}
 
-	/** Sets the claim only when it is absent (`SET NX`), with its own expiry. */
+	/**
+	 * Sets the claim only when it is absent (`SET NX`), with its own expiry. The value is a token
+	 * of this claim, so a release removes only a claim of this store.
+	 */
 	async claimAction(key: string, actionId: string, ttlMs: number): Promise<boolean> {
-		const claimed = await this.client.set(
-			this.claimKey(key, actionId),
-			'1',
-			'PX',
-			toPositiveMs(ttlMs),
-			'NX',
-		);
-		return claimed === 'OK';
+		const claimKey = this.claimKey(key, actionId);
+		const token = randomUUID();
+		const ms = toPositiveMs(ttlMs);
+		const claimed = await this.client.set(claimKey, token, 'PX', ms, 'NX');
+		if (claimed !== 'OK') return false;
+		this.dropExpiredTokens();
+		this.ownClaims.set(claimKey, { token, until: Date.now() + ms });
+		return true;
 	}
 
+	/** Removes the claim only while it holds the token of this store. */
 	async releaseAction(key: string, actionId: string): Promise<void> {
-		await this.client.del(this.claimKey(key, actionId));
+		const claimKey = this.claimKey(key, actionId);
+		const own = this.ownClaims.get(claimKey);
+		if (!own) return;
+		this.ownClaims.delete(claimKey);
+		await this.client.eval(RELEASE_SCRIPT, 1, claimKey, own.token);
+	}
+
+	private dropExpiredTokens(): void {
+		const now = Date.now();
+		for (const [claimKey, { until }] of this.ownClaims)
+			if (until <= now) this.ownClaims.delete(claimKey);
 	}
 }
 
