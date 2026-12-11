@@ -39,6 +39,7 @@ export type Owner = 'self' | 'background' | { pid: number | null; tty: string | 
 const N8N_SUBCOMMANDS: Record<ProcessComponent['role'], string> = {
 	main: 'start',
 	worker: 'worker',
+	webhook: 'webhook',
 	engine: 'engine',
 };
 
@@ -62,6 +63,7 @@ export function inheritedOwner(previous: ComponentState | undefined, fallback: O
 const READY_TIMEOUT_MS: Record<Component['role'], number> = {
 	main: 10 * 60_000,
 	worker: 5 * 60_000,
+	webhook: 5 * 60_000,
 	engine: 5 * 60_000,
 	launcher: 2 * 60_000,
 	'runner-js': 2 * 60_000,

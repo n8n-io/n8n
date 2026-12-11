@@ -59,6 +59,7 @@ function shellQuote(value: string): string {
 const N8N_COMMANDS: Record<ProcessComponent['role'], string> = {
 	main: 'start',
 	worker: 'worker',
+	webhook: 'webhook',
 	engine: 'engine',
 };
 
@@ -132,7 +133,7 @@ export const printCommand = defineCommand({
 			case 'vscode': {
 				if (component.kind !== 'process') {
 					throw new RigError(
-						'The vscode format is for n8n processes: mains, workers, and the engine.',
+						'The vscode format is for n8n processes: mains, workers, webhook processes, and the engine.',
 					);
 				}
 				const configurations = vscodeConfigurations(

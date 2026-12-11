@@ -40,9 +40,10 @@ import { ensureContainerRuntime } from '../services/runtime';
 import { licenseForNewEnv, requireLicense } from '../licenses';
 
 const LAYER_HEADERS: Record<string, string> = {
-	shared: 'every component (mains, workers, engine, launchers)',
+	shared: 'every component (mains, workers, webhook processes, engine, launchers)',
 	main: 'all mains',
 	worker: 'all workers',
+	webhook: 'all webhook processes',
 	engine: 'the engine (data plane)',
 	launcher: 'the task runner launchers (the launcher process itself)',
 	'runner-js': 'the JavaScript task runners (env-overrides in the launcher config)',
@@ -62,6 +63,7 @@ export function layerHeader(layer: string): string {
 function layersFor(topology: Topology): string[] {
 	const layers = ['shared', 'main'];
 	if (topology.workers > 0) layers.push('worker');
+	if (topology.webhooks > 0) layers.push('webhook');
 	if (topology.engine === 'remote') layers.push('engine');
 	if (topology.runners.mode === 'external') layers.push('launcher', 'runner-js', 'runner-py');
 	return layers;

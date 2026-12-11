@@ -25,6 +25,8 @@ export type EngineMode = z.infer<typeof engineModeSchema>;
 
 export const TUNNEL_METRICS_PORT = 20241;
 export const MAX_SLOT = 49;
+/** More webhook ports would reach the n8n ports of the next slot from the second row of slots. */
+export const MAX_WEBHOOKS = 2;
 
 /**
  * A public HTTPS URL through a Cloudflare tunnel. `tunnel: cloudflare` is the
@@ -89,6 +91,8 @@ export const topologySchema = z
 		queue: z.boolean().default(false),
 		mains: z.number().int().min(1).max(10).default(1),
 		workers: z.number().int().min(0).max(10).default(0),
+		/** `n8n webhook` processes. They need queue mode. */
+		webhooks: z.number().int().min(0).max(MAX_WEBHOOKS).default(0),
 		runners: z
 			.object({
 				mode: z.enum(['internal', 'external']).default('external'),
@@ -203,6 +207,9 @@ export function describeTopology(topology: Topology): string {
 	];
 	if (topology.workers > 0) {
 		parts.push(`${topology.workers} worker${topology.workers > 1 ? 's' : ''}`);
+	}
+	if (topology.webhooks > 0) {
+		parts.push(`${topology.webhooks} webhook${topology.webhooks > 1 ? 's' : ''}`);
 	}
 	parts.push(
 		topology.runners.mode === 'external'

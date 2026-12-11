@@ -28,6 +28,11 @@ describe('validateTopology', () => {
 			'Engine v2 in-process mode does not support queue mode',
 		],
 		[{ engine: 'in-process' }, 'Engine v2 needs Postgres'],
+		[{ webhooks: 1 }, 'Webhook processes need queue mode.'],
+		[
+			{ webhooks: 1, db: 'postgres', queue: true, engine: 'remote' },
+			'Engine v2 does not support webhook processes.',
+		],
 	])('should reject %j', (input, message) => {
 		const topology = parseTopology({ name: 'x', ...input });
 		expect(() => validateTopology(topology)).toThrow(RigError);
@@ -38,6 +43,12 @@ describe('validateTopology', () => {
 describe('parseTopology', () => {
 	it('should report the path of an invalid key', () => {
 		expect(() => parseTopology({ name: 'x', mains: 0 })).toThrow('Invalid env.yaml at "mains"');
+	});
+
+	it('should reject more webhook processes than the slot ports fit', () => {
+		expect(() => parseTopology({ name: 'x', webhooks: 3 })).toThrow(
+			'Invalid env.yaml at "webhooks"',
+		);
 	});
 
 	it('should reject unknown keys', () => {
@@ -84,6 +95,28 @@ describe('components', () => {
 			['main-1'],
 			['main-2', 'worker-1', 'worker-2'],
 			['launcher@worker-1', 'launcher@worker-2'],
+		]);
+	});
+
+	it('should start webhook processes after main-1, on their own ports, without launchers', () => {
+		const topology = parseTopology({
+			name: 'wh',
+			...PRESETS['queue-webhook'].topology,
+			webhooks: 2,
+		});
+		const processes = processComponents(topology);
+		expect(processes.map((p) => [p.name, p.ports.http])).toEqual([
+			['main-1', 5678],
+			['worker-1', 5778],
+			['webhook-1', 5888],
+			['webhook-2', 5898],
+		]);
+		expect(portsOf(processes[2], topology)).toEqual([5888]);
+		const components = [...processes, ...launcherComponents(topology, processes, () => false)];
+		expect(startStages(components).map((stage) => stage.map((c) => c.name))).toEqual([
+			['main-1'],
+			['worker-1', 'webhook-1', 'webhook-2', 'launcher@main-1'],
+			['launcher@worker-1'],
 		]);
 	});
 
