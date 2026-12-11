@@ -4,12 +4,21 @@ import {
 	NodeOperationError,
 	type IDataObject,
 	type INodeExecutionData,
+	type INodeParameterResourceLocator,
 	type INodeType,
 	type INodeTypeDescription,
 	type IPollFunctions,
 } from 'n8n-workflow';
 
-import { outputPath, readFolder, searchCondition, searchFiles } from './GenericFunctions';
+import {
+	findFile,
+	missingFileMessage,
+	outputPath,
+	readFolder,
+	searchCondition,
+	searchFiles,
+} from './GenericFunctions';
+import { fileLocator } from './descriptions';
 
 export const WINDOW_LIMIT = 1000;
 
@@ -44,6 +53,40 @@ function startWatch(state: IDataObject, watch: string, cursor: IDataObject) {
 	Object.assign(state, { watch, ...cursor });
 }
 
+async function pollFile(this: IPollFunctions): Promise<INodeExecutionData[][] | null> {
+	const file = this.getNodeParameter('file') as INodeParameterResourceLocator;
+	const missing = () =>
+		new NodeOperationError(this.getNode(), missingFileMessage(file), {
+			description:
+				file.mode === 'id'
+					? 'Check the "File" field. The file may be deleted, or the credential cannot see it.'
+					: 'Check the "File" field. The file may be renamed, moved or deleted, or the credential cannot see it.',
+			failure: { cause: 'configuration-invalid' },
+		});
+
+	const item = await findFile.call(this, file, { failure: { cause: 'configuration-invalid' } });
+
+	if (this.getMode() === 'manual') {
+		if (!item) throw missing();
+		return [this.helpers.returnJsonArray([item])];
+	}
+
+	this.declareBoundedPoll?.();
+	const state = this.getWorkflowStaticData('node');
+	const watch = `file:${file.mode}:${String(file.value ?? '')}`;
+	if (state.watch !== watch || typeof state.key !== 'string') {
+		// A wrong path or ID fails the publish
+		if (!item) throw missing();
+		startWatch(state, watch, { key: changeKey(item) });
+		return null;
+	}
+
+	// A file that is missing for a time keeps its key, so it emits only when it comes back changed
+	if (!item || changeKey(item) === state.key) return null;
+	state.key = changeKey(item);
+	return [this.helpers.returnJsonArray([item])];
+}
+
 export class NextCloudTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Nextcloud Trigger',
@@ -51,8 +94,8 @@ export class NextCloudTrigger implements INodeType {
 		icon: 'file:nextcloud.svg',
 		group: ['trigger'],
 		version: 1,
-		description: 'Starts the workflow when a file is created or updated in a Nextcloud folder',
-		subtitle: '={{$parameter["path"]}}',
+		description: 'Starts the workflow when a file is created or updated in Nextcloud',
+		subtitle: '={{$parameter["watch"] === "file" ? $parameter["file"].value : $parameter["path"]}}',
 		defaults: {
 			name: 'Nextcloud Trigger',
 		},
@@ -85,6 +128,11 @@ export class NextCloudTrigger implements INodeType {
 				name: 'versionNotice',
 				type: 'notice',
 				default: '',
+				displayOptions: {
+					show: {
+						watch: ['folder'],
+					},
+				},
 			},
 			{
 				displayName: 'Authentication',
@@ -103,10 +151,35 @@ export class NextCloudTrigger implements INodeType {
 				default: 'accessToken',
 			},
 			{
+				displayName: 'Watch',
+				name: 'watch',
+				type: 'options',
+				noDataExpression: true,
+				options: [
+					{
+						name: 'File',
+						value: 'file',
+						description: 'Start the workflow when one file is updated',
+					},
+					{
+						name: 'Folder',
+						value: 'folder',
+						description:
+							'Start the workflow when a file in a folder or its subfolders is created or updated',
+					},
+				],
+				default: 'folder',
+			},
+			{
 				displayName: 'Watch For',
 				name: 'event',
 				type: 'options',
 				noDataExpression: true,
+				displayOptions: {
+					show: {
+						watch: ['folder'],
+					},
+				},
 				options: [
 					{
 						name: 'File Created or Updated',
@@ -118,18 +191,56 @@ export class NextCloudTrigger implements INodeType {
 				default: 'fileCreatedOrUpdated',
 			},
 			{
+				displayName: 'Watch For',
+				name: 'event',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						watch: ['file'],
+					},
+				},
+				options: [
+					{
+						name: 'File Updated',
+						value: 'fileUpdated',
+						description: 'The file was overwritten or edited',
+					},
+				],
+				default: 'fileUpdated',
+			},
+			{
 				displayName: 'Folder',
 				name: 'path',
 				type: 'string',
 				default: '/',
 				placeholder: 'e.g. /invoices',
+				displayOptions: {
+					show: {
+						watch: ['folder'],
+					},
+				},
 				description:
 					'The folder to watch. Changes in its subfolders also start the workflow. A file moved or copied in from another folder does not, because Nextcloud keeps its old times. Files that this workflow writes into the folder or its subfolders start it again, so write its output to another folder.',
+			},
+			{
+				...fileLocator(
+					'File',
+					'The file to watch.',
+					'A watch by path waits while no file is at the path, for example after a rename or a move. A watch by ID follows the file when it is renamed or moved. If this workflow updates the file, the update starts it again.',
+				),
+				displayOptions: {
+					show: {
+						watch: ['file'],
+					},
+				},
 			},
 		],
 	};
 
 	async poll(this: IPollFunctions): Promise<INodeExecutionData[][] | null> {
+		if (this.getNodeParameter('watch', 'folder') === 'file') return await pollFile.call(this);
+
 		const folder = outputPath(
 			this.getNodeParameter('path', '/', { ensureType: 'string' }) as string,
 		);

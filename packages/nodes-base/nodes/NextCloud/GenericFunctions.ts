@@ -1,6 +1,7 @@
 import { isRecord } from '@n8n/utils/is-record';
 import { escapeXmlText } from '@n8n/utils/string/escape-xml';
 import {
+	NodeApiError,
 	NodeOperationError,
 	decodePathValue,
 	getCredentialAllowedDomains,
@@ -9,10 +10,12 @@ import {
 	requestUrl,
 	sanitizeXmlName,
 	toPathSegment,
+	type Failure,
 	type IExecuteFunctions,
 	type IHookFunctions,
 	type IHttpRequestMethods,
 	type ILoadOptionsFunctions,
+	type INodeParameterResourceLocator,
 	type IPollFunctions,
 	type IRequestOptions,
 	type IDataObject,
@@ -348,4 +351,58 @@ export async function searchFiles(
 		'dav',
 	);
 	return (await readMultistatus(response)).map(toWebDavItem);
+}
+
+/** The path starts at the credential URL. */
+export async function readItem(this: NextCloudContext, path: string): Promise<IDataObject> {
+	const [response] = await readMultistatus(
+		await nextCloudApiRequest.call(this, 'PROPFIND', webDavPath(path), ITEM_PROPFIND_BODY, {
+			'Content-Type': 'application/xml',
+			Depth: '0',
+		}),
+	);
+	return toWebDavItem(response);
+}
+
+/** The file that a File resource locator points to, or undefined when no file has that path or ID. */
+export async function findFile(
+	this: NextCloudContext,
+	file: INodeParameterResourceLocator,
+	errorOptions: { itemIndex?: number; failure?: Failure } = {},
+): Promise<IDataObject | undefined> {
+	const value = String(file.value ?? '');
+	let item: IDataObject | undefined;
+
+	if (file.mode === 'id') {
+		const id = value.trim();
+		// The resource locator does not check a value that comes from an expression
+		if (!/^\d+$/.test(id)) {
+			throw new NodeOperationError(this.getNode(), `"${id}" is not a valid file ID`, {
+				...errorOptions,
+				description: 'A file ID is a number, like the fileId field that Search returns.',
+			});
+		}
+		[item] = await searchFiles.call(this, '/', searchCondition('eq', 'oc:fileid', id));
+	} else {
+		item = await readItem.call(this, value).catch((error) => {
+			if (error instanceof NodeApiError && error.httpCode === '404') return undefined;
+			throw error;
+		});
+	}
+
+	if (item?.type === 'folder') {
+		throw new NodeOperationError(
+			this.getNode(),
+			`"${String(item.path)}" is a folder, not a file`,
+			errorOptions,
+		);
+	}
+	return item;
+}
+
+export function missingFileMessage(file: INodeParameterResourceLocator): string {
+	const value = String(file.value ?? '');
+	return file.mode === 'id'
+		? `No file has the ID ${value.trim()}`
+		: `The file "${outputPath(value)}" does not exist`;
 }
