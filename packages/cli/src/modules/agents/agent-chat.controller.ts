@@ -1120,6 +1120,9 @@ export class AgentChatController {
 		return {
 			...threadMessagesResponse(history, isOlderChatHistoryPage(page) ? null : checkpoint),
 			...(thread?.testTaskId ? { testTaskId: thread.testTaskId } : {}),
+			...(thread?.testChat && thread.testChatSimulator
+				? { simulator: thread.testChatSimulator.simulator }
+				: {}),
 		};
 	}
 

@@ -806,6 +806,44 @@ describe('AgentChatController chat message history', () => {
 		expect(result.testTaskId).toBe('task-1');
 	});
 
+	it.each([
+		{ testChat: true, testChatSimulator: { simulator: 'gym' as const }, simulator: 'gym' },
+		{ testChat: true, testChatSimulator: null, simulator: undefined },
+		{ testChat: false, testChatSimulator: null, simulator: undefined },
+	])(
+		'reports the simulator $simulator of a chat with testChat $testChat',
+		async ({ testChat, testChatSimulator, simulator }) => {
+			const { controller, agentsService, agentExecutionService } = makeController();
+			agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+			agentsService.getConversationHistory.mockResolvedValue({
+				messages: [],
+				activeExecutionId: null,
+			});
+			agentExecutionService.findThreadById.mockResolvedValue(
+				mock<AgentExecutionThread>({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					accessScope: 'user',
+					ownerId: 'user-1',
+					testTaskId: null,
+					testChat,
+					testChatSimulator,
+				}),
+			);
+			agentExecutionService.canUseDraftThread.mockResolvedValue(true);
+
+			const result = await controller.getChatMessages(
+				{
+					user: { id: 'user-1' },
+					params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+				} as never,
+				mock<express.Response>(),
+			);
+
+			expect(result.simulator).toBe(simulator);
+		},
+	);
+
 	it('reads one page of turns when the query has a limit', async () => {
 		const { controller, agentsService } = makeController();
 		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
