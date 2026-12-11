@@ -6,6 +6,7 @@ import {
 	DbLock,
 	DbLockService,
 	SettingsRepository,
+	TransactionRunner,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
@@ -164,6 +165,46 @@ describe('DbLockService', () => {
 				data: 'old-encrypted',
 			});
 			expect(await settingsRepository.findByKey(settingsKey)).toBeNull();
+		});
+	});
+
+	describe('lockInTransaction (Postgres)', () => {
+		// Tries the lock on the separate connection, so the answer does not wait for the lock.
+		const isLockFreeElsewhere = async () =>
+			await holdLockDs.manager.transaction(async (tx) => {
+				const [row]: Array<{ locked: boolean }> = await tx.query(
+					'SELECT pg_try_advisory_xact_lock($1) AS locked',
+					[DbLock.TEST],
+				);
+				return row.locked;
+			});
+
+		it('holds the lock until the caller transaction commits', async () => {
+			if (!isPostgres) return;
+
+			const freeWhileHeld = await Container.get(TransactionRunner).run({}, async (ctx) => {
+				await dbLockService.lockInTransaction(DbLock.TEST, ctx);
+				return await isLockFreeElsewhere();
+			});
+
+			expect(freeWhileHeld).toBe(false);
+			expect(await isLockFreeElsewhere()).toBe(true);
+		});
+
+		it('releases the lock when the caller transaction rolls back', async () => {
+			if (!isPostgres) return;
+			let freeWhileHeld: boolean | undefined;
+
+			await expect(
+				Container.get(TransactionRunner).run({}, async (ctx) => {
+					await dbLockService.lockInTransaction(DbLock.TEST, ctx);
+					freeWhileHeld = await isLockFreeElsewhere();
+					throw new Error('Caller failed');
+				}),
+			).rejects.toThrow('Caller failed');
+
+			expect(freeWhileHeld).toBe(false);
+			expect(await isLockFreeElsewhere()).toBe(true);
 		});
 	});
 

@@ -3502,7 +3502,7 @@ export interface IWorkflowDataProxyData {
 export type IWorkflowExecutionCustomData = {
 	set(key: string, value: string): void;
 	setAll(obj: Record<string, string>): void;
-	get(key: string): string;
+	get(key: string): string | undefined;
 	getAll(): Record<string, string>;
 };
 

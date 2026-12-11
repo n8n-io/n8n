@@ -1934,21 +1934,24 @@ describe('Skill snapshot packages', () => {
 		expect(await agents.count()).toBe(0);
 	});
 
-	it.each(['1', '2'])('still rejects missing Skill dependencies in format %s', async (format) => {
-		const input = fixture();
-		input.manifest.packageFormatVersion = format;
-		input.manifest.skills = [];
-		await expect(importSelected(input)).rejects.toMatchObject({
-			httpStatusCode: 422,
-			meta: {
-				issues: expect.arrayContaining([
-					expect.objectContaining({ type: 'agent-invalid', path: 'skills.support_source_skill' }),
-				]),
-			},
-		});
-		expect(await agents.count()).toBe(0);
-		expect(await readSkillTables()).toEqual([[], [], []]);
-	});
+	it.each(['1', '2'] as const)(
+		'still rejects missing Skill dependencies in format %s',
+		async (format) => {
+			const input = fixture();
+			input.manifest.packageFormatVersion = format;
+			input.manifest.skills = [];
+			await expect(importSelected(input)).rejects.toMatchObject({
+				httpStatusCode: 422,
+				meta: {
+					issues: expect.arrayContaining([
+						expect.objectContaining({ type: 'agent-invalid', path: 'skills.support_source_skill' }),
+					]),
+				},
+			});
+			expect(await agents.count()).toBe(0);
+			expect(await readSkillTables()).toEqual([[], [], []]);
+		},
+	);
 
 	it('retains the original Agent error when all snapshots are unchanged', async () => {
 		await importSelected(snapshotsFixture());
@@ -2531,7 +2534,7 @@ describe('Skill snapshot packages', () => {
 		{ format: '2', bundled: false },
 		{ format: '3', bundled: false },
 		{ format: '3', bundled: true },
-	])(
+	] as const)(
 		'omits unused Skill results for format $format (bundled: $bundled)',
 		async ({ format, bundled }) => {
 			const input = format === '3' ? snapshotsFixture() : fixture();

@@ -12,7 +12,7 @@ import { mock } from 'vitest-mock-extended';
 import { createAgent, createAgentIdentity } from '@test-integration/db/agents';
 
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
-import type { Publisher } from '@n8n/backend-services';
+import type { EventService, Publisher } from '@n8n/backend-services';
 import { AgentConversationStateService } from '@/modules/agents/agent-conversation-state.service';
 import type { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
@@ -386,6 +386,7 @@ describe('AgentBackgroundJobRepository', () => {
 			mock<AgentMessageRepository>(),
 			mock<AgentPlanRepository>(),
 			mock<AgentFileBridge>(),
+			mock<EventService>(),
 		);
 
 		if (recover) {
@@ -925,6 +926,19 @@ describe('AgentBackgroundJobRepository', () => {
 		expect((await repository.findById(olderId))?.skippedFiles).toBeNull();
 	});
 
+	it('deletes the jobs of the requested parent threads and keeps the jobs of other threads', async () => {
+		const [threadA, threadB, otherThread] = [uuid(), uuid(), uuid()];
+		const [jobA, jobB, otherJob] = [uuid(), uuid(), uuid()];
+		await insertJob({ id: jobA, parentThreadId: threadA });
+		await insertJob({ id: jobB, parentThreadId: threadB });
+		await insertJob({ id: otherJob, parentThreadId: otherThread });
+
+		await repository.deleteByParentThreadIds([threadA, threadB]);
+
+		const remaining = await repository.find({ select: ['id'] });
+		expect(remaining.map(({ id }) => id)).toEqual([otherJob]);
+	});
+
 	it('deletes old settled jobs only if their results are marked as delivered', async () => {
 		const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
 		const consumedId = uuid();
@@ -1108,6 +1122,7 @@ describe('AgentBackgroundJobRepository', () => {
 				mock<AgentMessageRepository>(),
 				mock<AgentPlanRepository>(),
 				mock<AgentFileBridge>(),
+				mock<EventService>(),
 			);
 
 			const planService = mock<AgentPlanService>();

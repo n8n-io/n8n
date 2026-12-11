@@ -29,10 +29,12 @@ import {
 	createInMemoryWorkQueueFactory,
 	InMemoryWorkQueue,
 	type OrchestrationMessage,
+	type StepMessage,
 } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
 import type { ActionsDeclaration, SeededSteps, TriggerOutputs } from '../execution.types';
+import { RoundRecordedHandler } from '../round-recorded-handler';
 import type { StartExecutionResult, StartExecutionService } from '../start-execution.service';
 import { StepReadyHandler } from '../step-ready-handler';
 
@@ -102,6 +104,7 @@ describe('step execution (integration)', () => {
 			concurrency,
 			resolveOn = 'finish',
 			finishCount = 1,
+			acknowledgeCount = 1,
 			lifecycleEventSubscription = { kind: 'all' },
 		}: {
 			/** `null` leaves the subscription out of the start request. */
@@ -118,9 +121,14 @@ describe('step execution (integration)', () => {
 			 * the suspension instead — but a wait the sweep goes on to fire has to
 			 * wait for the finish, or the runtime stops before the sweep runs.
 			 */
-			resolveOn?: 'finish' | 'suspend' | 'round';
+			resolveOn?: 'finish' | 'suspend' | 'acknowledge';
 			/** How many executions must finish first: a sub-execution finishes before its parent. */
 			finishCount?: number;
+			/**
+			 * How many settled steps the orchestrator must have handled first, for
+			 * `acknowledge`. A step that waits on a round never settles here.
+			 */
+			acknowledgeCount?: number;
 		} = {},
 	) {
 		let done!: () => void;
@@ -159,11 +167,11 @@ describe('step execution (integration)', () => {
 					if (resolveOn === 'suspend') done();
 					return recorded;
 				});
-				const recordRound = stepStore.recordRound.bind(stepStore);
-				vi.spyOn(stepStore, 'recordRound').mockImplementation(async (id, attempt, round) => {
-					const recorded = await recordRound(id, attempt, round);
-					if (resolveOn === 'round') done();
-					return recorded;
+				const acknowledgeSettledStep = stepStore.acknowledgeSettledStep.bind(stepStore);
+				let acknowledged = 0;
+				vi.spyOn(stepStore, 'acknowledgeSettledStep').mockImplementation(async (id) => {
+					await acknowledgeSettledStep(id);
+					if (resolveOn === 'acknowledge' && ++acknowledged === acknowledgeCount) done();
 				});
 				return {
 					v1StepExecutor: executor,
@@ -1134,50 +1142,126 @@ describe('step execution (integration)', () => {
 		expect(requests.filter(({ node }) => node.id === 'fire')).toHaveLength(1);
 	}
 
-	it.each<[string, ActionsDeclaration]>([
-		[
-			'two actions',
-			{
+	it.each(concurrencies)(
+		'creates and runs the spawned steps of a round, which settle without planning graph successors (concurrency $step/$orchestration)',
+		async (concurrency) => {
+			/** `node-a` declares the actions. `tool-a` has a graph successor, which must not run. */
+			const agentGraph: WorkflowGraph = {
+				nodes: [
+					...graph.nodes,
+					{ id: 'tool-a', name: 'Tool A', type: 'v1-node' },
+					{ id: 'tool-b', name: 'Tool B', type: 'v1-node' },
+					{ id: 'after-tool', name: 'After Tool', type: 'v1-node' },
+				],
+				edges: [
+					...graph.edges,
+					{ from: 'tool-a', to: 'after-tool', outputIndex: 0, inputIndex: 0 },
+				],
+			};
+			const round: ActionsDeclaration = {
 				actions: [
 					{ nodeId: 'tool-a', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: 1 },
 					{ nodeId: 'tool-b', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
 				],
 				payload: { messages: ['hi'] },
-			},
-		],
-		['no actions', { actions: [], payload: 'empty' }],
-	])(
-		'writes round 0 with %s and sets the step waiting on it, announcing no wait',
-		async (_, round) => {
+			};
+			const requests: StepExecutionRequest[] = [];
 			const executor: IStepExecutor = {
-				execute: async () => {
+				execute: async (request) => {
+					requests.push(request);
 					await Promise.resolve();
-					return { actions: round };
+					if (request.node.id === 'node-a') return { actions: round };
+					if (request.node.id === 'tool-a') return { outputs: [[{ json: { answer: 42 } }]] };
+					throw new Error('tool-b broke');
 				},
 			};
 
+			// The trigger and the two spawned steps settle. `node-a` stays waiting.
 			const { executionId, execution, steps, events } = await runWorkflow(executor, [{}], {
-				resolveOn: 'round',
+				graph: agentGraph,
+				concurrency,
+				resolveOn: 'acknowledge',
+				acknowledgeCount: 3,
 			});
 
-			expect(execution.status).toBe('running');
-			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
-			expect(step?.status).toBe('waiting');
-			expect(step?.waitDeclaration).toEqual({ round: 0 });
-			expect(step?.waitTill).toBeNull();
+			const declaring = steps.find(({ nodeId }) => nodeId === 'node-a');
+			expect(declaring?.status).toBe('waiting');
+			expect(declaring?.waitDeclaration).toEqual({ round: 0 });
+
+			const spawned = steps
+				.filter(({ kind }) => kind === 'spawned')
+				.sort((x, y) => (x.position ?? 0) - (y.position ?? 0));
+			expect(spawned).toEqual([
+				expect.objectContaining({
+					nodeId: 'tool-a',
+					iteration: 0,
+					declaringStepId: declaring?.id,
+					round: 0,
+					position: 0,
+					status: 'completed',
+					outputs: [[{ json: { answer: 42 } }]],
+				}),
+				expect.objectContaining({
+					nodeId: 'tool-b',
+					iteration: 0,
+					declaringStepId: declaring?.id,
+					round: 0,
+					position: 1,
+					status: 'failed',
+					error: expect.objectContaining({ message: 'tool-b broke' }) as unknown,
+				}),
+			]);
+
+			// Each spawned step ran once, with the inputs of its action.
+			const toolRequests = requests.filter(({ node }) => node.id !== 'node-a');
+			expect(
+				toolRequests
+					.map(({ node, inputs, inputSources, context }) => ({
+						nodeId: node.id,
+						inputs,
+						inputSources,
+						stepId: context.stepId,
+						iteration: context.iteration,
+					}))
+					.sort((x, y) => x.nodeId.localeCompare(y.nodeId)),
+			).toEqual([
+				{
+					nodeId: 'tool-a',
+					inputs: [[{ json: { q: 1 } }]],
+					inputSources: [[]],
+					stepId: spawned[0].id,
+					iteration: 0,
+				},
+				{
+					nodeId: 'tool-b',
+					inputs: [null],
+					inputSources: [[]],
+					stepId: spawned[1].id,
+					iteration: 0,
+				},
+			]);
+
+			// No graph successor of a spawned step is planned, and the failure of one
+			// does not fail the execution.
+			expect(steps.map(({ nodeId }) => nodeId).sort()).toEqual([
+				'node-a',
+				'tool-a',
+				'tool-b',
+				'trigger',
+			]);
+			expect(execution.status).toBe('waiting');
+			expect(execution.finishedAt).toBeNull();
+			const types = events.map(({ type }) => type);
+			expect(types).not.toContain('execution:failed');
+			expect(types).not.toContain('execution:completed');
+			expect(types.filter((type) => type === 'step:started')).toHaveLength(3);
+			expect(types).toContain('step:completed');
+			expect(types).toContain('step:failed');
+			expect(types.filter((type) => type === 'execution:waiting')).toHaveLength(1);
 			const rounds = await dataSource
 				.getRepository(WorkflowStepRound)
 				.find({ where: { executionId } });
-			expect(rounds).toEqual([
-				expect.objectContaining({
-					stepId: step?.id,
-					round: 0,
-					actions: round.actions,
-					payload: round.payload,
-				}),
-			]);
-			expect(steps.filter(({ kind }) => kind === 'spawned')).toEqual([]);
-			expect(events.map(({ type }) => type)).toEqual(['execution:started', 'step:started']);
+			expect(rounds).toHaveLength(1);
 		},
 	);
 
@@ -1224,12 +1308,24 @@ describe('step execution (integration)', () => {
 		const { executionStore, stepStore } = createStores(dataSource);
 		const execute = vi.fn().mockResolvedValue(result);
 		const orchestrationQueue = new InMemoryWorkQueue<OrchestrationMessage>();
+		const published: OrchestrationMessage[] = [];
+		const publish = orchestrationQueue.publish.bind(orchestrationQueue);
+		vi.spyOn(orchestrationQueue, 'publish').mockImplementation(async (message) => {
+			published.push(message);
+			await publish(message);
+		});
+		const events: LifecycleEvent[] = [];
 		const handler = new StepReadyHandler(
 			executionStore,
 			stepStore,
 			orchestrationQueue,
 			{ v1StepExecutor: { execute } },
-			new LifecycleEventPublisherFactory(noopLifecycleEventPublisher),
+			new LifecycleEventPublisherFactory({
+				publish: (event) => {
+					events.push(event);
+				},
+				stop: async () => {},
+			}),
 			noopExecutionResponseSender,
 			{ start: vi.fn() } as unknown as StartExecutionService,
 		);
@@ -1240,11 +1336,20 @@ describe('step execution (integration)', () => {
 			workflowId: 'wf-2',
 			status: 'running',
 			mode: 'production',
-			graph: { ...graph, seeded: [] },
+			graph: {
+				...graph,
+				nodes: [
+					...graph.nodes,
+					{ id: 'tool-a', name: 'Tool A', type: 'v1-node' },
+					{ id: 'tool-b', name: 'Tool B', type: 'v1-node' },
+				],
+				seeded: [],
+			},
 			workflow: {},
 			triggerOutputs: null,
 			callerContext: { hostMode: 'trigger' },
 			responseExpectation: { kind: 'none' },
+			lifecycleEventSubscription: { kind: 'all' },
 			parent: null,
 			errorSource: null,
 			resolveErrorWorkflowOnFailure: false,
@@ -1262,19 +1367,179 @@ describe('step execution (integration)', () => {
 		await handler.handle(event);
 
 		expect(execute).toHaveBeenCalledTimes(1);
-		return await dataSource
+		const step = await dataSource
 			.getRepository(WorkflowStepExecution)
 			.findOneOrFail({ where: { id: stepId } });
+		const execution = await dataSource
+			.getRepository(WorkflowExecution)
+			.findOneOrFail({ where: { id: executionId } });
+		const steps = await dataSource
+			.getRepository(WorkflowStepExecution)
+			.find({ where: { executionId } });
+		return { executionId, step, execution, steps, published, events };
 	}
 
 	it('is idempotent across duplicate step:ready deliveries', async () => {
-		const step = await deliverStepReadyTwice({ outputs: [[{ json: { n: 1 } }]] });
+		const { step } = await deliverStepReadyTwice({ outputs: [[{ json: { n: 1 } }]] });
 
 		expect(step.status).toBe('completed');
 	});
 
+	it.each<[string, ActionsDeclaration]>([
+		[
+			'two actions',
+			{
+				actions: [
+					{ nodeId: 'tool-a', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: 1 },
+					{ nodeId: 'tool-b', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+				],
+				payload: { messages: ['hi'] },
+			},
+		],
+		['no actions', { actions: [], payload: 'empty' }],
+	])(
+		'writes round 0 with %s, sets the step waiting on it and only tells the orchestrator',
+		async (_, round) => {
+			const { executionId, step, execution, steps, published, events } =
+				await deliverStepReadyTwice({ actions: round });
+
+			// The step worker writes no spawned step and does not refresh the status.
+			expect(execution.status).toBe('running');
+			expect(step.status).toBe('waiting');
+			expect(step.waitDeclaration).toEqual({ round: 0 });
+			expect(step.waitTill).toBeNull();
+			const rounds = await dataSource
+				.getRepository(WorkflowStepRound)
+				.find({ where: { executionId } });
+			expect(rounds).toEqual([
+				expect.objectContaining({
+					stepId: step.id,
+					round: 0,
+					actions: round.actions,
+					payload: round.payload,
+				}),
+			]);
+			expect(steps.filter(({ kind }) => kind === 'spawned')).toEqual([]);
+			expect(published).toEqual([{ type: 'round:recorded', executionId, stepId: step.id }]);
+			expect(events.map(({ type }) => type)).toEqual(['step:started']);
+		},
+	);
+
+	describe('the orchestrator handler of a recorded round', () => {
+		const twoActions: ActionsDeclaration = {
+			actions: [
+				{ nodeId: 'tool-a', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: 1 },
+				{ nodeId: 'tool-b', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+			],
+			payload: { messages: ['hi'] },
+		};
+
+		function roundHandler() {
+			const { executionStore, stepStore } = createStores(dataSource);
+			const ready: StepMessage[] = [];
+			const handler = new RoundRecordedHandler(
+				executionStore,
+				stepStore,
+				{
+					publish: async (message) => {
+						ready.push(message);
+					},
+					size: async () => 0,
+				},
+				new LifecycleEventPublisherFactory(noopLifecycleEventPublisher),
+			);
+			return { handler, ready };
+		}
+
+		const loadSpawned = async (executionId: string) =>
+			await dataSource
+				.getRepository(WorkflowStepExecution)
+				.find({ where: { executionId, kind: 'spawned' }, order: { position: 'ASC' } });
+
+		it('creates one queued spawned step for each action, and nothing on a second run', async () => {
+			const { executionId, step, published } = await deliverStepReadyTwice({
+				actions: twoActions,
+			});
+			const [roundRecorded] = published;
+			const { handler, ready } = roundHandler();
+
+			await handler.handle({ type: 'round:recorded', executionId, stepId: step.id });
+
+			const spawned = await loadSpawned(executionId);
+			expect(spawned).toEqual([
+				expect.objectContaining({
+					nodeId: 'tool-a',
+					iteration: 0,
+					kind: 'spawned',
+					declaringStepId: step.id,
+					round: 0,
+					position: 0,
+					status: 'queued',
+					outputs: null,
+				}),
+				expect.objectContaining({
+					nodeId: 'tool-b',
+					iteration: 0,
+					kind: 'spawned',
+					declaringStepId: step.id,
+					round: 0,
+					position: 1,
+					status: 'queued',
+					outputs: null,
+				}),
+			]);
+			expect(spawned.every(({ staleAfter }) => staleAfter instanceof Date)).toBe(true);
+			expect(ready).toEqual(
+				spawned.map(({ id }) => ({ type: 'step:ready', executionId, stepId: id })),
+			);
+			// The new steps are runnable, so the refresh leaves the execution running.
+			const execution = await dataSource
+				.getRepository(WorkflowExecution)
+				.findOneOrFail({ where: { id: executionId } });
+			expect(execution.status).toBe('running');
+
+			await handler.handle({ type: 'round:recorded', executionId, stepId: step.id });
+
+			expect(await loadSpawned(executionId)).toHaveLength(2);
+			expect(ready).toHaveLength(2);
+			expect(roundRecorded).toEqual({ type: 'round:recorded', executionId, stepId: step.id });
+		});
+
+		it('sets the execution waiting when the round has no actions', async () => {
+			const { executionId, step } = await deliverStepReadyTwice({
+				actions: { actions: [], payload: 'empty' },
+			});
+			const { handler, ready } = roundHandler();
+
+			await handler.handle({ type: 'round:recorded', executionId, stepId: step.id });
+
+			expect(await loadSpawned(executionId)).toEqual([]);
+			expect(ready).toEqual([]);
+			const execution = await dataSource
+				.getRepository(WorkflowExecution)
+				.findOneOrFail({ where: { id: executionId } });
+			expect(execution.status).toBe('waiting');
+		});
+
+		it.each(['completed', 'failed', 'cancelled'] as const)(
+			'creates no spawned step in a %s execution',
+			async (status) => {
+				const { executionId, step } = await deliverStepReadyTwice({ actions: twoActions });
+				await dataSource
+					.getRepository(WorkflowExecution)
+					.update({ id: executionId }, { status, finishedAt: new Date() });
+				const { handler, ready } = roundHandler();
+
+				await handler.handle({ type: 'round:recorded', executionId, stepId: step.id });
+
+				expect(await loadSpawned(executionId)).toEqual([]);
+				expect(ready).toEqual([]);
+			},
+		);
+	});
+
 	it('runs a step that declares actions once and writes one round across duplicate step:ready deliveries', async () => {
-		const step = await deliverStepReadyTwice({ actions: { actions: [], payload: 'p' } });
+		const { step } = await deliverStepReadyTwice({ actions: { actions: [], payload: 'p' } });
 
 		expect(step.status).toBe('waiting');
 		const rounds = dataSource.getRepository(WorkflowStepRound);

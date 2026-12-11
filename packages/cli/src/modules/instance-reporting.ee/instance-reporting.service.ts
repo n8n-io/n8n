@@ -117,15 +117,15 @@ export class InstanceReportingService {
 	 */
 	async findDueWork(now: Date): Promise<DueReportWork> {
 		const reportTime = await this.settingsService.getReportTime();
-		let pending = await this.reportRepository.findPending();
-		const retryNow = pending ? await this.reportRepository.readDbNow() : now;
+		let pending = await this.reportRepository.findPending({});
+		const retryNow = pending ? await this.reportRepository.readDbNow({}) : now;
 		if (pending?.status === 'sending') {
 			if (
 				pending.lastAttemptAt === null ||
 				retryNow.getTime() - pending.lastAttemptAt.getTime() >= SEND_CLAIM_TIMEOUT_MS
 			) {
-				await this.reportRepository.releaseStaleSend(pending.id, pending.lastAttemptAt);
-				pending = await this.reportRepository.findPending();
+				await this.reportRepository.releaseStaleSend(pending.id, pending.lastAttemptAt, {});
+				pending = await this.reportRepository.findPending({});
 			}
 		}
 
@@ -138,7 +138,7 @@ export class InstanceReportingService {
 			const slot = dueSlot(reportTime, now);
 			const reportDue = current
 				? !isInRetryDelay(current, retryNow)
-				: slot !== null && !(await this.reportRepository.hasSettledToday(slot));
+				: slot !== null && !(await this.reportRepository.hasSettledToday(slot, {}));
 			work = { expiredReport: current ? null : pending, reportDue, slot };
 		}
 
@@ -205,7 +205,7 @@ export class InstanceReportingService {
 				// Recover a stop between recording the last failure and settling the row.
 				await this.skip(report.id, report.attempts, 'max-retries', report.lastError);
 			} else if (report?.status === 'pending') {
-				const claimedAt = await this.reportRepository.claimForSend(report.id);
+				const claimedAt = await this.reportRepository.claimForSend(report.id, {});
 				if (claimedAt) {
 					await this.deliverReport(report, claimedAt, licenseCert);
 				}
@@ -214,7 +214,7 @@ export class InstanceReportingService {
 	}
 
 	private async findOrCreateReport(slot: Date | null): Promise<InstanceMonitoringReport | null> {
-		let report = await this.reportRepository.findPending();
+		let report = await this.reportRepository.findPending({});
 		if (!report && slot) {
 			const days = await this.missedDays(slot);
 			if (days.length > 0) {
@@ -222,6 +222,7 @@ export class InstanceReportingService {
 				report = await this.reportRepository.createPending(
 					await this.collectDataPoints(days),
 					slot,
+					{},
 				);
 			}
 		}
@@ -279,7 +280,8 @@ export class InstanceReportingService {
 				report.id,
 				claimedAt,
 				message,
-				await this.reportRepository.readDbNow(),
+				await this.reportRepository.readDbNow({}),
+				{},
 			);
 			if (recorded) {
 				this.eventService.emit('instance-report-failed');
@@ -299,7 +301,8 @@ export class InstanceReportingService {
 		if (accepted) {
 			const recorded = await this.reportRepository.markDelivered(
 				report.id,
-				await this.reportRepository.readDbNow(),
+				await this.reportRepository.readDbNow({}),
+				{},
 			);
 			if (recorded) {
 				this.eventService.emit('instance-report-delivered');
@@ -315,7 +318,7 @@ export class InstanceReportingService {
 		reason: SkipReason,
 		lastError: string | null,
 	): Promise<void> {
-		if (await this.reportRepository.markSkipped(id)) {
+		if (await this.reportRepository.markSkipped(id, {})) {
 			this.logger.error(SKIP_MESSAGES[reason], { batchId: id, attempts, lastError });
 		}
 	}
@@ -330,7 +333,7 @@ export class InstanceReportingService {
 	 */
 	private async missedDays(now: Date): Promise<string[]> {
 		const yesterday = utcDayBefore(now, 1);
-		const lastCoveredDay = await this.reportRepository.findLastCoveredDay();
+		const lastCoveredDay = await this.reportRepository.findLastCoveredDay({});
 		if (lastCoveredDay && lastCoveredDay >= yesterday) return [];
 
 		const firstDay = minDay(await this.firstOwedDay(lastCoveredDay, yesterday), yesterday);

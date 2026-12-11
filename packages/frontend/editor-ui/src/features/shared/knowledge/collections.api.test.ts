@@ -6,10 +6,13 @@ import {
 	deleteCollection,
 	deleteCollectionFile,
 	fetchCollections,
+	fetchProjectCollections,
 	getCollection,
 	getCollectionFileContent,
+	getCollectionTransferPreview,
 	listCollectionAgents,
 	listCollectionFiles,
+	transferCollection,
 	updateCollection,
 	uploadCollectionFiles,
 } from './collections.api';
@@ -32,6 +35,19 @@ describe('collections.api', () => {
 		await expect(fetchCollections(context)).resolves.toBe(list);
 
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/knowledge/collections');
+	});
+
+	it('lists the collections of one project from the project route', async () => {
+		const list = [{ id: 'c1', name: 'Support', usedByAgent: false }];
+		vi.mocked(makeRestApiRequest).mockResolvedValue(list);
+
+		await expect(fetchProjectCollections(context, 'proj-1')).resolves.toBe(list);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/proj-1/knowledge/collections',
+		);
 	});
 
 	it('creates the collection in the project of the URL', async () => {
@@ -153,6 +169,36 @@ describe('collections.api', () => {
 			context,
 			'DELETE',
 			'/projects/proj-1/knowledge/collections/c1',
+		);
+	});
+
+	it('asks the preview of a move with the destination in the query', async () => {
+		const preview = { agents: [], nameInUse: false };
+		vi.mocked(makeRestApiRequest).mockResolvedValue(preview);
+
+		await expect(getCollectionTransferPreview(context, 'proj-1', 'c1', 'proj-2')).resolves.toBe(
+			preview,
+		);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/proj-1/knowledge/collections/c1/transfer-preview',
+			{ destinationProjectId: 'proj-2' },
+		);
+	});
+
+	it('moves a collection with the destination in the body', async () => {
+		const moved = { id: 'c1', homeProject: { id: 'proj-2' } };
+		vi.mocked(makeRestApiRequest).mockResolvedValue(moved);
+
+		await expect(transferCollection(context, 'proj-1', 'c1', 'proj-2')).resolves.toBe(moved);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'PUT',
+			'/projects/proj-1/knowledge/collections/c1/transfer',
+			{ destinationProjectId: 'proj-2' },
 		);
 	});
 });

@@ -23,10 +23,11 @@ import {
 	N8nLink,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
+	N8nCombobox2,
 	N8nSelect2,
 	N8nText,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import {
 	CREDENTIAL_EMPTY_VALUE,
@@ -185,11 +186,11 @@ const signInItems = computed(() =>
 );
 const modelNameLocked = computed(() => store.settings?.envManaged?.model?.model === true);
 const modelApiFormatLocked = computed(() => store.settings?.envManaged?.model?.apiFormat === true);
-// Only an OpenAI-compatible endpoint with its own URL has a choice of API format.
+// Only an option whose endpoint can serve both APIs has a choice of API format.
 // A model with built-in defaults always uses Chat Completions, so it has none.
 const showModelApiFormat = computed(
 	() =>
-		modelProvider.value === 'custom' &&
+		modelConfig.value.apiFormatHint !== undefined &&
 		!modelConnectionLocked.value &&
 		!selectedExistingCredentialId.value &&
 		!hasCustomModelDefaults(modelName.value),
@@ -433,12 +434,16 @@ function setInlineCredential(saved: ICredentialDataDecryptedObject = {}): void {
 	// A saved credential also carries values that are not fields, such as its owner
 	const fields = new Set(inlineCredential.mergedProperties.value.map(({ name }) => name));
 	const values = inlineCredentialForm.value?.toFormData?.(saved) ?? saved;
-	inlineCredential.credentialData.value = Object.fromEntries(
-		// A saved empty secret comes back as a placeholder, which is not a value
-		Object.entries(values).filter(
-			([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
+	inlineCredential.credentialData.value = {
+		...Object.fromEntries(
+			// A saved empty secret comes back as a placeholder, which is not a value
+			Object.entries(values).filter(
+				([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
+			),
 		),
-	);
+		// The fixed values also decide which fields the form shows
+		...inlineCredentialForm.value?.fixedValues,
+	};
 	inlineCredential.setCredentialPropertyDefaults();
 }
 
@@ -659,7 +664,7 @@ function modelConnection(): InstanceAiConnectionUpdate {
 				name in values ? [[name, values[name]]] : [],
 			),
 		);
-		return { type, data };
+		return { type, data: { ...inlineCredentialForm.value.fixedValues, ...data } };
 	}
 	const data: Record<string, unknown> = {};
 	if (modelApiKey.value.trim()) data.apiKey = modelApiKey.value.trim();
@@ -902,6 +907,58 @@ const modelProviderLabel = (provider: (typeof INSTANCE_AI_MODEL_PROVIDERS)[numbe
 const existingCredentialLabel = (credential: InstanceAiProviderConnection) =>
 	`${credential.name} · ${credentialProviderLabel(credential)}`;
 
+/** The new select rejects an empty string. This value means "edit this connection". */
+const EDITABLE_CONNECTION = 'editable';
+
+const existingCredentialItems = computed(() => {
+	const items = compatibleCredentials.value.map((credential) => ({
+		value: credential.id,
+		label: existingCredentialLabel(credential),
+	}));
+	if (!readOnly.value) {
+		items.unshift({ value: EDITABLE_CONNECTION, label: editableConnectionLabel.value });
+	}
+	return items;
+});
+
+const existingCredentialValue = computed(() => {
+	if (selectedExistingCredentialId.value) return selectedExistingCredentialId.value;
+	// A read-only list omits the editable sentinel, so the trigger stays empty.
+	if (readOnly.value) return undefined;
+	return EDITABLE_CONNECTION;
+});
+
+function onExistingCredentialSelect(value: SelectValue | undefined) {
+	if (typeof value !== 'string') return;
+	void selectExistingCredential(value === EDITABLE_CONNECTION ? '' : value);
+}
+
+const modelProviderItems = computed(() =>
+	INSTANCE_AI_MODEL_PROVIDERS.map((provider) => ({
+		value: provider.id,
+		label: modelProviderLabel(provider),
+	})),
+);
+
+function onModelProviderSelect(value: SelectValue | undefined) {
+	if (typeof value !== 'string') return;
+	void selectModelProvider(value);
+}
+
+const modelNameItems = computed(() =>
+	modelOptions.value.map((model) => ({
+		value: model.id,
+		label: model.recommended
+			? `${model.name} · ${i18n.baseText('instanceAi.onboarding.recommended')}`
+			: model.name,
+	})),
+);
+
+function onModelNameSelect(value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	modelName.value = value;
+}
+
 const stepTitle = computed(() => {
 	if (props.step === 'model') return i18n.baseText('instanceAi.onboarding.model.title');
 	if (props.step === 'sandbox') return i18n.baseText('instanceAi.onboarding.sandbox.title');
@@ -953,21 +1010,14 @@ const stepLede = computed(() => {
 						:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
 						input-name="assistant-existing-model-credential"
 					>
-						<N8nSelect
+						<N8nSelect2
 							id="assistant-existing-model-credential"
-							:model-value="selectedExistingCredentialId"
-							:teleported="true"
+							:model-value="existingCredentialValue"
+							:items="existingCredentialItems"
+							size="large"
 							:data-test-id="existingCredentialTestId"
-							@update:model-value="selectExistingCredential"
-						>
-							<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
-							<N8nOption
-								v-for="credential in compatibleCredentials"
-								:key="credential.id"
-								:value="credential.id"
-								:label="existingCredentialLabel(credential)"
-							/>
-						</N8nSelect>
+							@update:model-value="onExistingCredentialSelect"
+						/>
 					</N8nInputLabel>
 
 					<div :class="$style.fields">
@@ -989,25 +1039,19 @@ const stepLede = computed(() => {
 									surface === 'settings' ? 'n8n-agent-model-provider-input' : undefined
 								"
 							/>
-							<N8nSelect
+							<N8nSelect2
 								v-else
 								id="assistant-model-provider"
 								:model-value="modelProvider"
-								:teleported="true"
+								:items="modelProviderItems"
+								size="large"
 								:data-test-id="
 									surface === 'settings'
 										? 'n8n-agent-model-provider-select'
 										: 'assistant-model-provider'
 								"
-								@update:model-value="selectModelProvider"
-							>
-								<N8nOption
-									v-for="provider in INSTANCE_AI_MODEL_PROVIDERS"
-									:key="provider.id"
-									:value="provider.id"
-									:label="modelProviderLabel(provider)"
-								/>
-							</N8nSelect>
+								@update:model-value="onModelProviderSelect"
+							/>
 						</N8nInputLabel>
 
 						<N8nInputLabel
@@ -1073,29 +1117,18 @@ const stepLede = computed(() => {
 							:label="i18n.baseText('instanceAi.onboarding.model.model')"
 							input-name="assistant-model-name"
 						>
-							<N8nSelect
+							<N8nCombobox2
 								v-if="modelOptions.length && !modelNameLocked"
 								id="assistant-model-name"
 								:model-value="modelName"
-								:teleported="true"
-								filterable
+								:items="modelNameItems"
+								size="large"
 								:disabled="readOnly"
 								:data-test-id="
 									surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
 								"
-								@update:model-value="modelName = String($event ?? '')"
-							>
-								<N8nOption
-									v-for="model in modelOptions"
-									:key="model.id"
-									:value="model.id"
-									:label="
-										model.recommended
-											? `${model.name} · ${i18n.baseText('instanceAi.onboarding.recommended')}`
-											: model.name
-									"
-								/>
-							</N8nSelect>
+								@update:model-value="onModelNameSelect"
+							/>
 							<N8nInput
 								v-else
 								id="assistant-model-name"
@@ -1148,7 +1181,7 @@ const stepLede = computed(() => {
 							color="text-light"
 							:class="$style.fieldHint"
 						>
-							{{ i18n.baseText('instanceAi.onboarding.model.apiFormat.hint') }}
+							{{ modelConfig.apiFormatHint ? i18n.baseText(modelConfig.apiFormatHint) : '' }}
 						</N8nText>
 					</div>
 
@@ -1172,21 +1205,14 @@ const stepLede = computed(() => {
 						:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
 						input-name="assistant-existing-sandbox-credential"
 					>
-						<N8nSelect
+						<N8nSelect2
 							id="assistant-existing-sandbox-credential"
-							:model-value="selectedExistingCredentialId"
-							:teleported="true"
+							:model-value="existingCredentialValue"
+							:items="existingCredentialItems"
+							size="large"
 							:data-test-id="existingCredentialTestId"
-							@update:model-value="selectExistingCredential"
-						>
-							<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
-							<N8nOption
-								v-for="credential in compatibleCredentials"
-								:key="credential.id"
-								:value="credential.id"
-								:label="existingCredentialLabel(credential)"
-							/>
-						</N8nSelect>
+							@update:model-value="onExistingCredentialSelect"
+						/>
 					</N8nInputLabel>
 					<N8nRadioGroup
 						v-if="!sandboxEnvManaged && !readOnly && !selectedExistingCredentialId"
@@ -1334,21 +1360,14 @@ const stepLede = computed(() => {
 						:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
 						input-name="assistant-existing-search-credential"
 					>
-						<N8nSelect
+						<N8nSelect2
 							id="assistant-existing-search-credential"
-							:model-value="selectedExistingCredentialId"
-							:teleported="true"
+							:model-value="existingCredentialValue"
+							:items="existingCredentialItems"
+							size="large"
 							:data-test-id="existingCredentialTestId"
-							@update:model-value="selectExistingCredential"
-						>
-							<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
-							<N8nOption
-								v-for="credential in compatibleCredentials"
-								:key="credential.id"
-								:value="credential.id"
-								:label="existingCredentialLabel(credential)"
-							/>
-						</N8nSelect>
+							@update:model-value="onExistingCredentialSelect"
+						/>
 					</N8nInputLabel>
 					<N8nRadioGroup
 						v-if="!searchEnvManaged && !readOnly && !selectedExistingCredentialId"
@@ -1600,9 +1619,7 @@ const stepLede = computed(() => {
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	min-width: 0;
-	max-height: calc(100dvh - var(--spacing--4xl));
-	overflow-x: hidden;
-	overflow-y: auto;
+	// The dialog body scrolls. Overflow here clips the focus outline.
 }
 
 .heading {

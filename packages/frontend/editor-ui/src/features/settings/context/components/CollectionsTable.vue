@@ -15,7 +15,7 @@ import { splitName } from '@/features/collaboration/projects/projects.utils';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 
 type HomeProject = KnowledgeCollectionDto['homeProject'];
-type CollectionAction = 'edit' | 'delete';
+type CollectionAction = 'edit' | 'move' | 'delete';
 
 const PERSONAL_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 
@@ -29,6 +29,7 @@ const props = defineProps<{
 const emit = defineEmits<{
 	open: [collection: KnowledgeCollectionDto];
 	edit: [collection: KnowledgeCollectionDto];
+	move: [collection: KnowledgeCollectionDto];
 	delete: [collection: KnowledgeCollectionDto];
 }>();
 
@@ -38,6 +39,7 @@ const { canChange } = useCollectionPermissions();
 
 const rowActions = computed<Array<ActionDropdownItem<CollectionAction>>>(() => [
 	{ id: 'edit', label: i18n.baseText('settings.context.collections.actions.edit') },
+	{ id: 'move', label: i18n.baseText('settings.context.collections.actions.move') },
 	{
 		id: 'delete',
 		label: i18n.baseText('settings.context.collections.actions.delete'),
@@ -48,6 +50,8 @@ const rowActions = computed<Array<ActionDropdownItem<CollectionAction>>>(() => [
 function onAction(collection: KnowledgeCollectionDto, action: CollectionAction) {
 	if (action === 'edit') {
 		emit('edit', collection);
+	} else if (action === 'move') {
+		emit('move', collection);
 	} else {
 		emit('delete', collection);
 	}

@@ -839,6 +839,7 @@ export type {
 	VertexAnthropicModelConfig,
 	GoogleVertexModelConfig,
 	AwsBedrockModelConfig,
+	AzureOpenAiModelConfig,
 	HelperModelUsageReport,
 	HelperUsageHook,
 	InstanceAiMemoryConfig,

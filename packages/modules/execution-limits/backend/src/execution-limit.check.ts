@@ -1,4 +1,8 @@
-import { POLICY_VIOLATION_KIND, type PolicyViolation } from '@n8n/api-types';
+import {
+	POLICY_VIOLATION_KIND,
+	type PolicyViolation,
+	type ResolvedProjectLimit,
+} from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { countsTowardExecutionLimit } from '@n8n/backend-services';
 import type {
@@ -8,20 +12,21 @@ import type {
 } from '@n8n/decorators';
 import { PolicyCheck } from '@n8n/decorators';
 
-import { ExecutionLimitsService } from './execution-limits.service';
-import type { LimitPolicyRef } from './execution-limits.types';
+import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
+import type { ExecutionLimits } from './execution-limits.types';
 import { ExecutionUsageService } from './execution-usage.service';
 import type { CachedUsageScope } from './execution-usage';
 
 export const EXECUTION_LIMIT_CHECK_ID = 'execution-limit';
+
+type LimitWithPolicy = ExecutionLimits & Partial<Pick<ResolvedProjectLimit, 'policy'>>;
 
 const UNKNOWN_USAGE_ALLOWS_BETWEEN_LOGS = 100;
 
 /**
  * Refuses a run that counts toward an execution limit when its project or the instance has
  * reached the limit. Reads memory only. When it cannot decide, it allows the run and logs.
- *
- * Registered by `ExecutionLimitsModule` at boot; checks the licence on each call.
+ * It checks the licence on each call, because the licence can change while n8n runs.
  */
 @PolicyCheck()
 export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
@@ -30,7 +35,7 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 	private unknownUsageAllows = 0;
 
 	constructor(
-		private readonly limitsService: ExecutionLimitsService,
+		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly usageService: ExecutionUsageService,
 		private readonly licenseState: LicenseState,
 		private readonly logger: Logger,
@@ -53,70 +58,64 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 	}
 
 	private violationsFor(context: ExecutionAdmissionContext): PolicyViolation[] {
-		// The licence can change while n8n runs, so check it on each call.
-		if (!this.licenseState.isExecutionLimitsLicensed()) return [];
+		if (!this.countsTowardLimit(context)) return [];
 
-		// Execution limits apply to workflow runs only.
-		const { artifact, projectId, projectType, mode, source } = context;
-		if (artifact.kind !== 'workflow') return [];
+		const { projectId, projectType } = context;
+		const limits = this.snapshot.read(projectId, projectType);
+		if (!limits) {
+			this.logUnknownUsage('The execution limits are not loaded', context);
+			return [];
+		}
 
-		const counts = countsTowardExecutionLimit({
+		const violations = [
+			projectId === null
+				? null
+				: this.violationOf({ type: 'project', projectId, projectType }, limits.project, context),
+			this.violationOf({ type: 'instance' }, limits.instance, context),
+		];
+
+		return violations.filter((violation) => violation !== null);
+	}
+
+	private countsTowardLimit({ artifact, mode, source }: ExecutionAdmissionContext): boolean {
+		if (!this.licenseState.isExecutionLimitsLicensed()) return false;
+		if (artifact.kind !== 'workflow') return false;
+
+		return countsTowardExecutionLimit({
 			entityType: 'workflow',
 			mode,
 			source: source ?? 'none',
 			event: 'started',
 			outcome: 'none',
 		});
-		if (!counts) return [];
-
-		const limits = this.limitsService.getApplicableLimits(projectId, projectType);
-		if (!limits) {
-			this.logUnknownUsage('The execution limits are not loaded', context);
-			return [];
-		}
-
-		const reached = [
-			projectId === null
-				? null
-				: this.reachedLimit(
-						{ type: 'project', projectId, projectType },
-						limits.project?.maxExecutions ?? null,
-						context,
-						limits.project?.policy,
-					),
-			this.reachedLimit({ type: 'instance' }, limits.instance?.maxExecutions ?? null, context),
-		];
-
-		return reached.filter((violation) => violation !== null);
 	}
 
-	private reachedLimit(
+	private violationOf(
 		scope: CachedUsageScope,
-		max: number | null,
+		limit: LimitWithPolicy | null,
 		context: ExecutionAdmissionContext,
-		policy?: LimitPolicyRef,
 	): PolicyViolation | null {
-		if (max === null) return null;
+		if (!limit || limit.maxExecutions === null) return null;
 
 		const usage = this.usageService.getCachedUsage(scope);
 		if (!usage) {
 			this.logUnknownUsage(`The ${scope.type} execution usage is not loaded`, context);
 			return null;
 		}
-		if (usage.executions < max) return null;
+		if (usage.executions < limit.maxExecutions) return null;
 
 		const resetsAt = usage.period.resetsAt.toISOString();
 
 		return {
 			kind: POLICY_VIOLATION_KIND.executionLimit,
 			checkId: this.id,
-			message: `The execution limit of this ${scope.type} is reached (${usage.executions} of ${max}). It resets at ${resetsAt}.`,
+			message: `The execution limit of this ${scope.type} is reached (${usage.executions} of ${limit.maxExecutions}). It resets at ${resetsAt}.`,
 			scope: scope.type,
 			...(context.projectId === null ? {} : { projectId: context.projectId }),
-			limit: max,
+			limit: limit.maxExecutions,
 			usage: usage.executions,
 			resetsAt,
-			...(policy && { policyId: policy.id, policyName: policy.name }),
+			...(limit.policy && { policyId: limit.policy.id, policyName: limit.policy.name }),
 		};
 	}
 

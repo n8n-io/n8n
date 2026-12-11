@@ -9,6 +9,7 @@ import {
 	watch,
 	h,
 	onBeforeUnmount,
+	shallowRef,
 	useTemplateRef,
 } from 'vue';
 import { useEditorContext } from '@/app/composables/useEditorContext';
@@ -43,6 +44,7 @@ import type {
 import type {
 	CanvasNode,
 	CanvasNodeMoveEvent,
+	CanvasNodeOrGroup,
 	ConnectStartEvent,
 	GroupExpansionMode,
 	ViewportBoundaries,
@@ -318,6 +320,8 @@ useKeybindings({
 
 const canvasRef = useTemplateRef('canvas');
 const isLoading = ref(true);
+// Selected nodes and groups of this canvas, for its own focus sidebar only
+const canvasSelectedNodes = shallowRef<CanvasNodeOrGroup[]>([]);
 const readOnlyNotification = ref<null | { visible: boolean }>(null);
 const fallbackNodes = ref<INodeUi[]>([]);
 
@@ -2182,6 +2186,7 @@ onBeforeUnmount(() => {
 			@update:logs:output-open="logsStore.toggleOutputOpen"
 			@update:has-range-selection="canvasStore.setHasRangeSelection"
 			@update:selected-group="canvasStore.setSelectedGroupId"
+			@update:selected-nodes="canvasSelectedNodes = $event"
 			@open:sub-workflow="onOpenSubWorkflow"
 			@click:node="onClickNode"
 			@click:node:add="onClickNodeAdd"
@@ -2363,6 +2368,7 @@ onBeforeUnmount(() => {
 				!isLoading && (experimentalNdvStore.isNdvInFocusPanelEnabled ? !isCanvasReadOnly : true)
 			"
 			:is-canvas-read-only="isCanvasReadOnly"
+			:selected-nodes="canvasSelectedNodes"
 			@context-menu-action="onContextMenuAction"
 		/>
 	</div>

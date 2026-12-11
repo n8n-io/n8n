@@ -28,9 +28,13 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_execution_threads](agent_execution_threads.md) | 21 |  | table |
 | [agent_file_grants](agent_file_grants.md) | 4 |  | table |
 | [agent_files](agent_files.md) | 10 |  | table |
+| [agent_gold_case](agent_gold_case.md) | 9 |  | table |
 | [agent_history](agent_history.md) | 11 |  | table |
 | [agent_knowledge_dependency](agent_knowledge_dependency.md) | 3 |  | table |
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
+| [agent_model_comparison](agent_model_comparison.md) | 13 |  | table |
+| [agent_model_comparison_recording](agent_model_comparison_recording.md) | 5 |  | table |
+| [agent_model_comparison_run](agent_model_comparison_run.md) | 29 |  | table |
 | [agent_plan](agent_plan.md) | 8 |  | table |
 | [agent_plan_history](agent_plan_history.md) | 6 |  | table |
 | [agent_publish_history](agent_publish_history.md) | 8 |  | table |
@@ -249,6 +253,8 @@ erDiagram
 "agent_execution_threads" }o--o| "agent_history" : "FOREIGN KEY (taskVersionId) REFERENCES agent_history (versionId) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_file_grants" |o--|| "agent_chat_attachments" : "FOREIGN KEY (attachmentId) REFERENCES agent_chat_attachments (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_files" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_gold_case" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_gold_case" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_history" }o--o| "user" : "FOREIGN KEY (publishedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_history" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_knowledge_dependency" |o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -257,6 +263,12 @@ erDiagram
 "agent_message_queue" }o--|| "agent_execution_threads" : "FOREIGN KEY (threadId) REFERENCES agent_execution_threads (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_message_queue" }o--|| "agents_messages" : "FOREIGN KEY (messageId) REFERENCES agents_messages (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_message_queue" }o--o| "agent_execution" : "FOREIGN KEY (steeringExecutionId) REFERENCES agent_execution (id) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
+"agent_model_comparison" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_model_comparison" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_recording" |o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison_run" }o--o| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_model_comparison_run" }o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_plan" }o--|| "agent_execution_threads" : "FOREIGN KEY (threadId) REFERENCES agent_execution_threads (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_plan_history" |o--|| "agent_plan" : "FOREIGN KEY (planId) REFERENCES agent_plan (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_publish_history" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -801,6 +813,17 @@ erDiagram
   varchar_2_ storedAt
   datetime_3_ updatedAt
 }
+"agent_gold_case" {
+  varchar_36_ agentId FK
+  datetime_3_ createdAt
+  varchar createdBy FK
+  TEXT goal
+  varchar id PK
+  varchar_16_ state
+  varchar_128_ threadId
+  datetime_3_ updatedAt
+  TEXT userMessages
+}
 "agent_history" {
   varchar_36_ agentId FK
   varchar_255_ author
@@ -830,6 +853,59 @@ erDiagram
   INTEGER steeringOrder
   varchar_128_ threadId FK
   datetime_3_ updatedAt
+}
+"agent_model_comparison" {
+  varchar_36_ agentId FK
+  TEXT baseline
+  datetime_3_ createdAt
+  varchar createdBy FK
+  TEXT error
+  datetime_3_ finishedAt
+  varchar id PK
+  TEXT models
+  INTEGER repeats
+  TEXT skipped
+  datetime_3_ startedAt
+  varchar_16_ status
+  datetime_3_ updatedAt
+}
+"agent_model_comparison_recording" {
+  varchar comparisonId PK
+  datetime_3_ createdAt
+  TEXT entries
+  varchar goldCaseId PK
+  INTEGER readCount
+}
+"agent_model_comparison_run" {
+  TEXT caseTitle
+  varchar comparisonId FK
+  INTEGER completionTokens
+  REAL costUsd
+  datetime_3_ createdAt
+  INTEGER deviations
+  TEXT error
+  datetime_3_ finishedAt
+  varchar goldCaseId FK
+  varchar id PK
+  boolean isBaseline
+  REAL judgeCostUsd
+  INTEGER latencyMs
+  varchar_255_ model
+  varchar_512_ modelKey
+  varchar_128_ originalThreadId
+  INTEGER promptTokens
+  INTEGER readsRecorded
+  INTEGER readsServed
+  INTEGER repeatIndex
+  varchar_128_ sessionId
+  datetime_3_ startedAt
+  varchar_16_ status
+  varchar_32_ stopReason
+  INTEGER totalTokens
+  INTEGER turns
+  datetime_3_ updatedAt
+  varchar_16_ verdict
+  TEXT verdictReason
 }
 "agent_plan" {
   datetime_3_ closedAt

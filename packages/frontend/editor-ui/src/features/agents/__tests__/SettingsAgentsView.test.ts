@@ -69,6 +69,8 @@ function sharedSettings(
 			sandboxEnabled: false,
 			browserUseEnabled: false,
 			cloudBrowserEnabled: false,
+			mcpAccessEnabled: false,
+			permissions: [],
 		},
 		browserUseEnabled: false,
 		cloudBrowserEnabled: false,
