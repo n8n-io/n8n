@@ -15,7 +15,7 @@ import { MAX_SLOT, parseTopology, saveTopology, servicePort } from '../src/confi
 import { envsDir } from '../src/config/paths';
 import { envPaths, RigEnv } from '../src/environment';
 import { instanceId, readInstances } from '../src/instances';
-import { buildCompose } from '../src/services/compose';
+import { buildCompose, writeCompose } from '../src/services/compose';
 import { freeSlot, slotsInUse } from '../src/topology/slots';
 
 let root: string;
@@ -139,6 +139,17 @@ describe('instance resolution', () => {
 		expect(compose.services.postgres.container_name).toBe('rig-web_b-postgres');
 		expect(compose.services.postgres.ports).toEqual(['127.0.0.1:5433:5432']);
 		expect(compose.volumes.pgdata.name).toBe('rig-web_b-pgdata');
+	});
+
+	it('should create the directory of a new instance when it registers', () => {
+		saveEnv('web', { db: 'postgres' });
+		loadIn(checkout('a')).registerInstance();
+		const env = loadIn(checkout('b'));
+		env.registerInstance();
+
+		expect(existsSync(env.paths.instanceRoot)).toBe(true);
+		expect(() => writeCompose(env.instanceKey, env.topology, env.paths)).not.toThrow();
+		expect(existsSync(env.paths.compose)).toBe(true);
 	});
 });
 

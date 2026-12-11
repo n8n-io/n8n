@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { z } from 'zod';
 
@@ -145,6 +145,7 @@ export function resolveInstance(
 /** Saves a new instance in the registry of its environment. */
 export function registerInstance(paths: EnvPaths, instance: Instance): void {
 	if (instance.registered || !instance.id || !instance.checkout) return;
+	mkdirSync(instance.paths.instanceRoot, { recursive: true });
 	const registry = readInstances(paths);
 	if (Object.values(registry).some((entry) => entry.checkout === instance.checkout)) return;
 	registry[instance.id] = instance.primary
