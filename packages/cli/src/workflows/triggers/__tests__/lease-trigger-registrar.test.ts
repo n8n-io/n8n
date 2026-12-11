@@ -97,15 +97,23 @@ describe('LeaseTriggerRegistrar', () => {
 		);
 
 		it('announces the changed keys only after the transaction resolved', async () => {
+			let committed = false;
+			let committedAtAnnounce: boolean | undefined;
+			txRunner.run.mockImplementation(async (_ctx, fn) => {
+				const result = await fn(ctx as never);
+				committed = true;
+				return result;
+			});
+			leaseService.changed.mockImplementation(async () => {
+				committedAtAnnounce = committed;
+			});
 			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
 			repository.upsertRegistrations.mockResolvedValue([row('wf', 'a'), row('wf', 'b')]);
 
 			await registrar.register('wf', [node('a', 't'), node('b', 't')]);
 
 			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['wf:a', 'wf:b']);
-			expect(leaseService.changed.mock.invocationCallOrder[0]).toBeGreaterThan(
-				txRunner.run.mock.invocationCallOrder[0],
-			);
+			expect(committedAtAnnounce).toBe(true);
 		});
 
 		it('rejects and does not announce when the transaction rejects', async () => {
@@ -125,7 +133,7 @@ describe('LeaseTriggerRegistrar', () => {
 
 			expect(logger.warn).toHaveBeenCalledWith(
 				expect.any(String),
-				expect.objectContaining({ error: 'lease down' }),
+				expect.objectContaining({ error: expect.objectContaining({ message: 'lease down' }) }),
 			);
 		});
 	});
@@ -138,6 +146,24 @@ describe('LeaseTriggerRegistrar', () => {
 
 			expect(repository.deleteRegistrations).toHaveBeenCalledWith('wf', ['a', 'unknown'], ctx);
 			expect(leaseService.changed).toHaveBeenCalledWith('workflow-trigger', ['wf:a']);
+		});
+
+		it('announces only after the transaction resolved', async () => {
+			let committed = false;
+			let committedAtAnnounce: boolean | undefined;
+			txRunner.run.mockImplementation(async (_ctx, fn) => {
+				const result = await fn(ctx as never);
+				committed = true;
+				return result;
+			});
+			leaseService.changed.mockImplementation(async () => {
+				committedAtAnnounce = committed;
+			});
+			repository.deleteRegistrations.mockResolvedValue([row('wf', 'a')]);
+
+			await registrar.deregister('wf', ['a']);
+
+			expect(committedAtAnnounce).toBe(true);
 		});
 
 		it('resolves without announcing when no row was deleted', async () => {
