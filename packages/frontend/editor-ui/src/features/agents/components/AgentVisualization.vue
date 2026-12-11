@@ -659,15 +659,17 @@ const allExpandableKeys = computed(() => {
 });
 const allGroupsExpanded = computed(
 	() =>
-		allExpandableKeys.value.length > 0 &&
-		allExpandableKeys.value.every((key) => expanded.value.has(key)),
+		(allExpandableKeys.value.length > 0 &&
+			allExpandableKeys.value.every((key) => expanded.value.has(key))) ||
+		(allExpandableKeys.value.length === 0 && instructionsExpanded.value),
 );
-function expandAll() {
-	expanded.value = new Set(allExpandableKeys.value);
-}
-function collapseAll() {
-	expanded.value = new Set();
-	instructionsExpanded.value = false;
+function toggleExpandAll() {
+	if (allGroupsExpanded.value) {
+		expanded.value = new Set();
+		instructionsExpanded.value = false;
+	} else {
+		expanded.value = new Set(allExpandableKeys.value);
+	}
 }
 function toggleInstructions(key: string) {
 	if (closing.value[key]) return;
@@ -1151,27 +1153,28 @@ watch(
 					data-attr="agent-visualization-zoom-out"
 					@click="zoomTo(camera.scale / 1.2)"
 			/></N8nTooltip>
-			<N8nTooltip :content="i18n.baseText('agents.builder.visualization.expandAll')" placement="top"
-				><N8nIconButton
-					variant="ghost"
-					size="large"
-					icon="maximize-2"
-					:aria-label="i18n.baseText('agents.builder.visualization.expandAll')"
-					:disabled="allExpandableKeys.length === 0 || allGroupsExpanded"
-					data-testid="agent-visualization-expand-all"
-					@click="expandAll"
-			/></N8nTooltip>
 			<N8nTooltip
-				:content="i18n.baseText('agents.builder.visualization.collapseAll')"
+				:content="
+					i18n.baseText(
+						allGroupsExpanded
+							? 'agents.builder.visualization.collapseAll'
+							: 'agents.builder.visualization.expandAll',
+					)
+				"
 				placement="top"
 				><N8nIconButton
 					variant="ghost"
 					size="large"
-					icon="minimize-2"
-					:aria-label="i18n.baseText('agents.builder.visualization.collapseAll')"
-					:disabled="expanded.size === 0 && !instructionsExpanded"
-					data-testid="agent-visualization-collapse-all"
-					@click="collapseAll"
+					:icon="allGroupsExpanded ? 'minimize-2' : 'maximize-2'"
+					:aria-label="
+						i18n.baseText(
+							allGroupsExpanded
+								? 'agents.builder.visualization.collapseAll'
+								: 'agents.builder.visualization.expandAll',
+						)
+					"
+					data-testid="agent-visualization-toggle-expand"
+					@click="toggleExpandAll"
 			/></N8nTooltip>
 		</N8nButtonList>
 		<div :class="$style.controls">

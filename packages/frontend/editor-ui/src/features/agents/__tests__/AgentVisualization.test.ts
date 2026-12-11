@@ -73,15 +73,17 @@ describe('AgentVisualization', () => {
 		await wrapper.get('[data-testid="agent-visualization-zoom-out"]').trigger('click');
 		expect(Number(scene.attributes('data-scale'))).toBeLessThan(1);
 
-		const expandAll = wrapper.get('[data-testid="agent-visualization-expand-all"]');
-		const collapseAll = wrapper.get('[data-testid="agent-visualization-collapse-all"]');
-		expect(collapseAll.attributes('disabled')).toBeDefined();
-		await expandAll.trigger('click');
+		const toggleExpand = wrapper.get('[data-testid="agent-visualization-toggle-expand"]');
+		expect(toggleExpand.attributes('disabled')).toBeUndefined();
+		expect(toggleExpand.attributes('aria-label')).toBe('agents.builder.visualization.expandAll');
+		await toggleExpand.trigger('click');
 		expect(wrapper.find('[data-testid="agent-visualization-node-guide"]').exists()).toBe(true);
-		expect(expandAll.attributes('disabled')).toBeDefined();
-		expect(collapseAll.attributes('disabled')).toBeUndefined();
-		await collapseAll.trigger('click');
+		expect(toggleExpand.attributes('disabled')).toBeUndefined();
+		expect(toggleExpand.attributes('aria-label')).toBe('agents.builder.visualization.collapseAll');
+		await toggleExpand.trigger('click');
 		expect(wrapper.find('[data-testid="agent-visualization-node-guide"]').exists()).toBe(false);
+		expect(toggleExpand.attributes('disabled')).toBeUndefined();
+		expect(toggleExpand.attributes('aria-label')).toBe('agents.builder.visualization.expandAll');
 		wrapper.unmount();
 	});
 	it('zooms around the pointer and prevents browser scrolling for a pinch gesture', async () => {
