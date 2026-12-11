@@ -127,8 +127,12 @@ describe('saving and restoring a Gym world', () => {
 		try {
 			const tenant = mock<AgentSimulationGymTenant>({ id: 'late' });
 			let finishImport!: (tenant: AgentSimulationGymTenant) => void;
-			const gym = mock<AgentSimulationGym>();
-			gym.importTenant.mockReturnValue(new Promise((resolve) => (finishImport = resolve)));
+			const gym = mock<AgentSimulationGym>({
+				importTenant: vi.fn(
+					async () =>
+						await new Promise<AgentSimulationGymTenant>((resolve) => (finishImport = resolve)),
+				),
+			});
 			const provider = new AgentSimulationGymProvider();
 			provider.bind(gym);
 			const logger = mock<Logger>();
