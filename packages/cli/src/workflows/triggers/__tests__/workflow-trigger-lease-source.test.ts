@@ -78,6 +78,16 @@ describe('WorkflowTriggerLeaseSource', () => {
 			expect(page.nextCursor).toBeUndefined();
 		});
 
+		it.each([
+			['not base64 json', 'not-a-cursor'],
+			['a non-array', Buffer.from('{}').toString('base64url')],
+			['a short array', Buffer.from('["a"]').toString('base64url')],
+			['non-string items', Buffer.from('["a",1]').toString('base64url')],
+		])('rejects a malformed cursor: %s', async (_, cursor) => {
+			await expect(source.pageDesired(cursor, 2)).rejects.toThrow();
+			expect(repository.pageAfter).not.toHaveBeenCalled();
+		});
+
 		it('has no next cursor when the rows fit the limit exactly', async () => {
 			repository.pageAfter.mockResolvedValue([row('a', '1'), row('a', '2')]);
 

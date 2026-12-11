@@ -6,6 +6,7 @@ import {
 	WorkflowTriggerRegistrationRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { randomUUID } from 'node:crypto';
 import type { INode } from 'n8n-workflow';
 
@@ -71,7 +72,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			this.logger.warn('Failed to announce a change of workflow trigger leases', {
 				kind: WORKFLOW_TRIGGER_LEASE_KIND,
 				keyCount: keys.length,
-				error: error instanceof Error ? error.message : String(error),
+				error: ensureError(error),
 			});
 		}
 	}
