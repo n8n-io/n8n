@@ -1,6 +1,7 @@
 import { OutboundHttp } from '@n8n/backend-network';
 import type { HttpRequestClient } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
+import type { NodeEgressFilter } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { CredentialTestContext } from '../credentials-test-context';
@@ -21,7 +22,8 @@ vi.mock('../utils/ssh-tunnel-helper-functions', () => ({
 describe('CredentialTestContext', () => {
 	const requestLegacy = vi.fn();
 	const requests = vi.fn();
-	const outboundHttp = mock<OutboundHttp>({ requests });
+	const egressFilter = vi.fn();
+	const outboundHttp = mock<OutboundHttp>({ requests, egressFilter });
 
 	beforeEach(() => {
 		vi.resetAllMocks();
@@ -37,5 +39,14 @@ describe('CredentialTestContext', () => {
 		expect(body).toBe('response-body');
 		expect(requests).toHaveBeenCalledWith();
 		expect(requestLegacy).toHaveBeenCalledTimes(1);
+	});
+
+	it('returns the instance egress filter for the requested policy', () => {
+		const filter = mock<NodeEgressFilter>();
+		egressFilter.mockReturnValue(filter);
+		const context = new CredentialTestContext();
+
+		expect(context.helpers.getSecureEgressFilter('enforced')).toBe(filter);
+		expect(egressFilter).toHaveBeenCalledWith('enforced');
 	});
 });

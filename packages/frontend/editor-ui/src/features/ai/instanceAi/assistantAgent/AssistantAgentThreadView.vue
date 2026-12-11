@@ -31,6 +31,7 @@ import { useElementSize } from '@vueuse/core';
 import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { isString } from '@/app/utils/typeGuards';
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
@@ -175,6 +176,7 @@ import { useAssistantAgentFeedback } from './useAssistantAgentFeedback';
 import { useAssistantArtifactThread } from './useAssistantArtifactThread';
 import { useAssistantWorkflowDrafts } from './useAssistantWorkflowDrafts';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -190,6 +192,7 @@ provide(ASSISTANT_AGENT_PROJECT_ID, props.projectId);
 
 const telemetry = useTelemetry();
 const i18n = useI18n();
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
 const router = useRouter();
 const route = useRoute();
 const rootStore = useRootStore();
@@ -927,11 +930,14 @@ const { previewToggleLabel, togglePreview } = usePreviewToggle(preview);
 const threadTitle = computed(() => {
 	const thread = threadsStore.threadsById.get(props.threadId);
 	const firstMessage = thread?.firstMessage ?? firstUserMessageText();
-	if (!thread?.title && !firstMessage) return undefined;
-	return formatThreadTitle(
-		{ title: thread?.title ?? null, firstMessage },
-		i18n.baseText('commandBar.instanceAi.newThread'),
-	);
+	return formatThreadTitle({ title: thread?.title ?? null, firstMessage }, '') || undefined;
+});
+
+// The tab names the conversation, not the workflow previewed inside it.
+// The parent view claims the title so the embedded canvas cannot overwrite this.
+const documentTitle = useDocumentTitle();
+watch(threadTitle, (title) => documentTitle.set(title ?? i18n.baseText('instanceAi.view.title')), {
+	immediate: true,
 });
 
 function startNewThread(): void {
@@ -1237,6 +1243,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						agent-status="production"
 						:connected-triggers="[]"
 						channel="system"
+						:session-files-enabled="sessionFilesEnabled"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
 						:client-context="clientContext"

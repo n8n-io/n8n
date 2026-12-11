@@ -1,3 +1,4 @@
+import type { ProjectType } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
@@ -11,6 +12,7 @@ import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.s
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
+import { ExecutionLimitPolicyAssignment } from '../execution-limit-policy-assignment.entity';
 import { ExecutionLimitPolicyCheck } from '../execution-limit.check';
 import { ExecutionLimitsModule } from '../execution-limits.module';
 import { ExecutionLimitsService } from '../execution-limits.service';
@@ -18,33 +20,38 @@ import { ExecutionLimitsSnapshot, REFRESH_INTERVAL_MS } from '../execution-limit
 import { ExecutionUsageCache, USAGE_REFRESH_INTERVAL_MS } from '../execution-usage-cache';
 import { toUtcDay } from '../execution-usage-period';
 import { ExecutionUsageService } from '../execution-usage.service';
-import { assignPolicyToProject, insertPolicy } from './policy-rows';
+import {
+	assignPolicyToProject,
+	assignPolicyToScope,
+	createPersonalProject,
+	insertPolicy,
+} from './policy-rows';
 
 const ADMIN_USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e21';
 
 describe('ExecutionLimitPolicyCheck with a database', () => {
 	let isLicensedSpy: ReturnType<typeof vi.spyOn>;
 
-	const admissionOf = (projectId: string) => ({
+	const admissionOf = (projectId: string, projectType: ProjectType = 'team') => ({
 		artifact: { kind: 'workflow' as const, id: 'wf-1', name: 'Nightly sync' },
 		projectId,
-		projectType: 'team' as const,
+		projectType,
 		mode: 'trigger' as const,
 		source: null,
 		engine: 'v1' as const,
 	});
 
-	const admit = async (projectId: string) => {
+	const admit = async (projectId: string, projectType: ProjectType = 'team') => {
 		const licenseState = mock<LicenseState>();
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
 		const check = new ExecutionLimitPolicyCheck(
-			Container.get(ExecutionLimitsService),
+			Container.get(ExecutionLimitsSnapshot),
 			Container.get(ExecutionUsageService),
 			licenseState,
 			Container.get(Logger),
 		);
 
-		return await check.onExecutionAdmission(admissionOf(projectId));
+		return await check.onExecutionAdmission(admissionOf(projectId, projectType));
 	};
 
 	const usageRow = (startedCount: number) => ({
@@ -175,17 +182,27 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 
 			const check = Container.get(ExecutionLimitPolicyCheck);
 
-			expect(snapshot.read(project.id)).toBeNull();
-			expect(usageService.getCachedUsage({ type: 'project', projectId: project.id })).toBeNull();
+			expect(snapshot.read(project.id, 'team')).toBeNull();
+			expect(
+				usageService.getCachedUsage({
+					type: 'project',
+					projectId: project.id,
+					projectType: 'team',
+				}),
+			).toBeNull();
 			expect((await check.onExecutionAdmission(admissionOf(project.id))).violations).toEqual([]);
 
 			isLicensedSpy.mockReturnValue(true);
 			await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
-			await vi.waitFor(() => expect(snapshot.read(project.id)).not.toBeNull());
+			await vi.waitFor(() => expect(snapshot.read(project.id, 'team')).not.toBeNull());
 			await vi.advanceTimersByTimeAsync(USAGE_REFRESH_INTERVAL_MS);
 			await vi.waitFor(() =>
 				expect(
-					usageService.getCachedUsage({ type: 'project', projectId: project.id }),
+					usageService.getCachedUsage({
+						type: 'project',
+						projectId: project.id,
+						projectType: 'team',
+					}),
 				).not.toBeNull(),
 			);
 
@@ -203,5 +220,72 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 			Container.set(FoldStepRegistry, previousFoldSteps);
 			Container.set(ProjectMutationHooksProxy, previousHooks);
 		}
+	});
+
+	describe('personal projects policy', () => {
+		const insertUsage = async (...rows: Array<{ projectId: string; startedCount: number }>) =>
+			await Container.get(DataSource)
+				.getRepository(ExecutionLimitUsage)
+				.insert(
+					rows.map(({ projectId, startedCount }) => ({ ...usageRow(startedCount), projectId })),
+				);
+		const loadCaches = async () => {
+			await Container.get(ExecutionLimitsSnapshot).reload();
+			await Container.get(ExecutionUsageCache).refresh();
+		};
+
+		it('counts each personal project on its own against the policy', async () => {
+			const [atLimit, below] = [await createPersonalProject(), await createPersonalProject()];
+			const policyId = await insertPolicy({ name: 'Personal cap', maxExecutions: 5 });
+			await assignPolicyToScope(policyId, 'personalProjects');
+			await insertUsage(
+				{ projectId: atLimit.id, startedCount: 5 },
+				{ projectId: below.id, startedCount: 4 },
+			);
+			await loadCaches();
+
+			expect((await admit(atLimit.id, 'personal')).violations).toEqual([
+				expect.objectContaining({
+					scope: 'project',
+					projectId: atLimit.id,
+					limit: 5,
+					usage: 5,
+					policyId,
+					policyName: 'Personal cap',
+				}),
+			]);
+			expect((await admit(below.id, 'personal')).violations).toEqual([]);
+		});
+
+		it('does not apply the personal policy to a team project', async () => {
+			const team = await createTeamProject();
+			await assignPolicyToScope(await insertPolicy({ maxExecutions: 5 }), 'personalProjects');
+			await insertUsage({ projectId: team.id, startedCount: 500 });
+			await loadCaches();
+
+			expect((await admit(team.id)).violations).toEqual([]);
+		});
+
+		it('applies a policy that the assignment service sets, with no row for each project', async () => {
+			const personal = await createPersonalProject();
+			const policyId = await insertPolicy({ maxExecutions: 5 });
+			await insertUsage({ projectId: personal.id, startedCount: 5 });
+			await loadCaches();
+			expect((await admit(personal.id, 'personal')).violations).toEqual([]);
+
+			await Container.get(ExecutionLimitAssignmentService).assignPolicyToScope(
+				policyId,
+				'personalProjects',
+				{ userId: ADMIN_USER_ID, publicApi: false },
+			);
+			await loadCaches();
+
+			expect((await admit(personal.id, 'personal')).violations).toEqual([
+				expect.objectContaining({ scope: 'project', policyId }),
+			]);
+			expect(
+				await Container.get(DataSource).getRepository(ExecutionLimitPolicyAssignment).count(),
+			).toBe(0);
+		});
 	});
 });

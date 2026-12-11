@@ -135,7 +135,7 @@ export const createTestWorkflowTool = (
 			readOnlyHint: false,
 			destructiveHint: true,
 			idempotentHint: false, // Nodes like Execute Command, file write, and Code execute for real even with pin data
-			openWorldHint: false,
+			openWorldHint: true,
 		},
 	},
 	handler: async ({

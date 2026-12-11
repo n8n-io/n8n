@@ -216,6 +216,18 @@ export class InstanceAiModule implements ModuleInterface {
 			);
 			tasks.push(AssistantUsagePruningTask);
 		}
+
+		// Loaded only with auto-provisioning on, so the Sigstore verifier loads only then.
+		if (
+			config.sandboxEnabled &&
+			config.sandboxSharedVolumeEnabled &&
+			config.sandboxSharedVolumeAutoProvisioning
+		) {
+			const { AssistantBundleProvisioningTask } = await import(
+				'./sandbox/assistant-bundle-provisioning.task.js'
+			);
+			tasks.push(AssistantBundleProvisioningTask);
+		}
 		return tasks;
 	}
 

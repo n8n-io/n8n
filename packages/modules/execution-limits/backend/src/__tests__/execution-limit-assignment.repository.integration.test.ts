@@ -454,6 +454,48 @@ describe('ExecutionLimitAssignmentRepository', () => {
 
 			expect(found).toBe(policyId);
 		});
+
+		describe('findScopePolicy', () => {
+			it('finds the id, name, period and maximum of the policy of the scope', async () => {
+				const policyId = await insertPolicy({
+					name: 'Personal cap',
+					periodUnit: 'week',
+					maxExecutions: 7,
+				});
+				await assignPolicyToScope(policyId, 'personalProjects');
+
+				expect(await repository.findScopePolicy('personalProjects', {})).toEqual({
+					policyId,
+					name: 'Personal cap',
+					periodUnit: 'week',
+					maxExecutions: 7,
+				});
+			});
+
+			it('finds a policy with no maximum', async () => {
+				await assignPolicyToScope(await insertPolicy({ maxExecutions: null }), 'personalProjects');
+
+				expect(await repository.findScopePolicy('personalProjects', {})).toMatchObject({
+					maxExecutions: null,
+				});
+			});
+
+			it('finds nothing for a scope with no policy', async () => {
+				expect(await repository.findScopePolicy('personalProjects', {})).toBeNull();
+			});
+
+			it('ignores the policy of another scope', async () => {
+				await assignPolicyToScope(await insertPolicy(), 'newProjects');
+
+				expect(await repository.findScopePolicy('personalProjects', {})).toBeNull();
+			});
+
+			it('ignores an unnamed project-specific policy', async () => {
+				await assignPolicyToScope(await insertPolicy({ name: null }), 'personalProjects');
+
+				expect(await repository.findScopePolicy('personalProjects', {})).toBeNull();
+			});
+		});
 	});
 
 	describe('instance limits', () => {
@@ -481,6 +523,22 @@ describe('ExecutionLimitAssignmentRepository', () => {
 				maxExecutions: 5,
 			});
 			expect(await repository.findScopePolicyId('newProjects', {})).toBe(scopePolicy);
+		});
+	});
+
+	describe('setInstanceLimits', () => {
+		it('returns the id of the instance policy, the same one on each write', async () => {
+			const first = await repository.setInstanceLimits(
+				{ periodUnit: 'week', maxExecutions: 50 },
+				{},
+			);
+			const second = await repository.setInstanceLimits(
+				{ periodUnit: 'month', maxExecutions: 60 },
+				{},
+			);
+
+			expect(second).toBe(first);
+			expect(await repository.findScopePolicyId('instance', {})).toBe(first);
 		});
 	});
 

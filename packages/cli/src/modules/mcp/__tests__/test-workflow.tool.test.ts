@@ -112,6 +112,29 @@ describe('test-workflow MCP tool', () => {
 			expect(tool.config.outputSchema).toBeDefined();
 			expect(typeof tool.handler).toBe('function');
 		});
+
+		// Unpinned nodes run for real and can reach outside systems, like the Call Agent tool
+		test('declares annotations that match the Call Agent tool', () => {
+			const tool = createTestWorkflowTool(
+				user,
+				workflowFinderService,
+				activeExecutions,
+				workflowRunner,
+				nodeTypes,
+				telemetry,
+				mcpService,
+				logger,
+			);
+
+			expect(tool.config.annotations).toEqual(
+				expect.objectContaining({
+					readOnlyHint: false,
+					destructiveHint: true,
+					idempotentHint: false,
+					openWorldHint: true,
+				}),
+			);
+		});
 	});
 
 	describe('workflow validation', () => {

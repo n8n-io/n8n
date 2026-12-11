@@ -7,10 +7,7 @@ import type {
 import { PACKAGE_ENTITY_LAYOUT } from '@/modules/n8n-packages/io/manifest-entry';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import { getWorkflowConsumerIds } from '@/modules/n8n-packages/spec/requirement-consumers';
-import type {
-	PackageRequirementConsumer,
-	PackageRequirementReason,
-} from '@/modules/n8n-packages/spec/requirements.schema';
+import type { PackageRequirementConsumer } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import { isUnder, projectHolding } from './branch-placement';
 import { compare, consumersOf, variableKey, type ConsumerWorkflow } from './package-references';
@@ -159,55 +156,6 @@ function addVariableRows(
 		if (consumers.length === 0) continue;
 		result.warnings.push({ kind: 'variable', code: 'missing-on-source', name, consumers });
 	}
-}
-
-/**
- * Writes on the requirement rows why the package does not hold a dependency: the caller confirmed
- * a missing dependency, or the reference is broken on this instance. Apply and a review read it
- * from the branch. A variable row gets no reason. Returns the same manifest when no row changes.
- */
-export function markRequirementRows(
-	manifest: PackageManifest,
-	{ missingDependencies, warnings }: PromoteDependencyCheck,
-): PackageManifest {
-	const reasons = new Map<string, PackageRequirementReason>();
-	for (const { kind, id } of warnings) {
-		if (id !== undefined) reasons.set(`${kind}:${id}`, 'missing-on-source');
-	}
-	for (const { kind, id } of missingDependencies) {
-		if (id !== undefined) reasons.set(`${kind}:${id}`, 'confirmed-missing');
-	}
-	const requirements = reasons.size > 0 ? manifest.requirements : undefined;
-	if (!requirements) return manifest;
-
-	const mark = <T extends { id: string }>(kind: 'credential' | 'workflow', rows: T[]) =>
-		rows.map((row) => {
-			const reason = reasons.get(`${kind}:${row.id}`);
-			return reason ? { ...row, reason } : row;
-		});
-	return {
-		...manifest,
-		requirements: {
-			...requirements,
-			...(requirements.credentials && {
-				credentials: mark('credential', requirements.credentials),
-			}),
-			...(requirements.workflows && { workflows: mark('workflow', requirements.workflows) }),
-		},
-	};
-}
-
-/** The manifest with only the requirement rows of the dependencies that a Promote confirmed. */
-export function confirmedMissingRows(manifest: PackageManifest): PackageManifest {
-	const confirmed = <T extends { reason?: PackageRequirementReason }>(rows: T[] = []) =>
-		rows.filter(({ reason }) => reason === 'confirmed-missing');
-	return {
-		...manifest,
-		requirements: {
-			credentials: confirmed(manifest.requirements?.credentials),
-			workflows: confirmed(manifest.requirements?.workflows),
-		},
-	};
 }
 
 /** How to report a dependency that a project owns. `null` when the Promote does not miss it. */
