@@ -515,9 +515,17 @@ export class KnowledgeCollectionCatalogService {
 	): Promise<KnowledgeCollectionLinkChange> {
 		await this.getInProject(user, ref, 'agent:update');
 		const { collectionId } = ref;
-		const changed = await writeFence(
-			async (ctx) => await this.collectionRepository.addAgent(collectionId, agentId, ctx),
-		);
+		const changed = await writeFence(async (ctx) => {
+			// A move that commits after the check above keeps the collection, so the
+			// foreign key does not refuse the link. The move holds this lock until it commits.
+			if (
+				!(await this.collectionRepository.lockSharedInProject(collectionId, ref.projectId, ctx))
+			) {
+				throw new NotFoundError('Knowledge collection not found');
+			}
+
+			return await this.collectionRepository.addAgent(collectionId, agentId, ctx);
+		});
 		return {
 			changed,
 			counts: changed ? await this.readLinkCounts(collectionId, agentId) : undefined,

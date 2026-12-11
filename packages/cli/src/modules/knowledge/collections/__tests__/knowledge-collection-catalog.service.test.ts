@@ -1144,4 +1144,34 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(collectionRepository.addAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
 		});
 	});
+
+	describe('addAgent', () => {
+		const ctx = { trx: undefined };
+		const writeFence = vi.fn(async (write) => await write(ctx)) as KnowledgeWriteRunner;
+
+		it('checks the project again under the collection lock, before it writes the link', async () => {
+			const { service, collectionRepository } = makeService();
+
+			await service.addAgent(user, ref, 'agent-1', writeFence);
+
+			expect(collectionRepository.lockSharedInProject).toHaveBeenCalledWith(
+				'collection-1',
+				projectId,
+				ctx,
+			);
+			expect(collectionRepository.lockSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
+				collectionRepository.addAgent.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('answers not found and writes no link when a move took the collection out of the project first', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.lockSharedInProject.mockResolvedValue(false);
+
+			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(collectionRepository.addAgent).not.toHaveBeenCalled();
+		});
+	});
 });
