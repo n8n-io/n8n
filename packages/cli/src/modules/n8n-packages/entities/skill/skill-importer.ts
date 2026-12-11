@@ -45,12 +45,6 @@ type SkillDecision =
 	| { kind: 'keep'; id: string; name: string }
 	| { kind: 'issue'; message: string };
 
-/** The skill that the import compares and writes, with its latest destination version. */
-interface DestinationSkill {
-	skill: SerializedSkill;
-	row: LatestSkill | undefined;
-}
-
 /**
  * Plans and writes the skills that imported Agents reference. Every write goes through
  * `SkillService`, with the permission checks of the skills UI.
@@ -426,11 +420,11 @@ export class SkillImporter {
 	 * the skill that had the package ID. Returns nothing when other scopes own the package
 	 * ID and the ID of the copy.
 	 */
-	private async destinationSkill(
-		packaged: SerializedSkill,
+	async destinationSkill<T extends { id: string }>(
+		packaged: T,
 		target: SkillTarget,
 		row: LatestSkill | undefined,
-	): Promise<DestinationSkill | undefined> {
+	): Promise<{ skill: T; row: LatestSkill | undefined } | undefined> {
 		if (row && isSameSkillTarget(row.target, target)) return { skill: packaged, row };
 		const id = copyIdOf(packaged.id, target);
 		const copy = (await this.skillService.findLatest([id])).get(id);

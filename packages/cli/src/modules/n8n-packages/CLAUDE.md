@@ -124,4 +124,12 @@ by Agent pins. It can also append a preservation copy to keep the destination co
 Copies are unsynced. Apply items in plan order. Call `recheck` in the apply transaction before
 writes; it locks all existing Skills, including reused Skills. Writers still recheck each Skill.
 The caller locks Agents, checks Agent/API-key access, and resolves workflow references (CONTEXT-627).
-CONTEXT-670 connects apply and results. Production imports still reject format 3.
+`PackageSkillSnapshots` connects this plan to archive and project imports. It locks existing Agents
+in ID order, rechecks the plan, and commits the Skill batch in one transaction. It then maps
+source pins to local UUIDs before Agent writes. A later Agent failure reports committed Skill
+results. Refresh consumers only after commit. Reused snapshots require read access but no write.
+Format 3 uses the strict snapshot schemas. Formats 1 and 2 keep their existing behavior.
+Results include local version mappings, all added UUIDs, the preservation UUID, the current UUID,
+and the independent-copy policy. Successful Agent results include their committed draft refs.
+Workflow mention discovery and rewriting remain in CONTEXT-627. Export moves to format 3 in
+CONTEXT-671; use synthetic format-3 fixtures until then.

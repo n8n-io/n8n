@@ -35,6 +35,8 @@ properties:
         followingAgentCount:
           type: integer
           minimum: 0
+        snapshots:
+          $ref: skillSnapshotImportSummary.generated.yml
       required:
         - sourceSkillId
         - localId
@@ -47,6 +49,23 @@ properties:
     items:
       type: object
       properties:
+        skillRefs:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                enum:
+                  - skill
+              id:
+                type: string
+              versionId:
+                type: string
+                format: uuid
+            required:
+              - type
+              - id
         sourceAgentId:
           type: string
           description: Agent ID in the package.

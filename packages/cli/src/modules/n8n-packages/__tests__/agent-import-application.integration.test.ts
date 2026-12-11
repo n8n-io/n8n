@@ -1,6 +1,6 @@
 import { ModuleRegistry, LicenseState, Logger } from '@n8n/backend-common';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
-import { UrlService, TelemetryProxy } from '@n8n/backend-services';
+import { AI_GATEWAY_MANAGED_TAG, ImportResultDto } from '@n8n/api-types';
+import { UrlService, TelemetryProxy, ProjectScopeService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -35,6 +35,8 @@ import { mock } from 'vitest-mock-extended';
 import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
 import { ScheduleTrigger } from 'n8n-nodes-base/nodes/Schedule/ScheduleTrigger.node';
 
+import { SkillService, getSkillHash } from '@/modules/skills';
+
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CredentialTypes } from '@/credential-types';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
@@ -58,6 +60,9 @@ import {
 	findLatestSkillVersion,
 	findSkill,
 	findSkillIds,
+	readSkillTables,
+	linkSkill,
+	createSkillVersion,
 	toSkillContent,
 } from '@/modules/skills/testing';
 import { serializedSkillSchema } from '../spec/serialized/skill.schema';
@@ -83,6 +88,7 @@ import {
 import { importPackageRequest } from './fixtures/import-request';
 import { serializedWorkflow } from './fixtures/package-fixtures';
 import { streamToBuffer } from './utils/tar-support';
+import { PackageSkillSnapshots } from '../engine/package-skill-snapshots';
 import { ImportOrchestrator } from '../engine/import-orchestrator';
 import { N8nPackageParser } from '../engine/n8n-package-parser';
 import { ProjectPackageImporter } from '../engine/project-package-importer';
@@ -92,6 +98,7 @@ import { TarPackageWriter } from '../io/tar/tar-package-writer';
 import { PackageImportConfig } from '../n8n-packages.config';
 import { N8nPackagesService } from '../n8n-packages.service';
 import type { ResolvedImportRequest } from '../n8n-packages.types';
+import { serializedVersionedSkillSchema } from '../spec/serialized/skill-snapshot.schema';
 import { serializedAgentSchema } from '../spec/serialized/agent.schema';
 
 let denySaves = false;
@@ -1675,4 +1682,430 @@ it('round-trips nested Agent placement and empty folders through the archive API
 		parentFolderId: child.id,
 	});
 	expect(imported.counts.agents).toMatchObject({ created: 1 });
+});
+
+describe('Skill snapshot packages', () => {
+	const oldVersionId = '11111111-1111-4111-8111-111111111111';
+	const currentVersionId = '22222222-2222-4222-8222-222222222222';
+
+	function snapshotsFixture(input = fixture()) {
+		input.manifest.packageFormatVersion = '3';
+		const target = `${input.manifest.projects?.[0]?.target ? `${input.manifest.projects[0].target}/` : ''}skills/shared`;
+		input.manifest.skills = [{ id: 'shared', name: 'Reference', target }];
+		input.files[`${target}/skill.json`] = {
+			id: 'shared',
+			scope: 'project',
+			currentVersionId,
+			snapshots: [oldVersionId, currentVersionId].map((versionId) => ({
+				versionId,
+				skill: {
+					name: 'Reference',
+					description: 'Reference information',
+					instructions: versionId === oldVersionId ? 'Old instructions.' : 'Current instructions.',
+				},
+				frontmatter: null,
+			})),
+		};
+		source(input, 0).config!.skills = [{ type: 'skill', id: 'shared', versionId: oldVersionId }];
+		source(input, 1).config!.skills = [{ type: 'skill', id: 'shared' }];
+		return input;
+	}
+
+	it('imports exact pins and followers with only the required saved snapshots', async () => {
+		const { result } = await importSelected(snapshotsFixture());
+		const refs = Container.get(AgentSkillRefsService);
+		const pinned = await refs.refsForDraft({ id: 'support_source' }, {});
+		const following = await refs.refsForDraft({ id: 'research_source' }, {});
+		const service = Container.get(SkillService);
+		const versions = await service.listVersions(owner, 'shared');
+		expect(versions).toHaveLength(2);
+		expect(await service.getVersion(owner, 'shared', 1)).toMatchObject({
+			skill: { instructions: 'Old instructions.' },
+		});
+		expect(await service.getVersion(owner, 'shared', 2)).toMatchObject({
+			skill: { instructions: 'Current instructions.' },
+		});
+		expect(pinned).toEqual([
+			{ type: 'skill', id: 'shared', versionId: versions.find((v) => v.version === 1)!.id },
+		]);
+		expect(following).toEqual([{ type: 'skill', id: 'shared' }]);
+		expect(ImportResultDto.schema.parse(result)).toMatchObject({
+			agents: [{ skillRefs: pinned }, { skillRefs: following }],
+			skills: result.skills,
+		});
+		expect(result.skills).toEqual([
+			expect.objectContaining({
+				sourceSkillId: 'shared',
+				localId: 'shared',
+				status: 'created',
+				snapshots: expect.objectContaining({
+					mappings: [
+						{ originVersionId: oldVersionId, versionId: versions[1].id, version: 1 },
+						{ originVersionId: currentVersionId, versionId: versions[0].id, version: 2 },
+					],
+					addedVersionIds: [versions[1].id, versions[0].id],
+					currentVersionId: versions[0].id,
+					preservationVersionId: null,
+					copyPolicy: 'independent-unsynced',
+				}),
+			}),
+		]);
+	});
+
+	it('keeps destination content current and reuses the imported pin on retry', async () => {
+		const original = await createSkill({
+			id: 'shared',
+			projectId: project.id,
+			content: { name: 'Reference', instructions: 'Production instructions.' },
+		});
+		const refs = Container.get(AgentSkillRefsService);
+		const pinnedAgent = await createAgent({
+			projectId: project.id,
+			schema: { name: 'Pinned', model: 'openai/gpt-4.1-mini', instructions: 'Help with requests.' },
+		});
+		const follower = await createAgent({
+			projectId: project.id,
+			schema: {
+				name: 'Follower',
+				model: 'openai/gpt-4.1-mini',
+				instructions: 'Help with requests.',
+			},
+		});
+		await refs.replaceDraftRefs(
+			pinnedAgent,
+			[{ type: 'skill', id: 'shared', versionId: original.versionId }],
+			{},
+		);
+		await refs.replaceDraftRefs(follower, [{ type: 'skill', id: 'shared' }], {});
+		runtimes.clearRuntimes.mockClear();
+		const { result } = await importSelected(snapshotsFixture(), { conflictPolicy: 'skip' });
+		const service = Container.get(SkillService);
+		const versions = await service.listVersions(owner, 'shared');
+		expect(versions.map(({ version }) => version)).toEqual([3, 2, 1]);
+		expect(runtimes.clearRuntimes).toHaveBeenCalledWith(follower.id);
+		expect(runtimes.clearRuntimes).not.toHaveBeenCalledWith(pinnedAgent.id);
+		expect(result.skills?.[0].followingAgentCount).toBe(1);
+		expect(await refs.refsForDraft(pinnedAgent, {})).toEqual([
+			{ type: 'skill', id: 'shared', versionId: original.versionId },
+		]);
+		expect(
+			await refs.findSkillVersions(follower, await refs.refsForDraft(follower, {}), {}),
+		).toMatchObject({ shared: { draft: 3, latest: 3, pinned: false } });
+		expect(
+			await refs.matchesDraftVersions(new Map([['shared', versions[0].id]]), { shared: 1 }, {}),
+		).toBe(false);
+		expect(
+			await refs.matchesDraftVersions(new Map([['shared', versions[0].id]]), { shared: 3 }, {}),
+		).toBe(true);
+		expect(await service.getVersion(owner, 'shared', 1)).toMatchObject({
+			id: original.versionId,
+			skill: { instructions: 'Production instructions.' },
+		});
+		expect(await service.getVersion(owner, 'shared', 2)).toMatchObject({
+			skill: { instructions: 'Old instructions.' },
+		});
+		expect(await service.getVersion(owner, 'shared', 3)).toMatchObject({
+			skill: { instructions: 'Production instructions.' },
+			versionNote: { system: { type: 'import-kept-current', previousVersion: 1 } },
+		});
+		expect(result.skills?.[0]).toMatchObject({
+			status: 'updated',
+			snapshots: {
+				addedVersionIds: [versions[1].id, versions[0].id],
+				preservationVersionId: versions[0].id,
+				currentVersionId: versions[0].id,
+			},
+		});
+		expect(
+			await Container.get(AgentSkillRefsService).refsForDraft({ id: 'support_source' }, {}),
+		).toEqual([{ type: 'skill', id: 'shared', versionId: versions[1].id }]);
+		const before = await readSkillTables();
+		await agents.delete({ id: 'support_source' });
+		await agents.delete({ id: 'research_source' });
+		const repeated = await importSelected(snapshotsFixture(), { conflictPolicy: 'skip' });
+		expect(await readSkillTables()).toEqual(before);
+		expect(repeated.result.skills?.[0]).toMatchObject({
+			status: 'unchanged',
+			snapshots: {
+				addedVersionIds: [],
+				preservationVersionId: null,
+				currentVersionId: versions[0].id,
+			},
+		});
+	});
+
+	it('uses a single pinned snapshot as the current version of a new Skill', async () => {
+		const input = snapshotsFixture();
+		input.manifest.agents = input.manifest.agents.slice(0, 1);
+		const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+		delete skill.currentVersionId;
+		skill.snapshots = skill.snapshots.slice(0, 1);
+		input.files['skills/shared/skill.json'] = skill;
+		const { result } = await importSelected(input);
+		const latest = await findLatestSkillVersion('shared');
+		expect(latest).toMatchObject({ version: 1, instructions: 'Old instructions.' });
+		expect(result.agents[0].skillRefs).toEqual([
+			{ type: 'skill', id: 'shared', versionId: latest!.id },
+		]);
+	});
+
+	it('imports project snapshots before capturing published Agent pins', async () => {
+		const input = snapshotsFixture(publishableFixture(true));
+		const { result } = await Container.get(ProjectPackageImporter).import(
+			request({ projectId: undefined, publishingPolicy: 'match-source' }),
+			await readerFor(input),
+			input.manifest,
+			'package-import',
+		);
+		const versions = await Container.get(SkillService).listVersions(owner, 'shared');
+		const refs = Container.get(AgentSkillRefsService);
+		for (const [index, agent] of result.agents.entries()) {
+			expect(agent.publishing.state).toBe('published');
+			expect(
+				await refs.matchesVersion(
+					agent.activeVersionId!,
+					new Map([['shared', versions[index === 0 ? 1 : 0].id]]),
+					{},
+				),
+			).toBe(true);
+		}
+	});
+
+	it('copies a synced source into an editable independent Skill and reuses its identity', async () => {
+		const sourceProject = await createTeamProject('Source', owner);
+		await createSkill({
+			id: 'shared',
+			projectId: sourceProject.id,
+			source: 'github',
+			content: { name: 'Reference' },
+		});
+		await linkSkill('shared', { projectId: sourceProject.id, createdById: owner.id });
+		const service = Container.get(SkillService);
+		const { result } = await importSelected(snapshotsFixture());
+		const copyId = result.skills![0].localId;
+		expect(copyId).not.toBe('shared');
+		expect(await service.isSourceManaged('shared')).toBe(true);
+		expect(await service.isSourceManaged(copyId)).toBe(false);
+		const latest = (await service.findLatest([copyId])).get(copyId)!;
+		await service.update(owner, copyId, {
+			instructions: 'Local edit.',
+			baseSkillHash: getSkillHash(latest.skill),
+		});
+		expect(await findLatestSkillVersion(copyId)).toMatchObject({
+			version: 3,
+			instructions: 'Local edit.',
+		});
+		const again = await importSelected(snapshotsFixture());
+		expect(again.result.skills![0].localId).toBe(copyId);
+		expect(again.result.agents[0].skillRefs).toEqual(result.agents[0].skillRefs);
+		expect(await service.isSourceManaged('shared')).toBe(true);
+	});
+
+	it.each(['permissions', 'update permission', 'synced destination', 'name collision'] as const)(
+		'blocks %s before any snapshot write',
+		async (reason) => {
+			if (reason !== 'permissions') {
+				const id = reason === 'name collision' ? 'unrelated' : 'shared';
+				await createSkill({ id, projectId: project.id, content: { name: 'Reference' } });
+				if (reason === 'synced destination')
+					await linkSkill(id, { projectId: project.id, createdById: owner.id });
+			}
+			const before = await readSkillTables();
+			await expect(
+				importSelected(
+					snapshotsFixture(),
+					reason === 'permissions' || reason === 'update permission'
+						? {
+								apiKeyScopes: [
+									'agent:import',
+									'agent:read',
+									'agent:create',
+									...(reason === 'update permission' ? ['skill:create' as const] : []),
+								],
+							}
+						: {},
+				),
+			).rejects.toThrow();
+			expect(await readSkillTables()).toEqual(before);
+			expect(await agents.count()).toBe(0);
+		},
+	);
+
+	it('rolls back a failed snapshot batch before creating Agents', async () => {
+		const service = Container.get(SkillService);
+		const write = service.importSnapshots.bind(service);
+		vi.spyOn(service, 'importSnapshots').mockImplementationOnce(async (...args) => {
+			await write(...args);
+			throw new Error('Snapshot batch interrupted');
+		});
+		const before = await readSkillTables();
+		await expect(importSelected(snapshotsFixture())).rejects.toThrow('Snapshot batch interrupted');
+		expect(await readSkillTables()).toEqual(before);
+		expect(await agents.count()).toBe(0);
+	});
+
+	it('reports committed snapshots when an Agent write fails and reuses them on retry', async () => {
+		const failed = vi
+			.spyOn(tasks, 'replaceForAgent')
+			.mockRejectedValueOnce(new Error('Agent write failed'));
+		await expect(importSelected(snapshotsFixture())).rejects.toMatchObject({
+			meta: {
+				skills: [
+					expect.objectContaining({
+						status: 'created',
+						snapshots: expect.objectContaining({ addedVersionIds: expect.any(Array) }),
+					}),
+				],
+				counts: { skills: { created: 1 } },
+			},
+		});
+		const before = await readSkillTables();
+		expect(await agents.count()).toBe(0);
+		failed.mockRestore();
+		const { result } = await importSelected(snapshotsFixture());
+		expect(await readSkillTables()).toEqual(before);
+		expect(result.skills![0]).toMatchObject({
+			status: 'unchanged',
+			snapshots: { addedVersionIds: [], preservationVersionId: null },
+		});
+		expect(result.agents).toHaveLength(2);
+	});
+
+	it('rejects a Skill changed after planning without replacing the concurrent edit', async () => {
+		await createSkill({ id: 'shared', projectId: project.id, content: { name: 'Reference' } });
+		const applier = Container.get(PackageSkillSnapshots);
+		const apply = applier.apply.bind(applier);
+		vi.spyOn(applier, 'apply').mockImplementationOnce(async (...args) => {
+			await createSkillVersion('shared', { name: 'Reference', instructions: 'Concurrent edit.' });
+			return await apply(...args);
+		});
+		await expect(importSelected(snapshotsFixture())).rejects.toThrow('changed after planning');
+		expect(await findLatestSkillVersion('shared')).toMatchObject({
+			version: 2,
+			instructions: 'Concurrent edit.',
+		});
+		expect(await agents.count()).toBe(0);
+	});
+
+	it.each(['project', 'instance'] as const)(
+		'imports a selected %s Skill through the archive service',
+		async (scope) => {
+			const input = snapshotsFixture();
+			input.manifest.agents = [];
+			input.manifest.selectedSkillIds = ['shared'];
+			const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+			skill.scope = scope;
+			input.files['skills/shared/skill.json'] = skill;
+			const writer = new TarPackageWriter();
+			await writeAgentPackageFixture(writer, input);
+			const inputRequest = importPackageRequest({
+				user: owner,
+				projectId: project.id,
+				packageBuffer: await streamToBuffer(writer.finalize()),
+				apiKeyScopes: ['skill:create'],
+			});
+			const service = Container.get(N8nPackagesService);
+			await expect(service.importPackage(inputRequest)).rejects.toThrow();
+			const result = await service.importPackage({
+				...inputRequest,
+				apiKeyScopes: ['skill:import', 'skill:create'],
+			});
+			expect(result.skills).toEqual([
+				expect.objectContaining({
+					projectId: scope === 'instance' ? null : project.id,
+					status: 'created',
+					snapshots: expect.objectContaining({
+						mappings: [expect.objectContaining({ originVersionId: currentVersionId, version: 1 })],
+					}),
+				}),
+			]);
+			expect(await findLatestSkillVersion('shared')).toMatchObject({
+				version: 1,
+				instructions: 'Current instructions.',
+			});
+			expect(result.agents).toEqual([]);
+		},
+	);
+
+	it('reuses snapshots with read access when Skill writes are disabled', async () => {
+		const imported = await importSelected(snapshotsFixture());
+		const before = await readSkillTables();
+		vi.spyOn(Container.get(SkillService), 'assertWritable').mockImplementation(() => {
+			throw new ForbiddenError('Skill writes disabled');
+		});
+		const { result } = await importSelected(snapshotsFixture(), {
+			apiKeyScopes: ['agent:import', 'agent:read', 'agent:update'],
+		});
+		expect(await readSkillTables()).toEqual(before);
+		expect(result.skills![0].status).toBe('unchanged');
+		expect(result.agents[0].skillRefs).toEqual(imported.result.agents[0].skillRefs);
+	});
+
+	it.each(['revision', 'project', 'deletion'] as const)(
+		'rejects an Agent %s change before adding Skill versions',
+		async (change) => {
+			await importSelected(snapshotsFixture());
+			const before = await readSkillTables();
+			const input = snapshotsFixture();
+			const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+			skill.currentVersionId = skill.snapshots[1].versionId =
+				'33333333-3333-4333-8333-333333333333';
+			skill.snapshots[1].skill.instructions = 'New source instructions.';
+			input.files['skills/shared/skill.json'] = skill;
+			const applier = Container.get(PackageSkillSnapshots);
+			const apply = applier.apply.bind(applier);
+			vi.spyOn(applier, 'apply').mockImplementationOnce(async (...args) => {
+				if (change === 'deletion') await agents.delete({ id: 'support_source' });
+				else
+					await agents.update(
+						{ id: 'support_source' },
+						change === 'revision'
+							? { revision: 99 }
+							: { projectId: (await createTeamProject('Moved', owner)).id },
+					);
+				return await apply(...args);
+			});
+			await expect(importSelected(input)).rejects.toThrow('Agent changed after import planning');
+			expect(await readSkillTables()).toEqual(before);
+		},
+	);
+
+	it('rechecks Agent permissions before saving snapshot dependencies', async () => {
+		const applier = Container.get(PackageSkillSnapshots);
+		const apply = applier.apply.bind(applier);
+		vi.spyOn(applier, 'apply').mockImplementationOnce(async (...args) => {
+			vi.spyOn(Container.get(ProjectScopeService), 'getProjectIds').mockResolvedValue([]);
+			return await apply(...args);
+		});
+		const before = await readSkillTables();
+		await expect(importSelected(snapshotsFixture())).rejects.toThrow('permission');
+		expect(await readSkillTables()).toEqual(before);
+		expect(await agents.count()).toBe(0);
+	});
+
+	it('does not import new snapshots referenced only by skipped Agents', async () => {
+		await importSelected(snapshotsFixture());
+		const before = await readSkillTables();
+		const input = snapshotsFixture();
+		const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+		const versionId = '33333333-3333-4333-8333-333333333333';
+		skill.snapshots[0].versionId = versionId;
+		input.files['skills/shared/skill.json'] = skill;
+		source(input, 0).config!.skills = [{ type: 'skill', id: 'shared', versionId }];
+		const { result } = await importSelected(input, { conflictPolicy: 'skip' });
+		expect(await readSkillTables()).toEqual(before);
+		expect(result.skills).toEqual([]);
+		expect(result.agents.map(({ status }) => status)).toEqual(['skipped', 'skipped']);
+	});
+
+	it('rejects an absent pinned snapshot before writing', async () => {
+		const input = snapshotsFixture();
+		const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+		skill.snapshots.shift();
+		input.files['skills/shared/skill.json'] = skill;
+		const before = await readSkillTables();
+		await expect(importSelected(input)).rejects.toThrow('missing snapshot');
+		expect(await readSkillTables()).toEqual(before);
+		expect(await agents.count()).toBe(0);
+	});
 });

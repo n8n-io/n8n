@@ -1,6 +1,7 @@
 import type { AgentImportIssue } from './entities/agent/agent-import.types';
 import type {
 	ImportedAgentChannel,
+	AgentJsonSkillConfig,
 	PolicyViolation,
 	ImportedSkillSummary,
 	SkillImportCounts,
@@ -673,6 +674,7 @@ export interface ImportedWorkflowSummary {
 }
 
 export interface ImportedAgentSummary {
+	skillRefs?: AgentJsonSkillConfig[];
 	sourceAgentId: string;
 	localId: string;
 	name: string;

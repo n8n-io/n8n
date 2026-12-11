@@ -1,4 +1,8 @@
-import type { ImportBlockingIssue, ImportedAgentChannel } from '@n8n/api-types';
+import type {
+	ImportBlockingIssue,
+	ImportedAgentChannel,
+	AgentJsonSkillConfig,
+} from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
@@ -26,6 +30,7 @@ export interface AgentImportPlan {
 	plannedDestinations?: PlannedAgentDestinations;
 	issues: AgentImportIssue[];
 	skills?: SkillImportPlan;
+	snapshotBindings?: boolean;
 }
 
 export type PersistedAgentOutcome =
@@ -34,12 +39,14 @@ export type PersistedAgentOutcome =
 			status: 'created' | 'updated';
 			agent: ProjectAgent;
 			sourceAgentId: string;
+			skillRefs?: AgentJsonSkillConfig[];
 			publishingAction: PublishingAction;
 			blockedFromPublish?: PublishingBlockedReason;
 			channels: ImportedAgentChannel[];
 	  };
 
 export interface AgentImportOutcome {
+	skillRefs?: AgentJsonSkillConfig[];
 	status: PersistedAgentOutcome['status'];
 	agent: ProjectAgent;
 	sourceAgentId: string;

@@ -72,7 +72,7 @@ import type { ImportOutcome, PackageImportScope } from './import-telemetry';
 import { N8nPackageParser } from './n8n-package-parser';
 import { PackageImportPreflight } from './package-import-preflight';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
-import type { SerializedSkill } from '../spec/serialized/skill.schema';
+import type { PackageSkill } from '../spec/serialized/skill.schema';
 import type { SkillSelectionPlan } from '../entities/skill/skill-import.types';
 import {
 	planSelectedSkills,
@@ -262,7 +262,12 @@ export class ProjectPackageImporter {
 		if (plan.preferences) await this.preferenceImporter.check(request, plan.preferences);
 
 		const projectSummaries = await this.projectImporter.apply(request.user, projectPlan.items);
-		const skillOutcomes = await applySelectedSkills(request, plan.skillPlan, 'writes');
+		const skillOutcomes = await applySelectedSkills(
+			request,
+			plan.skillPlan,
+			'writes',
+			planned.map(({ plan }) => plan),
+		);
 		try {
 			const outcome = await this.applyProjectContent(plan, projectSummaries, skillOutcomes);
 			return { ...outcome, result: addSkillResults(outcome.result, skillOutcomes, plan.skillPlan) };
@@ -424,7 +429,7 @@ export class ProjectPackageImporter {
 			bundledVariables: Map<string, SerializedVariable> | undefined;
 			packageCredentials: Map<string, SerializedCredential> | undefined;
 			selectedCredentials: SerializedCredential[];
-			packageSkills: SerializedSkill[];
+			packageSkills: PackageSkill[];
 			credentialUpdateScope: CredentialUpdateScope;
 		},
 		importSource: PackageImportSource,

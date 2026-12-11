@@ -101,7 +101,7 @@ import type {
 	ResolvedImportFolderProperties,
 } from '../n8n-packages.types';
 import { mergeRequirementConsumers } from '../spec/requirement-consumers';
-import type { SerializedSkill } from '../spec/serialized/skill.schema';
+import type { PackageSkill } from '../spec/serialized/skill.schema';
 import type {
 	PackageRequirementConsumer,
 	PackageAgentRequirement,
@@ -131,7 +131,7 @@ export interface ImportOrchestrationInput {
 	workflows: PreparedWorkflow[];
 	agents?: PreparedAgent[];
 	/** Every skill of the package. A scope imports the ones its Agents reference. */
-	skills?: SerializedSkill[];
+	skills?: PackageSkill[];
 	agentRequirements?: PackageAgentRequirement[];
 	credentialRequest: CredentialBindingRequest;
 	dataTableRequest: DataTableImportRequest;

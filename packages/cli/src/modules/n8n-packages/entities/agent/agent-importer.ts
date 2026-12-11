@@ -7,6 +7,7 @@ import type { Scope } from '@n8n/permissions';
 import { AgentConfigService } from '@/modules/agents/agent-config.service';
 import { AgentConfigPreparationService } from '@/modules/agents/agent-config-preparation.service';
 import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
+import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentsService } from '@/modules/agents/agents.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
@@ -30,7 +31,7 @@ import {
 	type PersistedAgentOutcome,
 } from './agent-import.types';
 import { LayoutConflictPolicy, type ImportEntityProperties } from '../../n8n-packages.types';
-import type { SerializedSkill } from '../../spec/serialized/skill.schema';
+import type { PackageSkill, SerializedSkill } from '../../spec/serialized/skill.schema';
 import { decideImportConflictAction } from '../import-conflict-policy';
 import { SkillImporter } from '../skill/skill-importer';
 import { decideWorkflowArchiveTransition } from '../workflow/workflow-archive-transition';
@@ -55,12 +56,13 @@ export class AgentImporter {
 		private readonly settingsService: AgentsSettingsService,
 		private readonly skillImporter: SkillImporter,
 		private readonly urlService: UrlService,
+		private readonly skillRefs: AgentSkillRefsService,
 	) {}
 
 	async plan(
 		context: AgentImportMatchContext,
 		agents: PreparedAgent[],
-		skills: SerializedSkill[],
+		skills: PackageSkill[],
 		options: AgentImportOptions,
 	): Promise<AgentImportPlan> {
 		const plan: AgentImportPlan = {
@@ -97,10 +99,11 @@ export class AgentImporter {
 		const active = plan.items.filter(({ action }) => action !== 'skip');
 		if (active.length > 0) await this.settingsService.assertEnabled();
 		for (const item of active) plan.issues.push(...agentBodyIssues(item));
+		if (skills.some((skill) => 'snapshots' in skill)) return plan;
 		const skillPlan = await this.skillImporter.plan(
 			context,
 			plan.items,
-			skills,
+			skills.filter((skill): skill is SerializedSkill => !('snapshots' in skill)),
 			options.conflictPolicy,
 		);
 		plan.skills = skillPlan.plan;
@@ -157,10 +160,7 @@ export class AgentImporter {
 	): Promise<PersistedAgentOutcome[]> {
 		const outcomes: PersistedAgentOutcome[] = [];
 		// The project has been created. Pending-project planning grants no apply-time exception.
-		await this.assertScopes(
-			{ ...context, projectPendingCreation: false },
-			requiredAgentScopes(plan),
-		);
+		await this.assertCanApply(context, plan);
 		if (plan.skills) await this.skillImporter.applyShared(context.user, plan.skills);
 		for (const item of plan.items) {
 			if (item.action === 'skip') {
@@ -219,6 +219,9 @@ export class AgentImporter {
 				agent,
 				sourceAgentId: item.sourceAgentId,
 				publishingAction: item.publishingAction,
+				...(plan.snapshotBindings
+					? { skillRefs: await this.skillRefs.refsForDraft(agent, {}) }
+					: {}),
 				channels,
 				...(channels.some(({ status }) => status === 'setup-required')
 					? { blockedFromPublish: 'channel-setup-required' as const }
@@ -344,6 +347,13 @@ export class AgentImporter {
 			completeDefinition(item),
 		);
 		return { ...item, config: definition.config };
+	}
+
+	async assertCanApply(context: AgentImportMatchContext, plan: AgentImportPlan): Promise<void> {
+		await this.assertScopes(
+			{ ...context, projectPendingCreation: false },
+			requiredAgentScopes(plan),
+		);
 	}
 
 	private async assertScopes(context: AgentImportMatchContext, scopes: Scope[]): Promise<void> {

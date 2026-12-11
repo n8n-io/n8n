@@ -685,6 +685,19 @@ export class AgentsService {
 			: await this.agentRepository.findById(agentId);
 	}
 
+	/** Keep an import's Agent state stable while its Skill dependencies are committed. */
+	async assertImportRevision(
+		id: string,
+		projectId: string,
+		revision: number,
+		ctx: OperationContext,
+	): Promise<void> {
+		const agent = await this.agentRepository.lockForVersionCapture(id, ctx);
+		if (!agent || agent.projectId !== projectId || agent.revision !== revision) {
+			throw new ConflictError('The Agent changed after import planning. Review the import again.');
+		}
+	}
+
 	/**
 	 * Replaces an agent's tags, returning them in request order. The caller
 	 * has checked project access; this verifies the agent sits in the given

@@ -222,7 +222,7 @@ export class WorkflowPackageImporter {
 			skillPlan,
 		);
 		if (preferencePlan) await this.preferenceImporter.check(request, preferencePlan);
-		const skillOutcomes = await applySelectedSkills(request, skillPlan, 'writes');
+		const skillOutcomes = await applySelectedSkills(request, skillPlan, 'writes', [plan]);
 		try {
 			const content = await this.importOrchestrator.apply(plan);
 			skillOutcomes.push(...(await applySelectedSkills(request, skillPlan, 'removals')));

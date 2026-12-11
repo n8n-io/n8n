@@ -8,7 +8,7 @@ import { snapshotPackageManifestSchema, type ManifestEntry } from '../spec/manif
 import { serializedVersionedSkillSchema } from '../spec/serialized/skill-snapshot.schema';
 import { serializedVersionedAgentSchema } from '../spec/serialized/versioned-agent.schema';
 
-/** Read the snapshot contract without enabling it in the production import path. */
+/** Validate snapshot identities and Agent references before planning writes. */
 export async function parseSkillSnapshotPackage(reader: PackageReader) {
 	const parsedManifest = snapshotPackageManifestSchema.safeParse(await reader.readManifest());
 	if (!parsedManifest.success) {
