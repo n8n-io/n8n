@@ -42,6 +42,9 @@
     "@n8n/di": "workspace:*",
     "@n8n/typeorm": "workspace:*"
   },
+  "peerDependencies": {
+    "zod": "catalog:"
+  },
   "devDependencies": {
     "@n8n/backend-test-utils": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
@@ -52,7 +55,8 @@
     "oxlint-tsgolint": "catalog:",
     "typescript": "catalog:typescript",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "zod": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }
