@@ -21,6 +21,13 @@ const approval = AgentApprovalSchema.optional().describe(
 	'Channel actions that need approval before they run. Absent = no approval required',
 );
 
+/**
+ * The channel capabilities (context queries and actions, such as `search_users`
+ * or `send_dm`) the agent may run. Absent = every capability of the platform.
+ * A list grants only its entries; the run refuses the rest.
+ */
+const enabledCapabilities = z.array(z.string().min(1)).optional();
+
 const createCredIntegrationSchema = <
 	Value extends string,
 	Settings extends z.ZodTypeAny | z.ZodEffects<z.ZodTypeAny>,
@@ -33,6 +40,7 @@ const createCredIntegrationSchema = <
 		credentialId: z.string().min(1),
 		settings: settingsSchema,
 		approval,
+		enabledCapabilities,
 	});
 
 const createDraftCredIntegrationSchema = <
@@ -47,6 +55,7 @@ const createDraftCredIntegrationSchema = <
 		credentialId: z.string(),
 		settings: settingsSchema,
 		approval,
+		enabledCapabilities,
 	});
 
 export const AGENT_TELEGRAM_ACCESS_MODES = ['private', 'public'] as const;
@@ -312,6 +321,7 @@ const webhookIntegration = z.object({
 	credentialId: z.string(),
 	settings: AgentWebhookSettingsSchema.optional(),
 	approval,
+	enabledCapabilities,
 });
 
 export const AgentIntegrationSchema = z.discriminatedUnion('type', credentialIntegrations);

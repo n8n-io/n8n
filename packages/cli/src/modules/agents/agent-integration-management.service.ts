@@ -487,6 +487,9 @@ function withDraftValues(requested: unknown, current: AgentIntegrationConfig[]):
 	return {
 		...(draft.settings !== undefined ? { settings: draft.settings } : {}),
 		...(draft.approval !== undefined ? { approval: draft.approval } : {}),
+		...(draft.enabledCapabilities !== undefined
+			? { enabledCapabilities: draft.enabledCapabilities }
+			: {}),
 		...requested,
 	};
 }

@@ -30,6 +30,7 @@ import { useAgentIntegrationStatus } from '../composables/useAgentIntegrationSta
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import AgentChannelApprovalSetting from './AgentChannelApprovalSetting.vue';
+import AgentChannelCapabilitySetting from './AgentChannelCapabilitySetting.vue';
 import AgentChannelCard from './AgentChannelCard.vue';
 import AgentTaskForm from './AgentTaskForm.vue';
 import AgentTestButton from './AgentTestButton.vue';
@@ -99,6 +100,7 @@ const {
 	connectedCredentials,
 	integrationSettings,
 	integrationApproval,
+	integrationCapabilities,
 	loadingMap,
 	errorMessages,
 	errorIsConflict,
@@ -295,6 +297,12 @@ const channelViewRef = ref<AgentChannelViewExpose>();
 const channelApproval = ref<AgentApproval | undefined>();
 const channelApprovalValid = ref(true);
 const approvableActions = computed(() => currentIntegration.value?.approvableActions ?? []);
+/** Pending capability restriction for the channel being edited. Undefined = every capability. */
+const channelCapabilities = ref<string[] | undefined>();
+const channelCapabilitiesValid = ref(true);
+const selectableCapabilities = computed(
+	() => currentIntegration.value?.selectableCapabilities ?? [],
+);
 const channelViewLoading = computed(() => channelViewRef.value?.loading === true);
 /**
  * Persisting the Agent and setting the channel up are one action from here: the
@@ -348,6 +356,7 @@ const headerContentComponent = computed(() => {
 function prepareChannelEdit(channelType: string | null) {
 	captureConnectedCredential(channelType);
 	channelApproval.value = channelType ? integrationApproval.value[channelType] : undefined;
+	channelCapabilities.value = channelType ? integrationCapabilities.value[channelType] : undefined;
 	if (!channelType) return;
 	clearIntegrationError(channelType);
 	if (credentialIdAtEditOpen.value) {
@@ -530,6 +539,7 @@ async function writeChannelConfig(): Promise<boolean> {
 	if (!channelType || credentialMissing.value) return false;
 	if (channelViewRef.value?.validationError) return false;
 	if (!channelApprovalValid.value) return false;
+	if (!channelCapabilitiesValid.value) return false;
 
 	// Swapping the credential of a configured channel is one request: the
 	// backend brings the new channel up, swaps both entries in a single write,
@@ -556,6 +566,9 @@ async function writeChannelConfig(): Promise<boolean> {
 				: {}),
 			// Only the edit view shows the approval control, so only it may carry one.
 			...(isEditMode.value && channelApproval.value ? { approval: channelApproval.value } : {}),
+			...(isEditMode.value && channelCapabilities.value
+				? { enabledCapabilities: channelCapabilities.value }
+				: {}),
 		});
 		await channelViewRef.value?.afterSave?.();
 	} catch {
@@ -864,6 +877,13 @@ watch(
 					v-model="channelApproval"
 					:actions="approvableActions"
 					@update:valid="channelApprovalValid = $event"
+				/>
+
+				<AgentChannelCapabilitySetting
+					v-if="isEditMode && selectableCapabilities.length > 0"
+					v-model="channelCapabilities"
+					:capabilities="selectableCapabilities"
+					@update:valid="channelCapabilitiesValid = $event"
 				/>
 			</div>
 		</div>

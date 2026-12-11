@@ -9,6 +9,7 @@ export type ServiceAccountResourceType =
 	| 'workflow'
 	| 'dataTable'
 	| 'agent'
+	| 'integration'
 	| 'knowledgeCollection';
 
 /** One resource that an account can use, and the config entries that use it. */

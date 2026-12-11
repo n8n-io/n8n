@@ -47,6 +47,7 @@ const RESOURCE_TYPE_ORDER: ServiceAccountResourceType[] = [
 	'workflow',
 	'dataTable',
 	'agent',
+	'integration',
 	'knowledgeCollection',
 ];
 
@@ -55,6 +56,7 @@ const RESOURCE_TYPE_TITLE_KEYS: Record<ServiceAccountResourceType, BaseTextKey> 
 	workflow: 'agents.access.type.workflow',
 	dataTable: 'agents.access.type.dataTable',
 	agent: 'agents.access.type.agent',
+	integration: 'agents.access.type.integration',
 	knowledgeCollection: 'agents.access.type.knowledgeCollection',
 };
 
@@ -63,6 +65,7 @@ const RESOURCE_TYPE_ICONS: Record<ServiceAccountResourceType, IconName> = {
 	workflow: 'git-branch',
 	dataTable: 'database',
 	agent: 'robot',
+	integration: 'plug',
 	knowledgeCollection: 'book-open',
 };
 

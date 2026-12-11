@@ -175,6 +175,13 @@ export interface ChatIntegrationDescriptor {
 	webhookUrlWarning?: string;
 	/** Actions a user can hold for approval, in the order they should be listed. */
 	approvableActions?: ChatIntegrationApprovableAction[];
+	/**
+	 * Every capability (a context query such as `search_users` or an action such
+	 * as `send_dm`) a builder can allow or withhold for this channel. Omitting the
+	 * list on a saved channel keeps every capability. Current-thread context reads
+	 * are not listed: they are always allowed.
+	 */
+	selectableCapabilities?: string[];
 }
 
 export interface ChatIntegrationApprovableAction {
@@ -200,6 +207,8 @@ export interface AgentIntegrationStatusEntry {
 	settings?: AgentIntegrationSettings;
 	/** Channel actions that need approval before they run. */
 	approval?: AgentApproval;
+	/** Capabilities the agent may run. Absent = every capability of the platform. */
+	enabledCapabilities?: string[];
 	/** Authoritative per-channel state; prefer this over the response rollup. */
 	status: AgentChannelRuntimeStatus;
 	/** Present only when `status` is `error`. */

@@ -14,6 +14,7 @@ import {
 	messageSchema,
 	type IntegrationCardComponent,
 } from './integration-tool-definitions';
+import { checkIntegrationCapability } from './integration-capability-access';
 import { INTEGRATION_ERROR_CODES } from './integration-error-codes';
 import {
 	isIntegrationMessageContext,
@@ -78,9 +79,22 @@ export async function executeContextToolOperation(params: {
 	queryExecutor: IntegrationContextQueryExecutor;
 	persistence: ToolContext['persistence'];
 	abortSignal?: AbortSignal;
+	hostContext?: unknown;
 }): Promise<unknown> {
-	const { operation, descriptor, queryExecutor, persistence, abortSignal } = params;
+	const { operation, descriptor, queryExecutor, persistence, abortSignal, hostContext } = params;
 	abortSignal?.throwIfAborted();
+
+	// A current-context read stays in the thread the agent already sits in, so it
+	// is not a capability a builder withholds. Every other query reaches the
+	// platform and goes through the connection check.
+	if (!isCurrentContextQuery(operation.query)) {
+		const refused = await checkIntegrationCapability({
+			descriptor,
+			capability: operation.query,
+			hostContext,
+		});
+		if (refused) return refused;
+	}
 
 	if (isCurrentContextQuery(operation.query)) {
 		if (!persistence) {
@@ -222,6 +236,14 @@ export async function executeActionToolOperation(params: {
 		approvedAction,
 		projectId,
 	} = params;
+
+	const refused = await checkIntegrationCapability({
+		descriptor,
+		capability: operation.action,
+		hostContext: ctx.hostContext,
+	});
+	if (refused) return refused;
+
 	const persistence = ctx.persistence;
 	const message = parseMessage(operation.input.message);
 	const actionInput = message === undefined ? operation.input : { ...operation.input, message };

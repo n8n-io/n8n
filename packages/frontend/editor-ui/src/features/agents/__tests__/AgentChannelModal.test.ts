@@ -48,6 +48,7 @@ const statuses = ref<
 const n8nChatPublishedEnabled = ref(false);
 const connectedCredentials = ref<Record<string, string>>({});
 const integrationApproval = ref<Record<string, AgentApproval | undefined>>({});
+const integrationCapabilities = ref<Record<string, string[] | undefined>>({});
 const selectedCredentials = ref<Record<string, string>>({});
 const loadingMap = ref<Record<string, boolean>>({});
 const runtimeErrors = ref<Record<string, string>>({});
@@ -225,6 +226,7 @@ vi.mock('../composables/useAgentIntegrationStatus', () => ({
 		connectedCredentials,
 		integrationSettings: ref({ example: { accessMode: 'all' } }),
 		integrationApproval,
+		integrationCapabilities,
 		loadingMap,
 		errorMessages: ref({}),
 		errorIsConflict,
@@ -375,6 +377,7 @@ describe('AgentChannelModal', () => {
 		n8nChatPublishedEnabled.value = false;
 		connectedCredentials.value = {};
 		integrationApproval.value = {};
+		integrationCapabilities.value = {};
 		selectedCredentials.value = {};
 		loadingMap.value = {};
 		runtimeErrors.value = {};

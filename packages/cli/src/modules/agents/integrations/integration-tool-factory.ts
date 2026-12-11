@@ -124,6 +124,9 @@ export function getIntegrationToolConnectionDescriptors(
 			...('approval' in integration && integration.approval
 				? { approval: integration.approval }
 				: {}),
+			...('enabledCapabilities' in integration && Array.isArray(integration.enabledCapabilities)
+				? { enabledCapabilities: integration.enabledCapabilities }
+				: {}),
 		};
 	});
 }
@@ -157,6 +160,7 @@ export function createIntegrationContextTool(params: {
 								queryExecutor,
 								persistence: ctx.persistence,
 								abortSignal: ctx.abortSignal,
+								hostContext: ctx.hostContext,
 							}),
 						};
 					}),
@@ -171,6 +175,7 @@ export function createIntegrationContextTool(params: {
 				queryExecutor,
 				persistence: ctx.persistence,
 				abortSignal: ctx.abortSignal,
+				hostContext: ctx.hostContext,
 			});
 		});
 }

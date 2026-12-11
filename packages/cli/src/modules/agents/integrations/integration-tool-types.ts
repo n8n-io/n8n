@@ -164,6 +164,12 @@ export interface IntegrationToolConnectionDescriptor {
 	conversationTools?: readonly ConversationToolName[];
 	/** Actions this channel gates behind human approval. Absent = none. */
 	approval?: AgentApproval;
+	/**
+	 * The capabilities (context queries and actions) the agent may run on this
+	 * channel. Absent = every capability. A list makes the run check each
+	 * capability against its connection grant and refuse the rest.
+	 */
+	enabledCapabilities?: string[];
 }
 
 export interface IntegrationMessageContextStore {

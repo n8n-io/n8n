@@ -190,6 +190,7 @@ describe('AgentIntegrationPersistenceService', () => {
 					{ name: 'respond', sensitive: false },
 					{ name: 'send_channel_message', sensitive: true },
 				],
+				selectableCapabilities: ['respond', 'send_channel_message'],
 			},
 		]);
 		expect(chatIntegrationRegistry.listPublic).toHaveBeenCalled();
@@ -242,6 +243,7 @@ describe('AgentIntegrationPersistenceService', () => {
 				icon: 'message-square',
 				credentialTypes: [],
 				approvableActions: [{ name: 'respond', sensitive: false }],
+				selectableCapabilities: ['respond'],
 				capabilities: ['Chat in n8n'],
 				useIntegrationWhen: ['Make it available in n8n Chat'],
 				useNodeToolWhen: ['Never'],

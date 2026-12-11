@@ -68,6 +68,14 @@ export interface IntegrationDeltaResult {
 /** Retries cover a lost compare-and-set, which needs a fresh read to resolve. */
 const MAX_WRITE_ATTEMPTS = 3;
 
+/** Current-thread context reads stay allowed, so a builder never withholds them. */
+const CURRENT_CONTEXT_QUERIES = new Set<string>([
+	'get_current_message_context',
+	'get_current_subject',
+	'get_current_user',
+	'get_current_channel_info',
+]);
+
 export function matchesIntegrationRef(integration: IntegrationRef, ref: IntegrationRef): boolean {
 	return integration.type === ref.type && integration.credentialId === ref.credentialId;
 }
@@ -106,6 +114,12 @@ function toChatIntegrationDescriptor(i: AgentChatIntegration): ChatIntegrationDe
 			name,
 			sensitive: sensitive === true,
 		})),
+		selectableCapabilities: [
+			...(i.contextToolDefinitions ?? [])
+				.map(({ name }) => name)
+				.filter((name) => !CURRENT_CONTEXT_QUERIES.has(name)),
+			...(i.actionToolDefinitions ?? []).map(({ name }) => name),
+		],
 		...(i.builderGuidance
 			? {
 					capabilities: i.builderGuidance.capabilities,

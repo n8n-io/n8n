@@ -64,6 +64,9 @@ export function buildChannelStatusReport(
 				credentialId: integration.credentialId,
 				...('settings' in integration ? { settings: integration.settings } : {}),
 				...(integration.approval ? { approval: integration.approval } : {}),
+				...('enabledCapabilities' in integration && integration.enabledCapabilities
+					? { enabledCapabilities: integration.enabledCapabilities }
+					: {}),
 				status,
 				...(failure?.errorMessage ? { errorMessage: failure.errorMessage } : {}),
 			};

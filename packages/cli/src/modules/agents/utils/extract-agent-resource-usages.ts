@@ -39,6 +39,17 @@ export const guardrailUsageKey = (workflowId: string) => `guardrail:${workflowId
 /** The usage key of a sub-agent that the agent delegates to. Run-time checks use the same key. */
 export const subAgentUsageKey = (agentId: string) => `subAgent:${agentId}`;
 
+/** The usage key of an integration channel. Its credential and its capabilities share it. */
+export const integrationUsageKey = (type: string) => `integration:${type}`;
+
+/**
+ * The resource id of one capability of an integration channel: a context query
+ * (`search_users`) or an action (`send_dm`). The grant names the capability, so
+ * a channel credential does not carry the power to run every capability.
+ */
+export const integrationCapabilityId = (type: string, capability: string) =>
+	`${type}:${capability}`;
+
 /** A data table that a node names by its name. The connection service resolves it to an id. */
 export const DATA_TABLE_NAME_PREFIX = 'name:';
 
@@ -176,6 +187,26 @@ export function extractAgentResourceUsages(
 			usageKey: subAgentUsageKey(subAgent.agentId),
 			access: 'use',
 		});
+	}
+
+	// A channel grants its credential the power to reach n8n, but each Slack-style
+	// capability (search_users, send_dm) is a separate reach into the platform. A
+	// builder who lists `enabledCapabilities` grants only those; the run refuses the
+	// rest. No list keeps every capability, so existing channels do not change.
+	for (const integration of agentConfig.integrations ?? []) {
+		if (!isRecord(integration) || typeof integration.type !== 'string') continue;
+		const capabilities: unknown = get(integration, 'enabledCapabilities');
+		if (!Array.isArray(capabilities)) continue;
+		const usageKey = integrationUsageKey(integration.type);
+		for (const capability of capabilities) {
+			if (typeof capability !== 'string' || capability === '') continue;
+			usages.push({
+				resourceType: 'integration',
+				resourceId: integrationCapabilityId(integration.type, capability),
+				usageKey,
+				access: 'use',
+			});
+		}
 	}
 
 	for (const tool of agentConfig.tools ?? []) {

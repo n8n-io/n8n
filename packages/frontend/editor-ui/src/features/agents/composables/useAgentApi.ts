@@ -560,6 +560,8 @@ export interface ConnectIntegrationOptions {
 	replaces?: { credentialId: string };
 	/** Channel actions that need approval before they run. */
 	approval?: AgentApproval;
+	/** Capabilities the agent may run. Absent = every capability of the platform. */
+	enabledCapabilities?: string[];
 }
 
 export const connectIntegration = async (
@@ -581,6 +583,7 @@ export const connectIntegration = async (
 			...(settings ? { settings } : {}),
 			...(options?.replaces ? { replaces: options.replaces } : {}),
 			...(options?.approval ? { approval: options.approval } : {}),
+			...(options?.enabledCapabilities ? { enabledCapabilities: options.enabledCapabilities } : {}),
 		},
 	);
 };

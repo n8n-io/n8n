@@ -1,7 +1,12 @@
 import { WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
-export type AgentConnectionResourceType = 'credential' | 'workflow' | 'dataTable' | 'agent';
+export type AgentConnectionResourceType =
+	| 'credential'
+	| 'workflow'
+	| 'dataTable'
+	| 'agent'
+	| 'integration';
 
 /** `use` runs the resource. `change` edits it. No agent path asks for `change` yet. */
 export type AgentConnectionAccess = 'use' | 'change';

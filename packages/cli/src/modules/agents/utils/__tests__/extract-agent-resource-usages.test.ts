@@ -31,6 +31,47 @@ describe('extractAgentResourceUsages', () => {
 		]);
 	});
 
+	it('grants only the channel capabilities the config lists', () => {
+		const usages = extractAgentResourceUsages({
+			integrations: [
+				{
+					type: 'slack',
+					credentialId: 'slack-bot',
+					enabledCapabilities: ['send_dm', 'search_users'],
+				},
+			],
+		});
+
+		expect(usages).toEqual([
+			{
+				resourceType: 'credential',
+				resourceId: 'slack-bot',
+				usageKey: 'integration:slack',
+				access: 'use',
+			},
+			{
+				resourceType: 'integration',
+				resourceId: 'slack:send_dm',
+				usageKey: 'integration:slack',
+				access: 'use',
+			},
+			{
+				resourceType: 'integration',
+				resourceId: 'slack:search_users',
+				usageKey: 'integration:slack',
+				access: 'use',
+			},
+		]);
+	});
+
+	it('grants no capability rows when the channel lists none', () => {
+		const usages = extractAgentResourceUsages({
+			integrations: [{ type: 'slack', credentialId: 'slack-bot' }],
+		});
+
+		expect(usages.filter((u) => u.resourceType === 'integration')).toEqual([]);
+	});
+
 	it('keeps the usage key of a tool when the tool list order changes', () => {
 		const a = extractAgentResourceUsages({ tools: [nodeTool('A', 'x'), nodeTool('B', 'y')] });
 		const b = extractAgentResourceUsages({ tools: [nodeTool('B', 'y'), nodeTool('A', 'x')] });

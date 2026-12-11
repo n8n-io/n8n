@@ -1173,6 +1173,8 @@ const agentConnectIntegrationShape = {
 	replaces: z.object({ credentialId: z.string() }).optional(),
 	/** Channel actions that need approval before they run. */
 	approval: AgentApprovalSchema.optional(),
+	/** Capabilities the agent may run. Absent = every capability of the platform. */
+	enabledCapabilities: z.array(z.string().min(1)).optional(),
 };
 
 /**
