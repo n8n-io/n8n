@@ -1,4 +1,10 @@
-import { createAiGym, type Gym, type GymResponse, type RequestHandler } from '../../../index';
+import {
+	createAiGym,
+	type Gym,
+	type GymResponse,
+	type RequestHandler,
+	type Tenant,
+} from '../../../index';
 
 interface GqlBody {
 	data?: Record<string, Record<string, unknown>>;
@@ -33,10 +39,11 @@ describe('Linear GraphQL API', () => {
 	let gym: Gym;
 	let call: RequestHandler;
 	let token: string;
+	let tenant: Tenant;
 
 	beforeEach(async () => {
 		gym = await createAiGym();
-		const tenant = await gym.createTenant({ id: 'linear-graphql' });
+		tenant = await gym.createTenant({ id: 'linear-graphql' });
 		({ token } = await tenant.mintCredential('linear'));
 		call = tenant.requestHandler({ services: ['linear'] });
 	});
@@ -153,6 +160,8 @@ describe('Linear GraphQL API', () => {
 		[CREATE, { title: 'x', teamId: 'nope' }, 200, 'Entity not found: Team'],
 		[GET, {}, 400, 'Missing id'],
 		['{ nope }', undefined, 400, 'Cannot query field on type Query'],
+		['{ constructor { nodes { id } } }', undefined, 400, 'Cannot query field on type Query'],
+		['{ toString { nodes { id } } }', undefined, 400, 'Cannot query field on type Query'],
 		['mutation { nope }', undefined, 400, 'Cannot query field on type Mutation'],
 		['subscription { x }', undefined, 400, 'Failed to parse GraphQL document'],
 	])('answers %s %j with %i %s', async (query, variables, status, message) => {
@@ -186,6 +195,52 @@ describe('Linear GraphQL API', () => {
 		);
 		expect(labels?.statusCode).toBe(501);
 		expect(JSON.stringify(labels?.body)).toContain('issues filter labels');
+	});
+
+	it.each([
+		['issues', { state: { name: { eq: 'Done' } } }, 'state.name'],
+		['issues', { team: { key: { neq: 'ENG' } } }, 'team.key.neq'],
+		['issues', { team: 'ENG' }, 'team'],
+		['issues', { state: { type: 'started' } }, 'state.type'],
+		['workflowStates', { team: { name: { eq: 'Engineering' } } }, 'team.name'],
+		['workflowStates', { type: { eq: 'started' } }, 'type'],
+		['users', { active: { eq: true } }, 'active'],
+	])('answers 501 for the %s filter %j, which it does not read', async (field, filter, unread) => {
+		const reply = await gql(`query ($f: Filter) { ${field}(filter: $f) { nodes { id } } }`, {
+			f: filter,
+		});
+
+		expect(reply?.statusCode).toBe(501);
+		expect(JSON.stringify(reply?.body)).toContain(`${field} filter ${unread} yet`);
+	});
+
+	it('reads the team filter of a list, and a filter variable that is null', async () => {
+		const states = await gql(STATES, {
+			filter: { team: { id: { eqIgnoreCase: await teamId() } } },
+		});
+		expect(bodyOf(states).data?.workflowStates.nodes).toHaveLength(5);
+		const none = await gql(STATES, { filter: { team: { id: { eq: 'nope' } } } });
+		expect(bodyOf(none).data?.workflowStates.nodes).toEqual([]);
+		expect(bodyOf(await gql(STATES, { filter: null })).data?.workflowStates.nodes).toHaveLength(5);
+	});
+
+	it('keeps the comment that a reply answers', async () => {
+		const idOf = (reply: GymResponse | undefined, field: string, key: string) => {
+			const payload = bodyOf(reply).data?.[field]?.[key];
+			return (payload as { id: string } | undefined)?.id;
+		};
+		const created = await gql(CREATE, { title: 'Discussed', teamId: await teamId() });
+		const issueId = idOf(created, 'issueCreate', 'issue');
+		const first = await gql(COMMENT, { issueId, body: 'first' });
+		const parentId = idOf(first, 'commentCreate', 'comment');
+
+		await gql(COMMENT, { issueId, body: 'reply', parentId });
+
+		const { comments } = await tenant.state('linear');
+		expect(comments).toEqual([
+			expect.objectContaining({ body: 'first', parentId: '' }),
+			expect.objectContaining({ body: 'reply', parentId }),
+		]);
 	});
 
 	it('refuses a token that the tenant did not mint, and accepts one without `Bearer`', async () => {

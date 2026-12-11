@@ -203,7 +203,10 @@ export function defaultState(context: ServiceContext, teamId: unknown): StoredRe
 	return states.find((state) => state.type === 'backlog') ?? states[0];
 }
 
-/** Creates an issue in a team with the next number of the team. The caller fills its fields. */
+/**
+ * A new issue of a team, with the next number of the team. Nothing is saved: the caller fills its
+ * fields, then saves it with `addIssue`.
+ */
 export function newIssue(
 	context: ServiceContext,
 	team: StoredRecord,
@@ -211,7 +214,6 @@ export function newIssue(
 	now: string,
 ): StoredRecord {
 	const issueNumber = Number(team.issueCount ?? 0) + 1;
-	put(context, KIND.team, String(team.id), { ...team, issueCount: issueNumber });
 	return {
 		id: uuid(context.tenantId, 'Issue', str(team.key), String(issueNumber)),
 		identifier: `${str(team.key)}-${issueNumber}`,
@@ -230,6 +232,24 @@ export function newIssue(
 		description: '',
 		priority: 0,
 	};
+}
+
+/**
+ * Saves a new issue from `newIssue`, with the issue count of its team, and indexes it. When the
+ * issue does not fit, the team keeps its count, so the next issue gets the same number.
+ */
+export function addIssue(context: ServiceContext, issue: StoredRecord) {
+	const teamId = str(issue.teamId);
+	const team = context.store.get(KIND.team, teamId);
+	if (!team) throw new Error(`The Linear world has no team ${teamId}.`);
+	put(context, KIND.team, teamId, { ...team, issueCount: issue.issueNumber });
+	try {
+		put(context, KIND.issue, str(issue.id), issue);
+	} catch (error) {
+		put(context, KIND.team, teamId, team);
+		throw error;
+	}
+	indexIssue(context, issue);
 }
 
 export function str(value: unknown): string {

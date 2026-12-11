@@ -2,10 +2,10 @@ import { isRecord, json, type ParsedRequest } from '../../core/http';
 import { notImplemented, type ServiceContext, type ServiceReply } from '../../core/service';
 import type { StoredRecord } from '../../core/store';
 import {
+	addIssue,
 	defaultState,
 	eachIssueNewestFirst,
 	findIssue,
-	indexIssue,
 	KIND,
 	newIssue,
 	put,
@@ -150,8 +150,10 @@ function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
 		case 'issues':
 			return listIssues(context, doc);
 	}
-	const list = LISTS[doc.field];
+	const list = Object.hasOwn(LISTS, doc.field) ? LISTS[doc.field] : undefined;
 	if (!list) return undefined;
+	const unread = unreadFilter(doc, LIST_FILTER);
+	if (unread) return filterNotImplemented(doc, unread, LIST_FILTER);
 	const teamId = filterNestedEq(doc, 'team', 'id', 64);
 	const includeArchived = argBool(doc, 'includeArchived') ?? false;
 	const records = context.store.list(list.kind);
@@ -166,17 +168,45 @@ function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
 	});
 }
 
-/** The fields of an `issues` filter that this Gym reads. Another field gets a 501. */
-const ISSUE_FILTER_FIELDS = new Set(['team', 'state']);
+/**
+ * The filter fields that this Gym reads, as `outer: [inner fields]`, each with `eq` or
+ * `eqIgnoreCase`. Another field or operator gets a 501, so a filter is never ignored.
+ */
+type FilterShape = Readonly<Record<string, readonly string[]>>;
+
+const ISSUE_FILTER: FilterShape = { team: ['id', 'name', 'key'], state: ['type'] };
+const LIST_FILTER: FilterShape = { team: ['id'] };
+const FILTER_OPERATORS = ['eq', 'eqIgnoreCase'];
+
+/** The first part of the filter that `shape` does not cover, as a dotted path. */
+function unreadFilter(doc: Doc, shape: FilterShape): string | undefined {
+	for (const outer of filterFields(doc) ?? []) {
+		const inners = Object.hasOwn(shape, outer) ? shape[outer] : undefined;
+		const innerFields = filterFields(doc, outer);
+		if (!inners || !innerFields) return outer;
+		for (const inner of innerFields) {
+			const operators = filterFields(doc, outer, inner);
+			if (!inners.includes(inner) || !operators) return `${outer}.${inner}`;
+			const operator = operators.find((name) => !FILTER_OPERATORS.includes(name));
+			if (operator) return `${outer}.${inner}.${operator}`;
+		}
+	}
+	return undefined;
+}
+
+function filterNotImplemented(doc: Doc, unread: string, shape: FilterShape): ServiceReply {
+	const supported = Object.entries(shape).flatMap(([outer, inners]) =>
+		inners.map((inner) => `${outer}.${inner}`),
+	);
+	return notImplemented(
+		'Linear',
+		`does not support the ${doc.field} filter ${unread} yet. It supports ${supported.join(', ')} with ${FILTER_OPERATORS.join(' or ')}`,
+	);
+}
 
 function listIssues(context: ServiceContext, doc: Doc): ServiceReply {
-	const unread = filterFields(doc).find((field) => !ISSUE_FILTER_FIELDS.has(field));
-	if (unread) {
-		return notImplemented(
-			'Linear',
-			`does not support the issues filter ${unread} yet. It supports ${[...ISSUE_FILTER_FIELDS].join(', ')}`,
-		);
-	}
+	const unread = unreadFilter(doc, ISSUE_FILTER);
+	if (unread) return filterNotImplemented(doc, unread, ISSUE_FILTER);
 	const where = issueFilter(context, doc);
 	return listPage(context, doc, issueOf, (visit) =>
 		eachIssueNewestFirst(context, (issue) => !where(issue) || visit(issue)),
@@ -297,8 +327,7 @@ function issueCreate(context: ServiceContext, doc: Doc): ServiceReply {
 		priority: argInt(doc, 'priority') ?? 0,
 		stateId: argStr(doc, 'stateId', 64) ?? defaultState(context, team.id)?.id ?? '',
 	});
-	put(context, KIND.issue, str(issue.id), issue);
-	indexIssue(context, issue);
+	addIssue(context, issue);
 	context.recordChange('issue.created', { type: 'issue', id: str(issue.id) });
 	return issuePayload(context, doc, issue);
 }
@@ -338,6 +367,8 @@ function commentCreate(context: ServiceContext, doc: Doc): ServiceReply {
 		issueId: issue.id,
 		userId: viewer(context)?.id ?? '',
 		body,
+		// The node sends the comment that this one replies to. The MCP server shows it.
+		parentId: argStr(doc, 'parentId', 64) ?? '',
 		createdAt: now,
 		updatedAt: now,
 	};

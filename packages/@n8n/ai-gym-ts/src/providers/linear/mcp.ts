@@ -8,11 +8,11 @@ import type { StoredRecord } from '../../core/store';
 import LINEAR_MCP_TOOLS from './mcp-tools.json';
 import { unauthorized } from './graphql';
 import {
+	addIssue,
 	findIssue,
 	findLabelId,
 	findTeam,
 	findUser,
-	indexIssue,
 	issueIndex,
 	KIND,
 	newIssue,
@@ -78,6 +78,7 @@ const UNSERVED_TOOLS = new Set([
 	'save_document',
 	'extract_images',
 	'list_issue_statuses',
+	'get_issue_status',
 	'list_issue_labels',
 	'save_issue_label',
 	'create_issue_label',
@@ -108,6 +109,7 @@ const UNSERVED_TOOLS = new Set([
 	'list_templates',
 	'get_template',
 	'get_user',
+	'get_workspace',
 	'search_documentation',
 	'save_status_update',
 	'get_status_updates',
@@ -204,7 +206,7 @@ export function handleMcp(context: ServiceContext, request: ParsedRequest): Serv
 
 function handleRpc(context: ServiceContext, request: ParsedRequest): ServiceReply {
 	const rpc = request.fields;
-	if (!rpc || typeof rpc.method !== 'string' || !isRpcId(rpc.id)) {
+	if (!rpc || rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || !isRpcId(rpc.id)) {
 		const valid = !request.invalidJson && request.rawBody !== '';
 		const error = valid
 			? rpcError(null, -32600, 'Invalid Request')
@@ -240,7 +242,7 @@ function callTool(
 	if (typeof name !== 'string') {
 		return reply('mcp.request', 200, rpcError(id, -32602, 'Bad tool name'));
 	}
-	const handler = TOOL_HANDLERS[name];
+	const handler = Object.hasOwn(TOOL_HANDLERS, name) ? TOOL_HANDLERS[name] : undefined;
 	if (!handler) {
 		if (UNSERVED_TOOLS.has(name)) {
 			return notImplemented(
@@ -459,8 +461,8 @@ function saveIssue(context: ServiceContext, args: Record<string, unknown>): Tool
 		...edits,
 		updatedAt: now,
 	};
-	put(context, KIND.issue, String(issue.id), issue);
-	if (!existing) indexIssue(context, issue);
+	if (existing) put(context, KIND.issue, String(issue.id), issue);
+	else addIssue(context, issue);
 	context.recordChange(existing ? 'issue.updated' : 'issue.created', {
 		type: 'issue',
 		id: String(issue.id),

@@ -115,11 +115,22 @@ describe('the filter', () => {
 		expect(eq(parse(query))).toBeUndefined();
 	});
 
-	it('lists the top-level fields of the filter', () => {
-		expect(filterFields(parse(query, { f: { team: {}, labels: {} } }))).toEqual(['team', 'labels']);
-		expect(
-			filterFields(parse('{ issues(filter: { state: { type: { eq: "x" } } }) { nodes { id } } }')),
-		).toEqual(['state']);
-		expect(filterFields(parse(query))).toEqual([]);
+	it('lists the fields of the filter, at the top or at a path', () => {
+		const variable = parse(query, { f: { team: { key: { eq: 'ENG' } }, labels: {}, state: 'x' } });
+
+		expect(filterFields(variable)).toEqual(['team', 'labels', 'state']);
+		expect(filterFields(variable, 'team')).toEqual(['key']);
+		expect(filterFields(variable, 'team', 'key')).toEqual(['eq']);
+		expect(filterFields(variable, 'state')).toBeUndefined();
+		expect(filterFields(variable, 'nope', 'key')).toBeUndefined();
+		const literal = parse(
+			'query ($s: StateFilter) { issues(filter: { state: { type: { eq: "x" } }, team: $s }) { nodes { id } } }',
+			{ s: { name: { eq: 'Engineering' } } },
+		);
+		expect(filterFields(literal)).toEqual(['state', 'team']);
+		expect(filterFields(literal, 'state', 'type')).toEqual(['eq']);
+		expect(filterFields(literal, 'team')).toEqual(['name']);
+		expect(filterFields(literal, 'state', 'type', 'eq')).toBeUndefined();
+		expect(filterFields(parse(query))).toBeUndefined();
 	});
 });
