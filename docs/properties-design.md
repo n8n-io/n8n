@@ -587,46 +587,14 @@ This is open decision 1. The product lead decides.
 
 Properties copy the tag import (`tag-import-decision.ts`): a missing item is
 created with its source id (`TagMissingMode.Create`), and a clash follows
-`TagConflictPolicy` (`skip`, `fail`, `rename`).
-
-File shape: `properties.json` is keyed by definition id, and a workflow
-file holds `{ "4b1f…": ["9a7d…"] }`.
-
-- **For:** the code pattern exists. An option rename on the source reaches
-  the target.
-- **Against:** both instances grow options on their own, so their ids never
-  line up. Each same-name pair clashes once. `TagConflictPolicy.Rename`
-  re-keys the target to the package id, but for an option the re-key must
-  also update every `property_value` row under `ON DELETE RESTRICT`. Three
-  policies apply to definitions and to options. Uuids make Git diffs hard to
-  read.
+`TagConflictPolicy` (`skip`, `fail`, `rename`). A workflow file holds
+`{ "4b1f…": ["9a7d…"] }`.
 
 ### Option B: natural keys
 
-A definition matches by `key`, which is fixed after create. An option
-matches by label without case. A user matches by email. Ids stay local. The
-import finds or creates.
-
-File shape: `properties.json` is keyed by `key`, and a workflow file holds
-`{ "department": ["Finance"], "owner": ["ada@acme.com"] }`.
-
-- **For:** options that grow on both sides match by label, with no
-  conflict. A Git diff reads as plain words. One lookup rule serves source
-  control and packages. A missing option uses
-  `PropertyOptionService.findOrCreate`, the same method as the picker.
-- **Against:** an option renamed on the source arrives as a new option. The
-  old option stays on the target with its values. Two conflicts remain, and
-  each needs a rule:
-  - **Type clash.** The key exists on both sides with a different type,
-    for example single-select on dev and user on prod. Rule: the import
-    drops the values of that property and lists them in the result. For the
-    label and the required flag, the target keeps its own.
-  - **Archived match (lead decision).** The key or the label matches an
-    archived definition or option on the target. No import unarchives. The
-    import drops the values and lists them in the result, the same as a
-    missing item. A member import also cannot unarchive a definition,
-    because that needs the admin-only `property:update`. An admin fixes the
-    item on the target, and a re-import then applies the values.
+A definition matches by `key`, an option by label without case, a user by
+email. Ids stay local, and the import finds or creates. A workflow file
+holds `{ "department": ["Finance"], "owner": ["ada@acme.com"] }`.
 
 ### Comparison
 
@@ -636,14 +604,24 @@ Source: [`promotion-identity.excalidraw`](properties-design/promotion-identity.e
 
 | Question | A: ids travel | B: natural keys |
 | --- | --- | --- |
-| Options created on both sides | Ids diverge, each pair clashes once, a re-key updates value rows | Same label, same option |
+| Options created on both sides | Ids diverge, each pair clashes once, a re-key updates value rows under `ON DELETE RESTRICT` | Same label, same option |
 | Same key created on both sides | Clash once, then a re-key | Match, or the type clash rule |
 | Option rename on source | Reaches target | New option on target, old one stays |
-| Conflict rules to build | Three policies, for definitions and options | Two rules: type clash (drop and list), archived match (drop and list) |
+| Conflict rules to build | Three policies, for definitions and options | Two rules: type clash, archived match |
 | Git diff of a workflow file | Uuids | Keys and labels |
 | Existing code to copy | Tag import decision | Option `findOrCreate` |
 | `properties.json` keyed by | Definition id | Definition key |
 | Missing definition on the target | Created on import, needs `property:create` | Same |
+
+Option B conflict rules:
+
+- **Type clash.** The key has a different type on each side. The import
+  drops the values of that property and lists them. The target keeps its
+  own label and required flag.
+- **Archived match (lead decision).** No import unarchives, and a member
+  import cannot (`property:update` is admin-only). The import drops the
+  values and lists them. A re-import applies them after an admin fixes the
+  item.
 
 ### Who can create a missing definition
 
