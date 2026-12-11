@@ -4416,6 +4416,17 @@ describe('InstanceAiThreadView', () => {
 			});
 		});
 
+		it('shows the card again when the Assistant does not take the error notifications message', async () => {
+			vi.mocked(thread.sendMessage).mockResolvedValueOnce(false);
+			const user = userEvent.setup();
+			const { findByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await user.click(await findByTestId('instance-ai-post-publish-error-notifications'));
+
+			expect(await findByTestId('instance-ai-post-publish-panel')).toBeVisible();
+			expect(store.updateThreadMetadata).not.toHaveBeenCalled();
+		});
+
 		it('fetches the name of a workflow that the thread only published', async () => {
 			thread.producedArtifacts = new Map() as typeof thread.producedArtifacts;
 			const workflowsListStore = mockedStore(useWorkflowsListStore);
@@ -4469,6 +4480,12 @@ describe('InstanceAiThreadView', () => {
 				'the agent still works',
 				() => {
 					thread.isStreaming = true;
+				},
+			],
+			[
+				'the user has a draft',
+				() => {
+					inputState.initialDraft = 'Also post to Slack';
 				},
 			],
 		])('keeps the composer when %s', async (_, arrange) => {

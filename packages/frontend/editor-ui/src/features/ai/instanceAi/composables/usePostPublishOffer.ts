@@ -20,6 +20,14 @@ interface UsePostPublishOfferOptions {
 	dismissedKeys: () => readonly string[];
 	/** Hides the offer at once, and keeps the key in the thread metadata. */
 	dismiss: (key: string) => Promise<void>;
+	/** The composer holds text or attachments, so the card must not hide it. */
+	composerHasDraft: () => boolean;
+}
+
+interface ErrorNotificationsMessage {
+	text: string;
+	authorship: InstanceAiMessageAuthorship;
+	attachment: InstanceAiWorkflowAttachment;
 }
 
 /**
@@ -32,6 +40,7 @@ export function usePostPublishOffer({
 	isBusy,
 	dismissedKeys,
 	dismiss,
+	composerHasDraft,
 }: UsePostPublishOfferOptions) {
 	const i18n = useI18n();
 	const selfHealing = useSelfHealingEntry();
@@ -60,10 +69,16 @@ export function usePostPublishOffer({
 				void workflowsListStore.fetchWorkflow(workflowId).catch(() => undefined);
 			}
 			await selfHealingStatus.fetchWorkflowStatuses([workflowId]);
-			if (candidate.value === workflowId) checkedId.value = workflowId;
+			if (candidate.value === workflowId && !composerHasDraft()) checkedId.value = workflowId;
 		},
 		{ immediate: true },
 	);
+
+	// A draft that arrives while the card shows, for example from Add to chat, takes
+	// the composer back. The card stays closed for this publish.
+	watch(composerHasDraft, (hasDraft) => {
+		if (hasDraft) checkedId.value = undefined;
+	});
 
 	// Waits for the status, so the card does not flash for a workflow that self-healing already covers.
 	const workflowId = computed(() => {
@@ -89,11 +104,7 @@ export function usePostPublishOffer({
 	}
 
 	/** The prefilled message that asks for an error workflow, with the published workflow attached. */
-	function errorNotificationsMessage(id: string): {
-		text: string;
-		authorship: InstanceAiMessageAuthorship;
-		attachment: InstanceAiWorkflowAttachment;
-	} {
+	function errorNotificationsMessage(id: string): ErrorNotificationsMessage {
 		const name =
 			thread.producedArtifacts.get(id)?.name ?? workflowsListStore.getWorkflowById(id)?.name;
 		return {
@@ -103,5 +114,19 @@ export function usePostPublishOffer({
 		};
 	}
 
-	return { workflowId, dismissOffer, setUpSelfHealing, errorNotificationsMessage };
+	/**
+	 * Hides the card while the runtime sends the message. `send` returns `false` when
+	 * the runtime does not take the message. Then the card shows again, so the user
+	 * can select again.
+	 */
+	async function sendErrorNotifications(
+		id: string,
+		send: (message: ErrorNotificationsMessage) => Promise<boolean>,
+	) {
+		checkedId.value = undefined;
+		if (await send(errorNotificationsMessage(id))) dismissOffer(id);
+		else if (candidate.value === id && !composerHasDraft()) checkedId.value = id;
+	}
+
+	return { workflowId, dismissOffer, setUpSelfHealing, sendErrorNotifications };
 }

@@ -75,7 +75,7 @@
 
 /* Hidden until the row is hovered or highlighted. */
 @mixin arrow-indicator {
-	margin-left: auto;
+	margin-inline-start: auto;
 	visibility: hidden;
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);

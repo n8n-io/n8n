@@ -842,21 +842,22 @@ const {
 	workflowId: activePostPublishWorkflowId,
 	dismissOffer: dismissPostPublishOffer,
 	setUpSelfHealing: handlePostPublishSelfHealing,
-	errorNotificationsMessage,
+	sendErrorNotifications: sendPostPublishErrorNotifications,
 } = usePostPublishOffer({
 	thread,
 	isBusy: () => panel.value?.isBusy ?? false,
 	dismissedKeys: () =>
 		getDismissedContextKeys(threadsStore.threadsById.get(props.threadId)?.metadata),
 	dismiss: (key) => threadsStore.dismissContextKey(props.threadId, key),
+	composerHasDraft: () => panel.value?.isDirty() ?? false,
 });
 
 function handlePostPublishErrorNotifications(workflowId: string): void {
-	dismissPostPublishOffer(workflowId);
-	const { text, authorship, attachment } = errorNotificationsMessage(workflowId);
-	messageTelemetry.expectHostSend({ text, authorship });
-	// Sent past the composer, so the user's draft and staged chips stay.
-	void panel.value?.sendHostMessage(text, { attachments: [attachment] });
+	void sendPostPublishErrorNotifications(workflowId, async ({ text, authorship, attachment }) => {
+		messageTelemetry.expectHostSend({ text, authorship });
+		// Sent past the composer, so the user's draft and staged chips stay.
+		return (await panel.value?.sendHostMessage(text, { attachments: [attachment] })) === 'sent';
+	});
 }
 
 function handlePostPublishContinue(workflowId: string): void {

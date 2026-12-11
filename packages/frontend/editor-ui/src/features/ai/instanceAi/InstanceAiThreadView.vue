@@ -169,23 +169,24 @@ const {
 	workflowId: activePostPublishWorkflowId,
 	dismissOffer: dismissPostPublishOffer,
 	setUpSelfHealing: handlePostPublishSelfHealing,
-	errorNotificationsMessage,
+	sendErrorNotifications: sendPostPublishErrorNotifications,
 } = usePostPublishOffer({
 	thread,
 	isBusy: () => isChatInProgress.value,
 	dismissedKeys: () => getDismissedContextKeys(store.getThreadMetadata(thread.id)),
 	dismiss: persistDismissedOfferKey,
+	composerHasDraft: () => conversationRef.value?.isDirty() ?? false,
 });
 
 function handlePostPublishErrorNotifications(workflowId: string) {
-	dismissPostPublishOffer(workflowId);
 	conversationRef.value?.resetScroll();
-	const { text, authorship, attachment } = errorNotificationsMessage(workflowId);
-	void thread.sendMessage(text, {
-		authorship,
-		pushRef: rootStore.pushRef,
-		attachments: [attachment],
-	});
+	void sendPostPublishErrorNotifications(workflowId, ({ text, authorship, attachment }) =>
+		thread.sendMessage(text, {
+			authorship,
+			pushRef: rootStore.pushRef,
+			attachments: [attachment],
+		}),
+	);
 }
 
 function handlePostPublishContinue(workflowId: string) {

@@ -1985,12 +1985,38 @@ describe('AssistantAgentThreadView', () => {
 			);
 		});
 
+		it('shows the card again when the panel refuses the error notifications message', async () => {
+			sendHostMessage.mockResolvedValue('busy');
+			const user = userEvent.setup();
+			const { getByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-error-notifications'));
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-post-publish-panel')).toBeVisible();
+			expect(useAssistantAgentThreadsStore().dismissContextKey).not.toHaveBeenCalled();
+		});
+
+		it('gives the composer back when Add to chat stages a chip', async () => {
+			// Mirrors the real panel: a staged chip makes the composer dirty.
+			isDirty.mockImplementation(() => composerAttachments.value.length > 0);
+			const { getByTestId, queryByTestId } = await renderPublished();
+			expect(getByTestId('instance-ai-post-publish-panel')).toBeVisible();
+
+			composerAttachments.value = [{ chip: { id: 'element', label: 'button: "Save"' } }];
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+		});
+
 		it.each([
 			[
 				'the user dismissed the card before',
 				() => setThreadMetadata({ dismissedContextKeys: ['post-publish:wf-1'] }),
 			],
 			['the agent still works', () => (isBusy.value = true)],
+			['the user has a draft', () => isDirty.mockReturnValue(true)],
 		])('keeps the composer when %s', async (_, arrange) => {
 			arrange();
 			const { queryByTestId } = await renderPublished();
