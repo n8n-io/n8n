@@ -51,6 +51,9 @@ import { nodeViewEventBus } from '@/app/event-bus';
 import { N8nResizeWrapper } from '@n8n/design-system';
 import NDVFloatingNodes from '@/features/ndv/panel/components/NDVFloatingNodes.vue';
 import { useNodeIconSource } from '@/app/composables/useNodeIconSource';
+import { injectExecutionNavigation } from '@/features/execution/executions/composables/useExecutionNavigation';
+import type { ExecutionNavigationDirection } from '@/app/constants/injectionKeys';
+import NDVExecutionNavigationItem from '@/features/ndv/panel/components/NDVExecutionNavigationItem.vue';
 const emit = defineEmits<{
 	valueChanged: [parameterData: IUpdateInformation];
 	switchSelectedNode: [nodeTypeName: string];
@@ -498,6 +501,25 @@ const onLinkRunToInput = () => {
 	trackLinking('input');
 };
 
+const executionNavigation = injectExecutionNavigation();
+const newerExecution = computed(() => executionNavigation?.getAdjacentExecution('newer'));
+const olderExecution = computed(() => executionNavigation?.getAdjacentExecution('older'));
+const canLoadOlderExecutions = computed(() => executionNavigation?.canLoadOlder() ?? false);
+
+const onNavigateExecution = async (direction: ExecutionNavigationDirection) => {
+	if (!activeNode.value) {
+		return;
+	}
+
+	const nodeId = activeNode.value.id;
+	// Read the store, not this component: the NDV can unmount while older executions load.
+	const store = ndvStore.value;
+	await executionNavigation?.navigate(direction, {
+		nodeId,
+		isCancelled: () => store.activeNode?.id !== nodeId,
+	});
+};
+
 const onSwitchSelectedNode = (nodeTypeName: string) => {
 	emit('switchSelectedNode', nodeTypeName);
 };
@@ -780,7 +802,22 @@ onBeforeUnmount(() => {
 			:class="$style.dialog"
 			:style="{ zIndex: APP_Z_INDEXES.NDV }"
 		>
-			<NDVFloatingNodes :root-node="activeNode" @switch-selected-node="onSwitchSelectedNode" />
+			<NDVFloatingNodes :root-node="activeNode" @switch-selected-node="onSwitchSelectedNode">
+				<template v-if="newerExecution" #top>
+					<NDVExecutionNavigationItem
+						direction="newer"
+						:execution="newerExecution"
+						@navigate="onNavigateExecution"
+					/>
+				</template>
+				<template v-if="olderExecution || canLoadOlderExecutions" #bottom>
+					<NDVExecutionNavigationItem
+						direction="older"
+						:execution="olderExecution"
+						@navigate="onNavigateExecution"
+					/>
+				</template>
+			</NDVFloatingNodes>
 			<div
 				ref="containerRef"
 				:class="{

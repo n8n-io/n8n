@@ -27,6 +27,7 @@ const {
 	mockDispose,
 	mockSetActiveNodeName,
 	mockUnsetActiveNodeName,
+	mockNdvState,
 	injected,
 } = vi.hoisted(() => ({
 	mockDocumentStore: {
@@ -40,6 +41,7 @@ const {
 	mockDispose: vi.fn(),
 	mockSetActiveNodeName: vi.fn(),
 	mockUnsetActiveNodeName: vi.fn(),
+	mockNdvState: { activeNode: null as { id: string; name: string } | null },
 	injected: {
 		workflowId: undefined as Ref<string> | undefined,
 		documentStore: undefined as ShallowRef<WorkflowDocumentStore | null> | undefined,
@@ -67,9 +69,13 @@ vi.mock('@/features/execution/executions/composables/useExecutionPreviewDocument
 }));
 
 vi.mock('@/features/ndv/shared/ndv.store', () => ({
-	useNDVStore: vi.fn(() => ({
+	// One store for each document, so a test can tell which document's NDV closed.
+	useNDVStore: vi.fn((documentId: string) => ({
 		setActiveNodeName: mockSetActiveNodeName,
-		unsetActiveNodeName: mockUnsetActiveNodeName,
+		unsetActiveNodeName: () => mockUnsetActiveNodeName(documentId),
+		get activeNode() {
+			return mockNdvState.activeNode;
+		},
 	})),
 }));
 
@@ -116,6 +122,7 @@ describe('ExecutionPreviewHost', () => {
 		mockPreview.isLoading.value = false;
 		mockPreview.loadError.value = null;
 		injected.documentStoreOnBeforeUnmount = undefined;
+		mockNdvState.activeNode = null;
 		mockDispose.mockImplementation(() => {});
 		mockLoad.mockImplementation(async () => {
 			mockPreview.documentStore.value = mockDocumentStore;
@@ -192,6 +199,66 @@ describe('ExecutionPreviewHost', () => {
 
 		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
 		expect(mockUnsetActiveNodeName).toHaveBeenCalled();
+	});
+
+	it('keeps the NDV open when stepping to an execution of the same version with the shown node deep-linked', async () => {
+		mockDocumentStore.getNodeById.mockReturnValue({ name: 'Shown Node' });
+		mockNdvState.activeNode = { id: 'node-123', name: 'Shown Node' };
+
+		const { rerender } = renderComponent({
+			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
+		});
+		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+
+		await rerender({ executionId: 'execution-2', nodeId: 'node-123' });
+
+		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(mockSetActiveNodeName).toHaveBeenCalledWith('Shown Node', 'other'));
+		expect(mockUnsetActiveNodeName).not.toHaveBeenCalled();
+	});
+
+	it('closes the NDV when the deep-linked node is not the node that the NDV shows', async () => {
+		mockNdvState.activeNode = { id: 'node-456', name: 'Other Node' };
+
+		const { rerender } = renderComponent({
+			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
+		});
+		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+
+		await rerender({ executionId: 'execution-2', nodeId: 'node-123' });
+
+		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
+		expect(mockUnsetActiveNodeName).toHaveBeenCalled();
+	});
+
+	it('closes the NDV of the previous version when stepping to an execution of another version', async () => {
+		mockNdvState.activeNode = { id: 'node-123', name: 'Shown Node' };
+		const documentIds = [
+			'test-workflow@execution-preview/v1',
+			'test-workflow@execution-preview/v2',
+		];
+		let loadIndex = 0;
+		mockLoad.mockImplementation(async () => {
+			mockPreview.documentStore.value = {
+				...mockDocumentStore,
+				documentId: documentIds[Math.min(loadIndex, documentIds.length - 1)],
+			};
+			mockPreview.execution.value = { id: `execution-${loadIndex + 1}` } as IExecutionResponse;
+			loadIndex += 1;
+		});
+
+		const { rerender } = renderComponent({
+			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
+		});
+		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+		expect(mockUnsetActiveNodeName).not.toHaveBeenCalled();
+
+		await rerender({ executionId: 'execution-2', nodeId: 'node-123' });
+
+		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(mockUnsetActiveNodeName).toHaveBeenCalledTimes(1));
+		expect(mockUnsetActiveNodeName).toHaveBeenCalledWith('test-workflow@execution-preview/v1');
+		expect(mockUnsetActiveNodeName).not.toHaveBeenCalledWith('test-workflow@execution-preview/v2');
 	});
 
 	it('opens the deep-linked node in the NDV after loading', async () => {

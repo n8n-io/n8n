@@ -86,6 +86,10 @@ const connectionGroups = [
 	FloatingNodePosition.right,
 	FloatingNodePosition.left,
 ];
+// Other content can join the top list (next to the sub-nodes) and the bottom list.
+const topGroup = FloatingNodePosition.top;
+defineSlots<{ top?: () => unknown; bottom?: () => unknown }>();
+
 const tooltipPositionMapper = {
 	[FloatingNodePosition.top]: 'bottom',
 	[FloatingNodePosition.right]: 'left',
@@ -138,6 +142,10 @@ defineExpose({
 					</li>
 				</N8nTooltip>
 			</template>
+			<slot v-if="connectionGroup === topGroup" name="top" />
+		</ul>
+		<ul v-if="$slots.bottom" :class="[$style.nodesList, $style.inputSub]">
+			<slot name="bottom" />
 		</ul>
 	</aside>
 </template>
