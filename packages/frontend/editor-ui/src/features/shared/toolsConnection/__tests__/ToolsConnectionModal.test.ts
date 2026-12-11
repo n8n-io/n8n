@@ -835,6 +835,50 @@ describe('ToolsConnectionModal', () => {
 		});
 	});
 
+	it('ignores accents and letter case in a search query', async () => {
+		const items: ToolConnectionItem[] = [
+			{ ...connectedMcpFixture, id: 'cafe', title: 'Café Orders', status: 'none', category: 'mcp' },
+			{ ...connectedMcpFixture, id: 'other', title: 'GitHub', status: 'none', category: 'mcp' },
+		];
+		const { getByPlaceholderText, queryByText } = renderWith({ items, categories: ['mcp'] });
+
+		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'CAFE');
+
+		await waitFor(() => {
+			expect(queryByText('Café Orders')).toBeTruthy();
+			expect(queryByText('GitHub')).toBeNull();
+		});
+	});
+
+	it('matches every word of a search query across title and description', async () => {
+		const items: ToolConnectionItem[] = [
+			{
+				...connectedMcpFixture,
+				id: 'match',
+				title: 'Mailer',
+				description: 'Sends newsletters',
+				status: 'none',
+				category: 'mcp',
+			},
+			{
+				...connectedMcpFixture,
+				id: 'partial',
+				title: 'Mail archive',
+				description: 'Stores old messages',
+				status: 'none',
+				category: 'mcp',
+			},
+		];
+		const { getByPlaceholderText, queryByText } = renderWith({ items, categories: ['mcp'] });
+
+		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'mail newsletters');
+
+		await waitFor(() => {
+			expect(queryByText('Mailer')).toBeTruthy();
+			expect(queryByText('Mail archive')).toBeNull();
+		});
+	});
+
 	it('feeds every flattened row through to the scroller', () => {
 		const items = makeLargeMcpList(300);
 		const { getAllByTestId } = renderModal({

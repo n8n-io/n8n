@@ -285,6 +285,70 @@ describe('ToolsManagerModal', () => {
 		expect(queryByText('Tool With Inputs')).toBeNull();
 	});
 
+	describe('search', () => {
+		const ACCENTED_TOOL_NODE_TYPE: INodeTypeDescription = {
+			...TOOL_NODE_TYPE_A,
+			name: 'n8n-nodes-base.toolAccented',
+			displayName: 'Café Orders',
+			description: 'Looks up orders',
+		};
+
+		beforeEach(() => {
+			const getNodeType = nodeTypesStore.getNodeType;
+			nodeTypesStore.getNodeType = vi
+				.fn()
+				.mockImplementation((name: string, version?: number) =>
+					name === ACCENTED_TOOL_NODE_TYPE.name
+						? ACCENTED_TOOL_NODE_TYPE
+						: getNodeType(name, version),
+				);
+			nodeTypesStore.visibleNodeTypesByOutputConnectionTypeNames = {
+				[NodeConnectionTypes.AiTool]: [
+					'n8n-nodes-base.toolA',
+					'n8n-nodes-base.toolB',
+					ACCENTED_TOOL_NODE_TYPE.name,
+				],
+			};
+		});
+
+		async function search(query: string) {
+			const input = document.body.querySelector('input') as HTMLInputElement;
+			await fireEvent.update(input, query);
+		}
+
+		it('should ignore accents and letter case when filtering available tools', async () => {
+			const { queryByText } = renderComponent({ props: defaultProps() });
+
+			await search('CAFE');
+
+			await waitFor(() => {
+				expect(queryByText('Café Orders')).toBeTruthy();
+				expect(queryByText('Tool A')).toBeNull();
+				expect(queryByText('Tool B')).toBeNull();
+			});
+		});
+
+		it('should ignore accents when filtering configured tools by node type name', async () => {
+			chatStore.configuredTools = [
+				createMockToolDto({
+					id: 'accented',
+					name: 'My orders',
+					type: ACCENTED_TOOL_NODE_TYPE.name,
+				}),
+				createMockToolDto({ id: 'other', name: 'Other tool' }),
+			];
+
+			const { queryByText } = renderComponent({ props: defaultProps() });
+
+			await search('cafe');
+
+			await waitFor(() => {
+				expect(queryByText('My orders')).toBeTruthy();
+				expect(queryByText('Other tool')).toBeNull();
+			});
+		});
+	});
+
 	describe('node types that load after the modal opens', () => {
 		it('shows the loading state until the node types are loaded, then the configured tools', async () => {
 			nodeTypesStore.hasNodeTypes = false;
