@@ -28,6 +28,13 @@ describe(I18nClass, () => {
 		document.querySelector('html')?.setAttribute('lang', originalHtmlLang);
 	});
 
+	describe('baseText', () => {
+		it('works when passed as a detached function reference', () => {
+			const { baseText } = new I18nClass();
+			expect(baseText('genericHelpers.millis')).toBe('ms');
+		});
+	});
+
 	describe('displayTimer', () => {
 		it('should format duration with hours, minutes and seconds', () => {
 			expect(new I18nClass().displayTimer(-1)).toBe('-1s');

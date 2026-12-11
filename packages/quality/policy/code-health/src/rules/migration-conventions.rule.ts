@@ -11,6 +11,7 @@ import {
 	calleeName,
 	chainTop,
 	isColumnConstructor,
+	isPostgresOnlyBranch,
 	lineOf,
 	loadAddedMigrations,
 	maskSqlText,
@@ -60,6 +61,33 @@ const POSTGRES_MAX_IDENTIFIER_LENGTH = 63;
 // `DB_TABLE_PREFIX` is free-form; budget for a long one.
 const DEFAULT_MAX_TABLE_PREFIX_LENGTH = 16;
 
+const MIGRATION_FILE_TIMESTAMP = /^(\d{10,16})-/;
+const FORBIDDEN_CONSOLE_METHODS = new Set(['log', 'warn', 'error', 'info', 'debug']);
+const DEPRECATED_DSL_MEMBERS = new Set(['timestamp', 'autoGenerate']);
+const COMMON_FORBIDDEN_SQL: Array<{
+	pattern: RegExp;
+	postgresOnly?: boolean;
+	reason: string;
+}> = [
+	{
+		pattern: /\bALTER\s+COLUMN\b[^;]*\bTYPE\b/i,
+		postgresOnly: true,
+		reason:
+			'`ALTER COLUMN ... TYPE` is Postgres-only. Guard with `if (isPostgres)` or split into dialect-specific migrations.',
+	},
+	{
+		pattern: /\bgen_random_uuid\s*\(/i,
+		postgresOnly: true,
+		reason:
+			'`gen_random_uuid()` is Postgres-only. Generate UUIDs in TypeScript, guard with `if (isPostgres)`, or split by dialect.',
+	},
+	{
+		pattern: /\bINSERT\s+OR\s+REPLACE\b/i,
+		reason:
+			'`INSERT OR REPLACE` is SQLite-only and deletes+re-inserts rows. Use `ON CONFLICT DO NOTHING` or split by dialect.',
+	},
+];
+
 function packageName(specifier: string): string {
 	const parts = specifier.split('/');
 	return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
@@ -87,6 +115,14 @@ export class MigrationConventionsRule extends BaseRule<CodeHealthContext> {
 			...this.checkBatchOrder(migration),
 			...this.checkIndexNameLength(migration),
 			...this.checkPrimaryNotNull(migration),
+			...this.checkClassNameTimestamp(migration),
+			...this.checkForbiddenCalls(migration),
+			...this.checkDeprecatedDsl(migration),
+			...this.checkEmptyDown(migration),
+			...this.checkDuplicateSqliteRebuild(migration),
+			...this.checkEntityTableSuffix(migration),
+			...this.checkCommonDialectSql(migration),
+			...this.checkNotNullSetNull(migration),
 		]);
 	}
 
@@ -275,6 +311,293 @@ export class MigrationConventionsRule extends BaseRule<CodeHealthContext> {
 				),
 			);
 		}
+		return violations;
+	}
+
+	private checkClassNameTimestamp({ file, relativePath }: AddedMigration): Violation[] {
+		const fileName = path.posix.basename(relativePath);
+		const match = MIGRATION_FILE_TIMESTAMP.exec(fileName);
+		if (!match) return [];
+
+		const expectedTimestamp = match[1];
+		const violations: Violation[] = [];
+
+		for (const cls of file.getClasses()) {
+			if (!cls.isExported()) continue;
+			const name = cls.getName();
+			if (!name) continue;
+
+			if (!name.endsWith(expectedTimestamp)) {
+				violations.push(
+					this.createViolation(
+						file.getFilePath(),
+						cls.getStartLineNumber(),
+						1,
+						`Exported migration class \`${name}\` does not end with the filename timestamp \`${expectedTimestamp}\`. Rename the class to end with \`${expectedTimestamp}\`.`,
+					),
+				);
+			}
+		}
+
+		return violations;
+	}
+
+	private checkForbiddenCalls({ file }: AddedMigration): Violation[] {
+		const violations: Violation[] = [];
+		const filePath = file.getFilePath();
+
+		for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+			const expr = call.getExpression();
+			if (!Node.isPropertyAccessExpression(expr)) continue;
+
+			const objText = expr.getExpression().getText();
+			const method = expr.getName();
+
+			if ((objText === 'queryRunner' || objText.endsWith('.queryRunner')) && method === 'query') {
+				violations.push(
+					this.createViolation(
+						filePath,
+						call.getStartLineNumber(),
+						1,
+						'Direct `queryRunner.query(...)` call in a migration. Use `context.runQuery(...)` or `context.schemaBuilder` instead.',
+					),
+				);
+			} else if (objText === 'console' && FORBIDDEN_CONSOLE_METHODS.has(method)) {
+				violations.push(
+					this.createViolation(
+						filePath,
+						call.getStartLineNumber(),
+						1,
+						`Direct \`console.${method}(...)\` call in a migration. Use \`context.logger\` instead.`,
+					),
+				);
+			}
+		}
+
+		for (const access of file.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)) {
+			const objText = access.getExpression().getText();
+			if (
+				(objText === 'queryRunner' || objText.endsWith('.queryRunner')) &&
+				access.getName() === 'manager'
+			) {
+				violations.push(
+					this.createViolation(
+						filePath,
+						access.getStartLineNumber(),
+						1,
+						'Direct `queryRunner.manager` access in a migration. Use `context.runQuery(...)` or `context.schemaBuilder` instead.',
+					),
+				);
+			}
+		}
+
+		for (const literal of sqlLiterals(file)) {
+			const masked = maskSqlText(literal.text);
+			const match = /\buuid_generate_v4\s*\(/i.exec(masked);
+			if (match) {
+				violations.push(
+					this.createViolation(
+						filePath,
+						lineOf(literal, match.index),
+						1,
+						'Raw `uuid_generate_v4()` in SQL requires the uuid-ossp extension. Generate UUIDs in TypeScript instead.',
+					),
+				);
+			}
+		}
+
+		return violations;
+	}
+
+	private checkDeprecatedDsl({ file }: AddedMigration): Violation[] {
+		const violations: Violation[] = [];
+		const roots = [
+			...file
+				.getDescendantsOfKind(SyntaxKind.CallExpression)
+				.filter((call) => calleeName(call) === 'column'),
+			...file.getDescendantsOfKind(SyntaxKind.NewExpression).filter(isColumnConstructor),
+		];
+
+		for (const root of roots) {
+			const top = chainTop(root);
+			const chain = parseColumnChain(top);
+			if (!chain) continue;
+
+			for (const member of chain.members) {
+				if (!DEPRECATED_DSL_MEMBERS.has(member)) continue;
+
+				const replacement =
+					member === 'timestamp'
+						? 'Use `.timestampTimezone` or `.timestampNoTimezone` instead of deprecated `.timestamp`.'
+						: 'Use `.autoGenerate2` instead of deprecated `.autoGenerate`.';
+
+				violations.push(
+					this.createViolation(
+						file.getFilePath(),
+						top.getStartLineNumber(),
+						1,
+						`Column ${chain.columnName ? `\`${chain.columnName}\` ` : ''}uses deprecated \`.${member}\`. ${replacement}`,
+					),
+				);
+			}
+		}
+
+		return violations;
+	}
+
+	private checkEmptyDown({ file }: AddedMigration): Violation[] {
+		const violations: Violation[] = [];
+
+		for (const cls of file.getClasses()) {
+			const implementsReversible = cls
+				.getImplements()
+				.some((impl) => impl.getText().includes('ReversibleMigration'));
+			if (!implementsReversible) continue;
+
+			const downMethod = cls.getMethod('down');
+			const body = downMethod?.getBody();
+			if (!downMethod || !body || !Node.isBlock(body)) continue;
+
+			if (body.getStatements().length === 0) {
+				violations.push(
+					this.createViolation(
+						file.getFilePath(),
+						downMethod.getStartLineNumber(),
+						1,
+						'Empty `down()` method on a `ReversibleMigration`. Implement the rollback or implement `IrreversibleMigration` instead.',
+					),
+				);
+			}
+		}
+
+		return violations;
+	}
+
+	private checkDuplicateSqliteRebuild({ file, dialect }: AddedMigration): Violation[] {
+		if (dialect === 'postgresdb') return [];
+		const violations: Violation[] = [];
+
+		for (const cls of file.getClasses()) {
+			for (const methodName of ['up', 'down'] as const) {
+				const method = cls.getMethod(methodName);
+				if (!method) continue;
+
+				const seen = new Map<string, number>();
+				for (const call of method.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+					if (!RECREATING_METHODS.has(calleeName(call) ?? '')) continue;
+					if (isPostgresOnlyBranch(call)) continue;
+					const table = resolveTableName(call.getArguments()[0]);
+					if (!table) continue;
+
+					const count = (seen.get(table) ?? 0) + 1;
+					seen.set(table, count);
+					if (count === 2) {
+						violations.push(
+							this.createViolation(
+								file.getFilePath(),
+								call.getStartLineNumber(),
+								1,
+								`Table \`${table}\` is recreated multiple times on SQLite inside \`${methodName}()\`. Combine table-recreating operations on \`${table}\` into a single pass.`,
+							),
+						);
+					}
+				}
+			}
+		}
+
+		return violations;
+	}
+
+	private checkEntityTableSuffix({ file }: AddedMigration): Violation[] {
+		const violations: Violation[] = [];
+
+		for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+			if (calleeName(call) !== 'createTable') continue;
+			const table = resolveTableName(call.getArguments()[0]);
+			if (!table || !table.endsWith('_entity')) continue;
+			if (/^(?:temp|temporary)_/i.test(table)) continue;
+
+			violations.push(
+				this.createViolation(
+					file.getFilePath(),
+					call.getStartLineNumber(),
+					1,
+					`New table \`${table}\` ends with \`_entity\`. Omit the legacy \`_entity\` suffix on new tables.`,
+				),
+			);
+		}
+
+		return violations;
+	}
+
+	private checkCommonDialectSql({ file, dialect }: AddedMigration): Violation[] {
+		if (dialect !== 'common') return [];
+		const violations: Violation[] = [];
+
+		for (const literal of sqlLiterals(file)) {
+			const masked = maskSqlText(literal.text);
+			const inPostgresBranch = isPostgresOnlyBranch(literal.node);
+			for (const { pattern, postgresOnly, reason } of COMMON_FORBIDDEN_SQL) {
+				if (postgresOnly && inPostgresBranch) continue;
+				const match = pattern.exec(masked);
+				if (!match) continue;
+				violations.push(
+					this.createViolation(file.getFilePath(), lineOf(literal, match.index), 1, reason),
+				);
+			}
+		}
+
+		return violations;
+	}
+
+	private checkNotNullSetNull({ file }: AddedMigration): Violation[] {
+		const violations: Violation[] = [];
+
+		for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+			if (calleeName(call) !== 'createTable') continue;
+			const top = chainTop(call);
+
+			const notNullCols = new Set<string>();
+			const colRoots = [
+				...top
+					.getDescendantsOfKind(SyntaxKind.CallExpression)
+					.filter((c) => calleeName(c) === 'column'),
+				...top.getDescendantsOfKind(SyntaxKind.NewExpression).filter(isColumnConstructor),
+			];
+			for (const root of colRoots) {
+				const chain = parseColumnChain(chainTop(root));
+				if (chain?.columnName && chain.members.includes('notNull')) {
+					notNullCols.add(chain.columnName);
+				}
+			}
+
+			if (notNullCols.size === 0) continue;
+
+			const fkCandidates = [
+				...(Node.isCallExpression(top) ? [top] : []),
+				...top.getDescendantsOfKind(SyntaxKind.CallExpression),
+			];
+
+			for (const fkCall of fkCandidates) {
+				if (calleeName(fkCall) !== 'withForeignKey') continue;
+				const args = fkCall.getArguments();
+				const fkCol = resolveTableName(args[0]);
+				if (!fkCol || !notNullCols.has(fkCol)) continue;
+
+				const hasSetNull = args.some((arg) => /\bSET\s+NULL\b/i.test(arg.getText()));
+				if (!hasSetNull) continue;
+
+				violations.push(
+					this.createViolation(
+						file.getFilePath(),
+						fkCall.getStartLineNumber(),
+						1,
+						`Column \`${fkCol}\` combines \`.notNull\` with \`ON DELETE SET NULL\`. Make the column nullable or use \`CASCADE\` / \`RESTRICT\`.`,
+					),
+				);
+			}
+		}
+
 		return violations;
 	}
 }
