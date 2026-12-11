@@ -322,6 +322,19 @@ const knowledgeCollectionSource = z
 	.enum(['settings', 'agent'])
 	.describe('settings: the collections page. agent: the knowledge tab of an agent.');
 
+const knowledgeCollectionLinkProperties = z.object({
+	agent_id: z.string(),
+	collection_id: z.string(),
+	project_id: z.string(),
+	user_id: z.string(),
+	agent_published: z.boolean().describe('The agent has a published version'),
+	collection_agent_count: z
+		.number()
+		.describe('Agents that use the collection after the change, without archived agents'),
+	agent_collection_count: z.number().describe('Collections that the agent uses after the change'),
+	collection_file_count: z.number().describe('Files in the collection'),
+});
+
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEAMS_SETUP_STEP: {
 		name: 'Agent Teams setup step',
@@ -1425,6 +1438,16 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string().optional().describe('Only for source agent'),
 			push_ref: pushRef,
 		}),
+	},
+	USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT: {
+		name: 'User added knowledge collection to agent',
+		description: 'The user added a knowledge collection to an agent.',
+		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT: {
+		name: 'User removed knowledge collection from agent',
+		description: 'The user removed a knowledge collection from an agent.',
+		properties: knowledgeCollectionLinkProperties,
 	},
 	USER_OPENED_KNOWLEDGE_FILE: {
 		name: 'User opened knowledge file',
