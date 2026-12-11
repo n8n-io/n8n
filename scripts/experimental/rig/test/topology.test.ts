@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTopology, requiredServices } from '../src/config/env-yaml';
-import { EnvPaths } from '../src/config/paths';
+import { envPaths } from '../src/environment';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { RigError } from '../src/errors';
@@ -105,7 +105,7 @@ describe('components', () => {
 		expect(() => validateTopology(topology)).not.toThrow();
 		const processes = processComponents(topology);
 		const byName = (name: string) => processes.find((p) => p.name === name)!;
-		const paths = new EnvPaths('/envs/mm');
+		const paths = envPaths('mm');
 		const env = (name: string) => resolveProcessEnv({ topology, paths }, byName(name)).env;
 
 		expect(env('main-1').N8N_ENGINE_CONTROL_PLANE_PORT).toBe('5684');

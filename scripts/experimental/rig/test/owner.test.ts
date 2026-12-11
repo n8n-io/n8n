@@ -111,6 +111,15 @@ describe('owner env', () => {
 		expect(readFileSync(env.paths.secrets, 'utf8')).toContain(`${OWNER_HASH_KEY}=enc:v1:`);
 	});
 
+	it('should save the hash when secrets.env is missing', () => {
+		const env = makeEnv('missing', { owner: true });
+		rmSync(env.paths.secrets);
+		const first = envOf(env, 'main-1').N8N_INSTANCE_OWNER_PASSWORD_HASH;
+
+		expect(readFileSync(env.paths.secrets, 'utf8')).toContain(`${OWNER_HASH_KEY}=enc:v1:`);
+		expect(envOf(env.reload(), 'main-1').N8N_INSTANCE_OWNER_PASSWORD_HASH).toBe(first);
+	});
+
 	it('should hash again after the password changes', () => {
 		const env = makeEnv('changed', { owner: true });
 		const first = envOf(env, 'main-1').N8N_INSTANCE_OWNER_PASSWORD_HASH;

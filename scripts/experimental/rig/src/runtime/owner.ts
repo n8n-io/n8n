@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { compareSync, hashSync } from 'bcryptjs';
 
 import type { EnvPaths } from '../config/paths';
@@ -85,7 +84,7 @@ function passwordHash(paths: EnvPaths, password: string, values: Map<string, str
 	const saved = values.get(OWNER_HASH_KEY);
 	if (saved && matches(password, saved)) return saved;
 	const hash = hashSync(password, 10);
-	if (existsSync(paths.secrets)) setEnvValue(paths.secrets, OWNER_HASH_KEY, hash);
+	setEnvValue(paths.secrets, OWNER_HASH_KEY, hash);
 	verified.add(`${hash}\0${password}`);
 	return hash;
 }
