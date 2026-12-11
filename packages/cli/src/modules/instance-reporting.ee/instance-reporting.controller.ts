@@ -9,7 +9,7 @@ export class InstanceReportingController {
 
 	@Get('/status')
 	async getStatus(): Promise<InstanceReportingStatus> {
-		const lastDelivery = await this.reportRepository.findLastDeliveryTime();
+		const lastDelivery = await this.reportRepository.findLastDeliveryTime({});
 
 		return { lastSuccessfulReport: lastDelivery?.toISOString() ?? null };
 	}
