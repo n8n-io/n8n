@@ -319,6 +319,28 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 	});
 });
 
+describe('A full tenant', () => {
+	it('keeps no part of a spreadsheet that does not fit', async () => {
+		const gym = await createAiGym({
+			enabledProviders: ['google-sheets'],
+			limits: { maxRecordsPerTenant: 2 },
+		});
+		const tenant = await gym.createTenant({ id: 'full' });
+		const { token } = await tenant.mintCredential('google-sheets');
+
+		const reply = await tenant.requestHandler({ services: ['google-sheets'] })({
+			method: 'POST',
+			url: SHEETS,
+			headers: { authorization: `Bearer ${token}` },
+			body: { properties: { title: 'Big' } },
+		});
+
+		expect(reply?.statusCode).toBe(507);
+		expect(await tenant.state('google-sheets')).toMatchObject({ spreadsheets: [] });
+		gym.close();
+	});
+});
+
 describe('Google services of one tenant', () => {
 	it('share the spreadsheets and take the token of each other', async () => {
 		const gym = await createAiGym({ enabledProviders: ['google-sheets'] });

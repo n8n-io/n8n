@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { isRecord, json, type ParsedRequest, type RequestTarget } from '../../core/http';
 import type { ServiceContext, ServiceDefinition, ServiceReply } from '../../core/service';
+import { CapacityExceededError } from '../../core/tenant';
 import type { GymResponse } from '../../core/types';
 import { sheetBounds } from './cells';
 import {
@@ -187,12 +188,11 @@ function createSpreadsheet(
 /** Saves a new spreadsheet with its Drive file, as the reference Gym does. */
 function saveNewDoc(context: ServiceContext, doc: Doc) {
 	put(context, KIND.doc, doc.id, doc);
-	put(context, KIND.file, doc.id, {
-		id: doc.id,
-		name: doc.title,
-		mimeType: MIME_SPREADSHEET,
-		owner: doc.owner,
-	});
+	const file = { id: doc.id, name: doc.title, mimeType: MIME_SPREADSHEET, owner: doc.owner };
+	if (!context.store.put(KIND.file, doc.id, file)) {
+		context.store.delete(KIND.doc, doc.id);
+		throw new CapacityExceededError();
+	}
 	context.recordChange('spreadsheet.created', { type: 'spreadsheet', id: doc.id });
 }
 
