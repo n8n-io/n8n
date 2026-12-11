@@ -9,6 +9,7 @@ import { CRON_NODE_TYPE } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
+import { ExecutionLimitRefusalLogger } from '@/policy/execution-limit-refusal-logger';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
@@ -47,6 +48,7 @@ export class ScheduleTriggerTaskHandler implements TaskHandler {
 		private readonly ownershipService: OwnershipService,
 		private readonly workflowPublisherService: WorkflowPublisherService,
 		private readonly workflowRepository: WorkflowRepository,
+		private readonly executionLimitRefusalLogger: ExecutionLimitRefusalLogger,
 	) {
 		this.logger = this.logger.scoped('scheduler');
 	}
@@ -146,12 +148,21 @@ export class ScheduleTriggerTaskHandler implements TaskHandler {
 		} catch (error) {
 			if (error instanceof PolicyViolationError) {
 				// A retry gets the same refusal, so the occurrence is skipped.
-				this.logger.debug('A policy refused the scheduled occurrence. Skipping the occurrence', {
-					taskId: task.id,
-					jobId: task.jobId,
-					workflowId,
-					nodeId,
-				});
+				if (
+					!this.executionLimitRefusalLogger.logIfExecutionLimitRefusal(error, {
+						triggerKind: 'schedule',
+						workflowId,
+						nodeId,
+						nodeName: node.name,
+					})
+				) {
+					this.logger.debug('A policy refused the scheduled occurrence. Skipping the occurrence', {
+						taskId: task.id,
+						jobId: task.jobId,
+						workflowId,
+						nodeId,
+					});
+				}
 				return report.notDispatched();
 			}
 			if (error instanceof DuplicateExecutionError) {

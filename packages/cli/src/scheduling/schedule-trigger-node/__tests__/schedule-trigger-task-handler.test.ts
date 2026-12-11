@@ -12,6 +12,7 @@ import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
+import { ExecutionLimitRefusalLogger } from '@/policy/execution-limit-refusal-logger';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
@@ -37,18 +38,8 @@ describe('ScheduleTriggerTaskHandler', () => {
 	const scopedLogger = mock<Logger>();
 	const rootLogger = mock<Logger>({ scoped: vi.fn().mockReturnValue(scopedLogger) });
 
-	const handler = new ScheduleTriggerTaskHandler(
-		rootLogger,
-		errorReporter,
-		globalConfig,
-		executionRepository,
-		eventService,
-		triggerExecutionContextFactory,
-		workflowExecutionService,
-		ownershipService,
-		workflowPublisherService,
-		workflowRepository,
-	);
+	let executionLimitRefusalLogger: ExecutionLimitRefusalLogger;
+	let handler: ScheduleTriggerTaskHandler;
 
 	// The executor's dispatch-marker callback; cleared each test by vi.clearAllMocks().
 	const onDispatch = vi.fn();
@@ -96,6 +87,21 @@ describe('ScheduleTriggerTaskHandler', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		rootLogger.scoped.mockReturnValue(scopedLogger);
+		executionLimitRefusalLogger = new ExecutionLimitRefusalLogger(rootLogger);
+		handler = new ScheduleTriggerTaskHandler(
+			rootLogger,
+			errorReporter,
+			globalConfig,
+			executionRepository,
+			eventService,
+			triggerExecutionContextFactory,
+			workflowExecutionService,
+			ownershipService,
+			workflowPublisherService,
+			workflowRepository,
+			executionLimitRefusalLogger,
+		);
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(additionalData);
 		workflowRepository.isActive.mockResolvedValue(true);
 		triggerExecutionContextFactory.findPublishedWorkflowData.mockResolvedValue(buildWorkflowData());
@@ -104,6 +110,10 @@ describe('ScheduleTriggerTaskHandler', () => {
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
 			mock<Project>({ id: 'project-1', name: 'My Project' }),
 		);
+	});
+
+	afterEach(() => {
+		executionLimitRefusalLogger.flush();
 	});
 
 	describe('run attribution', () => {
@@ -288,10 +298,17 @@ describe('ScheduleTriggerTaskHandler', () => {
 	});
 
 	describe('policy refusal', () => {
-		test('skips the occurrence without a retry when a policy refuses the run', async () => {
+		test('skips the occurrence without a retry and logs a warning when the execution limit refuses the run', async () => {
 			workflowExecutionService.runWorkflow.mockRejectedValue(
 				new PolicyViolationError([
-					{ kind: 'execution-limit', checkId: 'check-1', message: 'Blocked by policy' },
+					{
+						kind: 'execution-limit',
+						checkId: 'execution-limit',
+						message: 'Blocked by policy',
+						projectId: 'project-1',
+						scope: 'project',
+						resetsAt: '2026-12-01T00:00:00.000Z',
+					},
 				]),
 			);
 
@@ -301,6 +318,62 @@ describe('ScheduleTriggerTaskHandler', () => {
 			expect(onDispatch).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 			expect(errorReporter.warn).not.toHaveBeenCalled();
+			expect(scopedLogger.warn).toHaveBeenCalledTimes(1);
+			expect(scopedLogger.warn).toHaveBeenCalledWith(
+				'Execution limit skipped a schedule run (workflowId=wf-1, projectId=project-1, scope=project, resetsAt=2026-12-01T00:00:00.000Z)',
+				expect.objectContaining({
+					triggerKind: 'schedule',
+					workflowId: 'wf-1',
+					projectId: 'project-1',
+					scope: 'project',
+					resetsAt: '2026-12-01T00:00:00.000Z',
+					skippedCount: 1,
+					nodeId: 'node-1',
+					nodeName: 'Schedule Trigger',
+				}),
+			);
+		});
+
+		test('throttles repeated execution-limit warnings for the same workflow', async () => {
+			workflowExecutionService.runWorkflow.mockRejectedValue(
+				new PolicyViolationError([
+					{
+						kind: 'execution-limit',
+						checkId: 'execution-limit',
+						message: 'Blocked by policy',
+						projectId: 'project-1',
+						scope: 'project',
+						resetsAt: '2026-12-01T00:00:00.000Z',
+					},
+				]),
+			);
+
+			await handler.execute(buildTask({ id: 'task-1' }), report);
+			await handler.execute(buildTask({ id: 'task-2' }), report);
+			await handler.execute(buildTask({ id: 'task-3' }), report);
+
+			expect(scopedLogger.warn).toHaveBeenCalledTimes(1);
+		});
+
+		test('logs at debug level for a non-execution-limit policy refusal', async () => {
+			workflowExecutionService.runWorkflow.mockRejectedValue(
+				new PolicyViolationError([
+					{
+						kind: 'node-type-unavailable',
+						checkId: 'node-type-availability',
+						message: 'Node blocked',
+					},
+				]),
+			);
+
+			const decision = await handler.execute(buildTask(), report);
+
+			expect(decision).toEqual(report.notDispatched());
+			expect(scopedLogger.warn).not.toHaveBeenCalled();
+			expect(scopedLogger.debug).toHaveBeenCalledWith(
+				'A policy refused the scheduled occurrence. Skipping the occurrence',
+				{ taskId: 'task-1', jobId: 7, workflowId: 'wf-1', nodeId: 'node-1' },
+			);
 		});
 	});
 

@@ -43,6 +43,8 @@ import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import { ForbiddenError } from '@n8n/errors';
+import { ExecutionLimitRefusalLogger } from '@/policy/execution-limit-refusal-logger';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { ExecutionCrashService } from '@/executions/execution-crash.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { FailedRunFactory } from '@/executions/failed-run-factory';
@@ -128,38 +130,48 @@ describe('WorkflowExecutionService', () => {
 	const pollCursorService = mock<PollCursorService>();
 	const executionCrashService = mock<ExecutionCrashService>();
 	const logger = mock<Logger>();
+	const policyLogger = mock<Logger>();
 	const errorReporter = mock<ErrorReporter>();
 	const defaultTestWebhooks = mock<TestWebhooks>();
-	const workflowExecutionService = new WorkflowExecutionService(
-		logger,
-		errorReporter,
-		mock(),
-		mock(),
-		nodeTypes,
-		defaultTestWebhooks,
-		workflowRunner,
-		mock(),
-		mock(),
-		mock(),
-		mock(),
-		mockOwnershipService(),
-		mock(),
-		mock(),
-		mock(),
-		pollCursorService,
-		executionCrashService,
-		mock(),
-		versionedSettings(),
-	);
+	let executionLimitRefusalLogger: ExecutionLimitRefusalLogger;
+	let workflowExecutionService: WorkflowExecutionService;
 
 	const additionalData = mock<IWorkflowExecuteAdditionalData>({});
 
 	beforeEach(() => {
+		logger.scoped.mockReturnValue(policyLogger);
+		executionLimitRefusalLogger = new ExecutionLimitRefusalLogger(logger);
+		workflowExecutionService = new WorkflowExecutionService(
+			logger,
+			errorReporter,
+			mock(),
+			mock(),
+			nodeTypes,
+			defaultTestWebhooks,
+			workflowRunner,
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mockOwnershipService(),
+			mock(),
+			mock(),
+			mock(),
+			pollCursorService,
+			executionCrashService,
+			mock(),
+			versionedSettings(),
+			executionLimitRefusalLogger,
+		);
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(additionalData);
 		defaultTestWebhooks.registerWebhooks.mockReset();
 		defaultTestWebhooks.registerWebhooks.mockResolvedValue({ nodeNames: [], formTestUrls: [] });
 		defaultTestWebhooks.needsTriggerEvent.mockReset();
 		defaultTestWebhooks.needsTriggerEvent.mockResolvedValue(false);
+	});
+
+	afterEach(() => {
+		executionLimitRefusalLogger.flush();
 	});
 
 	describe('runWorkflow()', () => {
@@ -201,6 +213,7 @@ describe('WorkflowExecutionService', () => {
 				executionCrashService,
 				instanceWriteAccess,
 				versionedSettings(),
+				mock(),
 			);
 			const node = mock<INode>();
 			const workflow = mock<IWorkflowBase>({
@@ -323,6 +336,8 @@ describe('WorkflowExecutionService', () => {
 
 		beforeEach(() => {
 			vi.clearAllMocks();
+			logger.scoped.mockReturnValue(policyLogger);
+			pollCursorService.commitCursorOnly.mockResolvedValue(true);
 			responsePromise = mock<IDeferredPromise<IExecuteResponsePromiseData>>();
 			committedPayloads = [];
 			pollCursorService.commitWithExecution.mockImplementation(async ({ payload }) => {
@@ -562,6 +577,58 @@ describe('WorkflowExecutionService', () => {
 			});
 			expect(pollCursorService.commitWithExecution).not.toHaveBeenCalled();
 			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		test('logs a warning with limit fields and throttles repeats when the execution limit refuses a poll', async () => {
+			const refusal = new PolicyViolationError([
+				{
+					kind: 'execution-limit',
+					checkId: 'execution-limit',
+					message: 'The execution limit of this project is reached',
+					projectId: 'test-project-id',
+					scope: 'project',
+					resetsAt: '2026-12-01T00:00:00.000Z',
+				},
+			]);
+			workflowRunner.prepareNewExecution.mockRejectedValue(new PreExecuteBlockedError(refusal));
+
+			await runPolledWorkflow();
+			await runPolledWorkflow();
+
+			expect(logger.error).not.toHaveBeenCalled();
+			expect(policyLogger.warn).toHaveBeenCalledTimes(1);
+			expect(policyLogger.warn).toHaveBeenCalledWith(
+				'Execution limit refused a poll (workflowId=wf-1, projectId=test-project-id, scope=project, resetsAt=2026-12-01T00:00:00.000Z)',
+				expect.objectContaining({
+					triggerKind: 'poll',
+					workflowId: 'wf-1',
+					projectId: 'test-project-id',
+					scope: 'project',
+					resetsAt: '2026-12-01T00:00:00.000Z',
+					skippedCount: 1,
+					nodeId: 'node-1',
+					nodeName: 'Poll Node',
+					pollIsBounded: false,
+				}),
+			);
+		});
+
+		test('logs an error when preExecute blocks a poll for a non-execution-limit reason', async () => {
+			const blocked = new Error('cloud quota reached');
+			workflowRunner.prepareNewExecution.mockRejectedValue(new PreExecuteBlockedError(blocked));
+
+			await runPolledWorkflow();
+
+			expect(policyLogger.warn).not.toHaveBeenCalled();
+			expect(logger.error).toHaveBeenCalledWith(
+				'Blocked a polled execution before its row was committed',
+				{
+					workflowId: 'wf-1',
+					nodeName: 'Poll Node',
+					pollIsBounded: false,
+					error: blocked,
+				},
+			);
 		});
 
 		test('rejects the response promise with the refusal cause before committing the cursor', async () => {
@@ -954,6 +1021,7 @@ describe('WorkflowExecutionService', () => {
 				executionCrashService,
 				instanceWriteAccess,
 				versionedSettings(),
+				mock(),
 			);
 			const user = mock<User>({ id: 'user-id' });
 			const workflowData = mock<IWorkflowBase>({ nodes: [webhookNode], connections: {} });
@@ -1554,6 +1622,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 
 			const runPayload: WorkflowRequest.FullManualExecutionFromKnownTriggerPayload = {
@@ -1635,6 +1704,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 
 			const result = await service.executeManually({ workflowData, payload: runPayload, user });
@@ -1822,6 +1892,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 		});
 
@@ -1977,6 +2048,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2124,6 +2196,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2232,6 +2305,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2311,6 +2385,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2366,6 +2441,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 
 			await service.executeErrorWorkflow(
@@ -2452,6 +2528,7 @@ describe('WorkflowExecutionService', () => {
 					mock(),
 					mock(),
 					versionedSettings(['engine-v2']),
+					mock(),
 				);
 
 				await service.executeErrorWorkflow(
@@ -2504,6 +2581,7 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				mock(),
 				versionedSettings(),
+				mock(),
 			);
 
 			const user = mock<User>({ id: 'user-id' });

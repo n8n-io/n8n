@@ -59,6 +59,7 @@ import { FailedRunFactory } from '@/executions/failed-run-factory';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
 import type { IWorkflowErrorData } from '@/interfaces';
 import { NodeTypes } from '@/node-types';
+import { ExecutionLimitRefusalLogger } from '@/policy/execution-limit-refusal-logger';
 import { OwnershipService } from '@/services/ownership.service';
 import type { RegisterWebhooksOptions } from '@/webhooks/test-webhooks';
 import { TestWebhooks } from '@/webhooks/test-webhooks';
@@ -96,6 +97,7 @@ export class WorkflowExecutionService {
 		private readonly executionCrashService: ExecutionCrashService,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
+		private readonly executionLimitRefusalLogger: ExecutionLimitRefusalLogger,
 	) {}
 
 	async runWorkflow(
@@ -236,12 +238,23 @@ export class WorkflowExecutionService {
 			({ admission } = await this.workflowRunner.prepareNewExecution(runData, true));
 		} catch (error) {
 			if (error instanceof PreExecuteBlockedError) {
-				this.logger.error('Blocked a polled execution before its row was committed', {
-					workflowId: workflowData.id,
-					nodeName: node.name,
-					pollIsBounded,
-					error: error.cause,
-				});
+				if (
+					!this.executionLimitRefusalLogger.logIfExecutionLimitRefusal(error.cause, {
+						triggerKind: 'poll',
+						workflowId: workflowData.id,
+						projectId,
+						nodeId: node.id,
+						nodeName: node.name,
+						pollIsBounded,
+					})
+				) {
+					this.logger.error('Blocked a polled execution before its row was committed', {
+						workflowId: workflowData.id,
+						nodeName: node.name,
+						pollIsBounded,
+						error: error.cause,
+					});
+				}
 
 				responsePromise?.reject(error.cause);
 
