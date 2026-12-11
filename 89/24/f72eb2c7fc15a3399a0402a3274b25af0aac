@@ -1,0 +1,22 @@
+packages/@n8n/instance-ai/evaluations/utils/confirmation-payload.ts
+  s_07fdda3ff0e554::t_9dd324a9f447de 65-72
+  s_07fdda3ff0e554::t_b194eed6737420 28
+packages/@n8n/instance-ai/evaluations/__tests__/user-proxy.test.ts
+  s_07fdda3ff0e554::t_d5eb5c186b7cdd 13,1836-1872
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8924f72eb2c7fc15a3399a0402a3274b25af0aac",
+  "prompts": {},
+  "sessions": {
+    "s_07fdda3ff0e554": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "94637927-06a8-4366-aa48-55aeb92c5842",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jaakko Husso <jaakko@n8n.io>"
+    }
+  }
+}
