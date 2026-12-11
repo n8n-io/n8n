@@ -136,6 +136,8 @@ describe('InstanceAiSettingsService', () => {
 			vertexServiceAccountJson: '',
 			enabled: undefined,
 			cloudBrowserEnabled: true,
+			mcpAccessEnabled: true,
+			permissions: '',
 			utilityModel: '',
 			approvalJudgeModel: '',
 			defaultTrustedDomainsEnabled: true,
@@ -1478,6 +1480,34 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isInstanceAiEnabled()).toBe(true);
 		});
 
+		it('keeps the plan default and warns when the keep-on query fails', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockRejectedValue(new Error('db down'));
+
+			await expect(service.loadFromDb()).resolves.toBeUndefined();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep n8n Assistant on at startup', {
+				error: 'db down',
+			});
+		});
+
+		it('keeps the plan default when the keep-on transaction fails to commit', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockResolvedValue(true);
+			dbLockService.withLockContext.mockImplementation(async (_lockId, fn) => {
+				await fn({});
+				throw new Error('commit failed');
+			});
+
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep n8n Assistant on at startup', {
+				error: 'commit failed',
+			});
+		});
+
 		it('does not overwrite a choice saved before it got the lock', async () => {
 			license.isEnterprisePlan.mockReturnValue(true);
 			threadRepository.exists.mockResolvedValue(true);
@@ -1641,6 +1671,20 @@ describe('InstanceAiSettingsService', () => {
 			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('sandboxEnabled');
 		});
 
+		it('lets the MCP access env var win over a saved value and refuses a change', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_MCP_ACCESS_ENABLED', 'false');
+			globalConfig.instanceAi.mcpAccessEnabled = false;
+			persistedSettingsValue = JSON.stringify({ mcpAccessEnabled: true });
+
+			await service.loadFromDb();
+
+			expect(service.isMcpAccessEnabled()).toBe(false);
+			expect((await service.getAdminSettings()).envManaged.mcpAccessEnabled).toBe(true);
+			await expect(service.updateAdminSettings({ mcpAccessEnabled: true })).rejects.toThrow(
+				'Cannot update environment-managed fields: mcpAccessEnabled',
+			);
+		});
+
 		it('does not switch on a sandbox that an env var keeps off when a connection is assigned', async () => {
 			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
 			await service.updateAdminSettings(
@@ -1654,6 +1698,143 @@ describe('InstanceAiSettingsService', () => {
 
 			expect(result.sandboxEnabled).toBe(false);
 			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('sandboxEnabled');
+		});
+	});
+
+	describe('approval settings set by an env var', () => {
+		const admin = mock<User>({ id: 'admin-1' });
+
+		const createServiceWithEnvironmentPermissions = (permissions: string) => {
+			globalConfig.instanceAi.permissions = permissions;
+			service = createService();
+		};
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			globalConfig.instanceAi.browserUseEnabled = true;
+		});
+
+		it('wins over saved values and leaves the other saved values in place', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked,mcpRead=blocked');
+			persistedSettingsValue = JSON.stringify({
+				permissions: { fetchUrl: 'always_allow', webSearch: 'always_allow' },
+			});
+
+			await service.loadFromDb();
+			const settings = await service.getAdminSettings();
+
+			expect(service.getPermissions()).toMatchObject({
+				fetchUrl: 'blocked',
+				webSearch: 'always_allow',
+				mcpRead: 'blocked',
+			});
+			expect(service.getMcpToolPermissions().categories.read).toBe('blocked');
+			expect(settings.permissions.fetchUrl).toBe('blocked');
+			expect(settings.envManaged.permissions).toEqual(['fetchUrl', 'mcpRead']);
+		});
+
+		it('applies before anything is loaded or saved', () => {
+			createServiceWithEnvironmentPermissions('webSearch=blocked');
+
+			expect(service.getPermissions().webSearch).toBe('blocked');
+		});
+
+		it('blocks executeNode with runWorkflow, even when executeNode is saved as allowed', async () => {
+			createServiceWithEnvironmentPermissions('runWorkflow=blocked');
+			persistedSettingsValue = JSON.stringify({
+				permissions: { runWorkflow: 'always_allow', executeNode: 'always_allow' },
+			});
+
+			await service.loadFromDb();
+
+			expect(service.getPermissions()).toMatchObject({
+				runWorkflow: 'blocked',
+				executeNode: 'blocked',
+			});
+			expect((await service.getAdminSettings()).envManaged.permissions).toEqual([
+				'runWorkflow',
+				'executeNode',
+			]);
+		});
+
+		it('keeps applying after an admin saves another approval setting', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked');
+
+			const result = await service.updateAdminSettings({
+				permissions: { webSearch: 'always_allow' },
+			});
+
+			expect(result.permissions).toMatchObject({ fetchUrl: 'blocked', webSearch: 'always_allow' });
+			expect(service.getPermissions().fetchUrl).toBe('blocked');
+			expect(
+				jsonParse<{ permissions: object }>(persistedSettingsValue ?? '{}').permissions,
+			).toEqual({ ...DEFAULT_INSTANCE_AI_PERMISSIONS, webSearch: 'always_allow' });
+		});
+
+		it('rejects a different value for an approval setting that the env var sets', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked,mcpRead=blocked');
+
+			await expect(
+				service.updateAdminSettings({
+					permissions: { fetchUrl: 'always_allow', mcpRead: 'always_allow', webSearch: 'blocked' },
+				}),
+			).rejects.toThrow(
+				'Cannot update environment-managed fields: permissions.fetchUrl, permissions.mcpRead',
+			);
+			expect(persistedSettingsValue).toBeUndefined();
+		});
+
+		it('accepts the value that the env var sets and does not save it', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked');
+
+			await service.updateAdminSettings({ permissions: { fetchUrl: 'blocked' } });
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({ modelName: null });
+		});
+
+		it('does not record a change of an approval setting that the env var sets', async () => {
+			createServiceWithEnvironmentPermissions('fetchUrl=blocked');
+			persistedSettingsValue = JSON.stringify({
+				permissions: {
+					...DEFAULT_INSTANCE_AI_PERMISSIONS,
+					fetchUrl: 'always_allow',
+					webSearch: 'always_allow',
+				},
+			});
+			await service.loadFromDb();
+
+			await service.updateAdminSettings({ browserUseEnabled: false }, admin);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: { browserUseEnabled: { from: true, to: false } },
+				connectionsUpdated: [],
+			});
+		});
+
+		it('logs the pairs it ignores', async () => {
+			createServiceWithEnvironmentPermissions(
+				'fetchUrl=deny,webSearch=blocked,runWorkflows=blocked',
+			);
+
+			await service.loadFromDb();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringMatching(
+					/^Ignoring N8N_INSTANCE_AI_PERMISSIONS entries .*: fetchUrl=deny, runWorkflows=blocked\. Known actions: createWorkflow, .*fetchUrl, webSearch/,
+				),
+			);
+			expect(service.getPermissions().webSearch).toBe('blocked');
+		});
+
+		it('logs nothing when every pair is valid', async () => {
+			createServiceWithEnvironmentPermissions('webSearch=blocked');
+
+			await service.loadFromDb();
+
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_PERMISSIONS'),
+			);
 		});
 	});
 

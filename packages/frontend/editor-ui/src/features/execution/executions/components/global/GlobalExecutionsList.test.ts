@@ -25,13 +25,24 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import type { IWorkflowDb } from '@/Interface';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { useRouter, type Router } from 'vue-router';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 const assistantReady = ref(true);
-const { startThread, showOpenFailed, getWorkflow, track } = vi.hoisted(() => ({
-	startThread: vi.fn(),
-	showOpenFailed: vi.fn(),
-	getWorkflow: vi.fn(),
-	track: vi.fn(),
+const { startThread, showOpenFailed, getWorkflow, track, push, getExecutionSelfHealingStatuses } =
+	vi.hoisted(() => ({
+		startThread: vi.fn(),
+		showOpenFailed: vi.fn(),
+		getWorkflow: vi.fn(),
+		track: vi.fn(),
+		push: vi.fn(),
+		getExecutionSelfHealingStatuses: vi.fn(),
+	}));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses,
 }));
 
 vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
@@ -54,7 +65,8 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track }),
 }));
 
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
 	useRoute: vi.fn().mockReturnValue({
 		name: VIEWS.WORKFLOW_EXECUTIONS,
 		params: {},
@@ -376,6 +388,79 @@ describe('GlobalExecutionsList', () => {
 
 			expect(getByTestId('execution-delete-dropdown-item')).toBeInTheDocument();
 			expect(queryByTestId('execution-fix-with-assistant-dropdown-item')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('Self-healing fixes', () => {
+		const execution = (id: string, status: ExecutionSummary['status']) =>
+			({
+				id,
+				workflowId: 'wf-1',
+				workflowName: 'Invoice sync',
+				status,
+				mode: 'trigger',
+				createdAt: new Date('2026-12-01'),
+				startedAt: new Date('2026-12-01'),
+				stoppedAt: new Date('2026-12-01'),
+			}) as ExecutionSummaryWithScopes;
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability();
+			track.mockClear();
+			push.mockClear();
+			vi.mocked(useRouter).mockReturnValue({ push } as unknown as Router);
+			getExecutionSelfHealingStatuses.mockReset().mockResolvedValue({
+				'exec-fixed': {
+					resultId: 'res-1',
+					projectId: 'proj-1',
+					workflowId: 'wf-1',
+					outcome: 'fix_ready',
+				},
+			});
+		});
+
+		afterEach(() => {
+			setSelfHealingAvailability({ setting: false });
+		});
+
+		it('marks the failed execution that has a fix and opens the fix in the Inbox', async () => {
+			const { getAllByTestId, getByTestId } = renderComponent({
+				props: {
+					executions: [
+						execution('exec-fixed', 'error'),
+						execution('exec-crashed', 'crashed'),
+						execution('exec-ok', 'success'),
+					],
+					filters: {} as ExecutionFilterType,
+				},
+			});
+
+			await waitFor(() => expect(getAllByTestId('execution-self-healing-badge')).toHaveLength(1));
+			expect(getExecutionSelfHealingStatuses).toHaveBeenCalledWith(expect.anything(), [
+				'exec-fixed',
+				'exec-crashed',
+			]);
+
+			await userEvent.click(getAllByTestId('execution-actions-menu')[0]);
+			await userEvent.click(getByTestId('execution-view-fix-dropdown-item'));
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'executions_list_menu',
+					action: 'view_fix',
+					project_id: 'proj-1',
+					workflow_id: 'wf-1',
+					execution_id: 'exec-fixed',
+					result_id: 'res-1',
+				},
+			);
+			expect(push).toHaveBeenCalledWith({
+				name: 'InboxAssistantResult',
+				params: { resultId: 'res-1' },
+				query: { projectId: 'proj-1', workflowId: 'wf-1' },
+			});
 		});
 	});
 

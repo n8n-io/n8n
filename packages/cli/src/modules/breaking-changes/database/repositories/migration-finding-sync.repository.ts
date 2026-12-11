@@ -10,25 +10,31 @@ export type MigrationFindingSyncRecord = Pick<
 	'targetVersion' | 'syncedAt' | 'ruleSetFingerprint'
 >;
 
-@Service()
-export class MigrationFindingSyncRepository extends BaseRepository<MigrationFindingSync> {
+// File-private. Never exported, never registered with DI.
+class MigrationFindingSyncTable extends BaseRepository<MigrationFindingSync> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(MigrationFindingSync, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class MigrationFindingSyncRepository {
+	private readonly table: MigrationFindingSyncTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new MigrationFindingSyncTable(dataSource, transactionRunner);
 	}
 
 	async getForVersion(
 		targetVersion: BreakingChangeVersion,
 		ctx: OperationContext,
 	): Promise<MigrationFindingSync | null> {
-		return await this.managerFor(ctx).findOneBy(MigrationFindingSync, { targetVersion });
+		return await this.table.managerFor(ctx).findOneBy(MigrationFindingSync, { targetVersion });
 	}
 
-	/**
-	 * Inserts the record for the version, or overwrites it when one exists.
-	 * Not named `upsert`, because that would shadow TypeORM's `Repository.upsert`.
-	 */
+	/** Inserts the record for the version, or overwrites it when one exists. */
 	async upsertForVersion(record: MigrationFindingSyncRecord, ctx: OperationContext): Promise<void> {
-		await this.managerFor(ctx).upsert(MigrationFindingSync, record, ['targetVersion']);
+		await this.table.managerFor(ctx).upsert(MigrationFindingSync, record, ['targetVersion']);
 	}
 
 	/** Removes the record of the version, so the version reads as never synced. No-op without one. */
@@ -36,6 +42,6 @@ export class MigrationFindingSyncRepository extends BaseRepository<MigrationFind
 		targetVersion: BreakingChangeVersion,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.managerFor(ctx).delete(MigrationFindingSync, { targetVersion });
+		await this.table.managerFor(ctx).delete(MigrationFindingSync, { targetVersion });
 	}
 }

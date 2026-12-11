@@ -6,34 +6,9 @@ import type {
 import type { PublicApiCaller } from '@n8n/backend-services';
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
-import type { ExecutionUsage } from './execution-usage';
 
 /** The limits of a shared policy or of one project. A `null` maximum means no limit. */
-export type ExecutionLimits = {
-	periodUnit: ExecutionLimitPeriodUnit;
-	maxExecutions: number | null;
-};
-
-/** The limits of one project, with the policy that sets them. */
-export type ProjectLimits = ResolvedProjectLimit;
-
-/** The policy that sets a project limit. A `null` name means the own limits of the project. */
-export type LimitPolicyRef = ResolvedProjectLimit['policy'];
-
-/** The usage of one team project that has a policy, with the limits of that policy. */
-export type ProjectUsageWithPolicy = {
-	projectId: string;
-	usage: ExecutionUsage;
-	limits: ProjectLimits;
-};
-
-/**
- * The usage of one team project. A project with no policy has no period to count over, so
- * its usage and its limits are `null`.
- */
-export type ProjectUsage =
-	| ProjectUsageWithPolicy
-	| { projectId: string; usage: null; limits: null };
+export type ExecutionLimits = Omit<ResolvedProjectLimit, 'policy'>;
 
 /** What an admin sets on a shared policy. */
 export type SharedPolicyInput = ExecutionLimits & { name: string };
@@ -63,7 +38,7 @@ export type AssignablePolicyScope = Extract<
  */
 export type ApplicableLimits = {
 	instance: ExecutionLimits | null;
-	project: ProjectLimits | null;
+	project: ResolvedProjectLimit | null;
 };
 
 export type ExecutionLimitAuditAction =

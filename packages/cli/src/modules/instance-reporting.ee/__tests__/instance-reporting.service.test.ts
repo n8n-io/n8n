@@ -284,7 +284,7 @@ describe('InstanceReportingService', () => {
 				reportDue: false,
 				slot: AT_SLOT,
 			});
-			expect(reportRepository.releaseStaleSend).toHaveBeenCalledWith(BATCH_ID, startedAt);
+			expect(reportRepository.releaseStaleSend).toHaveBeenCalledWith(BATCH_ID, startedAt, {});
 		});
 
 		it('releases a sending row with no claim timestamp', async () => {
@@ -298,7 +298,7 @@ describe('InstanceReportingService', () => {
 				reportDue: true,
 				slot: AT_SLOT,
 			});
-			expect(reportRepository.releaseStaleSend).toHaveBeenCalledWith(BATCH_ID, null);
+			expect(reportRepository.releaseStaleSend).toHaveBeenCalledWith(BATCH_ID, null, {});
 		});
 
 		it('uses the database clock to check claim age', async () => {
@@ -359,7 +359,7 @@ describe('InstanceReportingService', () => {
 			const work = await service.findDueWork(new Date('2026-03-27T00:02:00.000Z'));
 			expect(work.reportDue).toBe(true);
 			expect(work.slot).toEqual(LATE_SLOT);
-			expect(reportRepository.hasSettledToday).toHaveBeenCalledWith(LATE_SLOT);
+			expect(reportRepository.hasSettledToday).toHaveBeenCalledWith(LATE_SLOT, {});
 		});
 
 		it('expires a report sent after midnight at the next slot', async () => {
@@ -427,7 +427,7 @@ describe('InstanceReportingService', () => {
 			const expiredReport = makeReport({ id: 'pending-report', attempts: 1 });
 			const { service, reportRepository, sendReport } = setup({ expiredReport, reportDue: true });
 			await service.sendDueReport(NOW);
-			expect(reportRepository.markSkipped).toHaveBeenCalledWith('pending-report');
+			expect(reportRepository.markSkipped).toHaveBeenCalledWith('pending-report', {});
 			expect(reportRepository.markSkipped.mock.invocationCallOrder[0]).toBeLessThan(
 				sendReport.mock.invocationCallOrder[0],
 			);
@@ -706,8 +706,9 @@ describe('InstanceReportingService', () => {
 					{ kind: 'daily', name: 'billableExecutions', value: 42, date: REPORT_DATE },
 				],
 				new Date('2026-03-26T07:42:00.000Z'),
+				{},
 			);
-			expect(reportRepository.markDelivered).toHaveBeenCalledWith(BATCH_ID, expect.any(Date));
+			expect(reportRepository.markDelivered).toHaveBeenCalledWith(BATCH_ID, expect.any(Date), {});
 		});
 
 		test('dates a report sent after midnight by its slot', async () => {
@@ -723,6 +724,7 @@ describe('InstanceReportingService', () => {
 					{ kind: 'daily', name: 'billableExecutions', value: 42, date: REPORT_DATE },
 				],
 				slot,
+				{},
 			);
 		});
 
@@ -748,6 +750,7 @@ describe('InstanceReportingService', () => {
 				expect.any(Date),
 				'Network error',
 				expect.any(Date),
+				{},
 			);
 			expect(reportRepository.markDelivered).not.toHaveBeenCalled();
 		});
@@ -763,6 +766,7 @@ describe('InstanceReportingService', () => {
 				expect.any(Date),
 				expect.stringContaining('200'),
 				expect.any(Date),
+				{},
 			);
 			expect(reportRepository.markDelivered).not.toHaveBeenCalled();
 		});
@@ -778,6 +782,7 @@ describe('InstanceReportingService', () => {
 				expect.any(Date),
 				expect.stringContaining('500'),
 				expect.any(Date),
+				{},
 			);
 			expect(reportRepository.markDelivered).not.toHaveBeenCalled();
 		});
@@ -837,7 +842,7 @@ describe('InstanceReportingService', () => {
 			// Resolving is what stops the retry: the scheduler waits for the next slot.
 			await expect(service.sendReport(new Date())).resolves.toBeUndefined();
 
-			expect(reportRepository.markDelivered).toHaveBeenCalledWith(BATCH_ID, expect.any(Date));
+			expect(reportRepository.markDelivered).toHaveBeenCalledWith(BATCH_ID, expect.any(Date), {});
 			expect(reportRepository.recordFailure).not.toHaveBeenCalled();
 		});
 
@@ -849,7 +854,7 @@ describe('InstanceReportingService', () => {
 
 				await expect(service.sendReport(new Date())).resolves.toBeUndefined();
 
-				expect(reportRepository.markSkipped).toHaveBeenCalledWith(BATCH_ID);
+				expect(reportRepository.markSkipped).toHaveBeenCalledWith(BATCH_ID, {});
 			},
 		);
 
@@ -922,7 +927,7 @@ describe('InstanceReportingService', () => {
 
 			await expect(service.sendReport(new Date())).rejects.toThrow();
 
-			expect(reportRepository.markSkipped).toHaveBeenCalledWith(BATCH_ID);
+			expect(reportRepository.markSkipped).toHaveBeenCalledWith(BATCH_ID, {});
 		});
 
 		test('skips an exhausted row without attempting again', async () => {
@@ -934,7 +939,7 @@ describe('InstanceReportingService', () => {
 
 			expect(http.request).not.toHaveBeenCalled();
 			expect(reportRepository.recordFailure).not.toHaveBeenCalled();
-			expect(reportRepository.markSkipped).toHaveBeenCalledWith(BATCH_ID);
+			expect(reportRepository.markSkipped).toHaveBeenCalledWith(BATCH_ID, {});
 		});
 	});
 
