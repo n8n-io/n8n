@@ -1,10 +1,15 @@
 import type { SsrfBridge } from '@n8n/backend-network';
 import axios from 'axios';
-import { Agent as HttpAgent, createServer, type Server } from 'http';
-import { Agent as HttpsAgent } from 'https';
+import http, { Agent as HttpAgent, createServer, type Server } from 'http';
+import https, { Agent as HttpsAgent } from 'https';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import nock from 'nock';
-import type { AddressInfo, LookupFunction } from 'node:net';
+import {
+	createServer as createNetServer,
+	type AddressInfo,
+	type LookupFunction,
+	type Server as NetServer,
+} from 'node:net';
 
 import { ClientOAuth2, ResponseError } from '@/client-oauth2';
 import { ERROR_RESPONSES } from '@/constants';
@@ -902,5 +907,143 @@ describe('ClientOAuth2 over a real connection', () => {
 
 		expect(token.access_token).toBe('real-token');
 		expect(hits).toBe(1);
+	});
+});
+
+// Regression tests for IAM-2089: unproxied token requests without SSRF or
+// ignoreSSLIssues must pass explicit agents instead of falling back to Node's
+// process-global http(s).globalAgent. Runs with nock restored so Node's real
+// ClientRequest validates agent.protocol.
+describe('ClientOAuth2 explicit agent isolation (IAM-2089)', () => {
+	const PROXY_ENV_VARS = [
+		'HTTP_PROXY',
+		'http_proxy',
+		'HTTPS_PROXY',
+		'https_proxy',
+		'NO_PROXY',
+		'no_proxy',
+		'ALL_PROXY',
+		'all_proxy',
+	] as const;
+
+	let wasNockActive: boolean;
+	let tcpServer: NetServer;
+	let tcpPort: number;
+	let tcpConnections: number;
+	let httpServer: Server;
+	let httpPort: number;
+	let httpHits: number;
+	let savedProxyEnv: Record<string, string | undefined>;
+	let savedHttpsGlobalAgent: HttpsAgent;
+	let savedHttpGlobalAgent: HttpAgent;
+
+	beforeAll(async () => {
+		wasNockActive = nock.isActive();
+		nock.restore();
+
+		tcpConnections = 0;
+		tcpServer = createNetServer((socket) => {
+			tcpConnections++;
+			socket.destroy();
+		});
+		await new Promise<void>((resolve) => tcpServer.listen(0, '127.0.0.1', resolve));
+		tcpPort = (tcpServer.address() as AddressInfo).port;
+
+		httpHits = 0;
+		httpServer = createServer((_req, res) => {
+			httpHits++;
+			res.writeHead(200, { 'Content-Type': 'application/json' });
+			res.end(JSON.stringify({ access_token: 'real-token' }));
+		});
+		await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+		httpPort = (httpServer.address() as AddressInfo).port;
+	});
+
+	afterAll(async () => {
+		await Promise.all([
+			new Promise<void>((resolve, reject) =>
+				tcpServer.close((error) => (error ? reject(error) : resolve())),
+			),
+			new Promise<void>((resolve, reject) =>
+				httpServer.close((error) => (error ? reject(error) : resolve())),
+			),
+		]);
+		if (wasNockActive && !nock.isActive()) {
+			nock.activate();
+		}
+	});
+
+	beforeEach(() => {
+		tcpConnections = 0;
+		httpHits = 0;
+		savedHttpsGlobalAgent = https.globalAgent;
+		savedHttpGlobalAgent = http.globalAgent;
+		savedProxyEnv = {};
+		for (const key of PROXY_ENV_VARS) {
+			savedProxyEnv[key] = process.env[key];
+			delete process.env[key];
+		}
+	});
+
+	afterEach(() => {
+		https.globalAgent = savedHttpsGlobalAgent;
+		http.globalAgent = savedHttpGlobalAgent;
+		for (const key of PROXY_ENV_VARS) {
+			if (savedProxyEnv[key] === undefined) {
+				delete process.env[key];
+			} else {
+				process.env[key] = savedProxyEnv[key];
+			}
+		}
+	});
+
+	const refreshAgainst = async (accessTokenUri: string) =>
+		await new ClientOAuth2({
+			clientId: config.clientId,
+			clientSecret: config.clientSecret,
+			accessTokenUri,
+			authentication: 'header',
+		})
+			.createToken({
+				access_token: config.accessToken,
+				refresh_token: config.refreshToken,
+			})
+			.refresh();
+
+	it('should reach the https token endpoint when https.globalAgent is intact', async () => {
+		const error = await refreshAgainst(`https://127.0.0.1:${tcpPort}/token`).catch(
+			(err: unknown) => err,
+		);
+		if (error instanceof Error && 'code' in error && error.code === 'ERR_INVALID_PROTOCOL') {
+			throw error;
+		}
+
+		expect(tcpConnections).toBe(1);
+	});
+
+	it('should not depend on https.globalAgent when refreshing over https without proxy, ssrfBridge, or ignoreSSLIssues', async () => {
+		https.globalAgent = Object.assign(new HttpsAgent(), {
+			protocol: undefined as unknown as string,
+		});
+
+		const error = await refreshAgainst(`https://127.0.0.1:${tcpPort}/token`).catch(
+			(err: unknown) => err,
+		);
+		if (error instanceof Error && 'code' in error && error.code === 'ERR_INVALID_PROTOCOL') {
+			throw error;
+		}
+
+		expect(tcpConnections).toBe(1);
+	});
+
+	it('should not depend on http.globalAgent when refreshing over http without proxy or ssrfBridge', async () => {
+		http.globalAgent = Object.assign(new HttpAgent(), {
+			protocol: undefined as unknown as string,
+		});
+
+		const token = await refreshAgainst(`http://127.0.0.1:${httpPort}/token`);
+
+		expect(token.accessToken).toBe('real-token');
+		expect(httpHits).toBe(1);
 	});
 });
