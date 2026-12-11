@@ -326,6 +326,25 @@ describe('a host that several services serve', () => {
 		).toMatchObject({ kind: 'mocked', service: { slug: 'whatsapp' } });
 	});
 
+	it('leaves the node to the LLM mock when the service that issues its credential type is a model provider', () => {
+		const shared = buildCatalog([
+			service('whatsapp', ['graph.facebook.com'], ['whatsAppApi']),
+			{ ...service('model', ['graph.facebook.com', 'x.test'], ['modelApi']), modelProvider: true },
+		]);
+		const predefined = {
+			...http,
+			parameters: {
+				...http.parameters,
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'modelApi',
+			},
+		};
+		expect(classifyNode(predefined, nodeTypes, shared)).toMatchObject({
+			kind: 'mocked',
+			service: { slug: 'model' },
+		});
+	});
+
 	it('goes to the service with the fewest hosts when the case has data for none of them', () => {
 		expect(classifyNode(http, nodeTypes, graph)).toMatchObject({
 			kind: 'service',

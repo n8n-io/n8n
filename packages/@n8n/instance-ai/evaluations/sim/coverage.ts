@@ -312,6 +312,9 @@ export function classifyNode(
 					service,
 				};
 			}
+			if (issuer.modelProvider) {
+				return { kind: 'mocked', reason: 'the eval answers AI model calls', service: issuer };
+			}
 			return { kind: 'service', service: issuer, credentialType: type };
 		}
 		if (params.authentication === 'genericCredentialType') {
