@@ -1,6 +1,9 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
+import { registerToastNotifier } from '@/app/init/toastNotifier';
+import { setNotify, useToast } from '@n8n/composables/useToast';
 import { createTestingPinia } from '@pinia/testing';
+import { screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { useRouter, useRoute } from 'vue-router';
 import SigninView from './SigninView.vue';
@@ -42,9 +45,32 @@ const showMessage = vi.fn();
 const showError = vi.fn();
 const clearAllStickyNotifications = vi.fn();
 
-vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showMessage, showError, clearAllStickyNotifications }),
-}));
+vi.mock('@n8n/composables/useToast', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/composables/useToast')>();
+	return {
+		...actual,
+		useToast: () => {
+			const toast = actual.useToast();
+			return {
+				...toast,
+				showMessage: (...args: Parameters<typeof toast.showMessage>) => {
+					showMessage(...args);
+					return toast.showMessage(...args);
+				},
+				showError: (...args: Parameters<typeof toast.showError>) => {
+					showError(...args);
+					return toast.showError(...args);
+				},
+				clearAllStickyNotifications: () => {
+					clearAllStickyNotifications();
+					return toast.clearAllStickyNotifications();
+				},
+			};
+		},
+	};
+});
+
+setNotify(() => undefined);
 
 const renderComponent = createComponentRenderer(SigninView);
 
@@ -417,6 +443,90 @@ describe('SigninView', () => {
 
 			expect(queryByTestId('sso-required-callout')).not.toBeInTheDocument();
 			expect(showError).toHaveBeenCalledWith(expect.any(Error), 'Problem logging in');
+		});
+	});
+
+	describe('error notifications on repeated sign-in failures', () => {
+		const fillCredentials = async (container: Element) => {
+			const emailInput = container.querySelector('input[type="email"]');
+			const passwordInput = container.querySelector('input[type="password"]');
+
+			if (!emailInput || !passwordInput) {
+				throw new Error('Inputs not found');
+			}
+
+			await userEvent.type(emailInput, 'test@n8n.io');
+			await userEvent.type(passwordInput, 'wrong-password');
+		};
+
+		beforeEach(() => {
+			settingsStore.isCloudDeployment = false;
+			settingsStore.activeModules = [];
+
+			const appEl = document.createElement('div');
+			appEl.id = 'n8n-app';
+			document.body.appendChild(appEl);
+
+			registerToastNotifier();
+		});
+
+		afterEach(() => {
+			useToast().clearAllStickyNotifications();
+			document.getElementById('n8n-app')?.remove();
+			setNotify(() => undefined);
+		});
+
+		it('should display an error notification when sign-in fails once', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(
+				new Error('Wrong username or password. Do you have caps lock on?'),
+			);
+
+			const { getByRole, container } = renderComponent();
+			await fillCredentials(container);
+			await userEvent.click(getByRole('button', { name: 'Sign in' }));
+
+			await waitFor(() => {
+				const alerts = screen.getAllByRole('alert');
+				expect(alerts).toHaveLength(1);
+				expect(alerts[0]).toHaveTextContent('Problem logging in');
+				expect(alerts[0]).toHaveTextContent(
+					'Wrong username or password. Do you have caps lock on?',
+				);
+			});
+		});
+
+		// Regression test for IAM-2090
+		it('should clear earlier error notifications instead of stacking them on repeated failed sign-in attempts', async () => {
+			usersStore.loginWithCreds
+				.mockRejectedValueOnce(new Error('Wrong username or password. Do you have caps lock on?'))
+				.mockRejectedValueOnce(new Error('Wrong username or password. Do you have caps lock on?'))
+				.mockRejectedValueOnce(new Error('Request failed with status code 429'));
+
+			const { getByRole, container } = renderComponent();
+			await fillCredentials(container);
+			const submitButton = getByRole('button', { name: 'Sign in' });
+
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(usersStore.loginWithCreds).toHaveBeenCalledTimes(1);
+			});
+
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(usersStore.loginWithCreds).toHaveBeenCalledTimes(2);
+			});
+
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(usersStore.loginWithCreds).toHaveBeenCalledTimes(3);
+			});
+
+			await waitFor(() => {
+				const alerts = screen.getAllByRole('alert');
+				expect(alerts).toHaveLength(1);
+				expect(alerts[0]).toHaveTextContent('Problem logging in');
+				expect(alerts[0]).toHaveTextContent('Request failed with status code 429');
+			});
 		});
 	});
 });
