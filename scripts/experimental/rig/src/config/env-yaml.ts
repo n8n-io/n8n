@@ -103,6 +103,8 @@ export const topologySchema = z
 		engineTls: z.boolean().default(false),
 		tunnel: tunnelSchema,
 		mail: mailSchema,
+		/** Sets up the owner of n8n when `main-1` becomes ready. The credentials are in secrets.env. */
+		owner: z.boolean().default(false),
 		/**
 		 * Port slot. Slot k adds 1000 * k to every n8n port and k to the service
 		 * ports, so environments with different slots can run at the same time.

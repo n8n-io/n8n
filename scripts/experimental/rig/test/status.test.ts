@@ -8,6 +8,7 @@ import { parseTopology, saveTopology, type TopologyInput } from '../src/config/e
 import { envsDir } from '../src/config/paths';
 import { envPaths, RigEnv } from '../src/environment';
 import { RigError } from '../src/errors';
+import { DEFAULT_OWNER, saveOwner } from '../src/runtime/owner';
 import { splitPlan } from '../src/runtime/split';
 import { writeState } from '../src/runtime/state';
 import { collectStatus } from '../src/runtime/status';
@@ -250,6 +251,24 @@ describe('rig status', () => {
 			'main-1',
 			'launcher@main-1',
 		]);
+	});
+
+	it('should show the saved owner in the text output only', async () => {
+		const env = makeEnv('so');
+		saveOwner(env.paths, DEFAULT_OWNER);
+
+		expect(await printed(statusCommand, ['--env', 'so'])).toContain(
+			'Owner: email test@n8n.io, password Test1234',
+		);
+		expect(await printed(statusCommand, ['--env', 'so', '--format', 'json'])).not.toContain(
+			'Test1234',
+		);
+	});
+
+	it('should show no owner before a setup', async () => {
+		makeEnv('sn');
+
+		expect(await printed(statusCommand, ['--env', 'sn'])).not.toContain('Owner:');
 	});
 
 	it('should reject an unknown format', async () => {

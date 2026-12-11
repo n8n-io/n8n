@@ -7,7 +7,7 @@ import { stripVTControlCharacters } from 'node:util';
 import type { Component } from '../topology/components';
 
 /** A port from the resolved env. A layer or `rig run -e` can override the port of rig. */
-function effectivePort(value: string | undefined, fallback: number): number {
+export function effectivePort(value: string | undefined, fallback: number): number {
 	const port = Number(value);
 	return Number.isInteger(port) && port > 0 && port < 65536 ? port : fallback;
 }

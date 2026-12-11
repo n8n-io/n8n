@@ -8,6 +8,7 @@ import { LogFollower, tailLines } from '../runtime/logs';
 import { preflight } from '../runtime/preflight';
 import { type DependencyMode, Session } from '../runtime/session';
 import { openSplit, splitPanes, splitPlan } from '../runtime/split';
+import { describeOwner, setupEnvOwner, storedOwner } from '../runtime/owner';
 import { collectStatus, type EnvStatus } from '../runtime/status';
 import { type InspectMode, Supervisor } from '../runtime/supervisor';
 import { serviceAddress, servicesDown, servicesUp } from '../services/compose';
@@ -361,6 +362,8 @@ export const statusCommand = defineCommand({
 			return;
 		}
 		printStatus(status);
+		const owner = storedOwner(env.paths);
+		if (owner) console.log(pc.dim(`\nOwner: ${describeOwner(owner)}`));
 	},
 });
 
@@ -499,5 +502,37 @@ export const openCommand = defineCommand({
 		const url = publicUrl ?? env.editorUrl(args.target ?? 'main-1');
 		await openUrl(url);
 		ui.info(url);
+	},
+});
+
+export const setupOwnerCommand = defineCommand({
+	meta: {
+		name: 'setup-owner',
+		description: 'Create the owner of n8n in the running main-1, so n8n skips its setup screen',
+	},
+	args: {
+		...envArg,
+		email: { type: 'string', description: 'Default: the saved value, or test@n8n.io' },
+		password: {
+			type: 'string',
+			description:
+				'8 or more characters, with a number and an uppercase letter. Default: the saved value, or Test1234',
+		},
+		'first-name': { type: 'string', description: 'Default: the saved value, or Test' },
+		'last-name': { type: 'string', description: 'Default: the saved value, or User' },
+	},
+	async run({ args }) {
+		const env = loadEnv(args.env);
+		const { result, credentials } = await setupEnvOwner(env, {
+			email: args.email,
+			password: args.password,
+			firstName: args['first-name'],
+			lastName: args['last-name'],
+		});
+		if (result === 'exists') {
+			ui.info('n8n has an owner already. Nothing changed.');
+			return;
+		}
+		ui.success(`Set up the owner of n8n: ${describeOwner(credentials)}`);
 	},
 });

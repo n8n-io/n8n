@@ -123,6 +123,17 @@ describe('resolveProcessEnv', () => {
 		expect(env.N8N_ENCRYPTION_KEY).toBe('k');
 	});
 
+	it('should keep the owner credentials of rig away from the components', () => {
+		const { ctx, byName, topology } = setup(PRESETS.sqlite.topology);
+		writeFileSync(paths.secrets, 'N8N_ENCRYPTION_KEY=k\nRIG_OWNER_PASSWORD=Secret123\n');
+		const main = byName('main-1');
+		const [launcher] = launcherComponents(topology, [main], () => false);
+
+		expect(resolveProcessEnv(ctx, main).env.RIG_OWNER_PASSWORD).toBeUndefined();
+		expect(resolveLauncherEnv(ctx, launcher).env.RIG_OWNER_PASSWORD).toBeUndefined();
+		expect(resolveProcessEnv(ctx, main).env.N8N_ENCRYPTION_KEY).toBe('k');
+	});
+
 	it('should pass only safe parent shell keys unless inheritEnv is set', () => {
 		const { ctx, byName } = setup(PRESETS.sqlite.topology);
 		process.env.RIG_TEST_LEAK = 'x';

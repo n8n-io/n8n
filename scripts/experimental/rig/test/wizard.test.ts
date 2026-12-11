@@ -104,3 +104,27 @@ describe('wizard ports', () => {
 		expect(input?.slot).toBe(2);
 	});
 });
+
+describe('wizard owner', () => {
+	it('should ask once for the owner and set it up by default', async () => {
+		const input = await wizard('new');
+
+		const prompts = vi.mocked(select).mock.calls.filter(([message]) => message === 'Owner account');
+		expect(prompts).toHaveLength(1);
+		expect(prompts[0][2]).toBe(true);
+		expect(input?.owner).toBe(true);
+	});
+
+	it('should turn the owner setup off when the user declines', async () => {
+		vi.mocked(select).mockImplementation(
+			async (message: string, choices: Array<Choice<unknown>>, initialValue?: unknown) =>
+				message === 'Owner account' ? false : (initialValue ?? choices[0].value),
+		);
+
+		try {
+			expect((await wizard('new'))?.owner).toBe(false);
+		} finally {
+			vi.mocked(select).mockReset();
+		}
+	});
+});

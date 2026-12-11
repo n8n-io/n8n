@@ -100,6 +100,7 @@ alias rig='pnpm -w rig'
 pnpm rig create                        # wizard: pick a preset or "custom"
 pnpm rig create mm --preset multi-main
 pnpm rig up                            # services and all components, merged logs
+pnpm rig setup-owner                   # create the owner of n8n, skip the setup screen
 pnpm rig clone <env> <new>             # copy an environment with fresh data
 pnpm rig stop                          # stop the components and services, keep the data
 pnpm rig stop --all                    # the same for every environment (also -a)
@@ -113,6 +114,8 @@ pnpm rig stop --all                    # the same for every environment (also -a
 | `multi-main` | Postgres, queue mode, 2 mains, 1 worker |
 | `enginev2-local` | Postgres, regular mode, 1 main, engine v2 in the main |
 | `enginev2-remote` | Postgres, queue mode, 1 main, 1 worker, engine v2 as a separate process |
+
+The presets and the wizard turn on the [owner setup](#owner-account).
 
 The last line of `rig up` and `rig run` shows the state of each component:
 
@@ -265,6 +268,27 @@ mail:
 | SMTP credential for the Send Email node | Host `127.0.0.1`, port `1025`, SSL/TLS off, any user and password |
 | Data | Stays after `stop`. `reset` and `destroy` delete it |
 | Ports | `pnpm rig status` |
+
+## Owner account
+
+With `owner: true` in `env.yaml`, `rig up` and `rig run` create the owner of n8n when `main-1` is ready, so n8n skips its setup screen. The presets and the wizard turn it on. Existing environments keep it off.
+
+```bash
+pnpm rig setup-owner                                       # the same, once, against the running main-1
+pnpm rig setup-owner --email me@n8n.io --password Secret123
+```
+
+| Item | Value |
+|---|---|
+| Defaults | Email `test@n8n.io`, password `Test1234`, name `Test User` |
+| Flags | `--email`, `--password`, `--first-name`, `--last-name` |
+| Password rules of n8n | 8 or more characters, a number, an uppercase letter |
+| Saved credentials | `RIG_OWNER_EMAIL`, `RIG_OWNER_FIRST_NAME`, `RIG_OWNER_LAST_NAME`, `RIG_OWNER_PASSWORD` in `secrets.env`. n8n does not get them |
+| Show them | `pnpm rig status`. `status --format json` does not show them |
+
+- `rig up` and `rig run` send one request when `main-1` becomes ready. After a failure, the next start or restart of `main-1` tries again. `rig` does not retry in a loop.
+- When n8n has an owner already, `rig` changes nothing. `setup-owner` says so.
+- To set the credentials before the first start, put them in `secrets.env`, for example `pnpm rig env set RIG_OWNER_PASSWORD --secret`.
 
 ## Licenses
 
@@ -520,6 +544,7 @@ saves it in `secrets.backend` in the global config:
 |---|---|
 | `create`, `ls`, `use`, `reset`, `destroy`, `clone` | Manage environments |
 | `up`, `run`, `stop`, `restart`, `status`, `logs`, `open` | Run components. `status --format json` is for scripts |
+| `setup-owner` | Create the [owner](#owner-account) of n8n in the running `main-1` |
 | `panes` | Print the panes of `up --split` for another terminal multiplexer |
 | `services up\|down` | Start or stop only the containers |
 | `env browse\|set\|unset\|edit\|ls\|explain\|diff` | Read and change env vars |
@@ -550,7 +575,7 @@ To select an environment, `rig` uses the first of these:
 | `~/.config/rig/secrets.key` | Secrets key, only with the `file` backend | `RIG_CONFIG_DIR` |
 | `~/.local/share/rig/envs/<name>/env.yaml` | Topology | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/env/*.env` | Env layers | `RIG_DATA_DIR` |
-| `~/.local/share/rig/envs/<name>/secrets.env` | Generated and own secrets | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/secrets.env` | Generated and own secrets, the owner credentials | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/logs/` | One log file for each component | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/data/` | User folders and binary data | `RIG_DATA_DIR` |
 | `~/.cache/rig/env-catalog/` | Env var catalog of each checkout | `RIG_CACHE_DIR` |

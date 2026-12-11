@@ -16,6 +16,7 @@ import type {
 	RunnerComponent,
 	RunnerLayer,
 } from '../topology/components';
+import { isOwnerKey } from '../runtime/owner';
 import { readEnvFile } from './secret-store';
 import {
 	defaultLauncherEnv,
@@ -147,8 +148,9 @@ function ensureEngineModule(resolved: ResolvedEnv): void {
 	resolved.trace.set('N8N_ENABLED_MODULES', sources);
 }
 
+/** Keys of the secrets layers that components do not get. The owner keys are for rig only. */
 function secretsExclusion(topology: Topology): (key: string) => boolean {
-	return (key) => topology.engine === 'off' && key.startsWith('N8N_ENGINE_');
+	return (key) => (topology.engine === 'off' && key.startsWith('N8N_ENGINE_')) || isOwnerKey(key);
 }
 
 /** The profiles of the topology, in order. They sit between managed vars and shared.env. */

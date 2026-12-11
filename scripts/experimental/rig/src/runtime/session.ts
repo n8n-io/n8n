@@ -11,6 +11,7 @@ import { type Component, startStages } from '../topology/components';
 import { type PrefixPrinter, printError, ui } from '../ui/output';
 import { needsBrowserChoice, openUrl } from '../integrations/browser';
 import { isInteractive, select } from '../ui/prompt';
+import { describeOwner, setupEnvOwner } from './owner';
 import { liveState } from './state';
 import { inheritedOwner, type Owner, type Supervisor } from './supervisor';
 import { RIG } from '../meta';
@@ -87,6 +88,8 @@ export class Session {
 	private readonly statusLine = new StatusLine();
 	private filter = new Set<string>();
 	private readonly probing = new Set<string>();
+	/** True once main-1 has an owner, or while a setup request runs. */
+	private ownerSetUp = false;
 
 	constructor(private readonly options: SessionOptions) {
 		this.env = options.env;
@@ -231,6 +234,7 @@ export class Session {
 			if (result === 'exited' || result === 'timeout') {
 				this.printer.event(component.name, pc.red('did not become ready'));
 			}
+			if (result === 'ready') this.setUpOwner(component);
 			return result === 'ready';
 		}
 
@@ -262,6 +266,7 @@ export class Session {
 		if (isTarget) this.setStatus(component.name, result === 'ready' ? 'ready' : 'exited');
 		if (result === 'ready') {
 			this.printer.event(label, pc.green(`ready in ${formatDuration(Date.now() - startedAt)}`));
+			this.setUpOwner(component);
 			return true;
 		}
 		if (result === 'aborted') return false;
@@ -276,6 +281,22 @@ export class Session {
 		);
 		if (!isTarget) ui.step(`Logs: ${RIG} logs ${component.name}`);
 		return false;
+	}
+
+	/** With `owner: true`, sets up the owner once main-1 is ready. One request for each ready event. */
+	private setUpOwner(component: Component): void {
+		if (component.name !== 'main-1' || !this.env.topology.owner || this.ownerSetUp) return;
+		this.ownerSetUp = true;
+		setupEnvOwner(this.env)
+			.then(({ result, credentials }) => {
+				if (result === 'created') {
+					ui.success(`Set up the owner of n8n: ${describeOwner(credentials)}`);
+				}
+			})
+			.catch((error: unknown) => {
+				this.ownerSetUp = false;
+				printError(error);
+			});
 	}
 
 	private editorUrl(): string | undefined {
@@ -536,6 +557,7 @@ export class Session {
 								component.name,
 								pc.green(`ready in ${formatDuration(Date.now() - startedAt)}`),
 							);
+							this.setUpOwner(component);
 						} else if (result !== 'aborted') {
 							this.printer.event(component.name, pc.red('did not become ready'));
 						}
