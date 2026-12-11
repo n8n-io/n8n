@@ -138,13 +138,13 @@ function initializeItemSizeCache() {
 	itemSizeCache.value = cache;
 }
 
-function updateItemSizeCache(items: Array<Record<string, string>>) {
+function updateItemSizeCache(items: Item[]) {
 	for (const item of items) {
 		onUpdateItemSize(item);
 	}
 }
 
-function onUpdateItemSize(item: { [key: string]: string }) {
+function onUpdateItemSize(item: Item) {
 	void nextTick(() => {
 		const itemId = item[props.itemKey];
 		const itemRef = itemRefs.value[itemId] as HTMLElement;
@@ -155,7 +155,7 @@ function onUpdateItemSize(item: { [key: string]: string }) {
 		const size = itemRef ? itemRef.offsetHeight : props.itemSize;
 		const difference = size - previousSize;
 		// Read the position before the size change. This row's top does not depend on its own height.
-		const position = itemPositionCache.value[itemId as Item[Key]] ?? 0;
+		const position = itemPositionCache.value[itemId] ?? 0;
 
 		itemSizeCache.value[itemId] = size;
 

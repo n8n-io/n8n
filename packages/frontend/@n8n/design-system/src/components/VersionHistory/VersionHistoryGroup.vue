@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { onBeforeUpdate, onUpdated, useTemplateRef } from 'vue';
+
 import N8nIcon from '../N8nIcon';
 import { N8nListboxItem } from '../N8nListbox';
 import N8nText from '../N8nText/Text.vue';
@@ -6,7 +8,7 @@ import VersionHistoryRail from './VersionHistoryRail.vue';
 
 defineOptions({ name: 'VersionHistoryGroup' });
 
-defineProps<{
+const props = defineProps<{
 	/** Value for the list row. Unique across versions and groups. */
 	id: string;
 	label: string;
@@ -27,6 +29,31 @@ const emit = defineEmits<{
 	toggle: [];
 }>();
 
+const itemRef = useTemplateRef('item');
+
+// reka-ui ListboxItem redraws only when highlight or selection changes.
+// The open state is not one of those, so the option keeps the old aria-expanded.
+// A new option shows the current state. That replacement drops focus.
+let renderedExpanded = props.expanded;
+let restoreFocus = false;
+
+onBeforeUpdate(() => {
+	const root = itemRef.value?.$el;
+	const active = document.activeElement;
+	const focused =
+		root instanceof HTMLElement &&
+		(active === root || (active instanceof Node && root.contains(active)));
+	restoreFocus = focused && renderedExpanded !== props.expanded;
+});
+
+onUpdated(() => {
+	renderedExpanded = props.expanded;
+	if (!restoreFocus) return;
+	restoreFocus = false;
+	const el = itemRef.value?.$el;
+	if (el instanceof HTMLElement) el.focus();
+});
+
 function onSelect(event: Event) {
 	event.preventDefault();
 	emit('toggle');
@@ -40,6 +67,8 @@ const iconProps = {
 
 <template>
 	<N8nListboxItem
+		ref="item"
+		:key="expanded ? 'open' : 'closed'"
 		:value="id"
 		:class="$style.group"
 		:aria-expanded="expanded"

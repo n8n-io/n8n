@@ -38,6 +38,13 @@ export interface HistoryHeadingRow extends HistoryRowEnds {
 
 export type HistoryRow = HistoryVersionRow | HistoryGroupRow | HistoryHeadingRow;
 
+type HistoryRowLayout = 'isFirst' | 'isLast' | 'position' | 'connectAbove' | 'connectBelow';
+
+// Omit does not distribute over a union, so it keeps only the shared fields.
+type WithoutLayout<Row> = Row extends unknown ? Omit<Row, HistoryRowLayout> : never;
+
+type HistoryRowContent = WithoutLayout<HistoryRow>;
+
 /** Id of the group that contains the version, when the version is nested. */
 export function groupIdForVersion(
 	entries: VersionHistoryEntry[],
@@ -74,9 +81,7 @@ export function buildHistoryRows(
 	entries: VersionHistoryEntry[],
 	expandedIds: ReadonlySet<string>,
 ): HistoryRow[] {
-	const rows: Array<
-		Omit<HistoryRow, 'isFirst' | 'isLast' | 'position' | 'connectAbove' | 'connectBelow'>
-	> = [];
+	const rows: HistoryRowContent[] = [];
 
 	for (const entry of entries) {
 		if (isVersionHistoryHeading(entry)) {
