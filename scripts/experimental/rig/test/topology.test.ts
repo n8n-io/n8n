@@ -1,5 +1,13 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseTopology, requiredServices } from '../src/config/env-yaml';
+import {
+	loadTopology,
+	parseTopology,
+	requiredServices,
+	saveTopology,
+} from '../src/config/env-yaml';
 import { EnvPaths } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
@@ -53,6 +61,21 @@ describe('parseTopology', () => {
 
 	it('should reject unknown keys', () => {
 		expect(() => parseTopology({ name: 'x', extra: true })).toThrow(RigError);
+	});
+});
+
+describe('saveTopology', () => {
+	it.each([0, 2])('should write webhooks only when set, round-tripping %i', (webhooks) => {
+		const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
+		try {
+			const file = join(dir, 'env.yaml');
+			const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, webhooks });
+			saveTopology(file, topology);
+			expect(readFileSync(file, 'utf8').includes('webhooks:')).toBe(webhooks > 0);
+			expect(loadTopology(file)).toEqual(topology);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
