@@ -4972,6 +4972,46 @@ describe('AgentChatPanel', () => {
 				);
 			});
 
+			it('shows the composer-replacement slot in place of the composer and keeps the draft', async () => {
+				const showOffer = ref(false);
+				const router = createRouter({
+					history: createMemoryHistory(),
+					routes: [{ path: '/', component: { template: '<div />' } }],
+				});
+				const wrapper = mount(
+					defineComponent({
+						setup: () => () =>
+							h(
+								AgentChatPanel,
+								{
+									projectId: 'p1',
+									agentId: 'a1',
+									agentConfig: defaultAgentConfig,
+									agentStatus: 'draft',
+									connectedTriggers: [],
+								},
+								showOffer.value
+									? { 'composer-replacement': () => h('div', { 'data-testid': 'host-offer' }) }
+									: {},
+							),
+					}),
+					{ global: { plugins: [router, i18nInstance] } },
+				);
+				wrapper.findComponent({ name: 'ChatInputBase' }).vm.$emit('update:modelValue', 'My draft');
+
+				showOffer.value = true;
+				await nextTick();
+				expect(wrapper.find('[data-testid="host-offer"]').exists()).toBe(true);
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).exists()).toBe(false);
+
+				showOffer.value = false;
+				await nextTick();
+				expect(wrapper.find('[data-testid="host-offer"]').exists()).toBe(false);
+				expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe(
+					'My draft',
+				);
+			});
+
 			it('renders the composer-attachments slot without staged files', () => {
 				const wrapper = mountPanel({}, undefined, {
 					'composer-attachments': '<span data-testid="host-chip" />',

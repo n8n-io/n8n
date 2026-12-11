@@ -43,6 +43,15 @@ import {
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT,
 } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { createTestWorkflow } from '@/__tests__/mocks';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
+import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
+import { defaultModuleSettings } from '@/features/ai/instanceAi/__tests__/createThreadComponentRenderer';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 
 import {
 	getPendingComposerDraft,
@@ -124,6 +133,8 @@ vi.mock('../assistantAgentTargets.api', () => ({
 	bindAssistantAgentTarget: bindTarget,
 	persistAssistantPendingAgent: persistAgent,
 }));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api');
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: telemetryTrack }),
@@ -236,6 +247,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 					slots['empty-state']?.(),
 					slots['inline-offers']?.(),
 					slots['above-input']?.(),
+					slots['composer-replacement']?.(),
 					slots['composer-attachments']?.(),
 					slots['footer-start']?.({ disabled: composerBlocked.current }),
 					slots['composer-actions']?.(),
@@ -1837,6 +1849,154 @@ describe('AssistantAgentThreadView', () => {
 
 			await reportSuccess('wf-1');
 			expect(queryByTestId('instance-ai-fix-with-ai-panel')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('post-publish next steps', () => {
+		const PROMPT = 'Set up an error workflow that notifies me when this workflow fails';
+
+		function setThreadMetadata(metadata: Record<string, unknown>) {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: 'Lead router',
+					updatedAt: '2026-12-01T10:00:00.000Z',
+					projectId: 'project-1',
+					metadata,
+				},
+			];
+		}
+
+		async function renderPublished() {
+			const result = renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			isLoadingHistory.value = false;
+			chatMessages.value = [
+				{ id: 'u1', role: 'user', content: 'Publish it' },
+				{
+					id: 'a1',
+					role: 'assistant',
+					content: 'Your workflow is live.',
+					toolCalls: [
+						{
+							tool: WORKFLOW_BUILDER_TOOL_NAMES.PUBLISH_WORKFLOW,
+							toolCallId: 'tc-publish',
+							input: { workflowId: 'wf-1' },
+							output: { success: true, activeVersionId: 'v-1' },
+							state: 'done',
+						},
+					],
+				},
+			];
+			await flushPromises();
+			return result;
+		}
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			useSettingsStore().moduleSettings = {
+				'instance-ai': { ...defaultModuleSettings, workflowSuggestionsEnabled: true },
+			};
+			useProjectsStore().myProjects = [
+				{
+					id: 'project-1',
+					name: 'Sales',
+					type: ProjectTypes.Team,
+					icon: null,
+					createdAt: '',
+					updatedAt: '',
+					role: 'project:editor',
+					scopes: ['project:read', 'project:update'],
+				},
+			];
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({});
+			setThreadMetadata({});
+			// Mirrors the optimistic write of the store, so a dismissal hides the card.
+			vi.mocked(useAssistantAgentThreadsStore().dismissContextKey).mockImplementation(
+				async (_threadId, key) => setThreadMetadata({ dismissedContextKeys: [key] }),
+			);
+			// A thread that only published the workflow gets its name from the workflow list.
+			const workflowsListStore = mockedStore(useWorkflowsListStore);
+			workflowsListStore.fetchWorkflow.mockImplementation(async (id) => {
+				const workflow = createTestWorkflow({ id, name: 'Lead router' });
+				workflowsListStore.getWorkflowById.mockReturnValue(workflow);
+				return workflow;
+			});
+		});
+
+		it('replaces the composer, and Continue chatting brings the composer back', async () => {
+			const user = userEvent.setup();
+			const { getByTestId, queryByTestId } = await renderPublished();
+
+			expect(getByTestId('instance-ai-post-publish-panel')).toHaveTextContent(
+				'What do you want to do next?',
+			);
+
+			await user.click(getByTestId('instance-ai-post-publish-continue'));
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+			expect(focusInput).toHaveBeenCalled();
+			expect(useAssistantAgentThreadsStore().dismissContextKey).toHaveBeenCalledWith(
+				'thread-1',
+				'post-publish:wf-1',
+			);
+			expect(sendHostMessage).not.toHaveBeenCalled();
+		});
+
+		it('opens a new self-healing configuration in the project of the thread', async () => {
+			const user = userEvent.setup();
+			const { getByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-self-healing'));
+
+			expect(routerPush).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'project-1', configurationId: 'new' },
+				query: { scope: 'selected', workflowIds: ['wf-1'] },
+			});
+			expect(useAssistantAgentThreadsStore().dismissContextKey).toHaveBeenCalledWith(
+				'thread-1',
+				'post-publish:wf-1',
+			);
+		});
+
+		it('asks for error notifications past the composer, with the workflow attached', async () => {
+			const user = userEvent.setup();
+			const { getByTestId, queryByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-error-notifications'));
+			await flushPromises();
+
+			expect(sendMessageFromOutside).not.toHaveBeenCalled();
+			expect(sendHostMessage).toHaveBeenCalledWith(PROMPT, {
+				attachments: [{ type: 'workflow', id: 'wf-1', name: 'Lead router' }],
+			});
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			const onMessageSending = panelProps.current.onMessageSending as (payload: unknown) => void;
+			onMessageSending({ text: PROMPT, files: [], isFirstMessage: false });
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
+				expect.objectContaining({
+					prefill_type: 'post_publish_error_notifications',
+					prompt_modified: false,
+				}),
+			);
+		});
+
+		it.each([
+			[
+				'the user dismissed the card before',
+				() => setThreadMetadata({ dismissedContextKeys: ['post-publish:wf-1'] }),
+			],
+			['the agent still works', () => (isBusy.value = true)],
+		])('keeps the composer when %s', async (_, arrange) => {
+			arrange();
+			const { queryByTestId } = await renderPublished();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
 		});
 	});
 

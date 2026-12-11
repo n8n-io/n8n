@@ -2287,6 +2287,8 @@ export type InstanceAiThreadSourcePersisted =
  *   after a build, accepted with Tab; lands mid-thread
  * - `preferences_suggestion` — the "Suggest preferences" message from the empty
  *   AI preferences page, put in the composer for the user to send
+ * - `post_publish_error_notifications`: "Set up error notifications" in the card
+ *   that the thread shows after the agent publishes a workflow; lands mid-thread
  */
 export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_self_healing_report',
@@ -2310,6 +2312,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'preferences_suggestion', // Experiment cleanup (127_preferences_empty_state)
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
+	'post_publish_error_notifications',
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 

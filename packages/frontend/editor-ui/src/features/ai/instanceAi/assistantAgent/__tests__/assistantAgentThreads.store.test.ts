@@ -9,7 +9,10 @@ import {
 	renameSystemAgentThread,
 } from '@/features/agents/composables/useAgentApi';
 
-import { fetchAssistantAgentThreadCredits } from '../assistantAgentTabs.api';
+import {
+	dismissAssistantAgentContextKey,
+	fetchAssistantAgentThreadCredits,
+} from '../assistantAgentTabs.api';
 import { knownAssistantThreadRuntime } from '../assistantAgentThreads';
 import { useAssistantAgentThreadsStore } from '../assistantAgentThreads.store';
 
@@ -21,6 +24,7 @@ vi.mock('@/features/agents/composables/useAgentApi', () => ({
 }));
 
 vi.mock('../assistantAgentTabs.api', () => ({
+	dismissAssistantAgentContextKey: vi.fn(),
 	fetchAssistantAgentThreadCredits: vi.fn(),
 }));
 
@@ -48,6 +52,7 @@ describe('useAssistantAgentThreadsStore', () => {
 		vi.mocked(deleteSystemAgentThread).mockReset();
 		vi.mocked(renameSystemAgentThread).mockReset();
 		vi.mocked(fetchAssistantAgentThreadCredits).mockReset();
+		vi.mocked(dismissAssistantAgentContextKey).mockReset();
 		showError.mockReset();
 	});
 
@@ -320,6 +325,27 @@ describe('useAssistantAgentThreadsStore', () => {
 
 		expect(store.threadsById.get('queued')?.firstMessage).toBe('Build a digest');
 		expect(store.threadsById.get('admitted')?.firstMessage).toBe('Server preview');
+	});
+
+	it('hides a dismissed offer at once and saves the dismissal in the thread metadata', async () => {
+		const store = useAssistantAgentThreadsStore();
+		store.addOpenedThread({
+			...thread('t1', '2026-01-01T00:00:00.000Z'),
+			metadata: { dismissedContextKeys: ['test-agent:a1'], assistantTabs: { tabs: [] } },
+		});
+
+		const saving = store.dismissContextKey('t1', 'post-publish:wf-1');
+
+		expect(store.threadsById.get('t1')?.metadata).toEqual({
+			dismissedContextKeys: ['test-agent:a1', 'post-publish:wf-1'],
+			assistantTabs: { tabs: [] },
+		});
+		expect(dismissAssistantAgentContextKey).toHaveBeenCalledWith(
+			expect.anything(),
+			't1',
+			'post-publish:wf-1',
+		);
+		await saving;
 	});
 
 	it('adds a thread that the route view looked up, so the thread view does not load it again', async () => {

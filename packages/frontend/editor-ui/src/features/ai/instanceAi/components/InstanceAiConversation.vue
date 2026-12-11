@@ -135,6 +135,8 @@ defineSlots<{
 	/** Controls to the right of the composer's add menu. */
 	'composer-controls'?: () => unknown;
 	'composer-footer'?: () => unknown;
+	/** A card that takes the place of the composer. Pass it with `v-if` to bring the composer back. */
+	'composer-replacement'?: () => unknown;
 	'inline-offers'?: () => unknown;
 	/** A host's welcome state, rendered until the thread has its first message. */
 	empty?: () => unknown;
@@ -1120,11 +1122,16 @@ defineExpose({
 									<InstanceAiConfirmationPanel kind="floating" />
 								</div>
 							</Transition>
+							<Transition name="input-swap">
+								<div v-if="$slots['composer-replacement'] && !hasFloatingConfirmation">
+									<slot name="composer-replacement" />
+								</div>
+							</Transition>
 							<!-- Hidden, not unmounted, so the unsent draft survives the confirmation. -->
 							<Transition name="input-swap">
 								<InstanceAiInput
 									v-if="greetingPhase === null && !awaitingOnboardingGreeting"
-									v-show="!hasFloatingConfirmation"
+									v-show="!hasFloatingConfirmation && !$slots['composer-replacement']"
 									ref="chatInputRef"
 									:is-streaming="thread.isStreaming"
 									:is-out-of-credits="isOutOfCredits"

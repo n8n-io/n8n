@@ -12,7 +12,12 @@ import {
 	renameSystemAgentThread,
 } from '@/features/agents/composables/useAgentApi';
 
-import { fetchAssistantAgentThreadCredits } from './assistantAgentTabs.api';
+import { getDismissedContextKeys } from '@/features/ai/instanceAi/instanceAi.handoffContext';
+
+import {
+	dismissAssistantAgentContextKey,
+	fetchAssistantAgentThreadCredits,
+} from './assistantAgentTabs.api';
 import {
 	ASSISTANT_AGENT_ID,
 	forgetAssistantAgentThread,
@@ -181,6 +186,30 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		openedThreads.value = retitle(openedThreads.value);
 	}
 
+	/**
+	 * Hides a chat offer at once, and keeps the dismissal in the thread metadata
+	 * so the offer stays hidden after a reload.
+	 */
+	async function dismissContextKey(threadId: string, key: string): Promise<void> {
+		const withKey = (threads: SystemAgentThreadSummary[]) =>
+			threads.map((thread) => {
+				const keys = getDismissedContextKeys(thread.metadata);
+				if (thread.id !== threadId || keys.includes(key)) return thread;
+				return {
+					...thread,
+					metadata: { ...thread.metadata, dismissedContextKeys: [...keys, key] },
+				};
+			});
+		recentThreads.value = withKey(recentThreads.value);
+		openedThreads.value = withKey(openedThreads.value);
+		try {
+			await dismissAssistantAgentContextKey(rootStore.restApiContext, threadId, key);
+		} catch (error) {
+			// Best effort: the offer stays hidden in this session.
+			console.error('Failed to save the dismissed Assistant offer', error);
+		}
+	}
+
 	/** The credit total of a thread, or `undefined` before its first claim. */
 	function threadCreditsUsed(threadId: string): number | undefined {
 		return creditsUsed.value.get(threadId);
@@ -228,6 +257,7 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		deleteThread,
 		renameThread,
 		applyGeneratedTitle,
+		dismissContextKey,
 		threadCreditsUsed,
 		setThreadCreditsUsed,
 		loadThreadCredits,

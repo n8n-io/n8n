@@ -48,3 +48,13 @@ export async function saveAssistantAgentSetupCredentials(
 	const url = `/assistant/threads/${threadId}/setup-credentials`;
 	return await makeRestApiRequest(context, 'PATCH', url, { metadata });
 }
+
+/** Keeps a chat offer that the user dismissed in the `dismissedContextKeys` of the thread metadata. */
+export async function dismissAssistantAgentContextKey(
+	context: IRestApiContext,
+	threadId: string,
+	key: string,
+): Promise<void> {
+	const url = `/assistant/threads/${threadId}/dismissed-context-keys`;
+	await makeRestApiRequest(context, 'POST', url, { key });
+}

@@ -339,6 +339,8 @@ defineSlots<{
 	'user-message-references'?: (props: { message: ChatMessage }) => unknown;
 	/** Content below the composer or an approval card. */
 	'composer-footer'?: () => unknown;
+	/** A card that takes the place of the composer. An approval card still wins. The draft stays. */
+	'composer-replacement'?: () => unknown;
 }>();
 
 const locale = useI18n();
@@ -2216,6 +2218,7 @@ onBeforeUnmount(() => {
 						/>
 					</div>
 				</div>
+				<slot v-else-if="$slots['composer-replacement']" name="composer-replacement" />
 				<div v-else :class="$style.composer">
 					<ChatInputBase
 						ref="chatInput"
