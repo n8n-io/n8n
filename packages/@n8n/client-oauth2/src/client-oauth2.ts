@@ -155,24 +155,18 @@ export class ClientOAuth2 {
 		// not the final target, so applying the lookup there would check the wrong host.
 		const lookup = proxyUrl ? undefined : ssrfBridge?.createSecureLookup();
 
-		// Agents are built per request whenever a proxy applies (not only for the
-		// `lookup` and relaxed-TLS cases). Whether this package's axios shares the
-		// instance that n8n's agent-injecting interceptor patches depends on package
-		// layout: the shipped artifact materialises its own copy, so without these
-		// agents a process lacking the global env-proxy agents connects directly and
-		// bypasses the proxy.
-		if (options.ignoreSSLIssues || lookup || proxyUrl) {
-			requestConfig.httpsAgent = createHttpsProxyAgent(url, undefined, {
-				...(options.ignoreSSLIssues ? { rejectUnauthorized: false } : {}),
-				...(lookup ? { lookup } : {}),
-			});
-		}
+		// Always build explicit agents per request. In shipped artifacts this package
+		// resolves its own axios copy, outside n8n's shared agent interceptor. Passing
+		// explicit agents enforces env-proxy routing and avoids falling back to
+		// process-global http(s).globalAgent or axios defaults.
+		requestConfig.httpsAgent = createHttpsProxyAgent(url, undefined, {
+			...(options.ignoreSSLIssues ? { rejectUnauthorized: false } : {}),
+			...(lookup ? { lookup } : {}),
+		});
 
-		if (lookup || proxyUrl) {
-			requestConfig.httpAgent = createHttpProxyAgent(url, undefined, {
-				...(lookup ? { lookup } : {}),
-			});
-		}
+		requestConfig.httpAgent = createHttpProxyAgent(url, undefined, {
+			...(lookup ? { lookup } : {}),
+		});
 
 		const response = await axios.request(requestConfig);
 

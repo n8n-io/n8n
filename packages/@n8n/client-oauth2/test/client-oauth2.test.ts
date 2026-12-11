@@ -457,7 +457,7 @@ describe('ClientOAuth2', () => {
 				expect(requestConfig.timeout).toBe(300_000);
 			});
 
-			it('should honor NO_PROXY and leave agents unset for excluded targets', async () => {
+			it('should honor NO_PROXY and use plain agents for excluded targets', async () => {
 				process.env.HTTPS_PROXY = 'http://fake-proxy.example';
 				process.env.NO_PROXY = new URL(config.baseUrl).hostname;
 
@@ -475,11 +475,16 @@ describe('ClientOAuth2', () => {
 				await makeTokenCall();
 
 				const requestConfig = axiosSpy.mock.calls[0][0];
-				expect(requestConfig.httpsAgent).toBeUndefined();
-				expect(requestConfig.httpAgent).toBeUndefined();
+				const httpsAgent = requestConfig.httpsAgent as HttpsAgent;
+				expect(httpsAgent).toBeInstanceOf(HttpsAgent);
+				expect(httpsAgent).not.toBeInstanceOf(HttpsProxyAgent);
+				expect(httpsAgent.options.rejectUnauthorized).toBeUndefined();
+				const httpAgent = requestConfig.httpAgent as HttpAgent & { proxy?: URL };
+				expect(httpAgent).toBeInstanceOf(HttpAgent);
+				expect(httpAgent.proxy).toBeUndefined();
 			});
 
-			it('should leave agents unset when no proxy is configured', async () => {
+			it('should use plain agents when no proxy is configured', async () => {
 				mockTokenResponse({
 					status: 200,
 					headers: { contentType: 'application/json' },
@@ -494,13 +499,29 @@ describe('ClientOAuth2', () => {
 				await makeTokenCall();
 
 				const requestConfig = axiosSpy.mock.calls[0][0];
-				expect(requestConfig.httpsAgent).toBeUndefined();
-				expect(requestConfig.httpAgent).toBeUndefined();
+				const httpsAgent = requestConfig.httpsAgent as HttpsAgent;
+				expect(httpsAgent).toBeInstanceOf(HttpsAgent);
+				expect(httpsAgent).not.toBeInstanceOf(HttpsProxyAgent);
+				expect(httpsAgent.options.rejectUnauthorized).toBeUndefined();
+				const httpAgent = requestConfig.httpAgent as HttpAgent & { proxy?: URL };
+				expect(httpAgent).toBeInstanceOf(HttpAgent);
+				expect(httpAgent.proxy).toBeUndefined();
 				expect(requestConfig.proxy).toBe(false);
 			});
 		});
 
 		describe('ssrfBridge', () => {
+			const PROXY_ENV_VARS = [
+				'HTTP_PROXY',
+				'http_proxy',
+				'HTTPS_PROXY',
+				'https_proxy',
+				'NO_PROXY',
+				'no_proxy',
+				'ALL_PROXY',
+				'all_proxy',
+			] as const;
+			let savedProxyEnv: Record<string, string | undefined>;
 			const lookup = vi.fn() as unknown as LookupFunction;
 
 			const agentLookupOf = (agent: unknown) =>
@@ -530,7 +551,22 @@ describe('ClientOAuth2', () => {
 					ignoreSSLIssues,
 				});
 
+			beforeEach(() => {
+				savedProxyEnv = {};
+				for (const key of PROXY_ENV_VARS) {
+					savedProxyEnv[key] = process.env[key];
+					delete process.env[key];
+				}
+			});
+
 			afterEach(() => {
+				for (const key of PROXY_ENV_VARS) {
+					if (savedProxyEnv[key] === undefined) {
+						delete process.env[key];
+					} else {
+						process.env[key] = savedProxyEnv[key];
+					}
+				}
 				nock.cleanAll();
 				vi.restoreAllMocks();
 			});
@@ -598,27 +634,6 @@ describe('ClientOAuth2', () => {
 			});
 
 			describe('behind an env proxy', () => {
-				const PROXY_ENV_VARS = ['HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy'] as const;
-				let savedProxyEnv: Record<string, string | undefined>;
-
-				beforeEach(() => {
-					savedProxyEnv = {};
-					for (const key of PROXY_ENV_VARS) {
-						savedProxyEnv[key] = process.env[key];
-						delete process.env[key];
-					}
-				});
-
-				afterEach(() => {
-					for (const key of PROXY_ENV_VARS) {
-						if (savedProxyEnv[key] === undefined) {
-							delete process.env[key];
-						} else {
-							process.env[key] = savedProxyEnv[key];
-						}
-					}
-				});
-
 				const proxiedTokenResponse = () =>
 					vi.spyOn(axios, 'request').mockResolvedValue({
 						status: 200,
@@ -688,8 +703,10 @@ describe('ClientOAuth2', () => {
 				await makeTokenCall();
 
 				const requestConfig = axiosSpy.mock.calls[0][0];
-				expect(requestConfig.httpAgent).toBeUndefined();
-				expect(requestConfig.httpsAgent).toBeUndefined();
+				expect(requestConfig.httpAgent).toBeInstanceOf(HttpAgent);
+				expect(requestConfig.httpsAgent).toBeInstanceOf(HttpsAgent);
+				expect(agentLookupOf(requestConfig.httpAgent)).toBeUndefined();
+				expect(agentLookupOf(requestConfig.httpsAgent)).toBeUndefined();
 				expect(requestConfig.beforeRedirect).toBeUndefined();
 			});
 		});
@@ -936,6 +953,7 @@ describe('ClientOAuth2 explicit agent isolation (IAM-2089)', () => {
 	let savedProxyEnv: Record<string, string | undefined>;
 	let savedHttpsGlobalAgent: HttpsAgent;
 	let savedHttpGlobalAgent: HttpAgent;
+	let savedAxiosHttpsAgent: unknown;
 
 	beforeAll(async () => {
 		wasNockActive = nock.isActive();
@@ -978,6 +996,7 @@ describe('ClientOAuth2 explicit agent isolation (IAM-2089)', () => {
 		httpHits = 0;
 		savedHttpsGlobalAgent = https.globalAgent;
 		savedHttpGlobalAgent = http.globalAgent;
+		savedAxiosHttpsAgent = axios.defaults.httpsAgent;
 		savedProxyEnv = {};
 		for (const key of PROXY_ENV_VARS) {
 			savedProxyEnv[key] = process.env[key];
@@ -988,6 +1007,7 @@ describe('ClientOAuth2 explicit agent isolation (IAM-2089)', () => {
 	afterEach(() => {
 		https.globalAgent = savedHttpsGlobalAgent;
 		http.globalAgent = savedHttpGlobalAgent;
+		axios.defaults.httpsAgent = savedAxiosHttpsAgent;
 		for (const key of PROXY_ENV_VARS) {
 			if (savedProxyEnv[key] === undefined) {
 				delete process.env[key];
@@ -1045,5 +1065,20 @@ describe('ClientOAuth2 explicit agent isolation (IAM-2089)', () => {
 
 		expect(token.accessToken).toBe('real-token');
 		expect(httpHits).toBe(1);
+	});
+
+	it('should not depend on axios.defaults.httpsAgent when refreshing over https without proxy, ssrfBridge, or ignoreSSLIssues', async () => {
+		axios.defaults.httpsAgent = Object.assign(new HttpsAgent(), {
+			protocol: 'undefined',
+		});
+
+		const error = await refreshAgainst(`https://127.0.0.1:${tcpPort}/token`).catch(
+			(err: unknown) => err,
+		);
+		if (error instanceof Error && 'code' in error && error.code === 'ERR_INVALID_PROTOCOL') {
+			throw error;
+		}
+
+		expect(tcpConnections).toBe(1);
 	});
 });
