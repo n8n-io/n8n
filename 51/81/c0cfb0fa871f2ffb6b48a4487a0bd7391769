@@ -1,0 +1,28 @@
+packages/@n8n/ai-gym-ts/src/worker/worker-entry.ts
+  h_8a472ace01776f 41-47
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/index.ts
+  h_8a472ace01776f 14-15
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/__tests__/google-sheets.test.ts
+  h_8a472ace01776f 155-182
+packages/@n8n/ai-gym-ts/src/worker/protocol.ts
+  h_8a472ace01776f 28-29
+packages/@n8n/ai-gym-ts/src/__tests__/worker-gym.test.ts
+  h_8a472ace01776f 2,97-126
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/service.ts
+  h_8a472ace01776f 440,799-813,815-845,864,866-867,873,876,878,882-886,897
+packages/@n8n/ai-gym-ts/src/__tests__/tenant-export.test.ts
+  h_8a472ace01776f 199
+packages/@n8n/ai-gym-ts/src/worker/worker-gym.ts
+  h_8a472ace01776f 7,206-223,229-235,237,273-278,323-328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5181c0cfb0fa871f2ffb6b48a4487a0bd7391769",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

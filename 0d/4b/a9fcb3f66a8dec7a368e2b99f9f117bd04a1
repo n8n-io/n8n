@@ -1,0 +1,21 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_417d88152478c3::t_65842f3f10b202 51,139,285,1287,1304,1309-1365,1368-1370,1372-1427,1681,1688-1690,3085,3354,3359,3937-3955,4020-4021,4034-4036,4301,4352,4421,4468,5510-5511,5526,5528,5533-5534,5536-5537,5552,5560-5561
+  s_417d88152478c3::t_b2149eb34a436c 3084,3631-3632,3634-3640
+  s_417d88152478c3::t_c35a9ef6bc8eda 3644-3665,5520,5532,5545,5556,5559
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0d4ba9fcb3f66a8dec7a368e2b99f9f117bd04a1",
+  "prompts": {},
+  "sessions": {
+    "s_417d88152478c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e14d8f29-5eee-4a05-b612-3d12fc976c93",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
