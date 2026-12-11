@@ -35,6 +35,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import { MissingExecutionDataError } from '@/executions/execution-data/missing-execution-data.error';
 import type { ExecutionCancelService } from '@/executions/execution-cancel.service';
+import type { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { ExecutionService } from '@/executions/execution.service';
@@ -62,6 +63,7 @@ describe('ExecutionService', () => {
 	const executionRepository = mock<ExecutionRepository>();
 	const executionPersistence = mock<ExecutionPersistence>();
 	const executionCancelService = mock<ExecutionCancelService>();
+	const agentRunAttribution = mock<AgentRunAttributionService>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
 	const waitTracker = mock<WaitTracker>();
 	const concurrencyControl = mock<ConcurrencyControlService>();
@@ -100,6 +102,7 @@ describe('ExecutionService', () => {
 		new WorkflowVersionedSettingsService(moduleRegistry),
 		executionCancelService,
 		mock(),
+		agentRunAttribution,
 	);
 
 	beforeEach(() => {
@@ -111,6 +114,62 @@ describe('ExecutionService', () => {
 	});
 
 	describe('findOne', () => {
+		it('should return the agent that started the execution', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			const agentRun = {
+				status: 'found' as const,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+			};
+			agentRunAttribution.resolve.mockResolvedValue(agentRun);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).toHaveBeenCalledWith(req.user, { agentId: 'agent-1' });
+			expect(result?.agentRun).toEqual(agentRun);
+		});
+
+		it('should return no agent when no agent started the execution', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {} },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('agentRun');
+		});
+
+		it('should return no agent for a retry, which copies the run data of the agent tool run', async () => {
+			const execution = {
+				id: '123',
+				mode: 'retry',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('agentRun');
+		});
+
 		it('should parse redactExecutionData from query string and pass to redaction proxy', async () => {
 			/**
 			 * Arrange
@@ -338,6 +397,7 @@ describe('ExecutionService', () => {
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
 				mock(),
+				agentRunAttribution,
 			);
 
 			const mockUser = mock<User>({ id: 'user-1' });
@@ -425,6 +485,7 @@ describe('ExecutionService', () => {
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
 				binaryDataAccessService,
+				agentRunAttribution,
 			);
 
 			workflowRunner.run.mockResolvedValue('retried-123');

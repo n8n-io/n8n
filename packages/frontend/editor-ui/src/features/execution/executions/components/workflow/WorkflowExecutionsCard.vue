@@ -8,6 +8,8 @@ import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import ExecutionsTime from '../ExecutionsTime.vue';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import type { ExecutionSummary } from 'n8n-workflow';
+import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -24,7 +26,7 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 const props = defineProps<{
-	execution: ExecutionSummary;
+	execution: ExecutionSummary & { runBy?: RunBy };
 	highlight?: boolean;
 	showGap?: boolean;
 	workflowPermissions: PermissionsRecord['workflow'];
@@ -66,7 +68,6 @@ const executionUIDetails = computed<IExecutionUIData>(() =>
 );
 const isActive = computed(() => props.execution.id === route.params.executionId);
 const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.execution));
-
 onMounted(() => {
 	emit('mounted', props.execution.id);
 });
@@ -97,24 +98,38 @@ function onRetryMenuItemSelect(action: string): void {
 			:data-test-execution-status="executionUIDetails.name"
 		>
 			<div :class="$style.description">
-				<N8nText
-					v-if="executionUIDetails.name === 'new'"
-					color="text-dark"
-					:bold="true"
-					size="medium"
-					data-test-id="execution-time"
-				>
-					{{ toDayMonth(executionUIDetails.createdAt) }} -
-					{{ locale.baseText('executionDetails.startingSoon') }}
-				</N8nText>
-				<N8nText v-else color="text-dark" :bold="true" size="medium" data-test-id="execution-time">
-					{{ executionUIDetails.startTime }}
-				</N8nText>
-				<EngineBadge
-					:engine="getExecutionEngine(execution.id)"
-					class="ml-3xs"
-					data-test-id="execution-engine-badge"
-				/>
+				<div :class="$style.title">
+					<N8nText
+						v-if="executionUIDetails.name === 'new'"
+						color="text-dark"
+						:bold="true"
+						size="medium"
+						data-test-id="execution-time"
+					>
+						{{ toDayMonth(executionUIDetails.createdAt) }} -
+						{{ locale.baseText('executionDetails.startingSoon') }}
+					</N8nText>
+					<N8nText
+						v-else
+						color="text-dark"
+						:bold="true"
+						size="medium"
+						data-test-id="execution-time"
+					>
+						{{ executionUIDetails.startTime }}
+					</N8nText>
+					<EngineBadge
+						:engine="getExecutionEngine(execution.id)"
+						data-test-id="execution-engine-badge"
+					/>
+					<N8nIcon
+						v-if="isAnnotationEnabled && execution.annotation?.vote"
+						:class="[$style.ratingIcon, $style[execution.annotation.vote]]"
+						:icon="execution.annotation.vote === 'up' ? 'thumbs-up' : 'thumbs-down'"
+						size="small"
+						data-test-id="execution-card-vote"
+					/>
+				</div>
 				<div :class="$style.executionStatus">
 					<N8nSpinner
 						v-if="executionUIDetails.name === 'running'"
@@ -159,17 +174,12 @@ function onRetryMenuItemSelect(action: string): void {
 						{{ locale.baseText('executionDetails.retry') }} #{{ execution.retryOf }}
 					</N8nText>
 				</div>
-				<div v-if="isAnnotationEnabled" :class="$style.annotation">
-					<div v-if="execution.annotation?.vote" :class="$style.ratingIcon">
-						<N8nIcon v-if="execution.annotation.vote == 'up'" :class="$style.up" icon="thumbs-up" />
-						<N8nIcon v-else :class="$style.down" icon="thumbs-down" />
-					</div>
-					<N8nTags
-						v-if="executionUIDetails.tags.length > 0"
-						:tags="executionUIDetails.tags"
-						:clickable="false"
-					></N8nTags>
-				</div>
+				<N8nTags
+					v-if="isAnnotationEnabled && executionUIDetails.tags.length > 0"
+					:class="$style.tags"
+					:tags="executionUIDetails.tags"
+					:clickable="false"
+				/>
 			</div>
 			<div :class="$style.icons">
 				<N8nActionDropdown
@@ -207,6 +217,12 @@ function onRetryMenuItemSelect(action: string): void {
 					</template>
 					<N8nIcon :class="[$style.icon, $style.evaluation]" icon="check-check" />
 				</N8nTooltip>
+				<ExecutionRunBy
+					v-if="execution.runBy"
+					:run-by="execution.runBy"
+					variant="avatar"
+					data-test-id="execution-card-run-by"
+				/>
 			</div>
 		</RouterLink>
 	</div>
@@ -304,29 +320,35 @@ function onRetryMenuItemSelect(action: string): void {
 		}
 	}
 
-	.annotation {
-		display: flex;
-		flex-direction: row;
-		gap: var(--spacing--3xs);
-		align-items: center;
-		margin: var(--spacing--4xs) 0 0;
-
-		.ratingIcon {
-			.up {
-				color: var(--color--success);
-			}
-			.down {
-				color: var(--color--danger);
-			}
+	.ratingIcon {
+		&.up {
+			color: var(--color--success);
+		}
+		&.down {
+			color: var(--color--danger);
 		}
 	}
 }
 
+.title {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	min-height: var(--execution-card--title--height);
+}
+
+.tags {
+	margin-top: var(--spacing--2xs);
+}
+
 .executionLink {
+	--execution-card--title--height: var(--spacing--md);
+
 	background: var(--execution-list-item--color--background);
 	display: flex;
 	width: 100%;
-	align-items: center;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
 	justify-content: space-between;
 	color: var(--color--text);
 	font-size: var(--font-size--xs);
@@ -354,6 +376,7 @@ function onRetryMenuItemSelect(action: string): void {
 	align-items: center;
 	justify-content: flex-end;
 	gap: var(--spacing--2xs);
+	height: var(--execution-card--title--height);
 	min-width: calc(2 * var(--font-size--sm) + var(--spacing--2xs));
 	flex-shrink: 0;
 }

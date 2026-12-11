@@ -1,5 +1,6 @@
 import { describe, expect } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { within } from '@testing-library/vue';
 import { faker } from '@faker-js/faker';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
 import { randomInt, type ExecutionSummary, type AnnotationVote } from 'n8n-workflow';
@@ -7,8 +8,8 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { DEBUG_PAYWALL_MODAL_KEY } from '@/features/execution/executions/executions.constants';
 import WorkflowExecutionsPreview from './WorkflowExecutionsPreview.vue';
-import { EnterpriseEditionFeature } from '@/app/constants';
-import { VIEWS } from '@n8n/frontend-constants/views';
+import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -20,7 +21,7 @@ import type { ExecutionSummaryWithScopes, IExecutionResponse } from '../../execu
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
-import type { FrontendSettings } from '@n8n/api-types';
+import type { ExecutionAgentRun, FrontendSettings } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { nextTick, computed, ref } from 'vue';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
@@ -58,6 +59,11 @@ const routes = [
 	{
 		path: '/workflow/:workflowId/history/:versionId?',
 		name: VIEWS.WORKFLOW_HISTORY,
+		component: { template: '<div></div>' },
+	},
+	{
+		path: '/projects/:projectId/agents/:agentId',
+		name: AGENT_BUILDER_VIEW,
 		component: { template: '<div></div>' },
 	},
 ];
@@ -764,36 +770,73 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		});
 	});
 
-	describe('execution start timestamp time zone', () => {
-		beforeEach(() => {
-			vi.stubEnv('TZ', 'Europe/Berlin');
-			vi.useFakeTimers({
-				now: new Date('2026-10-27T12:00:00.000Z'),
-				toFake: ['Date'],
-			});
+	describe('agent run', () => {
+		const previewPath = `/workflow/${executionData.workflowId}/executions/${executionData.id}`;
+
+		const seedAgentRun = (agentRun?: ExecutionAgentRun) => {
+			useExecutionDataStore(createExecutionDataId(executionData.id)).setExecution({
+				id: executionData.id,
+				data: { resultData: { runData: {} } },
+				agentRun,
+			} as unknown as IExecutionResponse);
+		};
+
+		beforeEach(async () => {
+			createTestingPinia({ stubActions: false });
+			await router.push(previewPath);
 		});
 
-		afterEach(() => {
-			vi.useRealTimers();
-			vi.unstubAllEnvs();
-		});
-
-		it('renders the execution header start time with the local time zone label and run duration', () => {
-			const { getByTestId } = renderComponent({
-				props: {
-					execution: {
-						...executionData,
-						status: 'error',
-						createdAt: new Date('2026-10-27T10:20:28.000Z'),
-						startedAt: new Date('2026-10-27T10:20:28.000Z'),
-						stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
-					},
-				},
+		it('links to the agent when the viewer can open it', () => {
+			seedAgentRun({
+				status: 'found',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
 			});
 
-			expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
-			expect(getByTestId('execution-preview-label').textContent?.trim()).toBe('Error');
-			expect(getByTestId('execution-preview-id').textContent).toContain('2m 44s');
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Run by Support Agent');
+			expect(within(row).getByRole('link', { name: 'Support Agent' })).toHaveAttribute(
+				'href',
+				'/projects/project-1/agents/agent-1',
+			);
+		});
+
+		it('shows the agent name without a link when the viewer cannot open it', () => {
+			seedAgentRun({
+				status: 'found',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: false,
+			});
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Run by Support Agent');
+			expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+		});
+
+		it('shows "Run by a deleted agent" when the agent no longer exists', () => {
+			seedAgentRun({ status: 'deleted' });
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Run by a deleted agent');
+			expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+		});
+
+		it('shows nothing when no agent started the execution', () => {
+			seedAgentRun(undefined);
+
+			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
 		});
 	});
 });

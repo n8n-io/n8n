@@ -51,6 +51,7 @@ import {
 
 import { ActiveExecutions } from '@/active-executions';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
@@ -151,6 +152,7 @@ export class ExecutionService {
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly executionCancelService: ExecutionCancelService,
 		private readonly binaryDataAccessService: BinaryDataAccessService,
+		private readonly agentRunAttribution: AgentRunAttributionService,
 	) {}
 
 	/**
@@ -209,10 +211,16 @@ export class ExecutionService {
 			},
 		);
 
+		// A retry copies the run data of the original execution, but its caller starts it.
+		const parentAgentRun = execution.mode === 'retry' ? undefined : execution.data.parentAgentRun;
+
 		return {
 			...execution,
 			data: stringify(processedExecution.data),
 			dataTooLargeToDisplay: execution.dataTooLargeToDisplay,
+			...(parentAgentRun && {
+				agentRun: await this.agentRunAttribution.resolve(req.user, parentAgentRun),
+			}),
 		};
 	}
 

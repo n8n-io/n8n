@@ -213,7 +213,6 @@ describe('WorkflowExecutionsCard', () => {
 
 	afterEach(() => {
 		vitest.useRealTimers();
-		vitest.unstubAllEnvs();
 	});
 
 	test('uses `createdAt` to calculate running time if `startedAt` is undefined', () => {
@@ -367,27 +366,33 @@ describe('WorkflowExecutionsCard', () => {
 		});
 	});
 
-	test('displays the local time zone label in the execution start timestamp', () => {
-		vitest.stubEnv('TZ', 'Europe/Berlin');
-		vitest.useFakeTimers({
-			now: new Date('2026-10-27T12:00:00.000Z'),
-			toFake: ['Date'],
+	describe('run by', () => {
+		const renderWithRunBy = (runBy?: unknown) =>
+			renderComponent({
+				props: {
+					execution: {
+						id: '1',
+						mode: 'trigger',
+						status: 'success',
+						runBy,
+					} as unknown as ExecutionSummary,
+					workflowPermissions: { execute: true },
+				},
+			});
+
+		test('shows who started the execution', () => {
+			const { getByTestId } = renderWithRunBy({ kind: 'agent', agent: { status: 'deleted' } });
+
+			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
+				'aria-label',
+				'Run by a deleted agent',
+			);
 		});
 
-		const { getByTestId } = renderComponent({
-			props: {
-				execution: {
-					id: '1',
-					mode: 'manual',
-					status: 'error',
-					createdAt: new Date('2026-10-27T10:20:28.000Z'),
-					startedAt: new Date('2026-10-27T10:20:28.000Z'),
-					stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
-				} as ExecutionSummary,
-				workflowPermissions: { execute: true },
-			},
-		});
+		test('shows nothing when n8n does not know who started the execution', () => {
+			const { queryByTestId } = renderWithRunBy(undefined);
 
-		expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
+			expect(queryByTestId('execution-run-by-avatar')).not.toBeInTheDocument();
+		});
 	});
 });

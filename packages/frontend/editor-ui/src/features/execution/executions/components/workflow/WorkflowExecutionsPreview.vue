@@ -2,9 +2,11 @@
 import WorkflowExecutionAnnotationPanel from './WorkflowExecutionAnnotationPanel.ee.vue';
 import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.ee.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
 import { useExecutionDebugging } from '../../composables/useExecutionDebugging';
 import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
+import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
@@ -203,6 +205,13 @@ const workflowVersionRoute = computed(() => {
 	};
 });
 
+// Read from the per-execution data store, like `redactionInfo` above.
+const runBy = computed<RunBy | undefined>(() => {
+	const agentRun = useExecutionDataStore(createExecutionDataId(executionId.value)).execution
+		?.agentRun;
+	return agentRun ? { kind: 'agent', agent: agentRun } : undefined;
+});
+
 const executionMetaText = computed(() => {
 	if (!executionUIDetails.value) return null;
 
@@ -349,91 +358,109 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 			:data-test-id="`execution-preview-details-${executionId}`"
 		>
 			<div :class="$style.executionDetailsLeft">
-				<div :class="$style.executionTitle">
-					<N8nText size="large" color="text-dark" :bold="true" data-test-id="execution-time">{{
-						executionUIDetails?.startTime
-					}}</N8nText
-					><VoteButtons
-						v-if="isAnnotationEnabled && execution"
-						data-test-id="execution-preview-vote-buttons"
-						:vote="vote"
-						:class="$style.voteButtons"
-						@vote-click="onVoteClick"
-					/>
-				</div>
-				<div :class="$style.executionDetailsInfo">
-					<N8nSpinner v-if="executionUIDetails?.name === 'running'" size="small" class="mr-4xs" />
-					<N8nText
-						size="medium"
-						:class="[$style.status, $style[executionUIDetails.name]]"
-						data-test-id="execution-preview-label"
-					>
-						{{ executionUIDetails.label }}
-					</N8nText>
-					{{ ' ' }}
-					<N8nText
-						v-if="executionUIDetails?.showTimestamp === false"
-						color="text-base"
-						size="medium"
-					>
-						<template v-if="executionDataSize">| {{ executionDataSize }}</template>
-						| ID#{{ execution.id }}
-						<template v-if="workflowVersionLabel && workflowVersionRoute">
-							|
-							<N8nText color="text-light">
-								<N8nTooltip :content="workflowVersionTooltip" placement="bottom">
-									<RouterLink
-										:class="$style.versionLink"
-										data-test-id="execution-preview-version-link"
-										:to="workflowVersionRoute"
-									>
-										{{ workflowVersionLabel }}
-									</RouterLink>
-								</N8nTooltip>
-							</N8nText>
-						</template>
-					</N8nText>
-					<N8nText
-						v-else-if="executionMetaText"
-						color="text-base"
-						size="medium"
-						data-test-id="execution-preview-id"
-					>
-						{{ executionMetaText }}
-						<template v-if="executionDataSize">| {{ executionDataSize }}</template>
-						| ID#{{ execution.id }}
-						<template v-if="workflowVersionLabel && workflowVersionRoute">
-							|
-							<N8nText color="text-light">
-								<N8nTooltip :content="workflowVersionTooltip" placement="bottom">
-									<RouterLink
-										:class="$style.versionLink"
-										data-test-id="execution-preview-version-link"
-										:to="workflowVersionRoute"
-									>
-										{{ workflowVersionLabel }}
-									</RouterLink>
-								</N8nTooltip>
-							</N8nText>
-						</template>
-					</N8nText>
-				</div>
-				<div v-if="execution.mode === 'retry'" :class="$style.executionDetailsRetry">
-					<N8nText color="text-base" size="small">
-						{{ locale.baseText('executionDetails.retry') }}
-						<RouterLink
-							:class="$style.executionLink"
-							:to="{
-								name: VIEWS.EXECUTION_PREVIEW,
-								params: {
-									workflowId: execution.workflowId,
-									executionId: execution.retryOf,
-								},
-							}"
-						>
-							#{{ execution.retryOf }}
-						</RouterLink>
-					</N8nText>
+				<div :class="$style.executionSummary">
+					<div :class="$style.executionTitle">
+						<N8nText size="large" color="text-dark" :bold="true" data-test-id="execution-time">{{
+							executionUIDetails?.startTime
+						}}</N8nText
+						><VoteButtons
+							v-if="isAnnotationEnabled && execution"
+							data-test-id="execution-preview-vote-buttons"
+							:vote="vote"
+							:class="$style.voteButtons"
+							@vote-click="onVoteClick"
+						/>
+					</div>
+					<!-- Clips the separator of a segment that wraps to the start of a line -->
+					<div :class="$style.statusLine">
+						<div :class="$style.statusLineSegments">
+							<span :class="$style.statusSegment">
+								<N8nSpinner
+									v-if="executionUIDetails?.name === 'running'"
+									size="small"
+									class="mr-4xs"
+								/>
+								<N8nText
+									size="medium"
+									:class="[$style.status, $style[executionUIDetails.name]]"
+									data-test-id="execution-preview-label"
+								>
+									{{ executionUIDetails.label }}
+								</N8nText>
+								{{ ' ' }}
+								<N8nText
+									v-if="executionUIDetails?.showTimestamp === false"
+									color="text-base"
+									size="medium"
+								>
+									<template v-if="executionDataSize">| {{ executionDataSize }}</template>
+									| ID#{{ execution.id }}
+									<template v-if="workflowVersionLabel && workflowVersionRoute">
+										|
+										<N8nText color="text-light">
+											<N8nTooltip :content="workflowVersionTooltip" placement="bottom">
+												<RouterLink
+													:class="$style.versionLink"
+													data-test-id="execution-preview-version-link"
+													:to="workflowVersionRoute"
+												>
+													{{ workflowVersionLabel }}
+												</RouterLink>
+											</N8nTooltip>
+										</N8nText>
+									</template>
+								</N8nText>
+								<N8nText
+									v-else-if="executionMetaText"
+									color="text-base"
+									size="medium"
+									data-test-id="execution-preview-id"
+								>
+									{{ executionMetaText }}
+									<template v-if="executionDataSize">| {{ executionDataSize }}</template>
+									| ID#{{ execution.id }}
+									<template v-if="workflowVersionLabel && workflowVersionRoute">
+										|
+										<N8nText color="text-light">
+											<N8nTooltip :content="workflowVersionTooltip" placement="bottom">
+												<RouterLink
+													:class="$style.versionLink"
+													data-test-id="execution-preview-version-link"
+													:to="workflowVersionRoute"
+												>
+													{{ workflowVersionLabel }}
+												</RouterLink>
+											</N8nTooltip>
+										</N8nText>
+									</template>
+								</N8nText>
+							</span>
+							<span
+								v-if="runBy"
+								:class="[$style.statusSegment, $style.separatedSegment]"
+								data-test-id="execution-preview-agent-run"
+							>
+								<ExecutionRunBy :run-by="runBy" />
+							</span>
+						</div>
+					</div>
+					<div v-if="execution.mode === 'retry'" :class="$style.executionDetailsRetry">
+						<N8nText color="text-base" size="small">
+							{{ locale.baseText('executionDetails.retry') }}
+							<RouterLink
+								:class="$style.executionLink"
+								:to="{
+									name: VIEWS.EXECUTION_PREVIEW,
+									params: {
+										workflowId: execution.workflowId,
+										executionId: execution.retryOf,
+									},
+								}"
+							>
+								#{{ execution.retryOf }}
+							</RouterLink>
+						</N8nText>
+					</div>
 				</div>
 				<WorkflowExecutionAnnotationTags
 					v-if="isAnnotationEnabled && execution"
@@ -548,6 +575,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	display: flex;
 	justify-content: space-between;
 	align-items: flex-start;
+	gap: var(--spacing--md);
 	background-color: var(--background--surface);
 
 	> div:last-child {
@@ -564,7 +592,59 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 .executionDetailsLeft {
 	display: flex;
 	flex-direction: column;
+	gap: var(--spacing--xs);
+	min-width: 0;
+}
+
+.executionSummary {
+	display: flex;
+	flex-direction: column;
 	gap: var(--spacing--5xs);
+}
+
+// A wrapped segment starts in the negative margin, so `overflow` hides its separator.
+.statusLine {
+	overflow: hidden;
+}
+
+.statusLineSegments {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	row-gap: var(--spacing--4xs);
+	margin-left: calc(-1 * var(--spacing--xs));
+}
+
+.statusSegment {
+	padding-left: var(--spacing--xs);
+}
+
+.separatedSegment {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+
+	&::before {
+		content: '|';
+		position: absolute;
+		left: var(--spacing--4xs);
+		color: var(--text-color--subtle);
+		font-size: var(--font-size--sm);
+		line-height: var(--line-height--lg);
+	}
+}
+
+.executionDetailsRetry {
+	line-height: var(--line-height--lg);
+}
+
+.executionLink {
+	color: var(--text-color);
+	text-decoration: none;
+
+	&:hover {
+		text-decoration: underline;
+	}
 }
 
 .executionTitle {
@@ -618,6 +698,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 
 .actions {
 	display: flex;
+	flex-shrink: 0;
 	gap: var(--spacing--2xs);
 }
 

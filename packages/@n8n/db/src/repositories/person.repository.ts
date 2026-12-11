@@ -167,6 +167,17 @@ export class PersonRepository {
 		});
 	}
 
+	/** The id and name of each person in `ids`. Loads no relations. */
+	async getNamesByIds(
+		ids: string[],
+	): Promise<Array<Pick<Person, 'id' | 'firstName' | 'lastName'>>> {
+		if (ids.length === 0) return [];
+		return await this.table.find({
+			select: ['id', 'firstName', 'lastName'],
+			where: { id: In(ids) },
+		});
+	}
+
 	/** The id and email of each person in `ids` who has accepted their invite. */
 	async getEmailsByIds(ids: string[]): Promise<Array<Pick<Person, 'id' | 'email'>>> {
 		return await this.table.find({

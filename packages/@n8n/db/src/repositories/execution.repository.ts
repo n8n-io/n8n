@@ -1251,6 +1251,8 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		startedAt: true,
 		stoppedAt: true,
 		usedPrivateCredentials: true,
+		startedByAgentId: true,
+		startedByUserId: true,
 	};
 
 	private annotationFields = {

@@ -110,6 +110,8 @@ erDiagram
   varchar retryOf
   varchar retrySuccessId
   timestamp_3__with_time_zone startedAt
+  varchar_36_ startedByAgentId
+  uuid startedByUserId
   varchar status
   timestamp_3__with_time_zone stoppedAt
   varchar_2_ storedAt
