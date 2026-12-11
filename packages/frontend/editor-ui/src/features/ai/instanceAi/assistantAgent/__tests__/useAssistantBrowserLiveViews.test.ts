@@ -16,6 +16,8 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 
 const RETRY_MS = 3_000;
 const LIVE: CloudBrowserLiveView = { status: 'live', liveViewUrl: 'https://live.example.com/1' };
+// The Browsers card and the preview tab read it in this shape.
+const LIVE_VIEW = { ...LIVE, windowId: 'job-1' };
 
 type Job = Pick<AgentBackgroundJobDto, 'id' | 'status'>;
 
@@ -87,7 +89,7 @@ describe('useAssistantBrowserLiveViews', () => {
 		expect(views.get('job-1')).toEqual({ status: 'starting' });
 
 		await vi.advanceTimersByTimeAsync(RETRY_MS);
-		expect(views.get('job-1')).toEqual(LIVE);
+		expect(views.get('job-1')).toEqual(LIVE_VIEW);
 
 		await vi.advanceTimersByTimeAsync(RETRY_MS * 3);
 		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(3);
@@ -112,7 +114,7 @@ describe('useAssistantBrowserLiveViews', () => {
 		await settle();
 
 		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
-		expect(views.get('job-1')).toEqual(LIVE);
+		expect(views.get('job-1')).toEqual(LIVE_VIEW);
 	});
 
 	it('keeps the newer answer when an older request answers last', async () => {
@@ -127,7 +129,7 @@ describe('useAssistantBrowserLiveViews', () => {
 		answerOld({ status: 'no-session' });
 		await settle();
 
-		expect(views.get('job-1')).toEqual(LIVE);
+		expect(views.get('job-1')).toEqual(LIVE_VIEW);
 	});
 
 	it('drops the view of a job that ends, and does not ask for it again', async () => {
@@ -158,7 +160,7 @@ describe('useAssistantBrowserLiveViews', () => {
 		await settle();
 
 		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(2);
-		expect(views.get('job-1')).toEqual({ status: 'closed', reason: 'idleTimeout' });
+		expect(views.get('job-1')).toEqual({ status: 'disconnected', reason: 'idleTimeout' });
 	});
 
 	it('asks again when a frame that has only the task id attribute disconnects', async () => {
@@ -201,7 +203,7 @@ describe('useAssistantBrowserLiveViews', () => {
 		}
 		await settle();
 
-		expect(views.get('job-1')).toEqual(LIVE);
+		expect(views.get('job-1')).toEqual(LIVE_VIEW);
 		expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledTimes(1);
 	});
 

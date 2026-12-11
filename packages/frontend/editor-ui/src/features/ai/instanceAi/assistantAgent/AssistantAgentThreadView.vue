@@ -56,6 +56,7 @@ import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
 import InstanceAiAppPreview from '../components/InstanceAiAppPreview.vue';
 import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/InstanceAiMcpServerEmptyState.vue';
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
+import InstanceAiBrowserPreview from '@/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue';
 import InstanceAiDataTablePreview from '../components/InstanceAiDataTablePreview.vue';
 import InstanceAiFixWithAiPanel from '../components/InstanceAiFixWithAiPanel.vue';
 import InstanceAiSetupPanel from '@/features/ai/instanceAi/components/setupPanel/InstanceAiSetupPanel.vue';
@@ -136,7 +137,6 @@ import {
 	type PendingAssistantAgentMessage,
 } from './assistantAgentThreads';
 import { assistantAnsweredQuestionsExtension } from './assistantAnsweredQuestions';
-import AssistantBrowserLiveView from './AssistantBrowserLiveView.vue';
 import { useAssistantBrowserLiveViews } from './useAssistantBrowserLiveViews';
 import { useAssistantBrowserTasks } from './useAssistantBrowserTasks';
 import { assistantAutoApprovalExtension } from './assistantAutoApproval';
@@ -1510,7 +1510,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								@assistant-handoff="handleAgentPreviewAssistantHandoff"
 							/>
 							<!-- Keep each opened live view mounted, so a switch back does not reload it. -->
-							<AssistantBrowserLiveView
+							<InstanceAiBrowserPreview
 								v-for="browserTab in preview.viewedBrowserTabs.value"
 								v-show="
 									preview.isPreviewVisible.value &&
@@ -1518,8 +1518,8 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								"
 								:key="browserTab.id"
 								:class="$style.previewSlot"
-								:job-id="browserTab.taskId"
-								:view="browserLiveViews.get(browserTab.taskId)"
+								:task-id="browserTab.taskId"
+								:user-action="browserTab.userAction"
 							/>
 							<!-- Retain each open skill's draft while another artifact is visible. -->
 							<KeepAlive v-for="tab in openSkillTabs" :key="tab.id">

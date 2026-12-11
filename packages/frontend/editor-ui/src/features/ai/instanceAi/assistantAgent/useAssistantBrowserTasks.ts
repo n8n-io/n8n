@@ -36,7 +36,7 @@ export function useAssistantBrowserTasks(
 			state: 'running',
 			sessionKey: job.id,
 			// Shows "Needs you". The card in the chat says what the job asks for.
-			...(job.status === 'suspended' ? { userAction: { reason: '' } } : {}),
+			...(job.status === 'suspended' ? { waitsForApproval: true } : {}),
 		})),
 	);
 

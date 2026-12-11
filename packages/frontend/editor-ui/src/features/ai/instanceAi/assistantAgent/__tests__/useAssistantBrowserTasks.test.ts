@@ -69,7 +69,7 @@ describe('useAssistantBrowserTasks', () => {
 				title: 'Log in',
 				state: 'running',
 				sessionKey: 'job-2',
-				userAction: { reason: '' },
+				waitsForApproval: true,
 			},
 		]);
 	});
