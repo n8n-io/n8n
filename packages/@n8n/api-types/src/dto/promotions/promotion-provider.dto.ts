@@ -163,15 +163,18 @@ export const promotionGitTokenAuthInputSchema = z
 	})
 	.strict();
 
+const promotionGitTokenAuthVariant =
+	promotionGitTokenAuthInputSchema.openapi('PromotionGitTokenAuth');
+
 export const promotionProviderAuthInputSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthInputSchema,
-	promotionGitTokenAuthInputSchema,
+	promotionGitSshKeyAuthInputSchema.openapi('PromotionGitSshKeyAuth'),
+	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthInput = z.infer<typeof promotionProviderAuthInputSchema>;
 
 export const promotionProviderAuthUpdateSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthUpdateSchema,
-	promotionGitTokenAuthInputSchema,
+	promotionGitSshKeyAuthUpdateSchema.openapi('PromotionGitSshKeyAuthUpdate'),
+	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthUpdate = z.infer<typeof promotionProviderAuthUpdateSchema>;
 

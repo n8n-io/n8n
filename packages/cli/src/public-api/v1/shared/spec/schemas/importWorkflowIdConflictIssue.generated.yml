@@ -1,0 +1,27 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-id-conflict
+  sourceWorkflowId:
+    type: string
+  existingWorkflowId:
+    type: string
+  existingProjectId:
+    type: string
+    nullable: true
+    description: Project that owns the existing workflow, or null when no owning project could be determined.
+  isArchived:
+    type: boolean
+    description: Whether the existing workflow is archived.
+  name:
+    type: string
+required:
+  - type
+  - sourceWorkflowId
+  - existingWorkflowId
+  - existingProjectId
+  - isArchived
+  - name
+description: A `source`-policy workflow whose id is already taken on the instance. Workflow ids are globally unique, so the id cannot be created in the target project. The existing workflow can be in another project, can lack an owner share, or can use a different source id. It can also be archived.

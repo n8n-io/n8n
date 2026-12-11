@@ -15,6 +15,7 @@ import {
 } from './decorator-routes';
 import { componentNameOf, isDiscriminator } from './component-refs';
 import { applySchemaModifiers } from './schema-modifiers';
+import { findUnionDiscriminatorProblems } from './union-discriminators';
 
 const SHARED_SCHEMA_DIR = 'shared/spec/schemas';
 const YAML_OPTS = { aliasDuplicateObjects: false, singleQuote: true, lineWidth: 0 } as const;
@@ -93,6 +94,15 @@ interface OperationTarget {
 	method: RouteConfig['method'];
 }
 
+function assertUnionDiscriminators(document: unknown): void {
+	const problems = findUnionDiscriminatorProblems(document);
+	if (problems.length === 0) return;
+
+	throw new UnexpectedError(
+		`The generated spec describes these discriminated unions wrongly:\n${problems.join('\n')}`,
+	);
+}
+
 /**
  * Generates the whole document from one registry (holding every operation and every shared schema)
  * and slices it back into the committed fragment files: one per operation, plus one per shared
@@ -108,6 +118,7 @@ export function buildArtifactsFromRegistry(
 	});
 
 	applySchemaModifiers(document);
+	assertUnionDiscriminators(document);
 
 	const artifacts: GeneratedArtifact[] = [];
 

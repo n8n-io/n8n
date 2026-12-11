@@ -313,6 +313,41 @@ describe('shared schema registry', () => {
 				]),
 			);
 		});
+
+		it('throws when a variant of a discriminated union has no name', () => {
+			const body = z.discriminatedUnion('type', [
+				z.object({ type: z.literal('webhook'), url: z.string() }).openapi('WebhookDestination'),
+				z.object({ type: z.literal('sentry'), dsn: z.string() }),
+			]);
+
+			expect(() => buildWithBody(body)).toThrow(/a variant has no name/);
+		});
+
+		it('throws when two variants have the same name', () => {
+			const body = z.object({
+				destinations: z.discriminatedUnion('type', [
+					z.object({ type: z.literal('webhook'), url: z.string() }).openapi('Destination'),
+					z.object({ type: z.literal('syslog'), host: z.string() }).openapi('SyslogDestination'),
+				]),
+				backups: z.discriminatedUnion('type', [
+					z.object({ type: z.literal('sentry'), dsn: z.string() }).openapi('Destination'),
+					z.object({ type: z.literal('syslog'), host: z.string() }).openapi('SyslogDestination'),
+				]),
+			});
+
+			expect(() => buildWithBody(body)).toThrow(
+				/`sentry` maps to .*Two variants have the same name/,
+			);
+		});
+
+		it('does not throw for a plain union of objects with literal tags', () => {
+			const body = z.union([
+				z.object({ type: z.literal('webhook'), url: z.string() }),
+				z.object({ type: z.literal('sentry'), dsn: z.string() }),
+			]);
+
+			expect(() => buildWithBody(body)).not.toThrow();
+		});
 	});
 
 	it('throws if two different shared DTOs are both named the same', () => {

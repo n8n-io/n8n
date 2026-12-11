@@ -84,28 +84,33 @@ const importedWorkflowSummarySchema = z.object({
 });
 
 const importedAgentChannelSchema = z.discriminatedUnion('status', [
-	z.object({
-		type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
-		status: z.literal('reused').openapi({
-			description: 'The import kept the channel connection that the destination Agent already had.',
-		}),
-	}),
-	z.object({
-		type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
-		status: z.literal('setup-required').openapi({
-			description:
-				'The import saved the channel settings without a connection. Set up the channel in the ' +
-				'destination before the Agent can be published.',
-		}),
-		reason: z.enum(['new-channel', 'destination-draft']).openapi({
-			description:
-				'`new-channel`: the destination Agent had no connection for this channel. ' +
-				'`destination-draft`: the destination Agent has this channel, but its setup is not complete.',
-		}),
-		setupUrl: z.string().openapi({
-			description: 'Link to the destination Agent, where you can set up the channel.',
-		}),
-	}),
+	z
+		.object({
+			type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
+			status: z.literal('reused').openapi({
+				description:
+					'The import kept the channel connection that the destination Agent already had.',
+			}),
+		})
+		.openapi('ImportedAgentReusedChannel'),
+	z
+		.object({
+			type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
+			status: z.literal('setup-required').openapi({
+				description:
+					'The import saved the channel settings without a connection. Set up the channel in the ' +
+					'destination before the Agent can be published.',
+			}),
+			reason: z.enum(['new-channel', 'destination-draft']).openapi({
+				description:
+					'`new-channel`: the destination Agent had no connection for this channel. ' +
+					'`destination-draft`: the destination Agent has this channel, but its setup is not complete.',
+			}),
+			setupUrl: z.string().openapi({
+				description: 'Link to the destination Agent, where you can set up the channel.',
+			}),
+		})
+		.openapi('ImportedAgentSetupRequiredChannel'),
 ]);
 
 export type ImportedAgentChannel = z.infer<typeof importedAgentChannelSchema>;
@@ -329,17 +334,21 @@ export const importResultSchema = z.object({
 	preferences: z
 		.array(
 			z.discriminatedUnion('scope', [
-				z.object({
-					id: z.string().uuid(),
-					scope: z.literal('project'),
-					projectId: z.string().min(1),
-					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
-				}),
-				z.object({
-					id: z.string().uuid(),
-					scope: z.enum(['instance', 'user']),
-					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
-				}),
+				z
+					.object({
+						id: z.string().uuid(),
+						scope: z.literal('project'),
+						projectId: z.string().min(1),
+						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
+					})
+					.openapi('ImportedProjectPreference'),
+				z
+					.object({
+						id: z.string().uuid(),
+						scope: z.enum(['instance', 'user']),
+						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
+					})
+					.openapi('ImportedInstanceOrUserPreference'),
 			]),
 		)
 		.optional(),

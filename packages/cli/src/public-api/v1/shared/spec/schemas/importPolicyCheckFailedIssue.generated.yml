@@ -1,0 +1,15 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - policy-check-failed
+  point:
+    type: string
+    enum:
+      - contentImport
+      - credentialSave
+required:
+  - type
+  - point
+description: A policy check that could not run. The import endpoints do not return this. They fail with an error.

@@ -1,0 +1,53 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - agent-policy-violation
+  sourceAgentId:
+    type: string
+  name:
+    type: string
+  violations:
+    type: array
+    items:
+      type: object
+      properties:
+        kind:
+          type: string
+        checkId:
+          type: string
+        message:
+          type: string
+        subject:
+          type: string
+        subjectType:
+          type: string
+        scope:
+          type: string
+        matchedRuleId:
+          type: string
+        projectId:
+          type: string
+        optInAvailable:
+          type: boolean
+        limit:
+          type: number
+        usage:
+          type: number
+        resetsAt:
+          type: string
+        policyId:
+          type: string
+        policyName:
+          type: string
+          nullable: true
+      required:
+        - kind
+        - checkId
+        - message
+required:
+  - type
+  - sourceAgentId
+  - name
+  - violations

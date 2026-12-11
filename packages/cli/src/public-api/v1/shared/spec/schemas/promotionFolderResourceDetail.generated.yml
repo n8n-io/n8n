@@ -1,0 +1,74 @@
+type: object
+properties:
+  key:
+    type: string
+  type:
+    type: string
+    enum:
+      - folder
+  before:
+    type: object
+    nullable: true
+    properties:
+      id:
+        type: string
+        minLength: 1
+      name:
+        type: string
+        minLength: 1
+      resourceType:
+        type: string
+        enum:
+          - workflow
+          - agent
+        default: workflow
+      parentFolderId:
+        type: string
+        nullable: true
+    required:
+      - id
+      - name
+      - parentFolderId
+    additionalProperties: false
+  after:
+    type: object
+    nullable: true
+    properties:
+      id:
+        type: string
+        minLength: 1
+      name:
+        type: string
+        minLength: 1
+      resourceType:
+        type: string
+        enum:
+          - workflow
+          - agent
+        default: workflow
+      parentFolderId:
+        type: string
+        nullable: true
+    required:
+      - id
+      - name
+      - parentFolderId
+    additionalProperties: false
+  revision:
+    type: object
+    properties:
+      before:
+        type: string
+        nullable: true
+      after:
+        type: string
+        nullable: true
+    required:
+      - before
+      - after
+required:
+  - key
+  - type
+  - before
+  - after
+  - revision

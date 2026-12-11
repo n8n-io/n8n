@@ -81,16 +81,20 @@ export type PromotedResult = z.infer<typeof promotedResultSchema>;
 
 /** The result of a Promote, of a project or of the instance. Read `status` before the other fields. */
 export const promotePackageResultSchema = z.discriminatedUnion('status', [
-	promotedResultSchema,
+	promotedResultSchema.openapi('PromotionPromotedResult'),
 	/** The projects or the branch changed after the reviewed preview. Nothing was pushed. */
-	z.object({ status: z.literal('preview-changed'), environmentId: n8nIdSchema }),
+	z
+		.object({ status: z.literal('preview-changed'), environmentId: n8nIdSchema })
+		.openapi('PromotionPromotePreviewChangedResult'),
 	/** Nothing was pushed. */
-	z.object({
-		status: z.literal('missing-dependencies'),
-		environmentId: n8nIdSchema,
-		missingDependencies: z.array(promotionMissingDependencySchema).min(1),
-		dependencyWarnings: z.array(promotionDependencyWarningSchema),
-	}),
+	z
+		.object({
+			status: z.literal('missing-dependencies'),
+			environmentId: n8nIdSchema,
+			missingDependencies: z.array(promotionMissingDependencySchema).min(1),
+			dependencyWarnings: z.array(promotionDependencyWarningSchema),
+		})
+		.openapi('PromotionPromoteMissingDependenciesResult'),
 ]);
 
 export const PromotePackageResultDto = {
@@ -249,21 +253,29 @@ const applyPackageIdentitySchema = z.object({
 });
 
 export const applyPackageResultSchema = z.discriminatedUnion('status', [
-	applyPackageIdentitySchema.extend({
-		status: z.literal('applied'),
-		counts: applyPackageCountsSchema,
-		warnings: z.array(promotionApplyWarningSchema),
-		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
-			description: 'The confirmed missing dependencies. They are still missing on this instance.',
-		}),
-	}),
-	applyPackageIdentitySchema.extend({
-		status: z.literal('blocked'),
-		check: promotionApplyCheckSchema,
-	}),
-	applyPackageIdentitySchema.extend({ status: z.literal('source-changed') }),
+	applyPackageIdentitySchema
+		.extend({
+			status: z.literal('applied'),
+			counts: applyPackageCountsSchema,
+			warnings: z.array(promotionApplyWarningSchema),
+			missingDependencies: z.array(promotionMissingDependencySchema).openapi({
+				description: 'The confirmed missing dependencies. They are still missing on this instance.',
+			}),
+		})
+		.openapi('PromotionAppliedResult'),
+	applyPackageIdentitySchema
+		.extend({
+			status: z.literal('blocked'),
+			check: promotionApplyCheckSchema,
+		})
+		.openapi('PromotionApplyBlockedResult'),
+	applyPackageIdentitySchema
+		.extend({ status: z.literal('source-changed') })
+		.openapi('PromotionApplySourceChangedResult'),
 	/** This instance changed after the reviewed preview. Nothing was imported. */
-	applyPackageIdentitySchema.extend({ status: z.literal('preview-changed') }),
+	applyPackageIdentitySchema
+		.extend({ status: z.literal('preview-changed') })
+		.openapi('PromotionApplyPreviewChangedResult'),
 ]);
 
 export const ApplyPackageResultDto = {

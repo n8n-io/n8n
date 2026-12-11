@@ -1,0 +1,59 @@
+type: object
+properties:
+  name:
+    type: string
+    minLength: 1
+    maxLength: 128
+  scope:
+    type: string
+    enum:
+      - instance
+      - projects
+  providerId:
+    type: string
+    minLength: 1
+    maxLength: 36
+  remote:
+    type: object
+    properties:
+      schemaVersion:
+        type: number
+        enum:
+          - 1
+      remoteUrl:
+        type: string
+        minLength: 1
+    required:
+      - schemaVersion
+      - remoteUrl
+    additionalProperties: false
+  direction:
+    type: string
+    enum:
+      - promote
+  settings:
+    type: object
+    properties:
+      schemaVersion:
+        type: number
+        enum:
+          - 1
+      baseBranchName:
+        type: string
+        minLength: 1
+        maxLength: 255
+      createBranchOnPromotion:
+        type: boolean
+    required:
+      - schemaVersion
+      - baseBranchName
+      - createBranchOnPromotion
+    additionalProperties: false
+required:
+  - name
+  - scope
+  - providerId
+  - remote
+  - direction
+  - settings
+additionalProperties: false
