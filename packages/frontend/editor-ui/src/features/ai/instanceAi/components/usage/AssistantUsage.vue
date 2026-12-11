@@ -8,6 +8,7 @@ import type {
 import {
 	N8nCard,
 	N8nEmptyState,
+	N8nIcon,
 	N8nLoading2,
 	N8nSelect2,
 	N8nText,
@@ -153,7 +154,17 @@ onMounted(loadUsage);
 					:aria-label="i18n.baseText('instanceAi.usage.period.label')"
 					data-test-id="assistant-usage-period"
 					@update:model-value="onPeriodChange"
-				/>
+				>
+					<!-- The same lock as the locked date ranges on the Workflows tab of Insights. -->
+					<template #item-trailing="{ item, ui }">
+						<N8nIcon
+							v-if="item.disabled"
+							icon="lock"
+							v-bind="ui"
+							:data-test-id="`assistant-usage-period-locked-${item.value}`"
+						/>
+					</template>
+				</N8nSelect2>
 			</div>
 		</div>
 

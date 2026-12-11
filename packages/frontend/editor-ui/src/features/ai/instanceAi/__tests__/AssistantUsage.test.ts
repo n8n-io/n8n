@@ -29,7 +29,7 @@ vi.mock('../assistantUsage.api', () => ({
 	fetchAssistantUsageProjects: vi.fn(),
 }));
 
-// A native select, with the numeric values and the disabled periods of the real one.
+// A native select, with the numeric values, the disabled periods and the trailing slot of the real one.
 vi.mock('@n8n/design-system', async (importOriginal) => ({
 	...(await importOriginal()),
 	N8nSelect2: defineComponent({
@@ -45,6 +45,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 			<select :value="modelValue" @change="$emit('update:modelValue', Number($event.target.value))">
 				<option v-for="item in items" :key="item.value" :value="item.value" :disabled="item.disabled">
 					{{ item.label }}
+					<slot name="item-trailing" :item="item" :ui="{}" />
 				</option>
 			</select>`,
 	}),
@@ -357,6 +358,17 @@ describe('AssistantUsage', () => {
 			['instanceAi.usage.period.last90Days', true],
 			['instanceAi.usage.period.last12Months', true],
 		]);
+	});
+
+	it('shows a lock on the periods that the license does not allow', async () => {
+		useInsightsLicense(['week', 'month']);
+		const { findByTestId, queryByTestId } = renderComponent();
+		await findByTestId('assistant-usage-kpis');
+
+		expect(queryByTestId('assistant-usage-period-locked-7')).not.toBeInTheDocument();
+		expect(queryByTestId('assistant-usage-period-locked-30')).not.toBeInTheDocument();
+		expect(queryByTestId('assistant-usage-period-locked-90')).toBeInTheDocument();
+		expect(queryByTestId('assistant-usage-period-locked-365')).toBeInTheDocument();
 	});
 
 	it('starts with the longest period of the license when 30 days are not allowed', async () => {
