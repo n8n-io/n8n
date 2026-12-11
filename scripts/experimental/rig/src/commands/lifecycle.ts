@@ -9,6 +9,7 @@ import {
 	parseTopology,
 	requiredServices,
 	saveTopology,
+	SHARED_SERVICES_NAME,
 	type Topology,
 	type TopologyInput,
 } from '../config/env-yaml';
@@ -87,6 +88,9 @@ function parseDb(value: string): 'sqlite' | 'postgres' {
 }
 
 export function assertNewEnv(name: string): void {
+	if (name === SHARED_SERVICES_NAME) {
+		throw new RigError(`The shared services use the name "${name}".`, 'Choose another name.');
+	}
 	if (existsSync(envPaths(name).envYaml)) {
 		throw new RigError(
 			`Environment "${name}" exists.`,

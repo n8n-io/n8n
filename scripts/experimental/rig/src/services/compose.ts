@@ -29,6 +29,7 @@ import {
 	POSTGRES_USER,
 } from '../env/managed';
 import { RigError } from '../errors';
+import { RIG } from '../meta';
 import { processComponents } from '../topology/components';
 import { hostPort, sharedDatabase, sharedEngineDatabase, sharedRedisPrefixes } from './shared';
 import {
@@ -482,6 +483,12 @@ export async function servicesUp(
 		writeCompose(envName, topology, paths);
 	}
 	if (needed.length === 0) return [];
+	if (envName === SHARED_SERVICES_NAME) {
+		throw new RigError(
+			`The shared services use the containers of "${envName}".`,
+			`Copy it with \`${RIG} clone ${envName} <name>\`, then delete it with \`${RIG} destroy ${envName}\`.`,
+		);
+	}
 	const runtime = await ensureContainerRuntime();
 	assertRuntimeRunning(runtime);
 	if (shared.length > 0) {
@@ -518,6 +525,8 @@ export async function servicesDown(
 ): Promise<void> {
 	// An environment without services has no compose file.
 	if (!existsSync(paths.compose)) return;
+	// An environment from before the shared services can have their name, and so their containers.
+	if (envName === SHARED_SERVICES_NAME && existsSync(sharedComposeFile())) return;
 	let runtime: ContainerRuntime | undefined;
 	if (options.volumes) {
 		// A delete must not report success when the volumes are still there.

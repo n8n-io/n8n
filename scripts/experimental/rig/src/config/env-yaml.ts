@@ -85,10 +85,7 @@ export type MailConfig = z.infer<typeof mailSchema>;
 
 export const topologySchema = z
 	.object({
-		name: z
-			.string()
-			.regex(ENV_NAME_PATTERN, 'use lowercase letters, digits, and dashes')
-			.refine((name) => name !== SHARED_SERVICES_NAME, 'the shared services use this name'),
+		name: z.string().regex(ENV_NAME_PATTERN, 'use lowercase letters, digits, and dashes'),
 		/** `auto`: the checkout of the current directory, then the checkout of rig. `repo:<path>`: that checkout. */
 		source: z
 			.union([z.literal('auto'), z.string().regex(/^repo:.+/, 'use auto or repo:<path>')])

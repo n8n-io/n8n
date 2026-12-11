@@ -1,5 +1,6 @@
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -36,7 +37,12 @@ import { resolveProcessEnv } from '../src/env/resolve';
 import { envPaths, RigEnv } from '../src/environment';
 import { allInstanceKeys } from '../src/instances';
 import { type ComponentState, writeState } from '../src/runtime/state';
-import { buildCompose, buildSharedCompose, sharedComposeFile } from '../src/services/compose';
+import {
+	buildCompose,
+	buildSharedCompose,
+	servicesUp,
+	sharedComposeFile,
+} from '../src/services/compose';
 import { sharedDatabase, sharedEngineDatabase, sharedRedisPrefixes } from '../src/services/shared';
 import { processComponents } from '../src/topology/components';
 
@@ -102,8 +108,26 @@ describe('services setting', () => {
 		expect(dedicatedServices(topology)).toEqual(['mailpit']);
 	});
 
-	it('should reserve the name of the shared services', () => {
-		expect(() => parseTopology({ name: 'shared' })).toThrow('Invalid env.yaml at "name"');
+	it('should reserve the name of the shared services for a new environment', async () => {
+		await expect(
+			runCommand(createCommand, { rawArgs: ['shared', '--preset', 'sqlite'] }),
+		).rejects.toThrow('The shared services use the name "shared".');
+	});
+
+	it('should load and destroy an older environment named shared without its containers', async () => {
+		const env = saveEnv('shared', PRESETS.queue.topology);
+		writeFileSync(env.paths.compose, '');
+		createdSharedStack();
+		const log = fakeDocker();
+
+		expect(RigEnv.load('shared').topology.services.mode).toBe('dedicated');
+		await expect(servicesUp('shared', env.topology, env.paths)).rejects.toThrow(
+			'The shared services use the containers of "shared".',
+		);
+		await runCommand(destroyCommand, { rawArgs: ['shared', '--yes'] });
+
+		expect(existsSync(env.paths.root)).toBe(false);
+		expect(readFileSync(log, 'utf8')).not.toContain(`-f ${env.paths.compose} down`);
 	});
 
 	it('should write shared for an environment from create', async () => {

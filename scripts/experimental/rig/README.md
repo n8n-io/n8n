@@ -392,7 +392,7 @@ Many environments and instances can share one Postgres and one Redis container. 
 - `stop` keeps the shared containers running. `stop --all` stops them too.
 - `rig services down --shared` stops them. When components of a shared environment run, or an environment cannot load, it refuses. Add `--force` to stop them anyway.
 - The data stays in the volume `rig-shared-pgdata`.
-- No environment can have the name `shared`.
+- A new environment cannot have the name `shared`. An older environment with this name still loads, so `destroy` can delete it, but its services do not start.
 
 Each instance has its own data in the shared containers:
 
