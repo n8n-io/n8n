@@ -278,14 +278,19 @@ export class LeaseRepository {
 			}
 			// Sync reset this row for new data, so the old holder's failure does not apply to it.
 			const effective: LeaseHoldEnding = row?.revokedAt ? { type: 'released' } : ending;
-			const query = manager.createQueryBuilder().update(Lease).set(this.releaseSet(effective));
+			const query = manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set(this.getColumnValuesToReleaseWithEnding(effective));
 			this.whereFenceMatches(query, fence);
 			const result = await query.execute();
 			return result.affected === 1;
 		});
 	}
 
-	private releaseSet(ending: LeaseHoldEnding): QueryDeepPartialEntity<Lease> {
+	private getColumnValuesToReleaseWithEnding(
+		ending: LeaseHoldEnding,
+	): QueryDeepPartialEntity<Lease> {
 		const cleared = { leaseSessionId: null, readyAt: null };
 		switch (ending.type) {
 			case 'released':
