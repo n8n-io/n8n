@@ -4,9 +4,11 @@ A provider simulates one product, for example Slack, in the memory of each tenan
 test chat in n8n calls it instead of the real service. This file is the contract and the
 checklist to add one.
 
-> The package is delivered in steps (TRUST-1601). The conformance harness in
-> `src/conformance/` and the first providers arrive after the core. Until then, the steps
-> below that name them describe the target layout.
+> The package is delivered in steps (TRUST-1601). The request handling and the service
+> helpers (`notImplemented`, `SortedKeys`, the 507 reply for `CapacityExceededError`) arrive
+> with the second part of the core. The conformance harness in `src/conformance/` and the
+> first providers arrive after the core. Until then, the steps below that name them
+> describe the target layout.
 
 ## Layout
 

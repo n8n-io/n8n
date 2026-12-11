@@ -36,7 +36,7 @@ export class SeedTemplate {
 				entries = new Map();
 				kinds.set(kind, entries);
 			}
-			const size = key.length + jsonBytes(record);
+			const size = Buffer.byteLength(key, 'utf8') + jsonBytes(record);
 			if (!entries.has(key)) records++;
 			bytes += size - (entries.get(key)?.bytes ?? 0);
 			entries.set(key, Object.freeze({ record: deepFreeze(record), bytes: size }));
@@ -85,9 +85,6 @@ export class TenantStore {
 
 	private bytes = 0;
 
-	/** `false` when neither budget has a bound, so a write does not measure its record. */
-	private readonly counts: boolean;
-
 	constructor(
 		private readonly maxRecords: number,
 		private readonly maxBytes: number = Number.POSITIVE_INFINITY,
@@ -95,9 +92,7 @@ export class TenantStore {
 			maxBytes: Number.POSITIVE_INFINITY,
 			usedBytes: 0,
 		},
-	) {
-		this.counts = Number.isFinite(maxBytes) || Number.isFinite(gymBudget.maxBytes);
-	}
+	) {}
 
 	get size(): number {
 		return this.records;
@@ -112,9 +107,17 @@ export class TenantStore {
 		return (this.kinds.get(kind)?.get(key) ?? this.seedEntry(kind, key))?.record;
 	}
 
-	/** Adds the shared seed records of a service. Their count and bytes count for the tenant. */
+	/**
+	 * Adds the shared seed records of a service. Their count and bytes count for the tenant, but
+	 * the limits do not refuse them: the seed of a service always fits, so a full Gym can still
+	 * serve a new tenant. The writes after it are refused until the tenant is under its limits.
+	 */
 	attach(template: SeedTemplate): void {
 		if (this.bases.includes(template)) return;
+		// A kind has one seed, so each seed record that the tenant pays for can be read.
+		for (const kind of template.kinds.keys()) {
+			if (this.seedKind(kind)) throw new Error(`Two seed templates have the kind ${kind}.`);
+		}
 		this.bases = [...this.bases, template];
 		this.records += template.records;
 		this.bytes += template.bytes;
@@ -131,7 +134,8 @@ export class TenantStore {
 		const own = rows?.get(key);
 		// A write over a shared seed record makes a copy for this tenant.
 		const previous = own ?? this.seedEntry(kind, key);
-		const bytes = this.counts ? key.length + jsonBytes(record) : 0;
+		// Each write is measured, also without a byte limit, so a record that holds itself is refused.
+		const bytes = Buffer.byteLength(key, 'utf8') + jsonBytes(record);
 		const growth = bytes - (previous?.bytes ?? 0);
 		if (!previous && this.records >= this.maxRecords) return false;
 		if (
@@ -364,31 +368,56 @@ function decodeIndex(value: unknown): unknown {
 	return out;
 }
 
+/** `true` when JSON escapes a character of the text: a quote, a back slash, a control character or a surrogate. */
+function needsEscape(text: string): boolean {
+	for (let at = 0; at < text.length; at++) {
+		const code = text.charCodeAt(at);
+		if (code < 0x20 || code === 0x22 || code === 0x5c || (code >= 0xd800 && code <= 0xdfff)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
- * The UTF-8 length of the JSON form of a value, without building the JSON. The escapes of a
- * string (for example `\n`) are not counted, and a key counts one byte for each UTF-16 unit.
- * A value that JSON leaves out (a function, `undefined`) counts as nothing.
+ * The UTF-8 length of the JSON form of a value. Only a string with a character that JSON
+ * escapes builds its JSON. A value that JSON leaves out (a function, `undefined`) counts as
+ * nothing. A value that holds itself throws a `TypeError`, as `JSON.stringify` does.
  */
 export function jsonBytes(value: unknown): number {
+	return measure(value, []);
+}
+
+/** `jsonBytes` with the objects and arrays that hold the value, to find a value that holds itself. */
+function measure(value: unknown, parents: unknown[]): number {
 	switch (typeof value) {
 		case 'string':
-			return Buffer.byteLength(value, 'utf8') + 2;
+			return needsEscape(value)
+				? Buffer.byteLength(JSON.stringify(value), 'utf8')
+				: Buffer.byteLength(value, 'utf8') + 2;
 		case 'number':
 			return Number.isFinite(value) ? String(value).length : 4;
 		case 'boolean':
 			return value ? 4 : 5;
 		case 'object': {
 			if (value === null) return 4;
+			if (parents.includes(value)) throw new TypeError('The record holds itself.');
+			parents.push(value);
+			let bytes: number;
 			if (Array.isArray(value)) {
-				let bytes = 1 + value.length;
-				for (const item of value) bytes += isOmitted(item) ? 4 : jsonBytes(item);
-				return bytes > 2 ? bytes : 2;
+				bytes = 1 + value.length;
+				for (const item of value) bytes += isOmitted(item) ? 4 : measure(item, parents);
+				bytes = bytes > 2 ? bytes : 2;
+			} else {
+				bytes = 1;
+				for (const [key, item] of Object.entries(value)) {
+					// The key in quotes, a colon and a comma (or the closing brace).
+					if (!isOmitted(item)) bytes += measure(key, parents) + 2 + measure(item, parents);
+				}
+				bytes = bytes > 1 ? bytes : 2;
 			}
-			let bytes = 1;
-			for (const [key, item] of Object.entries(value)) {
-				if (!isOmitted(item)) bytes += key.length + 4 + jsonBytes(item);
-			}
-			return bytes > 1 ? bytes : 2;
+			parents.pop();
+			return bytes;
 		}
 		default:
 			return 0;
@@ -445,6 +474,8 @@ export class SortedKeys {
 
 	/** Adds a key. An append is O(1) when the order is not lower than the last order. */
 	add(key: string, order: number): void {
+		// A comparison with NaN is always false, so NaN has no place in the order.
+		if (Number.isNaN(order)) throw new Error(`The key ${key} has no order.`);
 		const last = this.order.length - 1;
 		if (last < 0 || order >= this.order[last]) {
 			this.keys.push(key);
