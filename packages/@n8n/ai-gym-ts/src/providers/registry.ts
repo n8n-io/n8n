@@ -1,10 +1,11 @@
 import type { ProviderDefinition } from '../core/provider';
+import { slackProvider } from './slack';
 
 /**
  * The providers of this package, in the order of the manifest. Each one loads the code of its
  * services on the first use, so this list costs only the declarations.
  */
-export const BUILT_IN_PROVIDERS: readonly ProviderDefinition[] = [];
+export const BUILT_IN_PROVIDERS: readonly ProviderDefinition[] = [slackProvider];
 
 /**
  * The built-in providers with these IDs, in the order of the manifest. All of them when `ids` is
