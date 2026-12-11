@@ -177,6 +177,7 @@ describe('eligibleModules', () => {
 			// EOF Experiment cleanup
 			'provisioning',
 			'breaking-changes',
+			'security-center',
 			'source-control',
 			'dynamic-credentials',
 			'sso-oidc',
@@ -228,6 +229,7 @@ describe('eligibleModules', () => {
 			// EOF Experiment cleanup
 			'provisioning',
 			'breaking-changes',
+			'security-center',
 			'source-control',
 			'dynamic-credentials',
 			'sso-oidc',
