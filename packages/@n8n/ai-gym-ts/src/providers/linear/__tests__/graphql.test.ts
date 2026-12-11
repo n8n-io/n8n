@@ -190,6 +190,33 @@ describe('Linear GraphQL API', () => {
 		expect(JSON.stringify(labels?.body)).toContain('issues filter labels');
 	});
 
+	it.each([
+		['issues', { state: { name: { eq: 'Done' } } }, 'state.name'],
+		['issues', { team: { key: { neq: 'ENG' } } }, 'team.key.neq'],
+		['issues', { team: 'ENG' }, 'team'],
+		['issues', { state: { type: 'started' } }, 'state.type'],
+		['workflowStates', { team: { name: { eq: 'Engineering' } } }, 'team.name'],
+		['workflowStates', { type: { eq: 'started' } }, 'type'],
+		['users', { active: { eq: true } }, 'active'],
+	])('answers 501 for the %s filter %j, which it does not read', async (field, filter, unread) => {
+		const reply = await gql(`query ($f: Filter) { ${field}(filter: $f) { nodes { id } } }`, {
+			f: filter,
+		});
+
+		expect(reply?.statusCode).toBe(501);
+		expect(JSON.stringify(reply?.body)).toContain(`${field} filter ${unread} yet`);
+	});
+
+	it('reads the team filter of a list, and a filter variable that is null', async () => {
+		const states = await gql(STATES, {
+			filter: { team: { id: { eqIgnoreCase: await teamId() } } },
+		});
+		expect(bodyOf(states).data?.workflowStates.nodes).toHaveLength(5);
+		const none = await gql(STATES, { filter: { team: { id: { eq: 'nope' } } } });
+		expect(bodyOf(none).data?.workflowStates.nodes).toEqual([]);
+		expect(bodyOf(await gql(STATES, { filter: null })).data?.workflowStates.nodes).toHaveLength(5);
+	});
+
 	it('refuses a token that the tenant did not mint, and accepts one without `Bearer`', async () => {
 		expect((await gql('{ viewer { id } }', undefined, 'lin_api_made_up'))?.statusCode).toBe(401);
 		expect(bodyOf(await gql('{ viewer { id name } }', undefined, token)).data).toEqual({
