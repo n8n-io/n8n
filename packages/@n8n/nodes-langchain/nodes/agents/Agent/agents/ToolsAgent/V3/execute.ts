@@ -70,19 +70,25 @@ export async function toolsAgentExecute(
 	let request: EngineRequest<RequestResponseMetadata> | undefined = undefined;
 
 	const returnData: INodeExecutionData[] = [];
-	let requestedToolCalls = 0;
+	// The engine runs this node once per tool round, so the counts start from the totals of
+	// the earlier rounds, which travel in the request metadata.
+	const carried = response?.metadata?.tracingTotals;
+	let requestedToolCalls = carried?.toolCallsRequested ?? 0;
 	// Tool calls that completed before this invocation are surfaced through the inbound
 	// EngineResponse — V3 routes tool execution through the engine, so we count
 	// `actionResponses` directly rather than relying on the optional `intermediateSteps`
 	// payload (which is only populated when `returnIntermediateSteps` is enabled).
-	const completedToolCalls = response?.actionResponses?.length ?? 0;
+	// A node retry hands the engine's response in again, so count each action once.
+	const completedToolCalls =
+		(carried?.toolCallsCompleted ?? 0) +
+		new Set((response?.actionResponses ?? []).map((r) => r.action)).size;
 	let failedItems = 0;
-	let iterationCount = 0;
+	let iterationCount = Math.max(response?.metadata?.iterationCount ?? 0, carried?.iterations ?? 0);
 	let itemsTotal = 0;
 	let enableStreaming = true;
 	let failureType: string | undefined;
-	let memoryLoads = 0;
-	let memorySaves = 0;
+	let memoryLoads = carried?.memoryLoads ?? 0;
+	let memorySaves = carried?.memorySaves ?? 0;
 
 	try {
 		// Build execution context with shared configuration
@@ -136,6 +142,16 @@ export async function toolsAgentExecute(
 				// Top-level execution — hand the request to the engine, which
 				// schedules the requested tool nodes and resumes us with an
 				// EngineResponse.
+				request.metadata = {
+					...request.metadata,
+					tracingTotals: {
+						toolCallsRequested: requestedToolCalls,
+						toolCallsCompleted: completedToolCalls,
+						iterations: iterationCount,
+						memoryLoads,
+						memorySaves,
+					},
+				};
 				return request;
 			}
 			// Sub-agent execution (running through `makeHandleToolInvocation`):
