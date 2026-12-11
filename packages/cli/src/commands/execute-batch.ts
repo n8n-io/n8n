@@ -13,6 +13,8 @@ import { sep } from 'path';
 import { z } from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
+import { isPolicyCheckFailure } from '@/policy/policy-check-failed.error';
+import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { findCliWorkflowStart } from '@/utils';
 import { WorkflowRunner } from '@/workflow-runner';
@@ -26,6 +28,21 @@ import type {
 } from '../types/commands.types';
 
 const re = /\d+/;
+
+const isRefusal = (error: unknown) => isPolicyRefusal(error) || isPolicyCheckFailure(error);
+
+const getErrorMessage = (error: unknown): string => {
+	if (error instanceof Error) return error.message;
+	if (
+		typeof error === 'object' &&
+		error !== null &&
+		'message' in error &&
+		typeof error.message === 'string'
+	) {
+		return error.message;
+	}
+	return String(error);
+};
 
 interface ISkipList {
 	workflowId: string;
@@ -137,6 +154,8 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	override needsCodeExecution = true;
 
+	private policyRefusedWorkflowIds = new Set<string>();
+
 	/**
 	 * Gracefully handles exit.
 	 * @param {boolean} skipExit Whether to skip exit or number according to received signal
@@ -190,9 +209,15 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async init() {
+		if (this.globalConfig.executions.mode === 'queue') {
+			this.logger.warn('`executeBatch` does not support queue mode. Falling back to regular mode.');
+			this.globalConfig.executions.mode = 'regular';
+		}
+
 		await super.init();
 		await this.initLicense();
 		await this.initPolicyEnforcement();
+		await this.initExecutionLimits();
 		await this.initExecutionLedger();
 		await this.initCommunityPackages();
 		await this.initBinaryDataService();
@@ -203,6 +228,7 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 	// eslint-disable-next-line complexity
 	async run() {
 		const { flags } = this;
+		this.policyRefusedWorkflowIds.clear();
 		ExecuteBatch.debug = flags.debug;
 		ExecuteBatch.concurrency = flags.concurrency || 1;
 
@@ -326,9 +352,14 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 			const failedWorkflowIds = results.summary.errors.map((execution) => execution.workflowId);
 			failedWorkflowIds.push(...results.summary.warnings.map((execution) => execution.workflowId));
 
-			const newWorkflowList = allWorkflows.filter((workflow) =>
-				failedWorkflowIds.includes(workflow.id),
+			const newWorkflowList = allWorkflows.filter(
+				(workflow) =>
+					failedWorkflowIds.includes(workflow.id) &&
+					!this.policyRefusedWorkflowIds.has(workflow.id),
 			);
+			if (newWorkflowList.length === 0) {
+				break;
+			}
 
 			const retryResults = await this.runTests(newWorkflowList);
 
@@ -643,11 +674,6 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		const workflowRunner = Container.get(WorkflowRunner);
 
-		if (this.globalConfig.executions.mode === 'queue') {
-			this.logger.warn('`executeBatch` does not support queue mode. Falling back to regular mode.');
-			this.globalConfig.executions.mode = 'regular';
-		}
-
 		return await new Promise(async (resolve) => {
 			let gotCancel = false;
 
@@ -692,13 +718,19 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 					const resultError = data.data.resultData.error;
 					if (resultError) {
+						if (isPolicyRefusal(resultError)) {
+							this.policyRefusedWorkflowIds.add(workflowData.id);
+						}
 						executionResult.error = resultError.description || resultError.message;
 						if (data.data.resultData.lastNodeExecuted !== undefined) {
 							executionResult.error += ` on node ${data.data.resultData.lastNodeExecuted}`;
 						}
 						executionResult.executionStatus = 'error';
 
-						if (this.shouldBeConsideredAsWarning(executionResult.error || '')) {
+						if (
+							!isRefusal(resultError) &&
+							this.shouldBeConsideredAsWarning(executionResult.error || '')
+						) {
 							executionResult.executionStatus = 'warning';
 						}
 					} else {
@@ -861,12 +893,22 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 					}
 				}
 			} catch (e) {
-				this.errorReporter.error(e, {
-					extra: {
-						workflowId: workflowData.id,
-					},
-				});
-				executionResult.error = `Workflow failed to execute: ${(e as Error).message}`;
+				if (isPolicyCheckFailure(e)) {
+					this.logger.error(
+						`Correlation IDs of the failed policy checks: ${e.meta.correlationIds.join(', ')}`,
+					);
+				}
+				if (isPolicyRefusal(e)) {
+					this.policyRefusedWorkflowIds.add(workflowData.id);
+				} else {
+					this.errorReporter?.error(e, {
+						extra: {
+							workflowId: workflowData.id,
+						},
+					});
+				}
+				const message = getErrorMessage(e);
+				executionResult.error = isRefusal(e) ? message : `Workflow failed to execute: ${message}`;
 				executionResult.executionStatus = 'error';
 			}
 			clearTimeout(timeoutTimer);
