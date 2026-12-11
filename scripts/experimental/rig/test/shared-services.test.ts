@@ -64,12 +64,12 @@ afterEach(() => {
 	rmSync(globalConfigFile(), { force: true });
 });
 
-function fakeDocker(): string {
+function fakeDocker(volumes: string[] = []): string {
 	const log = join(bin, 'calls.log');
 	const file = join(bin, 'docker');
 	writeFileSync(
 		file,
-		`#!/bin/sh\necho "$@" >> "${log}"\ncase "$1" in\n  --version) echo docker;;\n  info) echo 9.9;;\n  inspect) echo '[{"State":{"Status":"running","Health":{"Status":"healthy"}}}]';;\n  ps) echo 1a2b3c;;\n  exec) [ "$5" != -v ] || cat >> "${log}";;\nesac\n`,
+		`#!/bin/sh\necho "$@" >> "${log}"\ncase "$1" in\n  --version) echo docker;;\n  info) echo 9.9;;\n  inspect) echo '[{"State":{"Status":"running","Health":{"Status":"healthy"}}}]';;\n  ps) case "$*" in *volume=rig-used-pgdata*) echo 4d5e6f;; *volume=*) ;; *) echo 1a2b3c;; esac;;\n  volume) [ "$2" != ls ] || printf '%s\\n' ${volumes.join(' ')};;\n  exec) [ "$5" != -v ] || cat >> "${log}";;\nesac\n`,
 	);
 	chmodSync(file, 0o755);
 	vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
@@ -378,6 +378,37 @@ describe('shared data', () => {
 		expect(calls).toContain('DROP DATABASE IF EXISTS "engine_web" WITH (FORCE);');
 		expect(calls).toMatch(/EVAL .* 0 bull_web:\*/);
 		expect(calls).toMatch(/EVAL .* 0 n8n_web:\*/);
+	});
+
+	it('should remove the dedicated Postgres volume left after a switch to shared', async () => {
+		const env = saveEnv('web', queue);
+		writeFileSync(env.paths.compose, '');
+		const log = fakeDocker(['rig-web-pgdata', 'rig-other-pgdata']);
+
+		await runCommand(destroyCommand, { rawArgs: ['web', '--yes'] });
+
+		const calls = readFileSync(log, 'utf8');
+		expect(calls).toContain('volume rm rig-web-pgdata');
+		expect(calls).not.toContain('volume rm rig-other-pgdata');
+	});
+
+	it('should remove the dedicated Postgres volume on reset of a shared instance', async () => {
+		saveEnv('web', queue);
+		const log = fakeDocker(['rig-web-pgdata']);
+
+		await runCommand(resetCommand, { rawArgs: ['--env', 'web', '--db', '--yes'] });
+
+		expect(readFileSync(log, 'utf8')).toContain('volume rm rig-web-pgdata');
+	});
+
+	it('should keep a dedicated Postgres volume that a container uses', async () => {
+		const env = saveEnv('used', queue);
+		writeFileSync(env.paths.compose, '');
+		const log = fakeDocker(['rig-used-pgdata']);
+
+		await runCommand(destroyCommand, { rawArgs: ['used', '--yes'] });
+
+		expect(readFileSync(log, 'utf8')).not.toContain('volume rm');
 	});
 
 	it('should not touch the container runtime when the shared stack never ran', async () => {

@@ -703,6 +703,43 @@ export async function removeInstanceVolumes(volumes: InstanceVolumes | undefined
 	if (names.length > 0) await run(volumes.runtime, ['volume', 'rm', ...names]);
 }
 
+/**
+ * Removes the dedicated Postgres volume of each instance, which stays after
+ * an instance switched to the shared services. Skips a volume that a container uses.
+ */
+export async function removeDedicatedPostgresVolumes(instanceKeys: string[]): Promise<void> {
+	let runtime: ContainerRuntime;
+	try {
+		runtime = containerRuntime();
+	} catch {
+		// No runtime is installed, so no volumes are left.
+		return;
+	}
+	assertRuntimeRunning(runtime);
+	const listed = spawnSync(runtime, ['volume', 'ls', '-q'], {
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'ignore'],
+	});
+	if (listed.error || listed.status !== 0) {
+		throw new RigError(
+			`Could not list the volumes with ${runtime}.`,
+			'Check that the container runtime runs, then try again.',
+		);
+	}
+	const existing = new Set(listed.stdout.split('\n').map((line) => line.trim()));
+	// The volume of an environment named like the shared services is theirs.
+	for (const key of instanceKeys.filter((key) => key !== SHARED_SERVICES_NAME)) {
+		const volume = `${projectName(key)}-pgdata`;
+		if (!existing.has(volume)) continue;
+		const users = spawnSync(runtime, ['ps', '-aq', '--filter', `volume=${volume}`], {
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+		});
+		if (users.status !== 0 || users.stdout.trim() !== '') continue;
+		await run(runtime, ['volume', 'rm', volume]);
+	}
+}
+
 export function servicesStatus(envName: string, topology: Topology): ServiceStatus[] {
 	const runtime = runningRuntime();
 	if (!runtime) return [];

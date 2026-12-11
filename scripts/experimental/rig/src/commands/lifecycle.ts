@@ -5,6 +5,7 @@ import pc from 'picocolors';
 
 import {
 	describeTopology,
+	isSharedService,
 	MAX_SLOT,
 	parseTopology,
 	requiredServices,
@@ -31,6 +32,7 @@ import { allInstanceKeys } from '../instances';
 import {
 	deleteSharedData,
 	instanceVolumes,
+	removeDedicatedPostgresVolumes,
 	removeInstanceVolumes,
 	servicesDown,
 } from '../services/compose';
@@ -444,6 +446,9 @@ export const resetCommand = defineCommand({
 		if (args.db || both) {
 			await servicesDown(env.instanceKey, env.paths, { volumes: true });
 			await deleteSharedData([env.instanceKey], env.topology, { recreate: true });
+			if (isSharedService(env.topology, 'postgres')) {
+				await removeDedicatedPostgresVolumes([env.instanceKey]);
+			}
 			if (existsSync(env.paths.dataRoot)) {
 				for (const entry of readdirSync(env.paths.dataRoot)) {
 					const n8nDir = join(env.paths.dataRoot, entry, '.n8n');
@@ -485,7 +490,9 @@ export const destroyCommand = defineCommand({
 			await servicesDown(instance.instanceKey, instance.paths, { volumes: true });
 		}
 		await removeInstanceVolumes(volumes);
-		await deleteSharedData(allInstanceKeys(env.name, new EnvPaths(env.paths.root)));
+		const instanceKeys = allInstanceKeys(env.name, new EnvPaths(env.paths.root));
+		if (volumes) await removeDedicatedPostgresVolumes(instanceKeys);
+		await deleteSharedData(instanceKeys);
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);
 		ui.success(`Deleted ${env.name}.`);
