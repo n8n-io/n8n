@@ -120,40 +120,8 @@ describe('CollectionModal', () => {
 	});
 
 	describe('telemetry', () => {
-		it.each([
-			[{ source: 'settings' }, { source: 'settings' }],
-			[
-				{ source: 'agent', agentId: 'agent-1' },
-				{ source: 'agent', agent_id: 'agent-1' },
-			],
-		] as const)('tracks the start of a create from %j', async (telemetrySource, expected) => {
-			renderModal({ props: { open: true, telemetrySource }, pinia });
-
-			expect(track).toHaveBeenCalledExactlyOnceWith(
-				TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION,
-				{ ...expected, push_ref: 'push-ref-1' },
-			);
-		});
-
-		it('tracks the start each time the dialog opens', async () => {
-			const { rerender } = renderModal({
-				props: { open: false, telemetrySource: { source: 'settings' } },
-				pinia,
-			});
-			expect(track).not.toHaveBeenCalled();
-
-			await rerender({ open: true });
-			await rerender({ open: false });
-			await rerender({ open: true });
-
-			expect(track).toHaveBeenCalledTimes(2);
-		});
-
-		it('does not track the start of an edit', () => {
-			renderModal({
-				props: { open: true, collection: created, telemetrySource: { source: 'settings' } },
-				pinia,
-			});
+		it('sends no event when the dialog opens', () => {
+			renderModal({ props: { open: true, telemetrySource: { source: 'settings' } }, pinia });
 
 			expect(track).not.toHaveBeenCalled();
 		});

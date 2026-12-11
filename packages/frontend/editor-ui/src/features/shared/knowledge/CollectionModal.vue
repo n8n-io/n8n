@@ -38,7 +38,7 @@ import { useCollectionPermissions } from '@/features/shared/knowledge/useCollect
  * With `descriptionOnly` too, it edits only the description of that collection.
  * With a `projectId`, a create uses that project and shows it in a locked project select.
  * A `projectHint` replaces the text under the project select. `stacked` shows it over another dialog.
- * A create reports its telemetry with `telemetrySource`. Without it, a create sends no event.
+ * A create reports the created event with `telemetrySource`. Without it, a create sends no event.
  */
 const props = defineProps<{
 	open: boolean;
@@ -296,9 +296,6 @@ watch(
 		// Only a create shows the project select.
 		if (!isEdit.value) {
 			void projectsStore.getMyProjects();
-			if (props.telemetrySource) {
-				agentTelemetry.trackStartedCreatingKnowledgeCollection(props.telemetrySource);
-			}
 		}
 	},
 	{ immediate: true },

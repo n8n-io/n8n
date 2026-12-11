@@ -192,6 +192,19 @@ describe('SettingsCollectionsView', () => {
 			expect(track).not.toHaveBeenCalled();
 		});
 
+		it('tracks the start of a create when the user clicks the create button', async () => {
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+			track.mockClear();
+
+			await userEvent.click(getByTestId('collections-create-button'));
+
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION,
+				{ source: 'settings', push_ref: 'push-ref-1' },
+			);
+		});
+
 		it('gives the dialog the settings source for its create events', () => {
 			const { getByTestId } = renderView();
 

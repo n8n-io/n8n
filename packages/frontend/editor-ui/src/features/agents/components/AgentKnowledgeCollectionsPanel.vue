@@ -24,6 +24,7 @@ import {
 	listAgentKnowledgeCollections,
 	removeAgentKnowledgeCollection,
 } from '@/features/agents/composables/useAgentApi';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentChipRow from './AgentChipRow.vue';
@@ -46,6 +47,7 @@ const router = useRouter();
 const rootStore = useRootStore();
 const { showError, showMessage } = useToast();
 const projectsStore = useProjectsStore();
+const agentTelemetry = useAgentTelemetry();
 const { canCreateIn } = useCollectionPermissions();
 const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 const { projectName } = useAgentProjectBreadcrumb(computed(() => props.projectId));
@@ -238,6 +240,10 @@ function openCollection(collectionId: string) {
 }
 
 function onPickerCreate() {
+	agentTelemetry.trackStartedCreatingKnowledgeCollection({
+		source: 'agent',
+		agentId: props.agentId,
+	});
 	createOpen.value = true;
 }
 

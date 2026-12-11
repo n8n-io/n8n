@@ -62,6 +62,7 @@ async function load(): Promise<boolean> {
 
 // The edited collection stays set while the dialog closes, so its header does not change.
 function openCreateModal() {
+	agentTelemetry.trackStartedCreatingKnowledgeCollection({ source: 'settings' });
 	editingCollection.value = null;
 	modalOpen.value = true;
 }
