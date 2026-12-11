@@ -176,8 +176,8 @@ describe('AgentEvaluationService', () => {
 				toolRegistry: new Map(),
 				mcpServerAttributions: new Map(),
 			});
-		expect(await preparation.buildRuntime({})).toBe(firstRuntime);
-		expect(await preparation.buildRuntime({})).toBe(secondRuntime);
+		expect((await preparation.buildRuntime({})).agent).toBe(firstRuntime);
+		expect((await preparation.buildRuntime({})).agent).toBe(secondRuntime);
 		expect(reconstruction.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 		const [source, , runType, integrationType, runtimeUser, , mode, sandboxIdentity] =
 			reconstruction.reconstructFromAgentEntity.mock.calls[0];
@@ -206,6 +206,41 @@ describe('AgentEvaluationService', () => {
 		expect(saved.schema).toEqual(original);
 		expect(saved.integrations).toHaveLength(1);
 		expect(repository.save).not.toHaveBeenCalled();
+	});
+
+	it('stops a tool call that matches a keyword guardrail and leaves a run without one unchanged', async () => {
+		const { service, reconstruction } = setup();
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+		if (!preparation) throw new Error('Expected evaluation preparation');
+		const scope = { sessionId: 'thread-1', agentId: 'agent-1' };
+		const toolCall = {
+			toolCallId: 'tc-1',
+			toolName: 'Slack_Tool',
+			input: { note: 'the secret plan' },
+			runId: 'run-1',
+		};
+
+		reconstruction.reconstructFromAgentEntity.mockResolvedValueOnce({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			toolGuardrails: [{ kind: 'keywords', id: 'g1', stage: 'before', keywords: ['secret'] }],
+		});
+		const blocked = await preparation.buildRuntime({});
+		const guarded = blocked.runOptions({ maxIterations: 4 }, scope);
+		expect(await guarded.guardrails?.hooks[0]?.beforeTool?.(toolCall)).toEqual({
+			action: 'stop',
+			code: 'guardrail.keywords.g1',
+		});
+
+		reconstruction.reconstructFromAgentEntity.mockResolvedValueOnce({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+		const plain = { maxIterations: 4 };
+		const open = await preparation.buildRuntime({});
+		expect(open.runOptions(plain, scope)).toBe(plain);
 	});
 
 	describe('memory and config overrides', () => {
