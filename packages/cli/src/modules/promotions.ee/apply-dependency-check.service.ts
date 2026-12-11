@@ -65,7 +65,7 @@ export class ApplyDependencyCheckService {
 			...instanceWorkflows.values(),
 		];
 		const [credentialProjectIds, readableProjectIds, unusableCredentials] = await Promise.all([
-			this.credentialProjectIds(user, missingCredentialProjectIds(plan, inventory)),
+			this.credentialProjectIds(user, missingCredentialProjectIds(plan, inventory), wholeInstance),
 			this.readableProjectIds(user, projectIdsOf(holders)),
 			// Apply continues only without a credential that this instance does not hold, so the
 			// lookup does not depend on what the user can read.
@@ -120,14 +120,19 @@ export class ApplyDependencyCheckService {
 	}
 
 	/**
-	 * The package projects in which the user can create a credential. A user who can create
-	 * projects can first create a project that this instance lacks.
+	 * The package projects in which the user can create a credential. In an Apply of the whole
+	 * instance, a user who can create projects can first create a project that this instance lacks.
+	 * A project Apply does not create other projects.
 	 */
-	private async credentialProjectIds(user: User, projectIds: string[]): Promise<Set<string>> {
+	private async credentialProjectIds(
+		user: User,
+		projectIds: string[],
+		wholeInstance: boolean,
+	): Promise<Set<string>> {
 		if (projectIds.length === 0) return new Set();
 		const [creatable, existing] = await Promise.all([
 			this.projectService.getProjectIdsWithScope(user, ['credential:create'], projectIds),
-			hasGlobalScope(user, 'project:create')
+			wholeInstance && hasGlobalScope(user, 'project:create')
 				? this.projectService.findExistingProjectIds(projectIds)
 				: null,
 		]);

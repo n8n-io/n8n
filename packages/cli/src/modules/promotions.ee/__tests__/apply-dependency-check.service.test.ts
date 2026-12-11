@@ -116,7 +116,11 @@ describe('ApplyDependencyCheckService', () => {
 	it('reads the access only to the owner projects of the credentials that the plan does not find', async () => {
 		const user = userWith('project:create');
 
-		await facts({ user, missingCredentialIds: ['gamma-key', 'top-level-key', 'no-file'] });
+		await facts({
+			user,
+			missingCredentialIds: ['gamma-key', 'top-level-key', 'no-file'],
+			wholeInstance: true,
+		});
 
 		expect(projectService.getProjectIdsWithScope).toHaveBeenCalledWith(
 			user,
@@ -153,16 +157,22 @@ describe('ApplyDependencyCheckService', () => {
 		expect(projectService.findExistingProjectIds).not.toHaveBeenCalled();
 	});
 
-	it('lets a user who can create projects create a credential in a project that this instance lacks', async () => {
-		const result = await facts({ user: userWith('project:create') });
+	it('lets a user who can create projects create a credential in a project that this instance lacks, in an Apply of the whole instance', async () => {
+		const result = await facts({ user: userWith('project:create'), wholeInstance: true });
 
 		expect([...result.credentialProjectIds]).toEqual(['beta']);
+	});
+
+	it('gives no access to a project that this instance lacks in a project Apply, which does not create it', async () => {
+		const result = await facts({ user: userWith('project:create'), wholeInstance: false });
+
+		expect([...result.credentialProjectIds]).toEqual([]);
 	});
 
 	it('gives a user who can create projects no access to an existing project', async () => {
 		projectService.findExistingProjectIds.mockResolvedValue(new Set(['beta']));
 
-		const result = await facts({ user: userWith('project:create') });
+		const result = await facts({ user: userWith('project:create'), wholeInstance: true });
 
 		expect([...result.credentialProjectIds]).toEqual([]);
 	});
