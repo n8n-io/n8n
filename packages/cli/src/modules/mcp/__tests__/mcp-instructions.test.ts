@@ -310,6 +310,17 @@ describe('minified instructions variant', () => {
 		);
 	});
 
+	test('tells the agent to create without a separate validation call', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			useMinifiedInstructions: true,
+		});
+		expect(instructions).toContain(
+			'create_workflow_from_code with description; it validates, so do not call validate_node_config or validate_workflow first.',
+		);
+		expect(instructions).not.toContain('until valid');
+	});
+
 	test('returns intro-only string when builder is disabled', () => {
 		const instructions = getMcpInstructions({
 			isBuilderEnabled: false,
@@ -348,8 +359,6 @@ describe('minified instructions variant', () => {
 			'search_nodes',
 			'get_node_types',
 			'explore_node_resources',
-			'validate_node_config',
-			'validate_workflow',
 			'create_workflow_from_code',
 		];
 
