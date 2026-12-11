@@ -8,5 +8,10 @@ export class CreateServiceAccountCredentialDto extends Z.class({
 	/** The only type for now. n8n creates the secret; a user cannot choose it. */
 	type: z.literal('client_secret').default('client_secret'),
 	/** An ISO 8601 date-time. Without it, the credential stays valid until a revoke. */
-	expiresAt: z.string().datetime({ offset: true }).optional(),
+	expiresAt: z
+		.string()
+		.datetime({ offset: true })
+		// The format check does not check the range of the offset, for example `+99:99`.
+		.refine((value) => !Number.isNaN(Date.parse(value)), 'Give a valid date-time')
+		.optional(),
 }) {}

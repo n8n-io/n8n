@@ -171,6 +171,7 @@ describe('POST /service-accounts/:id/credentials', () => {
 		['a name that is too long', { name: 'x'.repeat(129) }],
 		['an unknown type', { name: 'Key', type: 'private_key_jwt' }],
 		['a date that is not a date', { name: 'Key', expiresAt: 'tomorrow' }],
+		['a date with an offset out of range', { name: 'Key', expiresAt: '2027-06-01T00:00:00+99:99' }],
 	])('refuses %s', async (_, body) => {
 		const account = await createAccount();
 

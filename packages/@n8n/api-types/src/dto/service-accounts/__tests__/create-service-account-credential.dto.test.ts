@@ -22,6 +22,10 @@ describe('CreateServiceAccountCredentialDto', () => {
 		['a name longer than 128 characters', { name: 'a'.repeat(129) }],
 		['another type', { name: 'CI', type: 'private_key_jwt' }],
 		['an expiry that is not a date-time', { name: 'CI', expiresAt: 'tomorrow' }],
+		[
+			'an expiry with an offset out of range',
+			{ name: 'CI', expiresAt: '2027-06-01T00:00:00+99:99' },
+		],
 	])('refuses %s', (_, body) => {
 		expect(CreateServiceAccountCredentialDto.safeParse(body).success).toBe(false);
 	});

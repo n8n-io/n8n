@@ -56,6 +56,9 @@ export class ServiceAccountCredentialsService {
 		ctx: OperationContext,
 	): Promise<ServiceAccountCredentialCreatedResponse> {
 		const expiry = expiresAt === undefined ? null : new Date(expiresAt);
+		if (expiry && Number.isNaN(expiry.getTime())) {
+			throw new BadRequestError('Give a valid expiry date');
+		}
 		if (expiry && expiry.getTime() <= Date.now()) {
 			throw new BadRequestError('Give an expiry date in the future');
 		}
