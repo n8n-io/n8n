@@ -87,6 +87,7 @@ describe('eligibleModules', () => {
 		'agent-evals',
 		'inbox',
 		'promotions',
+		'model-catalog',
 		'type-availability-policies',
 	])('should include %s by default', (moduleName) => {
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain(moduleName);
@@ -99,6 +100,7 @@ describe('eligibleModules', () => {
 		'agent-evals',
 		'inbox',
 		'promotions',
+		'model-catalog',
 		'type-availability-policies',
 	])('should allow opting out of the default %s module via env var', (moduleName) => {
 		process.env.N8N_DISABLED_MODULES = moduleName;
@@ -200,6 +202,7 @@ describe('eligibleModules', () => {
 			'workflow-reviews',
 			'inbox',
 			'promotions',
+			'model-catalog',
 			'skills',
 			'instance-ai',
 			'knowledge',
@@ -251,6 +254,7 @@ describe('eligibleModules', () => {
 			'workflow-reviews',
 			'inbox',
 			'promotions',
+			'model-catalog',
 			'skills',
 			'instance-ai',
 			'knowledge',
