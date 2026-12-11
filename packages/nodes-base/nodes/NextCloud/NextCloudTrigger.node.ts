@@ -75,7 +75,7 @@ async function pollFile(this: IPollFunctions): Promise<INodeExecutionData[][] | 
 	const state = this.getWorkflowStaticData('node');
 	const watch = `file:${file.mode}:${String(file.value ?? '')}`;
 	if (state.watch !== watch || typeof state.key !== 'string') {
-		// n8n runs this first poll on publish, so a wrong path or ID fails the publish
+		// A wrong path or ID fails the publish
 		if (!item) throw missing();
 		startWatch(state, watch, { key: changeKey(item) });
 		return null;
