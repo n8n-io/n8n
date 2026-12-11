@@ -372,15 +372,21 @@ export function derivePackage(
 	return packageManifestSchema.parse(canonicalizeManifest(manifest));
 }
 
-/** The cache key of the package at a commit. A commit never changes, so the entry never goes stale. */
-function commitPackageCacheKey(commitSha: string): string {
-	return `${commitSha}:${PACKAGE_SUBFOLDER}`;
+/**
+ * The cache key of the package at a commit. A commit never changes, so the entry never goes
+ * stale. The key names the scope, so a project slice never serves a read of the whole package.
+ */
+export function commitPackageCacheKey(commitSha: string, projectId?: string): string {
+	const key = `${commitSha}:${PACKAGE_SUBFOLDER}`;
+	return projectId === undefined ? key : `${key}:${projectId}`;
 }
 
 /** The files of a package at one commit, keyed by their path in the package. */
 export type CommitPackageFiles = Readonly<{
 	commitSha: string;
 	files: ReadonlyMap<string, Buffer>;
+	/** The project of a slice. Omitted, the files are the whole package. */
+	projectId?: string;
 }>;
 
 /** A derived package that the reader can share between calls. Callers must not change it. */
@@ -525,11 +531,11 @@ export class DerivedPackageReader {
 	 * Git read. `null` when the commit holds no package.
 	 */
 	async readAtCommit(
-		commitSha: string,
+		{ commitSha, projectId }: Omit<CommitPackageFiles, 'files'>,
 		readFiles: () => Promise<ReadonlyMap<string, Buffer>>,
 	): Promise<DerivedPackage | null> {
 		return await this.readShared(
-			commitPackageCacheKey(commitSha),
+			commitPackageCacheKey(commitSha, projectId),
 			async () => new GitCommitPackageReader(await readFiles()),
 		);
 	}
@@ -541,7 +547,7 @@ export class DerivedPackageReader {
 	async readCommit(
 		commit: CommitPackageFiles,
 	): Promise<DerivedPackage & { reader: GitCommitPackageReader }> {
-		const derived = await this.readAtCommit(commit.commitSha, async () => commit.files);
+		const derived = await this.readAtCommit(commit, async () => commit.files);
 		// The commit holds no manifest.json and no entity files.
 		if (!derived) throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 		return { ...derived, reader: new GitCommitPackageReader(commit.files, derived.manifest) };

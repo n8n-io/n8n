@@ -19,6 +19,7 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 
 import {
 	canonicalizeManifest,
+	commitPackageCacheKey,
 	DerivedPackageReader,
 	derivePackage,
 	freezeDerivedPackage,
@@ -613,11 +614,25 @@ describe('DerivedPackageReader', () => {
 			]);
 		});
 
+		it('keeps the slice of a project apart from the whole package of the commit', async () => {
+			const whole = await reader.readCommit({ commitSha: 'sha-5', files: files() });
+			const slice = await reader.readCommit({
+				commitSha: 'sha-5',
+				projectId: 'p1',
+				files: filesOf({ 'manifest.json': { packageFormatVersion: '1' } }),
+			});
+
+			expect(slice.manifest).not.toBe(whole.manifest);
+			expect(slice.manifest.projects).toBeUndefined();
+			expect(commitPackageCacheKey('sha-5')).toBe('sha-5:n8n');
+			expect(commitPackageCacheKey('sha-5', 'p1')).toBe('sha-5:n8n:p1');
+		});
+
 		it('skips the file read of a commit that it derived before', async () => {
 			const readFiles = vi.fn(async () => files());
 
-			const a = await reader.readAtCommit('sha-5', readFiles);
-			const b = await reader.readAtCommit('sha-5', readFiles);
+			const a = await reader.readAtCommit({ commitSha: 'sha-6' }, readFiles);
+			const b = await reader.readAtCommit({ commitSha: 'sha-6' }, readFiles);
 
 			expect(b).toBe(a);
 			expect(readFiles).toHaveBeenCalledTimes(1);
@@ -627,8 +642,8 @@ describe('DerivedPackageReader', () => {
 			const readFiles = vi.fn(async () => files());
 
 			const [a, b] = await Promise.all([
-				reader.readAtCommit('sha-6', readFiles),
-				reader.readAtCommit('sha-6', readFiles),
+				reader.readAtCommit({ commitSha: 'sha-concurrent' }, readFiles),
+				reader.readAtCommit({ commitSha: 'sha-concurrent' }, readFiles),
 			]);
 
 			expect(b).toBe(a);

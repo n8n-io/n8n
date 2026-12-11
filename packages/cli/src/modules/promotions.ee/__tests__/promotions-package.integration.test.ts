@@ -5496,6 +5496,59 @@ describe('Promote a project selection — branch effects', () => {
 		);
 	});
 
+	it('stops the promote preview of a project only on a damaged file of that project', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const platform = await setupProjectWithWorkflows('Platform', ['Sync']);
+		const billing = await setupProjectWithWorkflows('Billing', ['Report']);
+		await exportPackageToRemote(remote);
+		// The two projects share the repository. Damage the workflow file of billing.
+		const projectsDir = path.join(remote.workingDir, 'n8n', 'projects');
+		const billingDir = (await readdir(projectsDir)).find((name) =>
+			name.endsWith(`-${billing.project.id}`),
+		);
+		assert(billingDir);
+		const workflowsDir = path.join(projectsDir, billingDir, 'workflows');
+		const [reportDir] = await readdir(workflowsDir);
+		await writeFile(path.join(workflowsDir, reportDir, 'workflow.json'), 'not json');
+		await commitAndPushRemote(remote, 'Damage a workflow file of billing');
+
+		const preview = await changeService().getPreview(owner, platform.project.id, 'promote');
+
+		expect(preview.commitSha).toEqual(expect.any(String));
+		await expect(changeService().getPreview(owner, billing.project.id, 'promote')).rejects.toThrow(
+			`${billingDir}/workflows/${reportDir}/workflow.json`,
+		);
+	});
+
+	it('stops the promote of every project on a damaged file of the branch', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const platform = await setupProjectWithWorkflows('Platform', ['Sync']);
+		const billing = await setupProjectWithWorkflows('Billing', ['Report']);
+		await exportPackageToRemote(remote);
+		const projectsDir = path.join(remote.workingDir, 'n8n', 'projects');
+		const billingDir = (await readdir(projectsDir)).find((name) =>
+			name.endsWith(`-${billing.project.id}`),
+		);
+		assert(billingDir);
+		const workflowsDir = path.join(projectsDir, billingDir, 'workflows');
+		const [reportDir] = await readdir(workflowsDir);
+		await writeFile(path.join(workflowsDir, reportDir, 'workflow.json'), 'not json');
+		await commitAndPushRemote(remote, 'Damage a workflow file of billing');
+		const damagedFile = `${billingDir}/workflows/${reportDir}/workflow.json`;
+
+		// The push checks every entity file of the branch, so it is stricter than the preview.
+		await expect(service.promoteProjectSelection(billing.project.id, owner, {})).rejects.toThrow(
+			damagedFile,
+		);
+		await expect(service.promoteProjectSelection(platform.project.id, owner, {})).rejects.toThrow(
+			damagedFile,
+		);
+	});
+
 	it('promotes a credential on its own under its owner project and then lists no change', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
