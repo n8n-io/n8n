@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 658" width="1600" height="658" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="head" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker></defs>
+<rect width="1600" height="658" fill="#ffffff"/>
+<rect x="20" y="20" width="1540" height="200" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
+<rect x="20" y="250" width="1540" height="150" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
+<rect x="20" y="430" width="1540" height="150" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
+<rect x="40" y="70" width="180" height="120" rx="10" fill="#e7f5ff" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="260" y="70" width="240" height="120" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="540" y="70" width="220" height="120" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="800" y="70" width="260" height="120" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="1100" y="70" width="200" height="120" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="1340" y="70" width="200" height="120" rx="10" fill="#f3d9fa" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="40" y="295" width="180" height="80" rx="10" fill="#e7f5ff" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="260" y="295" width="240" height="80" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="540" y="295" width="220" height="80" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="800" y="295" width="260" height="80" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="1100" y="295" width="200" height="80" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="1340" y="295" width="200" height="80" rx="10" fill="#f3d9fa" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="40" y="475" width="180" height="80" rx="10" fill="#e7f5ff" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="260" y="475" width="240" height="80" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="540" y="475" width="220" height="80" rx="10" fill="#f3d9fa" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="800" y="475" width="260" height="80" rx="10" fill="#f3d9fa" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="1100" y="475" width="440" height="80" rx="10" fill="#f3d9fa" stroke="#1e1e1e" stroke-width="2"/>
+<line x1="220" y1="130" x2="260" y2="130" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="500" y1="130" x2="540" y2="130" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="760" y1="130" x2="800" y2="130" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="1060" y1="130" x2="1100" y2="130" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="1300" y1="130" x2="1340" y2="130" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="220" y1="335" x2="260" y2="335" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="500" y1="335" x2="540" y2="335" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="760" y1="335" x2="800" y2="335" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="1060" y1="335" x2="1100" y2="335" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="1300" y1="335" x2="1340" y2="335" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="220" y1="515" x2="260" y2="515" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="500" y1="515" x2="540" y2="515" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="760" y1="515" x2="800" y2="515" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="1060" y1="515" x2="1100" y2="515" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="46">Write: set a value, create an option at the time of add</tspan></text>
+<text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="276">Read: load the values of one workflow</tspan></text>
+<text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="456">List filter</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="130" y="120">Editor</tspan><tspan x="130" y="140">property picker</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="380" y="120">PATCH /rest/workflows/:id</tspan><tspan x="380" y="140">(cli controller)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="650" y="110">WorkflowService.update</tspan><tspan x="650" y="130">(cli)</tspan><tspan x="650" y="150">opens the transaction</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="90">AssetPropertyValueService</tspan><tspan x="930" y="110">.setValues (module)</tspan><tspan x="930" y="130">locks the workflow row</tspan><tspan x="930" y="150">findOrCreate option</tspan><tspan x="930" y="170">access adapter check</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1200" y="120">Value and option</tspan><tspan x="1200" y="140">repositories (module)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1440" y="120">property_option</tspan><tspan x="1440" y="140">property_value</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="130" y="325">Editor</tspan><tspan x="130" y="345">workflow page</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="380" y="325">GET /rest/workflows/:id</tspan><tspan x="380" y="345">(cli controller)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="650" y="325">workflow GET handler</tspan><tspan x="650" y="345">(cli)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="325">AssetPropertyValueService</tspan><tspan x="930" y="345">.findValuesForResources</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1200" y="325">Value repository</tspan><tspan x="1200" y="345">(module)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1440" y="325">property_value</tspan><tspan x="1440" y="345">property_option</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="130" y="505">Filter bar chip</tspan><tspan x="130" y="525">Department: Finance</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="380" y="505">GET /rest/workflows</tspan><tspan x="380" y="525">(cli controller)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="650" y="505">WorkflowRepository</tspan><tspan x="650" y="525">.applyFilters (@n8n/db)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="505">buildPropertyValueSubquery</tspan><tspan x="930" y="525">(@n8n/db)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1320" y="505">workflow.id IN (SELECT resourceId</tspan><tspan x="1320" y="525">FROM property_value WHERE ...)</tspan></text>
+<text font-size="14" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e"><tspan x="20" y="614">Blue: editor-ui. Yellow: packages/cli. Green: the properties module. Purple: @n8n/db and its tables.</tspan></text>
+</svg>

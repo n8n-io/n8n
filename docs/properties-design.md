@@ -213,26 +213,23 @@ internal names use `assetProperty`:
 | Layer | Name |
 | --- | --- |
 | Entities | `AssetPropertyDefinition`, `AssetPropertyOption`, `AssetPropertyValue` |
-| Module | `packages/cli/src/modules/asset-properties` |
+| Module | `packages/modules/asset-properties/backend` and `/frontend` (see "Where the code lives") |
 | API field and route | `properties`, `/properties` (public name) |
 
-### Module and repositories
+### Repositories
 
-Build it as a backend module. Follow
-`docs/backend/how-to/build-a-backend-module.md`.
-
-The code splits over two packages, because the list filter runs inside
-`@n8n/db` and `@n8n/db` cannot import from `packages/cli`:
-
-| Package | Contents |
-| --- | --- |
-| `@n8n/db` | The three entities, the migrations, and `buildPropertyValueSubquery()` for the list filters |
-| `packages/cli/src/modules/asset-properties` | Repositories, services, controllers, the type registry, the sweep |
-
-The new repositories follow the composition rule in `AGENTS.md`. Each one is
+The package split is in "Where the code lives". The new repositories follow the composition rule in `AGENTS.md`. Each one is
 a plain `@Service()` with a file-private table class. The worked example is
 `packages/cli/src/modules/inbound-auth-core/database/repositories/trusted-source.repository.ts`.
 Every query is a named method, for example `findValuesForResources(type, ids)`.
+
+### Read and write paths
+
+[![Read and write paths](properties-design/read-write-paths.svg)](properties-design/read-write-paths.excalidraw)
+
+Source: [`read-write-paths.excalidraw`](properties-design/read-write-paths.excalidraw).
+The Agent paths are the same, through the agents module and
+`agent.repository.ts`.
 
 ### Filter
 
@@ -285,6 +282,94 @@ module keeps its own tables behind the composition rule.
 Plain words: one row for each value, ids instead of labels, indexes for the
 two questions we ask ("which resources have X" and "what does this resource
 have"). The list filter is a subquery, like the tag filter today.
+
+## Where the code lives
+
+### Recommendation: a workspace module, with the table code in `@n8n/db`
+
+[![Where it sits](properties-design/where-it-sits.svg)](properties-design/where-it-sits.excalidraw)
+
+Source: [`where-it-sits.excalidraw`](properties-design/where-it-sits.excalidraw).
+Open it on excalidraw.com to edit it.
+
+Three options:
+
+- **A: cli module.** `packages/cli/src/modules/asset-properties`.
+- **B: workspace module.** `packages/modules/asset-properties/backend` and
+  `/frontend`, like `packages/modules/data-table/backend` and
+  `packages/modules/promotions/frontend`. A backend module never imports
+  `packages/cli`. A frontend module never imports `@/…`, the editor-ui shell.
+- **C: a split.** The entities, the migrations and
+  `buildPropertyValueSubquery()` stay in `@n8n/db`. The rest goes in A or B.
+
+C is needed with A and with B. `WorkflowRepository.applyFilters` is in
+`@n8n/db` (`workflow.repository.ts:1764`), and `@n8n/db` imports neither
+`packages/cli` nor a module. Migrations are in `@n8n/db` for every module:
+the data-table migrations are in `packages/@n8n/db/src/migrations/`, but its
+entities are in the module. Our filter helper reads the tables, so the
+entities go in `@n8n/db` with it. The real choice is A or B.
+
+### How each touch point reaches the code
+
+"cli → module" means that cli imports the module package and calls it. That
+direction is permitted. Data-table is the worked reference.
+
+| Touch point | A: cli module | B: workspace module | Precedent for B |
+| --- | --- | --- | --- |
+| Workflow GET and PATCH | Direct call in cli | cli → module | Source control imports `DataTableRepository` (`source-control-export.service.ee.ts:22`) |
+| Agent GET and PATCH | Direct call. Agents is a cli module (`packages/cli/src/modules/agents`) | cli → module | Same |
+| List filter | `@n8n/db` helper (C) | `@n8n/db` helper (C) | None needed |
+| Source control import and export | Direct call | cli → module | `source-control-import.service.ee.ts:70` imports from `@n8n/backend-module-data-table` |
+| `.n8np` packages | Direct call | cli → module | `n8n-packages/entities/data-table/data-table-importer.ts:11` |
+| User deletion with `transferId` | Handler in `OwnershipTransferHandlerRegistry` | Module registers the same handler. No cli import | `data-table.module.ts:19` |
+| Permissions | Scopes in `@n8n/permissions` | Same | Data-table depends on `@n8n/permissions` |
+| Public API | Controller in `public-api/v1` | Controller in cli → module | `data-tables.public.controller.ts:61` |
+| Option create: `workflow:update` on the resource | Direct `userHasScopes` | Module → cli through an adapter | See below |
+| Telemetry event map | Direct | cli imports the event map type | `events/maps/relay.event-map.ts:2` |
+| Admin settings page | editor-ui shell | `settingsPages` and `routes` in the module descriptor | `mcp-servers.module.ts`, `log-streaming.module.ts` |
+| Picker on the workflow and Agent pages, filter bar | editor-ui shell | Shell imports the module components | `WorkflowsView.vue:81` imports from `@n8n/frontend-module-promotions` |
+
+Data-table reaches cli only in the direction cli → module. cli loads it
+lazily in `modules/modules.manifest.ts:9`. cli also imports it in four
+places: source control export and import, `.n8np` packages and the public
+API. The module calls no cli code. It registers its handlers in shared
+registries from `@n8n/backend-services`.
+
+**The one call in the other direction.** Option create checks
+`workflow:update` or `agent:update` on one resource. That check includes the
+sharing roles of the resource. Only `userHasScopes` in
+`packages/cli/src/permissions.ee/check-access.ts:54` does it.
+`ProjectScopeService.hasScopes` in `@n8n/backend-services` checks project
+roles only. So in B the module declares an access adapter, and cli gives the
+implementation in `modules.manifest.ts`. The apps module
+(`AppBindingAdapters`) and the mcp-servers module (`McpServerAdapters`)
+already do this (`modules.manifest.ts:14-55`).
+
+**The frontend.** The descriptor surfaces that work today are `routes`,
+`projectTabs`, `resources`, `modals`, `settingsPages`, `pushHandlers`,
+`parameterInputs` and `runDataDisplayModes`
+(`packages/@n8n/module-cli/frontend-module-guide.md`). The settings page fits
+`settingsPages`. No surface puts a component into the workflow page, the
+Agent page or the list filter bar. The shell imports those components from
+the module package, the same as it imports from the promotions module today.
+The components take data through props and `@n8n/stores`, because they
+cannot import `@/…`.
+
+### The case for each option
+
+| | A: cli module | B: workspace module (+ C) |
+| --- | --- | --- |
+| For | Every caller is in cli. The scope check is one direct call. No new package and no build step | The backend module guide sends new modules here. cli is the only caller, and data-table already proves each path. The frontend parts sit next to the backend parts |
+| Against | The guide permits a cli module only when it depends on cli code, "which should be rare". A later move to a package costs a second change | One adapter for the scope check. A new package with its own build. cli imports the package statically, so the package loads also when the module is off |
+
+**Recommendation: B, with the C split for the table code.** The module needs
+only one thing from cli, the resource scope check, and the manifest adapter
+already solves that for two modules. Every other touch point is a cli → module
+call that data-table already makes. James decides.
+
+Plain words: put the feature in its own package, like data tables. cli calls
+into it. The one question the module asks cli goes through an adapter that
+two other modules already use.
 
 ## 3. How we extend it to support different types
 
@@ -616,6 +701,10 @@ import finds or creates.
 
 ### Comparison
 
+[![Promotion: ids travel or natural keys](properties-design/promotion-identity.svg)](properties-design/promotion-identity.excalidraw)
+
+Source: [`promotion-identity.excalidraw`](properties-design/promotion-identity.excalidraw).
+
 | Question | A: ids travel | B: natural keys |
 | --- | --- | --- |
 | Options created on both sides | Ids diverge, clash on import | Same label, same option |
@@ -734,7 +823,10 @@ definition response small. We raise it when a customer asks, with data.
      project is a personal project, the value moves to its owner. A team
      project has no single member, so the value clears, the same as no
      transfer.
-4. **MCP and Instance AI tag case handling.** Today MCP `update_workflow`
+4. **Where the code lives.** Recommendation: a workspace module in
+   `packages/modules/asset-properties`, with the entities, migrations and
+   filter helper in `@n8n/db`. James decides.
+5. **MCP and Instance AI tag case handling.** Today MCP `update_workflow`
    and Instance AI handle tag case in different ways. Instance AI replaces
    all tags on a write. Recommendation: both use the `PATCH` partial map, and
    a tool never replaces all values. Tag writes through these tools match

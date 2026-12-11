@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280.757575757576 818" width="1280.757575757576" height="818" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="head" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker></defs>
+<rect width="1280.757575757576" height="818" fill="#ffffff"/>
+<rect x="20" y="20" width="1180" height="170" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
+<rect x="20" y="230" width="1180" height="300" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
+<rect x="20" y="570" width="1180" height="170" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
+<rect x="40" y="60" width="360" height="110" rx="10" fill="#e7f5ff" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="700" y="60" width="440" height="110" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="40" y="270" width="360" height="130" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="700" y="270" width="440" height="130" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="60" y="610" width="260" height="110" rx="10" fill="#f3d9fa" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="350" y="610" width="320" height="110" rx="10" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="700" y="610" width="190" height="110" rx="10" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="910" y="610" width="270" height="110" rx="10" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="2"/>
+<line x1="400" y1="115" x2="700" y2="115" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="220" y1="170" x2="220" y2="270" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="920" y1="170" x2="920" y2="270" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="400" y1="335" x2="700" y2="335" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="214.0909090909091" y1="400" x2="195" y2="610" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="776.2121212121212" y1="400" x2="311.66666666666663" y2="610" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="839.2424242424242" y1="400" x2="578.3333333333334" y2="610" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="895.3787878787879" y1="400" x2="815.8333333333334" y2="610" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)" stroke-dasharray="8 6"/>
+<text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="46">Frontend</tspan></text>
+<text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="256">Backend</tspan></text>
+<text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="596">Shared packages</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="220" y="95">editor-ui shell</tspan><tspan x="220" y="115">workflow page · Agent page</tspan><tspan x="220" y="135">WorkflowsView filter bar</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="920" y="105">packages/modules/asset-properties/frontend</tspan><tspan x="920" y="125">picker · filter chip · settings page</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="220" y="305">packages/cli</tspan><tspan x="220" y="325">workflow service · agents module</tspan><tspan x="220" y="345">source control · n8n-packages</tspan><tspan x="220" y="365">public API · modules.manifest.ts</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="920" y="315">packages/modules/asset-properties/backend</tspan><tspan x="920" y="335">controller · services · type registry</tspan><tspan x="920" y="355">findOrCreate · sweep · deletion handler</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="190" y="635">@n8n/db</tspan><tspan x="190" y="655">entities · migrations</tspan><tspan x="190" y="675">buildPropertyValueSubquery</tspan><tspan x="190" y="695">applyFilters</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="510" y="655">@n8n/backend-services</tspan><tspan x="510" y="675">OwnershipTransferHandlerRegistry</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="795" y="655">@n8n/permissions</tspan><tspan x="795" y="675">property:* scopes</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1045" y="655">@n8n/api-types</tspan><tspan x="1045" y="675">DTOs · shared registry parts</tspan></text>
+<rect x="479.48" y="102" width="141.04000000000002" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="550" y="115">imports components</tspan></text>
+<rect x="149.48" y="198.875" width="141.04000000000002" height="36.5" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="220" y="211.875">HTTP: workflow and</tspan><tspan x="220" y="228.125">Agent GET / PATCH</tspan></text>
+<rect x="834.92" y="207" width="170.16000000000003" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="920" y="220">HTTP: /rest/properties</tspan></text>
+<rect x="472.2" y="313.875" width="155.60000000000002" height="36.5" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="550" y="326.875">imports services,</tspan><tspan x="550" y="343.125">gives access adapter</tspan></text>
+<rect x="155.86545454545455" y="492" width="97.36000000000001" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="204.54545454545456" y="505">applyFilters</tspan></text>
+<rect x="458.85939393939395" y="492" width="170.16000000000003" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="543.939393939394" y="505">entities, repositories</tspan></text>
+<rect x="641.9078787878788" y="492" width="133.76" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="708.7878787878788" y="505">registers handler</tspan></text>
+<text font-size="14" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e"><tspan x="20" y="774">Arrows point from the caller to the callee. No arrow goes from a module into packages/cli or into the editor-ui shell.</tspan></text>
+</svg>

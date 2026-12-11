@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1570 610" width="1570" height="610" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="head" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker></defs>
+<rect width="1570" height="610" fill="#ffffff"/>
+<rect x="20" y="20" width="1510" height="260" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
+<rect x="20" y="310" width="1510" height="260" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
+<rect x="40" y="80" width="240" height="160" rx="10" fill="#e7f5ff" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="350" y="80" width="330" height="160" rx="10" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="760" y="80" width="340" height="160" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="1170" y="80" width="340" height="160" rx="10" fill="#ffe3e3" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="40" y="370" width="240" height="160" rx="10" fill="#e7f5ff" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="350" y="370" width="330" height="160" rx="10" fill="#f1f3f5" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="760" y="370" width="340" height="160" rx="10" fill="#fff3bf" stroke="#1e1e1e" stroke-width="2"/>
+<rect x="1170" y="370" width="340" height="160" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
+<line x1="280" y1="160" x2="350" y2="160" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="680" y1="160" x2="760" y2="160" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="1100" y1="160" x2="1170" y2="160" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="280" y1="450" x2="350" y2="450" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="680" y1="450" x2="760" y2="450" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<line x1="1100" y1="450" x2="1170" y2="450" stroke="#1e1e1e" stroke-width="2" marker-end="url(#head)"/>
+<text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="46">Option A: ids travel (the tag pattern)</tspan></text>
+<text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="336">Option B: natural keys (recommended)</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="160" y="130">Source instance</tspan><tspan x="160" y="150">workflow: Invoice sync</tspan><tspan x="160" y="170">department = Finance</tspan><tspan x="160" y="190">owner = ada@acme.com</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="515" y="130">.n8np package or Git</tspan><tspan x="515" y="150">properties.json keyed by id</tspan><tspan x="515" y="170">workflow: { 4b1f…: [9a7d…] }</tspan><tspan x="515" y="190">owner as email</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="130">Target import</tspan><tspan x="930" y="150">match definition and option by id</tspan><tspan x="930" y="170">missing: create with source id</tspan><tspan x="930" y="190">clash: skip · fail · rename</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1340" y="130">Result</tspan><tspan x="1340" y="150">ids created on each side never match</tspan><tspan x="1340" y="170">same key on both sides clashes</tspan><tspan x="1340" y="190">rename on source reaches target</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="160" y="420">Source instance</tspan><tspan x="160" y="440">workflow: Invoice sync</tspan><tspan x="160" y="460">department = Finance</tspan><tspan x="160" y="480">owner = ada@acme.com</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="515" y="420">.n8np package or Git</tspan><tspan x="515" y="440">properties.json keyed by key</tspan><tspan x="515" y="460">workflow: { department: [Finance] }</tspan><tspan x="515" y="480">owner: [ada@acme.com]</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="410">Target import</tspan><tspan x="930" y="430">definition by key</tspan><tspan x="930" y="450">option by label without case</tspan><tspan x="930" y="470">(findOrCreate)</tspan><tspan x="930" y="490">user by email</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1340" y="420">Result</tspan><tspan x="1340" y="440">no conflict case</tspan><tspan x="1340" y="460">rename on source = new option</tspan><tspan x="1340" y="480">no email match: value clears, listed</tspan></text>
+<rect x="288.15999999999997" y="147" width="53.68000000000001" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="315" y="160">export</tspan></text>
+<rect x="693.16" y="147" width="53.68000000000001" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="720" y="160">import</tspan></text>
+<rect x="288.15999999999997" y="437" width="53.68000000000001" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="315" y="450">export</tspan></text>
+<rect x="693.16" y="437" width="53.68000000000001" height="20.25" fill="#ffffff" opacity="0.9"/>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="720" y="450">import</tspan></text>
+</svg>
