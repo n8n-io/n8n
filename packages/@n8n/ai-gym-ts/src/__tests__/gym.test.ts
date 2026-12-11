@@ -1,5 +1,5 @@
 import type { TenantStore } from '../core/store';
-import { builtInProviders, Gym, type Tenant } from '../index';
+import { builtInProviders, DEFAULT_LIMITS, Gym, type GymLimits, type Tenant } from '../index';
 
 /** The store of a tenant, which the tests fill as a service would. */
 function storeOf(tenant: Tenant): TenantStore {
@@ -33,6 +33,21 @@ describe('Gym', () => {
 		expect(await one.destroy()).toEqual({ deleted: true });
 		expect(await one.destroy()).toEqual({ deleted: false });
 		await expect(gym.createTenant()).resolves.toBeDefined();
+	});
+
+	it('keeps the default of a limit that is undefined, and refuses a limit that is not a positive number', async () => {
+		gym = await Gym.create({ limits: { maxTenants: undefined, maxBytes: 10 } });
+		expect(gym.limits.maxTenants).toBe(DEFAULT_LIMITS.maxTenants);
+		expect(gym.limits.maxBytes).toBe(10);
+		for (const maxTenants of [Number.NaN, 0, -1]) {
+			expect(() => new Gym({ limits: { maxTenants } })).toThrow(
+				'The Gym limit maxTenants must be a positive number or Infinity.',
+			);
+		}
+		expect(() => new Gym({ limits: { maxTenant: 1 } as Partial<GymLimits> })).toThrow(
+			'The Gym has no limit maxTenant.',
+		);
+		expect(Object.isFrozen(DEFAULT_LIMITS)).toBe(true);
 	});
 
 	it('keeps the state of two tenants apart', async () => {

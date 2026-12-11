@@ -13,6 +13,28 @@ export interface CreateTenantOptions {
 	id?: string;
 }
 
+/**
+ * The limits of a Gym: the default for each limit that is `undefined`. A limit that is not a
+ * positive number, or `Infinity`, is an error, so a typo does not turn a limit off.
+ */
+function withDefaults(limits: Partial<GymLimits>): GymLimits {
+	const merged: GymLimits = { ...DEFAULT_LIMITS };
+	for (const name of Object.keys(limits)) {
+		if (!isLimitName(name)) throw new Error(`The Gym has no limit ${name}.`);
+		const value = limits[name];
+		if (value === undefined) continue;
+		if (typeof value !== 'number' || Number.isNaN(value) || value <= 0) {
+			throw new Error(`The Gym limit ${name} must be a positive number or Infinity.`);
+		}
+		merged[name] = value;
+	}
+	return merged;
+}
+
+function isLimitName(name: string): name is keyof GymLimits {
+	return Object.hasOwn(DEFAULT_LIMITS, name);
+}
+
 /** A Gym in this process. It holds its tenants in memory and sends nothing out of the process. */
 export class Gym {
 	private readonly tenants = new Map<string, Tenant>();
@@ -27,7 +49,7 @@ export class Gym {
 	private closed = false;
 
 	constructor(options: GymOptions = {}) {
-		this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+		this.limits = withDefaults(options.limits ?? {});
 		this.budget = { maxBytes: this.limits.maxBytes, usedBytes: 0 };
 	}
 
