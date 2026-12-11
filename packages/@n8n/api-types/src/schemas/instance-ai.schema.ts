@@ -1330,6 +1330,44 @@ export const assistantTracePayloadSchema = z.object({
 
 export type AssistantTracePayload = z.infer<typeof assistantTracePayloadSchema>;
 
+const instanceAiNodeVersionValueSchema = z.union([z.string(), z.boolean()]);
+
+/** What a node version change did to one setting. */
+const instanceAiNodeVersionOutcomeSchema = z.object({
+	kind: z.enum(['setAside', 'changedDefault', 'mapped']),
+	/** Parameter path, for example `options.compression`. Shortened. */
+	parameter: z.string(),
+	/** UI label: the display name of a top-level parameter, or the path of a nested one. Shortened. */
+	label: z.string(),
+	/** A boolean, or masked and shortened text. */
+	oldValue: instanceAiNodeVersionValueSchema,
+	/** Absent for `setAside`. */
+	newValue: instanceAiNodeVersionValueSchema.optional(),
+});
+export type InstanceAiNodeVersionOutcome = z.infer<typeof instanceAiNodeVersionOutcomeSchema>;
+
+/**
+ * One node whose version changed in a save of the Assistant, when the save can compare the two
+ * versions (same node type, both versions installed). `outcomes` lists the values that did not
+ * carry over, the defaults that changed and the values that the model mapped. It can be empty.
+ */
+const instanceAiNodeVersionChangeSchema = z.object({
+	nodeName: z.string(),
+	fromVersion: z.number(),
+	toVersion: z.number(),
+	outcomes: z.array(instanceAiNodeVersionOutcomeSchema),
+	/** Past the limits of a save, the number of rows of this node that are not listed. */
+	outcomesOmitted: z.number().optional(),
+});
+export type InstanceAiNodeVersionChange = z.infer<typeof instanceAiNodeVersionChangeSchema>;
+
+export const instanceAiNodeVersionChangesResultSchema = z.object({
+	nodeVersionChanges: z.array(instanceAiNodeVersionChangeSchema).optional(),
+});
+export type InstanceAiNodeVersionChangesResult = z.infer<
+	typeof instanceAiNodeVersionChangesResultSchema
+>;
+
 /**
  * One entry of the setup panel checklist. Service-keyed (one row per
  * credential type, fanned out to all nodes that use it via `nodeBindings`),
@@ -3348,6 +3386,12 @@ export const INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT = 'variant';
 
  *  action and the `nodeTypes` filter on `list_workflows`. */
 export const INSTANCE_AI_NODE_USAGE_FLAG = '109_instance_ai_node_usage';
+
+/**
+ * Rollout flag of the node version picker. The editor reads the same key. On the backend it
+ * gates the node version change list in the save result of the Assistant.
+ */
+export const NODE_VERSION_PICKER_FLAG = '154_node_version_picker';
 
 /** Rollout gate for cloud browser use in the n8n Assistant. */
 export const INSTANCE_AI_CLOUD_BROWSER_FLAG = '129_instance_ai_cloud_browser';

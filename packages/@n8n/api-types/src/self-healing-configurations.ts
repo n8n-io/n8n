@@ -63,6 +63,12 @@ export class GetExecutionSelfHealingStatusDto extends Z.class({
 	executionIds: statusBatchIds,
 }) {}
 
+export type SelfHealingFixTarget = {
+	resultId: string;
+	projectId: string;
+	workflowId: string;
+};
+
 export type WorkflowSelfHealingStatus = {
 	/** True when an enabled configuration covers the workflow. */
 	covered: boolean;
@@ -73,14 +79,13 @@ export type WorkflowSelfHealingStatus = {
 	configurationId: number | null;
 	/** Open results that the user can review, triggered by the workflow or changing it. */
 	openFixCount: number;
+	/** Most recently updated open result for the workflow, or null when none are open. */
+	latestOpenFix: SelfHealingFixTarget | null;
 };
 
 export type WorkflowSelfHealingStatusBatchResponse = Record<string, WorkflowSelfHealingStatus>;
 
-export type ExecutionSelfHealingStatus = {
-	resultId: string;
-	projectId: string;
-	workflowId: string;
+export type ExecutionSelfHealingStatus = SelfHealingFixTarget & {
 	outcome: SelfHealingResultOutcome;
 };
 

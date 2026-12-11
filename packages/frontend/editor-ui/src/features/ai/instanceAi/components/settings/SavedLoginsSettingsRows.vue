@@ -2,8 +2,14 @@
 import { computed, ref, watch } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { instanceAiSavedLoginsModeSchema, type InstanceAiSavedLoginsMode } from '@n8n/api-types';
-import { N8nButton, N8nInput, N8nSettingsRow, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import {
+	N8nButton,
+	N8nInput,
+	N8nSelect2,
+	N8nSettingsRow,
+	N8nText,
+	type SelectValue,
+} from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
@@ -25,6 +31,19 @@ const SAVED_LOGINS_MODE_LABEL: Record<InstanceAiSavedLoginsMode, BaseTextKey> = 
 	only: 'settings.n8nAgent.savedLogins.mode.only',
 	except: 'settings.n8nAgent.savedLogins.mode.except',
 };
+
+const savedLoginsItems = computed(() =>
+	instanceAiSavedLoginsModeSchema.options.map((mode) => ({
+		value: mode,
+		label: i18n.baseText(SAVED_LOGINS_MODE_LABEL[mode]),
+	})),
+);
+
+function onSavedLoginsSelect(value: SelectValue | undefined) {
+	if (typeof value !== 'string') return;
+	if (!(instanceAiSavedLoginsModeSchema.options as readonly string[]).includes(value)) return;
+	void handleSavedLoginsModeChange(value as InstanceAiSavedLoginsMode);
+}
 
 const savedLoginsMode = computed(
 	(): InstanceAiSavedLoginsMode => store.settings?.cloudBrowserSavedLoginsMode ?? 'off',
@@ -160,22 +179,16 @@ function invalidSitesMessage(error: unknown): string | undefined {
 		:description="i18n.baseText('settings.n8nAgent.savedLogins.description')"
 	>
 		<template #action>
-			<N8nSelect
+			<N8nSelect2
 				:class="$style.modeSelect"
 				:model-value="savedLoginsMode"
+				:items="savedLoginsItems"
 				size="small"
 				:disabled="store.isSaving || disabled"
 				:aria-label="i18n.baseText('settings.n8nAgent.savedLogins.label')"
 				data-test-id="n8n-agent-saved-logins-mode"
-				@update:model-value="handleSavedLoginsModeChange($event as InstanceAiSavedLoginsMode)"
-			>
-				<N8nOption
-					v-for="mode in instanceAiSavedLoginsModeSchema.options"
-					:key="mode"
-					:value="mode"
-					:label="i18n.baseText(SAVED_LOGINS_MODE_LABEL[mode])"
-				/>
-			</N8nSelect>
+				@update:model-value="onSavedLoginsSelect"
+			/>
 		</template>
 	</N8nSettingsRow>
 

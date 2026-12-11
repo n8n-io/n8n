@@ -207,7 +207,6 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 			v-if="dialogOpen && environment.direction === 'promote'"
 			:open="dialogOpen"
 			:environment-id="environment.id"
-			:base-branch-name="environment.settings.baseBranchName"
 			:environment-name="environment.name"
 			:create-branch-on-promotion="environment.settings.createBranchOnPromotion"
 			:provider-type="environment.provider.type"

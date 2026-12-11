@@ -6,7 +6,6 @@ import {
 	N8nButton,
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
-	N8nExternalLink,
 	N8nIcon,
 	N8nLoading2,
 	N8nPreviewBadge,
@@ -38,7 +37,6 @@ import { usePromotionCheckout } from '../composables/usePromotionCheckout';
 import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
 import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
 import {
-	ENVIRONMENTS_DOCS_URL,
 	ENVIRONMENTS_PLAN_DOCS_URL,
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
@@ -164,17 +162,6 @@ async function remove(environment: PromotionEnvironment) {
 		</N8nSettingsPageHeader>
 
 		<N8nSettingsSection :title="i18n.baseText('settings.promotions.environments.title')">
-			<template #description>
-				<N8nText size="small" color="text-base">
-					<I18nT keypath="settings.promotions.environments.description" tag="span" scope="global">
-						<template #environments>
-							<N8nExternalLink inline size="small" :href="ENVIRONMENTS_DOCS_URL">{{
-								i18n.baseText('settings.promotions.environments.description.link')
-							}}</N8nExternalLink>
-						</template>
-					</I18nT>
-				</N8nText>
-			</template>
 			<N8nLoading2 v-if="isInitialLoading" :rows="2" :shrink-last="false" />
 			<N8nEmptyState
 				v-else-if="loadError"
