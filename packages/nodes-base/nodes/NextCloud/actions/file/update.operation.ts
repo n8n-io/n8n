@@ -19,40 +19,10 @@ import {
 	readItem,
 	webDavPath,
 } from '../../GenericFunctions';
+import { fileLocator } from '../../descriptions';
 
 const properties: INodeProperties[] = [
-	{
-		displayName: 'File to Update',
-		name: 'file',
-		type: 'resourceLocator',
-		default: { mode: 'path', value: '' },
-		required: true,
-		modes: [
-			{
-				displayName: 'By Path',
-				name: 'path',
-				type: 'string',
-				placeholder: 'e.g. /invoices/2019/invoice_1.pdf',
-			},
-			{
-				displayName: 'By ID',
-				name: 'id',
-				type: 'string',
-				placeholder: 'e.g. 12345',
-				validation: [
-					{
-						type: 'regex',
-						properties: {
-							regex: '\\d+',
-							errorMessage: 'Not a valid file ID. A file ID is a number.',
-						},
-					},
-				],
-			},
-		],
-		description:
-			'The file to update. A file ID is the fileId field that Search, Create From Text and Folder List (node version 1.2 or later) return.',
-	},
+	fileLocator('File to Update', 'The file to update.'),
 	{
 		displayName: 'New Content',
 		name: 'newContent',
