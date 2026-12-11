@@ -29,7 +29,7 @@ const flagsSchema = z.object({
 @Command({
 	name: 'engine',
 	description:
-		'Starts the engine v2 data plane, with the work queues, execution responses and lifecycle events in Redis. The `api` role serves the engine API, the `orchestrator` role plans executions, and the `step-worker` role runs the nodes and resolves their credentials from a control plane (`n8n start` with N8N_ENGINE_MODE=remote).',
+		'Starts the engine v2 data plane, with the work queues, execution responses and lifecycle events in Redis. The `api` role serves the engine API, the `orchestrator` role plans executions, and the `step-worker` role runs the nodes and resolves their credentials from a control plane (`n8n start` with N8N_ENGINE_MODE=remote). When Code nodes run on the sandbox service, every engine process needs N8N_CODE_TASKS_BACKEND=sandbox, N8N_CODE_SANDBOX_URL and N8N_CODE_SANDBOX_API_KEY, whatever its roles, with an API key of the same tenant: the process that sees an execution stop closes the code sandboxes of the execution.',
 	examples: [
 		'',
 		'--roles=api',
