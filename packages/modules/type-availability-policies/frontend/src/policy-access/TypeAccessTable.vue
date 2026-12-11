@@ -392,6 +392,7 @@ watch(
 );
 
 const root = useTemplateRef<HTMLElement>('root');
+const dataTable = useTemplateRef<{ focusPageCheckbox: () => boolean }>('dataTable');
 
 /**
  * Puts the focus on the name button of a type. When its row is not on the page, the focus goes to the
@@ -498,11 +499,7 @@ function onBulkChange(access: PolicyAction) {
  * disabled checkbox cannot take the focus, so then it goes to the filter.
  */
 function focusSelectAll() {
-	const selectPage = root.value?.querySelector<HTMLButtonElement>(
-		'[data-test-id="data-table-select-page"]',
-	);
-	if (selectPage && !selectPage.disabled) selectPage.focus();
-	else focusFilter();
+	if (!dataTable.value?.focusPageCheckbox()) focusFilter();
 }
 
 watch(
@@ -604,6 +601,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 		</div>
 		<!-- The reload after a save must not swap the message, and its clear button, for skeleton rows. -->
 		<N8nDataTableServer
+			ref="dataTable"
 			v-model:sort-by="sortBy"
 			:headers="headers"
 			:items="pageRows"

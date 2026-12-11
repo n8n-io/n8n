@@ -716,8 +716,21 @@ async function onSelectAllAction() {
 	selection.value = [];
 	// The row and its focused button go away, so the focus moves to the header checkbox.
 	await nextTick();
-	tableElement.value?.tHead?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
+	focusPageCheckbox();
 }
+
+/**
+ * Moves the focus to the header checkbox. Returns false when the checkbox is not there or is
+ * disabled, so that the screen can move the focus to a different control.
+ */
+function focusPageCheckbox(): boolean {
+	const checkbox = tableElement.value?.tHead?.querySelector<HTMLButtonElement>('[role="checkbox"]');
+	if (!checkbox || checkbox.disabled) return false;
+	checkbox.focus();
+	return true;
+}
+
+defineExpose({ focusPageCheckbox });
 </script>
 
 <template>
