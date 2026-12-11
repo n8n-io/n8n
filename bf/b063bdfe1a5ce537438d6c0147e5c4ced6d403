@@ -1,0 +1,75 @@
+packages/cli/test/integration/public-api/workflows.test.ts
+  s_06fc4a3eebd292::t_90f94d2be3239a 44-47
+  s_06fc4a3eebd292::t_7c8e45229fefad 4984-4993,4995,5014,5029,5035-5067,5217-5218,5226,5230-5231,5237-5273,5276,5305
+packages/workflow/src/execution-context.ts
+  s_06fc4a3eebd292::t_a0ca1e7ef1a663 128-129
+packages/cli/src/workflows/workflow-execution.service.ts
+  s_06fc4a3eebd292::t_9b5499e2f82a19 572-622,626-627,630-732
+  s_06fc4a3eebd292::t_64e6a31864d475 495-496,498-499
+  s_06fc4a3eebd292::t_c1ead8fc498b07 78-87
+  s_06fc4a3eebd292::t_22e3e00b2f3192 623-625,628-629
+  s_06fc4a3eebd292::t_27642ad41d970e 55-61
+  s_06fc4a3eebd292::t_af49e119e85e94 562
+  s_06fc4a3eebd292::t_1b34fbcefbd133 537-538,540-541
+  s_06fc4a3eebd292::t_5be3e398258acd 733
+packages/cli/src/concurrency/concurrency-control.service.ts
+  s_06fc4a3eebd292::t_ec3ece0d52ab51 273
+packages/@n8n/api-types/src/dto/workflows/run-workflow-public.dto.ts
+  s_06fc4a3eebd292::t_5fff94fbb4007d 30-33
+packages/cli/src/hooks-api/v1/public-workflow-hooks.service.ts
+  s_06fc4a3eebd292::t_aff23bfebb48f8 11-14
+packages/cli/src/workflows/__tests__/workflow-execution.service.test.ts
+  s_06fc4a3eebd292::t_5a82284a5a9fac 58-60
+  s_06fc4a3eebd292::t_d7ee91fa4610f4 1491-1511,1513-1515,1517-1736
+  s_06fc4a3eebd292::t_ba1b44a57cf102 1512,1516
+packages/cli/src/events/maps/relay.event-map.ts
+  s_06fc4a3eebd292::t_e22804bd244438 367
+packages/cli/src/workflows/workflow.service.ts
+  s_06fc4a3eebd292::t_840cdcc0e6cdb0 2197-2202
+  s_06fc4a3eebd292::t_91aa7aef1e1c60 2215
+packages/cli/src/concurrency/__tests__/concurrency-control.service.test.ts
+  s_06fc4a3eebd292::t_b1315ea8a1fc12 398,490,582,1101
+packages/cli/src/memory-guard/memory-guard.utils.ts
+  s_06fc4a3eebd292::t_36510d71e45bad 89
+packages/@n8n/backend-services/src/executions/__tests__/counting-rules.test.ts
+  s_06fc4a3eebd292::t_4aef365c8d2a51 434,448
+  s_06fc4a3eebd292::t_2eff7a09df4aef 161-163
+  s_06fc4a3eebd292::t_d7d336e746313a 92,99,106,113
+  s_06fc4a3eebd292::t_9f9433d5528411 158-160,164-165
+packages/@n8n/backend-services/src/executions/counting-rules.ts
+  s_06fc4a3eebd292::t_825646044338fc 73,103,134,166,198
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_06fc4a3eebd292::t_2db2f2e8807158 89
+  s_06fc4a3eebd292::t_5ed11983632b77 1056-1059
+  s_06fc4a3eebd292::t_095ba9248e57cb 73
+  s_06fc4a3eebd292::t_901a5cd8a1b562 1038-1042,1048,1052,1055,1060
+  s_06fc4a3eebd292::t_5a373849d03c8d 1075-1081,1086,1088
+packages/cli/src/public-api/v1/handlers/executions/spec/paths/deleteExecution.generated.yml
+  s_06fc4a3eebd292::t_8ad9e11397b433 49
+packages/cli/src/public-api/v1/handlers/executions/spec/paths/getExecution.generated.yml
+  s_06fc4a3eebd292::t_d152fec445ddd2 77
+packages/cli/src/public-api/v1/handlers/executions/spec/paths/getExecutions.generated.yml
+  s_06fc4a3eebd292::t_a1711380490fa5 121
+packages/cli/src/public-api/v1/handlers/executions/spec/paths/retryExecution.generated.yml
+  s_06fc4a3eebd292::t_88e3fc7b3ac080 54
+packages/cli/src/public-api/v1/handlers/executions/spec/paths/stopExecution.generated.yml
+  s_06fc4a3eebd292::t_a538fe09f749d4 41
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/runWorkflow.generated.yml
+  s_06fc4a3eebd292::t_b3d16bb5314861 6,27,70,74,78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bfb063bdfe1a5ce537438d6c0147e5c4ced6d403",
+  "prompts": {},
+  "sessions": {
+    "s_06fc4a3eebd292": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fbd68ab-5524-436f-933c-230ffa062c5b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

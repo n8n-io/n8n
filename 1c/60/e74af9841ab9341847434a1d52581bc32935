@@ -1,0 +1,24 @@
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.vue
+  h_f8b427917eda26 166
+packages/frontend/@n8n/design-system/src/components/N8nItem/component-item.md
+  h_f8b427917eda26 114
+packages/frontend/editor-ui/src/features/agents/components/AgentBudgetPanel.vue
+  h_f8b427917eda26 210-213,248-251
+packages/frontend/editor-ui/src/features/agents/components/AgentMemoryPanel.vue
+  h_f8b427917eda26 131
+packages/frontend/editor-ui/src/features/agents/components/AgentWebSearchSection.vue
+  h_f8b427917eda26 342,371,397,420,439
+packages/frontend/editor-ui/src/features/agents/styles/agent-panel.module.scss
+  h_f8b427917eda26 42-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1c60e74af9841ab9341847434a1d52581bc32935",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
