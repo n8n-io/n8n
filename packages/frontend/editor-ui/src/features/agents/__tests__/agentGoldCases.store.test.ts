@@ -14,11 +14,16 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
 }));
 
-const record = (threadId: string, state: 'gold' | 'rejected'): GoldCaseRecord => ({
+const record = (
+	threadId: string,
+	state: 'gold' | 'rejected',
+	goal: string | null = null,
+): GoldCaseRecord => ({
 	id: `case-${threadId}`,
 	threadId,
 	state,
 	firstUserMessage: `Message ${threadId}`,
+	goal,
 });
 
 describe('useAgentGoldCasesStore', () => {
@@ -37,6 +42,17 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.stateFor('t1')).toBe('gold');
 		expect(store.stateFor('t2')).toBe('rejected');
 		expect(store.stateFor('unknown')).toBe('empty');
+	});
+
+	it('answers the goal of a session, and null when the goal or the session is unknown', async () => {
+		listGoldCases.mockResolvedValue([record('t1', 'gold', 'Find the order'), record('t2', 'gold')]);
+		const store = useAgentGoldCasesStore();
+
+		await store.load('project-1', 'agent-1');
+
+		expect(store.goalFor('t1')).toBe('Find the order');
+		expect(store.goalFor('t2')).toBeNull();
+		expect(store.goalFor('unknown')).toBeNull();
 	});
 
 	it('lists only the gold cases for the compare modal', async () => {

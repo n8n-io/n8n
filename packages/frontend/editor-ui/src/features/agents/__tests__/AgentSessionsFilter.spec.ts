@@ -15,6 +15,11 @@ vi.mock('@n8n/design-system', () => ({
 	N8nButton: {
 		template: '<button v-bind="$attrs"><slot /></button>',
 	},
+	N8nCheckbox: {
+		props: ['modelValue', 'label'],
+		emits: ['update:modelValue'],
+		template: '<input type="checkbox" v-bind="$attrs" :checked="modelValue" />',
+	},
 	N8nTagsInput2: {
 		props: ['modelValue'],
 		emits: ['update:modelValue'],

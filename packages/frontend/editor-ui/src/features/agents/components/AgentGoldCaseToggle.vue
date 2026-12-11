@@ -5,7 +5,7 @@
  * removes it. A click on any other state makes the session a gold case. The parent owns the state
  * and the request.
  */
-import { N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -15,7 +15,8 @@ import AgentGoldMedalIcon from '@/features/agents/components/AgentGoldMedalIcon.
 const props = withDefaults(
 	defineProps<{
 		state: GoldCaseUiState;
-		variant: 'icon' | 'pill';
+		/** `thumb`: the Sessions list, where your own thumbs up keeps an example. */
+		variant: 'icon' | 'pill' | 'thumb';
 		disabled?: boolean;
 	}>(),
 	{ disabled: false },
@@ -61,7 +62,11 @@ const isGold = computed(() => props.state === 'gold');
 			:class="[
 				$style.toggle,
 				props.variant === 'pill' ? $style.pill : $style.icon,
-				{ [$style.gold]: isGold },
+				{ [$style.gold]: isGold && props.variant !== 'thumb' },
+				{
+					[$style.thumb]: props.variant === 'thumb',
+					[$style.kept]: isGold && props.variant === 'thumb',
+				},
 			]"
 			:disabled="props.disabled"
 			:aria-label="i18n.baseText(ARIA_KEYS[props.state])"
@@ -70,7 +75,8 @@ const isGold = computed(() => props.state === 'gold');
 			data-test-id="agent-gold-case-toggle"
 			@click.stop="emit('toggle')"
 		>
-			<AgentGoldMedalIcon :filled="isGold" />
+			<N8nIcon v-if="props.variant === 'thumb'" icon="thumbs-up" size="large" />
+			<AgentGoldMedalIcon v-else :filled="isGold" />
 			<N8nText
 				v-if="props.variant === 'pill'"
 				size="small"
@@ -143,6 +149,27 @@ const isGold = computed(() => props.state === 'gold');
 
 	&:not(.gold) {
 		border-color: var(--border-color);
+	}
+}
+
+// Your own thumbs up: quiet when off, a dark disc when it keeps the example.
+.thumb {
+	color: var(--text-color--subtler);
+
+	&:hover:not(:disabled) {
+		color: var(--text-color);
+	}
+}
+
+.kept {
+	width: var(--spacing--lg);
+	height: var(--spacing--lg);
+	border-radius: var(--radius--full);
+	background: var(--background--inverse);
+	color: var(--text-color--inverse);
+
+	&:hover:not(:disabled) {
+		color: var(--text-color--inverse);
 	}
 }
 

@@ -5,17 +5,19 @@ import { useRoute, useRouter } from 'vue-router';
 import type { LocationQueryValue } from 'vue-router';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
+import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import { useAgentEvalsFlag } from '@/features/ai/evaluation.ee/composables/useAgentEvalsFlag';
-import { EXECUTIONS_SECTION_KEY } from '../constants';
+import { COMPARISON_QUERY_PARAM, EXECUTIONS_SECTION_KEY, QUALITY_SECTION_KEY } from '../constants';
 
 export type AgentBuilderMainTab = TabOptions<
-	'agent' | 'knowledge' | 'sessions' | 'settings' | 'evals'
+	'agent' | 'knowledge' | 'sessions' | 'quality' | 'settings' | 'evals'
 >;
 
 type AgentBuilderSection =
 	| 'knowledge'
 	| typeof EXECUTIONS_SECTION_KEY
 	| 'settings'
+	| typeof QUALITY_SECTION_KEY
 	| 'evals'
 	| null;
 
@@ -24,11 +26,14 @@ const SECTION_QUERY_PARAM = 'section';
 function getSectionFromQuery(
 	section: LocationQueryValue | LocationQueryValue[] | undefined,
 	isEvalsEnabled: boolean,
+	isQualityEnabled: boolean,
 ): AgentBuilderSection {
 	const value = Array.isArray(section) ? section[0] : section;
 	if (value === 'knowledge' || value === EXECUTIONS_SECTION_KEY || value === 'settings') {
 		return value;
 	}
+	// Like Evals, a deep link to Quality falls back to the default tab while its flag is off.
+	if (value === QUALITY_SECTION_KEY && isQualityEnabled) return QUALITY_SECTION_KEY;
 	// A deep link to the evals surface falls back to the default tab while the
 	// flag is off, rather than selecting a tab that isn't in the row.
 	if (value === 'evals' && isEvalsEnabled) return 'evals';
@@ -39,6 +44,7 @@ function getSectionFromTab(tab: AgentBuilderMainTab['value']): AgentBuilderSecti
 	if (tab === 'knowledge') return 'knowledge';
 	if (tab === 'sessions') return EXECUTIONS_SECTION_KEY;
 	if (tab === 'settings') return 'settings';
+	if (tab === 'quality') return QUALITY_SECTION_KEY;
 	if (tab === 'evals') return 'evals';
 	return null;
 }
@@ -56,13 +62,18 @@ export function useAgentBuilderMainTabs({
 	const router = useRouter();
 	const i18n = useI18n();
 	const isEvalsEnabled = useAgentEvalsFlag();
+	const isQualityEnabled = useAgentsModelComparisonFlag();
 	const selectedSection = ref<AgentBuilderSection>(null);
 
 	async function setSelectedSection(section: AgentBuilderSection) {
 		selectedSection.value = section;
 		if (!routeBacked.value) return;
 		await router.replace({
-			query: { ...route.query, [SECTION_QUERY_PARAM]: section ?? undefined },
+			query: {
+				...route.query,
+				[SECTION_QUERY_PARAM]: section ?? undefined,
+				[COMPARISON_QUERY_PARAM]: undefined,
+			},
 		});
 	}
 
@@ -71,6 +82,7 @@ export function useAgentBuilderMainTabs({
 			if (selectedSection.value === 'knowledge') return 'knowledge';
 			if (selectedSection.value === EXECUTIONS_SECTION_KEY) return 'sessions';
 			if (selectedSection.value === 'settings') return 'settings';
+			if (selectedSection.value === QUALITY_SECTION_KEY) return 'quality';
 			if (selectedSection.value === 'evals') return 'evals';
 			return 'agent';
 		},
@@ -98,6 +110,10 @@ export function useAgentBuilderMainTabs({
 						})
 					: undefined,
 		},
+		// Absent rather than disabled while the flag is off, as the Evals tab is.
+		...(isQualityEnabled.value
+			? [{ label: i18n.baseText('agentQuality.tab'), value: 'quality' as const }]
+			: []),
 		{
 			label: i18n.baseText('agents.builder.header.tab.settings' as BaseTextKey),
 			value: 'settings',
@@ -121,14 +137,20 @@ export function useAgentBuilderMainTabs({
 		}),
 	);
 
-	// The flag is a watch source, not just read inside: PostHog resolves after the
-	// first frame, so a `?section=evals` deep link has to be re-derived once the
-	// flag arrives or it would stay collapsed to the default tab.
+	// The flags are watch sources, not just read inside: PostHog resolves after the
+	// first frame, so a `?section=evals` or `?section=quality` deep link has to be
+	// re-derived once the flag arrives or it would stay collapsed to the default tab.
 	watch(
-		() => [routeBacked.value, route.query[SECTION_QUERY_PARAM], isEvalsEnabled.value] as const,
-		([isRouteBacked, section, evalsEnabled]) => {
+		() =>
+			[
+				routeBacked.value,
+				route.query[SECTION_QUERY_PARAM],
+				isEvalsEnabled.value,
+				isQualityEnabled.value,
+			] as const,
+		([isRouteBacked, section, evalsEnabled, qualityEnabled]) => {
 			if (!isRouteBacked) return;
-			selectedSection.value = getSectionFromQuery(section, evalsEnabled);
+			selectedSection.value = getSectionFromQuery(section, evalsEnabled, qualityEnabled);
 		},
 		{ immediate: true },
 	);

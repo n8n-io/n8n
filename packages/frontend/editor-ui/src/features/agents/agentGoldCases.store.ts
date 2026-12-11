@@ -30,6 +30,11 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		return stateByThread.value.get(threadId) ?? 'empty';
 	}
 
+	/** What the user wanted in the session. `null` until the first comparison finds it. */
+	function goalFor(threadId: string): string | null {
+		return records.value.find((record) => record.threadId === threadId)?.goal ?? null;
+	}
+
 	async function load(projectId: string, agentId: string): Promise<void> {
 		const key = `${projectId}:${agentId}`;
 		latestKey = key;
@@ -51,7 +56,7 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		if (state === 'empty') return others;
 		const known = current.find((record) => record.threadId === threadId);
 		// A new record has no id yet. The reload after the request fills it.
-		return [...others, { id: '', firstUserMessage: '', ...known, threadId, state }];
+		return [...others, { id: '', firstUserMessage: '', goal: null, ...known, threadId, state }];
 	}
 
 	/** Shows the new state at once. The state goes back and the error is thrown when the server refuses. */
@@ -82,5 +87,5 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		}
 	}
 
-	return { records, loading, goldCases, stateFor, load, setState };
+	return { records, loading, goldCases, stateFor, goalFor, load, setState };
 });

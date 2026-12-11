@@ -37,6 +37,10 @@ sequenceDiagram
     API-->>UI: report built from the rows
 ```
 
+The runner stores the session of a run when the run starts. The editor reads that session while the run
+goes on and shows its steps. The report adds the goal of each case and the reason of each verdict. It
+leaves both out for a session that the user cannot read, as it does for the case title.
+
 ## What each part does
 
 | Part | Job |
