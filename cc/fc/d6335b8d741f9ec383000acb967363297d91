@@ -1,0 +1,33 @@
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.service.test.ts
+  s_417d88152478c3::t_5de32145631757 76-79
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_417d88152478c3::t_65842f3f10b202 51,139,285,1287,1304,1309-1365,1368-1370,1372-1427,1681,1688-1690,3085,3354,3359,3937-3955,4020-4021,4034-4036,4301,4352,4421,4468
+  s_417d88152478c3::t_b2149eb34a436c 3084,3631-3632,3634-3640
+  s_417d88152478c3::t_c35a9ef6bc8eda 3644-3665
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_417d88152478c3::t_65842f3f10b202 32,39,49-52,74,166,263-280,287,322,655-657,659-660,662-667,675-676,678,704-706,735-738,782-784,791,796,810,816,829,1313-1314,1316-1324,1335-1336,2807-2810,2850-2860,3787-3790
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  s_417d88152478c3::t_65842f3f10b202 6,30,58-67,74,82-83,89,97-100,103-104,113,118
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_417d88152478c3::t_65842f3f10b202 36,41-43,92-98,102,104,108-110,133-139,142-143,145-152,201-212
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_417d88152478c3::t_65842f3f10b202 45,62-68,89-93,111,155,162,191,680,1076,1099-1105,1110-1119,1256,1259,1341,1470,1550-1554,1598-1599,1620-1621,1624,1633-1634,1637-1642,1645-1647,1649-1653,1655,1732,1743-1745,1778-1784,1786-1787,1794-1803,1805-1812,1818,1835,1850,1919-1922,1926,1928-1929,1931,1936-1938,1942,1961-1966,1968,1973-1981,1983,1987,1993,2300-2304,2306-2307
+packages/cli/src/modules/promotions.ee/promotions.types.ts
+  s_417d88152478c3::t_65842f3f10b202 12,95-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ccfcd6335b8d741f9ec383000acb967363297d91",
+  "prompts": {},
+  "sessions": {
+    "s_417d88152478c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e14d8f29-5eee-4a05-b612-3d12fc976c93",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
