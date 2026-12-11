@@ -49,7 +49,7 @@ export interface KnowledgeCollectionLinkCounts {
 export interface KnowledgeCollectionLinkChange {
 	/** False when the link was already there (add) or was not there (remove). */
 	changed: boolean;
-	/** Undefined when the counts could not be read. The write is saved all the same. */
+	/** Undefined when the link did not change or the counts could not be read. The write is saved all the same. */
 	counts?: KnowledgeCollectionLinkCounts;
 }
 
@@ -327,7 +327,10 @@ export class KnowledgeCollectionCatalogService {
 		const changed = await writeFence(
 			async (ctx) => await this.collectionRepository.addAgent(collectionId, agentId, ctx),
 		);
-		return { changed, counts: await this.readLinkCounts(collectionId, agentId) };
+		return {
+			changed,
+			counts: changed ? await this.readLinkCounts(collectionId, agentId) : undefined,
+		};
 	}
 
 	/**
@@ -345,7 +348,10 @@ export class KnowledgeCollectionCatalogService {
 		const changed = await writeFence(
 			async (ctx) => await this.collectionRepository.removeAgent(collectionId, agentId, ctx),
 		);
-		return { changed, counts: await this.readLinkCounts(collectionId, agentId) };
+		return {
+			changed,
+			counts: changed ? await this.readLinkCounts(collectionId, agentId) : undefined,
+		};
 	}
 
 	/**

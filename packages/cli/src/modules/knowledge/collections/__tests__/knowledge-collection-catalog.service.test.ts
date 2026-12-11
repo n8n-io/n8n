@@ -826,8 +826,8 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(countAgentsByCollection).toHaveBeenCalledWith(['collection-1']);
 		});
 
-		it('reports no change for a repeated add', async () => {
-			const { service } = makeLinkService({
+		it('reports no change for a repeated add without reading the counts', async () => {
+			const { service, collectionRepository, countAgentsByCollection } = makeLinkService({
 				linked: true,
 				agentCount: 1,
 				agentCollectionIds: ['collection-1'],
@@ -835,8 +835,11 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
 				changed: false,
-				counts: { collectionAgentCount: 1, agentCollectionCount: 1, collectionFileCount: 0 },
+				counts: undefined,
 			});
+			expect(countAgentsByCollection).not.toHaveBeenCalled();
+			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
+			expect(collectionRepository.findFileTotals).not.toHaveBeenCalled();
 		});
 
 		it('reports a removed link with the counts after the remove', async () => {
@@ -854,17 +857,20 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(collectionRepository.removeAgent).toHaveBeenCalledWith('collection-1', 'agent-1', ctx);
 		});
 
-		it('reports no change for a remove of a missing link', async () => {
-			const { service } = makeLinkService({
+		it('reports no change for a remove of a missing link without reading the counts', async () => {
+			const { service, collectionRepository, countAgentsByCollection } = makeLinkService({
 				linked: false,
 				agentCount: 1,
 				agentCollectionIds: ['collection-2'],
 			});
 
-			await expect(service.removeAgent(user, ref, 'agent-1', writeFence)).resolves.toMatchObject({
+			await expect(service.removeAgent(user, ref, 'agent-1', writeFence)).resolves.toEqual({
 				changed: false,
-				counts: { collectionAgentCount: 1, agentCollectionCount: 1 },
+				counts: undefined,
 			});
+			expect(countAgentsByCollection).not.toHaveBeenCalled();
+			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
+			expect(collectionRepository.findFileTotals).not.toHaveBeenCalled();
 		});
 
 		it('saves the link without counts when a count fails', async () => {
