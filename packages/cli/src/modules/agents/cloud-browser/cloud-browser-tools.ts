@@ -22,6 +22,7 @@ import {
 import type {
 	CloudBrowserRequestAttribution,
 	CloudBrowserSession,
+	CloudBrowserSiteApprovalPolicy,
 } from './cloud-browser-session-provider';
 import {
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
@@ -85,6 +86,7 @@ const SESSION_CLOSED_MESSAGES: Record<CloudBrowserSessionClosedReason, string> =
 	connectionLost: `The browser session closed unexpectedly. Its pages, sign-ins and cookies are gone. ${START_SESSION_HINT}`,
 };
 const UNSUPPORTED_RESOURCE_MESSAGE = 'The cloud browser does not support this action.';
+const BLOCKED_BY_ADMIN_MESSAGE = 'Browser access blocked by admin';
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
 const TOOL_NOT_AVAILABLE_MESSAGE = 'This browser tool is not available.';
 const TOOL_FAILED_MESSAGE = 'The browser tool failed.';
@@ -138,6 +140,7 @@ type HostnameDecision = ApprovalResumePayload & { hostname: string };
 export async function createCloudBrowserTools({
 	sessions,
 	isAvailable,
+	siteApprovalPolicy,
 	sessionAttribution,
 	agentId,
 	projectId,
@@ -146,6 +149,8 @@ export async function createCloudBrowserTools({
 	sessions: CloudBrowserSessionManager;
 	/** Checked again before each new session: the browser can be turned off while a run lasts. */
 	isAvailable: () => Promise<boolean>;
+	/** Read at each browser call, so a change applies to a running job. */
+	siteApprovalPolicy: () => Promise<CloudBrowserSiteApprovalPolicy>;
 	/** Who pays for a browser session of the thread. Without one, the agent pays. */
 	sessionAttribution?: (threadId: string) => CloudBrowserRequestAttribution | undefined;
 	agentId: string;
@@ -173,10 +178,13 @@ export async function createCloudBrowserTools({
 		toolName: string,
 		resources: AffectedResource[],
 	) => {
+		const policy = await siteApprovalPolicy();
 		for (const { kind, resource: hostname, description } of resources) {
 			// Only hostnames are checked here, so a call that touches anything else does not run.
 			if (kind !== 'host') return errorResult(UNSUPPORTED_RESOURCE_MESSAGE);
 			if (hostname === NO_HOSTNAME) return errorResult(NO_HOST_MESSAGE);
+			if (policy === 'blocked') return errorResult(BLOCKED_BY_ADMIN_MESSAGE);
+			if (policy === 'always_allow') continue;
 			if (sessions.isHostnameAllowed(threadId, hostname)) continue;
 			if (ctx.approvalContext?.approvedKeys.has(hostnameGrantKey(hostname))) continue;
 			return await ctx.suspend(
@@ -292,7 +300,10 @@ export async function createCloudBrowserTools({
 			await recordHostnameDecision(ctx, decision);
 			if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
 		}
-		if (decision?.hostname !== hostname) {
+		if (decision?.hostname === hostname) {
+			// The admin can block the browser while the card waits for an answer.
+			if ((await siteApprovalPolicy()) === 'blocked') return errorResult(BLOCKED_BY_ADMIN_MESSAGE);
+		} else {
 			const stop = await gateHostnames(threadId, ctx, CLOUD_BROWSER_START_SESSION_TOOL_NAME, [
 				{
 					toolGroup: 'browser',

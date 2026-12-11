@@ -3,6 +3,7 @@ import {
 	ASSISTANT_TRACE_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
 	type InstanceAiEvent,
+	type InstanceAiPermissions,
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
@@ -732,10 +733,14 @@ describe('AssistantAgentProvider', () => {
 
 		async function cloudBrowserOf(
 			turn: SystemAgentStartTurn<AssistantSandboxLease>,
-			{ enabled = true } = {},
+			{
+				enabled = true,
+				fetchUrl = 'require_approval',
+			}: { enabled?: boolean; fetchUrl?: InstanceAiPermissions['fetchUrl'] } = {},
 		) {
 			const { provider, turnEnvironment, settingsService, postHogClient } = setup();
 			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
+			settingsService.getPermissions.mockReturnValue({ fetchUrl } as InstanceAiPermissions);
 			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
@@ -852,6 +857,17 @@ describe('AssistantAgentProvider', () => {
 			).resolves.toEqual({
 				status: 'rejected',
 				message: 'Creating credentials from the virtual browser is not available.',
+			});
+			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+		});
+
+		it('refuses a task when the admin blocks "Fetch URLs", and starts no job', async () => {
+			const turn = startTurn();
+			const cloudBrowser = await cloudBrowserOf(turn, { fetchUrl: 'blocked' });
+
+			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
+				status: 'rejected',
+				message: 'Browser access blocked by admin.',
 			});
 			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 		});

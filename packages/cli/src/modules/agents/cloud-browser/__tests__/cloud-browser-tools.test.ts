@@ -7,11 +7,15 @@ import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import type { CloudBrowserSessionManager } from '../cloud-browser-session-manager';
+import type { CloudBrowserSiteApprovalPolicy } from '../cloud-browser-session-provider';
 import { createCloudBrowserTools, toModelInputSchema } from '../cloud-browser-tools';
 
 describe('createCloudBrowserTools', () => {
 	const sessions = mock<CloudBrowserSessionManager>();
 	const isAvailable = vi.fn(async () => true);
+	/** The site approval policy that the tools read. */
+	let policy: CloudBrowserSiteApprovalPolicy;
+	const siteApprovalPolicy = vi.fn(async () => policy);
 	const logger = mock<Logger>();
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
@@ -110,6 +114,7 @@ describe('createCloudBrowserTools', () => {
 		approvedKeys.add(hostnameKey('example.com'));
 		hostnamesAllowedInSession.clear();
 		currentHostname = 'example.com';
+		policy = 'require_approval';
 		windows = ['page-1'];
 		windowChange = undefined;
 		windowUrls.clear();
@@ -131,6 +136,7 @@ describe('createCloudBrowserTools', () => {
 		tools = await createCloudBrowserTools({
 			sessions,
 			isAvailable,
+			siteApprovalPolicy,
 			agentId: 'agent-1',
 			projectId: 'project-1',
 			logger,
@@ -444,7 +450,13 @@ describe('createCloudBrowserTools', () => {
 		});
 
 		it('attributes the session of an agent without a project to the agent alone', async () => {
-			tools = await createCloudBrowserTools({ sessions, isAvailable, agentId: 'agent-1', logger });
+			tools = await createCloudBrowserTools({
+				sessions,
+				isAvailable,
+				siteApprovalPolicy,
+				agentId: 'agent-1',
+				logger,
+			});
 
 			await callTool('browser_start_session', { url: 'https://example.com' });
 
@@ -467,6 +479,7 @@ describe('createCloudBrowserTools', () => {
 			tools = await createCloudBrowserTools({
 				sessions,
 				isAvailable,
+				siteApprovalPolicy,
 				sessionAttribution,
 				agentId: 'agent-1',
 				projectId: 'project-1',
@@ -491,6 +504,7 @@ describe('createCloudBrowserTools', () => {
 			tools = await createCloudBrowserTools({
 				sessions,
 				isAvailable,
+				siteApprovalPolicy,
 				sessionAttribution: () => {
 					throw new Error('no parent thread');
 				},
@@ -718,6 +732,47 @@ describe('createCloudBrowserTools', () => {
 		it('runs a call on a hostname that the user allowed in this browser session', async () => {
 			currentHostname = 'github.com';
 			hostnamesAllowedInSession.add('github.com');
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			await callTool('browser_click', { element: { ref: 'e1' } });
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).toHaveBeenCalled();
+		});
+
+		it('refuses every site when the admin blocks the browser, also a site the user allowed before', async () => {
+			policy = 'blocked';
+			currentHostname = 'github.com';
+			hostnamesAllowedInSession.add('github.com');
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
+				failedWith('Browser access blocked by admin'),
+			);
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				failedWith('Browser access blocked by admin'),
+			);
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).not.toHaveBeenCalled();
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('opens no session when the admin blocks the browser after the user allowed the hostname', async () => {
+			policy = 'blocked';
+
+			const output = await callTool(
+				'browser_start_session',
+				{ url: 'https://github.com/n8n' },
+				resumeContext('browser_start_session', 'github.com', { approved: true, scope: 'once' }),
+			);
+
+			expect(output).toEqual(failedWith('Browser access blocked by admin'));
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('opens any site without asking when the admin allows every site', async () => {
+			policy = 'always_allow';
+			currentHostname = 'github.com';
 			const execute = openSessionWith('browser_click', { content: [] });
 
 			await callTool('browser_click', { element: { ref: 'e1' } });
