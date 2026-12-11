@@ -5423,6 +5423,9 @@ importers:
       '@n8n/telemetry':
         specifier: workspace:*
         version: link:../@n8n/telemetry
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../@n8n/tournament
       '@n8n/typeorm':
         specifier: workspace:*
         version: link:../@n8n/typeorm
