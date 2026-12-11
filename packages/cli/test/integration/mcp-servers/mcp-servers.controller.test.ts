@@ -330,15 +330,14 @@ describe('a custom project role with List and without Read', () => {
 		}
 		await listOnlyAgent.get(`${serversPath()}/${server.id}`).expect(403);
 
-		// A built-in role with Read still gets both fields.
-		const viewerList = await agentFor('project:viewer').get(serversPath()).expect(200);
-		expect(viewerList.body.data).toEqual([
-			expect.objectContaining({
-				id: server.id,
-				toolCount: 1,
-				connectionCount: 0,
-			}),
-		]);
+		// A built-in role with Read still gets both fields, on both list routes.
+		const viewerAgent = agentFor('project:viewer');
+		for (const path of [serversPath(), '/mcp-servers']) {
+			const viewerList = await viewerAgent.get(path).expect(200);
+			expect(viewerList.body.data).toContainEqual(
+				expect.objectContaining({ id: server.id, toolCount: 1, connectionCount: 0 }),
+			);
+		}
 	});
 });
 
