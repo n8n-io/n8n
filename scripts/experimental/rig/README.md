@@ -366,7 +366,7 @@ The slots go from `0` to `49`.
 | n8n, slots `25` to `49` | `+1000 × (k - 25) + 772` (editor on `6450`, `7450`, ..., `30450`) |
 | Engine | `+10 × k` |
 | Postgres, Redis, tunnel, Mailpit | `+k` |
-| [Shared](#shared-services) Postgres and Redis | None. Fixed ports `5431` and `6378` |
+| [Shared](#shared-services) Postgres and Redis | None. Defaults `5431` and `6378`, set with `shared.postgresPort` / `shared.redisPort` |
 
 The wizard always asks for the ports. It offers the default ports (slot `0`)
 and own ports, which use the lowest free slot above `0`. It selects own ports,
