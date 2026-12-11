@@ -32,7 +32,7 @@ const props = defineProps<{
  * Hooks for content that only one feature has. The trace renders all
  * shared presentation itself.
  */
-defineSlots<{
+const slots = defineSlots<{
 	/** Shows before the segments of a thinking step. */
 	'thinking-prepend'?: (props: { item: AiActivityThinkingItem }) => unknown;
 	/** Shows before the row of a tool call. */
@@ -48,28 +48,24 @@ defineSlots<{
 const i18n = useI18n();
 const activityTraceV2 = useActivityTraceV2Enabled();
 
-/** With trace v2, finished reasoning reads as plain text. Only live reasoning shows as a thinking step. */
-function withSettledReasoningAsText(
-	items: Array<AiActivityItem<TTool>>,
-): Array<AiActivityItem<TTool>> {
-	return items.flatMap((item): Array<AiActivityItem<TTool>> => {
-		if (item.kind !== 'thinking' || item.active) return [item];
+const renderItems = computed(() => {
+	const settledText = new Map<string, string>();
+	const items = props.items.filter((item) => {
+		if (!activityTraceV2.value || item.kind !== 'thinking' || item.active) return true;
 		const content = item.segments
 			.map((segment) => segment.content.trim())
 			.filter(Boolean)
 			.join('\n\n');
-		return content ? [{ kind: 'text', id: item.id, content }] : [];
+		settledText.set(item.id, content);
+		return Boolean(content || slots['thinking-prepend']);
 	});
-}
-
-const renderItems = computed(() =>
-	groupActivityItems(
-		activityTraceV2.value ? withSettledReasoningAsText(props.items) : props.items,
-		{
-			minGroupSize: props.groupSingleTool ? 1 : 2,
-		},
-	),
-);
+	return groupActivityItems(items, { minGroupSize: props.groupSingleTool ? 1 : 2 }).map((item) => {
+		if (item.kind !== 'thinking') return item;
+		const content = settledText.get(item.id);
+		if (content === undefined) return item;
+		return { kind: 'settled-thinking' as const, id: item.id, thinking: item, content };
+	});
+});
 
 /** Renders the rows of a single call without a group around them. */
 const PassThrough: FunctionalComponent = (_, { slots }) => slots.default?.();
@@ -103,8 +99,16 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 <template>
 	<div :class="$style.trace" data-test-id="ai-activity-trace">
 		<template v-for="item in renderItems" :key="item.id">
+			<template v-if="item.kind === 'settled-thinking'">
+				<slot name="thinking-prepend" :item="item.thinking" />
+				<div v-if="item.content" :class="$style.text" data-test-id="ai-activity-text">
+					<slot name="text" :item="{ kind: 'text', id: item.id, content: item.content }">
+						<ChatMarkdown :content="item.content" />
+					</slot>
+				</div>
+			</template>
 			<AiActivityThinkingStep
-				v-if="item.kind === 'thinking'"
+				v-else-if="item.kind === 'thinking'"
 				:segments="item.segments"
 				:active="item.active"
 				:awaiting-input="item.awaitingInput"

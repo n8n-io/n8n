@@ -291,6 +291,35 @@ describe('buildAgentPlanDisplayGroups', () => {
 		).not.toContain(eventless.id);
 	});
 
+	it('drops a hidden plan step whose reasoning moved into the preceding reply', () => {
+		const created = planMessage(initial);
+		const reply: ChatMessage = { id: 'reply', role: 'assistant', content: 'Working on it.' };
+		const hidden = update({
+			...progress,
+			items: progress.items.map((item) => ({ ...item, status: 'in_progress' })),
+		});
+		const reasoning: ChatMessage = {
+			id: 'reasoning-step',
+			role: 'assistant',
+			content: '',
+			thinkingSegments: [{ id: 'reasoning', content: 'Update the plan.' }],
+			renderParts: [{ type: 'reasoning', segmentId: 'reasoning' }],
+		};
+
+		const groups = buildAgentPlanDisplayGroups([
+			created,
+			{ id: 'user', role: 'user', content: 'Continue' },
+			reply,
+			hidden,
+			reasoning,
+		]);
+
+		expect(groups.map(({ id }) => id)).toEqual([created.id, 'user', reply.id]);
+		expect(groups.at(-1)?.kind === 'message' && groups.at(-1)).toMatchObject({
+			thinkingSegments: [{ id: 'reasoning', content: 'Update the plan.' }],
+		});
+	});
+
 	it('filters each plan call independently across messages', () => {
 		const current = { ...initial, revision: 2, document: progress };
 		const created = planMessage(initial);

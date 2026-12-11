@@ -350,7 +350,9 @@ export function buildAgentPlanDisplayGroups(
 			!group.active &&
 			!group.finalMessage?.content.trim() &&
 			!group.finalMessage?.attachments?.length &&
-			!group.finalMessage?.renderParts?.length &&
+			!group.finalMessage?.renderParts?.some(
+				(part) => part.type === 'interactive' || (part.type === 'text' && part.text.trim()),
+			) &&
 			!group.thinkingSegments.length &&
 			!group.budgetNotices.length &&
 			!group.guardrailNotices.length &&
