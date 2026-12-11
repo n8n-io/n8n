@@ -12,7 +12,9 @@ import {
 	fileUri,
 	parseFileUri,
 	servedMimeType,
+	servedText,
 	toFileResource,
+	toListCursor,
 } from '../utils/mcp-server-resource-tools';
 
 const PROJECT_ID = 'project-1';
@@ -53,7 +55,31 @@ describe('file resources', () => {
 			name: 'warranty.pdf',
 			mimeType: 'text/plain',
 		});
-		expect(servedMimeType('text/csv')).toBe('text/csv');
+	});
+
+	it.each([
+		['policy.md', 'text/markdown'],
+		['guide.MARKDOWN', 'text/markdown'],
+		['prices.csv', 'text/csv'],
+		['notes.txt', 'text/plain'],
+		['warranty.pdf', 'text/plain'],
+	])('serves %s as %s, from the extension', (fileName, mimeType) => {
+		expect(servedMimeType(fileName)).toBe(mimeType);
+	});
+
+	it('tells the model when the text is only the first part of the file', () => {
+		expect(servedText({ content: 'abc', truncated: false })).toBe('abc');
+		expect(servedText({ content: 'abc', truncated: true })).toMatch(/^abc\n\n\[n8n: .*first part/);
+	});
+
+	it.each([
+		[undefined, 0],
+		['100', 100],
+		['-5', 0],
+		['1.5', 0],
+		['abc', 0],
+	])('reads the list cursor %s as %s', (cursor, offset) => {
+		expect(toListCursor(cursor)).toBe(offset);
 	});
 });
 
@@ -115,6 +141,20 @@ describe('McpServerFilesService', () => {
 			{ projectId: PROJECT_ID, serverId: SERVER_ID, userId: 'user-1' },
 			req,
 		);
+	});
+
+	it('removes the files of an upload that a server delete missed', async () => {
+		const { service, servers, files } = setup();
+		files.upload.mockResolvedValue([file()]);
+		servers.findInProject
+			.mockResolvedValueOnce(mock<McpServer>({ id: SERVER_ID }))
+			.mockResolvedValueOnce(null);
+
+		await expect(service.upload(PROJECT_ID, SERVER_ID, 'user-1', mock<Request>())).rejects.toThrow(
+			McpServerNotFoundError,
+		);
+
+		expect(files.deleteAll).toHaveBeenCalledWith({ projectId: PROJECT_ID, serverId: SERVER_ID });
 	});
 
 	it('answers not found for a file that the server does not have', async () => {

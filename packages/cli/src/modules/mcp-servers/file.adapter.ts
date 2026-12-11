@@ -38,12 +38,26 @@ export class FileAdapter extends McpServerFilePort {
 
 	uploadMiddleware(): RequestHandler {
 		return (req, res, next) => {
+			// Without the knowledge module, the route refuses the upload, so nothing is read.
+			if (!this.isAvailable()) {
+				next();
+				return;
+			}
 			void import('@/modules/knowledge/files/knowledge-upload.middleware.js')
 				.then(({ KnowledgeUploadMiddleware }) => {
 					void Container.get(KnowledgeUploadMiddleware).array(FILES_FIELD)(req, res, next);
 				})
 				.catch(next);
 		};
+	}
+
+	async discardUpload(req: Request): Promise<void> {
+		const { files = [] } = req as UploadRequest;
+		if (files.length === 0) return;
+		const { cleanupUploadedTempFiles } = await import(
+			'@/modules/knowledge/files/knowledge-upload.middleware.js'
+		);
+		await cleanupUploadedTempFiles(files);
 	}
 
 	async upload(

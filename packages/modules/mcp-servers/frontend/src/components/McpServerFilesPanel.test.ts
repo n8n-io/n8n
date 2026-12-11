@@ -69,15 +69,50 @@ describe('McpServerFilesPanel', () => {
 		expect(api.uploadMcpServerFiles).toHaveBeenCalledWith({}, 'p1', 's1', [file]);
 	});
 
-	it('refuses too many files and a file above the size limit before the request', async () => {
+	it.each([
+		{
+			case: 'too many files',
+			files: () => [new File(['a'], 'a.md'), new File(['b'], 'b.md'), new File(['c'], 'c.md')],
+			message: 'You can upload up to 2 files at a time.',
+		},
+		{
+			case: 'a file above the size limit',
+			files: () => [new File(['x'.repeat(2048)], 'big.md')],
+			message: '"big.md" is larger than 0 MB.',
+		},
+		{
+			case: 'a total above the server limit',
+			files: () => [new File(['x'.repeat(1000)], 'one.md')],
+			message:
+				"The files of a server can't be larger than 0 MB in total. Delete files or upload fewer.",
+			existing: [{ ...policy, fileSizeBytes: 3500 }],
+		},
+	])('refuses $case before the request', async ({ files, message, existing }) => {
+		if (existing) api.listMcpServerFiles.mockResolvedValue(existing);
 		renderPanel();
 		await waitFor(() => expect(screen.getByText('policy.md')).toBeInTheDocument());
 
-		await pick([new File(['a'], 'a.md'), new File(['b'], 'b.md'), new File(['c'], 'c.md')]);
-		await pick([new File(['x'.repeat(2048)], 'big.md')]);
+		await pick(files());
 
-		expect(toast.showMessage).toHaveBeenCalledTimes(2);
+		expect(toast.showMessage).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ type: 'error', message }),
+		);
 		expect(api.uploadMcpServerFiles).not.toHaveBeenCalled();
+	});
+
+	it('shows the error of a failed upload and lets the builder try again', async () => {
+		const error = new Error('Storage is full');
+		api.uploadMcpServerFiles.mockRejectedValueOnce(error);
+		renderPanel();
+		await waitFor(() => expect(screen.getByText('policy.md')).toBeInTheDocument());
+
+		await pick([new File(['a,b'], 'prices.csv')]);
+
+		await waitFor(() =>
+			expect(toast.showError).toHaveBeenCalledWith(error, 'Could not upload the files'),
+		);
+		expect(screen.getByTestId('mcp-server-upload-file')).toBeEnabled();
+		expect(screen.queryByText('prices.csv')).not.toBeInTheDocument();
 	});
 
 	it('shows the content of a file, and deletes it', async () => {

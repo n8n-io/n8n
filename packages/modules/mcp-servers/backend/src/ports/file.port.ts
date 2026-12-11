@@ -23,6 +23,12 @@ export abstract class McpServerFilePort {
 	/** Reads the multipart upload of the request. The upload route runs it first. */
 	abstract uploadMiddleware(): RequestHandler;
 
+	/**
+	 * Removes the temp files that `uploadMiddleware` wrote. The upload route calls it when a check
+	 * fails before `upload`, which removes them itself. Never throws.
+	 */
+	abstract discardUpload(req: Request): Promise<void>;
+
 	/** Stores the files that `uploadMiddleware` read. Throws a `BadRequestError` for a bad upload. */
 	abstract upload(
 		ref: McpServerFileRef & { userId: string },

@@ -49,18 +49,40 @@ export const RESOURCE_TOOLS: Tool[] = [
 ];
 
 /**
- * One `resources/list` entry. A PDF is served as its extracted text, so its MIME type is
- * `text/plain`. The size is left out: the size of the upload is not the size of the text.
+ * One `resources/list` entry. The size is left out: a PDF is served as its extracted text, so
+ * the size of the upload is not the size of what a client reads.
  */
 export function toFileResource(file: McpServerFileDto): Resource {
 	return {
 		uri: fileUri(file.id),
 		name: file.fileName,
-		mimeType: servedMimeType(file.mimeType),
+		mimeType: servedMimeType(file.fileName),
 	};
 }
 
-/** The MIME type of the text that a read returns. */
-export function servedMimeType(mimeType: string): string {
-	return mimeType === 'application/pdf' ? 'text/plain' : mimeType;
+/**
+ * The MIME type of the text that a read returns, from the extension. The upload checks only the
+ * extension, so the MIME type that the browser sent is not used. A PDF is served as its text.
+ */
+export function servedMimeType(fileName: string): string {
+	const extension = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
+	if (extension === 'md' || extension === 'markdown') return 'text/markdown';
+	if (extension === 'csv') return 'text/csv';
+	return 'text/plain';
+}
+
+/** The text of a read. A cut text says so, so that the model does not take it as the whole file. */
+export function servedText({
+	content,
+	truncated,
+}: { content: string; truncated: boolean }): string {
+	return truncated
+		? `${content}\n\n[n8n: this file is longer. This text is only its first part.]`
+		: content;
+}
+
+/** The offset of a `resources/list` page. A cursor that is not a whole number starts at 0. */
+export function toListCursor(cursor: unknown): number {
+	const value = typeof cursor === 'string' ? Number(cursor) : Number.NaN;
+	return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }

@@ -74,6 +74,8 @@ async function load() {
 onMounted(load);
 watch(() => props.serverId, load);
 
+const toMb = (bytes: number) => String(Math.floor(bytes / (1024 * 1024)));
+
 /** Checks the limits that the editor knows before the request, as the agent builder does. */
 function uploadProblem(picked: File[]): string | null {
 	const max = limits.value;
@@ -86,10 +88,16 @@ function uploadProblem(picked: File[]): string | null {
 	const tooLarge = picked.find((file) => file.size > max.maxFileSizeBytes);
 	if (tooLarge) {
 		return i18n.baseText('mcpServers.files.upload.tooLarge', {
-			interpolate: {
-				name: tooLarge.name,
-				size: String(Math.floor(max.maxFileSizeBytes / (1024 * 1024))),
-			},
+			interpolate: { name: tooLarge.name, size: toMb(max.maxFileSizeBytes) },
+		});
+	}
+	const total = [
+		...files.value.map((file) => file.fileSizeBytes),
+		...picked.map((file) => file.size),
+	];
+	if (total.reduce((sum, size) => sum + size, 0) > max.maxTotalSizeBytes) {
+		return i18n.baseText('mcpServers.files.upload.totalTooLarge', {
+			interpolate: { size: toMb(max.maxTotalSizeBytes) },
 		});
 	}
 	return null;

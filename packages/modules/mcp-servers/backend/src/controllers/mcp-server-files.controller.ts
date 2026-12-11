@@ -34,8 +34,14 @@ export class McpServerFilesController {
 	@Post('/', { middlewares: [readUpload] })
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.uploadFiles)
 	async upload(req: FilesRequest) {
-		await this.gate.assertEnabled();
-		return await this.files.upload(req.params.projectId, req.params.serverId, req.user.id, req);
+		try {
+			await this.gate.assertEnabled();
+			return await this.files.upload(req.params.projectId, req.params.serverId, req.user.id, req);
+		} catch (error) {
+			// The middleware wrote the files before the checks. A refused upload removes them.
+			await this.files.discardUpload(req);
+			throw error;
+		}
 	}
 
 	@Get('/:fileId/content')

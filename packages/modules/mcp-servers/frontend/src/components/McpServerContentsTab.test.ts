@@ -1086,7 +1086,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.clear(nameInput);
 			await userEvent.type(nameInput, 'list_skills');
 			expect(screen.getByTestId('mcp-workflow-add-name-error')).toHaveTextContent(
-				'The server uses this name to give its skills to AI clients. Use another name.',
+				'The server uses this name to give its skills or files to AI clients. Use another name.',
 			);
 			await userEvent.click(addButton);
 			expect(api.addWorkflowTools).not.toHaveBeenCalled();
@@ -3033,7 +3033,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.type(nameInput, 'list_skills');
 
 			expect(screen.getByTestId('mcp-agent-add-name-error')).toHaveTextContent(
-				'The server uses this name to give its skills to AI clients. Use another name.',
+				'The server uses this name to give its skills or files to AI clients. Use another name.',
 			);
 		});
 

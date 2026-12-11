@@ -1,6 +1,9 @@
 import type { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type { Request } from 'express';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
@@ -56,6 +59,27 @@ describe('FileAdapter', () => {
 		await expect(adapter.deleteAll(ref)).resolves.toBeUndefined();
 
 		expect(logger.warn).toHaveBeenCalledOnce();
+	});
+
+	it('reads no upload while the knowledge module is off', () => {
+		const { adapter } = setup(false);
+		const next = vi.fn();
+
+		void adapter.uploadMiddleware()(mock<Request>(), mock(), next);
+
+		expect(next).toHaveBeenCalledExactlyOnceWith();
+	});
+
+	it('removes the temp files of a refused upload', async () => {
+		const { adapter } = setup(true);
+		const dir = await mkdtemp(path.join(tmpdir(), 'mcp-server-upload-'));
+		const tempFile = path.join(dir, 'upload');
+		await writeFile(tempFile, 'x');
+
+		await adapter.discardUpload({ files: [{ path: tempFile }] } as unknown as Request);
+
+		await expect(access(tempFile)).rejects.toThrow();
+		await rm(dir, { recursive: true, force: true });
 	});
 
 	it('refuses an upload without files', async () => {

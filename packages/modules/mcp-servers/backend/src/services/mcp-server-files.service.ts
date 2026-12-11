@@ -30,7 +30,18 @@ export class McpServerFilesService {
 		req: Request,
 	): Promise<McpServerFileDto[]> {
 		await this.assertServer(projectId, serverId);
-		return await this.files.upload({ projectId, serverId, userId }, req);
+		const uploaded = await this.files.upload({ projectId, serverId, userId }, req);
+		// A server delete that ran during the upload missed these files, so they go now.
+		if (!(await this.servers.findInProject(projectId, serverId))) {
+			await this.files.deleteAll({ projectId, serverId });
+			throw new McpServerNotFoundError();
+		}
+		return uploaded;
+	}
+
+	/** Removes the temp files of an upload that a check refused. */
+	async discardUpload(req: Request): Promise<void> {
+		await this.files.discardUpload(req);
 	}
 
 	async read(projectId: string, serverId: string, fileId: string): Promise<McpServerFileContent> {

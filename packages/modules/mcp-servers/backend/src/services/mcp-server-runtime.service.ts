@@ -61,7 +61,9 @@ import {
 	parseFileUri,
 	readResourceArguments,
 	servedMimeType,
+	servedText,
 	toFileResource,
+	toListCursor,
 } from '../utils/mcp-server-resource-tools';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
@@ -485,7 +487,7 @@ export class McpServerRuntimeService {
 		mcp.setRequestHandler('resources/list', async (request) => {
 			if (!hasFiles) return { resources: [] };
 			const files = await this.listFiles(server);
-			const skip = Number(request.params?.cursor ?? 0) || 0;
+			const skip = toListCursor(request.params?.cursor);
 			const page = files.slice(skip, skip + RESOURCES_PAGE_SIZE);
 			return {
 				resources: page.map(toFileResource),
@@ -524,7 +526,7 @@ export class McpServerRuntimeService {
 				if (!read) throw new ResourceNotFoundError(uri);
 				this.trackFileRead(server, caller, fileId, 'resource');
 				return {
-					contents: [{ uri, mimeType: servedMimeType(read.file.mimeType), text: read.content }],
+					contents: [{ uri, mimeType: servedMimeType(read.file.fileName), text: servedText(read) }],
 				};
 			}
 			const read =
@@ -564,7 +566,7 @@ export class McpServerRuntimeService {
 			return errorResult(`This server has no file ${args.data.uri}. Call list_resources.`);
 		}
 		this.trackFileRead(server, caller, fileId, 'tool');
-		return { content: [{ type: 'text', text: read.content }] };
+		return { content: [{ type: 'text', text: servedText(read) }] };
 	}
 
 	/** Telemetry only. A failed client name lookup never fails the read. */

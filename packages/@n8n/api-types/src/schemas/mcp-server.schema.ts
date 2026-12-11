@@ -106,7 +106,7 @@ export const mcpServerToolNameSchema = z
 	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.')
 	.refine(
 		(name) => !isReservedMcpServerToolName(name),
-		'The server uses this name for its skills.',
+		'The server uses this name for its skills or files.',
 	);
 
 const FALLBACK_MCP_SERVER_TOOL_NAME = 'tool';

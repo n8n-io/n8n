@@ -60,7 +60,7 @@ A builder uploads files to a custom MCP server, and the server serves them to AI
 
 - The mcp-servers module checks the server and the user, and calls through its `McpServerFilePort`. The adapter is `packages/cli/src/modules/mcp-servers/file.adapter.ts`. It asks `KnowledgeAvailabilityService.isModuleActive()` first and loads the service lazily. With the module off, a server has no files.
 - An upload inserts its row through `KnowledgeProjectDeletionRepository.withWritableProject`, so a project delete never misses a file.
-- A server delete is a soft delete, so no cascade runs. The mcp-servers module calls `deleteAll`, which deletes the rows and then the content.
+- A server delete is a soft delete, so no cascade runs. The mcp-servers module calls `deleteAll`. Unlike the collection delete, it deletes the rows first and the content after, in separate calls and outside a transaction. A failure leaves only unused content, never a row without content. An upload that a server delete missed is removed by the mcp-servers module, which checks the server again after the upload.
 - A project delete and a user delete delete the content of the server files with the collection files (`KnowledgeProjectDeletionService`). The cascade from the project deletes the rows.
 - This is a first version. The knowledge team decides whether the files later move into the agent file table, when it becomes scope-based.
 
@@ -77,6 +77,8 @@ There is no barrel for the module. A consumer imports by path (`@/modules/knowle
 - Collections: `collections/knowledge-collection-catalog.service.ts`, for the agents of a collection and the collections of an agent.
 - The entity `AgentKnowledgeDependency` from `entities/index.ts`, only for the agent count that `KnowledgeCollectionUsage` asks for.
 - The repository, `repositories/knowledge-file.repository.ts`, only for the telemetry totals (the publish event and the daily knowledge snapshot), behind `KnowledgeAvailabilityService`. A new consumer reads through the services, not the repository.
+
+The adapter of custom MCP servers (`packages/cli/src/modules/mcp-servers/file.adapter.ts`) imports `knowledge-availability.service.ts`, `mcp-server-files/knowledge-mcp-server-file.service.ts` and `files/knowledge-upload.middleware.ts`. It loads the last two lazily.
 
 Core imports one file: `ProjectService` calls `collections/knowledge-project-deletion.service.ts` during a project delete, while the module is active.
 
@@ -135,7 +137,7 @@ vector-stores/                           external vector-store connections, conn
 - Runtime reconstruction attaches the workspace but not the knowledge tools, and does not call `KnowledgeRetrievalService`.
 - The telemetry reads of the file totals (the publish event and the daily knowledge snapshot) report no files.
 - Agent and project deletion call `KnowledgeFileCleanupService` before the database cascade removes the file rows. Its cleanup repository reads storage references without entity metadata. It registers configured byte stores on demand and deletes the bytes through `KnowledgeFileStore`. The deletion hooks log cleanup failures and continue. `destroyKnowledgeSandbox` still runs: `KnowledgeRetrievalService.destroySandbox` reads no file row.
-- A project or user delete leaves the stored content of collection files: the knowledge steps of `ProjectService` and the user deletion handler run only while the module is active.
+- A project or user delete leaves the stored content of collection files and of custom MCP server files: the knowledge steps of `ProjectService` and the user deletion handler run only while the module is active. A server delete leaves the content of its files too, because `FileAdapter.deleteAll` does nothing while the module is off.
 - Vector stores keep working. They are plain code, not an entity.
 
 Each guard has a test. A new consumer, or a new knowledge call in the agents module, asks `KnowledgeAvailabilityService` and gets a test.
