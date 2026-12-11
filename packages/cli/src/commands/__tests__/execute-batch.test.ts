@@ -719,6 +719,12 @@ describe('policy refusal handling', () => {
 
 			await cmd.run();
 
+			const callsByWorkflow = workflowRunner.run.mock.calls.map(([data]) => data.workflowData.id);
+			expect(callsByWorkflow).toEqual(['501', '501']);
+			expect(activeExecutions.getPostExecutePromise).toHaveBeenCalledExactlyOnceWith(
+				'exec-501-warn',
+			);
+
 			const expectedMessage =
 				'*1 Executions errors*. Workflows failing: *501*: Workflow failed to execute: node execution failed ';
 			expect(appendFileSyncSpy).toHaveBeenCalledTimes(1);
