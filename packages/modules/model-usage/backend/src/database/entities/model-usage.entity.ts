@@ -9,7 +9,7 @@ export type ModelUsageManagedBy = 'aiGateway' | 'assistant';
 /** One call that the instance made to an AI model. The migration documents each column. */
 @Entity({ name: 'model_usage' })
 @Index(['finishedAt'])
-@Index('IDX_model_usage_unpriced', ['callId'], { where: '"priced" = false' })
+@Index('IDX_model_usage_unpriced', ['callId'], { where: '"estimatedCostUsd" IS NULL' })
 export class ModelUsageEntity extends BaseEntity {
 	@PrimaryColumn({ type: 'varchar', length: 64 })
 	callId: string;
@@ -100,7 +100,4 @@ export class ModelUsageEntity extends BaseEntity {
 
 	@Column({ type: 'double precision', nullable: true })
 	estimatedCostUsd: number | null;
-
-	@Column({ type: 'boolean', default: false })
-	priced: boolean;
 }

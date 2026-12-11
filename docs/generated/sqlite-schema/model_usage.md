@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "model_usage" ("callId" varchar(64) PRIMARY KEY NOT NULL, "startedAt" datetime(3), "finishedAt" datetime(3) NOT NULL, "durationMs" integer, "callerType" varchar(32) NOT NULL, "capturedBy" varchar(32), "workflowId" varchar(36), "executionId" varchar(36), "executionMode" varchar(32), "nodeName" text, "nodeType" text, "agentId" varchar(36), "threadId" varchar(128), "projectId" varchar(36), "userId" varchar, "accountableUserId" varchar, "credentialId" varchar(36), "managedBy" varchar(32), "provider" varchar(64) NOT NULL, "model" varchar(255) NOT NULL, "providerResponseId" varchar(255), "inputTokens" integer NOT NULL DEFAULT (0), "outputTokens" integer NOT NULL DEFAULT (0), "reasoningTokens" integer NOT NULL DEFAULT (0), "cacheReadTokens" integer NOT NULL DEFAULT (0), "cacheWriteTokens" integer NOT NULL DEFAULT (0), "cacheWriteLongTtlTokens" integer NOT NULL DEFAULT (0), "usageEstimated" boolean NOT NULL DEFAULT (false), "units" text, "estimatedCostUsd" real, "priced" boolean NOT NULL DEFAULT (false), CONSTRAINT "CHK_model_usage_callerType" CHECK ("callerType" IN ('node', 'agent', 'instance-ai', 'unknown')), CONSTRAINT "CHK_model_usage_capturedBy" CHECK ("capturedBy" IN ('langchain', 'ai-sdk', 'http')), CONSTRAINT "CHK_model_usage_managedBy" CHECK ("managedBy" IN ('aiGateway', 'assistant')))
+CREATE TABLE "model_usage" ("callId" varchar(64) PRIMARY KEY NOT NULL, "startedAt" datetime(3), "finishedAt" datetime(3) NOT NULL, "durationMs" integer, "callerType" varchar(32) NOT NULL, "capturedBy" varchar(32), "workflowId" varchar(36), "executionId" varchar(36), "executionMode" varchar(32), "nodeName" text, "nodeType" text, "agentId" varchar(36), "threadId" varchar(128), "projectId" varchar(36), "userId" varchar, "accountableUserId" varchar, "credentialId" varchar(36), "managedBy" varchar(32), "provider" varchar(64) NOT NULL, "model" varchar(255) NOT NULL, "providerResponseId" varchar(255), "inputTokens" integer NOT NULL DEFAULT (0), "outputTokens" integer NOT NULL DEFAULT (0), "reasoningTokens" integer NOT NULL DEFAULT (0), "cacheReadTokens" integer NOT NULL DEFAULT (0), "cacheWriteTokens" integer NOT NULL DEFAULT (0), "cacheWriteLongTtlTokens" integer NOT NULL DEFAULT (0), "usageEstimated" boolean NOT NULL DEFAULT (false), "units" text, "estimatedCostUsd" real, CONSTRAINT "CHK_model_usage_callerType" CHECK ("callerType" IN ('node', 'agent', 'instance-ai', 'unknown')), CONSTRAINT "CHK_model_usage_capturedBy" CHECK ("capturedBy" IN ('langchain', 'ai-sdk', 'http')), CONSTRAINT "CHK_model_usage_managedBy" CHECK ("managedBy" IN ('aiGateway', 'assistant')))
 ```
 
 </details>
@@ -35,7 +35,6 @@ CREATE TABLE "model_usage" ("callId" varchar(64) PRIMARY KEY NOT NULL, "startedA
 | nodeName | TEXT |  | true |  |  |  |
 | nodeType | TEXT |  | true |  |  |  |
 | outputTokens | INTEGER | 0 | false |  |  |  |
-| priced | boolean | false | false |  |  |  |
 | projectId | varchar(36) |  | true |  |  |  |
 | provider | varchar(64) |  | false |  |  |  |
 | providerResponseId | varchar(255) |  | true |  |  |  |
@@ -62,7 +61,7 @@ CREATE TABLE "model_usage" ("callId" varchar(64) PRIMARY KEY NOT NULL, "startedA
 | Name | Definition |
 | ---- | ---------- |
 | IDX_d0301f484ebc88e29df3d42c99 | CREATE INDEX "IDX_d0301f484ebc88e29df3d42c99" ON "model_usage" ("finishedAt")  |
-| IDX_model_usage_unpriced | CREATE INDEX "IDX_model_usage_unpriced" ON "model_usage" ("callId") WHERE "priced" = false |
+| IDX_model_usage_unpriced | CREATE INDEX "IDX_model_usage_unpriced" ON "model_usage" ("callId") WHERE "estimatedCostUsd" IS NULL |
 | sqlite_autoindex_model_usage_1 | PRIMARY KEY (callId) |
 
 ## Relations
@@ -92,7 +91,6 @@ erDiagram
   TEXT nodeName
   TEXT nodeType
   INTEGER outputTokens
-  boolean priced
   varchar_36_ projectId
   varchar_64_ provider
   varchar_255_ providerResponseId

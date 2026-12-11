@@ -116,11 +116,8 @@ export class CreateModelUsageTable1796973092394 implements ReversibleMigration {
 					'Usage that is not tokens, as a map of unit to count, such as {"webSearchCall": 2}',
 				),
 				column('estimatedCostUsd').double.comment(
-					'Estimated cost in USD from the price catalog. NULL until priced',
+					'Estimated cost in USD from the price catalog. NULL until priced: a call gets a price later, when the catalog knows its model',
 				),
-				column('priced')
-					.bool.notNull.default(false)
-					.comment('Whether estimatedCostUsd is set. Unpriced calls get a price later'),
 			)
 			// Every read is a time range.
 			.withIndexOn('finishedAt');
@@ -131,7 +128,7 @@ export class CreateModelUsageTable1796973092394 implements ReversibleMigration {
 			['callId'],
 			false,
 			unpricedIndexName(tablePrefix),
-			`${escape.columnName('priced')} = false`,
+			`${escape.columnName('estimatedCostUsd')} IS NULL`,
 		);
 	}
 
