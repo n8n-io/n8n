@@ -26,6 +26,7 @@ flowchart LR
 | Topology option | Values |
 |---|---|
 | Database | SQLite, Postgres |
+| Postgres and Redis | [Shared](#shared-services) by all shared environments, or dedicated |
 | Execution mode | Regular, queue |
 | Processes | One or more mains, workers |
 | Task runners | Through the launcher, or `direct` |
@@ -365,6 +366,7 @@ The slots go from `0` to `49`.
 | n8n, slots `25` to `49` | `+1000 × (k - 25) + 772` (editor on `6450`, `7450`, ..., `30450`) |
 | Engine | `+10 × k` |
 | Postgres, Redis, tunnel, Mailpit | `+k` |
+| [Shared](#shared-services) Postgres and Redis | None. Fixed ports `5431` and `6378` |
 
 The wizard always asks for the ports. It offers the default ports (slot `0`)
 and own ports, which use the lowest free slot above `0`. It selects own ports,
@@ -372,6 +374,49 @@ so the default ports stay free for other tools, for example `pnpm dev`. When
 no slot above `0` is free, it offers only the default ports.
 `rig create --slot auto` and `rig clone` pick a free slot. When another
 environment uses a port, `rig` names it and suggests a free slot.
+
+## Shared services
+
+Many environments and instances can share one Postgres and one Redis container. This saves memory on a laptop with many worktrees. `services` in `env.yaml` selects it:
+
+| Value | Postgres and Redis |
+|---|---|
+| `shared` | The containers of the compose project `rig-shared`, for all shared environments |
+| `dedicated` | Own containers for each instance, as in older versions of `rig` |
+
+- `rig create`, the wizard, and the presets write `services: shared`. `rig create --services dedicated` and the wizard can select `dedicated`.
+- An `env.yaml` without `services`, or with `services:` and only images or ports, is `dedicated`.
+- The long form is `services: { mode: shared }`. The `image` and `port` of `postgres` and `redis` apply only to `dedicated`.
+- The shared containers use the same images as dedicated ones. Mailpit and the tunnel stay in the containers of each instance.
+- `up`, `run`, and `services up` of a shared environment start the shared containers when they do not run.
+- `stop` keeps the shared containers running. `stop --all` stops them too.
+- `rig services down --shared` stops them. When components of a shared environment run, it refuses. Add `--force` to stop them anyway.
+- The data stays in the volume `rig-shared-pgdata`.
+- No environment can have the name `shared`.
+
+Each instance has its own data in the shared containers:
+
+| Item | First instance | Later instance |
+|---|---|---|
+| Database | `n8n_<env>` | `n8n_<env>_<instance>` |
+| Engine v2 database | `engine_<env>` | `engine_<env>_<instance>` |
+| `QUEUE_BULL_PREFIX` | `bull_<env>` | `bull_<env>_<instance>` |
+| `N8N_REDIS_KEY_PREFIX` | `n8n_<env>` | `n8n_<env>_<instance>` |
+
+- `rig` creates the databases at start when they do not exist. A name longer than 63 characters ends in a short hash.
+- The prefixes are in the rig defaults layer. A layer can override them.
+- `reset` drops the database of the instance, creates it again, and deletes the Redis keys of its prefixes.
+- `destroy` drops the databases and deletes the Redis keys of all instances of the environment, also of the instances whose checkout is gone.
+- `reset` and `destroy` never stop the shared containers. They start them when they do not run.
+- `rig psql` opens the database of the instance in the shared Postgres. `rig redis-cli` opens the shared Redis and shows the prefixes of the instance.
+- `rig status` shows `shared` and the database or the prefixes next to each shared service.
+
+| Port | Default | Change it |
+|---|---|---|
+| Postgres | `5431` | `pnpm rig config set shared.postgresPort 15431` |
+| Redis | `6378` | `pnpm rig config set shared.redisPort 16378` |
+
+The default ports are below the ports of slot `0`, so no slot uses them. A new port applies at the next start of a shared environment. Then restart the components of the other shared environments.
 
 ## Engine TLS
 
@@ -548,17 +593,17 @@ saves it in `secrets.backend` in the global config:
 | `create`, `ls`, `use`, `reset`, `destroy`, `clone` | Manage environments. `reset` deletes the data of the current instance. `destroy` deletes all instances. `clone` copies the configuration, not the instances |
 | `up`, `run`, `stop`, `restart`, `status`, `logs`, `open` | Run components. `status --format json` is for scripts |
 | `panes` | Print the panes of `up --split` for another terminal multiplexer |
-| `services up\|down` | Start or stop only the containers |
+| `services up\|down` | Start or stop only the containers. `services down --shared [--force]` stops the [shared services](#shared-services) |
 | `env browse\|set\|unset\|edit\|ls\|explain\|diff` | Read and change env vars |
 | `profile ls\|on\|off` | Turn profiles on or off |
 | `license ls\|add\|rm\|use\|off\|default` | Manage the stored [licenses](#licenses) and the license of the environment |
 | `secrets status\|encrypt\|use\|export-key\|import-key` | Manage the [encryption of secrets](#secrets-encryption) |
 | `exec <component> -- <cmd>` | Run a command with the env of a component |
 | `print <component> --format shell\|dotenv\|json\|vscode` | Print the resolved env, or VS Code launch configurations |
-| `psql`, `redis-cli` | Open a shell in a service container |
-| `config get\|set\|unset\|edit` | Read and change the global config: `launcher.path`, `launcher.version`, `container.runtime`, `browser`, `editor`, `license.default` |
+| `psql`, `redis-cli` | Open a shell in a service container. For a shared service, in the shared container |
+| `config get\|set\|unset\|edit` | Read and change the global config: `launcher.path`, `launcher.version`, `container.runtime`, `browser`, `editor`, `license.default`, `shared.postgresPort`, `shared.redisPort` |
 | `edit` | Open `env.yaml` in your editor, then check it |
-| `doctor` | Check the runtime, Node, Go, `uv`, the checkout and build, the launcher, ports, licenses, and secrets encryption |
+| `doctor` | Check the runtime, Node, Go, `uv`, the checkout and build, the launcher, ports, the shared services, licenses, and secrets encryption |
 
 To select an environment, `rig` uses the first of these:
 
@@ -575,6 +620,7 @@ To select an environment, `rig` uses the first of these:
 | `~/.config/rig/licenses/<name>.env` | Licenses | `RIG_CONFIG_DIR` |
 | `~/.config/rig/secrets.env` | Global secrets | `RIG_CONFIG_DIR` |
 | `~/.config/rig/secrets.key` | Secrets key, only with the `file` backend | `RIG_CONFIG_DIR` |
+| `~/.local/share/rig/shared/compose.yaml` | Compose file of the [shared services](#shared-services) | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/env.yaml` | Topology | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/env/*.env` | Env layers | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/secrets.env` | Generated and own secrets | `RIG_DATA_DIR` |
@@ -595,4 +641,4 @@ and `$XDG_CACHE_HOME/rig` when you set these variables.
 | `pnpm --filter n8n-containers services` | Short-lived test containers | `pnpm dev` |
 | `rig` | Persistent containers | Full topology |
 
-Both read the image tags from `n8n-containers/test-containers.ts`.
+Both read the image tags from `n8n-containers/test-containers.ts`. The shared services of `rig` use the same tags.
