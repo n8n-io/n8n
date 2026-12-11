@@ -293,7 +293,7 @@ catalog:
   tmp-promise: 3.0.3
   ts-morph: ^27.0.2
   tsdown: ^0.16.5
-  tsx: ^4.19.3
+  tsx: ^4.23.15
   turndown: ^7.2.4
   typescript: 6.0.2
   typescript-eslint: 8.70.0
