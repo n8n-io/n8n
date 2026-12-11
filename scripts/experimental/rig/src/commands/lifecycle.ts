@@ -481,7 +481,7 @@ export const destroyCommand = defineCommand({
 			await servicesDown(instance.instanceKey, instance.paths, { volumes: true });
 		}
 		await removeInstanceVolumes(volumes);
-		await deleteSharedData(allInstanceKeys(env.name, new EnvPaths(env.paths.root)), env.topology);
+		await deleteSharedData(allInstanceKeys(env.name, new EnvPaths(env.paths.root)));
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);
 		ui.success(`Deleted ${env.name}.`);

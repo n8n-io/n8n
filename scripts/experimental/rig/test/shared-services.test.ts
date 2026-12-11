@@ -274,6 +274,20 @@ describe('shared data', () => {
 		expect(calls).not.toMatch(/rig-shared .* down/);
 	});
 
+	it('should drop the shared data on destroy after the environment turned dedicated', async () => {
+		saveEnv('web', PRESETS.sqlite.topology);
+		createdSharedStack();
+		const log = fakeDocker();
+
+		await runCommand(destroyCommand, { rawArgs: ['web', '--yes'] });
+
+		const calls = readFileSync(log, 'utf8');
+		expect(calls).toContain('DROP DATABASE IF EXISTS "n8n_web" WITH (FORCE);');
+		expect(calls).toContain('DROP DATABASE IF EXISTS "engine_web" WITH (FORCE);');
+		expect(calls).toMatch(/EVAL .* 0 bull_web:\*/);
+		expect(calls).toMatch(/EVAL .* 0 n8n_web:\*/);
+	});
+
 	it('should not touch the container runtime when the shared stack never ran', async () => {
 		saveEnv('web', queue);
 		const log = fakeDocker();

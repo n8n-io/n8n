@@ -406,7 +406,7 @@ Each instance has its own data in the shared containers:
 - `rig` creates the databases at start when they do not exist. A name longer than 63 characters ends in a short hash.
 - The prefixes are in the rig defaults layer. A layer can override them.
 - `reset` drops the database of the instance, creates it again, and deletes the Redis keys of its prefixes.
-- `destroy` drops the databases and deletes the Redis keys of all instances of the environment, also of the instances whose checkout is gone.
+- `destroy` drops the databases and deletes the Redis keys of all instances of the environment, also of the instances whose checkout is gone, and also when `env.yaml` no longer says `shared`.
 - `reset` and `destroy` never stop the shared containers. They start them when they do not run.
 - `rig psql` opens the database of the instance in the shared Postgres. `rig redis-cli` opens the shared Redis and shows the prefixes of the instance.
 - `rig status` shows `shared` and the database or the prefixes next to each shared service.

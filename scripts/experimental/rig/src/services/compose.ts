@@ -15,6 +15,7 @@ import {
 	requiredServices,
 	SHARED_SERVICES_NAME,
 	type ServiceName,
+	type SharedServiceName,
 	servicePort,
 	sharedServices,
 	type Topology,
@@ -430,15 +431,17 @@ function deleteSharedKeys(runtime: ContainerRuntime, prefixes: string[]): void {
 
 /**
  * Drops the databases and deletes the Redis keys of instances in the shared
- * services. With `recreate`, it creates their databases again, empty. It
- * starts the shared containers when they do not run, and never stops them.
+ * services. With a topology, only in the services that it shares, and with
+ * `recreate` it creates their databases again, empty. Without one, in both,
+ * for a destroy after the mode changed. It starts the shared containers when
+ * they do not run, and never stops them.
  */
 export async function deleteSharedData(
 	instanceKeys: string[],
-	topology: Topology,
+	topology?: Topology,
 	options: { recreate?: boolean } = {},
 ): Promise<void> {
-	const shared = sharedServices(topology);
+	const shared: SharedServiceName[] = topology ? sharedServices(topology) : ['postgres', 'redis'];
 	// No shared stack was ever created, so it holds no data.
 	if (shared.length === 0 || !existsSync(sharedComposeFile())) return;
 	const runtime = containerRuntime();
@@ -449,9 +452,10 @@ export async function deleteSharedData(
 			.flatMap((key) => [sharedDatabase(key), sharedEngineDatabase(key)])
 			.map((database) => `DROP DATABASE IF EXISTS "${database}" WITH (FORCE);\n`)
 			.join('');
-		const create = options.recreate
-			? createDatabasesSql(instanceKeys.flatMap((key) => sharedDatabases(key, topology)))
-			: '';
+		const create =
+			topology && options.recreate
+				? createDatabasesSql(instanceKeys.flatMap((key) => sharedDatabases(key, topology)))
+				: '';
 		sharedPsql(runtime, drop + create);
 	}
 	if (shared.includes('redis')) {
