@@ -39,7 +39,6 @@ function changedAt(item: IDataObject) {
 
 const changeKey = (item: IDataObject) => `${String(item.fileId)}:${String(item.eTag)}`;
 
-/** Replaces the whole state, so no key of an earlier watch stays behind */
 function startWatch(state: IDataObject, watch: string, cursor: IDataObject) {
 	Object.keys(state).forEach((key) => delete state[key]);
 	Object.assign(state, { watch, ...cursor });
