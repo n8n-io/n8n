@@ -316,6 +316,7 @@ describe('GlobalConfig', () => {
 				workflowPublicationMetricInterval: 60,
 				includeExecutionLedgerMetrics: false,
 				includeExecutionLimitsMetrics: false,
+				includeLeaseMetrics: false,
 			},
 			additionalNonUIRoutes: '',
 			agentWebhook: 'agent-webhook',
