@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { loadTopology, MAX_SLOT } from '../config/env-yaml';
 import { type EnvPaths, envPaths, listEnvNames } from '../config/paths';
 import { RigError } from '../errors';
-import { envInstances, type Instance } from '../instances';
+import { envInstances, type Instance, isStaleInstance } from '../instances';
 import { liveState } from '../runtime/state';
 
 /** The instances of every environment. Environments with an invalid env.yaml do not count. */
@@ -32,7 +32,7 @@ export function slotsInUse(exclude?: string): Map<number, string[]> {
 	const slots = new Map<number, string[]>();
 	for (const { env, instance } of allInstances()) {
 		const label = instanceLabel(env, instance);
-		if (label === exclude || instance.slot === undefined) continue;
+		if (label === exclude || instance.slot === undefined || isStaleInstance(instance)) continue;
 		slots.set(instance.slot, [...(slots.get(instance.slot) ?? []), label]);
 	}
 	return slots;

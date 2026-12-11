@@ -15,6 +15,7 @@ import { MAX_SLOT, parseTopology, saveTopology, servicePort } from '../src/confi
 import { envsDir } from '../src/config/paths';
 import { envPaths, RigEnv } from '../src/environment';
 import { instanceId, readInstances } from '../src/instances';
+import { type ComponentState, writeState } from '../src/runtime/state';
 import { buildCompose, writeCompose } from '../src/services/compose';
 import { freeSlot, slotsInUse } from '../src/topology/slots';
 
@@ -225,6 +226,50 @@ describe('instance slots', () => {
 		saveTopology(env.paths.envYaml, { ...env.definition, slot: 5 });
 
 		expect(loadIn(checkout('a')).topology.slot).toBe(5);
+	});
+
+	it('should give the slot of an instance whose checkout is gone to a new instance', () => {
+		saveEnv('web');
+		loadIn(checkout('a')).registerInstance();
+		const gone = loadIn(checkout('b'));
+		gone.registerInstance();
+		mkdirSync(gone.paths.dataRoot, { recursive: true });
+		rmSync(join(root, 'b'), { recursive: true });
+
+		const env = loadIn(checkout('c'));
+		env.registerInstance();
+
+		expect(env.topology.slot).toBe(1);
+		expect(readInstances(envPaths('web'))).toEqual({
+			a: { checkout: join(root, 'a') },
+			c: { checkout: join(root, 'c'), slot: 1 },
+		});
+		expect(existsSync(gone.paths.instanceRoot)).toBe(false);
+	});
+
+	it('should keep the files of an instance whose checkout is gone while a process of it runs', () => {
+		saveEnv('web');
+		loadIn(checkout('a')).registerInstance();
+		const gone = loadIn(checkout('b'));
+		gone.registerInstance();
+		const running: ComponentState = {
+			component: 'main-1',
+			pid: process.pid,
+			ownerPid: null,
+			ownerTty: null,
+			startedAt: new Date().toISOString(),
+			envHash: 'hash',
+			ports: [],
+			processStart: '',
+			source: null,
+		};
+		writeState(gone.paths, running);
+		rmSync(join(root, 'b'), { recursive: true });
+
+		loadIn(checkout('c')).registerInstance();
+
+		expect(readInstances(envPaths('web')).b).toBeUndefined();
+		expect(existsSync(gone.paths.state('main-1'))).toBe(true);
 	});
 
 	it('should fail to start a new instance when no slot is free', () => {

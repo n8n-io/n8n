@@ -17,6 +17,7 @@ import { z } from 'zod';
 import type { Topology } from './config/env-yaml';
 import { dataDir, displayPath, type EnvPaths, expandHome } from './config/paths';
 import { RigError } from './errors';
+import { liveStates } from './runtime/state';
 
 const registrySchema = z.record(
 	z.string(),
@@ -118,6 +119,28 @@ export function envInstances(paths: EnvPaths, topology: Topology): Instance[] {
 	return [primary, ...instances.filter((instance) => !instance.primary)];
 }
 
+/** A later instance whose checkout no longer exists. Its slot is free for a new instance. */
+export function isStaleInstance(instance: Instance): boolean {
+	return !instance.primary && instance.checkout !== undefined && !existsSync(instance.checkout);
+}
+
+/** Drops later instances whose checkout no longer exists, and their files unless a process of theirs runs. */
+function pruneStaleInstances(paths: EnvPaths): void {
+	const registry = readInstances(paths);
+	const stale = Object.entries(registry).filter(
+		([, entry]) => entry.slot !== undefined && !existsSync(entry.checkout),
+	);
+	if (stale.length === 0) return;
+	for (const [id] of stale) {
+		delete registry[id];
+		const instancePaths = paths.instance(id);
+		if (liveStates(instancePaths).length === 0) {
+			rmSync(instancePaths.instanceRoot, { recursive: true, force: true });
+		}
+	}
+	writeInstances(paths, registry);
+}
+
 function uniqueId(registry: InstanceRegistry, checkout: string): string {
 	const id = instanceId(checkout);
 	if (!registry[id]) return id;
@@ -213,6 +236,7 @@ export function registerInstance(
 ): Instance {
 	if (instance.registered || !instance.id || !instance.checkout) return instance;
 	return withInstancesLock(() => {
+		pruneStaleInstances(paths);
 		const fresh = resolveInstance(paths, topology, instance.checkout, freeSlot);
 		if (fresh.registered || !fresh.id || !fresh.checkout) return fresh;
 		if (!fresh.primary && fresh.slot === undefined) return fresh;
