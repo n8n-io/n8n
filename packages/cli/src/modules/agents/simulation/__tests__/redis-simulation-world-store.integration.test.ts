@@ -92,6 +92,19 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 		expect(second).toBeGreaterThan(first!);
 	});
 
+	it('refuses a save over the revision of a deleted world', async () => {
+		const first = await store.save('chat', 'one', undefined, TTL);
+		await store.delete('chat');
+
+		await expect(store.revision('chat')).resolves.toBeUndefined();
+		await expect(store.save('chat', 'stale', first, TTL)).resolves.toBeUndefined();
+		const second = await store.save('chat', 'new', undefined, TTL);
+		await expect(store.save('chat', 'stale', first, TTL)).resolves.toBeUndefined();
+
+		expect(second).toBeGreaterThan(first!);
+		await expect(store.load('chat')).resolves.toEqual({ revision: second, data: 'new' });
+	});
+
 	it('gives each save a higher revision, also many saves in one microsecond', async () => {
 		let revision = await store.save('chat', '0', undefined, TTL);
 		for (let index = 1; index < 20; index++) {
