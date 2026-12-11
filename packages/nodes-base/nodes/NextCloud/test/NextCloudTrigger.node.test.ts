@@ -160,7 +160,7 @@ describe('Nextcloud Trigger', () => {
 			const { result, declareBoundedPoll } = await poll(state);
 
 			expect(result).toBeNull();
-			expect(state).toEqual({ folder: '/Finance', since: now, seen: [] });
+			expect(state).toEqual({ watch: 'folder:/Finance', since: now, seen: [] });
 			expect(declareBoundedPoll).toHaveBeenCalled();
 			expect(nock.isDone()).toBe(true);
 		});
@@ -192,19 +192,24 @@ describe('Nextcloud Trigger', () => {
 
 			await poll(state, { path: '/' });
 
-			expect(state).toEqual({ folder: '/', since: now, seen: [] });
+			expect(state).toEqual({ watch: 'folder:/', since: now, seen: [] });
 			expect(bodies[0]).toContain('<d:href>/files/alice</d:href>');
 		});
 
-		it('starts again when the watched folder changes', async () => {
+		it('starts again when the watched folder changes, without the narrowed window of the old folder', async () => {
 			fakeFolder();
 			fakeSearch([[]]);
-			const state: IDataObject = { folder: '/Archive', since: now - 600, seen: [['1:a', now]] };
+			const state: IDataObject = {
+				watch: 'folder:/Archive',
+				since: now - 600,
+				seen: [['1:a', now]],
+				width: 51,
+			};
 
 			const { result } = await poll(state);
 
 			expect(result).toBeNull();
-			expect(state).toEqual({ folder: '/Finance', since: now, seen: [] });
+			expect(state).toEqual({ watch: 'folder:/Finance', since: now, seen: [] });
 		});
 	});
 
@@ -214,7 +219,7 @@ describe('Nextcloud Trigger', () => {
 			const bodies = fakeSearch([
 				[file('late.txt', 302, 'e2', now - 5), file('early.txt', 301, 'e1', now - 900, now - 30)],
 			]);
-			const state: IDataObject = { folder: '/Finance', since: now - 60, seen: [] };
+			const state: IDataObject = { watch: 'folder:/Finance', since: now - 60, seen: [] };
 
 			const { result } = await poll(state);
 
@@ -226,7 +231,7 @@ describe('Nextcloud Trigger', () => {
 			);
 			expect(bodies[0]).toContain(`<d:nresults>${WINDOW_LIMIT + 1}</d:nresults>`);
 			expect(state).toEqual({
-				folder: '/Finance',
+				watch: 'folder:/Finance',
 				since: now - LATE_WRITE_SECONDS,
 				seen: [['302:e2', now - 5]],
 			});
@@ -236,7 +241,7 @@ describe('Nextcloud Trigger', () => {
 			fakeFolder();
 			fakeSearch([[file('a.txt', 301, 'e1', now - 8), file('b.txt', 302, 'e3', now - 4)]]);
 			const state: IDataObject = {
-				folder: '/Finance',
+				watch: 'folder:/Finance',
 				since: now - 20,
 				seen: [
 					['301:e1', now - 8],
@@ -257,7 +262,7 @@ describe('Nextcloud Trigger', () => {
 			fakeFolder();
 			fakeSearch([[]]);
 			const state: IDataObject = {
-				folder: '/Finance',
+				watch: 'folder:/Finance',
 				since: now - 300,
 				seen: [
 					['301:e1', now - 290],
@@ -269,7 +274,7 @@ describe('Nextcloud Trigger', () => {
 
 			expect(result).toBeNull();
 			expect(state).toEqual({
-				folder: '/Finance',
+				watch: 'folder:/Finance',
 				since: now - LATE_WRITE_SECONDS,
 				seen: [['302:e2', now - 3]],
 			});
@@ -283,7 +288,7 @@ describe('Nextcloud Trigger', () => {
 				[file('old.txt', 301, 'e1', now - 70)],
 				[file('new.txt', 302, 'e2', now - 20)],
 			]);
-			const state: IDataObject = { folder: '/Finance', since, seen: [] };
+			const state: IDataObject = { watch: 'folder:/Finance', since, seen: [] };
 
 			const { result } = await poll(state);
 
@@ -308,7 +313,7 @@ describe('Nextcloud Trigger', () => {
 				[file('b.txt', 302, 'e2', since + 600)],
 				[file('c.txt', 303, 'e3', now - 20)],
 			]);
-			const state: IDataObject = { folder: '/Finance', since, seen: [] };
+			const state: IDataObject = { watch: 'folder:/Finance', since, seen: [] };
 
 			const { result } = await poll(state);
 
@@ -326,7 +331,7 @@ describe('Nextcloud Trigger', () => {
 			} as unknown as PollContext['logger']);
 			fakeFolder();
 			const bodies = fakeSearch([manyFiles(WINDOW_LIMIT + 1, now)]);
-			const state: IDataObject = { folder: '/Finance', since: now, seen: [] };
+			const state: IDataObject = { watch: 'folder:/Finance', since: now, seen: [] };
 
 			const { result } = await poll(state);
 
@@ -345,7 +350,7 @@ describe('Nextcloud Trigger', () => {
 		it('sends no search when the budget is used up, and keeps the cursor', async () => {
 			fakeFolder();
 			const state: IDataObject = {
-				folder: '/Finance',
+				watch: 'folder:/Finance',
 				since: now - 60,
 				seen: [['301:e1', now - 5]],
 			};
@@ -353,7 +358,11 @@ describe('Nextcloud Trigger', () => {
 			const { result } = await poll(state, { pollBudgetMs: 0 });
 
 			expect(result).toBeNull();
-			expect(state).toEqual({ folder: '/Finance', since: now - 60, seen: [['301:e1', now - 5]] });
+			expect(state).toEqual({
+				watch: 'folder:/Finance',
+				since: now - 60,
+				seen: [['301:e1', now - 5]],
+			});
 		});
 
 		it('saves only the part of the window it finished', async () => {
@@ -363,14 +372,14 @@ describe('Nextcloud Trigger', () => {
 				[manyFiles(WINDOW_LIMIT + 1, now - 20), [file('old.txt', 301, 'e1', now - 70)]],
 				[0, 1200],
 			);
-			const state: IDataObject = { folder: '/Finance', since, seen: [['302:e2', now - 3]] };
+			const state: IDataObject = { watch: 'folder:/Finance', since, seen: [['302:e2', now - 3]] };
 
 			const { result } = await poll(state, { pollBudgetMs: 2000 });
 
 			expect(bodies).toHaveLength(2);
 			expect(emittedPaths(result)).toEqual(['/Finance/old.txt']);
 			expect(state).toEqual({
-				folder: '/Finance',
+				watch: 'folder:/Finance',
 				since: since + 51,
 				seen: [['302:e2', now - 3]],
 			});
@@ -378,14 +387,14 @@ describe('Nextcloud Trigger', () => {
 
 		it('goes on narrowing the window in the next poll when the budget runs out first', async () => {
 			const since = now - 100;
-			const state: IDataObject = { folder: '/Finance', since, seen: [] };
+			const state: IDataObject = { watch: 'folder:/Finance', since, seen: [] };
 			fakeFolder();
 			fakeSearch([manyFiles(WINDOW_LIMIT + 1, now - 20)], [1200]);
 
 			const first = await poll(state, { pollBudgetMs: 2000 });
 
 			expect(first.result).toBeNull();
-			expect(state).toEqual({ folder: '/Finance', since, seen: [], width: 51 });
+			expect(state).toEqual({ watch: 'folder:/Finance', since, seen: [], width: 51 });
 
 			fakeFolder();
 			const bodies = fakeSearch([[file('old.txt', 301, 'e1', now - 70)], []]);
@@ -396,7 +405,7 @@ describe('Nextcloud Trigger', () => {
 			expect(bodies[1]).toContain(windowOf(since + 51, now));
 			expect(emittedPaths(second.result)).toEqual(['/Finance/old.txt']);
 			expect(state).toEqual({
-				folder: '/Finance',
+				watch: 'folder:/Finance',
 				since: now - LATE_WRITE_SECONDS,
 				seen: [],
 			});
@@ -407,14 +416,14 @@ describe('Nextcloud Trigger', () => {
 		it('returns the newest file and leaves the cursor alone', async () => {
 			fakeFolder();
 			const bodies = fakeSearch([[file('newest.txt', 305, 'e5', now - 2)]]);
-			const state: IDataObject = { folder: '/Finance', since: now - 60, seen: [] };
+			const state: IDataObject = { watch: 'folder:/Finance', since: now - 60, seen: [] };
 
 			const { result, declareBoundedPoll } = await poll(state, { mode: 'manual' });
 
 			expect(emittedPaths(result)).toEqual(['/Finance/newest.txt']);
 			expect(bodies[0]).toContain('<d:where><d:not><d:is-collection/></d:not></d:where>');
 			expect(bodies[0]).toContain('<d:nresults>1</d:nresults>');
-			expect(state).toEqual({ folder: '/Finance', since: now - 60, seen: [] });
+			expect(state).toEqual({ watch: 'folder:/Finance', since: now - 60, seen: [] });
 			expect(declareBoundedPoll).not.toHaveBeenCalled();
 		});
 
@@ -470,7 +479,7 @@ describe('Nextcloud Trigger', () => {
 			const rejected = apiError('400');
 			vi.mocked(searchFiles).mockRejectedValueOnce(rejected);
 
-			const error = await failure(poll({ folder: '/Finance', since: now - 60, seen: [] }));
+			const error = await failure(poll({ watch: 'folder:/Finance', since: now - 60, seen: [] }));
 
 			expect(error.message).toBe(
 				'Nextcloud rejected the search. This Nextcloud version may be too old for this trigger',
@@ -485,7 +494,7 @@ describe('Nextcloud Trigger', () => {
 			const rejected = apiError('500');
 			vi.mocked(searchFiles).mockRejectedValueOnce(rejected);
 
-			const error = await failure(poll({ folder: '/Finance', since: now - 60, seen: [] }));
+			const error = await failure(poll({ watch: 'folder:/Finance', since: now - 60, seen: [] }));
 
 			expect(error).toBe(rejected);
 		});

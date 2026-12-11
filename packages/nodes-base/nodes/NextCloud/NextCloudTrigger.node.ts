@@ -39,6 +39,12 @@ function changedAt(item: IDataObject) {
 
 const changeKey = (item: IDataObject) => `${String(item.fileId)}:${String(item.eTag)}`;
 
+/** Replaces the whole state, so no key of an earlier watch stays behind */
+function startWatch(state: IDataObject, watch: string, cursor: IDataObject) {
+	Object.keys(state).forEach((key) => delete state[key]);
+	Object.assign(state, { watch, ...cursor });
+}
+
 export class NextCloudTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Nextcloud Trigger',
@@ -177,10 +183,11 @@ export class NextCloudTrigger implements INodeType {
 
 		this.declareBoundedPoll?.();
 		const state = this.getWorkflowStaticData('node');
-		if (state.folder !== folder || typeof state.since !== 'number') {
+		const watch = `folder:${folder}`;
+		if (state.watch !== watch || typeof state.since !== 'number') {
 			// n8n runs this first poll on publish, so a Nextcloud that cannot search by upload time fails the publish
 			await search(changedBetween(serverTime, serverTime), 1);
-			Object.assign(state, { folder, since: serverTime, seen: [] });
+			startWatch(state, watch, { since: serverTime, seen: [] });
 			return null;
 		}
 
