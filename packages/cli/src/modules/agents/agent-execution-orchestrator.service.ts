@@ -901,8 +901,7 @@ export class AgentExecutionOrchestratorService {
 		const credentialUser = scope.runtime.user;
 		let publishedById: string | undefined;
 		if (!credentialUser && resume.usePublishedVersion) {
-			const { AgentRepository } = await import('./repositories/agent.repository.js');
-			const agent = await Container.get(AgentRepository).findByIdAndProjectId(
+			const agent = await this.agentRepository.findByIdAndProjectId(
 				job.subAgentId ?? job.parentAgentId,
 				config.projectId,
 			);
