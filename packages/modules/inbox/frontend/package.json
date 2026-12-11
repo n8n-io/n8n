@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-inbox",
-  "version": "0.7.9",
+  "version": "0.7.10",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
