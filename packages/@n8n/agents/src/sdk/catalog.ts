@@ -329,6 +329,10 @@ export async function getCachedCatalog(options?: {
 /**
  * Look up cost info for a model by its full ID (e.g. 'anthropic/claude-sonnet-5-5').
  * Returns undefined if catalog is unavailable or model not found.
+ *
+ * A gateway or an OpenAI-compatible endpoint can list a model as `vendor/model` under its own
+ * provider (`openai/openai/gpt-5.5`). When the provider has no price for that name, the model is
+ * priced as the model of the vendor (`openai`, `gpt-5.5`). It is an estimate from the public price.
  * @internal
  */
 export async function getModelCost(
@@ -341,7 +345,11 @@ export async function getModelCost(
 	const catalog = await getCachedCatalog({ fetch });
 	if (!catalog) return undefined;
 
-	return catalog[provider]?.models[modelName]?.cost;
+	const own = catalog[provider]?.models[modelName]?.cost;
+	if (own) return own;
+	const slash = modelName.indexOf('/');
+	if (slash <= 0) return undefined;
+	return catalog[modelName.slice(0, slash)]?.models[modelName.slice(slash + 1)]?.cost;
 }
 
 /**
