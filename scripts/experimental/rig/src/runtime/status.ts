@@ -54,7 +54,11 @@ export interface EnvStatus {
 	 * it can differ from the `source` of the running components.
 	 */
 	source: string | null;
-	/** The instance of the environment: `id` (null before a checkout runs it) and the real path of its checkout. */
+	/**
+	 * The instance of the environment: `id` and the real path of its checkout.
+	 * Before the first start, `id` is the id it will get. Both are null when rig
+	 * finds no checkout and no checkout has run the environment.
+	 */
 	instance: { id: string | null; checkout: string | null };
 	urls: { editor: string | null; mail: string | null; public: string | null };
 	services: ServiceStatusEntry[];
