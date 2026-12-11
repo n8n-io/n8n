@@ -406,6 +406,23 @@ describe('ClientOAuth2', () => {
 				expect(httpsAgent).toBeInstanceOf(HttpsAgent);
 				expect(httpsAgent).not.toBeInstanceOf(HttpsProxyAgent);
 				expect(httpsAgent.options.rejectUnauthorized).toBe(false);
+
+				const redirected: Record<string, unknown> = {
+					href: 'https://proxied.example/token',
+				};
+				requestConfig.beforeRedirect?.(redirected, {} as never, {} as never);
+				expect(redirected.agent).toBeInstanceOf(HttpsProxyAgent);
+				expect(
+					(redirected.agent as HttpsProxyAgent<string>).connectOpts.rejectUnauthorized,
+				).toBeUndefined();
+
+				const redirectedDirect: Record<string, unknown> = {
+					href: config.accessTokenUri,
+				};
+				requestConfig.beforeRedirect?.(redirectedDirect, {} as never, {} as never);
+				expect(redirectedDirect.agent).toBeInstanceOf(HttpsAgent);
+				expect(redirectedDirect.agent).not.toBeInstanceOf(HttpsProxyAgent);
+				expect((redirectedDirect.agent as HttpsAgent).options.rejectUnauthorized).toBe(false);
 			});
 		});
 
@@ -507,6 +524,41 @@ describe('ClientOAuth2', () => {
 				expect(httpAgent).toBeInstanceOf(HttpAgent);
 				expect(httpAgent.proxy).toBeUndefined();
 				expect(requestConfig.proxy).toBe(false);
+			});
+
+			it('should re-resolve agents when redirecting across NO_PROXY boundaries', async () => {
+				process.env.HTTPS_PROXY = 'http://fake-proxy.example';
+				process.env.NO_PROXY = new URL(config.baseUrl).hostname;
+
+				mockTokenResponse({
+					status: 200,
+					headers: { contentType: 'application/json' },
+					body: JSON.stringify({
+						access_token: config.accessToken,
+						refresh_token: config.refreshToken,
+					}),
+				});
+
+				const axiosSpy = vi.spyOn(axios, 'request');
+
+				await makeTokenCall();
+
+				const requestConfig = axiosSpy.mock.calls[0][0];
+
+				const toProxied: Record<string, unknown> = {
+					href: 'https://proxied.example/oauth/token',
+				};
+				requestConfig.beforeRedirect?.(toProxied, {} as never, {} as never);
+				expect(toProxied.agent).toBeInstanceOf(HttpsProxyAgent);
+				expect((toProxied.agents as { https: unknown }).https).toBe(toProxied.agent);
+
+				const toDirect: Record<string, unknown> = {
+					href: config.accessTokenUri,
+				};
+				requestConfig.beforeRedirect?.(toDirect, {} as never, {} as never);
+				expect(toDirect.agent).toBeInstanceOf(HttpsAgent);
+				expect(toDirect.agent).not.toBeInstanceOf(HttpsProxyAgent);
+				expect((toDirect.agents as { https: unknown }).https).toBe(toDirect.agent);
 			});
 		});
 
@@ -689,6 +741,38 @@ describe('ClientOAuth2', () => {
 					expect(agentLookupOf(requestConfig.httpAgent)).toBe(lookup);
 					expect(agentLookupOf(requestConfig.httpsAgent)).toBe(lookup);
 				});
+
+				it('should re-resolve lookup and proxy agents on redirect across NO_PROXY boundaries', async () => {
+					process.env.HTTPS_PROXY = 'http://fake-proxy.example';
+					process.env.NO_PROXY = 'internal.example';
+					const ssrfBridge = makeSsrfBridge();
+					const axiosSpy = proxiedTokenResponse();
+
+					await makeBridgedCall(ssrfBridge);
+
+					const requestConfig = axiosSpy.mock.calls[0][0];
+
+					const toDirect: Record<string, unknown> = {
+						href: 'https://internal.example/oauth/token',
+					};
+					requestConfig.beforeRedirect?.(toDirect, {} as never, {} as never);
+					expect(ssrfBridge.validateRedirectSync).toHaveBeenCalledWith(
+						'https://internal.example/oauth/token',
+					);
+					expect(toDirect.agent).toBeInstanceOf(HttpsAgent);
+					expect(toDirect.agent).not.toBeInstanceOf(HttpsProxyAgent);
+					expect(agentLookupOf(toDirect.agent)).toBe(lookup);
+
+					const toProxied: Record<string, unknown> = {
+						href: 'https://external.example/oauth/token',
+					};
+					requestConfig.beforeRedirect?.(toProxied, {} as never, {} as never);
+					expect(ssrfBridge.validateRedirectSync).toHaveBeenCalledWith(
+						'https://external.example/oauth/token',
+					);
+					expect(toProxied.agent).toBeInstanceOf(HttpsProxyAgent);
+					expect((toProxied.agent as HttpsProxyAgent<string>).connectOpts.lookup).toBeUndefined();
+				});
 			});
 
 			it('should leave the request unchecked when no bridge is provided', async () => {
@@ -707,7 +791,16 @@ describe('ClientOAuth2', () => {
 				expect(requestConfig.httpsAgent).toBeInstanceOf(HttpsAgent);
 				expect(agentLookupOf(requestConfig.httpAgent)).toBeUndefined();
 				expect(agentLookupOf(requestConfig.httpsAgent)).toBeUndefined();
-				expect(requestConfig.beforeRedirect).toBeUndefined();
+
+				const redirected: Record<string, unknown> = {
+					href: 'http://127.0.0.1/token',
+				};
+				expect(() =>
+					requestConfig.beforeRedirect?.(redirected, {} as never, {} as never),
+				).not.toThrow();
+				expect(redirected.agent).toBeInstanceOf(HttpAgent);
+				expect(agentLookupOf(redirected.agent)).toBeUndefined();
+				expect(agentLookupOf((redirected.agents as { https: unknown }).https)).toBeUndefined();
 			});
 		});
 	});
