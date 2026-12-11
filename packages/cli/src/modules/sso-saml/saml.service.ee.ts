@@ -1,5 +1,5 @@
 import type { SamlPreferences, SamlPreferencesAttributeMapping } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { GlobalConfig } from '@n8n/config';
 import type { Person, Settings } from '@n8n/db';
@@ -9,6 +9,7 @@ import {
 	isValidEmail,
 	PersonRepository,
 	SettingsRepository,
+	TransactionRunner,
 } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
@@ -25,6 +26,7 @@ import type {
 } from 'samlify/types/src/entity';
 
 import { AuthError, BadRequestError, ForbiddenError, UnexpectedError } from '@n8n/errors';
+import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildSamlClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { CacheService, EventService, UrlService } from '@n8n/backend-services';
@@ -36,7 +38,7 @@ import {
 	reloadAuthenticationMethod,
 } from '@/sso.ee/sso-helpers';
 
-import { SAML_PREFERENCES_DB_KEY } from './constants';
+import { SAML_PREFERENCES_DB_KEY, SAML_TRUSTED_SOURCE_NAME } from './constants';
 import { InvalidSamlMetadataUrlError } from './errors/invalid-saml-metadata-url.error';
 import { InvalidSamlMetadataError } from './errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
@@ -47,6 +49,7 @@ import {
 	setSamlLoginLabel,
 	updateUserFromSamlAttributes,
 } from './saml-helpers';
+import { fromSamlSettings } from './saml-trusted-source';
 import { SamlValidator } from './saml-validator';
 import {
 	getServiceProviderEntityId,
@@ -115,6 +118,8 @@ export class SamlService {
 		private readonly outboundHttp: OutboundHttp,
 		private readonly authIdentityRepository: AuthIdentityRepository,
 		private readonly eventService: EventService,
+		private readonly transactionRunner: TransactionRunner,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {}
 
 	/**
@@ -570,10 +575,58 @@ export class SamlService {
 		await this.applyLoadedPreferences(prefs, previousMetadataUrl, tryFallback);
 		const result = await this.saveSamlPreferencesToDb();
 
+		// Before the broadcast, so a pub/sub failure cannot skip it. It logs its own failures.
+		await this.storeAsTrustedSource();
+
 		if (broadcastReload) {
 			await this.broadcastReloadSAMLConfigurationCommand();
 		}
 		return result;
+	}
+
+	/**
+	 * Copies the saved settings to the SAML trusted source for the identity provider, in a
+	 * transaction of its own. Settings without metadata name no provider, so they remove the SAML
+	 * login from the trusted sources. The login still reads the settings row, so a failure is
+	 * logged and does not fail the save.
+	 */
+	private async storeAsTrustedSource(): Promise<void> {
+		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
+			this.logger.warn(
+				'The SAML settings are not stored as a trusted source: the inbound-auth-core module is not active',
+			);
+			return;
+		}
+		const store = Container.get(TrustedSourceDbStore);
+		const settings = this.samlPreferences;
+		let issuer: string | undefined;
+		try {
+			const { metadata } = settings;
+			issuer = metadata ? this.getIdentityProviderInstance().entityMeta.getEntityID() : undefined;
+			const config =
+				metadata && issuer
+					? fromSamlSettings(settings, {
+							metadata,
+							// The source mirrors the stored key, whether request signing is on or not.
+							signingPrivateKey: this._samlPreferences.signingPrivateKey
+								? await this.cipher.decryptV2(this._samlPreferences.signingPrivateKey)
+								: undefined,
+							audience: getServiceProviderEntityId(),
+						})
+					: undefined;
+			const write = await this.transactionRunner.run({}, async (ctx) =>
+				config && issuer
+					? await store.saveSsoLogin(
+							{ name: SAML_TRUSTED_SOURCE_NAME, issuer, protocol: 'saml', config },
+							ctx,
+						)
+					: await store.removeSsoLogin('saml', ctx),
+			);
+			// After the commit, or another reader can cache the old rows again.
+			await store.invalidateAfterSsoWrite(write);
+		} catch (error) {
+			this.logger.error('Could not store the SAML settings as a trusted source', { issuer, error });
+		}
 	}
 
 	private async applyLoadedPreferences(

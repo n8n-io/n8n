@@ -88,7 +88,7 @@ describe('TrustedSourceConfigSchema shape', () => {
 		},
 		{
 			name: 'an unknown authentication type',
-			document: { ...minimalDocument, authentication: { type: 'saml' } },
+			document: { ...minimalDocument, authentication: { type: 'ldap' } },
 			path: ['authentication', 'type'],
 		},
 		{
@@ -135,10 +135,9 @@ describe('TrustedSourceConfigSchema shape', () => {
 
 		const parsed = TrustedSourceConfigSchema.parse(document);
 
-		expect(parsed.authentication.client).toEqual({
-			kind: 'registered',
-			clientId: 'n8n',
-			clientSecret: 's3cret',
+		expect(parsed.authentication).toMatchObject({
+			type: 'oauth2',
+			client: { kind: 'registered', clientId: 'n8n', clientSecret: 's3cret' },
 		});
 	});
 });
@@ -336,6 +335,64 @@ describe('SSO login fields', () => {
 				message: expect.stringContaining('not the trusted-sources API'),
 			}),
 		);
+	});
+});
+
+describe('SAML sources', () => {
+	const samlDocument = {
+		version: 3,
+		authentication: { type: 'saml', metadata: '<md:EntityDescriptor/>' },
+		surfaces: { 'sso-login': {} },
+		'sso-login': { saml: { enabled: true } },
+	};
+
+	test('a stored admin row keeps a SAML source with its defaults', () => {
+		const parsed = trustedSourceConfigSchemaFor('admin').parse(samlDocument);
+
+		expect(parsed.authentication).toEqual({
+			type: 'saml',
+			metadata: '<md:EntityDescriptor/>',
+			ignoreSSL: false,
+			loginBinding: 'redirect',
+			acsBinding: 'post',
+			authnRequestsSigned: false,
+			wantAssertionsSigned: true,
+			wantMessageSigned: true,
+		});
+		expect(parsed.version === 3 && parsed['sso-login']).toEqual({
+			saml: { enabled: true, loginLabel: 'SAML', relayState: '' },
+		});
+	});
+
+	test('a SAML source cannot serve a surface other than the SSO login', () => {
+		const result = TrustedSourceConfigSchema.safeParse({
+			...samlDocument,
+			surfaces: { 'sso-login': {}, trigger: {} },
+		});
+
+		expect(result.success).toBe(false);
+		expect(issuesOf(result)).toEqual([
+			expect.objectContaining({
+				path: ['surfaces', 'trigger'],
+				message: 'a SAML source serves only the SSO login',
+			}),
+		]);
+	});
+
+	test('the API schema refuses the SAML type', () => {
+		const result = apiTrustedSourceConfigSchema.safeParse({
+			...samlDocument,
+			surfaces: {},
+			'sso-login': undefined,
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.success ? [] : result.error.issues).toEqual([
+			expect.objectContaining({
+				path: ['authentication', 'type'],
+				message: 'a SAML source is set from the SAML settings, not the trusted-sources API',
+			}),
+		]);
 	});
 });
 

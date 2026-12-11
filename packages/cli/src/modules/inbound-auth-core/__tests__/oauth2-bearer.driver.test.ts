@@ -339,6 +339,33 @@ describe('Oauth2BearerDriver', () => {
 				reason: 'source-unusable',
 			});
 		});
+
+		it('rejects a SAML source with the same issuer as unusable', async () => {
+			const oauth2 = source();
+			const saml: TrustedSource = {
+				...oauth2,
+				type: 'saml',
+				config: {
+					...oauth2.config,
+					authentication: {
+						type: 'saml',
+						metadata: '<md:EntityDescriptor/>',
+						ignoreSSL: false,
+						loginBinding: 'redirect',
+						acsBinding: 'post',
+						authnRequestsSigned: false,
+						wantAssertionsSigned: true,
+						wantMessageSigned: true,
+					},
+				},
+			};
+
+			expect(await verify(await sign(), saml)).toEqual({
+				ok: false,
+				reason: 'source-unusable',
+				detail: 'Not an OAuth2 trusted source',
+			});
+		});
 	});
 
 	describe('revocation at the local server', () => {

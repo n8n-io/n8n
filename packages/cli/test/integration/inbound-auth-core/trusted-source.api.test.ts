@@ -102,6 +102,39 @@ async function createSsoSource(): Promise<{ id: string }> {
 	return { id: write.rows[0].id };
 }
 
+const SAML_ISSUER = 'https://idp.example.com/saml';
+
+/** A SAML source as the SAML settings save writes it. The API cannot create one. */
+async function createSamlSource(enabled = false): Promise<{ id: string }> {
+	const write = await Container.get(TransactionRunner).run(
+		{},
+		async (ctx) =>
+			await store.saveSsoLogin(
+				{
+					name: 'SSO (SAML)',
+					issuer: SAML_ISSUER,
+					protocol: 'saml',
+					config: {
+						version: 3,
+						authentication: {
+							type: 'saml',
+							metadata: `<md:EntityDescriptor entityID="${SAML_ISSUER}"/>`,
+							signingCertificate: 'saml-cert',
+							signingPrivateKey: 'saml-signing-key',
+						},
+						surfaces: {
+							'sso-login': { audiences: ['https://n8n.example.com/rest/sso/saml/metadata'] },
+						},
+						'sso-login': { saml: { enabled } },
+					},
+				},
+				ctx,
+			),
+	);
+	await store.invalidateAfterSsoWrite(write);
+	return { id: write.rows[0].id };
+}
+
 async function bind(sourceId: string, subject: string) {
 	await bindings.save(
 		bindings.create({
@@ -299,6 +332,22 @@ describe('POST /trusted-sources', () => {
 		},
 	);
 
+	it('refuses a SAML source and writes nothing', async () => {
+		const response = await ownerAgent.post('/trusted-sources').send(
+			body({
+				config: {
+					version: 3,
+					authentication: { type: 'saml', metadata: '<md:EntityDescriptor/>' },
+					surfaces: {},
+				},
+			}),
+		);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/SAML source is set from the SAML settings/);
+		expect(await rows.countBy({ managedBy: 'admin' })).toBe(0);
+	});
+
 	it('refuses the blanking value as a secret and writes nothing', async () => {
 		const response = await ownerAgent
 			.post('/trusted-sources')
@@ -475,6 +524,21 @@ describe('GET /trusted-sources/:id', () => {
 		expect(JSON.stringify(response.body)).not.toContain('sso-s3cret');
 	});
 
+	it('returns a SAML source with the signing key blanked', async () => {
+		const { id } = await createSamlSource();
+
+		const response = await ownerAgent.get(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toMatchObject({ type: 'saml', issuer: SAML_ISSUER });
+		expect(response.body.data.config.authentication).toMatchObject({
+			type: 'saml',
+			signingCertificate: 'saml-cert',
+			signingPrivateKey: CREDENTIAL_BLANKING_VALUE,
+		});
+		expect(JSON.stringify(response.body)).not.toContain('saml-signing-key');
+	});
+
 	it('answers 403 for a member', async () => {
 		const { id } = await createSource();
 
@@ -649,6 +713,17 @@ describe('PATCH /trusted-sources/:id', () => {
 		expect(response.statusCode).toBe(409);
 	});
 
+	it('refuses a SAML source without touching the row', async () => {
+		const { id } = await createSamlSource();
+
+		const response = await ownerAgent.patch(`/trusted-sources/${id}`).send({ name: 'x' });
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/Change the SAML settings instead/);
+		expect((await rows.findOneByOrFail({ id })).name).toBe('SSO (SAML)');
+		expect(emit).not.toHaveBeenCalledWith('trusted-source-updated', expect.anything());
+	});
+
 	it('refuses the system source', async () => {
 		const response = await ownerAgent.patch(`/trusted-sources/${SYSTEM_ID}`).send({ name: 'x' });
 
@@ -744,6 +819,17 @@ describe('DELETE /trusted-sources/:id', () => {
 		expect(response.statusCode).toBe(400);
 		expect(response.body.message).toMatch(/system-managed/);
 		expect(await rows.findOneBy({ id: SYSTEM_ID })).not.toBeNull();
+		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
+	});
+
+	it('refuses a SAML source, also while the SAML login is off', async () => {
+		const { id } = await createSamlSource(false);
+
+		const response = await ownerAgent.delete(`/trusted-sources/${id}`);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toMatch(/Change the SAML settings instead/);
+		expect(await rows.findOneBy({ id })).not.toBeNull();
 		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
 	});
 

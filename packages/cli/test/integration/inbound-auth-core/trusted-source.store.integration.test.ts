@@ -22,6 +22,7 @@ import {
 	SYSTEM_TRUSTED_SOURCE_NAME,
 } from '@/modules/inbound-auth-core/constants';
 import {
+	SamlTrustedSourceModificationError,
 	SsoTrustedSourceConflictError,
 	SsoTrustedSourceModificationError,
 	SystemTrustedSourceModificationError,
@@ -901,6 +902,148 @@ describe('TrustedSourceStore (integration)', () => {
 
 				expect(await rows.findOneBy({ id })).toBeNull();
 			});
+		});
+	});
+
+	describe('saveSsoLogin for SAML', () => {
+		const SAML_ISSUER = 'https://idp.example.com/saml';
+		const samlConfig = (metadata = '<md:EntityDescriptor/>'): TrustedSourceConfigInput => ({
+			version: 3,
+			authentication: { type: 'saml', metadata },
+			surfaces: { 'sso-login': { audiences: ['https://n8n.example.com/rest/sso/saml/metadata'] } },
+			'sso-login': { saml: { enabled: true } },
+		});
+		const saveSaml = async (issuer = SAML_ISSUER, metadata?: string) => {
+			const write = await transactionRunner.run(
+				{},
+				async (ctx) =>
+					await store.saveSsoLogin(
+						{ name: 'SSO (SAML)', issuer, protocol: 'saml', config: samlConfig(metadata) },
+						ctx,
+					),
+			);
+			await store.invalidateAfterSsoWrite(write);
+		};
+		const samlRow = async (issuer = SAML_ISSUER) => await rows.findOneByOrFail({ issuer });
+
+		it('creates a source of the SAML type and replaces its metadata on the next save', async () => {
+			await saveSaml();
+			const { id } = await samlRow();
+
+			await saveSaml(SAML_ISSUER, '<md:EntityDescriptor>new</md:EntityDescriptor>');
+
+			expect(await rows.count()).toBe(1);
+			const row = await samlRow();
+			expect(row).toMatchObject({ id, type: 'saml', managedBy: 'admin' });
+			expect((await loadSource(id)).config.authentication).toMatchObject({
+				type: 'saml',
+				metadata: '<md:EntityDescriptor>new</md:EntityDescriptor>',
+			});
+		});
+
+		it('refuses to add the SAML login to an OAuth2 source with the same issuer', async () => {
+			const oauth2 = await store.create({
+				name: 'Okta triggers',
+				issuer: SAML_ISSUER,
+				config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+			});
+
+			await expect(saveSaml()).rejects.toThrow(SsoTrustedSourceConflictError);
+
+			const kept = await loadSource(oauth2.id);
+			expect(kept.config.authentication.type).toBe('oauth2');
+			expect(kept.config['sso-login']).toBeUndefined();
+		});
+
+		it('refuses to add the OIDC login to a SAML source with the same issuer', async () => {
+			await saveSaml();
+
+			await expect(
+				transactionRunner.run(
+					{},
+					async (ctx) =>
+						await store.saveSsoLogin(
+							{
+								name: 'SSO (OIDC)',
+								issuer: SAML_ISSUER,
+								protocol: 'oidc',
+								config: {
+									version: 3,
+									authentication: { type: 'oauth2' },
+									surfaces: { 'sso-login': {} },
+									'sso-login': {
+										oidc: {
+											discoveryEndpoint: `${SAML_ISSUER}/.well-known/openid-configuration`,
+											clientId: 'sso-client',
+											clientSecret: 'sso-secret',
+										},
+									},
+								},
+							},
+							ctx,
+						),
+				),
+			).rejects.toThrow(SsoTrustedSourceConflictError);
+		});
+
+		it('deletes the old SAML source when the identity provider changes', async () => {
+			await saveSaml();
+			const old = await samlRow();
+
+			await saveSaml('https://other-idp.example.com/saml');
+
+			expect(await rows.findOneBy({ id: old.id })).toBeNull();
+			expect(ids(await store.listBySurface('sso-login'))).toEqual([
+				(await samlRow('https://other-idp.example.com/saml')).id,
+			]);
+		});
+
+		it('removeSsoLogin deletes the SAML source and keeps the OIDC login', async () => {
+			await saveSaml();
+			const oidcWrite = await transactionRunner.run(
+				{},
+				async (ctx) =>
+					await store.saveSsoLogin(
+						{
+							name: 'SSO (OIDC)',
+							issuer: 'https://oidc.example.com',
+							protocol: 'oidc',
+							config: {
+								version: 3,
+								authentication: { type: 'oauth2' },
+								surfaces: { 'sso-login': {} },
+								'sso-login': {
+									oidc: {
+										discoveryEndpoint: 'https://oidc.example.com/.well-known/openid-configuration',
+										clientId: 'sso-client',
+										clientSecret: 'sso-secret',
+									},
+								},
+							},
+						},
+						ctx,
+					),
+			);
+			await store.invalidateAfterSsoWrite(oidcWrite);
+
+			const write = await transactionRunner.run(
+				{},
+				async (ctx) => await store.removeSsoLogin('saml', ctx),
+			);
+			await store.invalidateAfterSsoWrite(write);
+
+			expect(await rows.findOneBy({ issuer: SAML_ISSUER })).toBeNull();
+			expect(ids(await store.listBySurface('sso-login'))).toEqual([oidcWrite.rows[0].id]);
+		});
+
+		it.each(['update', 'delete'] as const)('refuses an API %s of a SAML source', async (action) => {
+			await saveSaml();
+			const { id } = await samlRow();
+
+			await expect(
+				action === 'update' ? store.update(id, { name: 'Renamed' }) : store.delete(id),
+			).rejects.toThrow(SamlTrustedSourceModificationError);
+			expect(await rows.findOneByOrFail({ id })).toMatchObject({ name: 'SSO (SAML)' });
 		});
 	});
 
