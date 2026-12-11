@@ -110,7 +110,7 @@ export class NodeSoftExcludeService {
 		}
 
 		if (entries.length > 0) {
-			this.logger.info('Applied soft-excluded nodes', {
+			this.logger.debug('Applied soft-excluded nodes', {
 				entries: entries.map(({ nodeType, version, mode }) => ({ nodeType, version, mode })),
 			});
 		}

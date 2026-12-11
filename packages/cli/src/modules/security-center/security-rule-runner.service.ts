@@ -52,7 +52,7 @@ export class SecurityRuleRunner {
 				await this.repository.insertResults(rows);
 
 				for (const { ruleId, decision } of rows) {
-					this.logger.info('Security rule ran', { ruleId, decision });
+					this.logger.debug('Security rule ran', { ruleId, decision });
 				}
 				return rows.length > 0;
 			},
