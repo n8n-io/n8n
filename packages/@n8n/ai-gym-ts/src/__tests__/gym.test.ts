@@ -25,6 +25,20 @@ describe('Gym', () => {
 		await expect(gym.tenant('three')).rejects.toThrow('tenant three does not exist');
 	});
 
+	it('accepts odd tenant IDs as plain keys, and refuses an empty or very long ID', async () => {
+		gym = await Gym.create();
+		for (const id of ['__proto__', 'constructor', 'hasOwnProperty', '../x', 'x'.repeat(256)]) {
+			const tenant = await gym.createTenant({ id });
+			expect(await gym.tenant(id)).toBe(tenant);
+		}
+		expect(gym.tenantCount).toBe(5);
+		for (const id of ['', 'x'.repeat(257)]) {
+			await expect(gym.createTenant({ id })).rejects.toThrow(
+				'A tenant ID has 1 to 256 characters.',
+			);
+		}
+	});
+
 	it('refuses a tenant past the tenant limit until a tenant is destroyed', async () => {
 		gym = await Gym.create({ limits: { maxTenants: 2 } });
 		const one = await gym.createTenant();

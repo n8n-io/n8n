@@ -4,6 +4,8 @@ import type { ByteBudget } from './store';
 import { Tenant } from './tenant';
 import { DEFAULT_LIMITS, type GymLimits } from './types';
 
+const MAX_TENANT_ID_LENGTH = 256;
+
 export interface GymOptions {
 	limits?: Partial<GymLimits>;
 }
@@ -67,6 +69,9 @@ export class Gym {
 
 	private freeId(id: string): string {
 		if (this.closed) throw new Error('The Gym is closed.');
+		if (id.length === 0 || id.length > MAX_TENANT_ID_LENGTH) {
+			throw new Error(`A tenant ID has 1 to ${MAX_TENANT_ID_LENGTH} characters.`);
+		}
 		if (this.tenants.has(id)) throw new Error(`tenant ${id} already exists`);
 		if (this.tenants.size >= this.limits.maxTenants)
 			throw new Error('The Gym has no free tenant slot.');
