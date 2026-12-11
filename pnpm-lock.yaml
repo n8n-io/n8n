@@ -9496,12 +9496,18 @@ importers:
       '@n8n/config':
         specifier: workspace:*
         version: link:../../../@n8n/config
+      '@n8n/db':
+        specifier: workspace:*
+        version: link:../../../@n8n/db
       '@n8n/decorators':
         specifier: workspace:*
         version: link:../../../@n8n/decorators
       '@n8n/di':
         specifier: workspace:*
         version: link:../../../@n8n/di
+      '@n8n/typeorm':
+        specifier: workspace:*
+        version: link:../../../@n8n/typeorm
     devDependencies:
       '@n8n/oxlint-config':
         specifier: workspace:*
