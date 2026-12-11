@@ -1,10 +1,36 @@
 import type { ConformanceCase } from '../../conformance/conformance';
 import { LINEAR_NODE_QUERIES as Q } from './node-queries';
 
+const MCP = 'https://mcp.linear.app/mcp';
 const GRAPHQL = 'https://api.linear.app/graphql';
 const json = { 'content-type': 'application/json' };
 
 type Memo = Record<string, unknown>;
+
+const rpc = (method: string, params?: unknown, id = 1) => ({
+	jsonrpc: '2.0',
+	id,
+	method,
+	...(params ? { params } : {}),
+});
+
+const tool = (name: string, args: Record<string, unknown> = {}) =>
+	rpc('tools/call', { name, arguments: args });
+
+/** A call to the MCP server, unless `extra` names another URL. */
+const call = (
+	name: string,
+	body: unknown,
+	extra: Partial<ConformanceCase> = {},
+): ConformanceCase => ({
+	name,
+	service: 'linear',
+	method: 'POST',
+	url: MCP,
+	headers: json,
+	...(typeof body === 'function' ? { bodyOf: body as (memo: Memo) => unknown } : { body }),
+	...extra,
+});
 
 /** A GraphQL call as the n8n Linear node sends it. */
 const graphql = (
@@ -12,20 +38,17 @@ const graphql = (
 	query: string,
 	variables?: Record<string, unknown> | ((memo: Memo) => Record<string, unknown>),
 	extra: Partial<ConformanceCase> = {},
-): ConformanceCase => ({
-	name,
-	service: 'linear',
-	method: 'POST',
-	url: GRAPHQL,
-	headers: json,
-	bodyOf: (memo: Memo) => ({
-		query,
-		...(variables === undefined
-			? {}
-			: { variables: typeof variables === 'function' ? variables(memo) : variables }),
-	}),
-	...extra,
-});
+): ConformanceCase =>
+	call(
+		name,
+		(memo: Memo) => ({
+			query,
+			...(variables === undefined
+				? {}
+				: { variables: typeof variables === 'function' ? variables(memo) : variables }),
+		}),
+		{ url: GRAPHQL, ...extra },
+	);
 
 function path(value: unknown, keys: Array<string | number>): unknown {
 	let current = value;
@@ -38,8 +61,34 @@ function path(value: unknown, keys: Array<string | number>): unknown {
 
 const gqlIssue = (memo: Memo) => memo.gqlIssue;
 
-/** The GraphQL API with the documents of the n8n Linear node. */
+/**
+ * The Linear MCP server and the GraphQL API of the n8n Linear node, in the order of the golden
+ * file.
+ */
 export const LINEAR_CASES: ConformanceCase[] = [
+	call(
+		'initialize',
+		rpc('initialize', {
+			protocolVersion: '2025-06-18',
+			capabilities: {},
+			clientInfo: { name: 'n8n', version: '1' },
+		}),
+	),
+	call('ping', rpc('ping')),
+	call('tools/list', rpc('tools/list')),
+	call('list_teams', tool('list_teams')),
+	call('get_team', tool('get_team', { query: 'ENG' })),
+	call('list_teams (query part of the key)', tool('list_teams', { query: 'ng' })),
+	call('list_teams (query too long)', tool('list_teams', { query: 'q'.repeat(129) })),
+	call('list_teams (parentTeam)', tool('list_teams', { parentTeam: 'ENG' })),
+	call('get_team (missing)', tool('get_team', { query: 'NOPE' })),
+	call('list_comments (no parent)', tool('list_comments', {})),
+	call('list_comments (missing issue)', tool('list_comments', { issueId: 'ENG-99' })),
+	call('list_users', tool('list_users')),
+	call('list_users (query)', tool('list_users', { query: 'MIA' })),
+	call('list_users (query, no match)', tool('list_users', { query: 'nobody' })),
+	call('list_users (team)', tool('list_users', { team: 'ENG' })),
+	call('list_users (unknown team)', tool('list_users', { team: 'NOPE' })),
 	graphql('GraphQL users (node)', Q.getUsers, { first: 50, after: null }),
 	graphql(
 		'GraphQL teams (node)',
@@ -72,6 +121,9 @@ export const LINEAR_CASES: ConformanceCase[] = [
 		issueId: gqlIssue(memo),
 		body: 'hello',
 	})),
+	call('list_comments (after a GraphQL comment)', (memo: Memo) =>
+		tool('list_comments', { issueId: gqlIssue(memo) ?? 'ENG-1' }),
+	),
 	graphql('GraphQL attachmentLinkURL (node)', Q.addIssueLink, (memo) => ({
 		issueId: gqlIssue(memo),
 		url: 'https://example.com',
@@ -90,14 +142,15 @@ export const LINEAR_CASES: ConformanceCase[] = [
 	),
 	graphql('GraphQL unknown field', '{ nope }'),
 	graphql('GraphQL parse error', 'subscription { x }'),
+	call('unknown tool', tool('make_coffee')),
+	call('unknown method', rpc('resources/read')),
+	call('notification', { jsonrpc: '2.0', method: 'notifications/initialized' }),
+	call('parse error', '{not json'),
+	call('no token', rpc('tools/list'), { noAuth: true }),
 	graphql('GraphQL viewer', '{ viewer { id name } }'),
-	{
-		name: 'GraphQL bad token',
-		service: 'linear',
-		method: 'POST',
-		url: GRAPHQL,
-		headers: { ...json, authorization: 'bad' },
-		body: { query: '{ viewer { id } }' },
-		noAuth: true,
-	},
+	call(
+		'GraphQL bad token',
+		{ query: '{ viewer { id } }' },
+		{ url: GRAPHQL, noAuth: true, headers: { ...json, authorization: 'bad' } },
+	),
 ];
