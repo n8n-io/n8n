@@ -637,7 +637,10 @@ export class Session {
 		if (started.length === 0) return;
 		this.targets.push(...started);
 		this.printer.register(started.map((c) => c.name));
-		for (const component of started) this.supervisor.follow(component.name, false);
+		for (const component of started) {
+			this.setStatus(component.name, 'starting');
+			this.supervisor.follow(component.name, false);
+		}
 		this.renderStatus();
 	}
 
