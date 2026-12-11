@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280.757575757576 818" width="1280.757575757576" height="818" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280.757575757576 836" width="1280.757575757576" height="836" font-family="Helvetica, Arial, sans-serif">
 <defs><marker id="head" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker></defs>
-<rect width="1280.757575757576" height="818" fill="#ffffff"/>
+<rect width="1280.757575757576" height="836" fill="#ffffff"/>
 <rect x="20" y="20" width="1180" height="170" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
 <rect x="20" y="230" width="1180" height="300" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
 <rect x="20" y="570" width="1180" height="170" rx="0" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="8 6"/>
@@ -31,19 +31,17 @@
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="510" y="655">@n8n/backend-services</tspan><tspan x="510" y="675">OwnershipTransferHandlerRegistry</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="795" y="655">@n8n/permissions</tspan><tspan x="795" y="675">property:* scopes</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1045" y="655">@n8n/api-types</tspan><tspan x="1045" y="675">DTOs · shared registry parts</tspan></text>
-<rect x="479.48" y="102" width="141.04000000000002" height="20.25" fill="#ffffff" opacity="0.9"/>
-<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="550" y="115">imports components</tspan></text>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="550" y="102.875">imports components</tspan></text>
 <rect x="149.48" y="198.875" width="141.04000000000002" height="36.5" fill="#ffffff" opacity="0.9"/>
 <text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="220" y="211.875">HTTP: workflow and</tspan><tspan x="220" y="228.125">Agent GET / PATCH</tspan></text>
 <rect x="834.92" y="207" width="170.16000000000003" height="20.25" fill="#ffffff" opacity="0.9"/>
 <text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="920" y="220">HTTP: /rest/properties</tspan></text>
-<rect x="472.2" y="313.875" width="155.60000000000002" height="36.5" fill="#ffffff" opacity="0.9"/>
-<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="550" y="326.875">imports services,</tspan><tspan x="550" y="343.125">gives access adapter</tspan></text>
+<text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="550" y="306.625">imports services,</tspan><tspan x="550" y="322.875">gives access adapter</tspan></text>
 <rect x="155.86545454545455" y="492" width="97.36000000000001" height="20.25" fill="#ffffff" opacity="0.9"/>
 <text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="204.54545454545456" y="505">applyFilters</tspan></text>
 <rect x="458.85939393939395" y="492" width="170.16000000000003" height="20.25" fill="#ffffff" opacity="0.9"/>
 <text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="543.939393939394" y="505">entities, repositories</tspan></text>
 <rect x="641.9078787878788" y="492" width="133.76" height="20.25" fill="#ffffff" opacity="0.9"/>
 <text font-size="13" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="708.7878787878788" y="505">registers handler</tspan></text>
-<text font-size="14" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e"><tspan x="20" y="774">Arrows point from the caller to the callee. No arrow goes from a module into packages/cli or into the editor-ui shell.</tspan></text>
+<text font-size="14" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e"><tspan x="20" y="774">Solid arrow: import or call, from caller to callee. cli also gives the module an access adapter, which the module calls at runtime.</tspan><tspan x="20" y="791.5">Dashed arrow: the module uses the scope names from @n8n/permissions. No module imports packages/cli or the editor-ui shell.</tspan></text>
 </svg>

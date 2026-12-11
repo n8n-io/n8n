@@ -47,12 +47,8 @@ instances with the work.
 
 - Definitions are instance-level only. The limit is 50 custom properties.
 - Only admins create, edit and archive definitions.
-- v1 types: single-select, multi-select, user (one member). Later types:
-  free text first, then number and date.
 - A property can be required. The required rule runs only when a request
   includes `properties`.
-- Options are open: any user with `workflow:update` or `agent:update` on the
-  resource adds an option at the time of add.
 - `Tags` is the first built-in property. Its vocabulary is open: any user with
   `tag:create` adds values.
 - Owner is an optional custom property of type user.
@@ -93,28 +89,11 @@ Facts about tags today:
 filters already use the same subquery shape
 (`packages/cli/src/modules/agents/repositories/agent.repository.ts:548`).
 
-### Later (phase 3): tags move into the property tables
-
-Phase 3 makes the tags API an alias of the properties API and moves the tag
-rows. The cost is known now:
-
-- **About 45 production call sites** read or write tags directly.
-- **A silent loss of writes.** A workflow create sets `newWorkflow.tags`
-  (`workflow-creation.service.ts:259`). The `save` call writes the
-  `workflows_tags` rows through the ManyToMany cascade
-  (`workflow.repository.ts:516`). If the relation goes, the save still
-  passes, but no tag row is written.
-- **Case twins.** Tag names are case-sensitive. Option labels are unique
-  without case. `Prod` and `prod` must merge, and someone picks the label.
-- **Folder tags.** `folder_tag` has no property equivalent.
-- **One transaction on Postgres.** Postgres runs all pending migrations in
-  one transaction under an advisory lock (`db-connection.ts:208-252`). A large
-  data copy inside a schema migration holds that transaction open. The copy
-  must run outside the schema migration.
+Phase 3 moves the tag rows into the property tables. Its cost is in the
+appendix.
 
 Plain words: tags do not move in v1. The Tags property is a new face on the
-old tables, so every id that exists today stays valid. Moving them later is
-real work, and the list above is the bill.
+old tables, so every id that exists today stays valid.
 
 ## 2. How we store custom properties
 
@@ -296,27 +275,26 @@ have"). The list filter is a subquery, like the tag filter today.
 [![Where it sits](properties-design/where-it-sits.svg)](properties-design/where-it-sits.excalidraw)
 
 Source: [`where-it-sits.excalidraw`](properties-design/where-it-sits.excalidraw).
-Open it on excalidraw.com to edit it. The SVG files are separate exports:
-after an edit, export the SVG again from excalidraw.com.
+The SVGs in this folder are hand-drawn, not Excalidraw exports. The
+`.excalidraw` file is the source. After an edit, export each SVG again from
+excalidraw.com.
 
-Three options:
+Two options, A and B, plus a split C that applies to both:
 
 - **A: cli module.** `packages/cli/src/modules/asset-properties`.
 - **B: workspace module.** `packages/modules/asset-properties/backend` and
-  `/frontend`, like `packages/modules/data-table/backend` and
-  `packages/modules/promotions/frontend`. A backend module never imports
-  `packages/cli`. A frontend module never imports `@/…`, the editor-ui shell.
+  `/frontend`, like `packages/modules/data-table/backend`. A backend module
+  never imports `packages/cli`. A frontend module never imports `@/…`, the
+  editor-ui shell.
 - **C: a split.** The entities, the migrations and
-  `buildPropertyValueSubquery()` stay in `@n8n/db`. The rest goes in A or B.
+  `buildPropertyValueSubquery()` stay in `@n8n/db`, because
+  `WorkflowRepository.applyFilters` is there (`workflow.repository.ts:1764`).
 
-C is needed with A and with B. `WorkflowRepository.applyFilters` is in
-`@n8n/db` (`workflow.repository.ts:1764`), and `@n8n/db` imports neither
-`packages/cli` nor a module. Migrations are in `@n8n/db` for every module:
-the data-table migrations are in `packages/@n8n/db/src/migrations/`, but its
-entities are in the module. The filter helper could use a table name
-string, but the entities in `@n8n/db` give it the table prefix and
-type-safe column names. The entities then register through `@n8n/db`, not
-through the module `entities()` hook. The real choice is A or B.
+The filter itself needs no entity class: `workflow.repository.ts:1109`
+already builds a subquery from a string name. The entities stay in
+`@n8n/db` because the list filter and the module repositories share the
+table names and the typed column names. They register through `@n8n/db`,
+not through the module `entities()` hook.
 
 ### How each touch point reaches the code
 
@@ -330,7 +308,7 @@ direction is permitted. Data-table is the worked reference.
 | List filter | `@n8n/db` helper (C) | `@n8n/db` helper (C) | None needed |
 | Source control import and export | Direct call | cli → module | `source-control-import.service.ee.ts:70` imports from `@n8n/backend-module-data-table` |
 | `.n8np` packages | Direct call | cli → module | `n8n-packages/entities/data-table/data-table-importer.ts:11` |
-| User deletion with `transferId` | Handler in `OwnershipTransferHandlerRegistry` | Module registers in the same registry. No cli import | Same registry as `data-table.module.ts:19` (`transferAll`). This is the first packaged user of `deleteAllForUser` |
+| User deletion with `transferId` | Handler in `OwnershipTransferHandlerRegistry` | Module registers in the same registry. No cli import | Same registry. Data-table registers `transferAll` only (`data-table.module.ts:19`). Properties is the first packaged module to register `deleteAllForUser` |
 | Permissions | Scopes in `@n8n/permissions` | Same | Data-table depends on `@n8n/permissions` |
 | Public API | Controller in `public-api/v1` | Controller in cli → module | `data-tables.public.controller.ts:61` |
 | Option create: `workflow:update` on the resource | Direct `userHasScopes` | Module → cli through an adapter | See below |
@@ -339,9 +317,13 @@ direction is permitted. Data-table is the worked reference.
 | Picker on the workflow and Agent pages, filter bar | editor-ui shell | Shell imports the module components | `WorkflowsView.vue:61` imports `InsightsSummary` from `@n8n/frontend-module-insights` |
 
 Data-table reaches cli only in the direction cli → module. cli loads it
-lazily in `modules/modules.manifest.ts:9`. cli also imports it in about 40
-files, for example source control export and import, `.n8np` packages and
-the public API. The module calls no cli code. It registers its handlers in shared
+lazily in `modules/modules.manifest.ts:9`. cli also imports it in many
+places, for example source control import and export
+(`source-control-export.service.ee.ts:22`,
+`source-control-import.service.ee.ts:70`), `.n8np` packages
+(`data-table-importer.ts:11`), the public API
+(`data-tables.public.controller.ts:61`) and `check-access.ts:174`. The
+module calls no cli code. It registers its handlers in shared
 registries from `@n8n/backend-services`.
 
 **The one call in the other direction.** Option create checks
@@ -353,6 +335,16 @@ roles only. So in B the module declares an access adapter, and cli gives the
 implementation in `modules.manifest.ts`. The apps module
 (`AppBindingAdapters`) and the mcp-servers module (`McpServerAdapters`)
 already do this (`modules.manifest.ts:14-55`).
+
+**Transaction ownership.** `WorkflowService.update` calls
+`savePreparedUpdate(prepared)` with no context, so a workflow `PATCH` opens
+no shared transaction today (`workflow.service.ts:616-626`).
+`savePreparedUpdate` accepts a context. Instance AI suggestions call it
+inside a transaction with row locks
+(`workflow-suggestion-actions.service.ts:182`). The Agent config update and
+its tag write are separate writes with no shared transaction
+(`agents-config.controller.ts:112-129`). So the property write needs a new
+`txRunner.run` in both callers, and the module locks the row inside it.
 
 **The frontend.** The descriptor surfaces that work today are `routes`,
 `projectTabs`, `resources`, `modals`, `settingsPages`, `pushHandlers`,
@@ -370,7 +362,7 @@ cannot import `@/…`.
 | | A: cli module | B: workspace module (+ C) |
 | --- | --- | --- |
 | For | Every caller is in cli. The scope check is one direct call. No new package and no build step | The backend module guide sends new modules here. cli is the only caller, and data-table already proves each path. The frontend parts sit next to the backend parts |
-| Against | The guide permits a cli module only when it depends on cli code, "which should be rare". A later move to a package costs a second change | One adapter for the scope check. A new package with its own build. cli imports the package statically, so the package loads also when the module is off |
+| Against | The guide permits a cli module only when it depends on cli code, "which should be rare". A later move to a package costs a second change | One adapter for the scope check. A new package with its own build. A static import in cli loads the package also when the module is off. `source-control-export.service.ee.ts:22` imports data-table this way. `check-access.ts:170-174` shows the other way: a lazy import after `moduleRegistry.isActive('data-table')` |
 
 **Recommendation: B, with the C split for the table code.** The module needs
 only one thing from cli, the resource scope check, and the manifest adapter
@@ -658,11 +650,8 @@ Rules that hold for both options:
 5. Values are part of the resource. A Git diff shows a value change, and a
    pull overwrites a value that someone changed on the target.
 
-**Packages.** The packages module has an exporter, a requirements
-extractor and an importer for each entity
-(`n8n-packages/entities/tag/`). Properties need the same three parts.
-Import options and the result shape follow the tag pattern: decisions on
-missing and clashing items, and a list of skipped items in the result.
+**Packages.** Properties need an exporter, a requirements extractor and an
+importer, the same as tags (`n8n-packages/entities/tag/`).
 
 **Source control.** `properties.json` needs a new `SourceControlledFile`
 type, `'properties'`, next to `'tags'` in
@@ -688,17 +677,8 @@ created with its source id (`TagMissingMode.Create`). A clash follows
 `TagConflictPolicy`: `skip`, `fail` or `rename`. Source control keys
 `tags.json` by id. Properties copy this.
 
-```json
-// properties.json
-{
-  "4b1f0c2e-…": {
-    "key": "department", "label": "Department", "type": "single-select",
-    "options": { "9a7d31e0-…": "Finance", "c02e5b17-…": "Legal" }
-  }
-}
-// workflow file
-"properties": { "4b1f0c2e-…": ["9a7d31e0-…"], "71d0a9f3-…": ["ada@acme.com"] }
-```
+File shape: `properties.json` is keyed by definition id, and a workflow
+file holds `{ "4b1f…": ["9a7d…"] }`.
 
 - **For:** the code pattern exists. An option rename on the source reaches
   the target.
@@ -716,14 +696,8 @@ A definition matches by `key`, which is fixed after create. An option
 matches by label without case. A user matches by email. Ids stay local. The
 import finds or creates.
 
-```json
-// properties.json
-{
-  "department": { "label": "Department", "type": "single-select", "options": ["Finance", "Legal"] }
-}
-// workflow file
-"properties": { "department": ["Finance"], "owner": ["ada@acme.com"] }
-```
+File shape: `properties.json` is keyed by `key`, and a workflow file holds
+`{ "department": ["Finance"], "owner": ["ada@acme.com"] }`.
 
 - **For:** options that grow on both sides match by label, with no
   conflict. A Git diff reads as plain words. One lookup rule serves source
@@ -806,37 +780,12 @@ the `@n8n/telemetry` registry.
 
 ## Out of scope for v1
 
-- Free text, number and date types.
-- Folder tags (`folder_tag`).
 - Execution annotation tags (`annotation_tag_entity`).
 - Project-level definitions.
-- Built-in product rules for owner.
-- Tags API as an alias of the properties API, and a data copy of tags into
-  `property_value` (phase 3).
-
-**Later: convert a tag family.** Many teams encode properties in tag names:
-`tier:1`, `Tier 1`, `env-prod`. A conversion turns such a family into a
-custom property with a dry-run report first. Open decision 2 covers whether
-it is in v1.
 
 ## Open questions
 
-### Q1. Do Tags keep AND-by-name filters, or move to ids?
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. Keep names in the public API, ids in the new API | No breaking change | Two filter shapes for one concept |
-| B. Names everywhere | One shape | Case-sensitive names are fragile |
-
-**Recommendation: A.** The public API and the n8n API node use names. We
-change nothing there in v1.
-
-### Q2. Is the limit of 50 custom properties per instance enough?
-
-**Recommendation: keep 50.** The limit keeps the filter bar and the
-definition response small. We raise it when a customer asks, with data.
-
-### Q3. Does a `PATCH` with only `properties` make a new workflow version?
+### Q1. Does a `PATCH` with only `properties` make a new workflow version?
 
 No answer is decided yet. What the code does today:
 `WorkflowService.update` makes a new `versionId` and saves a history version
@@ -854,7 +803,7 @@ needed for this reason.
 2. **Tag-family conversion (`tier:1` tags to a property).** "Promotion"
    meant environment promotion, so this conversion is no longer a v1 item.
    Recommendation: leave it out of v1. A script against the public API can
-   do it.
+   turn a family such as `tier:1`, `Tier 1` into a property.
 3. **Recommendations not yet confirmed.** The body above does not apply
    them yet.
    - **No flag that locks an option list in v1.** Create at the time of add
@@ -881,9 +830,34 @@ needed for this reason.
 4. **Where the code lives.** Recommendation: a workspace module in
    `packages/modules/asset-properties`, with the entities, migrations and
    filter helper in `@n8n/db`. The product lead decides.
-5. **MCP and Instance AI tag case handling.** Today MCP `update_workflow`
+5. **Tag filters keep names in the public API.** The public API and the n8n
+   API node filter tags by name. The new API uses ids. Recommendation: keep
+   both shapes in v1, because a change to names breaks callers.
+6. **The limit of 50 custom properties.** Recommendation: keep 50. It keeps
+   the filter bar and the definition response small. Raise it when a
+   customer asks, with data.
+7. **MCP and Instance AI tag case handling.** Today MCP `update_workflow`
    and Instance AI handle tag case in different ways. Instance AI replaces
    all tags on a write. Recommendation: both use the `PATCH` partial map, and
    a tool never replaces all values. Tag writes through these tools match
    names case-insensitively before they create a new tag. This is a separate
    change.
+
+## Appendix: the cost of phase 3
+
+Phase 3 makes the tags API an alias of the properties API and moves the tag
+rows. The cost is known now:
+
+- **About 45 production call sites** read or write tags directly.
+- **A silent loss of writes.** A workflow create sets `newWorkflow.tags`
+  (`workflow-creation.service.ts:259`). The `save` call writes the
+  `workflows_tags` rows through the ManyToMany cascade
+  (`workflow.repository.ts:516`). If the relation goes, the save still
+  passes, but no tag row is written.
+- **Case twins.** Tag names are case-sensitive. Option labels are unique
+  without case. `Prod` and `prod` must merge, and someone picks the label.
+- **Folder tags.** `folder_tag` has no property equivalent.
+- **One transaction on Postgres.** Postgres runs all pending migrations in
+  one transaction under an advisory lock (`db-connection.ts:208-252`). A large
+  data copy inside a schema migration holds that transaction open. The copy
+  must run outside the schema migration.

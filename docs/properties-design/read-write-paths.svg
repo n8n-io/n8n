@@ -40,7 +40,7 @@
 <text font-size="18" text-anchor="start" dominant-baseline="middle" fill="#1e1e1e" font-weight="bold"><tspan x="32" y="456">List filter</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="130" y="120">Editor</tspan><tspan x="130" y="140">property picker</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="380" y="120">PATCH /rest/workflows/:id</tspan><tspan x="380" y="140">(cli controller)</tspan></text>
-<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="650" y="110">WorkflowService.update</tspan><tspan x="650" y="130">(cli)</tspan><tspan x="650" y="150">opens the transaction</tspan></text>
+<text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="650" y="110">WorkflowService.update</tspan><tspan x="650" y="130">(cli)</tspan><tspan x="650" y="150">needs a new txRunner.run</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="930" y="90">AssetPropertyValueService</tspan><tspan x="930" y="110">.setValues (module)</tspan><tspan x="930" y="130">locks the workflow row</tspan><tspan x="930" y="150">findOrCreate option</tspan><tspan x="930" y="170">access adapter check</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1200" y="120">Value and option</tspan><tspan x="1200" y="140">repositories (module)</tspan></text>
 <text font-size="16" text-anchor="middle" dominant-baseline="middle" fill="#1e1e1e"><tspan x="1440" y="120">property_option</tspan><tspan x="1440" y="140">property_value</tspan></text>
