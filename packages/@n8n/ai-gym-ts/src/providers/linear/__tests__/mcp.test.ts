@@ -24,6 +24,20 @@ const IMPLEMENTED_ARGUMENTS: Record<string, string[]> = {
 		'priority',
 		'includeArchived',
 	],
+	save_issue: [
+		'id',
+		'title',
+		'description',
+		'team',
+		'priority',
+		'project',
+		'state',
+		'assignee',
+		'labels',
+		'addLabels',
+		'removeLabels',
+		'dueDate',
+	],
 	list_teams: ['limit', 'cursor', 'query', 'parentTeam', 'includeArchived'],
 	get_team: ['query'],
 	list_comments: [
@@ -118,6 +132,7 @@ describe('Linear MCP', () => {
 			'list_comments',
 			'get_issue',
 			'list_issues',
+			'save_issue',
 			'list_teams',
 			'get_team',
 			'list_users',
@@ -136,8 +151,13 @@ describe('Linear MCP', () => {
 				type: 'object',
 				additionalProperties: false,
 			});
-			expect(definition.annotations).toMatchObject({ readOnlyHint: true });
+			expect(definition.annotations).toMatchObject({
+				readOnlyHint: definition.name !== 'save_issue',
+			});
 		}
+		expect(tools.find((t) => t.name === 'save_issue')?.annotations).toMatchObject({
+			destructiveHint: true,
+		});
 	});
 
 	it('handles, refuses or ignores each argument of each tool schema', async () => {
@@ -261,7 +281,7 @@ describe('Linear MCP', () => {
 		);
 	});
 
-	it.each(['save_comment', 'save_issue'])(
+	it.each(['save_comment', 'list_projects'])(
 		'answers 501 for the %s tool, which it does not implement yet',
 		async (name) => {
 			const reply = await tool(name, { id: 'ENG-1' });
