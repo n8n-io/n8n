@@ -783,13 +783,13 @@ describe('AssistantAgentThreadView', () => {
 				'job-1',
 			);
 			// A tab loads nothing until the user opens it.
-			expect(queryByTestId('assistant-browser-live-view')).toBeNull();
+			expect(queryByTestId('instance-ai-browser-preview')).toBeNull();
 
 			await userEvent.click(getByTestId('instance-ai-cloud-browser-open'));
 			await flushPromises();
 
 			expect(
-				getByTestId('assistant-browser-live-view-frame').getAttribute('data-cloud-browser-task-id'),
+				getByTestId('instance-ai-browser-preview-frame').getAttribute('data-cloud-browser-task-id'),
 			).toBe('job-1');
 		});
 	});

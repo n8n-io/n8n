@@ -70,7 +70,9 @@ function subtitleOf(task: CloudBrowserTask): string {
 	if (view?.status === 'live' && view.userHasTakenOver) {
 		return i18n.baseText('instanceAi.cloudBrowser.youHaveControl');
 	}
-	if (task.userAction) return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	if (task.userAction || task.waitsForApproval) {
+		return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	}
 	if (view?.status === 'live') return i18n.baseText('instanceAi.cloudBrowser.working');
 	if (view?.status === 'disconnected') return i18n.baseText('instanceAi.cloudBrowser.disconnected');
 	return i18n.baseText('instanceAi.cloudBrowser.opening');

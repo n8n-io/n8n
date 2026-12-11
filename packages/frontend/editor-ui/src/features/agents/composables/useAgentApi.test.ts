@@ -1,3 +1,4 @@
+import type { AgentBackgroundJobsResponse } from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 
 import { cancelSystemAgentBackgroundJob, getSystemAgentBackgroundJobLiveView } from './useAgentApi';
@@ -35,7 +36,7 @@ describe('useAgentApi system agent background jobs', () => {
 	});
 
 	it('cancels a job through the encoded system chat path', async () => {
-		const jobs = { jobs: [] };
+		const jobs: AgentBackgroundJobsResponse = { tasks: [] };
 		makeRestApiRequest.mockResolvedValue(jobs);
 
 		const result = await cancelSystemAgentBackgroundJob(context, 'assistant', 'thread/1', 'job 1');

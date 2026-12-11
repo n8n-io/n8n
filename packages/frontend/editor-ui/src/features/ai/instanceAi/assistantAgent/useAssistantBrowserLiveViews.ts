@@ -1,25 +1,33 @@
-import type { AgentBackgroundJobDto, CloudBrowserLiveView } from '@n8n/api-types';
+import type { AgentBackgroundJobDto, CloudBrowserLiveView as ServerLiveView } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useEventListener } from '@vueuse/core';
 import { onScopeDispose, reactive, watch } from 'vue';
 
 import { CLOUD_BROWSER_LIVE_VIEW_RETRY_INTERVAL } from '@/app/constants/durations';
 import { getSystemAgentBackgroundJobLiveView } from '@/features/agents/composables/useAgentApi';
+import type { CloudBrowserLiveView } from '@/features/ai/instanceAi/composables/useCloudBrowserLiveViews';
 
 import { ASSISTANT_AGENT_ID } from './assistantAgentThreads';
 
-/** The server's answer, or `loading` before the first one. */
-export type AssistantBrowserLiveView = CloudBrowserLiveView | { status: 'loading' };
-
 /**
  * Set on every live view iframe, with the task id, so a message from the frame leads to its job.
- * The preview tab (`AssistantBrowserLiveView.vue`) and the Browsers card both set it. The
+ * The preview tab (`InstanceAiBrowserPreview.vue`) and the Browsers card both set it. The
  * task id of an Assistant browser task is the job id.
  */
 const LIVE_VIEW_FRAME_TASK_ATTRIBUTE = 'data-cloud-browser-task-id';
 
 /** What Browserbase's live view posts to its parent when its session ends or its connection drops. */
 const DISCONNECTED_MESSAGE = 'browserbase-disconnected';
+
+/** The server's answer in the shape that the Browsers card and the preview tab read. */
+function toLiveView(jobId: string, view: ServerLiveView): CloudBrowserLiveView {
+	if (view.status === 'closed') return { status: 'disconnected', reason: view.reason };
+	// The link follows the current window, so one frame shows every window of the job.
+	if (view.status === 'live') {
+		return { status: 'live', liveViewUrl: view.liveViewUrl, windowId: jobId };
+	}
+	return view;
+}
 
 /** The job whose live view iframe sent the message, if it came from one of them. */
 function jobOfMessage(event: MessageEvent): string | undefined {
@@ -44,11 +52,11 @@ export function useAssistantBrowserLiveViews(
 	threadId: () => string,
 ) {
 	const rootStore = useRootStore();
-	const views = reactive(new Map<string, AssistantBrowserLiveView>());
+	const views = reactive(new Map<string, CloudBrowserLiveView>());
 	/** The job status that the view was fetched for. A job that is not here is not shown. */
 	const fetchedStatuses = new Map<string, AgentBackgroundJobDto['status']>();
 	const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-	const requests = new Map<string, Promise<AssistantBrowserLiveView>>();
+	const requests = new Map<string, Promise<CloudBrowserLiveView>>();
 
 	function clearRetry(jobId: string) {
 		clearTimeout(retryTimers.get(jobId));
@@ -63,10 +71,12 @@ export function useAssistantBrowserLiveViews(
 			ASSISTANT_AGENT_ID,
 			threadId(),
 			jobId,
-		).catch(
-			// A failed request is asked again like a browser that is still opening.
-			(): AssistantBrowserLiveView => ({ status: 'starting' }),
-		);
+		)
+			.then((view) => toLiveView(jobId, view))
+			.catch(
+				// A failed request is asked again like a browser that is still opening.
+				(): CloudBrowserLiveView => ({ status: 'starting' }),
+			);
 		requests.set(jobId, request);
 		const next = await request;
 		// A newer request started, or the job is no longer shown, while this one ran.

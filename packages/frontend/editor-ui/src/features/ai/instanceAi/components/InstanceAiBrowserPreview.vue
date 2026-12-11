@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 /**
  * The live view of a running cloud browser task, in a preview tab. It keeps Browserbase's own
- * bar, which shows the address of the page. It is read-only until the user takes over. "Take over"
+ * bar, which shows the address of the page. It is read-only until the user takes over, and stays
+ * read-only where the view provides no `CloudBrowserControlKey`. "Take over"
  * tells the server, which then shows the take over after a reload. When the agent asked for the
  * user, they already have control; otherwise the agent's calls wait from now on. "I'm done" gives
  * control back. After a takeover the agent did not ask for, it first asks what the user changed.
@@ -20,20 +21,15 @@ import {
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { computed, inject, ref, watch } from 'vue';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT } from '@/app/constants/durations';
 import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
-import {
-	fetchCloudBrowserLoginToSave,
-	postCloudBrowserReturnControl,
-	postCloudBrowserTakeOver,
-} from '@/features/ai/instanceAi/instanceAi.api';
 
 import {
+	CloudBrowserControlKey,
 	CloudBrowserLiveViewRefreshKey,
 	CloudBrowserLiveViewsKey,
 	embeddedLiveViewUrl,
@@ -41,7 +37,6 @@ import {
 import { INSTANCE_AI_SETTINGS_VIEW, SAVED_LOGINS_QUERY } from '@/features/ai/instanceAi/constants';
 import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 import { formatSavedLoginDate } from '@/features/ai/instanceAi/cloudBrowserAgents';
-import { useThread } from '../instanceAi.store';
 
 const props = defineProps<{
 	taskId: string;
@@ -50,13 +45,12 @@ const props = defineProps<{
 
 const i18n = useI18n();
 const toast = useToast();
-const rootStore = useRootStore();
-const thread = useThread();
 const settingsStore = useSettingsStore();
 const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const { isCalloutDismissed, dismissCallout } = useCalloutHelpers();
 const liveViews = inject(CloudBrowserLiveViewsKey, undefined);
 const refreshLiveView = inject(CloudBrowserLiveViewRefreshKey, undefined);
+const control = inject(CloudBrowserControlKey, undefined);
 
 const liveView = computed(() => liveViews?.get(props.taskId));
 
@@ -183,10 +177,10 @@ watch(
 );
 
 async function takeOver() {
-	if (isBusy.value) return;
+	if (isBusy.value || !control) return;
 	isBusy.value = true;
 	try {
-		await postCloudBrowserTakeOver(rootStore.restApiContext, thread.id, props.taskId);
+		await control.takeOver(props.taskId);
 		hasControl.value = true;
 		refreshLiveView?.(props.taskId);
 	} catch (error) {
@@ -238,11 +232,11 @@ async function dismissSavedLoginsOffCallout() {
 
 /** Asks the server which login the user can save now. No domain when they cannot save one. */
 async function findLoginToSave(): Promise<InstanceAiCloudBrowserLoginToSaveResponse> {
-	if (!canMaybeSaveLogin.value) return {};
+	if (!canMaybeSaveLogin.value || !control) return {};
 	isBusy.value = true;
 	try {
 		return await withTimeout(
-			fetchCloudBrowserLoginToSave(rootStore.restApiContext, thread.id, props.taskId),
+			control.findLoginToSave(props.taskId),
 			CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT,
 			() => new Error('Timed out while checking which login can be saved'),
 		);
@@ -255,16 +249,14 @@ async function findLoginToSave(): Promise<InstanceAiCloudBrowserLoginToSaveRespo
 }
 
 async function returnControl(userNote?: string, shouldSaveLogin = false) {
-	if (isBusy.value) return;
+	if (isBusy.value || !control) return;
 	isBusy.value = true;
 	const domain = loginDomainToSave.value;
 	try {
-		const { loginWillBeSaved } = await postCloudBrowserReturnControl(
-			rootStore.restApiContext,
-			thread.id,
-			props.taskId,
-			{ note: userNote, shouldSaveLogin },
-		);
+		const { loginWillBeSaved } = await control.returnControl(props.taskId, {
+			note: userNote,
+			shouldSaveLogin,
+		});
 		hasControl.value = false;
 		refreshLiveView?.(props.taskId);
 		if (shouldSaveLogin) showSaveLoginResult(loginWillBeSaved, domain);
@@ -423,7 +415,7 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 					/>
 					<!-- Shows on hover, or always when the agent asks for the user. -->
 					<div
-						v-if="!hasControl"
+						v-if="control && !hasControl"
 						:class="[$style.overlay, { [$style.overlayVisible]: !!userAction }]"
 						data-test-id="instance-ai-browser-preview-overlay"
 					>
