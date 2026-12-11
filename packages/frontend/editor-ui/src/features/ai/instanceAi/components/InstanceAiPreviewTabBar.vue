@@ -19,7 +19,7 @@ import { useSkillsStore } from '@/features/settings/context/skills.store';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { HOVER_DELAY } from '@/app/constants/durations';
 import { isArtifactTab, type ArtifactTab, type PreviewTab } from '../useCanvasPreview';
-import { useArtifactLinks } from '../artifactLinks';
+import { artifactRoute, useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
 import { hasTabSummary, useArtifactTabSummaries } from '../useArtifactTabSummaries';
 import { TAB_DRAG_IGNORE_ATTRIBUTE, useTabDragReorder } from '../composables/useTabDragReorder';
 import InstanceAiResourcePicker from './InstanceAiResourcePicker.vue';
@@ -55,7 +55,7 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const clipboard = useClipboard();
-const { artifactHref, artifactUrl, openArtifactInNewTab } = useArtifactLinks();
+const { artifactUrl, openArtifactInNewTab } = useArtifactLinks();
 const toast = useToast();
 const skillsStore = useSkillsStore();
 const tabListRef = ref<HTMLElement | null>(null);
@@ -118,15 +118,10 @@ watch(
 	},
 );
 
-/** A browser tab has no page of its own, so it has no link. */
-function tabHref(tab: PreviewTab): string | undefined {
-	return isArtifactTab(tab) ? artifactHref(tab.type, tab.id, tab.projectId) : undefined;
-}
-
 type TabContextMenuAction = 'open' | 'copyLink';
 
 function tabContextMenuItems(tab: PreviewTab): Array<ContextMenuItem<TabContextMenuAction>> {
-	const disabled = !tabHref(tab);
+	const disabled = !isArtifactTab(tab) || !artifactRoute(tab.type, tab.id, tab.projectId);
 	return [
 		{
 			type: 'item',
@@ -136,14 +131,14 @@ function tabContextMenuItems(tab: PreviewTab): Array<ContextMenuItem<TabContextM
 					? 'instanceAi.previewTabBar.openInSkillHub'
 					: 'instanceAi.previewTabBar.openInEditor',
 			),
-			icon: 'external-link',
+			icon: { type: 'icon', value: 'external-link' },
 			disabled,
 		},
 		{
 			type: 'item',
 			id: 'copyLink',
 			label: i18n.baseText('instanceAi.previewTabBar.copyLink'),
-			icon: 'link',
+			icon: { type: 'icon', value: 'link' },
 			disabled,
 		},
 	];
