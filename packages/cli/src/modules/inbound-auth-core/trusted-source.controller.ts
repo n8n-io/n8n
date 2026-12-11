@@ -47,15 +47,18 @@ function toSummary(source: TrustedSource): TrustedSourceSummary {
 /** Stored secrets never leave the instance; the response carries the blanking value instead. */
 export function redact(source: TrustedSource): TrustedSource {
 	let { config } = source;
-	const { client } = config.authentication;
-	if (client?.kind === 'registered' && client.clientSecret !== undefined) {
-		config = {
-			...config,
-			authentication: {
-				...config.authentication,
-				client: { ...client, clientSecret: CREDENTIAL_BLANKING_VALUE },
-			},
-		};
+	const { authentication } = config;
+	if (authentication.type === 'oauth2') {
+		const { client } = authentication;
+		if (client?.kind === 'registered' && client.clientSecret !== undefined) {
+			config = {
+				...config,
+				authentication: {
+					...authentication,
+					client: { ...client, clientSecret: CREDENTIAL_BLANKING_VALUE },
+				},
+			};
+		}
 	}
 	const ssoLogin = config['sso-login'];
 	if (ssoLogin?.oidc) {
@@ -64,6 +67,16 @@ export function redact(source: TrustedSource): TrustedSource {
 			'sso-login': {
 				...ssoLogin,
 				oidc: { ...ssoLogin.oidc, clientSecret: CREDENTIAL_BLANKING_VALUE },
+			},
+		};
+	}
+	const saml = config['sso-login']?.saml;
+	if (saml?.signingPrivateKey !== undefined) {
+		config = {
+			...config,
+			'sso-login': {
+				...config['sso-login'],
+				saml: { ...saml, signingPrivateKey: CREDENTIAL_BLANKING_VALUE },
 			},
 		};
 	}
@@ -78,6 +91,10 @@ function restoreSecret(
 	config: TrustedSourceConfigInput,
 	current: TrustedSourceConfigLatest,
 ): TrustedSourceConfigInput {
+	// The API refuses a config of the SAML type, and the store refuses to update such a source.
+	if (config.authentication.type !== 'oauth2' || current.authentication.type !== 'oauth2') {
+		return config;
+	}
 	const { client } = config.authentication;
 	if (client?.kind !== 'registered' || client.clientSecret !== CREDENTIAL_BLANKING_VALUE) {
 		return config;
@@ -126,9 +143,13 @@ export class TrustedSourceController {
 	@Licensed('feat:trustedSourceManage')
 	@GlobalScope('trustedSource:create')
 	async create(req: AuthenticatedRequest, _res: Response, @Body dto: CreateTrustedSourceDto) {
-		const { client } = dto.config.authentication;
+		const { authentication } = dto.config;
 		// The blanking value stands for a stored secret, and a new source has none to stand for.
-		if (client?.kind === 'registered' && client.clientSecret === CREDENTIAL_BLANKING_VALUE) {
+		if (
+			authentication.type === 'oauth2' &&
+			authentication.client?.kind === 'registered' &&
+			authentication.client.clientSecret === CREDENTIAL_BLANKING_VALUE
+		) {
 			throw new BadRequestError(
 				'clientSecret must be a real secret on create, not the blanking value',
 			);

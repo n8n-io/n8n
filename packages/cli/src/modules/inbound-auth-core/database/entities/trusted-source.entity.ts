@@ -1,7 +1,7 @@
 import { DateTimeColumn, WithTimestampsAndStringId } from '@n8n/db';
 import { Column, Entity } from '@n8n/typeorm';
 
-export type TrustedSourceType = 'oauth2';
+export type TrustedSourceType = 'oauth2' | 'saml';
 export type TrustedSourceManagedBy = 'system' | 'admin';
 export type TrustedSourceStatus = 'unchecked' | 'healthy' | 'error';
 

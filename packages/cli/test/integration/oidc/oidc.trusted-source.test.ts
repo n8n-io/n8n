@@ -82,7 +82,8 @@ describe('OIDC settings as a trusted source', () => {
 		const source = await ssoSource();
 		expect(source).toMatchObject({ name: 'SSO (OIDC)', managedBy: 'admin', issuer: ISSUER });
 		expect(source.config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
-		expect(source.config.authentication.client).toBeUndefined();
+		const { authentication } = source.config;
+		expect(authentication.type === 'oauth2' && authentication.client).toBeUndefined();
 		expect(source.config['sso-login']).toEqual({
 			oidc: {
 				enabled: true,

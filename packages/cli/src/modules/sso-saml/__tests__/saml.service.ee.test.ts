@@ -3,7 +3,9 @@ import type { SamlPreferences } from '@n8n/api-types';
 import type { HttpRequestClient, OutboundHttp } from '@n8n/backend-network';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
+import type { ModuleRegistry } from '@n8n/backend-common';
 import { Person, ServiceAccount, SettingsRepository } from '@n8n/db';
+import type { TransactionRunner } from '@n8n/db';
 import type { AuthIdentity, AuthIdentityRepository, PersonRepository, Settings } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type express from 'express';
@@ -254,6 +256,9 @@ describe('SamlService', () => {
 			outboundHttp,
 			authIdentityRepository,
 			eventService,
+			mock<TransactionRunner>(),
+			// The trusted-source write has its own integration test.
+			mock<ModuleRegistry>({ isActive: () => false }),
 		);
 		// Mock GlobalConfig container access
 		Container.set(require('@n8n/config').GlobalConfig, globalConfig);

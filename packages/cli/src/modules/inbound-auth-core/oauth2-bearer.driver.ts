@@ -79,6 +79,10 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 
 	async verify(extracted: Extracted, source: TrustedSource): Promise<Result<Verified>> {
 		const { authentication } = source.config;
+		// A SAML provider can use the same issuer value, but it does not issue bearer tokens.
+		if (authentication.type !== 'oauth2') {
+			return { ok: false, reason: 'source-unusable', detail: 'Not an OAuth2 trusted source' };
+		}
 
 		const jwks = source.metadata?.documents.find((doc) => doc.kind === 'jwks');
 
