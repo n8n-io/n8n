@@ -23,7 +23,7 @@ import PublicationIndicator from '@/app/components/PublicationIndicator.vue';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import type { WorkflowListPublicationStatus } from '@n8n/api-types';
 import type { StatusDotVariant } from '@n8n/design-system';
-import { useRoute, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import type { EventBus } from '@n8n/utils/event-bus';
@@ -58,6 +58,8 @@ import { createEventBus } from '@n8n/utils/event-bus';
 import { usePrivateCredentials } from '@/features/resolvers/composables/usePrivateCredentials';
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
 import { useDependencies } from '@/app/composables/useDependencies';
+import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 const WORKFLOW_LIST_ITEM_ACTIONS = {
 	OPEN: 'open',
@@ -72,6 +74,7 @@ const WORKFLOW_LIST_ITEM_ACTIONS = {
 	UNPUBLISH: 'unpublish',
 	PUBLISH: 'publish',
 	TOGGLE_FAVORITE: 'toggleFavorite',
+	CONFIGURE_SELF_HEALING: 'configureSelfHealing',
 };
 
 const props = withDefaults(
@@ -126,6 +129,8 @@ const route = useRoute();
 const telemetry = useTelemetry();
 const { isEnabled: isPrivateCredentialsEnabled } = usePrivateCredentials();
 const { hasDependencies } = useDependencies();
+const selfHealingEntry = useSelfHealingEntry();
+const { getWorkflowStatus } = useSelfHealingStatus();
 
 const uiStore = useUIStore();
 const usersStore = useUsersStore();
@@ -261,6 +266,13 @@ const actions = computed(() => {
 		});
 	}
 
+	if (canConfigureSelfHealing.value) {
+		items.push({
+			label: locale.baseText('workflows.item.configureSelfHealing'),
+			id: WORKFLOW_LIST_ITEM_ACTIONS.CONFIGURE_SELF_HEALING,
+		});
+	}
+
 	if (
 		!props.isWorkflowCardMcpToggleEnabled &&
 		props.isMcpEnabled &&
@@ -382,6 +394,36 @@ const hasDynamicCredentials = computed(() => {
 
 const workflowHasDependencies = computed(() => hasDependencies(props.data.id, 'workflow'));
 
+const selfHealingStatus = computed(() =>
+	selfHealingEntry.isEnabled.value ? getWorkflowStatus(props.data.id) : undefined,
+);
+
+// A configuration cannot select an archived workflow. Wait until the status loads so the menu
+// never routes an already-configured workflow to a new configuration form.
+const canConfigureSelfHealing = computed(
+	() =>
+		!props.data.isArchived &&
+		selfHealingStatus.value !== undefined &&
+		selfHealingEntry.canConfigure(props.data.homeProject),
+);
+
+const selfHealingOpenFixCount = computed(() => selfHealingStatus.value?.openFixCount ?? 0);
+
+const isSelfHealingCovered = computed(
+	() => !props.data.isArchived && (selfHealingStatus.value?.covered ?? false),
+);
+
+const selfHealingFixesLocation = computed(() =>
+	selfHealingEntry.getInboxFixLocation(selfHealingStatus.value?.latestOpenFix),
+);
+
+const selfHealingFixesLabel = computed(() =>
+	locale.baseText('workflows.item.selfHealing.fixesToReview', {
+		adjustToNumber: selfHealingOpenFixCount.value,
+		interpolate: { count: String(selfHealingOpenFixCount.value) },
+	}),
+);
+
 async function onClick(event?: KeyboardEvent | PointerEvent) {
 	// Experiment cleanup: remove with openWorkflowInAssistant.
 	if (openInAssistant(event)) return;
@@ -475,7 +517,44 @@ async function onAction(action: string) {
 		case WORKFLOW_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE:
 			await favoritesStore.toggleFavorite(props.data.id, 'workflow');
 			break;
+		case WORKFLOW_LIST_ITEM_ACTIONS.CONFIGURE_SELF_HEALING:
+			await configureSelfHealing();
+			break;
 	}
+}
+
+async function configureSelfHealing() {
+	const configurationId = selfHealingStatus.value?.configurationId ?? null;
+	if (configurationId !== null) {
+		await selfHealingEntry.openConfiguration({
+			project: props.data.homeProject,
+			configurationId,
+			source: 'workflow_card_menu',
+			workflowId: props.data.id,
+		});
+		return;
+	}
+
+	await selfHealingEntry.openNewConfiguration({
+		project: props.data.homeProject,
+		source: 'workflow_card_menu',
+		prefill: {
+			scope: 'selected',
+			workflowIds: [props.data.id],
+		},
+		workflowId: props.data.id,
+	});
+}
+
+function onSelfHealingFixesClick() {
+	const target = selfHealingStatus.value?.latestOpenFix;
+	selfHealingEntry.trackEntry({
+		source: 'workflow_card_badge',
+		action: 'view_fix',
+		projectId: props.data.homeProject?.id ?? target?.projectId,
+		workflowId: props.data.id,
+		resultId: target?.resultId,
+	});
 }
 
 async function publishWorkflow() {
@@ -757,6 +836,34 @@ const tags = computed(
 					source="workflow_card"
 					data-test-id="workflow-card-dependencies"
 				/>
+				<RouterLink
+					v-if="selfHealingOpenFixCount > 0"
+					:to="selfHealingFixesLocation"
+					:class="$style.selfHealingFixesLink"
+					data-test-id="workflow-card-self-healing-fixes"
+					data-attr="workflow-card-self-healing-fixes"
+					@click="onSelfHealingFixesClick"
+				>
+					<N8nBadge variant="warning" leading-icon="shield-check">
+						{{ selfHealingFixesLabel }}
+					</N8nBadge>
+				</RouterLink>
+				<N8nTooltip
+					v-else-if="isSelfHealingCovered"
+					:content="locale.baseText('workflows.item.selfHealing.covered')"
+					placement="top"
+					as-child
+				>
+					<span
+						:class="$style.selfHealingShield"
+						tabindex="0"
+						role="img"
+						:aria-label="locale.baseText('workflows.item.selfHealing.covered')"
+						data-test-id="workflow-card-self-healing-shield"
+					>
+						<N8nIcon icon="shield-check" size="medium" color="text-light" />
+					</span>
+				</N8nTooltip>
 				<ProjectCardBadge
 					v-if="showOwnershipBadge"
 					:class="{ [$style.cardBadge]: true, [$style['with-breadcrumbs']]: showCardBreadcrumbs }"
@@ -828,6 +935,7 @@ const tags = computed(
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
+@use '@n8n/design-system/css/mixins/focus';
 
 .cardLink {
 	padding: 0;
@@ -878,6 +986,35 @@ const tags = computed(
 .privateCredentialIndicator {
 	display: inline-flex;
 	align-items: center;
+}
+
+.selfHealingFixesLink {
+	display: inline-flex;
+	text-decoration: none;
+	border-radius: var(--radius--2xs);
+	outline: none;
+
+	&:hover {
+		opacity: 0.85;
+	}
+
+	&:active {
+		opacity: 0.75;
+	}
+
+	&:focus-visible {
+		@include focus.focus-ring-with-border;
+	}
+}
+
+.selfHealingShield {
+	display: inline-flex;
+	align-items: center;
+	border-radius: var(--radius--2xs);
+
+	&:focus-visible {
+		@include focus.focus-ring-with-border;
+	}
 }
 
 .cardActions {

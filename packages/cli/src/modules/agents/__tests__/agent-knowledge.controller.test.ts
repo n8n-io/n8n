@@ -17,7 +17,10 @@ import {
 } from '@/modules/knowledge/files/knowledge-upload.error';
 
 import { AgentKnowledgeController } from '../agent-knowledge.controller';
-import type { AgentKnowledgeService } from '../agent-knowledge.service';
+import type {
+	AgentKnowledgeCollectionLinkResult,
+	AgentKnowledgeService,
+} from '../agent-knowledge.service';
 import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import {
 	expectProjectScopedAgentRoutes,
@@ -454,9 +457,25 @@ describe('AgentKnowledgeController knowledge base gating', () => {
 
 describe('AgentKnowledgeController collections', () => {
 	const req = { params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never;
+	const linkResult: AgentKnowledgeCollectionLinkResult = {
+		changed: true,
+		agentPublished: true,
+		counts: { collectionAgentCount: 2, agentCollectionCount: 3, collectionFileCount: 4 },
+	};
+	const linkProperties = {
+		agent_id: 'agent-1',
+		collection_id: 'collection-1',
+		project_id: 'project-1',
+		user_id: 'user-1',
+		agent_published: true,
+		collection_agent_count: 2,
+		agent_collection_count: 3,
+		collection_file_count: 4,
+	};
 
-	it('adds the collection and clears runtime cache', async () => {
-		const { controller, agentKnowledgeService, runtimeCacheService } = makeController();
+	it('adds the collection, clears runtime cache and tracks the add', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.addCollection.mockResolvedValue(linkResult);
 
 		await expect(
 			controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
@@ -469,10 +488,18 @@ describe('AgentKnowledgeController collections', () => {
 			'collection-1',
 		);
 		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('agent-1');
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT,
+			linkProperties,
+		);
 	});
 
-	it('removes the collection and clears runtime cache', async () => {
-		const { controller, agentKnowledgeService, runtimeCacheService } = makeController();
+	it('removes the collection, clears runtime cache and tracks the remove', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.removeCollection.mockResolvedValue({
+			...linkResult,
+			agentPublished: false,
+		});
 
 		await expect(
 			controller.removeCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
@@ -485,10 +512,50 @@ describe('AgentKnowledgeController collections', () => {
 			'collection-1',
 		);
 		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('agent-1');
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT,
+			{ ...linkProperties, agent_published: false },
+		);
 	});
 
-	it('keeps the runtime cache when the write fails', async () => {
-		const { controller, agentKnowledgeService, runtimeCacheService } = makeController();
+	it('tracks nothing when the add or the remove changed no link', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.addCollection.mockResolvedValue({ ...linkResult, changed: false });
+		agentKnowledgeService.removeCollection.mockResolvedValue({ ...linkResult, changed: false });
+
+		await controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1');
+		await controller.removeCollection(
+			req,
+			undefined as never,
+			'project-1',
+			'agent-1',
+			'collection-1',
+		);
+
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('tracks nothing when the link counts could not be read', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.addCollection.mockResolvedValue({ ...linkResult, counts: undefined });
+		agentKnowledgeService.removeCollection.mockResolvedValue({ ...linkResult, counts: undefined });
+
+		await controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1');
+		await controller.removeCollection(
+			req,
+			undefined as never,
+			'project-1',
+			'agent-1',
+			'collection-1',
+		);
+
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('keeps the runtime cache and tracks nothing when the write fails', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
 		agentKnowledgeService.addCollection.mockRejectedValue(new NotFoundError('Agent not found'));
 
 		await expect(
@@ -496,5 +563,6 @@ describe('AgentKnowledgeController collections', () => {
 		).rejects.toThrow(NotFoundError);
 
 		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 });

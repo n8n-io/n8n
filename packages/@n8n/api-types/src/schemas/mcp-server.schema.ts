@@ -171,7 +171,7 @@ const mcpServerToolFixedValueSchema = z
 	.superRefine((value, ctx) => {
 		if (jsonDepthExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `A fixed value can nest at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH} levels deep.`,
 				fatal: true,
 			});
@@ -179,7 +179,7 @@ const mcpServerToolFixedValueSchema = z
 		}
 		if (jsonSizeExceeds(value, MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `A fixed value can be at most ${MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES} bytes as JSON.`,
 				fatal: true,
 			});
@@ -513,7 +513,7 @@ export type McpServerDetailResponse = z.infer<typeof mcpServerDetailSchema>;
 export const mcpServerToolDraftResponseSchema = z.object({
 	status: z.enum(['drafted', 'not_available']),
 	tool: mcpServerToolSchema,
-	inputDescriptions: z.record(z.string()).optional(),
+	inputDescriptions: z.record(z.string(), z.string()).optional(),
 });
 export type McpServerToolDraftResponse = z.infer<typeof mcpServerToolDraftResponseSchema>;
 
@@ -526,7 +526,7 @@ export const mcpServerWorkflowToolDraftResponseSchema = z.object({
 	status: z.enum(['drafted', 'not_available']),
 	toolName: mcpServerToolNameSchema.optional(),
 	description: z.string().optional(),
-	inputDescriptions: z.record(z.string()).optional(),
+	inputDescriptions: z.record(z.string(), z.string()).optional(),
 });
 export type McpServerWorkflowToolDraftResponse = z.infer<
 	typeof mcpServerWorkflowToolDraftResponseSchema

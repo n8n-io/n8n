@@ -100,6 +100,7 @@ describe('WorkflowExecutionsSelfHealingPrompt', () => {
 			covered: false,
 			configurationId: 7,
 			openFixCount: 0,
+			latestOpenFix: null,
 		});
 
 		const link = getByTestId('executions-self-healing-prompt-link');
@@ -125,13 +126,18 @@ describe('WorkflowExecutionsSelfHealingPrompt', () => {
 		[
 			'self-healing covers the workflow',
 			() => {},
-			{ covered: true, configurationId: 7, openFixCount: 0 },
+			{ covered: true, configurationId: 7, openFixCount: 0, latestOpenFix: null },
 			1,
 		],
 		[
 			'the workflow has an open fix',
 			() => {},
-			{ covered: false, configurationId: 7, openFixCount: 1 },
+			{
+				covered: false,
+				configurationId: 7,
+				openFixCount: 1,
+				latestOpenFix: { resultId: 'res-1', projectId: 'proj-team', workflowId: 'wf-1' },
+			},
 			1,
 		],
 		['self-healing is off', () => setSelfHealingAvailability({ setting: false }), undefined, 0],
