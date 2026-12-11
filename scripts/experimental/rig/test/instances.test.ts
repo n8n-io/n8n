@@ -370,6 +370,20 @@ describe('instance slots', () => {
 		expect(readFileSync(log, 'utf8')).toContain('volume rm rig-web_b-pgdata\n');
 	});
 
+	it('should skip the volumes that are already gone when it removes the volumes of later instances', async () => {
+		const gone = goneInstance();
+		writeCompose(gone.instanceKey, gone.topology, gone.paths);
+		fakeDocker(true, '', 'rig-web_b-pgdata\\nrig-web_c-pgdata\\n');
+		const volumes = instanceVolumes('web', envPaths('web'));
+		const log = fakeDocker(true, '', 'rig-web_c-pgdata\\n');
+
+		await removeInstanceVolumes(volumes);
+
+		const calls = readFileSync(log, 'utf8');
+		expect(calls).toContain('volume rm rig-web_c-pgdata\n');
+		expect(calls).not.toContain('rig-web_b-pgdata');
+	});
+
 	it('should fail to list the volumes of an environment that used services without a running runtime', () => {
 		const gone = goneInstance();
 		writeCompose(gone.instanceKey, gone.topology, gone.paths);

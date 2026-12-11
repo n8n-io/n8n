@@ -440,9 +440,14 @@ export function instanceVolumes(envName: string, paths: EnvPaths): InstanceVolum
 }
 
 export async function removeInstanceVolumes(volumes: InstanceVolumes | undefined): Promise<void> {
-	if (volumes && volumes.names.length > 0) {
-		await run(volumes.runtime, ['volume', 'rm', ...volumes.names]);
-	}
+	if (!volumes || volumes.names.length === 0) return;
+	const listed = spawnSync(volumes.runtime, ['volume', 'ls', '-q'], {
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'ignore'],
+	});
+	const existing = new Set(listed.stdout.split('\n').map((line) => line.trim()));
+	const names = volumes.names.filter((volume) => existing.has(volume));
+	if (names.length > 0) await run(volumes.runtime, ['volume', 'rm', ...names]);
 }
 
 export function servicesStatus(envName: string, topology: Topology): ServiceStatus[] {
