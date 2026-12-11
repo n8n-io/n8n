@@ -22,7 +22,10 @@ import {
 } from '@/modules/knowledge/files/knowledge-upload.middleware';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 
-import { AgentKnowledgeService } from './agent-knowledge.service';
+import {
+	AgentKnowledgeService,
+	type AgentKnowledgeCollectionLinkResult,
+} from './agent-knowledge.service';
 import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 
 const knowledgeUploadMiddleware = Container.get(KnowledgeUploadMiddleware);
@@ -159,8 +162,21 @@ export class AgentKnowledgeController {
 		@Param('agentId') agentId: string,
 		@Param('collectionId') collectionId: string,
 	) {
-		await this.agentKnowledgeService.addCollection(req.user, agentId, projectId, collectionId);
+		const result = await this.agentKnowledgeService.addCollection(
+			req.user,
+			agentId,
+			projectId,
+			collectionId,
+		);
 		this.runtimeCacheService.clearRuntimes(agentId);
+		this.trackCollectionLink(
+			TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT,
+			req.user.id,
+			projectId,
+			agentId,
+			collectionId,
+			result,
+		);
 		return { success: true };
 	}
 
@@ -173,9 +189,47 @@ export class AgentKnowledgeController {
 		@Param('agentId') agentId: string,
 		@Param('collectionId') collectionId: string,
 	) {
-		await this.agentKnowledgeService.removeCollection(req.user, agentId, projectId, collectionId);
+		const result = await this.agentKnowledgeService.removeCollection(
+			req.user,
+			agentId,
+			projectId,
+			collectionId,
+		);
 		this.runtimeCacheService.clearRuntimes(agentId);
+		this.trackCollectionLink(
+			TELEMETRY_EVENT.AGENTS.USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT,
+			req.user.id,
+			projectId,
+			agentId,
+			collectionId,
+			result,
+		);
 		return { success: true };
+	}
+
+	private trackCollectionLink(
+		event:
+			| typeof TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT
+			| typeof TELEMETRY_EVENT.AGENTS.USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT,
+		userId: string,
+		projectId: string,
+		agentId: string,
+		collectionId: string,
+		result: AgentKnowledgeCollectionLinkResult,
+	) {
+		// A repeat add or remove changes nothing, and missing counts would send a wrong event.
+		if (!result.changed || !result.counts) return;
+
+		this.telemetry.track(event, {
+			agent_id: agentId,
+			collection_id: collectionId,
+			project_id: projectId,
+			user_id: userId,
+			agent_published: result.agentPublished,
+			collection_agent_count: result.counts.collectionAgentCount,
+			agent_collection_count: result.counts.agentCollectionCount,
+			collection_file_count: result.counts.collectionFileCount,
+		});
 	}
 
 	private trackUploadedFiles(

@@ -589,7 +589,7 @@ Apply has no such line. `Warnings` always keeps its line.
 | `Outside your access` | Apply | You can't add the dependency from here. It is in a project that you can't access, or the branch does not hold it. |
 | `Cannot be promoted` | Promote | The dependency is in a personal project. Move it to a team project to promote it. When you can't access one of the entries, the group says that someone with access must move them. |
 | `Needs your action` | Apply | Resolve the dependency on this instance. An entry that stops the Apply must be resolved before you apply. |
-| `Warnings` | Promote, Apply (result only) | The reference points to something that does not exist on the source instance. A warning needs no confirmation. |
+| `Warnings` | Promote | The reference points to something that does not exist on the source instance. A warning needs no confirmation. |
 | `Other` | Promote, Apply | The server sent a group that this version of the CLI does not know. The group has no description line. Use `--json` for the details. |
 
 Each line shows one entry:

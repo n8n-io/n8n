@@ -1,4 +1,3 @@
-import type { Thread } from '@n8n/agents';
 import type {
 	AgentExecutionStatus,
 	AgentMessageAuthor,
@@ -13,6 +12,7 @@ import type {
 import { Logger } from '@n8n/backend-common';
 import type { StorageLocation } from '@n8n/blob-storage';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import chunk from 'lodash/chunk';
@@ -146,7 +146,6 @@ export interface StartExecutionParams extends Omit<RecordMessageParams, 'record'
 
 export interface AgentExecutionReservation {
 	execution: AgentExecution;
-	needsTitleSync: boolean;
 	threadCreated?: boolean;
 	inputMessageIds: string[];
 }
@@ -199,8 +198,6 @@ export class AgentExecutionService {
 	private readonly timelineSnapshotWrites = new Map<string, Promise<void>>();
 	private readonly pausedTimelineSnapshots = new Set<string>();
 
-	private readonly executionsNeedingTitleSync = new Set<string>();
-
 	/**
 	 * Side-call cost report ids with an in-flight transaction. Concurrent
 	 * deliveries of the same `reportId` coalesce onto the in-flight promise
@@ -238,6 +235,7 @@ export class AgentExecutionService {
 		private readonly metrics: AgentExecutionMetrics,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly traceCollection: AgentTraceCollectionService,
+		private readonly eventService: EventService,
 	) {}
 
 	async startExecutionRecording(
@@ -335,7 +333,6 @@ export class AgentExecutionService {
 		}
 		return {
 			execution: inserted,
-			needsTitleSync: prepared.created || !prepared.thread.title,
 			threadCreated: prepared.created,
 			inputMessageIds,
 		};
@@ -442,13 +439,12 @@ export class AgentExecutionService {
 
 	/** Activate only after the reservation transaction commits. */
 	activateExecution(
-		{ execution, needsTitleSync, threadCreated }: AgentExecutionReservation,
+		{ execution, threadCreated }: AgentExecutionReservation,
 		params: StartExecutionParams,
 	): void {
 		this.executionControllers.set(execution.id, new AbortController());
 		this.startHeartbeat(execution.id);
 		this.metrics.started(execution.id, metricsSubjectOf(params));
-		if (needsTitleSync) this.executionsNeedingTitleSync.add(execution.id);
 		this.executionUpdateBroadcaster.notify({
 			projectId: params.projectId,
 			agentId: params.agentId,
@@ -569,7 +565,10 @@ export class AgentExecutionService {
 			this.errorReporter.error(error);
 			throw error;
 		} finally {
-			this.executionsNeedingTitleSync.delete(executionId);
+			// The run ended, unless it is suspended or paused: then it waits for the user and continues.
+			if (params.hitlStatus !== 'suspended' && params.record.finishReason !== 'paused') {
+				this.eventService.emit('agent-run-ended', { threadId: params.threadId });
+			}
 		}
 	}
 
@@ -629,7 +628,10 @@ export class AgentExecutionService {
 				ctx,
 			);
 		});
-		if (finalized) void this.notifyAbandonedExecution(execution);
+		if (finalized) {
+			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
+			void this.notifyAbandonedExecution(execution);
+		}
 		return finalized;
 	}
 
@@ -765,9 +767,6 @@ export class AgentExecutionService {
 			status,
 			duration: record.duration,
 		});
-		if (this.executionsNeedingTitleSync.has(executionId)) {
-			await this.syncTitleFromMemory(params);
-		}
 	}
 
 	/**
@@ -826,29 +825,6 @@ export class AgentExecutionService {
 	}
 
 	/**
-	 * Copy the title from the SDK memory thread to the execution thread when the
-	 * execution ends. Workflow-invoked and sub-agent runs do not report titles
-	 * through `onThreadTitle`, so this is their only path to the thread list. For
-	 * chat turns, it retries a live title write that failed.
-	 */
-	private async syncTitleFromMemory(params: RecordMessageParams): Promise<void> {
-		const { projectId, agentId, threadId } = params;
-		let memoryThread: Thread | null;
-		try {
-			memoryThread = await this.n8nMemory.getImplementation(agentId).getThread(threadId);
-		} catch {
-			// Memory thread may not exist (agent without memory configured) — ignore
-			return;
-		}
-		if (!memoryThread?.title) return;
-		const emoji =
-			memoryThread.metadata && typeof memoryThread.metadata.emoji === 'string'
-				? memoryThread.metadata.emoji
-				: null;
-		await this.applyGeneratedTitle({ projectId, agentId, threadId }, memoryThread.title, emoji);
-	}
-
-	/**
 	 * Delete a thread and all its associated runs. The FK on agent_execution
 	 * cascades, so deleting the thread removes the runs in one statement.
 	 * The transaction removes all database rows. External data is deleted after commit.
@@ -880,6 +856,8 @@ export class AgentExecutionService {
 			throw new ConflictError('The session has active work and cannot be deleted');
 		}
 		const { refs, boundThreadIds } = result;
+		// A suspended run does not block the delete. Its run cannot continue now, so release what it holds.
+		this.eventService.emit('agent-run-ended', { threadId });
 
 		// The thread is already deleted, so a failed cleanup here only leaves stale data.
 		await Promise.all([

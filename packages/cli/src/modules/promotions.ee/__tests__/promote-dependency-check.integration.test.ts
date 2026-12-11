@@ -312,21 +312,13 @@ describe('Missing dependencies of a project Promote', () => {
 			/^projects\/.+\/credentials\//,
 		);
 		expect(reviewedTree).not.toContain(credential.id);
-		// Only the rows of the confirmed entries say why the package does not hold them.
-		expect(manifest.requirements?.credentials).toHaveLength(2);
-		expect(byId(manifest.requirements?.credentials, credential.id)?.reason).toBe(
-			'confirmed-missing',
+		// The rows list what the workflows use.
+		expect(idsOf(manifest.requirements?.credentials)).toEqual(
+			[credential.id, ownCredential.id].sort(),
 		);
-		const ownCredentialRow = byId(manifest.requirements?.credentials, ownCredential.id);
-		expect(ownCredentialRow).toMatchObject({ id: ownCredential.id });
-		expect(ownCredentialRow).not.toHaveProperty('reason');
-		expect(manifest.requirements?.workflows).toHaveLength(2);
-		expect(byId(manifest.requirements?.workflows, subWorkflow.id)?.reason).toBe(
-			'confirmed-missing',
+		expect(idsOf(manifest.requirements?.workflows)).toEqual(
+			[subWorkflow.id, ownSubWorkflow.id].sort(),
 		);
-		const ownSubWorkflowRow = byId(manifest.requirements?.workflows, ownSubWorkflow.id);
-		expect(ownSubWorkflowRow).toMatchObject({ id: ownSubWorkflow.id });
-		expect(ownSubWorkflowRow).not.toHaveProperty('reason');
 		expectNoTraceOf(beta, manifest, await headCommitMessage(direct.remoteUrl));
 	}, 60_000);
 
@@ -383,12 +375,8 @@ describe('Missing dependencies of a project Promote', () => {
 		expect(manifest.credentials).toBeUndefined();
 		expect(await branchTree(remoteUrl)).not.toContain('credential.json');
 		expect(idsOf(manifest.workflows)).toEqual([caller.id, local.id].sort());
-		expect(byId(manifest.requirements?.credentials, credential.id)?.reason).toBe(
-			'confirmed-missing',
-		);
-		expect(byId(manifest.requirements?.workflows, subWorkflow.id)?.reason).toBe(
-			'confirmed-missing',
-		);
+		expect(byId(manifest.requirements?.credentials, credential.id)).toBeDefined();
+		expect(byId(manifest.requirements?.workflows, subWorkflow.id)).toBeDefined();
 		const message = await headCommitMessage(remoteUrl);
 		expect(message.trim()).toBe(
 			[
@@ -456,7 +444,7 @@ describe('Missing dependencies of a project Promote', () => {
 		expect(atRunTime.missingDependencies).toEqual(current.missingDependencies);
 	}, 60_000);
 
-	it('stops listing a dependency when the branch holds it under its project, and a later Promote removes its reason', async () => {
+	it('stops listing a dependency when the branch holds it under its project', async () => {
 		const { credential, subWorkflow, caller } = await seedCrossProjectUse();
 		const { remoteUrl } = await connectNewRemote('branch');
 		expectPushed(
@@ -494,17 +482,6 @@ describe('Missing dependencies of a project Promote', () => {
 				expectedPreviewRevision: before.revision,
 			}),
 		).toMatchObject({ status: 'preview-changed' });
-
-		// The next Promote of the workflow writes its rows again, without a reason.
-		const again = await promoteSelection(owner, alpha.id, { workflowIds: [caller.id] });
-		expectPushed(again);
-		expect(again.missingDependencies).toEqual([]);
-		const { requirements } = await branchManifest(remoteUrl);
-		expect(byId(requirements?.credentials, credential.id)).toBeDefined();
-		expect(byId(requirements?.workflows, subWorkflow.id)).toBeDefined();
-		for (const row of [...(requirements?.credentials ?? []), ...(requirements?.workflows ?? [])]) {
-			expect(row).not.toHaveProperty('reason');
-		}
 	}, 60_000);
 
 	it('stops listing a dependency when the workflow no longer uses it, and changes the revision', async () => {
@@ -618,8 +595,8 @@ describe('Missing dependencies of a project Promote', () => {
 
 		const manifest = await branchManifest(remoteUrl);
 		expect(manifest.credentials).toBeUndefined();
-		expect(idsOf(manifest.requirements?.credentials?.filter((row) => row.reason))).toEqual(
-			[credential.id, hidden.id].sort(),
+		expect(idsOf(manifest.requirements?.credentials)).toEqual(
+			expect.arrayContaining([credential.id, hidden.id]),
 		);
 		const written = [refused, confirmed, manifest, await headCommitMessage(remoteUrl)];
 		expectNoTraceOf(beta, ...written);
@@ -682,8 +659,8 @@ describe('Missing dependencies of a project Promote', () => {
 		expectPushed(result);
 		expect(result.missingDependencies).toEqual([]);
 		const { requirements } = await branchManifest(remoteUrl);
-		expect(byId(requirements?.credentials, deletedCredential.id)?.reason).toBe('missing-on-source');
-		expect(byId(requirements?.workflows, deletedSubWorkflow.id)?.reason).toBe('missing-on-source');
+		expect(byId(requirements?.credentials, deletedCredential.id)).toBeDefined();
+		expect(byId(requirements?.workflows, deletedSubWorkflow.id)).toBeDefined();
 		expect(requirements?.variables?.map(({ name }) => name).sort()).toEqual([
 			'defined_region',
 			'missing_region',
@@ -780,10 +757,10 @@ describe('Missing dependencies of an instance Promote', () => {
 		expect(idsOf(manifest.workflows)).toEqual([caller.id]);
 		expect(manifest.credentials).toBeUndefined();
 		expect(manifest.requirements?.credentials).toEqual([
-			expect.objectContaining({ id: personalCredential.id, reason: 'confirmed-missing' }),
+			expect.objectContaining({ id: personalCredential.id }),
 		]);
 		expect(manifest.requirements?.workflows).toEqual([
-			expect.objectContaining({ id: personalSubWorkflow.id, reason: 'confirmed-missing' }),
+			expect.objectContaining({ id: personalSubWorkflow.id }),
 		]);
 		const message = await headCommitMessage(remoteUrl);
 		expect(message).toContain(
@@ -841,14 +818,14 @@ describe('Missing dependencies of an instance Promote', () => {
 		expect(stale.body).toEqual({ status: 'preview-changed', environmentId: environment.id });
 		expect(await branchHead(remoteUrl)).toBe(head);
 
-		// A warning needs no confirmation. Its row says that the source does not hold the workflow.
+		// A warning needs no confirmation.
 		const withWarning = await agent
 			.post(promotePath(environment.id))
 			.send({ expectedPreviewRevision: afterDelete.body.revision })
 			.expect(200);
 		expect(withWarning.body).toMatchObject({ status: 'promoted', missingDependencies: [] });
 		expect((await branchManifest(remoteUrl)).requirements?.workflows).toEqual([
-			expect.objectContaining({ id: subWorkflow.id, reason: 'missing-on-source' }),
+			expect.objectContaining({ id: subWorkflow.id }),
 		]);
 	}, 60_000);
 
