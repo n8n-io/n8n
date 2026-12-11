@@ -436,9 +436,10 @@ export class Tenant {
 		const target = parseTarget(request);
 		if (!target) return undefined;
 		const service = await this.services.forHost(target.host, selected);
-		if (!service || this.isCarried(service.slug)) return undefined;
+		if (!service) return undefined;
 		// A handler can outlive its tenant. It then answers as the reference Gym, and does not throw.
 		if (this.destroyed) return service.replyWithoutTenant(target);
+		if (this.isCarried(service.slug)) return undefined;
 		if (isAdminPath(target.path)) {
 			return this.logged(service.slug, target, '', false, json(404, adminPath));
 		}

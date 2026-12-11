@@ -161,6 +161,11 @@ describe('Tenant export and import', () => {
 			expect(await caller(imported, token)('GET')).toBeUndefined();
 			await expect(imported.state('notes')).rejects.toThrow('another version');
 			expect((await imported.export()).providers).toEqual(snapshot.providers);
+
+			// A handler that outlives the tenant answers as for any destroyed tenant.
+			const stale = caller(imported, token);
+			await imported.destroy();
+			expect((await stale('GET'))?.statusCode).toBe(401);
 		} finally {
 			newer.close();
 		}
