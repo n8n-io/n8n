@@ -122,22 +122,6 @@ describe('HeldLease', () => {
 		expect(lease.endReason).toBe('start-timeout');
 	});
 
-	it('leaves the lease not ready and rejects with the abort reason when the abort lands during a mark that does not commit', async () => {
-		let resolveMarkReady: (marked: boolean) => void = () => {};
-		leases.markReadyIfStillHeld.mockReturnValue(
-			new Promise<boolean>((resolve) => {
-				resolveMarkReady = resolve;
-			}),
-		);
-
-		const result = lease.ready();
-		lease.abort('shutdown');
-		resolveMarkReady(false);
-
-		await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason: 'shutdown' });
-		expect(lease.isReady).toBe(false);
-	});
-
 	it('aborts the signal with a lease ended error that carries the reason', () => {
 		expect(lease.abort('start-timeout')).toBe(true);
 

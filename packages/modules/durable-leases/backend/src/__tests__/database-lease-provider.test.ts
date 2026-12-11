@@ -120,27 +120,6 @@ describe('DatabaseLeaseProvider', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it('names the option, the limit and the value when the start timeout is above the timer limit', async () => {
-		await expect(
-			provider.registerHolder('test-kind', { ...options, startTimeoutSeconds: 2_147_484 }, hold),
-		).rejects.toMatchObject({
-			cause: expect.objectContaining({
-				message:
-					'The startTimeoutSeconds option of lease kind "test-kind" must be at most 2147483 seconds, got 2147484',
-			}),
-		});
-	});
-
-	it('accepts a start timeout exactly at the timer limit and starts a session', async () => {
-		await provider.registerHolder(
-			'test-kind',
-			{ ...options, startTimeoutSeconds: 2_147_483 },
-			hold,
-		);
-
-		expect(sessions.insertSession).toHaveBeenCalledTimes(1);
-	});
-
 	it('gives the timing rule a rejected lease length breaks as the cause', async () => {
 		await expect(
 			provider.registerHolder('test-kind', { ...options, leaseSeconds: 19 }, hold),

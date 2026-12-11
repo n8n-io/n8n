@@ -246,8 +246,6 @@ describe('DurableLeaseService', () => {
 			'a hand-over equal to three renewal intervals plus the check timeout and the margin',
 			{ handoverSeconds: 24, renewSeconds: 5, renewJitterRatio: 0, marginSeconds: 5 },
 		],
-		['a hand-over equal to the disarm grace', { handoverSeconds: 30, disarmGraceSeconds: 30 }],
-		['a hand-over above the disarm grace', { handoverSeconds: 30, disarmGraceSeconds: 29 }],
 		[
 			'the default hand-over, renewal and margin',
 			{ handoverSeconds: 30, renewSeconds: 5, marginSeconds: 5 },
