@@ -2768,7 +2768,7 @@
 	"mcpServers.create.url.reserved": "A server used this URL before. It stays reserved, so pick another one.",
 	"mcpServers.create.url.empty": "The URL needs at least one Latin letter or digit. Type the URL here.",
 	"mcpServers.create.descriptionField": "Description",
-	"mcpServers.create.descriptionField.placeholder": "What the server is for and who uses it",
+	"mcpServers.create.descriptionField.placeholder": "Tell AI clients what this server offers, who it is for, and when to use it.",
 	"mcpServers.create.descriptionField.hint": "AI clients read this when they connect.",
 	"mcpServers.create.submit": "Create",
 	"mcpServers.create.success": "MCP server \"{name}\" created",
