@@ -378,9 +378,9 @@ Notes:
   `{ "label": "..." }`, and the server finds or creates the option with the
   value. A label that matches an existing option without case returns that
   option. An abandoned picker leaves no unused option.
-- **Archived options.** `findOrCreate` never unarchives. If the matched
-  option is archived, the server returns HTTP 400 with a clear message: an
-  admin unarchives it with `PATCH /properties/:id`. The picker shows
+- **Archived options.** `findOrCreate` reports an archived match and never
+  unarchives. The resource write then returns HTTP 400 with a clear
+  message: an admin unarchives it with `PATCH /properties/:id`. The picker shows
   archived options as disabled, with that hint (`N8nCombobox2` supports
   disabled options, `Combobox.types.ts:14`). Reason: a resource editor must
   not revive an option that an admin removed. No import unarchives
