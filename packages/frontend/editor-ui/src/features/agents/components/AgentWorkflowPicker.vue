@@ -6,8 +6,8 @@
  * holds it, so an edit keeps its target.
  */
 import dateformat from 'dateformat';
-import { N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox2, N8nIconButton, N8nInput, N8nSelect2, N8nText } from '@n8n/design-system';
+import type { ComboboxItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -21,6 +21,9 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
 import { useCanCreateAgentWorkflow } from '../composables/useCanCreateAgentWorkflow';
 import { useCreateAgentSampleWorkflow } from '../composables/useCreateAgentSampleWorkflow';
+
+/** Sentinel value for the create action. It never becomes the selected workflow. */
+const CREATE_WORKFLOW_VALUE = '__create_workflow__';
 
 const props = withDefaults(
 	defineProps<{
@@ -46,7 +49,7 @@ const { availableWorkflows, projectWorkflows, loadWorkflows } = useAgentToolCata
 const canCreateWorkflow = useCanCreateAgentWorkflow(() => props.projectId);
 const { isCreating, createAndOpenWorkflow } = useCreateAgentSampleWorkflow();
 
-const selectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
+const listOpen = ref(false);
 const isLoading = ref(true);
 const mode = ref<'list' | 'id'>('list');
 const enteredId = ref('');
@@ -94,15 +97,58 @@ const isKnown = computed(() =>
 	workflowOptions.value.some((option) => option.id === props.modelValue),
 );
 
+const modeItems = computed(() => [
+	{ value: 'list', label: i18n.baseText('resourceLocator.mode.list') },
+	{ value: 'id', label: i18n.baseText('resourceLocator.mode.id') },
+]);
+
+function workflowMeta(id: string | number) {
+	return workflowOptions.value.find((option) => option.id === id)?.meta;
+}
+
 function handleModeSwitch(next: 'list' | 'id') {
 	mode.value = next;
 	isIdUnresolvable.value = false;
 	enteredId.value = props.modelValue;
 }
 
+function onModeChange(value: string | number | undefined) {
+	if (value === 'list' || value === 'id') handleModeSwitch(value);
+}
+
+const workflowItems = computed<ComboboxItem[]>(() => {
+	const items: ComboboxItem[] = workflowOptions.value.map((option) => ({
+		value: option.id,
+		label: option.name || option.id,
+	}));
+	if (props.modelValue && !isKnown.value) {
+		items.unshift({ value: props.modelValue, label: props.modelValue });
+	}
+	// The combobox has no footer slot. A selectable action keeps Create workflow in the list.
+	if (canCreateWorkflow.value) {
+		if (items.length > 0) items.push({ type: 'separator' });
+		items.push({
+			value: CREATE_WORKFLOW_VALUE,
+			label: i18n.baseText('generic.create.workflow'),
+			icon: { type: 'icon', value: isCreating.value ? 'loader-circle' : 'plus' },
+			disabled: isCreating.value || props.disabled,
+			onSelect: (event) => {
+				event.preventDefault();
+				void handleCreateWorkflow();
+			},
+		});
+	}
+	return items;
+});
+
 function handleSelectWorkflow(optionId: string) {
 	const selected = workflowOptions.value.find((option) => option.id === optionId);
 	if (selected) emit('update:modelValue', selected.id);
+}
+
+function onWorkflowChange(value: string | string[] | undefined) {
+	if (typeof value !== 'string' || value === CREATE_WORKFLOW_VALUE) return;
+	handleSelectWorkflow(value);
 }
 
 /** Only workflows this picker offers are valid targets, the same rule as the tool form. */
@@ -114,17 +160,12 @@ function handleEnterWorkflowId(id: string) {
 	if (known) emit('update:modelValue', known.id);
 }
 
-function closeSelect() {
-	selectRef.value?.innerSelect?.handleClose();
-	selectRef.value?.blur();
-}
-
 /** Same flow as creating a workflow tool: sample sub-workflow, then open it in a new tab. */
 async function handleCreateWorkflow() {
 	const projectId = props.projectId;
 	if (!projectId || !canCreateWorkflow.value || isCreating.value || props.disabled) return;
 
-	closeSelect();
+	listOpen.value = false;
 	const workflow = await createAndOpenWorkflow(projectId, (created) =>
 		emit('update:modelValue', created.id),
 	);
@@ -148,68 +189,38 @@ function openWorkflow() {
 <template>
 	<div :class="$style.container">
 		<div :class="$style.controlRow">
-			<N8nSelect
+			<N8nSelect2
 				:model-value="mode"
+				:items="modeItems"
 				:class="$style.modeSelector"
 				:disabled="disabled"
+				size="large"
 				data-testid="agent-workflow-picker-mode"
-				@update:model-value="handleModeSwitch"
-			>
-				<N8nOption value="list" :label="i18n.baseText('resourceLocator.mode.list')" />
-				<N8nOption value="id" :label="i18n.baseText('resourceLocator.mode.id')" />
-			</N8nSelect>
+				@update:model-value="onModeChange"
+			/>
 
-			<N8nSelect
+			<N8nCombobox2
 				v-if="mode === 'list'"
-				ref="selectRef"
+				v-model:open="listOpen"
 				:model-value="modelValue"
+				:items="workflowItems"
 				:class="$style.controlInput"
-				filterable
 				:loading="isLoading"
 				:disabled="disabled"
 				:placeholder="i18n.baseText('agents.toolConfig.workflow.target.placeholder')"
-				:popper-class="$style.popper"
 				data-testid="agent-workflow-picker-target"
-				@update:model-value="handleSelectWorkflow"
+				@update:model-value="onWorkflowChange"
 			>
-				<N8nOption
-					v-if="modelValue && !isKnown"
-					:key="modelValue"
-					:value="modelValue"
-					:label="modelValue"
-				/>
-				<N8nOption
-					v-for="option in workflowOptions"
-					:key="option.id"
-					:value="option.id"
-					:label="option.name"
-				>
-					<div :class="$style.option">
-						<N8nText size="small" bold>{{ option.name }}</N8nText>
+				<template #item-label="{ item }">
+					<div v-if="workflowMeta(item.value)" :class="$style.option">
+						<N8nText size="small" bold>{{ item.label }}</N8nText>
 						<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
-							{{ option.meta }}
+							{{ workflowMeta(item.value) }}
 						</N8nText>
 					</div>
-				</N8nOption>
-				<template v-if="canCreateWorkflow" #footer>
-					<button
-						type="button"
-						:class="$style.createWorkflow"
-						:disabled="isCreating || disabled"
-						:aria-busy="isCreating"
-						data-testid="agent-workflow-picker-create"
-						data-attr="agent-workflow-picker-create"
-						@click="handleCreateWorkflow"
-					>
-						<N8nIcon
-							:icon="isCreating ? 'loader-circle' : 'plus'"
-							:spin="isCreating"
-							size="medium"
-						/>
-						{{ i18n.baseText('generic.create.workflow') }}
-					</button>
+					<template v-else>{{ item.label }}</template>
 				</template>
-			</N8nSelect>
+			</N8nCombobox2>
 			<N8nInput
 				v-else
 				:model-value="enteredId"
@@ -268,54 +279,12 @@ function openWorkflow() {
 	min-width: 0;
 }
 
-.popper {
-	// Give the two-line options room to breathe.
-	:global(.el-select-dropdown__item) {
-		height: auto;
-		line-height: var(--line-height--md);
-		padding-top: var(--spacing--2xs);
-		padding-bottom: var(--spacing--2xs);
-	}
-}
-
-/* Mirrors a regular select option: same width, padding, font, and hover color. */
-.createWorkflow {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	width: 100%;
-	margin: 0;
-	padding: var(--spacing--2xs) var(--spacing--md);
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--md);
-	text-align: left;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	background-color: transparent;
-	color: var(--color--text--shade-1);
-	border: 0;
-	border-radius: 0;
-
-	&:not([disabled]) {
-		cursor: pointer;
-
-		&:hover {
-			background-color: var(--color--background);
-		}
-	}
-
-	&[disabled] {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-}
-
 .option {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	min-width: 0;
+	white-space: normal;
 }
 
 .optionMeta {

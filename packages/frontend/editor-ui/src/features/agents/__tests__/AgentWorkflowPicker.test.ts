@@ -80,58 +80,93 @@ vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));
 
-vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/design-system/legacy')>();
-	return {
-		...actual,
-		N8nSelect: defineComponent({
-			name: 'N8nSelect',
-			props: {
-				modelValue: { type: [String, Number, Array], default: undefined },
-				disabled: { type: Boolean, default: false },
-				loading: { type: Boolean, default: false },
-				filterable: { type: Boolean, default: false },
-			},
-			inheritAttrs: false,
-			emits: ['update:modelValue'],
-			template:
-				'<div><select ref="select" v-bind="$attrs" :disabled="disabled" @change="onChange"><slot /></select><slot name="footer" /></div>',
-			watch: {
-				modelValue: {
-					handler(value: unknown) {
-						this.applySelection(value);
-					},
-					flush: 'post',
-				},
-			},
-			mounted() {
-				this.applySelection(this.modelValue);
-			},
-			methods: {
-				blur() {},
-				applySelection(value: unknown) {
-					const select = this.$refs.select as HTMLSelectElement;
-					for (const option of Array.from(select.options)) {
-						option.selected = option.value === String(value);
-					}
-				},
-				onChange(event: Event) {
-					this.$emit('update:modelValue', (event.target as HTMLSelectElement).value);
-				},
-			},
-		}),
-		N8nOption: {
-			name: 'N8nOption',
-			props: ['value', 'label'],
-			template: '<option :value="value">{{ label ?? value }}</option>',
+function nativeItemsSelect(name: string) {
+	return defineComponent({
+		name,
+		props: {
+			modelValue: { type: [String, Number, Array], default: undefined },
+			items: { type: Array, default: () => [] },
+			disabled: { type: Boolean, default: false },
+			open: { type: Boolean, default: false },
+			loading: { type: Boolean, default: false },
 		},
-	};
-});
+		inheritAttrs: false,
+		emits: ['update:modelValue', 'update:open'],
+		computed: {
+			selectableItems(): Array<{ value: string; label?: string }> {
+				return (this.items as Array<Record<string, unknown>>).filter(
+					(item) => item.type !== 'separator' && typeof item.onSelect !== 'function',
+				) as Array<{ value: string; label?: string }>;
+			},
+			actionItems(): Array<{
+				value: string;
+				label?: string;
+				disabled?: boolean;
+				onSelect?: (event: Event) => void;
+			}> {
+				return (this.items as Array<Record<string, unknown>>).filter(
+					(item) => typeof item.onSelect === 'function',
+				) as Array<{
+					value: string;
+					label?: string;
+					disabled?: boolean;
+					onSelect?: (event: Event) => void;
+				}>;
+			},
+		},
+		template: `<div>
+			<select ref="select" v-bind="$attrs" :disabled="disabled" @change="onChange">
+				<option v-for="item in selectableItems" :key="String(item.value)" :value="item.value">{{ item.label }}</option>
+			</select>
+			<button
+				v-for="item in actionItems"
+				:key="String(item.value)"
+				type="button"
+				:disabled="item.disabled"
+				data-testid="agent-workflow-picker-create"
+				@click="onAction(item, $event)"
+			>{{ item.label }}</button>
+		</div>`,
+		watch: {
+			modelValue: {
+				handler(value: unknown) {
+					this.applySelection(value);
+				},
+				flush: 'post',
+			},
+			items: {
+				handler() {
+					this.applySelection(this.modelValue);
+				},
+				flush: 'post',
+			},
+		},
+		mounted() {
+			this.applySelection(this.modelValue);
+		},
+		methods: {
+			applySelection(value: unknown) {
+				const select = this.$refs.select as HTMLSelectElement;
+				for (const option of Array.from(select.options)) {
+					option.selected = option.value === String(value);
+				}
+			},
+			onChange(event: Event) {
+				this.$emit('update:modelValue', (event.target as HTMLSelectElement).value);
+			},
+			onAction(item: { onSelect?: (event: Event) => void }, event: Event) {
+				item.onSelect?.(event);
+			},
+		},
+	});
+}
 
 vi.mock('@n8n/design-system', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@n8n/design-system')>();
 	return {
 		...actual,
+		N8nSelect2: nativeItemsSelect('N8nSelect2'),
+		N8nCombobox2: nativeItemsSelect('N8nCombobox2'),
 		N8nInput: {
 			name: 'N8nInput',
 			props: ['modelValue', 'disabled', 'placeholder'],
