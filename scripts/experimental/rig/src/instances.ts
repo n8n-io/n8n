@@ -17,7 +17,6 @@ import { z } from 'zod';
 import type { Topology } from './config/env-yaml';
 import { dataDir, displayPath, type EnvPaths, expandHome } from './config/paths';
 import { RigError } from './errors';
-import { liveStates } from './runtime/state';
 
 const registrySchema = z.record(
 	z.string(),
@@ -129,20 +128,14 @@ export function isStaleInstance(instance: Instance): boolean {
 	return !instance.primary && instance.checkout !== undefined && !existsSync(instance.checkout);
 }
 
-/** Drops later instances whose checkout no longer exists, and their files unless a process of theirs runs. */
+/** Drops later instances whose checkout no longer exists. Their directory stays, with their data. */
 function pruneStaleInstances(paths: EnvPaths): void {
 	const registry = readInstances(paths);
 	const stale = Object.entries(registry).filter(
 		([, entry]) => entry.slot !== undefined && !existsSync(entry.checkout),
 	);
 	if (stale.length === 0) return;
-	for (const [id] of stale) {
-		delete registry[id];
-		const instancePaths = paths.instance(id);
-		if (liveStates(instancePaths).length === 0) {
-			rmSync(instancePaths.instanceRoot, { recursive: true, force: true });
-		}
-	}
+	for (const [id] of stale) delete registry[id];
 	writeInstances(paths, registry);
 }
 
