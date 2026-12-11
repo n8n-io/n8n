@@ -12,6 +12,7 @@ import {
 	AgentKnowledgeDependency,
 	KnowledgeCollection,
 	KnowledgeFile,
+	KnowledgeMcpServerFile,
 	KnowledgeVectorStore,
 	SharedKnowledgeCollection,
 } from '../entities';
@@ -104,12 +105,13 @@ describe('KnowledgeModule', () => {
 		expect(entry?.instanceTypes).toBeUndefined();
 	});
 
-	it('registers the agent file entity and the collection entities', async () => {
+	it('registers the agent file entity, the collection entities and the server file entity', async () => {
 		await expect(new KnowledgeModule().entities()).resolves.toEqual([
 			AgentFile,
 			KnowledgeCollection,
 			SharedKnowledgeCollection,
 			KnowledgeFile,
+			KnowledgeMcpServerFile,
 			KnowledgeVectorStore,
 			AgentKnowledgeDependency,
 		]);

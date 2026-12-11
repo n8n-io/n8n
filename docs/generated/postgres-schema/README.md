@@ -126,6 +126,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.invalid_auth_token](public.invalid_auth_token.md) | 2 |  | BASE TABLE |
 | [public.knowledge_collection](public.knowledge_collection.md) | 11 |  | BASE TABLE |
 | [public.knowledge_file](public.knowledge_file.md) | 11 |  | BASE TABLE |
+| [public.knowledge_mcp_server_file](public.knowledge_mcp_server_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_vector_store](public.knowledge_vector_store.md) | 12 |  | BASE TABLE |
 | [public.lease](public.lease.md) | 16 |  | BASE TABLE |
 | [public.lease_kind](public.lease_kind.md) | 7 |  | BASE TABLE |
@@ -425,6 +426,9 @@ erDiagram
 "public.knowledge_collection" }o--o| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.knowledge_file" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.knowledge_file" }o--|| "public.knowledge_collection" : "FOREIGN KEY (#quot;knowledgeCollectionId#quot;) REFERENCES knowledge_collection(id) ON DELETE CASCADE"
+"public.knowledge_mcp_server_file" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.knowledge_mcp_server_file" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
+"public.knowledge_mcp_server_file" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;mcpServerId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.knowledge_vector_store" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.knowledge_vector_store" }o--o| "public.credentials_entity" : "FOREIGN KEY (#quot;embeddingCredentialId#quot;) REFERENCES credentials_entity(id) ON DELETE SET NULL"
 "public.knowledge_vector_store" }o--o| "public.credentials_entity" : "FOREIGN KEY (#quot;credentialId#quot;) REFERENCES credentials_entity(id) ON DELETE SET NULL"
@@ -1825,6 +1829,19 @@ erDiagram
   varchar_16_ knowledgeCollectionId FK
   varchar_255_ mimeType
   varchar_255_ name
+  text storageKey
+  varchar_2_ storedAt
+  timestamp_3__with_time_zone updatedAt
+}
+"public.knowledge_mcp_server_file" {
+  timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  integer fileSizeBytes
+  varchar_16_ id
+  uuid mcpServerId FK
+  varchar_255_ mimeType
+  varchar_255_ name
+  varchar_36_ projectId FK
   text storageKey
   varchar_2_ storedAt
   timestamp_3__with_time_zone updatedAt

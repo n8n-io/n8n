@@ -42,6 +42,7 @@ import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
+import McpServerFilesPanel from './McpServerFilesPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
@@ -161,6 +162,8 @@ const selectedSkill = computed(
 const existingToolNames = computed(() => new Set(visibleTools.value.map((tool) => tool.toolName)));
 /** The backend serves no skill while skills are off, so the panel is hidden. */
 const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
+/** Files need the knowledge module, which sends its settings only while it is active. */
+const filesEnabled = computed(() => settingsStore.moduleSettings.knowledge !== undefined);
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
 		tools: nodeTools.value.length,
@@ -895,6 +898,13 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 					{{ i18n.baseText('mcpServers.skills.empty') }}
 				</N8nText>
 			</McpServerPanel>
+
+			<McpServerFilesPanel
+				v-if="filesEnabled"
+				:project-id="projectId"
+				:server-id="serverId"
+				:can-update="canUpdate"
+			/>
 
 			<McpServerSkillDialog
 				:skill="selectedSkill"

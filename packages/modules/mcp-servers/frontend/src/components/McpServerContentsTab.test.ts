@@ -53,7 +53,11 @@ vi.mock('../mcp-servers.permissions', () => ({
 	getMcpServerPermissions: () => ({ canList: true, canRead: true, ...permissions }),
 }));
 
-const settings = vi.hoisted(() => ({ isAgentsEnabled: true, isSkillsEnabled: true }));
+const settings = vi.hoisted(() => ({
+	isAgentsEnabled: true,
+	isSkillsEnabled: true,
+	moduleSettings: {},
+}));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));

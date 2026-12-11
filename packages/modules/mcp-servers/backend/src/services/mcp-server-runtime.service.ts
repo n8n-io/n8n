@@ -1,5 +1,7 @@
 import {
+	MCP_SERVER_RESOURCE_TOOL_NAMES,
 	MCP_SERVER_SKILL_TOOL_NAMES,
+	type McpServerFileDto,
 	type CustomMcpWorkflowTriggerKind,
 	type McpServerToolCallStatus,
 	type McpServerToolErrorReason,
@@ -28,6 +30,7 @@ import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import { McpServerFilePort } from '../ports/file.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { OAuthClientUsagePort } from '../ports/oauth-client-usage.port';
@@ -53,6 +56,13 @@ import {
 	toSkillList,
 } from '../utils/mcp-server-skill-tools';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
+import {
+	RESOURCE_TOOLS,
+	parseFileUri,
+	readResourceArguments,
+	servedMimeType,
+	toFileResource,
+} from '../utils/mcp-server-resource-tools';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
@@ -74,6 +84,8 @@ const RUN_WAIT_MS = 50_000;
 
 /** Skills on one `skills/list` page. A server holds at most 100 skills. */
 const SKILLS_PAGE_SIZE = 50;
+/** Files on one `resources/list` page. */
+const RESOURCES_PAGE_SIZE = 100;
 /** How long a client can keep a `skills/list` answer. */
 const SKILLS_LIST_TTL_MS = 60_000;
 const skillsListParams = z.object({
@@ -302,6 +314,7 @@ export class McpServerRuntimeService {
 		private readonly skills: SkillPort,
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
+		private readonly files: McpServerFilePort,
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
@@ -369,13 +382,14 @@ export class McpServerRuntimeService {
 		);
 		const { Server, ProtocolError, ProtocolErrorCode, isJSONRPCErrorResponse } = sdk;
 		const skillIds = await this.workingSkillIds(server);
+		const hasFiles = (await this.listFiles(server)).length > 0;
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
 			{
 				capabilities: {
 					tools: { listChanged: false },
+					...((skillIds.length > 0 || hasFiles) && { resources: {} }),
 					...(skillIds.length > 0 && {
-						resources: {},
 						extensions: { [SKILLS_EXTENSION_ID]: {} },
 					}),
 				},
@@ -405,11 +419,15 @@ export class McpServerRuntimeService {
 
 		mcp.setRequestHandler('tools/list', async (_request, ctx) => {
 			const listed = await this.listTools(server);
-			if (!skillToolsFor(ctx.mcpReq.envelope)) return listed;
+			const extra = [
+				...(skillToolsFor(ctx.mcpReq.envelope) ? SKILL_TOOLS : []),
+				...(hasFiles ? RESOURCE_TOOLS : []),
+			];
+			if (extra.length === 0) return listed;
 			// A tool that has the name from before the names were reserved keeps it.
 			const names = new Set(listed.tools.map((tool) => tool.name));
 			return {
-				tools: [...listed.tools, ...SKILL_TOOLS.filter((tool) => !names.has(tool.name))],
+				tools: [...listed.tools, ...extra.filter((tool) => !names.has(tool.name))],
 			};
 		});
 		mcp.setRequestHandler('tools/call', async (request, ctx) => {
@@ -417,6 +435,10 @@ export class McpServerRuntimeService {
 			const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
 			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
 				return await this.callSkillTool(server, caller, skillIds, request);
+			}
+			const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
+			if ((!tool || tool.kind === 'skill') && isResourceTool && hasFiles) {
+				return await this.callResourceTool(server, caller, request);
 			}
 			// A skill row holds a key in the tool name column. It is not a tool.
 			if (!tool || tool.kind === 'skill') {
@@ -433,8 +455,134 @@ export class McpServerRuntimeService {
 			}
 			return outcome.result;
 		});
-		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds);
+		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, skillIds);
+		if (skillIds.length > 0 || hasFiles) {
+			this.registerResources(sdk, mcp, server, caller, skillIds, hasFiles);
+		}
 		return mcp;
+	}
+
+	/** The files of the server. None while the knowledge module is off. */
+	private async listFiles(server: McpServer): Promise<McpServerFileDto[]> {
+		if (!this.files.isAvailable()) return [];
+		return await this.files.list({ projectId: server.projectId, serverId: server.id });
+	}
+
+	/**
+	 * `resources/*` for the files of the server (listed) and of its skills (template only). A read
+	 * takes the id of this server, so a client cannot read the file of another server.
+	 */
+	private registerResources(
+		sdk: typeof import('@modelcontextprotocol/server'),
+		// oxlint-disable-next-line typescript/no-deprecated
+		mcp: InstanceType<typeof sdk.Server>,
+		server: McpServer,
+		caller: McpServerCaller,
+		skillIds: string[],
+		hasFiles: boolean,
+	) {
+		const { ResourceNotFoundError } = sdk;
+		mcp.setRequestHandler('resources/list', async (request) => {
+			if (!hasFiles) return { resources: [] };
+			const files = await this.listFiles(server);
+			const skip = Number(request.params?.cursor ?? 0) || 0;
+			const page = files.slice(skip, skip + RESOURCES_PAGE_SIZE);
+			return {
+				resources: page.map(toFileResource),
+				...(skip + RESOURCES_PAGE_SIZE < files.length && {
+					nextCursor: String(skip + RESOURCES_PAGE_SIZE),
+				}),
+			};
+		});
+		mcp.setRequestHandler('resources/templates/list', async () => ({
+			resourceTemplates: [
+				...(skillIds.length > 0
+					? [
+							{
+								name: 'skill-file',
+								uriTemplate: 'skill://{skillId}/{name}/{+path}',
+								description: 'A file of a skill',
+							},
+						]
+					: []),
+				...(hasFiles
+					? [
+							{
+								name: 'server-file',
+								uriTemplate: 'n8n://files/{fileId}',
+								description: 'A reference file of this server',
+							},
+						]
+					: []),
+			],
+		}));
+		mcp.setRequestHandler('resources/read', async (request) => {
+			const { uri } = request.params;
+			const fileId = parseFileUri(uri);
+			if (fileId) {
+				const read = hasFiles ? await this.readFile(server, fileId) : null;
+				if (!read) throw new ResourceNotFoundError(uri);
+				this.trackFileRead(server, caller, fileId, 'resource');
+				return {
+					contents: [{ uri, mimeType: servedMimeType(read.file.mimeType), text: read.content }],
+				};
+			}
+			const read =
+				skillIds.length > 0 ? await this.skills.readFile(server.projectId, skillIds, uri) : null;
+			if (!read) throw new ResourceNotFoundError(uri);
+			if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
+			return { contents: [read.contents] };
+		});
+	}
+
+	private async readFile(server: McpServer, fileId: string) {
+		if (!this.files.isAvailable()) return null;
+		return await this.files.read({ projectId: server.projectId, serverId: server.id, fileId });
+	}
+
+	/** `list_resources` and `read_resource`: the same reads as `resources/list` and `resources/read`. */
+	private async callResourceTool(
+		server: McpServer,
+		caller: McpServerCaller,
+		request: CallToolRequest,
+	): Promise<CallToolResult> {
+		if (request.params.name === MCP_SERVER_RESOURCE_TOOL_NAMES.list) {
+			const files = (await this.listFiles(server)).map((file) => {
+				const { uri, name, mimeType } = toFileResource(file);
+				return { name, uri, mimeType };
+			});
+			return {
+				content: [{ type: 'text', text: JSON.stringify({ files }) }],
+				structuredContent: { files },
+			};
+		}
+		const args = readResourceArguments.safeParse(request.params.arguments ?? {});
+		if (!args.success) return errorResult('Send the "uri" of a file from list_resources.');
+		const fileId = parseFileUri(args.data.uri);
+		const read = fileId ? await this.readFile(server, fileId) : null;
+		if (!fileId || !read) {
+			return errorResult(`This server has no file ${args.data.uri}. Call list_resources.`);
+		}
+		this.trackFileRead(server, caller, fileId, 'tool');
+		return { content: [{ type: 'text', text: read.content }] };
+	}
+
+	/** Telemetry only. A failed client name lookup never fails the read. */
+	private trackFileRead(
+		server: McpServer,
+		caller: McpServerCaller,
+		fileId: string,
+		via: 'resource' | 'tool',
+	) {
+		void this.clientName(caller).then((clientName) =>
+			this.events.emit('mcp-server-file-read', {
+				serverId: server.id,
+				userId: caller.userId,
+				clientName,
+				fileId,
+				via,
+			}),
+		);
 	}
 
 	/** The skills that the server can serve now, in their order. A broken skill is left out. */
@@ -456,10 +604,9 @@ export class McpServerRuntimeService {
 		// oxlint-disable-next-line typescript/no-deprecated
 		mcp: InstanceType<typeof sdk.Server>,
 		server: McpServer,
-		caller: McpServerCaller,
 		skillIds: string[],
 	) {
-		const { ProtocolError, ProtocolErrorCode, ResourceNotFoundError } = sdk;
+		const { ProtocolError, ProtocolErrorCode } = sdk;
 		mcp.setRequestHandler('skills/list', { params: skillsListParams }, async ({ cursor }) => {
 			const page = await this.skills.list(
 				server.projectId,
@@ -475,23 +622,6 @@ export class McpServerRuntimeService {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown skill: ${uri}`);
 			}
 			return { skill, ttlMs: 0, cacheScope: 'private' };
-		});
-		mcp.setRequestHandler('resources/list', async () => ({ resources: [] }));
-		mcp.setRequestHandler('resources/templates/list', async () => ({
-			resourceTemplates: [
-				{
-					name: 'skill-file',
-					uriTemplate: 'skill://{skillId}/{name}/{+path}',
-					description: 'A file of a skill',
-				},
-			],
-		}));
-		mcp.setRequestHandler('resources/read', async (request) => {
-			const { uri } = request.params;
-			const read = await this.skills.readFile(server.projectId, skillIds, uri);
-			if (!read) throw new ResourceNotFoundError(uri);
-			if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
-			return { contents: [read.contents] };
 		});
 	}
 
