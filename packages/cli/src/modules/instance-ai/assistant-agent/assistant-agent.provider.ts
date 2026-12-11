@@ -9,6 +9,7 @@ import {
 	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	InstanceAiConfirmRequestDto,
 	type AiPreferencesAppliedPayload,
 	type InstanceAiAgentAttachment,
@@ -350,6 +351,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	/** The OTel spans of a turn record inputs and outputs only when the operator opts in. */
 	recordsTraceContent(): boolean {
 		return this.agentsConfig.tracingRecordAssistant;
+	}
+
+	/** The sandbox files have their own rollout flag for the Assistant. Off by default. */
+	async usesSandboxFiles(): Promise<boolean> {
+		return (
+			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_SANDBOX_FILES_FLAG)) === true
+		);
 	}
 
 	/**

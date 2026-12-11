@@ -57,11 +57,19 @@ export class AiUsageService {
 		config.set(KEY, allowSendingActualData);
 	}
 
+	/** Whether `N8N_AI_ALLOW_MODEL_TRAINING` sets model training, so an admin can't change it. */
+	get isModelTrainingManagedByEnv(): boolean {
+		return this.globalConfig.ai.allowModelTraining !== undefined;
+	}
+
 	/**
-	 * Whether n8n may use this instance's Assistant traces to train models.
-	 * Without an admin choice, Enterprise plans are opted out and all other plans are opted in.
+	 * Whether n8n may use this instance's Assistant traces to train models. The env var wins
+	 * over the admin choice. Without either, Enterprise plans are opted out and all other plans
+	 * are opted in.
 	 */
 	async isModelTrainingAllowed(): Promise<boolean> {
+		const fromEnv = this.globalConfig.ai.allowModelTraining;
+		if (fromEnv !== undefined) return fromEnv;
 		let choice = await this.cacheService.get<string>(MODEL_TRAINING_KEY);
 		if (choice === undefined) {
 			const row = await this.settingsRepository.findByKey(MODEL_TRAINING_KEY);

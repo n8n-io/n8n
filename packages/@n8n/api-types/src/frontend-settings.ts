@@ -268,6 +268,8 @@ export interface FrontendSettings {
 		allowSendingParameterValues: boolean;
 		/** Whether n8n may train models on this instance's Assistant traces. */
 		allowModelTraining: boolean;
+		/** Whether an env var sets `allowModelTraining`, so admins can't change it. */
+		allowModelTrainingManagedByEnv: boolean;
 	};
 	aiPreferences: {
 		enabled: boolean;

@@ -822,7 +822,7 @@ export class SystemAgentExecutionService {
 						emitHostEvent: hostEvents.emit,
 						emitTransientHostEvent: hostEvents.emitTransient,
 						...this.threadFilesOf(thread, resourceId),
-						...(await this.sandboxFilesOf(thread, resourceId)),
+						...(await this.sandboxFilesOf(provider, thread, resourceId)),
 						cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
 						...this.backgroundJobsOf(provider, thread, user, resourceId, turnExecution),
 						executionId: admission.executionId,
@@ -927,7 +927,7 @@ export class SystemAgentExecutionService {
 					emitHostEvent: hostEvents.emit,
 					emitTransientHostEvent: hostEvents.emitTransient,
 					...this.threadFilesOf(thread, resourceId),
-					...(await this.sandboxFilesOf(thread, resourceId)),
+					...(await this.sandboxFilesOf(provider, thread, resourceId)),
 					cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
 					...this.backgroundJobsOf(provider, thread, params.user, resourceId, turnExecution),
 					runId,
@@ -1208,12 +1208,13 @@ export class SystemAgentExecutionService {
 		};
 	}
 
-	/** The sandbox files of project agents, with the same flag and caps. Set only when the flag is on. */
+	/** The sandbox files of project agents, with the same caps. Set only when the provider uses them. */
 	private async sandboxFilesOf(
+		provider: SystemAgentProvider,
 		thread: AgentExecutionThread,
 		resourceId: string,
 	): Promise<Pick<SystemAgentStartTurn, 'sandboxFiles'>> {
-		if (!(await this.sandboxFiles.isEnabled())) return {};
+		if (!(await provider.usesSandboxFiles?.())) return {};
 		return {
 			sandboxFiles: {
 				maxImportBytes: this.sandboxFiles.maxImportBytes,

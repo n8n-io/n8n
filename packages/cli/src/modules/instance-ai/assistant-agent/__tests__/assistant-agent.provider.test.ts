@@ -537,6 +537,21 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	describe('usesSandboxFiles', () => {
+		it('follows the Assistant sandbox files flag, not the flag of project agents', async () => {
+			const { provider, postHogClient } = setup();
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				async (flag) => flag === '137_agent_sandbox_files',
+			);
+			await expect(provider.usesSandboxFiles()).resolves.toBe(false);
+
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				async (flag) => flag === '170_assistant_sandbox_files',
+			);
+			await expect(provider.usesSandboxFiles()).resolves.toBe(true);
+		});
+	});
+
 	describe('readMessageReferences', () => {
 		it('reads the resources that the stored model input of a user turn attached', () => {
 			const { provider } = setup();

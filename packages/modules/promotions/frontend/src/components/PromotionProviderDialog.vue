@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { promotionProviderTypeCapabilities, type PromotionProviderType } from '@n8n/api-types';
+import {
+	PROMOTION_DISPLAY_NAME_MAX_LENGTH,
+	promotionProviderTypeCapabilities,
+	type PromotionProviderType,
+} from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -51,6 +55,8 @@ const emit = defineEmits<{
 	'update:open': [value: boolean];
 	saved: [change: PromotionProviderChange];
 }>();
+
+const NAME_ERROR_ID = 'promotion-provider-name-error';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -131,6 +137,14 @@ const hasChanges = computed(() => {
 	return Object.keys(buildProviderUpdatePayload(form, current.value)).length > 0;
 });
 
+const nameError = computed(() =>
+	form.name.trim().length > PROMOTION_DISPLAY_NAME_MAX_LENGTH
+		? i18n.baseText('settings.promotions.provider.form.name.tooLong', {
+				interpolate: { max: String(PROMOTION_DISPLAY_NAME_MAX_LENGTH) },
+			})
+		: undefined,
+);
+
 const isBaseUrlRepositoryUrl = computed(
 	() => capabilities.value.hasHostApi && isLikelyRepositoryUrl(form.baseUrl),
 );
@@ -199,6 +213,10 @@ onMounted(async () => {
 
 async function submit() {
 	if (isSaveDisabled.value) return;
+	if (nameError.value) {
+		nameInput.value?.focus();
+		return;
+	}
 
 	const existing = current.value;
 	isSubmitting.value = true;
@@ -331,9 +349,21 @@ async function submit() {
 							ref="nameInput"
 							v-model="form.name"
 							aria-required="true"
+							:aria-invalid="nameError ? 'true' : undefined"
+							:aria-describedby="nameError ? NAME_ERROR_ID : undefined"
 							:disabled="isLoading || isSubmitting"
 							data-test-id="promotion-provider-name-input"
 						/>
+						<N8nText
+							v-if="nameError"
+							:id="NAME_ERROR_ID"
+							size="small"
+							:class="$style.hint"
+							color="danger"
+							data-test-id="promotion-provider-name-error"
+						>
+							{{ nameError }}
+						</N8nText>
 					</N8nInputLabel>
 
 					<N8nInputLabel

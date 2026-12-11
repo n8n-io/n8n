@@ -82,9 +82,9 @@ The sandbox service mounts this volume at `/mnt/code-runtime`. It holds:
 The archive name is `code-runtime-n8n-js-<version>-<architecture>`. The version
 is in lower case, with each `+` replaced by `_`.
 
-This package does not name the volume. The job that publishes the archive to a
-sandbox service is not in this repository. It gives the volume the name
-`code-runtime-n8n-js-<version>`, without the architecture.
+This package does not name the volume. The publisher of the archive gives the
+volume the name `code-runtime-n8n-js-<version>`, without the architecture. n8n
+can be the publisher: see `packages/modules/code-sandbox/backend/README.md`.
 
 Build on a machine of the target architecture, with Docker Buildx:
 
