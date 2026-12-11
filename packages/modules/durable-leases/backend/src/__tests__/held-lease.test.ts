@@ -119,7 +119,7 @@ describe('HeldLease', () => {
 			reason: 'start-timeout',
 		});
 		expect(lease.isReady).toBe(true);
-		expect(lease.endReason).toBe('start-timeout');
+		expect(lease.getEndReason()).toBe('start-timeout');
 	});
 
 	it('aborts the signal with a lease ended error that carries the reason', () => {

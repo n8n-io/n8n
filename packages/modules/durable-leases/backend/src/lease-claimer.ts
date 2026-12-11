@@ -345,7 +345,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				logger.warn('Lease holder did not return after its lease ended', {
 					kind,
 					key: lease.key,
-					reason: lease.endReason,
+					reason: lease.getEndReason(),
 					disarmGraceSeconds: config.disarmGraceSeconds,
 				});
 			}, config.disarmGraceSeconds * 1000);
