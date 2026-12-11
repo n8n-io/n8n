@@ -210,7 +210,7 @@ describe('buildFromJson()', () => {
 
 	it('sets name, model, and instructions', async () => {
 		const agent = await buildFromJson(
-			makeConfig(),
+			makeConfig({ name: 'Prodigy' }),
 			{},
 			{
 				toolExecutor: makeMockToolExecutor(),
@@ -220,10 +220,11 @@ describe('buildFromJson()', () => {
 		);
 		const snap: AgentSnapshot = agent.snapshot;
 
-		expect(snap.name).toBe('test-agent');
+		expect(snap.name).toBe('Prodigy');
 		expect(snap.model.provider).toBe('anthropic');
 		expect(snap.model.name).toBe('claude-sonnet-5-5');
-		expect(snap.instructions).toBe('You are a test agent.');
+		// AGENT-1663: The agent needs its name even if the authored instructions omit it.
+		expect(snap.instructions).toBe('Your name is "Prodigy".\n\nYou are a test agent.');
 	});
 
 	it('appends the self-modification policy only for the preview chat', async () => {
@@ -242,12 +243,12 @@ describe('buildFromJson()', () => {
 			).snapshot.instructions ?? '';
 
 		const preview = await build(true);
-		expect(preview).toContain('You are a test agent.');
+		expect(preview).toContain('Your name is "test-agent".\n\nYou are a test agent.');
 		expect(preview).toContain('Preview chat policy');
 		expect(preview).toContain('including your own setup, only through your tools');
 		expect(preview).not.toContain('you have no tool that can');
-		expect(await build(false)).toBe('You are a test agent.');
-		expect(await build()).toBe('You are a test agent.');
+		expect(await build(false)).not.toContain('Preview chat policy');
+		expect(await build()).not.toContain('Preview chat policy');
 	});
 
 	it('handles multi-slash model string for aggregator providers', async () => {
@@ -266,6 +267,24 @@ describe('buildFromJson()', () => {
 		expect(snap.model.provider).toBe('openrouter');
 		// Model name is everything after the first slash, including any further slashes.
 		expect(snap.model.name).toBe('amazon/nova-micro-v1');
+	});
+
+	it('uses a model from the options in place of the model and credential of the config', async () => {
+		const credentialProvider = makeMockCredentialProvider();
+
+		const agent = await buildFromJson(
+			makeConfig({ model: '', credential: undefined }),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider,
+				memoryFactory: makeMockMemoryFactory(),
+				model: { id: 'openai/gpt-4o', apiKey: 'host-key' },
+			},
+		);
+
+		expect(agent.snapshot.model).toMatchObject({ provider: 'openai', name: 'gpt-4o' });
+		expect(credentialProvider.resolve).not.toHaveBeenCalled();
 	});
 
 	it('handles single-part model string (no slash)', async () => {
@@ -349,7 +368,7 @@ describe('buildFromJson()', () => {
 		);
 
 		const instructions = agent.snapshot.instructions ?? '';
-		expect(instructions).toBe('You are a test agent.');
+		expect(instructions).toContain('You are a test agent.');
 		expect(instructions).not.toContain('Extract decisions and action items.');
 		expect(agent.snapshot.tools.some((tool) => tool.name === 'agent-context')).toBe(false);
 		expect(agent.snapshot.tools.some((tool) => tool.name === 'load_skill')).toBe(true);
@@ -1417,7 +1436,7 @@ describe('buildFromJson()', () => {
 		expect(getMemoryConfig(agent)?.observationalMemory).toEqual({});
 	});
 
-	it('uses synchronous title generation so the first message can sync the title', async () => {
+	it('generates titles without making the run wait for them', async () => {
 		const config = makeConfig({
 			memory: { enabled: true, storage: 'n8n' },
 		});
@@ -1432,7 +1451,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(getMemoryConfig(agent)?.titleGeneration?.sync).toBe(true);
+		expect(getMemoryConfig(agent)?.titleGeneration).toEqual({});
 	});
 
 	it('configures agent and memory worker models with their own credentials and projects', async () => {

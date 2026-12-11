@@ -26,6 +26,10 @@ import { v5 as uuidv5 } from 'uuid';
 
 import { callAiServiceWithRetry } from '@/utils/ai-service-retry';
 
+import {
+	ASSISTANT_SHARED_VOLUME_MOUNT_PATH,
+	buildAssistantSharedVolumeName,
+} from './assistant-bundle-source';
 import { normalizeSandboxProvider, requireN8nSandboxServiceUrl } from '../sandbox-provider';
 
 const SANDBOX_NAME_MAX_LEN = 63;
@@ -287,6 +291,7 @@ export class InstanceAiSandboxService {
 			sandboxTimeout,
 			sandboxNamePrefix,
 			sandboxEphemeral,
+			sandboxSharedVolumeEnabled,
 			sandboxAutoStopMinutes,
 			sandboxAutoArchiveMinutes,
 			sandboxAutoDeleteMinutes,
@@ -322,6 +327,19 @@ export class InstanceAiSandboxService {
 			};
 		}
 
+		const sharedVolumeName = sandboxSharedVolumeEnabled
+			? buildAssistantSharedVolumeName(getN8nVersion())
+			: undefined;
+		const sharedVolumes = sharedVolumeName
+			? [
+					{
+						name: sharedVolumeName,
+						mountPath: ASSISTANT_SHARED_VOLUME_MOUNT_PATH,
+						optional: true,
+					},
+				]
+			: undefined;
+
 		return {
 			enabled: true,
 			provider: 'n8n-sandbox',
@@ -329,6 +347,7 @@ export class InstanceAiSandboxService {
 			apiKey: n8nSandboxServiceApiKey || undefined,
 			timeout: sandboxTimeout,
 			ephemeral: sandboxEphemeral,
+			...(sharedVolumes ? { volumes: sharedVolumes } : {}),
 		};
 	}
 

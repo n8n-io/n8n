@@ -17,6 +17,7 @@ import {
 } from 'n8n-core';
 import type {
 	ExecutionError,
+	IDataObject,
 	IExecuteResponsePromiseData,
 	INode,
 	INodeExecutionData,
@@ -42,7 +43,6 @@ import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-tri
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
-import type { EngineV2ActiveTriggerEmit } from '@/workflows/triggers/engine-v2-active-triggers';
 import { EngineV2ActiveTriggers } from '@/workflows/triggers/engine-v2-active-triggers';
 import { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
 import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
@@ -67,6 +67,8 @@ export type TriggerFailureHandler = (opts: {
 	workflowData: IWorkflowDb;
 	mode: WorkflowExecuteMode;
 	activation: WorkflowActivateMode;
+	/** Whether the registration whose trigger failed is still the current one of the node. */
+	isCurrentRegistration: () => boolean;
 }) => void;
 
 /** A poll run by a claimed occurrence: the fence of its writes, and the timeout of the occurrence. */
@@ -130,25 +132,6 @@ export class TriggerExecutionContextFactory {
 	}
 
 	/**
-	 * Refuses an emit the engine v2 path cannot carry, settling the response
-	 * promise on the way out. `runWorkflow` never receives that promise when the
-	 * emit is refused, and an unsettled deferred promise leaves the node waiting.
-	 * The done promise needs no help here: {@link settleDonePromise} rejects it
-	 * from the returned promise chain.
-	 */
-	private assertEngineV2Supported(
-		data: INodeExecutionData[][],
-		emit: EngineV2ActiveTriggerEmit,
-	): void {
-		try {
-			this.engineV2ActiveTriggers.assertSupported(emit, data);
-		} catch (error) {
-			emit.responsePromise?.reject(ensureError(error));
-			throw error;
-		}
-	}
-
-	/**
 	 * Terminates the emit promise chains. Without it a failed triggered execution
 	 * surfaces as an unhandled rejection instead of a logged error.
 	 */
@@ -207,7 +190,14 @@ export class TriggerExecutionContextFactory {
 		// attempt collected, never a concurrent attempt's.
 		scheduleCollectionSession: ScheduleTriggerCollectionSession,
 	): IGetExecuteTriggerFunctions {
-		return (workflow: Workflow, node: INode) => {
+		return (
+			workflow: Workflow,
+			node: INode,
+			_additionalData,
+			_mode,
+			_activation,
+			isCurrentRegistration = () => true,
+		) => {
 			const emit = (
 				data: INodeExecutionData[][],
 				responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
@@ -225,7 +215,7 @@ export class TriggerExecutionContextFactory {
 						// Checked against the fresh data, so this agrees with the dispatcher,
 						// which decides on the same copy.
 						if (this.engineV2ActiveTriggers.handles(freshWorkflowData, mode)) {
-							this.assertEngineV2Supported(data, { responsePromise, donePromise });
+							this.engineV2ActiveTriggers.assertSupported({ responsePromise, donePromise }, data);
 						}
 
 						return await this.workflowExecutionService.runWorkflow(
@@ -251,6 +241,8 @@ export class TriggerExecutionContextFactory {
 							this.errorReporter.warn(error, { extra: context, shouldBeLogged: false });
 							return undefined;
 						}
+						// A run that did not start cannot settle the promise.
+						responsePromise?.reject(ensureError(error));
 						throw error;
 					});
 
@@ -280,7 +272,7 @@ export class TriggerExecutionContextFactory {
 			};
 
 			const emitError = (error: Error): void => {
-				onTriggerFailure({ error, node, workflowData, mode, activation });
+				onTriggerFailure({ error, node, workflowData, mode, activation, isCurrentRegistration });
 			};
 
 			const saveFailedExecution = (error: ExecutionError) => {
@@ -345,17 +337,19 @@ export class TriggerExecutionContextFactory {
 			// than in a variable per node: only the poll that staged it can commit it, and
 			// two overlapping polls of the same node never share a slot. An unmigrated
 			// node gets no snapshot: it reads and writes the real static-data bucket
-			// directly.
+			// directly, captured when the poll starts. A publication can replace the bucket
+			// while the poll runs, and a superseded poll must not change the new one.
 			const stagedCursorStore = new AsyncLocalStorage<
 				| { migrated: true; snapshot: PollCursor; seed: PollCursor; bounded: boolean }
-				| { migrated: false }
+				| { migrated: false; nodeStaticData: IDataObject }
 			>();
 
 			const __runPoll = async <T>(poll: () => Promise<T>): Promise<T> => {
+				const nodeStaticData = workflow.getStaticData('node', node);
 				const resolved = await this.pollCursorService.resolveCursor(
 					workflowData.id,
 					node.id,
-					workflow.getStaticData('node', node),
+					nodeStaticData,
 					prefetchedCursor,
 				);
 				const store = resolved.migrated
@@ -365,7 +359,7 @@ export class TriggerExecutionContextFactory {
 							seed: resolved.cursor,
 							bounded: false,
 						}
-					: { migrated: false as const };
+					: { migrated: false as const, nodeStaticData };
 				return await stagedCursorStore.run(store, poll);
 			};
 
@@ -452,9 +446,11 @@ export class TriggerExecutionContextFactory {
 
 				if (donePromise) this.settleDonePromise(executePromise, donePromise);
 
-				void executePromise.catch((error: unknown) =>
-					this.logTriggerExecutionFailure(error, workflowData, node),
-				);
+				void executePromise.catch((error: unknown) => {
+					// A run that did not start cannot settle the promise.
+					responsePromise?.reject(ensureError(error));
+					this.logTriggerExecutionFailure(error, workflowData, node);
+				});
 			};
 
 			const __emitError = (error: ExecutionError) => {
@@ -491,7 +487,7 @@ export class TriggerExecutionContextFactory {
 						{ extra: { workflowId: workflowData.id, nodeId: node.id, nodeName: node.name } },
 					);
 				}
-				return staged.migrated ? staged.snapshot : workflow.getStaticData('node', node);
+				return staged.migrated ? staged.snapshot : staged.nodeStaticData;
 			};
 
 			const declareBoundedPoll = () => {

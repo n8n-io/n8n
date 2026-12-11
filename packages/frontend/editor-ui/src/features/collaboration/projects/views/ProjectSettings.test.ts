@@ -4,15 +4,18 @@ import { waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
+	clickDropdownItem,
 	getDropdownItems,
 	mockedStore,
 	type MockedStore,
 	useEmitters,
+	waitAllPromises,
 	type Emitter,
 } from '@/__tests__/utils';
 import ProjectSettings from './ProjectSettings.vue';
 import { useProjectsStore } from '../projects.store';
-import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { Project } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
 import { createProjectListItem } from '../__tests__/utils';
@@ -23,6 +26,7 @@ import { useRolesStore } from '@n8n/stores/roles.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { FrontendSettings } from '@n8n/api-types';
 import { EnterpriseEditionFeature } from '@/app/constants';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 const mockTrack = vi.fn();
 const mockShowMessage = vi.fn();
@@ -303,7 +307,7 @@ describe('ProjectSettings', () => {
 
 		const transferSelect = r1.getByTestId('project-sharing-select');
 		const transferOptions = await getDropdownItems(transferSelect);
-		await userEvent.click(transferOptions[0]);
+		await clickDropdownItem(transferOptions[0]);
 		await nextTick();
 
 		await userEvent.click(r1.getByTestId('project-settings-delete-confirm-button'));
@@ -1268,7 +1272,10 @@ describe('ProjectSettings', () => {
 
 		beforeEach(() => {
 			setWorkflowReviewsPolicy({ enabled: true, alwaysRequired: false });
-			projectsStore.currentProjectWorkflowReviewSettings = { requiredByProject: false };
+			projectsStore.currentProjectWorkflowReviewSettings = {
+				requiredByProject: false,
+				requiredByInstance: false,
+			};
 			projectsStore.fetchProjectWorkflowReviewSettings.mockResolvedValue(undefined);
 			projectsStore.updateProject.mockResolvedValue(undefined);
 			projectsStore.updateCurrentProjectWorkflowReviewSettings.mockResolvedValue(undefined);
@@ -1290,8 +1297,14 @@ describe('ProjectSettings', () => {
 			});
 		});
 
-		it('sends no workflow review setting on a name-only save', async () => {
-			projectsStore.currentProjectWorkflowReviewSettings = { requiredByProject: true };
+		it.each([
+			['the project requires approval', { requiredByProject: true, requiredByInstance: false }],
+			[
+				'the instance requires approval for the project',
+				{ requiredByProject: false, requiredByInstance: true },
+			],
+		])('sends no workflow review setting on a name-only save when %s', async (_case, settings) => {
+			projectsStore.currentProjectWorkflowReviewSettings = settings;
 			const { getByTestId } = renderComponent();
 			await nextTick();
 
@@ -1321,7 +1334,10 @@ describe('ProjectSettings', () => {
 		it('shows the loaded Require approval value', async () => {
 			projectsStore.currentProjectWorkflowReviewSettings = null;
 			projectsStore.fetchProjectWorkflowReviewSettings.mockImplementation(async () => {
-				projectsStore.currentProjectWorkflowReviewSettings = { requiredByProject: true };
+				projectsStore.currentProjectWorkflowReviewSettings = {
+					requiredByProject: true,
+					requiredByInstance: false,
+				};
 			});
 			const { getByTestId } = renderComponent();
 
@@ -1360,17 +1376,154 @@ describe('ProjectSettings', () => {
 			expect(queryByTestId('project-settings-require-approval-select')).not.toBeInTheDocument();
 		});
 
-		it('shows Require approval on and locked when the instance requires approval', async () => {
-			setWorkflowReviewsPolicy({ enabled: true, alwaysRequired: true });
-			const { getByTestId, findAllByText } = renderComponent();
-			await nextTick();
+		it.each([
+			['always', () => setWorkflowReviewsPolicy({ enabled: true, alwaysRequired: true })],
+			[
+				'for this project',
+				() => {
+					projectsStore.currentProjectWorkflowReviewSettings = {
+						requiredByProject: false,
+						requiredByInstance: true,
+					};
+				},
+			],
+		])(
+			'shows Require approval on and locked when the instance requires approval %s',
+			async (_case, arrange) => {
+				arrange();
+				const { getByTestId, findAllByText } = renderComponent();
+				await nextTick();
 
-			const requireApproval = getByTestId('project-settings-require-approval-select');
-			expect(requireApproval).toHaveTextContent('Always required');
-			expect(requireApproval).toHaveAttribute('data-disabled');
+				const requireApproval = getByTestId('project-settings-require-approval-select');
+				expect(requireApproval).toHaveTextContent('Always required');
+				expect(requireApproval).toHaveAttribute('data-disabled');
 
-			await userEvent.hover(requireApproval.parentElement!);
-			expect(await findAllByText('This policy is set by your instance admin.')).not.toHaveLength(0);
+				await userEvent.hover(requireApproval.parentElement!);
+				expect(await findAllByText('This policy is set by your instance admin.')).not.toHaveLength(
+					0,
+				);
+			},
+		);
+	});
+
+	describe('Worker pools', () => {
+		beforeEach(() => {
+			settingsStore.settings = {
+				...settingsStore.settings,
+				workerPools: { enabled: true },
+			} as FrontendSettings;
+		});
+
+		const deferPoolSettingsFetches = (count: number) => {
+			const fetches = Array.from({ length: count }, () => createDeferredPromise());
+			for (const fetch of fetches) {
+				projectsStore.fetchProjectPoolSettings.mockImplementationOnce(async () => {
+					await fetch.promise;
+					projectsStore.currentProjectPoolSettings = {
+						defaultPool: 'pool-a',
+						availablePools: ['pool-a', 'pool-b'],
+					};
+				});
+			}
+			return fetches;
+		};
+
+		const waitForPoolFetches = async (count: number) =>
+			await vi.waitFor(() =>
+				expect(projectsStore.fetchProjectPoolSettings).toHaveBeenCalledTimes(count),
+			);
+
+		const switchToProject = async (projectId: string, fetchCount: number) => {
+			projectsStore.currentProject = { ...projectsStore.currentProject!, id: projectId };
+			projectsStore.currentProjectId = projectId;
+			await waitForPoolFetches(fetchCount);
+		};
+
+		it('locks the pool selector until the pool settings load', async () => {
+			const [fetch] = deferPoolSettingsFetches(1);
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			const poolInput = getInput(getByTestId('project-default-pool-input'));
+			expect(poolInput).toBeDisabled();
+
+			fetch.resolve();
+
+			await vi.waitFor(() => expect(poolInput).toBeEnabled());
+			expect(poolInput).toHaveValue('pool-a');
+		});
+
+		it('keeps the pool selector locked when an older fetch for the same project settles', async () => {
+			const fetches = deferPoolSettingsFetches(3);
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+			await switchToProject('456', 2);
+			await switchToProject('123', 3);
+
+			fetches[0].resolve();
+			await waitAllPromises();
+
+			const poolInput = getInput(getByTestId('project-default-pool-input'));
+			expect(poolInput).toBeDisabled();
+
+			fetches[2].resolve();
+
+			await vi.waitFor(() => expect(poolInput).toBeEnabled());
+		});
+
+		it('keeps a pool selection when a fetch for the previous project settles', async () => {
+			const fetches = deferPoolSettingsFetches(2);
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+			await switchToProject('456', 2);
+
+			fetches[1].resolve();
+			const poolSelect = getByTestId('project-default-pool-input');
+			await vi.waitFor(() => expect(getInput(poolSelect)).toBeEnabled());
+			const poolOptions = await getDropdownItems(poolSelect);
+			await clickDropdownItem(poolOptions[2]);
+			expect(getInput(poolSelect)).toHaveValue('pool-b');
+
+			fetches[0].resolve();
+			await waitAllPromises();
+
+			expect(getInput(poolSelect)).toHaveValue('pool-b');
+		});
+
+		it('unlocks the pool selector when the pool settings fetch fails', async () => {
+			projectsStore.fetchProjectPoolSettings.mockRejectedValueOnce(new Error('network down'));
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			await vi.waitFor(() =>
+				expect(getInput(getByTestId('project-default-pool-input'))).toBeEnabled(),
+			);
+		});
+
+		it('saves no pool while the pool settings load', async () => {
+			// The store still holds the pool settings of the project opened before.
+			projectsStore.currentProjectPoolSettings = {
+				defaultPool: 'pool-a',
+				availablePools: ['pool-a'],
+			};
+			const fetch = createDeferredPromise();
+			projectsStore.fetchProjectPoolSettings.mockImplementationOnce(async () => {
+				projectsStore.currentProjectPoolSettings = null;
+				await fetch.promise;
+			});
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			await userEvent.type(getInput(getByTestId('project-settings-name-input')), ' Renamed');
+			await userEvent.click(getByTestId('project-settings-save-button'));
+
+			await vi.waitFor(() =>
+				expect(projectsStore.updateProject).toHaveBeenCalledWith(
+					'123',
+					expect.objectContaining({ name: 'Test Project Renamed' }),
+				),
+			);
+			expect(projectsStore.updateCurrentProjectPoolSettings).not.toHaveBeenCalled();
 		});
 	});
 
@@ -1385,7 +1538,6 @@ describe('ProjectSettings', () => {
 					multipleConnections: false,
 					forProjects: true,
 					roleBasedAccess: false,
-					systemRolesEnabled: false,
 				},
 			};
 			const rbacStore = mockedStore(useRBACStore);

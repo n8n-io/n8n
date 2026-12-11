@@ -92,7 +92,7 @@ properties:
                 required:
                   - project
                   - workflows
-              minItems: 1
+              description: Workflows that use the credential. Empty for a selected credential that no workflow uses.
             ownerProject:
               type: object
               properties:
@@ -107,7 +107,7 @@ properties:
             expressionData:
               type: object
               additionalProperties:
-                $ref: promotionCredentialExpressionValue.generated.yml
+                $ref: promotionCredentialDataValue.generated.yml
               description: Credential expressions.
           required:
             - kind
@@ -472,76 +472,6 @@ properties:
               type: string
               enum:
                 - unknown-type
-          required:
-            - kind
-            - sourceId
-            - name
-            - expectedTypes
-            - referenceFiles
-            - consumers
-            - code
-        - type: object
-          properties:
-            kind:
-              type: string
-              enum:
-                - credential
-            sourceId:
-              type: string
-              nullable: true
-              minLength: 1
-            name:
-              type: string
-            expectedTypes:
-              type: array
-              items:
-                type: string
-              minItems: 1
-            filePath:
-              type: string
-            referenceFiles:
-              type: array
-              items:
-                type: string
-              minItems: 1
-            consumers:
-              type: array
-              items:
-                type: object
-                properties:
-                  project:
-                    type: object
-                    properties:
-                      id:
-                        type: string
-                        minLength: 1
-                      name:
-                        type: string
-                    required:
-                      - id
-                      - name
-                  workflows:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id:
-                          type: string
-                          minLength: 1
-                        name:
-                          type: string
-                      required:
-                        - id
-                        - name
-                    minItems: 1
-                required:
-                  - project
-                  - workflows
-              minItems: 1
-            code:
-              type: string
-              enum:
-                - unknown-owner
           required:
             - kind
             - sourceId
@@ -1073,6 +1003,66 @@ properties:
             kind:
               type: string
               enum:
+                - folder
+            code:
+              type: string
+              enum:
+                - folder-forbidden
+            id:
+              type: string
+              minLength: 1
+            name:
+              type: string
+            reason:
+              type: string
+              enum:
+                - create
+                - update
+            consumers:
+              type: array
+              items:
+                type: object
+                properties:
+                  project:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        minLength: 1
+                      name:
+                        type: string
+                    required:
+                      - id
+                      - name
+                  workflows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          minLength: 1
+                        name:
+                          type: string
+                      required:
+                        - id
+                        - name
+                    minItems: 1
+                required:
+                  - project
+                  - workflows
+          required:
+            - kind
+            - code
+            - id
+            - name
+            - reason
+            - consumers
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
                 - data-table
             code:
               type: string
@@ -1274,71 +1264,16 @@ properties:
   warnings:
     type: array
     items:
-      type: object
-      properties:
-        kind:
-          type: string
-          enum:
-            - variable
-        code:
-          type: string
-          enum:
-            - variable-shadowed
-        name:
-          type: string
-          minLength: 1
-        scope:
-          type: object
-          properties:
-            kind:
-              type: string
-              enum:
-                - global
-          required:
-            - kind
-        consumers:
-          type: array
-          items:
-            type: object
-            properties:
-              project:
-                type: object
-                properties:
-                  id:
-                    type: string
-                    minLength: 1
-                  name:
-                    type: string
-                required:
-                  - id
-                  - name
-              workflows:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id:
-                      type: string
-                      minLength: 1
-                    name:
-                      type: string
-                  required:
-                    - id
-                    - name
-                minItems: 1
-            required:
-              - project
-              - workflows
-          minItems: 1
-      required:
-        - kind
-        - code
-        - name
-        - scope
-        - consumers
+      $ref: promotionApplyWarning.generated.yml
+  missingDependencies:
+    type: array
+    items:
+      $ref: promotionMissingDependency.generated.yml
+    description: Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. An entry of the group `outside-access` is only in this list.
 required:
   - missingProjects
   - missingBindings
   - accessRequirements
   - conflicts
   - warnings
+  - missingDependencies

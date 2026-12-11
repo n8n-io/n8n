@@ -148,6 +148,17 @@ responses:
                               type: string
                             optInAvailable:
                               type: boolean
+                            limit:
+                              type: number
+                            usage:
+                              type: number
+                            resetsAt:
+                              type: string
+                            policyId:
+                              type: string
+                            policyName:
+                              type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId

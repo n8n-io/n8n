@@ -2,6 +2,7 @@ import { EventService } from '@n8n/backend-services';
 import { SchedulerConfig, WorkflowsConfig } from '@n8n/config';
 import type { CreateExecutionPayload, PollerCursor, PollLeaseFence } from '@n8n/db';
 import { PollerStateRepository, TransactionRunner } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import type { PollCursor } from 'n8n-workflow';
 
@@ -133,6 +134,7 @@ export class PollCursorService {
 	 * @param args.payload - Execution row to insert for the poll's result.
 	 * @param args.projectId - Owner project of the workflow, when the caller has it.
 	 * @param args.fence - Lease to check before writing; see `advanceCursor`.
+	 * @param args.admission - The admission token of the run that the row starts.
 	 * @returns The new execution's id, or `null` if the cursor didn't advance.
 	 * @remarks A `null` result doesn't mean someone else already did this work, only that someone else now owns it.
 	 */
@@ -143,8 +145,9 @@ export class PollCursorService {
 		payload: CreateExecutionPayload;
 		projectId?: string;
 		fence?: PollLeaseFence;
+		admission: PolicyCleared<'executionAdmission'>;
 	}): Promise<{ executionId: string } | null> {
-		const { workflowId, nodeId, cursor, payload, projectId, fence } = args;
+		const { workflowId, nodeId, cursor, payload, projectId, fence, admission } = args;
 
 		return await this.measureCommit('with_execution', async () => {
 			if (this.enabled) {
@@ -157,7 +160,11 @@ export class PollCursorService {
 						fence,
 					);
 					if (advanced) {
-						const executionId = await this.executionPersistence.create(payload, ctx, { projectId });
+						const executionId = await this.executionPersistence.createForAdmittedRun(
+							payload,
+							{ ...ctx, policyCleared: admission },
+							{ projectId },
+						);
 						return { value: { executionId }, advanced };
 					}
 					return { value: null, advanced };
@@ -172,7 +179,11 @@ export class PollCursorService {
 				fence,
 			);
 			if (advanced) {
-				const executionId = await this.executionPersistence.create(payload, {}, { projectId });
+				const executionId = await this.executionPersistence.createForAdmittedRun(
+					payload,
+					{ policyCleared: admission },
+					{ projectId },
+				);
 				return { value: { executionId }, advanced };
 			}
 			return { value: null, advanced };

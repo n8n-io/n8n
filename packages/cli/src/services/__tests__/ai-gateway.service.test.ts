@@ -58,7 +58,10 @@ function makeService({
 	urlService = mock<UrlService>({
 		getInstanceBaseUrl: vi.fn().mockReturnValue(INSTANCE_BASE_URL),
 	}),
-	credentialTypes = mock<CredentialTypes>({ recognizes: vi.fn().mockReturnValue(true) }),
+	credentialTypes = mock<CredentialTypes>({
+		recognizes: vi.fn().mockReturnValue(true),
+		getParentTypes: vi.fn().mockReturnValue([]),
+	}),
 } = {}) {
 	const globalConfig = {
 		aiAssistant: { baseUrl: baseUrl ?? undefined },
@@ -661,6 +664,105 @@ describe('AiGatewayService', () => {
 			});
 		});
 
+		it('writes the token as OAuth2 token data for a credential that extends oAuth2Api', async () => {
+			const oauth2Config = {
+				...MOCK_GATEWAY_CONFIG,
+				credentialTypes: ['zoomInfoPkceOAuth2Api'],
+				providerConfig: {
+					zoomInfoPkceOAuth2Api: {
+						gatewayPath: '/v1/gateway/zoominfo',
+						urlField: 'baseUrl',
+						apiKeyField: 'apiKey',
+					},
+				},
+			};
+			requestMock
+				.mockResolvedValueOnce(ok(oauth2Config))
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt-token', expiresIn: 3600 }));
+			const credentialTypes = mock<CredentialTypes>({
+				recognizes: vi.fn().mockReturnValue(true),
+				getParentTypes: vi.fn().mockReturnValue(['oAuth2Api']),
+			});
+			const service = makeService({ credentialTypes });
+
+			const result = await service.getSyntheticCredential({
+				credentialType: 'zoomInfoPkceOAuth2Api',
+				userId: USER_ID,
+			});
+
+			// `apiKeyField` is ignored: OAuth2 credentials only read `oauthTokenData`.
+			expect(result).toEqual({
+				oauthTokenData: { access_token: 'mock-jwt-token', token_type: 'Bearer' },
+				baseUrl: `${BASE_URL}/v1/gateway/zoominfo`,
+			});
+			expect(credentialTypes.getParentTypes).toHaveBeenCalledWith('zoomInfoPkceOAuth2Api');
+		});
+
+		it('writes the token as OAuth2 token data for the base oAuth2Api type', async () => {
+			const oauth2Config = {
+				...MOCK_GATEWAY_CONFIG,
+				credentialTypes: ['oAuth2Api'],
+				providerConfig: {
+					oAuth2Api: {
+						gatewayPath: '/v1/gateway/generic',
+						urlField: 'baseUrl',
+						apiKeyField: 'apiKey',
+					},
+				},
+			};
+			requestMock
+				.mockResolvedValueOnce(ok(oauth2Config))
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt-token', expiresIn: 3600 }));
+			// The base type has no parent types.
+			const credentialTypes = mock<CredentialTypes>({
+				recognizes: vi.fn().mockReturnValue(true),
+				getParentTypes: vi.fn().mockReturnValue([]),
+			});
+			const service = makeService({ credentialTypes });
+
+			const result = await service.getSyntheticCredential({
+				credentialType: 'oAuth2Api',
+				userId: USER_ID,
+			});
+
+			expect(result).toEqual({
+				oauthTokenData: { access_token: 'mock-jwt-token', token_type: 'Bearer' },
+				baseUrl: `${BASE_URL}/v1/gateway/generic`,
+			});
+		});
+
+		it('writes the token to apiKeyField for a credential that does not extend oAuth2Api', async () => {
+			const apiKeyConfig = {
+				...MOCK_GATEWAY_CONFIG,
+				credentialTypes: ['someApi'],
+				providerConfig: {
+					someApi: {
+						gatewayPath: '/v1/gateway/some',
+						urlField: 'url',
+						apiKeyField: 'apiKey',
+					},
+				},
+			};
+			requestMock
+				.mockResolvedValueOnce(ok(apiKeyConfig))
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt-token', expiresIn: 3600 }));
+			const credentialTypes = mock<CredentialTypes>({
+				recognizes: vi.fn().mockReturnValue(true),
+				getParentTypes: vi.fn().mockReturnValue(['someBaseApi']),
+			});
+			const service = makeService({ credentialTypes });
+
+			const result = await service.getSyntheticCredential({
+				credentialType: 'someApi',
+				userId: USER_ID,
+			});
+
+			expect(result).toEqual({
+				apiKey: 'mock-jwt-token',
+				url: `${BASE_URL}/v1/gateway/some`,
+			});
+		});
+
 		it('fans a single credential out to multiple gateway URLs when routing is present', async () => {
 			const routingConfig = {
 				...MOCK_GATEWAY_CONFIG,
@@ -1069,16 +1171,55 @@ describe('AiGatewayService', () => {
 			await expect(service.getWallet(USER_ID)).rejects.toThrow(UserError);
 		});
 
-		it('returns budget, balance, and hasEverToppedUp from gateway wallet', async () => {
+		it('returns the balance, state and auto top-up flag from gateway wallet', async () => {
 			requestMock
 				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
-				.mockResolvedValueOnce(ok({ budget: 10, balance: 7, hasEverToppedUp: true }));
+				.mockResolvedValueOnce(
+					ok({
+						budget: 10,
+						balance: 7,
+						hasEverToppedUp: true,
+						state: 'running_low',
+						autoTopUpEnabled: true,
+					}),
+				);
 			const service = makeService();
 
 			const result = await service.getWallet(USER_ID);
 
-			expect(result).toEqual({ budget: 10, balance: 7, hasEverToppedUp: true });
+			expect(result).toEqual({
+				budget: 10,
+				balance: 7,
+				hasEverToppedUp: true,
+				state: 'running_low',
+				autoTopUpEnabled: true,
+			});
 		});
+
+		it('keeps the balance and drops a malformed state or auto top-up flag', async () => {
+			requestMock
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
+				.mockResolvedValueOnce(
+					ok({ budget: 10, balance: 7, state: 'overdrawn', autoTopUpEnabled: 'yes' }),
+				);
+			const service = makeService();
+
+			const result = await service.getWallet(USER_ID);
+
+			expect(result).toEqual({ budget: 10, balance: 7, hasEverToppedUp: false });
+		});
+
+		it.each([null, 'not json', { balance: 7 }])(
+			'throws UserError when the wallet response is %j',
+			async (body) => {
+				requestMock
+					.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
+					.mockResolvedValueOnce(ok(body));
+				const service = makeService();
+
+				await expect(service.getWallet(USER_ID)).rejects.toThrow(UserError);
+			},
+		);
 
 		it('defaults hasEverToppedUp to false when the gateway omits it', async () => {
 			requestMock

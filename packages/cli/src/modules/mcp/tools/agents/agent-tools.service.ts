@@ -7,6 +7,7 @@ import {
 } from '@n8n/ai-utilities/agent-config';
 import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import {
+	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
 	AGENT_MODEL_PROVIDERS,
 	AGENT_SESSION_ORIGINS,
 	AGENT_SESSION_STATUSES,
@@ -1935,6 +1936,8 @@ export class McpAgentToolsService {
 				projectId,
 				credentialProvider,
 				'publish',
+				undefined,
+				user,
 			),
 		]);
 		const errors = schema.valid ? [] : [schema.error];
@@ -1992,12 +1995,20 @@ export class McpAgentToolsService {
 					}),
 				);
 				return {
-					providers: Object.values(catalog).map((provider) => ({
-						provider: provider.id,
-						name: provider.name,
-						modelCount: Object.keys(provider.models).length,
-					})),
-					hint: 'Pass provider (and optionally credentialId) to list the models of one provider.',
+					providers: [
+						...Object.values(catalog).map((provider) => ({
+							provider: provider.id,
+							name: provider.name,
+							modelCount: Object.keys(provider.models).length,
+						})),
+						{
+							provider: 'ollama',
+							name: 'Ollama',
+							requiresCredential: true,
+							credentialType: AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES.ollama[0],
+						},
+					],
+					hint: 'Pass provider to list its models. If the provider requires a credential, use list_credentials to find one of the indicated type, then pass its ID as credentialId.',
 				};
 			}
 			case 'integrations':

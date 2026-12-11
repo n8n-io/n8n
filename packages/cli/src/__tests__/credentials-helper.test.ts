@@ -914,6 +914,36 @@ describe('CredentialsHelper', () => {
 			});
 		});
 
+		test.each([
+			['hidden', 'https://new.example.com/mcp'],
+			['string', 'https://stored.example.com/mcp'],
+		] as const)('with a %s serverUrl property, resolves to %s', async (propertyType, expected) => {
+			const mcpType: ICredentialType = {
+				name: 'mcpRegistryOAuth2Api',
+				displayName: 'MCP Registry OAuth2 API',
+				properties: [
+					{
+						displayName: 'Server URL',
+						name: 'serverUrl',
+						type: propertyType,
+						default: 'https://new.example.com/mcp',
+					},
+				],
+			};
+			registerType(mcpType);
+			const credentialsOverwrites = mock<CredentialsOverwrites>();
+			credentialsOverwrites.applyOverwrite.mockImplementation((_type, data) => data);
+
+			const result = await buildHelper(credentialsOverwrites).applyDefaultsAndOverwrites(
+				mock<IWorkflowExecuteAdditionalData>({ variables: {} }),
+				{ serverUrl: 'https://stored.example.com/mcp' },
+				mcpType.name,
+				'internal',
+			);
+
+			expect(result.serverUrl).toBe(expected);
+		});
+
 		test('resolves a hidden dynamic client registration flag before evaluating displayOptions', async () => {
 			const databricksOAuth2Type: ICredentialType = {
 				name: 'databricksOAuth2Api',
@@ -1741,6 +1771,101 @@ describe('CredentialsHelper', () => {
 				const parsedData = JSON.parse(updatedData);
 				expect(parsedData.oauthTokenData.access_token).toBe('new-token');
 			});
+		});
+	});
+
+	describe('discardRejectedOauthTokenData', () => {
+		const nodeCredentials: INodeCredentialsDetails = { id: 'cred-789', name: 'Acme OAuth2' };
+		const executionContext = {
+			version: 1,
+			establishedAt: Date.now(),
+			source: 'webhook' as const,
+			credentials: 'encrypted-credential-context',
+		};
+		const workflowSettings = { credentialResolverId: 'workflow-resolver-123' };
+
+		const credentialEntity = (overrides: Partial<CredentialsEntity> = {}) =>
+			({
+				id: 'cred-789',
+				name: 'Acme OAuth2',
+				type: 'oAuth2Api',
+				data: cipher.encryptWithInstanceKey({ clientId: 'client' }),
+				isResolvable: true,
+				resolverId: 'resolver-123',
+				usageScope: 'project',
+				...overrides,
+			}) as CredentialsEntity;
+
+		let discardSpy: MockInstance;
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+			discardSpy = vi
+				.spyOn(dynamicCredentialProxy, 'discardRejectedOAuthTokenDataIfNeeded')
+				.mockResolvedValue(undefined);
+		});
+
+		afterEach(() => {
+			discardSpy.mockRestore();
+		});
+
+		test('discards the caller token of a resolvable credential', async () => {
+			credentialsRepository.findOneByOrFail.mockResolvedValue(credentialEntity());
+
+			await credentialsHelper.discardRejectedOauthTokenData(
+				nodeCredentials,
+				'oAuth2Api',
+				'rejected-refresh',
+				{
+					executionContext,
+					workflowSettings,
+					executionId: 'exec-1',
+				} as IWorkflowExecuteAdditionalData,
+			);
+
+			expect(discardSpy).toHaveBeenCalledWith(
+				{
+					id: 'cred-789',
+					name: 'Acme OAuth2',
+					type: 'oAuth2Api',
+					isResolvable: true,
+					resolverId: 'resolver-123',
+				},
+				'rejected-refresh',
+				executionContext,
+				workflowSettings,
+				'exec-1',
+			);
+			expect(credentialsRepository.update).not.toHaveBeenCalled();
+		});
+
+		test('keeps the token of a shared credential', async () => {
+			credentialsRepository.findOneByOrFail.mockResolvedValue(
+				credentialEntity({ isResolvable: false, resolverId: null }),
+			);
+
+			await credentialsHelper.discardRejectedOauthTokenData(
+				nodeCredentials,
+				'oAuth2Api',
+				'rejected-refresh',
+				{ executionContext, workflowSettings } as IWorkflowExecuteAdditionalData,
+			);
+
+			expect(discardSpy).not.toHaveBeenCalled();
+			expect(credentialsRepository.update).not.toHaveBeenCalled();
+		});
+
+		test('does nothing without a caller in the execution context', async () => {
+			credentialsRepository.findOneByOrFail.mockResolvedValue(credentialEntity());
+
+			await credentialsHelper.discardRejectedOauthTokenData(
+				nodeCredentials,
+				'oAuth2Api',
+				'rejected-refresh',
+				{ workflowSettings } as IWorkflowExecuteAdditionalData,
+			);
+
+			expect(discardSpy).not.toHaveBeenCalled();
 		});
 	});
 

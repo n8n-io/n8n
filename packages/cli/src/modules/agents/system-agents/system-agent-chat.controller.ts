@@ -1,6 +1,7 @@
 import {
 	type AgentBackgroundJobsResponse,
 	AgentChatCancelDto,
+	type CloudBrowserLiveView,
 	SystemAgentChatMessageDto,
 	type AgentChatMessagesResponse,
 	AgentChatQueueReorderDto,
@@ -31,6 +32,10 @@ import { AgentExecutionService } from '../agent-execution.service';
 import { AgentMemoryTraceService } from '../agent-memory-trace.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { FlushableResponse } from '../agent-sse-stream';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { toBackgroundJobsResponse } from '../background/background-jobs-response';
+import { BACKGROUND_APPROVAL_RUN_PREFIX } from '../background/sub-agent-background-state';
+import { CloudBrowserSessionManager } from '../cloud-browser/cloud-browser-session-manager';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { AgentExecutionThreadKeyset } from '../repositories/agent-execution-thread.repository';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
@@ -51,8 +56,9 @@ import { SystemAgentExecutionService } from './system-agent-execution.service';
  * `SystemAgentExecutionService` checks access on every route: thread
  * ownership, and for routes that read or continue a conversation also the
  * runtime floor (`project:read` on the working project) and the provider's
- * own checks. Listing threads, stopping a turn and deleting a thread need
- * thread ownership only.
+ * own checks. Listing threads also runs the provider's user checks, but not
+ * the project checks. Stopping a turn and deleting a thread need thread
+ * ownership only.
  */
 @RestController('/agents/system')
 export class SystemAgentChatController {
@@ -67,6 +73,8 @@ export class SystemAgentChatController {
 		private readonly memory: N8nMemory,
 		private readonly executionService: AgentExecutionService,
 		private readonly memoryTrace: AgentMemoryTraceService,
+		private readonly backgroundJobService: AgentBackgroundJobService,
+		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
 	) {}
 
 	/**
@@ -110,8 +118,11 @@ export class SystemAgentChatController {
 	/**
 	 * One page of the user's own threads with the agent, newest first. `search`
 	 * matches the title, and `cursor` is the `nextCursor` of the previous page.
-	 * It checks thread ownership only, like a stop: the list shows a thread in a
-	 * project that the user can no longer read, but opening it runs the floor.
+	 * It runs the provider's user checks but not the project checks: the list
+	 * shows a thread in a project that the user can no longer read, but opening
+	 * it runs the floor.
+	 * The list shows the title and the first message of the thread. The user
+	 * wrote that message, and the title is generated from it.
 	 */
 	@Get('/:agentId/threads')
 	async listThreads(
@@ -126,9 +137,14 @@ export class SystemAgentChatController {
 			...(cursor ? { before: decodeThreadCursor(cursor) } : {}),
 		});
 		const last = page.threads.at(-1);
-		const metadata = await this.memory.getThreadsMetadata(page.threads.map(({ id }) => id));
+		const [metadata, previews] = await Promise.all([
+			this.memory.getThreadsMetadata(page.threads.map(({ id }) => id)),
+			this.executionService.findFirstMessagePreviews(page.threads),
+		]);
 		return {
-			data: page.threads.map((thread) => toThreadSummary(thread, metadata.get(thread.id))),
+			data: page.threads.map((thread) =>
+				toThreadSummary(thread, metadata.get(thread.id), previews.get(thread.id)),
+			),
 			nextCursor: page.hasMore && last ? encodeThreadCursor(last) : null,
 		};
 	}
@@ -140,8 +156,11 @@ export class SystemAgentChatController {
 	): Promise<SystemAgentThreadSummary> {
 		const { agentId, threadId } = req.params;
 		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
-		const metadata = await this.memory.getThreadsMetadata([thread.id]);
-		return toThreadSummary(thread, metadata.get(thread.id));
+		const [metadata, previews] = await Promise.all([
+			this.memory.getThreadsMetadata([thread.id]),
+			this.executionService.findFirstMessagePreviews([thread]),
+		]);
+		return toThreadSummary(thread, metadata.get(thread.id), previews.get(thread.id));
 	}
 
 	/**
@@ -216,6 +235,10 @@ export class SystemAgentChatController {
 		@Query payload: AgentChatCancelDto = {},
 	) {
 		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		const suspendedHostMetadata = await this.systemAgents.findSuspendedHostMetadata(
+			agentId,
+			thread.id,
+		);
 		const cancelRequested = await this.chatExecutionService.requestCancel({
 			projectId: thread.projectId,
 			agentId,
@@ -230,6 +253,7 @@ export class SystemAgentChatController {
 				agentId,
 				threadId: thread.id,
 				userId: req.user.id,
+				...(suspendedHostMetadata ? { suspendedHostMetadata } : {}),
 			});
 		}
 		return { cancelRequested };
@@ -246,6 +270,9 @@ export class SystemAgentChatController {
 	) {
 		this.systemAgents.assertRegistered(agentId);
 		const threadId = await this.systemAgents.findThreadIdOfRun(agentId, req.user, runId);
+		const suspendedHostMetadata = threadId
+			? await this.systemAgents.findSuspendedHostMetadata(agentId, threadId)
+			: undefined;
 		const cancelled = await this.orchestrator.cancelChatRun({
 			agentId,
 			runId,
@@ -253,7 +280,12 @@ export class SystemAgentChatController {
 			...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
 		});
 		if (cancelled && threadId) {
-			await this.systemAgents.reportUserStoppedTurn({ agentId, threadId, userId: req.user.id });
+			await this.systemAgents.reportUserStoppedTurn({
+				agentId,
+				threadId,
+				userId: req.user.id,
+				...(suspendedHostMetadata ? { suspendedHostMetadata } : {}),
+			});
 		}
 		return { cancelled };
 	}
@@ -336,13 +368,76 @@ export class SystemAgentChatController {
 		return { files };
 	}
 
-	/** System agents do not run Agents background jobs. */
+	/** The background jobs of a session. A new session has no thread before its first message. */
 	@Get('/:agentId/chat/:threadId/background-tasks')
 	async getBackgroundJobs(
 		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
 	): Promise<AgentBackgroundJobsResponse> {
-		await this.systemAgents.getUsableThread(req.params.agentId, req.user, req.params.threadId);
-		return { tasks: [] };
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.findUsableThread(agentId, req.user, threadId);
+		if (!thread) return { tasks: [] };
+		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
+		return toBackgroundJobsResponse(jobs);
+	}
+
+	/**
+	 * Cancel one background job. Like a stop, it needs thread ownership only: a
+	 * user who lost access can still cancel their own job.
+	 */
+	@Post('/:agentId/chat/:threadId/background-tasks/:jobId/cancel')
+	async cancelBackgroundJob(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		const outcome = await this.backgroundJobService.cancelForUser(agentId, thread.id, jobId);
+		if (outcome === 'not-found') throw new NotFoundError('Background job not found');
+		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
+		return toBackgroundJobsResponse(jobs);
+	}
+
+	/** Answer the approval that a background job of the session waits for. */
+	@Post('/:agentId/chat/:threadId/background-tasks/resume')
+	async resumeBackgroundJob(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
+		_res: Response,
+		@Body payload: AgentChatResumeDto,
+	) {
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = payload.runId.startsWith(BACKGROUND_APPROVAL_RUN_PREFIX)
+			? await this.backgroundJobService.findJobOfThread(
+					agentId,
+					thread.id,
+					payload.runId.slice(BACKGROUND_APPROVAL_RUN_PREFIX.length),
+				)
+			: undefined;
+		if (!job) throw new BadRequestError('This background approval is no longer available');
+		await this.systemAgents.resumeBackgroundJob({
+			user: req.user,
+			thread,
+			job,
+			toolCallId: payload.toolCallId,
+			resumeData: payload.resumeData,
+		});
+		return { resumed: true };
+	}
+
+	/**
+	 * The live view of the cloud browser of a background job. The job runs on its own
+	 * thread, so the session is the one of that thread. Only the owner of the chat gets it.
+	 * A job that never opened a browser gives `no-session`.
+	 */
+	@Get('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser-live-view')
+	async getBackgroundJobCloudBrowserLiveView(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	): Promise<CloudBrowserLiveView> {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
+		if (!job) throw new NotFoundError('Background job not found');
+		if (!job.childThreadId) return { status: 'no-session' };
+		return await this.cloudBrowserSessions.getLiveView(job.childThreadId, req.user.id);
 	}
 
 	@Get('/:agentId/chat/:threadId/usage')
@@ -462,10 +557,12 @@ export class SystemAgentChatController {
 function toThreadSummary(
 	thread: AgentExecutionThread,
 	metadata: Record<string, unknown> | undefined,
+	firstMessage: string | undefined,
 ): SystemAgentThreadSummary {
 	return {
 		id: thread.id,
 		title: thread.title,
+		firstMessage: firstMessage ?? null,
 		updatedAt: thread.updatedAt.toISOString(),
 		projectId: thread.projectId,
 		...(metadata ? { metadata } : {}),

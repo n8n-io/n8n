@@ -15,10 +15,13 @@ vi.mock('@n8n/sandbox-client', () => {
 	class MockSandboxServiceError extends Error {
 		readonly status: number;
 
-		constructor(message: string, status: number) {
+		readonly reason?: string;
+
+		constructor(message: string, status: number, _code?: number, reason?: string) {
 			super(message);
 			this.name = 'SandboxServiceError';
 			this.status = status;
+			this.reason = reason;
 		}
 	}
 
@@ -112,6 +115,31 @@ describe('destroy()', () => {
 });
 
 describe('start()', () => {
+	it.each(['none', 'public'] as const)('keeps egress %s across restarts', async (egress) => {
+		const sandbox = new N8nSandboxServiceSandbox({ ...makeDefaultOptions(), egress });
+
+		await sandbox.start();
+		await sandbox.stop();
+		await sandbox.start();
+
+		expect(mockCreateSandbox).toHaveBeenNthCalledWith(1, { egress });
+		expect(mockCreateSandbox).toHaveBeenNthCalledWith(2, { id: 'sb-123', egress });
+	});
+
+	it('propagates an egress conflict without retrying with public access', async () => {
+		mockCreateSandbox.mockRejectedValue(new SandboxServiceError('egress conflict', 409));
+		const sandbox = new N8nSandboxServiceSandbox({
+			...makeDefaultOptions(),
+			id: '11111111-1111-4111-8111-111111111111',
+			egress: 'none',
+		});
+
+		await expect(sandbox.start()).rejects.toThrow('egress conflict');
+
+		expect(mockCreateSandbox).toHaveBeenCalledTimes(1);
+		expect(mockDeleteSandbox).not.toHaveBeenCalled();
+	});
+
 	describe('fresh creation (no existing ID)', () => {
 		it('creates a new sandbox with a service-generated id', async () => {
 			const sandbox = new N8nSandboxServiceSandbox(makeDefaultOptions());
@@ -127,6 +155,85 @@ describe('start()', () => {
 			await sandbox.start();
 
 			expect(mockCreateSandbox).toHaveBeenCalledWith({ ephemeral: true, egress: 'public' });
+		});
+
+		it('passes volumes through to createSandbox', async () => {
+			const volumes = [
+				{ name: 'n8n-assistant-3.4.1', mountPath: '/mnt/assistant', optional: true },
+			];
+			const sandbox = new N8nSandboxServiceSandbox({ ...makeDefaultOptions(), volumes });
+			await sandbox.start();
+
+			expect(mockCreateSandbox).toHaveBeenCalledWith({ egress: 'public', volumes });
+		});
+
+		describe('volume settings mismatch', () => {
+			const id = '11111111-1111-4111-8111-111111111111';
+			const volumes = [
+				{ name: 'n8n-assistant-3.6.0', mountPath: '/mnt/assistant', optional: true },
+			];
+			const mismatch = () =>
+				new SandboxServiceError('mismatch', 409, undefined, 'sandbox_settings_mismatch');
+
+			it('retries without volumes for an existing sandbox', async () => {
+				mockCreateSandbox
+					.mockRejectedValueOnce(mismatch())
+					.mockResolvedValueOnce(makeSandboxRecord({ id }));
+				const sandbox = new N8nSandboxServiceSandbox({
+					...makeDefaultOptions(),
+					id,
+					ephemeral: true,
+					volumes,
+				});
+
+				await sandbox.start();
+
+				expect(mockCreateSandbox).toHaveBeenCalledTimes(2);
+				expect(mockCreateSandbox).toHaveBeenNthCalledWith(1, {
+					id,
+					ephemeral: true,
+					egress: 'public',
+					volumes,
+				});
+				expect(mockCreateSandbox).toHaveBeenNthCalledWith(2, {
+					id,
+					ephemeral: true,
+					egress: 'public',
+				});
+				expect(mockCreateSandbox.mock.calls[1][0]).not.toHaveProperty('volumes');
+				expect(sandbox.id).toBe(id);
+			});
+
+			it('does not retry again when the retry fails', async () => {
+				mockCreateSandbox
+					.mockRejectedValueOnce(mismatch())
+					.mockRejectedValueOnce(new SandboxServiceError('egress conflict', 409));
+				const sandbox = new N8nSandboxServiceSandbox({ ...makeDefaultOptions(), id, volumes });
+
+				await expect(sandbox.start()).rejects.toThrow('egress conflict');
+
+				expect(mockCreateSandbox).toHaveBeenCalledTimes(2);
+			});
+
+			it('does not retry other 409 reasons', async () => {
+				mockCreateSandbox.mockRejectedValue(
+					new SandboxServiceError('other', 409, undefined, 'something_else'),
+				);
+				const sandbox = new N8nSandboxServiceSandbox({ ...makeDefaultOptions(), id, volumes });
+
+				await expect(sandbox.start()).rejects.toThrow('other');
+
+				expect(mockCreateSandbox).toHaveBeenCalledTimes(1);
+			});
+
+			it('does not retry when no id is given', async () => {
+				mockCreateSandbox.mockRejectedValue(mismatch());
+				const sandbox = new N8nSandboxServiceSandbox({ ...makeDefaultOptions(), volumes });
+
+				await expect(sandbox.start()).rejects.toThrow('mismatch');
+
+				expect(mockCreateSandbox).toHaveBeenCalledTimes(1);
+			});
 		});
 
 		it('times out stalled creation and removes a sandbox created after the timeout', async () => {

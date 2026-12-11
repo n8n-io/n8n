@@ -41,7 +41,6 @@ const stubs = {
 		template: '<a :href="to || href"><slot /></a>',
 	},
 	N8nIcon: true,
-	N8nHeading: { template: '<h4><slot /></h4>' },
 	N8nCallout: {
 		props: ['theme'],
 		template: '<div data-test-id="n8n-callout" :class="theme"><slot /></div>',

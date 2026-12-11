@@ -395,4 +395,18 @@ describe('ExecutionLedger', () => {
 			await expect(ledger.getBacklogStats()).rejects.toThrow(UnexpectedError);
 		});
 	});
+
+	describe('getParkedRowCounts', () => {
+		it('returns what the bound writer resolves', async () => {
+			const counts = { _unreadable: 1, workflow_statistics: 2 };
+			writer.getParkedRowCounts.mockResolvedValue(counts);
+			ledger.setImplementation(writer);
+
+			await expect(ledger.getParkedRowCounts()).resolves.toBe(counts);
+		});
+
+		it('throws UnexpectedError when no writer is bound', async () => {
+			await expect(ledger.getParkedRowCounts()).rejects.toThrow(UnexpectedError);
+		});
+	});
 });

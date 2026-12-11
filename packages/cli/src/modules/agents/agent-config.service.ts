@@ -25,13 +25,18 @@ import { AgentPolicyService } from './agent-policy.service';
 import { AgentSaveCompletionService } from './agent-save-completion.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import type { ProjectAgent } from './entities/agent.entity';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import { syncAgentIntegrations } from './integrations/integrations-sync';
 import { assertSingleConnections } from './integrations/single-connection';
 import { composeJsonConfig, decomposeJsonConfig } from './json-config/agent-config-composition';
-import { fromAgentDocument, type AgentSkillRefs } from './json-config/agent-document';
+import {
+	fromAgentDocument,
+	toAgentDocument,
+	type AgentSkillRefs,
+} from './json-config/agent-document';
 import { AgentTaskRepository } from './repositories/agent-task.repository';
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
@@ -67,6 +72,7 @@ export class AgentConfigService {
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly chatIntegrationRegistry: ChatIntegrationRegistry,
 		private readonly definitionService: AgentDefinitionService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/**
@@ -271,8 +277,9 @@ export class AgentConfigService {
 
 		// Create a new draft version and save it with its history snapshot.
 		markAgentDraftDirty(entity);
-		const saved = await this.saveConfig(
+		const { saved, savedSkillRefs } = await this.saveConfig(
 			entity,
+			previousSkillRefs,
 			next.skillRefs,
 			credentialProvider,
 			user,
@@ -282,11 +289,18 @@ export class AgentConfigService {
 		);
 
 		// Sync integrations and return the saved config.
-		return await this.finishConfigUpdate(saved, validatedConfig, replacement, clearOmitted);
+		return await this.finishConfigUpdate(
+			saved,
+			savedSkillRefs,
+			validatedConfig,
+			replacement,
+			clearOmitted,
+		);
 	}
 
 	private async finishConfigUpdate(
 		saved: ProjectAgent,
+		savedSkillRefs: AgentSkillRefs,
 		validatedConfig: AgentJsonConfig,
 		replacement: ConfigReplacement,
 		clearOmitted: boolean,
@@ -300,9 +314,7 @@ export class AgentConfigService {
 			);
 		}
 
-		const savedConfig =
-			composeJsonConfig(saved, await this.agentSkillRefs.refsForDraft(saved, {})) ??
-			validatedConfig;
+		const savedConfig = composeJsonConfig(saved, savedSkillRefs) ?? validatedConfig;
 
 		return {
 			config: savedConfig,
@@ -326,6 +338,7 @@ export class AgentConfigService {
 
 	private async saveConfig(
 		entity: ProjectAgent,
+		previousSkillRefs: AgentSkillRefs,
 		skillRefs: AgentSkillRefs,
 		credentialProvider: AgentsCredentialProvider,
 		user: User,
@@ -346,28 +359,44 @@ export class AgentConfigService {
 			user,
 		);
 
-		const saved = await this.transactionRunner.run({}, async (ctx) => {
+		const { saved, savedSkillRefs } = await this.transactionRunner.run({}, async (ctx) => {
 			await saveAgentDraftFenced(this.agentRepository, entity, ctx);
 			await this.agentSkillRefs.replaceDraftRefs(entity, skillRefs, ctx);
 			await this.removeUnreferencedTasks(entity, existingTaskIds, ctx);
 			await this.definitionService.captureVersion(entity, user, ctx, options.modifiedBy);
-			return entity;
+			return {
+				saved: entity,
+				savedSkillRefs: await this.agentSkillRefs.refsForDraft(entity, ctx),
+			};
+		});
+		const savedConfig = saved.schema
+			? toAgentDocument(saved.schema, savedSkillRefs)
+			: replacement.nextSchema;
+		const draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+			agentId,
+			projectId,
+			userId: user.id,
+			surface: options.modifiedBy,
+			origin: 'explicit',
+			previousSkillRefs,
+			nextSkillRefs: savedSkillRefs,
 		});
 		await this.saveCompletion.configurationSaved(
 			{
 				agent: saved,
-				config: replacement.nextSchema,
+				config: savedConfig,
 				projectId,
 				user,
 				by: options.modifiedBy,
 				changedParts,
 				changedSettings,
+				draftSkillPinState,
 			},
 			options.pushRef,
 			emitSetupCompleted,
 		);
 		this.logger.debug('Updated agent JSON config', { agentId, projectId });
-		return saved;
+		return { saved, savedSkillRefs };
 	}
 
 	private removeUnreferencedResources(

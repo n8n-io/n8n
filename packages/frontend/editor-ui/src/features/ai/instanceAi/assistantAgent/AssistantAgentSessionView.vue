@@ -7,9 +7,11 @@ import { N8nButton, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { truncate } from '@n8n/utils/string/truncate';
+import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { computed, provide, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
+import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
 import { SESSION_TIMELINE_SHOW_COST_KEY } from '@/features/agents/components/agentChatInjectionKeys';
@@ -159,17 +161,29 @@ const breadcrumbItems = computed<PathItem[]>(() => [
 	},
 ]);
 
-const sessionTitle = computed(() => {
-	const title = summary.value?.title ?? threadsStore.threadsById.get(props.threadId)?.title;
-	return truncate(title || i18n.baseText('agents.builder.chat.newChat.label'), 64);
+const threadTitle = computed(() => {
+	const known = threadsStore.threadsById.get(props.threadId) ?? summary.value;
+	return known ? formatThreadTitle(known, '') || undefined : undefined;
 });
+
+const documentTitle = useDocumentTitle();
+watch(threadTitle, (title) => documentTitle.set(title ?? i18n.baseText('instanceAi.view.title')), {
+	immediate: true,
+});
+
+const sessionTitle = computed(() =>
+	truncate(threadTitle.value ?? i18n.baseText('agents.builder.chat.newChat.label'), 64),
+);
 
 const sessionOptions = computed<
 	Array<DropdownMenuItemProps<string, { date: string; active: boolean }>>
 >(() =>
 	threadsStore.knownThreads.map((known) => ({
 		id: known.id,
-		label: truncate(known.title || i18n.baseText('agents.builder.chat.newChat.label'), 64),
+		label: truncate(
+			formatThreadTitle(known, i18n.baseText('agents.builder.chat.newChat.label')),
+			64,
+		),
 		class: known.id === props.threadId ? 'session-dropdown-item-active' : undefined,
 		data: { date: formatSessionDateTime(known.updatedAt), active: known.id === props.threadId },
 	})),

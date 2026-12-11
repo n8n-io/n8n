@@ -25,7 +25,7 @@ import { i18n } from '@n8n/i18n';
 
 import { computed, ref } from 'vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { ExecutionRedactionQueryDto, WorkflowPublicationStatus } from '@n8n/api-types';
+import type { ExecutionRedactionQueryDto, WorkflowPublicationDetails } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { updateCurrentUserSettings } from '@n8n/rest-api-client/api/users';
@@ -114,13 +114,6 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 			...node,
 			credentials: filteredCredentials,
 		};
-	}
-
-	async function getWorkflowFromUrl(url: string, projectId: string): Promise<IWorkflowDb> {
-		return await makeRestApiRequest(rootStore.restApiContext, 'GET', '/workflows/from-url', {
-			url,
-			projectId,
-		});
 	}
 
 	async function fetchLastSuccessfulExecution() {
@@ -369,8 +362,8 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		return updatedWorkflow;
 	}
 
-	async function fetchPublicationStatus(id: string): Promise<WorkflowPublicationStatus> {
-		return await makeRestApiRequest<WorkflowPublicationStatus>(
+	async function fetchPublicationStatus(id: string): Promise<WorkflowPublicationDetails> {
+		return await makeRestApiRequest<WorkflowPublicationDetails>(
 			rootStore.restApiContext,
 			'GET',
 			`/workflows/${id}/publication-status`,
@@ -516,7 +509,6 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		isNewWorkflow,
 		isWorkflowSaved,
 		convertTemplateNodeToNodeUi,
-		getWorkflowFromUrl,
 		getActivationError,
 		setWorkflowId,
 		resetWorkflow,

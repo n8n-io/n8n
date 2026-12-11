@@ -2,9 +2,8 @@
 import type * as AgentThreadsApiModule from '../composables/useAgentThreadsApi';
 import { createTestingPinia } from '@pinia/testing';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { readFileSync } from 'node:fs';
 
 // Hoisted mock state so vi.mock factories (which run before any imports)
 // can reference these without hitting a temporal-dead-zone error.
@@ -42,7 +41,44 @@ let documentAddEventListenerSpy: ReturnType<typeof vi.spyOn>;
 let documentRemoveEventListenerSpy: ReturnType<typeof vi.spyOn>;
 
 const stopSession = vi.hoisted(() => vi.fn());
-const agentPermissions = vi.hoisted(() => ({ canExecute: { value: true } }));
+const { clipboardCopy, toastShowMessage, toastShowError } = vi.hoisted(() => ({
+	clipboardCopy: vi.fn(),
+	toastShowMessage: vi.fn(),
+	toastShowError: vi.fn(),
+}));
+const agentPermissions = vi.hoisted(() => ({
+	canExecute: { value: true },
+	canUpdate: { value: true },
+}));
+const goldCases = vi.hoisted(() => ({
+	enabled: { value: false },
+	state: {} as Record<string, 'gold' | 'rejected' | 'empty'>,
+	load: vi.fn(),
+	setState: vi.fn(),
+}));
+
+const attentionFlagsState = vi.hoisted(() => ({
+	flags: [] as Array<{ id: string; type: 'session-error'; sessionId: string; createdAt: string }>,
+	dismiss: vi.fn(),
+}));
+
+vi.mock('../composables/useAgentAttentionFlags', async () => {
+	const { computed } = await import('vue');
+	return {
+		useAgentAttentionFlags: () => {
+			const flags = computed(() => attentionFlagsState.flags);
+			return {
+				flags,
+				count: computed(() => flags.value.length),
+				hasFlags: computed(() => flags.value.length > 0),
+				flaggedSessionIds: computed(() => new Set(flags.value.map(({ sessionId }) => sessionId))),
+				isFlagged: () => false,
+				dismiss: attentionFlagsState.dismiss,
+				dismissSession: vi.fn(),
+			};
+		},
+	};
+});
 
 vi.mock('../composables/useAgentPermissions', () => ({
 	useAgentPermissions: () => agentPermissions,
@@ -69,7 +105,7 @@ vi.mock('@n8n/i18n', () => ({
 			return (
 				{
 					'agentSessions.viewTrace': 'View session trace',
-					'agentSessions.origin.preview': 'Preview',
+					'agentSessions.origin.preview': 'Test',
 					'agentSessions.origin.instanceAi': 'n8n Assistant',
 					'agentSessions.origin.mcp': 'MCP',
 					'agentSessions.origin.subAgent': 'Sub-agent',
@@ -77,11 +113,21 @@ vi.mock('@n8n/i18n', () => ({
 					'agentSessions.origin.workflow': 'Workflow',
 					'agentSessions.origin.n8nChat': 'n8n Chat',
 					'agentSessions.origin.webhook': 'API',
+					'agentSessions.origin.publicApi': 'Public API',
+					'agentSessions.origin.mcpServer': 'MCP server',
+					'agentSessions.origin.slack': 'Slack',
+					'agentSessions.origin.telegram': 'Telegram',
+					'agentSessions.origin.linear': 'Linear',
+					'agentSessions.origin.discord': 'Discord',
+					'agentSessions.origin.whatsapp': 'WhatsApp',
+					'agentSessions.origin.teams': 'Microsoft Teams',
 					'agentSessions.empty': 'No agent sessions',
 					'agentSessions.emptyDescription':
 						'Sessions will appear here after you preview your agent.',
 					'agentSessions.emptyWithFilters': 'No sessions match these filters',
 					'agentSessions.status.running': 'Running',
+					'ai.thinking.active': 'Thinking',
+					'agentSessions.activity.responding': 'Responding',
 					'agentSessions.status.succeeded': 'Succeeded',
 					'agentSessions.status.error': 'Error',
 					'agentSessions.status.cancelled': 'Canceled',
@@ -96,31 +142,46 @@ vi.mock('@n8n/i18n', () => ({
 vi.mock('vue-router', () => ({
 	useRoute: () => ({ params: {} }),
 	useRouter: () => ({ push: routerPush }),
+	RouterLink: {
+		name: 'RouterLink',
+		props: ['to'],
+		template: '<a><slot /></a>',
+	},
 }));
 
 vi.mock('@n8n/design-system', () => ({
-	N8nActionDropdown: {
-		name: 'N8nActionDropdown',
-		template: '<div data-test-id="agent-session-actions" />',
+	N8nDropdownMenu: {
+		name: 'N8nDropdownMenu',
+		template: '<div><slot name="trigger" /></div>',
 		props: ['items', 'activatorIcon'],
 		emits: ['select'],
+	},
+	N8nEmptyState: {
+		props: ['description'],
+		template:
+			'<div><slot name="heading" /><slot name="description" /><slot name="additionalContent" /></div>',
 	},
 	N8nBadge: {
 		props: ['leadingIcon'],
 		template: '<span><span :data-icon="leadingIcon" /><slot /></span>',
 	},
 	N8nButton: { template: '<button><slot /><slot name="icon" /></button>' },
-	N8nCheckbox: {
-		props: ['modelValue', 'label'],
-		emits: ['update:modelValue'],
-		template:
-			'<label><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
+	N8nTooltip: { props: ['content', 'placement'], template: '<span><slot /></span>' },
+	N8nIcon: {
+		template: '<span :data-icon="icon" :data-color="color" />',
+		props: ['icon', 'size', 'color'],
 	},
-	N8nIcon: { template: '<span :data-icon="icon" />', props: ['icon', 'size'] },
+	N8nSpinner: { template: '<span data-spinner />', props: ['size'] },
+	N8nVisuallyHidden: { template: '<span><slot /></span>' },
 	N8nIconButton: {
 		template: '<button v-bind="$attrs"><slot /></button>',
 	},
-	N8nTableBase: { template: '<table><slot /></table>' },
+	N8nSwitch: {
+		props: ['modelValue', 'label'],
+		emits: ['update:modelValue'],
+		template:
+			'<label><input type="checkbox" role="switch" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
+	},
 	N8nText: {
 		props: ['color'],
 		template: '<span :data-color="color"><slot /></span>',
@@ -157,6 +218,16 @@ vi.mock('../agentSessions.store', () => ({
 	}),
 }));
 
+vi.mock('../components/AgentSessionFlagCard.vue', () => ({
+	default: {
+		name: 'AgentSessionFlagCard',
+		props: ['hasSentToAssistant'],
+		emits: ['fix-error', 'action'],
+		template:
+			'<button v-if="!hasSentToAssistant" data-test-id="agent-session-flag-card-fix" @click="$emit(\'fix-error\')" />',
+	},
+}));
+
 vi.mock('../components/AgentSessionsFilter.vue', () => ({
 	default: {
 		name: 'AgentSessionsFilter',
@@ -167,7 +238,38 @@ vi.mock('../components/AgentSessionsFilter.vue', () => ({
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: vi.fn(), showMessage: vi.fn() }),
+	useToast: () => ({ showError: toastShowError, showMessage: toastShowMessage }),
+}));
+
+vi.mock('@n8n/composables/useClipboard', () => ({
+	useClipboard: () => ({ copy: clipboardCopy }),
+}));
+
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => goldCases.enabled,
+}));
+
+vi.mock('@/features/agents/agentGoldCases.store', () => ({
+	useAgentGoldCasesStore: () => ({
+		stateFor: (threadId: string) => goldCases.state[threadId] ?? 'empty',
+		get goldCases() {
+			return Object.entries(goldCases.state)
+				.filter(([, state]) => state === 'gold')
+				.map(([threadId]) => ({ threadId, state: 'gold' }));
+		},
+		load: goldCases.load,
+		setState: goldCases.setState,
+	}),
+}));
+
+vi.mock('@/features/agents/components/AgentGoldCaseToggle.vue', () => ({
+	default: {
+		name: 'AgentGoldCaseToggle',
+		props: ['state', 'variant'],
+		emits: ['toggle'],
+		template:
+			'<button data-test-id="gold-toggle-stub" :data-state="state" :data-variant="variant" @click="$emit(\'toggle\')" />',
+	},
 }));
 
 vi.mock('../utils/thread-title', () => ({
@@ -181,16 +283,23 @@ vi.mock('@/app/utils/formatters/dateFormatter', () => ({
 
 vi.mock('@/features/agents/constants', () => ({
 	AGENT_SESSION_DETAIL_VIEW: 'AgentSessionDetailView',
+	AGENT_MODEL_COMPARISON_LIST_VIEW: 'AgentModelComparisonListView',
+	AGENT_MODEL_COMPARISON_MODAL_KEY: 'agentModelComparisonModal',
 	CONTINUE_SESSION_ID_PARAM: 'continueSessionId',
 	EXECUTIONS_SECTION_KEY: '__executions',
 }));
 
-vi.mock('element-plus', () => ({
-	ElSkeletonItem: { template: '<div />' },
-}));
-
 import type { AgentExecutionThread, AgentSessionFilters } from '../composables/useAgentThreadsApi';
 import AgentSessionsListView from '../views/AgentSessionsListView.vue';
+import * as agentConfirmationModal from '../composables/useAgentConfirmationModal';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { computed, nextTick, reactive, ref } from 'vue';
+import { AGENT_PREVIEW_HANDOFF_MAX_SESSIONS } from '@n8n/api-types';
+import {
+	AGENT_SESSION_ASSISTANT_KEY,
+	OPEN_AGENT_PREVIEW_KEY,
+} from '../components/agentBuilderInjectionKeys';
+import { useUIStore } from '@/app/stores/ui.store';
 
 const defaultFilters: AgentSessionFilters = {
 	status: 'all',
@@ -235,25 +344,38 @@ async function mountView({
 	threads = [makeThread()],
 	manageStoreLifecycle = true,
 	filters = { status: 'all', origin: 'all', startDate: '', endDate: '' },
+	provide = {},
 }: {
 	threads?: AgentExecutionThread[];
 	manageStoreLifecycle?: boolean;
 	filters?: typeof storeState.filters;
+	provide?: Record<symbol, unknown>;
 } = {}) {
 	storeState.threads = threads;
 	storeState.loading = false;
 	storeState.nextCursor = null;
 	storeState.filters = filters;
 
-	return mount(AgentSessionsListView, {
+	const wrapper = mount(AgentSessionsListView, {
 		props: {
 			embedded: true,
 			projectId: 'project-1',
 			agentId: 'agent-1',
 			manageStoreLifecycle,
 		},
-		global: { plugins: [createTestingPinia({ createSpy: vi.fn })] },
+		global: { plugins: [createTestingPinia({ createSpy: vi.fn })], provide },
 	});
+	mountedWrappers.add(wrapper);
+	return wrapper;
+}
+
+const mountedWrappers = new Set<VueWrapper>();
+
+function unmountAll() {
+	for (const wrapper of mountedWrappers) {
+		if (!wrapper.vm.$.isUnmounted) wrapper.unmount();
+	}
+	mountedWrappers.clear();
 }
 
 describe('AgentSessionsListView', () => {
@@ -271,15 +393,54 @@ describe('AgentSessionsListView', () => {
 	});
 
 	afterEach(() => {
+		unmountAll();
 		documentAddEventListenerSpy.mockRestore();
 		documentRemoveEventListenerSpy.mockRestore();
+	});
+
+	it('deletes a child through its own agent and refreshes the parent list', async () => {
+		const confirmation = vi
+			.spyOn(agentConfirmationModal, 'useAgentConfirmationModal')
+			.mockReturnValue({
+				openAgentConfirmationModal: vi.fn().mockResolvedValue(MODAL_CONFIRM),
+			});
+		try {
+			const wrapper = await mountView({
+				threads: [makeThread({ agentId: 'child-agent', parentThreadId: 'parent-thread' })],
+			});
+			wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'delete');
+			await flushPromises();
+			expect(deleteThread).toHaveBeenCalledExactlyOnceWith('project-1', 'child-agent', 'thread-1');
+			expect(refreshThreads).toHaveBeenCalledWith('project-1', 'agent-1');
+			wrapper.unmount();
+		} finally {
+			confirmation.mockRestore();
+		}
+	});
+
+	it('stops a child through its own agent and refreshes the parent list', async () => {
+		const wrapper = await mountView({
+			threads: [
+				makeThread({
+					status: 'running',
+					agentId: 'child-agent',
+					parentAgentId: 'agent-1',
+					parentThreadId: 'parent-thread',
+				}),
+			],
+		});
+		wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'stop');
+		await flushPromises();
+		expect(stopSession).toHaveBeenCalledExactlyOnceWith({}, 'project-1', 'child-agent', 'thread-1');
+		expect(refreshThreads).toHaveBeenCalledWith('project-1', 'agent-1');
+		wrapper.unmount();
 	});
 
 	it('offers Stop for a running session and refreshes after stopping it', async () => {
 		const wrapper = await mountView({
 			threads: [makeThread({ status: 'running', source: 'slack' })],
 		});
-		const menu = wrapper.getComponent({ name: 'N8nActionDropdown' });
+		const menu = wrapper.getComponent({ name: 'N8nDropdownMenu' });
 		expect(menu.props('items')).toEqual(
 			expect.arrayContaining([expect.objectContaining({ id: 'stop', disabled: false })]),
 		);
@@ -294,7 +455,7 @@ describe('AgentSessionsListView', () => {
 		'hides Stop for a %s session',
 		async (status) => {
 			const wrapper = await mountView({ threads: [makeThread({ status })] });
-			const menu = wrapper.getComponent({ name: 'N8nActionDropdown' });
+			const menu = wrapper.getComponent({ name: 'N8nDropdownMenu' });
 			expect(menu.props('items')).not.toEqual(
 				expect.arrayContaining([expect.objectContaining({ id: 'stop' })]),
 			);
@@ -308,7 +469,7 @@ describe('AgentSessionsListView', () => {
 	it('hides Stop without execute permission', async () => {
 		agentPermissions.canExecute.value = false;
 		const wrapper = await mountView({ threads: [makeThread({ status: 'running' })] });
-		const menu = wrapper.getComponent({ name: 'N8nActionDropdown' });
+		const menu = wrapper.getComponent({ name: 'N8nDropdownMenu' });
 		expect(menu.props('items')).not.toEqual(
 			expect.arrayContaining([expect.objectContaining({ id: 'stop' })]),
 		);
@@ -322,7 +483,7 @@ describe('AgentSessionsListView', () => {
 		const pending = Promise.withResolvers<{ cancelRequested: boolean }>();
 		stopSession.mockReturnValueOnce(pending.promise);
 		const wrapper = await mountView({ threads: [makeThread({ status: 'running' })] });
-		const menu = wrapper.getComponent({ name: 'N8nActionDropdown' });
+		const menu = wrapper.getComponent({ name: 'N8nDropdownMenu' });
 		menu.vm.$emit('select', 'stop');
 		await flushPromises();
 		expect(menu.props('items')).toEqual(
@@ -335,52 +496,94 @@ describe('AgentSessionsListView', () => {
 		wrapper.unmount();
 	});
 
-	it('opens the trace from the row and keeps a native title button', async () => {
+	it.each([
+		{
+			status: 'running',
+			latestActivity: { type: 'reasoning' },
+			expected: 'instanceAi.agentPreview.building.',
+		},
+		{ status: 'running', latestActivity: { type: 'text' }, expected: 'Responding' },
+		{
+			status: 'running',
+			latestActivity: { type: 'tool-call', toolName: 'web_search' },
+			expected: 'Web search',
+		},
+		{
+			status: 'running',
+			latestActivity: {
+				type: 'tool-call',
+				toolName: 'send_mail',
+				displayName: 'Send weekly report',
+			},
+			expected: 'Send weekly report',
+		},
+		{ status: 'running', latestActivity: null, expected: 'My session' },
+		{ status: 'succeeded', latestActivity: { type: 'reasoning' }, expected: 'My session' },
+	] satisfies Array<
+		Pick<AgentExecutionThread, 'status' | 'latestActivity'> & { expected: string }
+	>)('shows $expected for $status activity', async ({ status, latestActivity, expected }) => {
+		const wrapper = await mountView({ threads: [makeThread({ status, latestActivity })] });
+		expect(wrapper.get('[data-test-id="agent-session-list-item"]').text()).toContain(expected);
+		wrapper.unmount();
+	});
+
+	it('keeps separate reasoning labels stable across renders', async () => {
+		const wrapper = await mountView({
+			threads: [
+				makeThread({ id: 'reasoning-1', status: 'running', latestActivity: { type: 'reasoning' } }),
+				makeThread({ id: 'reasoning-2', status: 'running', latestActivity: { type: 'reasoning' } }),
+			],
+		});
+		function reasoningRowLabels() {
+			return wrapper
+				.findAll('[data-test-id="agent-session-list-item"]')
+				.flatMap((row) =>
+					row.text().includes('instanceAi.agentPreview.building.') ? [row.text()] : [],
+				);
+		}
+
+		const labels = reasoningRowLabels();
+		expect(labels).toHaveLength(2);
+		for (const label of labels) {
+			expect(label).toContain('instanceAi.agentPreview.building.');
+		}
+
+		wrapper.vm.$forceUpdate();
+		await flushPromises();
+
+		expect(reasoningRowLabels()).toEqual(labels);
+		wrapper.unmount();
+	});
+
+	it('links each row to its trace', async () => {
 		const wrapper = await mountView();
 		const row = wrapper.get('[data-test-id="agent-session-list-item"]');
-		const expectedRoute = {
-			name: 'AgentSessionDetailView',
-			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
-		};
 
 		expect(wrapper.find('[data-test-id="agent-session-new-chat"]').exists()).toBe(false);
 		expect(row.attributes('role')).toBeUndefined();
 		expect(row.attributes('tabindex')).toBeUndefined();
-
-		await row.trigger('click');
-
-		expect(routerPush).toHaveBeenCalledExactlyOnceWith(expectedRoute);
-
-		const traceButton = wrapper.get('[data-test-id="agent-session-open"]');
-
-		expect(traceButton.element.tagName).toBe('BUTTON');
-		expect(traceButton.attributes('type')).toBe('button');
+		expect(row.getComponent({ name: 'RouterLink' }).props('to')).toEqual({
+			name: 'AgentSessionDetailView',
+			params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+		});
 		expect(wrapper.get('[data-test-id="agent-session-title"]').text()).toBe('My session');
-
-		routerPush.mockClear();
-		await traceButton.trigger('click');
-
-		expect(routerPush).toHaveBeenCalledExactlyOnceWith(expectedRoute);
 	});
 
 	it.each([
-		['succeeded', 'Succeeded', 'success', true],
-		['error', 'Error', 'danger', true],
-		['cancelled', 'Canceled', 'warning', true],
-		['interrupted', 'Interrupted', 'warning', true],
-		['awaiting', 'Awaiting', 'secondary', true],
-		['running', 'Running', 'text-base', false],
-	] as const)('renders the %s session state', async (status, label, color, showsDuration) => {
+		['succeeded', 'Succeeded', 'success'],
+		['error', 'Error', 'danger'],
+		['cancelled', 'Canceled', 'text-xlight'],
+		['interrupted', 'Interrupted', 'text-xlight'],
+		['awaiting', 'Awaiting', 'secondary'],
+		['running', 'Running', undefined],
+	] as const)('renders the %s session state', async (status, label, color) => {
 		const wrapper = await mountView({
 			threads: [makeThread({ status })],
 		});
 		const indicator = wrapper.get('[data-testid="agent-session-status-indicator"]');
 
-		expect(indicator.text()).toBe(label);
+		expect(indicator.attributes('aria-label')).toBe(label);
 		expect(indicator.attributes('data-color')).toBe(color);
-		expect(wrapper.find('[data-testid="agent-session-status-duration"]').exists()).toBe(
-			showsDuration,
-		);
 	});
 
 	it.each(['success', 'failure'])(
@@ -470,19 +673,6 @@ describe('AgentSessionsListView', () => {
 		);
 	});
 
-	it('lets the empty-state row grow in the narrow layout', async () => {
-		const wrapper = await mountView({ threads: [] });
-		const emptyRow = wrapper.get('[data-test-id="agent-sessions-empty"]').element.closest('tr');
-		expect(emptyRow?.className).toContain('lastRow');
-
-		// jsdom does not evaluate container queries, so check the rule itself.
-		// A block cell keeps a fixed `height` and clips the two-line empty state.
-		const source = readFileSync('src/features/agents/views/AgentSessionsListView.vue', 'utf8');
-		const narrowLayout = source.slice(source.indexOf('@container sessions (max-width: 44rem)'));
-		const lastRowCell = narrowLayout.match(/\.wrapper \.sessionsTable \.lastRow td \{([^}]*)\}/);
-		expect(lastRowCell?.[1]).toMatch(/height:\s*auto;/);
-	});
-
 	it('shows the filtered empty state when no sessions match', async () => {
 		const wrapper = await mountView({
 			threads: [],
@@ -495,12 +685,275 @@ describe('AgentSessionsListView', () => {
 		expect(wrapper.find('[data-test-id="agent-sessions-empty-description"]').exists()).toBe(false);
 	});
 
+	describe('flag card', () => {
+		afterEach(() => {
+			attentionFlagsState.flags = [];
+			attentionFlagsState.dismiss.mockReset();
+		});
+
+		it('keeps Fix available for unsent flags and sends each flag only once', async () => {
+			attentionFlagsState.flags = reactive(
+				Array.from({ length: AGENT_PREVIEW_HANDOFF_MAX_SESSIONS + 5 }, (_, index) => ({
+					id: `flag-${index}`,
+					type: 'session-error' as const,
+					sessionId: `session-${index}`,
+					createdAt: '2026-07-20T10:00:00.000Z',
+				})),
+			);
+			const handoff = vi.fn().mockResolvedValue(true);
+			const wrapper = await mountView({
+				provide: {
+					[AGENT_SESSION_ASSISTANT_KEY as symbol]: {
+						isAvailable: computed(() => true),
+						handoff,
+					},
+				},
+			});
+
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+
+			const sentIds = attentionFlagsState.flags
+				.slice(0, AGENT_PREVIEW_HANDOFF_MAX_SESSIONS)
+				.map(({ sessionId }) => sessionId);
+			expect(handoff).toHaveBeenCalledWith(
+				expect.objectContaining({ threadId: 'session-0', threadIds: sentIds }),
+			);
+			expect(wrapper.find('[data-test-id="agent-session-flag-card-fix"]').exists()).toBe(true);
+
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+
+			const remainingIds = attentionFlagsState.flags
+				.slice(AGENT_PREVIEW_HANDOFF_MAX_SESSIONS)
+				.map(({ sessionId }) => sessionId);
+			expect(handoff).toHaveBeenNthCalledWith(
+				2,
+				expect.objectContaining({ threadId: remainingIds[0], threadIds: remainingIds }),
+			);
+			expect(wrapper.find('[data-test-id="agent-session-flag-card-fix"]').exists()).toBe(false);
+
+			attentionFlagsState.flags.push({
+				id: 'new-flag',
+				type: 'session-error',
+				sessionId: 'new-session',
+				createdAt: '2026-07-20T11:00:00.000Z',
+			});
+			await flushPromises();
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+
+			expect(handoff).toHaveBeenNthCalledWith(
+				3,
+				expect.objectContaining({ threadId: 'new-session', threadIds: ['new-session'] }),
+			);
+			expect(wrapper.find('[data-test-id="agent-session-flag-card-fix"]').exists()).toBe(false);
+			expect(attentionFlagsState.dismiss).not.toHaveBeenCalled();
+		});
+
+		it.each(['refused', 'failed'])('keeps flags available after a %s handoff', async (outcome) => {
+			attentionFlagsState.flags = [
+				{
+					id: 'flag-1',
+					type: 'session-error',
+					sessionId: 'session-1',
+					createdAt: '2026-07-20T10:00:00.000Z',
+				},
+			];
+			const handoff = vi.fn().mockResolvedValue(true);
+			if (outcome === 'refused') handoff.mockResolvedValueOnce(false);
+			else handoff.mockRejectedValueOnce(new Error('Handoff failed'));
+			const wrapper = await mountView({
+				provide: {
+					[AGENT_SESSION_ASSISTANT_KEY as symbol]: {
+						isAvailable: computed(() => true),
+						handoff,
+					},
+				},
+			});
+
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+			await wrapper.get('[data-test-id="agent-session-flag-card-fix"]').trigger('click');
+			await flushPromises();
+
+			expect(handoff).toHaveBeenCalledTimes(2);
+			expect(handoff).toHaveBeenLastCalledWith(
+				expect.objectContaining({ threadId: 'session-1', threadIds: ['session-1'] }),
+			);
+			expect(wrapper.find('[data-test-id="agent-session-flag-card-fix"]').exists()).toBe(false);
+			expect(attentionFlagsState.dismiss).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('row actions', () => {
+		const openPreview = vi.fn();
+
+		function previewProvider(canOpen = ref(true)) {
+			return {
+				[OPEN_AGENT_PREVIEW_KEY as symbol]: {
+					open: openPreview,
+					canOpen: computed(() => canOpen.value),
+					isRunnable: computed(() => true),
+					validationIssues: computed(() => []),
+				},
+			};
+		}
+
+		function assistantProvider() {
+			return {
+				[AGENT_SESSION_ASSISTANT_KEY as symbol]: {
+					isAvailable: computed(() => true),
+					handoff: vi.fn().mockResolvedValue(true),
+				},
+			};
+		}
+
+		function itemIds(wrapper: Awaited<ReturnType<typeof mountView>>) {
+			const items = wrapper.getComponent({ name: 'N8nDropdownMenu' }).props('items') as Array<{
+				id: string;
+			}>;
+			return items.map((item) => item.id);
+		}
+
+		beforeEach(() => {
+			openPreview.mockReset().mockResolvedValue(true);
+			clipboardCopy.mockReset().mockResolvedValue(undefined);
+		});
+
+		it('lists every action in order', async () => {
+			agentPermissions.canExecute.value = true;
+			const wrapper = await mountView({
+				threads: [
+					makeThread({
+						status: 'running',
+						parentAgentId: 'agent-1',
+						parentThreadId: 'parent-thread',
+					}),
+				],
+				provide: { ...previewProvider(), ...assistantProvider() },
+			});
+			expect(itemIds(wrapper)).toEqual([
+				'stop',
+				'goToParentRun',
+				'openSession',
+				'copyId',
+				'delete',
+			]);
+
+			const errorWrapper = await mountView({
+				threads: [makeThread({ status: 'error' })],
+				provide: { ...previewProvider(), ...assistantProvider() },
+			});
+			expect(itemIds(errorWrapper)).toEqual([
+				'openSession',
+				'copyId',
+				'fixWithAssistant',
+				'delete',
+			]);
+		});
+
+		it('uses the expected icons', async () => {
+			const wrapper = await mountView({
+				threads: [makeThread({ status: 'error' })],
+				provide: { ...previewProvider(), ...assistantProvider() },
+			});
+			const items = wrapper.getComponent({ name: 'N8nDropdownMenu' }).props('items') as Array<{
+				id: string;
+				icon: { value: string };
+			}>;
+			const icons = Object.fromEntries(items.map((item) => [item.id, item.icon.value]));
+			expect(icons).toMatchObject({
+				openSession: 'message-circle',
+				copyId: 'copy',
+				fixWithAssistant: 'sparkles',
+			});
+		});
+
+		it('opens a preview session in the preview panel', async () => {
+			const wrapper = await mountView({ provide: previewProvider() });
+			wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'openSession');
+			await flushPromises();
+			expect(openPreview).toHaveBeenCalledExactlyOnceWith('thread-1');
+		});
+
+		it.each([
+			{ name: 'without a preview provider', thread: makeThread(), withProvider: false },
+			{
+				name: 'when preview cannot open',
+				thread: makeThread(),
+				withProvider: true,
+				canOpen: false,
+			},
+			{
+				name: 'for a session that cannot continue in preview',
+				thread: makeThread({ canContinueInPreview: false }),
+				withProvider: true,
+			},
+			{
+				name: 'for a session of another agent',
+				thread: makeThread({ agentId: 'child-agent' }),
+				withProvider: true,
+			},
+		])('hides Open session $name', async ({ thread, withProvider, canOpen = true }) => {
+			const wrapper = await mountView({
+				threads: [thread],
+				provide: withProvider ? previewProvider(ref(canOpen)) : {},
+			});
+			expect(itemIds(wrapper)).not.toContain('openSession');
+			wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'openSession');
+			await flushPromises();
+			expect(openPreview).not.toHaveBeenCalled();
+		});
+
+		it('updates Open session visibility when preview availability changes', async () => {
+			const canOpen = ref(false);
+			const wrapper = await mountView({ provide: previewProvider(canOpen) });
+			expect(itemIds(wrapper)).not.toContain('openSession');
+
+			canOpen.value = true;
+			await nextTick();
+			expect(itemIds(wrapper)).toContain('openSession');
+
+			canOpen.value = false;
+			await nextTick();
+			expect(itemIds(wrapper)).not.toContain('openSession');
+		});
+
+		it('copies the session ID and confirms it', async () => {
+			const wrapper = await mountView();
+			expect(itemIds(wrapper)).toContain('copyId');
+			wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'copyId');
+			await flushPromises();
+			expect(clipboardCopy).toHaveBeenCalledExactlyOnceWith('thread-1');
+			expect(toastShowMessage).toHaveBeenCalledExactlyOnceWith({
+				title: 'generic.copiedToClipboard',
+				type: 'success',
+			});
+		});
+
+		it('shows an error when the copy fails', async () => {
+			const error = new Error('Denied');
+			clipboardCopy.mockRejectedValueOnce(error);
+			const wrapper = await mountView();
+			wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'copyId');
+			await flushPromises();
+			expect(toastShowError).toHaveBeenCalledExactlyOnceWith(error, 'generic.error');
+			expect(toastShowMessage).not.toHaveBeenCalled();
+		});
+
+		it('hides Fix error without an Assistant', async () => {
+			const wrapper = await mountView({ threads: [makeThread({ status: 'error' })] });
+			expect(itemIds(wrapper)).not.toContain('fixWithAssistant');
+		});
+	});
+
 	it('opens the parent trace in the current tab by default', async () => {
 		const wrapper = await mountView({
 			threads: [makeThread({ parentAgentId: 'parent-agent-1', parentThreadId: 'parent-thread-1' })],
 		});
 
-		wrapper.getComponent({ name: 'N8nActionDropdown' }).vm.$emit('select', 'goToParentRun');
+		wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'goToParentRun');
 		await flushPromises();
 
 		expect(routerPush).toHaveBeenCalledExactlyOnceWith({
@@ -569,18 +1022,16 @@ describe('AgentSessionsListView', () => {
 
 		expect(fetchThreads).not.toHaveBeenCalled();
 		expect(startAutoRefresh).not.toHaveBeenCalled();
-		expect(documentAddEventListenerSpy).not.toHaveBeenCalledWith(
-			'visibilitychange',
-			expect.any(Function),
-		);
+
+		const visibilityListener = documentAddEventListenerSpy.mock.calls.find(
+			(call: unknown[]) => call[0] === 'visibilitychange',
+		)?.[1] as EventListener | undefined;
+		visibilityListener?.(new Event('visibilitychange'));
+		expect(refreshThreads).not.toHaveBeenCalled();
 
 		wrapper.unmount();
 
 		expect(stopAutoRefresh).not.toHaveBeenCalled();
-		expect(documentRemoveEventListenerSpy).not.toHaveBeenCalledWith(
-			'visibilitychange',
-			expect.any(Function),
-		);
 	});
 
 	it.each([
@@ -589,19 +1040,22 @@ describe('AgentSessionsListView', () => {
 		[{ source: 'linear' }, 'Linear', 'linear'],
 		[{ source: 'discord' }, 'Discord', 'discord'],
 		[{ source: 'whatsapp' }, 'WhatsApp', 'whatsapp'],
-		[{ source: 'instance-ai' }, 'n8n Assistant', 'flask-conical'],
+		[{ source: 'instance-ai' }, 'n8n Assistant', 'n8n-assistant'],
 		[{ source: 'mcp' }, 'MCP', 'flask-conical'],
-		[{ source: null }, 'Preview', 'flask-conical'],
-		[{ source: 'chat' }, 'Preview', 'flask-conical'],
-		[{ source: 'n8n_chat' }, 'Preview', 'flask-conical'],
-		[{ source: 'n8n_chat_production' }, 'n8n Chat', 'message-square'],
+		[{ source: null }, 'Test', 'flask-conical'],
+		[{ source: 'preview' }, 'Test', 'flask-conical'],
+		[{ source: 'chat' }, 'Test', 'flask-conical'],
+		[{ source: 'n8n_chat' }, 'Test', 'flask-conical'],
+		[{ source: 'n8n_chat_production' }, 'n8n Chat', 'message-circle'],
 		[{ source: 'workflow' }, 'Workflow', 'workflow'],
 		[{ source: 'webhook' }, 'API', 'plug'],
+		[{ source: 'public_api' }, 'Public API', 'plug'],
+		[{ source: 'mcp_server' }, 'MCP server', 'mcp'],
 		[{ source: 'subagent' }, 'Sub-agent', 'bot'],
 		[{ parentThreadId: 'parent-1', source: 'slack' }, 'Sub-agent', 'bot'],
 		[{ source: 'task' }, 'Schedule', 'clock'],
 		[{ taskId: 'task-1', source: 'slack' }, 'Schedule', 'clock'],
-		[{ source: 'teams' }, 'Teams', 'teams'],
+		[{ source: 'teams' }, 'Microsoft Teams', 'teams'],
 		[{ source: 'future-channel' }, 'Future-channel', 'plug'],
 		[{ source: ' Slack ' }, 'Slack', 'slack'],
 	] as const)(
@@ -614,4 +1068,457 @@ describe('AgentSessionsListView', () => {
 			expect(originPill.get('[data-icon]').attributes('data-icon')).toBe(expectedIcon);
 		},
 	);
+	describe('sub-agent tree', () => {
+		/** Builds a session whose title equals its id, so rows are easy to identify. */
+		function makeNode(
+			id: string,
+			parentThreadId: string | null = null,
+			createdAt = '2026-07-20T10:00:00.000Z',
+		) {
+			return makeThread({
+				id,
+				title: id,
+				parentThreadId,
+				parentAgentId: parentThreadId ? 'agent-1' : null,
+				createdAt,
+			});
+		}
+
+		function rows(wrapper: Awaited<ReturnType<typeof mountView>>) {
+			return wrapper.findAll('[data-test-id="agent-session-list-item"]');
+		}
+
+		function rowOrder(wrapper: Awaited<ReturnType<typeof mountView>>) {
+			return rows(wrapper).map((row) => [
+				row.get('[data-test-id="agent-session-title"]').text(),
+				row.attributes('data-depth'),
+			]);
+		}
+
+		function rowById(wrapper: Awaited<ReturnType<typeof mountView>>, id: string) {
+			const row = rows(wrapper).find(
+				(item) => item.get('[data-test-id="agent-session-title"]').text() === id,
+			);
+			if (!row) throw new Error(`Row ${id} not found`);
+			return row;
+		}
+
+		it('renders a child directly after its parent, even when the store lists it first', async () => {
+			const wrapper = await mountView({
+				threads: [makeNode('child', 'parent'), makeNode('other'), makeNode('parent')],
+			});
+
+			expect(rowOrder(wrapper)).toEqual([
+				['other', '0'],
+				['parent', '0'],
+				['child', '1'],
+			]);
+		});
+
+		it('sorts children by start time and keeps the store order for roots', async () => {
+			const wrapper = await mountView({
+				threads: [
+					makeNode('root-b'),
+					makeNode('late', 'root-b', '2026-07-20T10:03:00.000Z'),
+					makeNode('early', 'root-b', '2026-07-20T10:01:00.000Z'),
+					makeNode('root-a'),
+				],
+			});
+
+			expect(rowOrder(wrapper)).toEqual([
+				['root-b', '0'],
+				['early', '1'],
+				['late', '1'],
+				['root-a', '0'],
+			]);
+		});
+
+		it('nests grandchildren under their own parent', async () => {
+			const wrapper = await mountView({
+				threads: [
+					makeNode('root'),
+					makeNode('child-a', 'root', '2026-07-20T10:01:00.000Z'),
+					makeNode('child-b', 'root', '2026-07-20T10:02:00.000Z'),
+					makeNode('grandchild', 'child-a'),
+				],
+			});
+
+			expect(rowOrder(wrapper)).toEqual([
+				['root', '0'],
+				['child-a', '1'],
+				['grandchild', '2'],
+				['child-b', '1'],
+			]);
+		});
+
+		it('renders a session as a root when its parent is not loaded', async () => {
+			const wrapper = await mountView({ threads: [makeNode('orphan', 'missing-parent')] });
+
+			expect(rowOrder(wrapper)).toEqual([['orphan', '0']]);
+			expect(wrapper.find('[data-test-id="agent-session-rail"]').exists()).toBe(false);
+		});
+
+		it('renders each session once when parent links form a cycle', async () => {
+			const wrapper = await mountView({
+				threads: [makeNode('self', 'self'), makeNode('a', 'b'), makeNode('b', 'a')],
+			});
+
+			const titles = rowOrder(wrapper).map(([title]) => title);
+			expect(titles).toHaveLength(new Set(titles).size);
+			expect(titles).toEqual(expect.arrayContaining(['self', 'a', 'b']));
+		});
+
+		it('draws one rail cell for each level of depth and none for roots', async () => {
+			const wrapper = await mountView({
+				threads: [makeNode('root'), makeNode('child', 'root'), makeNode('grandchild', 'child')],
+			});
+
+			expect(rowById(wrapper, 'root').find('[data-test-id="agent-session-rail"]').exists()).toBe(
+				false,
+			);
+
+			const child = rowById(wrapper, 'child');
+			expect(child.findAll('[data-test-id="agent-session-rail-guide"]')).toHaveLength(0);
+			expect(child.findAll('[data-test-id="agent-session-rail-branch"]')).toHaveLength(1);
+
+			const grandchild = rowById(wrapper, 'grandchild');
+			expect(grandchild.findAll('[data-test-id="agent-session-rail-guide"]')).toHaveLength(1);
+			expect(grandchild.findAll('[data-test-id="agent-session-rail-branch"]')).toHaveLength(1);
+		});
+
+		it('draws a middle branch for earlier children and a last branch for the final child', async () => {
+			const wrapper = await mountView({
+				threads: [
+					makeNode('root'),
+					makeNode('first', 'root', '2026-07-20T10:01:00.000Z'),
+					makeNode('second', 'root', '2026-07-20T10:02:00.000Z'),
+				],
+			});
+
+			function branchOf(id: string) {
+				return rowById(wrapper, id)
+					.get('[data-test-id="agent-session-rail-branch"]')
+					.attributes('data-branch');
+			}
+
+			expect(branchOf('first')).toBe('middle');
+			expect(branchOf('second')).toBe('last');
+		});
+
+		it('continues an ancestor rail only while that ancestor has siblings below', async () => {
+			const wrapper = await mountView({
+				threads: [
+					makeNode('root'),
+					makeNode('child-a', 'root', '2026-07-20T10:01:00.000Z'),
+					makeNode('child-b', 'root', '2026-07-20T10:02:00.000Z'),
+					makeNode('under-a', 'child-a'),
+					makeNode('under-b', 'child-b'),
+				],
+			});
+
+			function guideOf(id: string) {
+				return rowById(wrapper, id)
+					.get('[data-test-id="agent-session-rail-guide"]')
+					.attributes('data-continues');
+			}
+
+			expect(guideOf('under-a')).toBe('true');
+			expect(guideOf('under-b')).toBe('false');
+		});
+
+		it('draws the stub under the status icon only for parents', async () => {
+			const wrapper = await mountView({
+				threads: [makeNode('root'), makeNode('child', 'root'), makeNode('lonely')],
+			});
+
+			function hasStub(id: string) {
+				return rowById(wrapper, id).find('[data-test-id="agent-session-rail-stub"]').exists();
+			}
+
+			expect(hasStub('root')).toBe(true);
+			expect(hasStub('child')).toBe(false);
+			expect(hasStub('lonely')).toBe(false);
+		});
+
+		it('keeps the link and parent action on child rows', async () => {
+			const wrapper = await mountView({
+				threads: [makeNode('root'), { ...makeNode('child', 'root'), agentId: 'child-agent' }],
+			});
+			const child = rowById(wrapper, 'child');
+
+			expect(child.getComponent({ name: 'RouterLink' }).props('to')).toEqual({
+				name: 'AgentSessionDetailView',
+				params: { projectId: 'project-1', agentId: 'child-agent', threadId: 'child' },
+			});
+
+			child.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'goToParentRun');
+			await flushPromises();
+
+			expect(routerPush).toHaveBeenCalledExactlyOnceWith({
+				name: 'AgentSessionDetailView',
+				params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'root' },
+			});
+		});
+	});
+});
+
+describe('AgentSessionsListView gold case toggle', () => {
+	beforeEach(() => {
+		goldCases.enabled.value = true;
+		agentPermissions.canUpdate.value = true;
+		agentPermissions.canExecute.value = true;
+		goldCases.state = {};
+		goldCases.load.mockReset().mockResolvedValue(undefined);
+		goldCases.setState.mockReset().mockResolvedValue(undefined);
+		toastShowError.mockReset();
+		routerPush.mockReset();
+		fetchThreads.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		goldCases.enabled.value = false;
+	});
+
+	const rows = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.findAll('[data-test-id="agent-session-list-item"]');
+
+	it('loads the gold cases of the agent and shows a medal in each finished row', async () => {
+		goldCases.state = { 'thread-1': 'gold' };
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1' }), makeThread({ id: 'thread-2' })],
+		});
+		await flushPromises();
+
+		expect(goldCases.load).toHaveBeenCalledWith('project-1', 'agent-1');
+		const toggles = wrapper.findAll('[data-test-id="gold-toggle-stub"]');
+		expect(toggles.map((toggle) => toggle.attributes('data-state'))).toEqual(['gold', 'empty']);
+		expect(toggles[0].attributes('data-variant')).toBe('icon');
+	});
+
+	it('shows no medal for a failed session', async () => {
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1', status: 'error' })],
+		});
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="gold-toggle-stub"]').exists()).toBe(false);
+		expect(rows(wrapper)).toHaveLength(1);
+	});
+
+	it('shows no medal when the evals flag is off, and loads nothing', async () => {
+		goldCases.enabled.value = false;
+		const wrapper = await mountView({ threads: [makeThread()] });
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="gold-toggle-stub"]').exists()).toBe(false);
+		expect(rows(wrapper)).toHaveLength(1);
+		expect(goldCases.load).not.toHaveBeenCalled();
+	});
+
+	it('shows no medal without the permission to update the agent', async () => {
+		agentPermissions.canUpdate.value = false;
+		const wrapper = await mountView({ threads: [makeThread()] });
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="gold-toggle-stub"]').exists()).toBe(false);
+		expect(goldCases.load).not.toHaveBeenCalled();
+	});
+
+	it('marks an empty session as gold and removes a gold one, without opening the session', async () => {
+		goldCases.state = { 'thread-2': 'gold' };
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1' }), makeThread({ id: 'thread-2' })],
+		});
+		await flushPromises();
+		const toggles = wrapper.findAll('[data-test-id="gold-toggle-stub"]');
+
+		await toggles[0].trigger('click');
+		await toggles[1].trigger('click');
+		await flushPromises();
+
+		expect(goldCases.setState).toHaveBeenNthCalledWith(
+			1,
+			'project-1',
+			'agent-1',
+			'thread-1',
+			'gold',
+		);
+		expect(goldCases.setState).toHaveBeenNthCalledWith(
+			2,
+			'project-1',
+			'agent-1',
+			'thread-2',
+			'rejected',
+		);
+		expect(routerPush).not.toHaveBeenCalled();
+	});
+
+	it('shows the error when the server refuses the change', async () => {
+		const error = new Error('A failed session cannot be a gold case.');
+		goldCases.setState.mockRejectedValue(error);
+		const wrapper = await mountView({ threads: [makeThread()] });
+		await flushPromises();
+
+		await wrapper.get('[data-test-id="gold-toggle-stub"]').trigger('click');
+		await flushPromises();
+
+		expect(toastShowError).toHaveBeenCalledWith(error, expect.any(String));
+	});
+});
+
+describe('AgentSessionsListView model comparison entry points', () => {
+	beforeEach(() => {
+		goldCases.enabled.value = true;
+		agentPermissions.canExecute.value = true;
+		agentPermissions.canUpdate.value = true;
+		goldCases.state = {};
+		goldCases.load.mockReset().mockResolvedValue(undefined);
+		routerPush.mockReset();
+		fetchThreads.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		goldCases.enabled.value = false;
+	});
+
+	it('opens the compare modal for this agent', async () => {
+		const wrapper = await mountView();
+		const uiStore = useUIStore();
+
+		await wrapper.get('[data-test-id="agent-compare-models"]').trigger('click');
+
+		expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+			name: 'agentModelComparisonModal',
+			data: { projectId: 'project-1', agentId: 'agent-1' },
+		});
+	});
+
+	it('opens the list of past comparisons', async () => {
+		const wrapper = await mountView();
+
+		await wrapper.get('[data-test-id="agent-comparisons-link"]').trigger('click');
+
+		expect(routerPush).toHaveBeenCalledWith({
+			name: 'AgentModelComparisonListView',
+			params: { projectId: 'project-1', agentId: 'agent-1' },
+		});
+	});
+
+	it('shows no entry point when the evals flag is off', async () => {
+		goldCases.enabled.value = false;
+		const wrapper = await mountView();
+
+		expect(wrapper.find('[data-test-id="agent-compare-models"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-comparisons-link"]').exists()).toBe(false);
+	});
+
+	it('shows no entry point without the permission to run the agent', async () => {
+		agentPermissions.canExecute.value = false;
+		const wrapper = await mountView();
+
+		expect(wrapper.find('[data-test-id="agent-compare-models"]').exists()).toBe(false);
+	});
+});
+
+describe('AgentSessionsListView gold case filter', () => {
+	beforeEach(() => {
+		goldCases.enabled.value = true;
+		agentPermissions.canUpdate.value = true;
+		goldCases.state = {};
+		goldCases.load.mockReset().mockResolvedValue(undefined);
+		loadMore.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		goldCases.enabled.value = false;
+	});
+
+	const filterButton = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.find('[data-test-id="agent-sessions-gold-filter"]');
+	const listedRows = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.findAll('[data-test-id="agent-session-list-item"]').map((row) => row.attributes());
+
+	it('shows a gold cases filter with the number of gold cases', async () => {
+		goldCases.state = { 'thread-1': 'gold', 'thread-9': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		await flushPromises();
+
+		expect(filterButton(wrapper).exists()).toBe(true);
+		expect(filterButton(wrapper).text()).toContain('agentSessions.goldCase.filter.label');
+		expect(filterButton(wrapper).text()).toContain('2');
+	});
+
+	it('shows no filter when the evals flag is off or the user cannot update the agent', async () => {
+		goldCases.enabled.value = false;
+		const off = await mountView();
+		await flushPromises();
+		expect(filterButton(off).exists()).toBe(false);
+
+		goldCases.enabled.value = true;
+		agentPermissions.canUpdate.value = false;
+		const noScope = await mountView();
+		await flushPromises();
+		expect(filterButton(noScope).exists()).toBe(false);
+	});
+
+	it('shows only the gold cases while the filter is on', async () => {
+		goldCases.state = { 'thread-2': 'gold' };
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1' }), makeThread({ id: 'thread-2' })],
+		});
+		await flushPromises();
+		expect(listedRows(wrapper)).toHaveLength(2);
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(listedRows(wrapper)).toHaveLength(1);
+		expect(filterButton(wrapper).attributes('aria-pressed')).toBe('true');
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+		expect(listedRows(wrapper)).toHaveLength(2);
+	});
+
+	it('says that there is no gold case when the filter is on and none shows', async () => {
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		await flushPromises();
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(listedRows(wrapper)).toHaveLength(0);
+		expect(wrapper.get('[data-test-id="agent-sessions-empty"]').text()).toContain(
+			'agentSessions.goldCase.filter.empty',
+		);
+	});
+
+	it('loads the next pages while a gold case is not on a loaded page', async () => {
+		goldCases.state = { 'thread-1': 'gold', 'thread-5': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		storeState.nextCursor = 'cursor-2';
+		loadMore.mockImplementation(async () => {
+			storeState.threads = [...storeState.threads, makeThread({ id: 'thread-5' })];
+			storeState.nextCursor = null;
+			await Promise.resolve();
+		});
+		await flushPromises();
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(loadMore).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not load more pages when every gold case is already loaded', async () => {
+		goldCases.state = { 'thread-1': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		storeState.nextCursor = 'cursor-2';
+		await flushPromises();
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(loadMore).not.toHaveBeenCalled();
+	});
 });

@@ -32,7 +32,12 @@ import {
 	columnIdConflictError,
 	DataTableImporter,
 } from '../entities/data-table/data-table-importer';
-import { reconcileSharedWrites } from '../entities/skill/skill-import.types';
+import {
+	reconcileSharedWrites,
+	requiredSkillSelectionScopes,
+	skillIssue,
+	type SkillSelectionPlan,
+} from '../entities/skill/skill-import.types';
 import type {
 	DataTableImportPlan,
 	DataTableImportRequest,
@@ -120,6 +125,7 @@ import {
 import { identifyRequirements } from './import-result';
 
 export interface ImportOrchestrationInput {
+	skipEmptyWorkflowPublishing?: boolean;
 	context: ImportContext;
 	folders: PreparedFolder[];
 	workflows: PreparedWorkflow[];
@@ -198,7 +204,7 @@ export class ImportOrchestrator {
 
 	async assertNotBlocked(
 		plans: ImportPlan[],
-		options: { apiKeyScopes: string[] | undefined },
+		options: { apiKeyScopes: string[] | undefined; skillPlan?: SkillSelectionPlan },
 	): Promise<void> {
 		const issues = await this.blockingIssues(plans, { ...options, mode: 'enforce' });
 		if (issues.length > 0) throw toImportBlockedError(issues);
@@ -214,7 +220,11 @@ export class ImportOrchestrator {
 	 */
 	async blockingIssues(
 		plans: ImportPlan[],
-		options: { apiKeyScopes: string[] | undefined; mode: ImportPlanMode },
+		options: {
+			apiKeyScopes: string[] | undefined;
+			mode: ImportPlanMode;
+			skillPlan?: SkillSelectionPlan;
+		},
 	): Promise<BlockingIssue[]> {
 		assertTagWritesAllowed(
 			options.apiKeyScopes,
@@ -278,12 +288,40 @@ export class ImportOrchestrator {
 			if (!plan.agentPlan) continue;
 			assertPackageImportApiKeyScopes(options.apiKeyScopes, requiredAgentScopes(plan.agentPlan));
 		}
-		assertSharedSkillWritesAllowed(
-			options.apiKeyScopes,
-			plans.flatMap(({ agentPlan }) => (agentPlan?.skills ? [agentPlan.skills] : [])),
-		);
+		assertSharedSkillWritesAllowed(options.apiKeyScopes, [
+			...plans.flatMap(({ agentPlan }) => (agentPlan?.skills ? [agentPlan.skills] : [])),
+			...(options.skillPlan ? [options.skillPlan.writes] : []),
+		]);
+		if (options.skillPlan) {
+			assertPackageImportApiKeyScopes(
+				options.apiKeyScopes,
+				requiredSkillSelectionScopes(options.skillPlan),
+			);
+		}
+		const skillWrites = [
+			...(options.skillPlan?.writes.shared ?? []),
+			...plans.flatMap(({ agentPlan }) => agentPlan?.skills?.shared ?? []),
+		];
+		const renameIssues: BlockingIssue[] = [];
+		if (skillWrites.length) {
+			const { SkillImporter } = await import('../entities/skill/skill-importer.js');
+			for (const issue of await Container.get(SkillImporter).renameIssues(skillWrites)) {
+				const write = skillWrites.find(({ skill }) => skill.id === issue.skillId);
+				renameIssues.push(
+					...(write?.usedBy.length
+						? write.usedBy.map((agentId) =>
+								skillIssue(agentId, write.packageSkillId ?? issue.skillId, issue.message),
+							)
+						: [issue]),
+				);
+			}
+		}
 
-		return await this.collectPackageBlockingIssues(plans, options.mode);
+		return [
+			...(await this.collectPackageBlockingIssues(plans, options.mode)),
+			...(options.skillPlan?.issues ?? []),
+			...renameIssues,
+		];
 	}
 
 	/**
@@ -435,7 +473,7 @@ export class ImportOrchestrator {
 			options,
 		} = input;
 
-		if (workflows.length > 0 || !agentPlan)
+		if (workflows.length > 0 || (!agentPlan && !input.skipEmptyWorkflowPublishing))
 			await this.workflowPublisher.assertCanPublish(
 				context.user,
 				context.projectId,
@@ -453,6 +491,7 @@ export class ImportOrchestrator {
 		const workflowPlan = await this.workflowImporter.plan(context, workflows, options, {
 			checkRootPlacement: input.checkRootPlacement,
 			layoutConflictPolicy: options.layoutConflictPolicy,
+			projectPendingCreation: input.projectPendingCreation,
 		});
 		// Tags plan after workflows: only tags referenced by non-skipped workflows gate or create.
 		const activeWorkflows = workflowPlan.items.filter((item) => item.action !== 'skip');
@@ -461,6 +500,7 @@ export class ImportOrchestrator {
 			...context,
 			folderConflictPolicy: options.folderConflictPolicy,
 			layoutConflictPolicy: options.layoutConflictPolicy,
+			projectPendingCreation: input.projectPendingCreation,
 		};
 		const folderPlan = await this.folderImporter.plan(folderContext, folders);
 
@@ -572,7 +612,11 @@ export class ImportOrchestrator {
 		const agentBlockers = publishingBlockers(plan, credentialBindResult, 'agent');
 
 		const { outcomes, bindings } = await this.workflowImporter.apply(
-			{ ...context, droppedTagIds: droppedTagIds(tagPlan) },
+			{
+				...context,
+				droppedTagIds: droppedTagIds(tagPlan),
+				unresolvedCredentials: unresolvedCredentials(credentialRequest),
+			},
 			workflowPlan,
 			createBindings({
 				credentials: credentialBindResult.bindings,
@@ -626,7 +670,15 @@ export class ImportOrchestrator {
 			removedFolders,
 			folderSummaries: toFolderSummaries(folderPlan),
 			bindings,
-			credentialResult: { ...credentialBindResult, updated: credentialsUpdated },
+			// A selected credential keeps its id, so bind any updated credential that no workflow matched to itself.
+			credentialResult: {
+				...credentialBindResult,
+				bindings: new Map([
+					...credentialsUpdated.map((id): [string, string] => [id, id]),
+					...credentialBindResult.bindings,
+				]),
+				updated: credentialsUpdated,
+			},
 			dataTablePlan,
 			variablePlan,
 			variableResult,
@@ -659,6 +711,7 @@ export class ImportOrchestrator {
 
 	private collectBlockingIssues({
 		input: {
+			context,
 			credentialRequest,
 			dataTableRequest,
 			variableRequest,
@@ -690,9 +743,13 @@ export class ImportOrchestrator {
 			...workflowPlan.archiveForbidden.map(
 				(failure): BlockingIssue => ({ type: 'workflow-archive-forbidden', ...failure }),
 			),
+			...workflowPlan.writeForbidden.map(
+				(failure): BlockingIssue => ({ type: 'workflow-write-forbidden', ...failure }),
+			),
 			...folderPlan.conflicts.map(
 				(conflict): BlockingIssue => ({ type: 'folder-conflict', ...conflict }),
 			),
+			...folderWriteForbidden(folderPlan, workflowPlan, context),
 			...removalPlan.failures.map(
 				(failure): BlockingIssue => ({ type: 'workflow-removal-forbidden', ...failure }),
 			),
@@ -711,6 +768,15 @@ export class ImportOrchestrator {
 			...this.credentialImporter
 				.blockingFailures(credentialRequest, credentialPlan)
 				.map((failure) => toCredentialBlockingIssue(failure, credentialRequest)),
+			// A required credential already blocks as a requirement.
+			...credentialPlan.selected.missing
+				.filter((sourceId) => !credentialRequest.requirements?.some(({ id }) => id === sourceId))
+				.map((sourceId) =>
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'not-on-instance', sourceId },
+						credentialRequest,
+					),
+				),
 			...this.variableImporter.blockingFailures(variableRequest, variablePlan).map(
 				(failure): BlockingIssue => ({
 					type: 'variable-unresolved',
@@ -796,6 +862,16 @@ function withoutChannelOnlyConsumers<
 			),
 		}))
 		.filter((requirement) => requirement.usedBy.length > 0);
+}
+
+/** The credentials that the request lets stay unresolved, with the name on their requirement row. */
+function unresolvedCredentials({
+	allowUnresolvedIds,
+	requirements,
+}: CredentialBindingRequest): Map<string, string | undefined> | undefined {
+	if (!allowUnresolvedIds?.size) return undefined;
+	const names = new Map((requirements ?? []).map(({ id, name }) => [id, name]));
+	return new Map([...allowUnresolvedIds].map((id) => [id, names.get(id)]));
 }
 
 function publishingBlockers(
@@ -914,6 +990,43 @@ function withOneFailurePerPolicyCheck(issues: BlockingIssue[]): BlockingIssue[] 
 		failedPoints.add(issue.point);
 		return true;
 	});
+}
+
+/**
+ * Each folder write that the role does not allow, with the workflows that the import writes
+ * into that folder or into a folder below it.
+ */
+function folderWriteForbidden(
+	folderPlan: FolderImportPlan,
+	workflowPlan: WorkflowImportPlan,
+	context: ImportContext,
+): BlockingIssue[] {
+	if (folderPlan.forbidden.length === 0) return [];
+	const parents = new Map(
+		folderPlan.items.map(({ sourceFolderId, targetParentFolderId }) => [
+			sourceFolderId,
+			targetParentFolderId,
+		]),
+	);
+	const consumersByFolder = new Map<string, PackageRequirementConsumer[]>();
+	for (const item of workflowPlan.items) {
+		if (item.action === 'skip') continue;
+		// The folder plan rejects cycles, so this walk ends at the project root.
+		for (
+			let folderId = item.parentFolderId ?? context.folderId;
+			folderId !== null;
+			folderId = parents.get(folderId) ?? null
+		) {
+			const consumers = consumersByFolder.get(folderId) ?? [];
+			consumers.push({ kind: 'workflow', id: item.sourceWorkflowId });
+			consumersByFolder.set(folderId, consumers);
+		}
+	}
+	return folderPlan.forbidden.map((failure) => ({
+		type: 'folder-write-forbidden',
+		...failure,
+		usedBy: consumersByFolder.get(failure.sourceFolderId) ?? [],
+	}));
 }
 
 function variableConsumers(

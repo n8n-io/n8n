@@ -23,6 +23,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
+import { Cipher } from 'n8n-core';
 import type * as mocked_oidc_client from 'openid-client';
 // Assigned in beforeAll rather than top-level await (tsconfig module forbids TLA).
 let real_odic_client: typeof import('openid-client');
@@ -1566,6 +1567,18 @@ describe('OIDC service', () => {
 
 		it('returns undefined for a tampered ciphertext', async () => {
 			expect(await oidcService.decryptIdToken('not-a-valid-ciphertext')).toBeUndefined();
+		});
+
+		it.each([
+			['a plain string', 'header.payload.signature'],
+			['an object without the ID token marker', { idToken: 'header.payload.signature' }],
+			['an object with another marker', { purpose: 'other', idToken: 'header.payload.signature' }],
+			['an object with an empty ID token', { purpose: 'oidc-id-token', idToken: '' }],
+			['an object with an ID token that is not a string', { purpose: 'oidc-id-token', idToken: 1 }],
+		])('returns undefined for a value that holds %s', async (_, value) => {
+			const encrypted = await Container.get(Cipher).encryptV2(value);
+
+			expect(await oidcService.decryptIdToken(encrypted)).toBeUndefined();
 		});
 	});
 });

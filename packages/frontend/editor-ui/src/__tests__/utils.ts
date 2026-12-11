@@ -1,5 +1,5 @@
 import { within, waitFor } from '@testing-library/vue';
-import userEvent from '@testing-library/user-event';
+import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import type { ISettingsState } from '@/Interface';
 import { AuthenticationMethod } from '@n8n/api-types';
 import { defaultSettings, getTooltip } from '@n8n/frontend-test-utils';
@@ -55,8 +55,48 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	saveManualExecutions: false,
 };
 
+const openRekaMenuSelector = '[role="combobox"][aria-expanded="true"][aria-controls*="reka-"]';
+
 export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
-	await userEvent.click(within(dropdownTriggerParent).getByRole('combobox'));
+	// An open Reka menu blocks pointer events on the rest of the page.
+	// Close that menu only. An Escape with no open menu closes a parent dialog.
+	if (document.querySelector(openRekaMenuSelector)) {
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => {
+			expect(document.querySelector(openRekaMenuSelector)).not.toBeInTheDocument();
+		});
+	}
+
+	// Callers pass either a parent or the combobox itself. `within` only searches descendants.
+	const combobox =
+		dropdownTriggerParent.getAttribute('role') === 'combobox'
+			? dropdownTriggerParent
+			: within(dropdownTriggerParent).getByRole('combobox');
+
+	// Element Plus menus are portaled onto the body. A dialog sets pointer-events: none
+	// there, and user-event will not open the menu. Restore the body style after the click
+	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
+	// returned items stay clickable.
+	const previousPointerEvents = document.body.style.pointerEvents;
+	document.body.style.pointerEvents = 'auto';
+	try {
+		await userEvent.click(combobox);
+	} finally {
+		document.body.style.pointerEvents = previousPointerEvents;
+	}
+
+	const contentId = combobox.getAttribute('aria-controls');
+	if (contentId?.includes('reka-')) {
+		const content = await waitFor(() => {
+			const node = document.getElementById(contentId);
+			expect(node).toBeInTheDocument();
+			return node as HTMLElement;
+		});
+		// The menu is portaled onto the body. Keep it clickable after the dialog lock returns.
+		content.style.pointerEvents = 'auto';
+		return content.querySelectorAll('[role="option"]');
+	}
+
 	const selectTrigger = dropdownTriggerParent.querySelector(
 		'.select-trigger[aria-describedby]',
 	) as HTMLElement;
@@ -65,8 +105,23 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	const selectDropdownId = selectTrigger.getAttribute('aria-describedby');
 	const selectDropdown = document.getElementById(selectDropdownId as string) as HTMLElement;
 	await waitFor(() => expect(selectDropdown).toBeInTheDocument());
+	selectDropdown.style.pointerEvents = 'auto';
 
 	return selectDropdown.querySelectorAll('.el-select-dropdown__item');
+};
+
+/**
+ * Click a teleported select option.
+ *
+ * A modal sets pointer-events: none on the body. The dialog stylesheet sets
+ * pointer-events: auto on .el-popper, so the option receives the click in a
+ * browser. jsdom does not apply that rule, and the pointer-events check rejects
+ * the click.
+ */
+export const clickDropdownItem = async (item: Element) => {
+	await userEvent.click(item, {
+		pointerEventsCheck: PointerEventsCheckLevel.Never,
+	});
 };
 
 export const getSelectedDropdownValue = async (items: NodeListOf<Element>) => {

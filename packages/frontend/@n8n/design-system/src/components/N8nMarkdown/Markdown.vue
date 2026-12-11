@@ -207,11 +207,70 @@ const md = computed(() => {
 	return parser;
 });
 
-// `xss` is CJS with no `exports` map. Node's lexer cannot see `whiteList` as a
-// named export, so `import { whiteList }` throws at link time under native ESM
-// once a consumer loads our `dist`. At runtime `module.exports` is the filter
-// function with the helpers hung off it, which the shipped typings don't model.
-const { whiteList } = xss as unknown as { whiteList: IWhiteList };
+// `xss` is CJS with no `exports` map. Node's lexer cannot see `whiteList` or
+// `parseAttr` as named exports, so named imports throw at link time under native
+// ESM once a consumer loads our `dist`. At runtime `module.exports` is the
+// filter function with the helpers hung off it, which the shipped typings don't model.
+const { whiteList, parseAttr } = xss as unknown as {
+	whiteList: IWhiteList;
+	parseAttr: (html: string, onAttr: (name: string, value: string) => string) => string;
+};
+
+const CHECKBOX_VALUE_ATTRS = new Set(['class', 'id']);
+const CHECKBOX_BOOLEAN_ATTRS = new Set(['checked', 'disabled']);
+
+function sanitizeCheckboxTag(tagHTML: string): string | undefined {
+	if (!tagHTML.endsWith('>')) {
+		return undefined;
+	}
+
+	const spaceIndex = /\s/.exec(tagHTML)?.index ?? -1;
+	if (spaceIndex === -1) {
+		return undefined;
+	}
+
+	// Pass any trailing `/` to `parseAttr`. Unquoted values keep it, and `parseAttr` ignores
+	// standalone self-closing markers.
+	const rawAttrs = tagHTML.slice(spaceIndex + 1, -1).trim();
+
+	let hasCheckboxType = false;
+	let hasInvalidType = false;
+	const seenAttrs = new Set<string>();
+
+	const sanitizedAttrs = parseAttr(rawAttrs, (name, value) => {
+		if (name === 'type') {
+			if (seenAttrs.has('type') || value.toLowerCase() !== 'checkbox') {
+				hasInvalidType = true;
+				return '';
+			}
+			seenAttrs.add('type');
+			hasCheckboxType = true;
+			return 'type="checkbox"';
+		}
+
+		if (seenAttrs.has(name)) {
+			return '';
+		}
+
+		if (CHECKBOX_BOOLEAN_ATTRS.has(name)) {
+			seenAttrs.add(name);
+			return name;
+		}
+
+		if (CHECKBOX_VALUE_ATTRS.has(name)) {
+			seenAttrs.add(name);
+			return serializeAttr('input', name, value);
+		}
+
+		return '';
+	});
+
+	if (!hasCheckboxType || hasInvalidType) {
+		return undefined;
+	}
+
+	return `<input ${sanitizedAttrs}>`;
+}
 
 const xssWhiteList = {
 	...whiteList,
@@ -337,10 +396,10 @@ const htmlContent = computed(() => {
 			// return nothing, keep tag
 			return;
 		},
-		onIgnoreTag(tag, tagHTML) {
-			// Allow checkboxes
-			if (tag === 'input' && tagHTML.includes('type="checkbox"')) {
-				return tagHTML;
+		onIgnoreTag(tag, tagHTML, info) {
+			// Allow checkboxes with allowlisted attributes only.
+			if (tag === 'input' && !info.isClosing) {
+				return sanitizeCheckboxTag(tagHTML);
 			}
 			return;
 		},

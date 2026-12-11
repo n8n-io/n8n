@@ -156,11 +156,33 @@ describe('workflowFilters', () => {
 		];
 		const context = { migratedIds: new Set(['5']) };
 
-		expect(countQuickFilters(rows, context, 'me')).toEqual({
+		expect(countQuickFilters(rows, context, 'me', false)).toEqual({
 			assignedToMe: 2,
 			open: 3,
 			wontFix: 1,
 			unassigned: 2,
+		});
+	});
+
+	it('should count archived rows only when the table shows them', () => {
+		const rows = [
+			workflow({ id: '1' }),
+			workflow({ id: '2', status: 'wont_fix', isArchived: true }),
+			workflow({ id: '3', isArchived: true }),
+		];
+		const context = { migratedIds: new Set<string>() };
+
+		expect(countQuickFilters(rows, context, 'me', false)).toEqual({
+			assignedToMe: 0,
+			open: 1,
+			wontFix: 0,
+			unassigned: 1,
+		});
+		expect(countQuickFilters(rows, context, 'me', true)).toEqual({
+			assignedToMe: 0,
+			open: 2,
+			wontFix: 1,
+			unassigned: 3,
 		});
 	});
 });

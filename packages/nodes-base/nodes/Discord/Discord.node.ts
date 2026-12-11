@@ -11,13 +11,14 @@ export class Discord extends VersionedNodeType {
 			name: 'discord',
 			icon: 'file:discord.svg',
 			group: ['output'],
-			defaultVersion: 2,
+			defaultVersion: 2.1,
 			description: 'Sends data to Discord',
 		};
 
 		const nodeVersions: IVersionedNodeType['nodeVersions'] = {
 			1: new DiscordV1(baseDescription),
 			2: new DiscordV2(baseDescription),
+			2.1: new DiscordV2(baseDescription),
 		};
 
 		super(nodeVersions, baseDescription);

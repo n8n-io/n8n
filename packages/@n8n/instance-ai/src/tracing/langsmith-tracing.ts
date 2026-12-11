@@ -9,6 +9,7 @@ import {
 	type InterruptibleToolContext,
 	type ScopedMemoryTaskEvent,
 	type ToolContext,
+	type ToolSuspendOptions,
 } from '@n8n/agents';
 import type { InstanceAiApprovalMode } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -54,6 +55,7 @@ import {
 	sanitizeTracePayload,
 	type SanitizeTracePayloadOptions,
 	sanitizeTraceValue,
+	scrubTelemetryText,
 	serializeModelIdForTrace,
 	toTelemetryAttributeValue,
 	toTelemetryMetadata,
@@ -948,7 +950,8 @@ export async function submitLangsmithUserFeedback(
 		await client.createFeedback(options.langsmithRunId, options.key, {
 			score: options.score,
 			value: options.value,
-			comment: options.comment,
+			// Feedback skips the span exporter, so its free text is scrubbed here.
+			comment: options.comment === undefined ? undefined : scrubTelemetryText(options.comment),
 			feedbackId: options.feedbackId,
 			sourceInfo: options.sourceInfo,
 			feedbackSourceType: 'api',
@@ -1313,7 +1316,7 @@ async function traceProductSuspendableToolExecute(
 		typeof originalSuspend === 'function'
 			? {
 					...context,
-					suspend: async (suspendPayload: unknown) => {
+					suspend: async (suspendPayload: unknown, options?: ToolSuspendOptions) => {
 						await startAndFinishProductChildSpan(currentTrace, {
 							name: 'hitl: suspend',
 							canonicalName: 'instance-ai.hitl.suspend',
@@ -1326,7 +1329,7 @@ async function traceProductSuspendableToolExecute(
 							outputs: suspendPayload,
 							forceFlush: true,
 						});
-						return await originalSuspend(suspendPayload);
+						return await originalSuspend(suspendPayload, options);
 					},
 				}
 			: context;
@@ -1639,7 +1642,7 @@ function recordWrapTool(
 			const wrappedContext: NativeToolContext = isInterruptibleToolContext(context)
 				? {
 						...context,
-						suspend: async (suspendPayload: unknown) => {
+						suspend: async (suspendPayload: unknown, options?: ToolSuspendOptions) => {
 							capturedSuspendPayload = isRecord(suspendPayload) ? suspendPayload : {};
 							traceWriter.recordToolSuspend(
 								agentRole,
@@ -1649,7 +1652,7 @@ function recordWrapTool(
 								capturedSuspendPayload,
 							);
 							recordedSuspend = true;
-							return await context.suspend(suspendPayload);
+							return await context.suspend(suspendPayload, options);
 						},
 					}
 				: context;

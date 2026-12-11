@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { defineComponent, h } from 'vue';
-import { N8nDataTableServer } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getTooltip, hoverTooltipTrigger, mockedStore } from '@/__tests__/utils';
@@ -28,7 +28,11 @@ vi.mock('@n8n/rest-api-client/api/breaking-changes', () => ({
 	unassignWorkflowOwner: vi.fn(),
 	getWorkflowOwnerCandidates: vi.fn(),
 	notifyFindingOwners: vi.fn(),
+	exportReportForRule: vi.fn(),
 }));
+
+const saveAs = vi.hoisted(() => vi.fn());
+vi.mock('file-saver', () => ({ saveAs }));
 
 const assistant = vi.hoisted(() => ({ open: vi.fn() }));
 // Off by default, so the other suites render the report without Assistant buttons.
@@ -167,15 +171,15 @@ describe('MigrationRuleDetail', () => {
 			global: {
 				stubs: {
 					// Render the split button's menu items as plain buttons.
-					N8nActionToggle: {
-						props: ['actions', 'disabled'],
-						emits: ['action'],
+					ActionDropdown: {
+						props: ['items', 'disabled'],
+						emits: ['select'],
 						template: `<div><button
-							v-for="action in actions"
-							:key="action.value"
-							:data-test-id="'migration-bulk-action-' + action.value"
+							v-for="action in items"
+							:key="action.id"
+							:data-test-id="'migration-bulk-action-' + action.id"
 							:disabled="disabled || action.disabled"
-							@click="$emit('action', action.value)"
+							@click="$emit('select', action.id)"
 						>{{ action.label }}</button></div>`,
 					},
 					// Render the archive dialog inline so it is queryable without the portal.
@@ -210,6 +214,80 @@ describe('MigrationRuleDetail', () => {
 		await userEvent.click(await screen.findByTestId('migration-rule-filters'));
 		return await screen.findByTestId('migration-rule-filters-content');
 	};
+
+	describe('export', () => {
+		it('downloads the rule CSV with the rows in table order, under the name the server gives it', async () => {
+			// The server order is the reverse of the table's default sort (most runs first).
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue({
+				...mockRuleResult,
+				affectedWorkflows: [...mockRuleResult.affectedWorkflows].reverse(),
+			});
+			const blob = new Blob(['rule_id\r\n'], { type: 'text/csv' });
+			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
+				blob,
+				filename: 'migration-report-rule-1-2026-12-04.csv',
+			});
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await waitFor(() => {
+				expect(screen.getByText('Test Rule')).toBeInTheDocument();
+			});
+
+			await userEvent.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(saveAs).toHaveBeenCalledWith(blob, 'migration-report-rule-1-2026-12-04.csv');
+			});
+			const [context, ruleId, workflowIds] = vi.mocked(breakingChangesApi.exportReportForRule).mock
+				.calls[0];
+			expect(context).toBe(rootStore.restApiContext);
+			expect(ruleId).toBe('rule-1');
+			expect(workflowIds).toEqual(['workflow-1', 'workflow-2']);
+			expect(showError).not.toHaveBeenCalled();
+		});
+
+		it('exports only the rows that a search leaves in the table', async () => {
+			const user = userEvent.setup({ delay: null });
+			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
+				blob: new Blob([]),
+				filename: 'migration-report-rule-1-2026-12-04.csv',
+			});
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await screen.findByText('2 affected');
+
+			await user.type(screen.getByPlaceholderText('Search workflows...'), 'workflow 1');
+			await vi.waitFor(
+				() => expect(screen.queryByText('Test Workflow 2')).not.toBeInTheDocument(),
+				{
+					timeout: 1000,
+				},
+			);
+			await user.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(breakingChangesApi.exportReportForRule).toHaveBeenCalledWith(
+					rootStore.restApiContext,
+					'rule-1',
+					['workflow-1'],
+				);
+			});
+		});
+
+		it('shows an error toast when the export fails', async () => {
+			const error = new Error('Forbidden');
+			vi.mocked(breakingChangesApi.exportReportForRule).mockRejectedValue(error);
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await waitFor(() => {
+				expect(screen.getByText('Test Rule')).toBeInTheDocument();
+			});
+
+			await userEvent.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(showError).toHaveBeenCalledWith(error, 'Could not export the report');
+			});
+			expect(saveAs).not.toHaveBeenCalled();
+		});
+	});
 
 	describe('initial rendering', () => {
 		it('should set the document title', () => {
@@ -360,6 +438,21 @@ describe('MigrationRuleDetail', () => {
 					affectedWorkflows: [
 						mockWorkflowWithIssue,
 						{ ...mockWorkflowWithMultipleNodes, status: 'wont_fix' },
+					],
+				}),
+			);
+
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+
+			expect(await screen.findByText('1 affected')).toBeInTheDocument();
+		});
+
+		it('should leave archived workflows out of the affected badge', async () => {
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+				createMockRuleResult({
+					affectedWorkflows: [
+						mockWorkflowWithIssue,
+						{ ...mockWorkflowWithMultipleNodes, isArchived: true },
 					],
 				}),
 			);
@@ -1566,24 +1659,21 @@ describe('MigrationRuleDetail', () => {
 	describe('sort select', () => {
 		const pickSort = async (label: string) => {
 			await userEvent.click(screen.getByTestId('migration-rule-sort'));
-			const items = await screen.findAllByTestId('migration-rule-sort-item');
-			const item = items.find((candidate) => candidate.textContent?.includes(label));
-			if (!item) throw new Error(`No sort option "${label}"`);
-			await userEvent.click(item);
+			await userEvent.click(await screen.findByRole('option', { name: label }));
 		};
 
-		const sortInput = () => within(screen.getByTestId('migration-rule-sort')).getByRole('combobox');
+		const sortTrigger = () => screen.getByTestId('migration-rule-sort');
 
 		it('should show the current sort and sort by the picked option', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
 			await waitFor(() =>
 				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 1'),
 			);
-			expect(sortInput()).toHaveValue('Sort by most runs');
+			expect(sortTrigger()).toHaveTextContent('Sort by most runs');
 
 			await pickSort('Sort by name (Z-A)');
 			await waitFor(() => {
-				expect(sortInput()).toHaveValue('Sort by name (Z-A)');
+				expect(sortTrigger()).toHaveTextContent('Sort by name (Z-A)');
 				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 2');
 			});
 
@@ -1595,11 +1685,11 @@ describe('MigrationRuleDetail', () => {
 
 		it('should clear the select when a column header sets a sort that no option has', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-			await waitFor(() => expect(sortInput()).toHaveValue('Sort by most runs'));
+			await waitFor(() => expect(sortTrigger()).toHaveTextContent('Sort by most runs'));
 
-			await userEvent.click(screen.getByRole('columnheader', { name: /Owner/ }));
+			await userEvent.click(screen.getByRole('button', { name: 'Owner' }));
 
-			await waitFor(() => expect(sortInput()).toHaveValue(''));
+			await waitFor(() => expect(sortTrigger().textContent?.trim()).toBe('Sort'));
 		});
 	});
 
@@ -1738,8 +1828,14 @@ describe('MigrationRuleDetail', () => {
 			];
 
 			const projectOptions = async (content: HTMLElement) => {
-				await userEvent.click(within(content).getByTestId('migration-rule-filter-project'));
-				return await screen.findAllByTestId('migration-rule-filter-project-item');
+				// The test id sits on the ComboboxAnchor, which has no click handler.
+				// Click the input so the list opens.
+				await userEvent.click(
+					within(within(content).getByTestId('migration-rule-filter-project')).getByRole(
+						'combobox',
+					),
+				);
+				return await screen.findAllByRole('option');
 			};
 
 			it('should show the project of each workflow, and Personal for a personal project', async () => {

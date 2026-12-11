@@ -14,7 +14,9 @@ import type { Project, ProjectRelation, ProjectMemberData } from '../projects.ty
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import { DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
 import ProjectDeleteDialog from '../components/ProjectDeleteDialog.vue';
 import ProjectRoleUpgradeDialog from '../components/ProjectRoleUpgradeDialog.vue';
@@ -26,7 +28,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import ProjectHeader from '../components/ProjectHeader.vue';
 import { isIconOrEmoji, type IconOrEmoji } from '@n8n/design-system';
-import type { TableOptions } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 import type { SelectOptionBase, SelectValue, UserAction } from '@n8n/design-system';
 import { isProjectRole } from '@/app/utils/typeGuards';
 import ProjectExternalSecrets from '../components/ProjectExternalSecrets.vue';
@@ -407,7 +409,8 @@ const updateProject = async () => {
 			);
 		}
 
-		if (isWorkerPoolsEnabled.value && hasWorkerPoolsChanges()) {
+		// While the pool settings load, the form can hold the pool of the previous project.
+		if (isWorkerPoolsEnabled.value && !isLoadingPoolSettings.value && hasWorkerPoolsChanges()) {
 			tasks.push(
 				projectsStore.updateCurrentProjectPoolSettings(projectId, {
 					defaultPool: formData.value.defaultPool ?? '',
@@ -496,6 +499,9 @@ const onIconUpdated = async () => {
 
 const isWorkerPoolsEnabled = computed(() => settingsStore.isWorkerPoolsEnabled);
 
+const isLoadingPoolSettings = ref(false);
+const { next: nextPoolSettingsFetch } = useLatestFetch();
+
 const resetPoolSettingsFormData = () => {
 	formData.value.defaultPool = projectsStore.currentProjectPoolSettings?.defaultPool ?? null;
 };
@@ -514,6 +520,12 @@ const showWorkflowReviewSettings = computed(
 		projectsStore.currentProjectWorkflowReviewSettings !== null,
 );
 
+const isLockedByInstance = computed(
+	() =>
+		isInstanceApprovalRequired.value ||
+		projectsStore.currentProjectWorkflowReviewSettings?.requiredByInstance === true,
+);
+
 function resetWorkflowReviewFormData() {
 	formData.value.requiredByProject =
 		projectsStore.currentProjectWorkflowReviewSettings?.requiredByProject ?? false;
@@ -522,7 +534,7 @@ function resetWorkflowReviewFormData() {
 function hasWorkflowReviewChanges(): boolean {
 	return (
 		showWorkflowReviewSettings.value &&
-		!isInstanceApprovalRequired.value &&
+		!isLockedByInstance.value &&
 		formData.value.requiredByProject !==
 			projectsStore.currentProjectWorkflowReviewSettings?.requiredByProject
 	);
@@ -542,7 +554,7 @@ const requireApprovalOptions = computed<Array<SelectOptionBase<RequireApprovalOp
 ]);
 
 const requireApproval = computed<RequireApprovalOption>(() =>
-	isInstanceApprovalRequired.value || formData.value.requiredByProject ? 'always' : 'perWorkflow',
+	isLockedByInstance.value || formData.value.requiredByProject ? 'always' : 'perWorkflow',
 );
 
 const onRequireApprovalUpdate = (value: SelectValue | undefined) => {
@@ -580,12 +592,18 @@ watch(
 				});
 		}
 		if (canUpdateProject.value && projectId && isWorkerPoolsEnabled.value) {
+			isLoadingPoolSettings.value = true;
+			const isLatestPoolSettingsFetch = nextPoolSettingsFetch();
 			await projectsStore
 				.fetchProjectPoolSettings(projectId)
 				.catch(() => {
 					// Non-fatal; store has been cleared, fall back to defaults below.
 				})
-				.finally(resetPoolSettingsFormData);
+				.finally(() => {
+					if (!isLatestPoolSettingsFetch()) return;
+					resetPoolSettingsFormData();
+					isLoadingPoolSettings.value = false;
+				});
 		}
 	},
 	{ immediate: true },
@@ -964,6 +982,7 @@ onMounted(async () => {
 					v-if="isWorkerPoolsEnabled"
 					:default-pool="formData.defaultPool"
 					:available-pools="projectsStore.currentProjectPoolSettings?.availablePools ?? []"
+					:disabled="isLoadingPoolSettings"
 					@update:default-pool="
 						(v) => {
 							formData.defaultPool = v;
@@ -991,17 +1010,17 @@ onMounted(async () => {
 							:title="i18n.baseText('projects.settings.workflowReviews.requireApproval.title')"
 						>
 							<template #action>
-								<N8nTooltip :disabled="!isInstanceApprovalRequired" placement="top">
+								<N8nTooltip :disabled="!isLockedByInstance" placement="top">
 									<template #content>
 										{{ i18n.baseText('workflowReviews.enforcement.lockedByInstance') }}
 									</template>
 									<!-- A disabled select gets no hover events, so the wrapper takes them. -->
-									<span :class="{ [$style.lockedControl]: isInstanceApprovalRequired }">
+									<span :class="{ [$style.lockedControl]: isLockedByInstance }">
 										<N8nSelect2
 											:model-value="requireApproval"
 											:items="requireApprovalOptions"
 											size="medium"
-											:disabled="isInstanceApprovalRequired"
+											:disabled="isLockedByInstance"
 											:aria-label="
 												i18n.baseText('projects.settings.workflowReviews.requireApproval.title')
 											"

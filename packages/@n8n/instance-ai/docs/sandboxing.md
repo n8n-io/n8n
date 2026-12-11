@@ -133,6 +133,11 @@ request.
 The release snapshot packs the workflow SDK and its runtime workspace
 dependencies from the release checkout. Its `package.json` installs these local
 tarballs instead of waiting for the same versions to become available from npm.
+The snapshot context and the n8n image build both include the tarballs and a
+manifest with a SHA-256 digest for each tarball. Daytona stages a new image
+context if the tarball contents change, even when the package version stays the
+same. This does not replace an existing named snapshot.
+
 Run this focused smoke test without the release pipeline or Daytona credentials:
 
 ```sh
@@ -168,9 +173,8 @@ Skills are not stored in the sandbox. `load_skill` serves built-in text from mem
 Built-in knowledge paths, such as `knowledge-base/index.json`, are relative to the
 workspace root.
 
-Hub skills require the `skills`, `agents`, and `instance-ai` modules,
-`N8N_AGENTS_SKILLS_HUB_ENABLED=true` at startup, and the instance PostHog flag
-`130_attach_skills_to_assistant`. Discovery reads summaries only. Instructions load
+Hub skills require the `skills`, `agents`, and `instance-ai` modules, and
+`N8N_AGENTS_SKILLS_HUB_ENABLED=true` at startup. Discovery reads summaries only. Instructions load
 when a skill is selected. Markdown reference bodies load separately through
 `load_skill({ skillId, filePath })`. Both reads use the version selected for the
 turn and check current access. Paths under `.n8n/skills/hub/<stable-id>/` are virtual

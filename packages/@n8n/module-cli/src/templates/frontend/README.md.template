@@ -34,17 +34,21 @@ yet. Turbo builds them first; the bare pnpm form does not.
 
 ## Adding UI
 
-`vite.config.ts` already carries the three plugins a design-system consumer
-needs, so a `.vue` file compiles in tests without further setup:
+`vite.config.ts` calls `frontendModuleViteConfig()` from
+`@n8n/frontend-vite-config/module`. That shared preset holds the three plugins
+a design-system consumer needs, so a `.vue` file compiles in tests with no more
+setup:
 
 - `@vitejs/plugin-vue` — single-file components.
 - `unplugin-icons` — the `~icons/lucide/*` virtual modules behind `N8nIcon`.
 - `vite-svg-loader` — design-system's `custom/*.svg` icon components. Without
   it an `.svg` import is a data-URI string, which Vue renders as a tag name.
 
+Change the plugins in the preset, not in this package.
+
 `src/__tests__/design-system-icons.test.ts` renders one icon of each kind, so a
-plugin dropped from `vite.config.ts` fails this package's own suite. Keep that
-test while the module renders any design-system component.
+plugin dropped from the preset fails this package's own suite. Keep that test
+while the module renders any design-system component.
 
 SCSS goes in a scoped `<style lang="scss">` block, with tokens from
 design-system — `stylelint.config.mjs` holds this package to the same rules the

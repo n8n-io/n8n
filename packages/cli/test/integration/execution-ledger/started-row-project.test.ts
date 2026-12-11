@@ -25,6 +25,7 @@ import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 
 import { createOwner } from '../shared/db/users';
+import { admissionFor } from '@test/admission';
 
 mockInstance(ActiveWorkflowManager);
 mockInstance(MessageEventBus);
@@ -85,7 +86,10 @@ describe('owner project of execution ledger started rows', () => {
 			.map((row) => row.projectId);
 
 	it('writes the project of the starter without a read of the owner project', async () => {
-		await Container.get(ActiveExecutions).add(runData({ projectId: project.id }));
+		await Container.get(ActiveExecutions).addNewRun(
+			runData({ projectId: project.id }),
+			await admissionFor(workflow.id),
+		);
 
 		expect(await startedProjectIds()).toEqual([project.id]);
 		expect(ownerProjectRead).not.toHaveBeenCalled();
@@ -108,6 +112,7 @@ describe('owner project of execution ledger started rows', () => {
 				finished: false,
 			},
 			projectId: project.id,
+			admission: await admissionFor(workflow.id),
 		});
 
 		expect(result).not.toBeNull();
@@ -119,7 +124,10 @@ describe('owner project of execution ledger started rows', () => {
 		['no project', undefined],
 		['an empty project', ''],
 	])('looks up the project when the starter has %s', async (_case, projectId) => {
-		await Container.get(ActiveExecutions).add(runData({ projectId }));
+		await Container.get(ActiveExecutions).addNewRun(
+			runData({ projectId }),
+			await admissionFor(workflow.id),
+		);
 
 		expect(await startedProjectIds()).toEqual([project.id]);
 		expect(ownerProjectRead).toHaveBeenCalledTimes(1);
@@ -128,8 +136,9 @@ describe('owner project of execution ledger started rows', () => {
 	it('looks up the project of an error workflow run', async () => {
 		const failedWorkflowProject = await createTeamProject('Failed workflow project', owner);
 
-		await Container.get(ActiveExecutions).add(
+		await Container.get(ActiveExecutions).addNewRun(
 			runData({ executionMode: 'error', projectId: failedWorkflowProject.id }),
+			await admissionFor(workflow.id),
 		);
 
 		expect(await startedProjectIds()).toEqual([project.id]);
@@ -157,14 +166,17 @@ describe('owner project of execution ledger started rows', () => {
 				workflow.id,
 			);
 
-			await Container.get(ActiveExecutions).add(runData({ projectId }));
+			await Container.get(ActiveExecutions).addNewRun(
+				runData({ projectId }),
+				await admissionFor(workflow.id),
+			);
 
 			expect(await startedProjectIds()).toEqual([destination.id]);
 			expect(ownerProjectRead).not.toHaveBeenCalled();
 		});
 
 		it('writes the new project when the starter has no project', async () => {
-			await Container.get(ActiveExecutions).add(runData());
+			await Container.get(ActiveExecutions).addNewRun(runData(), await admissionFor(workflow.id));
 
 			expect(await startedProjectIds()).toEqual([destination.id]);
 		});

@@ -231,3 +231,149 @@ describe('Xml Node - options validation', () => {
 		});
 	});
 });
+
+// Regression tests for NODE-6916: resolve dataPropertyName per item in both modes.
+describe('Xml Node - per-item dataPropertyName resolution', () => {
+	let xmlNode: Xml;
+	let mockExecuteFunctions: ReturnType<typeof mockDeep<IExecuteFunctions>>;
+
+	beforeEach(() => {
+		xmlNode = new Xml();
+		mockExecuteFunctions = mockDeep<IExecuteFunctions>();
+		mockExecuteFunctions.getNode.mockReturnValue({
+			id: 'xml-node',
+			name: 'XML',
+			type: 'n8n-nodes-base.xml',
+			typeVersion: 1,
+			position: [0, 0],
+			parameters: {},
+		});
+		mockExecuteFunctions.continueOnFail.mockReturnValue(false);
+	});
+
+	const setupGetNodeParameter = (
+		mode: string,
+		dataPropertyName: string | ((itemIndex: number) => string),
+		options: Record<string, unknown> = {},
+	) => {
+		mockExecuteFunctions.getNodeParameter.mockImplementation(
+			(parameterName: string, itemIndex: number, fallbackValue?: unknown) => {
+				if (parameterName === 'mode') return mode;
+				if (parameterName === 'dataPropertyName') {
+					return typeof dataPropertyName === 'function'
+						? dataPropertyName(itemIndex)
+						: dataPropertyName;
+				}
+				if (parameterName === 'options') return options;
+				return fallbackValue as object;
+			},
+		);
+	};
+
+	test('should convert multiple items using a fixed dataPropertyName in xmlToJson mode', async () => {
+		setupGetNodeParameter('xmlToJson', 'data');
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { data: '<first>one</first>' } },
+			{ json: { data: '<second>two</second>' } },
+		]);
+
+		const result = await xmlNode.execute.call(mockExecuteFunctions);
+
+		expect(result[0].map((item) => item.json)).toEqual([{ first: 'one' }, { second: 'two' }]);
+	});
+
+	test('should convert multiple items using a fixed dataPropertyName in jsonToxml mode', async () => {
+		setupGetNodeParameter('jsonToxml', 'data', { headless: true });
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { first: 'one' } },
+			{ json: { second: 'two' } },
+		]);
+
+		const result = await xmlNode.execute.call(mockExecuteFunctions);
+
+		expect(result).toEqual([
+			[
+				{ json: { data: '<first>one</first>' }, pairedItem: { item: 0 } },
+				{ json: { data: '<second>two</second>' }, pairedItem: { item: 1 } },
+			],
+		]);
+	});
+
+	test('should resolve dataPropertyName per item in xmlToJson mode', async () => {
+		const propertyNames = ['firstXml', 'secondXml'];
+		setupGetNodeParameter('xmlToJson', (itemIndex) => propertyNames[itemIndex]);
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { propertyName: 'firstXml', firstXml: '<first>one</first>' } },
+			{ json: { propertyName: 'secondXml', secondXml: '<second>two</second>' } },
+		]);
+
+		const result = await xmlNode.execute.call(mockExecuteFunctions);
+
+		expect(result[0].map((item) => item.json)).toEqual([{ first: 'one' }, { second: 'two' }]);
+	});
+
+	test('should report the resolved dataPropertyName when missing on a later item in xmlToJson mode', async () => {
+		const propertyNames = ['firstXml', 'missingXml'];
+		setupGetNodeParameter('xmlToJson', (itemIndex) => propertyNames[itemIndex]);
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { propertyName: 'firstXml', firstXml: '<first>one</first>' } },
+			{ json: { propertyName: 'missingXml', secondXml: '<second>two</second>' } },
+		]);
+
+		const error = await xmlNode.execute.call(mockExecuteFunctions).catch((err: unknown) => err);
+
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect(error).toMatchObject({
+			message: 'Item has no JSON property called "missingXml"',
+			context: { itemIndex: 1 },
+		});
+	});
+
+	test('should throw a NodeOperationError with the item index when the XML is not valid', async () => {
+		setupGetNodeParameter('xmlToJson', 'data');
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { data: '<first>one</first>' } },
+			{ json: { data: '<second>two</third>' } },
+		]);
+
+		const error = await xmlNode.execute.call(mockExecuteFunctions).catch((err: unknown) => err);
+
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect(error).toMatchObject({
+			message: expect.stringContaining('Unexpected close tag'),
+			context: { itemIndex: 1 },
+		});
+	});
+
+	test('should rethrow errors that do not come from the XML conversion unchanged', async () => {
+		const unexpectedError = new Error('Unexpected failure');
+		setupGetNodeParameter('xmlToJson', () => {
+			throw unexpectedError;
+		});
+		mockExecuteFunctions.getInputData.mockReturnValue([{ json: { data: '<first>one</first>' } }]);
+
+		const error = await xmlNode.execute.call(mockExecuteFunctions).catch((err: unknown) => err);
+
+		expect(error).toBe(unexpectedError);
+	});
+
+	test('should resolve dataPropertyName per item in jsonToxml mode', async () => {
+		const propertyNames = ['firstXml', 'secondXml'];
+		setupGetNodeParameter('jsonToxml', (itemIndex) => propertyNames[itemIndex], {
+			headless: true,
+		});
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { first: 'one' } },
+			{ json: { second: 'two' } },
+		]);
+
+		const result = await xmlNode.execute.call(mockExecuteFunctions);
+
+		expect(result).toEqual([
+			[
+				{ json: { firstXml: '<first>one</first>' }, pairedItem: { item: 0 } },
+				{ json: { secondXml: '<second>two</second>' }, pairedItem: { item: 1 } },
+			],
+		]);
+	});
+});

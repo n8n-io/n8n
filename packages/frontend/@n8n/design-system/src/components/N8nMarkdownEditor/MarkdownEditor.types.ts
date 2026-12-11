@@ -24,6 +24,8 @@ export type N8nMarkdownEditorProps = {
 	allowExpandedView?: boolean;
 	/** Toolbar mode to use in the expanded view. Defaults to showToolbar. */
 	expandedViewToolbarMode?: MarkdownEditorToolbarMode;
+	/** Minimum height of the expanded editing area as a CSS value. */
+	expandedViewMinHeight?: string;
 	/** Additional TipTap extensions to add to the editor. */
 	extensions?: Extension[];
 	/** TipTap editor view options. */

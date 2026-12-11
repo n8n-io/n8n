@@ -1,5 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
+import { nextTick } from 'vue';
 
 import N8nActionDropdown from './ActionDropdown.vue';
 
@@ -249,6 +250,66 @@ describe('components', () => {
 			});
 		});
 
+		it('explains a disabled item with a tooltip while the pointer is over the item', async () => {
+			const wrapper = render(N8nActionDropdown, {
+				props: {
+					items: [
+						{ id: 'edit', label: 'Edit' },
+						{
+							id: 'publish',
+							label: 'Publish',
+							disabled: true,
+							tooltip: 'Fix the node issues first',
+						},
+					],
+				},
+			});
+
+			await userEvent.click(wrapper.container.querySelector('button')!);
+			const publishItem = await waitFor(() => {
+				const item = document.querySelector<HTMLElement>('[data-test-id="action-publish"]');
+				expect(item).toBeInTheDocument();
+				return item!;
+			});
+			// No icon: the item is the only trigger.
+			expect(publishItem.querySelector('svg')).toBeNull();
+
+			await userEvent.hover(publishItem);
+			expect(await wrapper.findByText('Fix the node issues first')).toBeVisible();
+
+			// Moving the pointer off the disabled item closes the tooltip, and hovering again reopens it.
+			publishItem.dispatchEvent(
+				new MouseEvent('pointerleave', { bubbles: false, clientX: 100, clientY: 100 }),
+			);
+			await nextTick();
+			const editItem = document.querySelector<HTMLElement>('[data-test-id="action-edit"]')!;
+			editItem.dispatchEvent(
+				new MouseEvent('pointermove', { bubbles: true, clientX: 500, clientY: 500 }),
+			);
+			await waitFor(() => {
+				expect(wrapper.queryByText('Fix the node issues first')).not.toBeInTheDocument();
+			});
+
+			await userEvent.hover(publishItem);
+			expect(await wrapper.findByText('Fix the node issues first')).toBeVisible();
+		});
+
+		it('shows no tooltip for an item without one', async () => {
+			const wrapper = render(N8nActionDropdown, {
+				props: { items: [{ id: 'edit', label: 'Edit' }] },
+			});
+
+			await userEvent.click(wrapper.container.querySelector('button')!);
+			const editItem = await waitFor(() => {
+				const item = document.querySelector<HTMLElement>('[data-test-id="action-edit"]');
+				expect(item).toBeInTheDocument();
+				return item!;
+			});
+			await userEvent.hover(editItem);
+
+			expect(document.querySelector('[role="tooltip"]')).toBeNull();
+		});
+
 		it('should render footer content', async () => {
 			const wrapper = render(N8nActionDropdown, {
 				props: {
@@ -280,6 +341,67 @@ describe('components', () => {
 				const menu = document.querySelector<HTMLElement>('[role="menu"]');
 				expect(menu?.style.getPropertyValue('--n8n--dropdown-menu-width')).toBe('13rem');
 			});
+		});
+
+		it('uses a custom ariaLabel for the default activator button', () => {
+			const { getByRole } = render(N8nActionDropdown, {
+				props: {
+					items: [{ id: 'edit', label: 'Edit' }],
+					ariaLabel: 'Source actions',
+				},
+			});
+
+			expect(getByRole('button', { name: 'Source actions' })).toBeInTheDocument();
+		});
+
+		it('renders a trailing icon for external-link items', async () => {
+			const wrapper = render(N8nActionDropdown, {
+				props: {
+					items: [
+						{ id: 'viewDocs', label: 'View docs', trailingIcon: 'external-link' },
+						{
+							id: 'disabledDocs',
+							label: 'Disabled docs',
+							trailingIcon: 'external-link',
+							disabled: true,
+						},
+						{ id: 'uninstall', label: 'Uninstall' },
+					],
+				},
+			});
+
+			await userEvent.click(wrapper.container.querySelector('button')!);
+
+			const viewDocsItem = await wrapper.findByRole('menuitem', { name: 'View docs' });
+			const enabledIcon = viewDocsItem.querySelector<HTMLElement>('[data-icon="external-link"]');
+			expect(enabledIcon).toBeInTheDocument();
+			expect(enabledIcon?.style.color).toBe('');
+
+			const disabledDocsItem = wrapper.getByRole('menuitem', { name: 'Disabled docs' });
+			const disabledIcon = disabledDocsItem.querySelector<HTMLElement>(
+				'[data-icon="external-link"]',
+			);
+			expect(disabledIcon).toBeInTheDocument();
+			expect(disabledIcon?.style.color).toBe('');
+
+			const uninstallItem = wrapper.getByRole('menuitem', { name: 'Uninstall' });
+			expect(uninstallItem.querySelector('[data-icon="external-link"]')).toBeNull();
+		});
+
+		it('forwards activatorSize and activatorIconSize to the default activator button', () => {
+			const { getByRole } = render(N8nActionDropdown, {
+				props: {
+					items: [{ id: 'edit', label: 'Edit' }],
+					activatorIcon: 'ellipsis-12',
+					activatorSize: 'xsmall',
+					activatorIconSize: 'small',
+				},
+			});
+
+			const button = getByRole('button');
+			expect(button.className).toMatch(/xsmall/);
+			expect(button.querySelector('svg')).toHaveAttribute('data-icon', 'ellipsis-12');
+			expect(button.querySelector('svg')).toHaveAttribute('width', '12px');
 		});
 	});
 });

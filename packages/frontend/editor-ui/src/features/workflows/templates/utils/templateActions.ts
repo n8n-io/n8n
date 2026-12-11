@@ -2,7 +2,7 @@ import type { INodeUi } from '@/Interface';
 import type { ITemplatesWorkflowFull } from '@n8n/rest-api-client/api/templates';
 import type { WorkflowData } from '@n8n/rest-api-client/api/workflows';
 import { getNewWorkflow } from '@/app/api/workflows';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { useRootStore } from '@n8n/stores/useRootStore';
 import type { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { getNodesWithNormalizedPosition } from '@/app/utils/nodeViewUtils';

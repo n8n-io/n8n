@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import type { AgentCreationResource } from '@/features/agents/types';
 import { computed, onBeforeUnmount } from 'vue';
+import { N8nEmptyState } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
 import AgentBuilderView from '@/features/agents/views/AgentBuilderView.vue';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import { isAgentEditingAgent } from '../canvasPreview.utils';
 import { useArtifactThread } from '../artifactThread';
 import { useArtifactAgentTargets, type PendingAgentRequest } from '../artifactAgentTargets';
@@ -22,6 +25,9 @@ const emit = defineEmits<{
 	'preview-open-change': [open: boolean];
 	'assistant-handoff': [params: AgentTestHandoffParams];
 }>();
+
+const i18n = useI18n();
+const { canRead: canReadAgent } = useAgentPermissions(() => props.projectId);
 
 // === Editing lock ===
 // Lock the artifact's editing (not its visibility) while the AI is actively
@@ -80,7 +86,15 @@ async function persistAgent(target: PendingAgentRequest): Promise<AgentCreationR
 		<Transition name="agent-building-indicator">
 			<AgentBuildingIndicator v-if="showBuildingIndicator" />
 		</Transition>
+		<N8nEmptyState
+			v-if="!canReadAgent"
+			data-test-id="agent-preview-no-permission"
+			:icon="{ type: 'icon', value: 'lock' }"
+			:heading="i18n.baseText('agents.list.noPermission.heading')"
+			:description="i18n.baseText('agents.list.noPermission.description')"
+		/>
 		<AgentBuilderView
+			v-else
 			artifact-mode
 			:artifact-project-id="props.projectId"
 			:artifact-agent-id="props.agentId"

@@ -397,6 +397,42 @@ describe('formatAgentSessionTranscriptPage', () => {
 		expect(transcript).not.toContain('Output:');
 	});
 
+	it('leaves out non-tool event payloads without truncation footers when maxToolValueLength is 0', () => {
+		const transcript = onePage(
+			[
+				makeExecution({
+					timeline: [
+						{
+							type: 'background-task-signal',
+							timestamp: 1,
+							signal: {
+								tasks: [{ id: 'job-1', title: 'Research', kind: 'subagent', status: 'completed' }],
+							},
+						},
+						{
+							type: 'hitl-response',
+							toolCallId: 'tc-1',
+							response: { approved: true },
+							timestamp: 2,
+						},
+						{
+							type: 'host-event',
+							name: 'test.sync',
+							payload: { ok: true },
+							timestamp: 3,
+						},
+					],
+				}),
+			],
+			0,
+		);
+
+		expect(transcript).toContain('Background task results received\n');
+		expect(transcript).toContain('Human response\n');
+		expect(transcript).toContain('Host event test.sync\n');
+		expect(transcript).not.toContain('… [truncated]');
+	});
+
 	it('returns every turn of a long session in pages that end before a turn', () => {
 		const executions = Array.from({ length: 40 }, (_, i) =>
 			makeExecution({ id: `exec-${i}`, userMessage: `${'y'.repeat(3_900)}-${i}` }),

@@ -4,7 +4,8 @@ import {
 	type AgentWebhookAuthentication,
 	type ChatIntegrationDescriptor,
 } from '@n8n/api-types';
-import { N8nCallout, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
 

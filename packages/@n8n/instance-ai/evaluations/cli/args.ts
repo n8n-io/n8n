@@ -15,7 +15,7 @@ import { BASELINE_EXPERIMENT_PREFIX } from '../comparison/fetch-baseline';
 export const DEFAULT_DATASET = 'instance-ai-workflow-evals';
 
 /** Default Anthropic model for `claude -p` MCP builds when ANTHROPIC_MODEL is unset. */
-export const DEFAULT_MCP_BUILD_MODEL = 'claude-opus-4-8';
+export const DEFAULT_MCP_BUILD_MODEL = 'claude-opus-5-5';
 
 /** Resolve the MCP build model from the environment. `claude` natively reads
  *  ANTHROPIC_MODEL, so operators/CI set that env var (matching how the AI
@@ -126,6 +126,14 @@ export interface CliArgs {
 	/** Which Assistant runtime the builds drive: `instance-ai` (default) or `agents`, the
 	 *  Assistant agent on the Agents runtime. See clients/assistant-agents-api.ts. */
 	assistantRuntime: AssistantRuntime;
+	/** How execution scenarios answer vendor calls: `llm` (the LLM mock, default) or `sim`
+	 *  (simulated services: the AI Gym in the eval instance answers the vendor requests
+	 *  of each scenario). See sim/README.md. */
+	mocking: 'llm' | 'sim';
+	/** Directory that keeps each case's data for the simulated services (`--mocking sim`). */
+	simData?: string;
+	/** Folder of example worlds for services the AI Gym serves no example for (`--mocking sim`). */
+	simExamples?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -165,12 +173,15 @@ const cliArgsSchema = z.object({
 	suite: z.string().min(1).optional(),
 	buildViaMcp: z.boolean().default(false),
 	mcpServerName: z.string().min(1).default('n8n-local'),
-	buildModel: z.string().min(1).default('claude-opus-4-8'),
+	buildModel: z.string().min(1).default('claude-opus-5-5'),
 	buildCwd: z.string().min(1).optional(),
 	buildMaxAttempts: z.number().int().positive().default(3),
 	buildMcpTimeoutMs: z.number().int().positive().default(120_000),
 	buildTimeoutMs: z.number().int().nonnegative().default(DEFAULT_MCP_BUILD_TIMEOUT_MS),
 	assistantRuntime: z.enum(ASSISTANT_RUNTIMES).default('instance-ai'),
+	mocking: z.enum(['llm', 'sim']).default('llm'),
+	simData: z.string().min(1).optional(),
+	simExamples: z.string().min(1).optional(),
 });
 
 // ---------------------------------------------------------------------------
@@ -232,6 +243,9 @@ export function parseCliArgs(argv: string[]): CliArgs {
 	if (validated.source === 'langtracer' && !validated.suite) {
 		throw new Error('--source langtracer requires --suite <slug>');
 	}
+	if (validated.mocking !== 'sim' && (validated.simData ?? validated.simExamples)) {
+		throw new Error('--sim-data and --sim-examples only apply with --mocking sim');
+	}
 
 	// In langtracer mode, default the dataset + baseline to a suite-scoped, eval-tagged
 	// name so runs don't pollute the shared cohort and re-runs upsert one stable dataset.
@@ -280,6 +294,9 @@ export function parseCliArgs(argv: string[]): CliArgs {
 		buildMcpTimeoutMs: validated.buildMcpTimeoutMs,
 		buildTimeoutMs: validated.buildTimeoutMs,
 		assistantRuntime: validated.assistantRuntime,
+		mocking: validated.mocking,
+		simData: validated.simData,
+		simExamples: validated.simExamples,
 	};
 }
 
@@ -341,6 +358,9 @@ interface RawArgs {
 	buildMcpTimeoutMs: number;
 	buildTimeoutMs: number;
 	assistantRuntime: string;
+	mocking: string;
+	simData?: string;
+	simExamples?: string;
 	/** Whether --dataset / --baseline-prefix were explicitly passed (langtracer mode
 	 *  derives suite-scoped defaults otherwise). */
 	datasetProvided: boolean;
@@ -372,6 +392,7 @@ function parseRawArgs(argv: string[]): RawArgs {
 		buildMcpTimeoutMs: 120_000,
 		buildTimeoutMs: DEFAULT_MCP_BUILD_TIMEOUT_MS,
 		assistantRuntime: 'instance-ai',
+		mocking: 'llm',
 		datasetProvided: false,
 		baselineProvided: false,
 		buildOnlyFlags: [],
@@ -427,6 +448,21 @@ function parseRawArgs(argv: string[]): RawArgs {
 
 			case '--keep-workflows':
 				result.keepWorkflows = true;
+				break;
+
+			case '--mocking':
+				result.mocking = nextArg(argv, i, '--mocking');
+				i++;
+				break;
+
+			case '--sim-examples':
+				result.simExamples = nextArg(argv, i, '--sim-examples');
+				i++;
+				break;
+
+			case '--sim-data':
+				result.simData = nextArg(argv, i, '--sim-data');
+				i++;
 				break;
 
 			case '--delete-prebuilt-workflows':

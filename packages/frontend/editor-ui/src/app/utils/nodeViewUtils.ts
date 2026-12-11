@@ -7,8 +7,8 @@ import {
 	SET_NODE_TYPE,
 	SPLIT_IN_BATCHES_NODE_TYPE,
 	VALID_WORKFLOW_IMPORT_URL_REGEX,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { INodeUi, XYPosition } from '@/Interface';
 import type {
 	AssignmentCollectionValue,
@@ -57,9 +57,9 @@ export const NODE_Y_SPACING = GRID_SIZE * 6;
 // Gaps the auto-layout leaves between an AI node and its sub-nodes
 export const AI_X_SPACING = GRID_SIZE * 3;
 export const AI_Y_SPACING = GRID_SIZE * 8;
-// Horizontal step past a default-width node: its width plus NODE_X_SPACING. A
-// mid-flow insert uses it to shift the downstream nodes. To place a node after
-// another node, use getNextNodeSlot, which uses the rendered width of the source.
+// Horizontal step past a default-width node: its width plus NODE_X_SPACING. To
+// place a node after another node, use getNextNodeSlot, which uses the rendered
+// width of the source.
 export const HORIZONTAL_NODE_STEP = DEFAULT_NODE_SIZE[0] + NODE_X_SPACING;
 export const DEFAULT_VIEWPORT_BOUNDARIES: ViewportBoundaries = {
 	xMin: -Infinity,
@@ -187,13 +187,11 @@ export const getNewNodePosition = (
 	{
 		offset = [DEFAULT_NODE_SIZE[0] / 2, DEFAULT_NODE_SIZE[1] / 2],
 		size = DEFAULT_NODE_SIZE,
-		viewport = DEFAULT_VIEWPORT_BOUNDARIES,
 		normalize = true,
 		getNodeSize = () => DEFAULT_NODE_SIZE,
 	}: {
 		offset?: XYPosition;
 		size?: [number, number];
-		viewport?: ViewportBoundaries;
 		normalize?: boolean;
 		getNodeSize?: (node: INodeUi) => [number, number];
 	} = {},
@@ -227,25 +225,11 @@ export const getNewNodePosition = (
 			);
 		};
 
+		// The position is not pulled back into the viewport: that can move it onto a node.
+		// The canvas pans to the new node instead.
 		while (isBlocked()) {
 			resolvedPosition[0] += resolvedOffset[0];
 			resolvedPosition[1] += resolvedOffset[1];
-		}
-
-		if (resolvedPosition[0] < viewport.xMin + resolvedOffset[0]) {
-			resolvedPosition[0] = viewport.xMin + resolvedOffset[0];
-		}
-
-		if (resolvedPosition[1] < viewport.yMin + resolvedOffset[1]) {
-			resolvedPosition[1] = viewport.yMin + resolvedOffset[1];
-		}
-
-		if (resolvedPosition[0] > viewport.xMax - resolvedOffset[0]) {
-			resolvedPosition[0] = viewport.xMax - size[0] - resolvedOffset[0];
-		}
-
-		if (resolvedPosition[1] > viewport.yMax - resolvedOffset[1]) {
-			resolvedPosition[1] = viewport.yMax - size[1] - resolvedOffset[1];
 		}
 	}
 

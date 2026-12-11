@@ -98,6 +98,7 @@ describe('SelfHealingInvestigationService', () => {
 		vi.resetAllMocks();
 		config.workflowSuggestionsEnabled = true;
 		configurationService.isEnabled.mockResolvedValue(true);
+		configurationService.hasAssistantSetup.mockResolvedValue(true);
 		configuration.includeSubWorkflows = false;
 		configurations.findForWorkflow.mockResolvedValue(configuration);
 		configurations.findForUpdate.mockResolvedValue(configuration);
@@ -169,7 +170,7 @@ describe('SelfHealingInvestigationService', () => {
 		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
 	});
 
-	it('does not admit an investigation when the instance flag is off', async () => {
+	it('does not admit an investigation when self-healing is off', async () => {
 		configurationService.isEnabled.mockResolvedValue(false);
 
 		expect(await service.start(input)).toBeNull();
@@ -177,6 +178,23 @@ describe('SelfHealingInvestigationService', () => {
 		expect(investigations.createInvestigation).not.toHaveBeenCalled();
 		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
 		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('does not admit an investigation when the Assistant setup is incomplete', async () => {
+		configurationService.hasAssistantSetup.mockResolvedValue(false);
+
+		expect(await service.start(input)).toBeNull();
+		expect(configurations.findForWorkflow).toHaveBeenCalled();
+		expect(investigations.createInvestigation).not.toHaveBeenCalled();
+		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('does not read the Assistant setup for a workflow without a configuration', async () => {
+		configurations.findForWorkflow.mockResolvedValue(null);
+
+		expect(await service.start(input)).toBeNull();
+		expect(configurationService.hasAssistantSetup).not.toHaveBeenCalled();
 	});
 
 	it('uses server references and saves the result directly', async () => {
@@ -658,7 +676,13 @@ describe('SelfHealingInvestigationService', () => {
 		investigations.listUnfinished.mockResolvedValue([investigation]);
 		events.getRunFinish.mockResolvedValue({ status: 'interrupted', reason: 'crash_interrupted' });
 		await service.reconcile();
+		expect(events.lastFactAt).toHaveBeenCalledWith(investigation.threadId, investigation.runId, {});
 		expect(sweeper.sweepRun).toHaveBeenCalledWith(investigation.threadId, investigation.runId);
+		expect(events.getRunFinish).toHaveBeenCalledWith(
+			investigation.threadId,
+			investigation.runId,
+			{},
+		);
 		expect(investigations.finishWithoutResult).toHaveBeenCalledWith(investigation.id);
 		expect(results.complete).not.toHaveBeenCalled();
 	});
@@ -671,10 +695,26 @@ describe('SelfHealingInvestigationService', () => {
 		expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
 	});
 
+	it('leaves an investigation claimed when the sweeper does not record a run finish', async () => {
+		investigations.listUnfinished.mockResolvedValue([investigation]);
+		events.getRunFinish.mockResolvedValue(null);
+		await service.reconcile();
+		expect(events.lastFactAt).toHaveBeenCalledWith(investigation.threadId, investigation.runId, {});
+		expect(sweeper.sweepRun).toHaveBeenCalledWith(investigation.threadId, investigation.runId);
+		expect(eventLog.flush).toHaveBeenCalledWith(investigation.threadId);
+		expect(events.getRunFinish).toHaveBeenCalledWith(
+			investigation.threadId,
+			investigation.runId,
+			{},
+		);
+		expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
+	});
+
 	it('releases a claim when the process stopped before creating the private thread', async () => {
 		investigations.listUnfinished.mockResolvedValue([investigation]);
 		events.lastFactAt.mockResolvedValue(null);
 		await service.reconcile();
+		expect(events.lastFactAt).toHaveBeenCalledWith(investigation.threadId, investigation.runId, {});
 		expect(investigations.finishWithoutResult).toHaveBeenCalledWith(investigation.id);
 		expect(sweeper.sweepRun).not.toHaveBeenCalled();
 	});

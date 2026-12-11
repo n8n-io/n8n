@@ -392,6 +392,15 @@ watch(
 	&:disabled {
 		cursor: default;
 		color: var(--text-color--disabled);
+
+		.subtitle,
+		.chevron {
+			color: var(--text-color--disabled);
+		}
+
+		.icon {
+			opacity: 0.5;
+		}
 	}
 }
 

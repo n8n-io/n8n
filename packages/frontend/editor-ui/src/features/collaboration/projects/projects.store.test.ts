@@ -9,10 +9,12 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { Project, ProjectListItem, ProjectType } from './projects.types';
 import { ProjectTypes } from './projects.types';
 import type { ProjectRole, Scope } from '@n8n/permissions';
-import type { FrontendSettings } from '@n8n/api-types';
+import type { FrontendSettings, ProjectPoolSettingsResponse } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import * as workflowReviewsApi from '@/features/workflow-reviews/workflowReviews.api';
+import * as restApiClient from '@n8n/rest-api-client';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 type MockRoute = {
 	params: Record<string, string>;
@@ -45,6 +47,10 @@ vi.mock('@/features/workflow-reviews/workflowReviews.api', () => ({
 }));
 vi.mock('@/features/credentials/credentials.ee.api', () => ({
 	moveCredentialToProject: vi.fn(),
+}));
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal()),
+	getProjectPoolSettings: vi.fn(),
 }));
 
 // Typed mocked facade for the API module
@@ -439,14 +445,19 @@ describe('useProjectsStore workflow review settings', () => {
 	it('loads and saves the workflow review settings of a project', async () => {
 		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings).mockResolvedValue({
 			requiredByProject: false,
+			requiredByInstance: false,
 		});
 		vi.mocked(workflowReviewsApi.updateProjectWorkflowReviewSettings).mockResolvedValue({
 			requiredByProject: true,
+			requiredByInstance: false,
 		});
 		const store = useProjectsStore();
 
 		await store.fetchProjectWorkflowReviewSettings('p1');
-		expect(store.currentProjectWorkflowReviewSettings).toEqual({ requiredByProject: false });
+		expect(store.currentProjectWorkflowReviewSettings).toEqual({
+			requiredByProject: false,
+			requiredByInstance: false,
+		});
 
 		await store.updateCurrentProjectWorkflowReviewSettings('p1', { requiredByProject: true });
 
@@ -455,12 +466,15 @@ describe('useProjectsStore workflow review settings', () => {
 			'p1',
 			{ requiredByProject: true },
 		);
-		expect(store.currentProjectWorkflowReviewSettings).toEqual({ requiredByProject: true });
+		expect(store.currentProjectWorkflowReviewSettings).toEqual({
+			requiredByProject: true,
+			requiredByInstance: false,
+		});
 	});
 
 	it('clears the previous project value when the fetch for a new project fails', async () => {
 		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings)
-			.mockResolvedValueOnce({ requiredByProject: true })
+			.mockResolvedValueOnce({ requiredByProject: true, requiredByInstance: false })
 			.mockRejectedValueOnce(new Error('network down'));
 		const store = useProjectsStore();
 		await store.fetchProjectWorkflowReviewSettings('p1');
@@ -474,6 +488,7 @@ describe('useProjectsStore workflow review settings', () => {
 	it('drops a response for a project that is no longer current', async () => {
 		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings).mockResolvedValue({
 			requiredByProject: true,
+			requiredByInstance: false,
 		});
 		const store = useProjectsStore();
 		const fetch = store.fetchProjectWorkflowReviewSettings('p1');
@@ -487,6 +502,7 @@ describe('useProjectsStore workflow review settings', () => {
 	it('drops a saved value for a project that is no longer current', async () => {
 		vi.mocked(workflowReviewsApi.updateProjectWorkflowReviewSettings).mockResolvedValue({
 			requiredByProject: true,
+			requiredByInstance: false,
 		});
 		const store = useProjectsStore();
 		const save = store.updateCurrentProjectWorkflowReviewSettings('p1', {
@@ -497,5 +513,49 @@ describe('useProjectsStore workflow review settings', () => {
 		await save;
 
 		expect(store.currentProjectWorkflowReviewSettings).toBeNull();
+	});
+});
+
+describe('useProjectsStore pool settings', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+		mockRoute.params = { projectId: 'p1' };
+	});
+
+	afterEach(() => {
+		mockRoute.params = {};
+	});
+
+	it('drops a response for a project that is no longer current', async () => {
+		vi.mocked(restApiClient.getProjectPoolSettings).mockResolvedValue({
+			defaultPool: 'pool-a',
+			availablePools: ['pool-a'],
+		});
+		const store = useProjectsStore();
+		const fetch = store.fetchProjectPoolSettings('p1');
+
+		mockRoute.params = { projectId: 'p2' };
+		await fetch;
+
+		expect(store.currentProjectPoolSettings).toBeNull();
+	});
+
+	it('drops a response from an older fetch for the same project', async () => {
+		const olderFetch = createDeferredPromise<ProjectPoolSettingsResponse>();
+		vi.mocked(restApiClient.getProjectPoolSettings)
+			.mockReturnValueOnce(olderFetch.promise)
+			.mockResolvedValueOnce({ defaultPool: 'pool-b', availablePools: ['pool-a', 'pool-b'] });
+		const store = useProjectsStore();
+		const olderFetchDone = store.fetchProjectPoolSettings('p1');
+		await store.fetchProjectPoolSettings('p1');
+
+		olderFetch.resolve({ defaultPool: 'pool-a', availablePools: ['pool-a'] });
+		await olderFetchDone;
+
+		expect(store.currentProjectPoolSettings).toEqual({
+			defaultPool: 'pool-b',
+			availablePools: ['pool-a', 'pool-b'],
+		});
 	});
 });

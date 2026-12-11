@@ -2,22 +2,20 @@
 import { computed } from 'vue';
 import type { KnowledgeCollectionDto } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import { N8nActionToggle, N8nBadge, N8nDataTableServer, N8nText } from '@n8n/design-system';
-import type { IconOrEmoji, TableHeader } from '@n8n/design-system';
-import { getResourcePermissions } from '@n8n/permissions';
-import { useRBACStore } from '@n8n/stores/rbac.store';
+import { N8nActionDropdown, N8nBadge, N8nText, type ActionDropdownItem } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { IconOrEmoji } from '@n8n/design-system';
+import type { TableHeader } from '@n8n/design-system/legacy';
 
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { splitName } from '@/features/collaboration/projects/projects.utils';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 
 type HomeProject = KnowledgeCollectionDto['homeProject'];
-type CollectionAction = 'edit' | 'delete';
-
-/** The fields of the action toggle item that this menu uses. */
-type CollectionActionItem = { value: CollectionAction; label: string; destructive?: boolean };
+type CollectionAction = 'edit' | 'move' | 'delete';
 
 const PERSONAL_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 
@@ -29,49 +27,38 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+	open: [collection: KnowledgeCollectionDto];
 	edit: [collection: KnowledgeCollectionDto];
+	move: [collection: KnowledgeCollectionDto];
 	delete: [collection: KnowledgeCollectionDto];
 }>();
 
 const i18n = useI18n();
 const projectsStore = useProjectsStore();
-const rbacStore = useRBACStore();
+const { canChange } = useCollectionPermissions();
 
-function projectScopes(projectId: string) {
-	const personal = projectsStore.personalProject;
-	if (personal?.id === projectId) {
-		return personal.scopes;
-	}
-
-	return projectsStore.myProjects.find((project) => project.id === projectId)?.scopes;
-}
-
-// The server checks `agent:update` in the home project, or the global scope of an instance owner.
-function canChange(collection: KnowledgeCollectionDto): boolean {
-	const hasGlobalScope = rbacStore.hasScope('agent:update');
-	if (hasGlobalScope) {
-		return true;
-	}
-
-	const scopes = projectScopes(collection.homeProject.id);
-	return getResourcePermissions(scopes).agent?.update === true;
-}
-
-const rowActions = computed<CollectionActionItem[]>(() => [
-	{ value: 'edit', label: i18n.baseText('settings.context.collections.actions.edit') },
+const rowActions = computed<Array<ActionDropdownItem<CollectionAction>>>(() => [
+	{ id: 'edit', label: i18n.baseText('settings.context.collections.actions.edit') },
+	{ id: 'move', label: i18n.baseText('settings.context.collections.actions.move') },
 	{
-		value: 'delete',
+		id: 'delete',
 		label: i18n.baseText('settings.context.collections.actions.delete'),
-		destructive: true,
+		variant: 'destructive',
 	},
 ]);
 
 function onAction(collection: KnowledgeCollectionDto, action: CollectionAction) {
 	if (action === 'edit') {
 		emit('edit', collection);
+	} else if (action === 'move') {
+		emit('move', collection);
 	} else {
 		emit('delete', collection);
 	}
+}
+
+function onRowClick(_event: MouseEvent, payload: { item: KnowledgeCollectionDto }) {
+	emit('open', payload.item);
 }
 
 function projectLabel(project: HomeProject): string {
@@ -162,6 +149,8 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 			:items-length="props.collections.length"
 			:loading="props.loading"
 			:pagination="false"
+			:row-props="{ class: $style.row }"
+			@click:row="onRowClick"
 		>
 			<template v-if="props.showEmpty" #cover>
 				<slot name="empty" />
@@ -169,9 +158,12 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 
 			<template #[`item.name`]="{ item }">
 				<div :class="$style.collection">
-					<N8nText size="medium" color="text-dark" data-test-id="collection-name">
-						{{ item.name }}
-					</N8nText>
+					<!-- A button, so that keyboard users can open the collection too. -->
+					<button type="button" :class="$style.open" @click.stop="emit('open', item)">
+						<N8nText size="medium" color="text-dark" data-test-id="collection-name">
+							{{ item.name }}
+						</N8nText>
+					</button>
 					<N8nText
 						size="small"
 						color="text-light"
@@ -225,14 +217,20 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 				</N8nText>
 			</template>
 
-			<!-- A row the user cannot change has no menu. -->
+			<!-- A row the user cannot change has no menu. A click on the menu does not open the row. -->
 			<template #[`item.actions`]="{ item }">
-				<div v-if="canChange(item)" :class="$style.actions">
-					<N8nActionToggle
-						:actions="rowActions"
+				<div
+					v-if="canChange(item)"
+					:class="$style.actions"
+					data-test-id="collection-row-actions"
+					@click.stop
+				>
+					<N8nActionDropdown
+						:items="rowActions"
 						:aria-label="i18n.baseText('node.moreActions')"
-						data-test-id="collection-row-actions"
-						@action="(action: CollectionAction) => onAction(item, action)"
+						placement="bottom-end"
+						:modal="false"
+						@select="(action: CollectionAction) => onAction(item, action)"
 					/>
 				</div>
 			</template>
@@ -247,6 +245,16 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 	gap: var(--spacing--5xs);
 	padding-block: var(--spacing--2xs);
 	min-width: 0;
+}
+
+.open {
+	align-self: flex-start;
+	max-width: 100%;
+	padding: 0;
+	border: none;
+	background: none;
+	text-align: start;
+	cursor: pointer;
 }
 
 // Line clamping needs the text element itself, not a wrapper.
@@ -282,5 +290,9 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 .actions {
 	display: flex;
 	justify-content: flex-end;
+}
+
+.row {
+	cursor: pointer;
 }
 </style>

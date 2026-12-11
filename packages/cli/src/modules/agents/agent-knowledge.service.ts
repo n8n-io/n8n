@@ -1,11 +1,24 @@
-import type { AgentFileDto } from '@n8n/api-types';
+import type {
+	AgentFileDto,
+	AgentKnowledgeCollectionDto,
+	KnowledgeFileContentDto,
+} from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 
+import {
+	KnowledgeCollectionCatalogService,
+	type KnowledgeCollectionLinkChange,
+} from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
 import { KnowledgeFileCleanupService } from '@/modules/knowledge/files/knowledge-file-cleanup.service';
 import {
 	KnowledgeFileService,
 	type KnowledgeWriteRunner,
 	type KnowledgeFileUploadResult,
+	type KnowledgeTextFile,
 } from '@/modules/knowledge/files/knowledge-file.service';
 import { cleanupUploadedTempFiles } from '@/modules/knowledge/files/knowledge-upload.middleware';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
@@ -16,6 +29,10 @@ import { AgentProjectDeletionRepository } from './repositories/agent-project-del
 import { AgentRepository } from './repositories/agent.repository';
 import { assertAgentNotArchived } from './utils/agent-draft.utils';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
+
+export interface AgentKnowledgeCollectionLinkResult extends KnowledgeCollectionLinkChange {
+	agentPublished: boolean;
+}
 
 /**
  * The agent-facing entry point for uploaded-file knowledge. It checks that the
@@ -32,7 +49,11 @@ export class AgentKnowledgeService {
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 		private readonly projectDeletion: AgentProjectDeletionRepository,
 		private readonly knowledgeFileCleanupService: KnowledgeFileCleanupService,
-	) {}
+		private readonly collectionCatalogService: KnowledgeCollectionCatalogService,
+		private readonly logger: Logger,
+	) {
+		this.logger = this.logger.scoped('agents');
+	}
 
 	async uploadFiles(
 		agentId: string,
@@ -51,9 +72,38 @@ export class AgentKnowledgeService {
 		return await this.knowledgeFileService.uploadFiles(scope, files, this.writeFence(projectId));
 	}
 
+	/** Attaches text documents without a multer request, through the checks of an upload. */
+	async uploadTextFiles(
+		agentId: string,
+		projectId: string,
+		files: KnowledgeTextFile[],
+	): Promise<KnowledgeFileUploadResult[]> {
+		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
+		return await this.knowledgeFileService.uploadTextFiles(
+			scope,
+			files,
+			this.writeFence(projectId),
+		);
+	}
+
 	async listFiles(agentId: string, projectId: string): Promise<AgentFileDto[]> {
 		const scope = await this.scopeFor(agentId, projectId);
 		return await this.knowledgeFileService.listFiles(scope);
+	}
+
+	/** An archived agent's files stay readable, like its file list. */
+	async readFileContent(
+		agentId: string,
+		projectId: string,
+		fileId: string,
+	): Promise<KnowledgeFileContentDto> {
+		const scope = await this.scopeFor(agentId, projectId);
+		const content = await this.knowledgeFileService.readFileContent(scope, fileId);
+		if (!content) {
+			throw new NotFoundError('Knowledge file not found');
+		}
+
+		return content;
 	}
 
 	async warmKnowledgeSandbox(agentId: string, projectId: string): Promise<void> {
@@ -66,6 +116,62 @@ export class AgentKnowledgeService {
 		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
 
 		return await this.knowledgeFileService.deleteFile(scope, fileId, this.writeFence(projectId));
+	}
+
+	async listCollections(
+		user: User,
+		agentId: string,
+		projectId: string,
+	): Promise<AgentKnowledgeCollectionDto[]> {
+		await this.scopeFor(agentId, projectId);
+		return await this.collectionCatalogService.listForAgent(user, projectId, agentId);
+	}
+
+	async addCollection(
+		user: User,
+		agentId: string,
+		projectId: string,
+		collectionId: string,
+	): Promise<AgentKnowledgeCollectionLinkResult> {
+		const { agentPublished } = await this.scopeWithAgentFor(agentId, projectId, {
+			forWrite: true,
+		});
+		const change = await this.collectionCatalogService.addAgent(
+			user,
+			{ projectId, collectionId },
+			agentId,
+			this.writeFence(projectId),
+		);
+		return { ...change, agentPublished };
+	}
+
+	async removeCollection(
+		user: User,
+		agentId: string,
+		projectId: string,
+		collectionId: string,
+	): Promise<AgentKnowledgeCollectionLinkResult> {
+		const { scope, agentPublished } = await this.scopeWithAgentFor(agentId, projectId, {
+			forWrite: true,
+		});
+		const change = await this.collectionCatalogService.removeAgent(
+			user,
+			{ projectId, collectionId },
+			agentId,
+			this.writeFence(projectId),
+		);
+		// The link is gone and the caller still clears the runtime, so a failed check must not fail the remove.
+		try {
+			await this.knowledgeRetrievalService.destroySandboxWithoutFiles(scope);
+		} catch (error) {
+			this.logger.warn('Failed to check the knowledge sandbox after a collection remove', {
+				agentId,
+				projectId,
+				error: ensureError(error).message,
+			});
+		}
+
+		return { ...change, agentPublished };
 	}
 
 	/** Cleans up files before the agent or project deletion cascades remove their references. */
@@ -93,11 +199,23 @@ export class AgentKnowledgeService {
 	private async scopeFor(
 		agentId: string,
 		projectId: string,
-		{ forWrite = false }: { forWrite?: boolean } = {},
+		options: { forWrite?: boolean } = {},
 	): Promise<KnowledgeConsumerScope> {
+		return (await this.scopeWithAgentFor(agentId, projectId, options)).scope;
+	}
+
+	/** Same checks as `scopeFor`. Also tells whether the agent has a published version. */
+	private async scopeWithAgentFor(
+		agentId: string,
+		projectId: string,
+		{ forWrite = false }: { forWrite?: boolean } = {},
+	): Promise<{ scope: KnowledgeConsumerScope; agentPublished: boolean }> {
 		this.knowledgeAvailabilityService.assertModuleActive();
 		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
 		if (forWrite) assertAgentNotArchived(agent);
-		return { kind: 'agent', projectId, agentId };
+		return {
+			scope: { kind: 'agent', projectId, agentId },
+			agentPublished: agent.activeVersionId !== null,
+		};
 	}
 }

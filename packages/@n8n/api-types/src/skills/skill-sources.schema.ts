@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalSkillTelemetry } from './skill-telemetry.schema';
 
 import { Z } from '../zod-class';
 import { booleanFromString } from '../schemas/boolean-from-string';
@@ -33,6 +34,15 @@ export const SKILL_SOURCE_REASONS = [
 
 export type SkillSourceReason = (typeof SKILL_SOURCE_REASONS)[number];
 
+export class CatalogSkillFileQueryDto extends Z.class({
+	id: z.string().min(1).max(256),
+	path: z.string().min(1).max(512),
+}) {}
+
+export class ListSkillSourcesQueryDto extends Z.class({
+	includeCatalogSkills: booleanFromString.optional(),
+}) {}
+
 /** Where a source puts its skills: Global (`instance`), or a team or personal project. */
 export const skillSourceScopeSchema = z.enum(['instance', 'project']);
 
@@ -43,6 +53,7 @@ const skillSourceScope = {
 };
 
 const skillSourceTarget = {
+	telemetry: optionalSkillTelemetry,
 	/** A link to a repository, a folder, or one SKILL.md. */
 	url: z.string().trim().min(1).max(2048),
 	...skillSourceScope,
@@ -72,7 +83,7 @@ export class ConnectSkillSourceDto extends Z.class({
 }) {}
 
 export const discoverPublicSkillSourceSchema = DiscoverSkillSourceDto.schema
-	.omit({ credentialId: true })
+	.pick({ url: true, scope: true, projectId: true })
 	.extend({
 		url: skillSourceTarget.url.describe('A public GitHub repository, folder, or SKILL.md URL'),
 		scope: skillSourceScopeSchema.describe('Global (instance) or one project (project)'),
@@ -116,6 +127,16 @@ const skillSourceDuplicateSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('blocked'),
 		where: z.enum(['global', 'scope']),
 		sourceId: z.string().nullable(),
+		/** True when the blocking source covers a different folder in the same repository. */
+		overlap: z.literal(true).optional(),
+		/** Display summary of the blocking source when it differs and the user can access it. */
+		existingSource: z
+			.object({
+				label: z.string(),
+				ref: z.string().nullable(),
+				path: z.string(),
+			})
+			.optional(),
 	}),
 	z.object({
 		kind: z.literal('warning'),
@@ -152,7 +173,7 @@ export type SkillSourceMovePreview = z.infer<typeof skillSourceMovePreviewSchema
 /** The source that a link points to. */
 export type SkillSourceSummary = {
 	type: 'github';
-	/** Such as `owner/repository`. */
+	/** Display name, including the folder for a folder source. */
 	label: string;
 	/** The branch, or null for a source type without branches. */
 	ref: string | null;
@@ -339,7 +360,7 @@ export type SkillSyncState =
 
 /** The answer of Check now. */
 export type SkillSourceCheckResponse = {
-	/** The source, such as `owner/repository`. */
+	/** Display name, including the folder for a folder source. */
 	label: string;
 	/** Skills of the source with an update that waits for review, after the check. */
 	updatesFound: number;
@@ -354,7 +375,7 @@ export type SkillSourceCheckResponse = {
 export type SkillSyncedFrom = {
 	sourceId: string;
 	type: 'github';
-	/** Such as `owner/repository`. */
+	/** Display name, including the folder for a folder source. */
 	label: string;
 	/** The branch, or null for a source type without branches. */
 	ref: string | null;
@@ -417,7 +438,7 @@ export type SkillSourceHealth = 'connected' | 'credential_issue' | 'source_unava
 export type SkillSourceListItem = {
 	id: string;
 	type: 'github';
-	/** Such as `owner/repository`. */
+	/** Display name, including the folder for a folder source. */
 	label: string;
 	/** The branch, or null for a source type without branches. */
 	ref: string | null;
@@ -429,6 +450,8 @@ export type SkillSourceListItem = {
 	projectName: string | null;
 	projectType: 'personal' | 'team' | null;
 	projectIcon: ProjectIcon | null;
+	/** Catalog entries installed from this source. */
+	catalogSkills?: Array<{ id: string; catalogSkillId: string }>;
 	/** Synced skills of the source. */
 	skillCount: number;
 	/** Updates that wait for review and that the security check did not block. */

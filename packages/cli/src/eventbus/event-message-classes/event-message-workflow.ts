@@ -25,6 +25,9 @@ export interface EventPayloadWorkflow extends AbstractEventPayload {
 	/** That agent's service account. Attribution only: the execution does not run as it. */
 	agentServiceAccountId?: string;
 
+	/** The ID of the agent run that started this workflow. */
+	agentRunId?: string;
+
 	/** The n8n user who started the agent run, when there is one. */
 	agentRunUserId?: string;
 

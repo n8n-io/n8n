@@ -13,7 +13,7 @@ parameters:
       type: integer
       minimum: 1
     required: true
-    description: The ID of the execution.
+    description: The ID of the execution
     name: executionId
     in: path
 requestBody:

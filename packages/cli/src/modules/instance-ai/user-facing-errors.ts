@@ -1,3 +1,4 @@
+import { OutputLimitReachedError } from '@n8n/agents';
 import { formatAttachmentSizeLimit } from '@n8n/api-types';
 import { isQuotaExhaustedError } from '@n8n/instance-ai';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -130,6 +131,17 @@ export function getUserFacingErrorMessage(
 					`conversation either. Start a new chat and attach it again.${sizeAdvice}`
 			: 'I could not read one of the attached files, so I left it out. Attach it again — ' +
 					`ideally a smaller version.${sizeAdvice}`;
+	}
+
+	// Only a limit that the Assistant set has a variable to name. The provider can
+	// still apply a lower limit of its own, so the text does not promise that a
+	// higher value helps.
+	if (error instanceof OutputLimitReachedError && error.limit !== undefined) {
+		return (
+			'The model reached its output token limit before it returned an answer. ' +
+			`n8n set the limit to ${error.limit} tokens, and the N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS ` +
+			'environment variable changes it. Reduce the request scope or use another model.'
+		);
 	}
 
 	if (error instanceof OperationalError) {

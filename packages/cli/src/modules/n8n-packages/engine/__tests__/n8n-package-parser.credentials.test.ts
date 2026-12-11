@@ -57,11 +57,12 @@ describe('N8nPackageParser.getCredentials', () => {
 		logger.warn.mockClear();
 		credentialTypes.recognizes.mockReset().mockReturnValue(false);
 		credentialTypes.getByName.mockReset();
+		credentialTypes.getProperties.mockReset();
 	});
 
 	function knowType(type: ICredentialType) {
 		credentialTypes.recognizes.mockImplementation((name) => name === type.name);
-		credentialTypes.getByName.mockReturnValue(type);
+		credentialTypes.getProperties.mockReturnValue(type.properties);
 	}
 
 	it('reads a credential file from the top-level credentials folder, keyed by id', async () => {

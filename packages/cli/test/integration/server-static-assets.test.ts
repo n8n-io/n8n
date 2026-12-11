@@ -140,7 +140,7 @@ describe('Server static assets', () => {
 		mockInstance(PostHogClient);
 		mockInstance(Push);
 		mockInstance(Telemetry);
-		mockInstance(ControllerRegistry);
+		mockInstance(ControllerRegistry, { activate: () => [] });
 		mockInstance(MessageEventBus);
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(CredentialsOverwrites);

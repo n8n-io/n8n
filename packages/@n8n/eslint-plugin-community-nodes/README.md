@@ -32,6 +32,17 @@ export default [
 ];
 ```
 
+## UX guidelines
+
+Keep required fields and standard controls at the top level of a node. Put
+optional settings in an **Additional Fields** or **Additional Options**
+collection. Keep standard selectors (`resource`, `operation`, `authentication`,
+`mode`, and trigger event selectors), pagination controls (`returnAll`,
+`limit`), and the **Simplify** toggle (`simplify` or `simple`) at the top level.
+
+See the [field placement guide and example](docs/rules/non-required-fields-in-collection.md#ux-guidelines).
+The `non-required-fields-in-collection` rule warns about this convention.
+
 ## Rules
 
 <!-- begin auto-generated rules list -->
@@ -81,6 +92,7 @@ export default [
 | [node-connection-type-literal](docs/rules/node-connection-type-literal.md)               | Disallow string literals in node description `inputs`/`outputs` — use `NodeConnectionTypes` enum instead                                                                               | ✅ ☑️ |      | 🔧 |    |    |
 | [node-registration-complete](docs/rules/node-registration-complete.md)                   | Ensure every `.node.ts` file in the `nodes/` directory is registered in the "n8n.nodes" array of package.json                                                                          |      | ✅ ☑️ |    |    |    |
 | [node-usable-as-tool](docs/rules/node-usable-as-tool.md)                                 | Ensure node classes have usableAsTool property                                                                                                                                         | ✅ ☑️ |      | 🔧 |    |    |
+| [non-required-fields-in-collection](docs/rules/non-required-fields-in-collection.md)     | Enforce that non-required node fields live in an "Additional Options" or "Additional Fields" collection                                                                                |      | ✅ ☑️ |    |    |    |
 | [open-ended-node-fields](docs/rules/open-ended-node-fields.md)                           | Discourage optional open-ended JSON fields in node properties                                                                                                                          |      | ✅ ☑️ |    |    |    |
 | [operation-name-repeats-resource](docs/rules/operation-name-repeats-resource.md)         | Disallow operation names that only repeat the resource selected above them, like "Get Contact" for the Contact resource                                                                |      | ✅ ☑️ |    |    |    |
 | [operation-standard-action](docs/rules/operation-standard-action.md)                     | Require the actions of the "getAll" and "upsert" operations to start with their standard names, like "Get many" and "Create or update"                                                 |      | ✅ ☑️ |    |    |    |
@@ -94,9 +106,10 @@ export default [
 | [single-credential-per-node](docs/rules/single-credential-per-node.md)                   | Ensure a node uses only one credential at a time                                                                                                                                       | ✅ ☑️ |      |    |    |    |
 | [trigger-node-conventions](docs/rules/trigger-node-conventions.md)                       | Trigger nodes (class name ends with `Trigger`) must label themselves consistently as triggers                                                                                          | ✅ ☑️ |      |    |    |    |
 | [valid-author](docs/rules/valid-author.md)                                               | Require a non-empty author name and email in package.json                                                                                                                              | ✅ ☑️ |      |    |    |    |
+| [valid-codex-file](docs/rules/valid-codex-file.md)                                       | Require .node.json codex files to use only supported fields, and to name and version the node correctly                                                                                |      | ✅ ☑️ | 🔧 |    |    |
 | [valid-credential-references](docs/rules/valid-credential-references.md)                 | Ensure credentials referenced in node descriptions exist as credential classes in the package                                                                                          | ✅ ☑️ |      |    | 💡 |    |
 | [valid-description](docs/rules/valid-description.md)                                     | Require a non-empty "description" field in community node package.json                                                                                                                 | ✅ ☑️ |      |    |    |    |
-| [valid-node-categories](docs/rules/valid-node-categories.md)                             | Require supported community node categories in .node.json codex files                                                                                                                  | ✅ ☑️ |      |    |    |    |
+| [valid-node-categories](docs/rules/valid-node-categories.md)                             | Require supported community node codex categories and AI subcategories                                                                                                                 | ✅ ☑️ |      |    |    |    |
 | [valid-peer-dependencies](docs/rules/valid-peer-dependencies.md)                         | Require community node package.json peerDependencies to contain only "n8n-workflow": "*" (and optionally "@n8n/ai-node-sdk")                                                           | ✅ ☑️ |      | 🔧 |    |    |
 | [webhook-lifecycle-complete](docs/rules/webhook-lifecycle-complete.md)                   | Require webhook trigger nodes to implement the complete webhookMethods lifecycle (checkExists, create, delete)                                                                         | ✅ ☑️ |      |    |    |    |
 

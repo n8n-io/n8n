@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import { startSelfSignedGitServer, TLS_VERIFICATION_ERROR } from '@test/self-signed-git-server';
+import { startSelfSignedGitServer } from '@test/self-signed-git-server';
 
 import { STALE_GIT_LOCK_AGE_MS } from '../constants';
 import { PromotionLockLostError } from '../promotion-environment-lock.service';
@@ -58,6 +58,8 @@ describe('Promotion Git TLS trust', () => {
 	beforeEach(() => {
 		process.env = { ...originalEnv };
 		delete process.env.GIT_SSL_CAINFO;
+		delete process.env.GIT_SSL_CAPATH;
+		delete process.env.SSL_CERT_DIR;
 	});
 
 	afterAll(async () => {
@@ -77,13 +79,68 @@ describe('Promotion Git TLS trust', () => {
 	};
 
 	it('rejects a self-signed certificate without GIT_SSL_CAINFO', async () => {
-		await expect(listRemote()).rejects.toThrow(TLS_VERIFICATION_ERROR);
+		// libcurl words a failed certificate check differently per version and TLS library.
+		await expect(listRemote()).rejects.toThrow(
+			/SSL certificate (?:problem|OpenSSL verify result)|server (?:certificate )?verification failed/,
+		);
 	});
 
 	it('trusts the certificate when GIT_SSL_CAINFO names it', async () => {
 		process.env.GIT_SSL_CAINFO = server.certPath;
 
 		await expect(listRemote()).resolves.toBeUndefined();
+	});
+
+	// The Docker image sets SSL_CERT_DIR when /opt/custom-certificates holds certificates.
+	const useCertificatesDir = async () => {
+		const certificatesDir = path.join(server.dir, 'custom-certificates');
+		await mkdir(certificatesDir, { recursive: true });
+		// OpenSSL finds a certificate in a folder by its subject hash.
+		const hash = execFileSync('openssl', ['x509', '-hash', '-noout', '-in', server.certPath], {
+			encoding: 'utf8',
+		}).trim();
+		await writeFile(path.join(certificatesDir, `${hash}.0`), await readFile(server.certPath));
+		process.env.SSL_CERT_DIR = certificatesDir;
+	};
+
+	const clone = async (folder: string) => {
+		const rootFolder = path.join(server.dir, folder);
+		return await new PromotionsGitService(mockLogger())
+			.clone({
+				remoteUrl: server.repositoryUrl,
+				credentials: { authType: 'token', username: 'git-user', password: 'git-password' },
+				paths: {
+					rootFolder,
+					repositoryFolder: path.join(rootFolder, 'repository'),
+					nextRepositoryFolder: path.join(rootFolder, 'repository-next'),
+					sshDir: path.join(rootFolder, 'ssh'),
+					trashFolder: path.join(rootFolder, 'trash'),
+				},
+				branchName: 'main',
+				environmentId: 'environment-1',
+			})
+			.catch((e: unknown) => e);
+	};
+
+	it('trusts a certificate in the SSL_CERT_DIR folder of the n8n process for Promotions', async () => {
+		await useCertificatesDir();
+
+		await expect(clone('checkout-trusted')).resolves.toBeUndefined();
+	});
+
+	it('keeps the shared HTTPS config, which Source Control uses, away from SSL_CERT_DIR', async () => {
+		await useCertificatesDir();
+
+		await expect(listRemote()).rejects.toThrow(
+			/SSL certificate (?:problem|OpenSSL verify result)|server (?:certificate )?verification failed/,
+		);
+	});
+
+	it('explains an untrusted certificate with a fixed message', async () => {
+		const error = await clone('checkout-untrusted');
+
+		expect(error).toBeInstanceOf(PromotionGitError);
+		expect((error as Error).message).toMatch(/^Could not verify the Git host's certificate\./);
 	});
 });
 
@@ -350,6 +407,27 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 		await expect(stat(trackingRefLock())).rejects.toMatchObject({ code: 'ENOENT' });
 	});
 
+	it('explains a push to the moved branch from the output that simple-git gives', async () => {
+		await mkdir(path.join(operation.paths.repositoryFolder, 'n8n'), { recursive: true });
+		await writeFile(path.join(operation.paths.repositoryFolder, 'n8n', 'manifest.json'), '{}');
+
+		const error = await gitService
+			.commitAndPush({
+				...operation,
+				author: { name: 'n8n', email: 'n8n@example.com' },
+				commitMessage: 'Promote',
+				force: false,
+				stagePathspec: 'n8n',
+				onCheckoutRestored: async () => {},
+			})
+			.catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(PromotionGitError);
+		expect((error as Error).message).toBe(
+			'The branch on the Git host has changes that n8n does not have yet. Try again to include them.',
+		);
+	});
+
 	it('removes an old lock file, so Apply and the change list read the moved branch', async () => {
 		await writeTrackingRefLock(STALE_GIT_LOCK_AGE_MS + 60_000);
 
@@ -379,10 +457,14 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 	it('keeps a recent lock file, which a running Git command on another main can hold', async () => {
 		await writeTrackingRefLock(0);
 
-		await expect(gitService.listBranchTree({ ...operation, pathspecs: ['n8n'] })).rejects.toThrow(
-			PromotionGitError,
-		);
+		const error = await gitService
+			.listBranchTree({ ...operation, pathspecs: ['n8n'] })
+			.catch((e: unknown) => e);
 
+		expect(error).toBeInstanceOf(PromotionGitError);
+		expect((error as Error).message).toBe(
+			'A Git lock file blocks the n8n checkout. Try again in a few minutes.',
+		);
 		await expect(stat(trackingRefLock())).resolves.toBeDefined();
 	});
 });

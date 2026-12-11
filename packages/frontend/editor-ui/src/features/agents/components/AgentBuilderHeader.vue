@@ -61,7 +61,7 @@ const emit = defineEmits<{
 	reverted: [agent: AgentResource];
 	'switch-agent': [agentId: string];
 	'open-publish-timeline': [];
-	'setup-task-action': [task: SetupTask<SetupTaskId>];
+	'setup-task-action': [task: SetupTask];
 }>();
 
 const i18n = useI18n();
@@ -256,6 +256,7 @@ function onMenuSelect(id: string) {
 			</span>
 			<AgentSetupTasks
 				v-if="tasks && tasks.length > 0 && !agent?.isArchived"
+				:agent-id="agentId"
 				:tasks="tasks"
 				@action="emit('setup-task-action', $event)"
 			/>
