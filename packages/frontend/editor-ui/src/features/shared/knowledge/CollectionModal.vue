@@ -25,6 +25,10 @@ import type { Rule, RuleGroup } from '@/Interface';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import {
+	useAgentTelemetry,
+	type KnowledgeCollectionTelemetrySource,
+} from '@/features/agents/composables/useAgentTelemetry';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 
@@ -34,6 +38,7 @@ import { useCollectionPermissions } from '@/features/shared/knowledge/useCollect
  * With `descriptionOnly` too, it edits only the description of that collection.
  * With a `projectId`, a create uses that project and shows it in a locked project select.
  * A `projectHint` replaces the text under the project select. `stacked` shows it over another dialog.
+ * A create reports the created event with `telemetrySource`. Without it, a create sends no event.
  */
 const props = defineProps<{
 	open: boolean;
@@ -42,6 +47,7 @@ const props = defineProps<{
 	projectId?: string;
 	projectHint?: string;
 	stacked?: boolean;
+	telemetrySource?: KnowledgeCollectionTelemetrySource;
 }>();
 
 const emit = defineEmits<{
@@ -55,6 +61,7 @@ const { showError, showMessage } = useToast();
 const projectsStore = useProjectsStore();
 const collectionsStore = useCollectionsStore();
 const { creatableProjects } = useCollectionPermissions();
+const agentTelemetry = useAgentTelemetry();
 
 const PERSONAL_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 
@@ -229,12 +236,20 @@ async function handleSubmit() {
 	}
 
 	const token = openToken;
-	// The page can pass another collection while the save runs, so the save keeps this one.
+	// The page can pass another collection or source while the save runs, so the save keeps these.
 	const editing = props.collection ?? null;
+	const telemetrySource = props.telemetrySource;
 
 	saving.value = true;
 	try {
 		const collection = await saveCollection(editing);
+		if (!editing && telemetrySource) {
+			agentTelemetry.trackCreatedKnowledgeCollection({
+				collectionId: collection.id,
+				projectId: collection.homeProject.id,
+				...telemetrySource,
+			});
+		}
 		// The page reloads its list on every save, also on one from an earlier opening.
 		emit('saved', collection);
 		if (token === openToken) {

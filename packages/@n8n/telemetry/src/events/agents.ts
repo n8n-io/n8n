@@ -318,6 +318,10 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'unknown',
 ]);
 
+const knowledgeCollectionSource = z
+	.enum(['settings', 'agent'])
+	.describe('settings: the collections page. agent: the knowledge tab of an agent.');
+
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEAMS_SETUP_STEP: {
 		name: 'Agent Teams setup step',
@@ -1391,6 +1395,35 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string(),
 			project_id: z.string(),
 			user_id: z.string(),
+		}),
+	},
+	USER_VIEWED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User viewed knowledge collections',
+		description: 'The user opened the list of knowledge collections and it loaded.',
+		properties: z.object({
+			collection_count: z.number().describe('Collections in the loaded list'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
+		name: 'User started creating knowledge collection',
+		description: 'The user opened the form to create a knowledge collection.',
+		properties: z.object({
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CREATED_KNOWLEDGE_COLLECTION: {
+		name: 'User created knowledge collection',
+		description:
+			'The user created a knowledge collection. Sent after the server saves it. Adding it to an agent is a separate event.',
+		properties: z.object({
+			collection_id: z.string(),
+			project_id: z.string(),
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
 		}),
 	},
 	USER_OPENED_KNOWLEDGE_FILE: {
