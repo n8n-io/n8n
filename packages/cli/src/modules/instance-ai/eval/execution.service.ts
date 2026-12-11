@@ -960,12 +960,18 @@ export class EvalExecutionService {
 			triggerPinData = {
 				[startNode.name]: this.writtenStartItems(startNode, workflowEntity, caller.triggerItems),
 			};
-		} else if (hints.triggerItems && !hints.triggerEmitsNoItems) {
+		} else if (hints.triggerItems && !hints.triggerEmitsNoItems && this.polls(startNode)) {
 			// A polling trigger emits one item for each new record that the scenario gives.
 			triggerPinData = {
 				[startNode.name]: this.writtenStartItems(startNode, workflowEntity, hints.triggerItems),
 			};
 		} else {
+			// Any other start node emits one item, so extra items would run downstream nodes again.
+			if (hints.triggerItems && !hints.triggerEmitsNoItems) {
+				hints.warnings.push(
+					`Phase 1 gave ${hints.triggerItems.length} trigger items for start node "${startNode.name}", which does not poll; pinned the first`,
+				);
+			}
 			triggerPinData = this.buildTriggerPinData(
 				startNode,
 				hints.triggerContent,
@@ -1254,6 +1260,12 @@ export class EvalExecutionService {
 			if (nodeIssues) issues[node.name] = nodeIssues;
 		}
 		return Object.keys(issues).length > 0 ? issues : null;
+	}
+
+	/** A polling node emits one item for each new record it finds. */
+	private polls(node: INode): boolean {
+		const nodeType = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+		return typeof nodeType?.poll === 'function';
 	}
 
 	/** Accept a Phase-1 start-node hint only when it names a real, enabled trigger-capable node. */
