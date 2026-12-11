@@ -77,7 +77,10 @@ export type CustomAttributePrefixes = z.infer<typeof customAttributePrefixesSche
 
 const instanceCustomAttributesSchema = jsonStringSchema.pipe(
 	z
-		.record(z.string(), z.string())
+		.record(
+			z.string().refine((key) => key.trim() !== '__proto__', 'keys must not be "__proto__"'),
+			z.string(),
+		)
 		.refine(
 			(attributes) => {
 				const trimmedKeys = Object.keys(attributes).map((key) => key.trim());
@@ -97,7 +100,7 @@ export class OtelCustomAttributesConfig {
 	prefixes: CustomAttributePrefixes = { ...DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES };
 
 	/**
-	 * A JSON object of custom telemetry tags that n8n adds to every workflow and node span, for example `{"environment":"production","region":"eu-west-1"}`. A project, workflow or node tag with the same key overrides the instance tag. Keys and values must be strings. n8n ignores the whole value if it isn't valid. Set the same value on all main, worker and webhook instances.
+	 * A JSON object of custom telemetry tags that n8n adds to every workflow and node span, for example `{"environment":"production","region":"eu-west-1"}`, and a project, workflow or node tag with the same key overrides it. Each key must be unique and not empty and each value must be a string, or n8n ignores the whole value. Set the same value on all main, worker and webhook instances.
 	 */
 	@Env(INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR, instanceCustomAttributesSchema)
 	instanceAttributes: Record<string, string> = {};

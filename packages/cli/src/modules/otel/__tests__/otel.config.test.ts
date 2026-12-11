@@ -151,6 +151,8 @@ describe('OtelCustomAttributesConfig', () => {
 			'{"":"x"}',
 			'{" ":"x"}',
 			'{"region":"a"," region":"b"}',
+			'{"__proto__":"x","region":"eu"}',
+			'{" __proto__ ":"x","region":"eu"}',
 		])('falls back to no tags for %p', (value) => {
 			process.env[INSTANCE_CUSTOM_ATTRIBUTES_ENV_VAR] = value;
 
