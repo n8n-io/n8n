@@ -67,16 +67,25 @@ export const getHostFromRequestObject = (
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 
+const isSameOriginOrHttpToHttpsUpgrade = (fromUrl: URL, toUrl: URL): boolean =>
+	fromUrl.origin === toUrl.origin ||
+	(fromUrl.protocol === 'http:' && toUrl.protocol === 'https:' && fromUrl.host === toUrl.host);
+
 /** Returns an axios `beforeRedirect` callback that re-applies agents and auth headers. */
-export const getBeforeRedirectFn =
-	(
-		agentOptions: AgentOptions,
-		axiosConfig: AxiosRequestConfig,
-		proxyConfig: IHttpRequestOptions['proxy'] | string | undefined,
-		sendCredentialsOnCrossOriginRedirect: boolean,
-		allowedDomains?: string,
-	) =>
-	(redirectedRequest: Record<string, any>) => {
+export const getBeforeRedirectFn = (
+	agentOptions: AgentOptions,
+	axiosConfig: AxiosRequestConfig,
+	proxyConfig: IHttpRequestOptions['proxy'] | string | undefined,
+	sendCredentialsOnCrossOriginRedirect: boolean,
+	allowedDomains?: string,
+) => {
+	const untrustedChains = new WeakSet<object>();
+
+	return (
+		redirectedRequest: Record<string, any>,
+		_responseDetails?: Record<string, any>,
+		requestDetails?: { url?: string; headers?: Record<string, string>; method?: string },
+	) => {
 		throwIfDomainNotAllowed(redirectedRequest.href, allowedDomains);
 
 		const redirectAgentOptions: AgentOptions = {
@@ -99,13 +108,20 @@ export const getBeforeRedirectFn =
 			? new URL(axiosConfig.url ?? '', axiosConfig.baseURL)
 			: new URL(axiosConfig.url ?? '');
 		const parsedTargetUrl = new URL(targetUrl);
-		const isSameOrigin = originalUrl.origin === parsedTargetUrl.origin;
-		const isHttpToHttpsUpgrade =
-			originalUrl.protocol === 'http:' &&
-			parsedTargetUrl.protocol === 'https:' &&
-			originalUrl.host === parsedTargetUrl.host;
+		const previousUrl =
+			requestDetails?.url !== undefined ? tryParseUrl(requestDetails.url) : originalUrl;
+		const isTrustedRedirect =
+			!untrustedChains.has(redirectedRequest) &&
+			previousUrl !== null &&
+			isSameOriginOrHttpToHttpsUpgrade(originalUrl, parsedTargetUrl) &&
+			isSameOriginOrHttpToHttpsUpgrade(previousUrl, parsedTargetUrl);
+
+		if (!isTrustedRedirect) {
+			untrustedChains.add(redirectedRequest);
+		}
+
 		// Copy auth headers
-		if (isSameOrigin || isHttpToHttpsUpgrade || sendCredentialsOnCrossOriginRedirect) {
+		if (isTrustedRedirect || sendCredentialsOnCrossOriginRedirect) {
 			const authHeaderKey = searchForHeader(axiosConfig, 'authorization');
 			if (authHeaderKey && axiosConfig.headers?.[authHeaderKey]) {
 				redirectedRequest.headers ??= {};
@@ -114,8 +130,12 @@ export const getBeforeRedirectFn =
 			if (axiosConfig.auth) {
 				redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
 			}
+		} else {
+			// Clear Basic auth that axios's internal beforeRedirects.auth may have restored
+			// when a multi-hop chain returns to the initial origin after a downgrade or cross-origin hop.
+			redirectedRequest.auth = undefined;
 		}
-		if (isSameOrigin || isHttpToHttpsUpgrade) {
+		if (isTrustedRedirect) {
 			const cookieHeaderKey = searchForHeader(axiosConfig, 'cookie');
 			if (cookieHeaderKey && axiosConfig.headers?.[cookieHeaderKey]) {
 				redirectedRequest.headers ??= {};
@@ -123,6 +143,7 @@ export const getBeforeRedirectFn =
 			}
 		}
 	};
+};
 
 /** Builds a Digest-Auth `Authorization` header from a 401 challenge response. */
 export function digestAuthAxiosConfig(
