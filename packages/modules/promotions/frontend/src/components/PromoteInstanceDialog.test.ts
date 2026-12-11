@@ -180,7 +180,7 @@ describe('PromoteInstanceDialog', () => {
 			const body = dialog.querySelector('[data-slot="dialog-body"]');
 			expect(body).toHaveTextContent(expected);
 			expect(body).toHaveTextContent(
-				'While project environments are on, projects that promote to their own environment are left out.',
+				'Projects that promote to their own environment are left out.',
 			);
 			expect(dialog).toHaveAccessibleDescription(expected);
 		},

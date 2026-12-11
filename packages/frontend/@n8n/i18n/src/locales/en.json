@@ -5843,7 +5843,7 @@
 	"settings.promotions.promote.dialog.title": "Promote changes to {environment}",
 	"settings.promotions.promote.dialog.body.mergeRequest": "This opens a merge request in GitLab. The changes reach {environment} when it is merged.",
 	"settings.promotions.promote.dialog.body.newBranch": "This pushes all projects on this instance to a new branch. Merge it to get them to {environment}.",
-	"settings.promotions.promote.dialog.body.ownEnvironments": "While project environments are on, projects that promote to their own environment are left out.",
+	"settings.promotions.promote.dialog.body.ownEnvironments": "Projects that promote to their own environment are left out.",
 	"settings.promotions.promote.dialog.body.remote": "This promotes all projects on this instance to {environment}.",
 	"settings.promotions.promote.dialog.body.toBranch": "This promotes all projects on this instance to {environment}.",
 	"settings.promotions.promote.dialog.missing.checking": "Checking the dependencies of this Promote…",
