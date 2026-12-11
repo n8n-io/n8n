@@ -37,6 +37,10 @@ export class TsAiGym implements AgentSimulationGym {
 		this.logger = this.logger.scoped('agents');
 	}
 
+	async ready(): Promise<void> {
+		await this.load();
+	}
+
 	async vendorForNodeType(nodeType: string, providers?: string[]): Promise<string | undefined> {
 		const { index } = await this.load();
 		const vendor = index.byNodeType.get(nodeType);

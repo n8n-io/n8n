@@ -10,6 +10,12 @@ import { Service } from '@n8n/di';
  */
 export interface AgentSimulationGym {
 	/**
+	 * Resolves when the Gym can serve requests. Rejects when it cannot run on this instance, for
+	 * example when its package does not load.
+	 */
+	ready(): Promise<void>;
+
+	/**
 	 * The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`.
 	 * With `providers`, only a vendor of these providers counts.
 	 */
@@ -54,6 +60,8 @@ export interface AgentSimulationGymTenant {
 	 * The Gym signals each outcome that is not a served reply as follows:
 	 * - `undefined`: the Gym does not simulate the host.
 	 * - status 501: the Gym does not support the route yet.
+	 * - status 401: the Gym did not accept the sign-in that the tenant gave the request, so the
+	 *   service uses a sign-in type that the tenant does not sign yet.
 	 * - status 507: the tenant is full.
 	 * - status 413: the request is too large.
 	 *
