@@ -1,0 +1,16 @@
+packages/cli/scripts/ai-gym-build-before.mjs
+  h_8a472ace01776f 1-50
+packages/cli/scripts/ai-gym-compare.results-v2.md
+  h_8a472ace01776f 447-448
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d0cc2ee528aa11fec3bfef5d34c3eb6219a92cf",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

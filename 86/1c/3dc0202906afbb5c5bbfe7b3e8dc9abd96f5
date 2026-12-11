@@ -1,0 +1,142 @@
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/__tests__/google-sheets.test.ts
+  h_8a472ace01776f 7,155-206
+  h_8a472ace01776f 1-6,8-154,207-302
+packages/@n8n/ai-gym-ts/src/__tests__/tenant-keys.test.ts
+  h_8a472ace01776f 1-135
+packages/@n8n/ai-gym-ts/src/core/http.ts
+  h_8a472ace01776f 1-86,89-181
+  h_8a472ace01776f 87-88
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 2-10,12-123,126-154,157-159,162-202,204-229,233,244-247,250,259-262,272-274,281-306
+  h_8a472ace01776f 1,11,124-125,155-156,160-161,203,230-232,234-243,248-249,251-258,263-271,275-280
+packages/@n8n/ai-gym-ts/src/providers/__tests__/registry.test.ts
+  h_8a472ace01776f 1-101
+packages/@n8n/ai-gym-ts/src/__tests__/worker-gym.test.ts
+  h_8a472ace01776f 1-268
+packages/@n8n/ai-gym-ts/src/__tests__/tenant-export.test.ts
+  h_8a472ace01776f 8,193,196-203,205-246,252-255
+  h_8a472ace01776f 1-7,9-192,194-195,204,247-251,256-297
+packages/@n8n/ai-gym-ts/src/core/provider.ts
+  h_8a472ace01776f 1-98
+packages/@n8n/ai-gym-ts/src/__tests__/long-history.test.ts
+  h_8a472ace01776f 1-192
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  h_8a472ace01776f 1-96
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/service.ts
+  h_8a472ace01776f 3-7,274,309-334,466,825-839,841-871,890,892-893,899,902,904,908-912,923,1214-1218
+  h_8a472ace01776f 1-2,8-273,275-308,335-465,467-824,840,872-889,891,894-898,900-901,903,905-907,913-922,924-1213,1219-1297
+packages/@n8n/ai-gym-ts/src/__tests__/byte-limits.test.ts
+  h_8a472ace01776f 1-181
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 1-111
+packages/@n8n/ai-gym-ts/src/providers/registry.ts
+  h_8a472ace01776f 1-31
+packages/@n8n/ai-gym-ts/src/providers/linear/index.ts
+  h_8a472ace01776f 1-31
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 1-5,7-8,11-26,29-31,43,68-120,124-133,136-138,140-206,208-212,219-273,281,285-288,290-304,309-386,390-412,415-512,522-591
+  h_8a472ace01776f 6,9-10,27-28,32-42,44-67,121-123,134-135,139,207,213-218,274-280,282-284,289,305-308,387-389,413-414,513-521
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 1-6,14-56,58-62,64-71
+  h_8a472ace01776f 7-13,57,63
+packages/@n8n/ai-gym-ts/src/core/types.ts
+  h_8a472ace01776f 1-105
+packages/@n8n/ai-gym-ts/src/worker/worker-entry.ts
+  h_8a472ace01776f 1-109
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/index.ts
+  h_8a472ace01776f 1-59
+packages/@n8n/ai-gym-ts/tsconfig.json
+  h_8a472ace01776f 1-7
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/mcp.test.ts
+  h_8a472ace01776f 1-2
+  h_8a472ace01776f 3-508
+packages/@n8n/ai-gym-ts/src/worker/worker-gym.ts
+  h_8a472ace01776f 1-422
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/conformance-allowed.ts
+  h_8a472ace01776f 1-11
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/graphql.test.ts
+  h_8a472ace01776f 1-2
+  h_8a472ace01776f 3-192
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/conformance.test.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/src/providers/slack/service.ts
+  h_8a472ace01776f 8,14-29,105,168-171
+  h_8a472ace01776f 1-7,9-13,30-104,106-167,172-719
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance.ts
+  h_8a472ace01776f 1-276
+packages/@n8n/ai-gym-ts/src/providers/slack/index.ts
+  h_8a472ace01776f 1-31
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/golden.json
+  h_8a472ace01776f 1-2382
+packages/@n8n/ai-gym-ts/oxlint.config.mts
+  h_8a472ace01776f 1-7
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance-allowed.ts
+  h_8a472ace01776f 1-135
+packages/@n8n/ai-gym-ts/src/providers/linear/golden.json
+  h_8a472ace01776f 1-8153
+packages/@n8n/ai-gym-ts/src/__tests__/hostile-input.test.ts
+  h_8a472ace01776f 1-173
+packages/@n8n/ai-gym-ts/src/providers/linear/mcp.ts
+  h_8a472ace01776f 3,10-11,14,27,295-298
+  h_8a472ace01776f 1-2,4-9,12-13,15-26,28-294,299-840
+packages/@n8n/ai-gym-ts/src/core/store.ts
+  h_8a472ace01776f 1-71,73-202,205-223,268,320-349,353-365,375-378,383-438
+  h_8a472ace01776f 72,203-204,224-267,269-319,350-352,366-374,379-382
+packages/@n8n/ai-gym-ts/src/conformance/conformance.ts
+  h_8a472ace01776f 1-340
+packages/@n8n/ai-gym-ts/src/providers/linear/node-queries.ts
+  h_8a472ace01776f 1-245
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/conformance.ts
+  h_8a472ace01776f 1-173
+packages/@n8n/ai-gym-ts/src/providers/slack/__tests__/slack.test.ts
+  h_8a472ace01776f 1-7
+  h_8a472ace01776f 8-285
+packages/@n8n/ai-gym-ts/src/providers/linear/world.ts
+  h_8a472ace01776f 3-5
+  h_8a472ace01776f 1-2,6-251
+packages/@n8n/ai-gym-ts/vitest.config.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/package.json
+  h_8a472ace01776f 1-38
+packages/@n8n/ai-gym-ts/src/providers/slack/golden.json
+  h_8a472ace01776f 1-1928
+packages/@n8n/ai-gym-ts/src/providers/slack/conformance.ts
+  h_8a472ace01776f 1-157
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/__tests__/conformance.test.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/src/conformance/__tests__/conformance-suite.ts
+  h_8a472ace01776f 1-86
+packages/@n8n/ai-gym-ts/tsconfig.build.json
+  h_8a472ace01776f 1-10
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 1-78,80-390
+  h_8a472ace01776f 79
+packages/@n8n/ai-gym-ts/src/conformance/providers.ts
+  h_8a472ace01776f 1-18
+packages/@n8n/ai-gym-ts/src/providers/slack/conformance-allowed.ts
+  h_8a472ace01776f 1-4
+packages/@n8n/ai-gym-ts/src/worker/protocol.ts
+  h_8a472ace01776f 1-42
+packages/@n8n/ai-gym-ts/src/providers/slack/__tests__/conformance.test.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/src/providers/slack/world.ts
+  h_8a472ace01776f 1-76
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql.ts
+  h_8a472ace01776f 1-3,16,84-87
+  h_8a472ace01776f 4-15,17-83,88-1025
+packages/@n8n/ai-gym-ts/src/providers/linear/mcp-tools.json
+  h_8a472ace01776f 1-795
+packages/@n8n/ai-gym-ts/src/providers/linear/service.ts
+  h_8a472ace01776f 1-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "861c3dc0202906afbb5c5bbfe7b3e8dc9abd96f5",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

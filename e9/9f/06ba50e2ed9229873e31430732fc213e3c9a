@@ -1,0 +1,20 @@
+docs/properties-design/design.html
+  ai_agent 375,382
+  s_7c5b3e7490207d::t_15c487b16b29e7 91-92,153,177-179,197-204,216,222,227-241,294,340,345,359,361,373,377-379,499,515-520,526-527,529,533,536,539-540,571-573,583,630-631,634,636-641,661-666,668,673,678,680,682,685,687,689,692,698,708,714,716,718,721,731,735
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e99f06ba50e2ed9229873e31430732fc213e3c9a",
+  "prompts": {},
+  "sessions": {
+    "s_7c5b3e7490207d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dc08250f-b260-4e65-94c3-56e46fefc418",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}
