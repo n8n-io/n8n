@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { validate as isUuid } from 'uuid';
 
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
+import { OwnershipService } from '@/services/ownership.service';
 import { ServiceAccountService } from '@/services/service-account.service';
 
 const allowedScopes: ReadonlySet<string> = new Set(SERVICE_ACCOUNT_ALLOWED_SCOPES);
@@ -43,6 +44,7 @@ export class ServiceAccountManagementService {
 		private readonly transactionRunner: TransactionRunner,
 		private readonly eventService: EventService,
 		private readonly serviceAccountService: ServiceAccountService,
+		private readonly ownershipService: OwnershipService,
 	) {}
 
 	/**
@@ -159,6 +161,10 @@ export class ServiceAccountManagementService {
 		if (!result) throw new NotFoundError('Service account not found');
 
 		const { previous, changes, changedFields } = result;
+		// The execution checks read the role and the name of a project owner from this cache.
+		if (changes.role || changes.name !== undefined) {
+			await this.ownershipService.invalidateProjectOwnerCacheByUserId(id);
+		}
 		if (changedFields.length > 0) {
 			this.eventService.emit('service-account-updated', {
 				user: actor,

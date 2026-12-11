@@ -21,6 +21,7 @@ import type { MockInstance } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 
 import { ExternalHooks } from '@/external-hooks';
+import { OwnershipService } from '@/services/ownership.service';
 import { ServiceAccountService } from '@/services/service-account.service';
 import { OAuthClientCredential } from '@/modules/oauth-server/database/entities/oauth-client-credential.entity';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
@@ -214,6 +215,31 @@ describe('PATCH /service-accounts/:id', () => {
 			.expect(200);
 
 		expect(emit).not.toHaveBeenCalledWith('service-account-updated', expect.anything());
+	});
+});
+
+describe('the cache of project owners', () => {
+	test('a role change replaces the cached role of the account as the owner of its project', async () => {
+		const account = await createAccount();
+		const role = await createCustomRoleWithScopeSlugs(['tag:list'], {
+			slug: 'global:cache-check',
+			roleType: 'global',
+			displayName: 'Cache check',
+		});
+		const ownership = Container.get(OwnershipService);
+		const { id: projectId } = await getPersonalProject({ id: account.id } as User);
+		// Read once, so that the owner and its role are in the cache.
+		expect((await ownership.getPersonalProjectOwnerCached(projectId))?.role.slug).toBe(
+			'global:member',
+		);
+
+		await testServer
+			.authAgentFor(owner)
+			.patch(`/service-accounts/${account.id}`)
+			.send({ role: role.slug })
+			.expect(200);
+
+		expect((await ownership.getPersonalProjectOwnerCached(projectId))?.role.slug).toBe(role.slug);
 	});
 });
 
