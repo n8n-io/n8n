@@ -367,10 +367,12 @@ export function createKnowledgeRetrievalTools({
 	/** Adds the collection hints to the descriptions. */
 	collectionsEnabled?: boolean;
 }) {
+	// The file name rule is on this tool only: eager tools put it into every model call already.
+	// Chat renderers turn file names and relative paths into links that open nothing.
 	const findFilesTool = new Tool(FIND_FILE_TOOL_NAME)
 		.description(
 			withCollectionsHint(
-				'List the knowledge files of this agent by filename pattern: `*` for every file, `*.pdf` for a type, `*handbook*` for a name fragment. Call it first to find candidate files, then pass the returned `file` values to search_text or read_file. Returns metadata only, paged with `limit` and `offset` while `hasMore` is true.',
+				'List the knowledge files of this agent by filename pattern: `*` for every file, `*.pdf` for a type, `*handbook*` for a name fragment. Call it first to find candidate files, then pass the returned `file` values to search_text or read_file. Returns metadata only, paged with `limit` and `offset` while `hasMore` is true. In a reply, name a file by its `displayName` as plain text, never as a link.',
 				FIND_FILES_COLLECTIONS_HINT,
 				collectionsEnabled,
 			),

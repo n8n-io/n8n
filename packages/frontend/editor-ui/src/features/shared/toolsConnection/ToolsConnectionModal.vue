@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineComponent, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
 import {
+	N8nSpinner,
 	N8nDialog,
 	N8nDialogBody,
 	N8nIcon,
@@ -424,6 +425,8 @@ const showCreateAction = computed(
 		(props.createAction.category === undefined ||
 			props.createAction.category === activeCategory.value),
 );
+const tabsShown = computed(() => tabsVisible.value && !isGroupedSearch.value);
+const createRowFollowsSearch = computed(() => showCreateAction.value && !tabsShown.value);
 
 function openDetail(item: ToolConnectionItem) {
 	emit('open-detail', item);
@@ -457,7 +460,7 @@ function handleOpenChange(value: boolean) {
 				:aria-label="i18n.baseText('generic.loading')"
 				data-test-id="tools-connection-loading"
 			>
-				<N8nIcon icon="loader-circle" size="xlarge" spin />
+				<N8nSpinner type="dots" size="xlarge" />
 				<N8nText color="text-light">{{ i18n.baseText('generic.loading') }}</N8nText>
 			</div>
 		</component>
@@ -509,7 +512,7 @@ function handleOpenChange(value: boolean) {
 						:placeholder="searchPlaceholder"
 						clearable
 						data-test-id="tools-connection-search"
-						:class="$style.searchInput"
+						:class="[$style.searchInput, createRowFollowsSearch && $style.flushBelow]"
 					>
 						<template #prefix>
 							<N8nIcon icon="search" />
@@ -517,7 +520,7 @@ function handleOpenChange(value: boolean) {
 					</N8nInput>
 
 					<N8nTabs
-						v-if="tabsVisible && !isGroupedSearch"
+						v-if="tabsShown"
 						:model-value="activeCategory"
 						:options="tabOptions"
 						size="small"
@@ -531,18 +534,19 @@ function handleOpenChange(value: boolean) {
 					<button
 						v-if="showCreateAction && createAction"
 						type="button"
-						:class="[$style.createRow, iconlessRows && $style.createRowIconless]"
+						:class="[
+							$style.createRow,
+							iconlessRows && $style.createRowIconless,
+							createRowFollowsSearch && $style.flushAbove,
+						]"
 						:disabled="createActionLoading"
 						:aria-busy="createActionLoading"
 						:data-test-id="createAction.testId ?? 'tools-connection-create'"
 						@click="emit('create', activeCategory)"
 					>
 						<span :class="$style.createIcon" aria-hidden="true">
-							<N8nIcon
-								:icon="createActionLoading ? 'loader-circle' : 'plus'"
-								:size="20"
-								:spin="createActionLoading"
-							/>
+							<N8nSpinner v-if="createActionLoading" type="dots" size="xlarge" />
+							<N8nIcon v-else icon="plus" :size="20" />
 						</span>
 						<span :class="$style.createText">
 							<N8nText tag="span" bold>
@@ -556,7 +560,8 @@ function handleOpenChange(value: boolean) {
 
 					<div :class="$style.listWrapper">
 						<template v-if="isListEmpty">
-							<div :class="$style.empty" data-test-id="tools-connection-empty">
+							<slot v-if="$slots.empty && !hasActiveSearch" name="empty" />
+							<div v-else :class="$style.empty" data-test-id="tools-connection-empty">
 								<N8nText color="text-light">{{ resolvedEmptyMessage }}</N8nText>
 							</div>
 							<div v-if="isMcpCategory || showSuggestionFooter" :class="$style.suggestionRow">
@@ -711,6 +716,15 @@ function handleOpenChange(value: boolean) {
 	align-items: center;
 	justify-content: center;
 	color: var(--color--primary);
+}
+
+// Directly under the search field, the two margins together leave too large a gap.
+.searchInput.flushBelow {
+	margin-block-end: 0;
+}
+
+.createRow.flushAbove {
+	margin-top: var(--spacing--xs);
 }
 
 .createRowIconless {

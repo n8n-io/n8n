@@ -264,13 +264,13 @@ describe('Webhook output headers and built-in authentication', () => {
 	});
 
 	describe('getOutputHeaders', () => {
-		it('should output the raw headers for nodes that reuse the Webhook code', async () => {
+		it('should output the raw headers for other nodes that reuse the Webhook code', async () => {
 			const { context } = setup();
 			await new Webhook().webhook(context);
 			context.getNode.mockReturnValue({
-				type: 'n8n-nodes-base.wait',
+				type: 'n8n-nodes-base.someOtherNode',
 				typeVersion: HIDE_CONSUMED_AUTH_HEADERS_VERSION,
-				name: 'Wait',
+				name: 'Other',
 			} as unknown as INode);
 
 			expect(getOutputHeaders(context)).toEqual({

@@ -41,6 +41,7 @@ export {
 } from './ports/node-tool.port';
 export { TextDraftPort, type TextDraftResult } from './ports/text-draft.port';
 export { OAuthClientNamePort } from './ports/oauth-client-name.port';
+export { OAuthClientUsagePort, type OAuthClientUse } from './ports/oauth-client-usage.port';
 export { RefreshTokenPort } from './ports/refresh-token.port';
 export { OAuthFlowStepsPort, type OAuthFlowStepSignal } from './ports/oauth-flow-steps.port';
 export {

@@ -2,7 +2,8 @@ name: 'Util: Notify PR Status'
 
 on:
   pull_request_review:
-    types: [submitted, dismissed]
+    # An edited approval can add or remove `!required`, so Required Reviews must run again.
+    types: [submitted, edited, dismissed]
   pull_request:
     types: [closed]
 
@@ -10,8 +11,8 @@ jobs:
   notify:
     runs-on: ubuntu-latest
     if: >-
-      (github.event_name == 'pull_request_review' && github.event.review.state == 'approved') ||
-      (github.event_name == 'pull_request_review' && github.event.review.state == 'dismissed') ||
+      (github.event_name == 'pull_request_review' && github.event.action != 'edited' && github.event.review.state == 'approved') ||
+      (github.event_name == 'pull_request_review' && github.event.action != 'edited' && github.event.review.state == 'dismissed') ||
       (github.event_name == 'pull_request' && github.event.pull_request.merged == true) ||
       (github.event_name == 'pull_request' && github.event.pull_request.merged == false && github.event.action == 'closed')
     env:

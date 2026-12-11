@@ -84,7 +84,11 @@ vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 }));
 // The editors are modals of the app. The test answers for them.
 vi.mock('../composables/usePromotionBindingCreation', () => ({
-	usePromotionBindingCreation: () => ({ createBinding, updateCheck: vi.fn() }),
+	usePromotionBindingCreation: () => ({
+		canCreate: () => true,
+		createBinding,
+		updateCheck: vi.fn(),
+	}),
 }));
 vi.mock('@n8n/design-system/legacy', async () => ({
 	...(await vi.importActual<object>('@n8n/design-system/legacy')),
@@ -703,6 +707,21 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promotion-preview-tree')).toBeInTheDocument();
 	});
 
+	it('should keep the changes and show the reason when the server rejects a refresh', async () => {
+		const { getByTestId } = await render();
+		vi.mocked(api.getPromotionPreview).mockRejectedValueOnce(
+			new ResponseError('Invalid workflow ids in package: daily<draft>', { httpStatusCode: 400 }),
+		);
+
+		await userEvent.click(getByTestId('promotion-preview-refresh'));
+		await waitAllPromises();
+
+		expect(getByTestId('promotion-preview-refresh-failed')).toHaveTextContent(
+			'Invalid workflow ids in package: daily<draft>',
+		);
+		expect(getByTestId('promotion-preview-tree')).toBeInTheDocument();
+	});
+
 	describe('with an open review', () => {
 		const blocked = (viewerCanRead: boolean) =>
 			billingPreview({
@@ -771,6 +790,17 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promotion-preview-tabs')).toHaveTextContent(/^Changes$/);
 	});
 
+	it('should show the reason as plain text when the server rejects the preview', async () => {
+		vi.mocked(api.getPromotionPreview).mockRejectedValueOnce(
+			new ResponseError('Invalid workflow ids in package: daily<draft>', { httpStatusCode: 400 }),
+		);
+		const { getByTestId } = await render();
+
+		expect(getByTestId('promotion-preview-error')).toHaveTextContent(
+			'Invalid workflow ids in package: daily<draft>',
+		);
+	});
+
 	it('should promote the selection to a branch that has no commit yet, then go back to the project', async () => {
 		vi.mocked(api.getPromotionPreview).mockResolvedValue(billingPreview({ commitSha: null }));
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
@@ -790,7 +820,7 @@ describe('PromotionPreviewView', () => {
 		});
 		expect(showMessage).toHaveBeenCalledWith({
 			title: 'Changes promoted',
-			message: 'Pushed to promotion/p1.',
+			message: 'Promoted to Production.',
 			type: 'success',
 		});
 		expect(router.currentRoute.value.name).toBe(VIEWS.PROJECTS_WORKFLOWS);
@@ -896,7 +926,7 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promote-commit-message')).toHaveValue('');
 	});
 
-	it('should name the branch of the previewed environment and not promote when the dialog is canceled', async () => {
+	it('should name the destination environment and not promote when the dialog is canceled', async () => {
 		const preview = billingPreview();
 		vi.mocked(api.getPromotionPreview).mockResolvedValue({
 			...preview,
@@ -905,16 +935,69 @@ describe('PromotionPreviewView', () => {
 		});
 		const { getByTestId, queryByTestId } = await render();
 		await userEvent.click(getByTestId('promotion-preview-submit'));
-		expect(getByTestId('promote-selection-dialog')).toHaveTextContent(
-			'This promotes the selected changes to branch release.',
-		);
+		const dialog = getByTestId('promote-selection-dialog');
+		expect(dialog).toHaveTextContent('This promotes the selected changes to Production.');
+		expect(dialog).not.toHaveTextContent('release');
 		await userEvent.click(getByTestId('promote-cancel-button'));
 
 		await waitFor(() => expect(queryByTestId('promote-selection-dialog')).not.toBeInTheDocument());
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
-	it('should keep the promotion toast open and link the merge request', async () => {
+	// LIGO-1667: selection dialog title and body use the approved copy without naming the branch.
+	it.each([
+		{
+			setup: 'Generic Git pushing directly to the base branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes the selected changes to Staging.',
+		},
+		{
+			setup: 'GitLab pushing directly to the base branch',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+			expected: 'This promotes the selected changes to Staging.',
+		},
+		{
+			setup: 'Generic Git creating a new branch',
+			providerType: 'git' as const,
+			createBranchOnPromotion: true,
+			expected: 'This pushes the changes to a new branch. Merge it to get them to Staging.',
+		},
+		{
+			setup: 'GitLab opening a merge request',
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			expected:
+				'This opens a merge request in GitLab. The changes reach Staging when it is merged.',
+		},
+	])(
+		'should name the destination environment in the promote dialog title and body for $setup',
+		async ({ providerType, createBranchOnPromotion, expected }) => {
+			const preview = billingPreview();
+			vi.mocked(api.getPromotionPreview).mockResolvedValue({
+				...preview,
+				source: { ...preview.source, branchName: 'release' },
+				environment: { name: 'Staging', providerType, createBranchOnPromotion },
+			});
+
+			const { getByRole, getByTestId } = await render();
+			expect(
+				getByRole('heading', { level: 1, name: 'Promote Billing changes to Staging' }),
+			).toBeVisible();
+
+			const label = getByTestId('promotion-preview-submit').textContent?.trim();
+			await userEvent.click(getByTestId('promotion-preview-submit'));
+			const dialog = getByTestId('promote-selection-dialog');
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+
+			expect(getByRole('heading', { name: `${label} to Staging?` })).toBeVisible();
+			expect(body).toHaveTextContent(expected);
+			expect(body).not.toHaveTextContent('release');
+		},
+	);
+
+	it('should show the promotion toast for the standard duration and link the merge request', async () => {
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
 				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
@@ -926,9 +1009,11 @@ describe('PromotionPreviewView', () => {
 		const { getByTestId } = await render();
 		await promote(getByTestId);
 
-		expect(showMessage).toHaveBeenCalledWith(
-			expect.objectContaining({ title: 'Changes promoted', type: 'success', duration: 0 }),
-		);
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			type: 'success',
+			message: expect.anything(),
+		});
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
 		expect(toast.container).toHaveTextContent('A merge request was opened.');
@@ -936,7 +1021,7 @@ describe('PromotionPreviewView', () => {
 		expect(link).toHaveAttribute('href', 'https://gitlab.example/mr/3');
 		expect(link).toHaveAttribute('target', '_blank');
 		expect(link).toHaveStyle({ textDecoration: 'underline' });
-		expect(toast.queryByText(/Pushed to/)).not.toBeInTheDocument();
+		expect(toast.queryByText(/Promoted to/)).not.toBeInTheDocument();
 	});
 
 	it('should keep promotion warnings visible in the toast', async () => {
@@ -955,7 +1040,7 @@ describe('PromotionPreviewView', () => {
 		);
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
-		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
+		expect(toast.getByText('Promoted to Production.')).toBeInTheDocument();
 		expect(toast.getByText('No merge request was opened.')).toBeInTheDocument();
 	});
 
@@ -972,7 +1057,7 @@ describe('PromotionPreviewView', () => {
 
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
-		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
+		expect(toast.getByText('Promoted to Production.')).toBeInTheDocument();
 		expect(toast.container).toHaveTextContent(
 			'The merge request was opened, but n8n could not record the review. Review it on GitLab.',
 		);
@@ -1395,11 +1480,18 @@ describe('PromotionPreviewView', () => {
 
 			const { getAllByRole, getByTestId, queryByTestId, queryAllByTestId } = await render();
 
-			expect(getAllByRole('tab')).toHaveLength(1);
+			expect(getAllByRole('tab')).toHaveLength(2);
 			expect(getAllByRole('tab')[0]).toHaveTextContent('Changes');
-			expect(queryByTestId('promotion-preview-blockers')).not.toBeInTheDocument();
+			expect(getAllByRole('tab')[1]).toHaveTextContent(/^Issues\s*0$/);
+			// The Issues panel is there, but the Changes tab is open, so the panel is not visible.
+			expect(queryByTestId('promotion-preview-blockers')).not.toBeVisible();
 			expect(queryAllByTestId('promotion-preview-tree-dependencies')).toHaveLength(0);
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Promote \d+ changes$/);
+			// The open Issues tab says that nothing is wrong, as the Apply review does.
+			await userEvent.click(getAllByRole('tab')[1]);
+			expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
+				'No issues. You can promote the selected changes.',
+			);
 		});
 
 		it('should list the missing dependencies of the selection in one section for each group', async () => {
@@ -1604,19 +1696,20 @@ describe('PromotionPreviewView', () => {
 			);
 		});
 
-		it('should keep only the issues of the selected workflows, and remove the tab when none is left', async () => {
+		it('should keep only the issues of the selected workflows, and show Issues 0 when none is left', async () => {
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				billingPreview({
 					missingDependencies: [otherProjectCredential, outsideAccessWorkflow, personalCredential],
 				}),
 			);
-			const { getAllByTestId, getByRole, queryByRole, queryByText } = await render();
+			const { getAllByTestId, getByRole, getByTestId } = await render();
 
 			// Only "Weekly KPI report" (w3) uses "Personal Gmail".
 			await userEvent.click(treeRow(getAllByTestId, 'workflow:w3').getByRole('checkbox'));
 			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*2$/);
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
-			expect(queryByText('Personal Gmail')).not.toBeInTheDocument();
+			// The tree still lists the credential as a locked row. The Issues tab does not.
+			expect(getByTestId('promotion-preview-blockers')).not.toHaveTextContent('Personal Gmail');
 			expect(
 				cells(
 					section(getAllByTestId, 'Outside your access (1)').getByRole('row', {
@@ -1627,7 +1720,7 @@ describe('PromotionPreviewView', () => {
 
 			await userEvent.click(getByRole('tab', { name: /Changes/ }));
 			await userEvent.click(treeRow(getAllByTestId, 'workflow:w1').getByRole('checkbox'));
-			expect(queryByRole('tab', { name: /Issues/ })).not.toBeInTheDocument();
+			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*0$/);
 		});
 
 		it('should mark the selected workflows that use a missing dependency, and open the Issues tab from the marker', async () => {
@@ -1668,7 +1761,7 @@ describe('PromotionPreviewView', () => {
 			const { getByRole, getByTestId, queryAllByTestId } = await render();
 
 			const tab = getByRole('tab', { name: /Issues/ });
-			expect(tab).toHaveTextContent(/^Issues$/);
+			expect(tab).toHaveTextContent(/^Issues\s*0$/);
 			await userEvent.click(tab);
 
 			expect(getByRole('heading', { level: 2, name: '1 warning' })).toBeVisible();
@@ -1705,8 +1798,10 @@ describe('PromotionPreviewView', () => {
 			const submit = getByTestId('promotion-preview-submit');
 			const openDialog = async () => {
 				await userEvent.click(submit);
-				// The title and the confirm button repeat the count of the page button.
-				expect(getByRole('heading', { name: /^Promote \d+ changes\?$/ })).toBeVisible();
+				// The title names the destination environment and repeats the count of the page button.
+				expect(
+					getByRole('heading', { name: /^Promote \d+ changes to Production\?$/ }),
+				).toBeVisible();
 			};
 			const closeDialog = async () => await userEvent.click(getByTestId('promote-cancel-button'));
 
@@ -1742,7 +1837,7 @@ describe('PromotionPreviewView', () => {
 			await openDialog();
 			expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 			expect(getByTestId('promote-selection-dialog')).toHaveTextContent(
-				'This promotes the selected changes to branch main.',
+				'This promotes the selected changes to Production.',
 			);
 			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 		});
@@ -1764,7 +1859,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 
 			const dialog = getByTestId('promote-selection-dialog');
-			expect(getByRole('heading', { name: `${label}?` })).toBeVisible();
+			expect(getByRole('heading', { name: `${label} to Production?` })).toBeVisible();
 			expect(getByTestId('promotion-unresolved-lead')).toHaveTextContent(
 				"2 workflows can't be published because their dependencies can't be promoted.",
 			);
@@ -1795,7 +1890,7 @@ describe('PromotionPreviewView', () => {
 			});
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'Changes promoted',
-				message: 'Pushed to main. 3 dependencies are not included.',
+				message: 'Promoted to Production. 3 dependencies are not included.',
 				type: 'success',
 			});
 			expect(router.currentRoute.value.name).toBe(VIEWS.PROJECTS_WORKFLOWS);
@@ -1832,7 +1927,7 @@ describe('PromotionPreviewView', () => {
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Promote \d+ changes$/);
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 
-			expect(getByRole('heading', { name: /^Promote \d+ changes\?$/ })).toBeVisible();
+			expect(getByRole('heading', { name: /^Promote \d+ changes to Production\?$/ })).toBeVisible();
 			expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 			await userEvent.click(getByTestId('promote-confirm-button'));
@@ -1845,7 +1940,7 @@ describe('PromotionPreviewView', () => {
 			});
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'Changes promoted',
-				message: 'Pushed to main.',
+				message: 'Promoted to Production.',
 				type: 'success',
 			});
 		});
@@ -1964,7 +2059,7 @@ describe('PromotionPreviewView', () => {
 
 			expect(getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual([
 				expect.stringMatching(/^Changes\s*\d+$/),
-				'Issues',
+				expect.stringMatching(/^Issues\s*0$/),
 			]);
 			expect(queryAllByTestId('promotion-preview-tree-dependencies')).toHaveLength(0);
 			expect(queryAllByTestId('promotion-preview-tree-blocker')).toHaveLength(0);
@@ -2113,7 +2208,7 @@ describe('PromotionPreviewView', () => {
 			);
 		});
 
-		it('should say that a dependency is not on the branch, and that the user cannot add it here', async () => {
+		it('should show a dependency that the branch does not hold as "No access", and say that the user cannot add it', async () => {
 			const { findByTestId, getAllByRole, getAllByTestId, getByRole, getByTestId } =
 				await renderIssues({
 					missingDependencies: [notOnBranchCredential, notOnBranchWorkflow],
@@ -2126,30 +2221,31 @@ describe('PromotionPreviewView', () => {
 				'Legacy SMTP',
 				'Invoice reconciliation',
 				'Credential',
-				'Not on the branch',
+				'No access',
 				'Add credential',
 			]);
 			const workflowRow = outside.getByRole('row', { name: /Sync ledger/ });
+			// No note under the name: the copy of an outside dependency does not mention the branch.
 			expect(cells(workflowRow)).toEqual([
-				'Sync ledgerThis workflow is not on this instance and not on the branch. Workflows that use it fail until it exists here.',
+				'Sync ledger',
 				'Weekly KPI report',
 				'Workflow',
-				'Not on the branch',
+				'No access',
 				'Add workflow',
 			]);
-			// The status is neutral, with the icon of a dependency that the operation leaves out.
+			// The status is neutral, with a lock.
 			for (const row of [credentialRow, workflowRow]) {
-				const status = within(row).getByText('Not on the branch');
+				const status = within(row).getByText('No access');
 				expect(status.className).toContain('neutral');
-				expect(status.querySelector('n8n-icon-stub')).toHaveAttribute('icon', 'circle-minus');
-				expect(row).not.toHaveTextContent('No access');
+				expect(status.querySelector('n8n-icon-stub')).toHaveAttribute('icon', 'lock');
+				expect(row).not.toHaveTextContent('branch');
 			}
 
 			const addWorkflow = within(workflowRow).getByTestId(
 				'promotion-preview-blocker-disabled-action',
 			);
 			expect(addWorkflow).toHaveAccessibleName(
-				'Add workflow. The branch does not hold this workflow, so you cannot add it here.',
+				'Add workflow. This workflow is in a project that you do not have access to, so you cannot add it.',
 			);
 			const addCredential = within(credentialRow).getByTestId(
 				'promotion-preview-blocker-disabled-action',
@@ -2157,14 +2253,16 @@ describe('PromotionPreviewView', () => {
 			expect(within(addCredential).getByRole('button', { name: 'Add credential' })).toBeDisabled();
 			addCredential.focus();
 			expect(await findByTestId('tooltip-content')).toHaveTextContent(
-				'The branch does not hold this credential, so you cannot add it here.',
+				'This credential is in a project that you do not have access to, so you cannot add it.',
 			);
 
 			// "Weekly KPI report" (w3) uses the sub-workflow, which does not stop it.
 			await userEvent.click(getByRole('tab', { name: /Changes/ }));
 			expect(
 				treeRow(getAllByTestId, 'workflow:w3').getByTestId('promotion-preview-tree-dependencies'),
-			).toHaveAccessibleName('1 dependency is not on the branch.');
+			).toHaveAccessibleName(
+				'This workflow uses 1 dependency that is outside your access. You can apply it without it.',
+			);
 			// The credential does not stop "Invoice reconciliation" (w1). The user accepts both.
 			const usesCredential = treeRow(getAllByTestId, 'workflow:w1');
 			expect(usesCredential.getByRole('checkbox')).toBeChecked();
@@ -2259,7 +2357,7 @@ describe('PromotionPreviewView', () => {
 
 				// The selection includes the target, so the Apply adds it.
 				expect(target()).toBeChecked();
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).not.toBeInTheDocument();
 				expect(queryAllByTestId('promotion-preview-blocker-row')).toHaveLength(0);
 				expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
@@ -2269,7 +2367,7 @@ describe('PromotionPreviewView', () => {
 				await userEvent.click(target());
 
 				// A warning does not count on the tab, and nothing is to resolve.
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).toHaveAccessibleName('1 dependency is not usable on this instance.');
 				expect(caller().getByRole('checkbox')).toBeChecked();
 				expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
@@ -2287,7 +2385,7 @@ describe('PromotionPreviewView', () => {
 				await openTab(getByRole, /Changes/);
 				await userEvent.click(target());
 
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).not.toBeInTheDocument();
 				expect(queryByTestId('promotion-preview-dependency-warning')).not.toBeInTheDocument();
 				expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
@@ -2465,7 +2563,7 @@ describe('PromotionPreviewView', () => {
 				};
 
 				// The selection includes the target: the caller policy of the branch applies.
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).toHaveAccessibleName('1 dependency is not usable on this instance.');
 				expect(await rows()).toEqual([
 					[
@@ -2478,7 +2576,7 @@ describe('PromotionPreviewView', () => {
 				await userEvent.click(target());
 
 				// The selection leaves out the target: this instance does not have the workflow.
-				expect(issuesTab).toHaveTextContent(/^Issues$/);
+				expect(issuesTab).toHaveTextContent(/^Issues\s*0$/);
 				expect(marker()).toHaveAccessibleName('1 dependency is not usable on this instance.');
 				expect(await rows()).toEqual([
 					[
@@ -3071,7 +3169,7 @@ describe('PromotionPreviewView', () => {
 			},
 		);
 
-		it('should list a reference that was broken on the source instance as a warning, and ask for no confirmation of it', async () => {
+		it('should list a shadowed variable as a warning, and ask for no confirmation of it', async () => {
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				previewWithCheck(
 					check({
@@ -3083,7 +3181,6 @@ describe('PromotionPreviewView', () => {
 								scope: { kind: 'global' },
 								consumers: consumers('w3'),
 							},
-							{ ...deletedWorkflowWarning, consumers: consumers('w1') },
 						],
 					}),
 				),
@@ -3092,20 +3189,12 @@ describe('PromotionPreviewView', () => {
 
 			const { getByRole, getByTestId, queryAllByTestId, queryByTestId } = await renderApply();
 			// A warning does not count, on the tab or on the button.
-			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues$/);
+			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*0$/);
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Apply \d+ changes$/);
 
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
-			expect(getByRole('heading', { level: 2, name: '2 warnings' })).toBeVisible();
+			expect(getByRole('heading', { level: 2, name: '1 warning' })).toBeVisible();
 			expect(queryAllByTestId('promotion-preview-blocker-row')).toHaveLength(0);
-			expect(getByTestId('promotion-preview-blockers')).toHaveTextContent(
-				'Some dependencies did not exist on the source instance',
-			);
-			expect(cells(getByTestId('promotion-preview-dependency-warning'))).toEqual([
-				'Archive invoicesThis workflow did not exist on the source instance. Workflows that use it fail until it exists here.',
-				'w1',
-				'Workflow',
-			]);
 
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 			await waitAllPromises();
@@ -3364,7 +3453,7 @@ describe('PromotionPreviewView', () => {
 
 			// The Apply has no selection, so the tab lists the dependency for every workflow. The
 			// dependency is a warning, so the tab does not count it.
-			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues$/);
+			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*0$/);
 			await userEvent.click(getByRole('tab', { name: /Issues/ }));
 			expect(getAllByTestId('promotion-preview-dependency-warning')).toHaveLength(1);
 		});
@@ -3504,6 +3593,20 @@ describe('PromotionPreviewView', () => {
 			},
 		);
 
+		it('should say in the Apply confirmation that projects with their own Apply environment are left out', async () => {
+			vi.mocked(api.getPromotionEnvironmentChanges).mockResolvedValue(instancePreview({}));
+			confirm.mockResolvedValue('cancel');
+			const { getByTestId } = await renderInstance();
+
+			await userEvent.click(getByTestId('promotion-preview-submit'));
+
+			expect(confirm).toHaveBeenCalledWith(
+				expect.stringContaining('projects that apply from their own environment are left out'),
+				'Apply all changes?',
+				expect.anything(),
+			);
+		});
+
 		it('should list a deleted project with its workflows, confirm the deletion and apply the reviewed state', async () => {
 			vi.mocked(api.getPromotionEnvironmentChanges).mockResolvedValue(
 				instancePreview({
@@ -3523,6 +3626,7 @@ describe('PromotionPreviewView', () => {
 				'Apply and delete projects?',
 				expect.anything(),
 			);
+			expect(confirm.mock.calls[0][0]).toContain('Check this before you confirm the deletion');
 			expect(settingsApi.continueApplyPromotion).toHaveBeenCalledWith(
 				expect.anything(),
 				expectedSource.environmentId,

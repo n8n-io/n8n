@@ -4,6 +4,8 @@ import { computed, ref, reactive, nextTick, type Ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { useRecentWorkflowsStore } from '@/app/stores/recentWorkflows.store';
+import { useSeenAppPreviewVersions } from '@n8n/frontend-module-apps';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
@@ -1478,15 +1480,21 @@ describe('useCanvasPreview', () => {
 	describe('auto-open app preview', () => {
 		const app = { id: 'app-1', name: 'Todos', projectId: 'project-1' };
 
-		function appCall(toolCallId: string, toolName: string, args: Record<string, unknown> = {}) {
+		function appCall(
+			toolCallId: string,
+			toolName: string,
+			args: Record<string, unknown> = {},
+			result: Record<string, unknown> = { app, versionId: 'v1' },
+		) {
 			return makeMessage({
 				agentTree: makeAgentNode({
-					toolCalls: [
-						makeToolCall({ toolCallId, toolName, args, result: { app, versionId: 'v1' } }),
-					],
+					toolCalls: [makeToolCall({ toolCallId, toolName, args, result })],
 				}),
 			});
 		}
+
+		const openAppCall = (toolCallId: string, result: Record<string, unknown> = {}) =>
+			appCall(toolCallId, 'open_app', { appId: app.id }, { path: 'apps/app-1', ...result });
 
 		function registerApp(thread: MockThread) {
 			const nextProduced = new Map(thread.producedArtifacts);
@@ -1494,11 +1502,16 @@ describe('useCanvasPreview', () => {
 			thread.producedArtifacts = nextProduced;
 		}
 
-		test('opens an app the assistant created and reloads it on each commit', async () => {
+		test('opens an app when the assistant opens it, not when it creates it, and reloads it on each commit', async () => {
 			const ctx = setup();
 			registerApp(ctx.thread);
 
 			ctx.thread.messages = [appCall('tc-create', 'create_app')];
+			await nextTick();
+
+			expect(ctx.isPreviewVisible.value).toBe(false);
+
+			ctx.thread.messages = [...ctx.thread.messages, openAppCall('tc-open')];
 			await nextTick();
 
 			expect(ctx.activeApp.value).toEqual({ id: 'app-1', projectId: 'project-1' });
@@ -1514,6 +1527,77 @@ describe('useCanvasPreview', () => {
 			expect(ctx.appRefreshKey.value).toBe(initialKey + 1);
 		});
 
+		const bindAppCall = (toolCallId: string, result: Record<string, unknown>) =>
+			appCall(toolCallId, 'bind_app_resource', { appId: app.id }, { bindings: [], ...result });
+
+		test('marks the app versions that the assistant wrote on a new app as seen', async () => {
+			useUsersStore().currentUserId = 'user-new-app';
+			const ctx = setup();
+			registerApp(ctx.thread);
+			const { hasSeen } = useSeenAppPreviewVersions();
+
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: null, versionId: 'v1' },
+				),
+			];
+			await nextTick();
+			expect(hasSeen('v1')).toBe(true);
+
+			ctx.thread.messages = [
+				...ctx.thread.messages,
+				bindAppCall('tc-bind', { baseVersionId: 'v1', versionId: 'v2' }),
+			];
+			await nextTick();
+			expect(hasSeen('v2')).toBe(true);
+		});
+
+		test('marks a version that the assistant wrote on a seen version as seen', async () => {
+			useUsersStore().currentUserId = 'user-seen-base';
+			const { hasSeen, markSeen } = useSeenAppPreviewVersions();
+			markSeen('v1');
+			const ctx = setup();
+			registerApp(ctx.thread);
+
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: 'v1', versionId: 'v2' },
+				),
+			];
+			await nextTick();
+
+			expect(hasSeen('v2')).toBe(true);
+		});
+
+		test('does not mark a version as seen when its base was not seen or is unknown', async () => {
+			useUsersStore().currentUserId = 'user-unseen-base';
+			const ctx = setup();
+			registerApp(ctx.thread);
+			const { hasSeen } = useSeenAppPreviewVersions();
+
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: 'v1', versionId: 'v2' },
+				),
+				bindAppCall('tc-bind', { baseVersionId: 'v2', versionId: 'v3' }),
+				appCall('tc-old', 'commit_app', { appId: app.id }, { app, versionId: 'v4' }),
+			];
+			await nextTick();
+
+			expect(hasSeen('v2')).toBe(false);
+			expect(hasSeen('v3')).toBe(false);
+			expect(hasSeen('v4')).toBe(false);
+		});
+
 		test('does not open an app the assistant only read', async () => {
 			const ctx = setup();
 			registerApp(ctx.thread);
@@ -1523,6 +1607,28 @@ describe('useCanvasPreview', () => {
 
 			expect(ctx.activeApp.value).toBeNull();
 			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('does not open an app folder that was open already', async () => {
+			const ctx = setup();
+			registerApp(ctx.thread);
+
+			ctx.thread.messages = [openAppCall('tc-open', { alreadyOpen: true })];
+			await nextTick();
+
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('shows an opened app once its tab joins the thread', async () => {
+			const ctx = setup();
+
+			ctx.thread.messages = [openAppCall('tc-open')];
+			await nextTick();
+			registerApp(ctx.thread);
+			await nextTick();
+
+			expect(ctx.activeApp.value).toEqual({ id: 'app-1', projectId: 'project-1' });
+			expect(ctx.isPreviewVisible.value).toBe(true);
 		});
 
 		test('opens an app linked to the thread', async () => {

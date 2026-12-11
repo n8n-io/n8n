@@ -211,6 +211,39 @@ send the caller baggage as the parent does. Both handle the run the caller start
 already keep the parent's `traceparent`, so a downstream service would otherwise see the trace
 without the entries that explain it.
 
+### Span hierarchy
+
+```mermaid
+graph TD
+  W["workflow.execute"] --> TR["node.execute: Chat Trigger"]
+  W --> A["node.execute: AI Agent"]
+  A --> M["node.execute: Chat Model"]
+  A --> MEM["node.execute: Memory"]
+  A --> MCP["node.execute: MCP Client Tool"]
+  MCP --> S["MCP server spans (traceparent from the tool span)"]
+  W --> N["node.execute: next main node"]
+```
+
+A node span is a child of the span of the node in `taskData.source[0]` when both of these
+are true:
+
+- The node has a non-main connection to that node.
+- The span of that node is open.
+
+Else the node span is a child of `workflow.execute`. This rule covers chat models, memory,
+output parsers and tools, and the tools that AI Agent version 3 runs as engine requests. A main
+node has no non-main connection to its upstream node, so it never nests.
+
+An outbound `traceparent` from a nested tool carries the span of the tool. A sub-workflow still
+parents on the workflow span of its caller.
+
+After a wait or a suspension, an AI Agent version 3 has no span in the new segment. Its later
+tool and model spans are children of `workflow.execute`.
+
+The span map keys node spans by node name. When a run starts while a span of the same node name
+is open, n8n ends the old span with `n8n.node.termination_reason` set to
+`replaced_by_concurrent_run`, so the children of the old span keep an exported parent.
+
 ### Start marker spans
 
 A span leaves n8n only when it ends. A marker span tells a trace backend that an execution

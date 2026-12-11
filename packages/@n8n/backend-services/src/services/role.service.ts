@@ -223,6 +223,16 @@ export class RoleService {
 			// Cleanup inside the transaction can refill the cache with uncommitted changes.
 			await this.roleCacheService.invalidateCache();
 		}
+
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
+	}
+
+	private async invalidateProjectOwnerCacheForGlobalRole(
+		role: Pick<Role, 'roleType'>,
+	): Promise<void> {
+		if (role.roleType === 'global') {
+			await this.roleCacheService.invalidateProjectOwnerCache();
+		}
 	}
 
 	private async resolveScopes(
@@ -321,6 +331,10 @@ export class RoleService {
 				// Invalidate the role cache after the transaction finishes.
 				// Cleanup inside the transaction can refill the cache with uncommitted scopes.
 				await this.roleCacheService.invalidateCache();
+			}
+
+			if (resolvedScopes !== undefined) {
+				await this.invalidateProjectOwnerCacheForGlobalRole(updatedRole);
 			}
 
 			const result = this.dbRoleToRoleDTO(updatedRole);
@@ -585,6 +599,7 @@ export class RoleService {
 		role.scopes.push(...scopesToAdd);
 		await this.roleRepository.save(role);
 		await this.roleCacheService.refreshCache();
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
 		this.logger.debug(
 			`Added scopes ${scopesToAdd.map((s) => s.slug).join(', ')} to role ${roleSlug}`,
 		);
@@ -603,6 +618,7 @@ export class RoleService {
 		role.scopes = role.scopes.filter((s) => !scopeSlugs.includes(s.slug));
 		await this.roleRepository.save(role);
 		await this.roleCacheService.refreshCache();
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
 		this.logger.debug(`Removed scopes ${scopeSlugs.join(', ')} from role ${roleSlug}`);
 	}
 }

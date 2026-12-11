@@ -2,10 +2,12 @@ import {
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
 	type KnowledgeCollectionFileDto,
 	type KnowledgeCollectionFileListResponse,
+	type KnowledgeFileContentDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { isUniqueConstraintError, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { formatMbOrGb } from '@n8n/utils/number/bytes';
@@ -18,6 +20,7 @@ import { cleanupUploadedTempFiles } from '../files/knowledge-upload.middleware';
 import { toKnowledgeCollectionFileDto, toKnowledgeContentFileName } from '../files/storage-naming';
 import { KnowledgeConfig } from '../knowledge.config';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 import {
 	KnowledgeCollectionCatalogService,
@@ -30,7 +33,13 @@ import {
  */
 const MAX_FILE_SIZE_BYTES = MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES;
 
-/** Upload, listing and deletion of the files of a knowledge collection. */
+/** A stored collection file with the telemetry hash of its original bytes. */
+export interface KnowledgeCollectionFileUploadResult {
+	file: KnowledgeCollectionFileDto;
+	contentHash?: string;
+}
+
+/** Upload, listing, reading and deletion of the files of a knowledge collection. */
 @Service()
 export class KnowledgeCollectionFileService {
 	private readonly logger: Logger;
@@ -42,6 +51,7 @@ export class KnowledgeCollectionFileService {
 		private readonly knowledgeFileService: KnowledgeFileService,
 		private readonly config: KnowledgeConfig,
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -70,7 +80,7 @@ export class KnowledgeCollectionFileService {
 	}: KnowledgeCollectionRef & {
 		user: User;
 		files: Express.Multer.File[];
-	}): Promise<KnowledgeCollectionFileDto[]> {
+	}): Promise<KnowledgeCollectionFileUploadResult[]> {
 		try {
 			await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
 			this.knowledgeFileService.validateUploadMetadata(files);
@@ -78,19 +88,39 @@ export class KnowledgeCollectionFileService {
 			await this.validateUploadBatch({ collectionId, files });
 
 			const uploadedFiles: KnowledgeFile[] = [];
+			const results: KnowledgeCollectionFileUploadResult[] = [];
 			try {
 				for (const file of files) {
-					uploadedFiles.push(await this.storeFile({ user, projectId, collectionId, file }));
+					const contentHash = await this.knowledgeFileService.hashUploadedFileForTelemetry(file);
+					const stored = await this.storeFile({ user, projectId, collectionId, file });
+					uploadedFiles.push(stored);
+					results.push({ file: toKnowledgeCollectionFileDto(stored), contentHash });
 				}
 			} catch (error) {
 				await this.cleanupFailedUploadBatch(uploadedFiles);
 				throw error;
 			}
 
-			return uploadedFiles.map(toKnowledgeCollectionFileDto);
+			return results;
 		} finally {
 			await cleanupUploadedTempFiles(files);
 		}
+	}
+
+	async readFileContent({
+		user,
+		projectId,
+		collectionId,
+		fileId,
+	}: KnowledgeCollectionRef & { user: User; fileId: string }): Promise<KnowledgeFileContentDto> {
+		await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:read');
+
+		const file = await this.fileRepository.findByIdAndCollectionId({ fileId, collectionId }, {});
+		if (!file) {
+			throw new NotFoundError('Knowledge file not found');
+		}
+
+		return await this.knowledgeFileService.readStoredContent(file);
 	}
 
 	/** Does nothing when the collection has no file with this id. */
@@ -198,8 +228,16 @@ export class KnowledgeCollectionFileService {
 		try {
 			return await this.projectDeletionRepository.withWritableProject(
 				projectId,
-				async (ctx) =>
-					await this.fileRepository.saveUploadedFile(
+				async (ctx) => {
+					// The fence covers only this project. A move that commits after the check
+					// in `uploadFiles` would put the file in a project that this upload did not fence.
+					if (
+						!(await this.collectionRepository.lockSharedInProject(collectionId, projectId, ctx))
+					) {
+						throw new NotFoundError('Knowledge collection not found');
+					}
+
+					return await this.fileRepository.saveUploadedFile(
 						{
 							id: fileId,
 							knowledgeCollectionId: collectionId,
@@ -211,7 +249,8 @@ export class KnowledgeCollectionFileService {
 							createdById: user.id,
 						},
 						ctx,
-					),
+					);
+				},
 				{},
 			);
 		} catch (error) {

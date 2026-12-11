@@ -21,7 +21,12 @@ import { useInstanceAiStore, type ThreadRuntime } from '../instanceAi.store';
 import { useAssistantCreditsStore } from '../assistantCredits.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT,
+	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
+	// EOF Experiment cleanup
+} from '@/app/constants/experiments';
 import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '../constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
@@ -287,7 +292,10 @@ vi.mock('@/features/agents/composables/useAgentsN8nChatFlag', () => ({
 vi.mock('@/features/agents/n8nChatPage/components/N8nChatAgentSection.vue', () => ({
 	default: {
 		name: 'N8nChatAgentSectionStub',
-		template: '<div data-test-id="n8n-chat-agent-section-stub" />',
+		emits: ['empty'],
+		// The button stands in for the section finishing its load with no agents (or failing).
+		template:
+			'<div data-test-id="n8n-chat-agent-section-stub"><button data-test-id="n8n-chat-agent-section-stub-empty" @click="$emit(\'empty\')" /></div>',
 	},
 }));
 
@@ -1457,6 +1465,33 @@ describe('InstanceAiEmptyView', () => {
 		);
 	});
 
+	it('shows the n8n Chat variant A agent picker without suggestions while it has agents or is loading', () => {
+		agentsN8nChatVariant.value = 'variant-a';
+
+		const { getByTestId } = renderView();
+
+		expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+		expect(getByTestId('instance-ai-input-suggestions-component')).toHaveTextContent('unset');
+	});
+
+	it('swaps the n8n Chat variant A agent picker for the normal suggestions when it has no agents or fails to load', async () => {
+		agentsN8nChatVariant.value = 'variant-a';
+
+		const { getByTestId, queryByTestId } = renderView();
+		await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+		expect(queryByTestId('n8n-chat-agent-section-stub')).not.toBeInTheDocument();
+		expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('4');
+		expect(getByTestId('instance-ai-input-suggestions-component')).toHaveTextContent('set');
+		expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+			'v3-workflow-preview',
+		);
+		expect(getByTestId('instance-ai-input-placeholder-key')).toHaveTextContent(
+			'experiments.instanceAiWorkflowPreviewSuggestions.input.placeholder',
+		);
+	});
+
 	it('previews the example prompt in the placeholder and puts it in the composer on click', async () => {
 		experimentMocks.workflowPreviewsAboveAssistantEnabled.value = true;
 		const promptKey = 'experiments.workflowPreviewsAboveAssistant.examples.scoreMyLeads.prompt';
@@ -1654,7 +1689,10 @@ describe('InstanceAiEmptyView', () => {
 				'$feature/142_aia_inspiration_from_taxonomy_v3': 'variant',
 			},
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledWith(true);
+		expect(usePostHog().setExperimentEligible).toHaveBeenCalledWith(
+			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+			true,
+		);
 	});
 
 	it('treats an unmapped taxonomy role as control and does not expose the treatment', () => {
@@ -1675,7 +1713,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it('excludes an IT respondent from the taxonomy suggestions and from exposure', () => {
@@ -1696,7 +1734,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it('waits for taxonomy metadata before falling back to the control catalog', async () => {
@@ -1943,7 +1981,10 @@ describe('InstanceAiEmptyView', () => {
 				'$feature/142_aia_inspiration_from_taxonomy_v3': 'control',
 			},
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).toHaveBeenCalledWith(true);
+		expect(usePostHog().setExperimentEligible).toHaveBeenCalledWith(
+			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+			true,
+		);
 	});
 
 	it('does not track inspiration from taxonomy exposure for a control user without a mapped role', () => {
@@ -1960,7 +2001,7 @@ describe('InstanceAiEmptyView', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			expect.anything(),
 		);
-		expect(usePostHog().setTaxonomyInspirationEligible).not.toHaveBeenCalled();
+		expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -2506,7 +2547,7 @@ describe('InstanceAiEmptyView', () => {
 			);
 		});
 
-		it('forces the default layout, even with the proactive starter experiment on', () => {
+		it('forces the default layout, even with the proactive starter experiment on', async () => {
 			agentsN8nChatVariant.value = 'variant-a';
 			proactiveAgentEnabled.value = true;
 
@@ -2515,6 +2556,131 @@ describe('InstanceAiEmptyView', () => {
 			expect(queryByTestId('instance-ai-proactive-starter')).not.toBeInTheDocument();
 			expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
 			expect(getByTestId('instance-ai-empty-state')).toBeInTheDocument();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(queryByTestId('instance-ai-proactive-starter')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-empty-state')).toBeInTheDocument();
+		});
+
+		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+		it('gives the slot to the taxonomy rows once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.inspirationFromTaxonomyVariant.value = 'variant';
+			experimentMocks.inspirationFromTaxonomyTreatmentEnabled.value = true;
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: { what_team_are_you_on: 'Sales' },
+			};
+
+			const { getByTestId, queryByTestId } = renderView();
+
+			expect(getByTestId('n8n-chat-agent-section-stub')).toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				expect.anything(),
+			);
+			// The experiment exposure must wait too: the user has not seen the suggestions yet.
+			expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(usePostHog().setExperimentEligible).toHaveBeenCalledExactlyOnceWith(
+				INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+				true,
+			);
+			expect(queryByTestId('n8n-chat-agent-section-stub')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('6');
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v7-taxonomy',
+			);
+			expect(getByTestId('instance-ai-input-suggestions-component-name')).toHaveTextContent(
+				'TaxonomyPromptSuggestions',
+			);
+			expect(getByTestId('instance-ai-input-placeholder-key')).toHaveTextContent(
+				'experiments.instanceAiPersonalizedPromptSuggestions.input.placeholder',
+			);
+			const exposureCalls = telemetryTrack.mock.calls.filter(
+				([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+			);
+			expect(exposureCalls).toEqual([
+				[
+					TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+					{ variant: 'variant', '$feature/142_aia_inspiration_from_taxonomy_v3': 'variant' },
+				],
+			]);
+		});
+
+		it('records taxonomy control exposure once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.inspirationFromTaxonomyVariant.value = 'control';
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: { what_team_are_you_on: 'Sales' },
+			};
+
+			const { getByTestId } = renderView();
+
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				expect.anything(),
+			);
+			expect(usePostHog().setExperimentEligible).not.toHaveBeenCalled();
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(usePostHog().setExperimentEligible).toHaveBeenCalledExactlyOnceWith(
+				INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name,
+				true,
+			);
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v3-workflow-preview',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
+				{ variant: 'control', '$feature/142_aia_inspiration_from_taxonomy_v3': 'control' },
+			);
+		});
+		// EOF Experiment cleanup
+
+		it('gives the slot to the personalized suggestions once the agent picker has no agents', async () => {
+			agentsN8nChatVariant.value = 'variant-a';
+			experimentMocks.personalizedPromptVariant.value = 'variant-cards';
+			experimentMocks.personalizedPromptFormat.value = 'cards';
+			experimentMocks.personalizedPromptTreatmentEnabled.value = true;
+			appSettingsStoreMock.isCloudDeployment = true;
+			cloudPlanStoreMock.state.initialized = true;
+			cloudPlanStoreMock.currentUserCloudInfo = {
+				information: {
+					what_team_are_you_on: 'Sales',
+					what_do_you_automate_sales: 'Lead nurturing',
+				},
+			};
+
+			const { getByTestId } = renderView();
+
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('unset');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				'Instance AI personalized prompt suggestions exposed',
+				expect.anything(),
+			);
+
+			await fireEvent.click(getByTestId('n8n-chat-agent-section-stub-empty'));
+
+			expect(getByTestId('instance-ai-input-suggestions')).toHaveTextContent('4');
+			expect(getByTestId('instance-ai-input-suggestion-catalog-version')).toHaveTextContent(
+				'v4-personalized',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				'Instance AI personalized prompt suggestions exposed',
+				{
+					variant: 'variant-cards',
+					'$feature/093_instance_ai_personalized_prompt_suggestions': 'variant-cards',
+				},
+			);
 		});
 
 		it('does not render the agent section without a variant, leaving the default suggestions in place', () => {

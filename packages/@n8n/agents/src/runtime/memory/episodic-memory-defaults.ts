@@ -11,6 +11,7 @@ import type {
 import { getCatalogModelId } from '../../utils/model';
 import { incrementTokenCountFromUsage } from '../loop/execution-counter';
 import { createModel } from '../model/model-factory';
+import { resolveBackgroundCallProviderOptions } from '../model/provider-quirks';
 import { toTokenUsage } from '../streaming/stream';
 import { buildFunctionIdHeaders } from '../telemetry/function-id';
 
@@ -70,11 +71,14 @@ export function createEpisodicMemoryConsolidateFn(
 ): EpisodicMemoryConsolidateFn {
 	return async (input): Promise<EpisodicMemoryConsolidateResult> => {
 		const { generateText, Output } = await import('ai');
+		const languageModel = createModel(model, input.modelFetch);
+		const providerOptions = resolveBackgroundCallProviderOptions(languageModel);
 		const response = await generateText({
-			model: createModel(model, input.modelFetch),
+			model: languageModel,
 			instructions: options.consolidationPrompt ?? DEFAULT_EPISODIC_MEMORY_CONSOLIDATION_PROMPT,
 			prompt: buildEpisodicMemoryConsolidatorPrompt(input),
 			output: Output.object({ schema: EpisodicMemoryConsolidationSchema }),
+			...(providerOptions ? { providerOptions } : {}),
 			...buildFunctionIdHeaders(input.functionId, 'memory-consolidate'),
 		});
 		incrementTokenCountFromUsage(input.executionCounter, response.usage);

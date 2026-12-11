@@ -6,7 +6,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
-import { DataSource, type EntityManager, LessThan } from '@n8n/typeorm';
+import { DataSource, LessThan, LessThanOrEqual, MoreThan } from '@n8n/typeorm';
 
 import { ExecutionLedgerParkedEntity } from '../entities/execution-ledger-parked.entity';
 import { coerceLedgerRow, type RawLedgerRow } from '../ledger-row.parser';
@@ -18,6 +18,12 @@ const INSERT_CHUNK_SIZE = 500;
 const DELETE_CHUNK_SIZE = 500;
 
 const ERROR_MAX_LENGTH = 255;
+
+type ParkedReplayRow = {
+	parkedId: number;
+	ledgerId: string;
+	raw: RawLedgerRow;
+};
 
 class ExecutionLedgerParkedTable extends BaseRepository<ExecutionLedgerParkedEntity> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -73,6 +79,98 @@ export class ExecutionLedgerParkedRepository {
 	}
 
 	/**
+	 * Captures the highest parked primary key for `step` at the start of a replay, so rows
+	 * parked by concurrent folds after replay starts are left for a later run.
+	 */
+	async findMaxParkedIdForStep(step: string, ctx: OperationContext = {}): Promise<number | null> {
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(ExecutionLedgerParkedEntity, 'parked')
+			.select('MAX(parked.id)', 'maxId')
+			.where('parked.step = :step', { step })
+			.getRawOne<{ maxId: string | number | null }>();
+		return result?.maxId === null || result?.maxId === undefined ? null : Number(result.maxId);
+	}
+
+	/**
+	 * Reads up to `limit` parked rows for `step` in original `ledgerId` order, bounded by
+	 * `maxParkedId`. Uses the `(step, ledgerId)` index and preserves `ledgerId` as `raw.id`.
+	 */
+	async findBatchForReplay(
+		options: {
+			step: string;
+			maxParkedId: number;
+			afterLedgerId?: string;
+			limit: number;
+		},
+		ctx: OperationContext,
+	): Promise<ParkedReplayRow[]> {
+		if (!ctx.trx) {
+			throw new UnexpectedError(
+				'Reading parked ledger rows for replay needs an active transaction',
+			);
+		}
+		if (!Number.isInteger(options.limit) || options.limit < 1) {
+			throw new UnexpectedError('The replay batch limit must be a positive integer', {
+				extra: { limit: options.limit },
+			});
+		}
+
+		const rows = await this.table
+			.managerFor(ctx)
+			.getRepository(ExecutionLedgerParkedEntity)
+			.find({
+				where: {
+					step: options.step,
+					id: LessThanOrEqual(options.maxParkedId),
+					...(options.afterLedgerId !== undefined
+						? { ledgerId: MoreThan(options.afterLedgerId) }
+						: {}),
+				},
+				order: { ledgerId: 'ASC' },
+				take: options.limit,
+			});
+
+		return rows.map((row) => ({
+			parkedId: row.id,
+			ledgerId: row.ledgerId,
+			raw: { ...row, id: row.ledgerId },
+		}));
+	}
+
+	/**
+	 * Deletes exact parked row IDs for `step` inside the caller's transaction and returns the
+	 * affected row count. Replay uses it to roll back if a row disappeared mid-batch. Pruning
+	 * uses it to delete expired rows.
+	 */
+	async deleteByStepAndIds(
+		step: string,
+		ids: readonly number[],
+		ctx: OperationContext,
+	): Promise<number> {
+		if (!ctx.trx) {
+			throw new UnexpectedError('Deleting replayed parked rows needs an active transaction');
+		}
+		if (ids.length === 0) return 0;
+
+		const manager = this.table.managerFor(ctx);
+		let deleted = 0;
+
+		for (let offset = 0; offset < ids.length; offset += DELETE_CHUNK_SIZE) {
+			const chunk = ids.slice(offset, offset + DELETE_CHUNK_SIZE);
+			const result = await manager
+				.createQueryBuilder()
+				.delete()
+				.from(ExecutionLedgerParkedEntity)
+				.where('step = :step AND id IN (:...ids)', { step, ids: chunk })
+				.execute();
+			deleted += result.affected ?? 0;
+		}
+
+		return deleted;
+	}
+
+	/**
 	 * Deletes up to `limit` parked rows with `occurredAt < cutoff` in `(occurredAt, id)` order.
 	 * Uses select-then-delete rather than `DELETE ... RETURNING` because `sqlite-pooled` drops
 	 * returned rows. Returns exact deleted counts per step.
@@ -110,7 +208,7 @@ export class ExecutionLedgerParkedRepository {
 		}
 
 		for (const [step, ids] of idsByStep) {
-			const deleted = await this.deleteIdsForStep(manager, step, ids);
+			const deleted = await this.deleteByStepAndIds(step, ids, ctx);
 			if (deleted > 0) deletedByStep[step] = deleted;
 		}
 
@@ -132,26 +230,5 @@ export class ExecutionLedgerParkedRepository {
 			counts[step] = Number(count);
 		}
 		return counts;
-	}
-
-	private async deleteIdsForStep(
-		manager: EntityManager,
-		step: string,
-		ids: readonly number[],
-	): Promise<number> {
-		let deleted = 0;
-
-		for (let offset = 0; offset < ids.length; offset += DELETE_CHUNK_SIZE) {
-			const chunk = ids.slice(offset, offset + DELETE_CHUNK_SIZE);
-			const result = await manager
-				.createQueryBuilder()
-				.delete()
-				.from(ExecutionLedgerParkedEntity)
-				.where('step = :step AND id IN (:...ids)', { step, ids: chunk })
-				.execute();
-			deleted += result.affected ?? 0;
-		}
-
-		return deleted;
 	}
 }

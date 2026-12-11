@@ -4,6 +4,7 @@ import { RoleRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { staticRolesWithScope, type Scope } from '@n8n/permissions';
 
+import { PROJECT_OWNER_CACHE_KEY } from './cache/cache.constants';
 import { CacheService } from './cache/cache.service';
 
 type RoleInfo = {
@@ -110,6 +111,13 @@ export class RoleCacheService {
 	 */
 	async invalidateCache(): Promise<void> {
 		await this.cacheService.delete(RoleCacheService.CACHE_KEY);
+	}
+
+	/**
+	 * Invalidate the project-owner cache so subsequent lookups load updated global role scopes.
+	 */
+	async invalidateProjectOwnerCache(): Promise<void> {
+		await this.cacheService.delete(PROJECT_OWNER_CACHE_KEY);
 	}
 
 	/**

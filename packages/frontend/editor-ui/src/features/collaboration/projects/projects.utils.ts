@@ -106,6 +106,7 @@ export const getTruncatedProjectName = (projectName: string | null | undefined):
 };
 
 export const enum ResourceType {
+	Agent = 'agent',
 	Credential = 'credential',
 	Workflow = 'workflow',
 	DataTable = 'dataTable',
@@ -130,13 +131,18 @@ export function isSelfHealingEnabled(): boolean {
 
 export function canConfigureSelfHealing(
 	project:
-		| (Pick<Project, 'type'> & Partial<Pick<Project, 'scopes' | 'relations'>>)
+		| (Pick<Project, 'type'> &
+				Partial<Pick<Project, 'scopes' | 'relations'> & Pick<ProjectListItem, 'role'>>)
 		| null
 		| undefined,
 ): boolean {
 	if (!project || !isSelfHealingEnabled()) return false;
 	if (project.type !== ProjectTypes.Personal) {
 		return !!getResourcePermissions(project.scopes).project.update;
+	}
+
+	if (project.role !== undefined) {
+		return project.role === 'project:personalOwner';
 	}
 
 	const userId = useUsersStore().currentUserId;

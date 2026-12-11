@@ -1,4 +1,3 @@
-import { LicenseState } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
@@ -6,59 +5,57 @@ import { Container } from '@n8n/di';
 
 /**
  * Has no licence flag: usage is counted before a licence or a limit exists, so a new
- * limit sees the earlier runs of its period. `init` wires every part at boot and each
- * licensed part checks the licence on each call, so runtime licence changes take effect
- * without a restart.
+ * limit sees the earlier runs of its period. Each licensed part checks the licence on
+ * each call, so runtime licence changes take effect without a restart.
  */
 @BackendModule({ name: 'execution-limits' })
 export class ExecutionLimitsModule implements ModuleInterface {
 	async init() {
-		const { FoldStepRegistry } = await import('@n8n/db');
-		const { ExecutionLimitUsageFoldStep } = await import('./execution-limit-usage.fold-step.js');
+		await this.registerApi();
+		await this.followProjectChanges();
+		await this.loadLimits();
+		await this.registerCheck();
+		await this.loadUsage();
+	}
 
-		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
-
-		// Loaded even when unlicensed so an unlicensed instance returns 403 instead of 404.
+	/** Loaded even when unlicensed so an unlicensed instance returns 403 instead of 404. */
+	private async registerApi() {
 		await import('./execution-limits.controller.js');
+	}
 
-		// Registered even when unlicensed: a limit set under an earlier licence still exists,
-		// and the licence can change while n8n runs.
-		const hooks = Container.get(ProjectMutationHooksProxy);
-		hooks.registerProvider({
-			beforeProjectDeleted: async ({ projectId, userId, loginId }, ctx) => {
-				const { ExecutionLimitAssignmentService } = await import(
-					'./execution-limit-assignment.service.js'
-				);
-				return await Container.get(ExecutionLimitAssignmentService).removePolicyOfDeletedProject(
-					projectId,
-					userId,
-					loginId,
-					ctx,
-				);
-			},
-			afterTeamProjectCreated: async (projectId) => {
-				if (!Container.get(LicenseState).isExecutionLimitsLicensed()) return;
-				const { ExecutionLimitAssignmentService } = await import(
-					'./execution-limit-assignment.service.js'
-				);
-				await Container.get(ExecutionLimitAssignmentService).assignPolicyToNewProject(projectId);
-			},
-		});
+	private async followProjectChanges() {
+		const { ExecutionLimitProjectHooks } = await import('./execution-limit-project-hooks.js');
+		Container.get(ProjectMutationHooksProxy).registerProvider(
+			Container.get(ExecutionLimitProjectHooks),
+		);
+	}
 
-		// Loaded before the process takes work, so the first read already has the limits.
+	/** Loaded before the process takes work, so the first read already has the limits. */
+	private async loadLimits() {
 		const { ExecutionLimitsSnapshot } = await import('./execution-limits-snapshot.js');
 		await Container.get(ExecutionLimitsSnapshot).start();
+	}
 
-		// Workers register it too: the runs they admit do not count, so it stops before any read.
+	/** Workers register it too: the runs they admit do not count, so it stops before any read. */
+	private async registerCheck() {
 		await import('./execution-limit.check.js');
+	}
 
-		// A worker does not admit runs, so it needs no usage.
+	/** Only main and webhook processes admit runs, so only they need the usage. */
+	private async loadUsage() {
 		const { InstanceSettings } = await import('n8n-core');
 		const { instanceType } = Container.get(InstanceSettings);
 		if (instanceType !== 'main' && instanceType !== 'webhook') return;
 
 		const { ExecutionUsageCache } = await import('./execution-usage-cache.js');
 		await Container.get(ExecutionUsageCache).start();
+	}
+
+	async registerFoldSteps() {
+		const { FoldStepRegistry } = await import('@n8n/db');
+		const { ExecutionLimitUsageFoldStep } = await import('./execution-limit-usage.fold-step.js');
+
+		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
 	}
 
 	async systemTasks() {

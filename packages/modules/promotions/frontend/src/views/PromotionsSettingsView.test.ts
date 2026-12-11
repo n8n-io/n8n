@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	connectPromotionCheckout: vi.fn<typeof PromotionsApi.connectPromotionCheckout>(),
 	fetchMissingPromotionProjects: vi.fn<typeof PromotionsApi.fetchMissingPromotionProjects>(),
+	fetchPromoteCheck: vi.fn<typeof PromotionsApi.fetchPromoteCheck>(),
 }));
 
 vi.mock('../promotionsSettings.api', () => api);
@@ -136,7 +137,7 @@ describe('PromotionsSettingsView', () => {
 		},
 	);
 
-	it('shows who can promote in the Project access section to a user who manages environments', async () => {
+	it('shows the Promotion reviews and Project access settings to a user who manages environments', async () => {
 		useRBACStore().setGlobalScopes([
 			...PROMOTIONS_SETTINGS_SCOPES,
 			'promotions:manageEnvironments',
@@ -146,6 +147,7 @@ describe('PromotionsSettingsView', () => {
 			whoCanPromote: 'projectAdmins',
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
 		});
@@ -153,6 +155,13 @@ describe('PromotionsSettingsView', () => {
 
 		const section = await screen.findByTestId('promotion-project-access-section');
 		expect(within(section).getByRole('combobox', { name: 'Who can promote' })).toBeVisible();
+		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
+
+		const reviews = screen.getByTestId('promotion-reviews-section');
+		expect(
+			await within(reviews).findByRole('switch', { name: 'Enable promotion reviews' }),
+		).toBeVisible();
+		expect(within(reviews).getByRole('combobox', { name: 'Require approval' })).toBeVisible();
 	});
 
 	it('shows the Preview and limited enterprise readiness tags next to the title on enterprise', () => {
@@ -409,6 +418,38 @@ describe('PromotionsSettingsView', () => {
 		expect(api.fetchMissingPromotionProjects).toHaveBeenCalledTimes(1);
 	});
 
+	// LIGO-1667: instance dialog body uses the approved copy without naming the branch.
+	it('opens the instance promote dialog with the destination environment in its body', async () => {
+		mockedStore(useUsersStore).currentUser = mock<IUser>({
+			globalScopes: ['promotions:promote'],
+		});
+		const promoteEnvironment = {
+			...applyEnvironment,
+			id: 'environment-promote',
+			name: 'Staging',
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'release', createBranchOnPromotion: false },
+		} as PromotionEnvironment;
+		api.fetchPromotionEnvironments.mockResolvedValue([promoteEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(promoteEnvironment);
+		api.fetchPromoteCheck.mockResolvedValue({
+			missingDependencies: [],
+			warnings: [],
+			revision: 'a'.repeat(64),
+		});
+		getPromotionSettings.mockResolvedValue({ requireApproval: 'whenConfigured' });
+		renderView();
+
+		await userEvent.click(await screen.findByTestId('promote-instance-button'));
+
+		const dialog = await screen.findByTestId('promote-instance-dialog');
+		await waitFor(() => {
+			const body = dialog.querySelector('[data-slot="dialog-body"]');
+			expect(body).toHaveTextContent('This promotes all projects on this instance to Staging.');
+			expect(body).not.toHaveTextContent('release');
+		});
+	});
+
 	it('allows a toggle only after the current protection state loads', async () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		const preferences = Promise.withResolvers<undefined>();
@@ -451,6 +492,7 @@ describe('PromotionsSettingsView', () => {
 				whoCanPromote: 'instanceAdmins',
 				whoCanApprove: 'instanceAdmins',
 				whoCanApply: 'instanceAdmins',
+				reviewsEnabled: true,
 				requireApproval: 'whenConfigured',
 				projectEnvironments: stored,
 			}));

@@ -217,17 +217,19 @@ export class AgentBuilderPage extends BasePage {
 	}
 
 	async getComposerLayout(mode: 'build' | 'test') {
-		const composer = await this.getComposer(mode).boundingBox();
+		const composer = await this.getComposerFrame(mode).boundingBox();
 		if (!composer) throw new Error('The composer is not visible');
-		const controls = [this.getModeSelector(), ...(await this.getComposerActions(mode).all())];
-		const controlBounds = await Promise.all(
-			controls.map(async (control) => {
-				const bounds = await control.boundingBox();
-				if (!bounds) throw new Error('The composer control is not visible');
-				return bounds;
-			}),
+		const toBounds = async (control: Locator) => {
+			const bounds = await control.boundingBox();
+			if (!bounds) throw new Error('The composer control is not visible');
+			return bounds;
+		};
+		/** The mode selector sits in the header above the composer, not inside it. */
+		const modeSelector = await toBounds(this.getModeSelector());
+		const controls = await Promise.all(
+			(await this.getComposerActions(mode).all()).map(async (control) => await toBounds(control)),
 		);
-		return { composer, controls: controlBounds };
+		return { composer, modeSelector, controls };
 	}
 
 	getChatResizeHandle(): Locator {

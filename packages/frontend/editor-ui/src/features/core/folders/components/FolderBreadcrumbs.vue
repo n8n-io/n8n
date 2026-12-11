@@ -269,14 +269,13 @@ onBeforeUnmount(() => {
 		<N8nDropdownMenu
 			v-if="menuItems.length"
 			:items="menuItems"
-			content-test-id="action-toggle-dropdown"
 			placement="bottom-end"
 			:extra-popper-class="$style['actions-menu-dropdown']"
 			@select="onAction"
 		>
 			<template #trigger>
 				<N8nIconButton
-					:class="['action-toggle', $style['actions-menu']]"
+					:class="$style['actions-menu']"
 					variant="ghost"
 					icon="ellipsis-12"
 					size="small"

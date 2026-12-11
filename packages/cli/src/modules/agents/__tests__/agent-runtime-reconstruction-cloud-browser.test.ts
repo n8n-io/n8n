@@ -1,0 +1,278 @@
+import type * as agents from '@n8n/agents';
+import type { CredentialProvider } from '@n8n/agents';
+import type { AgentJsonConfig } from '@n8n/api-types';
+import type { Logger } from '@n8n/backend-common';
+import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
+import { AgentsConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
+import { mock } from 'vitest-mock-extended';
+
+import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import type { ActiveExecutions } from '@/active-executions';
+import type { CredentialsFinderService } from '@n8n/backend-services';
+import type { EphemeralNodeExecutor } from '@/node-execution';
+import type { OauthService } from '@/oauth/oauth.service';
+import type { AiService } from '@/services/ai.service';
+import type { CredentialsService } from '@/credentials/credentials.service';
+import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
+import type { WorkflowRepository } from '@n8n/db';
+
+import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
+import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
+import { AgentTraceCollectionService } from '../agent-trace-collection.service';
+import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
+import { CloudBrowserSessionManager } from '../cloud-browser/cloud-browser-session-manager';
+import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
+import { SubAgentRunner } from '../sub-agents/sub-agent-runner';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../system-agents/system-agent.types';
+import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
+import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
+import type { AgentWorkspaceService } from '../agent-workspace.service';
+import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
+import type { N8nMemory } from '../integrations/n8n-memory';
+import type * as FromJsonConfig from '../json-config/from-json-config';
+import type { ToolExecutor } from '../json-config/from-json-config';
+import type { AgentRepository } from '../repositories/agent.repository';
+import type { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
+import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+
+const builtAgent = mock<agents.Agent>();
+builtAgent.hasCheckpointStorage.mockReturnValue(true);
+const buildFromJsonMock = vi.fn().mockImplementation(async () => builtAgent);
+vi.mock('../json-config/from-json-config', async () => {
+	const actual = await vi.importActual<typeof FromJsonConfig>('../json-config/from-json-config');
+	return {
+		...actual,
+		buildFromJson: (...args: unknown[]) => buildFromJsonMock(...args),
+	};
+});
+
+const config: AgentJsonConfig = {
+	name: 'Browser Agent',
+	model: 'anthropic/claude-sonnet-5-5',
+	instructions: 'Do the task in the browser.',
+};
+
+function makeService(sandboxFilesEnabled = false) {
+	const secureRuntime = mock<AgentSecureRuntime>();
+	secureRuntime.createToolExecutor.mockReturnValue(mock<ToolExecutor>());
+	const transport = mock<HttpTransport>();
+	transport.asCustomFetch.mockReturnValue(vi.fn() as unknown as CustomFetch);
+	const outboundHttp = mock<OutboundHttp>();
+	outboundHttp.transport.mockReturnValue(transport);
+
+	const sandboxRuntimeService = mock<AgentSandboxRuntimeService>();
+	sandboxRuntimeService.isEnabled.mockReturnValue(false);
+	const workspaceService = mock<AgentWorkspaceService>();
+	const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+	knowledgeRetriever.hasFiles.mockResolvedValue(false);
+
+	const service = new AgentRuntimeReconstructionService(
+		mock<Logger>(),
+		mock<AgentRepository>(),
+		mock<ActiveExecutions>(),
+		mock<WorkflowRepository>(),
+		mock<N8NCheckpointStorage>(),
+		secureRuntime,
+		mock<EphemeralNodeExecutor>(),
+		mock<N8nMemory>(),
+		mock<OauthService>(),
+		mock(),
+		sandboxRuntimeService,
+		mock<AiService>(),
+		outboundHttp,
+		workspaceService,
+		knowledgeRetriever,
+		mock<CredentialsFinderService>(),
+		mock<WorkflowFinderService>(),
+		mock<AgentChatAttachmentService>(),
+		mock<CredentialsService>(),
+		mock<AgentKnowledgeUsageTracker>(),
+		makeKnowledgeAvailabilityService(),
+		mock<AgentSandboxFilesService>({
+			isEnabled: vi.fn().mockResolvedValue(sandboxFilesEnabled),
+		}),
+		mock<WorkflowsInSkillsFlagGate>(),
+	);
+
+	return { service, workspaceService };
+}
+
+function setup({ available = true } = {}) {
+	Container.set(AgentsConfig, mock<AgentsConfig>({ allowReportingTraces: false }));
+	Container.set(ChatIntegrationRegistry, new ChatIntegrationRegistry());
+	Container.set(SubAgentRunner, mock<SubAgentRunner>());
+	Container.set(AgentTraceCollectionService, mock<AgentTraceCollectionService>());
+	Container.set(CloudBrowserSessionManager, mock<CloudBrowserSessionManager>());
+	const availability = mock<CloudBrowserAvailabilityService>();
+	availability.isAvailable.mockResolvedValue(available);
+	Container.set(CloudBrowserAvailabilityService, availability);
+	const systemAgents = new SystemAgentRegistry();
+	systemAgents.register(mock<SystemAgentProvider>({ agentId: 'assistant' }));
+	Container.set(SystemAgentRegistry, systemAgents);
+	return { availability, ...makeService() };
+}
+
+async function reconstruct(
+	service: AgentRuntimeReconstructionService,
+	{
+		runtimeProfile = 'sub-agent',
+		parentAgentId = 'assistant',
+	}: { runtimeProfile?: 'top-level' | 'sub-agent' | 'inline'; parentAgentId?: string } = {},
+) {
+	return await service.reconstructFromResolvedSource({
+		config,
+		memoryOwnerAgentId: 'browser-agent',
+		parentAgentIdForDelegation: parentAgentId,
+		projectId: 'project-1',
+		credentialProvider: mock<CredentialProvider>(),
+		toolDescriptors: {},
+		toolCodeByName: {},
+		skills: {},
+		runtimeProfile,
+		runType: 'production',
+		allowBackgroundTasks: false,
+		allowPlanTools: false,
+	});
+}
+
+function attachedToolNames(): string[] {
+	return builtAgent.tool.mock.calls.flatMap(([tool]) =>
+		(Array.isArray(tool) ? tool : [tool]).map(
+			(entry) => (entry as unknown as { name: string }).name,
+		),
+	);
+}
+
+const eagerStartTool = {
+	eagerToolNames: expect.arrayContaining(['browser_start_session']),
+};
+
+describe('AgentRuntimeReconstructionService — cloud browser', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		builtAgent.hasCheckpointStorage.mockReturnValue(true);
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('attaches the browser tools, with the start tool eager, when the cloud browser is available for the run', async () => {
+		const { service, availability } = setup();
+
+		await reconstruct(service);
+
+		expect(availability.isAvailable).toHaveBeenCalledWith({
+			rootAgentId: 'assistant',
+			agentId: 'browser-agent',
+		});
+		expect(attachedToolNames()).toEqual(
+			expect.arrayContaining(['browser_start_session', 'browser_navigate', 'browser_click']),
+		);
+		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith(eagerStartTool);
+		// The model finds the other browser tools with a tool search.
+		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith({
+			eagerToolNames: expect.not.arrayContaining(['browser_navigate']),
+		});
+	});
+
+	it('checks availability again when the run opens a session', async () => {
+		const { service, availability } = setup();
+		await reconstruct(service);
+		const startTool = builtAgent.tool.mock.calls
+			.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
+			.find((tool) => (tool as unknown as { name: string }).name === 'browser_start_session') as
+			| agents.BuiltTool
+			| undefined;
+		availability.isAvailable.mockClear();
+		availability.isAvailable.mockResolvedValue(false);
+
+		const call = startTool?.handler?.(
+			{ url: 'https://example.com' },
+			{
+				persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+				hostContext: { requester: { id: 'user-1' } },
+			},
+		);
+
+		await expect(call).rejects.toThrow('The cloud browser is no longer available');
+		expect(availability.isAvailable).toHaveBeenCalledWith({
+			rootAgentId: 'assistant',
+			agentId: 'browser-agent',
+		});
+		expect(Container.get(CloudBrowserSessionManager).start).not.toHaveBeenCalled();
+	});
+
+	it('takes the agent itself as the root of a run that no agent delegated', async () => {
+		const { service, availability } = setup();
+
+		await service.reconstructFromResolvedSource({
+			config,
+			memoryOwnerAgentId: 'assistant',
+			projectId: 'project-1',
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'top-level',
+			runType: 'production',
+			allowBackgroundTasks: false,
+			allowPlanTools: false,
+		});
+
+		expect(availability.isAvailable).toHaveBeenCalledWith({
+			rootAgentId: 'assistant',
+			agentId: 'assistant',
+		});
+		expect(attachedToolNames()).toContain('browser_start_session');
+	});
+
+	it('attaches no browser tool to a run that no system agent started', async () => {
+		const { service, availability } = setup();
+
+		await reconstruct(service, { parentAgentId: 'project-agent' });
+
+		expect(availability.isAvailable).not.toHaveBeenCalled();
+		expect(attachedToolNames()).not.toContain('browser_start_session');
+		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith(eagerStartTool);
+	});
+
+	it('attaches no browser tool when the cloud browser is not available for the run', async () => {
+		const { service } = setup({ available: false });
+
+		await reconstruct(service);
+
+		expect(attachedToolNames()).not.toContain('browser_start_session');
+		expect(attachedToolNames()).not.toContain('browser_navigate');
+		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith(eagerStartTool);
+	});
+
+	it('adds only the start tool to the eager tools of a run with the cloud browser', async () => {
+		const { service, availability } = setup({ available: false });
+		await reconstruct(service);
+		const [[withoutBrowser]] = builtAgent.nativeToolDeferral.mock.calls;
+		builtAgent.nativeToolDeferral.mockClear();
+		availability.isAvailable.mockResolvedValue(true);
+
+		await reconstruct(service);
+
+		const [[withBrowser]] = builtAgent.nativeToolDeferral.mock.calls;
+		expect(withBrowser.eagerToolNames).toEqual([
+			...withoutBrowser.eagerToolNames,
+			'browser_start_session',
+		]);
+	});
+
+	it('attaches no browser tool to an agent that a workflow node defines', async () => {
+		const { service, availability } = setup();
+
+		await reconstruct(service, { runtimeProfile: 'inline' });
+
+		expect(availability.isAvailable).not.toHaveBeenCalled();
+		expect(attachedToolNames()).not.toContain('browser_start_session');
+	});
+});

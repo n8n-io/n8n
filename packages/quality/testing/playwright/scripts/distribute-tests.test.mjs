@@ -1,4 +1,7 @@
 import { execFileSync } from 'child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -160,5 +163,125 @@ describe('E2E coverage warning', () => {
 			{ encoding: 'utf-8' },
 		);
 		expect(stdout).toHaveBeenCalledWith(output);
+	});
+
+	it('skips playwright --list when impact matches 0 specs', async () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		process.argv = [
+			'node',
+			'distribute-tests.mjs',
+			'--matrix',
+			'4',
+			'--orchestrate',
+			'--impact',
+			'--files=packages/cli/src/server.ts',
+		];
+		await distribute({ mode: 'scoped', specs: [], uncovered: [] });
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(log).toHaveBeenCalledWith(
+			JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]),
+		);
+	});
+});
+
+describe('Shard matrix from one Playwright list pass', () => {
+	const originalArgv = process.argv;
+	const spec = (path, extra = {}) => ({
+		path,
+		capabilities: [],
+		services: [],
+		fixturePools: [`pool:${path}`],
+		...extra,
+	});
+	// Playwright lists specs in no useful order. The matrix must not depend on it.
+	const DISCOVERED = [
+		spec('tests/e2e/z-proxy.spec.ts', { capabilities: ['proxy'] }),
+		spec('tests/e2e/a-vault.spec.ts', { services: ['vault'] }),
+		spec('tests/e2e/m-slow.spec.ts'),
+		spec('tests/infrastructure/not-e2e.spec.ts'),
+		spec('tests/e2e/ai/hitl-for-tools.spec.ts'),
+	];
+	let tempDir;
+	let log;
+
+	/** Runs the script. `selection` is the answer of the impact selector. */
+	async function matrixFor(argv, discovered, selection) {
+		execFileSync.mockImplementation((_command, args, options) => {
+			if (!args.includes('--list')) return JSON.stringify(selection);
+			writeFileSync(options.env.DISTRIBUTION_COUNTER_OUTPUT, JSON.stringify({ specs: discovered }));
+			return '';
+		});
+		process.argv = ['node', 'distribute-tests.mjs', '--matrix', '4', '--orchestrate', ...argv];
+		await import('./distribute-tests.mjs');
+		return JSON.parse(log.mock.calls[0][0]);
+	}
+
+	beforeEach(() => {
+		vi.resetModules();
+		execFileSync.mockReset();
+		tempDir = mkdtempSync(join(tmpdir(), 'distribute-tests-'));
+		writeFileSync(
+			join(tempDir, 'metrics.json'),
+			JSON.stringify({ specs: { 'tests/e2e/m-slow.spec.ts': { avgDuration: 90_000 } } }),
+		);
+		vi.doMock('../janitor.config.mjs', () => ({
+			default: {
+				rootDir: tempDir,
+				orchestration: {
+					metricsPath: 'metrics.json',
+					specFilter: 'tests/e2e/',
+					defaultDuration: 60_000,
+					maxGroupDuration: 300_000,
+				},
+			},
+		}));
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		log = vi.spyOn(console, 'log').mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		process.argv = originalArgv;
+		vi.doUnmock('../janitor.config.mjs');
+		vi.restoreAllMocks();
+		rmSync(tempDir, { recursive: true, force: true });
+	});
+
+	it('packs the runnable e2e specs by duration, then by path, with their images', async () => {
+		const matrix = await matrixFor([], DISCOVERED);
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(matrix).toEqual([
+			{
+				shard: 1,
+				specs: 'tests/e2e/m-slow.spec.ts',
+				images: 'caddy n8n postgres redis taskRunner',
+			},
+			{
+				shard: 2,
+				specs: 'tests/e2e/a-vault.spec.ts',
+				images: 'caddy n8n postgres redis taskRunner vault',
+			},
+			{
+				shard: 3,
+				specs: 'tests/e2e/z-proxy.spec.ts',
+				images: 'caddy mockserver n8n postgres redis taskRunner',
+			},
+		]);
+	});
+
+	it('keeps only the specs that impact selection returns', async () => {
+		const matrix = await matrixFor(['--impact', '--files=packages/cli/src/server.ts'], DISCOVERED, {
+			mode: 'scoped',
+			specs: ['tests/e2e/a-vault.spec.ts', 'tests/e2e/ai/hitl-for-tools.spec.ts'],
+		});
+
+		expect(matrix.map((shard) => shard.specs)).toEqual(['tests/e2e/a-vault.spec.ts']);
+	});
+
+	it('skips the run when the filters remove every discovered spec', async () => {
+		const matrix = await matrixFor([], DISCOVERED.slice(3));
+
+		expect(matrix).toEqual([{ shard: 1, specs: '', images: '', skip: true }]);
 	});
 });

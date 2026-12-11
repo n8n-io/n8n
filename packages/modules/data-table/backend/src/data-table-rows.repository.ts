@@ -1,7 +1,7 @@
 import { DataTableFilter, ListDataTableContentQueryDto } from '@n8n/api-types';
 import {
 	BaseRepository,
-	dbNowLiteral,
+	dbTxNowLiteral,
 	type OperationContext,
 	TransactionRunner,
 	withTransaction,
@@ -626,7 +626,7 @@ export class DataTableRowsRepository {
 	}
 
 	async getDatabaseTime(ctx: OperationContext): Promise<string> {
-		const now = dbNowLiteral(this.dataSource.options.type === 'postgres');
+		const now = dbTxNowLiteral(this.dataSource.options.type === 'postgres');
 		const [row]: Array<{ startedAt: string }> = await this.table
 			.managerFor(ctx)
 			.query(`SELECT CAST(${now} AS TEXT) AS "startedAt"`);

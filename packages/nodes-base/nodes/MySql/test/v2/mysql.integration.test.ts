@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import { createServiceStack, type N8NStack } from 'n8n-containers';
+import get from 'lodash/get';
 import mysql2 from 'mysql2/promise';
 import { constructExecutionMetaData } from 'n8n-core';
 import type {
@@ -17,6 +18,7 @@ import { router } from '../../v2/actions/router';
 import type { MysqlNodeCredentials } from '../../v2/helpers/interfaces';
 import { configureQueryRunner } from '../../v2/helpers/utils';
 import { searchTables } from '../../v2/methods/listSearch';
+import { getMappingColumns } from '../../v2/methods/resourceMapping';
 import { createPool } from '../../v2/transport';
 
 let stack: N8NStack;
@@ -61,10 +63,13 @@ function mockExecuteFunctions(
 	creds: MysqlNodeCredentials,
 	continueOnFail = false,
 	items: INodeExecutionData[] = [{ json: {} }],
+	typeVersion = node.typeVersion,
 ): IExecuteFunctions {
 	return {
-		getNodeParameter: (name: string, _i: number, fallback?: unknown) => params[name] ?? fallback,
-		getNode: () => node,
+		// A dotted name reads a resource mapper part, such as columns.matchingColumns
+		getNodeParameter: (name: string, _i: number, fallback?: unknown) =>
+			(get(params, name) as unknown) ?? fallback,
+		getNode: () => ({ ...node, typeVersion }),
 		getInputData: () => items,
 		continueOnFail: () => continueOnFail,
 		getCredentials: async () => creds,
@@ -295,6 +300,347 @@ describe('MySQL Integration - Database parameter', () => {
 	test('searchTables rejects with the server error when the database does not exist', async () => {
 		await expect(searchTablesIn('n8n_missing_db', rootCredentials())).rejects.toThrow(
 			/Unknown database/,
+		);
+	});
+});
+
+describe('MySQL Integration - Update and Upsert with the Columns resource mapper', () => {
+	let admin: mysql2.Connection;
+	const table = 'mapper_test';
+	const seedRows = [
+		{ id: 1, email: 'ann@example.com', name: 'Ann', status: 'new' },
+		{ id: 2, email: 'bob@example.com', name: 'Bob', status: 'new' },
+	];
+
+	const resetTable = async () => {
+		await admin.query(`DROP TABLE IF EXISTS ${table}`);
+		await admin.query(
+			`CREATE TABLE ${table} (id INT PRIMARY KEY, email VARCHAR(64) NOT NULL UNIQUE, name VARCHAR(32), status ENUM('new','done') NOT NULL DEFAULT 'new', visits BIGINT NULL, tenant INT NULL, code VARCHAR(8) NULL, UNIQUE KEY uq_pair (tenant, code))`,
+		);
+		await admin.query(`INSERT INTO ${table} (id, email, name, status) VALUES ?`, [
+			seedRows.map(({ id, email, name, status }) => [id, email, name, status]),
+		]);
+	};
+
+	const selectRows = async () => {
+		const [rows] = await admin.query<mysql2.RowDataPacket[]>(
+			`SELECT id, email, name, status FROM ${table} ORDER BY id`,
+		);
+		return rows.map((row) => ({ ...row }));
+	};
+
+	// Runs the operation on a fresh table and returns the SQL it sent and the stored rows
+	const run = async (
+		typeVersion: number,
+		params: IDataObject,
+		items: IDataObject[] = [{}],
+		continueOnFail = false,
+	) => {
+		await resetTable();
+		const result = await router.call(
+			mockExecuteFunctions(
+				{
+					resource: 'database',
+					table,
+					// The router writes nodeVersion into the options, so each run gets its own object
+					options: { queryBatching: 'independently', detailedOutput: true },
+					...params,
+				},
+				credentials,
+				continueOnFail,
+				items.map((json) => ({ json })),
+				typeVersion,
+			),
+		);
+		return {
+			sql: result[0].map(({ json }) => json.sql),
+			output: result[0].map(({ json }) => json),
+			rows: await selectRows(),
+		};
+	};
+
+	const mappingColumns = async (
+		operation: string,
+		tableName = table,
+		creds: MysqlNodeCredentials = credentials,
+	) => {
+		const params: IDataObject = { operation, table: tableName, database: '', options: {} };
+		return await getMappingColumns.call({
+			getCredentials: async () => creds,
+			getNodeParameter: (name: string, fallback?: unknown) => params[name] ?? fallback,
+		} as unknown as ILoadOptionsFunctions);
+	};
+
+	beforeAll(async () => {
+		admin = await mysql2.createConnection({
+			host: credentials.host,
+			port: credentials.port,
+			user: credentials.user,
+			password: credentials.password,
+			database: credentials.database,
+		});
+		await resetTable();
+	});
+
+	afterAll(async () => {
+		await admin.end();
+	});
+
+	describe('getMappingColumns', () => {
+		const fieldsOf = async (operation: string) =>
+			(await mappingColumns(operation)).fields.map(
+				({ id, type, required, canBeUsedToMatch, defaultMatch }) => ({
+					id,
+					type,
+					required,
+					canBeUsedToMatch,
+					defaultMatch,
+				}),
+			);
+
+		test('lists the columns as text, and any column can be matched on for update', async () => {
+			const field = (id: string, required: boolean, defaultMatch = false) => ({
+				id,
+				type: 'string',
+				required,
+				canBeUsedToMatch: true,
+				defaultMatch,
+			});
+			expect(await fieldsOf('update')).toEqual([
+				field('id', true, true),
+				field('email', true),
+				field('name', false),
+				field('status', false),
+				field('visits', false),
+				field('tenant', false),
+				field('code', false),
+			]);
+		});
+
+		test('marks only the columns of a unique index with one column as matchable for upsert', async () => {
+			const fields = await fieldsOf('upsert');
+
+			expect(fields.filter((field) => field.canBeUsedToMatch).map(({ id }) => id)).toEqual([
+				'id',
+				'email',
+			]);
+		});
+
+		test('reads the database from the table name when Database is empty', async () => {
+			// The mysql system database has no mapper_test table
+			const { fields } = await mappingColumns('upsert', `${credentials.database}.${table}`, {
+				...credentials,
+				user: 'root',
+				password: 'root_password',
+				database: 'mysql',
+			});
+
+			expect(fields.map(({ id }) => id)).toEqual([
+				'id',
+				'email',
+				'name',
+				'status',
+				'visits',
+				'tenant',
+				'code',
+			]);
+		});
+	});
+
+	describe('update', () => {
+		test('matches on a column that is in the mapped set', async () => {
+			const result = await run(2.7, {
+				operation: 'update',
+				columns: {
+					mappingMode: 'defineBelow',
+					value: { id: 2, name: 'Bobby', status: 'done' },
+					matchingColumns: ['id'],
+				},
+			});
+
+			expect(result.sql).toEqual([
+				"UPDATE `mapper_test` SET `name` = 'Bobby', `status` = 'done' WHERE `id` = 2",
+			]);
+			expect(result.output[0].data).toMatchObject({ affectedRows: 1 });
+			expect(result.rows).toEqual([
+				seedRows[0],
+				{ id: 2, email: 'bob@example.com', name: 'Bobby', status: 'done' },
+			]);
+		});
+
+		test('rejects a column to match on that is not in the mapped set and changes no row', async () => {
+			await expect(
+				run(2.7, {
+					operation: 'update',
+					columns: {
+						mappingMode: 'defineBelow',
+						value: { name: 'Nobody' },
+						matchingColumns: ['id'],
+					},
+				}),
+			).rejects.toThrow('The column to match on, "id", has no value');
+			expect(await selectRows()).toEqual(seedRows);
+		});
+
+		test('sends the same SQL as v2.6 in auto-map mode', async () => {
+			const items = [
+				{ id: 1, name: 'Annie' },
+				{ id: 2, name: 'Bobby', status: 'done' },
+			];
+			const legacy = await run(
+				2.6,
+				{ operation: 'update', dataMode: 'autoMapInputData', columnToMatchOn: 'id' },
+				items,
+			);
+			const mapped = await run(
+				2.7,
+				{
+					operation: 'update',
+					columns: { mappingMode: 'autoMapInputData', value: null, matchingColumns: ['id'] },
+				},
+				items,
+			);
+
+			expect(mapped.sql).toEqual([
+				"UPDATE `mapper_test` SET `name` = 'Annie' WHERE `id` = 1",
+				"UPDATE `mapper_test` SET `name` = 'Bobby', `status` = 'done' WHERE `id` = 2",
+			]);
+			expect(mapped.sql).toEqual(legacy.sql);
+			expect(mapped.rows).toEqual(legacy.rows);
+		});
+
+		test('sends the same SQL as v2.6 in manual mode', async () => {
+			const legacy = await run(2.6, {
+				operation: 'update',
+				dataMode: 'defineBelow',
+				columnToMatchOn: 'email',
+				valueToMatchOn: 'bob@example.com',
+				valuesToSend: { values: [{ column: 'name', value: 'Bobby' }] },
+			});
+			const mapped = await run(2.7, {
+				operation: 'update',
+				columns: {
+					mappingMode: 'defineBelow',
+					value: { email: 'bob@example.com', name: 'Bobby' },
+					matchingColumns: ['email'],
+				},
+			});
+
+			expect(mapped.sql).toEqual([
+				"UPDATE `mapper_test` SET `name` = 'Bobby' WHERE `email` = 'bob@example.com'",
+			]);
+			expect(mapped.sql).toEqual(legacy.sql);
+			expect(mapped.rows).toEqual(legacy.rows);
+		});
+	});
+
+	describe('upsert', () => {
+		const items = [
+			{ id: 2, email: 'bob@example.com', name: 'Bobby' },
+			{ id: 3, email: 'cat@example.com', name: 'Cat' },
+		];
+		const expectedRows = [
+			seedRows[0],
+			{ id: 2, email: 'bob@example.com', name: 'Bobby', status: 'new' },
+			{ id: 3, email: 'cat@example.com', name: 'Cat', status: 'new' },
+		];
+
+		test('updates a row whose key exists and inserts a row whose key does not', async () => {
+			const result = await run(
+				2.7,
+				{
+					operation: 'upsert',
+					columns: { mappingMode: 'autoMapInputData', value: null, matchingColumns: ['id'] },
+				},
+				items,
+			);
+
+			expect(result.sql).toEqual([
+				"INSERT INTO `mapper_test`(`id`, `email`, `name`) VALUES(2,'bob@example.com','Bobby') ON DUPLICATE KEY UPDATE `email` = 'bob@example.com', `name` = 'Bobby'",
+				"INSERT INTO `mapper_test`(`id`, `email`, `name`) VALUES(3,'cat@example.com','Cat') ON DUPLICATE KEY UPDATE `email` = 'cat@example.com', `name` = 'Cat'",
+			]);
+			// MySQL counts an updated row as 2 and an inserted row as 1
+			expect(result.output.map(({ data }) => (data as IDataObject).affectedRows)).toEqual([2, 1]);
+			expect(result.rows).toEqual(expectedRows);
+		});
+
+		test('sends the same SQL as v2.6 in auto-map mode', async () => {
+			const legacy = await run(
+				2.6,
+				{ operation: 'upsert', dataMode: 'autoMapInputData', columnToMatchOn: 'email' },
+				items,
+			);
+			const mapped = await run(
+				2.7,
+				{
+					operation: 'upsert',
+					columns: { mappingMode: 'autoMapInputData', value: null, matchingColumns: ['email'] },
+				},
+				items,
+			);
+
+			expect(mapped.sql).toEqual(legacy.sql);
+			expect(mapped.rows).toEqual(legacy.rows);
+			expect(mapped.rows).toEqual(expectedRows);
+		});
+
+		test('sends the same SQL as v2.6 in manual mode', async () => {
+			const legacy = await run(2.6, {
+				operation: 'upsert',
+				dataMode: 'defineBelow',
+				columnToMatchOn: 'email',
+				valueToMatchOn: 'bob@example.com',
+				valuesToSend: {
+					values: [
+						{ column: 'id', value: 2 },
+						{ column: 'name', value: 'Bobby' },
+					],
+				},
+			});
+			const mapped = await run(2.7, {
+				operation: 'upsert',
+				columns: {
+					mappingMode: 'defineBelow',
+					value: { id: 2, name: 'Bobby', email: 'bob@example.com' },
+					matchingColumns: ['email'],
+				},
+			});
+
+			expect(mapped.sql).toEqual([
+				"INSERT INTO `mapper_test`(`id`, `name`, `email`) VALUES(2,'Bobby','bob@example.com') ON DUPLICATE KEY UPDATE `id` = 2, `name` = 'Bobby'",
+			]);
+			expect(mapped.sql).toEqual(legacy.sql);
+			expect(mapped.rows).toEqual(legacy.rows);
+		});
+
+		test.each([
+			['missing', { id: 3, name: 'Cat' }],
+			['null', { id: 3, name: 'Cat', email: null }],
+		])('rejects a value to match on that is %s and changes no row', async (_case, value) => {
+			await expect(
+				run(2.7, {
+					operation: 'upsert',
+					columns: { mappingMode: 'defineBelow', value, matchingColumns: ['email'] },
+				}),
+			).rejects.toThrow('The column to match on, "email", has no value');
+			expect(await selectRows()).toEqual(seedRows);
+		});
+
+		test.each(['update', 'upsert'])(
+			'%s rejects a mapped set with only the column to match on',
+			async (operation) => {
+				await expect(
+					run(2.7, {
+						operation,
+						columns: {
+							mappingMode: 'defineBelow',
+							value: { email: 'bob@example.com' },
+							matchingColumns: ['email'],
+						},
+					}),
+				).rejects.toThrow('There are no columns to update');
+				expect(await selectRows()).toEqual(seedRows);
+			},
 		);
 	});
 });

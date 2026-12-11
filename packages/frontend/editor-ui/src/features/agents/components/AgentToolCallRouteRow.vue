@@ -14,13 +14,15 @@ import {
 	getToolCallBlockedNextStepKey,
 	getToolCallDisplay,
 	getToolCallReasonKey,
-} from '../utils/toolCallSimulation';
+	type ToolCallDisplayVariant,
+} from '@/features/agents/utils/toolCallSimulation';
 import AgentToolCallRouteIcon from './AgentToolCallRouteIcon.vue';
 
 /**
- * One tool call of a test run. Collapsed, it shows the tool name and an icon for how
- * the call ran. Expanded, it explains why, and what to do next when the call was blocked.
- * Calls without a known route are not expandable.
+ * One tool call of a test run. Collapsed, it shows the tool name, plus a mark when the
+ * reply was made up or the call was blocked. Expanded, it shows how the call ran, why,
+ * and what to do next when the call was blocked. Calls without a known route are not
+ * expandable.
  */
 const props = defineProps<{
 	call: AgentToolCallRouteItem;
@@ -37,6 +39,15 @@ const display = computed(() =>
 	simulation.value ? getToolCallDisplay(simulation.value) : undefined,
 );
 const canExpand = computed(() => display.value !== undefined);
+// A made-up reply isn't based on any data, and a blocked call did nothing, so the
+// builder must see both without opening the row. A simulator gap waits for a click.
+const ALWAYS_MARKED: ReadonlySet<ToolCallDisplayVariant> = new Set([
+	'simulated_made_up',
+	'blocked',
+]);
+const showRouteIcon = computed(
+	() => isOpen.value || (display.value !== undefined && ALWAYS_MARKED.has(display.value.variant)),
+);
 
 const routeLabel = computed(() => (display.value ? i18n.baseText(display.value.labelKey) : ''));
 
@@ -82,7 +93,7 @@ const nextStep = computed(() =>
 						</span>
 						<N8nAiActivityStepChevron :open="isOpen" />
 					</span>
-					<template #suffix>
+					<template v-if="showRouteIcon" #suffix>
 						<AgentToolCallRouteIcon :simulation="simulation" />
 					</template>
 				</N8nAiActivityStepButton>

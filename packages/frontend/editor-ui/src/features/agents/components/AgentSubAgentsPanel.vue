@@ -165,7 +165,8 @@ function credentialsForDifficulty(
 
 	return {
 		...(base ?? {}),
-		[parsed.provider]: mapping.credential,
+		[parsed.provider]:
+			parsed.provider === 'ollama' ? (pending?.ollama ?? mapping.credential) : mapping.credential,
 	};
 }
 
@@ -212,6 +213,7 @@ watch(
 	() => props.agentId,
 	() => {
 		customModelRoutingEnabled.value = false;
+		pendingDifficultyCredentials.value = {};
 	},
 	{ flush: 'sync' },
 );
@@ -253,6 +255,7 @@ function onCustomModelRoutingToggle(enabled: boolean) {
 	customModelRoutingEnabled.value = enabled;
 	if (enabled) return;
 
+	pendingDifficultyCredentials.value = {};
 	const subAgents = { ...(props.config?.subAgents ?? {}) };
 	delete subAgents.modelsByDifficulty;
 	emit('update:config', { subAgents });
@@ -286,8 +289,8 @@ function onDifficultySelectCredential(
 	const mapping = props.config?.subAgents?.modelsByDifficulty?.[difficulty];
 	const mappingProvider = mapping?.model ? parseModelString(mapping.model)?.provider : undefined;
 
-	// A model is already mapped for this provider → update its credential in place.
-	if (mapping?.model && mappingProvider === provider) {
+	// Ollama model names depend on the server. Save the credential with the next model pick.
+	if (mapping?.model && mappingProvider === provider && provider !== 'ollama') {
 		clearPendingDifficultyCredential(difficulty, provider);
 		emitModelsByDifficulty(difficulty, { ...mapping, credential: credentialId });
 		return;
@@ -394,6 +397,7 @@ function clearDifficultyMapping(difficulty: SubAgentTaskDifficulty) {
 							:disabled="disabled"
 							:data-testid="`agent-sub-agents-difficulty-${difficulty}-model`"
 							@change="(selection) => onDifficultyModelChange(difficulty, selection)"
+							@close="clearPendingDifficultyCredential(difficulty, 'ollama')"
 							@select-credential="
 								(provider, credentialId) =>
 									onDifficultySelectCredential(difficulty, provider, credentialId)
