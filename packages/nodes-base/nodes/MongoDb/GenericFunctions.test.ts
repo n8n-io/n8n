@@ -52,6 +52,8 @@ describe('MongoDB Node: Generic Functions', () => {
 				'mongodb+srv://u:p@cluster.example.com/?USENEWURLPARSER=true',
 				'mongodb+srv://u:p@cluster.example.com/',
 			],
+			['mongodb://h:27017/?%75seNewUrlParser=true&w=1', 'mongodb://h:27017/?w=1'],
+			['mongodb://h:27017/?useNewUrlParser=true;useUnifiedTopology=true', 'mongodb://h:27017/'],
 			[
 				'mongodb://h1:1,h2:2/?replicaSet=rs&w=majority',
 				'mongodb://h1:1,h2:2/?replicaSet=rs&w=majority',

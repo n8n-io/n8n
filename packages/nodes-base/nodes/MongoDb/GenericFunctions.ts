@@ -60,7 +60,11 @@ export function removeObsoleteUriOptions(connectionString: string): string {
 	const options = connectionString
 		.slice(queryStart + 1)
 		.split('&')
-		.filter((option) => !OBSOLETE_URI_OPTIONS.includes(option.split('=')[0].toLowerCase()));
+		.filter((option) => {
+			// Decode the name like the driver does, so percent-encoded names also match.
+			const [name = ''] = new URLSearchParams(option).keys();
+			return !OBSOLETE_URI_OPTIONS.includes(name.toLowerCase());
+		});
 
 	return options.length ? `${base}?${options.join('&')}` : base;
 }
