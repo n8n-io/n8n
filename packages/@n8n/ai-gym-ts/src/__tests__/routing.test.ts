@@ -350,6 +350,28 @@ describe('Service registry', () => {
 			'The providers a and b share n.',
 		);
 	});
+
+	it.each([
+		['a host of another service', 'https://other.example.com/mcp', 'mcp'],
+		['a service of another provider', 'https://mcp.example.com/mcp', 'elsewhere'],
+		['a URL that does not parse', 'not a url', 'mcp'],
+		['a URL that is not HTTP', 'ftp://mcp.example.com/mcp', 'mcp'],
+	])('refuses an MCP server on %s', (_name, url, slug) => {
+		const provider: ProviderDefinition = {
+			id: 'tools',
+			title: 'Tools',
+			version: 1,
+			services: [{ slug: 'mcp', hosts: ['MCP.example.com'], auth: { header: 'x', prefix: '' } }],
+			storeNamespaces: ['tools'],
+			n8n: { nodeTypes: {}, credentialTypes: {}, mcpServers: { [url]: slug } },
+			load: async () => ({}),
+		};
+		expect(() => new Gym({ providers: [provider] })).toThrow(
+			`The MCP server ${url} of the provider tools is not on a host of its service ${slug}.`,
+		);
+		provider.n8n.mcpServers = { 'https://mcp.example.com/mcp': 'mcp' };
+		expect(() => new Gym({ providers: [provider] })).not.toThrow();
+	});
 });
 
 describe('createAiGym', () => {
