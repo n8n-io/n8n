@@ -27,6 +27,11 @@ import {
 	isAgentModelProvider,
 	type AgentModelsByProvider,
 } from '../model-providers';
+import {
+	CHAT_MODEL_NODE_PROVIDER,
+	type InstalledChatModelSelection,
+} from '@/features/agents/model-providers';
+import { useInstalledChatModels } from '@/features/agents/composables/useInstalledChatModels';
 import { resolveModelCapabilities } from '../provider-capabilities';
 import type { AgentJsonConfig } from '../types';
 import { parseModelString, modelToString, sanitizeModelId } from '../utils/model-string';
@@ -84,6 +89,32 @@ watch(
 	},
 	{ immediate: true },
 );
+
+const installedChatModels = useInstalledChatModels(projectId, () => props.config?.credential);
+
+/** Set when the agent runs a chat model node from a community package or a custom extension. */
+const selectedInstalledModel = computed<InstalledChatModelSelection | null>(() => {
+	const parsed = parseModelString(modelToString(props.config?.model));
+	const credentialId = props.config?.credential;
+	if (parsed?.provider !== CHAT_MODEL_NODE_PROVIDER || !credentialId) return null;
+	const group = installedChatModels.groupOfCredential(credentialId);
+	return group ? { nodeType: group.nodeType, model: parsed.name, credentialId } : null;
+});
+
+function onInstalledModelChange({ model, credentialId }: InstalledChatModelSelection) {
+	defaultModelHint.value = false;
+	emit('update:config', {
+		model: `${CHAT_MODEL_NODE_PROVIDER}/${model}`,
+		credential: credentialId,
+	});
+}
+
+function onSelectInstalledCredential(nodeType: string, credentialId: string) {
+	installedChatModels.selectCredential(nodeType, credentialId);
+	if (selectedInstalledModel.value?.nodeType === nodeType) {
+		emit('update:config', { credential: credentialId });
+	}
+}
 
 const configProvider = computed<AgentModelProvider | null>(() => {
 	const parsed = parseModelString(modelToString(props.config?.model));
@@ -320,9 +351,13 @@ defineExpose({ focusInstructions, focusModel });
 						:warn-missing-credentials="true"
 						:bound-credential-id="props.config?.credential ?? null"
 						require-bound-managed-credential
+						:installed-chat-models="installedChatModels.groups.value"
+						:selected-installed-model="selectedInstalledModel"
 						data-testid="agent-model-selector"
 						@change="onModelChange"
 						@select-credential="onSelectCredential"
+						@change-installed="onInstalledModelChange"
+						@select-installed-credential="onSelectInstalledCredential"
 						@close="pendingOllamaCredential = null"
 					/>
 					<N8nCallout
