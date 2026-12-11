@@ -236,7 +236,17 @@ export class Session {
 				`\`${RIG} status\` shows them. \`${RIG} stop\` stops them.`,
 			);
 		}
-		ui.success(`${this.env.name} runs in the background.`);
+		const elsewhere = components.filter(
+			(c) => typeof inheritedOwner(liveState(this.env.paths, c.name), 'background') === 'object',
+		);
+		if (elsewhere.length === 0) {
+			ui.success(`${this.env.name} runs in the background.`);
+		} else {
+			ui.success(`${this.env.name} is ready.`);
+			ui.warn(
+				`${elsewhere.map((c) => c.name).join(', ')} ${elsewhere.length > 1 ? 'run' : 'runs'} in another terminal and ${elsewhere.length > 1 ? 'stop' : 'stops'} when it quits.`,
+			);
+		}
 		const urls: Array<[string, string | undefined]> = [
 			['Editor', this.editorUrl()],
 			['Public', this.env.tunnelUrl()],

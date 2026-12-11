@@ -123,6 +123,19 @@ describe('detached session', () => {
 		expect(fake.start).toHaveBeenCalledTimes(1);
 		expect(fake.stop).not.toHaveBeenCalled();
 	});
+
+	it('should name the components that another terminal owns', async () => {
+		const env = makeEnv('det-owned');
+		writeState(env.paths, liveMain(process.ppid, 'ttys001'));
+		const { fake, supervisor } = fakeSupervisor();
+
+		await session(env, supervisor, { mode: 'detach' }).run();
+
+		expect(fake.start.mock.calls.map(([c]) => c.name)).toEqual(['launcher@main-1']);
+		const printed = output.join('\n');
+		expect(printed).toContain('main-1 runs in another terminal and stops when it quits.');
+		expect(printed).not.toContain('runs in the background.');
+	});
 });
 
 describe('attached session', () => {
