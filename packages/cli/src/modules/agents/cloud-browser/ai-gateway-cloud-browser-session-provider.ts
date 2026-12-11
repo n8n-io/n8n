@@ -40,4 +40,18 @@ export class AiGatewayCloudBrowserSessionProvider implements CloudBrowserSession
 	async releaseSession({ userId, attribution }: CloudBrowserSessionScope, sessionId: string) {
 		await this.aiGateway.releaseSession({ userId, attribution, sessionId });
 	}
+
+	async getLiveViewUrl(
+		{ userId, attribution }: CloudBrowserSessionScope,
+		sessionId: string,
+		targetId?: string,
+	) {
+		const { debuggerFullscreenUrl, pages } = await this.aiGateway.getLiveView({
+			userId,
+			attribution,
+			sessionId,
+		});
+		const page = targetId ? pages?.find(({ id }) => id === targetId) : undefined;
+		return page?.debuggerFullscreenUrl ?? debuggerFullscreenUrl;
+	}
 }

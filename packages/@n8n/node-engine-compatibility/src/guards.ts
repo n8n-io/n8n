@@ -25,6 +25,7 @@ export function isV1NodeStepConfig(config: unknown): config is V1NodeStepConfig 
 		isRecord(config.parameters) &&
 		typeof config.continueOnFail === 'boolean' &&
 		(config.alwaysOutputData === undefined || config.alwaysOutputData === true) &&
+		(config.executeOnce === undefined || config.executeOnce === true) &&
 		(config.credentials === undefined || isNodeCredentials(config.credentials)) &&
 		(config.subNodes === undefined ||
 			(Array.isArray(config.subNodes) && config.subNodes.every(isSubNode)))

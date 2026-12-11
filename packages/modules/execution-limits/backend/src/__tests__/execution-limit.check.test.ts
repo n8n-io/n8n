@@ -116,7 +116,8 @@ describe('ExecutionLimitPolicyCheck', () => {
 		expect(await run()).toEqual([
 			{
 				...common,
-				message: expect.stringContaining('12 of 10'),
+				message:
+					'The execution limit of this project is reached (12 of 10). It resets on 1 December 2026 at 00:00 UTC.',
 				scope: 'project',
 				limit: 10,
 				usage: 12,
@@ -125,7 +126,8 @@ describe('ExecutionLimitPolicyCheck', () => {
 			},
 			{
 				...common,
-				message: expect.stringContaining('50 of 50'),
+				message:
+					'The execution limit of this instance is reached (50 of 50). It resets on 1 December 2026 at 00:00 UTC.',
 				scope: 'instance',
 				limit: 50,
 				usage: 50,

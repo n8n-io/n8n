@@ -6,10 +6,11 @@ import { requiredServices, saveTopology } from '../config/env-yaml';
 import { listEnvNames, RigEnv } from '../environment';
 import { RigError } from '../errors';
 import { LogFollower, tailLines } from '../runtime/logs';
+import { describeOwner, ownerCredentials, saveOwner } from '../runtime/owner';
 import { preflight } from '../runtime/preflight';
 import { type DependencyMode, Session } from '../runtime/session';
 import { openSplit, splitPanes, splitPlan } from '../runtime/split';
-import { describeOwner, ownerCredentials, saveOwner } from '../runtime/owner';
+import { liveState } from '../runtime/state';
 import { collectStatus, type EnvStatus } from '../runtime/status';
 import { type InspectMode, Supervisor } from '../runtime/supervisor';
 import { serviceAddress, servicesDown, servicesUp } from '../services/compose';
@@ -74,8 +75,17 @@ export const upCommand = defineCommand({
 			type: 'boolean',
 			description: 'Like --inspect, and wait for a debugger before the first line',
 		},
+		detach: {
+			type: 'boolean',
+			alias: 'd',
+			description:
+				'Start everything in the background, wait until it is ready, and exit. `rig attach` shows the logs',
+		},
 	},
 	async run({ args }) {
+		if (args.detach && (args.split || args['auto-restart'])) {
+			throw new RigError('--detach does not work with --split or --auto-restart.');
+		}
 		const env = loadEnv(args.env);
 		const targets = env.components();
 		await preflight(env, targets);
@@ -93,6 +103,7 @@ export const upCommand = defineCommand({
 			dependencies: 'none',
 			autoRestart: Boolean(args['auto-restart']),
 			withRunners: true,
+			mode: args.detach ? 'detach' : undefined,
 		}).run();
 	},
 });
@@ -149,10 +160,24 @@ export const runCommand = defineCommand({
 			type: 'boolean',
 			description: 'Like --inspect, and wait for a debugger before the first line',
 		},
+		detach: {
+			type: 'boolean',
+			alias: 'd',
+			description:
+				'Start the components in the background, wait until they are ready, and exit. `rig attach` shows the logs',
+		},
 	},
 	async run({ args, rawArgs }) {
+		if (args.detach && args['auto-restart']) {
+			throw new RigError('--detach does not work with --auto-restart.');
+		}
 		// One-off values can decide which launchers and runners a process needs.
 		const oneOff = parseAssignments(repeatedFlag(rawArgs, ['-e', '--e']));
+		if (args.detach && (Object.keys(oneOff).length > 0 || args['inherit-env'])) {
+			ui.warn(
+				`-e and --inherit-env apply to this start only. A restart from \`${RIG} attach\` or \`${RIG} restart\` drops them.`,
+			);
+		}
 		const env = loadEnv(args.env).withOverrides({
 			oneOff,
 			inheritEnv: Boolean(args['inherit-env']),
@@ -189,6 +214,38 @@ export const runCommand = defineCommand({
 			dependencies,
 			autoRestart: Boolean(args['auto-restart']),
 			withRunners: args.launcher,
+			mode: args.detach ? 'detach' : undefined,
+		}).run();
+	},
+});
+
+export const attachCommand = defineCommand({
+	meta: {
+		name: 'attach',
+		description:
+			'Show the logs and the status line of the running components. q detaches, the components keep running',
+	},
+	args: { ...envArg },
+	async run({ args }) {
+		const env = loadEnv(args.env);
+		const targets = env.components().filter((c) => liveState(env.paths, c.name));
+		if (targets.length === 0) {
+			throw new RigError(
+				`No component of ${env.name} is running.`,
+				`Start them with \`${RIG} up --detach\` or \`${RIG} up\`.`,
+			);
+		}
+		const printer = new PrefixPrinter();
+		const supervisor = new Supervisor({ env, printer });
+		await new Session({
+			env,
+			supervisor,
+			printer,
+			targets,
+			dependencies: 'none',
+			autoRestart: false,
+			withRunners: false,
+			mode: 'attach',
 		}).run();
 	},
 });
