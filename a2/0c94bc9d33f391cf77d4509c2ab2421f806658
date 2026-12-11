@@ -1,0 +1,21 @@
+packages/frontend/@n8n/frontend-vite-config/index.ts
+  s_c4b4c31ad8b32c::t_fcc429482fa909 103-105
+packages/frontend/editor-ui/vite/aliases.test.ts
+  s_c4b4c31ad8b32c::t_0da0ab067ab210 150-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a20c94bc9d33f391cf77d4509c2ab2421f806658",
+  "prompts": {},
+  "sessions": {
+    "s_c4b4c31ad8b32c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e3f6965-9937-4105-96f0-28f5920861ad",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
