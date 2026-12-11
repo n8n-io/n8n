@@ -118,11 +118,12 @@ function makeController() {
 	goalBasedTelemetry.isEnabled.mockReturnValue(true);
 	const agentTestScenariosService = mock<AgentTestScenariosService>();
 	const agentTaskService = mock<AgentTaskService>();
+	const agentTestChatService = mock<AgentTestChatService>();
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,
 		agentTestRunService,
-		mock<AgentTestChatService>(),
+		agentTestChatService,
 		checkpointStorage,
 		mock<CredentialsService>(),
 		agentsService as unknown as AgentsService,
@@ -140,6 +141,7 @@ function makeController() {
 
 	return {
 		plans,
+		agentTestChatService,
 		agentTestScenariosService,
 		agentTaskService,
 		taskCancellation,
@@ -843,6 +845,23 @@ describe('AgentChatController chat message history', () => {
 			expect(result.simulator).toBe(simulator);
 		},
 	);
+
+	it('reports the simulator of the current test chat with its messages', async () => {
+		const { controller, agentsService, agentExecutionService, agentTestChatService } =
+			makeController();
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		agentTestChatService.getTestChatMessages.mockResolvedValue([]);
+		agentExecutionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({ testChat: true, testChatSimulator: { simulator: 'gym' } }),
+		);
+
+		const result = await controller.getTestChatMessages({
+			user: { id: 'user-1' },
+			params: { projectId: 'project-1', agentId: 'agent-1' },
+		} as never);
+
+		expect(result.simulator).toBe('gym');
+	});
 
 	it('reads one page of turns when the query has a limit', async () => {
 		const { controller, agentsService } = makeController();
