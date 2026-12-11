@@ -1772,15 +1772,15 @@ describe('Skill snapshot packages', () => {
 			input.manifest.agents = [];
 			input.manifest.selectedSkillIds = ['shared'];
 			const service = Container.get(N8nPackagesService);
-			const planPackage = async () =>
+			const planPackage = async (conflictPolicy: 'skip' | 'new-version' = 'new-version') =>
 				mode === 'whole'
 					? await service.planPackage(
-							request({ projectId: undefined }),
+							request({ projectId: undefined, conflictPolicy }),
 							await readerFor(input),
 							'check',
 						)
 					: await service.planPackageSelection(
-							request({ projectId: undefined }),
+							request({ projectId: undefined, conflictPolicy }),
 							await readerFor(input),
 							{
 								selectedProjectId: input.manifest.projects![0].id,
@@ -1812,7 +1812,7 @@ describe('Skill snapshot packages', () => {
 				[{ type: 'skill', id: 'shared' }],
 				{},
 			);
-			const unchanged = await planPackage();
+			const unchanged = await planPackage('skip');
 			expect(unchanged.skillPlan?.outcomes).toEqual([
 				expect.objectContaining({ localId: 'shared', status: 'unchanged', followingAgentCount: 0 }),
 			]);
@@ -1820,6 +1820,15 @@ describe('Skill snapshot packages', () => {
 				expect.objectContaining({ localId: 'shared', status: 'unchanged', followingAgentCount: 0 }),
 			]);
 			await createSkillVersion('shared', { name: 'Reference', instructions: 'Destination edit.' });
+			const skipped = await planPackage('skip');
+			expect(skipped.skillPlan?.outcomes).toEqual([
+				expect.objectContaining({ status: 'skipped', followingAgentCount: 0 }),
+			]);
+			const kept = await service.applyPackagePlan(skipped);
+			expect(kept.skills).toEqual([
+				expect.objectContaining({ status: 'skipped', followingAgentCount: 0 }),
+			]);
+			expect(kept.counts.skills).toMatchObject({ skipped: 1, unchanged: 0, updated: 0 });
 			const update = await planPackage();
 			expect(update.skillPlan?.outcomes).toEqual([
 				expect.objectContaining({ localId: 'shared', status: 'updated', followingAgentCount: 1 }),
@@ -1839,6 +1848,42 @@ describe('Skill snapshot packages', () => {
 			});
 		},
 	);
+
+	it('imports an Agent only into its own nested project', async () => {
+		const input = fixture(true);
+		input.manifest.packageFormatVersion = '3';
+		input.manifest.skills = [];
+		for (const index of [0, 1]) source(input, index).config!.skills = [];
+		const nested = { id: 'nested_project', name: 'Nested', target: 'projects/operations/nested' };
+		input.manifest.projects!.push(nested);
+		input.files[`${nested.target}/project.json`] = { id: nested.id, name: nested.name };
+		const agent = input.manifest.agents[1];
+		const target = `${nested.target}/agents/research`;
+		for (const file of ['agent.json', 'agent-metadata.json']) {
+			input.files[`${target}/${file}`] = input.files[`${agent.target}/${file}`];
+			delete input.files[`${agent.target}/${file}`];
+		}
+		agent.target = target;
+		const service = Container.get(ProjectPackageImporter);
+
+		const plan = await service.planImport(
+			request({ projectId: undefined }),
+			await readerFor(input),
+			input.manifest,
+			'package-import',
+			'check',
+		);
+		expect(plan.issues).toEqual([]);
+		expect(
+			plan.scopes.map(({ plan: scope }) =>
+				scope.agentPlan?.items.map(({ sourceAgentId }) => sourceAgentId),
+			),
+		).toEqual([['support_source'], ['research_source']]);
+		const { result } = await service.applyPlan(plan);
+		expect(result.counts.agents.created).toBe(2);
+		expect(await agents.findById('support_source')).toMatchObject({ projectId: 'project_source' });
+		expect(await agents.findById('research_source')).toMatchObject({ projectId: 'nested_project' });
+	});
 
 	it('omits Skill outcomes when a selection excludes all bundled Skills', async () => {
 		const input = snapshotsFixture(fixture(true));
@@ -2020,6 +2065,35 @@ describe('Skill snapshot packages', () => {
 		]);
 	});
 
+	it('imports distinct pins into one new Skill without a source current version', async () => {
+		const input = snapshotsFixture();
+		const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+		delete skill.currentVersionId;
+		input.files['skills/shared/skill.json'] = skill;
+		source(input, 1).config!.skills = [
+			{ type: 'skill', id: 'shared', versionId: currentVersionId },
+		];
+
+		const { result } = await importSelected(input);
+		const service = Container.get(SkillService);
+		const first = await service.getVersion(owner, 'shared', 1);
+		const second = await service.getVersion(owner, 'shared', 2);
+		expect(first.skill.instructions).toBe('Old instructions.');
+		expect(second.skill.instructions).toBe('Current instructions.');
+		expect(result.agents.map(({ skillRefs }) => skillRefs)).toEqual([
+			[{ type: 'skill', id: 'shared', versionId: first.id }],
+			[{ type: 'skill', id: 'shared', versionId: second.id }],
+		]);
+		expect(result.skills?.[0].snapshots).toMatchObject({
+			currentVersionId: second.id,
+			preservationVersionId: null,
+		});
+		const before = await readSkillTables();
+		const repeated = await importSelected(input);
+		expect(repeated.result.skills?.[0].status).toBe('unchanged');
+		expect(await readSkillTables()).toEqual(before);
+	});
+
 	it('keeps destination content current and reuses the imported pin on retry', async () => {
 		const original = await createSkill({
 			id: 'shared',
@@ -2083,7 +2157,7 @@ describe('Skill snapshot packages', () => {
 		const repeated = await importSelected(snapshotsFixture(), { conflictPolicy: 'skip' });
 		expect(await readSkillTables()).toEqual(before);
 		expect(repeated.result.skills?.[0]).toMatchObject({
-			status: 'unchanged',
+			status: 'skipped',
 			snapshots: {
 				addedVersionIds: [],
 				preservationVersionId: null,

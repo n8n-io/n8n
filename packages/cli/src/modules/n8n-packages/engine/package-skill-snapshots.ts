@@ -136,14 +136,13 @@ export class PackageSkillSnapshots {
 			conflictPolicy: request.conflictPolicy,
 			pendingProjectIds,
 		});
-		for (const { sourceSkillId, input, preview } of plan.snapshots.items) {
-			const writes = preview.addedSnapshots.length > 0 || preview.preservationCopy !== null;
+		for (const { sourceSkillId, input, preview, status } of plan.snapshots.items) {
 			plan.outcomes.push({
 				sourceSkillId,
 				localId: input.skillId,
 				name: preview.name,
 				projectId: input.target.projectId,
-				status: !writes ? 'unchanged' : input.expectedVersionId === null ? 'created' : 'updated',
+				status,
 				followingAgentCount: preview.followingAgentIds.length,
 			});
 		}
@@ -176,7 +175,7 @@ export class PackageSkillSnapshots {
 			}
 			await this.planner.recheck(request.user, plan, ctx);
 			const committed: ImportedSkillSummary[] = [];
-			for (const { sourceSkillId, input, preview } of plan.items) {
+			for (const { sourceSkillId, input, preview, status } of plan.items) {
 				const writes = preview.addedSnapshots.length > 0 || preview.preservationCopy !== null;
 				let result: SkillSnapshotImportResult;
 				if (writes) result = await this.skills.importSnapshots(request.user, input, ctx);
@@ -199,7 +198,7 @@ export class PackageSkillSnapshots {
 					localId: input.skillId,
 					name: preview.name,
 					projectId: input.target.projectId,
-					status: !writes ? 'unchanged' : input.expectedVersionId === null ? 'created' : 'updated',
+					status,
 					followingAgentCount: result.followingAgentIds.length,
 					snapshots: {
 						mappings: [...result.mappings].map(([originVersionId, mapping]) => ({

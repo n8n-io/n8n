@@ -448,7 +448,12 @@ export class ProjectPackageImporter {
 		const allFolders = await this.packageParser.getFolders(reader, basePrefix);
 		const allWorkflows = await this.packageParser.getWorkflows(reader, basePrefix);
 		const scopeAgentIds = new Set(
-			manifest.agents?.filter(({ target }) => target.startsWith(basePrefix)).map(({ id }) => id),
+			manifest.agents
+				?.filter(
+					({ target }) =>
+						target.startsWith(`${basePrefix}agents/`) || target.startsWith(`${basePrefix}folders/`),
+				)
+				.map(({ id }) => id),
 		);
 		const agents =
 			!request.selection && manifest.agents?.length

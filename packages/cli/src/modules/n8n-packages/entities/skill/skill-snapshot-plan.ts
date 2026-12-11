@@ -43,6 +43,7 @@ export type SnapshotPlanRequest = {
 
 type SnapshotPlanItem = {
 	sourceSkillId: string;
+	status: 'created' | 'updated' | 'unchanged' | 'skipped';
 	input: SkillSnapshotImportInput;
 	preview: Awaited<ReturnType<SkillService['previewSnapshotImport']>>;
 };
@@ -63,6 +64,29 @@ export type SkillSnapshotPlan = {
 	/** Source connections and their future updates never transfer with snapshots. */
 	copyPolicy: 'independent-unsynced';
 };
+
+/** Keep preview and apply statuses consistent with the chosen content and writes. */
+function snapshotImportStatus(
+	skill: SerializedVersionedSkill,
+	latest: LatestSkill | undefined,
+	input: SkillSnapshotImportInput,
+	preview: SnapshotPlanItem['preview'],
+): SnapshotPlanItem['status'] {
+	if (preview.addedSnapshots.length || preview.preservationCopy) {
+		return latest ? 'updated' : 'created';
+	}
+	const sourceCurrent = skill.snapshots.find(
+		({ versionId }) => versionId === skill.currentVersionId,
+	);
+	if (
+		input.current === 'keep' &&
+		sourceCurrent &&
+		latest?.contentHash !== skillContentHashOf(sourceCurrent.skill, sourceCurrent.frontmatter)
+	) {
+		return 'skipped';
+	}
+	return 'unchanged';
+}
 
 /** Plans snapshot writes and Agent bindings without writing content. */
 @Service()
@@ -143,7 +167,12 @@ export class SkillSnapshotPlanner {
 					}
 					this.skills.assertWritable();
 				}
-				plan.items.push({ sourceSkillId: skill.id, input, preview });
+				plan.items.push({
+					sourceSkillId: skill.id,
+					input,
+					preview,
+					status: snapshotImportStatus(skill, latest, input, preview),
+				});
 			} catch (error) {
 				this.addIssue(plan, skill.id, error);
 			}
@@ -173,6 +202,13 @@ export class SkillSnapshotPlanner {
 		request: SnapshotPlanRequest,
 	): SkillSnapshotImportInput {
 		const { skill, localId, target } = selection;
+		const required = new Set(
+			request.agents
+				.filter((agent) => target.projectId === null || target.projectId === agent.projectId)
+				.flatMap(({ refs }) => refs)
+				.filter((ref) => ref.id === skill.id)
+				.map(({ versionId }) => versionId),
+		);
 		const sourceCurrent = skill.snapshots.find(
 			({ versionId }) => versionId === skill.currentVersionId,
 		);
@@ -194,17 +230,11 @@ export class SkillSnapshotPlanner {
 					? 'keep'
 					: sourceCurrent && { originVersionId: sourceCurrent.versionId };
 		}
-		if (!current && !latest && skill.snapshots.length === 1) {
-			current = { originVersionId: skill.snapshots[0].versionId };
+		if (!current && !latest) {
+			const lastRequired = skill.snapshots.findLast(({ versionId }) => required.has(versionId));
+			if (lastRequired) current = { originVersionId: lastRequired.versionId };
 		}
 		if (!current) throw new UserError('Choose a current snapshot for this new Skill.');
-		const required = new Set(
-			request.agents
-				.filter((agent) => target.projectId === null || target.projectId === agent.projectId)
-				.flatMap(({ refs }) => refs)
-				.filter((ref) => ref.id === skill.id)
-				.map(({ versionId }) => versionId),
-		);
 		// Stryker disable next-line ConditionalExpression,StringLiteral: An undefined ID cannot select a snapshot.
 		if (current !== 'keep') required.add(current.originVersionId);
 		const base = {
