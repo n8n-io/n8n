@@ -124,6 +124,7 @@ describe('test-workflow MCP tool', () => {
 				telemetry,
 				mcpService,
 				logger,
+				true,
 			);
 
 			expect(tool.config.annotations).toEqual(
