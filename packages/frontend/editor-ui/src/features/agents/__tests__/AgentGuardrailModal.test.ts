@@ -777,7 +777,7 @@ describe('AgentGuardrailModal', () => {
 			['keywords', ['beforeTool', 'afterTool'], ['before', 'after', 'beforeTool', 'afterTool']],
 			['pii', ['beforeTool'], ['before', 'after', 'beforeTool', 'afterTool']],
 			['jailbreak', ['afterTool'], ['before', 'after', 'beforeTool', 'afterTool']],
-			['workflow', ['beforeTool'], ['before', 'after', 'beforeTool']],
+			['workflow', ['beforeTool'], ['before', 'after', 'beforeTool', 'afterTool']],
 		] as const)('checks the default tool events for %s', (kind, checked, visible) => {
 			const wrapper = mountModal({ kind });
 
@@ -785,11 +785,27 @@ describe('AgentGuardrailModal', () => {
 			expect(checkedEvents(wrapper)).toEqual([...checked]);
 		});
 
-		it('hides the tool result event for the workflow kind', () => {
-			const wrapper = mountModal({ kind: 'workflow' });
+		it('saves the tool result event as the after stage', async () => {
+			const wrapper = mountModal({
+				guardrail: { kind: 'workflow', id: 'check', workflowId: 'wf-1' },
+			});
 
-			expect(wrapper.find('[data-testid="agent-guardrail-event-afterTool"]').exists()).toBe(false);
-			expect(wrapper.find('[data-testid="agent-guardrail-event-beforeTool"]').exists()).toBe(true);
+			await setEvent(wrapper, 'beforeTool', false);
+			await setEvent(wrapper, 'afterTool', true);
+			await saveButton(wrapper).trigger('click');
+
+			expect(savedConfig(wrapper)).toMatchObject({ kind: 'workflow', stage: 'after' });
+		});
+
+		it('saves both tool events for a workflow guardrail', async () => {
+			const wrapper = mountModal({
+				guardrail: { kind: 'workflow', id: 'check', workflowId: 'wf-1' },
+			});
+
+			await setEvent(wrapper, 'afterTool', true);
+			await saveButton(wrapper).trigger('click');
+
+			expect(savedConfig(wrapper)).toMatchObject({ kind: 'workflow', stage: 'both' });
 		});
 
 		it('writes a stage only when the builder changes it', async () => {
@@ -846,11 +862,10 @@ describe('AgentGuardrailModal', () => {
 					kind: 'workflow',
 					id: 'check',
 					workflowId: 'wf-1',
-					stage: 'after',
-				} as unknown as AgentToolGuardrailConfig,
+				},
 			});
 
-			expect(wrapper.find('[data-testid="agent-guardrail-event-afterTool"]').exists()).toBe(false);
+			await setEvent(wrapper, 'beforeTool', false);
 			await saveButton(wrapper).trigger('click');
 
 			expect(wrapper.emitted('save')).toBeUndefined();

@@ -299,7 +299,7 @@ function setEvent(id: GuardrailRunEvent, checked: boolean) {
 		next.delete(id);
 	} else {
 		const event = GUARDRAIL_RUN_EVENTS.find((entry) => entry.id === id);
-		// A tool kind whose default scope is one stage cannot store both tool stages.
+		// A single-stage tool kind stores one tool event. Workflow stores the pair.
 		if (event?.target === 'tool' && guardrailToolEventsAreExclusive(selectedKind.value)) {
 			next.delete('beforeTool');
 			next.delete('afterTool');
@@ -450,7 +450,8 @@ function buildEntry(
 ): AgentToolGuardrailConfig | AgentModelGuardrailConfig {
 	// The checked stages that equal the kind's default scope write no `stage`,
 	// so a later change of that preset still reaches this guardrail. One
-	// checked stage writes that stage.
+	// checked stage writes that stage. Both stages write `both` when that
+	// is not the default.
 	const stage = stageForCheckedEvents(selectedKind.value, target, checkedStages(target));
 	const shared = {
 		id,

@@ -89,13 +89,21 @@ export const GUARDRAIL_RUN_EVENTS: ReadonlyArray<{
 	},
 ];
 
+/** A saved `stage`. `both` is the pair, used when the kind's default is not the pair. */
+export type StoredGuardrailStage = GuardrailStage | 'both';
+
 /** The events a saved entry checks. An absent stage is the kind's default scope. */
 export function guardrailEventsForEntry(
 	kind: AgentToolGuardrailKind,
 	target: GuardrailTarget,
-	stage: GuardrailStage | undefined,
+	stage: StoredGuardrailStage | undefined,
 ): GuardrailRunEvent[] {
-	const stages = stage === undefined ? guardrailDefaultStages(kind, target) : [stage];
+	const stages =
+		stage === undefined
+			? guardrailDefaultStages(kind, target)
+			: stage === 'both'
+				? (['before', 'after'] as const)
+				: [stage];
 	const allowed = guardrailAllowedStages(kind, target);
 	return GUARDRAIL_RUN_EVENTS.filter(
 		(event) =>
@@ -109,10 +117,12 @@ export function guardrailDefaultToolEvents(kind: AgentToolGuardrailKind): Guardr
 }
 
 /**
- * A tool kind whose default scope is one stage cannot store both tool stages.
+ * A tool kind whose default scope is one stage cannot store both tool stages,
+ * except workflow, which stores the pair as `stage: 'both'`.
  * Checking one of those boxes clears the other.
  */
 export function guardrailToolEventsAreExclusive(kind: AgentToolGuardrailKind): boolean {
+	if (kind === 'workflow') return false;
 	const defaults = guardrailDefaultStages(kind, 'tool');
 	return !(defaults.includes('before') && defaults.includes('after'));
 }
@@ -120,18 +130,20 @@ export function guardrailToolEventsAreExclusive(kind: AgentToolGuardrailKind): b
 /**
  * The `stage` to write for one side. The kind's default scope writes nothing,
  * so a later change of that preset still reaches this guardrail. One checked
- * stage writes that stage.
+ * stage writes that stage. Both stages write `both` when that is not the default.
  */
 export function stageForCheckedEvents(
 	kind: AgentToolGuardrailKind,
 	target: GuardrailTarget,
 	stages: readonly GuardrailStage[],
-): GuardrailStage | undefined {
+): StoredGuardrailStage | undefined {
 	const defaults = guardrailDefaultStages(kind, target);
 	const matchesDefault =
 		stages.length === defaults.length && defaults.every((stage) => stages.includes(stage));
-	if (matchesDefault || stages.length !== 1) return undefined;
-	return stages[0];
+	if (matchesDefault) return undefined;
+	if (stages.length === 1) return stages[0];
+	if (stages.length > 1) return 'both';
+	return undefined;
 }
 
 /** What one modal save writes. A missing side leaves that list unchanged, except an edit that cleared its own side. */
@@ -140,13 +152,15 @@ export type GuardrailSavePayload = {
 	model?: AgentModelGuardrailConfig;
 };
 
-/** The stages a kind is allowed to run at for the given target. */
+/**
+ * The stages a kind may be saved at. Wider than the default scope: a kind
+ * whose preset is one stage can still be saved at the other stage.
+ */
 export function guardrailAllowedStages(
-	kind: AgentToolGuardrailKind,
-	target: GuardrailTarget = 'tool',
+	_kind: AgentToolGuardrailKind,
+	_target: GuardrailTarget = 'tool',
 ): GuardrailStage[] {
-	if (target === 'model') return ['before', 'after'];
-	return kind === 'workflow' ? ['before'] : ['before', 'after'];
+	return ['before', 'after'];
 }
 
 /** The stages a kind runs at when `stage` is absent. */
