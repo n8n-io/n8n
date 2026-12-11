@@ -85,12 +85,66 @@ const EpisodicMemoryConfigSchema = z.discriminatedUnion('enabled', [
 	}),
 ]);
 
-const MemoryConfigSchema = z.object({
-	enabled: z.boolean(),
-	storage: z.enum(['n8n']),
-	observationalMemory: ObservationalMemoryConfigSchema.optional(),
-	episodicMemory: EpisodicMemoryConfigSchema.optional(),
+export const AGENT_MEMORY_STORAGE_TYPES = ['n8n', 'postgres', 'redis', 'mongodb'] as const;
+export type AgentMemoryStorageType = (typeof AGENT_MEMORY_STORAGE_TYPES)[number];
+
+export const DEFAULT_POSTGRES_MEMORY_TABLE_NAME = 'n8n_agent_memory';
+export const DEFAULT_MONGODB_MEMORY_COLLECTION_NAME = 'n8n_agent_memory';
+export const DEFAULT_REDIS_MEMORY_KEY_PREFIX = 'n8n:agent-memory:';
+export const DEFAULT_REDIS_MEMORY_TTL_SECONDS = 0;
+
+export const PostgresMemoryStorageConfigSchema = z.object({
+	type: z.literal('postgres'),
+	credential: CredentialIdSchema,
+	tableName: z.string().trim().min(1).max(128).default(DEFAULT_POSTGRES_MEMORY_TABLE_NAME),
 });
+
+export const MongoDbMemoryStorageConfigSchema = z.object({
+	type: z.literal('mongodb'),
+	credential: CredentialIdSchema,
+	collectionName: z.string().trim().min(1).max(128).default(DEFAULT_MONGODB_MEMORY_COLLECTION_NAME),
+	databaseName: z.string().trim().max(128).optional(),
+});
+
+export const RedisMemoryStorageConfigSchema = z.object({
+	type: z.literal('redis'),
+	credential: CredentialIdSchema,
+	keyPrefix: z.string().trim().max(128).default(DEFAULT_REDIS_MEMORY_KEY_PREFIX),
+	ttlSeconds: z.number().int().min(0).default(DEFAULT_REDIS_MEMORY_TTL_SECONDS),
+});
+
+export const ExternalMemoryStorageConfigSchema = z.discriminatedUnion('type', [
+	PostgresMemoryStorageConfigSchema,
+	MongoDbMemoryStorageConfigSchema,
+	RedisMemoryStorageConfigSchema,
+]);
+
+const MemoryConfigSchema = z
+	.object({
+		enabled: z.boolean(),
+		storage: z.enum(AGENT_MEMORY_STORAGE_TYPES),
+		externalStorage: ExternalMemoryStorageConfigSchema.optional(),
+		observationalMemory: ObservationalMemoryConfigSchema.optional(),
+		episodicMemory: EpisodicMemoryConfigSchema.optional(),
+	})
+	.superRefine((memory, ctx) => {
+		if (memory.storage === 'n8n') return;
+		if (!memory.externalStorage) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['externalStorage'],
+				message: `External memory storage configuration is required when storage is "${memory.storage}"`,
+			});
+			return;
+		}
+		if (memory.externalStorage.type !== memory.storage) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['externalStorage', 'type'],
+				message: `External storage type "${memory.externalStorage.type}" must match memory storage "${memory.storage}"`,
+			});
+		}
+	});
 
 // Mandatory for supporting providers (the user cannot disable it). Anthropic
 // exposes a cache-breakpoint TTL; OpenAI has no sub-config.
@@ -966,6 +1020,10 @@ export type AgentJsonCustomToolConfig = Extract<AgentJsonToolConfig, { type: 'cu
 export type AgentJsonSkillConfig = z.infer<typeof AgentJsonSkillConfigSchema>;
 export type AgentJsonTaskConfig = z.infer<typeof AgentJsonTaskConfigSchema>;
 export type AgentJsonMemoryConfig = z.infer<typeof MemoryConfigSchema>;
+export type ExternalMemoryStorageConfig = z.infer<typeof ExternalMemoryStorageConfigSchema>;
+export type PostgresMemoryStorageConfig = z.infer<typeof PostgresMemoryStorageConfigSchema>;
+export type MongoDbMemoryStorageConfig = z.infer<typeof MongoDbMemoryStorageConfigSchema>;
+export type RedisMemoryStorageConfig = z.infer<typeof RedisMemoryStorageConfigSchema>;
 export type AgentPersonalisationConfig = z.infer<typeof AgentPersonalisationConfigSchema>;
 export type NodeToolConfig = z.infer<typeof NodeConfigSchema>;
 export type AgentJsonMcpServerConfig = z.infer<typeof McpServerConfigSchema>;
