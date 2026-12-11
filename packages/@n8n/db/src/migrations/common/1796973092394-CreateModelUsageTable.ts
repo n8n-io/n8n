@@ -1,6 +1,7 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
 const tableName = 'model_usage';
+const unpricedIndexName = (tablePrefix: string) => `IDX_${tablePrefix}model_usage_unpriced`;
 
 /**
  * Model usage log: one row for each call that the instance makes to an AI model, with the
@@ -14,7 +15,11 @@ const tableName = 'model_usage';
  * the workflows, projects, users and credentials that it names.
  */
 export class CreateModelUsageTable1796973092394 implements ReversibleMigration {
-	async up({ schemaBuilder: { createTable, createIndex, column }, escape }: MigrationContext) {
+	async up({
+		schemaBuilder: { createTable, createIndex, column },
+		escape,
+		tablePrefix,
+	}: MigrationContext) {
 		await createTable(tableName)
 			.withColumns(
 				column('callId')
@@ -125,7 +130,7 @@ export class CreateModelUsageTable1796973092394 implements ReversibleMigration {
 			tableName,
 			['callId'],
 			false,
-			'IDX_model_usage_unpriced',
+			unpricedIndexName(tablePrefix),
 			`${escape.columnName('priced')} = false`,
 		);
 	}
