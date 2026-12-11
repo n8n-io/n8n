@@ -6,6 +6,7 @@ import pc from 'picocolors';
 import { z } from 'zod';
 
 import type { RigEnv } from '../environment';
+import { displayPath } from '../config/paths';
 import { RigError } from '../errors';
 import { ensureLauncherBinary } from '../launcher/binary';
 import { nodeBinary, runnerCommand, writeLauncherConfig } from '../launcher/config';
@@ -30,7 +31,7 @@ import {
 	writeState,
 } from './state';
 import { RIG } from '../meta';
-import { componentUsingPort, freeSlot } from '../topology/slots';
+import { componentUsingPort, freeSlot, instanceLabel } from '../topology/slots';
 
 /** Who owns a started component. */
 export type Owner = 'self' | 'background' | { pid: number | null; tty: string | null };
@@ -130,7 +131,7 @@ export class Supervisor {
 			const runnerTypes = this.env.topology.runners.languages.map((language) =>
 				language === 'js' ? 'javascript' : 'python',
 			);
-			return { command: binary, args: runnerTypes, cwd: this.env.paths.root };
+			return { command: binary, args: runnerTypes, cwd: this.env.paths.instanceRoot };
 		}
 		if (component.kind === 'runner') return runnerCommand(component.language, repoRoot);
 		const subcommand = N8N_SUBCOMMANDS[component.role];
@@ -148,11 +149,15 @@ export class Supervisor {
 	private async assertPortsFree(component: Component, ports: number[]): Promise<void> {
 		for (const port of ports) {
 			if (await isPortFree(port)) continue;
-			const other = componentUsingPort(port, this.env.name);
+			const other = componentUsingPort(port, this.env.paths);
 			if (other) {
+				const where = other.instance.checkout ? ` in ${displayPath(other.instance.checkout)}` : '';
+				const slot = this.env.instance.primary
+					? `, or set \`slot: ${freeSlot(this.env.name)}\` in ${this.env.paths.envYaml} to run both`
+					: '';
 				throw new RigError(
-					`Port ${port} of ${component.name} is in use by ${other.component} of the environment ${other.env}.`,
-					`Stop it with \`${RIG} stop --env ${other.env}\`, or set \`slot: ${freeSlot(this.env.name)}\` in ${this.env.paths.envYaml} to run both.`,
+					`Port ${port} of ${component.name} is in use by ${other.component} of the environment ${instanceLabel(other.env, other.instance)}.`,
+					`Stop it with \`${RIG} stop --env ${other.env}\`${where}${slot}.`,
 				);
 			}
 			const owner = portOwner(port);
@@ -178,6 +183,7 @@ export class Supervisor {
 		}
 
 		const repoRoot = this.env.requireRepoRoot();
+		this.env.registerInstance();
 		const inspect = options.inspect ?? this.inspectMode(component);
 		const ports = portsOf(component, this.env.topology);
 		if (inspect && component.kind === 'process') ports.push(component.ports.inspect);

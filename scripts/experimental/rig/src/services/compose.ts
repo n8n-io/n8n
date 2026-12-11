@@ -40,6 +40,7 @@ import {
 
 export type { ServiceName };
 
+/** For an instance after the first, `envName` is the instance key `<env>_<instance>`. */
 export function projectName(envName: string): string {
 	return `rig-${envName}`;
 }

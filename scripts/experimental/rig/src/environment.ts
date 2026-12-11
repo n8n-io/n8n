@@ -1,20 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 
-import {
-	ENV_NAME_PATTERN,
-	loadTopology,
-	PROFILE_NAME_PATTERN,
-	type Topology,
-} from './config/env-yaml';
+import { loadTopology, MAX_SLOT, PROFILE_NAME_PATTERN, type Topology } from './config/env-yaml';
 import { loadGlobalConfig, type GlobalConfig } from './config/global-config';
 import {
 	currentEnvFile,
 	dataDir,
 	displayPath,
 	EnvPaths,
-	envsDir,
+	envPaths,
 	globalSecretsFile,
+	listEnvNames,
 	profileFile,
 	profilesDir,
 } from './config/paths';
@@ -28,11 +23,13 @@ import {
 	type ResolvedEnv,
 } from './env/resolve';
 import { RigError } from './errors';
+import { envInstances, type Instance, registerInstance, resolveInstance } from './instances';
 import { launcherSource, type LauncherSource } from './launcher/binary';
 import { buildLauncherConfig, type LauncherConfig } from './launcher/config';
 import { mailpitUrl } from './services/compose';
 import { readTunnelUrl } from './services/tunnel';
 import { type ResolvedSource, resolveSource } from './source';
+import { lowestFreeSlot } from './topology/slots';
 import {
 	launcherComponents,
 	runnerComponents,
@@ -46,6 +43,8 @@ import {
 	type RunnerHostComponent,
 } from './topology/components';
 import { RIG } from './meta';
+
+export { envPaths, listEnvNames };
 
 export const GLOBAL_SECRETS_LAYER = 'global-secrets';
 export const PROFILE_PREFIX = 'profile:';
@@ -67,14 +66,6 @@ export function listProfiles(): string[] {
 		.sort();
 }
 
-export function listEnvNames(): string[] {
-	if (!existsSync(envsDir())) return [];
-	return readdirSync(envsDir(), { withFileTypes: true })
-		.filter((entry) => entry.isDirectory() && existsSync(join(envsDir(), entry.name, 'env.yaml')))
-		.map((entry) => entry.name)
-		.sort();
-}
-
 export function currentEnvName(): string | undefined {
 	const file = currentEnvFile();
 	if (!existsSync(file)) return undefined;
@@ -85,15 +76,6 @@ export function currentEnvName(): string | undefined {
 export function setCurrentEnv(name: string | undefined): void {
 	mkdirSync(dataDir(), { recursive: true });
 	writeFileSync(currentEnvFile(), name ? `${name}\n` : '');
-}
-
-export function envPaths(name: string): EnvPaths {
-	if (!ENV_NAME_PATTERN.test(name)) {
-		throw new RigError(
-			`Invalid environment name "${name}". Use lowercase letters, digits, and dashes.`,
-		);
-	}
-	return new EnvPaths(join(envsDir(), name));
 }
 
 /** Picks the environment: the `--env` flag, then `RIG_ENV`, then the default environment. */
@@ -118,25 +100,74 @@ export function selectEnvName(flag: string | undefined): string {
 	return name;
 }
 
-/** A loaded environment. Reload it to see changes in env.yaml. */
+/** A loaded environment in one instance. Reload it to see changes in env.yaml. */
 export class RigEnv {
+	/** The topology of env.yaml, with the slot of the instance. */
 	readonly topology: Topology;
+	/** The topology as env.yaml has it. Save changes from this one. */
+	readonly definition: Topology;
 	readonly globalConfig: GlobalConfig;
 	readonly repoRoot: string | undefined;
 	readonly source: ResolvedSource;
+	readonly instance: Instance;
+	/** The paths of the instance. */
+	readonly paths: EnvPaths;
 	/** Overrides for `rig run -e` and `--inherit-env`. Every resolve applies them. */
 	private readonly overrides: Partial<ResolveContext>;
 
 	constructor(
 		readonly name: string,
-		readonly paths: EnvPaths,
-		options: { source?: ResolvedSource; overrides?: Partial<ResolveContext> } = {},
+		paths: EnvPaths,
+		options: {
+			source?: ResolvedSource;
+			overrides?: Partial<ResolveContext>;
+			instance?: Instance;
+		} = {},
 	) {
-		this.topology = loadTopology(paths.envYaml);
+		const envDir = new EnvPaths(paths.root);
+		this.definition = loadTopology(envDir.envYaml);
 		this.globalConfig = loadGlobalConfig();
-		this.source = options.source ?? resolveSource(this.topology.source);
+		this.source = options.source ?? resolveSource(this.definition.source);
 		this.repoRoot = this.source.root;
+		this.instance =
+			options.instance ??
+			resolveInstance(envDir, this.definition, this.source.root, () => lowestFreeSlot());
+		this.paths = this.instance.paths;
+		this.topology = {
+			...this.definition,
+			slot: this.instance.primary
+				? this.definition.slot
+				: (this.instance.slot ?? this.definition.slot),
+		};
 		this.overrides = options.overrides ?? {};
+	}
+
+	/** The compose project and tmux session suffix: the name, then `_<id>` for an instance after the first. */
+	get instanceKey(): string {
+		return this.instance.primary ? this.name : `${this.name}_${this.instance.id}`;
+	}
+
+	/** Saves the instance of this checkout before its first start. */
+	registerInstance(): void {
+		if (this.instance.registered) return;
+		if (this.instance.slot === undefined) {
+			throw new RigError(
+				`No port slot is free for a new instance of ${this.name} in ${displayPath(this.instance.checkout ?? '')}.`,
+				`All slots from 0 to ${MAX_SLOT} are in use. Destroy an environment that you do not need with \`${RIG} destroy <name>\`.`,
+			);
+		}
+		registerInstance(new EnvPaths(this.paths.root), this.instance);
+	}
+
+	/** This environment in each of its instances, with the checkout of each instance. */
+	instances(): RigEnv[] {
+		return envInstances(new EnvPaths(this.paths.root), this.definition).map(
+			(instance) =>
+				new RigEnv(this.name, this.paths, {
+					instance,
+					source: instance.checkout ? { root: instance.checkout, origin: 'instance' } : this.source,
+				}),
+		);
 	}
 
 	launcherSource(): LauncherSource {
@@ -156,7 +187,11 @@ export class RigEnv {
 
 	reload(): RigEnv {
 		// Keep the checkout: a running session must not switch sources.
-		return new RigEnv(this.name, this.paths, { source: this.source, overrides: this.overrides });
+		return new RigEnv(this.name, this.paths, {
+			source: this.source,
+			overrides: this.overrides,
+			instance: this.instance,
+		});
 	}
 
 	/** The same environment, with overrides that also decide which launchers and runners exist. */
@@ -164,6 +199,7 @@ export class RigEnv {
 		return new RigEnv(this.name, this.paths, {
 			source: this.source,
 			overrides: { ...this.overrides, ...overrides },
+			instance: this.instance,
 		});
 	}
 

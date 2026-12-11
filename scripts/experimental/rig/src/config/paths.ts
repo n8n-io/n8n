@@ -1,5 +1,9 @@
+import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+
+import { RigError } from '../errors';
+import { ENV_NAME_PATTERN } from './env-yaml';
 
 function xdg(variable: string, fallback: string): string {
 	const value = process.env[variable];
@@ -60,6 +64,23 @@ export function envsDir(): string {
 	return join(dataDir(), 'envs');
 }
 
+export function listEnvNames(): string[] {
+	if (!existsSync(envsDir())) return [];
+	return readdirSync(envsDir(), { withFileTypes: true })
+		.filter((entry) => entry.isDirectory() && existsSync(join(envsDir(), entry.name, 'env.yaml')))
+		.map((entry) => entry.name)
+		.sort();
+}
+
+export function envPaths(name: string): EnvPaths {
+	if (!ENV_NAME_PATTERN.test(name)) {
+		throw new RigError(
+			`Invalid environment name "${name}". Use lowercase letters, digits, and dashes.`,
+		);
+	}
+	return new EnvPaths(join(envsDir(), name));
+}
+
 export function currentEnvFile(): string {
 	return join(dataDir(), 'current');
 }
@@ -70,9 +91,25 @@ export function expandHome(path: string): string {
 	return resolve(path);
 }
 
-/** All paths inside one environment directory. */
+/**
+ * All paths of one environment. The definition is in `root`. The files of one
+ * instance are in `instanceRoot`, which is `root` for the first instance.
+ */
 export class EnvPaths {
-	constructor(readonly root: string) {}
+	constructor(
+		readonly root: string,
+		readonly instanceRoot = root,
+	) {}
+
+	/** The paths of a further instance of this environment. */
+	instance(id: string): EnvPaths {
+		return new EnvPaths(this.root, join(this.root, 'instances', id));
+	}
+
+	/** The checkout and slot of each instance. */
+	get instancesFile() {
+		return join(this.root, 'instances.json');
+	}
 
 	get envYaml() {
 		return join(this.root, 'env.yaml');
@@ -91,19 +128,19 @@ export class EnvPaths {
 	}
 
 	get compose() {
-		return join(this.root, 'compose.yaml');
+		return join(this.instanceRoot, 'compose.yaml');
 	}
 
 	get postgresInit() {
-		return join(this.root, 'postgres-init.sql');
+		return join(this.instanceRoot, 'postgres-init.sql');
 	}
 
 	launcherConfig(host: string) {
-		return join(this.root, 'launcher', `${host}.json`);
+		return join(this.instanceRoot, 'launcher', `${host}.json`);
 	}
 
 	get dataRoot() {
-		return join(this.root, 'data');
+		return join(this.instanceRoot, 'data');
 	}
 
 	userFolder(component: string) {
@@ -115,7 +152,7 @@ export class EnvPaths {
 	}
 
 	get logsDir() {
-		return join(this.root, 'logs');
+		return join(this.instanceRoot, 'logs');
 	}
 
 	log(component: string) {
@@ -127,7 +164,7 @@ export class EnvPaths {
 	}
 
 	get stateDir() {
-		return join(this.root, 'state');
+		return join(this.instanceRoot, 'state');
 	}
 
 	/** The public URL of the tunnel, written when the tunnel connects. */
@@ -137,7 +174,7 @@ export class EnvPaths {
 
 	/** The CA and the certificates of the engine planes, with `engineTls`. */
 	get engineTlsDir() {
-		return join(this.root, 'engine-tls');
+		return join(this.instanceRoot, 'engine-tls');
 	}
 
 	state(component: string) {

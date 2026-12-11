@@ -167,7 +167,7 @@ function serviceShell(service: ServiceName, command: string[]) {
 			if (!requiredServices(env.topology).includes(service)) {
 				throw new RigError(`${env.name} does not use ${service}.`);
 			}
-			process.exitCode = execInService(env.name, service, command);
+			process.exitCode = execInService(env.instanceKey, service, command);
 		},
 	});
 }

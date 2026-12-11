@@ -1,31 +1,56 @@
 import { existsSync, readdirSync } from 'node:fs';
 
 import { loadTopology, MAX_SLOT } from '../config/env-yaml';
-import { envPaths, listEnvNames } from '../environment';
+import { type EnvPaths, envPaths, listEnvNames } from '../config/paths';
 import { RigError } from '../errors';
+import { envInstances, type Instance } from '../instances';
 import { liveState } from '../runtime/state';
 
-/** The slot of each environment. Environments with an invalid env.yaml do not count. */
-export function slotsInUse(exclude?: string): Map<number, string[]> {
-	const slots = new Map<number, string[]>();
-	for (const name of listEnvNames()) {
-		if (name === exclude) continue;
+/** The instances of every environment. Environments with an invalid env.yaml do not count. */
+function allInstances(): Array<{ env: string; instance: Instance }> {
+	return listEnvNames().flatMap((env) => {
 		try {
-			const { slot } = loadTopology(envPaths(name).envYaml);
-			slots.set(slot, [...(slots.get(slot) ?? []), name]);
+			const paths = envPaths(env);
+			return envInstances(paths, loadTopology(paths.envYaml)).map((instance) => ({
+				env,
+				instance,
+			}));
 		} catch {
 			// rig reports the error when the environment loads.
+			return [];
 		}
+	});
+}
+
+/** An environment, or `<env> (<instance>)` for an instance after the first. */
+export function instanceLabel(env: string, instance: Instance): string {
+	return instance.primary ? env : `${env} (${instance.id})`;
+}
+
+/** The slot of each instance of each environment, by label. */
+export function slotsInUse(exclude?: string): Map<number, string[]> {
+	const slots = new Map<number, string[]>();
+	for (const { env, instance } of allInstances()) {
+		const label = instanceLabel(env, instance);
+		if (label === exclude || instance.slot === undefined) continue;
+		slots.set(instance.slot, [...(slots.get(instance.slot) ?? []), label]);
 	}
 	return slots;
 }
 
-/** The lowest slot that no other environment uses. */
-export function freeSlot(exclude?: string): number {
+/** The lowest slot that no other instance uses, or undefined when all are in use. */
+export function lowestFreeSlot(exclude?: string): number | undefined {
 	const used = slotsInUse(exclude);
 	for (let slot = 0; slot <= MAX_SLOT; slot++) {
 		if (!used.has(slot)) return slot;
 	}
+	return undefined;
+}
+
+/** The lowest slot that no other instance uses. */
+export function freeSlot(exclude?: string): number {
+	const slot = lowestFreeSlot(exclude);
+	if (slot !== undefined) return slot;
 	throw new RigError(
 		`All slots from 0 to ${MAX_SLOT} are in use.`,
 		'Set `slot` in env.yaml to share a slot with an environment that does not run at the same time.',
@@ -43,19 +68,18 @@ export function parseSlot(value: string | undefined, envName: string): number | 
 	return slot;
 }
 
-/** The running component of another environment that uses a port. */
+/** The running component of another instance that uses a port. */
 export function componentUsingPort(
 	port: number,
-	exclude: string,
-): { env: string; component: string } | undefined {
-	for (const name of listEnvNames()) {
-		if (name === exclude) continue;
-		const paths = envPaths(name);
-		if (!existsSync(paths.stateDir)) continue;
+	exclude: EnvPaths,
+): { env: string; instance: Instance; component: string } | undefined {
+	for (const { env, instance } of allInstances()) {
+		const { paths } = instance;
+		if (paths.instanceRoot === exclude.instanceRoot || !existsSync(paths.stateDir)) continue;
 		for (const file of readdirSync(paths.stateDir)) {
 			if (!file.endsWith('.json') || file === 'tunnel.json') continue;
 			const state = liveState(paths, file.slice(0, -'.json'.length));
-			if (state?.ports.includes(port)) return { env: name, component: state.component };
+			if (state?.ports.includes(port)) return { env, instance, component: state.component };
 		}
 	}
 	return undefined;

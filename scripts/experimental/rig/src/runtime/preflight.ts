@@ -19,6 +19,7 @@ export async function preflight(
 ): Promise<void> {
 	validateTopology(env.topology);
 	const repoRoot = env.requireRepoRoot();
+	env.registerInstance();
 
 	const launchers = components.some((c) => c.kind === 'launcher');
 	const runners = components.filter((c) => c.kind === 'runner');
@@ -57,7 +58,7 @@ export async function preflight(
 	const services = requiredServices(env.topology);
 	if (services.length > 0 && options.services !== false) {
 		ui.info(`Starting services: ${services.join(', ')}`);
-		await servicesUp(env.name, env.topology, env.paths);
+		await servicesUp(env.instanceKey, env.topology, env.paths);
 		for (const service of services) {
 			ui.success(`${service} is ready: ${serviceAddress(env.topology, env.paths, service)}`);
 		}

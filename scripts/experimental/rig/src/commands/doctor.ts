@@ -334,7 +334,7 @@ async function portChecks(env: RigEnv): Promise<Check[]> {
 		}
 	}
 	const running = new Set(
-		servicesStatus(env.name, env.topology)
+		servicesStatus(env.instanceKey, env.topology)
 			.filter((status) => status.state === 'running')
 			.map((status) => status.name),
 	);
