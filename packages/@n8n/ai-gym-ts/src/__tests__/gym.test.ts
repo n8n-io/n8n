@@ -111,14 +111,15 @@ describe('Gym', () => {
 
 describe('builtInProviders', () => {
 	it('lists the built-in providers, or the ones with the given IDs', () => {
-		expect(builtInProviders().map((provider) => provider.id)).toEqual(['slack']);
+		expect(builtInProviders().map((provider) => provider.id)).toEqual(['slack', 'linear']);
 		expect(builtInProviders(['slack']).map((provider) => provider.id)).toEqual(['slack']);
+		expect(builtInProviders(['linear']).map((provider) => provider.id)).toEqual(['linear']);
 		expect(builtInProviders([])).toEqual([]);
 	});
 
 	it('refuses a provider that does not exist', () => {
 		expect(() => builtInProviders(['nope'])).toThrow(
-			'The AI Gym has no provider nope. The providers are slack.',
+			'The AI Gym has no provider nope. The providers are slack, linear.',
 		);
 	});
 });
