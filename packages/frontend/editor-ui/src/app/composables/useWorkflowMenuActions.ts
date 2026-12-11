@@ -7,6 +7,8 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { createEventBus } from '@n8n/utils/event-bus';
 import { sanitizeFilename } from '@n8n/utils/files/sanitize-filename';
 import type { PermissionsRecord } from '@n8n/permissions';
+import type { ITag } from '@n8n/rest-api-client/api/tags';
+import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -42,7 +44,7 @@ import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { telemetry } from '@/app/plugins/telemetry';
 import { getWorkflowId } from '@/app/components/MainHeader/utils';
 import type { WorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
-import type { ITag, IWorkflowDb, IWorkflowToShare } from '@/Interface';
+import type { IWorkflowDb, IWorkflowToShare } from '@/Interface';
 import type { FolderShortInfo, WorkflowListEventMap } from '@/features/core/folders/folders.types';
 
 // Dependency submenu ids (`<type>:<id>`) share the menu with the fixed actions.
@@ -713,7 +715,7 @@ export function useWorkflowMenuActions(options: UseWorkflowMenuActionsOptions) {
 			}
 			case WORKFLOW_MENU_ACTIONS.DOWNLOAD: {
 				const docStore = options.getWorkflowDocumentStore?.();
-				let exportBase: Omit<IWorkflowToShare, 'tags'>;
+				let exportBase: Omit<WorkflowDataUpdate, 'tags'>;
 				let rawTags: Array<string | ITag> | undefined;
 
 				if (docStore) {

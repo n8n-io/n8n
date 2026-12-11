@@ -136,7 +136,7 @@ export function usePreviewTabContextMenu(options: UsePreviewTabContextMenuOption
 			isNewWorkflow: false,
 			workflowPermissions,
 			currentFolder,
-			description: docStore?.description ?? cachedWorkflow?.description,
+			description: docStore?.description ?? cachedWorkflow?.description ?? undefined,
 			isActive,
 		};
 	});
@@ -316,6 +316,9 @@ export function usePreviewTabContextMenu(options: UsePreviewTabContextMenuOption
 	}
 
 	function getItems(tab: PreviewTab): Array<ContextMenuNode<string>> {
+		if (tab.id !== contextMenuTabId.value) return [];
+
+		const href = tabHref(tab);
 		const baseGroup: ContextMenuGroup<string> = {
 			type: 'group',
 			id: 'tab-actions',
@@ -329,19 +332,19 @@ export function usePreviewTabContextMenu(options: UsePreviewTabContextMenuOption
 							: 'instanceAi.previewTabBar.openInEditor',
 					),
 					icon: { type: 'icon', value: 'external-link' },
-					disabled: !tabHref(tab),
+					disabled: !href,
 				},
 				{
 					type: 'item',
 					id: TAB_CONTEXT_ACTIONS.COPY_LINK,
 					label: i18n.baseText('instanceAi.previewTabBar.copyLink'),
 					icon: { type: 'icon', value: 'link' },
-					disabled: !tabHref(tab),
+					disabled: !href,
 				},
 			],
 		};
 
-		if (tab.id !== contextMenuTabId.value || !isArtifactTab(tab)) {
+		if (!isArtifactTab(tab)) {
 			return [baseGroup];
 		}
 

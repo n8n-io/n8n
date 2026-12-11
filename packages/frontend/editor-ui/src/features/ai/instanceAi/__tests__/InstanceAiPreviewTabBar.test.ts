@@ -28,7 +28,7 @@ import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
 import { agentsEventBus } from '@/features/agents/agents.eventBus';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { Project } from '@/features/collaboration/projects/projects.types';
+import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
 import { createArtifactTestRouter } from './artifactTestRouter';
 
 const mockCopy = vi.fn();
@@ -546,10 +546,11 @@ describe('InstanceAiPreviewTabBar', () => {
 			const projectsStore = useProjectsStore(pinia);
 			projectsStore.myProjects = [
 				{
+					...createProjectListItem('team'),
 					id: 'proj-1',
 					name: 'Team Project',
 					scopes: ['agent:read', 'agent:update', 'agent:delete'],
-				} as Project,
+				},
 			];
 
 			const { container } = renderComponent({
@@ -615,13 +616,14 @@ describe('InstanceAiPreviewTabBar', () => {
 			});
 		});
 
-		it('omits agent object actions for a pending agent tab and an agent tab without a project', async () => {
-			const pendingAgentTab: ArtifactTab = { ...agentTab, id: 'agent-pending', pending: true };
-			const { container } = renderComponent({
-				props: { tabs: [pendingAgentTab, agentTabWithoutProject], activeTabId: 'agent-pending' },
-			});
+		it.each(['agent-pending', agentTabWithoutProject.id])(
+			'omits agent object actions for a pending or projectless agent tab (%s)',
+			async (tabId) => {
+				const pendingAgentTab: ArtifactTab = { ...agentTab, id: 'agent-pending', pending: true };
+				const { container } = renderComponent({
+					props: { tabs: [pendingAgentTab, agentTabWithoutProject], activeTabId: 'agent-pending' },
+				});
 
-			for (const tabId of ['agent-pending', 'agent-2']) {
 				await openAgentTabContextMenu(container, tabId);
 				await waitFor(() => {
 					const menu = document.body.querySelector<HTMLElement>('[data-test-id="context-menu"]');
@@ -631,18 +633,19 @@ describe('InstanceAiPreviewTabBar', () => {
 					);
 					expect(labels).toEqual(['Open in editor', 'Copy link']);
 				});
-			}
-		});
+			},
+		);
 
 		it('deletes an archived agent from the tab context menu and closes its tab', async () => {
 			const pinia = createTestingPinia();
 			const projectsStore = useProjectsStore(pinia);
 			projectsStore.myProjects = [
 				{
+					...createProjectListItem('team'),
 					id: 'proj-1',
 					name: 'Team Project',
 					scopes: ['agent:read', 'agent:delete'],
-				} as Project,
+				},
 			];
 			mockGetAgent.mockResolvedValue({
 				id: 'agent-1',
@@ -677,7 +680,7 @@ describe('InstanceAiPreviewTabBar', () => {
 	describe('workflow artifact context menu', () => {
 		it('renders workflow object actions below existing tab actions with a divider', async () => {
 			const pinia = createTestingPinia({ stubActions: false });
-			const docStore = useWorkflowDocumentStore(createWorkflowDocumentId('wf-1'), pinia);
+			const docStore = useWorkflowDocumentStore(createWorkflowDocumentId('wf-1'));
 			docStore.setName('My Workflow');
 			docStore.setScopes(['workflow:read', 'workflow:update', 'workflow:delete']);
 
@@ -762,17 +765,14 @@ describe('InstanceAiPreviewTabBar', () => {
 			]);
 		});
 
-		it('omits workflow object actions for draft workflow and non-workflow/agent tabs', async () => {
-			const draftWorkflowTab: ArtifactTab = {
-				...workflowTab,
-				id: 'draft:wf.json',
-				draft: true,
-			};
-			const { container } = renderComponent({
-				props: { tabs: [draftWorkflowTab, dataTableTab], activeTabId: 'dt-1' },
-			});
+		it.each(['draft:wf.json', dataTableTab.id])(
+			'omits workflow object actions for a draft workflow or data table tab (%s)',
+			async (tabId) => {
+				const draftWorkflowTab: ArtifactTab = { ...workflowTab, id: 'draft:wf.json', draft: true };
+				const { container } = renderComponent({
+					props: { tabs: [draftWorkflowTab, dataTableTab], activeTabId: 'dt-1' },
+				});
 
-			for (const tabId of ['draft:wf.json', 'dt-1']) {
 				await openAgentTabContextMenu(container, tabId);
 				await waitFor(() => {
 					const menu = document.body.querySelector<HTMLElement>('[data-test-id="context-menu"]');
@@ -782,8 +782,8 @@ describe('InstanceAiPreviewTabBar', () => {
 					);
 					expect(labels).toEqual(['Open in editor', 'Copy link']);
 				});
-			}
-		});
+			},
+		);
 
 		it('toggles favorite and closes the tab when deleting an archived workflow', async () => {
 			const pinia = createTestingPinia();
@@ -818,10 +818,13 @@ describe('InstanceAiPreviewTabBar', () => {
 
 	it('opens and copies tab links with the router base', async () => {
 		const href = '/n8n/projects/proj-1/datatables/dt-1';
+		const router = createArtifactTestRouter('/n8n/');
+		const resolve = vi.spyOn(router, 'resolve');
 		const { container } = renderComponent({
 			props: { tabs: [dataTableTab], activeTabId: 'dt-1' },
-			global: { plugins: [createArtifactTestRouter('/n8n/')] },
+			global: { plugins: [router] },
 		});
+		expect(resolve).not.toHaveBeenCalled();
 
 		await openAgentTabContextMenu(container, 'dt-1');
 		await selectContextMenuItem('Open in editor');
