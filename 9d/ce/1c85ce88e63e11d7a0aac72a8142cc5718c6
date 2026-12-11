@@ -1,0 +1,41 @@
+docs/generated/sqlite-schema/agent_model_comparison_recording.md
+  ai_agent 1-86
+docs/generated/sqlite-schema/agent_gold_case.md
+  ai_agent 1-150
+docs/generated/sqlite-schema/agent_model_comparison_run.md
+  ai_agent 1-136
+docs/generated/sqlite-schema/agents.md
+  ai_agent 23,82,85,290-300,306-319
+docs/generated/sqlite-schema/user.md
+  ai_agent 22,63,65,221-231,245-258
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  ai_agent 4,24-25,27-29,78,85,92,99,106,113-115
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  ai_agent 21-22,27-28,33,39
+docs/generated/sqlite-schema/README.md
+  ai_agent 31,35-37,256-257,266-271,816-826,857-908
+docs/generated/sqlite-schema/agent_model_comparison.md
+  ai_agent 1-158
+docs/generated/postgres-schema/public.agent_model_comparison.md
+  ai_agent 1-154
+docs/generated/postgres-schema/public.user.md
+  ai_agent 11,60,62,218-228,242-255
+docs/generated/postgres-schema/public.agent_gold_case.md
+  ai_agent 1-145
+pnpm-lock.yaml
+  ai_agent 629-630,4624,20556-20557,22320,39477
+docs/generated/postgres-schema/public.agent_model_comparison_recording.md
+  ai_agent 1-46,48-78
+docs/generated/postgres-schema/README.md
+  ai_agent 32,36-38,275-276,285-290,835-845,876-927
+docs/generated/postgres-schema/public.agent_model_comparison_run.md
+  ai_agent 1-107,109-139
+docs/generated/postgres-schema/public.agents.md
+  ai_agent 12,84,87,292-302,308-321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9dce1c85ce88e63e11d7a0aac72a8142cc5718c6",
+  "prompts": {}
+}

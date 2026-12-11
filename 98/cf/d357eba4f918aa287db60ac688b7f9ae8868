@@ -1,0 +1,60 @@
+packages/cli/src/public-api/v1/shared/spec/schemas/logStreamingSyslogDestination.generated.yml
+  ai_agent 1-83
+packages/@n8n/api-types/src/dto/log-streaming/log-streaming-public.dto.ts
+  s_ec5f13d5360aea::t_896861608a6a80 185-202,207-215,219-223
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/getLogStreamingDestinations.generated.yml
+  ai_agent 22-30
+packages/cli/src/public-api/v1/shared/spec/schemas/logStreamingWebhookDestination.generated.yml
+  ai_agent 1-213
+packages/cli/src/public-api/v1/shared/spec/schemas/updateLogStreamingSyslogDestination.generated.yml
+  ai_agent 1-78
+packages/cli/src/public-api/v1/openapi-gen/__tests__/object-union-type.test.ts
+  s_ec5f13d5360aea::t_896861608a6a80 29-38
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateLogStreamingDestination.generated.yml
+  ai_agent 23-31
+packages/cli/src/public-api/v1/shared/spec/schemas/updateLogStreamingWebhookDestination.generated.yml
+  ai_agent 1-208
+packages/cli/src/public-api/v1/openapi-gen/__tests__/request-body-json-schema.test.ts
+  s_ec5f13d5360aea::t_736caf943c3e16 1-56
+packages/cli/src/public-api/v1/openapi-gen/generate.ts
+  s_ec5f13d5360aea::t_896861608a6a80 4,50-62,64-65,82-87
+packages/cli/src/public-api/v1/openapi-gen/request-body-json-schema.ts
+  s_ec5f13d5360aea::t_896861608a6a80 4,13-49,64-66,68
+packages/cli/src/public-api/v1/shared/spec/schemas/createLogStreamingSyslogDestination.generated.yml
+  ai_agent 1-83
+packages/cli/src/public-api/v1/shared/spec/schemas/logStreamingDestinationPublicDto.generated.yml
+  ai_agent 2-10
+packages/cli/src/public-api/v1/openapi-gen/object-union-type.ts
+  s_ec5f13d5360aea::t_896861608a6a80 12-13,30-34
+packages/cli/src/public-api/v1/shared/spec/schemas/createLogStreamingSentryDestination.generated.yml
+  ai_agent 1-56
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/createLogStreamingDestination.generated.yml
+  ai_agent 18-26
+packages/cli/src/public-api/v1/shared/spec/schemas/updateLogStreamingSentryDestination.generated.yml
+  ai_agent 1-51
+packages/cli/src/public-api/v1/openapi-gen/__tests__/request-body-schema-parity.test.ts
+  s_ec5f13d5360aea::t_896861608a6a80 5-6,28-50,56-57,61
+  s_ec5f13d5360aea::t_110d10b151b1e3 51
+packages/cli/src/public-api/v1/openapi-gen/__tests__/generate.test.ts
+  s_ec5f13d5360aea::t_896861608a6a80 267-316
+packages/cli/src/public-api/v1/shared/spec/schemas/logStreamingSentryDestination.generated.yml
+  ai_agent 1-56
+packages/cli/src/public-api/v1/shared/spec/schemas/createLogStreamingWebhookDestination.generated.yml
+  ai_agent 1-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "98cfd357eba4f918aa287db60ac688b7f9ae8868",
+  "prompts": {},
+  "sessions": {
+    "s_ec5f13d5360aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34b680c3-213d-42c5-92e4-2286f9c92d80",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
