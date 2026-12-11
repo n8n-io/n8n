@@ -2,7 +2,7 @@ import { defineComponent } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import { APP_DETAIL_VIEW } from '@n8n/frontend-module-apps';
 import { MCP_SERVER_VIEW, MCP_SERVERS_LIST_VIEW } from '@n8n/frontend-module-mcp-servers';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENT_BUILDER_VIEW, AGENT_VIEW, AGENTS_LIST_VIEW } from '@/features/agents/constants';
 import { DATA_TABLE_DETAILS, DATA_TABLE_VIEW } from '@/features/core/dataTable/constants';
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+	isReservedMcpServerToolName,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	MCP_SERVER_TOOL_NAME_MAX_LENGTH,
 	mcpServerToolNameFromTitle,
@@ -62,6 +63,7 @@ const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{
 	added: [tool: McpServerToolResponse];
 	'workflow-created': [candidate: McpServerToolCandidate];
+	edit: [workflowId: string];
 }>();
 
 const i18n = useI18n();
@@ -162,6 +164,13 @@ const modalTitle = computed(() =>
 
 const nameInvalid = computed(() => !mcpServerToolNameSchema.safeParse(toolName.value).success);
 const nameTaken = computed(() => !nameInvalid.value && props.existingToolNames.has(toolName.value));
+const nameInvalidText = computed(() =>
+	i18n.baseText(
+		isReservedMcpServerToolName(toolName.value)
+			? 'mcpServers.tools.row.toolNameReserved'
+			: 'mcpServers.tools.row.toolNameInvalid',
+	),
+);
 const addDisabled = computed(() => drafting.value || generating.value.size > 0 || adding.value);
 
 function isGenerating(field: WorkflowDraftField): boolean {
@@ -259,7 +268,9 @@ function trackAddStarted(method: 'setup' | 'create_workflow') {
 
 function onSelect(item: SlotToolConnectionItem) {
 	const candidate = candidateForItem(item);
-	if (!candidate || candidate.reason === 'already_added' || isBlockingReason(candidate.reason)) {
+	if (!candidate || isBlockingReason(candidate.reason)) return;
+	if (candidate.reason === 'already_added') {
+		emit('edit', candidate.workflowId);
 		return;
 	}
 	trackAddStarted('setup');
@@ -506,7 +517,7 @@ async function onAdd() {
 								color="danger"
 								data-test-id="mcp-workflow-add-name-error"
 							>
-								{{ i18n.baseText('mcpServers.tools.row.toolNameInvalid') }}
+								{{ nameInvalidText }}
 							</N8nText>
 							<N8nText
 								v-else-if="nameTaken"

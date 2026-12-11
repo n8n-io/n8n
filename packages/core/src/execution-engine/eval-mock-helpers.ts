@@ -8,13 +8,7 @@
  */
 
 import { isRecord } from '@n8n/utils/is-record';
-import type {
-	IHttpRequestOptions,
-	INode,
-	INodeProperties,
-	IRequestOptions,
-	IWorkflowExecuteAdditionalData,
-} from 'n8n-workflow';
+import type { IHttpRequestOptions, INode, INodeProperties, IRequestOptions } from 'n8n-workflow';
 import { generateKeyPairSync } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import { Readable } from 'node:stream';
@@ -54,16 +48,19 @@ const CONFIG_NAME_PATTERNS =
  *
  * Classification order:
  * 1. `typeOptions.password` — explicit secret marker by credential authors
- * 2. Secret name patterns — catches unmarked keys/tokens/passwords
- * 3. Non-string types (boolean, number, options) — always config
+ * 2. Non-string types (boolean, number, options) — always config. Nodes branch on
+ *    these values (`keyType`, `authentication`), so a placeholder sends the node down
+ *    a path that the default never takes. The default comes from the schema, not
+ *    from a user, so keeping it leaks nothing.
+ * 3. Secret name patterns — catches unmarked keys/tokens/passwords
  * 4. Config name patterns — URLs, regions, hosts, etc.
  * 5. Fallback — treat as secret (safe default: never leak to LLM)
  */
 export function isSecretCredentialProperty(prop: INodeProperties): boolean {
 	if (prop.typeOptions?.password === true) return true;
-	if (SECRET_NAME_PATTERNS.test(prop.name)) return true;
-
 	if (prop.type === 'boolean' || prop.type === 'number' || prop.type === 'options') return false;
+
+	if (SECRET_NAME_PATTERNS.test(prop.name)) return true;
 	if (CONFIG_NAME_PATTERNS.test(prop.name)) return false;
 
 	return true;
@@ -326,38 +323,4 @@ function throwHttpError(response: EvalMockHttpResponse, library: 'axios' | 'lega
 			headers: response.headers,
 		},
 	});
-}
-
-// ---------------------------------------------------------------------------
-// Simulated-services runs
-// ---------------------------------------------------------------------------
-
-/** The eval run's egress proxy URL, or `undefined` outside a simulated-services run. */
-export function getEvalEgressProxy(
-	additionalData: Pick<IWorkflowExecuteAdditionalData, 'evalEgressProxy'> | undefined,
-): string | undefined {
-	const proxy = additionalData?.evalEgressProxy;
-	return typeof proxy === 'string' && proxy !== '' ? proxy : undefined;
-}
-
-/**
- * Sends a node request through the eval run's egress proxy, when the run has one.
- * Called on the final request object, after credential auth and signing.
- */
-export function withEvalEgressProxy<T extends IHttpRequestOptions>(
-	requestOptions: T,
-	additionalData: Pick<IWorkflowExecuteAdditionalData, 'evalEgressProxy'> | undefined,
-): T {
-	const proxy = getEvalEgressProxy(additionalData);
-	if (!proxy) return requestOptions;
-	const { hostname, port, protocol, username, password } = new URL(proxy);
-	requestOptions.proxy = {
-		host: hostname,
-		port: Number(port) || (protocol === 'https:' ? 443 : 80),
-		protocol: protocol.replace(/:$/, ''),
-		...(username
-			? { auth: { username: decodeURIComponent(username), password: decodeURIComponent(password) } }
-			: {}),
-	};
-	return requestOptions;
 }

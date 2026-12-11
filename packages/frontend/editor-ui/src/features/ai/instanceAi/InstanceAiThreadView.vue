@@ -1,5 +1,14 @@
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onMounted,
+	onUnmounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
 	N8nIconButton,
@@ -20,6 +29,8 @@ import { COLLAPSED_MAIN_SIDEBAR_WIDTH, useSidebarLayout } from '@/app/composable
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useToast } from '@n8n/composables/useToast';
 import { provideThread, useInstanceAiStore } from './instanceAi.store';
+import { useAssistantCreditsStore } from './assistantCredits.store';
+import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 import {
 	getAgentBuilderTargetFromThreadMetadata,
 	getAppTargetsFromThreadMetadata,
@@ -69,16 +80,21 @@ import InstanceAiWorkflowPreview, {
 } from './components/InstanceAiWorkflowPreview.vue';
 import { buildFixWithAiPrompt } from './fixWithAi';
 import { isAgentWorthTesting, testAgentOfferKey } from './testAgentOffer';
+import InstanceAiPostPublishPanel from './components/InstanceAiPostPublishPanel.vue';
+import { usePostPublishOffer } from './composables/usePostPublishOffer';
 import InstanceAiDataTablePreview from './components/InstanceAiDataTablePreview.vue';
 import InstanceAiAgentPreview from './components/InstanceAiAgentPreview.vue';
 import InstanceAiBrowserPreview from './components/InstanceAiBrowserPreview.vue';
 import InstanceAiCloudBrowserUserActionPanel from './components/InstanceAiCloudBrowserUserActionPanel.vue';
 import InstanceAiWorkflowDraftPreview from './components/InstanceAiWorkflowDraftPreview.vue';
 import InstanceAiCanvasRunOverlay from './components/InstanceAiCanvasRunOverlay.vue';
-import { isPendingItemFloating } from './confirmationKinds';
-import { useDraftWorkflowPreviewTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
+import { isPendingItemFloating, isSetupConfirmation } from './confirmationKinds';
+import {
+	draftWorkflowPreviewTelemetryRunsOf,
+	useDraftCanvasRenderTelemetry,
+	useDraftWorkflowPreviewTelemetry,
+} from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
 import { collectActiveBuilderAgents } from './builderAgents';
-import { isStagingDraft } from './instanceAi.workflowStaging';
 import { useDraftWorkflowPreview } from './composables/useDraftWorkflowPreview';
 import InstanceAiSkillPreview from './components/InstanceAiSkillPreview.vue';
 import InstanceAiAppPreview from './components/InstanceAiAppPreview.vue';
@@ -89,13 +105,14 @@ import { useAgentCapabilitySummary } from '@/features/agents/composables/useAgen
 import { useAgentEvalsStore } from '@/features/agents/agentEvals.store';
 import { useIsAgentWorking } from './composables/useIsAgentWorking';
 import { useAgentReturnContextStore } from '@/features/agents/agentReturnContext.store';
-import { useIsAssistantAtMentionsEnabled } from '@/features/ai/assistant-at-mentions/composables/useIsAssistantAtMentionsEnabled';
 import { useTestAgentPreviewFlag } from '@/features/agents/composables/useTestAgentPreviewFlag';
 
 const props = defineProps<{ threadId: string }>();
 
 const store = useInstanceAiStore();
 const appSettingsStore = useSettingsStore();
+const creditsStore = useAssistantCreditsStore();
+const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const thread = provideThread(props.threadId);
 useAssistantAwayTelemetry({
 	threadId: () => props.threadId,
@@ -112,7 +129,6 @@ const route = useRoute();
 const { width: windowWidth } = useWindowSize();
 const { isCollapsed: isMainSidebarCollapsed, sidebarWidth: mainSidebarWidth } = useSidebarLayout();
 const toast = useToast();
-const mentionsEnabled = useIsAssistantAtMentionsEnabled();
 
 const conversationRef = useTemplateRef<InstanceType<typeof InstanceAiConversation>>('conversation');
 
@@ -151,6 +167,41 @@ const activeFixWithAiOffer = computed(() => {
 		workflowName: thread.producedArtifacts.get(run.workflowId)?.name,
 	};
 });
+
+// --- "What do you want to do next?" offer (after the agent publishes a workflow) ---
+const {
+	workflowId: activePostPublishWorkflowId,
+	continueChatting: continuePostPublishChatting,
+	setUpSelfHealing: handlePostPublishSelfHealing,
+	sendErrorNotifications: sendPostPublishErrorNotifications,
+} = usePostPublishOffer({
+	thread,
+	runtime: 'instance-ai',
+	// The message goes past the composer, so the card checks the composer's send limits.
+	canSend: () =>
+		!isChatInProgress.value &&
+		!creditsStore.isOutOfCredits &&
+		instanceAiSettingsStore.isWorkflowBuilderAvailable,
+	dismissedKeys: () => getDismissedContextKeys(store.getThreadMetadata(thread.id)),
+	dismiss: persistDismissedOfferKey,
+	composerHasDraft: () => conversationRef.value?.isDirty() ?? false,
+});
+
+function handlePostPublishErrorNotifications(workflowId: string) {
+	conversationRef.value?.resetScroll();
+	void sendPostPublishErrorNotifications(workflowId, ({ text, authorship, attachment }) =>
+		thread.sendMessage(text, {
+			authorship,
+			pushRef: rootStore.pushRef,
+			attachments: [attachment],
+		}),
+	);
+}
+
+function handlePostPublishContinue(workflowId: string) {
+	continuePostPublishChatting(workflowId);
+	void nextTick(() => conversationRef.value?.focus());
+}
 
 // --- "Test your agent" offer (post-setup suggestion) ---
 const isAgentEvalsEnabled = useAgentEvalsFlag();
@@ -281,6 +332,7 @@ const ANSWER_INPUT_TYPES = new Set<InstanceAiConfirmationInputType>([
 	'continue',
 ]);
 const draftPreview = useDraftWorkflowPreview({
+	thread,
 	threadId: () => props.threadId,
 	turns: () => thread.artifactTurns,
 	workflowDrafts: () => thread.workflowDrafts,
@@ -288,12 +340,14 @@ const draftPreview = useDraftWorkflowPreview({
 	// A builder can still work in the background after the orchestrator run ended.
 	isRunning: () => thread.isStreaming || collectActiveBuilderAgents(thread.messages).length > 0,
 	isAwaitingUser,
-	// The card in the chat input slot comes first, as the pill focuses it. A card that waits for
-	// user input asks for an answer. Any other card asks for an approval.
-	isAwaitingApproval: () => {
+	// The card in the chat input slot comes first, as the pill focuses it. A setup card asks for
+	// the setup, a card that waits for user input asks for an answer, and any other card asks
+	// for an approval.
+	awaitedInput: () => {
 		const pending = thread.pendingConfirmations;
-		const shown = pending.find(isPendingItemFloating) ?? pending[0];
-		return !ANSWER_INPUT_TYPES.has(shown?.toolCall.confirmation.inputType ?? 'approval');
+		const shown = (pending.find(isPendingItemFloating) ?? pending[0])?.toolCall.confirmation;
+		if (shown && isSetupConfirmation(shown)) return 'setup';
+		return ANSWER_INPUT_TYPES.has(shown?.inputType ?? 'approval') ? 'answer' : 'approval';
 	},
 });
 // EOF Experiment cleanup
@@ -340,18 +394,10 @@ watch(
 const canvasRunState = draftPreview.useCanvasRunState(preview);
 
 // Experiment cleanup (137_instance_ai_draft_workflow_preview)
-const draftPreviewTelemetry = useDraftWorkflowPreviewTelemetry(thread);
-watch(
-	() => {
-		const draft = preview.activeWorkflowDraft.value;
-		if (!preview.isPreviewVisible.value || !draft) return undefined;
-		return isStagingDraft(draft) ? 'staging' : 'draft';
-	},
-	(kind) => {
-		if (kind) draftPreviewTelemetry.trackCanvasRendered(kind);
-	},
-	{ immediate: true },
+const draftPreviewTelemetry = useDraftWorkflowPreviewTelemetry(
+	draftWorkflowPreviewTelemetryRunsOf(thread),
 );
+useDraftCanvasRenderTelemetry(preview, draftPreviewTelemetry.trackCanvasRendered);
 // EOF Experiment cleanup
 
 // The saved canvas loaded under its draft, so the draft has nothing left to cover.
@@ -399,13 +445,20 @@ function consumeAgentReturnNodeId() {
 	agentReturnNodeId.value = undefined;
 }
 
-function openAgentChatPreview(agentId: string, projectId: string): boolean {
+const requestedAgentPreviewSession = ref<{ agentId: string; threadId: string }>();
+
+function openAgentChatPreview(agentId: string, projectId: string, sessionId?: string): boolean {
+	requestedAgentPreviewSession.value = sessionId ? { agentId, threadId: sessionId } : undefined;
 	preview.openAgentPreview(agentId, projectId);
 	isAgentTestDockOpen.value = true;
 	return true;
 }
 
 const activeAgentPreviewSessionId = computed(() => {
+	if (requestedAgentPreviewSession.value?.agentId === preview.activeAgentId.value) {
+		return requestedAgentPreviewSession.value.threadId;
+	}
+
 	const context = handoffContext.value;
 	if (context?.source === 'agent-preview' && context.agentId === preview.activeAgentId.value) {
 		return context.threadId;
@@ -544,13 +597,27 @@ watch(
 	{ flush: 'sync' },
 );
 
+// A clicked card wins only while its dock is open. A hand-off closes the dock, so a later hand-off
+// for the same agent shows its own session.
+watch(
+	isAgentTestDockOpen,
+	(open) => {
+		if (!open) requestedAgentPreviewSession.value = undefined;
+	},
+	{ flush: 'sync' },
+);
+
 const {
 	previewMinWidth,
 	previewMaxWidth,
 	previewPanelWidth,
 	isPreviewResizeEnabled,
 	handlePreviewResize,
-} = usePreviewPanelWidth({ threadAreaWidth, isExpanded: () => isPreviewExpanded.value });
+} = usePreviewPanelWidth({
+	threadAreaWidth,
+	isExpanded: () => isPreviewExpanded.value,
+	isAppPreview: () => !!preview.activeApp.value,
+});
 const shouldAnimatePreviewLayout = computed(
 	() =>
 		isPreviewPanelTransitionEnabled.value &&
@@ -748,14 +815,14 @@ async function handleGenerateTestCasesFromOffer() {
 	// mount, so ordering doesn't matter, and the panel may not be open yet.
 	agentEvalsStore.requestEvalsFocus(target.agentId, true);
 	preview.openAgentPreview(target.agentId, target.projectId);
-	await persistTestAgentOfferDismissal(target.agentId);
+	await persistDismissedOfferKey(testAgentOfferKey(target.agentId));
 	clearTestAgentOfferLatch();
 }
 
 async function dismissTestAgentOffer() {
 	const target = latchedTestAgentOffer.value;
 	if (!target) return;
-	await persistTestAgentOfferDismissal(target.agentId);
+	await persistDismissedOfferKey(testAgentOfferKey(target.agentId));
 	clearTestAgentOfferLatch();
 }
 
@@ -773,7 +840,7 @@ async function handleConfirmTestAgentPreview() {
 	// Set before the await: persisting the dismissal is what makes the live offer
 	// disappear, and the latch has to already be committed by then.
 	isTestAgentOfferCommitted.value = true;
-	await persistTestAgentOfferDismissal(target.agentId);
+	await persistDismissedOfferKey(testAgentOfferKey(target.agentId));
 }
 
 /**
@@ -799,9 +866,9 @@ function handleTryAgentFromPreview() {
 
 // Persisted for the CTA as well as "Maybe later": once the user has acted on the
 // suggestion, re-offering it on the next visit is noise.
-async function persistTestAgentOfferDismissal(agentId: string) {
+async function persistDismissedOfferKey(key: string) {
 	const dismissedKeys = new Set(getDismissedContextKeys(store.getThreadMetadata(thread.id)));
-	dismissedKeys.add(testAgentOfferKey(agentId));
+	dismissedKeys.add(key);
 	await store.updateThreadMetadata(thread.id, {
 		dismissedContextKeys: [...dismissedKeys],
 	});
@@ -949,7 +1016,7 @@ function handleNewThreadClick() {
 				<InstanceAiConversation
 					ref="conversation"
 					:above-input-overlap-height="setupPanelWorkflowId ? setupOverlapHeight : undefined"
-					:mentions-enabled="mentionsEnabled"
+					mentions-enabled
 					@thread-missing="onThreadMissing"
 					@agent-attachment-restored="onAgentAttachmentRestored"
 				>
@@ -962,6 +1029,15 @@ function handleNewThreadClick() {
 					</template>
 					<template #composer-controls>
 						<ApprovalModeSelector :thread-id="props.threadId" />
+					</template>
+					<template v-if="activePostPublishWorkflowId" #composer-replacement>
+						<InstanceAiPostPublishPanel
+							@set-up-self-healing="handlePostPublishSelfHealing(activePostPublishWorkflowId)"
+							@set-up-error-notifications="
+								handlePostPublishErrorNotifications(activePostPublishWorkflowId)
+							"
+							@continue-chatting="handlePostPublishContinue(activePostPublishWorkflowId)"
+						/>
 					</template>
 					<template #above-input>
 						<InstanceAiCloudBrowserUserActionPanel />

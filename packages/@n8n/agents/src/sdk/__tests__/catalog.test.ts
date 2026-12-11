@@ -1,8 +1,14 @@
-import { computeCost, fetchProviderCatalog, getCachedCatalog } from '../catalog';
+import { computeCost, fetchProviderCatalog, getCachedCatalog, getModelCost } from '../catalog';
 
 describe('fetchProviderCatalog', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
+	});
+
+	it('does not fetch or infer a token price for an Ollama model', async () => {
+		const fetchMock = vi.fn();
+		expect(await getModelCost('ollama/gemma4:latest', fetchMock)).toBeUndefined();
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it('returns provider ids that match the agents runtime', async () => {
@@ -208,6 +214,37 @@ describe('fetchProviderCatalog', () => {
 		expect(catalog.anthropic.models['claude-sonnet-4-6'].name).toBe('Claude Sonnet 4.6');
 		expect(catalog.anthropic.models['claude-beta-model'].name).toBe('Claude Beta Model');
 		expect(catalog.anthropic.models['claude-beta-model'].status).toBe('beta');
+	});
+
+	it('records the family, reasoning and temperature support of deprecated models', async () => {
+		const fetchMock = vi.fn().mockResolvedValue({
+			ok: true,
+			json: async () =>
+				await Promise.resolve({
+					openai: {
+						id: 'openai',
+						name: 'OpenAI',
+						models: {
+							'gpt-4o-mini': {
+								id: 'gpt-4o-mini',
+								name: 'GPT-4o mini',
+								family: 'gpt-mini',
+								reasoning: false,
+								temperature: false,
+								status: 'deprecated',
+							},
+							'gpt-5.4-mini': { id: 'gpt-5.4-mini', name: 'GPT-5.4 mini', family: 'gpt-mini' },
+						},
+					},
+				}),
+		});
+
+		const catalog = await fetchProviderCatalog({ fetch: fetchMock as typeof fetch });
+
+		expect(catalog.openai.models['gpt-5.4-mini'].family).toBe('gpt-mini');
+		expect(catalog.openai.deprecatedModels).toEqual({
+			'gpt-4o-mini': { family: 'gpt-mini', reasoning: false, temperature: false },
+		});
 	});
 
 	it('retains a provider that only has deprecated models so callers can detect them', async () => {

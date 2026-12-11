@@ -6,7 +6,7 @@ import { CUSTOM_ROLES_DOCS_URL } from './roles.constants';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { TabOptions } from '@n8n/design-system';
-import { N8nButton, N8nHeading, N8nLink, N8nTabs, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nLink, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -87,9 +87,9 @@ onMounted(async () => {
 <template>
 	<div class="pb-xl">
 		<div class="mb-m" :class="$style.headerTitle">
-			<N8nHeading tag="h1" size="2xlarge">
+			<N8nText tag="h1" step="2xl">
 				{{ i18n.baseText('settings.roles') }}
-			</N8nHeading>
+			</N8nText>
 		</div>
 
 		<N8nText color="text-base" class="mb-xl" tag="p">

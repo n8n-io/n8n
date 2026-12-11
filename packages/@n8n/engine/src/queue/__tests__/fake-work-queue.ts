@@ -1,13 +1,12 @@
 import { vi, type Mocked } from 'vitest';
 
-import type { WorkQueue } from '../work-queue.types';
+import type { WorkQueueConsumer, WorkQueuePublisher } from '../work-queue.types';
 
-/** A `WorkQueue` that dispatches nothing. */
-export function fakeWorkQueue<TMessage>(): Mocked<WorkQueue<TMessage>> {
-	return {
-		publish: vi.fn(async () => {}),
-		start: vi.fn(),
-		stop: vi.fn(async () => {}),
-		size: vi.fn(async () => 0),
-	};
+export function fakeWorkQueuePublisher<TMessage>(): Mocked<WorkQueuePublisher<TMessage>> {
+	return { publish: vi.fn(async () => {}), size: vi.fn(async () => 0) };
+}
+
+/** A `WorkQueueConsumer` that dispatches nothing. */
+export function fakeWorkQueueConsumer<TMessage>(): Mocked<WorkQueueConsumer<TMessage>> {
+	return { start: vi.fn(), stop: vi.fn(async () => {}) };
 }

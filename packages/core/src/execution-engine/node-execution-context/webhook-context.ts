@@ -4,6 +4,7 @@ import type {
 	AINodeConnectionType,
 	CloseFunction,
 	CredentialCheckResult,
+	ExecutionAdmissionResult,
 	ICredentialDataDecryptedObject,
 	IDataObject,
 	IExecuteData,
@@ -243,6 +244,13 @@ export class WebhookContext extends NodeExecutionContext implements IWebhookFunc
 			return undefined;
 		}
 		return await this.additionalData.checkTriggerCredentialStatus();
+	}
+
+	async checkExecutionAdmission(): Promise<ExecutionAdmissionResult> {
+		if (!this.additionalData.checkExecutionAdmission) {
+			return { allowed: true };
+		}
+		return await this.additionalData.checkExecutionAdmission();
 	}
 
 	async getInputConnectionData(

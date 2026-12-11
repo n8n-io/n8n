@@ -298,4 +298,29 @@ describe('WhatsNewModal', () => {
 			expect(updateButton).toBeEnabled();
 		});
 	});
+
+	it('should sanitize checkbox input attributes in article content and footer', async () => {
+		versionsStore.whatsNew.items[0].content =
+			'<input type="checkbox" class="note-check" autofocus onfocus="alert(1)">';
+		versionsStore.whatsNew.footer =
+			'<input type="checkbox" onclick="alert(2)"><input type="text" title=\'type="checkbox"\' onfocus="alert(3)">';
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data: {
+					articleId: 1,
+				},
+			},
+		});
+
+		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
+
+		const checkboxes = screen.getAllByRole('checkbox');
+		expect(checkboxes).toHaveLength(2);
+		expect(checkboxes[0]).toHaveClass('note-check');
+		expect(checkboxes[0]).not.toHaveAttribute('autofocus');
+		expect(checkboxes[0]).not.toHaveAttribute('onfocus');
+		expect(checkboxes[1]).not.toHaveAttribute('onclick');
+		expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+	});
 });

@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
 	IMAGES,
 	LINES,
@@ -8,7 +9,7 @@ import {
 	renderSummary,
 	resolveVersion,
 	statusOf,
-	versionsOf,
+	runtimeDistro,
 } from './base-image-report.mjs';
 
 const finding = (id, severity = 'HIGH', pkg = 'zlib') => ({
@@ -204,59 +205,31 @@ describe('parseTags', () => {
 	});
 });
 
-describe('versionsOf', () => {
-	const tags = new Map([
-		['stable', 'c1'],
-		['n8n@2.49.5', 'c1'],
-		['n8n@2.50.0', 'c2'],
-		['n8n@3.3.0', 'c3'],
-		['n8n@3.10.0', 'c4'],
-		['n8n@3.4.0', 'c5'],
-		['n8n@3.5.0-rc.1', 'c6'],
-		['v3-rc', 'c6'],
-	]);
-
-	it('gives the version tag on the commit of a track tag', () => {
-		assert.deepEqual(versionsOf(LINES[0], tags), ['2.49.5']);
-	});
-
-	it('gives the release versions of a major, the newest first', () => {
-		const v3 = LINES.find((line) => line.line === 'v3');
-		assert.deepEqual(versionsOf(v3, tags), ['3.10.0', '3.4.0', '3.3.0']);
-	});
-
-	it('fails when the track tag does not exist', () => {
-		assert.throws(
-			() => versionsOf({ line: 'beta', track: 'beta' }, tags),
-			/beta tag does not exist/,
-		);
-	});
-});
-
 describe('resolveVersion', () => {
 	const tags = new Map([
 		['stable', 'c1'],
-		['n8n@2.49.5', 'c1'],
-		['n8n@3.3.0', 'c3'],
-		['n8n@3.4.0', 'c4'],
+		['beta', 'c2'],
+		['n8n@3.3.0', 'c1'],
+		['n8n@3.4.0', 'c1'],
+		['n8n@3.5.0', 'c2'],
+		['n8n@3.6.0', 'c3'],
 	]);
-	const stable = { line: 'stable', track: 'stable' };
-	const v3 = { line: 'v3', major: 3 };
+	const [stable, beta] = LINES;
 	const labels = (map) => (ref) => map[ref] ?? null;
 
-	it('returns the version when the image has the same version label', () => {
-		const label = labels({ 'n8nio/n8n:2.49.5': '2.49.5' });
-		assert.equal(resolveVersion(stable, tags, { label }), '2.49.5');
+	it('returns the newest version on each track commit', () => {
+		const label = labels({ 'n8nio/n8n:3.4.0': '3.4.0', 'n8nio/n8n:3.5.0': '3.5.0' });
+		assert.equal(resolveVersion(stable, tags, { label }), '3.4.0');
+		assert.equal(resolveVersion(beta, tags, { label }), '3.5.0');
 	});
 
 	it('fails when the image of a track version has another label', () => {
-		const label = labels({ 'n8nio/n8n:2.49.5': 'v3-nightly' });
+		const label = labels({ 'n8nio/n8n:3.4.0': 'nightly' });
 		assert.throws(() => resolveVersion(stable, tags, { label }), /matching version label/);
 	});
 
-	it('falls back to the version before a new tag without an image', () => {
-		const label = labels({ 'n8nio/n8n:3.3.0': '3.3.0' });
-		assert.equal(resolveVersion(v3, tags, { label }), '3.3.0');
+	it('fails when the track tag does not exist', () => {
+		assert.throws(() => resolveVersion(beta, new Map()), /beta tag does not exist/);
 	});
 });
 
@@ -276,6 +249,38 @@ describe('renderSummary', () => {
 		assert.match(
 			summary,
 			/\| stable \| `n8nio\/n8n:2\.48\.8` \| 0 \| 2 \| 0 \| 1 \| 0 \| pr-open: 2, no-upstream-fix: 1 \|/,
+		);
+	});
+});
+
+describe('runtimeDistro', () => {
+	const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
+	const sha = 'c'.repeat(40);
+	const at = `@sha256:${'a'.repeat(64)}`;
+	const pin = (name, ref) => `variable "${name}" {\n  default = "${ref}"\n}\n`;
+
+	it('gives a distro for each variant of the bake file', async () => {
+		for (const image of IMAGES) {
+			const distro = await runtimeDistro(image, 'master', { bakeFileAt: async () => hcl });
+			assert.match(distro ?? '', /^(alpine|debian)\//, image.name);
+		}
+	});
+
+	it('takes the OS of a base from the DHI pin at the commit that built it', async () => {
+		const release = pin('RUNTIME_IMAGE', `n8nio/base:26.13.1-${sha}${at}`);
+		const built = pin('DHI_REF', `dhi.io/node:26.13.1-alpine3.23-dev${at}`);
+		const bakes = { 'n8n@3.5.4': release, [sha]: built };
+		const n8n = IMAGES.find((image) => image.name === 'n8n');
+		const distro = await runtimeDistro(n8n, 'n8n@3.5.4', { bakeFileAt: async (ref) => bakes[ref] });
+		assert.equal(distro, 'alpine/3.23');
+	});
+
+	it('takes the OS of other runtimes from their own pin', async () => {
+		const bake = pin('DISTROLESS_BASE_IMAGE', `gcr.io/distroless/cc-debian13:latest${at}`);
+		const distroless = IMAGES.find((image) => image.name === 'runners-distroless');
+		assert.equal(
+			await runtimeDistro(distroless, 'master', { bakeFileAt: async () => bake }),
+			'debian/13',
 		);
 	});
 });

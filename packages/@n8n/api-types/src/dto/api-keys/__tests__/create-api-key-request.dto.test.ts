@@ -5,7 +5,7 @@ describe('CreateApiKeyRequestDto', () => {
 		test.each([
 			{
 				name: 'expiresAt in the future',
-				expiresAt: Date.now() / 1000 + 1000,
+				expiresAt: Math.floor(Date.now() / 1000) + 1000,
 				scopes: ['user:create'],
 			},
 			{
@@ -24,7 +24,19 @@ describe('CreateApiKeyRequestDto', () => {
 		test.each([
 			{
 				name: 'expiresAt in the past',
-				expiresAt: Date.now() / 1000 - 1000,
+				expiresAt: Math.floor(Date.now() / 1000) - 1000,
+				scopes: ['user:create'],
+				expectedErrorPath: ['expiresAt'],
+			},
+			{
+				name: 'expiresAt set to 0 (Unix epoch)',
+				expiresAt: 0,
+				scopes: ['user:create'],
+				expectedErrorPath: ['expiresAt'],
+			},
+			{
+				name: 'expiresAt with a decimal value',
+				expiresAt: Math.floor(Date.now() / 1000) + 1000.5,
 				scopes: ['user:create'],
 				expectedErrorPath: ['expiresAt'],
 			},

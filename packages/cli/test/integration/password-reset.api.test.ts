@@ -9,7 +9,9 @@ import {
 import type { Person } from '@n8n/db';
 import { GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
 import { compare } from 'bcryptjs';
+import { ErrorReporter } from 'n8n-core';
 import { randomString } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
@@ -18,7 +20,7 @@ import { AuthService } from '@/auth/auth.service';
 import config from '@/config';
 import { ExternalHooks } from '@/external-hooks';
 import { License } from '@/license';
-import { JwtService, PasswordUtility } from '@n8n/backend-services';
+import { EventService, JwtService, PasswordUtility } from '@n8n/backend-services';
 import { setCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 import { UserManagementMailer } from '@/user-management/email';
 
@@ -32,6 +34,7 @@ let member: Person;
 
 const externalHooks = mockInstance(ExternalHooks);
 const mailer = mockInstance(UserManagementMailer, { isEmailSetUp: true });
+const errorReporter = mockInstance(ErrorReporter);
 const testServer = setupTestServer({ endpointGroups: ['passwordReset'] });
 const jwtService = Container.get(JwtService);
 let authService: AuthService;
@@ -121,6 +124,35 @@ describe('POST /forgot-password', () => {
 			.send({ email: randomEmail() });
 
 		expect(response.statusCode).toBe(200); // expect 200 to remain vague
+	});
+
+	describe('when the email cannot be sent', () => {
+		afterEach(() => {
+			mailer.passwordReset.mockReset();
+			errorReporter.error.mockReset();
+			vi.restoreAllMocks();
+		});
+
+		test.each([
+			['an operational error', new OperationalError('554 Message rejected'), false],
+			['an unexpected error', new TypeError('Invalid URL'), true],
+			['a non-error value', '554 Message rejected', true],
+		])(
+			'should return 200 and report only unexpected failures when the mailer throws %s',
+			async (_, failure, shouldReport) => {
+				mailer.passwordReset.mockRejectedValueOnce(failure);
+				const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+				await testServer.authlessAgent
+					.post('/forgot-password')
+					.send({ email: owner.email })
+					.expect(200);
+
+				expect(errorReporter.error).toHaveBeenCalledTimes(shouldReport ? 1 : 0);
+				expect(emit).toHaveBeenCalledWith('email-failed', expect.anything());
+				expect(emit).not.toHaveBeenCalledWith('user-transactional-email-sent', expect.anything());
+			},
+		);
 	});
 });
 

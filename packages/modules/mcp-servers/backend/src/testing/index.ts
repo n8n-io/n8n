@@ -1,6 +1,10 @@
 // Fixtures for tests outside this package. They read, write, and clear the module tables here,
 // so integration tests never import entities or repositories directly.
-import type { McpServerToolDraftSource, McpServerToolKind } from '@n8n/api-types';
+import type {
+	McpServerToolCallStatus,
+	McpServerToolDraftSource,
+	McpServerToolKind,
+} from '@n8n/api-types';
 import { Container } from '@n8n/di';
 
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
@@ -8,8 +12,11 @@ import {
 	McpServerConnectionRepository,
 	type McpServerConnectionKey,
 } from '../database/repositories/mcp-server-connection.repository';
+import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
+import { McpServersSettingsService } from '../services/mcp-servers-settings.service';
 
 export type McpServerFixture = {
 	id?: string;
@@ -47,6 +54,22 @@ export type McpServerBlockFixture = {
 	userId: string;
 	blockedById?: string | null;
 	blockedAt?: Date;
+};
+
+export type McpServerToolCallFixture = {
+	serverId: string;
+	toolId?: string | null;
+	toolName: string;
+	toolKind?: McpServerToolKind;
+	targetId?: string | null;
+	userId?: string | null;
+	oauthClientId?: string | null;
+	clientName: string;
+	status: McpServerToolCallStatus;
+	durationMs: number;
+	executionId?: string | null;
+	errorMessage?: string | null;
+	startedAt?: Date;
 };
 
 export type { McpServerConnectionKey };
@@ -111,10 +134,38 @@ export async function findMcpServerBlocks(serverId?: string) {
 	return serverId ? await repo.listByServer(serverId) : await repo.findAll();
 }
 
-/** Deletes every row from the four MCP server tables. */
+/** Inserts a tool call log row and reads it back. Omitted optional columns keep their defaults. */
+export async function createMcpServerToolCall(fixture: McpServerToolCallFixture) {
+	return await Container.get(McpServerToolCallRepository).insertFixture(fixture);
+}
+
+/** The repository of the tool call log, for tests that make its writes fail. */
+export function mcpServerToolCallRepository(): McpServerToolCallRepository {
+	return Container.get(McpServerToolCallRepository);
+}
+
+/** Lists all tool call log rows of one server, or every row across all servers. */
+export async function findMcpServerToolCalls(serverId?: string) {
+	return await Container.get(McpServerToolCallRepository).findAll(serverId);
+}
+
+/** Deletes every row from the five MCP server tables. */
 export async function clearMcpServerTables(): Promise<void> {
+	await Container.get(McpServerToolCallRepository).deleteAll();
 	await Container.get(McpServerConnectionRepository).deleteAll();
 	await Container.get(McpServerBlockRepository).deleteAll();
 	await Container.get(McpServerToolRepository).deleteAll();
 	await Container.get(McpServerRepository).deleteAll();
+}
+
+/** Runs the startup step of the admin switch, as at a restart, and returns the resulting state. */
+export async function initMcpServersSettings(): Promise<boolean> {
+	const settings = Container.get(McpServersSettingsService);
+	await settings.init();
+	return settings.isEnabled();
+}
+
+/** The in-memory counter of the hourly request summary, so a test can watch what it records. */
+export function mcpServerRequestMetrics() {
+	return Container.get(McpServerRequestMetricsService);
 }

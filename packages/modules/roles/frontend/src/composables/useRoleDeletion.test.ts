@@ -18,7 +18,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: mockShowError, showMessage: mockShowMessage }),
 }));
 
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm: mockConfirm }),
 }));

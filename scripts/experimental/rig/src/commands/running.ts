@@ -2,17 +2,19 @@ import { defineCommand } from 'citty';
 import pc from 'picocolors';
 
 import { requiredServices } from '../config/env-yaml';
+import { listEnvNames, RigEnv } from '../environment';
 import { RigError } from '../errors';
 import { LogFollower, tailLines } from '../runtime/logs';
 import { preflight } from '../runtime/preflight';
 import { type DependencyMode, Session } from '../runtime/session';
 import { openSplit, splitPanes, splitPlan } from '../runtime/split';
+import { liveState } from '../runtime/state';
 import { collectStatus, type EnvStatus } from '../runtime/status';
 import { type InspectMode, Supervisor } from '../runtime/supervisor';
 import { serviceAddress, servicesDown, servicesUp } from '../services/compose';
 import type { Component } from '../topology/components';
 import { validateTopology } from '../topology/validate';
-import { PrefixPrinter, table, ui } from '../ui/output';
+import { PrefixPrinter, printError, table, ui } from '../ui/output';
 import { openUrl } from '../integrations/browser';
 import { stopEverything } from './lifecycle';
 import {
@@ -69,8 +71,17 @@ export const upCommand = defineCommand({
 			type: 'boolean',
 			description: 'Like --inspect, and wait for a debugger before the first line',
 		},
+		detach: {
+			type: 'boolean',
+			alias: 'd',
+			description:
+				'Start everything in the background, wait until it is ready, and exit. `rig attach` shows the logs',
+		},
 	},
 	async run({ args }) {
+		if (args.detach && (args.split || args['auto-restart'])) {
+			throw new RigError('--detach does not work with --split or --auto-restart.');
+		}
 		const env = loadEnv(args.env);
 		const targets = env.components();
 		await preflight(env, targets);
@@ -88,6 +99,7 @@ export const upCommand = defineCommand({
 			dependencies: 'none',
 			autoRestart: Boolean(args['auto-restart']),
 			withRunners: true,
+			mode: args.detach ? 'detach' : undefined,
 		}).run();
 	},
 });
@@ -144,10 +156,24 @@ export const runCommand = defineCommand({
 			type: 'boolean',
 			description: 'Like --inspect, and wait for a debugger before the first line',
 		},
+		detach: {
+			type: 'boolean',
+			alias: 'd',
+			description:
+				'Start the components in the background, wait until they are ready, and exit. `rig attach` shows the logs',
+		},
 	},
 	async run({ args, rawArgs }) {
+		if (args.detach && args['auto-restart']) {
+			throw new RigError('--detach does not work with --auto-restart.');
+		}
 		// One-off values can decide which launchers and runners a process needs.
 		const oneOff = parseAssignments(repeatedFlag(rawArgs, ['-e', '--e']));
+		if (args.detach && (Object.keys(oneOff).length > 0 || args['inherit-env'])) {
+			ui.warn(
+				`-e and --inherit-env apply to this start only. A restart from \`${RIG} attach\` or \`${RIG} restart\` drops them.`,
+			);
+		}
 		const env = loadEnv(args.env).withOverrides({
 			oneOff,
 			inheritEnv: Boolean(args['inherit-env']),
@@ -184,20 +210,93 @@ export const runCommand = defineCommand({
 			dependencies,
 			autoRestart: Boolean(args['auto-restart']),
 			withRunners: args.launcher,
+			mode: args.detach ? 'detach' : undefined,
 		}).run();
 	},
 });
 
+export const attachCommand = defineCommand({
+	meta: {
+		name: 'attach',
+		description:
+			'Show the logs and the status line of the running components. q detaches, the components keep running',
+	},
+	args: { ...envArg },
+	async run({ args }) {
+		const env = loadEnv(args.env);
+		const targets = env.components().filter((c) => liveState(env.paths, c.name));
+		if (targets.length === 0) {
+			throw new RigError(
+				`No component of ${env.name} is running.`,
+				`Start them with \`${RIG} up --detach\` or \`${RIG} up\`.`,
+			);
+		}
+		const printer = new PrefixPrinter();
+		const supervisor = new Supervisor({ env, printer });
+		await new Session({
+			env,
+			supervisor,
+			printer,
+			targets,
+			dependencies: 'none',
+			autoRestart: false,
+			withRunners: false,
+			mode: 'attach',
+		}).run();
+	},
+});
+
+/** Stops all components and the services of one environment. The data stays. */
+async function stopEnvironment(env: RigEnv): Promise<void> {
+	if ((await stopEverything(env)).length === 0) ui.success('No component was running.');
+	if (requiredServices(env.topology).length > 0) {
+		await servicesDown(env.name, env.paths);
+		ui.success('Stopped the services. The data stays.');
+	}
+}
+
+/** Stops every environment. A failure in one environment does not stop the others. */
+async function stopAllEnvironments(): Promise<void> {
+	const names = listEnvNames();
+	if (names.length === 0) {
+		ui.info('No environments.');
+		return;
+	}
+	const failed: string[] = [];
+	for (const name of names) {
+		ui.step(pc.bold(name));
+		try {
+			await stopEnvironment(RigEnv.load(name));
+		} catch (error) {
+			printError(error);
+			failed.push(name);
+		}
+	}
+	if (failed.length > 0) throw new RigError(`Could not stop ${failed.join(', ')}.`);
+	ui.success(`Stopped ${names.length} environment${names.length === 1 ? '' : 's'}.`);
+}
+
 export const stopCommand = defineCommand({
 	meta: {
 		name: 'stop',
-		description: 'Stop components. Without a target, stop all components and the services',
+		description:
+			'Stop components. Without a target, stop all components and the services. With --all, stop every environment',
 	},
 	args: {
 		...envArg,
 		target: { type: 'positional', required: false, description: 'Component or role' },
+		all: {
+			type: 'boolean',
+			alias: 'a',
+			description: 'Stop the components and the services of every environment',
+		},
 	},
 	async run({ args }) {
+		if (args.all) {
+			if (args.target || args.env) throw new RigError('--all does not take a target or --env.');
+			await stopAllEnvironments();
+			return;
+		}
 		const env = loadEnv(args.env);
 		if (args.target) {
 			const targets = positionals(args).flatMap((name) => env.select(name));
@@ -207,11 +306,7 @@ export const stopCommand = defineCommand({
 			);
 			return;
 		}
-		if ((await stopEverything(env)).length === 0) ui.success('No component was running.');
-		if (requiredServices(env.topology).length > 0) {
-			await servicesDown(env.name, env.paths);
-			ui.success('Stopped the services. The data stays.');
-		}
+		await stopEnvironment(env);
 	},
 });
 

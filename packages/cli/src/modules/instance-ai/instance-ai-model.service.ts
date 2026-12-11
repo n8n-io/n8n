@@ -11,7 +11,7 @@ import { OutboundHttp, type CustomFetch } from '@n8n/backend-network';
 import { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { isEndpointModelConfig, type ModelConfig } from '@n8n/instance-ai';
+import { isEndpointModelConfig, modelConfigId, type ModelConfig } from '@n8n/instance-ai';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { nanoid } from 'nanoid';
 
@@ -223,10 +223,16 @@ export class InstanceAiModelService {
 		// withModelName renames configs that carry a `provider/model` id. Outside the
 		// AI service proxy, the only main model without one is the pre-built Anthropic
 		// client used when HTTP(S)_PROXY is set, so build that client again with the side model.
-		return (
-			withModelName(mainModel, modelName, { dropMainProviderPrefix: true }) ??
-			(await this.resolveHttpProxyModel(user, run.proxyContext, modelName))
-		);
+		const renamed = withModelName(mainModel, modelName, { dropMainProviderPrefix: true });
+		if (!renamed) return await this.resolveHttpProxyModel(user, run.proxyContext, modelName);
+		// A saved credential is built again for the side model, because the model name
+		// decides the route of a self-hosted URL. Environment configs keep their provider.
+		const sideModelName = splitModelId(modelConfigId(renamed) ?? '').model;
+		const rebuilt = await this.settingsService.resolveCredentialModelConfig(user, sideModelName);
+		if (!rebuilt) return renamed;
+		// The credential path pins the API format of the main model. A side model on a Foundry
+		// deployment follows its own name, so it is named again without the pin.
+		return withModelName(rebuilt, sideModelName) ?? rebuilt;
 	}
 
 	/** Provider the proxy routes the user's main model to, matching `resolveProxyModel`. */
@@ -303,6 +309,7 @@ export class InstanceAiModelService {
 		return createAnthropic({
 			apiKey,
 			baseURL: baseURL || undefined,
+			headers: endpoint?.headers,
 			// The pre-built client ignores the agent's `modelFetch`, so it gets the labeled transport here.
 			fetch: proxyContext ? this.getLabeledModelFetch(proxyContext) : this.getModelFetch(),
 		})(modelNameOverride ? modelNameForProvider(modelNameOverride, provider) : modelName);

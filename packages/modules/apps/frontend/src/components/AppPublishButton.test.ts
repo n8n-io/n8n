@@ -17,7 +17,7 @@ const { confirm, showError, showMessage, track } = vi.hoisted(() => ({
 	showMessage: vi.fn(),
 	track: vi.fn(),
 }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm }),
 }));
@@ -128,6 +128,14 @@ describe('AppPublishButton', () => {
 
 		expect(getByTestId('app-publish-button')).toBeEnabled();
 		expect(getByTestId('app-publish-button')).toHaveTextContent('Publish');
+	});
+
+	it('disables the menu until the app has a built version', () => {
+		providePermissions(['app:update']);
+		const { getByTestId } = renderComponent({ props: { version: null } });
+
+		expect(getByTestId('app-publish-button')).toBeDisabled();
+		expect(getByTestId('app-publish-menu-trigger')).toBeDisabled();
 	});
 
 	it('disables the menu while an unpublish runs', async () => {

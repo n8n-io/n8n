@@ -10,7 +10,9 @@ import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabili
 import type { AgentJsonToolRef, AgentSkill } from '../types';
 import { findDirectlyAttachedMentions } from '@/features/agents/utils/skillWorkflows';
 import AgentChipButton from './AgentChipButton.vue';
+import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
 import AgentChipRow from './AgentChipRow.vue';
+import type { AgentCapabilityRowVariant } from './AgentCapabilitiesSection.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
 
 const props = withDefaults(
@@ -18,10 +20,12 @@ const props = withDefaults(
 		/** In ref order. A skill has no on/off toggle: a ref is attached or it is not. */
 		skills: Array<{ id: string; skill: AgentSkill }>;
 		disabled?: boolean;
+		/** Shows the row label. Applies to the `chipRow` variant only. */
 		showLabel?: boolean;
 		validationIssues?: AgentConfigValidationIssue[];
 		outdatedSkillIds?: string[];
 		tools?: AgentJsonToolRef[];
+		rowVariant?: AgentCapabilityRowVariant;
 	}>(),
 	{
 		disabled: false,
@@ -29,6 +33,7 @@ const props = withDefaults(
 		validationIssues: () => [],
 		outdatedSkillIds: () => [],
 		tools: () => [],
+		rowVariant: 'subSection',
 	},
 );
 
@@ -73,13 +78,20 @@ const alreadyAttachedNotes = computed(() => {
 </script>
 
 <template>
-	<AgentChipRow
-		:label="i18n.baseText('agents.builder.skills.title')"
+	<component
+		:is="props.rowVariant === 'chipRow' ? AgentChipRow : AgentCapabilitiesSubSection"
+		v-bind="
+			props.rowVariant === 'chipRow'
+				? { label: i18n.baseText('agents.builder.skills.title'), showLabel: props.showLabel }
+				: {
+						title: i18n.baseText('agents.builder.skills.title'),
+						description: i18n.baseText('agents.builder.skills.description'),
+					}
+		"
 		:item-count="skills.length"
 		:add-label="i18n.baseText('agents.builder.skills.add')"
 		add-button-test-id="agent-capabilities-add-skill"
 		:disabled="props.disabled"
-		:show-label="props.showLabel"
 		@add="emit('add-skill')"
 	>
 		<div v-for="{ id, skill } in skills" :key="id" :class="$style.chipGroup">
@@ -102,7 +114,7 @@ const alreadyAttachedNotes = computed(() => {
 				<template #content>{{ alreadyAttachedNotes.get(id) }}</template>
 			</N8nTooltip>
 		</div>
-	</AgentChipRow>
+	</component>
 </template>
 
 <style module lang="scss">

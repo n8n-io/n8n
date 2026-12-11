@@ -51,7 +51,11 @@ export class GenerateSink implements RunOutputSink<GenerateResult> {
 
 		const aiFinishReason = resolveAiFinishReason(result.finishReason, result.toolCalls);
 		const newMessages = fromAiMessages(result.responseMessages);
-		const errorReason = classifyModelTurnError({ aiFinishReason, newMessages });
+		const errorReason = classifyModelTurnError({
+			aiFinishReason,
+			newMessages,
+			outputLimit: ctx.outputLimit,
+		});
 		return {
 			aiFinishReason,
 			finishReason: fromAiFinishReason(aiFinishReason),
@@ -68,6 +72,16 @@ export class GenerateSink implements RunOutputSink<GenerateResult> {
 	async emitToolBatch(batch: ToolCallBatchResult): Promise<void> {
 		for (const r of batch.results) {
 			this.toolCallSummary.push(r.toolEntry);
+		}
+
+		for (const e of batch.errors) {
+			const error = e.error instanceof Error ? e.error.message : String(e.error);
+			this.toolCallSummary.push({
+				tool: e.toolName,
+				input: e.input,
+				output: undefined,
+				error,
+			});
 		}
 	}
 

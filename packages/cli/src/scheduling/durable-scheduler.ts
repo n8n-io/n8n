@@ -11,7 +11,7 @@ import {
 	withOwnerKeys,
 	DEFAULT_MATERIALIZER_OPTIONS,
 } from '@n8n/scheduler';
-import { InstanceSettings, Tracing } from 'n8n-core';
+import { InstanceSettings } from 'n8n-core';
 
 import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
 
@@ -19,7 +19,6 @@ import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
 import { PollTriggerTaskHandler } from './poll-trigger-node/poll-trigger-task-handler';
 import { ScheduleTriggerTaskHandler } from './schedule-trigger-node/schedule-trigger-task-handler';
 import { createScheduledJobOwnerRegistry } from './scheduled-job-owner-registry';
-import { createSchedulerTracer } from './scheduler-tracer';
 import { reportSystemTaskOverlaps } from './system-tasks/system-task-overlap-reporter';
 import { SystemTaskScheduledJobOwner } from './system-tasks/system-task-scheduled-job-owner';
 import { WorkflowScheduledJobOwner } from './workflow-scheduled-job-owner';
@@ -41,7 +40,6 @@ export class DurableScheduler implements Scheduler {
 		tasks: ScheduledTaskRepository,
 		instanceSettings: InstanceSettings,
 		globalConfig: GlobalConfig,
-		tracing: Tracing,
 		scheduleTriggerTaskHandler: ScheduleTriggerTaskHandler,
 		pollTriggerTaskHandler: PollTriggerTaskHandler,
 		metrics: PrometheusSchedulerMetricsService,
@@ -53,7 +51,6 @@ export class DurableScheduler implements Scheduler {
 		const config = globalConfig.scheduler;
 		// oxlint-disable-next-line typescript/no-deprecated -- the in-memory scheduler will be removed in a future version
 		const enabled = config.enabled && instanceSettings.instanceType === 'main';
-		const tracer = createSchedulerTracer(tracing);
 		this.scheduler = enabled
 			? createScheduler({
 					hostId: instanceSettings.hostId,
@@ -112,7 +109,6 @@ export class DurableScheduler implements Scheduler {
 					onHeldByConcurrencyLimit: (occurrences) =>
 						reportSystemTaskOverlaps(eventService, occurrences),
 					onEvent: ({ level, message, context }) => logger[level](message, context),
-					tracer,
 				})
 			: undefined;
 		if (enabled) {

@@ -1,13 +1,9 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
-import { N8nDataTableServer, N8nSelect2, N8nText, N8nTooltip } from '@n8n/design-system';
-import type {
-	IconOrEmoji,
-	SelectOptionBase,
-	SelectValue,
-	TableHeader,
-	TableOptions,
-} from '@n8n/design-system';
+import { N8nSelect2, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { IconOrEmoji, SelectOptionBase, SelectValue } from '@n8n/design-system';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
@@ -40,7 +36,9 @@ const emit = defineEmits<{
 	'update:required': [projectId: string, required: boolean];
 }>();
 
-const tableOptions = defineModel<TableOptions>('tableOptions', { default: () => ({}) });
+const tableOptions = defineModel<TableOptions>('tableOptions', {
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
+});
 
 const i18n = useI18n();
 
@@ -57,12 +55,12 @@ const approvalOptions = computed<Array<SelectOptionBase<ApprovalOption>>>(() => 
 	{
 		value: 'notRequired',
 		label: i18n.baseText('settings.reviewPolicy.projects.option.notRequired'),
-		icon: 'lock-unlocked',
+		icon: { type: 'icon', value: 'lock-unlocked' },
 	},
 	{
 		value: 'required',
 		label: i18n.baseText('settings.reviewPolicy.projects.option.required'),
-		icon: 'lock',
+		icon: { type: 'icon', value: 'lock' },
 	},
 ]);
 

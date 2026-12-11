@@ -14,9 +14,13 @@ const props = withDefaults(
 		canGenerate?: boolean;
 		/** Show a warning instead of the hint when the description is empty. */
 		warnWhenEmpty?: boolean;
+		label?: string;
+		hideHint?: boolean;
 		testIdPrefix: string;
 	}>(),
 	{
+		label: undefined,
+		hideHint: false,
 		disabled: false,
 		generating: false,
 		canGenerate: false,
@@ -39,7 +43,7 @@ const showMissingWarning = computed(
 <template>
 	<div :class="$style.field">
 		<N8nInputLabel
-			:label="i18n.baseText('mcpServers.tools.row.description')"
+			:label="label ?? i18n.baseText('mcpServers.tools.row.description')"
 			:bold="false"
 			size="small"
 		>
@@ -65,11 +69,12 @@ const showMissingWarning = computed(
 			<N8nText v-if="showMissingWarning" tag="p" size="small" color="warning">
 				{{ i18n.baseText('mcpServers.tools.row.missingDescription') }}
 			</N8nText>
-			<N8nText v-else tag="p" size="small" color="text-light">
+			<N8nText v-else-if="!hideHint" tag="p" size="small" color="text-light">
 				{{ i18n.baseText('mcpServers.tools.row.descriptionHint') }}
 			</N8nText>
 			<McpServerToolGenerateButton
 				v-if="canGenerate"
+				:class="$style.generate"
 				:disabled="generating || disabled"
 				:test-id="`${testIdPrefix}-generate-description`"
 				@click="emit('generate')"
@@ -90,6 +95,10 @@ const showMissingWarning = computed(
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--spacing--xs);
+}
+
+.generate {
+	margin-inline-start: auto;
 }
 
 .textareaSpinner {

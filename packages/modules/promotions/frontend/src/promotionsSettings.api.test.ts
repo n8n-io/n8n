@@ -2,8 +2,10 @@ import { makePublicApiRequest, ResponseError } from '@n8n/rest-api-client';
 import {
 	continueApplyPromotion,
 	deleteProviderIfUnused,
+	fetchPromoteCheck,
 	fetchPromotionRepositories,
 	fetchPromotionBranches,
+	linkProjectToPromotionEnvironment,
 } from './promotionsSettings.api';
 import { blocked } from './__tests__/bindings.fixtures';
 
@@ -54,6 +56,34 @@ it('uses the public API context and returns the complete result', async () => {
 		'POST',
 		'/promotions/environments/environment-id/apply/continue',
 		body,
+	);
+});
+
+it('requests the check of an instance Promote with the encoded environment', async () => {
+	const result = { missingDependencies: [], warnings: [], revision: 'r1' };
+	const context = { baseUrl: '/custom/api/v2' };
+	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
+
+	expect(await fetchPromoteCheck(context, 'environment/one')).toBe(result);
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
+		context,
+		'GET',
+		'/promotions/environments/environment%2Fone/promote/check',
+	);
+});
+
+it('links a project through the public API with encoded IDs', async () => {
+	const result = { projectId: 'project/one', environmentId: 'environment/one' };
+	const context = { baseUrl: '/custom/api/v2' };
+	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
+
+	expect(await linkProjectToPromotionEnvironment(context, 'environment/one', 'project/one')).toBe(
+		result,
+	);
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
+		context,
+		'POST',
+		'/promotions/environments/environment%2Fone/projects/project%2Fone',
 	);
 });
 

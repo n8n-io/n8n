@@ -6,11 +6,10 @@ import {
 	N8nAlertDialog,
 	N8nButton,
 	N8nInput,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsSection,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import * as scimApi from '@n8n/rest-api-client/api/scim';
 import { useRootStore } from '@n8n/stores/useRootStore';

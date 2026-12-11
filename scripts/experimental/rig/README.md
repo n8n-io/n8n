@@ -59,8 +59,8 @@ answers in the global config.
 | `editor` | `rig` opens a file | `env` (`$VISUAL`/`$EDITOR`), a listed id, a command line | `pnpm rig config set editor "code-insiders --wait"` |
 
 - Set the runtime for one command: `RIG_CONTAINER_RUNTIME=docker pnpm rig up`.
-- Stop the services (`pnpm rig stop`) before you change the runtime. `rig`
-  manages only the containers of the set runtime.
+- Stop the services of every environment (`pnpm rig stop --all`) before you
+  change the runtime. `rig` manages only the containers of the set runtime.
 - Podman on macOS needs a running machine (`podman machine start`) and a
   compose provider (`docker-compose` or `podman-compose`).
 - GUI editors from the list open with `--wait`. When you close the file,
@@ -100,7 +100,11 @@ alias rig='pnpm -w rig'
 pnpm rig create                        # wizard: pick a preset or "custom"
 pnpm rig create mm --preset multi-main
 pnpm rig up                            # services and all components, merged logs
+pnpm rig up --detach                   # the same in the background (also -d). Exits when all are ready
+pnpm rig attach                        # merged logs of the running components. q detaches
 pnpm rig clone <env> <new>             # copy an environment with fresh data
+pnpm rig stop                          # stop the components and services, keep the data
+pnpm rig stop --all                    # the same for every environment (also -a)
 ```
 
 | Preset | Topology |
@@ -132,6 +136,8 @@ The last line of `rig up` and `rig run` shows the state of each component:
 | `?` | Show the keys |
 | `q` | Stop the components of this terminal. The containers keep running |
 
+`rig attach` shows the same logs, status line, and keys. There, `q` and Ctrl+C only detach. The components keep running. A restart from `rig attach` keeps them in the background.
+
 With `N8N_LOG_FORMAT=json`, the terminal shows readable lines. The log files
 keep the raw lines. `rig logs --raw` shows them.
 
@@ -160,7 +166,10 @@ keep the raw lines. `rig logs --raw` shows them.
 pnpm rig run main-1    # terminal 1: main-1 and launcher@main-1
 pnpm rig run worker    # terminal 2: all workers and their launchers
 pnpm rig up --split    # one tmux pane for each n8n process
+pnpm rig run worker -d # all workers in the background, then exit
 ```
+
+`up --detach` and `run --detach` start the components in the background and wait until they are ready. When one is not ready, `rig` reports it and exits with an error. The started components keep running. `rig status` shows them with the owner `background`. `rig attach` shows their logs, and `rig stop` stops them.
 
 | Missing dependency | Behavior |
 |---|---|
@@ -517,7 +526,8 @@ saves it in `secrets.backend` in the global config:
 | Command | Function |
 |---|---|
 | `create`, `ls`, `use`, `reset`, `destroy`, `clone` | Manage environments |
-| `up`, `run`, `stop`, `restart`, `status`, `logs`, `open` | Run components. `status --format json` is for scripts |
+| `up`, `run`, `stop`, `restart`, `status`, `logs`, `open` | Run components. `up --detach` and `run --detach` run them in the background. `status --format json` is for scripts |
+| `attach` | Show the logs and the status line of the running components. `q` detaches |
 | `panes` | Print the panes of `up --split` for another terminal multiplexer |
 | `services up\|down` | Start or stop only the containers |
 | `env browse\|set\|unset\|edit\|ls\|explain\|diff` | Read and change env vars |

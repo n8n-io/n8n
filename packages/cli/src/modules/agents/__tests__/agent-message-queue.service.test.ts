@@ -10,6 +10,7 @@ import type { AgentMessageSteeringService } from '../agent-message-steering.serv
 import type { AgentsSettingsService } from '../agents-settings.service';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
 import type { AgentExecutionService } from '../agent-execution.service';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import type { ProjectAgent } from '../entities/agent.entity';
 import type { AgentExecution } from '../entities/agent-execution.entity';
@@ -54,6 +55,7 @@ describe('AgentMessageQueueService', () => {
 	const messages = mock<AgentMessageRepository>();
 	const steering = mock<AgentMessageSteeringService>();
 	const settingsService = mock<AgentsSettingsService>();
+	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 
 	let systemAgents: SystemAgentRegistry;
 	let service: AgentMessageQueueService;
@@ -64,6 +66,10 @@ describe('AgentMessageQueueService', () => {
 		// The real policy: the setting covers every agent except a registered system agent.
 		settingsService.appliesTo.mockImplementation((agentId) => !systemAgents.has(agentId));
 		txRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
+		executionService.prepareThread.mockResolvedValue({
+			created: false,
+			thread: makeThread(),
+		});
 		executionRepository.findFirstSourceByThreadIds.mockResolvedValue(
 			new Map([['thread-1', N8N_CHAT_PRODUCTION_SOURCE]]),
 		);
@@ -81,6 +87,7 @@ describe('AgentMessageQueueService', () => {
 			steering,
 			settingsService,
 			systemAgents,
+			goalBasedTelemetry,
 		);
 	});
 
@@ -887,6 +894,101 @@ describe('AgentMessageQueueService', () => {
 				}),
 			).rejects.toThrow(ConflictError);
 			expect(repository.reserveSteering).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('goal-based session start telemetry', () => {
+		it('tracks session start only when enqueue creates a new project agent thread', async () => {
+			agentRepository.findByIdAndProjectId.mockResolvedValue({
+				id: 'agent-1',
+				name: 'Researcher',
+			} as never);
+			messages.createInput.mockResolvedValue(mock<AgentMessageEntity>({ id: 'msg-1' }));
+			repository.enqueue.mockResolvedValue(
+				mock<AgentMessageQueue>({ id: 'queue-1', threadId: 'thread-1' }),
+			);
+
+			executionService.prepareThread.mockResolvedValueOnce({
+				created: true,
+				thread: makeThread(),
+			});
+
+			await service.enqueue({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				threadId: 'thread-1',
+				sessionMode: 'new',
+				source: 'chat',
+				payload: {
+					kind: 'preview',
+					userId: 'user-1',
+					messageId: 'msg-id-1',
+					resourceId: 'draft-chat:user-1',
+					message: 'Research vendors',
+				},
+			});
+
+			expect(goalBasedTelemetry.trackSessionStarted).toHaveBeenCalledExactlyOnceWith({
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				userId: 'user-1',
+				runType: 'test',
+				source: 'chat',
+			});
+
+			goalBasedTelemetry.trackSessionStarted.mockClear();
+			executionService.prepareThread.mockResolvedValueOnce({
+				created: false,
+				thread: makeThread(),
+			});
+
+			await service.enqueue({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				threadId: 'thread-1',
+				sessionMode: 'existing',
+				source: 'chat',
+				payload: {
+					kind: 'preview',
+					userId: 'user-1',
+					messageId: 'msg-id-2',
+					resourceId: 'draft-chat:user-1',
+					message: 'Follow up',
+				},
+			});
+
+			expect(goalBasedTelemetry.trackSessionStarted).not.toHaveBeenCalled();
+		});
+
+		it('does not track session start for system agent payloads', async () => {
+			systemAgents.register(
+				mock<SystemAgentProvider>({ agentId: 'assistant', name: 'n8n Assistant' }),
+			);
+			messages.createInput.mockResolvedValue(mock<AgentMessageEntity>({ id: 'msg-1' }));
+			repository.enqueue.mockResolvedValue(
+				mock<AgentMessageQueue>({ id: 'queue-1', threadId: 'thread-sys' }),
+			);
+			executionService.prepareThread.mockResolvedValueOnce({
+				created: true,
+				thread: makeThread({ id: 'thread-sys', agentId: 'assistant' }),
+			});
+
+			await service.enqueue({
+				agentId: 'assistant',
+				projectId: 'project-1',
+				threadId: 'thread-sys',
+				sessionMode: 'new',
+				source: 'system_chat',
+				payload: {
+					kind: 'system',
+					userId: 'user-1',
+					messageId: 'msg-id-sys',
+					resourceId: 'system-chat:user-1',
+					message: 'Help me build a workflow',
+				},
+			});
+
+			expect(goalBasedTelemetry.trackSessionStarted).not.toHaveBeenCalled();
 		});
 	});
 });

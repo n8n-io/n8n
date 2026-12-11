@@ -9,7 +9,7 @@
 | customTelemetryTags | json | '[]'::json | false |  |  |  |
 | description | varchar(512) |  | true |  |  |  |
 | icon | json |  | true |  |  |  |
-| id | varchar(36) |  | false | [public.activity_event](public.activity_event.md) [public.agent_chat_attachments](public.agent_chat_attachments.md) [public.agent_execution_threads](public.agent_execution_threads.md) [public.agents](public.agents.md) [public.ai_preference](public.ai_preference.md) [public.app](public.app.md) [public.data_table](public.data_table.md) [public.folder](public.folder.md) [public.insights_metadata](public.insights_metadata.md) [public.instance_ai_threads](public.instance_ai_threads.md) [public.knowledge_collection](public.knowledge_collection.md) [public.mcp_server](public.mcp_server.md) [public.project_execution_limit](public.project_execution_limit.md) [public.project_pool_settings](public.project_pool_settings.md) [public.project_relation](public.project_relation.md) [public.project_secrets_provider_access](public.project_secrets_provider_access.md) [public.project_workflow_review_settings](public.project_workflow_review_settings.md) [public.promotion_environment_project](public.promotion_environment_project.md) [public.role_mapping_rule_project](public.role_mapping_rule_project.md) [public.self_healing_configuration](public.self_healing_configuration.md) [public.self_healing_configuration_workflow](public.self_healing_configuration_workflow.md) [public.self_healing_investigation](public.self_healing_investigation.md) [public.self_healing_result](public.self_healing_result.md) [public.shared_credentials](public.shared_credentials.md) [public.shared_knowledge_collection](public.shared_knowledge_collection.md) [public.shared_workflow](public.shared_workflow.md) [public.skill](public.skill.md) [public.skill_source](public.skill_source.md) [public.type_availability_policy_scope](public.type_availability_policy_scope.md) [public.variables](public.variables.md) [public.workflow_review_request](public.workflow_review_request.md) [public.workflow_suggestion](public.workflow_suggestion.md) |  |  |
+| id | varchar(36) |  | false | [public.activity_event](public.activity_event.md) [public.agent_chat_attachments](public.agent_chat_attachments.md) [public.agent_execution_threads](public.agent_execution_threads.md) [public.agents](public.agents.md) [public.ai_preference](public.ai_preference.md) [public.app](public.app.md) [public.assistant_usage_event](public.assistant_usage_event.md) [public.data_table](public.data_table.md) [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) [public.folder](public.folder.md) [public.insights_metadata](public.insights_metadata.md) [public.instance_ai_threads](public.instance_ai_threads.md) [public.knowledge_collection](public.knowledge_collection.md) [public.mcp_server](public.mcp_server.md) [public.project_pool_settings](public.project_pool_settings.md) [public.project_relation](public.project_relation.md) [public.project_secrets_provider_access](public.project_secrets_provider_access.md) [public.project_workflow_review_settings](public.project_workflow_review_settings.md) [public.promotion_environment_project](public.promotion_environment_project.md) [public.promotion_review](public.promotion_review.md) [public.role_mapping_rule_project](public.role_mapping_rule_project.md) [public.self_healing_configuration](public.self_healing_configuration.md) [public.self_healing_configuration_workflow](public.self_healing_configuration_workflow.md) [public.self_healing_investigation](public.self_healing_investigation.md) [public.self_healing_result](public.self_healing_result.md) [public.shared_credentials](public.shared_credentials.md) [public.shared_knowledge_collection](public.shared_knowledge_collection.md) [public.shared_workflow](public.shared_workflow.md) [public.skill](public.skill.md) [public.skill_source](public.skill_source.md) [public.type_availability_policy_scope](public.type_availability_policy_scope.md) [public.variables](public.variables.md) [public.workflow_review_request](public.workflow_review_request.md) [public.workflow_suggestion](public.workflow_suggestion.md) |  |  |
 | name | varchar(255) |  | false |  |  |  |
 | type | varchar(36) |  | false |  |  |  |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
@@ -45,18 +45,20 @@ erDiagram
 "public.agents" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.ai_preference" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.app" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
+"public.assistant_usage_event" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE SET NULL"
 "public.data_table" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
+"public.execution_limit_policy_assignment" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.folder" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.insights_metadata" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE SET NULL"
 "public.instance_ai_threads" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.knowledge_collection" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.mcp_server" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
-"public.project_execution_limit" |o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.project_pool_settings" |o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.project_relation" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.project_secrets_provider_access" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.project_workflow_review_settings" |o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.promotion_environment_project" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
+"public.promotion_review" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE SET NULL"
 "public.role_mapping_rule_project" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.self_healing_configuration" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.self_healing_configuration_workflow" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
@@ -98,6 +100,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }
@@ -157,6 +160,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  boolean collectTraces
   timestamp_3__with_time_zone createdAt
   varchar_36_ id
   uuid identityId FK
@@ -195,12 +199,33 @@ erDiagram
   uuid publishedVersionId FK
   timestamp_3__with_time_zone updatedAt
 }
+"public.assistant_usage_event" {
+  integer cacheReadTokens
+  integer cacheWriteTokens
+  timestamp_3__with_time_zone createdAt
+  json data
+  integer id
+  integer inputTokens
+  varchar_128_ model
+  integer outputTokens
+  varchar_36_ projectId FK
+  varchar_64_ resourceId
+  varchar_32_ resourceType
+  varchar_128_ threadId
+  varchar_64_ type
+  uuid userId FK
+}
 "public.data_table" {
   timestamp_3__with_time_zone createdAt
   varchar_36_ id
   varchar_128_ name
   varchar_36_ projectId FK
   timestamp_3__with_time_zone updatedAt
+}
+"public.execution_limit_policy_assignment" {
+  timestamp_3__with_time_zone createdAt
+  uuid policyId FK
+  varchar_36_ projectId FK
 }
 "public.folder" {
   timestamp_3__with_time_zone createdAt
@@ -251,12 +276,6 @@ erDiagram
   varchar_128_ slug
   timestamp_3__with_time_zone updatedAt
 }
-"public.project_execution_limit" {
-  timestamp_3__with_time_zone createdAt
-  integer maxExecutions
-  varchar_36_ projectId FK
-  timestamp_3__with_time_zone updatedAt
-}
 "public.project_pool_settings" {
   timestamp_3__with_time_zone createdAt
   varchar_63_ defaultPool
@@ -290,6 +309,19 @@ erDiagram
   uuid environmentId FK
   varchar_36_ projectId FK
   timestamp_3__with_time_zone updatedAt
+}
+"public.promotion_review" {
+  timestamp_3__with_time_zone approvedAt
+  uuid approvedById FK
+  timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  uuid environmentId FK
+  uuid id
+  timestamp_3__with_time_zone lastStateChangeAt
+  varchar_36_ projectId FK
+  varchar_255_ remoteReviewId
+  varchar_32_ state
+  varchar_16_ type
 }
 "public.role_mapping_rule_project" {
   varchar_36_ projectId FK

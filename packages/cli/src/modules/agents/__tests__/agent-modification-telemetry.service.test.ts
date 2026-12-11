@@ -171,3 +171,59 @@ describe('knowledge reuse telemetry', () => {
 		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 });
+
+describe('draft skill pin telemetry', () => {
+	it('forwards zero and resolved draft skill pin counts on create and modify events, and omits them when absent', () => {
+		const telemetry = mock<TelemetryProxy>();
+		const service = new AgentModificationTelemetryService(
+			telemetry,
+			instanceSettings,
+			mock<EventService>(),
+		);
+
+		service.recordCreation(
+			event({
+				config: { name: 'Agent', model: 'openai/gpt-4.1', instructions: 'Help' },
+				draftSkillPinState: {
+					draft_skill_count: 0,
+					draft_pinned_skill_count: 0,
+					draft_outdated_pinned_skill_count: 0,
+				},
+			}),
+		);
+		service.record(
+			event({
+				changedParts: ['skills'],
+				draftSkillPinState: {
+					draft_skill_count: 2,
+					draft_pinned_skill_count: 1,
+					draft_outdated_pinned_skill_count: 1,
+				},
+			}),
+		);
+		service.record(event({ changedParts: ['skills'] }));
+
+		expect(telemetry.track).toHaveBeenNthCalledWith(
+			1,
+			TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
+			expect.objectContaining({
+				draft_skill_count: 0,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			}),
+		);
+		expect(telemetry.track).toHaveBeenNthCalledWith(
+			2,
+			TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+			expect.objectContaining({
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
+			}),
+		);
+		const thirdPayload = telemetry.track.mock.calls[2][1];
+		expect(thirdPayload).not.toHaveProperty('draft_skill_count');
+		expect(thirdPayload).not.toHaveProperty('draft_pinned_skill_count');
+		expect(thirdPayload).not.toHaveProperty('draft_outdated_pinned_skill_count');
+	});
+});

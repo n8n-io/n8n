@@ -1,3 +1,4 @@
+import { onTestFinished } from 'vitest';
 import type { PromotionDirection, PromotionEnvironmentSettings } from '@n8n/api-types';
 import {
 	createTeamProject,
@@ -6,12 +7,14 @@ import {
 	testModules,
 } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
-import { ProjectRepository } from '@n8n/db';
+import { ProjectRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
 import { BadRequestError } from '@n8n/errors';
 import { createOwner } from '@test-integration/db/users';
 
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
@@ -54,8 +57,11 @@ beforeEach(async () => {
 	// Delete children before parents to satisfy the foreign keys.
 	await linkRepository.delete({});
 	await environmentRepository.delete({});
-	await providerRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate(['SharedWorkflow', 'ProjectRelation', 'Project']);
+	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
+	await Container.get(SettingsRepository).delete({ key: 'promotions.reviewsEnabled' });
+	await Container.get(SettingsRepository).delete({ key: 'promotions.requireApproval' });
 	owner = await createOwner();
 });
 
@@ -64,15 +70,23 @@ async function createEnvironment(options: {
 	scope: 'instance' | 'projects';
 	direction?: PromotionDirection;
 	settings?: PromotionEnvironmentSettings;
+	providerType?: 'git' | 'gitlab';
 }) {
 	const direction = options.direction ?? 'apply';
-	const provider = await providerRepository.insertProvider({
-		name: options.name,
-		type: 'git',
-		authType: 'token',
-		config: { schemaVersion: 1 },
-		auth: `encrypted-${options.name}`,
-	});
+	const providerType = options.providerType ?? 'git';
+	const provider = await providerRepository.insertProvider(
+		{
+			name: options.name,
+			type: providerType,
+			authType: 'token',
+			config:
+				providerType === 'gitlab'
+					? { schemaVersion: 1, baseUrl: 'https://example.com' }
+					: { schemaVersion: 1 },
+			auth: `encrypted-${options.name}`,
+		},
+		{},
+	);
 	const environment = await environmentRepository.insertEnvironment({
 		name: options.name,
 		scope: options.scope,
@@ -122,9 +136,85 @@ describe('PromotionEnvironmentResolver', () => {
 				BadRequestError,
 			);
 		});
+
+		it.each([
+			{
+				provider: 'gitlab',
+				reviewsEnabled: true,
+				requireApproval: 'whenConfigured',
+				own: true,
+				expected: true,
+			},
+			{
+				provider: 'gitlab',
+				reviewsEnabled: true,
+				requireApproval: 'whenConfigured',
+				own: false,
+				expected: false,
+			},
+			{
+				provider: 'gitlab',
+				reviewsEnabled: true,
+				requireApproval: 'alwaysRequired',
+				own: false,
+				expected: true,
+			},
+			{
+				provider: 'git',
+				reviewsEnabled: true,
+				requireApproval: 'alwaysRequired',
+				own: false,
+				expected: false,
+			},
+			{
+				provider: 'git',
+				reviewsEnabled: true,
+				requireApproval: 'alwaysRequired',
+				own: true,
+				expected: true,
+			},
+			{
+				provider: 'gitlab',
+				reviewsEnabled: false,
+				requireApproval: 'alwaysRequired',
+				own: true,
+				expected: false,
+			},
+		] as const)(
+			'applies the review policy to a Promote environment ($provider, reviews on: $reviewsEnabled, approval: $requireApproval, environment: $own)',
+			async ({ provider, reviewsEnabled, requireApproval, own, expected }) => {
+				const { environment } = await createEnvironment({
+					name: 'instancePromote',
+					scope: 'instance',
+					direction: 'promote',
+					providerType: provider,
+					settings: { ...PROMOTE_SETTINGS, createBranchOnPromotion: own },
+				});
+				await Container.get(PromotionSettingsService).update(owner, {
+					reviewsEnabled,
+					requireApproval,
+				});
+
+				const input = await resolver.resolveForEnvironment(environment.id, 'promote');
+
+				expect(input.config).toMatchObject({
+					direction: 'promote',
+					settings: { createBranchOnPromotion: expected },
+				});
+			},
+		);
 	});
 
 	describe('resolveForProject', () => {
+		beforeEach(async () => {
+			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+			await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
 		it("uses the project's environment for that direction over the instance one", async () => {
 			await createEnvironment({ name: 'instanceRepo', scope: 'instance' });
 			const { environment: projectEnvironment } = await createEnvironment({
@@ -165,5 +255,38 @@ describe('PromotionEnvironmentResolver', () => {
 				BadRequestError,
 			);
 		});
+	});
+
+	describe('findInstanceEnvironmentProjectIds', () => {
+		it.each([{ enabled: false }, { enabled: true }])(
+			'leaves out the projects with their own Promote environment only while project environments are on (on: $enabled)',
+			async ({ enabled }) => {
+				const { environment: projectPromote } = await createEnvironment({
+					name: 'teamPromote',
+					scope: 'projects',
+					direction: 'promote',
+				});
+				const { environment: projectApply } = await createEnvironment({
+					name: 'teamApply',
+					scope: 'projects',
+				});
+				const promoteLinked = await createTeamProject('Orders', owner);
+				const applyLinked = await createTeamProject('Billing', owner);
+				await linkRepository.linkProject(promoteLinked.id, projectPromote.id, 'promote');
+				await linkRepository.linkProject(applyLinked.id, projectApply.id, 'apply');
+				vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+				onTestFinished(() => {
+					vi.unstubAllEnvs();
+				});
+				await Container.get(PromotionSettingsService).update(owner, {
+					projectEnvironments: enabled,
+				});
+
+				const covered = await resolver.findInstanceEnvironmentProjectIds('promote');
+
+				const expected = enabled ? [applyLinked.id] : [promoteLinked.id, applyLinked.id];
+				expect(covered).toEqual(expected.sort());
+			},
+		);
 	});
 });

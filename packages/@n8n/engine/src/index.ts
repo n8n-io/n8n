@@ -1,5 +1,10 @@
 export { createEngineRuntime, ENGINE_ROLES } from './runtime';
-export type { EngineRole, EngineRuntime, EngineRuntimeOptions } from './runtime';
+export type {
+	EngineRole,
+	EngineRuntime,
+	EngineRuntimeInstrumentation,
+	EngineRuntimeOptions,
+} from './runtime';
 
 export type { EngineLogger } from './logging';
 
@@ -91,6 +96,7 @@ export type { JsonObject, JsonValue } from './common';
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
+	GraphValidationError,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
@@ -106,6 +112,11 @@ export type {
 } from './graph';
 
 export type {
+	ErrorWorkflowNone,
+	ErrorWorkflowResolution,
+	ErrorWorkflowResolver,
+	ErrorWorkflowSource,
+	ErrorWorkflowStart,
 	ExecutionFilesDeleter,
 	ExecutionLocation,
 	ExternalDependencies,
@@ -127,22 +138,30 @@ export type {
 } from './admittance';
 
 export type {
-	EngineWorkQueues,
 	ExecutionEnqueuedEvent,
 	OrchestrationMessage,
+	RoundRecordedEvent,
 	StepSettledEvent,
 	StepMessage,
 	StepReadyEvent,
-	WorkQueue,
-	RedisWorkQueues,
+	WorkQueueConsumer,
+	WorkQueueConsumerClient,
+	WorkQueueConsumerOptions,
+	WorkQueueFactory,
+	WorkQueuePublisher,
 	WorkQueuePublisherClient,
 } from './queue';
-export { createInMemoryWorkQueues, createRedisWorkQueues } from './queue';
+export {
+	createInMemoryWorkQueueFactory,
+	RedisWorkQueueConsumer,
+	RedisWorkQueuePublisher,
+} from './queue';
 
 export {
 	attachStepErrorDetails,
 	ExecutionNotFoundError,
 	InvalidParentLinkError,
+	STEP_KINDS,
 	StepNotFoundError,
 	stepErrorDetails,
 } from './execution';
@@ -160,7 +179,9 @@ export type {
 	ExecutionStore,
 	ExecutionView,
 	NewExecutionRecord,
+	NewSpawnedSteps,
 	NewStepRecord,
+	RoundRecord,
 	ErrorSourceLink,
 	ParentLink,
 	InvalidParentLinkReason,
@@ -169,6 +190,7 @@ export type {
 	StepError,
 	StepKey,
 	StepKeyId,
+	StepKind,
 	StepRecord,
 	ResumeCause,
 	StepSlots,
@@ -182,6 +204,8 @@ export type {
 	ExecutorWaitDeclaration,
 	WaitDeclaration,
 	WorkflowDocument,
+	ActionDeclaration,
+	ActionsDeclaration,
 } from './execution';
 
 export { retentionPolicyFromHours } from './retention';

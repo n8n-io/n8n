@@ -50,7 +50,8 @@ export default defineConfig(({ mode }) => {
 		},
 		build: {
 			assetsInlineLimit: Number.MAX_SAFE_INTEGER,
-			emptyOutDir: true,
+			// Each app is a separate build into the same folder; `build:ui` cleans it first.
+			emptyOutDir: false,
 			outDir: resolve(__dirname, 'dist/apps'),
 			rollupOptions: {
 				input: resolve(appRoot, 'index.html'),

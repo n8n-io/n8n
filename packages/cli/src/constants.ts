@@ -39,10 +39,7 @@ export const AI_ASSISTANT_SDK_VERSION = aiAssistantPackageJson.version;
 export const WORKFLOW_SDK_VERSION = workflowSdkPackageJson.version;
 export const N8N_RELEASE_DATE = statSync(packageJsonPath).mtime;
 
-export const STARTING_NODES = [
-	'@n8n/n8n-nodes-langchain.manualChatTrigger',
-	'n8n-nodes-base.manualTrigger',
-];
+export const STARTING_NODES = ['n8n-nodes-base.manualTrigger'];
 
 export const TRIGGER_COUNT_EXCLUDED_NODES = [
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
@@ -160,6 +157,7 @@ export const GENERIC_OAUTH2_CREDENTIALS_WITH_EDITABLE_SCOPE = [
 	'googleSheetsOAuth2Api',
 	'googleBigQueryOAuth2Api',
 	'zendeskOAuth2Api',
+	'freshdeskOAuth2Api',
 	'gmailOAuth2',
 	'gSuiteAdminOAuth2Api',
 	'googleAdsOAuth2Api',

@@ -5,14 +5,21 @@ import { ResourceType, splitName } from '../projects.utils';
 import type { Project } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
 import type { CredentialsResource, FolderResource, WorkflowResource } from '@/Interface';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { type IconOrEmoji, isIconOrEmoji } from '@n8n/design-system';
 import ProjectIcon from './ProjectIcon.vue';
 import { N8nBadge, N8nTooltip } from '@n8n/design-system';
 import type { DataTableResource } from '@/features/core/dataTable/types';
+import type { AgentListRowResource, AgentResource } from '@/features/agents/types';
 
 type Props = {
-	resource: WorkflowResource | CredentialsResource | FolderResource | DataTableResource;
+	resource:
+		| WorkflowResource
+		| CredentialsResource
+		| FolderResource
+		| DataTableResource
+		| AgentResource
+		| AgentListRowResource;
 	resourceType: ResourceType;
 	resourceTypeLabel: string;
 	personalProject: Project | null;
@@ -35,7 +42,7 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const homeProject = computed(() => {
-	if (props.resource.resourceType === 'dataTable') {
+	if (props.resource.resourceType === 'dataTable' || props.resource.resourceType === 'agent') {
 		return props.resource.project;
 	}
 	return props.resource.homeProject;
@@ -95,8 +102,10 @@ const badgeIcon = computed<IconOrEmoji>(() => {
 			return { type: 'icon', value: 'user' };
 		case ProjectState.Team:
 		case ProjectState.SharedTeam:
-			return isIconOrEmoji(homeProject.value?.icon)
-				? homeProject.value?.icon
+			return homeProject.value &&
+				'icon' in homeProject.value &&
+				isIconOrEmoji(homeProject.value.icon)
+				? homeProject.value.icon
 				: { type: 'icon', value: 'layers' };
 		default:
 			return { type: 'icon', value: 'layers' };
@@ -185,15 +194,12 @@ const projectLocation = computed(() => {
 		</N8nTooltip>
 
 		<N8nTooltip v-if="global" placement="top">
-			<div
-				:class="$style['global-badge']"
-				data-test-id="credential-global-badge"
-				theme="tertiary"
-				bold
-			>
-				<ProjectIcon :icon="{ type: 'icon', value: 'globe' }" :border-less="true" size="mini" />
+			<N8nBadge variant="outline" data-test-id="credential-global-badge">
+				<template #leading>
+					<ProjectIcon :icon="{ type: 'icon', value: 'globe' }" :border-less="true" size="mini" />
+				</template>
 				{{ i18n.baseText('projects.badge.global') }}
-			</div>
+			</N8nBadge>
 			<template #content>
 				{{
 					i18n.baseText('projects.badge.tooltip.global', {
@@ -209,9 +215,9 @@ const projectLocation = computed(() => {
 			:disabled="!badgeTooltip || numberOfMembersInHomeTeamProject === 0"
 			placement="top"
 		>
-			<div :class="$style['count-badge']" theme="tertiary" bold>
+			<N8nBadge variant="outline" data-test-id="card-count-badge">
 				+{{ numberOfMembersInHomeTeamProject }}
-			</div>
+			</N8nBadge>
 			<template #content>
 				{{ badgeTooltip }}
 			</template>
@@ -223,6 +229,7 @@ const projectLocation = computed(() => {
 .wrapper {
 	display: flex;
 	align-items: center;
+	gap: var(--spacing--4xs);
 	min-width: 0;
 }
 
@@ -248,21 +255,6 @@ const projectLocation = computed(() => {
 
 .link:hover {
 	background-color: var(--background--hover);
-}
-
-.count-badge {
-	font-size: var(--font-size--2xs);
-	padding: var(--spacing--4xs) var(--spacing--3xs);
-	color: var(--color--text);
-	border-left: var(--border);
-	line-height: var(--line-height--md);
-}
-
-.global-badge {
-	composes: count-badge;
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
 }
 
 .nowrap {

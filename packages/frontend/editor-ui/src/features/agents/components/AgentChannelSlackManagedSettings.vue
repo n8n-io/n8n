@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SlackManagedAppSettings, SlackManagedAppSettingsErrorCode } from '@n8n/api-types';
-import { N8nFormInput, N8nIcon, N8nLink, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nFormInput, N8nIcon, N8nLink, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, watch } from 'vue';
 
@@ -90,7 +90,7 @@ defineExpose({ currentSettings, validationError });
 				control-id="slack-managed-app-always-online"
 				:title="i18n.baseText('agents.channels.slack.managed.settings.alwaysOnline')"
 			>
-				<N8nSwitch2
+				<N8nSwitch
 					id="slack-managed-app-always-online"
 					:model-value="alwaysOnline"
 					:disabled="disabled || loading"

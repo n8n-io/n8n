@@ -2,7 +2,9 @@ export const MCP_SERVERS_LIST_VIEW = 'McpServersListView';
 export const PROJECT_MCP_SERVERS = 'ProjectMcpServers';
 export const MCP_SERVER_VIEW = 'McpServerView';
 export const MCP_SERVER_CONNECTIONS_VIEW = 'McpServerConnectionsView';
+export const MCP_SERVER_LOGS_VIEW = 'McpServerLogsView';
 export const MCP_SERVER_SHARE_VIEW = 'McpServerShareView';
+export const MCP_SERVERS_SETTINGS_VIEW = 'McpServersSettings';
 
 /** The share page of a server is `<editor>/mcp-share/<slug>`. Anyone with the link can open it. */
 export const MCP_SERVER_SHARE_PATH = '/mcp-share';

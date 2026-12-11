@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { LeaseKindRepository, LeaseSessionRepository, NewLeaseSession } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
+import type { LeaseMetrics } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import type { SessionClock } from '../lease-session-manager';
@@ -19,6 +20,7 @@ describe('LeaseSessionManager', () => {
 	let sessions: ReturnType<typeof mock<LeaseSessionRepository>>;
 	let session: LeaseSessionManager;
 	let logger: ReturnType<typeof mock<Logger>>;
+	let metrics: ReturnType<typeof mock<LeaseMetrics>>;
 
 	const insertedSessions = () =>
 		sessions.insertSession.mock.calls.map(([inserted]: [NewLeaseSession, unknown]) => inserted);
@@ -58,10 +60,17 @@ describe('LeaseSessionManager', () => {
 		sessions.renewLive.mockResolvedValue(true);
 		sessions.deleteSession.mockResolvedValue();
 		logger = mock<Logger>();
-		session = new LeaseSessionManager({
+		metrics = mock<LeaseMetrics>({ recording: true });
+		sessions.countUnexpired.mockResolvedValue(3);
+		session = build();
+	});
+
+	const build = () =>
+		new LeaseSessionManager({
 			kind: 'test-kind',
 			leaseSeconds: LEASE_SECONDS,
 			renewSeconds: RENEW_SECONDS,
+			renewJitterRatio: 0.1,
 			marginSeconds: MARGIN_SECONDS,
 			hostId: 'host-1',
 			bootId: 'boot-1',
@@ -69,8 +78,8 @@ describe('LeaseSessionManager', () => {
 			sessions,
 			clock,
 			logger,
+			metrics,
 		});
-	});
 
 	afterEach(async () => {
 		const stopping = session.stop().catch(() => {});
@@ -735,5 +744,366 @@ describe('LeaseSessionManager', () => {
 		const [first, second] = insertedSessions();
 		expect(sessions.insertSession).toHaveBeenCalledTimes(2);
 		expect(second.id).not.toBe(first.id);
+	});
+
+	it('tells the listener the new session id after the insert, with the id already current', async () => {
+		const seen: Array<{ id: string; current: string | undefined }> = [];
+		session.setListener({
+			onSessionStarted: (id) => seen.push({ id, current: session.currentSessionId }),
+			onSessionRenewed: vi.fn(),
+			onSessionLost: vi.fn(),
+		});
+
+		await session.start();
+
+		const [first] = insertedSessions();
+		expect(seen).toEqual([{ id: first.id, current: first.id }]);
+	});
+
+	it('tells the listener again for the session that replaces a lost one', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionStarted = vi.fn();
+		session.setListener({ onSessionStarted, onSessionRenewed: vi.fn(), onSessionLost: vi.fn() });
+		sessions.renewLive.mockResolvedValueOnce(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+		const [first, second] = insertedSessions();
+		expect(onSessionStarted.mock.calls).toEqual([[first.id], [second.id]]);
+	});
+
+	it('keeps the session and logs a warning when the listener throws', async () => {
+		session.setListener({
+			onSessionStarted: () => {
+				throw new Error('listener failed');
+			},
+			onSessionRenewed: vi.fn(),
+			onSessionLost: vi.fn(),
+		});
+
+		await expect(session.start()).resolves.toBeUndefined();
+
+		const [first] = insertedSessions();
+		expect(session.currentSessionId).toBe(first.id);
+		expect(logger.warn).toHaveBeenCalled();
+		await expectHeld(first.id);
+	});
+
+	it('tells the listener after each successful renewal of the current session', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionRenewed = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed, onSessionLost: vi.fn() });
+		await session.start();
+		const [first] = insertedSessions();
+		expect(onSessionRenewed).not.toHaveBeenCalled();
+
+		await nextBeat();
+
+		expect(onSessionRenewed).toHaveBeenCalledTimes(1);
+		expect(onSessionRenewed).toHaveBeenCalledWith(first.id);
+
+		await nextBeat();
+
+		expect(onSessionRenewed).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not tell the listener of a renewal when the renewal finds the session expired', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionRenewed = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed, onSessionLost: vi.fn() });
+		sessions.renewLive.mockResolvedValue(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		expect(sessions.renewLive).toHaveBeenCalled();
+		expect(onSessionRenewed).not.toHaveBeenCalled();
+	});
+
+	it('does not tell the listener of a renewal that fails', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionRenewed = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed, onSessionLost: vi.fn() });
+		sessions.renewLive.mockRejectedValue(new Error('database unavailable'));
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		expect(sessions.renewLive).toHaveBeenCalled();
+		expect(onSessionRenewed).not.toHaveBeenCalled();
+	});
+
+	it('does not tell the listener of a renewal of a session that is no longer current', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionRenewed = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed, onSessionLost: vi.fn() });
+		let finishRenewal!: (renewed: boolean) => void;
+		sessions.renewLive.mockImplementationOnce(
+			async () => await new Promise<boolean>((resolve) => (finishRenewal = resolve)),
+		);
+		await session.start();
+		await nextBeat();
+		now.mono += DEADLINE_MS + 1;
+		await vi.advanceTimersByTimeAsync(100);
+
+		finishRenewal(true);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(sessions.renewLive).toHaveBeenCalled();
+		expect(onSessionRenewed).not.toHaveBeenCalled();
+	});
+
+	it('keeps renewing and logs a warning when the renewal listener throws', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		session.setListener({
+			onSessionStarted: vi.fn(),
+			onSessionRenewed: () => {
+				throw new Error('listener failed');
+			},
+			onSessionLost: vi.fn(),
+		});
+		await session.start();
+		const [first] = insertedSessions();
+
+		await nextBeat();
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Lease session listener failed',
+			expect.objectContaining({ sessionId: first.id }),
+		);
+		expect(session.currentSessionId).toBe(first.id);
+		await expectHeld(first.id);
+	});
+
+	it('tells the listener the lost session id on a deadline loss, with the id already cleared', async () => {
+		const seen: Array<{ id: string; current: string | undefined }> = [];
+		session.setListener({
+			onSessionStarted: vi.fn(),
+			onSessionRenewed: vi.fn(),
+			onSessionLost: (id: string) => seen.push({ id, current: session.currentSessionId }),
+		});
+		await session.start();
+		const [first] = insertedSessions();
+
+		now.mono += DEADLINE_MS + 1;
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(seen).toEqual([{ id: first.id, current: undefined }]);
+	});
+
+	it('tells the listener the lost session id when a renewal finds the session expired', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const onSessionLost = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed: vi.fn(), onSessionLost });
+		sessions.renewLive.mockResolvedValueOnce(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+		const [first] = insertedSessions();
+		expect(onSessionLost.mock.calls).toEqual([[first.id]]);
+	});
+
+	it('does not tell the listener about a lost session on stop', async () => {
+		const onSessionLost = vi.fn();
+		session.setListener({ onSessionStarted: vi.fn(), onSessionRenewed: vi.fn(), onSessionLost });
+		await session.start();
+
+		await session.stop();
+
+		expect(onSessionLost).not.toHaveBeenCalled();
+	});
+
+	it('replaces the session and logs a warning when the listener throws on a loss', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		session.setListener({
+			onSessionStarted: vi.fn(),
+			onSessionRenewed: vi.fn(),
+			onSessionLost: () => {
+				throw new Error('listener failed');
+			},
+		});
+		sessions.renewLive.mockResolvedValueOnce(false);
+		await session.start();
+
+		await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+		const [first, second] = insertedSessions();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Lease session listener failed',
+			expect.objectContaining({ sessionId: first.id }),
+		);
+		expect(session.currentSessionId).toBe(second.id);
+	});
+
+	it('is undefined before the session starts', () => {
+		expect(session.remainingMs).toBeUndefined();
+	});
+
+	it.each([
+		{ mono: 2000, wall: 5000 },
+		{ mono: 5000, wall: 2000 },
+	])(
+		'reports the smaller of the monotonic and wall time left before the deadline (%o)',
+		async (elapsed) => {
+			await session.start();
+
+			now = { mono: now.mono + elapsed.mono, wall: now.wall + elapsed.wall };
+
+			expect(session.remainingMs).toBe(DEADLINE_MS - 5000);
+		},
+	);
+
+	describe('live sessions gauge', () => {
+		beforeEach(() => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		});
+
+		it('sets the gauge to the count of live sessions of the kind after a successful renewal', async () => {
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(sessions.countUnexpired).toHaveBeenCalledWith('test-kind', expect.anything());
+			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
+		});
+
+		it('counts no live sessions when nothing records the metrics', async () => {
+			metrics = mock<LeaseMetrics>({ recording: false });
+			session = build();
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(1);
+			expect(sessions.countUnexpired).not.toHaveBeenCalled();
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			[
+				'a renewal fails with a database error',
+				() => sessions.renewLive.mockRejectedValueOnce(new Error('database unavailable')),
+			],
+			[
+				'a later renewal finds the session expired',
+				() => sessions.renewLive.mockResolvedValueOnce(true).mockResolvedValueOnce(false),
+			],
+		])('sets the gauge only after the renewal that succeeds when %s', async (_, arrange) => {
+			arrange();
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
+		});
+
+		it('starts no second count while one is pending, and stop waits for the pending count and discards it', async () => {
+			let finishCount!: (count: number) => void;
+			sessions.countUnexpired.mockImplementationOnce(
+				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
+			);
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000 * 2);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+
+			let stopped = false;
+			const stopping = session.stop().then(() => (stopped = true));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(stopped).toBe(false);
+
+			finishCount(3);
+			await stopping;
+			expect(stopped).toBe(true);
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+		});
+
+		it('sets no gauge when the session is lost during the count', async () => {
+			let finishCount!: (count: number) => void;
+			sessions.countUnexpired.mockImplementationOnce(
+				async () => await new Promise<number>((resolve) => (finishCount = resolve)),
+			);
+			await session.start();
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+
+			now.mono += DEADLINE_MS + 1;
+			await vi.advanceTimersByTimeAsync(100);
+			expect(session.currentSessionId).toBeUndefined();
+			finishCount(3);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+		});
+
+		it('clears the live sessions of the kind when the session is lost', async () => {
+			await session.start();
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			now.mono += DEADLINE_MS + 1;
+			await vi.advanceTimersByTimeAsync(100);
+
+			expect(session.currentSessionId).toBeUndefined();
+			expect(metrics.clearLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('logs a failing count at debug level and renews on the next beat', async () => {
+			sessions.countUnexpired.mockRejectedValueOnce(new Error('database unavailable'));
+			await session.start();
+			const [first] = insertedSessions();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(logger.debug).toHaveBeenCalledWith(
+				'Failed to count live lease sessions',
+				expect.objectContaining({ kind: 'test-kind' }),
+			);
+			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(sessions.renewLive).toHaveBeenCalledTimes(2);
+			expect(sessions.renewLive).toHaveBeenLastCalledWith(
+				first.id,
+				LEASE_SECONDS,
+				expect.anything(),
+			);
+			expect(metrics.setLiveSessions).toHaveBeenCalledExactlyOnceWith('test-kind', 3);
+		});
+	});
+
+	describe('sessions lost counter', () => {
+		it('records one loss when a renewal finds the session expired', async () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.5);
+			sessions.renewLive.mockResolvedValueOnce(false);
+			await session.start();
+
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+
+			expect(metrics.recordSessionLost).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('records one loss when the deadline passes', async () => {
+			await session.start();
+
+			now.mono += DEADLINE_MS + 1;
+			await vi.advanceTimersByTimeAsync(500);
+
+			expect(metrics.recordSessionLost).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('records no loss on stop', async () => {
+			await session.start();
+
+			await session.stop();
+
+			expect(metrics.recordSessionLost).not.toHaveBeenCalled();
+		});
 	});
 });

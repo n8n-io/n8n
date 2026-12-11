@@ -56,7 +56,7 @@ describe('useArtifactLinks', () => {
 				`${prefix}/projects/project-1/mcp-servers/srv-1`,
 			);
 			expect(artifactUrl('skill', 'skill-1')).toBe(
-				`${window.location.origin}${prefix}/settings/context/skills?skillId=skill-1`,
+				`${window.location.origin}${prefix}/settings/context/skills?skillsFrom=assistant_artifact&skillId=skill-1`,
 			);
 			expect(openArtifactInNewTab('agent', 'agent-1', 'project-1')).toBe(true);
 			expect(open).toHaveBeenCalledWith(
@@ -86,6 +86,18 @@ describe('toRouterPath and routerPathHref', () => {
 			}
 		},
 	);
+
+	it.each([
+		'//example.com/workflow/wf-1',
+		'/\\example.com/workflow/wf-1',
+		'/\t/example.com',
+		'mailto:admin@example.com',
+		'workflow/wf-1',
+	])('gives # for %j, which is not an app path on this origin', (fullPath) => {
+		const { routerPathHref } = setup('/');
+
+		expect(routerPathHref(fullPath)).toBe('#');
+	});
 
 	it('removes only a whole-segment base', () => {
 		const { toRouterPath } = setup('/n8n/');

@@ -13,6 +13,7 @@ import { Container } from '@n8n/di';
 import type { AssignableProjectRole } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 import type { MockInstance } from 'vitest';
+import { randomUUID } from 'node:crypto';
 
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-refresh-token.entity';
@@ -101,6 +102,7 @@ async function addRefreshToken(
 			expiresAt: Math.floor(Date.now() / 1000) + 3600,
 			scope: [],
 			resource,
+			familyId: randomUUID(),
 		});
 }
 
@@ -395,7 +397,7 @@ describe('DELETE /projects/:projectId/mcp-servers/:serverId/connections/:userId'
 
 		expect(await blockRows()).toEqual([]);
 		expect(await connectionRows()).toEqual([expect.objectContaining({ userId: maya.id })]);
-		expect(emit).not.toHaveBeenCalled();
+		expect(emit.mock.calls.filter(([name]) => name !== 'internal-api-invoked')).toEqual([]);
 	});
 
 	it('deletes a refresh token that a refresh wrote during the block, so the person signs in again', async () => {

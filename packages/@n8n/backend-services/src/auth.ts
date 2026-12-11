@@ -8,6 +8,7 @@ export {
 	type ProtectedResource,
 	type ProtectedResourceResolver,
 	ProtectedResourceRegistry,
+	advertisedScopesOf,
 } from './services/protected-resource.registry';
 export {
 	type AuthFailureReason,

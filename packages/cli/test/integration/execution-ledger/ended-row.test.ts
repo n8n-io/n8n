@@ -16,6 +16,7 @@ import { ExecutionCrashService } from '@/executions/execution-crash.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { packagedModules } from '@/modules/modules.manifest';
 
+import { admissionFor } from '@test/admission';
 import { retryUntil } from '../shared/retry-until';
 import { createSimpleWorkflowFixture } from '../shared/workflow-fixtures';
 
@@ -65,15 +66,18 @@ describe('execution ledger ended rows', () => {
 		mode: WorkflowExecuteMode = 'trigger',
 		ofWorkflow: WorkflowEntity = workflow,
 	) =>
-		await Container.get(ExecutionPersistence).create({
-			workflowId: ofWorkflow.id,
-			data: createEmptyRunExecutionData(),
-			workflowData: ofWorkflow,
-			mode,
-			status: 'running',
-			finished: false,
-			startedAt: new Date(),
-		});
+		await Container.get(ExecutionPersistence).createForAdmittedRun(
+			{
+				workflowId: ofWorkflow.id,
+				data: createEmptyRunExecutionData(),
+				workflowData: ofWorkflow,
+				mode,
+				status: 'running',
+				finished: false,
+				startedAt: new Date(),
+			},
+			{ policyCleared: await admissionFor(ofWorkflow.id) },
+		);
 
 	const finishedRun = (status: ExecutionStatus, mode: WorkflowExecuteMode = 'trigger'): IRun => ({
 		data: createRunExecutionData({ resultData: { runData: {} } }),

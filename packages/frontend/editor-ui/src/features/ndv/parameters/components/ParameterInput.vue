@@ -46,6 +46,7 @@ import type { CodeNodeLanguageOption } from '@/features/shared/editors/component
 import CodeNodeEditor from '@/features/shared/editors/components/CodeNodeEditor/CodeNodeEditor.vue';
 import CredentialsSelect from '@/features/credentials/components/CredentialsSelect.vue';
 import ExpressionEditModal from './ExpressionEditModal.vue';
+import ParameterNewTag from './ParameterNewTag.vue';
 import ExpressionParameterInput from './ExpressionParameterInput.vue';
 import HtmlEditor from '@/features/shared/editors/components/HtmlEditor/HtmlEditor.vue';
 import InlineExpressionTip from '@/features/shared/editors/components/InlineExpressionEditor/InlineExpressionTip.vue';
@@ -71,13 +72,13 @@ import { hasExpressionMapping, isValueExpression } from '@/app/utils/nodeTypesUt
 import { useParameterInputContribution } from '@/features/ndv/parameters/composables/useParameterInputContribution';
 
 import {
-	AI_TRANSFORM_NODE_TYPE,
 	CORE_NODES_CATEGORY,
 	CUSTOM_API_CALL_KEY,
 	DEBOUNCE_TIME,
 	ExpressionLocalResolveContextSymbol,
 	HTML_NODE_TYPE,
 	NODES_USING_CODE_NODE_EDITOR,
+	NodeVersionNewParameterKey,
 	ToolConfigCredentialSelectedKey,
 } from '@/app/constants';
 
@@ -93,7 +94,6 @@ import { htmlEditorEventBus } from '@/app/event-bus';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { EventBus } from '@n8n/utils/event-bus';
@@ -125,10 +125,9 @@ import {
 	N8nIconPicker,
 	N8nInput,
 	N8nInputNumber,
-	N8nOption,
-	N8nSelect,
 	N8nSwitch,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useCollectionOverhaul } from '@/app/composables/useCollectionOverhaul';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import {
@@ -193,6 +192,8 @@ const emit = defineEmits<{
 
 const externalHooks = useExternalHooks();
 const i18n = useI18n();
+// Checked here so that a dropdown option only mounts a tag when it is new.
+const isNewParameter = inject(NodeVersionNewParameterKey, undefined);
 const nodeHelpers = useNodeHelpers();
 const { debounce } = useDebounce();
 const workflowHelpers = useWorkflowHelpers();
@@ -203,7 +204,6 @@ const credentialsStore = useCredentialsStore();
 const ndvStore = injectNDVStoreIfProvided();
 const workflowsListStore = useWorkflowsListStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
-const settingsStore = useSettingsStore();
 const aiGateway = useAiGateway();
 const nodeTypesStore = useNodeTypesStore();
 const uiStore = useUIStore();
@@ -873,8 +873,6 @@ const showDragnDropTip = computed(
 		(ndvStore.value?.isInputParentOfActiveNode ?? false) &&
 		!props.isForCredential,
 );
-
-const shouldCaptureForPosthog = computed(() => node.value?.type === AI_TRANSFORM_NODE_TYPE);
 
 const isMapperAvailable = computed(
 	() =>
@@ -1792,7 +1790,6 @@ onUpdated(async () => {
 								:model-value="modelValueString"
 								:is-read-only="isReadOnly"
 								:rows="editorRows"
-								:posthog-capture="shouldCaptureForPosthog"
 								fill-parent
 								@update:model-value="valueChangedDebounced"
 							/>
@@ -1829,7 +1826,6 @@ onUpdated(async () => {
 					:language="editorLanguage"
 					:is-read-only="isReadOnly || editorIsReadOnly"
 					:rows="editorRows"
-					:ai-button-enabled="settingsStore.isCloudDeployment"
 					@update:model-value="valueChangedDebounced"
 				>
 					<template #suffix>
@@ -1922,7 +1918,6 @@ onUpdated(async () => {
 					:model-value="modelValueString"
 					:is-read-only="isReadOnly || editorIsReadOnly"
 					:rows="editorRows"
-					:posthog-capture="shouldCaptureForPosthog"
 					@update:model-value="valueChangedDebounced"
 				>
 					<template #suffix>
@@ -2150,7 +2145,12 @@ onUpdated(async () => {
 							class="option-headline"
 							:class="{ 'remote-parameter-option': isRemoteParameterOption(option) }"
 						>
-							{{ getOptionsOptionDisplayName(option) }}
+							{{ getOptionsOptionDisplayName(option)
+							}}<ParameterNewTag
+								v-if="isNewParameter?.(`${path}=${option.value}`)"
+								class="option-new-tag"
+								:path="`${path}=${option.value}`"
+							/>
 						</div>
 						<div
 							v-if="option.description"
@@ -2185,7 +2185,14 @@ onUpdated(async () => {
 					:label="getOptionsOptionDisplayName(option)"
 				>
 					<div class="list-option">
-						<div class="option-headline">{{ getOptionsOptionDisplayName(option) }}</div>
+						<div class="option-headline">
+							{{ getOptionsOptionDisplayName(option)
+							}}<ParameterNewTag
+								v-if="isNewParameter?.(`${path}=${option.value}`)"
+								class="option-new-tag"
+								:path="`${path}=${option.value}`"
+							/>
+						</div>
 						<div
 							v-if="option.description"
 							v-n8n-html="getOptionsOptionDescription(option)"
@@ -2373,6 +2380,10 @@ onUpdated(async () => {
 		font-weight: var(--font-weight--medium);
 		line-height: var(--line-height--md);
 		overflow-wrap: break-word;
+	}
+
+	.option-new-tag {
+		margin-inline-start: var(--spacing--3xs);
 	}
 
 	.option-description {

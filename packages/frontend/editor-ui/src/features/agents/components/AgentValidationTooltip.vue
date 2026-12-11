@@ -227,6 +227,7 @@ function actionIssueMessage(
 ): string {
 	if (skillWorkflowIdOfIssue(issue) && !issue.reason) return issueMessage(issue);
 	const { kind, toolType } = issue.capability;
+	if (kind === 'humanReview') return issueMessage(issue);
 	const pathKey = previewPathKey(issue);
 	const key =
 		(issue.reason ? reasonSpecificKeys[issue.reason] : undefined) ??

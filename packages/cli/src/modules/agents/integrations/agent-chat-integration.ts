@@ -132,6 +132,12 @@ export interface AgentChatIntegrationBuilderGuidance {
 	capabilities: string[];
 	useIntegrationWhen: string[];
 	useNodeToolWhen: string[];
+	/**
+	 * What the user needs and does to connect this channel, in plain words, for
+	 * the Agent Builder to relay. Only the Agent Builder gets these: they
+	 * describe n8n's channel setup, not the MCP connect flow.
+	 */
+	setupSteps?: string[];
 }
 
 /** One send posts at most this many messages of files, so a runaway call cannot flood the conversation. */
@@ -443,6 +449,13 @@ export abstract class AgentChatIntegration {
 	readonly maxMessageLength: number | undefined = undefined;
 
 	/**
+	 * How long a message from another bot must go without an edit before the
+	 * agent answers it, for platforms where bots stream by post-and-edit and the
+	 * first post holds only the first chunk. `undefined` (default) answers at once.
+	 */
+	readonly botMessageSettleMs: number | undefined = undefined;
+
+	/**
 	 * True when this integration is an internal channel (e.g. the in-app n8n
 	 * chat) that must not appear in the public integrations catalog or the
 	 * add-trigger UI.
@@ -454,6 +467,12 @@ export abstract class AgentChatIntegration {
 	 * inbound webhooks carry nothing that tells two connections apart.
 	 */
 	readonly singleConnectionPerAgent: boolean = false;
+
+	/**
+	 * True when the platform sends its events to this instance's webhook URL,
+	 * so the channel gets no messages unless that URL is public HTTPS.
+	 */
+	readonly needsPublicWebhookUrl: boolean = false;
 
 	/**
 	 * True when this integration needs a platform Chat SDK instance (adapter +

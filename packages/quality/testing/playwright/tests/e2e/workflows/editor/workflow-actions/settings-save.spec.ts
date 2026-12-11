@@ -71,27 +71,27 @@ test.describe(
 
 			await n8n.start.fromExistingWorkflow(workflow.id);
 			await modal.open();
-			await expect(modal.getSelectInput(modal.getExecutionOrderField())).toHaveValue(
+			await expect(modal.getSelectLabel(modal.getExecutionOrderField())).toHaveText(
 				'v1 (recommended)',
 			);
 			await expect(modal.getSelectInput(modal.getErrorWorkflowField())).toHaveValue(
 				errorWorkflowName,
 			);
-			await expect(modal.getSelectInput(modal.getCallerPolicyField())).toHaveValue(
+			await expect(modal.getSelectLabel(modal.getCallerPolicyField())).toHaveText(
 				'Selected workflows',
 			);
 			await expect(modal.getCallerIdsInput()).toHaveValue(callerIds);
 			await expect(modal.getSelectInput(modal.getTimezoneField())).toHaveValue(/Tokyo/);
-			await expect(modal.getSelectInput(modal.getSaveFailedExecutionsField())).toHaveValue(
+			await expect(modal.getSelectLabel(modal.getSaveFailedExecutionsField())).toHaveText(
 				'Do not save',
 			);
-			await expect(modal.getSelectInput(modal.getSaveSuccessExecutionsField())).toHaveValue(
+			await expect(modal.getSelectLabel(modal.getSaveSuccessExecutionsField())).toHaveText(
 				'Do not save',
 			);
-			await expect(modal.getSelectInput(modal.getSaveManualExecutionsField())).toHaveValue(
+			await expect(modal.getSelectLabel(modal.getSaveManualExecutionsField())).toHaveText(
 				'Do not save',
 			);
-			await expect(modal.getSelectInput(modal.getSaveExecutionProgressField())).toHaveValue('Save');
+			await expect(modal.getSelectLabel(modal.getSaveExecutionProgressField())).toHaveText('Save');
 			await expect(modal.getTimeoutSwitch()).toBeChecked();
 			await expect(modal.getTimeoutHoursInput()).toHaveValue('0');
 			await expect(modal.getTimeoutMinutesInput()).toHaveValue('5');

@@ -13,7 +13,7 @@ import type { DropdownMenuExposed, DropdownMenuItemProps } from './DropdownMenu.
 import DropdownMenu from './DropdownMenu.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
-	component: Record<keyof C, unknown>;
+	component: Partial<Record<keyof C, unknown>>;
 };
 
 const meta = {

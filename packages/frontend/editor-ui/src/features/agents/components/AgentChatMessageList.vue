@@ -52,11 +52,13 @@ import AgentChatHostEvents from './AgentChatHostEvents.vue';
 import AgentChatMessageActions from './AgentChatMessageActions.vue';
 import AgentChatMessageAttachments from './AgentChatMessageAttachments.vue';
 import AgentChatActivity from './AgentChatActivity.vue';
+import AgentChatUserMessageText from './AgentChatUserMessageText.vue';
 import AgentChatRetryError from './AgentChatRetryError.vue';
 import AgentMarkdownChunk from './AgentMarkdownChunk.vue';
 import AgentChatTaskSummary from './AgentChatTaskSummary.vue';
 import AiTypingIndicator from '@/features/ai/shared/components/AiTypingIndicator.vue';
 import AgentBudgetNoticeCard from './AgentBudgetNoticeCard.vue';
+import AgentChatGuardrailReviewFailedCallout from './AgentChatGuardrailReviewFailedCallout.vue';
 import InteractiveCard from './interactive/InteractiveCard.vue';
 import type { AgentFixWithAssistantFailure, AgentSendToAssistantEvent } from '../types';
 import { looksLikeAgentChangeRequest } from '../utils/agent-change-request';
@@ -90,8 +92,6 @@ const props = defineProps<{
 	preparingSummary?: boolean;
 	/** The results were not summarized in time. */
 	summaryMissing?: boolean;
-	/** The thread has turns older than `messages`. */
-	hasOlderMessages?: boolean;
 	/** An older page is loading. */
 	loadingOlderMessages?: boolean;
 	/** The last older page failed to load. */
@@ -100,6 +100,10 @@ const props = defineProps<{
 	thinkingLabel?: string;
 	/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
 	stoppedLabel?: string;
+	/** The chat runs in test mode. */
+	testRun?: boolean;
+	/** The open card that the panel shows in place of the composer. */
+	dockedToolCallId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -121,6 +125,11 @@ const slots = defineSlots<{
 	status?: () => unknown;
 	/** Host actions for a finished agent reply, next to the default copy action. */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
+	/**
+	 * Content rendered directly below an assistant reply that executed tool calls (for example held actions).
+	 * `complete` is false while the reply can still get more tool calls.
+	 */
+	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
 	/**
 	 * The `references` of a user message, for example mentioned workflows. They
 	 * show before the files of the message, in the same group.
@@ -181,11 +190,13 @@ function externalWaitPlatform(tc: ToolCall): string | undefined {
 }
 
 /**
- * Tool approvals replace the composer. Answered chat cards collapse into
- * their tool-step summary. Display-only cards remain in the conversation.
+ * Tool approvals and docked cards replace the composer. Answered chat cards
+ * collapse into their tool-step summary. Display-only cards remain in the
+ * conversation.
  */
 function shouldRenderInteractive(payload: InteractivePayload): boolean {
 	if (payload.toolName === APPROVAL_TOOL_NAME) return false;
+	if (payload.toolCallId === props.dockedToolCallId) return false;
 	if (!payload.resolvedAt) return !!payload.runId;
 	return payload.toolName === N8N_CHAT_ACTION_TOOL_NAME && !isAwaitingCard(payload.input.card);
 }
@@ -251,7 +262,8 @@ function hasBubbleContent(message: ChatMessage): boolean {
 		message.interactive ||
 		message.interactives?.length ||
 		message.attachments?.length ||
-		message.budgetNotices?.length
+		message.budgetNotices?.length ||
+		message.guardrailNotices?.length
 	);
 }
 
@@ -307,8 +319,8 @@ const tailSummaryId = computed(() => {
 interface GroupToolCalls {
 	/** Calls that render as default tool steps. */
 	steps: ToolCall[];
-	/** Finished calls that a host extension renders after the steps: in place of a step, or as a step footer. */
-	hostResults: Array<{ toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
+	/** Finished calls that a host extension renders after the steps: in place of a step, or as a footer. */
+	hostResults: Array<{ key: string; toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
 }
 
 const NO_GROUP_TOOL_CALLS: GroupToolCalls = { steps: [], hostResults: [] };
@@ -331,14 +343,13 @@ const toolCallsByGroupId = computed(() => {
 		for (const toolCall of toolCalls) {
 			const renderer =
 				extensions.length > 0 ? findToolResultRenderer(toolCall, extensions) : undefined;
-			if (renderer) {
-				split.hostResults.push({ toolCall, renderer });
-				continue;
-			}
-			split.steps.push(toolCall);
+			const { toolCallId } = toolCall;
+			if (renderer) split.hostResults.push({ key: `result-${toolCallId}`, toolCall, renderer });
+			else split.steps.push(toolCall);
 			const footer =
 				extensions.length > 0 ? findToolFooterRenderer(toolCall, extensions) : undefined;
-			if (footer) split.hostResults.push({ toolCall, renderer: footer });
+			if (footer)
+				split.hostResults.push({ key: `footer-${toolCallId}`, toolCall, renderer: footer });
 		}
 		byGroupId.set(group.id, split);
 	}
@@ -427,14 +438,34 @@ const streamingGroupId = computed(() =>
 		: undefined,
 );
 
+/** The last reply while its run is active. More tool calls can still arrive in it. */
+const activeReplyGroupId = computed(() =>
+	props.messagingState !== 'idle' || props.messages.at(-1)?.status === CHAT_MESSAGE_STATUS.STREAMING
+		? displayGroups.value.at(-1)?.id
+		: undefined,
+);
+
+const UNSETTLED_TOOL_CALL_STATES: ReadonlySet<string> = new Set([
+	TOOL_CALL_STATE.PENDING,
+	TOOL_CALL_STATE.RUNNING,
+	TOOL_CALL_STATE.SUSPENDED,
+]);
+
+/** A reply is complete when its run has ended and each of its tool calls has settled. */
+function isReplyComplete(groupId: string, toolCalls: readonly ToolCall[]): boolean {
+	return (
+		groupId !== activeReplyGroupId.value &&
+		!toolCalls.some((toolCall) => UNSETTLED_TOOL_CALL_STATES.has(toolCall.state))
+	);
+}
+
 const formatChatDividerTimestamp = useChatDividerTimestamp();
 
 /**
- * Divider label by group id: the first user message gets one, and so does any
- * later user message whose gap since the previous one exceeds the window above.
- * Messages without a `createdAt` (older history) are skipped and never become
- * the "previous" reference. While older pages are not loaded, the first message
- * gets no divider: the gap to the message before it is not known yet.
+ * Divider label by group id: the first user message gets no divider; any later
+ * user message gets one when the gap since the previous user message exceeds an
+ * hour or crosses a local calendar day. Messages without a `createdAt` (older
+ * history) are skipped and never become the "previous" reference.
  */
 const dividerLabels = computed(() => {
 	const labels = new Map<string, string>();
@@ -447,11 +478,10 @@ const dividerLabels = computed(() => {
 		// A new local day always earns a divider, even inside the window: without
 		// it a chat that crosses midnight files today's messages under a
 		// "Yesterday at ..." heading.
-		if (previousUserCreatedAt === undefined) {
-			if (!props.hasOlderMessages) labels.set(group.id, formatChatDividerTimestamp(createdAt));
-		} else if (
-			createdAt - previousUserCreatedAt > TIME.HOUR ||
-			!isSameLocalDay(new Date(createdAt), new Date(previousUserCreatedAt))
+		if (
+			previousUserCreatedAt !== undefined &&
+			(createdAt - previousUserCreatedAt > TIME.HOUR ||
+				!isSameLocalDay(new Date(createdAt), new Date(previousUserCreatedAt)))
 		) {
 			labels.set(group.id, formatChatDividerTimestamp(createdAt));
 		}
@@ -739,11 +769,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -796,7 +827,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					/>
 					<div
 						v-else-if="group.finalMessage?.content"
-						:class="{ [$style.chatMessageError]: group.finalMessage.status === 'error' }"
+						:class="{ [$style.chatMessageError]: group.finalMessage.errorNotice }"
+						:data-testid="group.finalMessage.errorNotice ? 'agent-chat-error-notice' : undefined"
 					>
 						<AgentMarkdownChunk
 							:source="group.finalMessage.content"
@@ -811,6 +843,11 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:can-increase="canIncreaseForNotice(notice)"
 						:pending="budgetIncreasePending"
 						@increase="emit('increase-budget', $event)"
+					/>
+					<AgentChatGuardrailReviewFailedCallout
+						v-for="notice in group.guardrailNotices"
+						:key="notice.id"
+						:reason="notice.reason"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
@@ -844,6 +881,13 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							!group.thinkingSegments.length
 						"
 						:class="$style.typingIndicator"
+					/>
+					<slot
+						v-if="$slots['after-reply'] && group.toolCalls.length > 0"
+						name="after-reply"
+						:group-id="group.id"
+						:tool-calls="group.toolCalls"
+						:complete="isReplyComplete(group.id, group.toolCalls)"
 					/>
 				</N8nChatMessage>
 			</div>
@@ -897,11 +941,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.message.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -941,7 +986,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-else-if="group.message.role === CHAT_MESSAGE_ROLE.USER && group.message.content"
 						:class="$style.chatMessage"
 					>
-						{{ group.message.content }}
+						<AgentChatUserMessageText :text="group.message.content" />
 					</div>
 					<div
 						v-else-if="group.message.stopReport"
@@ -993,7 +1038,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						<template v-for="item in getMessageRenderItems(group.message)" v-else :key="item.key">
 							<div
 								v-if="item.type === 'text'"
-								:class="{ [$style.chatMessageError]: group.message.status === 'error' }"
+								:class="{ [$style.chatMessageError]: group.message.errorNotice }"
+								:data-testid="group.message.errorNotice ? 'agent-chat-error-notice' : undefined"
 							>
 								<AgentMarkdownChunk
 									:source="item.text"
@@ -1019,6 +1065,11 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:can-increase="canIncreaseForNotice(notice)"
 						:pending="budgetIncreasePending"
 						@increase="emit('increase-budget', $event)"
+					/>
+					<AgentChatGuardrailReviewFailedCallout
+						v-for="notice in group.message.guardrailNotices ?? []"
+						:key="notice.id"
+						:reason="notice.reason"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #after-actions>
@@ -1090,12 +1141,28 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						"
 						:class="$style.typingIndicator"
 					/>
+					<slot
+						v-if="
+							$slots['after-reply'] &&
+							group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
+							group.message.toolCalls?.length
+						"
+						name="after-reply"
+						:group-id="group.id"
+						:tool-calls="group.message.toolCalls"
+						:complete="
+							group.message.status !== CHAT_MESSAGE_STATUS.STREAMING &&
+							isReplyComplete(group.id, group.message.toolCalls)
+						"
+					/>
 				</N8nChatMessage>
 			</div>
 		</template>
 
 		<div v-if="(preparingSummary || summaryMissing) && !tailSummaryId" :class="$style.message">
-			<AgentChatTaskSummary :preparing="!!preparingSummary" :trace-route="taskTraceRoute" />
+			<N8nChatMessage role="assistant">
+				<AgentChatTaskSummary :preparing="!!preparingSummary" :trace-route="taskTraceRoute" />
+			</N8nChatMessage>
 		</div>
 		<div
 			v-else-if="messagingState === 'waitingFirstChunk' && !tailSummaryId"

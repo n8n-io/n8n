@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PromotionRepository } from '@n8n/api-types';
-import { N8nButton, N8nNotice, N8nOption, N8nSelect, N8nSpinner } from '@n8n/design-system';
+import { N8nButton, N8nNotice, N8nSpinner } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, useCssModule, watch } from 'vue';
 

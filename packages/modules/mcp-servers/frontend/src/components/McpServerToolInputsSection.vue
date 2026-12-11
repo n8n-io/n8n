@@ -11,13 +11,13 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nInput,
-	N8nLoading,
 	N8nSegmentControl,
 	N8nSpinner,
 	N8nSwitch,
 	N8nText,
 	type SegmentOption,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, useId } from 'vue';
 
@@ -187,6 +187,15 @@ function fixedErrorId(index: number) {
 				<div :class="$style.inputHeader">
 					<N8nText size="small" :class="$style.fieldName" data-test-id="mcp-tool-dialog-input-name">
 						{{ field.name }}
+					</N8nText>
+					<N8nText
+						v-if="field.label"
+						size="small"
+						color="text-light"
+						:class="$style.fieldLabel"
+						data-test-id="mcp-tool-dialog-input-label"
+					>
+						{{ field.label }}
 					</N8nText>
 					<N8nBadge theme="tertiary" size="small" data-test-id="mcp-tool-dialog-input-type">
 						{{ field.type }}
@@ -434,6 +443,11 @@ function fixedErrorId(index: number) {
 
 .fieldName {
 	font-family: var(--font-family--monospace);
+	min-width: 0;
+	@include utils.utils-ellipsis;
+}
+
+.fieldLabel {
 	min-width: 0;
 	@include utils.utils-ellipsis;
 }

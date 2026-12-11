@@ -31,11 +31,17 @@ const targets = {
 		context: {
 			artifact: { kind: 'workflow', id: 'wf-1', name: 'My workflow' },
 			projectId: 'proj-1',
+			projectType: 'team',
 			mode: 'webhook',
 			source: null,
 			engine: 'v1',
 		},
-		target: { workflowId: 'wf-1', workflowName: 'My workflow', projectId: 'proj-1' },
+		target: {
+			workflowId: 'wf-1',
+			workflowName: 'My workflow',
+			projectId: 'proj-1',
+			projectType: 'team',
+		},
 	},
 	workflowStart: {
 		context: { workflow: agent, projectId: null },

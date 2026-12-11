@@ -178,10 +178,8 @@ function stripUnknownSchemaFields(value: unknown, schema: z.ZodTypeAny): unknown
 
 		const sanitized: Record<string, unknown> = {};
 		for (const [key, entryValue] of Object.entries(value)) {
-			const childSchema: z.ZodTypeAny | undefined = schema.shape[key];
-			if (childSchema !== undefined) {
-				sanitized[key] = stripUnknownSchemaFields(entryValue, childSchema);
-			}
+			if (!Object.hasOwn(schema.shape, key)) continue;
+			sanitized[key] = stripUnknownSchemaFields(entryValue, schema.shape[key]);
 		}
 		return sanitized;
 	}
@@ -230,7 +228,52 @@ export function sanitizeAgentJsonConfig(raw: unknown): unknown {
 		}
 	}
 
+	healApprovalGuardrailReferences(sanitized);
+
 	return sanitized;
+}
+
+/**
+ * Heal approval guardrails whose human-review configuration is gone: deleting a
+ * configuration must not wedge every later save. A guardrail whose
+ * `approval` response can no longer route falls back to the blocking response
+ * and drops the unusable reference, so it keeps firing without a dead link.
+ * The runtime already treats an unroutable approval as a warn-and-skip, so
+ * `block` is the honest fallback: the guardrail still stops the call.
+ */
+function healApprovalGuardrailReferences(sanitized: Record<string, unknown>): void {
+	const config = sanitized.config;
+	if (!isRecord(config)) return;
+	const guardrails = config.guardrails;
+	if (!isRecord(guardrails) || !Array.isArray(guardrails.tools)) return;
+
+	const configurations = new Map(
+		(Array.isArray(sanitized.hitlConfigurations) ? sanitized.hitlConfigurations : [])
+			.filter((entry) => isRecord(entry) && typeof entry.id === 'string')
+			.map((entry) => [
+				(entry as Record<string, unknown>).id as string,
+				(entry as Record<string, unknown>).method,
+			]),
+	);
+
+	let healed = false;
+	const healedTools = guardrails.tools.map((tool) => {
+		if (!isRecord(tool)) return tool;
+		const approvalId = tool.approvalConfigurationId;
+		// An `approval` response with no configuration, any response with a
+		// configuration that no longer exists, and a configuration that cannot
+		// receive guardrail flags, are the reject paths; all heal to the
+		// blocking response.
+		const approvalWithoutTarget = tool.response === 'approval' && typeof approvalId !== 'string';
+		const danglingTarget = typeof approvalId === 'string' && !configurations.has(approvalId);
+		const channelTarget =
+			typeof approvalId === 'string' && configurations.get(approvalId) === 'channel';
+		if (!approvalWithoutTarget && !danglingTarget && !channelTarget) return tool;
+		healed = true;
+		const { approvalConfigurationId, ...rest } = tool;
+		return { ...rest, response: 'block' };
+	});
+	if (healed) guardrails.tools = healedTools;
 }
 
 /**

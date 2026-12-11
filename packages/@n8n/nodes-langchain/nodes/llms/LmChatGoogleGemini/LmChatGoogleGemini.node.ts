@@ -2,7 +2,7 @@ import type { SafetySetting } from '@google/generative-ai';
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { isRecord } from '@n8n/utils/is-record';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { OperationalError, UserError } from '@n8n/errors';
+import { BaseError, OperationalError, UserError } from '@n8n/errors';
 import type {
 	NodeError,
 	INodeType,
@@ -31,13 +31,47 @@ import {
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 /**
+ * The SDK throws plain errors like "This model does not support images" before any
+ * request. Convert them to UserError so the user sees them and ErrorReporter skips them.
+ */
+function toUnsupportedMediaUserError(error: unknown): unknown {
+	if (
+		error instanceof Error &&
+		!(error instanceof BaseError) &&
+		error.message.startsWith('This model does not support')
+	) {
+		return new UserError(error.message, {
+			description: 'Select a model that accepts this input type.',
+		});
+	}
+	return error;
+}
+
+/**
  * Gemini returns no candidates when it blocks a prompt. The SDK then gives an empty
  * `generations` list, and LangChain fails with a TypeError on `generations[0][0]`.
  * This class throws an error that tells the user why Gemini did not answer.
  */
 export class N8nChatGoogleGenerativeAI extends ChatGoogleGenerativeAI {
+	// The SDK's allowlist stops at gemini-3, so it wrongly rejects images, audio and
+	// files on newer and `-latest` multimodal models.
+	override get _isMultimodalModel(): boolean {
+		const model = this.model;
+		return (
+			super._isMultimodalModel ||
+			/^gemini-(flash|flash-lite|pro)-latest/.test(model) ||
+			/^gemini-[4-9]/.test(model) ||
+			/^gemma-[4-9]/.test(model)
+		);
+	}
+
 	async _generate(...args: Parameters<ChatGoogleGenerativeAI['_generate']>) {
-		const result = await super._generate(...args);
+		let result: Awaited<ReturnType<ChatGoogleGenerativeAI['_generate']>>;
+		try {
+			result = await super._generate(...args);
+		} catch (error) {
+			throw toUnsupportedMediaUserError(error);
+		}
 		if (result.generations.length > 0) return result;
 
 		const feedback: unknown = result.llmOutput?.filters;
@@ -57,9 +91,13 @@ export class N8nChatGoogleGenerativeAI extends ChatGoogleGenerativeAI {
 		...args: Parameters<ChatGoogleGenerativeAI['_streamResponseChunks']>
 	) {
 		let empty = true;
-		for await (const chunk of super._streamResponseChunks(...args)) {
-			empty = false;
-			yield chunk;
+		try {
+			for await (const chunk of super._streamResponseChunks(...args)) {
+				empty = false;
+				yield chunk;
+			}
+		} catch (error) {
+			throw toUnsupportedMediaUserError(error);
 		}
 		if (empty && !args[1].signal?.aborted) {
 			throw new OperationalError('Gemini returned an empty response');

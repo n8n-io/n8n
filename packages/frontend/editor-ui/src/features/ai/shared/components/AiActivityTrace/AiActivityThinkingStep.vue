@@ -34,7 +34,7 @@ const slots = defineSlots<{
 	prepend?: () => unknown;
 }>();
 
-const { label, meta } = useThinkingLabel(() => props);
+const { label, labelKey, meta } = useThinkingLabel(() => props);
 
 /** Providers can send empty segments. They would show as blank rows. */
 const visibleSegments = computed(() =>
@@ -56,12 +56,15 @@ const hasContent = computed(() => visibleSegments.value.length > 0 || Boolean(sl
 		<template #label>
 			<span :class="$style.label">
 				<Transition
+					mode="out-in"
 					:enter-active-class="$style.labelEnterActive"
 					:leave-active-class="$style.labelLeaveActive"
 					:enter-from-class="$style.labelEnterFrom"
 					:leave-to-class="$style.labelLeaveTo"
 				>
-					<span :key="label" :class="$style.labelWord">{{ label }}</span>
+					<span :key="labelKey" :class="$style.labelWord" data-test-id="ai-thinking-step-label">{{
+						label
+					}}</span>
 				</Transition>
 			</span>
 		</template>
@@ -85,7 +88,7 @@ const hasContent = computed(() => visibleSegments.value.length > 0 || Boolean(sl
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/mixins' as mixins;
 
-/** One grid cell, so the old and the new word overlap while they change. */
+/** The old word leaves before the new one enters, so two labels never overlap. */
 .label {
 	display: inline-grid;
 	min-width: 0;

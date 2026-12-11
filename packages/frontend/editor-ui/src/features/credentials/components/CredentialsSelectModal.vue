@@ -17,11 +17,10 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIcon,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useInstanceAiCredentialHelp } from '@/features/ai/instanceAi/composables/useInstanceAiCredentialHelp';
 import {
@@ -30,6 +29,7 @@ import {
 	useTypeAvailabilityPoliciesStore,
 } from '@n8n/frontend-module-type-availability-policies';
 import type { ICredentialType } from 'n8n-workflow';
+import { filterByPrefix } from '@n8n/utils/search/prefix-search';
 import CredentialTypeRestrictedMarker from './CredentialTypeRestrictedMarker.vue';
 import { useContactAdminDialog } from '../composables/useContactAdminDialog';
 import {
@@ -118,7 +118,6 @@ const optionRank = (option: CredentialTypeOption) =>
 /**
  * Usable types first, then the types a policy blocks, then the types whose nodes it blocks.
  * The sort is stable and the store sorts the types by name, so each group keeps that order.
- * It does not depend on the search, so typing only filters.
  */
 const credentialTypeOptions = computed(() =>
 	allSelectableCredentialTypes.value
@@ -126,17 +125,24 @@ const credentialTypeOptions = computed(() =>
 		.toSorted((a, b) => optionRank(a) - optionRank(b)),
 );
 
-const selectableCredentialTypes = computed(() => {
-	const q = searchQuery.value.toLowerCase();
-	if (!q) return credentialTypeOptions.value;
-
-	return credentialTypeOptions.value.filter(({ type }) =>
-		type.displayName.toLowerCase().includes(q),
-	);
-});
+const selectableCredentialTypes = computed(() =>
+	filterByPrefix(
+		credentialTypeOptions.value,
+		searchQuery.value,
+		({ type }) => type.displayName,
+	).toSorted((a, b) => optionRank(a) - optionRank(b)),
+);
 
 function filterCredentials(query: string) {
 	searchQuery.value = query;
+}
+
+function onVisibleChange(visible: boolean) {
+	if (visible) {
+		hasListOpened.value = true;
+	} else {
+		searchQuery.value = '';
+	}
 }
 
 function onSelect(type: string) {
@@ -212,7 +218,7 @@ function openCredentialType() {
 						:filter-method="filterCredentials"
 						data-test-id="new-credential-type-select"
 						@update:model-value="onSelect"
-						@visible-change="(visible: boolean) => visible && (hasListOpened = true)"
+						@visible-change="onVisibleChange"
 					>
 						<template #prefix>
 							<N8nIcon icon="search" />
@@ -233,6 +239,7 @@ function openCredentialType() {
 								<span :class="$style.restrictedScope">
 									<N8nText size="small" color="text-light">{{ restricted.scopeLabel }}</N8nText>
 									<CredentialTypeRestrictedMarker
+										telemetry-source="credential_select_modal"
 										v-if="hasListOpened"
 										:name="credential.displayName"
 										:restriction="restricted.restriction"
@@ -249,6 +256,7 @@ function openCredentialType() {
 						</N8nOption>
 					</N8nSelect>
 					<ContactAdminModal
+						telemetry-source="credential_select_modal"
 						v-model:open="isContactAdminOpen"
 						:kind="contactAdmin.kind"
 						:type-name="contactAdmin.subject"

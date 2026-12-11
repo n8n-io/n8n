@@ -1,11 +1,16 @@
+import { mock } from 'vitest-mock-extended';
+
 import { EvalAssistantTurnOverrides } from '../eval-assistant-turn-overrides';
+import type { EvalSimGym } from '../sim-gym';
+import type { SimTenant } from '../sim-request-guard';
 import { EvalThreadCredentialAllowlistService } from '../thread-credential-allowlist.service';
 
 describe('EvalAssistantTurnOverrides', () => {
 	function setup() {
 		// The real store, so that the overrides see what the eval controllers write.
 		const allowlists = new EvalThreadCredentialAllowlistService();
-		return { allowlists, overrides: new EvalAssistantTurnOverrides(allowlists) };
+		const simGym = mock<EvalSimGym>();
+		return { allowlists, simGym, overrides: new EvalAssistantTurnOverrides(allowlists, simGym) };
 	}
 
 	it('overrides nothing for a thread without settings', () => {
@@ -28,6 +33,27 @@ describe('EvalAssistantTurnOverrides', () => {
 		expect(overrides.shouldBypassCredentialTest('thread-1', 'cred-1')).toBe(false);
 		expect(overrides.getCredentialTestTarget('thread-1', 'slackApi')).toEqual(target);
 		expect(overrides.getCredentialIdAllowlist('thread-2')).toBeUndefined();
+	});
+
+	it('runs the node requests of a thread inside its simulated services only', async () => {
+		const { allowlists, overrides, simGym } = setup();
+		const run = vi.fn(async (_options: unknown, work: () => Promise<string>) => await work());
+		simGym.tenant.mockResolvedValue({ run } as unknown as SimTenant);
+		allowlists.setSim('thread-1', { tenant: 'ev-1', services: ['slack'] });
+
+		expect(await overrides.runNodeRequests('thread-1', async () => 'looked up')).toBe('looked up');
+		expect(await overrides.runNodeRequests('thread-2', async () => 'as usual')).toBe('as usual');
+
+		expect(simGym.tenant).toHaveBeenCalledExactlyOnceWith('ev-1');
+		// A request to any other host goes out as usual: the Assistant's own model calls do.
+		expect(run).toHaveBeenCalledExactlyOnceWith(
+			{ services: ['slack'], unmatched: 'passthrough' },
+			expect.any(Function),
+		);
+
+		overrides.clearThread('thread-1');
+		await overrides.runNodeRequests('thread-1', async () => 'cleared');
+		expect(run).toHaveBeenCalledTimes(1);
 	});
 
 	it('keeps the turn overrides for each thread', () => {

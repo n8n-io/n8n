@@ -153,16 +153,6 @@ describe('confirmation payload → tool resume schema contract', () => {
 			targets: [['workflows (setup wizard)', workflowsResumeSchema]],
 		},
 		{
-			label: 'setup wizard test trigger',
-			request: {
-				kind: 'setupWorkflowTestTrigger',
-				testTriggerNode: 'Webhook',
-				nodeCredentials: { Webhook: { httpHeaderAuth: 'cred-3' } },
-				nodeParameters: { Webhook: { path: '/trigger' } },
-			},
-			targets: [['workflows (setup wizard)', workflowsResumeSchema]],
-		},
-		{
 			label: 'mcp server connection',
 			request: { kind: 'mcpConnect', approved: true, connectedSlugs: ['brave'] },
 			targets: [['mcp-servers', mcpConnectResumeSchema]],
@@ -223,7 +213,6 @@ describe('confirmation payload → tool resume schema contract', () => {
 		domainAccessDeny: true,
 		resourceDecision: true,
 		setupWorkflowApply: true,
-		setupWorkflowTestTrigger: true,
 		mcpConnect: true,
 		appBlueprint: true,
 	} satisfies Record<InstanceAiConfirmRequestKind, true>;

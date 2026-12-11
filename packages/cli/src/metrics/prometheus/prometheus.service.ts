@@ -20,6 +20,7 @@ import { PrometheusExecutionLedgerMetricsService } from './execution-ledger-metr
 import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metrics.service';
 import { PrometheusInstanceAiMetricsService } from './instance-ai-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
+import { PrometheusLeaseMetricsService } from './lease-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
@@ -32,6 +33,7 @@ import { PrometheusSystemTaskMetricsService } from './system-task-metrics.servic
 import { PrometheusTokenExchangeMetricsService } from './token-exchange-metrics.service';
 import { PrometheusVersionMetricsService } from './version-metrics.service';
 import { PrometheusWebhookAndFormMetricsService } from './webhook-and-form-metrics.service';
+import { PrometheusWorkflowEngineMetricsService } from './workflow-engine-metrics.service';
 import { PrometheusWorkflowExecutionDurationMetricsService } from './workflow-execution-duration-metrics.service';
 import { PrometheusWorkflowInfoMetricsService } from './workflow-info-metrics.service';
 import { PrometheusWorkflowPublicationMetricsService } from './workflow-publication-metrics.service';
@@ -51,6 +53,7 @@ export class PrometheusMetricsService {
 		route: PrometheusRouteMetricsService,
 		roleInstance: PrometheusInstanceRoleMetricsService,
 		activeWorkflow: PrometheusActiveWorkflowMetricsService,
+		workflowEngine: PrometheusWorkflowEngineMetricsService,
 		workflowExecutionDuration: PrometheusWorkflowExecutionDurationMetricsService,
 		workflowStatistics: PrometheusWorkflowStatisticsMetricsService,
 		executionData: PrometheusExecutionDataMetricsService,
@@ -74,6 +77,7 @@ export class PrometheusMetricsService {
 		memoryGuard: PrometheusMemoryGuardMetricsService,
 		executionLedger: PrometheusExecutionLedgerMetricsService,
 		executionLimits: PrometheusExecutionLimitsMetricsService,
+		lease: PrometheusLeaseMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 	) {
 		this.logger = logger.scoped('metrics');
@@ -84,6 +88,7 @@ export class PrometheusMetricsService {
 			route,
 			roleInstance,
 			activeWorkflow,
+			workflowEngine,
 			workflowExecutionDuration,
 			workflowStatistics,
 			executionData,
@@ -107,6 +112,7 @@ export class PrometheusMetricsService {
 			memoryGuard,
 			executionLedger,
 			executionLimits,
+			lease,
 		];
 	}
 

@@ -34,11 +34,13 @@ import type { PrometheusSchedulerMetricsService } from '../scheduler-metrics.ser
 import type { PrometheusSsrfMetricsService } from '../ssrf-metrics.service';
 import type { PrometheusExecutionLedgerMetricsService } from '../execution-ledger-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../execution-limits-metrics.service';
+import type { PrometheusLeaseMetricsService } from '../lease-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../token-exchange-metrics.service';
 import type { PrometheusVersionMetricsService } from '../version-metrics.service';
 import type { PrometheusWebhookAndFormMetricsService } from '../webhook-and-form-metrics.service';
+import type { PrometheusWorkflowEngineMetricsService } from '../workflow-engine-metrics.service';
 import type { PrometheusWorkflowExecutionDurationMetricsService } from '../workflow-execution-duration-metrics.service';
 import type { PrometheusWorkflowInfoMetricsService } from '../workflow-info-metrics.service';
 import type { PrometheusWorkflowPublicationMetricsService } from '../workflow-publication-metrics.service';
@@ -58,6 +60,7 @@ describe('database pool metrics exposition', () => {
 		queue: mock<PrometheusQueueMetricsService>({ enabled: false }),
 		route: mock<PrometheusRouteMetricsService>({ enabled: false }),
 		instanceRole: mock<PrometheusInstanceRoleMetricsService>({ enabled: false }),
+		workflowEngine: mock<PrometheusWorkflowEngineMetricsService>({ enabled: false }),
 		workflowExecutionDuration: mock<PrometheusWorkflowExecutionDurationMetricsService>({
 			enabled: false,
 		}),
@@ -82,6 +85,7 @@ describe('database pool metrics exposition', () => {
 		memoryGuard: mock<PrometheusMemoryGuardMetricsService>({ enabled: false }),
 		executionLedger: mock<PrometheusExecutionLedgerMetricsService>({ enabled: false }),
 		executionLimits: mock<PrometheusExecutionLimitsMetricsService>({ enabled: false }),
+		lease: mock<PrometheusLeaseMetricsService>({ enabled: false }),
 	};
 	let config: GlobalConfig;
 	let metrics: DbConnectionMetrics;
@@ -136,6 +140,7 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.route,
 			disabledCollectors.instanceRole,
 			activeWorkflowMetrics,
+			disabledCollectors.workflowEngine,
 			disabledCollectors.workflowExecutionDuration,
 			disabledCollectors.workflowStatistics,
 			disabledCollectors.executionData,
@@ -159,6 +164,7 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.memoryGuard,
 			disabledCollectors.executionLedger,
 			disabledCollectors.executionLimits,
+			disabledCollectors.lease,
 			Container.get(DatabaseIndependentRoutes),
 		);
 		prometheusMetrics.init(server.app);

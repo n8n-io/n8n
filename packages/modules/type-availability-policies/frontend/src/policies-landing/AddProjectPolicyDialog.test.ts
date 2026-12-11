@@ -19,7 +19,7 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage }) 
 vi.mock('../type-availability-policies.api', () => ({ createProjectPolicy }));
 
 // Element Plus selects do not open in jsdom, so a native select stands in for it.
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	N8nSelect: {
 		name: 'N8nSelect',
@@ -159,6 +159,19 @@ describe('AddProjectPolicyDialog', () => {
 		expect(emitted('listChanged')).toHaveLength(1);
 		expect(getByTestId('add-project-policy-select')).toHaveValue('');
 		expect(getByTestId('add-project-policy-submit')).toBeDisabled();
+	});
+
+	it('starts with the given project picked', async () => {
+		const { findByTestId, getByTestId, rerender } = renderDialog({
+			pinia: createTestingPinia(),
+			props: { open: false, projects: PROJECTS, initialProjectId: 'security' },
+		});
+
+		await rerender({ open: true });
+		await findByTestId('add-project-policy-dialog');
+
+		expect(getByTestId('add-project-policy-select')).toHaveValue('security');
+		expect(getByTestId('add-project-policy-submit')).toBeEnabled();
 	});
 
 	it('starts with no pick and no error when it opens again', async () => {

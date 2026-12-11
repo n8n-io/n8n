@@ -8,6 +8,7 @@ import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { McpServerBlock } from '../entities/mcp-server-block.entity';
+import { McpServer } from '../entities/mcp-server.entity';
 
 class McpServerBlockTable extends BaseRepository<McpServerBlock> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -67,6 +68,18 @@ export class McpServerBlockRepository {
 			where: { serverId },
 			order: { blockedAt: 'DESC', userId: 'ASC' },
 		});
+	}
+
+	/** Total blocked person entries across all non-deleted servers, for the daily snapshot. */
+	async countBlockedPeople(ctx: OperationContext = {}): Promise<number> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerBlock, 'block')
+			.innerJoin(McpServer, 'server', 'server.id = block.serverId')
+			.select('COUNT(*)', 'count')
+			.where('server.deletedAt IS NULL')
+			.getRawOne<{ count: string | number }>();
+		return Number(row?.count ?? 0);
 	}
 
 	/** Inserts a block row with only the given columns, so database defaults apply. For test fixtures. */

@@ -15,7 +15,6 @@ import {
 	N8nDialogHeader,
 	N8nDialogDescription,
 	N8nDialogTitle,
-	N8nHeading,
 	N8nIcon,
 	N8nLogo,
 	N8nText,
@@ -232,9 +231,7 @@ async function onUpgradeClick() {
 						<span :class="$style.statIconTile">
 							<N8nIcon icon="sparkles" size="medium" />
 						</span>
-						<N8nHeading tag="div" size="large" :bold="true">{{
-							aiCredits.toLocaleString()
-						}}</N8nHeading>
+						<N8nText tag="div" step="lg" :bold="true">{{ aiCredits.toLocaleString() }}</N8nText>
 						<N8nText tag="div" size="xsmall" color="text-base">
 							{{ i18n.baseText('experiments.trialIntroModal.stats.aiCredits') }}
 						</N8nText>
@@ -247,9 +244,9 @@ async function onUpgradeClick() {
 						<span :class="$style.statIconTile">
 							<N8nIcon icon="play" size="medium" />
 						</span>
-						<N8nHeading tag="div" size="large" :bold="true">{{
+						<N8nText tag="div" step="lg" :bold="true">{{
 							executionsLimit.toLocaleString()
-						}}</N8nHeading>
+						}}</N8nText>
 						<N8nText tag="div" size="xsmall" color="text-base">
 							{{ i18n.baseText('experiments.trialIntroModal.stats.executions') }}
 						</N8nText>
@@ -262,9 +259,7 @@ async function onUpgradeClick() {
 						<span :class="$style.statIconTile">
 							<N8nIcon icon="calendar" size="medium" />
 						</span>
-						<N8nHeading tag="div" size="large" :bold="true">{{
-							trialDays.toLocaleString()
-						}}</N8nHeading>
+						<N8nText tag="div" step="lg" :bold="true">{{ trialDays.toLocaleString() }}</N8nText>
 						<N8nText tag="div" size="xsmall" color="text-base">
 							{{ i18n.baseText('experiments.trialIntroModal.stats.days') }}
 						</N8nText>

@@ -6,6 +6,7 @@ import { createMcpCaller } from '../mcp-upstream';
 interface Seen {
 	host?: string;
 	authorization?: string;
+	connection?: string;
 	methods: string[];
 }
 
@@ -21,6 +22,7 @@ async function startServer(seen: Seen): Promise<http.Server> {
 		req.on('end', () => {
 			seen.host = req.headers.host;
 			seen.authorization = req.headers.authorization;
+			seen.connection = req.headers.connection;
 			const message = JSON.parse(body) as { id?: number; method: string; params?: any };
 			seen.methods.push(message.method);
 			if (message.id === undefined) {
@@ -74,6 +76,11 @@ describe('createMcpCaller', () => {
 		await createMcpCaller(url, 'secret', { Host: 'mcp.linear.app' }).listTools();
 		expect(seen.host).toBe('mcp.linear.app');
 		expect(seen.authorization).toBe('Bearer secret');
+	});
+
+	it('should close the connection after a request to the gym', async () => {
+		await createMcpCaller(url, 'secret', { Host: 'mcp.linear.app' }).listTools();
+		expect(seen.connection).toBe('close');
 	});
 
 	it('should fail when the server is not there', async () => {

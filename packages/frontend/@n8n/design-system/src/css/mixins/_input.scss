@@ -1,4 +1,5 @@
 @use 'sass:map';
+@use 'focus';
 
 $input-sizes: (
 	'xlarge': (
@@ -55,6 +56,20 @@ $input-sizes: (
 	--input--border-color: #{$border-color};
 	--input--border-color--hover: var(--border-color--strong);
 	--input--border-color--focus: var(--focus--border-color);
+	--input--border--shadow: 0 0 0 1px var(--input--border-color);
+	--input--border--shadow--hover: 0 0 0 1px var(--input--border-color--hover);
+	--input--border--shadow--focus: 0 0 0 1px var(--input--border-color--focus);
+}
+
+/**
+ * Danger border and focus ring for a control with aria-invalid="true".
+ * Redeclares the border shadows so that they use the danger colors on this element.
+ */
+@mixin invalid-variables {
+	@include focus.invalid-focus-variables;
+	--input--border-color: var(--focus--border-color--danger);
+	--input--border-color--hover: var(--focus--border-color--danger);
+	--input--border-color--focus: var(--focus--border-color--danger);
 	--input--border--shadow: 0 0 0 1px var(--input--border-color);
 	--input--border--shadow--hover: 0 0 0 1px var(--input--border-color--hover);
 	--input--border--shadow--focus: 0 0 0 1px var(--input--border-color--focus);

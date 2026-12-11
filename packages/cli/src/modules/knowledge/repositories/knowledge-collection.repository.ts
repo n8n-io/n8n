@@ -6,7 +6,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { NotFoundError, UnexpectedError } from '@n8n/errors';
 import { DataSource, In, Not, type EntityManager } from '@n8n/typeorm';
 
 import {
@@ -22,8 +22,9 @@ export interface KnowledgeCollectionSummary {
 	homeProject: Pick<Project, 'id' | 'name' | 'type'>;
 	fileCount: number;
 	totalFileSizeBytes: number;
-	agentCount: number;
 }
+
+const AGENT_ID_BATCH_SIZE = 500;
 
 class KnowledgeCollectionTable extends BaseRepository<KnowledgeCollection> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -86,17 +87,24 @@ export class KnowledgeCollectionRepository {
 		});
 	}
 
-	/** Adds the agent to the collection. A repeat add changes nothing. */
-	async addAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<void> {
+	/** Returns whether the call added the link. `affected` counts an ignored duplicate as 0 on Postgres and SQLite. */
+	async addAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<boolean> {
 		try {
-			await this.table
-				.managerFor(ctx)
-				.createQueryBuilder()
-				.insert()
-				.into(AgentKnowledgeDependency)
-				.values({ agentId, knowledgeCollectionId: collectionId })
-				.orIgnore()
-				.execute();
+			return await this.table.runInTransaction(ctx, async (manager) => {
+				const { queryRunner } = manager;
+				// Always set inside a transaction. The check only narrows the type.
+				if (queryRunner === undefined) throw new UnexpectedError('No query runner in transaction');
+
+				const [sql, parameters] = manager
+					.createQueryBuilder()
+					.insert()
+					.into(AgentKnowledgeDependency)
+					.values({ agentId, knowledgeCollectionId: collectionId })
+					.orIgnore()
+					.getQueryAndParameters();
+				const result = await queryRunner.query(sql, parameters, true);
+				return (result.affected ?? 0) > 0;
+			});
 		} catch (error) {
 			// The agent or the collection was deleted after the caller's checks.
 			if (isForeignKeyConstraintError(error)) {
@@ -106,10 +114,16 @@ export class KnowledgeCollectionRepository {
 		}
 	}
 
-	async removeAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<void> {
-		await this.table
+	/** Returns whether the call removed the link. */
+	async removeAgent(
+		collectionId: string,
+		agentId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const result = await this.table
 			.managerFor(ctx)
 			.delete(AgentKnowledgeDependency, { agentId, knowledgeCollectionId: collectionId });
+		return (result.affected ?? 0) > 0;
 	}
 
 	async existsBySlug(slug: string, ctx: OperationContext): Promise<boolean> {
@@ -256,6 +270,63 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/**
+	 * Returns false when the project has no shared collection with this id. On PostgreSQL,
+	 * it also locks the collection until the transaction ends, so an upload or a new agent
+	 * link to it waits. SQLite runs one write transaction at a time, so it needs no lock.
+	 * Call it inside a transaction.
+	 */
+	async lockSharedInProject(
+		id: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const manager = this.table.managerFor(ctx);
+		const isPostgres = manager.connection.options.type === 'postgres';
+		const collection = await manager.findOne(KnowledgeCollection, {
+			select: { id: true },
+			where: { id, projectId, kind: 'shared' },
+			lock: isPostgres ? { mode: 'pessimistic_write' } : undefined,
+		});
+
+		return collection !== null;
+	}
+
+	/**
+	 * Gives the shared collection to the destination project: its `projectId` and a
+	 * new owner row, which replaces every share row, as a workflow move does. Call it
+	 * inside a transaction. A destination collection with the same name fails the
+	 * unique index.
+	 */
+	async transferShared(id: string, destinationProjectId: string, ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+
+		// `update` skips the entity hooks, so the update time is set here.
+		await manager.update(
+			KnowledgeCollection,
+			{ id, kind: 'shared' },
+			{ projectId: destinationProjectId, updatedAt: new Date() },
+		);
+		await manager.delete(SharedKnowledgeCollection, { knowledgeCollectionId: id });
+		await manager.insert(SharedKnowledgeCollection, {
+			knowledgeCollectionId: id,
+			projectId: destinationProjectId,
+			role: 'knowledgeCollection:owner',
+		});
+	}
+
+	async removeAgents(collectionId: string, agentIds: string[], ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+
+		// In batches: SQLite limits the number of bound parameters.
+		for (let start = 0; start < agentIds.length; start += AGENT_ID_BATCH_SIZE) {
+			await manager.delete(AgentKnowledgeDependency, {
+				knowledgeCollectionId: collectionId,
+				agentId: In(agentIds.slice(start, start + AGENT_ID_BATCH_SIZE)),
+			});
+		}
+	}
+
+	/**
 	 * Deletes nothing when the project has no shared collection with this id.
 	 * The database cascade deletes the file, vector store, share and agent link rows too.
 	 */
@@ -281,11 +352,10 @@ export class KnowledgeCollectionRepository {
 			return [];
 		}
 
-		// The three reads do not depend on each other.
-		const [homeProjects, fileTotals, agentCounts] = await Promise.all([
+		// The two reads do not depend on each other.
+		const [homeProjects, fileTotals] = await Promise.all([
 			this.findHomeProjects(projectIds, manager),
 			this.findFileTotals(collectionIds, ctx),
-			this.findAgentCounts(collectionIds, manager),
 		]);
 
 		return collections.flatMap((collection) => {
@@ -303,7 +373,6 @@ export class KnowledgeCollectionRepository {
 					homeProject,
 					fileCount: files?.fileCount ?? 0,
 					totalFileSizeBytes: files?.totalFileSizeBytes ?? 0,
-					agentCount: agentCounts.get(collection.id) ?? 0,
 				},
 			];
 		});
@@ -354,21 +423,5 @@ export class KnowledgeCollectionRepository {
 				{ fileCount: Number(row.fileCount), totalFileSizeBytes: Number(row.totalFileSizeBytes) },
 			]),
 		);
-	}
-
-	/** PostgreSQL returns COUNT as a string, so it goes through `Number`. */
-	private async findAgentCounts(
-		collectionIds: string[],
-		manager: EntityManager,
-	): Promise<Map<string, number>> {
-		const rows = await manager
-			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
-			.select('dependency.knowledgeCollectionId', 'collectionId')
-			.addSelect('COUNT(*)', 'agentCount')
-			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
-			.groupBy('dependency.knowledgeCollectionId')
-			.getRawMany<{ collectionId: string; agentCount: number | string }>();
-
-		return new Map(rows.map((row) => [row.collectionId, Number(row.agentCount)]));
 	}
 }

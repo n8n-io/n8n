@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { isArtifactLinkType, type useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
-import { computed, inject } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { INSTANCE_AI_EMBED_SUBJECT_KEY } from '@/features/ai/instanceAi/embed/instanceAiEmbed.types';
 import { N8nIcon, n8nHtml as vN8nHtml } from '@n8n/design-system';
 import {
 	buildAgentTestHref,
@@ -43,10 +42,9 @@ const props = defineProps<{
 	>;
 }>();
 
-const embedSubject = inject(INSTANCE_AI_EMBED_SUBJECT_KEY, undefined);
 const i18n = useI18n();
 const testLabel = computed(() =>
-	embedSubject?.value.type === 'agent' && preview.value && props.label === 'Preview'
+	preview.value && props.label === 'Preview'
 		? i18n.baseText('agents.builder.chatMode.test')
 		: undefined,
 );

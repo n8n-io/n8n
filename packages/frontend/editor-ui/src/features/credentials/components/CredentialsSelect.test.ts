@@ -26,6 +26,16 @@ vi.mock('@n8n/design-system', async () => {
 	const { defineComponent } = await import('vue');
 
 	return {
+		N8nText: defineComponent({
+			template: `<span><slot /></span>`,
+		}),
+	};
+});
+
+vi.mock('@n8n/design-system/legacy', async () => {
+	const { defineComponent } = await import('vue');
+
+	return {
 		N8nSelect: defineComponent({
 			name: 'N8nSelect',
 			props: {
@@ -57,9 +67,6 @@ vi.mock('@n8n/design-system', async () => {
 					:data-disabled="disabled"
 				><slot /></div>
 			`,
-		}),
-		N8nText: defineComponent({
-			template: `<span><slot /></span>`,
 		}),
 	};
 });

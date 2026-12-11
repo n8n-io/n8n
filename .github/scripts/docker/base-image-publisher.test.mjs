@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
 	checkProvenance,
 	hubPushTime,
+	logPushTime,
 	publisherOf,
 	signatureTime,
 } from './base-image-publisher.mjs';
@@ -123,5 +124,28 @@ describe('hubPushTime', () => {
 	it('returns null when the tag moved to another digest', () => {
 		const tag = { digest: digest('b'), tag_last_pushed: '2026-11-12T03:55:00Z' };
 		assert.equal(hubPushTime(tag, digest('a')), null);
+	});
+});
+
+describe('logPushTime', () => {
+	it('returns the time of the first commit that wrote the digest', () => {
+		const commits = [
+			{ date: '2026-12-01T17:14:29Z', digest: digest('c') },
+			{ date: '2026-12-01T09:00:00Z', digest: digest('c') },
+			{ date: '2026-11-30T21:03:58Z', digest: digest('b') },
+		];
+		assert.equal(logPushTime(commits, digest('c')), '2026-12-01T09:00:00.000Z');
+	});
+
+	it('returns null when the newest commit holds another digest', () => {
+		const commits = [
+			{ date: '2026-12-02T02:40:00Z', digest: digest('d') },
+			{ date: '2026-12-01T17:14:29Z', digest: digest('c') },
+		];
+		assert.equal(logPushTime(commits, digest('c')), null);
+	});
+
+	it('returns null without commits', () => {
+		assert.equal(logPushTime([], digest('c')), null);
 	});
 });

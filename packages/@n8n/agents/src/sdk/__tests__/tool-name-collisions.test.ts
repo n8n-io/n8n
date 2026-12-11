@@ -1,3 +1,4 @@
+import type { LanguageModel } from 'ai';
 import { z } from 'zod';
 
 import {
@@ -60,5 +61,23 @@ describe('SDK reserved built-in tool names', () => {
 		expect(() =>
 			makeAgent().tool(createDelegateSubAgentTool({ name: WRITE_TODOS_TOOL_NAME })),
 		).toThrow(`Tool name "${WRITE_TODOS_TOOL_NAME}" is reserved for SDK built-in tools`);
+	});
+});
+
+describe('static tool name collisions', () => {
+	const fakeModel = { doGenerate: vi.fn() } as unknown as LanguageModel;
+
+	// A host attaches its built-in tools next to the user's tools. Two tools with one name
+	// never reach the model: the build refuses them, so neither can shadow the other.
+	it('rejects two static tools with one name when the agent builds', async () => {
+		const agent = new Agent('collision')
+			.model(fakeModel)
+			.instructions('Test agent.')
+			.tool(makeCustomTool('find_file'))
+			.tool(makeCustomTool('find_file'));
+
+		await expect(agent.generate('test')).rejects.toThrow(
+			'Static tool name collision — the following tool names resolve to duplicates: find_file',
+		);
 	});
 });

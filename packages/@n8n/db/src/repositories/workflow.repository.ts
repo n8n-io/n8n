@@ -15,7 +15,7 @@ import type {
 	EntityManager,
 } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
-import { PROJECT_ROOT, type IWorkflowSettings } from 'n8n-workflow';
+import { PROJECT_ROOT, type IWorkflowSettings, type WorkflowEngineType } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 
 import type { ActivityProjectScope } from './activity-event.repository';
@@ -54,6 +54,11 @@ import {
 } from '../utils/workflow-collections';
 
 export type WorkflowIdsQuery = { query: string; parameters: Record<string, unknown> };
+
+export type WorkflowCountByEngine = Record<'total' | 'active', Record<WorkflowEngineType, number>>;
+
+/** Postgres returns `COUNT` and `SUM` as strings. */
+type WorkflowCountRow = Record<'total' | 'totalV2' | 'active' | 'activeV2', number | string>;
 
 // oxlint-disable-next-line typescript/no-deprecated - Waiting for debt to be payed
 type WorkflowListQueryOptions = ListQuery.Options & {
@@ -363,6 +368,36 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return await this.count({
 			where: { activeVersionId: Not(IsNull()) },
 		});
+	}
+
+	/**
+	 * `total` counts every workflow by the engine in its settings. `active` counts
+	 * active workflows by the engine stored on the active version, which is the
+	 * engine that production runs use. A missing engine counts as `v1`.
+	 */
+	async getCountByEngine(): Promise<WorkflowCountByEngine> {
+		// `SUM` is NULL on an empty table.
+		const v2Count = (field: string) =>
+			`COALESCE(SUM(CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 1 ELSE 0 END), 0)`;
+
+		const row = await this.createQueryBuilder('workflow')
+			.leftJoin('workflow.activeVersion', 'activeVersion')
+			.select('COUNT(*)', 'total')
+			.addSelect(v2Count('workflow.settings'), 'totalV2')
+			.addSelect('COUNT(activeVersion.versionId)', 'active')
+			.addSelect(v2Count('activeVersion.settings'), 'activeV2')
+			.getRawOne<WorkflowCountRow>();
+		if (!row) throw new UnexpectedError('Workflow count query returned no row');
+
+		const total = Number(row.total);
+		const totalV2 = Number(row.totalV2);
+		const active = Number(row.active);
+		const activeV2 = Number(row.activeV2);
+
+		return {
+			total: { v1: total - totalV2, v2: totalV2 },
+			active: { v1: active - activeV2, v2: activeV2 },
+		};
 	}
 
 	async getWorkflowInfo({
@@ -2064,7 +2099,6 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		qb: SelectQueryBuilder<WorkflowEntity>,
 		select?: Record<string, boolean>,
 	): void {
-		const areTagsEnabled = !this.globalConfig.tags.disabled;
 		const isDefaultSelect = select === undefined;
 		const areTagsRequested = isDefaultSelect || select?.tags;
 		const isOwnedByIncluded = isDefaultSelect || select?.ownedBy;
@@ -2080,7 +2114,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			]);
 		}
 
-		if (areTagsEnabled && areTagsRequested) {
+		if (areTagsRequested) {
 			this.applyTagsRelation(qb);
 		}
 
@@ -2137,10 +2171,22 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				'workflow_name_lower',
 				direction,
 			);
-			return;
+		} else if (this.isNullableColumn(column)) {
+			qb.addSelect(`CASE WHEN workflow.${column} IS NULL THEN 1 ELSE 0 END`, 'workflow_null_sort')
+				.orderBy('workflow_null_sort', 'ASC')
+				.addOrderBy(`workflow.${column}`, direction);
+		} else {
+			qb.orderBy(`workflow.${column}`, direction);
 		}
 
-		qb.orderBy(`workflow.${column}`, direction);
+		// Equal values need a unique key so offset pages do not skip or repeat a row.
+		if (column !== 'id') {
+			qb.addOrderBy('workflow.id', 'ASC');
+		}
+	}
+
+	private isNullableColumn(column: string): boolean {
+		return this.metadata.findColumnWithPropertyPath(column)?.isNullable ?? false;
 	}
 
 	private applyPagination(

@@ -39,6 +39,8 @@ export {
 	type AssistantSkillFileContent,
 	type AssistantSkillSummary,
 	type LatestSkill,
+	type McpServerSkillOption,
+	type McpServerSkillCheck,
 	type McpSkillContent,
 	type McpSkillFile,
 	type McpSkillListItem,
@@ -49,3 +51,4 @@ export {
 	type SkillTarget,
 } from './utils/skill-content';
 export { withUnsentSkillFiles } from './utils/skill-model-update';
+export type { SkillSnapshotImportInput } from './utils/skill-snapshot-import';

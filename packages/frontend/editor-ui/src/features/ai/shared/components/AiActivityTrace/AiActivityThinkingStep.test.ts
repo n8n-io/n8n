@@ -35,6 +35,20 @@ describe('AiActivityThinkingStep', () => {
 		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Joining the dots');
 	});
 
+	it('updates a streamed activity label in place', async () => {
+		const { getAllByTestId, getByTestId, rerender } = renderComponent({
+			props: { active: true, segments: [], activityLabel: "I'll" },
+		});
+		const labelElement = getByTestId('ai-thinking-step-label');
+
+		await rerender({ activityLabel: "I'll pull" });
+		await rerender({ activityLabel: "I'll pull up the skill" });
+
+		expect(getAllByTestId('ai-thinking-step-label')).toHaveLength(1);
+		expect(getByTestId('ai-thinking-step-label')).toBe(labelElement);
+		expect(labelElement).toHaveTextContent("I'll pull up the skill");
+	});
+
 	it('shows the elapsed time after the label while active', async () => {
 		vi.useFakeTimers();
 		const { getByTestId } = renderComponent({

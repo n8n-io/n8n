@@ -135,6 +135,10 @@ export default defineConfig({
 						rule: 'no-unsealed-credentials-entity-write',
 						message: 'Route the write through a token-gated `CredentialsRepository` method.',
 					},
+					{
+						rule: 'no-unsealed-execution-entity-write',
+						message: 'Create the row through a sealed `ExecutionPersistence` method.',
+					},
 				],
 			},
 		],

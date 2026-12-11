@@ -157,7 +157,7 @@ describe('WorkflowSettings timeout', () => {
 
 		expect(context.workflowsStore.updateWorkflow).not.toHaveBeenCalled();
 		expect(toast.showError).toHaveBeenCalledWith(
-			new Error('Maximum Timeout is: 1 hours, 0 minutes, 0 seconds'),
+			new Error('Maximum timeout is: 1 hours, 0 minutes, 0 seconds'),
 			'Problem saving settings',
 			{ message: 'The timeout is longer than allowed:' },
 		);

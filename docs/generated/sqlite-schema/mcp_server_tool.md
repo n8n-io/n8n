@@ -18,7 +18,7 @@ CREATE TABLE "mcp_server_tool" ("id" varchar PRIMARY KEY NOT NULL, "serverId" va
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | description | TEXT | '' | false |  |  |  |
 | draftSource | varchar(16) | 'defaults' | false |  |  |  |
-| id | varchar |  | false |  |  |  |
+| id | varchar |  | false | [mcp_server_tool_call](mcp_server_tool_call.md) |  |  |
 | kind | varchar(16) |  | false |  |  |  |
 | position | INTEGER | 0 | false |  |  |  |
 | serverId | varchar |  | false |  | [mcp_server](mcp_server.md) |  |
@@ -49,6 +49,7 @@ CREATE TABLE "mcp_server_tool" ("id" varchar PRIMARY KEY NOT NULL, "serverId" va
 ```mermaid
 erDiagram
 
+"mcp_server_tool_call" }o--o| "mcp_server_tool" : "FOREIGN KEY (toolId) REFERENCES mcp_server_tool (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server_tool" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "mcp_server_tool" {
@@ -63,6 +64,22 @@ erDiagram
   TEXT toolData
   varchar_64_ toolName
   datetime_3_ updatedAt
+}
+"mcp_server_tool_call" {
+  varchar_255_ clientName
+  INTEGER durationMs
+  TEXT errorMessage
+  varchar_36_ executionId
+  INTEGER id
+  varchar oauthClientId FK
+  varchar serverId FK
+  datetime_3_ startedAt
+  varchar_16_ status
+  varchar_36_ targetId
+  varchar toolId FK
+  varchar_16_ toolKind
+  varchar_64_ toolName
+  varchar userId FK
 }
 "mcp_server" {
   datetime_3_ createdAt

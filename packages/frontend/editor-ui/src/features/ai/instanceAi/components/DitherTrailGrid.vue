@@ -98,6 +98,8 @@ function easeInOutCubic(progress: number) {
 }
 
 function applyDither(context: CanvasRenderingContext2D, width: number, height: number) {
+	if (width <= 0 || height <= 0) return;
+
 	const image = context.getImageData(0, 0, width, height);
 
 	for (let y = 0; y < height; y++) {
@@ -193,7 +195,11 @@ function drawSnake(context: CanvasRenderingContext2D) {
 function draw(timestamp = performance.now()) {
 	const canvas = canvasRef.value;
 	const context = canvas?.getContext('2d');
-	if (!canvas || !context) return;
+	if (!canvas || !context || canvas.width <= 0 || canvas.height <= 0) {
+		if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
+		animationFrame = undefined;
+		return;
+	}
 
 	context.clearRect(0, 0, canvas.width, canvas.height);
 	context.save();

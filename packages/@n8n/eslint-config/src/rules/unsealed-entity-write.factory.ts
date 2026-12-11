@@ -18,10 +18,15 @@ export type SealedEntityWriteConfig = {
 	repositoryName: string;
 	/** The repository under any injected name. Anchor it so siblings stay out. */
 	repositoryReceiver: RegExp;
-	/** The one file allowed to write the table directly. */
+	/** The files allowed to write the table directly. */
 	repositoryFile: RegExp;
-	/** The one payload key the policy check reads, e.g. `nodes`. */
-	policedKey: string;
+	/**
+	 * The file of the entity's own repository class, when it is not exempt. In that file,
+	 * `this` is the repository, so `this.save()` is a direct write.
+	 */
+	ownRepositoryFile?: RegExp;
+	/** The one payload key the policy check reads, e.g. `nodes`. Absent: only inserts are sealed. */
+	policedKey?: string;
 	/** `meta.docs.description`. */
 	description: string;
 	/** The report message. */
@@ -74,13 +79,15 @@ export const createUnsealedEntityWriteRule = (config: SealedEntityWriteConfig) =
 		repositoryName,
 		repositoryReceiver,
 		repositoryFile,
+		ownRepositoryFile,
 		policedKey,
 		description,
 		message,
 	} = config;
 
+	const rawWriteVerb = policedKey === undefined ? 'INSERT\\s+INTO' : 'UPDATE|INSERT\\s+INTO';
 	const rawWrite = new RegExp(
-		`\\b(?:UPDATE|INSERT\\s+INTO)\\s+(?:(?:"?\\w+"?)\\s*\\.\\s*)?["'\`]?\\w*${tableName}["'\`]?(?=\\s|\\(|$)`,
+		`\\b(?:${rawWriteVerb})\\s+(?:(?:"?\\w+"?)\\s*\\.\\s*)?["'\`]?\\w*${tableName}["'\`]?(?=\\s|\\(|$)`,
 		'i',
 	);
 
@@ -108,6 +115,7 @@ export const createUnsealedEntityWriteRule = (config: SealedEntityWriteConfig) =
 	};
 
 	const hasPolicedKey = (node: SyntaxNode) =>
+		policedKey !== undefined &&
 		node.type === 'ObjectExpression' &&
 		(node.properties ?? []).some((property) => {
 			if (property.type === 'SpreadElement' || !property.key) return false;
@@ -151,12 +159,23 @@ export const createUnsealedEntityWriteRule = (config: SealedEntityWriteConfig) =
 				return {};
 			}
 
+			const inOwnRepositoryFile = ownRepositoryFile?.test(context.filename) ?? false;
+
 			return {
 				CallExpression(node) {
 					const callee = unwrapChain(node.callee as never);
 					if (callee.type !== 'MemberExpression' || !callee.object) return;
 					const method = memberName(callee);
 					if (!method) return;
+
+					if (
+						inOwnRepositoryFile &&
+						WRITE_METHODS.has(method) &&
+						unwrapChain(callee.object).type === 'ThisExpression'
+					) {
+						context.report({ node, messageId: 'unsealedWrite' });
+						return;
+					}
 
 					if (WRITE_METHODS.has(method) && isRepository(callee.object)) {
 						context.report({ node, messageId: 'unsealedWrite' });

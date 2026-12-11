@@ -1,9 +1,12 @@
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '@n8n/errors';
 
+import { McpServerAgentToolTakenError } from '../errors/mcp-server-agent-tool-taken.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { McpServerSkillTakenError } from '../errors/mcp-server-skill-taken.error';
 import { McpServerToolDraftUnavailableError } from '../errors/mcp-server-tool-draft-unavailable.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
+import { McpServerUrlReservedError } from '../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../errors/mcp-server-url-taken.error';
 import { McpServerWorkflowToolTakenError } from '../errors/mcp-server-workflow-tool-taken.error';
 
@@ -29,6 +32,12 @@ describe('named errors of the MCP servers module', () => {
 			message: 'Another MCP server uses this URL. Choose another URL.',
 		},
 		{
+			error: new McpServerUrlReservedError(),
+			base: ConflictError,
+			status: 409,
+			message: 'This URL is reserved. Choose another URL.',
+		},
+		{
 			error: new McpServerToolNameTakenError(),
 			base: ConflictError,
 			status: 409,
@@ -39,6 +48,18 @@ describe('named errors of the MCP servers module', () => {
 			base: ConflictError,
 			status: 409,
 			message: 'The server already has the workflow "workflow-1" as a tool.',
+		},
+		{
+			error: new McpServerSkillTakenError('skill-1'),
+			base: ConflictError,
+			status: 409,
+			message: 'The server already has the skill "skill-1".',
+		},
+		{
+			error: new McpServerAgentToolTakenError('agent-1'),
+			base: ConflictError,
+			status: 409,
+			message: 'The server already has the agent "agent-1" as a tool.',
 		},
 		{
 			error: new McpServerToolDraftUnavailableError(),

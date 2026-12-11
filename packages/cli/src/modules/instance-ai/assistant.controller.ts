@@ -134,11 +134,11 @@ export class AssistantController {
 	@Post('/settings/verify/search')
 	@GlobalScope('instanceAi:manage')
 	async verifySearch(
-		_req: AuthenticatedRequest,
+		req: AuthenticatedRequest,
 		_res: Response,
 		@Body payload: InstanceAiVerifySearchRequest,
 	) {
-		return await Container.get(InstanceAiVerificationService).verifySearch(payload);
+		return await Container.get(InstanceAiVerificationService).verifySearch(req.user, payload);
 	}
 
 	@Get('/settings/service-credentials')
@@ -171,6 +171,10 @@ export class AssistantController {
 			},
 			async () => {
 				await this.moduleRegistry.refreshModuleSettings('agents');
+			},
+			// The knowledge settings carry whether the sandbox has a connection.
+			async () => {
+				await this.moduleRegistry.refreshModuleSettings('knowledge');
 			},
 		];
 		if (!settings.enabled || !settings.browserUseEnabled) {

@@ -1,4 +1,8 @@
-import type { McpServerToolField, McpServerToolFieldType } from '@n8n/api-types';
+import {
+	SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+	type McpServerToolField,
+	type McpServerToolFieldType,
+} from '@n8n/api-types';
 import {
 	WorkflowToolPort,
 	type WorkflowToolCheck,
@@ -17,16 +21,16 @@ import type { INodeExecutionData } from 'n8n-workflow';
 
 import { ExecutionService } from '@/executions/execution.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
-import {
-	detectTriggerNode,
-	listWorkflowInputFields,
-} from '@/workflows/callable/callable-workflow-input';
 import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 import { collectResultItems } from '@/workflows/callable/callable-workflow-result';
 import {
 	CallableWorkflowRunner,
 	type CallableWorkflowRefusal,
 } from '@/workflows/callable/callable-workflow-runner.service';
+import {
+	findCallableTriggerNode,
+	listCallableTriggerInputFields,
+} from '@/workflows/callable/callable-workflow-triggers';
 import { CallableWorkflowUnavailableError } from '@/workflows/callable/callable-workflow-unavailable.error';
 
 function normalizeInputFieldType(type: string | undefined): McpServerToolFieldType {
@@ -120,7 +124,9 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 	}
 
 	async check(projectId: string, workflowId: string): Promise<WorkflowToolCheck> {
-		const check = await this.runner.check(projectId, workflowId);
+		const check = await this.runner.check(projectId, workflowId, {
+			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+		});
 		if (check.callable) return check;
 		return {
 			callable: false,
@@ -133,9 +139,10 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		workflowId: string,
 		options?: WorkflowToolDescribeOptions,
 	): Promise<WorkflowToolDescription> {
-		const described = options
-			? await this.runner.describe(projectId, workflowId, options)
-			: await this.runner.describe(projectId, workflowId);
+		const described = await this.runner.describe(projectId, workflowId, {
+			...options,
+			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+		});
 		if (described.callable) return described;
 		return {
 			callable: false,
@@ -189,16 +196,13 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 			}
 		}
 		if (!loaded) return [];
-		try {
-			const trigger = detectTriggerNode(loaded);
-			return listWorkflowInputFields(trigger.node).map((field) => ({
-				name: field.name,
-				type: normalizeInputFieldType(field.type),
-			}));
-		} catch (error) {
-			if (error instanceof CallableWorkflowUnavailableError) return [];
-			throw error;
-		}
+		const trigger = findCallableTriggerNode(loaded, SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS);
+		if (!trigger) return [];
+		return listCallableTriggerInputFields(trigger).map((field) => ({
+			name: field.name,
+			type: normalizeInputFieldType(field.type),
+			...(field.label ? { label: field.label } : {}),
+		}));
 	}
 
 	private async inspectOutputs(
@@ -225,7 +229,10 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		input: unknown,
 		options: WorkflowToolRunOptions,
 	): Promise<WorkflowToolRunResult> {
-		const result = await this.runner.run(projectId, workflowId, input, options);
+		const result = await this.runner.run(projectId, workflowId, input, {
+			...options,
+			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+		});
 		if (result.status !== 'refused') return result;
 		return {
 			status: 'refused',

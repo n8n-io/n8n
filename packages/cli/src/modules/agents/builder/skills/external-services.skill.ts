@@ -126,6 +126,21 @@ The \`integrations\` array controls how the target agent is triggered.
   shows creates and persists the channel configuration without publishing the
   agent; do not follow up with \`agent_builder_patch_config\`/\`agent_builder_write_config\` to write the
   credential.
+- For a channel that needs a credential, the setup card always creates a new
+  one for this agent and cannot select an existing one. n8n Chat needs no
+  credential, and the API channel needs one only for Header Auth or JWT Auth.
+  Each agent needs its own Slack app, Telegram
+  bot, Discord bot, Teams app, WhatsApp number, or Linear application. Never
+  tell the user to pick or reuse an existing credential, app, or bot for a
+  channel, even when one with a matching name exists.
+- Each returned channel can have \`setupSteps\`. When you show its card, say in
+  one sentence what the user needs. When the user asks how to finish setup or
+  is stuck, explain those steps in plain words, with the exact buttons and
+  pages. Do not invent steps.
+- A channel with \`webhookUrlWarning\` gets no messages on this instance. Tell
+  the user before you show its card, with the fix from the warning. After
+  \`agent_builder_publish_agent\`, relay each of \`webhookUrlWarnings\`, and do not
+  tell the user to message the Agent in those channels.
 - ${INITIAL_BUILD_NOTE} Instead of \`agent_builder_configure_channel\`: after
   \`agent-context({ type: "integrations" })\` returns the matching type, add
   \`{ "type": "<integrationType>", "credentialId": "" }\` to \`integrations\`
@@ -261,6 +276,10 @@ Full schema reference:
 ${mcpServerSchemaText}
 
 ### Tool exposure and approval
+
+Load \`agent-builder-human-review\` when the request includes approvals or
+reviewers. Infer channel or workflow review from the requested process. A review
+request is not an extra same-platform messaging tool.
 
 - Omit \`toolPermissions\` unless the user explicitly asks to require approval,
   block a tool or category, or restrict which tools are exposed. Omission

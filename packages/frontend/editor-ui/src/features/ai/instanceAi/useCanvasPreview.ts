@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import type { AssistantArtifactType, InstanceAiAttachment } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
+import { useSeenAppPreviewVersions } from '@n8n/frontend-module-apps';
 import { useI18n } from '@n8n/i18n';
 import { useRecentWorkflowsStore } from '@/app/stores/recentWorkflows.store';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
@@ -12,7 +13,8 @@ import {
 	getLatestDeletedDataTableIds,
 	getLatestAgentArtifactResult,
 	getLatestSkillArtifactResult,
-	getLatestAppArtifactResult,
+	getLatestAppPreviewResult,
+	getAppVersionWrites,
 	getMcpServerMutationEvents,
 	getExecutionResultsByWorkflow,
 	isAppInLiveTurn,
@@ -60,7 +62,7 @@ export interface BrowserTab {
 	icon: IconName;
 	taskId: string;
 	/** Set while the task waits for the user to do a step in the browser. */
-	userAction?: { reason: string };
+	userAction?: CloudBrowserTask['userAction'];
 }
 
 /** A tab in the preview tab bar. */
@@ -826,9 +828,9 @@ export function useCanvasPreview({
 		{ flush: 'sync' },
 	);
 
-	// --- Auto-open the tab of a skill or app that the assistant wrote ---
-	// Only a successful write counts: a skill create or update, an app create or
-	// commit. Reading, listing or mentioning one does not open it.
+	// --- Auto-open the tab of a skill or app that the assistant works on ---
+	// Only a skill create or update, or an app open or commit, counts. Reading,
+	// listing or mentioning one does not open it.
 
 	function showLatestToolArtifact<T extends { toolCallId: string }>(
 		getLatest: (turns: readonly ArtifactTurn[]) => T | undefined,
@@ -861,11 +863,26 @@ export function useCanvasPreview({
 		},
 	);
 	showLatestToolArtifact(
-		getLatestAppArtifactResult,
+		getLatestAppPreviewResult,
 		(result) => result.appId,
 		(id) => {
 			if (activeTabId.value === id) appRefreshKey.value++;
 		},
+	);
+
+	// A version that the assistant wrote contains the draft it started from. It is
+	// marked as seen only when the user saw that draft, or when there was no draft.
+	const { hasSeen: hasSeenAppVersion, markSeen: markAppVersionSeen } = useSeenAppPreviewVersions();
+	watch(
+		() => getAppVersionWrites(thread.artifactTurns),
+		(writes) => {
+			for (const { versionId, baseVersionId } of writes) {
+				if (baseVersionId === null || (baseVersionId && hasSeenAppVersion(baseVersionId))) {
+					markAppVersionSeen(versionId);
+				}
+			}
+		},
+		{ immediate: true, flush: 'sync' },
 	);
 
 	// --- Auto-open and refresh custom MCP server tabs on live changes ---

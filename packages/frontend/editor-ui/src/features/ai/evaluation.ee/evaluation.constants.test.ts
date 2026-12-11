@@ -38,4 +38,8 @@ describe('isAiRootNodeType', () => {
 	it('treats the Databricks AI Agent as an AI root node', () => {
 		expect(isAiRootNodeType('@n8n/n8n-nodes-langchain.databricksAiAgent')).toBe(true);
 	});
+
+	it('treats the Custom Model Endpoint node as an AI root node', () => {
+		expect(isAiRootNodeType('@n8n/n8n-nodes-langchain.customModelEndpoint')).toBe(true);
+	});
 });

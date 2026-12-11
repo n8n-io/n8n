@@ -1,3 +1,5 @@
+import type { Logger } from '@n8n/backend-common';
+import type { EventService } from '@n8n/backend-services';
 import type { User, UserRepository } from '@n8n/db';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,6 +7,7 @@ import { join } from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 
 import type { ToolDefinition } from '@n8n/mcp-browser';
 import { z } from 'zod';
@@ -50,20 +53,22 @@ describe('createBrowserCredential', () => {
 	const payload = { name: 'Acme API', type: 'httpHeaderAuth', data: { value: 'secret' } };
 	const userRepository = mock<UserRepository>();
 	const credentialsService = mock<CredentialsService>();
+	const eventService = mock<EventService>();
+	const credentialsOverwrites = mock<CredentialsOverwrites>();
+	const logger = mock<Logger>();
+	const deps = { userRepository, credentialsService, credentialsOverwrites, eventService, logger };
 
-	beforeEach(() => vi.clearAllMocks());
+	beforeEach(() => {
+		vi.clearAllMocks();
+		credentialsService.findCredentialOwningProject.mockResolvedValue(undefined);
+	});
 
 	it('creates the credential as the user', async () => {
 		const user = mock<User>({ id: 'user-1' });
 		userRepository.findOne.mockResolvedValue(user);
 		credentialsService.createUnmanagedCredential.mockResolvedValue({ id: 'cred-1' } as never);
 
-		const result = await createBrowserCredential(
-			userRepository,
-			credentialsService,
-			'user-1',
-			payload,
-		);
+		const result = await createBrowserCredential(deps, 'user-1', payload);
 
 		expect(result).toEqual({ credentialId: 'cred-1' });
 		expect(userRepository.findOne).toHaveBeenCalledWith({
@@ -73,13 +78,78 @@ describe('createBrowserCredential', () => {
 		expect(credentialsService.createUnmanagedCredential).toHaveBeenCalledWith(payload, user);
 	});
 
+	it('records the credential in the audit log under the user', async () => {
+		const user = mock<User>({ id: 'user-1' });
+		userRepository.findOne.mockResolvedValue(user);
+		credentialsService.createUnmanagedCredential.mockResolvedValue({
+			id: 'cred-1',
+			name: 'Acme API',
+			type: 'httpHeaderAuth',
+		} as never);
+		credentialsService.findCredentialOwningProject.mockResolvedValue({
+			id: 'project-1',
+			type: 'personal',
+		} as never);
+		credentialsOverwrites.supportsManagedAuth.mockReturnValue(true);
+		credentialsOverwrites.usesManagedAuth.mockReturnValue(false);
+		credentialsOverwrites.getManagedAppVersion.mockReturnValue(2);
+
+		await createBrowserCredential(deps, 'user-1', payload);
+
+		expect(credentialsService.findCredentialOwningProject).toHaveBeenCalledWith('cred-1');
+		expect(eventService.emit).toHaveBeenCalledWith('credentials-created', {
+			user,
+			credentialType: 'httpHeaderAuth',
+			credentialId: 'cred-1',
+			credentialName: 'Acme API',
+			credentialDescriptionLength: 0,
+			publicApi: false,
+			projectId: 'project-1',
+			projectType: 'personal',
+			isDynamic: false,
+			usesExternalSecrets: false,
+			jweEnabled: false,
+			supportsManagedAuth: true,
+			usesManagedAuth: false,
+			managedAppVersion: 2,
+		});
+		expect(credentialsOverwrites.usesManagedAuth).toHaveBeenCalledWith(
+			'httpHeaderAuth',
+			payload.data,
+		);
+	});
+
+	it('reports the saved credential when its project cannot be read', async () => {
+		const user = mock<User>({ id: 'user-1' });
+		userRepository.findOne.mockResolvedValue(user);
+		credentialsService.createUnmanagedCredential.mockResolvedValue({
+			id: 'cred-1',
+			name: 'Acme API',
+			type: 'httpHeaderAuth',
+		} as never);
+		credentialsService.findCredentialOwningProject.mockRejectedValue(new Error('db down'));
+
+		const result = await createBrowserCredential(deps, 'user-1', payload);
+
+		expect(result).toEqual({ credentialId: 'cred-1' });
+		expect(eventService.emit).toHaveBeenCalledWith(
+			'credentials-created',
+			expect.objectContaining({ credentialId: 'cred-1', projectId: undefined }),
+		);
+		expect(logger.warn).toHaveBeenCalledWith('Failed to read the project of a browser credential', {
+			credentialId: 'cred-1',
+			error: 'db down',
+		});
+	});
+
 	it('creates nothing when the user does not exist', async () => {
 		userRepository.findOne.mockResolvedValue(null);
 
-		await expect(
-			createBrowserCredential(userRepository, credentialsService, 'user-1', payload),
-		).rejects.toThrow('User for browser session not found');
+		await expect(createBrowserCredential(deps, 'user-1', payload)).rejects.toThrow(
+			'User for browser session not found',
+		);
 		expect(credentialsService.createUnmanagedCredential).not.toHaveBeenCalled();
+		expect(eventService.emit).not.toHaveBeenCalled();
 	});
 });
 

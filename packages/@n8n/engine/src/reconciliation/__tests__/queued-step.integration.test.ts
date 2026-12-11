@@ -11,7 +11,7 @@ import { generateId } from '../../database/generate-id';
 import type { IStepExecutor } from '../../dependencies';
 import type { StartExecutionResult, StepStore } from '../../execution';
 import type { WorkflowGraph } from '../../graph';
-import { createInMemoryWorkQueues } from '../../queue';
+import { createInMemoryWorkQueueFactory } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import { createEngineRuntime } from '../../runtime';
 
@@ -44,7 +44,7 @@ describe('queued step with no event (integration)', () => {
 			responseSender: noopExecutionResponseSender,
 			staleness,
 			reconciliationIntervalMs: 20,
-			queues: createInMemoryWorkQueues(),
+			workQueueFactory: createInMemoryWorkQueueFactory(),
 			externalDependencies: ({ stepStore }) => {
 				stores.stepStore = stepStore;
 				return { v1StepExecutor: executor };
@@ -87,7 +87,7 @@ describe('queued step with no event (integration)', () => {
 			errorSource: null,
 			resolveErrorWorkflowOnFailure: false,
 		});
-		await stepStore.createSteps(executionId, [
+		await stepStore.createGraphSteps(executionId, [
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
 			{ nodeId: 'node-a', iteration: 0, status: 'queued' },
 		]);

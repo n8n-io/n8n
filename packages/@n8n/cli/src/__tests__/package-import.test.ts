@@ -2,7 +2,7 @@ import { Config } from '@oclif/core';
 import * as fs from 'node:fs';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
-import type { N8nClient } from '../client';
+import { ApiError, type N8nClient } from '../client';
 import PackageImport from '../commands/package/import';
 
 vi.mock('node:fs');
@@ -12,6 +12,9 @@ vi.mock('node:fs');
 const packageRoot = process.cwd();
 
 interface ImportFlags {
+	json?: boolean;
+	skillId?: string[];
+	deleteSkillId?: string[];
 	file: string;
 	projectId?: string;
 	folderId?: string;
@@ -63,6 +66,30 @@ describe('package import command', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('outputs saved Skill results in JSON and still exits with an error', async () => {
+		const details = {
+			skills: [
+				{
+					sourceSkillId: 'skill',
+					localId: 'skill',
+					name: 'Guide',
+					projectId: null,
+					status: 'created',
+				},
+			],
+			counts: { skills: { created: 1, updated: 0, unchanged: 0, skipped: 0, deleted: 0 } },
+		};
+		const { command, internals } = stubCommand(
+			{ file: '/tmp/export.n8np', json: true },
+			vi.fn().mockRejectedValue(new ApiError(500, 'Import failed', undefined, details)),
+		);
+		await expect(command.run()).rejects.toMatchObject({ oclif: { exit: 1 } });
+		expect(internals.output).toHaveBeenCalledWith(
+			{ message: 'Import failed', statusCode: 500, ...details },
+			expect.objectContaining({ json: true }),
+		);
+	});
+
 	it('forwards publishingPolicy and all sibling options to the import API', async () => {
 		const { command, importPackage } = stubCommand({
 			file: '/tmp/export.n8np',
@@ -97,6 +124,8 @@ describe('package import command', () => {
 			filename: 'export.n8np',
 		});
 		expect(importPackage.mock.calls[0][1]).toStrictEqual({
+			preferenceConflictPolicy: undefined,
+			deletedPreferenceIds: undefined,
 			projectId: 'p-1',
 			folderId: 'f-1',
 			conflictPolicy: 'fail',
@@ -195,6 +224,22 @@ describe('package import command', () => {
 			await command.run();
 			return importPackage;
 		}
+
+		it('parses explicit Preference replacement and removals', async () => {
+			const id = 'b86d323f-c829-4cd9-877e-c34a80cb6dfa';
+			const importPackage = await runWithArgv([
+				'--file=/tmp/export.n8np',
+				'--preference-conflict-policy=replace',
+				`--deleted-preference-ids=${id}`,
+			]);
+			expect(importPackage).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					preferenceConflictPolicy: 'replace',
+					deletedPreferenceIds: [id],
+				}),
+			);
+		});
 
 		it('applies the new-version default when the flag is omitted', async () => {
 			const importPackage = await runWithArgv(['--file=/tmp/export.n8np']);
@@ -305,4 +350,17 @@ describe('package import command', () => {
 			);
 		});
 	});
+});
+
+it('forwards explicit Skill selection and explicit removals', async () => {
+	const { command, importPackage } = stubCommand({
+		file: '/tmp/skills.n8np',
+		skillId: ['one'],
+		deleteSkillId: ['two'],
+	});
+	await command.run();
+	expect(importPackage).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({ skillIds: ['one'], deletedSkillIds: ['two'] }),
+	);
 });

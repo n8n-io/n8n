@@ -3,9 +3,10 @@ import type {
 	ResolvedCredential,
 	CredentialListItem,
 	FetchFn,
+	ModelConfig,
 } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
-import type { CredentialsEntity, User } from '@n8n/db';
+import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type { ICredentialDataDecryptedObject, McpAiGatewayCredentialType } from 'n8n-workflow';
@@ -14,7 +15,10 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
-import type { AiGatewayModelCredentialResolver } from '../agent-credential-provider.contracts';
+import type {
+	AiGatewayModelCredentialResolver,
+	ChatModelNodeResolver,
+} from '../agent-credential-provider.contracts';
 import type { AiGatewayMcpCredentialResolver } from '../json-config/mcp-client-factory';
 import type { AiGatewaySearchCredentialResolver } from '../json-config/web-search-credential';
 import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
@@ -39,7 +43,8 @@ export class AgentsCredentialProvider
 		CredentialProvider,
 		AiGatewayModelCredentialResolver,
 		AiGatewaySearchCredentialResolver,
-		AiGatewayMcpCredentialResolver
+		AiGatewayMcpCredentialResolver,
+		ChatModelNodeResolver
 {
 	/**
 	 * AI Gateway tokens this provider set in model configs, and the origins they
@@ -57,7 +62,24 @@ export class AgentsCredentialProvider
 		private readonly projectId: string,
 		private readonly user?: User,
 		private readonly agentId?: string,
+		/** The `ctx` of the run that this provider serves. Empty when the caller has none. */
+		readonly ctx: OperationContext = {},
 	) {}
+
+	/**
+	 * A provider for the same scope that serves one run with its own `ctx`. A
+	 * cached runtime keeps the provider of its first build, so a run binds its
+	 * `ctx` here and does not share the first caller's.
+	 */
+	withContext(ctx: OperationContext): AgentsCredentialProvider {
+		return new AgentsCredentialProvider(
+			this.credentialsService,
+			this.projectId,
+			this.user,
+			this.agentId,
+			ctx,
+		);
+	}
 
 	/**
 	 * Mint the n8n Connect (AI Gateway) synthetic credential for a model slot
@@ -180,6 +202,24 @@ export class AgentsCredentialProvider
 			projectId: this.projectId,
 		});
 		return toResolvedCredential(data);
+	}
+
+	/**
+	 * Lives on the provider because only the provider knows the user and project
+	 * that may use the credential. The node module loads lazily, because only a
+	 * `community/` model needs the node runtime.
+	 */
+	async resolveChatModelNode(model: string, credentialId: string): Promise<ModelConfig> {
+		const credential = await this.findCredentialEntity(credentialId);
+		if (!credential) {
+			throw new UserError(`Credential "${credentialId}" not found or not accessible`);
+		}
+		const { buildChatModelNodeModel } = await import('../json-config/chat-model-node.js');
+		return await buildChatModelNodeModel({
+			projectId: this.projectId,
+			credential: { id: credential.id, name: credential.name, type: credential.type },
+			model,
+		});
 	}
 
 	/**

@@ -79,6 +79,8 @@ describe('SkillService user actions', () => {
 		links,
 		skillSyncGate,
 		service,
+		instanceWriteAccess,
+		syncedFrom,
 	} = createSkillServices();
 	let canAccess: MockInstance<SkillAccessService['canAccess']>;
 	let accessCheck: MockInstance<SkillAccessService['accessCheck']>;
@@ -92,6 +94,8 @@ describe('SkillService user actions', () => {
 	let visible: Skill[];
 
 	beforeEach(async () => {
+		instanceWriteAccess.setReadOnly(false);
+		syncedFrom.of.mockReset();
 		await resetSkillMocks({ skills: repository, usage, txRunner, links, skillSyncGate });
 		// Support bot is the only agent, in project-1, and uses no skill.
 		await usage.seed({
@@ -140,6 +144,48 @@ describe('SkillService user actions', () => {
 	});
 
 	describe('list', () => {
+		it.each([false, true])('returns write flags for protected mode=%s', async (protectedMode) => {
+			instanceWriteAccess.setReadOnly(protectedMode);
+			visible = [skill('skill_a'), skill('skill_b', { projectId: 'project-1' })];
+			skillSyncGate.isEnabled.mockResolvedValue(true);
+			links.findSyncStates.mockResolvedValue(
+				new Map([['skill_b', { state: 'up_to_date', sourceId: 'source-1' }]]),
+			);
+			syncedFrom.of.mockResolvedValue({
+				sourceId: 'source-1',
+				type: 'github',
+				label: 'acme/skills',
+				ref: 'main',
+				webUrl: 'https://github.com/acme/skills',
+				canStopSyncing: true,
+			});
+
+			const { data } = await service.list(user, query());
+			const detail = await service.get(user, 'skill_b');
+
+			expect(data).toMatchObject([
+				{
+					id: 'skill_a',
+					canEdit: !protectedMode,
+					canDelete: !protectedMode,
+					canStopSyncing: false,
+				},
+				{
+					id: 'skill_b',
+					canEdit: false,
+					canDelete: !protectedMode,
+					canStopSyncing: !protectedMode,
+				},
+			]);
+			expect(detail).toMatchObject({
+				canEdit: false,
+				canDelete: !protectedMode,
+				canStopSyncing: !protectedMode,
+				syncedFrom: { canStopSyncing: !protectedMode },
+				skill: { name: 'Cite sources', instructions: 'Do it.' },
+			});
+		});
+
 		it('names the creator of each skill, with one user query for the page', async () => {
 			visible = [
 				skill('skill_a', { createdById: 'user-2' }),
@@ -614,14 +660,25 @@ describe('SkillService user actions', () => {
 
 		it('reports the create with the method the client sent', async () => {
 			vi.mocked(hasGlobalScope).mockReturnValue(true);
-
-			await service.create(user, payload({ method: 'upload' }));
+			const attribution = {
+				navigation_source: 'context_settings' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'skills_create_menu' as const,
+			};
+			skillsTelemetry.experimentContext.mockResolvedValue({
+				...attribution,
+				variant: 'variant',
+				'$feature/143_recommended_skills': 'variant',
+			});
+			await service.create(user, payload({ method: 'upload', telemetry: attribution }));
+			expect(skillsTelemetry.experimentContext).toHaveBeenCalledWith(user, attribution);
 
 			expect(skillsTelemetry.created).toHaveBeenCalledWith(
 				user.id,
 				[{ id: 'skill_new', projectId: null }],
 				'ui',
 				'upload',
+				expect.objectContaining(attribution),
 			);
 		});
 
@@ -635,6 +692,21 @@ describe('SkillService user actions', () => {
 				[{ id: 'skill_new', projectId: null }],
 				'mcp',
 				'ai',
+				undefined,
+			);
+		});
+
+		it('reports a create from the public API with its own method', async () => {
+			vi.mocked(hasGlobalScope).mockReturnValue(true);
+
+			await service.create(user, payload({}), 'api');
+
+			expect(skillsTelemetry.created).toHaveBeenCalledWith(
+				user.id,
+				[{ id: 'skill_new', projectId: null }],
+				'api',
+				'api',
+				undefined,
 			);
 		});
 
@@ -648,6 +720,7 @@ describe('SkillService user actions', () => {
 				[{ id: 'skill_new', projectId: null }],
 				'ui',
 				'manual',
+				undefined,
 			);
 		});
 
@@ -966,4 +1039,14 @@ describe('SkillService user actions', () => {
 			expect(skillsTelemetry.deleted).not.toHaveBeenCalled();
 		});
 	});
+});
+
+it('rejects ordinary Skill writes while the instance is protected', async () => {
+	const { service, instanceWriteAccess, skills, txRunner } = createSkillServices();
+	instanceWriteAccess.setReadOnly(true);
+	await expect(service.create(user, mock<CreateSkillDto>())).rejects.toThrow(ForbiddenError);
+	await expect(service.update(user, 'skill', mock<SaveSkillDto>())).rejects.toThrow(ForbiddenError);
+	await expect(service.delete(user, 'skill')).rejects.toThrow(ForbiddenError);
+	expect(txRunner.run).not.toHaveBeenCalled();
+	expect(skills.deleteSkill).not.toHaveBeenCalled();
 });

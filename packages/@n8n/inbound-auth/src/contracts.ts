@@ -69,11 +69,22 @@ export interface ProtectedResource {
 	/** Trusted sources this resource accepts, when it narrows the surface's set (a trigger's selection). */
 	getAcceptedSourceIds?(): string[];
 
-	/** OAuth scopes advertised for this resource in discovery documents. */
+	/**
+	 * Every OAuth scope this resource supports. Do not advertise it directly:
+	 * read advertised scopes with `advertisedScopesOf` from
+	 * `@n8n/backend-services/auth`, which applies {@link getAdvertisedScopes}.
+	 */
 	scopes: string[];
 
 	/**
-	 * Scopes *this user* may actually grant, narrowing {@link scopes}. Omit when
+	 * Async override of {@link scopes} when advertised scopes depend on an async
+	 * check (such as an instance feature flag). `advertisedScopesOf` prefers it.
+	 */
+	getAdvertisedScopes?(): Promise<string[]>;
+
+	/**
+	 * Scopes *this user* may actually grant, narrowing the advertised scopes
+	 * (see `advertisedScopesOf`). Omit when
 	 * every authenticated user can grant everything the resource supports.
 	 */
 	getGrantableScopes?(user: ResourceUser): Promise<string[]>;

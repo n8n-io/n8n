@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+	isReservedMcpServerToolName,
 	MCP_SERVER_TOOL_NAME_MAX_LENGTH,
 	mcpServerToolNameSchema,
 	type McpServerToolAiInputSettings,
@@ -14,7 +15,14 @@ import {
 	type McpServerToolResponse,
 	type UpdateMcpServerToolDto,
 } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nTabs, type IconName, type TabOptions } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nIcon,
+	N8nIconButton,
+	N8nTabs,
+	type IconName,
+	type TabOptions,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 
@@ -26,6 +34,7 @@ import {
 	parseFixedInputValue,
 	toInputSettings,
 } from '../utils/tool-input-settings';
+import McpServerAgentToolContent from './McpServerAgentToolContent.vue';
 import McpServerToolGenerateButton from './McpServerToolGenerateButton.vue';
 import McpServerToolModalShell from './McpServerToolModalShell.vue';
 import McpServerWorkflowToolContent from './McpServerWorkflowToolContent.vue';
@@ -78,8 +87,9 @@ const props = withDefaults(
 		generatingInputs?: string[];
 		/** Latest non-persisted "Generate" draft of each input description, applied only on Save. */
 		draftedInputDescriptions?: Record<string, { value: string; revision: number }>;
-		/** The URL of the source workflow, which opens in a new tab. */
-		workflowHref: string | null;
+		/** The URL of the source workflow or agent, which opens in a new tab. */
+		sourceHref: string | null;
+		showBack?: boolean;
 	}>(),
 	{
 		detail: null,
@@ -94,6 +104,7 @@ const props = withDefaults(
 		draftedDescription: null,
 		generatingInputs: () => [],
 		draftedInputDescriptions: () => ({}),
+		showBack: false,
 	},
 );
 
@@ -104,13 +115,14 @@ const emit = defineEmits<{
 	generate: [field: Exclude<McpServerToolDraftField, 'inputDescription'>];
 	generateInput: [name: string];
 	retryDetail: [];
+	back: [];
 }>();
 
 const i18n = useI18n();
 /** Kept across close so the dialog header and body do not clear during the fade-out animation. */
 const displayedTool = ref<McpServerToolResponse | null>(props.tool);
 const displayedDetail = shallowRef<McpServerToolDetailResponse | null>(props.detail);
-const displayedWorkflowHref = ref<string | null>(props.workflowHref);
+const displayedSourceHref = ref<string | null>(props.sourceHref);
 const toolName = ref('');
 const description = ref('');
 /** The edited settings of each trigger input, by input name. */
@@ -132,7 +144,7 @@ watch(
 	(tool, previous) => {
 		if (!tool) return;
 		displayedTool.value = tool;
-		displayedWorkflowHref.value = props.workflowHref;
+		displayedSourceHref.value = props.sourceHref;
 		const openedOrSwitched = !previous || tool.id !== previous.id;
 		if (openedOrSwitched) {
 			toolName.value = tool.toolName;
@@ -202,9 +214,9 @@ watch(
 );
 
 watch(
-	() => props.workflowHref,
+	() => props.sourceHref,
 	(href) => {
-		if (props.tool) displayedWorkflowHref.value = href;
+		if (props.tool) displayedSourceHref.value = href;
 	},
 );
 
@@ -311,7 +323,11 @@ const showGenerate = computed(
 const nameInvalid = computed(() => !mcpServerToolNameSchema.safeParse(toolName.value).success);
 const titleError = computed(() =>
 	props.canUpdate && !props.drafting && nameInvalid.value
-		? i18n.baseText('mcpServers.tools.row.toolNameInvalid')
+		? i18n.baseText(
+				isReservedMcpServerToolName(toolName.value)
+					? 'mcpServers.tools.row.toolNameReserved'
+					: 'mcpServers.tools.row.toolNameInvalid',
+			)
 		: '',
 );
 const titleHint = computed(() =>
@@ -359,6 +375,13 @@ const saveDisabled = computed(
 		props.generatingInputs.length > 0,
 );
 const isWorkflowTool = computed(() => displayedTool.value?.kind === 'workflow');
+const openAgentHref = computed(() =>
+	displayedTool.value?.kind === 'agent' &&
+	displayedTool.value.brokenReason !== 'deleted' &&
+	displayedTool.value.brokenReason !== 'moved'
+		? displayedSourceHref.value
+		: null,
+);
 /** An AI input without a description makes AI clients guess its value, so "Advanced" shows a dot. */
 const inputMissesDescription = computed(
 	() =>
@@ -434,16 +457,39 @@ async function handleSave() {
 		:title-error="titleError"
 		:title-hint="titleHint"
 		:title-loading="isGeneratingName"
-		:aria-description="i18n.baseText('mcpServers.tools.dialog.ariaDescription')"
+		:aria-description="
+			i18n.baseText(
+				displayedTool?.kind === 'agent'
+					? 'mcpServers.tools.dialog.ariaDescription.agent'
+					: 'mcpServers.tools.dialog.ariaDescription',
+			)
+		"
 		:can-update="canUpdate"
 		:saving="saving"
 		:save-disabled="saveDisabled"
 		:busy="busy"
+		:show-back="showBack"
 		@update:title="toolName = $event"
 		@save="handleSave"
+		@back="emit('back')"
 	>
 		<template #titlePrefix>
 			<N8nIcon :icon="kindIcon" :size="18" />
+		</template>
+
+		<template v-if="openAgentHref" #headerActions>
+			<N8nIconButton
+				icon="external-link"
+				variant="ghost"
+				size="small"
+				:href="openAgentHref"
+				target="_blank"
+				rel="noopener noreferrer"
+				:title="i18n.baseText('mcpServers.tools.modal.openAgent')"
+				:aria-label="i18n.baseText('mcpServers.tools.modal.openAgent')"
+				data-test-id="mcp-tool-dialog-open-agent"
+				data-attr="mcp-tool-dialog-open-agent"
+			/>
 		</template>
 
 		<template v-if="showGenerate" #titleFooterAction>
@@ -481,7 +527,7 @@ async function handleSave() {
 			:generating-description="isGeneratingDescription"
 			:generating-inputs="generatingInputs"
 			:busy="busy"
-			:workflow-href="displayedWorkflowHref"
+			:workflow-href="displayedSourceHref"
 			@generate-description="emit('generate', 'description')"
 			@generate-input="emit('generateInput', $event)"
 			@change-input-mode="onChangeInputMode"
@@ -489,6 +535,18 @@ async function handleSave() {
 			@update-fixed-raw="onUpdateFixedRaw"
 			@update-fixed-boolean="onUpdateFixedBoolean"
 			@retry-detail="emit('retryDetail')"
+		/>
+
+		<McpServerAgentToolContent
+			v-else-if="displayedTool && displayedTool.kind === 'agent'"
+			v-model:description="description"
+			:tool="displayedTool"
+			:can-update="canUpdate"
+			:show-generate="showGenerate"
+			:drafting="drafting"
+			:generating-description="isGeneratingDescription"
+			:busy="busy"
+			@generate-description="emit('generate', 'description')"
 		/>
 
 		<template v-if="canUpdate" #footerLeft>

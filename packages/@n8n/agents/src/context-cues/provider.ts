@@ -121,7 +121,7 @@ export function whenSkillLoads(skillId: string): ContextCueSetPredicate {
 	return (request) => detectJustLoadedSkills(request.messages).has(skillId);
 }
 
-/** User text and tool inputs, searched by a cue's `requiresAny` gate. */
+/** User text and tool inputs in lower case, searched by a cue's `requiresAny` gate. */
 function threadEvidence(
 	messages: readonly AgentMessage[],
 	stripInjectedText: (text: string) => string,
@@ -137,7 +137,8 @@ function threadEvidence(
 			if (part.type === 'tool-call') chunks.push(JSON.stringify(part.input ?? null));
 		}
 	}
-	return chunks.join('\n');
+	// People write "Add another" as often as "add another", so gates ignore letter case.
+	return chunks.join('\n').toLowerCase();
 }
 
 /**
@@ -371,7 +372,7 @@ export function createContextCueProvider(options: ContextCueProviderOptions): Co
 		const requirementMet = (required: readonly string[] | undefined) => {
 			if (!required?.length) return true;
 			evidence ??= threadEvidence(request.messages, stripInjectedText);
-			return required.some((needle) => evidence?.includes(needle));
+			return required.some((needle) => evidence?.includes(needle.toLowerCase()));
 		};
 		const ranked = lastScores
 			.filter(({ setId, cueId }) => {
