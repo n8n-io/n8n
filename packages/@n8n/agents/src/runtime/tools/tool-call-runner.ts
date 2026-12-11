@@ -646,6 +646,7 @@ export class ToolCallRunner {
 			outcome: 'success',
 			toolEntry: {
 				tool: toolName,
+				...(builtTool.name !== toolName ? { dispatchedTool: builtTool.name } : {}),
 				input,
 				output: toolResult,
 				transformed: !!builtTool.toModelOutput,

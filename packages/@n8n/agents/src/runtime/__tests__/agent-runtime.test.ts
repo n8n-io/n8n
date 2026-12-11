@@ -4867,6 +4867,7 @@ describe('AgentRuntime — deferred tool loading', () => {
 			],
 		});
 		const callCall = result.toolCalls?.find((toolCall) => toolCall.tool === 'call_tool');
+		expect(callCall?.dispatchedTool).toBe('deferred_capability');
 		expect(callCall?.output).toEqual({ ran: true });
 
 		const generateTextCalls = generateText.mock.calls as Array<
