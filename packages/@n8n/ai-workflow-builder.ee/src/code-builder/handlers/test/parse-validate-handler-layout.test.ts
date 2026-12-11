@@ -1,7 +1,11 @@
+import { Tournament } from '@n8n/tournament';
+import { Expression } from 'n8n-workflow';
 import type { INodeType, INodeTypeDescription, INodeTypes } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { ParseValidateHandler } from '../parse-validate-handler';
+
+Expression.registerLegacyEvaluator(Tournament);
 
 describe('ParseValidateHandler layout', () => {
 	it('keeps a free-floating sticky clear of a Switch with unwired outputs', async () => {

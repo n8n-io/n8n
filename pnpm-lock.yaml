@@ -1733,6 +1733,9 @@ importers:
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../oxlint-config
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../tournament
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config

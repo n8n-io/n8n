@@ -1,4 +1,5 @@
-import { NodeConnectionTypes } from 'n8n-workflow';
+import { Tournament } from '@n8n/tournament';
+import { Expression, NodeConnectionTypes } from 'n8n-workflow';
 import type {
 	NodeConnectionType,
 	INodeInputConfiguration,
@@ -13,6 +14,8 @@ import { resolveConnections } from '@/validation/utils/resolve-connections';
 import { evaluateConnections } from './connections';
 
 const DEFAULT_VERSION = 1;
+
+Expression.registerLegacyEvaluator(Tournament);
 
 describe('resolveInputConnections', () => {
 	it('should return empty array for empty inputs', () => {
