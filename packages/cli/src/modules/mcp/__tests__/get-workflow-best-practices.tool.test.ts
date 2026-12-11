@@ -5,6 +5,7 @@ import {
 	TechniqueDescription,
 	WorkflowTechnique,
 } from '@n8n/workflow-sdk/prompts/best-practices';
+import { GROUPING_GUIDANCE } from '@n8n/workflow-sdk/prompts/sdk-reference';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -138,13 +139,28 @@ describe('get-workflow-best-practices MCP tool', () => {
 	});
 
 	describe('node grouping guidance', () => {
-		test('appends a grouping guidance section to the technique list', async () => {
+		test('includes grouping guidance in both text and structuredContent for technique="list"', async () => {
 			const result = await createTool().handler({ technique: 'list' }, {} as never);
 			const text = textOf(result);
+			const groupingGuidance = structuredOf(result)?.groupingGuidance;
 
 			expect(text).toContain('## Grouping');
 			expect(text).toMatch(/sub-workflow/i); // groups vs sub-workflows
 			expect(text).toMatch(/collapsed/i); // created collapsed by default
+
+			expect(groupingGuidance).toBe(GROUPING_GUIDANCE);
+			expect(groupingGuidance).toContain('## Grouping');
+			expect(groupingGuidance).toMatch(/sub-workflow/i);
+			expect(groupingGuidance).toMatch(/collapsed/i);
 		});
+
+		test.each([WorkflowTechnique.CHATBOT, WorkflowTechnique.MONITORING])(
+			'omits groupingGuidance from structuredContent for individual technique "%s"',
+			async (technique) => {
+				const result = await createTool().handler({ technique }, {} as never);
+
+				expect(structuredOf(result)?.groupingGuidance).toBeUndefined();
+			},
+		);
 	});
 });
