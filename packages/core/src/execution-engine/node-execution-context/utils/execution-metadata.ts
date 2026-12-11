@@ -15,9 +15,11 @@ export function setWorkflowExecutionMetadata(
 	if (!executionData.resultData.metadata) {
 		executionData.resultData.metadata = {};
 	}
+	// Long keys are stored cut down, so check the limit against the stored key
+	const storedKey = typeof key === 'string' ? key.slice(0, KEY_MAX_LENGTH) : key;
 	// Currently limited to 10 metadata KVs
 	if (
-		!(key in executionData.resultData.metadata) &&
+		!(storedKey in executionData.resultData.metadata) &&
 		Object.keys(executionData.resultData.metadata).length >= KV_LIMIT
 	) {
 		return;
@@ -51,7 +53,7 @@ export function setWorkflowExecutionMetadata(
 			`Custom data value over ${VALUE_MAX_LENGTH} characters long. Truncating to ${VALUE_MAX_LENGTH} characters.`,
 		);
 	}
-	executionData.resultData.metadata[key.slice(0, KEY_MAX_LENGTH)] = val.slice(0, VALUE_MAX_LENGTH);
+	executionData.resultData.metadata[storedKey] = val.slice(0, VALUE_MAX_LENGTH);
 }
 
 export function setAllWorkflowExecutionMetadata(
