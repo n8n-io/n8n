@@ -1,0 +1,28 @@
+packages/quality/testing/playwright/services/browser-id.test.ts
+  s_700a419120e6cd::t_3be8dc8656953e 92
+  s_700a419120e6cd::t_e8da61764a9210 81-84,86,88-91,93
+  s_700a419120e6cd::t_5347290fbb980e 65-74,85,87
+  s_700a419120e6cd::t_1312f063c49b7d 94
+packages/cli/src/__tests__/form-shell.template.test.ts
+  s_700a419120e6cd::t_5347290fbb980e 30,32,91,149-154
+  s_700a419120e6cd::t_647d9699941f87 155-156
+packages/cli/src/__tests__/chat-shell.template.test.ts
+  s_700a419120e6cd::t_5347290fbb980e 307-312,316-323,327-331,357-361,365-369
+  s_700a419120e6cd::t_3be8dc8656953e 362-364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c912d3c7a11dbc1dc37bf399b0a3afd46d1008d4",
+  "prompts": {},
+  "sessions": {
+    "s_700a419120e6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2aefa1d-e997-4ae9-a2a5-6d75b7d85035",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
