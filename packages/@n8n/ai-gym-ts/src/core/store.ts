@@ -112,6 +112,10 @@ export class TenantStore {
 	/** Adds the shared seed records of a service. Their count and bytes count for the tenant. */
 	attach(template: SeedTemplate): void {
 		if (this.bases.includes(template)) return;
+		// A kind has one seed, so each seed record that the tenant pays for can be read.
+		for (const kind of template.kinds.keys()) {
+			if (this.seedKind(kind)) throw new Error(`Two seed templates have the kind ${kind}.`);
+		}
 		this.bases = [...this.bases, template];
 		this.records += template.records;
 		this.bytes += template.bytes;

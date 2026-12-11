@@ -41,6 +41,13 @@ describe('TenantStore', () => {
 		expect(one.size).toBe(3);
 	});
 
+	it('refuses a second seed template with a kind that a seed already has', () => {
+		const store = new TenantStore(10);
+		store.attach(seed());
+		expect(() => store.attach(seed())).toThrow('Two seed templates have the kind notes.note.');
+		expect(store.size).toBe(2);
+	});
+
 	it('hides a deleted seed record from its store only', () => {
 		const template = seed();
 		const one = new TenantStore(10);
