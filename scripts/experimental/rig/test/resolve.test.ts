@@ -134,9 +134,9 @@ describe('resolveProcessEnv', () => {
 		const owner = (env: Record<string, string>) =>
 			Object.keys(env).filter((key) => key.startsWith('RIG_OWNER_'));
 
-		expect(owner(resolveProcessEnv({ ...ctx, oneOff: { RIG_OWNER_EMAIL: 'x' } }, main).env)).toEqual(
-			[],
-		);
+		expect(
+			owner(resolveProcessEnv({ ...ctx, oneOff: { RIG_OWNER_EMAIL: 'x' } }, main).env),
+		).toEqual([]);
 		expect(owner(resolveLauncherEnv(ctx, launcher).env)).toEqual([]);
 		expect(owner(resolveRunnerEnv(ctx, 'main-1', 'runner-js').env)).toEqual([]);
 		expect(resolveProcessEnv(ctx, main).env.N8N_ENCRYPTION_KEY).toBe('k');

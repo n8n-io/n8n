@@ -529,7 +529,8 @@ export const setupOwnerCommand = defineCommand({
 		email: { type: 'string', description: 'Default: the saved value, or test@n8n.io' },
 		password: {
 			type: 'boolean',
-			description: 'Enter the password at a prompt, or pipe it to stdin. Default: the saved value, or test',
+			description:
+				'Enter the password at a prompt, or pipe it to stdin. Default: the saved value, or test',
 		},
 		'first-name': { type: 'string', description: 'Default: the saved value, or Test' },
 		'last-name': { type: 'string', description: 'Default: the saved value, or User' },
