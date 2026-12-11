@@ -575,7 +575,7 @@ To select an environment, `rig` uses the first of these:
 | `~/.local/share/rig/envs/<name>/env.yaml` | Topology | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/env/*.env` | Env layers | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/secrets.env` | Generated and own secrets | `RIG_DATA_DIR` |
-| `~/.local/share/rig/envs/<name>/instances.json` | The checkout and slot of each instance | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/instances.json` | The checkout of each registered instance, and the slot of each later instance. The first instance uses the slot in `env.yaml` | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/logs/` | One log file for each component of the first instance | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/data/` | User folders and binary data of the first instance | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/instances/<id>/` | `logs/`, `data/`, and the runtime state of a later instance | `RIG_DATA_DIR` |
