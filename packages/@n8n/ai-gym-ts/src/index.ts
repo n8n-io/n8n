@@ -1,12 +1,7 @@
 export { Gym } from './core/gym';
 export type { CreateTenantOptions, GymOptions } from './core/gym';
 export { Tenant, CapacityExceededError } from './core/tenant';
-export type {
-	LazyServiceDefinition,
-	ServiceContext,
-	ServiceDefinition,
-	ServiceReply,
-} from './core/service';
+export type { ServiceContext, ServiceDefinition, ServiceReply } from './core/service';
 export type {
 	ProviderAuth,
 	ProviderCredentialType,

@@ -65,14 +65,3 @@ export interface ServiceDefinition {
 	/** A readable view of the state of the service in one tenant. */
 	stateView(context: ServiceContext): Record<string, unknown>;
 }
-
-/**
- * A service that the Gym knows by slug and hosts, and loads on its first use: the first request
- * to one of its hosts, the first credential, or the first state view. A Gym with many services
- * then starts without the code of the services that no test chat uses.
- */
-export interface LazyServiceDefinition {
-	readonly slug: string;
-	readonly hosts: readonly string[];
-	load(): ServiceDefinition;
-}
