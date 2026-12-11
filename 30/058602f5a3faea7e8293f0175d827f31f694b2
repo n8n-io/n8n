@@ -1,0 +1,62 @@
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/exportPackage.generated.yml
+  ai_agent 31-32,132
+packages/cli/src/modules/agents/__tests__/agent-definition.service.test.ts
+  s_49b08ab387b87a::t_a68facf5129800 33-58
+  s_49b08ab387b87a::t_c6a9d7b53fe43b 59
+packages/cli/src/modules/n8n-packages/__tests__/import-agent-package.integration.test.ts
+  s_49b08ab387b87a::t_a68facf5129800 167-171
+  s_49b08ab387b87a::t_7716a54a43b0a8 180,185
+packages/cli/test/integration/public-api/n8n-packages-export-agents.test.ts
+  s_49b08ab387b87a::t_74b59a2e3d7c00 152
+  s_49b08ab387b87a::t_a68facf5129800 188-193
+packages/cli/src/modules/n8n-packages/entities/agent/agent-export.types.ts
+  s_49b08ab387b87a::t_7716a54a43b0a8 41
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_49b08ab387b87a::t_f967962b716c38 53
+  s_49b08ab387b87a::t_a68facf5129800 300-332
+packages/cli/src/modules/skills/database/repositories/skill.repository.ts
+  s_49b08ab387b87a::t_7716a54a43b0a8 515-519
+packages/@n8n/cli/docs/commands/package.md
+  s_49b08ab387b87a::t_c1c05b0b87d3ca 40,449-454
+packages/cli/src/modules/n8n-packages/entities/agent/__tests__/agent.exporter.test.ts
+  s_49b08ab387b87a::t_7716a54a43b0a8 75
+packages/cli/test/integration/public-api/n8n-packages-import-agents.test.ts
+  s_49b08ab387b87a::t_d81ee906543809 1188-1191
+  s_49b08ab387b87a::t_3ead0f6fc57a1a 339,342
+  s_49b08ab387b87a::t_92952bde98a940 1104-1105,1193
+  s_49b08ab387b87a::t_74b59a2e3d7c00 31,66,72-75,80,1106-1107,1113,1119-1120,1122,1129-1130,1136,1142-1146,1150,1169-1176,1180-1182,1187,1192,1194-1197,1205,1222,1229
+  s_49b08ab387b87a::t_6f641d75703021 1101-1103
+  s_49b08ab387b87a::t_47ffc18efa6774 1121
+  s_49b08ab387b87a::t_510ab55018f824 326-332,416
+  s_49b08ab387b87a::t_a68facf5129800 1095-1100,1108-1112,1114-1118,1123-1128,1131-1135,1137-1141,1147-1149,1151-1168,1177-1179,1183-1186,1230-1236
+packages/cli/src/modules/agents/agent-definition.service.ts
+  s_49b08ab387b87a::t_c1c05b0b87d3ca 115-119,121-124
+packages/cli/src/modules/skills/__tests__/integration/skill.repository.integration.test.ts
+  s_49b08ab387b87a::t_a68facf5129800 816-819
+  s_49b08ab387b87a::t_c6a9d7b53fe43b 820
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_49b08ab387b87a::t_7716a54a43b0a8 453-455,457-466,468-470,589
+  s_49b08ab387b87a::t_a68facf5129800 272-277
+packages/cli/src/modules/n8n-packages/entities/agent/agent.exporter.ts
+  s_49b08ab387b87a::t_c1c05b0b87d3ca 59
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-selection.integration.test.ts
+  s_49b08ab387b87a::t_7716a54a43b0a8 91-98,219,247,249,260,283,298,327,356,411,419,545,584,601,728
+packages/cli/src/modules/n8n-packages/entities/agent/agent-selection.exporter.ts
+  s_49b08ab387b87a::t_7716a54a43b0a8 18-19,50,52,156,161-162,166-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "30058602f5a3faea7e8293f0175d827f31f694b2",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}
