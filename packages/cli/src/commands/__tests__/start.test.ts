@@ -421,6 +421,14 @@ describe('Start - AuthRolesService initialization', () => {
 			expect(taskRunnerModule.start).toHaveBeenCalledTimes(backend === 'task-runners' ? 1 : 0);
 			expect(codeSandboxModule.start).toHaveBeenCalledTimes(backend === 'sandbox' ? 1 : 0);
 		});
+
+		it('should fail when the selected code backend fails to start', async () => {
+			const failure = new Error('The code backend did not start');
+			const selectedModule = backend === 'sandbox' ? codeSandboxModule : taskRunnerModule;
+			selectedModule.start.mockRejectedValueOnce(failure);
+
+			await expect(start.init()).rejects.toThrow(failure);
+		});
 	});
 
 	describe('init - instance settings loader initialization', () => {
