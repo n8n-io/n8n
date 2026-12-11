@@ -275,10 +275,16 @@ describe('Linear MCP', () => {
 			message: 'Method not found',
 		});
 		expect(rpcOf(await mcp('{not json')).error).toEqual({ code: -32700, message: 'Parse error' });
-		expect(rpcOf(await mcp({ jsonrpc: '2.0', id: {}, method: 'ping' })).error).toEqual({
-			code: -32600,
-			message: 'Invalid Request',
-		});
+		for (const invalid of [
+			{ jsonrpc: '2.0', id: {}, method: 'ping' },
+			{ id: 1, method: 'ping' },
+			{ jsonrpc: '1.0', id: 1, method: 'ping' },
+		]) {
+			expect(rpcOf(await mcp(invalid)).error).toEqual({
+				code: -32600,
+				message: 'Invalid Request',
+			});
+		}
 	});
 
 	it('accepts a notification without a reply', async () => {

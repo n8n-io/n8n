@@ -154,7 +154,7 @@ export function handleMcp(context: ServiceContext, request: ParsedRequest): Serv
 
 function handleRpc(context: ServiceContext, request: ParsedRequest): ServiceReply {
 	const rpc = request.fields;
-	if (!rpc || typeof rpc.method !== 'string' || !isRpcId(rpc.id)) {
+	if (!rpc || rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || !isRpcId(rpc.id)) {
 		const valid = !request.invalidJson && request.rawBody !== '';
 		const error = valid
 			? rpcError(null, -32600, 'Invalid Request')
