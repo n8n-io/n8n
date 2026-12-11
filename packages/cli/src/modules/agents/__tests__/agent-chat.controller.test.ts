@@ -810,6 +810,11 @@ describe('AgentChatController chat message history', () => {
 
 	it.each([
 		{ testChat: true, testChatSimulator: { simulator: 'gym' as const }, simulator: 'gym' },
+		{
+			testChat: true,
+			testChatSimulator: { simulator: 'llm-mock' as const },
+			simulator: 'llm-mock',
+		},
 		{ testChat: true, testChatSimulator: null, simulator: undefined },
 		{ testChat: false, testChatSimulator: null, simulator: undefined },
 	])(
