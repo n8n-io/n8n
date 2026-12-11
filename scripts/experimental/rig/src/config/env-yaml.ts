@@ -158,7 +158,9 @@ export function saveTopology(file: string, topology: Topology): void {
 	const header =
 		'# Topology of this rig environment. Run `rig status` after you change it.\n' +
 		'# Reference: scripts/experimental/rig/README.md in the n8n repository.\n';
-	writeFileSync(file, header + stringify(topology));
+	// Rig checkouts from before the owner setup reject the key, so leave out its default.
+	const { owner, ...rest } = topology;
+	writeFileSync(file, header + stringify(owner ? topology : rest));
 }
 
 export type ServiceName = 'postgres' | 'redis' | 'tunnel' | 'mailpit';

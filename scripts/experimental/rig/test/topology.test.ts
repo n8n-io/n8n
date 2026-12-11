@@ -1,5 +1,13 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseTopology, requiredServices } from '../src/config/env-yaml';
+import {
+	loadTopology,
+	parseTopology,
+	requiredServices,
+	saveTopology,
+} from '../src/config/env-yaml';
 import { envPaths } from '../src/environment';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
@@ -42,6 +50,21 @@ describe('parseTopology', () => {
 
 	it('should reject unknown keys', () => {
 		expect(() => parseTopology({ name: 'x', extra: true })).toThrow(RigError);
+	});
+});
+
+describe('saveTopology', () => {
+	it.each([false, true])('should write owner only when on, round-tripping %s', (owner) => {
+		const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
+		try {
+			const file = join(dir, 'env.yaml');
+			const topology = parseTopology({ name: 'x', owner });
+			saveTopology(file, topology);
+			expect(readFileSync(file, 'utf8').includes('owner:')).toBe(owner);
+			expect(loadTopology(file)).toEqual(topology);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
