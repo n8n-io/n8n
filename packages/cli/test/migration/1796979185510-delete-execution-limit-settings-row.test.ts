@@ -84,13 +84,17 @@ describe('DeleteExecutionLimitSettingsRow migration', () => {
 		expect(await readSettings(SETTINGS_KEY)).toBeNull();
 	});
 
-	it('adds an empty row on revert', async () => {
+	it('adds an empty row on revert, and deletes it again on the next run', async () => {
 		await insertSettings(SETTINGS_KEY, JSON.stringify({ defaultProjectMaxExecutions: 10 }));
 		await runSingleMigration(MIGRATION_NAME);
 
 		await undoLastSingleMigration();
 
 		expect(await readSettings(SETTINGS_KEY)).toEqual({ value: {}, loadOnStartup: false });
+
+		await runSingleMigration(MIGRATION_NAME);
+
+		expect(await readSettings(SETTINGS_KEY)).toBeNull();
 	});
 
 	it('keeps an existing row on revert', async () => {
