@@ -428,6 +428,18 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 			const previousExecutionIndex = results.executions.findIndex(
 				(previousExecution) => previousExecution.workflowId === newExecution.workflowId,
 			);
+			const errorIndex = results.summary.errors.findIndex(
+				(summaryInformation) => summaryInformation.workflowId === newExecution.workflowId,
+			);
+			const hadPreviousError =
+				errorIndex !== -1 ||
+				(previousExecutionIndex !== -1 &&
+					results.executions[previousExecutionIndex].executionStatus === 'error');
+			if (newExecution.executionStatus === 'warning' && hadPreviousError) {
+				// Keep an earlier error instead of downgrading it to a warning on retry.
+				return;
+			}
+
 			if (previousExecutionIndex !== -1) {
 				if (results.executions[previousExecutionIndex].executionStatus === 'success') {
 					results.summary.successfulExecutions--;
@@ -435,9 +447,6 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 				results.executions.splice(previousExecutionIndex, 1);
 			}
 
-			const errorIndex = results.summary.errors.findIndex(
-				(summaryInformation) => summaryInformation.workflowId === newExecution.workflowId,
-			);
 			if (errorIndex !== -1) {
 				results.summary.failedExecutions--;
 				results.summary.errors.splice(errorIndex, 1);

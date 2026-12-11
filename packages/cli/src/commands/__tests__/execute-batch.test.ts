@@ -516,13 +516,20 @@ describe('policy refusal handling', () => {
 		}
 	});
 
-	test('merges retry failures into summary, slackMessage, and exit code when a warning fails on retry', async () => {
+	test('merges retry outcomes into summary, slackMessage, and exit code across warning and error retries', async () => {
 		const warningThenRefusedWorkflow = makeWorkflow('401');
-		const warningErrorWarningWorkflow = makeWorkflow('402');
+		const repeatedWarningWorkflow = makeWorkflow('402');
+		const updatedErrorWorkflow = makeWorkflow('403');
 
 		const queryBuilder = mock<SelectQueryBuilder<WorkflowEntity>>({
 			andWhere: vi.fn().mockReturnThis(),
-			getMany: vi.fn().mockResolvedValue([warningThenRefusedWorkflow, warningErrorWarningWorkflow]),
+			getMany: vi
+				.fn()
+				.mockResolvedValue([
+					warningThenRefusedWorkflow,
+					repeatedWarningWorkflow,
+					updatedErrorWorkflow,
+				]),
 		});
 		workflowRepository.createQueryBuilder.mockReturnValue(queryBuilder);
 		ownershipService.getInstanceOwner.mockResolvedValue(mock<User>({ id: 'owner-id' }));
@@ -530,6 +537,7 @@ describe('policy refusal handling', () => {
 
 		let attempts401 = 0;
 		let attempts402 = 0;
+		let attempts403 = 0;
 		workflowRunner.run.mockImplementation(async ({ workflowData }) => {
 			if (workflowData.id === '401') {
 				attempts401++;
@@ -538,20 +546,31 @@ describe('policy refusal handling', () => {
 				}
 				throw violation;
 			}
-			attempts402++;
-			if (attempts402 === 1) {
-				return 'exec-402-warn-1';
+			if (workflowData.id === '402') {
+				attempts402++;
+				if (attempts402 === 1) {
+					return 'exec-402-warn-1';
+				}
+				if (attempts402 === 2) {
+					return 'exec-402-warn-2';
+				}
+				return 'exec-402-warn-3';
 			}
-			if (attempts402 === 2) {
-				throw new Error('retry failure');
+			attempts403++;
+			if (attempts403 === 1) {
+				throw new Error('initial failure');
 			}
-			return 'exec-402-warn-2';
+			if (attempts403 === 2) {
+				throw new Error('second failure');
+			}
+			throw new Error('final failure');
 		});
 		activeExecutions.getPostExecutePromise.mockImplementation(async (executionId) => {
 			const messages: Record<string, string> = {
 				'exec-401-warn': 'Request failed with status code 429',
 				'exec-402-warn-1': 'Service unavailable 503',
 				'exec-402-warn-2': 'Bad gateway 502',
+				'exec-402-warn-3': 'Gateway timeout 504',
 			};
 			return {
 				...mock<IRun>(),
@@ -584,10 +603,124 @@ describe('policy refusal handling', () => {
 			await cmd.run();
 
 			const callsByWorkflow = workflowRunner.run.mock.calls.map(([data]) => data.workflowData.id);
-			expect(callsByWorkflow).toEqual(['401', '402', '401', '402', '402']);
+			expect(callsByWorkflow).toEqual(['401', '402', '403', '401', '402', '403', '402', '403']);
 
 			const expectedMessage =
-				'*1 Executions errors*. Workflows failing: *401*: The execution limit of this project is reached (429 of 429). ';
+				'*2 Executions errors*. Workflows failing: *401*: The execution limit of this project is reached (429 of 429). *403*: Workflow failed to execute: final failure ';
+			expect(appendFileSyncSpy).toHaveBeenCalledTimes(1);
+			expect(appendFileSyncSpy).toHaveBeenCalledWith(
+				'/tmp/github-output',
+				`slackMessage=${JSON.stringify(expectedMessage)}${os.EOL}`,
+			);
+
+			const jsonOutput = logger.info.mock.calls
+				.map(([message]) => message)
+				.find((message) => typeof message === 'string' && message.trimStart().startsWith('{'));
+			expect(JSON.parse(jsonOutput!)).toMatchObject({
+				slackMessage: expectedMessage,
+				summary: {
+					successfulExecutions: 0,
+					failedExecutions: 2,
+					warningExecutions: 1,
+					errors: [
+						{
+							workflowId: '401',
+							error: 'The execution limit of this project is reached (429 of 429).',
+						},
+						{
+							workflowId: '403',
+							error: 'Workflow failed to execute: final failure',
+						},
+					],
+					warnings: [
+						{
+							workflowId: '402',
+							error: 'Gateway timeout 504',
+						},
+					],
+				},
+				executions: [
+					expect.objectContaining({
+						workflowId: '401',
+						executionStatus: 'error',
+						error: 'The execution limit of this project is reached (429 of 429).',
+					}),
+					expect.objectContaining({
+						workflowId: '402',
+						executionStatus: 'warning',
+						error: 'Gateway timeout 504',
+					}),
+					expect.objectContaining({
+						workflowId: '403',
+						executionStatus: 'error',
+						error: 'Workflow failed to execute: final failure',
+					}),
+				],
+			});
+			expect(exitSpy).toHaveBeenCalledWith(1);
+		} finally {
+			appendFileSyncSpy.mockRestore();
+			exitSpy.mockRestore();
+			if (previousGithubOutput === undefined) {
+				delete process.env.GITHUB_OUTPUT;
+			} else {
+				process.env.GITHUB_OUTPUT = previousGithubOutput;
+			}
+			ExecuteBatch.githubWorkflow = false;
+			ExecuteBatch.cancelled = false;
+		}
+	});
+
+	test('keeps an earlier error when a retry produces a warning so slackMessage and exit code report the failure', async () => {
+		const errorThenWarningWorkflow = makeWorkflow('501');
+
+		const queryBuilder = mock<SelectQueryBuilder<WorkflowEntity>>({
+			andWhere: vi.fn().mockReturnThis(),
+			getMany: vi.fn().mockResolvedValue([errorThenWarningWorkflow]),
+		});
+		workflowRepository.createQueryBuilder.mockReturnValue(queryBuilder);
+		ownershipService.getInstanceOwner.mockResolvedValue(mock<User>({ id: 'owner-id' }));
+		activeExecutions.shutdown.mockResolvedValue(undefined);
+
+		let attempts = 0;
+		workflowRunner.run.mockImplementation(async () => {
+			attempts++;
+			if (attempts === 1) {
+				throw new Error('node execution failed');
+			}
+			return 'exec-501-warn';
+		});
+		activeExecutions.getPostExecutePromise.mockResolvedValue({
+			...mock<IRun>(),
+			startedAt: new Date('2026-01-01T00:00:00Z'),
+			stoppedAt: new Date('2026-01-01T00:00:01Z'),
+			data: {
+				...createEmptyRunExecutionData(),
+				resultData: {
+					runData: {},
+					error: mock<ExecutionError>({
+						message: 'Service unavailable 503',
+						description: undefined,
+					}),
+				},
+			},
+		});
+
+		const previousGithubOutput = process.env.GITHUB_OUTPUT;
+		process.env.GITHUB_OUTPUT = '/tmp/github-output';
+		const appendFileSyncSpy = vi.spyOn(fs, 'appendFileSync').mockImplementation(() => {});
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+		try {
+			const cmd = new ExecuteBatch();
+			// @ts-expect-error Protected property
+			cmd.flags = { debug: false, concurrency: 1, retries: 1, githubWorkflow: true };
+			// @ts-expect-error Protected property
+			cmd.errorReporter = errorReporter;
+
+			await cmd.run();
+
+			const expectedMessage =
+				'*1 Executions errors*. Workflows failing: *501*: Workflow failed to execute: node execution failed ';
 			expect(appendFileSyncSpy).toHaveBeenCalledTimes(1);
 			expect(appendFileSyncSpy).toHaveBeenCalledWith(
 				'/tmp/github-output',
@@ -602,30 +735,20 @@ describe('policy refusal handling', () => {
 				summary: {
 					successfulExecutions: 0,
 					failedExecutions: 1,
-					warningExecutions: 1,
+					warningExecutions: 0,
 					errors: [
 						{
-							workflowId: '401',
-							error: 'The execution limit of this project is reached (429 of 429).',
+							workflowId: '501',
+							error: 'Workflow failed to execute: node execution failed',
 						},
 					],
-					warnings: [
-						{
-							workflowId: '402',
-							error: 'Bad gateway 502',
-						},
-					],
+					warnings: [],
 				},
 				executions: [
 					expect.objectContaining({
-						workflowId: '401',
+						workflowId: '501',
 						executionStatus: 'error',
-						error: 'The execution limit of this project is reached (429 of 429).',
-					}),
-					expect.objectContaining({
-						workflowId: '402',
-						executionStatus: 'warning',
-						error: 'Bad gateway 502',
+						error: 'Workflow failed to execute: node execution failed',
 					}),
 				],
 			});
