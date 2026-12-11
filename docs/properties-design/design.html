@@ -478,7 +478,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <rect class="bx" x="10" y="34" width="130" height="50" rx="8"/><text class="tt" x="75" y="64" text-anchor="middle">dev</text>
   <path class="ar" marker-end="url(#ah)" d="M140 59 H228"/>
   <rect class="bx" x="230" y="34" width="390" height="50" rx="8"/>
-  <text class="mo" x="425" y="64" text-anchor="middle">"4b1f0c2e-…": ["9a7d31e0-…"]</text>
+  <text class="mo" x="425" y="64" text-anchor="middle">"4b1f…": ["9a7d…"]</text>
   <path class="ar" marker-end="url(#ah)" d="M620 59 H708"/>
   <rect class="bx" x="710" y="34" width="280" height="50" rx="8"/>
   <text class="tt" x="850" y="56" text-anchor="middle">prod</text>
@@ -500,36 +500,17 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 <div class="cols">
 <article class="card">
   <h3 style="margin-top:0">Option A: ids travel (the tag pattern)</h3>
-<pre><code>// properties.json
-{
-  "4b1f0c2e-…": {
-    "key": "department", "label": "Department",
-    "type": "single-select",
-    "options": { "9a7d31e0-…": "Finance", "c02e5b17-…": "Legal" }
-  }
-}
-// workflow file
-"properties": {
-  "4b1f0c2e-…": ["9a7d31e0-…"],
-  "71d0a9f3-…": ["ada@acme.com"]
-}</code></pre>
+<p><b>File shape:</b> <code>properties.json</code> is keyed by definition id.</p>
+<pre><code>// workflow file
+"properties": { "4b1f…": ["9a7d…"] }</code></pre>
   <p><span class="lbl"><b>For:</b></span> the code pattern exists. An option rename on the source reaches the target.</p>
   <p><span class="lbl"><b>Against:</b></span> with create at the time of add, both instances grow options on their own, so their ids never line up. Each same-name pair clashes once. A re-key of an option must also update every <code>property_value</code> row that holds the old id. The three conflict policies (<code>skip</code>, <code>fail</code>, <code>rename</code>) must be carried for definitions and again for options. A Git diff shows uuids.</p>
 </article>
 <article class="card pick">
   <h3 style="margin-top:0">Option B: natural keys <span class="pill better">Recommended</span></h3>
-<pre><code>// properties.json
-{
-  "department": {
-    "label": "Department", "type": "single-select",
-    "options": ["Finance", "Legal"]
-  }
-}
-// workflow file
-"properties": {
-  "department": ["Finance"],
-  "owner": ["ada@acme.com"]
-}</code></pre>
+<p><b>File shape:</b> <code>properties.json</code> is keyed by <code>key</code>.</p>
+<pre><code>// workflow file
+"properties": { "department": ["Finance"], "owner": ["ada@acme.com"] }</code></pre>
   <p><span class="lbl"><b>For:</b></span> options that grow on both sides match by label, with no conflict. A Git diff reads as plain words. One lookup rule serves source control and packages. A missing option uses <code>PropertyOptionService.findOrCreate</code>, the same method as the picker.</p>
   <p><span class="lbl"><b>Against:</b></span> an option renamed on the source arrives as a new option. The old option stays on the target with its values. Two conflicts remain, and each needs a rule.</p>
   <ul>
