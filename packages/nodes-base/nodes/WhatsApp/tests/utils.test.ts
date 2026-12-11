@@ -1,8 +1,9 @@
-import type { IHttpRequestOptions, WithRequestTarget } from 'n8n-workflow';
+import type { IHookFunctions, IHttpRequestOptions, INode, WithRequestTarget } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
+import { mock, mockDeep } from 'vitest-mock-extended';
 
 import type { SendAndWaitConfig } from '../../../utils/sendAndWait/utils';
-import { createMessage, WHATSAPP_BASE_URL } from '../GenericFunctions';
+import { appWebhookSubscriptionList, createMessage, WHATSAPP_BASE_URL } from '../GenericFunctions';
 import { sanitizePhoneNumber } from '../MessageFunctions';
 
 describe('sanitizePhoneNumber', () => {
@@ -118,6 +119,49 @@ describe('createMessage', () => {
 				type: 'text',
 				to: recipientPhone,
 			},
+		});
+	});
+});
+
+describe('appWebhookSubscriptionList', () => {
+	const metaError = (status: number, message: string) => ({
+		message: `Request failed with status code ${status}`,
+		response: {
+			status,
+			data: { error: { message, type: 'OAuthException', code: 1 } },
+		},
+	});
+
+	const hookFunctions = () => {
+		const functions = mockDeep<IHookFunctions>();
+		functions.getNode.mockReturnValue(mock<INode>({ name: 'WhatsApp Trigger' }));
+		functions.getCredentials.mockResolvedValue({ clientId: 'app-id', clientSecret: 'wrong' });
+		return functions;
+	};
+
+	it('should explain the Client Secret when Meta rejects the app token request', async () => {
+		const functions = hookFunctions();
+		functions.helpers.httpRequest.mockRejectedValue(
+			metaError(400, 'Error validating client secret.'),
+		);
+
+		await expect(appWebhookSubscriptionList.call(functions, 'app-id')).rejects.toMatchObject({
+			message: "Meta didn't accept the Client ID and Client Secret",
+			description:
+				'Check that the Client Secret is the App Secret of the Meta app with this Client ID. Both are in the Meta App Dashboard, under App settings > Basic.',
+			httpCode: '400',
+		});
+	});
+
+	it('should keep the original error when the app token request fails for another reason', async () => {
+		const functions = hookFunctions();
+		functions.helpers.httpRequest.mockRejectedValue(metaError(500, 'Unexpected error'));
+
+		await expect(appWebhookSubscriptionList.call(functions, 'app-id')).rejects.not.toMatchObject({
+			message: "Meta didn't accept the Client ID and Client Secret",
+		});
+		await expect(appWebhookSubscriptionList.call(functions, 'app-id')).rejects.toMatchObject({
+			httpCode: '500',
 		});
 	});
 });

@@ -152,6 +152,7 @@ describe('WhatsAppTrigger', () => {
 					mockHookFunctions.getNodeWebhookUrl.mockReturnValue(
 						'https://n8n.example.com/webhook-test/own-webhook-id/webhook',
 					);
+					mockHookFunctions.getRestApiUrl.mockReturnValue('https://n8n.example.com/rest');
 					mockHookFunctions.getMode.mockReturnValue('manual');
 				});
 
@@ -170,12 +171,40 @@ describe('WhatsAppTrigger', () => {
 					expect(appWebhookSubscriptionDeleteSpy).not.toHaveBeenCalled();
 				});
 
+				it('should still find its own production URL when the REST API URL is empty', async () => {
+					mockHookFunctions.getRestApiUrl.mockReturnValue('');
+					appWebhookSubscriptionListSpy.mockResolvedValue([
+						subscriptionFor('https://n8n.example.com/webhook/own-webhook-id/webhook'),
+					]);
+
+					await expect(
+						node.webhookMethods.default.checkExists.call(mockHookFunctions),
+					).rejects.toThrow('This workflow is published');
+				});
+
+				it('should tell the user to unpublish when production webhooks use another origin than the editor', async () => {
+					mockHookFunctions.getRestApiUrl.mockReturnValue('https://hooks.example.com/rest');
+					appWebhookSubscriptionListSpy.mockResolvedValue([
+						subscriptionFor('https://hooks.example.com/webhook/own-webhook-id/webhook'),
+					]);
+
+					await expect(
+						node.webhookMethods.default.checkExists.call(mockHookFunctions),
+					).rejects.toThrow(
+						'This workflow is published, so WhatsApp sends events to its production URL. Unpublish the workflow to test this trigger in the editor, then publish it again.',
+					);
+				});
+
 				it.each([
 					{
 						case: 'belongs to another webhook',
 						url: 'https://n8n.example.com/webhook/other-webhook-id/webhook',
 					},
 					{ case: 'is not a valid URL', url: 'not a url /own-webhook-id/webhook' },
+					{
+						case: 'is the same workflow on another n8n instance',
+						url: 'https://other-n8n.example.com/webhook/own-webhook-id/webhook',
+					},
 				])('should throw the generic error when the URL $case', async ({ url }) => {
 					appWebhookSubscriptionListSpy.mockResolvedValue([subscriptionFor(url)]);
 
@@ -447,7 +476,7 @@ describe('WhatsAppTrigger', () => {
 					expect(result).toEqual({});
 					expect(mockWebhookFunctions.logger.warn).toHaveBeenCalledTimes(1);
 					expect(mockWebhookFunctions.logger.warn).toHaveBeenCalledWith(
-						"WhatsApp Trigger ignored a request because its signature doesn't match. Check that the Client Secret in the WhatsApp OAuth API credential is the App Secret of the same Meta app as the Client ID.",
+						"WhatsApp Trigger ignored a request because its signature doesn't match. Make sure that the events come from the Meta app in the WhatsApp OAuth API credential. If you reset the App Secret in Meta, update the Client Secret in the credential.",
 						{ nodeName: 'WhatsApp Trigger', workflowId: 'test-workflow-id' },
 					);
 					expectNoSecretsLogged();

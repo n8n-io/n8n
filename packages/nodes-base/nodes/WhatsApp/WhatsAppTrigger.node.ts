@@ -43,14 +43,19 @@ export const filterStatuses = (
 };
 
 /**
- * Returns true when the URL is a webhook URL of the node with this webhook ID. The test and
- * production URLs have different prefixes, but both end with `/<webhookId>/webhook`.
+ * Returns true when the callback URL is a webhook URL of this node on this instance: its origin is
+ * one of the instance's origins, and its path ends with `/<webhookId>/webhook`. The origin check
+ * matters because a copy of the workflow on another instance has the same webhook ID.
  */
-const isOwnWebhookUrl = (callbackUrl: string, webhookId: string | undefined) => {
+const isOwnWebhookUrl = (callbackUrl: string, ownUrls: string[], webhookId: string | undefined) => {
 	// Stryker disable next-line ConditionalExpression,BooleanLiteral: without the guard the path check is still false.
 	if (!webhookId) return false;
 	if (!URL.canParse(callbackUrl)) return false;
-	return new URL(callbackUrl).pathname.endsWith(`/${webhookId}/webhook`);
+	const callback = new URL(callbackUrl);
+	const ownOrigins = ownUrls.filter((url) => URL.canParse(url)).map((url) => new URL(url).origin);
+	return (
+		ownOrigins.includes(callback.origin) && callback.pathname.endsWith(`/${webhookId}/webhook`)
+	);
 };
 
 export class WhatsAppTrigger implements INodeType {
@@ -233,7 +238,14 @@ export class WhatsAppTrigger implements INodeType {
 				if (subscription.callback_url !== webhookUrl) {
 					if (
 						this.getMode() === 'manual' &&
-						isOwnWebhookUrl(subscription.callback_url, this.getNode().webhookId)
+						isOwnWebhookUrl(
+							subscription.callback_url,
+							// The test URL can use another origin than the production URL, for example when
+							// only the legacy WEBHOOK_URL is set. n8n builds the REST API URL from the same
+							// base as the production webhook URL.
+							[webhookUrl, this.getRestApiUrl()],
+							this.getNode().webhookId,
+						)
 					) {
 						// The subscription is this node's production URL, because the workflow is published.
 						throw new NodeOperationError(
@@ -329,7 +341,7 @@ export class WhatsAppTrigger implements INodeType {
 			.digest('hex');
 		if (receivedSignature !== `sha256=${computedSignature}`) {
 			this.logger.warn(
-				"WhatsApp Trigger ignored a request because its signature doesn't match. Check that the Client Secret in the WhatsApp OAuth API credential is the App Secret of the same Meta app as the Client ID.",
+				"WhatsApp Trigger ignored a request because its signature doesn't match. Make sure that the events come from the Meta app in the WhatsApp OAuth API credential. If you reset the App Secret in Meta, update the Client Secret in the credential.",
 				logContext,
 			);
 			return {};
