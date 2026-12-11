@@ -1,7 +1,6 @@
 {
   "name": "@n8n/ai-gym-ts",
   "version": "0.1.0",
-  "private": true,
   "description": "The AI Gym for agent test chats: simulated third-party services in memory, one isolated tenant for each chat, with one pluggable provider for each service.",
   "scripts": {
     "clean": "rimraf dist .turbo",
