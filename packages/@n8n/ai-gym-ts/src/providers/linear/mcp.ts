@@ -192,7 +192,7 @@ function callTool(
 	if (typeof name !== 'string') {
 		return reply('mcp.request', 200, rpcError(id, -32602, 'Bad tool name'));
 	}
-	const handler = TOOL_HANDLERS[name];
+	const handler = Object.hasOwn(TOOL_HANDLERS, name) ? TOOL_HANDLERS[name] : undefined;
 	if (!handler) {
 		if (UNSERVED_TOOLS.has(name)) {
 			return notImplemented(

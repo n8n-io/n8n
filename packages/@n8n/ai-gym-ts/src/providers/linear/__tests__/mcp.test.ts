@@ -272,10 +272,12 @@ describe('Linear MCP', () => {
 	);
 
 	it('reports an unknown tool in the tool result, and a missing tool name as an RPC error', async () => {
-		expect(rpcOf(await tool('make_coffee')).result).toEqual({
-			content: [{ type: 'text', text: 'Error: Unknown tool: make_coffee' }],
-			isError: true,
-		});
+		for (const name of ['make_coffee', '__proto__', 'constructor', 'toString']) {
+			expect(rpcOf(await tool(name)).result).toEqual({
+				content: [{ type: 'text', text: `Error: Unknown tool: ${name}` }],
+				isError: true,
+			});
+		}
 		expect(rpcOf(await rpc('tools/call', {})).error).toEqual({
 			code: -32602,
 			message: 'Missing tool name',
