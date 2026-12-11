@@ -34,6 +34,11 @@ describe('ClientOAuth2', () => {
 	});
 
 	describe('accessTokenRequest', () => {
+		type RedirectedRequest = {
+			href: string;
+			agents: { http?: unknown; https?: unknown };
+		};
+
 		const authHeader = auth(config.clientId, config.clientSecret);
 
 		const makeTokenCall = async () =>
@@ -407,22 +412,31 @@ describe('ClientOAuth2', () => {
 				expect(httpsAgent).not.toBeInstanceOf(HttpsProxyAgent);
 				expect(httpsAgent.options.rejectUnauthorized).toBe(false);
 
-				const redirected: Record<string, unknown> = {
+				const redirected: RedirectedRequest = {
 					href: 'https://proxied.example/token',
+					agents: { http: requestConfig.httpAgent, https: requestConfig.httpsAgent },
 				};
 				requestConfig.beforeRedirect?.(redirected, {} as never, {} as never);
-				expect(redirected.agent).toBeInstanceOf(HttpsProxyAgent);
+				expect(redirected.agents.https).toBeInstanceOf(HttpsProxyAgent);
 				expect(
-					(redirected.agent as HttpsProxyAgent<string>).connectOpts.rejectUnauthorized,
+					(redirected.agents.https as HttpsProxyAgent<string>).connectOpts.rejectUnauthorized,
 				).toBeUndefined();
+				expect((redirected.agents.http as { proxy?: URL }).proxy?.href).toBe(
+					'http://fake-proxy.example/',
+				);
 
-				const redirectedDirect: Record<string, unknown> = {
+				const redirectedDirect: RedirectedRequest = {
 					href: config.accessTokenUri,
+					agents: redirected.agents,
 				};
 				requestConfig.beforeRedirect?.(redirectedDirect, {} as never, {} as never);
-				expect(redirectedDirect.agent).toBeInstanceOf(HttpsAgent);
-				expect(redirectedDirect.agent).not.toBeInstanceOf(HttpsProxyAgent);
-				expect((redirectedDirect.agent as HttpsAgent).options.rejectUnauthorized).toBe(false);
+				expect(redirectedDirect.agents.https).toBeInstanceOf(HttpsAgent);
+				expect(redirectedDirect.agents.https).not.toBeInstanceOf(HttpsProxyAgent);
+				expect((redirectedDirect.agents.https as HttpsAgent).options.rejectUnauthorized).toBe(
+					false,
+				);
+				expect(redirectedDirect.agents.http).toBeInstanceOf(HttpAgent);
+				expect((redirectedDirect.agents.http as { proxy?: URL }).proxy).toBeUndefined();
 			});
 		});
 
@@ -545,20 +559,25 @@ describe('ClientOAuth2', () => {
 
 				const requestConfig = axiosSpy.mock.calls[0][0];
 
-				const toProxied: Record<string, unknown> = {
+				const toProxied: RedirectedRequest = {
 					href: 'https://proxied.example/oauth/token',
+					agents: { http: requestConfig.httpAgent, https: requestConfig.httpsAgent },
 				};
 				requestConfig.beforeRedirect?.(toProxied, {} as never, {} as never);
-				expect(toProxied.agent).toBeInstanceOf(HttpsProxyAgent);
-				expect((toProxied.agents as { https: unknown }).https).toBe(toProxied.agent);
+				expect(toProxied.agents.https).toBeInstanceOf(HttpsProxyAgent);
+				expect((toProxied.agents.http as { proxy?: URL }).proxy?.href).toBe(
+					'http://fake-proxy.example/',
+				);
 
-				const toDirect: Record<string, unknown> = {
+				const toDirect: RedirectedRequest = {
 					href: config.accessTokenUri,
+					agents: toProxied.agents,
 				};
 				requestConfig.beforeRedirect?.(toDirect, {} as never, {} as never);
-				expect(toDirect.agent).toBeInstanceOf(HttpsAgent);
-				expect(toDirect.agent).not.toBeInstanceOf(HttpsProxyAgent);
-				expect((toDirect.agents as { https: unknown }).https).toBe(toDirect.agent);
+				expect(toDirect.agents.https).toBeInstanceOf(HttpsAgent);
+				expect(toDirect.agents.https).not.toBeInstanceOf(HttpsProxyAgent);
+				expect(toDirect.agents.http).toBeInstanceOf(HttpAgent);
+				expect((toDirect.agents.http as { proxy?: URL }).proxy).toBeUndefined();
 			});
 		});
 
@@ -752,26 +771,40 @@ describe('ClientOAuth2', () => {
 
 					const requestConfig = axiosSpy.mock.calls[0][0];
 
-					const toDirect: Record<string, unknown> = {
+					const toDirect: RedirectedRequest = {
 						href: 'https://internal.example/oauth/token',
+						agents: { http: requestConfig.httpAgent, https: requestConfig.httpsAgent },
 					};
 					requestConfig.beforeRedirect?.(toDirect, {} as never, {} as never);
 					expect(ssrfBridge.validateRedirectSync).toHaveBeenCalledWith(
 						'https://internal.example/oauth/token',
 					);
-					expect(toDirect.agent).toBeInstanceOf(HttpsAgent);
-					expect(toDirect.agent).not.toBeInstanceOf(HttpsProxyAgent);
-					expect(agentLookupOf(toDirect.agent)).toBe(lookup);
+					expect(toDirect.agents.https).toBeInstanceOf(HttpsAgent);
+					expect(toDirect.agents.https).not.toBeInstanceOf(HttpsProxyAgent);
+					expect(agentLookupOf(toDirect.agents.https)).toBe(lookup);
+					expect(toDirect.agents.http).toBeInstanceOf(HttpAgent);
+					expect((toDirect.agents.http as { proxy?: URL }).proxy).toBeUndefined();
+					expect(agentLookupOf(toDirect.agents.http)).toBe(lookup);
 
-					const toProxied: Record<string, unknown> = {
+					const toProxied: RedirectedRequest = {
 						href: 'https://external.example/oauth/token',
+						agents: toDirect.agents,
 					};
 					requestConfig.beforeRedirect?.(toProxied, {} as never, {} as never);
 					expect(ssrfBridge.validateRedirectSync).toHaveBeenCalledWith(
 						'https://external.example/oauth/token',
 					);
-					expect(toProxied.agent).toBeInstanceOf(HttpsProxyAgent);
-					expect((toProxied.agent as HttpsProxyAgent<string>).connectOpts.lookup).toBeUndefined();
+					expect(toProxied.agents.https).toBeInstanceOf(HttpsProxyAgent);
+					expect(
+						(toProxied.agents.https as HttpsProxyAgent<string>).connectOpts.lookup,
+					).toBeUndefined();
+					expect((toProxied.agents.http as { proxy?: URL }).proxy?.href).toBe(
+						'http://fake-proxy.example/',
+					);
+					expect(
+						(toProxied.agents.http as { connectOpts?: { lookup?: LookupFunction } }).connectOpts
+							?.lookup,
+					).toBeUndefined();
 				});
 			});
 
@@ -792,15 +825,19 @@ describe('ClientOAuth2', () => {
 				expect(agentLookupOf(requestConfig.httpAgent)).toBeUndefined();
 				expect(agentLookupOf(requestConfig.httpsAgent)).toBeUndefined();
 
-				const redirected: Record<string, unknown> = {
+				const redirected: RedirectedRequest = {
 					href: 'http://127.0.0.1/token',
+					agents: { http: requestConfig.httpAgent, https: requestConfig.httpsAgent },
 				};
 				expect(() =>
 					requestConfig.beforeRedirect?.(redirected, {} as never, {} as never),
 				).not.toThrow();
-				expect(redirected.agent).toBeInstanceOf(HttpAgent);
-				expect(agentLookupOf(redirected.agent)).toBeUndefined();
-				expect(agentLookupOf((redirected.agents as { https: unknown }).https)).toBeUndefined();
+				expect(redirected.agents.http).toBeInstanceOf(HttpAgent);
+				expect(redirected.agents.http).not.toBe(requestConfig.httpAgent);
+				expect(redirected.agents.https).toBeInstanceOf(HttpsAgent);
+				expect(redirected.agents.https).not.toBe(requestConfig.httpsAgent);
+				expect(agentLookupOf(redirected.agents.http)).toBeUndefined();
+				expect(agentLookupOf(redirected.agents.https)).toBeUndefined();
 			});
 		});
 	});
@@ -1020,11 +1057,10 @@ describe('ClientOAuth2 over a real connection', () => {
 	});
 });
 
-// Regression tests for IAM-2089: unproxied token requests without SSRF or
-// ignoreSSLIssues must pass explicit agents instead of falling back to Node's
-// process-global http(s).globalAgent. Runs with nock restored so Node's real
-// ClientRequest validates agent.protocol.
-describe('ClientOAuth2 explicit agent isolation (IAM-2089)', () => {
+// Unproxied token requests without SSRF or ignoreSSLIssues must pass explicit
+// agents instead of falling back to Node's process-global http(s).globalAgent.
+// Runs with nock restored so Node's real ClientRequest validates agent.protocol.
+describe('ClientOAuth2 explicit agent isolation', () => {
 	const PROXY_ENV_VARS = [
 		'HTTP_PROXY',
 		'http_proxy',
