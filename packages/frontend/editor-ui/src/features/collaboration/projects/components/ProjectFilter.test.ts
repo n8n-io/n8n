@@ -3,12 +3,12 @@ import { mockedStore } from '@/__tests__/utils';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getDropdownItems } from '@/__tests__/utils';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { screen, waitFor } from '@testing-library/vue';
 import { setActivePinia } from 'pinia';
 import { defineComponent, ref } from 'vue';
 import type { SlotProjectSelection } from '@n8n/frontend-module-sdk';
 
-import { createProjectListItem } from '../__tests__/utils';
+import { createProjectListItem, createTestProject } from '../__tests__/utils';
 import { useProjectsStore } from '../projects.store';
 import ProjectFilter from './ProjectFilter.vue';
 
@@ -153,5 +153,90 @@ describe('ProjectFilter', () => {
 		selected.value = null;
 
 		await waitFor(() => expect(input().value).toBe(''));
+	});
+
+	it('shows Personal instead of the user’s name and email for their own personal project', async () => {
+		const ownPersonal = {
+			...createProjectListItem('personal'),
+			name: 'Ada Lovelace <ada@example.com>',
+			icon: null,
+		};
+		const peerPersonal = {
+			...createProjectListItem('personal'),
+			name: 'Grace Hopper <grace@example.com>',
+			icon: null,
+		};
+		const allProjects = [ownPersonal, peerPersonal, ...teamProjects];
+		projectsStore.personalProject = createTestProject({
+			id: ownPersonal.id,
+			name: ownPersonal.name,
+			type: 'personal',
+			icon: null,
+		});
+		projectsStore.myProjects = [ownPersonal, ...teamProjects];
+		projectsStore.availableProjects = allProjects;
+		projectsStore.searchProjects.mockResolvedValue({
+			count: allProjects.length,
+			data: allProjects,
+		});
+
+		const { getByTestId } = renderComponent({
+			props: { modelValue: { id: ownPersonal.id } },
+		});
+
+		const select = getByTestId('project-sharing-select');
+		const input = () => select.querySelector('input') as HTMLInputElement;
+		await waitFor(() => expect(input().value).toBe('Personal'));
+
+		await userEvent.click(select);
+		const items = await getDropdownItems(select);
+		const labels = [...items].map((item) => ({
+			name: item.querySelector('p')?.textContent?.trim(),
+			email: item.querySelector('small')?.textContent?.trim(),
+		}));
+
+		expect(labels).toContainEqual({ name: 'Personal', email: '' });
+		expect(labels).toContainEqual({ name: 'Grace Hopper', email: 'grace@example.com' });
+		expect(labels.some((label) => label.email === 'ada@example.com')).toBe(false);
+	});
+
+	it('keeps the current user’s unnamed personal project selectable and searchable as Personal', async () => {
+		const ownPersonal = {
+			...createProjectListItem('personal'),
+			name: '<ada@example.com>',
+			icon: null,
+		};
+		const marketing = { ...createProjectListItem('team'), name: 'Marketing' };
+		projectsStore.globalProjectPermissions = { list: false };
+		projectsStore.personalProject = createTestProject({
+			id: ownPersonal.id,
+			name: ownPersonal.name,
+			type: 'personal',
+			icon: null,
+		});
+		projectsStore.myProjects = [ownPersonal, marketing];
+		projectsStore.availableProjects = projectsStore.myProjects;
+
+		const { emitted, getByTestId } = renderComponent({
+			props: { modelValue: null },
+		});
+
+		const select = getByTestId('project-sharing-select');
+		const combobox = select.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+		await userEvent.type(combobox, 'Pers');
+
+		await waitFor(() => {
+			const names = screen
+				.getAllByTestId('project-sharing-info')
+				.map((item) => item.querySelector('p')?.textContent?.trim());
+			expect(names).toEqual(['Personal']);
+		});
+
+		await userEvent.click(screen.getByTestId('project-sharing-info'));
+
+		await waitFor(() => {
+			expect(emitted('update:modelValue')).toEqual([[{ id: ownPersonal.id }]]);
+			expect(combobox.value).toBe('Personal');
+		});
 	});
 });

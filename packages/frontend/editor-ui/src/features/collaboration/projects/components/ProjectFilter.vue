@@ -5,8 +5,8 @@ import { useI18n } from '@n8n/i18n';
 import { onBeforeMount, ref, watch } from 'vue';
 
 import { useProjectsStore } from '../projects.store';
-import type { ProjectListItem, ProjectSharingData } from '../projects.types';
-import { useAvailableProjectSearch } from '../projects.utils';
+import { ProjectTypes, type ProjectListItem, type ProjectSharingData } from '../projects.types';
+import { useAvailableProjectSearch, type ProjectSearchFn } from '../projects.utils';
 import ProjectSharing from './ProjectSharing.vue';
 
 /**
@@ -35,9 +35,62 @@ const model = defineModel<SlotProjectSelection>({ required: true });
 
 const i18n = useI18n();
 const projectsStore = useProjectsStore();
-const searchFn = useAvailableProjectSearch();
+const baseSearchFn = useAvailableProjectSearch();
 
-// A personal project is named `<email>`, which is not a useful thing to filter by.
+const PERSONAL_PROJECT_ICON: NonNullable<ProjectSharingData['icon']> = {
+	type: 'icon',
+	value: 'user',
+};
+
+const isOwnPersonalProject = (project: Pick<ProjectSharingData, 'id' | 'type'>) =>
+	project.type === ProjectTypes.Personal && project.id === projectsStore.personalProject?.id;
+
+const toDisplayProject = <T extends ProjectSharingData>(project: T): T => {
+	if (!isOwnPersonalProject(project)) return project;
+	const label = i18n.baseText('projects.menu.personal');
+	if (project.name === label && project.icon?.type === 'icon' && project.icon.value === 'user') {
+		return project;
+	}
+	return {
+		...project,
+		name: label,
+		icon: PERSONAL_PROJECT_ICON,
+	};
+};
+
+const ownPersonalListItem = (): ProjectListItem | null => {
+	const personal = projectsStore.personalProject;
+	if (!personal) return null;
+	const fromList = projectsStore.myProjects.find((project) => project.id === personal.id);
+	return toDisplayProject(
+		fromList ?? {
+			...personal,
+			role: 'project:personalOwner',
+		},
+	);
+};
+
+// Show the current user's personal project as "Personal" and match searches for that label,
+// because the backend stores personal projects as "Name <email>" or "<email>".
+const searchFn: ProjectSearchFn = async (query) => {
+	const result = await baseSearchFn(query);
+	const data = result.data.map(toDisplayProject);
+	const trimmed = query.trim().toLowerCase();
+	const personal = ownPersonalListItem();
+
+	if (
+		personal &&
+		trimmed !== '' &&
+		i18n.baseText('projects.menu.personal').toLowerCase().includes(trimmed) &&
+		!data.some((project) => project.id === personal.id)
+	) {
+		return { count: result.count + 1, data: [personal, ...data] };
+	}
+
+	return { ...result, data };
+};
+
+// Other unnamed personal projects are named `<email>`, which is not useful to filter by.
 const emailPattern = /^<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})>$/;
 const filterFn = (project: ProjectListItem) =>
 	!!project.name && !emailPattern.test(project.name.trim());
@@ -45,22 +98,31 @@ const filterFn = (project: ProjectListItem) =>
 const selected = ref<ProjectSharingData | null>(null);
 
 /** The project the model's id refers to, if this caller can already see it. */
-const findProject = (id: string) =>
-	[...projectsStore.availableProjects, ...projectsStore.myProjects].find(
-		(project) => project.id === id,
-	) ?? null;
+const findProject = (id: string) => {
+	const project =
+		[
+			...projectsStore.availableProjects,
+			...projectsStore.myProjects,
+			...(projectsStore.personalProject ? [projectsStore.personalProject] : []),
+		].find((candidate) => candidate.id === id) ?? null;
+	return project ? toDisplayProject(project) : null;
+};
 
 // The model carries an id; the picker needs the whole project to show a label. Keep
 // the two in step in both directions, and resolve an id the caller arrived with —
 // a consumer that restores its filter from the URL mounts with one already set.
 watch(
-	model,
-	(value) => {
+	[model, () => projectsStore.personalProject?.id],
+	([value]) => {
 		if (!value) {
 			selected.value = null;
 			return;
 		}
-		if (selected.value?.id === value.id) return;
+		if (selected.value?.id === value.id) {
+			const formatted = toDisplayProject(selected.value);
+			if (formatted !== selected.value) selected.value = formatted;
+			return;
+		}
 		selected.value = findProject(value.id);
 	},
 	{ immediate: true },
