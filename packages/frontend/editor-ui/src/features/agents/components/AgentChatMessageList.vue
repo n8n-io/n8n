@@ -894,6 +894,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 				v-else-if="group.kind === DISPLAY_GROUP_KIND.TOOL_RUN"
 				:class="[$style.message, $style.assistant]"
 			>
+				<AgentChatMessageAttachments
+					v-if="group.attachments.length && projectId && agentId"
+					:attachments="group.attachments"
+					:project-id="projectId"
+					:agent-id="agentId"
+				/>
 				<N8nChatMessage role="assistant">
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).start" />
 					<AgentChatActivity

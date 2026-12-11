@@ -1,4 +1,5 @@
 import type { AgentBackgroundJobSignal } from '@n8n/api-types';
+import unionBy from 'lodash/unionBy';
 
 import { CHAT_MESSAGE_ROLE } from './constants';
 import { appendHostEventSources, type AgentsChatHostEventSource } from './interactionRegistry';
@@ -51,6 +52,7 @@ export type DisplayGroup =
 			runTail?: TurnDisplayGroup;
 			/** The folded messages, in order. Their parts give the order of the run. */
 			messages: AgentsChatMessage[];
+			attachments: NonNullable<AgentsChatMessage['attachments']>;
 			active: boolean;
 			awaitingInput: boolean;
 			toolCalls: ToolCall[];
@@ -256,6 +258,15 @@ function appendHostEvents(group: ToolRunGroup, message: AgentsChatMessage): void
 	group.hostEvents = appendHostEventSources(group.hostEvents ?? [], message);
 }
 
+function appendAttachments(group: ToolRunGroup, message: AgentsChatMessage): void {
+	if (!message.attachments?.length) return;
+	group.attachments = unionBy(
+		group.attachments,
+		message.attachments,
+		(file) => file.fileId ?? file,
+	);
+}
+
 function appendInteractivePayloads(
 	existing: InteractivePayload[],
 	next: InteractivePayload[],
@@ -280,6 +291,7 @@ function startToolRun(message: AgentsChatMessage): ToolRunGroup {
 		id: message.id,
 		thinkingSegments: getMessageThinkingSegments(message),
 		messages: [message],
+		attachments: [],
 		active: message.status === 'streaming',
 		awaitingInput: message.status === 'awaitingUser',
 		toolCalls: [...(message.toolCalls ?? [])],
@@ -289,6 +301,7 @@ function startToolRun(message: AgentsChatMessage): ToolRunGroup {
 		...(message.content.trim() ? { finalMessage: message } : {}),
 		...(message.executionId ? { executionId: message.executionId } : {}),
 	};
+	appendAttachments(group, message);
 	appendHostEvents(group, message);
 	return group;
 }
@@ -307,6 +320,7 @@ function appendToToolRun(group: ToolRunGroup, message: AgentsChatMessage): void 
 	group.awaitingInput = group.interactives.some((payload) => payload.resolvedAt === undefined);
 	group.executionId ??= message.executionId;
 	if (message.content.trim()) group.finalMessage = message;
+	appendAttachments(group, message);
 	appendHostEvents(group, message);
 }
 

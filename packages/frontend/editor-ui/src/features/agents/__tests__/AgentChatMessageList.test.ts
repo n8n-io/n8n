@@ -31,8 +31,8 @@ vi.mock('@n8n/composables/useClipboard', () => ({
 	},
 }));
 
-vi.mock(import('@n8n/design-system'), async (importOriginal) => ({
-	...(await importOriginal()),
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/design-system')>()),
 	N8nAiActivityStep: {
 		props: ['label', 'loading'],
 		data: () => ({ open: false }),
@@ -2862,6 +2862,45 @@ describe('AgentChatMessageList with activity trace v2', () => {
 		expect(activity.attributes('data-collapsed')).toBe('true');
 		expect(wrapper.findAll('[data-testid="markdown-chunk"]').map((chunk) => chunk.text())).toEqual([
 			'Answer',
+		]);
+		wrapper.unmount();
+	});
+
+	it('shows each reply file once across the steps of an ordered run', () => {
+		const report = {
+			fileId: 'report',
+			fileName: 'report.pdf',
+			mimeType: 'application/pdf',
+			sizeBytes: 42,
+		};
+		const chart = { ...report, fileId: 'chart', fileName: 'chart.pdf' };
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'report-step',
+						role: 'assistant',
+						content: 'Here is the report.',
+						toolCalls: [{ tool: 'chat_action', toolCallId: 'send-report', state: 'done' }],
+						attachments: [report],
+					},
+					{
+						id: 'chart-step',
+						role: 'assistant',
+						content: 'Here is the chart.',
+						toolCalls: [{ tool: 'chat_action', toolCallId: 'send-chart', state: 'done' }],
+						attachments: [chart, { ...report }],
+					},
+				],
+				messagingState: 'idle',
+				projectId: 'p1',
+				agentId: 'a1',
+			},
+		});
+
+		expect(wrapper.findAll('a[download]').map((link) => link.attributes('download'))).toEqual([
+			'report.pdf',
+			'chart.pdf',
 		]);
 		wrapper.unmount();
 	});

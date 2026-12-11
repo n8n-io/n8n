@@ -122,7 +122,7 @@ describe('AgentTimeline settled work (activity trace v2)', () => {
 						isLoading: false,
 						startedAt: '2026-01-01T00:00:10.000Z',
 						completedAt: '2026-01-01T00:00:50.000Z',
-						interrupted,
+						...(interrupted && { interrupted: true }),
 						confirmation: {
 							requestId: 'q1',
 							severity: 'info',
