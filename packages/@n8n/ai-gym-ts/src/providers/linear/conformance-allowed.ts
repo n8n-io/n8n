@@ -122,6 +122,9 @@ export const LINEAR_ALLOWED: AllowedDifference[] = [
 	{
 		mode: 'plain',
 		calls: CALLS_AFTER_THE_LABELLED_ISSUE,
+		// Only the MCP tool results, the GraphQL issue numbers and the second issue of the GraphQL
+		// list. The status, the content type and the JSON-RPC envelope must still match.
+		path: /^body\.(result\.isError$|result\.content\[0\]\.text#json|data\.(issue|issueCreate\.issue|issueUpdate\.issue|issues\.nodes\[0\])\.identifier$|data\.issues\.nodes\[1\]\.)/,
 		reason:
 			'Default world: without a seed the reference Gym has a team but no issue labels, so `save_issue` with the label "Bug" fails there ("Could not find referenced IssueLabel"). This Gym has the "Bug" label without setup, so the issue exists and the later calls see it, and the GraphQL issues get the next number.',
 	},
