@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Properties design: visual summary</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #faf9f7; --panel: #ffffff; --panel2: #f1efeb; --text: #1d1c1a; --muted: #5d5a55;
+  --line: #cfcac2; --accent: #0b6b62; --arrow: #4a4742; --code-bg: #f1efeb;
+  --red: #a3261c; --red-bg: #fbe9e6; --blue: #1c4f9c; --blue-bg: #e6eefb;
+  --amber: #7a5200; --amber-bg: #fbf0d6; --green: #1f6b2c; --green-bg: #e5f4e7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161a; --panel: #1e2026; --panel2: #272a32; --text: #ecebe8; --muted: #a9a69f;
+    --line: #454954; --accent: #5fd0c2; --arrow: #b9b6ae; --code-bg: #272a32;
+    --red: #ff9d91; --red-bg: #3a1d1a; --blue: #9cc0ff; --blue-bg: #1a2740;
+    --amber: #f2c462; --amber-bg: #372b10; --green: #8fd89b; --green-bg: #17301c;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.layout { max-width: 1280px; margin: 0 auto; padding: 24px 20px 80px; }
+nav.toc { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 28px; }
+nav.toc h2 { border: 0; padding: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+nav.toc ol { margin: 0; padding-left: 20px; }
+nav.toc li { margin: 3px 0; font-size: 14.5px; }
+@media (min-width: 1100px) {
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 36px; align-items: start; }
+  nav.toc { position: sticky; top: 20px; margin-bottom: 0; }
+}
+a { color: var(--accent); }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; }
+h2 { font-size: 23px; line-height: 1.25; margin: 56px 0 4px; padding-top: 8px; border-top: 2px solid var(--line); }
+h2 .n { color: var(--accent); margin-right: 6px; }
+h3 { font-size: 17.5px; margin: 28px 0 8px; }
+h4 { font-size: 15.5px; margin: 0 0 6px; }
+p { margin: 8px 0; }
+.lede { color: var(--muted); margin: 0 0 14px; }
+.kicker { color: var(--muted); font-size: 14px; margin: 2px 0 12px; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 10px 0; line-height: 1.45; }
+pre code { background: none; padding: 0; overflow-wrap: normal; }
+.plain { background: var(--green-bg); border-left: 4px solid var(--green); border-radius: 0 8px 8px 0; padding: 9px 14px; margin: 16px 0; }
+.plain b { color: var(--green); }
+.three { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin: 14px 0; padding: 0; list-style: none; }
+.three li, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
+.chips li { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14.5px; }
+.scroll { overflow-x: auto; margin: 12px 0; }
+figure { margin: 14px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+figure .scroll { margin: 0; }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+svg.d { display: block; width: 100%; height: auto; min-width: 760px; }
+svg.d text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 13px; fill: var(--text); }
+svg.d .tt { font-weight: 700; font-size: 14.5px; }
+svg.d .mo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+svg.d .mo text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+svg.d .mu, svg.d .mu text { fill: var(--muted); }
+svg.d g.sm text { font-size: 12px; }
+svg.d .sm { font-size: 12px; }
+svg.d .bx { fill: var(--panel2); stroke: var(--line); stroke-width: 1.5; }
+svg.d .hd { fill: var(--accent); }
+svg.d .ht { fill: var(--bg); font-weight: 700; }
+svg.d .ar { stroke: var(--arrow); stroke-width: 1.8; fill: none; }
+svg.d .da { stroke-dasharray: 6 5; }
+svg.d .ll { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 3 5; }
+svg.d .tx { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 7 5; }
+svg.d .ac { fill: var(--accent); font-weight: 700; }
+svg.d .rw { stroke: var(--line); stroke-width: 1; }
+.mk { fill: var(--arrow); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; background: var(--panel); }
+th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+th { background: var(--panel2); font-weight: 650; }
+.cols { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin: 14px 0; }
+.cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin: 14px 0; }
+.card p { margin: 6px 0; font-size: 15px; }
+.card ul { margin: 6px 0; padding-left: 20px; font-size: 15px; }
+.card .id { font-size: 12.5px; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
+.rec { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 8px; }
+.rec b, .lbl { color: var(--accent); }
+.pill { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; margin-left: 6px; border: 1px solid currentColor; }
+.defect { color: var(--red); background: var(--red-bg); }
+.better { color: var(--blue); background: var(--blue-bg); }
+.check { color: var(--amber); background: var(--amber-bg); }
+.card.f-defect { border-left: 5px solid var(--red); }
+.card.f-better { border-left: 5px solid var(--blue); }
+.card.f-check { border-left: 5px solid var(--amber); }
+.banner { background: var(--amber-bg); color: var(--amber); border: 2px solid var(--amber); border-radius: 10px; padding: 12px 16px; margin: 14px 0; font-weight: 600; }
+.pick { border-color: var(--accent); border-width: 2px; }
+ol.steps { padding-left: 22px; } ol.steps li { margin: 4px 0; }
+footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--line); padding-top: 12px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path class="mk" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+  </defs>
+</svg>
+<div class="layout">
+<nav class="toc" aria-label="Table of contents">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#what">What it is</a></li>
+    <li><a href="#where">Where it sits</a></li>
+    <li><a href="#model">Data model</a></li>
+    <li><a href="#paths">Read and write paths</a></li>
+    <li><a href="#promotion">Promotion between instances</a></li>
+    <li><a href="#made">Decisions made</a></li>
+    <li><a href="#open">Open decisions</a></li>
+    <li><a href="#review">Design review (Fable)</a></li>
+  </ol>
+</nav>
+<main>
+<header>
+  <h1>Tags evolve into properties</h1>
+  <p class="lede">A visual summary of <code>docs/properties-design.md</code>. Status: draft for review. Scope: RFC option E. Decisions from 2026-12-11 applied. The markdown file is the full source.</p>
+</header>
+
+<section id="what" aria-labelledby="what-h">
+<h2 id="what-h"><span class="n">1.</span>What it is: typed keys on workflows and Agents</h2>
+<ul class="three">
+  <li><b>Admins define properties for the instance.</b> A property is a key with a type, allowed values, a required flag and <code>appliesTo</code>. The limit is 50 custom properties.</li>
+  <li><b>Editors set the values.</b> A user who can edit a workflow or an Agent sets its values and can add a missing option in the picker.</li>
+  <li><b>Tags keep their data and their ids.</b> Custom properties get three new tables, and they travel with environment promotion.</li>
+</ul>
+<h3>The v1 scope is small</h3>
+<ul class="chips">
+  <li>Type: single-select</li>
+  <li>Type: multi-select</li>
+  <li>Type: user (one member)</li>
+  <li>Create an option at the time of add</li>
+  <li>Required flag</li>
+  <li>Owner is a custom user property</li>
+  <li>Tags stay in their tables</li>
+</ul>
+<p>Later types: free text first, then number and date. The API comes first, and the UI uses the same endpoints.</p>
+<p class="plain"><b>Plain words:</b> tags stay as they are. New properties are a small typed layer beside them. Each type plugs in at one place.</p>
+</section>
+
+<section id="where" aria-labelledby="where-h">
+<h2 id="where-h"><span class="n">2.</span>Where it sits: one module, one helper in <code>@n8n/db</code></h2>
+<p class="kicker">The code splits over two packages. The list filter runs inside <code>@n8n/db</code>, and <code>@n8n/db</code> cannot import from <code>packages/cli</code>.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 550" role="img" aria-labelledby="svg1t svg1d">
+  <title id="svg1t">Packages and call direction</title>
+  <desc id="svg1d">The editor UI calls the internal REST API and the public API. Both call the asset-properties module. The module uses the entities and the subquery helper in @n8n/db, which read the three property tables. The built-in Tags property reads and writes the tags tables. The list queries call the subquery helper.</desc>
+  <rect class="bx" x="300" y="16" width="400" height="60" rx="8"/>
+  <text class="tt" x="500" y="41" text-anchor="middle">Editor UI</text>
+  <text class="sm mu" x="500" y="61" text-anchor="middle">N8nCombobox2 pickers · filter bar · property store</text>
+  <path class="ar" marker-end="url(#ah)" d="M395 76 V114"/>
+  <path class="ar" marker-end="url(#ah)" d="M605 76 V114"/>
+
+  <rect class="bx" x="300" y="116" width="190" height="68" rx="8"/>
+  <text class="tt" x="395" y="139" text-anchor="middle">Internal REST API</text>
+  <text class="mo" x="395" y="158" text-anchor="middle">/rest/properties</text>
+  <text class="sm mu" x="395" y="175" text-anchor="middle">values on workflow, Agent</text>
+  <rect class="bx" x="510" y="116" width="190" height="68" rx="8"/>
+  <text class="tt" x="605" y="139" text-anchor="middle">Public API</text>
+  <text class="mo" x="605" y="158" text-anchor="middle">/api/v1/properties</text>
+  <text class="sm mu" x="605" y="175" text-anchor="middle">API key scopes apply</text>
+  <path class="ar" marker-end="url(#ah)" d="M395 184 V222"/>
+  <path class="ar" marker-end="url(#ah)" d="M605 184 V222"/>
+
+  <rect class="bx" x="300" y="224" width="400" height="76" rx="8"/>
+  <text class="tt" x="500" y="247" text-anchor="middle">Module services</text>
+  <text class="mo" x="500" y="267" text-anchor="middle">packages/cli/src/modules/asset-properties</text>
+  <text class="sm mu" x="500" y="287" text-anchor="middle">repositories · services · controllers · type registry · sweep</text>
+  <path class="ar" marker-end="url(#ah)" d="M500 300 V338"/>
+
+  <rect class="bx" x="300" y="340" width="400" height="76" rx="8"/>
+  <text class="tt" x="500" y="363" text-anchor="middle">@n8n/db</text>
+  <text class="sm mu" x="500" y="383" text-anchor="middle">three entities · migrations</text>
+  <text class="mo" x="500" y="403" text-anchor="middle">buildPropertyValueSubquery()</text>
+  <path class="ar" marker-end="url(#ah)" d="M500 416 V454"/>
+
+  <rect class="bx" x="300" y="456" width="400" height="76" rx="8"/>
+  <text class="tt" x="500" y="479" text-anchor="middle">Property tables (new)</text>
+  <text class="mo" x="500" y="499" text-anchor="middle">property_definition · property_option</text>
+  <text class="mo" x="500" y="518" text-anchor="middle">property_value</text>
+
+  <rect class="bx" x="20" y="456" width="240" height="76" rx="8"/>
+  <text class="tt" x="140" y="479" text-anchor="middle">Tags tables (no copy in v1)</text>
+  <text class="mo" x="140" y="499" text-anchor="middle">tag_entity</text>
+  <text class="mo" x="140" y="518" text-anchor="middle">workflows_tags · agents_tags</text>
+  <path class="ar da" marker-end="url(#ah)" d="M300 262 H240 V454"/>
+  <text class="sm" x="228" y="350" text-anchor="end">built-in Tags property</text>
+  <text class="sm mu" x="228" y="367" text-anchor="end">reads and writes</text>
+
+  <rect class="bx" x="740" y="224" width="240" height="76" rx="8"/>
+  <text class="tt" x="860" y="247" text-anchor="middle">List queries (legacy classes)</text>
+  <text class="mo" x="860" y="267" text-anchor="middle">WorkflowRepository</text>
+  <text class="mo" x="860" y="286" text-anchor="middle">AgentRepository</text>
+  <path class="ar" marker-end="url(#ah)" d="M700 150 H860 V222"/>
+  <text class="sm mu" x="845" y="142" text-anchor="middle">list with a property filter</text>
+  <path class="ar" marker-end="url(#ah)" d="M860 300 V378 H702"/>
+  <text class="sm mu" x="980" y="398" text-anchor="end">call the helper with plain parameters</text>
+</svg>
+</div>
+<figcaption>Solid arrows show calls. The dashed arrow shows the built-in <code>Tags</code> property, which is a view over the current tag tables.</figcaption>
+</figure>
+<div class="scroll"><table>
+  <thead><tr><th>Layer</th><th>Name</th></tr></thead>
+  <tbody>
+    <tr><td>Entities</td><td><code>AssetPropertyDefinition</code>, <code>AssetPropertyOption</code>, <code>AssetPropertyValue</code></td></tr>
+    <tr><td>Module</td><td><code>packages/cli/src/modules/asset-properties</code></td></tr>
+    <tr><td>API field and route</td><td><code>properties</code>, <code>/properties</code> (public name)</td></tr>
+  </tbody>
+</table></div>
+<p>The internal names use <code>assetProperty</code>, because <code>properties</code> clashes with <code>INodeProperties</code>. The new repositories follow the composition rule in <code>AGENTS.md</code>: a plain <code>@Service()</code> with a file-private table class.</p>
+<p class="plain"><b>Plain words:</b> one backend module owns the feature. A small helper lives in <code>@n8n/db</code>, because the workflow and Agent list queries need it there.</p>
+</section>
+
+<section id="model" aria-labelledby="model-h">
+<h2 id="model-h"><span class="n">3.</span>Data model: three tables, one row for each value</h2>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 330" role="img" aria-labelledby="svg2t svg2d">
+  <title id="svg2t">The three property tables</title>
+  <desc id="svg2d">property_definition has many property_option rows and many property_value rows. A property_option is selected by many property_value rows. A user is referenced by many property_value rows.</desc>
+  <rect class="bx" x="20" y="16" width="270" height="234" rx="8"/>
+  <rect class="hd" x="20" y="16" width="270" height="32" rx="8"/>
+  <text class="mo ht" x="34" y="37">property_definition</text>
+  <g class="mo">
+    <text x="34" y="70">id</text><text x="34" y="92">key</text><text x="34" y="114">label</text><text x="34" y="136">type</text><text x="34" y="158">required</text><text x="34" y="180">appliesTo</text><text x="34" y="202">archivedAt</text><text x="34" y="224">createdAt</text><text x="34" y="244">updatedAt</text>
+  </g>
+  <g class="sm mu" text-anchor="end">
+    <text x="278" y="70">PK</text><text x="278" y="92">unique, lower case, fixed</text><text x="278" y="158">boolean</text><text x="278" y="180">workflow, agent, both</text>
+  </g>
+
+  <rect class="bx" x="365" y="16" width="270" height="168" rx="8"/>
+  <rect class="hd" x="365" y="16" width="270" height="32" rx="8"/>
+  <text class="mo ht" x="379" y="37">property_option</text>
+  <g class="mo">
+    <text x="379" y="70">id</text><text x="379" y="92">definitionId</text><text x="379" y="114">label</text><text x="379" y="136">labelKey</text><text x="379" y="158">position</text><text x="379" y="178">archivedAt</text>
+  </g>
+  <g class="sm mu" text-anchor="end">
+    <text x="623" y="70">PK</text><text x="623" y="92">FK</text><text x="623" y="136">lower-case label</text>
+  </g>
+
+  <rect class="bx" x="710" y="16" width="270" height="168" rx="8"/>
+  <rect class="hd" x="710" y="16" width="270" height="32" rx="8"/>
+  <text class="mo ht" x="724" y="37">property_value</text>
+  <g class="mo">
+    <text x="724" y="70">id</text><text x="724" y="92">definitionId</text><text x="724" y="114">resourceType</text><text x="724" y="136">resourceId</text><text x="724" y="158">optionId</text><text x="724" y="178">userId</text>
+  </g>
+  <g class="sm mu" text-anchor="end">
+    <text x="968" y="70">PK</text><text x="968" y="92">FK</text><text x="968" y="114">workflow, agent</text><text x="968" y="136">no database FK</text><text x="968" y="158">FK, nullable</text><text x="968" y="178">FK, nullable</text>
+  </g>
+
+  <rect class="bx" x="710" y="270" width="270" height="40" rx="8"/>
+  <text class="mo" x="845" y="295" text-anchor="middle">user</text>
+
+  <path class="ar" marker-end="url(#ah)" d="M290 88 H363"/>
+  <text class="sm ac" x="327" y="80" text-anchor="middle">has</text>
+  <path class="ar" marker-end="url(#ah)" d="M635 154 H708"/>
+  <text class="sm ac" x="672" y="146" text-anchor="middle">selected by</text>
+  <path class="ar" marker-end="url(#ah)" d="M290 215 H760 V186"/>
+  <text class="sm ac" x="480" y="207" text-anchor="middle">has</text>
+  <path class="ar" marker-end="url(#ah)" d="M845 270 V186"/>
+  <text class="sm ac" x="853" y="234">referenced by</text>
+</svg>
+</div>
+<figcaption>Each arrow points from one row to its many rows. <code>definitionId</code> and <code>optionId</code> use <code>ON DELETE RESTRICT</code>. Exactly one of <code>optionId</code> and <code>userId</code> is set on each row.</figcaption>
+</figure>
+<div class="cols">
+<div>
+<h3>Five indexes answer two questions</h3>
+<div class="scroll"><table>
+  <thead><tr><th>Index</th><th>Use</th></tr></thead>
+  <tbody>
+    <tr><td><code>(definitionId, optionId, resourceType, resourceId)</code></td><td>Filter by a select value (covering)</td></tr>
+    <tr><td><code>(definitionId, userId, resourceType, resourceId)</code></td><td>Filter by a user value (covering)</td></tr>
+    <tr><td><code>(resourceType, resourceId)</code></td><td>Load all values of one resource</td></tr>
+    <tr><td>Unique <code>(definitionId, resourceType, resourceId, optionId)</code></td><td>No duplicate multi-select rows</td></tr>
+    <tr><td>Unique <code>(definitionId, labelKey)</code> on <code>property_option</code></td><td>One option for each label, without case</td></tr>
+  </tbody>
+</table></div>
+</div>
+<div>
+<h3>The rules that the diagram cannot show</h3>
+<ul>
+  <li><b>One row for each value.</b> A multi-select value is one row for each selected option. A user value is one row for each member, and v1 allows one member.</li>
+  <li><b>Ids, not labels.</b> A rename changes one <code>property_option</code> row and no value rows.</li>
+  <li><b>Archive, never delete.</b> Definitions and options are archived. An archived key blocks a new definition with that key.</li>
+  <li><b>Orphans are invisible.</b> All reads join to live workflows and Agents. A periodic sweep deletes values whose resource is gone.</li>
+  <li><b>No JSON column.</b> No filter reads JSON. <code>ExecutionMetadata</code> is the precedent for key-value rows.</li>
+</ul>
+</div>
+</div>
+<h3>One registry entry describes each type</h3>
+<div class="scroll"><table>
+  <thead><tr><th>Type</th><th>Value column</th><th>Multiple</th><th>Validation</th><th>Filter operators</th><th>Autocomplete</th></tr></thead>
+  <tbody>
+    <tr><td>single-select</td><td><code>optionId</code></td><td>no</td><td>Option id is in the definition and not archived, or a new label</td><td><code>in</code></td><td>Options from the definition</td></tr>
+    <tr><td>multi-select</td><td><code>optionId</code></td><td>yes</td><td>Each id is valid or a new label, no duplicates</td><td><code>in</code> (any), <code>all</code></td><td>Options from the definition</td></tr>
+    <tr><td>user</td><td><code>userId</code></td><td>no in v1 (rows ready for many)</td><td>User is an existing member</td><td><code>eq</code>, <code>in</code></td><td>Server member search</td></tr>
+    <tr><td>Tags (built-in)</td><td><code>tag_entity</code></td><td>yes</td><td>Name ≤ 24 characters</td><td>AND by name (today)</td><td><code>GET /rest/tags</code></td></tr>
+  </tbody>
+</table></div>
+<p>A type after v1 follows one recipe: registry entry ─► migration with a nullable column and an index ─► picker component. No existing row changes.</p>
+<p class="plain"><b>Plain words:</b> one row for each value, ids in place of labels, and indexes for "which resources have X" and "what does this resource have".</p>
+</section>
+
+<section id="paths" aria-labelledby="paths-h">
+<h2 id="paths-h"><span class="n">4.</span>Read and write paths: one <code>PATCH</code> writes, one subquery filters</h2>
+<h3>Write: the resource <code>PATCH</code> creates a missing option inline</h3>
+<pre><code>PATCH workflow or Agent
+{ "properties": { "department": { "label": "Finance" }, "owner": null } }</code></pre>
+<p><code>properties</code> is a partial map. A select value is an option id, or <code>{ "label": "..." }</code> for a new option. A key set to <code>null</code> clears the value.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 430" role="img" aria-labelledby="svg3t svg3d">
+  <title id="svg3t">Write path for a PATCH with a new option label</title>
+  <desc id="svg3d">The client sends a PATCH with properties. The resource PATCH validates the request and calls PropertyOptionService.findOrCreate. The service checks the update scope, inserts the option with ON CONFLICT DO NOTHING, reads it by labelKey and returns it. The PATCH then locks the resource row, deletes the old value row and writes the new row. The option and the value share one transaction. The required rule runs after the write.</desc>
+  <rect class="bx" x="20" y="12" width="140" height="38" rx="8"/><text class="tt" x="90" y="36" text-anchor="middle">Client</text>
+  <rect class="bx" x="270" y="12" width="200" height="38" rx="8"/><text class="tt" x="370" y="36" text-anchor="middle">Resource PATCH</text>
+  <rect class="bx" x="540" y="12" width="220" height="38" rx="8"/><text class="tt" x="650" y="36" text-anchor="middle">PropertyOptionService</text>
+  <rect class="bx" x="830" y="12" width="140" height="38" rx="8"/><text class="tt" x="900" y="36" text-anchor="middle">Database</text>
+  <path class="ll" d="M90 50 V418 M370 50 V418 M650 50 V418 M900 50 V418"/>
+  <rect class="tx" x="346" y="140" width="590" height="206" rx="10"/>
+  <text class="sm ac" x="775" y="158" text-anchor="middle">one transaction</text>
+
+  <path class="ar" marker-end="url(#ah)" d="M90 92 H368"/>
+  <text class="sm" x="104" y="84"><tspan class="ac">1</tspan> PATCH with properties</text>
+  <text class="sm" x="384" y="128"><tspan class="ac">2</tspan> validate, HTTP 400 on a bad value</text>
+  <path class="ar" marker-end="url(#ah)" d="M370 186 H648"/>
+  <text class="sm" x="384" y="178"><tspan class="ac">3</tspan> <tspan class="mo">findOrCreate(…)</tspan></text>
+  <text class="sm" x="664" y="212"><tspan class="ac">4</tspan> check the update scope</text>
+  <path class="ar" marker-end="url(#ah)" d="M650 244 H898"/>
+  <text class="sm" x="664" y="236"><tspan class="ac">5</tspan> insert, on conflict do nothing</text>
+  <path class="ar" marker-end="url(#ah)" d="M650 278 H898"/>
+  <text class="sm" x="664" y="270"><tspan class="ac">6</tspan> read the option by <tspan class="mo">labelKey</tspan></text>
+  <path class="ar da" marker-end="url(#ah)" d="M650 306 H372"/>
+  <text class="sm" x="384" y="298"><tspan class="ac">7</tspan> the option</text>
+  <path class="ar" marker-end="url(#ah)" d="M370 334 H898"/>
+  <text class="sm" x="384" y="326"><tspan class="ac">8</tspan> lock the resource row, delete the old value row, write the new row</text>
+  <text class="sm" x="384" y="372"><tspan class="ac">9</tspan> required rule, after the write</text>
+  <path class="ar da" marker-end="url(#ah)" d="M370 402 H92"/>
+  <text class="sm" x="104" y="394"><tspan class="ac">10</tspan> response</text>
+</svg>
+</div>
+<figcaption>Steps 4 to 6 are <code>PropertyOptionService.findOrCreate(definitionId, label, actor, resource)</code>. The resource <code>PATCH</code> and the package import both call it.</figcaption>
+</figure>
+<ol class="steps">
+  <li><b>Step 2, validation.</b> HTTP 400 for: an unknown or archived key, a key that does not apply to the resource type, an unknown or archived option id, a user value that is not an existing member, or more than one member.</li>
+  <li><b>Step 4, one check.</b> The actor holds <code>workflow:update</code> or <code>agent:update</code> on the resource. A later permission on option create changes this step only.</li>
+  <li><b>Step 5, the database holds the rule.</b> <code>ON CONFLICT (definitionId, labelKey) DO NOTHING</code> works on SQLite and Postgres. A label that matches an existing option without case returns that option.</li>
+  <li><b>Step 8, single-value replace.</b> For single-select and user values, the service locks the workflow or Agent row with <code>SELECT ... FOR UPDATE</code>. Without the lock, two writes on Postgres READ COMMITTED can leave two rows.</li>
+  <li><b>Step 9, required rule.</b> It runs only when the request includes <code>properties</code>. Every other save passes. Existing resources with no value show a "missing required" signal.</li>
+</ol>
+<p class="plain"><b>Plain words:</b> one <code>PATCH</code> saves everything, new options included. An abandoned picker leaves no unused option.</p>
+
+<h3>Read: the list filter is an <code>IN (subquery)</code>, like the tag filter today</h3>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 110" role="img" aria-labelledby="svg4t svg4d">
+  <title id="svg4t">Read path for a list filter</title>
+  <desc id="svg4d">A list request with a properties filter reaches the workflow or Agent list query. The query calls buildPropertyValueSubquery in @n8n/db. The subquery reads property_value through a covering index.</desc>
+  <rect class="bx" x="10" y="14" width="215" height="82" rx="8"/>
+  <text class="tt" x="117" y="38" text-anchor="middle">List request</text>
+  <text class="mo" x="117" y="59" text-anchor="middle">?properties[department]=</text>
+  <text class="sm mu" x="117" y="80" text-anchor="middle">an option id or a label</text>
+  <path class="ar" marker-end="url(#ah)" d="M225 55 H263"/>
+  <rect class="bx" x="265" y="14" width="215" height="82" rx="8"/>
+  <text class="tt" x="372" y="38" text-anchor="middle">List query</text>
+  <text class="sm" x="372" y="59" text-anchor="middle"><tspan class="mo">applyFilters</tspan> for workflows</text>
+  <text class="sm" x="372" y="80" text-anchor="middle"><tspan class="mo">AgentRepository</tspan> for Agents</text>
+  <path class="ar" marker-end="url(#ah)" d="M480 55 H518"/>
+  <rect class="bx" x="520" y="14" width="215" height="82" rx="8"/>
+  <text class="tt" x="627" y="38" text-anchor="middle">Helper in @n8n/db</text>
+  <text class="mo" x="627" y="59" text-anchor="middle" style="font-size:11.5px">buildPropertyValueSubquery()</text>
+  <text class="sm mu" x="627" y="80" text-anchor="middle">plain parameters</text>
+  <path class="ar" marker-end="url(#ah)" d="M735 55 H773"/>
+  <rect class="bx" x="775" y="14" width="215" height="82" rx="8"/>
+  <text class="tt" x="882" y="38" text-anchor="middle">Covering index</text>
+  <text class="mo" x="882" y="59" text-anchor="middle">property_value</text>
+  <text class="sm mu" x="882" y="80" text-anchor="middle">no JSON read</text>
+</svg>
+</div>
+</figure>
+<div class="cols">
+<div>
+<h4>Match any option (<code>in</code>)</h4>
+<pre><code>workflow.id IN (
+  SELECT pv.resourceId FROM property_value pv
+  WHERE pv.resourceType = 'workflow'
+    AND pv.definitionId = :definitionId
+    AND pv.optionId IN (:...optionIds)
+)</code></pre>
+</div>
+<div>
+<h4>Match all options (<code>all</code>, multi-select)</h4>
+<pre><code>workflow.id IN (
+  SELECT pv.resourceId FROM property_value pv
+  WHERE pv.resourceType = 'workflow'
+    AND pv.definitionId = :definitionId
+    AND pv.optionId IN (:...optionIds)
+  GROUP BY pv.resourceId
+  HAVING COUNT(DISTINCT pv.optionId) = :optionCount
+)</code></pre>
+</div>
+</div>
+<div class="scroll"><table>
+  <thead><tr><th>Path</th><th>File</th><th>Reach</th></tr></thead>
+  <tbody>
+    <tr><td>Workflows</td><td><code>applyFilters</code>, <code>packages/@n8n/db/src/repositories/workflow.repository.ts:1764</code></td><td><code>getManyQuery</code> and <code>getManyQueryWithSharingSubquery</code> call it. Both UNION builders (<code>:982</code>, <code>:1346</code>) and the public API (<code>workflow-finder.service.ts:506</code>) get the filter from this one change</td></tr>
+    <tr><td>Agents</td><td><code>agent.repository.ts:518</code></td><td>Agent list</td></tr>
+  </tbody>
+</table></div>
+<ul>
+  <li><b>Two keys.</b> Two filters on different keys add two <code>AND</code> clauses.</li>
+  <li><b>Ids or labels.</b> The API accepts an option id or the option label, and the label match is case-insensitive. The UI filter chip writes ids only: <code>?properties[department]=&lt;optionId&gt;</code>.</li>
+  <li><b>Folders.</b> The frontend hides folders when a property filter is on, the same rule as the tag filter. <code>FolderRepository</code> ignores the <code>properties</code> key.</li>
+  <li><b>Response shape.</b> Workflow and Agent <code>GET</code> responses add a <code>properties</code> map, with the type and the value of each key.</li>
+</ul>
+<p class="plain"><b>Plain words:</b> the list filter copies the shape of the tag filter. One change in <code>applyFilters</code> reaches the UI lists and the public API.</p>
+</section>
+
+<section id="promotion" aria-labelledby="promotion-h">
+<h2 id="promotion-h"><span class="n">5.</span>Promotion between instances: names line up, ids diverge</h2>
+<p class="kicker">Definitions, options and values travel through source control and through <code>.n8np</code> packages. The open question is how the target knows which definition, option and user a value points at.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 200" role="img" aria-labelledby="svg5t svg5d">
+  <title id="svg5t">What travels from dev to prod in each option</title>
+  <desc id="svg5d">In option A the workflow file carries a definition id and an option id, and prod matches by id. In option B the workflow file carries the definition key and the option label, and prod finds or creates by name.</desc>
+  <text class="tt" x="10" y="24">A: ids travel</text>
+  <rect class="bx" x="10" y="34" width="130" height="50" rx="8"/><text class="tt" x="75" y="64" text-anchor="middle">dev</text>
+  <path class="ar" marker-end="url(#ah)" d="M140 59 H228"/>
+  <rect class="bx" x="230" y="34" width="390" height="50" rx="8"/>
+  <text class="mo" x="425" y="64" text-anchor="middle">"4b1f0c2e-…": ["9a7d31e0-…"]</text>
+  <path class="ar" marker-end="url(#ah)" d="M620 59 H708"/>
+  <rect class="bx" x="710" y="34" width="280" height="50" rx="8"/>
+  <text class="tt" x="850" y="56" text-anchor="middle">prod</text>
+  <text class="sm mu" x="850" y="74" text-anchor="middle">match by id, clash when ids differ</text>
+
+  <text class="tt" x="10" y="124">B: natural keys</text>
+  <rect class="bx" x="10" y="134" width="130" height="50" rx="8"/><text class="tt" x="75" y="164" text-anchor="middle">dev</text>
+  <path class="ar" marker-end="url(#ah)" d="M140 159 H228"/>
+  <rect class="bx" x="230" y="134" width="390" height="50" rx="8"/>
+  <text class="mo" x="425" y="164" text-anchor="middle">"department": ["Finance"]</text>
+  <path class="ar" marker-end="url(#ah)" d="M620 159 H708"/>
+  <rect class="bx" x="710" y="134" width="280" height="50" rx="8"/>
+  <text class="tt" x="850" y="156" text-anchor="middle">prod</text>
+  <text class="sm mu" x="850" y="174" text-anchor="middle">find or create by key and label</text>
+</svg>
+</div>
+<figcaption>The middle box is the value in the workflow file.</figcaption>
+</figure>
+<div class="cols">
+<article class="card">
+  <h3 style="margin-top:0">Option A: ids travel (the tag pattern)</h3>
+<pre><code>// properties.json
+{
+  "4b1f0c2e-…": {
+    "key": "department", "label": "Department",
+    "type": "single-select",
+    "options": { "9a7d31e0-…": "Finance", "c02e5b17-…": "Legal" }
+  }
+}
+// workflow file
+"properties": {
+  "4b1f0c2e-…": ["9a7d31e0-…"],
+  "71d0a9f3-…": ["ada@acme.com"]
+}</code></pre>
+  <p><span class="lbl"><b>For:</b></span> the code pattern exists. An option rename on the source reaches the target.</p>
+  <p><span class="lbl"><b>Against:</b></span> with create at the time of add, both instances grow options on their own, so their ids never line up. Two instances that each create <code>department</code> clash on every import. Three conflict policies (<code>skip</code>, <code>fail</code>, <code>rename</code>) must be carried for definitions and again for options. A Git diff shows uuids.</p>
+</article>
+<article class="card pick">
+  <h3 style="margin-top:0">Option B: natural keys <span class="pill better">Recommended</span></h3>
+<pre><code>// properties.json
+{
+  "department": {
+    "label": "Department", "type": "single-select",
+    "options": ["Finance", "Legal"]
+  }
+}
+// workflow file
+"properties": {
+  "department": ["Finance"],
+  "owner": ["ada@acme.com"]
+}</code></pre>
+  <p><span class="lbl"><b>For:</b></span> there is no conflict case. It works with options that grow on both sides. A Git diff reads as plain words. One lookup rule serves source control and packages. A missing option uses <code>PropertyOptionService.findOrCreate</code>, the same method as the picker.</p>
+  <p><span class="lbl"><b>Against:</b></span> an option renamed on the source arrives as a new option. The old option stays on the target with its values. A missing definition must be created on import.</p>
+</article>
+</div>
+<div class="scroll"><table>
+  <thead><tr><th>Question</th><th>A: ids travel</th><th>B: natural keys</th></tr></thead>
+  <tbody>
+    <tr><td>Options created on both sides</td><td>Ids diverge, clash on import</td><td>Same label, same option</td></tr>
+    <tr><td>Same key created on both sides</td><td>Clash every time</td><td>Match</td></tr>
+    <tr><td>Option rename on source</td><td>Reaches target</td><td>New option on target, old one stays</td></tr>
+    <tr><td>Conflict policies to build</td><td>Three, for definitions and options</td><td>None (the review disputes this, see <a href="#f2">F2</a>)</td></tr>
+    <tr><td>Git diff of a workflow file</td><td>Uuids</td><td>Keys and labels</td></tr>
+    <tr><td>Existing code to copy</td><td>Tag import decision</td><td>Option <code>findOrCreate</code></td></tr>
+    <tr><td><code>properties.json</code> keyed by</td><td>Definition id</td><td>Definition key</td></tr>
+  </tbody>
+</table></div>
+<h3>Four rules hold for both options</h3>
+<ol class="steps">
+  <li><b>Definitions first.</b> The import applies definitions and options before the workflow and Agent files.</li>
+  <li><b>A pull archives local-only items.</b> A source control pull archives local-only definitions and options, and never deletes them. The review disputes this rule, see <a href="#f1">F1</a>.</li>
+  <li><b>User values travel as email addresses.</b> The import maps each email to a member on the target. With no match, the value clears and the import result lists it. See <a href="#f3">F3</a>.</li>
+  <li><b>Values are part of the resource.</b> A Git diff shows a value change, and a pull overwrites a value that someone changed on the target.</li>
+</ol>
+<h3>Only admins can create a missing definition</h3>
+<ul>
+  <li><b>Source control pull.</b> It needs <code>sourceControl:pull</code>, which only the owner and admin roles hold. A pull can always create a definition.</li>
+  <li><b>Package import.</b> It runs as the caller. A member's import that needs a new definition fails the <code>property:create</code> check. Recommendation: the import drops the values of the missing definition and lists them in the result, the same as <code>TagMissingMode.DoNothing</code>.</li>
+  <li><b>Options.</b> They pass for members, because option create needs the resource update scope only.</li>
+</ul>
+<p class="plain"><b>Plain words:</b> ids are local, names travel. A workflow that leaves dev with <code>department: Finance</code> and <code>owner: ada@acme.com</code> arrives on prod with the same values. Ada must be a member on prod, or the owner value clears.</p>
+</section>
+
+<section id="made" aria-labelledby="made-h">
+<h2 id="made-h"><span class="n">6.</span>Decisions made: the design rests on these</h2>
+<div class="scroll"><table>
+  <thead><tr><th style="width:42%">Decision</th><th>Reason</th></tr></thead>
+  <tbody>
+    <tr><td>Tags stay in their tables. The built-in <code>Tags</code> property is a view over them, and v1 copies no data.</td><td>Tag ids are stable external keys. Source control, public API v1, the list filter, CLI import, <code>.n8np</code> packages, MCP and the n8n API node depend on them.</td></tr>
+    <tr><td>v1 types are single-select, multi-select and user (one member).</td><td>Later types use one recipe: a registry entry, a nullable column and a picker. Free text is first.</td></tr>
+    <tr><td>Options grow at the time of add.</td><td>It is the same as tags today. The option is created in the resource <code>PATCH</code>, so an abandoned picker leaves no unused option.</td></tr>
+    <tr><td>Custom properties use three normalised tables with typed value columns, and no JSON column.</td><td>Filters use indexed columns. No filter reads <code>WorkflowEntity.meta</code> today.</td></tr>
+    <tr><td>Values store option ids, not labels.</td><td>A rename changes one <code>property_option</code> row and no value rows.</td></tr>
+    <tr><td>The database holds label uniqueness, with a unique index on <code>(definitionId, labelKey)</code>.</td><td>Many users create options at the same time.</td></tr>
+    <tr><td>One type registry in code.</td><td>The same registry serves the API validation, the list filter and the frontend picker.</td></tr>
+    <tr><td>Owner is an optional custom property of type user.</td><td>Owner has no special storage and no product rules in v1.</td></tr>
+    <tr><td>Definitions are instance-level, only admins manage them, and the limit is 50.</td><td>The limit keeps the filter bar and the definition response small.</td></tr>
+    <tr><td>The required rule runs only when a request includes <code>properties</code>.</td><td>Creates from the canvas, templates, CLI import, canvas paste, pull and package import must pass. This follows the <code>AGENTS.md</code> principle of no friction for the common case.</td></tr>
+    <tr><td>A value write and an option create need no new scope.</td><td>A value is part of the resource, so the update scope of the resource applies.</td></tr>
+    <tr><td>Every new option goes through <code>PropertyOptionService.findOrCreate</code>.</td><td>One method holds one check. A later permission on option create changes one step.</td></tr>
+    <tr><td>Internal names use <code>assetProperty</code>.</td><td><code>properties</code> clashes with <code>INodeProperties</code> everywhere in the code base.</td></tr>
+    <tr><td>The code splits over <code>@n8n/db</code> and the module.</td><td>The list filter runs inside <code>@n8n/db</code>, and <code>@n8n/db</code> cannot import from <code>packages/cli</code>.</td></tr>
+    <tr><td>All pickers use <code>N8nCombobox2</code>.</td><td>Only the data source changes by type.</td></tr>
+    <tr><td>Properties travel with environment promotion, and user values travel as email addresses.</td><td>Source control already maps owners by email (<code>personalEmail</code>).</td></tr>
+    <tr><td>Values are not versioned with workflow history.</td><td>It is the same as tags today: publish and rollback do not touch tags.</td></tr>
+  </tbody>
+</table></div>
+<p class="plain"><b>Plain words:</b> keep tags stable, keep the storage boring, and put each rule in one place.</p>
+</section>
+
+<section id="open" aria-labelledby="open-h">
+<h2 id="open-h"><span class="n">7.</span>Open decisions: James decides each one</h2>
+<p class="kicker">Each card ends with the recommendation of the design document.</p>
+<div class="cards">
+  <article class="card">
+    <div class="id">OPEN DECISION 1</div>
+    <h4>Identity across instances: A or B</h4>
+    <p>Does a value in a file point at ids (the tag pattern) or at natural keys (definition <code>key</code>, option label, user email)? The choice also sets the format of <code>properties.json</code>. See <a href="#promotion">section 5</a>.</p>
+    <p class="rec"><b>Recommendation:</b> B, natural keys. Create at the time of add makes ids diverge by design.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 2</div>
+    <h4>Tag-family conversion</h4>
+    <p>Many teams encode properties in tag names: <code>tier:1</code>, <code>Tier 1</code>, <code>env-prod</code>. A conversion turns such a family into a custom property. "Promotion" meant environment promotion, so this is no longer a v1 item.</p>
+    <p class="rec"><b>Recommendation:</b> leave it out of v1. A script against the public API can do it.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 3A · NOT YET CONFIRMED</div>
+    <h4>No flag that locks an option list in v1</h4>
+    <p>Create at the time of add is the v1 behaviour.</p>
+    <p class="rec"><b>Recommendation:</b> no lock flag. A lock is the later permission on option create.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 3B · NOT YET CONFIRMED</div>
+    <h4>Tags stay outside the properties API</h4>
+    <p>The body of the design shows a Tags view in the <code>properties</code> map. Tags already have their own API, and a view adds a second write path.</p>
+    <p class="rec"><b>Recommendation:</b> no Tags view in the <code>properties</code> map.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 3C · NOT YET CONFIRMED</div>
+    <h4>One value table for each resource</h4>
+    <p><code>workflow_property_value</code> and <code>agent_property_value</code>, each with a real FK and <code>ON DELETE CASCADE</code>. A deleted resource deletes its values, so no orphan sweep runs.</p>
+    <p class="rec"><b>Recommendation:</b> two value tables in place of one.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 3D · NOT YET CONFIRMED</div>
+    <h4>A delete removes definitions and options, like tags</h4>
+    <p>No archive and no <code>archivedAt</code>. One rule is simpler, and tags already work this way.</p>
+    <p class="rec"><b>Recommendation:</b> a real delete.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 3E · NOT YET CONFIRMED</div>
+    <h4>No <code>appliesTo</code></h4>
+    <p>A definition applies to workflows and Agents. One less field to validate and to filter on.</p>
+    <p class="rec"><b>Recommendation:</b> remove <code>appliesTo</code>.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 3F · NOT YET CONFIRMED</div>
+    <h4>Member deletion moves or clears a user value</h4>
+    <p>User deletion takes <code>transferId</code>, which is a project id. A module handler receives <code>deleteAllForUser(userId, { transferId, ctx })</code> before the account row goes. The Agents module uses this hook.</p>
+    <p class="rec"><b>Recommendation:</b> when the transfer project is a personal project, the value moves to its owner. A team project has no single member, so the value clears.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN DECISION 4</div>
+    <h4>MCP and Instance AI tag case handling</h4>
+    <p>Today MCP <code>update_workflow</code> and Instance AI handle tag case in different ways. Instance AI replaces all tags on a write.</p>
+    <p class="rec"><b>Recommendation:</b> both use the <code>PATCH</code> partial map, and a tool never replaces all values. Tag writes match names case-insensitively before they create a new tag. This is a separate change.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN QUESTION Q1</div>
+    <h4>Do Tags keep AND-by-name filters, or move to ids?</h4>
+    <ul>
+      <li><b>A.</b> Names in the public API, ids in the new API. No breaking change, but two filter shapes for one concept.</li>
+      <li><b>B.</b> Names everywhere. One shape, but case-sensitive names are fragile.</li>
+    </ul>
+    <p class="rec"><b>Recommendation:</b> A. The public API and the n8n API node use names, and v1 changes nothing there.</p>
+  </article>
+  <article class="card">
+    <div class="id">OPEN QUESTION Q2</div>
+    <h4>Is the limit of 50 custom properties enough?</h4>
+    <p>The limit keeps the filter bar and the definition response small.</p>
+    <p class="rec"><b>Recommendation:</b> keep 50. Raise it when a customer asks, with data.</p>
+  </article>
+</div>
+<p class="plain"><b>Plain words:</b> decision 1 shapes the file format, so it comes first. The six "not yet confirmed" items each remove a part from the design.</p>
+</section>
+
+<section id="review" aria-labelledby="review-h">
+<h2 id="review-h"><span class="n">8.</span>Design review (Fable): four defects, three better options, one check</h2>
+<p class="banner" role="note">This section is a review of the design by Fable. James has not accepted these findings yet. The design document does not contain them.</p>
+
+<h3>Defects in the current design</h3>
+<div class="cards">
+  <article class="card f-defect" id="f1">
+    <div class="id">F1 <span class="pill defect">Defect</span></div>
+    <h4>A pull archives options that users created on the target</h4>
+    <p><b>Problem:</b> the document says that a source control pull archives local-only definitions and options. With create at the time of add, users on the target create options all the time, so each pull archives them.</p>
+    <p class="rec"><b>Suggested change:</b> an import only adds. It finds or creates definitions and options, and never archives or deletes them. A delete is an admin action on each instance.</p>
+  </article>
+  <article class="card f-defect" id="f2">
+    <div class="id">F2 <span class="pill defect">Defect</span></div>
+    <h4>Option B is not free of conflicts</h4>
+    <p><b>Problem:</b> the comparison says "None" for conflict policies. One case remains: the same <code>key</code> with a different type on each instance.</p>
+    <p class="rec"><b>Suggested change:</b> one rule. On a type clash, the import drops the values of that property and lists them in the result. For the other fields (label, required flag), the target keeps its own values.</p>
+  </article>
+  <article class="card f-defect" id="f3">
+    <div class="id">F3 <span class="pill defect">Defect</span></div>
+    <h4>Email addresses in Git and in packages are personal data</h4>
+    <p><b>Problem:</b> the document does not cover this. An earlier decision for owner email in <code>.n8np</code> packages was an opt-in export option (<code>includeUserReferences</code>, default off, and promotions pass it as on).</p>
+    <p class="rec"><b>Suggested change:</b> user values follow the same rule.</p>
+  </article>
+  <article class="card f-defect" id="f4">
+    <div class="id">F4 <span class="pill defect">Defect</span></div>
+    <h4>Options have no limit</h4>
+    <p><b>Problem:</b> anyone who can edit a workflow can create an option, and <code>GET /properties</code> returns every option of every definition. The document criticises <code>GET /rest/tags</code> for the same thing.</p>
+    <p class="rec"><b>Suggested change:</b> a limit on options for each definition, with a clear error.</p>
+  </article>
+</div>
+
+<h3>Better options</h3>
+<div class="cards">
+  <article class="card f-better" id="b1">
+    <div class="id">B1 <span class="pill better">Better option</span></div>
+    <h4>A unique index in place of the row lock</h4>
+    <p><b>Problem:</b> today the service locks the workflow row (<code>SELECT ... FOR UPDATE</code>), deletes the old value and inserts the new one. SQLite has no <code>FOR UPDATE</code>, so the code needs a branch for each database (not checked in TypeORM).</p>
+    <p class="rec"><b>Suggested change:</b> each value row gets a <code>slot</code> column. For a multi-value property, <code>slot</code> holds the option id or the user id. For a single-value property, <code>slot</code> holds a fixed value. A unique index on <code>(definitionId, resourceId, slot)</code> then lets the database refuse a second row, and a write is one upsert on both databases. A later multi-user type writes the user id into <code>slot</code>.</p>
+  </article>
+  <article class="card f-better" id="b2">
+    <div class="id">B2 <span class="pill better">Better option</span></div>
+    <h4><code>userId</code> with <code>ON DELETE CASCADE</code></h4>
+    <p><b>Problem:</b> member deletion is open (decision 3F). A value row with an empty <code>userId</code> conflicts with the check constraint, which demands exactly one typed column.</p>
+    <p class="rec"><b>Suggested change:</b> a deleted member removes the value row, which is the same as "cleared". This removes the conflict with the check constraint. The transfer handler moves the value before the delete.</p>
+  </article>
+  <article class="card f-better" id="b3">
+    <div class="id">B3 <span class="pill better">Better option</span></div>
+    <h4>One value table for each resource, a real delete, and no Tags view</h4>
+    <p><b>Problem:</b> these three are already in "Open decisions" (3C, 3D, 3B). Create at the time of add makes each one stronger. Archive-only keeps every typo option for ever. A multi-select with open options is the same thing as tags, so a Tags view duplicates it.</p>
+    <p class="rec"><b>Suggested change:</b> confirm the three recommendations.</p>
+  </article>
+</div>
+
+<h3>To check</h3>
+<div class="cards">
+  <article class="card f-check" id="c1">
+    <div class="id">C1 <span class="pill check">To check</span></div>
+    <h4>Does a <code>PATCH</code> with only <code>properties</code> create a workflow version?</h4>
+    <p><b>Problem:</b> if a workflow <code>PATCH</code> with only <code>properties</code> creates a new workflow version or changes <code>versionId</code>, a value write from the list or the API conflicts with an open editor session.</p>
+    <p class="rec"><b>Suggested change:</b> check the behaviour. The public API already has <code>PUT /workflows/:id/tags</code> as a separate route. A separate <code>PUT /workflows/:id/properties</code> route can be the safer shape.</p>
+  </article>
+</div>
+<p class="plain"><b>Plain words:</b> open options change the import rules. An import must only add, a type clash needs one rule, and options need a limit.</p>
+</section>
+
+<footer>Source: <code>docs/properties-design.md</code>. This page is one file with inline CSS and inline SVG. It makes no network request.</footer>
+</main>
+</div>
+</body>
+</html>
