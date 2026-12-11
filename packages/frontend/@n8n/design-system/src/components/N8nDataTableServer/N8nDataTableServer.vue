@@ -77,6 +77,13 @@ const props = withDefaults(
 
 		itemSelectable?: boolean | DeepKeys<T> | ((row: T) => boolean);
 		/**
+		 * What the select column shows for a row that `itemSelectable` excludes: a disabled
+		 * checkbox, or nothing. Use `hidden` when the row can never be selected, such as a row
+		 * with nothing to act on.
+		 * @default 'disabled'
+		 */
+		unselectableCheckbox?: 'disabled' | 'hidden';
+		/**
 		 * The name of a row, for the accessible name of its checkbox: "Select {name}".
 		 * Without it, each row checkbox is named "Select row".
 		 */
@@ -146,6 +153,7 @@ const props = withDefaults(
 	}>(),
 	{
 		itemSelectable: undefined,
+		unselectableCheckbox: 'disabled',
 		// Undefined, not false: without the prop, the table uses the size of the selection.
 		allSelected: undefined,
 		itemValue: 'id',
@@ -528,6 +536,7 @@ const selectColumn: ColumnDef<T> = {
 		});
 	},
 	cell: ({ row }) => {
+		if (!row.getCanSelect() && props.unselectableCheckbox === 'hidden') return null;
 		return h(N8nCheckbox, {
 			modelValue: row.getIsSelected(),
 			disabled: !row.getCanSelect(),
@@ -701,9 +710,12 @@ const selectAllRow = computed(() => {
 	};
 });
 
-// A click in the select column changes the selection, so it does not also act on the row.
+// A click in the select cell of a row with a checkbox is for the selection, so it does not also act
+// on the row. A cell without a checkbox (`unselectableCheckbox: 'hidden'`) is part of the row.
 function onRowClick(event: MouseEvent, item: T) {
-	if (event.target instanceof Element && event.target.closest('td.cell-select')) return;
+	const selectCell =
+		event.target instanceof Element ? event.target.closest('td.cell-select') : null;
+	if (selectCell?.querySelector('[role="checkbox"]')) return;
 	emit('click:row', event, { item });
 }
 
@@ -716,8 +728,21 @@ async function onSelectAllAction() {
 	selection.value = [];
 	// The row and its focused button go away, so the focus moves to the header checkbox.
 	await nextTick();
-	tableElement.value?.tHead?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
+	focusPageCheckbox();
 }
+
+/**
+ * Moves the focus to the header checkbox. Returns false when the checkbox is not there or is
+ * disabled, so that the screen can move the focus to a different control.
+ */
+function focusPageCheckbox(): boolean {
+	const checkbox = tableElement.value?.tHead?.querySelector<HTMLButtonElement>('[role="checkbox"]');
+	if (!checkbox || checkbox.disabled) return false;
+	checkbox.focus();
+	return true;
+}
+
+defineExpose({ focusPageCheckbox });
 </script>
 
 <template>

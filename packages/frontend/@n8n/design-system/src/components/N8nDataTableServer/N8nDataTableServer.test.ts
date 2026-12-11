@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
+import { mount } from '@vue/test-utils';
 import { preprocessCSS, resolveConfig } from 'vite';
 import { compileStyleAsync, parse } from 'vue/compiler-sfc';
 
@@ -1091,6 +1092,82 @@ describe('N8nDataTableServer', () => {
 			renderTable({ itemSelectable: false });
 
 			expect(screen.getByTestId('data-table-select-page')).toBeDisabled();
+		});
+
+		it('disables the checkbox of a row that cannot be selected', () => {
+			renderTable({
+				rowLabel: (item: Item) => item.firstName,
+				itemSelectable: (item: Item) => item.id !== items[0].id,
+			});
+
+			expect(screen.getByRole('checkbox', { name: `Select ${items[0].firstName}` })).toBeDisabled();
+			expect(screen.getByRole('checkbox', { name: `Select ${items[1].firstName}` })).toBeEnabled();
+		});
+
+		it('hides the checkbox of a row that cannot be selected when the screen asks for it', async () => {
+			const { emitted } = renderTable({
+				rowLabel: (item: Item) => item.firstName,
+				itemSelectable: (item: Item) => item.id !== items[0].id,
+				unselectableCheckbox: 'hidden',
+			});
+
+			expect(
+				screen.queryByRole('checkbox', { name: `Select ${items[0].firstName}` }),
+			).not.toBeInTheDocument();
+			expect(screen.getByRole('checkbox', { name: `Select ${items[1].firstName}` })).toBeEnabled();
+
+			// The header checkbox selects only the rows that can be selected.
+			await userEvent.click(screen.getByRole('checkbox', { name: 'Select all rows on this page' }));
+			expect(emitted('update:selection').at(-1)).toEqual([[items[1].id, items[2].id]]);
+		});
+
+		it('acts on the row for a click in a select cell that has no checkbox', async () => {
+			const { container, emitted } = renderTable({
+				itemSelectable: (item: Item) => item.id !== items[0].id,
+				unselectableCheckbox: 'hidden',
+			});
+			const selectCells = container.querySelectorAll('tbody td.cell-select');
+
+			await userEvent.click(selectCells[0]);
+			expect(emitted('click:row')).toHaveLength(1);
+
+			await userEvent.click(selectCells[1]);
+			expect(emitted('click:row')).toHaveLength(1);
+		});
+
+		describe('focusPageCheckbox', () => {
+			const mountTable = (props: Record<string, unknown> = {}) =>
+				mount(N8nDataTableServer<Item>, {
+					props: { items, headers, itemsLength: 10, showSelect: true, selection: [], ...props },
+					attachTo: document.body,
+				});
+
+			it('moves the focus to the header checkbox', () => {
+				const wrapper = mountTable();
+
+				expect(wrapper.vm.focusPageCheckbox()).toBe(true);
+				expect(screen.getByTestId('data-table-select-page')).toHaveFocus();
+				wrapper.unmount();
+			});
+
+			it('returns false and keeps the focus when the header checkbox is disabled', () => {
+				const wrapper = mountTable({ itemSelectable: false });
+				const outside = document.createElement('button');
+				document.body.appendChild(outside);
+				outside.focus();
+
+				expect(wrapper.vm.focusPageCheckbox()).toBe(false);
+				expect(outside).toHaveFocus();
+				wrapper.unmount();
+				outside.remove();
+			});
+
+			it('returns false when the table has no select column', () => {
+				const wrapper = mountTable({ showSelect: false });
+
+				expect(wrapper.vm.focusPageCheckbox()).toBe(false);
+				wrapper.unmount();
+			});
 		});
 	});
 });

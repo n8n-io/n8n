@@ -3,7 +3,6 @@ import type { ProjectPoliciesResponse, ProjectPolicySummary } from '@n8n/api-typ
 import {
 	N8nBadge,
 	N8nButton,
-	N8nCheckbox,
 	N8nDropdownMenu,
 	N8nEmptyState,
 	N8nIcon,
@@ -137,7 +136,7 @@ const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
 		disableSort: !sortable,
 		width,
 	});
-	// The table's own select column has no accessible names, so a column of ours renders the checkboxes.
+	// A column that a slot of this component fills.
 	const blank = (key: string, width: number) => ({
 		title: '',
 		key,
@@ -157,7 +156,6 @@ const headers = computed<Array<TableHeader<OverviewRow>>>(() => {
 			]
 		: [];
 	return [
-		blank('select', 40),
 		{ ...column('project', undefined, true), minWidth: 340 },
 		column('setBy', 150, true),
 		...typeAccessColumn,
@@ -182,32 +180,11 @@ function typeAccessOf(item: OverviewRow) {
 	return { access: entry?.access, source: entry?.source };
 }
 
-const selectedIds = computed(() => new Set(selection.value));
+// Only a project with its own policy has a policy to delete, so only its row has a checkbox.
+const isSelectable = (item: OverviewRow) => item.project?.hasPolicy === true;
 
-/** Adds the ids to the selection, or takes them out. The other selected ids stay. */
-function setSelected(ids: string[], selected: boolean) {
-	const changed = new Set(ids);
-	selection.value = selected
-		? [...new Set([...selection.value, ...ids])]
-		: selection.value.filter((id) => !changed.has(id));
-}
-
-// Only a project with its own policy has a checkbox, so these are the rows the header can select.
-const selectableIds = computed(() =>
-	filteredProjects.value.filter((project) => project.hasPolicy).map((project) => project.projectId),
-);
-const selectedCount = computed(
-	() => selectableIds.value.filter((id) => selectedIds.value.has(id)).length,
-);
-const allSelected = computed(
-	() => selectableIds.value.length > 0 && selectedCount.value === selectableIds.value.length,
-);
-const someSelected = computed(() => selectedCount.value > 0 && !allSelected.value);
-
-const selectRowLabel = (project: ProjectPolicySummary) =>
-	i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.selectRow', {
-		interpolate: { name: project.name },
-	});
+const rowLabel = (item: OverviewRow) =>
+	item.project?.name ?? i18n.baseText('typeAvailabilityPolicies.instancePolicy.title');
 
 const editItem: DropdownMenuItemProps<MenuAction> = {
 	id: 'edit',
@@ -297,30 +274,15 @@ function clearSearchAndFilter() {
 			:items-length="rows.length"
 			item-value="id"
 			:pagination="false"
+			show-select
+			v-model:selection="selection"
+			:item-selectable="isSelectable"
+			unselectable-checkbox="hidden"
+			:row-label="rowLabel"
 			data-test-id="project-policies-table"
 			:row-props="{ class: $style.row }"
 			@click:row="onRowClick"
 		>
-			<template #[`header.select`]>
-				<N8nCheckbox
-					:model-value="allSelected"
-					:indeterminate="someSelected"
-					:disabled="selectableIds.length === 0"
-					:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.selectAll')"
-					@update:model-value="(value: boolean) => setSelected(selectableIds, value)"
-				/>
-			</template>
-			<template #[`item.select`]="{ item }">
-				<!-- A click on the checkbox selects the row and does not also open it. Only a project with
-				its own policy has a policy to delete, so only it has a checkbox. -->
-				<div v-if="item.project?.hasPolicy" :class="$style.select" @click.stop>
-					<N8nCheckbox
-						:model-value="selectedIds.has(item.id)"
-						:aria-label="selectRowLabel(item.project)"
-						@update:model-value="(value: boolean) => setSelected([item.id], value)"
-					/>
-				</div>
-			</template>
 			<template #[`item.project`]="{ item }">
 				<!-- A row is not focusable, so the name is the button that keyboard users reach. -->
 				<button

@@ -364,6 +364,18 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(track).not.toHaveBeenCalled();
 	});
 
+	it('opens a row on a click in its select cell only when the row has no checkbox', async () => {
+		const { container } = await renderLoaded();
+		const selectCell = (rowName: string) =>
+			rowOf(container, rowName).querySelector('td.cell-select') as HTMLElement;
+
+		await fireEvent.click(selectCell('Finance Automation'));
+		expect(push).not.toHaveBeenCalled();
+
+		await fireEvent.click(selectCell('Global instance policy'));
+		expect(push).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
+	});
+
 	it('offers Delete policy as available only for a project that has its own policy', async () => {
 		const { container, findByText } = await renderLoaded();
 
@@ -449,7 +461,7 @@ describe('ProjectPoliciesOverviewView', () => {
 	it('selects every project that has a policy with the checkbox in the header', async () => {
 		const { getByRole, getAllByText } = await renderLoaded();
 
-		await fireEvent.click(getByRole('checkbox', { name: 'Select all projects with a policy' }));
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows on this page' }));
 
 		// The bar and its live region both say it.
 		expect(getAllByText('6 rows selected').length).toBeGreaterThan(0);

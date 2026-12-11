@@ -253,3 +253,52 @@ SelectAcrossPages.parameters = {
 		},
 	},
 };
+
+export const UnselectableRows: StoryFn = () => ({
+	components: { N8nDataTableServer: N8nDataTableServer as unknown as Component },
+	setup() {
+		const selection = ref<string[]>([]);
+		const rows = people.slice(0, 8);
+		return {
+			headers,
+			rows,
+			selection,
+			rowLabel: (person: Person) => person.name,
+			// Only an admin can be selected in this example.
+			isAdmin: (person: Person) => person.role === 'Admin',
+		};
+	},
+	template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--lg); width: 720px; max-width: 100%; padding: var(--spacing--md);">
+			<N8nDataTableServer
+				v-model:selection="selection"
+				:headers="headers"
+				:items="rows"
+				:items-length="rows.length"
+				:item-selectable="isAdmin"
+				:row-label="rowLabel"
+				:pagination="false"
+				show-select
+			/>
+			<N8nDataTableServer
+				v-model:selection="selection"
+				:headers="headers"
+				:items="rows"
+				:items-length="rows.length"
+				:item-selectable="isAdmin"
+				:row-label="rowLabel"
+				:pagination="false"
+				unselectable-checkbox="hidden"
+				show-select
+			/>
+		</div>
+	`,
+});
+UnselectableRows.parameters = {
+	docs: {
+		description: {
+			story:
+				'A row that itemSelectable excludes shows a disabled checkbox (first table). With unselectableCheckbox set to hidden, the row shows no checkbox (second table).',
+		},
+	},
+};
