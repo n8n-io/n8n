@@ -382,7 +382,9 @@ export function removeProjectContainers(envName: string, paths: EnvPaths): boole
 		stdio: 'ignore',
 		env: { ...process.env, [TUNNEL_TOKEN_KEY]: '' },
 	});
-	return result.status === 0;
+	if (result.status !== 0) return false;
+	clearTunnelUrl(paths);
+	return true;
 }
 
 /** Removes the volumes of later instances of an environment, also of instances that rig no longer lists. */

@@ -318,11 +318,14 @@ describe('instance slots', () => {
 	it('should remove the containers of an instance whose checkout is gone and keep its volumes', () => {
 		const gone = goneInstance();
 		writeCompose(gone.instanceKey, gone.topology, gone.paths);
+		mkdirSync(gone.paths.stateDir, { recursive: true });
+		writeFileSync(gone.paths.tunnelState, JSON.stringify({ url: 'https://old.trycloudflare.com' }));
 		const log = fakeDocker(true, '');
 
 		const env = loadIn(checkout('c'));
 		env.registerInstance();
 
+		expect(existsSync(gone.paths.tunnelState)).toBe(false);
 		expect(env.topology.slot).toBe(1);
 		expect(readInstances(envPaths('web')).b).toBeUndefined();
 		const calls = readFileSync(log, 'utf8');
