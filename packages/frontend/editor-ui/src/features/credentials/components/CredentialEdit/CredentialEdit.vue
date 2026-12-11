@@ -316,6 +316,12 @@ const {
 	getChangedSharedFields,
 } = form;
 
+const destinationName = computed(() => {
+	const destination = modalOptions.value?.destination;
+	if (!destination) return '';
+	return homeProject.value?.name ?? (destination.kind === 'pending' ? destination.name : '');
+});
+
 watch(currentCredential, (credential) => {
 	credentialDescription.value = credential?.description ?? '';
 });
@@ -1796,13 +1802,8 @@ const { width } = useElementSize(credNameRef);
 								ref="contentRef"
 								:class="$style.mainContent"
 							>
-								<N8nText v-if="modalOptions?.destination" tag="p">
-									{{
-										homeProject?.name ??
-										(modalOptions.destination.kind === 'pending'
-											? modalOptions.destination.name
-											: '')
-									}}
+								<N8nText v-if="destinationName" tag="p">
+									{{ destinationName }}
 								</N8nText>
 								<N8nCallout v-if="modalOptions?.notice" theme="info">{{
 									modalOptions.notice()
@@ -1928,10 +1929,17 @@ const { width } = useElementSize(credNameRef);
 }
 
 .mainContent {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--lg);
 	flex: 1;
 	overflow: auto;
 	padding-block-end: var(--n8n-dialog-region--padding);
 	padding-inline: var(--n8n-dialog-region--padding);
+
+	> * {
+		flex-shrink: 0;
+	}
 }
 
 .credName {
