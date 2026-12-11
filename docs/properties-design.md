@@ -1,25 +1,24 @@
 # Tags evolve into properties: technical design
 
-Status: draft for review. Scope: RFC option E. Decisions from 2026-12-11
-applied.
+Status: draft for review. This is the engineering addendum to the product
+document (RFC option E). It covers how we build the feature. The product
+document owns the scope and the behaviour.
 
-## Summary: six decisions
+## Summary: five engineering decisions
 
 1. **Tags stay where they are.** The built-in `Tags` property reads the
    current `tag_entity` table and its join tables. v1 copies no data. The
    move into the property tables is phase 3.
-2. **v1 types: single-select, multi-select, user.** Free text is the first
-   type after v1. Number and date follow.
-3. **Options grow at the time of add.** A user who can edit a workflow or an
-   Agent can create a new option in the picker, the same as tags today. This
-   adds a value to an existing property only. Only admins create properties.
-4. **Custom properties use three normalised tables.** Values hold option ids
+2. **Custom properties use three normalised tables.** Values hold option ids
    or user ids in typed, indexed columns. No filter reads JSON.
-5. **One type registry in code.** A new type is a registry entry, a nullable
+3. **One type registry in code.** A new type is a registry entry, a nullable
    column and a picker.
-6. **Properties travel with environment promotion.** Definitions and values
-   move with source control and with `.n8np` packages. User values travel as
-   email addresses.
+4. **All option creation goes through one method.**
+   `PropertyOptionService.findOrCreate` checks the authority of its caller.
+   A unique index holds the case rule under concurrent creates.
+5. **Properties travel on the promotion paths that exist.** Source control
+   gets a `properties.json`, and packages get property requirements. User
+   values map by email, as source control maps owners today.
 
 ```text
 Property definition ─► Tags (built-in)  ─► tag_entity + workflows_tags / agents_tags
@@ -40,17 +39,6 @@ tables, and they move between instances with the work.
 | Resource | A workflow or an Agent. |
 | Promotion | Environment promotion: work moves between instances through source control or `.n8np` packages. |
 | Natural key | A value that names a record the same way on every instance: a definition `key`, an option label, a user email. |
-
-## Product scope
-
-- Definitions are instance-level only. The limit is 50 custom properties.
-- Only admins create, edit and archive definitions.
-- A property can be required. The required rule runs only when a request
-  includes `properties`.
-- `Tags` is the first built-in property. Its vocabulary is open: any user with
-  `tag:create` adds values.
-- Owner is an optional custom property of type user.
-- The API comes first. The UI uses the same endpoints.
 
 ## 1. How we handle current tags
 
@@ -645,11 +633,6 @@ source control.
 `num_tags`, `tag_count` and `User edited workflow tags` keep their meaning.
 They count the Tags property only. Custom properties get new events through
 the `@n8n/telemetry` registry.
-
-## Out of scope for v1
-
-- Execution annotation tags (`annotation_tag_entity`).
-- Project-level definitions.
 
 ## Open questions
 

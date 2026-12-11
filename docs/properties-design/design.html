@@ -124,27 +124,18 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
 <main>
 <header>
   <h1>Tags evolve into properties</h1>
-  <p class="lede">A visual summary of <code>docs/properties-design.md</code>. Status: draft for review. Scope: RFC option E. Decisions from 2026-12-11 applied. The markdown file is the full source.</p>
+  <p class="lede">A visual summary of <code>docs/properties-design.md</code>. Status: draft for review. This is the engineering addendum to the product document (RFC option E). It covers how we build the feature. The product document owns the scope and the behaviour. The markdown file is the full source.</p>
 </header>
 
 <section id="what" aria-labelledby="what-h">
-<h2 id="what-h"><span class="n">1.</span>What it is: typed keys on workflows and Agents</h2>
+<h2 id="what-h"><span class="n">1.</span>What it is: five engineering decisions</h2>
 <ul class="three">
-  <li><b>Admins define properties for the instance.</b> A property is a key with a type, allowed values, a required flag and <code>appliesTo</code>. The limit is 50 custom properties.</li>
-  <li><b>Editors set the values.</b> A user who can edit a workflow or an Agent sets its values and can add a missing option in the picker. Editors cannot create a property.</li>
-  <li><b>Tags keep their data and their ids.</b> Custom properties get three new tables, and they travel with environment promotion.</li>
+  <li><b>Tags stay where they are.</b> The built-in <code>Tags</code> property reads the current <code>tag_entity</code> table and its join tables. v1 copies no data.</li>
+  <li><b>Three normalised tables.</b> Values hold option ids or user ids in typed, indexed columns. No filter reads JSON.</li>
+  <li><b>One type registry in code.</b> A new type is a registry entry, a nullable column and a picker.</li>
+  <li><b>One method creates options.</b> <code>PropertyOptionService.findOrCreate</code> checks the authority of its caller. A unique index holds the case rule under concurrent creates.</li>
+  <li><b>Properties travel on the promotion paths that exist.</b> Source control gets a <code>properties.json</code>, and packages get property requirements. User values map by email, as source control maps owners today.</li>
 </ul>
-<h3>The v1 scope is small</h3>
-<ul class="chips">
-  <li>Type: single-select</li>
-  <li>Type: multi-select</li>
-  <li>Type: user (one member)</li>
-  <li>Create an option at the time of add</li>
-  <li>Required flag</li>
-  <li>Owner is a custom user property</li>
-  <li>Tags stay in their tables</li>
-</ul>
-<p>Later types: free text first, then number and date. The API comes first, and the UI uses the same endpoints.</p>
 <p>Phase 3 moves the tag rows into the property tables. Its cost is known and is in the appendix of the document: about 45 production call sites read or write tags directly.</p>
 <p class="plain"><b>Plain words:</b> tags stay as they are. New properties are a small typed layer beside them. Each type plugs in at one place.</p>
 </section>
@@ -555,14 +546,10 @@ footer { margin-top: 60px; color: var(--muted); font-size: 13.5px; border-top: 1
   <thead><tr><th style="width:42%">Decision</th><th>Reason</th></tr></thead>
   <tbody>
     <tr><td>Tags stay in their tables. The built-in <code>Tags</code> property is a view over them, and v1 copies no data.</td><td>Tag ids are stable external keys. Source control, public API v1, the list filter, CLI import, <code>.n8np</code> packages, MCP and the n8n API node depend on them.</td></tr>
-    <tr><td>v1 types are single-select, multi-select and user (one member).</td><td>Later types use one recipe: a registry entry, a nullable column and a picker. Free text is first.</td></tr>
-    <tr><td>Options grow at the time of add. This adds a value to an existing property only. Only admins create properties.</td><td>It is the same as tags today. The option is created in the resource <code>PATCH</code>, so an abandoned picker leaves no unused option.</td></tr>
     <tr><td>Custom properties use three normalised tables with typed value columns, and no JSON column.</td><td>Filters use indexed columns. No filter reads JSON.</td></tr>
     <tr><td>Values store option ids, not labels.</td><td>A rename changes one <code>property_option</code> row and no value rows.</td></tr>
     <tr><td>The database holds label uniqueness, with a unique index on <code>(definitionId, labelKey)</code>.</td><td>Many users create options at the same time.</td></tr>
     <tr><td>One type registry in code.</td><td>The same registry serves the API validation, the list filter and the frontend picker.</td></tr>
-    <tr><td>Owner is an optional custom property of type user.</td><td>Owner has no special storage and no product rules in v1.</td></tr>
-    <tr><td>Definitions are instance-level, only admins manage them, and the limit is 50.</td><td>The limit keeps the filter bar and the definition response small.</td></tr>
     <tr><td>The required rule runs only when a request includes <code>properties</code>.</td><td>Creates from the canvas, templates, CLI import, canvas paste, pull and package import must pass. This follows the <code>AGENTS.md</code> principle of no friction for the common case.</td></tr>
     <tr><td>A value write and an option create need no new scope.</td><td>A value is part of the resource, so the update scope of the resource applies.</td></tr>
     <tr><td>Every new option goes through <code>PropertyOptionService.findOrCreate</code>.</td><td>One method holds one check. A later permission on option create changes one step.</td></tr>
