@@ -171,6 +171,25 @@ describe('Linear GraphQL API', () => {
 		expect(bodyOf(reply).errors?.[0]?.message).toBe(message);
 	});
 
+	it('updates an issue only with a known team and a state of that team', async () => {
+		const MOVE = `mutation ($issueId: String!, $teamId: String, $stateId: String){
+	issueUpdate(id: $issueId, input: { teamId: $teamId stateId: $stateId }) { success issue { title } }}`;
+		const team = await teamId();
+		await gql(CREATE, { title: 'Stays', teamId: team });
+		const error = async (variables: Record<string, unknown>) =>
+			bodyOf(await gql(MOVE, { issueId: 'ENG-1', ...variables })).errors?.[0]?.message;
+
+		expect(await error({ teamId: 'nope' })).toBe('Entity not found: Team');
+		expect(await error({ stateId: 'nope' })).toBe('Entity not found: WorkflowState');
+		expect(await error({ teamId: team })).toBeUndefined();
+		const issue = bodyOf(await gql(GET, { issueId: 'ENG-1' })).data?.issue;
+		expect(issue).toMatchObject({
+			identifier: 'ENG-1',
+			title: 'Stays',
+			state: { name: 'Backlog' },
+		});
+	});
+
 	it.each([
 		'{ projects { nodes { id } } }',
 		'{ organization { id } }',
@@ -229,6 +248,24 @@ describe('Linear GraphQL API', () => {
 		expect(reply?.statusCode).toBe(200);
 		expect(bodyOf(reply).data?.issues.nodes).toHaveLength(1);
 	});
+
+	it.each([
+		{ team: { name: { eq: '' } } },
+		{ team: { key: { eq: '' } } },
+		{ state: { type: { eq: '' } } },
+	])(
+		'reads an empty value in the issues filter %j as a value that matches nothing',
+		async (filter) => {
+			await gql(CREATE, { title: 'Any', teamId: await teamId() });
+
+			const reply = await gql('query ($f: IssueFilter) { issues(filter: $f) { nodes { id } } }', {
+				f: filter,
+			});
+
+			expect(reply?.statusCode).toBe(200);
+			expect(bodyOf(reply).data?.issues.nodes).toEqual([]);
+		},
+	);
 
 	it('answers 501 for a null branch that it does not read', async () => {
 		const reply = await gql('{ issues(filter: { labels: null }) { nodes { id } } }');

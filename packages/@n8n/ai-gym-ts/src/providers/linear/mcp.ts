@@ -217,7 +217,7 @@ function callTool(
 			);
 		}
 		const unknown = { text: `Error: Unknown tool: ${name}`, isError: true };
-		return reply('mcp.request', 200, toolResult(id, unknown));
+		return { ...reply('mcp.request', 200, toolResult(id, unknown)), ok: false };
 	}
 	const args = isRecord(params.arguments) ? params.arguments : {};
 	const outcome = handler(context, args);

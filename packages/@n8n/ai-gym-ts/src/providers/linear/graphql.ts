@@ -230,13 +230,14 @@ function issueFilter(context: ServiceContext, doc: Doc): (issue: StoredRecord) =
 	return (issue) => {
 		if (!includeArchived && str(issue.archivedAt)) return false;
 		if (teamId !== undefined && issue.teamId !== teamId) return false;
-		if (teamName || teamKey) {
+		// An empty string is a filter value too: it matches no team or state, not all of them.
+		if (teamName !== undefined || teamKey !== undefined) {
 			const team = context.store.get(KIND.team, str(issue.teamId));
 			if (!team) return false;
-			if (teamName && lower(team.name) !== teamName.toLowerCase()) return false;
-			if (teamKey && lower(team.key) !== teamKey.toLowerCase()) return false;
+			if (teamName !== undefined && lower(team.name) !== teamName.toLowerCase()) return false;
+			if (teamKey !== undefined && lower(team.key) !== teamKey.toLowerCase()) return false;
 		}
-		if (stateType) {
+		if (stateType !== undefined) {
 			const state = context.store.get(KIND.state, str(issue.stateId));
 			if (!state || lower(state.type) !== stateType.toLowerCase()) return false;
 		}
@@ -342,13 +343,23 @@ function issueUpdate(context: ServiceContext, doc: Doc): ServiceReply {
 	const found = issueArgument(context, doc);
 	if ('error' in found) return found.error;
 	const old = found.issue;
+	const teamId = argStr(doc, 'teamId', 64) ?? str(old.teamId);
+	if (!context.store.get(KIND.team, teamId)) return entityNotFound('Entity not found: Team');
+	const stateId = argStr(doc, 'stateId', 64);
+	// As `save_issue`: a move to another team needs a state of that team.
+	if (teamId !== old.teamId && stateId === undefined) {
+		return badInput('stateId is required when the issue moves to another team');
+	}
+	if (stateId !== undefined && context.store.get(KIND.state, stateId)?.teamId !== teamId) {
+		return entityNotFound('Entity not found: WorkflowState');
+	}
 	// The reference Gym writes the issue again without its labels. This Gym does the same.
 	const issue: StoredRecord = {
 		...withoutLabels(old),
 		title: argStr(doc, 'title', 256) ?? old.title,
 		description: argStr(doc, 'description', 512) ?? old.description,
-		teamId: argStr(doc, 'teamId', 64) ?? old.teamId,
-		stateId: argStr(doc, 'stateId', 64) ?? old.stateId,
+		teamId,
+		stateId: stateId ?? old.stateId,
 		assigneeId: argStr(doc, 'assigneeId', 64) ?? old.assigneeId,
 		projectId: argStr(doc, 'projectId', 64) ?? old.projectId,
 		dueDate: argStr(doc, 'dueDate', 32) ?? old.dueDate,

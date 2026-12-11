@@ -1,7 +1,13 @@
 import { join } from 'node:path';
 
 import { readGolden } from '../../../conformance/__tests__/conformance-suite';
-import { createAiGym, type Gym, type GymResponse, type RequestHandler } from '../../../index';
+import {
+	createAiGym,
+	type Gym,
+	type GymResponse,
+	type RequestHandler,
+	type Tenant,
+} from '../../../index';
 import { IGNORED_ARGUMENTS, UNSUPPORTED_ARGUMENTS } from '../mcp';
 import { LINEAR_NODE_QUERIES as Q } from '../node-queries';
 
@@ -69,10 +75,11 @@ describe('Linear MCP', () => {
 	let gym: Gym;
 	let call: RequestHandler;
 	let token: string;
+	let tenant: Tenant;
 
 	beforeEach(async () => {
 		gym = await createAiGym({ enabledProviders: ['linear'] });
-		const tenant = await gym.createTenant({ id: 'linear' });
+		tenant = await gym.createTenant({ id: 'linear' });
 		({ token } = await tenant.mintCredential('linear'));
 		call = tenant.requestHandler({ services: ['linear'] });
 	});
@@ -143,7 +150,7 @@ describe('Linear MCP', () => {
 		}
 	});
 
-	it('handles, refuses or ignores each argument of each tool schema', async () => {
+	it('classifies each argument of each tool schema as read, refused or ignored', async () => {
 		const tools = (rpcOf(await rpc('tools/list')).result?.tools ?? []) as ToolDefinition[];
 
 		for (const definition of tools) {
@@ -287,13 +294,17 @@ describe('Linear MCP', () => {
 		},
 	);
 
-	it('reports an unknown tool in the tool result, and a missing tool name as an RPC error', async () => {
+	it('reports an unknown tool in the tool result as a failed request, and a missing tool name as an RPC error', async () => {
 		for (const name of ['make_coffee', '__proto__', 'constructor', 'toString']) {
 			expect(rpcOf(await tool(name)).result).toEqual({
 				content: [{ type: 'text', text: `Error: Unknown tool: ${name}` }],
 				isError: true,
 			});
 		}
+		const { events } = await tenant.events();
+		expect(events.map((event) => [event.type, event.outcome])).toEqual(
+			Array.from({ length: 4 }, () => ['mcp.request', 'failure']),
+		);
 		expect(rpcOf(await rpc('tools/call', {})).error).toEqual({
 			code: -32602,
 			message: 'Missing tool name',
