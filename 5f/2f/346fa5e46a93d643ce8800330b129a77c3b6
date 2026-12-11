@@ -1,0 +1,16 @@
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  h_8a472ace01776f 7-8,85-127,130-132
+packages/@n8n/ai-gym-ts/scripts/record-golden.mjs
+  h_8a472ace01776f 1-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f2f346fa5e46a93d643ce8800330b129a77c3b6",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
