@@ -161,8 +161,22 @@ describe('Tenant export and import', () => {
 			expect(await caller(imported, token)('GET')).toBeUndefined();
 			await expect(imported.state('notes')).rejects.toThrow('another version');
 			expect((await imported.export()).providers).toEqual(snapshot.providers);
+
+			// A handler that outlives the tenant answers as for any destroyed tenant.
+			const stale = caller(imported, token);
+			await imported.destroy();
+			expect((await stale('GET'))?.statusCode).toBe(401);
 		} finally {
 			newer.close();
+		}
+	});
+
+	it('refuses a store namespace that is empty or has a dot, so each store name has one owner', () => {
+		for (const namespace of ['', 'notes.archive']) {
+			const provider = { ...notesProvider('archive'), storeNamespaces: [namespace] };
+			expect(() => new Gym({ providers: [notesProvider(), provider] })).toThrow(
+				`The provider archive has the store namespace "${namespace}".`,
+			);
 		}
 	});
 
@@ -236,6 +250,39 @@ describe('Tenant export and import', () => {
 			expect(gym.usedBytes).toBe(0);
 		} finally {
 			gym.close();
+		}
+	});
+
+	it.each([
+		['seq', Number.POSITIVE_INFINITY],
+		['seq', 1.5],
+		['eventSeq', -1],
+		['eventSeq', Number.NaN],
+	])('fails with SnapshotFormatError on %s %s', async (name, bad) => {
+		const snapshot = { ...(await original.export()), [name]: bad };
+
+		await expect(gymB.importTenant(snapshot)).rejects.toThrow(SnapshotFormatError);
+	});
+
+	it.each<[string, (other: TenantSnapshot['providers'][number]) => void]>([
+		['a seeded service', (other) => other.seeded.push('notes')],
+		['a token', (other) => other.tokens.push(['nt-x', 'notes'])],
+		['a record kind', (other) => other.store.kinds.push(['notes.note', []])],
+		['an index', (other) => other.store.indexes.push(['notes.byOrder', null])],
+		['an unknown service', (other) => other.seeded.push('nowhere')],
+	])('refuses %s under a provider that does not own it', async (name, move) => {
+		const otherToken = (await original.mintCredential('other')).token;
+		await caller(original, otherToken, 'other.example.com')('POST', '/notes', 'x');
+		const snapshot = overTheWire(await original.export());
+		const other = snapshot.providers.find((provider) => provider.id === 'other');
+		if (!other) throw new Error('no records of other');
+		move(other);
+		await original.destroy();
+
+		await expect(gymA.importTenant(snapshot)).rejects.toThrow('does not own it');
+		// A Gym without the provider `other` still knows that `notes` is not its own.
+		if (name !== 'an unknown service') {
+			await expect(gymB.importTenant(snapshot)).rejects.toThrow(SnapshotFormatError);
 		}
 	});
 
