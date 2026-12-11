@@ -767,11 +767,10 @@ export class LoadNodesAndCredentials {
 	getNode(fullNodeType: string): LoadedClass<INodeType | IVersionedNodeType> {
 		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
-		const loader = loaders[packageName];
-		if (!loader) {
+		if (!Object.hasOwn(loaders, packageName)) {
 			throw new UnrecognizedNodeTypeError(packageName, nodeType);
 		}
-		const loadedNode = loader.getNode(nodeType);
+		const loadedNode = loaders[packageName].getNode(nodeType);
 		if (
 			this.shouldInjectContextEstablishmentHooks() &&
 			'properties' in loadedNode.type.description

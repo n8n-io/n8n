@@ -267,6 +267,13 @@ describe('LoadNodesAndCredentials', () => {
 			expect(instance.recognizesNode(type)).toBe(false);
 		});
 
+		it.each(['constructor.testNode', '__proto__.testNode'])(
+			'should not resolve the inherited package key in %s',
+			(type) => {
+				expect(() => instance.getNode(type)).toThrow(UnrecognizedNodeTypeError);
+			},
+		);
+
 		it.each(['package1.testNode.v2', 'package1.testNode.Tool', 'package1.testNode.'])(
 			'should treat every segment after the package name as the node name in %s',
 			(type) => {
