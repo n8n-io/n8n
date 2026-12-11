@@ -27,7 +27,7 @@ const HEADER_NAME = /^[a-z0-9-]+$/i;
 /**
  * A test chat world on a tenant of an in-process Gym. `isRefused` names the URLs that a tool must
  * get no reply from, for example the management routes of the Gym. A redirect to such a URL gets
- * no reply either.
+ * no reply either. It is required, so a module cannot leave the management routes open.
  */
 export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 	private closed = false;
@@ -38,7 +38,7 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 
 	constructor(
 		private readonly tenant: InProcessGymTenant,
-		private readonly isRefused: (url: string) => boolean = () => false,
+		private readonly isRefused: (url: string) => boolean,
 	) {}
 
 	get id(): string {
