@@ -1,0 +1,1481 @@
+{
+	"backend": "mongodb",
+	"engineVersion": "mongodb 7.0.50",
+	"recordedAt": "2026-12-11T12:31:07.889Z",
+	"tests": {
+		"saves, merges metadata on, retrieves, and deletes threads": [
+			{
+				"op": "mongo.createIndex",
+				"signature": "n8n_agent_memory_it",
+				"result": "agentId_1_recordType_1_scopeId_1_createdAt_1"
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": null
+			},
+			{
+				"op": "mongo.replaceOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"modifiedCount": 0,
+					"upsertedId": "agent-mongo-it:thread:thread-1",
+					"upsertedCount": 1,
+					"matchedCount": 0
+				}
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:thread:thread-1",
+					"agentId": "agent-mongo-it",
+					"recordType": "thread",
+					"recordId": "thread-1",
+					"scopeId": "user-1",
+					"status": null,
+					"payload": {
+						"resourceId": "user-1",
+						"title": "First chat",
+						"metadata": {
+							"a": 1
+						}
+					},
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.735Z"
+					},
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.735Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.replaceOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"modifiedCount": 1,
+					"upsertedId": null,
+					"upsertedCount": 0,
+					"matchedCount": 1
+				}
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:thread:thread-1",
+					"agentId": "agent-mongo-it",
+					"recordType": "thread",
+					"recordId": "thread-1",
+					"scopeId": "user-1",
+					"status": null,
+					"payload": {
+						"resourceId": "user-1",
+						"title": "First chat",
+						"metadata": {
+							"a": 1,
+							"b": 2
+						}
+					},
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.735Z"
+					},
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.768Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": []
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": []
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": []
+			},
+			{
+				"op": "mongo.deleteOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"deletedCount": 1
+				}
+			},
+			{
+				"op": "mongo.deleteOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"deletedCount": 0
+				}
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": null
+			}
+		],
+		"upserts messages idempotently and supports limit/before/resourceId filtering": [
+			{
+				"op": "mongo.createIndex",
+				"signature": "n8n_agent_memory_it",
+				"result": "agentId_1_recordType_1_scopeId_1_createdAt_1"
+			},
+			{
+				"op": "mongo.bulkWrite",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"insertedCount": 0,
+					"matchedCount": 0,
+					"modifiedCount": 0,
+					"deletedCount": 0,
+					"upsertedCount": 2,
+					"upsertedIds": {
+						"0": "agent-mongo-it:message:m1",
+						"1": "agent-mongo-it:message:m2"
+					},
+					"insertedIds": {}
+				}
+			},
+			{
+				"op": "mongo.bulkWrite",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"insertedCount": 0,
+					"matchedCount": 1,
+					"modifiedCount": 1,
+					"deletedCount": 0,
+					"upsertedCount": 1,
+					"upsertedIds": {
+						"1": "agent-mongo-it:message:m3"
+					},
+					"insertedIds": {}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:message:m1",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m1",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m1",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "hello"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:00:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:00:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.786Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m2",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m2",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m2",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "world updated"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:01:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:01:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m3",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m3",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m3",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "later"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:02:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:02:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:message:m1",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m1",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m1",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "hello"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:00:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:00:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.786Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m2",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m2",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m2",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "world updated"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:01:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:01:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m3",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m3",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m3",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "later"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:02:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:02:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:message:m1",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m1",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m1",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "hello"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:00:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:00:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.786Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m2",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m2",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m2",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "world updated"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:01:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:01:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m3",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m3",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m3",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "later"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:02:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:02:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:message:m1",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m1",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m1",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "hello"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:00:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:00:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.786Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m2",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m2",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m2",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "world updated"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:01:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:01:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m3",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m3",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m3",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "later"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:02:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:02:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.deleteMany",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"deletedCount": 1
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:message:m1",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m1",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m1",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "hello"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:00:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:00:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.786Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:message:m3",
+						"agentId": "agent-mongo-it",
+						"recordType": "message",
+						"recordId": "m3",
+						"scopeId": "thread-1",
+						"status": null,
+						"payload": {
+							"threadId": "thread-1",
+							"resourceId": "draft-chat:u1",
+							"message": {
+								"id": "m3",
+								"role": "user",
+								"content": [
+									{
+										"type": "text",
+										"text": "later"
+									}
+								],
+								"createdAt": {
+									"__recordedDate": "2026-10-01T10:02:00.000Z"
+								}
+							}
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T10:02:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.806Z"
+						}
+					}
+				]
+			}
+		],
+		"handles observation log batch commit, optimistic CAS, reflection, resume state, and locks": [
+			{
+				"op": "mongo.createIndex",
+				"signature": "n8n_agent_memory_it",
+				"result": "agentId_1_recordType_1_scopeId_1_createdAt_1"
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": null
+			},
+			{
+				"op": "mongo.bulkWrite",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"insertedCount": 0,
+					"matchedCount": 0,
+					"modifiedCount": 0,
+					"deletedCount": 0,
+					"upsertedCount": 1,
+					"upsertedIds": {
+						"0": "agent-mongo-it:observation:IDfPLb_nQ8IHSSp5nOFIU"
+					},
+					"insertedIds": {}
+				}
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": null
+			},
+			{
+				"op": "mongo.replaceOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"modifiedCount": 0,
+					"upsertedId": "agent-mongo-it:observation_cursor:thread-obs",
+					"upsertedCount": 1,
+					"matchedCount": 0
+				}
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:observation_cursor:thread-obs",
+					"agentId": "agent-mongo-it",
+					"recordType": "observation_cursor",
+					"recordId": "thread-obs",
+					"scopeId": "thread-obs",
+					"status": null,
+					"payload": {
+						"observationScopeId": "thread-obs",
+						"lastObservedMessageId": "m1",
+						"lastObservedAt": "2026-10-01T12:00:00.000Z",
+						"updatedAt": "2026-10-01T12:00:00.000Z",
+						"workingSet": "plan step 1"
+					},
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.831Z"
+					},
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.831Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:observation:IDfPLb_nQ8IHSSp5nOFIU",
+						"agentId": "agent-mongo-it",
+						"recordType": "observation",
+						"recordId": "IDfPLb_nQ8IHSSp5nOFIU",
+						"scopeId": "thread-obs",
+						"status": "active",
+						"payload": {
+							"observationScopeId": "thread-obs",
+							"marker": "important",
+							"text": "User prefers dark mode",
+							"parentId": null,
+							"tokenCount": 10,
+							"status": "active",
+							"supersededBy": null
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T12:00:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.830Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:observation_cursor:thread-obs",
+					"agentId": "agent-mongo-it",
+					"recordType": "observation_cursor",
+					"recordId": "thread-obs",
+					"scopeId": "thread-obs",
+					"status": null,
+					"payload": {
+						"observationScopeId": "thread-obs",
+						"lastObservedMessageId": "m1",
+						"lastObservedAt": "2026-10-01T12:00:00.000Z",
+						"updatedAt": "2026-10-01T12:00:00.000Z",
+						"workingSet": "plan step 1"
+					},
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.831Z"
+					},
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.831Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.replaceOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"modifiedCount": 1,
+					"upsertedId": null,
+					"upsertedCount": 0,
+					"matchedCount": 1
+				}
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:observation_cursor:thread-obs",
+					"agentId": "agent-mongo-it",
+					"recordType": "observation_cursor",
+					"recordId": "thread-obs",
+					"scopeId": "thread-obs",
+					"status": null,
+					"payload": {
+						"observationScopeId": "thread-obs",
+						"lastObservedMessageId": "m1",
+						"lastObservedAt": "2026-10-01T12:00:00.000Z",
+						"updatedAt": "2026-10-01T12:00:00.000Z",
+						"workingSet": "plan step 1",
+						"resumeFromMessageId": "m1",
+						"resumeFromAt": "2026-10-01T12:00:00.000Z",
+						"resumeNotes": "rendered notes",
+						"lastRequestTokens": 500,
+						"lastModelId": "openai/gpt-5"
+					},
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.831Z"
+					},
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.831Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:observation:IDfPLb_nQ8IHSSp5nOFIU",
+						"agentId": "agent-mongo-it",
+						"recordType": "observation",
+						"recordId": "IDfPLb_nQ8IHSSp5nOFIU",
+						"scopeId": "thread-obs",
+						"status": "active",
+						"payload": {
+							"observationScopeId": "thread-obs",
+							"marker": "important",
+							"text": "User prefers dark mode",
+							"parentId": null,
+							"tokenCount": 10,
+							"status": "active",
+							"supersededBy": null
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T12:00:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.830Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.bulkWrite",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"insertedCount": 0,
+					"matchedCount": 0,
+					"modifiedCount": 0,
+					"deletedCount": 0,
+					"upsertedCount": 1,
+					"upsertedIds": {
+						"0": "agent-mongo-it:observation:IjFUA4HpEyg0kLfwRoEax"
+					},
+					"insertedIds": {}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:observation:IDfPLb_nQ8IHSSp5nOFIU",
+						"agentId": "agent-mongo-it",
+						"recordType": "observation",
+						"recordId": "IDfPLb_nQ8IHSSp5nOFIU",
+						"scopeId": "thread-obs",
+						"status": "active",
+						"payload": {
+							"observationScopeId": "thread-obs",
+							"marker": "important",
+							"text": "User prefers dark mode",
+							"parentId": null,
+							"tokenCount": 10,
+							"status": "active",
+							"supersededBy": null
+						},
+						"createdAt": {
+							"__recordedDate": "2026-10-01T12:00:00.000Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.830Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.bulkWrite",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"insertedCount": 0,
+					"matchedCount": 1,
+					"modifiedCount": 1,
+					"deletedCount": 0,
+					"upsertedCount": 0,
+					"upsertedIds": {},
+					"insertedIds": {}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:observation:IjFUA4HpEyg0kLfwRoEax",
+						"agentId": "agent-mongo-it",
+						"recordType": "observation",
+						"recordId": "IjFUA4HpEyg0kLfwRoEax",
+						"scopeId": "thread-obs",
+						"status": "active",
+						"payload": {
+							"observationScopeId": "thread-obs",
+							"marker": "critical",
+							"text": "Consolidated preference: dark mode",
+							"parentId": null,
+							"tokenCount": 12,
+							"status": "active",
+							"supersededBy": null
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.835Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.835Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.findOneAndUpdate",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:lock:obs:thread-obs:observer",
+					"agentId": "agent-mongo-it",
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.837Z"
+					},
+					"payload": {
+						"holderId": "holder-a",
+						"heldUntil": "2026-12-11T12:31:37.837Z"
+					},
+					"recordId": "obs:thread-obs:observer",
+					"recordType": "lock",
+					"scopeId": "obs:thread-obs:observer",
+					"status": "locked",
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.837Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.findOneAndUpdate",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:lock:obs:thread-obs:observer",
+					"agentId": "agent-mongo-it",
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.837Z"
+					},
+					"payload": {
+						"holderId": "holder-a",
+						"heldUntil": "2026-12-11T12:31:37.838Z"
+					},
+					"recordId": "obs:thread-obs:observer",
+					"recordType": "lock",
+					"scopeId": "obs:thread-obs:observer",
+					"status": "locked",
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.838Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.findOneAndUpdate",
+				"signature": "n8n_agent_memory_it",
+				"error": {
+					"name": "MongoServerError",
+					"message": "Plan executor error during findAndModify :: caused by :: E11000 duplicate key error collection: agent_mem_it.n8n_agent_memory_it index: _id_ dup key: { _id: \"agent-mongo-it:lock:obs:thread-obs:observer\" }",
+					"code": 11000
+				}
+			},
+			{
+				"op": "mongo.deleteOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"deletedCount": 1
+				}
+			},
+			{
+				"op": "mongo.findOneAndUpdate",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:lock:obs:thread-obs:observer",
+					"agentId": "agent-mongo-it",
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.841Z"
+					},
+					"payload": {
+						"holderId": "holder-b",
+						"heldUntil": "2026-12-11T12:31:37.841Z"
+					},
+					"recordId": "obs:thread-obs:observer",
+					"recordType": "lock",
+					"scopeId": "obs:thread-obs:observer",
+					"status": "locked",
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.841Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.deleteOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"deletedCount": 1
+				}
+			}
+		],
+		"handles episodic entries, vector search ranking, candidates, and Knowledge tab CRUD": [
+			{
+				"op": "mongo.createIndex",
+				"signature": "n8n_agent_memory_it",
+				"result": "agentId_1_recordType_1_scopeId_1_createdAt_1"
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": []
+			},
+			{
+				"op": "mongo.replaceOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"modifiedCount": 0,
+					"upsertedId": "agent-mongo-it:episodic_candidate:W26C83lUIJE2h7unhVkY0",
+					"upsertedCount": 1,
+					"matchedCount": 0
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:episodic_candidate:W26C83lUIJE2h7unhVkY0",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_candidate",
+						"recordId": "W26C83lUIJE2h7unhVkY0",
+						"scopeId": "draft-chat:user-1",
+						"status": "pending",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"threadId": "t1",
+							"sourceMessageId": "m1",
+							"runId": "run-1",
+							"toolCallId": "tc-1",
+							"content": "User works in Berlin",
+							"evidenceText": "I live and work in Berlin",
+							"kind": "fact",
+							"status": "pending",
+							"attemptCount": 0
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.860Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.860Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:episodic_candidate:W26C83lUIJE2h7unhVkY0",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_candidate",
+						"recordId": "W26C83lUIJE2h7unhVkY0",
+						"scopeId": "draft-chat:user-1",
+						"status": "pending",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"threadId": "t1",
+							"sourceMessageId": "m1",
+							"runId": "run-1",
+							"toolCallId": "tc-1",
+							"content": "User works in Berlin",
+							"evidenceText": "I live and work in Berlin",
+							"kind": "fact",
+							"status": "pending",
+							"attemptCount": 0
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.860Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.860Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": []
+			},
+			{
+				"op": "mongo.replaceOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"modifiedCount": 0,
+					"upsertedId": "agent-mongo-it:episodic_entry:mCk6pVP8v_Ru6gWlI2-RW",
+					"upsertedCount": 1,
+					"matchedCount": 0
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": []
+			},
+			{
+				"op": "mongo.bulkWrite",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"insertedCount": 0,
+					"matchedCount": 0,
+					"modifiedCount": 0,
+					"deletedCount": 0,
+					"upsertedCount": 1,
+					"upsertedIds": {
+						"0": "agent-mongo-it:episodic_source:LTlDxf0aIen4_towlqd1e"
+					},
+					"insertedIds": {}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:episodic_candidate:W26C83lUIJE2h7unhVkY0",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_candidate",
+						"recordId": "W26C83lUIJE2h7unhVkY0",
+						"scopeId": "draft-chat:user-1",
+						"status": "pending",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"threadId": "t1",
+							"sourceMessageId": "m1",
+							"runId": "run-1",
+							"toolCallId": "tc-1",
+							"content": "User works in Berlin",
+							"evidenceText": "I live and work in Berlin",
+							"kind": "fact",
+							"status": "pending",
+							"attemptCount": 0
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.860Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.860Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.bulkWrite",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"insertedCount": 0,
+					"matchedCount": 1,
+					"modifiedCount": 1,
+					"deletedCount": 0,
+					"upsertedCount": 0,
+					"upsertedIds": {},
+					"insertedIds": {}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:episodic_entry:mCk6pVP8v_Ru6gWlI2-RW",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_entry",
+						"recordId": "mCk6pVP8v_Ru6gWlI2-RW",
+						"scopeId": "draft-chat:user-1",
+						"status": "active",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"content": "User works in Berlin",
+							"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+							"status": "active",
+							"supersededBy": null,
+							"embeddingBase64": "AACAPwAAAAAAAAAA",
+							"embeddingModel": "text-embedding-3-small",
+							"metadata": null,
+							"lastSeenAt": "2026-12-11T12:31:07.861Z"
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.861Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.861Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.replaceOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"modifiedCount": 0,
+					"upsertedId": "agent-mongo-it:episodic_entry:2i7maCXIbQDtNGSFkgtLD",
+					"upsertedCount": 1,
+					"matchedCount": 0
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": []
+			},
+			{
+				"op": "mongo.bulkWrite",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"insertedCount": 0,
+					"matchedCount": 0,
+					"modifiedCount": 0,
+					"deletedCount": 0,
+					"upsertedCount": 1,
+					"upsertedIds": {
+						"0": "agent-mongo-it:episodic_source:4YeHeKTfjZxyvhRnoZ5mh"
+					},
+					"insertedIds": {}
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": []
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:episodic_entry:mCk6pVP8v_Ru6gWlI2-RW",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_entry",
+						"recordId": "mCk6pVP8v_Ru6gWlI2-RW",
+						"scopeId": "draft-chat:user-1",
+						"status": "active",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"content": "User works in Berlin",
+							"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+							"status": "active",
+							"supersededBy": null,
+							"embeddingBase64": "AACAPwAAAAAAAAAA",
+							"embeddingModel": "text-embedding-3-small",
+							"metadata": null,
+							"lastSeenAt": "2026-12-11T12:31:07.861Z"
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.861Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.861Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:episodic_entry:2i7maCXIbQDtNGSFkgtLD",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_entry",
+						"recordId": "2i7maCXIbQDtNGSFkgtLD",
+						"scopeId": "draft-chat:user-1",
+						"status": "active",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"content": "User likes espresso",
+							"contentHash": "8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49",
+							"status": "active",
+							"supersededBy": null,
+							"embeddingBase64": "AAAAAAAAgD8AAAAA",
+							"embeddingModel": "text-embedding-3-small",
+							"metadata": null,
+							"lastSeenAt": "2026-12-11T12:31:07.864Z"
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.864Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.864Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:episodic_entry:mCk6pVP8v_Ru6gWlI2-RW",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_entry",
+						"recordId": "mCk6pVP8v_Ru6gWlI2-RW",
+						"scopeId": "draft-chat:user-1",
+						"status": "active",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"content": "User works in Berlin",
+							"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+							"status": "active",
+							"supersededBy": null,
+							"embeddingBase64": "AACAPwAAAAAAAAAA",
+							"embeddingModel": "text-embedding-3-small",
+							"metadata": null,
+							"lastSeenAt": "2026-12-11T12:31:07.861Z"
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.861Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.861Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:episodic_entry:2i7maCXIbQDtNGSFkgtLD",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_entry",
+						"recordId": "2i7maCXIbQDtNGSFkgtLD",
+						"scopeId": "draft-chat:user-1",
+						"status": "active",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"content": "User likes espresso",
+							"contentHash": "8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49",
+							"status": "active",
+							"supersededBy": null,
+							"embeddingBase64": "AAAAAAAAgD8AAAAA",
+							"embeddingModel": "text-embedding-3-small",
+							"metadata": null,
+							"lastSeenAt": "2026-12-11T12:31:07.864Z"
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.864Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.864Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:episodic_entry:mCk6pVP8v_Ru6gWlI2-RW",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_entry",
+						"recordId": "mCk6pVP8v_Ru6gWlI2-RW",
+						"scopeId": "draft-chat:user-1",
+						"status": "active",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"content": "User works in Berlin",
+							"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+							"status": "active",
+							"supersededBy": null,
+							"embeddingBase64": "AACAPwAAAAAAAAAA",
+							"embeddingModel": "text-embedding-3-small",
+							"metadata": null,
+							"lastSeenAt": "2026-12-11T12:31:07.861Z"
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.861Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.861Z"
+						}
+					},
+					{
+						"_id": "agent-mongo-it:episodic_entry:2i7maCXIbQDtNGSFkgtLD",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_entry",
+						"recordId": "2i7maCXIbQDtNGSFkgtLD",
+						"scopeId": "draft-chat:user-1",
+						"status": "active",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"content": "User likes espresso",
+							"contentHash": "8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49",
+							"status": "active",
+							"supersededBy": null,
+							"embeddingBase64": "AAAAAAAAgD8AAAAA",
+							"embeddingModel": "text-embedding-3-small",
+							"metadata": null,
+							"lastSeenAt": "2026-12-11T12:31:07.864Z"
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.864Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.864Z"
+						}
+					}
+				]
+			},
+			{
+				"op": "mongo.findOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"_id": "agent-mongo-it:episodic_entry:mCk6pVP8v_Ru6gWlI2-RW",
+					"agentId": "agent-mongo-it",
+					"recordType": "episodic_entry",
+					"recordId": "mCk6pVP8v_Ru6gWlI2-RW",
+					"scopeId": "draft-chat:user-1",
+					"status": "active",
+					"payload": {
+						"resourceId": "draft-chat:user-1",
+						"content": "User works in Berlin",
+						"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+						"status": "active",
+						"supersededBy": null,
+						"embeddingBase64": "AACAPwAAAAAAAAAA",
+						"embeddingModel": "text-embedding-3-small",
+						"metadata": null,
+						"lastSeenAt": "2026-12-11T12:31:07.861Z"
+					},
+					"createdAt": {
+						"__recordedDate": "2026-12-11T12:31:07.861Z"
+					},
+					"updatedAt": {
+						"__recordedDate": "2026-12-11T12:31:07.861Z"
+					}
+				}
+			},
+			{
+				"op": "mongo.replaceOne",
+				"signature": "n8n_agent_memory_it",
+				"result": {
+					"acknowledged": true,
+					"modifiedCount": 1,
+					"upsertedId": null,
+					"upsertedCount": 0,
+					"matchedCount": 1
+				}
+			},
+			{
+				"op": "mongo.find.sort.toArray",
+				"signature": "n8n_agent_memory_it",
+				"result": [
+					{
+						"_id": "agent-mongo-it:episodic_entry:2i7maCXIbQDtNGSFkgtLD",
+						"agentId": "agent-mongo-it",
+						"recordType": "episodic_entry",
+						"recordId": "2i7maCXIbQDtNGSFkgtLD",
+						"scopeId": "draft-chat:user-1",
+						"status": "active",
+						"payload": {
+							"resourceId": "draft-chat:user-1",
+							"content": "User likes espresso",
+							"contentHash": "8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49",
+							"status": "active",
+							"supersededBy": null,
+							"embeddingBase64": "AAAAAAAAgD8AAAAA",
+							"embeddingModel": "text-embedding-3-small",
+							"metadata": null,
+							"lastSeenAt": "2026-12-11T12:31:07.864Z"
+						},
+						"createdAt": {
+							"__recordedDate": "2026-12-11T12:31:07.864Z"
+						},
+						"updatedAt": {
+							"__recordedDate": "2026-12-11T12:31:07.864Z"
+						}
+					}
+				]
+			}
+		]
+	}
+}

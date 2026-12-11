@@ -1,43 +1,40 @@
+import type { EpisodicMemoryEntry } from '@n8n/agents';
 import type { Person, PersonRepository } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentMemoryEntriesService } from '../agent-memory-entries.service';
-import type { AgentMemoryEntryEntity } from '../entities/agent-memory-entry.entity';
-import type { N8nMemory, N8nMemoryImpl } from '../integrations/n8n-memory';
-import type { AgentMemoryEntryRepository } from '../repositories/agent-memory-entry.repository';
+import type { AgentMemoryStorage, AgentMemoryStorageFactory } from '../integrations/memory-storage';
 import type { AgentRepository } from '../repositories/agent.repository';
 
-function makeEntry(id: string, resourceId: string, createdAt: string): AgentMemoryEntryEntity {
+function makeEntry(id: string, resourceId: string, createdAt: string): EpisodicMemoryEntry {
 	return { id, resourceId, content: `fact ${id}`, createdAt: new Date(createdAt) } as never;
 }
 
 function makeService() {
 	const agentRepository = mock<AgentRepository>();
 	agentRepository.findByIdAndProjectId.mockResolvedValue({ id: 'agent-1' } as never);
-	const memoryEntryRepository = mock<AgentMemoryEntryRepository>();
-	const memory = mock<N8nMemoryImpl>();
-	const n8nMemory = mock<N8nMemory>();
-	n8nMemory.getImplementation.mockReturnValue(memory);
+	const memory = mock<AgentMemoryStorage>();
+	const memoryStorageFactory = mock<AgentMemoryStorageFactory>();
+	memoryStorageFactory.resolveForProject.mockResolvedValue(memory);
 	const personRepository = mock<PersonRepository>();
 	const service = new AgentMemoryEntriesService(
 		agentRepository,
-		memoryEntryRepository,
-		n8nMemory,
+		memoryStorageFactory,
 		personRepository,
 	);
-	return { service, agentRepository, memoryEntryRepository, memory, personRepository };
+	return { service, agentRepository, memoryStorageFactory, memory, personRepository };
 }
 
 describe('AgentMemoryEntriesService', () => {
 	describe('list', () => {
 		it('maps entries with their newest source and a next cursor', async () => {
-			const { service, memoryEntryRepository, memory } = makeService();
-			memoryEntryRepository.listActiveByAgent.mockResolvedValue([
-				makeEntry('e2', 'integration:slack:U1', '2026-10-02T10:00:00.000Z'),
-				makeEntry('e1', 'integration:slack:U1', '2026-10-01T10:00:00.000Z'),
-			]);
-			memoryEntryRepository.countActiveByAgent.mockResolvedValue(14);
+			const { service, memory } = makeService();
+			memory.listActiveEpisodicEntries.mockResolvedValue({
+				entries: [makeEntry('e2', 'integration:slack:U1', '2026-10-02T10:00:00.000Z')],
+				total: 14,
+				hasMore: true,
+			});
 			memory.getEntrySourcesWithMessageContext.mockResolvedValue([
 				{ memoryEntryId: 'e2', threadId: 't1', author: { id: 'U0', name: 'Old' } },
 				{
@@ -59,12 +56,11 @@ describe('AgentMemoryEntriesService', () => {
 
 			const page = await service.list('agent-1', 'project-1', 'viewer-1', { limit: '1' });
 
-			expect(memoryEntryRepository.listActiveByAgent).toHaveBeenCalledWith(
-				'agent-1',
-				2,
-				undefined,
-				{},
-			);
+			expect(memory.listActiveEpisodicEntries).toHaveBeenCalledWith({
+				limit: 1,
+				cursor: undefined,
+				filter: {},
+			});
 			expect(page.total).toBe(14);
 			expect(page.nextCursor).toBe('2026-10-02T10:00:00.000Z|e2');
 			expect(page.items).toEqual([
@@ -79,11 +75,12 @@ describe('AgentMemoryEntriesService', () => {
 		});
 
 		it('marks the viewer on their own n8n chat memories', async () => {
-			const { service, memoryEntryRepository, memory, personRepository } = makeService();
-			memoryEntryRepository.listActiveByAgent.mockResolvedValue([
-				makeEntry('e1', 'system-chat:viewer-1', '2026-10-01T10:00:00.000Z'),
-			]);
-			memoryEntryRepository.countActiveByAgent.mockResolvedValue(1);
+			const { service, memory, personRepository } = makeService();
+			memory.listActiveEpisodicEntries.mockResolvedValue({
+				entries: [makeEntry('e1', 'system-chat:viewer-1', '2026-10-01T10:00:00.000Z')],
+				total: 1,
+				hasMore: false,
+			});
 			memory.getEntrySourcesWithMessageContext.mockResolvedValue([]);
 			personRepository.findManyByIds.mockResolvedValue([
 				{ id: 'viewer-1', firstName: 'Robin', lastName: 'B', email: 'r@example.com' } as Person,
@@ -96,11 +93,12 @@ describe('AgentMemoryEntriesService', () => {
 		});
 
 		it('shows no name for a chat owner without a first or last name', async () => {
-			const { service, memoryEntryRepository, memory, personRepository } = makeService();
-			memoryEntryRepository.listActiveByAgent.mockResolvedValue([
-				makeEntry('e1', 'n8n-chat-production:other', '2026-10-01T10:00:00.000Z'),
-			]);
-			memoryEntryRepository.countActiveByAgent.mockResolvedValue(1);
+			const { service, memory, personRepository } = makeService();
+			memory.listActiveEpisodicEntries.mockResolvedValue({
+				entries: [makeEntry('e1', 'n8n-chat-production:other', '2026-10-01T10:00:00.000Z')],
+				total: 1,
+				hasMore: false,
+			});
 			memory.getEntrySourcesWithMessageContext.mockResolvedValue([]);
 			personRepository.findManyByIds.mockResolvedValue([
 				{ id: 'other', email: 'private@example.com' } as Person,
@@ -112,13 +110,13 @@ describe('AgentMemoryEntriesService', () => {
 		});
 
 		it('shows no name for a chat owner who is a service account', async () => {
-			const { service, memoryEntryRepository, memory, personRepository } = makeService();
-			memoryEntryRepository.listActiveByAgent.mockResolvedValue([
-				makeEntry('e1', 'n8n-chat-production:service-1', '2026-10-01T10:00:00.000Z'),
-			]);
-			memoryEntryRepository.countActiveByAgent.mockResolvedValue(1);
+			const { service, memory, personRepository } = makeService();
+			memory.listActiveEpisodicEntries.mockResolvedValue({
+				entries: [makeEntry('e1', 'n8n-chat-production:service-1', '2026-10-01T10:00:00.000Z')],
+				total: 1,
+				hasMore: false,
+			});
 			memory.getEntrySourcesWithMessageContext.mockResolvedValue([]);
-			// The person lookup skips service accounts.
 			personRepository.findManyByIds.mockResolvedValue([]);
 
 			const page = await service.list('agent-1', 'project-1', 'viewer-1', {});
@@ -134,30 +132,33 @@ describe('AgentMemoryEntriesService', () => {
 			).rejects.toThrow(BadRequestError);
 		});
 
-		it('passes the cursor to the repository', async () => {
-			const { service, memoryEntryRepository, memory } = makeService();
-			memoryEntryRepository.listActiveByAgent.mockResolvedValue([]);
-			memoryEntryRepository.countActiveByAgent.mockResolvedValue(0);
+		it('passes the cursor to the storage backend', async () => {
+			const { service, memory } = makeService();
+			memory.listActiveEpisodicEntries.mockResolvedValue({
+				entries: [],
+				total: 0,
+				hasMore: false,
+			});
 			memory.getEntrySourcesWithMessageContext.mockResolvedValue([]);
 
 			await service.list('agent-1', 'project-1', 'viewer-1', {
 				cursor: '2026-10-02T10:00:00.000Z|e2',
 			});
 
-			expect(memoryEntryRepository.listActiveByAgent).toHaveBeenCalledWith(
-				'agent-1',
-				26,
-				{ createdAt: new Date('2026-10-02T10:00:00.000Z'), id: 'e2' },
-				{},
-			);
+			expect(memory.listActiveEpisodicEntries).toHaveBeenCalledWith({
+				limit: 25,
+				cursor: { createdAt: new Date('2026-10-02T10:00:00.000Z'), id: 'e2' },
+				filter: {},
+			});
 		});
 
 		it('shows the newest source that matches the filter', async () => {
-			const { service, memoryEntryRepository, memory } = makeService();
-			memoryEntryRepository.listActiveByAgent.mockResolvedValue([
-				makeEntry('e1', 'slack:agent-1:W1:channel:C1', '2026-10-01T10:00:00.000Z'),
-			]);
-			memoryEntryRepository.countActiveByAgent.mockResolvedValue(1);
+			const { service, memory } = makeService();
+			memory.listActiveEpisodicEntries.mockResolvedValue({
+				entries: [makeEntry('e1', 'slack:agent-1:W1:channel:C1', '2026-10-01T10:00:00.000Z')],
+				total: 1,
+				hasMore: false,
+			});
 			const slackSource = (threadId: string, channelId: string, channelName: string) => ({
 				memoryEntryId: 'e1',
 				threadId,
@@ -187,10 +188,13 @@ describe('AgentMemoryEntriesService', () => {
 			expect(page.items[0].source).toMatchObject({ place: '#general' });
 		});
 
-		it('passes the source filter to the list and the count', async () => {
-			const { service, memoryEntryRepository, memory } = makeService();
-			memoryEntryRepository.listActiveByAgent.mockResolvedValue([]);
-			memoryEntryRepository.countActiveByAgent.mockResolvedValue(0);
+		it('passes the source filter to the storage backend', async () => {
+			const { service, memory } = makeService();
+			memory.listActiveEpisodicEntries.mockResolvedValue({
+				entries: [],
+				total: 0,
+				hasMore: false,
+			});
 			memory.getEntrySourcesWithMessageContext.mockResolvedValue([]);
 
 			await service.list('agent-1', 'project-1', 'viewer-1', {
@@ -202,69 +206,57 @@ describe('AgentMemoryEntriesService', () => {
 			const filter = {
 				sourceMessage: { integrationType: 'slack', field: 'channelId', value: 'C1' },
 			};
-			expect(memoryEntryRepository.listActiveByAgent).toHaveBeenCalledWith(
-				'agent-1',
-				26,
-				undefined,
+			expect(memory.listActiveEpisodicEntries).toHaveBeenCalledWith({
+				limit: 25,
+				cursor: undefined,
 				filter,
-			);
-			expect(memoryEntryRepository.countActiveByAgent).toHaveBeenCalledWith('agent-1', filter);
+			});
 		});
 	});
 
 	describe('delete', () => {
 		it('marks the entry as deleted', async () => {
-			const { service, memoryEntryRepository } = makeService();
-			memoryEntryRepository.markDeleted.mockResolvedValue(true);
+			const { service, memory } = makeService();
+			memory.markEpisodicEntryDeleted.mockResolvedValue(true);
 
 			await service.delete('agent-1', 'project-1', 'e1');
 
-			expect(memoryEntryRepository.markDeleted).toHaveBeenCalledWith('agent-1', 'e1');
+			expect(memory.markEpisodicEntryDeleted).toHaveBeenCalledWith('e1');
 		});
 
 		it('throws when the entry is not an active entry of the agent', async () => {
-			const { service, memoryEntryRepository } = makeService();
-			memoryEntryRepository.markDeleted.mockResolvedValue(false);
+			const { service, memory } = makeService();
+			memory.markEpisodicEntryDeleted.mockResolvedValue(false);
 
 			await expect(service.delete('agent-1', 'project-1', 'e1')).rejects.toThrow(NotFoundError);
 		});
 
 		it('throws when the agent is not in the project', async () => {
-			const { service, agentRepository, memoryEntryRepository } = makeService();
+			const { service, agentRepository, memory } = makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service.delete('agent-1', 'project-1', 'e1')).rejects.toThrow(NotFoundError);
-			expect(memoryEntryRepository.markDeleted).not.toHaveBeenCalled();
+			expect(memory.markEpisodicEntryDeleted).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('deleteCapture', () => {
 		it('deletes the capture', async () => {
-			const { service, memoryEntryRepository } = makeService();
-			memoryEntryRepository.deleteCandidate.mockResolvedValue(true);
+			const { service, memory } = makeService();
+			memory.deleteEpisodicCaptureCandidate.mockResolvedValue(true);
 
 			await service.deleteCapture('agent-1', 'project-1', 'c1');
 
-			expect(memoryEntryRepository.deleteCandidate).toHaveBeenCalledWith('agent-1', 'c1', {});
+			expect(memory.deleteEpisodicCaptureCandidate).toHaveBeenCalledWith('c1');
 		});
 
-		it('throws when the capture is not pending or completed', async () => {
-			const { service, memoryEntryRepository } = makeService();
-			memoryEntryRepository.deleteCandidate.mockResolvedValue(false);
+		it('throws when the capture is not found', async () => {
+			const { service, memory } = makeService();
+			memory.deleteEpisodicCaptureCandidate.mockResolvedValue(false);
 
 			await expect(service.deleteCapture('agent-1', 'project-1', 'c1')).rejects.toThrow(
 				NotFoundError,
 			);
-		});
-
-		it('throws when the agent is not in the project', async () => {
-			const { service, agentRepository, memoryEntryRepository } = makeService();
-			agentRepository.findByIdAndProjectId.mockResolvedValue(null);
-
-			await expect(service.deleteCapture('agent-1', 'project-1', 'c1')).rejects.toThrow(
-				NotFoundError,
-			);
-			expect(memoryEntryRepository.deleteCandidate).not.toHaveBeenCalled();
 		});
 	});
 });

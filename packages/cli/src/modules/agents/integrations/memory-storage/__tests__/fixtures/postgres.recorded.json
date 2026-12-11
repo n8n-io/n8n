@@ -1,0 +1,1701 @@
+{
+	"backend": "postgres",
+	"engineVersion": "PostgreSQL 16.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 14.2.0) 14.2.0, 64-bit",
+	"recordedAt": "2026-12-11T12:31:07.556Z",
+	"tests": {
+		"saves, merges metadata on, retrieves, and deletes threads": [
+			{
+				"op": "pool.query",
+				"signature": "CREATE TABLE IF NOT EXISTS \"n8n_agent_memory_it\" ( agent_id VARCHAR(64) NOT NULL, record_type VARCHAR(32) NOT NULL, record_id VARCHAR(255) NOT NULL, scope_id VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(32) NULL, payload JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (agent_id, record_type, record_id) )",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "CREATE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "CREATE INDEX IF NOT EXISTS \"idx_n8n_agent_memory_it_scope\" ON \"n8n_agent_memory_it\" (agent_id, record_type, scope_id, created_at)",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "CREATE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "thread",
+							"record_id": "thread-1",
+							"scope_id": "user-1",
+							"status": null,
+							"payload": {
+								"title": "First chat",
+								"metadata": {
+									"a": 1
+								},
+								"resourceId": "user-1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.319Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.319Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "thread",
+							"record_id": "thread-1",
+							"scope_id": "user-1",
+							"status": null,
+							"payload": {
+								"title": "First chat",
+								"metadata": {
+									"a": 1,
+									"b": 2
+								},
+								"resourceId": "user-1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.319Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.368Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "DELETE FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "DELETE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "DELETE FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "DELETE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			}
+		],
+		"upserts messages idempotently and supports limit/before/resourceId filtering": [
+			{
+				"op": "pool.query",
+				"signature": "CREATE TABLE IF NOT EXISTS \"n8n_agent_memory_it\" ( agent_id VARCHAR(64) NOT NULL, record_type VARCHAR(32) NOT NULL, record_id VARCHAR(255) NOT NULL, scope_id VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(32) NULL, payload JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (agent_id, record_type, record_id) )",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "CREATE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "CREATE INDEX IF NOT EXISTS \"idx_n8n_agent_memory_it_scope\" ON \"n8n_agent_memory_it\" (agent_id, record_type, scope_id, created_at)",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "CREATE"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "BEGIN",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "BEGIN"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "COMMIT",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "COMMIT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "BEGIN",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "BEGIN"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "COMMIT",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "COMMIT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m1",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m1",
+									"role": "user",
+									"content": [
+										{
+											"text": "hello",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:00:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:00:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.391Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m2",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m2",
+									"role": "user",
+									"content": [
+										{
+											"text": "world updated",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:01:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:01:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m3",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m3",
+									"role": "user",
+									"content": [
+										{
+											"text": "later",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:02:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:02:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						}
+					],
+					"rowCount": 3,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m1",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m1",
+									"role": "user",
+									"content": [
+										{
+											"text": "hello",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:00:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:00:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.391Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m2",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m2",
+									"role": "user",
+									"content": [
+										{
+											"text": "world updated",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:01:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:01:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m3",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m3",
+									"role": "user",
+									"content": [
+										{
+											"text": "later",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:02:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:02:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						}
+					],
+					"rowCount": 3,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m1",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m1",
+									"role": "user",
+									"content": [
+										{
+											"text": "hello",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:00:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:00:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.391Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m2",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m2",
+									"role": "user",
+									"content": [
+										{
+											"text": "world updated",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:01:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:01:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m3",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m3",
+									"role": "user",
+									"content": [
+										{
+											"text": "later",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:02:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:02:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						}
+					],
+					"rowCount": 3,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m1",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m1",
+									"role": "user",
+									"content": [
+										{
+											"text": "hello",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:00:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:00:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.391Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m2",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m2",
+									"role": "user",
+									"content": [
+										{
+											"text": "world updated",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:01:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:01:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m3",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m3",
+									"role": "user",
+									"content": [
+										{
+											"text": "later",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:02:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:02:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						}
+					],
+					"rowCount": 3,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "DELETE FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = ANY($3::text[])",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "DELETE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m1",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m1",
+									"role": "user",
+									"content": [
+										{
+											"text": "hello",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:00:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:00:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.391Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "message",
+							"record_id": "m3",
+							"scope_id": "thread-1",
+							"status": null,
+							"payload": {
+								"message": {
+									"id": "m3",
+									"role": "user",
+									"content": [
+										{
+											"text": "later",
+											"type": "text"
+										}
+									],
+									"createdAt": "2026-10-01T10:02:00.000Z"
+								},
+								"threadId": "thread-1",
+								"resourceId": "draft-chat:u1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T10:02:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.413Z"
+							}
+						}
+					],
+					"rowCount": 2,
+					"command": "SELECT"
+				}
+			}
+		],
+		"handles observation log batch commit, optimistic CAS, reflection, resume state, and locks": [
+			{
+				"op": "pool.query",
+				"signature": "CREATE TABLE IF NOT EXISTS \"n8n_agent_memory_it\" ( agent_id VARCHAR(64) NOT NULL, record_type VARCHAR(32) NOT NULL, record_id VARCHAR(255) NOT NULL, scope_id VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(32) NULL, payload JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (agent_id, record_type, record_id) )",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "CREATE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "CREATE INDEX IF NOT EXISTS \"idx_n8n_agent_memory_it_scope\" ON \"n8n_agent_memory_it\" (agent_id, record_type, scope_id, created_at)",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "CREATE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "BEGIN",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "BEGIN"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "COMMIT",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "COMMIT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "observation_cursor",
+							"record_id": "thread-obs",
+							"scope_id": "thread-obs",
+							"status": null,
+							"payload": {
+								"updatedAt": "2026-10-01T12:00:00.000Z",
+								"workingSet": "plan step 1",
+								"lastObservedAt": "2026-10-01T12:00:00.000Z",
+								"observationScopeId": "thread-obs",
+								"lastObservedMessageId": "m1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.447Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.447Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 AND status = $4 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "observation",
+							"record_id": "4sCIZ7q-h_m54_TQIg1NN",
+							"scope_id": "thread-obs",
+							"status": "active",
+							"payload": {
+								"text": "User prefers dark mode",
+								"marker": "important",
+								"status": "active",
+								"parentId": null,
+								"tokenCount": 10,
+								"supersededBy": null,
+								"observationScopeId": "thread-obs"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T12:00:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.443Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "observation_cursor",
+							"record_id": "thread-obs",
+							"scope_id": "thread-obs",
+							"status": null,
+							"payload": {
+								"updatedAt": "2026-10-01T12:00:00.000Z",
+								"workingSet": "plan step 1",
+								"lastObservedAt": "2026-10-01T12:00:00.000Z",
+								"observationScopeId": "thread-obs",
+								"lastObservedMessageId": "m1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.447Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.447Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "observation_cursor",
+							"record_id": "thread-obs",
+							"scope_id": "thread-obs",
+							"status": null,
+							"payload": {
+								"updatedAt": "2026-10-01T12:00:00.000Z",
+								"workingSet": "plan step 1",
+								"lastModelId": "openai/gpt-5",
+								"resumeNotes": "rendered notes",
+								"resumeFromAt": "2026-10-01T12:00:00.000Z",
+								"lastObservedAt": "2026-10-01T12:00:00.000Z",
+								"lastRequestTokens": 500,
+								"observationScopeId": "thread-obs",
+								"resumeFromMessageId": "m1",
+								"lastObservedMessageId": "m1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.447Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.447Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 AND status = $4 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "observation",
+							"record_id": "4sCIZ7q-h_m54_TQIg1NN",
+							"scope_id": "thread-obs",
+							"status": "active",
+							"payload": {
+								"text": "User prefers dark mode",
+								"marker": "important",
+								"status": "active",
+								"parentId": null,
+								"tokenCount": 10,
+								"supersededBy": null,
+								"observationScopeId": "thread-obs"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T12:00:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.443Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "BEGIN",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "BEGIN"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "COMMIT",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "COMMIT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = ANY($3::text[]) ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "observation",
+							"record_id": "4sCIZ7q-h_m54_TQIg1NN",
+							"scope_id": "thread-obs",
+							"status": "active",
+							"payload": {
+								"text": "User prefers dark mode",
+								"marker": "important",
+								"status": "active",
+								"parentId": null,
+								"tokenCount": 10,
+								"supersededBy": null,
+								"observationScopeId": "thread-obs"
+							},
+							"created_at": {
+								"__recordedDate": "2026-10-01T12:00:00.000Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.443Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "BEGIN",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "BEGIN"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "COMMIT",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "COMMIT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 AND status = $4 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "observation",
+							"record_id": "hmAGCbZoPvOz9HpIuweoP",
+							"scope_id": "thread-obs",
+							"status": "active",
+							"payload": {
+								"text": "Consolidated preference: dark mode",
+								"marker": "critical",
+								"status": "active",
+								"parentId": null,
+								"tokenCount": 12,
+								"supersededBy": null,
+								"observationScopeId": "thread-obs"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.456Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.456Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $3, 'locked', $4::jsonb, $5, $5) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at WHERE \"n8n_agent_memory_it\".payload->>'holderId' = $6 OR (\"n8n_agent_memory_it\".payload->>'heldUntil')::timestamptz <= $5 RETURNING record_id",
+				"result": {
+					"rows": [
+						{
+							"record_id": "obs:thread-obs:observer"
+						}
+					],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $3, 'locked', $4::jsonb, $5, $5) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at WHERE \"n8n_agent_memory_it\".payload->>'holderId' = $6 OR (\"n8n_agent_memory_it\".payload->>'heldUntil')::timestamptz <= $5 RETURNING record_id",
+				"result": {
+					"rows": [
+						{
+							"record_id": "obs:thread-obs:observer"
+						}
+					],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $3, 'locked', $4::jsonb, $5, $5) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at WHERE \"n8n_agent_memory_it\".payload->>'holderId' = $6 OR (\"n8n_agent_memory_it\".payload->>'heldUntil')::timestamptz <= $5 RETURNING record_id",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "DELETE FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3 AND payload->>'holderId' = $4",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "DELETE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $3, 'locked', $4::jsonb, $5, $5) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at WHERE \"n8n_agent_memory_it\".payload->>'holderId' = $6 OR (\"n8n_agent_memory_it\".payload->>'heldUntil')::timestamptz <= $5 RETURNING record_id",
+				"result": {
+					"rows": [
+						{
+							"record_id": "obs:thread-obs:observer"
+						}
+					],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "DELETE FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3 AND payload->>'holderId' = $4",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "DELETE"
+				}
+			}
+		],
+		"handles episodic entries, vector search ranking, candidates, and Knowledge tab CRUD": [
+			{
+				"op": "pool.query",
+				"signature": "CREATE TABLE IF NOT EXISTS \"n8n_agent_memory_it\" ( agent_id VARCHAR(64) NOT NULL, record_type VARCHAR(32) NOT NULL, record_id VARCHAR(255) NOT NULL, scope_id VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(32) NULL, payload JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (agent_id, record_type, record_id) )",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "CREATE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "CREATE INDEX IF NOT EXISTS \"idx_n8n_agent_memory_it_scope\" ON \"n8n_agent_memory_it\" (agent_id, record_type, scope_id, created_at)",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "CREATE"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 AND status = $4 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_candidate",
+							"record_id": "1wO0ZkG7NSQeWRE5hNY6M",
+							"scope_id": "draft-chat:user-1",
+							"status": "pending",
+							"payload": {
+								"kind": "fact",
+								"runId": "run-1",
+								"status": "pending",
+								"content": "User works in Berlin",
+								"threadId": "t1",
+								"resourceId": "draft-chat:user-1",
+								"toolCallId": "tc-1",
+								"attemptCount": 0,
+								"evidenceText": "I live and work in Berlin",
+								"sourceMessageId": "m1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.504Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.504Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = ANY($3::text[]) ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_candidate",
+							"record_id": "1wO0ZkG7NSQeWRE5hNY6M",
+							"scope_id": "draft-chat:user-1",
+							"status": "pending",
+							"payload": {
+								"kind": "fact",
+								"runId": "run-1",
+								"status": "pending",
+								"content": "User works in Berlin",
+								"threadId": "t1",
+								"resourceId": "draft-chat:user-1",
+								"toolCallId": "tc-1",
+								"attemptCount": 0,
+								"evidenceText": "I live and work in Berlin",
+								"sourceMessageId": "m1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.504Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.504Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "BEGIN",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "BEGIN"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "COMMIT",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "COMMIT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = ANY($3::text[]) ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_candidate",
+							"record_id": "1wO0ZkG7NSQeWRE5hNY6M",
+							"scope_id": "draft-chat:user-1",
+							"status": "pending",
+							"payload": {
+								"kind": "fact",
+								"runId": "run-1",
+								"status": "pending",
+								"content": "User works in Berlin",
+								"threadId": "t1",
+								"resourceId": "draft-chat:user-1",
+								"toolCallId": "tc-1",
+								"attemptCount": 0,
+								"evidenceText": "I live and work in Berlin",
+								"sourceMessageId": "m1"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.504Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.504Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "BEGIN",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "BEGIN"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "COMMIT",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "COMMIT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "R_A-WJtGaKbxRYT3Vp941",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User works in Berlin",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.507Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AACAPwAAAAAAAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "BEGIN",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "BEGIN"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "client.query",
+				"signature": "COMMIT",
+				"result": {
+					"rows": [],
+					"rowCount": null,
+					"command": "COMMIT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = $3 AND status = $4 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [],
+					"rowCount": 0,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND scope_id = ANY($3::text[]) AND status = ANY($4::text[]) ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "R_A-WJtGaKbxRYT3Vp941",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User works in Berlin",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.507Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AACAPwAAAAAAAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "AcROBLEnVybQYs0g219NG",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User likes espresso",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.513Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AAAAAAAAgD8AAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.513Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.513Z"
+							}
+						}
+					],
+					"rowCount": 2,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND status = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "R_A-WJtGaKbxRYT3Vp941",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User works in Berlin",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.507Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AACAPwAAAAAAAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "AcROBLEnVybQYs0g219NG",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User likes espresso",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.513Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AAAAAAAAgD8AAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.513Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.513Z"
+							}
+						}
+					],
+					"rowCount": 2,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND status = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "R_A-WJtGaKbxRYT3Vp941",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User works in Berlin",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.507Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AACAPwAAAAAAAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							}
+						},
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "AcROBLEnVybQYs0g219NG",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User likes espresso",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.513Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AAAAAAAAgD8AAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.513Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.513Z"
+							}
+						}
+					],
+					"rowCount": 2,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND record_id = $3",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "R_A-WJtGaKbxRYT3Vp941",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User works in Berlin",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.507Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "7fd94ec4a8644d785a175b10d7dde6d6863b72afd934696740bab48021f33062",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AACAPwAAAAAAAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.507Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "INSERT INTO \"n8n_agent_memory_it\" (agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (agent_id, record_type, record_id) DO UPDATE SET scope_id = EXCLUDED.scope_id, status = EXCLUDED.status, payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at",
+				"result": {
+					"rows": [],
+					"rowCount": 1,
+					"command": "INSERT"
+				}
+			},
+			{
+				"op": "pool.query",
+				"signature": "SELECT agent_id, record_type, record_id, scope_id, status, payload, created_at, updated_at FROM \"n8n_agent_memory_it\" WHERE agent_id = $1 AND record_type = $2 AND status = $3 ORDER BY created_at ASC, record_id ASC",
+				"result": {
+					"rows": [
+						{
+							"agent_id": "agent-pg-it",
+							"record_type": "episodic_entry",
+							"record_id": "AcROBLEnVybQYs0g219NG",
+							"scope_id": "draft-chat:user-1",
+							"status": "active",
+							"payload": {
+								"status": "active",
+								"content": "User likes espresso",
+								"metadata": null,
+								"lastSeenAt": "2026-12-11T12:31:07.513Z",
+								"resourceId": "draft-chat:user-1",
+								"contentHash": "8515e3a0c876bbd8abcfe9ffdd77f8a78115aa4384bad914f1fee9de50753a49",
+								"supersededBy": null,
+								"embeddingModel": "text-embedding-3-small",
+								"embeddingBase64": "AAAAAAAAgD8AAAAA"
+							},
+							"created_at": {
+								"__recordedDate": "2026-12-11T12:31:07.513Z"
+							},
+							"updated_at": {
+								"__recordedDate": "2026-12-11T12:31:07.513Z"
+							}
+						}
+					],
+					"rowCount": 1,
+					"command": "SELECT"
+				}
+			}
+		]
+	}
+}
