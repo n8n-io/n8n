@@ -9,7 +9,7 @@
 
 import { isRecord } from '@n8n/utils/is-record';
 
-import type { SimService } from './sim-admin-client';
+import { GENERIC_HTTP, type SimService } from './sim-admin-client';
 import type { WorkflowNodeResponse } from '../clients/n8n-client';
 
 export interface NodeCredentialOption {
@@ -139,12 +139,28 @@ export interface CredentialSource {
 	request: Record<string, unknown>;
 }
 
-export interface SimCatalog {
-	serviceForHost(host: string): SimService | undefined;
-	credentialSource(type: string): CredentialSource | undefined;
+/** What narrows the choice when more than one service issues a credential type (`aws`, `googleApi`). */
+export interface CredentialSourceHint {
+	/** The node that uses the credential: a service that names the node as its own comes first. */
+	nodeType?: string;
+	/** Services to prefer: the ones a run has accounts on. */
+	services?: string[];
 }
 
-function hostMatches(pattern: string, host: string): boolean {
+export interface SimCatalog {
+	/**
+	 * The service of a host. Several services can share one (`graph.facebook.com`): one of
+	 * `preferred` comes first. With `issues`, only a service that issues that credential type.
+	 */
+	serviceForHost(host: string, preferred?: string[], issues?: string): SimService | undefined;
+	credentialSource(type: string, hint?: CredentialSourceHint): CredentialSource | undefined;
+	/** The services that issue a credential type, in ranked order. */
+	issuers(type: string): SimService[];
+	/** The service that answers a host from seeded routes when no vendor service covers the host. */
+	generic?: SimService;
+}
+
+export function hostMatches(pattern: string, host: string): boolean {
 	if (pattern.startsWith('*.')) return host.endsWith(pattern.slice(1)) || host === pattern.slice(2);
 	return host === pattern;
 }
@@ -154,26 +170,42 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 	// Shared hosts and credential types (googleapis.com, googleSheetsOAuth2Api): a dedicated
 	// service beats a combined one (google-sheets over google), so the one with fewer hosts wins.
 	const ranked = [...services].sort((a, b) => a.hosts.length - b.hosts.length);
-	const sources = new Map<string, CredentialSource>();
+	// One source for each service that issues the type, in ranked order.
+	const sources = new Map<string, CredentialSource[]>();
 	for (const service of ranked) {
 		for (const info of service.credentialInfo) {
 			if (!info.n8nType) continue;
-			const current = sources.get(info.n8nType);
-			if (!current || (info.isDefault && current.service === service)) {
-				// A tenant spans every service, so the request names the service.
-				sources.set(info.n8nType, {
-					service,
-					request: { service: service.slug, credential: info.id },
-				});
-			}
+			const list = sources.get(info.n8nType) ?? [];
+			// A tenant spans every service, so the request names the service.
+			const source = { service, request: { service: service.slug, credential: info.id } };
+			const own = list.findIndex((s) => s.service === service);
+			if (own === -1) list.push(source);
+			else if (info.isDefault) list[own] = source;
+			sources.set(info.n8nType, list);
 		}
 	}
 	return {
-		serviceForHost: (host) => {
+		generic: services.find((s) => s.slug === GENERIC_HTTP),
+		serviceForHost: (host, preferred, issues) => {
 			const h = host.toLowerCase();
-			return ranked.find((s) => s.hosts.some((pattern) => hostMatches(pattern, h)));
+			const matches = ranked.filter(
+				(s) =>
+					s.hosts.some((pattern) => hostMatches(pattern, h)) &&
+					(issues === undefined || !!sources.get(issues)?.some((source) => source.service === s)),
+			);
+			return matches.find((s) => preferred?.includes(s.slug)) ?? matches[0];
 		},
-		credentialSource: (type) => sources.get(type),
+		issuers: (type) => (sources.get(type) ?? []).map((s) => s.service),
+		// Several services can issue one type: every AWS service issues `aws`. The node says
+		// which one it calls. The fewest hosts alone would give an S3 node to another service.
+		credentialSource: (type, hint) => {
+			const list = sources.get(type) ?? [];
+			const nodeType = hint?.nodeType?.replace(/Tool$/, '');
+			const preferred = (sources: CredentialSource[]) =>
+				sources.find((s) => hint?.services?.includes(s.service.slug));
+			const named = nodeType ? list.filter((s) => s.service.nodeTypes?.includes(nodeType)) : [];
+			return preferred(named) ?? named[0] ?? preferred(list) ?? list[0];
+		},
 	};
 }
 
@@ -184,7 +216,17 @@ export function buildCatalog(services: SimService[]): SimCatalog {
  */
 export type NodeCoverage =
 	| { kind: 'internal' }
-	| { kind: 'service'; service: SimService; credentialType?: string; authValue?: string }
+	| {
+			kind: 'service';
+			service: SimService;
+			credentialType?: string;
+			/** Parameters that make the node sign in with `credentialType`. */
+			signIn?: Record<string, string>;
+			/** Simulate the node only when the run has data for it: a generic credential, or a host of the generic service. */
+			withDataOnly?: true;
+			/** The host of a node on the generic HTTP service: the run needs a seeded route for it. */
+			host?: string;
+	  }
 	| { kind: 'mocked'; reason: string; service?: SimService };
 
 /** Nodes that call the URL in their parameters. On any other node, a `url` parameter is data. */
@@ -200,10 +242,51 @@ export function staticHost(node: WorkflowNodeResponse): string | undefined | nul
 	const raw = typeof params.url === 'string' ? params.url : params.endpoint;
 	if (typeof raw !== 'string' || raw.trim() === '') return undefined;
 	const url = raw.trim().replace(/^=/, '');
-	const match = /^https?:\/\/([^/?#]+)/i.exec(url);
-	if (!match) return null;
-	if (match[1].includes('{{') || match[1].includes('$')) return null;
-	return match[1].replace(/:\d+$/, '').toLowerCase();
+	// Also one expression that starts with the URL as a text: {{ 'https://api.acme.com/v1/' + $json.id }}
+	const match = /^(?:\{\{\s*['"`])?https?:\/\/([a-z0-9.-]+)(?=[:/?#'"`]|$)/i.exec(url);
+	return match ? match[1].toLowerCase() : null;
+}
+
+const GENERIC_AUTH_TYPES = new Set([
+	'httpBasicAuth',
+	'httpBearerAuth',
+	'httpCustomAuth',
+	'httpDigestAuth',
+	'httpHeaderAuth',
+	'httpMultipleHeadersAuth',
+	'httpQueryAuth',
+	'httpTemplatedCustomAuth',
+]);
+
+/**
+ * How an HTTP Request node with a generic credential signs in to a simulated service: with a
+ * generic credential that the service issues, else with a credential type of the service that
+ * n8n knows. `undefined` when the service issues neither.
+ */
+function httpSignIn(
+	service: SimService,
+	genericAuthType: unknown,
+	nodeTypes: NodeTypeIndex,
+): { credentialType: string; signIn: Record<string, string> } | undefined {
+	const issued = service.credentialInfo.flatMap((c) =>
+		c.n8nType ? [{ type: c.n8nType, isDefault: c.isDefault }] : [],
+	);
+	const generic =
+		issued.find((c) => c.type === genericAuthType) ??
+		issued.find((c) => GENERIC_AUTH_TYPES.has(c.type));
+	if (generic) return { credentialType: generic.type, signIn: { genericAuthType: generic.type } };
+	const known = new Set(
+		[...nodeTypes.values()].flatMap((info) =>
+			[...info.versions.values()].flatMap((v) => v.credentials.map((c) => c.type)),
+		),
+	);
+	const usable = issued.filter((c) => known.has(c.type));
+	const predefined = usable.find((c) => c.isDefault) ?? usable[0];
+	if (!predefined) return undefined;
+	return {
+		credentialType: predefined.type,
+		signIn: { authentication: 'predefinedCredentialType', nodeCredentialType: predefined.type },
+	};
 }
 
 /** Which simulated service a node needs and the credential to give it, or why the LLM mock answers it. */
@@ -211,6 +294,8 @@ export function classifyNode(
 	node: WorkflowNodeResponse,
 	nodeTypes: NodeTypeIndex,
 	catalog: SimCatalog,
+	/** The services that the case has data for: they come first when several services fit a node. */
+	withData: string[] = [],
 ): NodeCoverage {
 	// The eval instance answers the model calls of AI chains and agents itself.
 	if (/^@n8n\/n8n-nodes-langchain\.(lm|embeddings)/.test(node.type)) return { kind: 'internal' };
@@ -218,21 +303,60 @@ export function classifyNode(
 	const info = nodeTypes.get(node.type.replace(/Tool$/, '')) ?? nodeTypes.get(node.type);
 	const host = staticHost(node);
 
-	// A computed URL: the run's request guard decides when the node sends the request.
-	if (host === null) return { kind: 'internal' };
+	// A computed URL: the run's request guard decides when the node sends the request. A
+	// predefined credential type still names the service, so the node signs in to it.
+	if (host === null) {
+		const type =
+			params.authentication === 'predefinedCredentialType' ? params.nodeCredentialType : undefined;
+		const issuers = typeof type === 'string' ? catalog.issuers(type) : [];
+		// Every AWS service issues `aws`: without data for one of them, only the URL says which.
+		const service =
+			issuers.find((s) => withData.includes(s.slug)) ??
+			(issuers.length === 1 ? issuers[0] : undefined);
+		return service && typeof type === 'string' && !service.modelProvider
+			? { kind: 'service', service, credentialType: type }
+			: { kind: 'internal' };
+	}
 	if (host !== undefined) {
-		const service = catalog.serviceForHost(host);
-		if (!service) return { kind: 'mocked', reason: `no simulated service for ${host}` };
+		const service = catalog.serviceForHost(host, withData);
+		if (!service) {
+			// No vendor covers the host. The generic service answers it when the run has a route for it.
+			return catalog.generic
+				? { kind: 'service', service: catalog.generic, withDataOnly: true, host }
+				: { kind: 'mocked', reason: `no simulated service for ${host}` };
+		}
 		if (service.modelProvider) return { kind: 'mocked', reason: 'the eval answers AI model calls' };
+		// No data written before the build has the result fields that the workflow asks for.
+		if (service.slug === 'parallel' && /\boutput_schema\W*:/.test(JSON.stringify(params))) {
+			return {
+				kind: 'mocked',
+				reason: 'the workflow defines the result fields of the research task',
+				service,
+			};
+		}
 		if (params.authentication === 'predefinedCredentialType') {
 			const type = typeof params.nodeCredentialType === 'string' ? params.nodeCredentialType : '';
-			if (!catalog.credentialSource(type)) {
-				return { kind: 'mocked', reason: `the simulation issues no ${type} credential`, service };
+			const issuer = catalog.serviceForHost(host, withData, type);
+			if (!issuer) {
+				return {
+					kind: 'mocked',
+					reason: `the simulation issues no ${type} credential for ${host}`,
+					service,
+				};
 			}
-			return { kind: 'service', service, credentialType: type };
+			if (issuer.modelProvider) {
+				return { kind: 'mocked', reason: 'the eval answers AI model calls', service: issuer };
+			}
+			return { kind: 'service', service: issuer, credentialType: type };
 		}
 		if (params.authentication === 'genericCredentialType') {
-			return { kind: 'mocked', reason: `generic credential on a call to ${host}`, service };
+			// The user's own key does not open the simulated account. The node signs in with a
+			// credential that the service issues: how it signs in changes, what it sends does not.
+			const signIn = httpSignIn(service, params.genericAuthType, nodeTypes);
+			if (!signIn) {
+				return { kind: 'mocked', reason: `generic credential on a call to ${host}`, service };
+			}
+			return { kind: 'service', service, ...signIn, withDataOnly: true };
 		}
 		return { kind: 'service', service };
 	}
@@ -259,7 +383,7 @@ export function classifyNode(
 			reason: `the simulation issues none of ${required.map((o) => o.type).join(', ')} (${node.type})`,
 		};
 	}
-	const source = catalog.credentialSource(pick.type);
+	const source = catalog.credentialSource(pick.type, { nodeType: node.type, services: withData });
 	if (!source) return { kind: 'mocked', reason: `no source for ${pick.type}` };
 	if (source.service.modelProvider) {
 		return { kind: 'mocked', reason: 'the eval answers AI model calls' };
@@ -270,6 +394,6 @@ export function classifyNode(
 		kind: 'service',
 		service: source.service,
 		credentialType: pick.type,
-		...(typeof authValue === 'string' ? { authValue } : {}),
+		...(typeof authValue === 'string' ? { signIn: { authentication: authValue } } : {}),
 	};
 }
