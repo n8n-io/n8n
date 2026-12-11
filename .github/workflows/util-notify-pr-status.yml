@@ -24,10 +24,14 @@ jobs:
     steps:
       - name: Check actor permission
         id: check-actor
-        if: github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.pull_request.merged == false)
+        if: >-
+          github.event_name == 'pull_request_review' ||
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.merged == false &&
+           !(github.event.sender.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository))
         env:
           GH_TOKEN: ${{ github.token }}
-          ACTOR: ${{ github.event_name == 'pull_request_review' && github.event.review.user.login || github.event.sender.login }}
+          ACTOR: ${{ github.event.sender.login }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -43,7 +47,8 @@ jobs:
         if: >-
           env.NOTIFY_URL != '' &&
           !contains(github.event.pull_request.labels.*.name, 'community') &&
-          ((github.event_name == 'pull_request' && github.event.pull_request.merged == true) || steps.check-actor.outputs.allowed == 'true')
+          ((github.event_name == 'pull_request' && (github.event.pull_request.merged == true || (github.event.sender.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository))) ||
+           steps.check-actor.outputs.allowed == 'true')
         name: Notify
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

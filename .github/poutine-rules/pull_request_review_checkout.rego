@@ -2,7 +2,7 @@
 # title: Pull Request Review Checkout Without Base Ref
 # description: |-
 #   Workflows triggered by pull_request_review run in the base repository context.
-#   Pin actions/checkout to the base ref so the job does not check out PR code.
+#   Pin checkout actions to the base ref so the job does not check out PR code.
 # custom:
 #   level: error
 package rules.pull_request_review_checkout
@@ -17,12 +17,30 @@ has_pull_request_review_trigger(workflow) if {
 	event.name == "pull_request_review"
 }
 
+review_reachable_workflow(pkg, workflow) if {
+	workflow := pkg.github_actions_workflows[_]
+	has_pull_request_review_trigger(workflow)
+}
+
+review_reachable_workflow(pkg, callee) if {
+	caller := pkg.github_actions_workflows[_]
+	has_pull_request_review_trigger(caller)
+	caller_job := caller.jobs[_]
+	caller_job.uses
+	callee := pkg.github_actions_workflows[_]
+	caller_job.uses == sprintf("./%s", [callee.path])
+}
+
 is_checkout_step(step) if {
 	startswith(step.uses, "actions/checkout@")
 }
 
+is_checkout_step(step) if {
+	startswith(step.uses, "useblacksmith/checkout@")
+}
+
 is_safe_base_ref(ref) if {
-	contains(ref, "pull_request.base")
+	regex.match(`^\$\{\{\s*github\.event\.pull_request\.base\.(ref|sha)\s*\}\}$`, ref)
 }
 
 is_safe_base_ref(ref) if {
@@ -51,11 +69,10 @@ results contains poutine.finding(rule, pkg.purl, {
 	"path": workflow.path,
 	"job": job.id,
 	"step": i,
-	"details": "actions/checkout on pull_request_review must pin to a trusted base ref",
+	"details": "checkout on pull_request_review must pin to a trusted base ref",
 }) if {
 	pkg := input.packages[_]
-	workflow := pkg.github_actions_workflows[_]
-	has_pull_request_review_trigger(workflow)
+	review_reachable_workflow(pkg, workflow)
 	job := workflow.jobs[_]
 	step := job.steps[i]
 	is_checkout_step(step)
