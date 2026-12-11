@@ -181,6 +181,70 @@ describe('ScopeClient', () => {
 		);
 	});
 
+	describe('group', () => {
+		const executionScope: ScopeKey = { value: 'e:42', singleUse: false, executionId: '42' };
+
+		/** Runs a task in the scope on a new instance, and returns the group that the create sent. */
+		async function createdGroup(scope: ScopeKey, instanceId = 'instance-1') {
+			const sandboxClient = mock<CodeSandboxClient>();
+			sandboxClient.getOrCreateSandbox.mockResolvedValue({
+				id: 'sbx',
+				name: 'n',
+				created: true,
+				state: 'ready',
+				limits,
+			});
+			sandboxClient.runTask.mockResolvedValue(done);
+
+			await new ScopeClient(sandboxClient, mock<InstanceSettings>({ instanceId }), logger).runTask(
+				scope,
+				options,
+				task,
+			);
+
+			return sandboxClient.getOrCreateSandbox.mock.calls[0][0].group;
+		}
+
+		it('sends the same group for both scopes of an execution', async () => {
+			const group = await createdGroup(executionScope);
+			const manualGroup = await createdGroup({ ...executionScope, value: 'e:42:manual' });
+
+			expect(group).toMatch(/^[0-9a-f]{64}:e:42$/);
+			expect(manualGroup).toBe(group);
+		});
+
+		it('sends another group for the same execution id on another instance', async () => {
+			expect(await createdGroup(executionScope, 'instance-2')).not.toBe(
+				await createdGroup(executionScope, 'instance-1'),
+			);
+		});
+
+		it.each([
+			['has characters that a group cannot have', 'my instance/1 ü'],
+			['is longer than a group', 'i'.repeat(200)],
+		])('sends a group that follows the group rule when the instance id %s', async (_, id) => {
+			const uuidScope = { ...executionScope, executionId: '019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12' };
+
+			expect(await createdGroup(uuidScope, id)).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
+		});
+
+		it('sends the group again when it creates the sandbox again', async () => {
+			client.runTask
+				.mockRejectedValueOnce(new SandboxServiceError('gone', 410))
+				.mockResolvedValueOnce(done);
+
+			await scopeClient.runTask(executionScope, options, task);
+
+			const [first, second] = client.getOrCreateSandbox.mock.calls.map(([{ group }]) => group);
+			expect(first).toMatch(/:e:42$/);
+			expect(second).toBe(first);
+		});
+
+		it('sends no group for a single-use scope', async () => {
+			expect(await createdGroup({ value: 'r:1', singleUse: true })).toBeUndefined();
+		});
+	});
+
 	it('tries the next shard when a sandbox is full, and starts there for the next task', async () => {
 		client.runTask.mockRejectedValueOnce(full).mockResolvedValue(done);
 
