@@ -1,11 +1,8 @@
+import { existsSync } from 'node:fs';
+import { compareSync, hashSync } from 'bcryptjs';
+
 import type { EnvPaths } from '../config/paths';
 import { readEnvFile, setEnvValue } from '../env/secret-store';
-import type { RigEnv } from '../environment';
-import { RigError } from '../errors';
-import { RIG } from '../meta';
-import type { ProcessComponent } from '../topology/components';
-import { effectivePort, isReady, readinessProbe } from './health';
-import { liveState } from './state';
 
 export interface OwnerCredentials {
 	email: string;
@@ -18,7 +15,7 @@ export const DEFAULT_OWNER: OwnerCredentials = {
 	email: 'test@n8n.io',
 	firstName: 'Test',
 	lastName: 'User',
-	password: 'Test1234',
+	password: 'test',
 };
 
 export const OWNER_KEY_PREFIX = 'RIG_OWNER_';
@@ -31,6 +28,8 @@ export const OWNER_KEYS: Record<keyof OwnerCredentials, string> = {
 	password: `${OWNER_KEY_PREFIX}PASSWORD`,
 };
 
+export const OWNER_HASH_KEY = `${OWNER_KEY_PREFIX}PASSWORD_HASH`;
+
 const FIELDS = Object.keys(OWNER_KEYS) as Array<keyof OwnerCredentials>;
 
 export function isOwnerKey(key: string): boolean {
@@ -41,14 +40,7 @@ function storedValues(paths: EnvPaths): Map<string, string> {
 	return new Map(readEnvFile(paths.secrets).map((entry) => [entry.key, entry.value]));
 }
 
-/** The credentials of the last owner setup. Undefined before the first setup. */
-export function storedOwner(paths: EnvPaths): OwnerCredentials | undefined {
-	const values = storedValues(paths);
-	if (!values.has(OWNER_KEYS.email)) return undefined;
-	return ownerCredentials(paths, {}, values);
-}
-
-/** The credentials for a setup: the flags, then secrets.env, then the defaults. */
+/** The credentials for the owner: the overrides, then secrets.env, then the defaults. */
 export function ownerCredentials(
 	paths: EnvPaths,
 	overrides: Partial<OwnerCredentials> = {},
@@ -74,64 +66,41 @@ export function saveOwner(paths: EnvPaths, credentials: OwnerCredentials): void 
 	}
 }
 
-/** The owner setup endpoint of a main, on the host port of the main. */
-export function ownerSetupUrl(main: ProcessComponent, env: Record<string, string>): string {
-	const port = effectivePort(env.N8N_PORT, main.ports.http);
-	const rest = (env.N8N_ENDPOINT_REST ?? 'rest').replace(/^\/+|\/+$/g, '');
-	return `http://127.0.0.1:${port}/${rest}/owner/setup`;
+const verified = new Set<string>();
+
+function matches(password: string, hash: string): boolean {
+	const key = `${hash}\0${password}`;
+	if (verified.has(key)) return true;
+	if (!compareSync(password, hash)) return false;
+	verified.add(key);
+	return true;
 }
 
-/** The `message` of an n8n error body, or the body as it is. */
-function errorMessage(text: string): string {
-	try {
-		const body: unknown = JSON.parse(text);
-		return body && typeof body === 'object' && 'message' in body && typeof body.message === 'string'
-			? body.message
-			: text;
-	} catch {
-		return text;
-	}
+/**
+ * The saved bcrypt hash of the password. bcrypt salts are random, so a new
+ * hash on every resolve would show drift: rig hashes again only when the
+ * password changed.
+ */
+function passwordHash(paths: EnvPaths, password: string, values: Map<string, string>): string {
+	const saved = values.get(OWNER_HASH_KEY);
+	if (saved && matches(password, saved)) return saved;
+	const hash = hashSync(password, 10);
+	if (existsSync(paths.secrets)) setEnvValue(paths.secrets, OWNER_HASH_KEY, hash);
+	verified.add(`${hash}\0${password}`);
+	return hash;
 }
 
-/** Sends one owner setup request. `exists` when the instance has an owner already. */
-export async function requestOwnerSetup(
-	url: string,
-	credentials: OwnerCredentials,
-): Promise<'created' | 'exists'> {
-	let response: Response;
-	try {
-		response = await fetch(url, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(credentials),
-			signal: AbortSignal.timeout(10_000),
-		});
-	} catch (error) {
-		throw new RigError(
-			`Cannot reach ${url}: ${error instanceof Error ? error.message : String(error)}`,
-		);
-	}
-	if (response.ok) return 'created';
-	const message = errorMessage(await response.text());
-	if (response.status === 400 && /owner already setup/i.test(message)) return 'exists';
-	throw new RigError(`n8n refused the owner setup (HTTP ${response.status}): ${message}`);
-}
-
-/** Sets up the owner of `main-1`, and saves the credentials after a new setup. */
-export async function setupEnvOwner(
-	env: RigEnv,
-	overrides: Partial<OwnerCredentials> = {},
-): Promise<{ result: 'created' | 'exists'; credentials: OwnerCredentials }> {
-	const main = env.component('main-1');
-	if (main?.kind !== 'process') throw new RigError('This environment has no main-1.');
-	const { env: resolved } = env.resolve(main);
-	if (!liveState(env.paths, main.name) || !(await isReady(readinessProbe(main, resolved)))) {
-		throw new RigError('main-1 is not running or not ready.', `Start it with \`${RIG} up\`.`);
-	}
-	const credentials = ownerCredentials(env.paths, overrides);
-	const result = await requestOwnerSetup(ownerSetupUrl(main, resolved), credentials);
-	if (result === 'created') saveOwner(env.paths, credentials);
-	return { result, credentials };
+/** The env vars that make n8n create or update the owner when a main starts. */
+export function ownerEnv(paths: EnvPaths): Record<string, string> {
+	const values = storedValues(paths);
+	const owner = ownerCredentials(paths, {}, values);
+	return {
+		N8N_INSTANCE_OWNER_MANAGED_BY_ENV: 'true',
+		N8N_INSTANCE_OWNER_EMAIL: owner.email,
+		N8N_INSTANCE_OWNER_FIRST_NAME: owner.firstName,
+		N8N_INSTANCE_OWNER_LAST_NAME: owner.lastName,
+		N8N_INSTANCE_OWNER_PASSWORD_HASH: passwordHash(paths, owner.password, values),
+	};
 }
 
 export function describeOwner(credentials: OwnerCredentials): string {

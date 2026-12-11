@@ -253,19 +253,17 @@ describe('rig status', () => {
 		]);
 	});
 
-	it('should show the saved owner in the text output only', async () => {
-		const env = makeEnv('so');
-		saveOwner(env.paths, DEFAULT_OWNER);
+	it('should show the owner in the text output only', async () => {
+		const env = makeEnv('so', { owner: true });
+		saveOwner(env.paths, { ...DEFAULT_OWNER, password: 'Pw1' });
 
 		expect(await printed(statusCommand, ['--env', 'so'])).toContain(
-			'Owner: email test@n8n.io, password Test1234',
+			'Owner: email test@n8n.io, password Pw1',
 		);
-		expect(await printed(statusCommand, ['--env', 'so', '--format', 'json'])).not.toContain(
-			'Test1234',
-		);
+		expect(await printed(statusCommand, ['--env', 'so', '--format', 'json'])).not.toContain('Pw1');
 	});
 
-	it('should show no owner before a setup', async () => {
+	it('should show no owner when the setting is off', async () => {
 		makeEnv('sn');
 
 		expect(await printed(statusCommand, ['--env', 'sn'])).not.toContain('Owner:');

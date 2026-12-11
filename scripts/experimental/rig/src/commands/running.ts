@@ -1,14 +1,14 @@
 import { defineCommand } from 'citty';
 import pc from 'picocolors';
 
-import { requiredServices } from '../config/env-yaml';
+import { requiredServices, saveTopology } from '../config/env-yaml';
 import { listEnvNames, RigEnv } from '../environment';
 import { RigError } from '../errors';
 import { LogFollower, tailLines } from '../runtime/logs';
 import { preflight } from '../runtime/preflight';
 import { type DependencyMode, Session } from '../runtime/session';
 import { openSplit, splitPanes, splitPlan } from '../runtime/split';
-import { describeOwner, setupEnvOwner, storedOwner } from '../runtime/owner';
+import { describeOwner, ownerCredentials, saveOwner } from '../runtime/owner';
 import { collectStatus, type EnvStatus } from '../runtime/status';
 import { type InspectMode, Supervisor } from '../runtime/supervisor';
 import { serviceAddress, servicesDown, servicesUp } from '../services/compose';
@@ -21,6 +21,7 @@ import {
 	envArg,
 	loadEnv,
 	newSupervisor,
+	offerRestart,
 	parseAssignments,
 	positionals,
 	repeatedFlag,
@@ -362,8 +363,9 @@ export const statusCommand = defineCommand({
 			return;
 		}
 		printStatus(status);
-		const owner = storedOwner(env.paths);
-		if (owner) console.log(pc.dim(`\nOwner: ${describeOwner(owner)}`));
+		if (env.topology.owner) {
+			console.log(pc.dim(`\nOwner: ${describeOwner(ownerCredentials(env.paths))}`));
+		}
 	},
 });
 
@@ -508,31 +510,31 @@ export const openCommand = defineCommand({
 export const setupOwnerCommand = defineCommand({
 	meta: {
 		name: 'setup-owner',
-		description: 'Create the owner of n8n in the running main-1, so n8n skips its setup screen',
+		description:
+			'Turn on the owner setup: the mains create the owner of n8n at start, so n8n skips its setup screen',
 	},
 	args: {
 		...envArg,
 		email: { type: 'string', description: 'Default: the saved value, or test@n8n.io' },
-		password: {
-			type: 'string',
-			description:
-				'8 or more characters, with a number and an uppercase letter. Default: the saved value, or Test1234',
-		},
+		password: { type: 'string', description: 'Default: the saved value, or test' },
 		'first-name': { type: 'string', description: 'Default: the saved value, or Test' },
 		'last-name': { type: 'string', description: 'Default: the saved value, or User' },
+		restart: {
+			type: 'boolean',
+			description: 'Restart affected components without a prompt. --no-restart skips it',
+		},
 	},
 	async run({ args }) {
 		const env = loadEnv(args.env);
-		const { result, credentials } = await setupEnvOwner(env, {
+		const credentials = ownerCredentials(env.paths, {
 			email: args.email,
 			password: args.password,
 			firstName: args['first-name'],
 			lastName: args['last-name'],
 		});
-		if (result === 'exists') {
-			ui.info('n8n has an owner already. Nothing changed.');
-			return;
-		}
-		ui.success(`Set up the owner of n8n: ${describeOwner(credentials)}`);
+		saveOwner(env.paths, credentials);
+		if (!env.topology.owner) saveTopology(env.paths.envYaml, { ...env.topology, owner: true });
+		ui.success(`Owner of ${env.name}: ${describeOwner(credentials)}`);
+		await offerRestart(env, 'main', args.restart);
 	},
 });

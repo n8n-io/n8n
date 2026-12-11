@@ -248,7 +248,7 @@ export async function wizard(
 		[
 			{
 				value: true,
-				label: 'Set up on the first start',
+				label: 'Yes',
 				hint: `log in as ${DEFAULT_OWNER.email} with ${DEFAULT_OWNER.password}, no setup screen`,
 			},
 			{ value: false, label: 'No', hint: 'n8n shows its setup screen' },
