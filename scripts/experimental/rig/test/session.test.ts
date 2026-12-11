@@ -73,7 +73,11 @@ function interactive() {
 		setRawMode: stdin.setRawMode,
 	};
 	Object.defineProperty(stdin, 'isTTY', { value: true, configurable: true, writable: true });
-	Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true, writable: true });
+	Object.defineProperty(process.stdout, 'isTTY', {
+		value: true,
+		configurable: true,
+		writable: true,
+	});
 	stdin.setRawMode = vi.fn(() => stdin);
 	onTestFinished(() => {
 		stdin.isTTY = previous.stdinTty;
