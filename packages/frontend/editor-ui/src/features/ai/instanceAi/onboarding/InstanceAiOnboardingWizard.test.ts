@@ -78,7 +78,7 @@ function openMenu(element: HTMLElement) {
 	return userEvent.click(combobox ?? element);
 }
 
-async function chooseOption(name: string) {
+async function chooseOption(name: string | RegExp) {
 	await userEvent.click(await screen.findByRole('option', { name }));
 }
 
