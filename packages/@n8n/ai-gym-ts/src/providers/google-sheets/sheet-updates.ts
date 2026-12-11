@@ -1,7 +1,7 @@
 import { isRecord, type ParsedRequest } from '../../core/http';
 import type { ServiceContext, ServiceReply } from '../../core/service';
 import { clearCells, readRow, rowsOf, sheetBounds, writeRow } from './cells';
-import { type Doc, fitting, KIND, MAX_TITLE, newSheet, put, type SheetMeta } from './model';
+import { changed, type Doc, fitting, KIND, MAX_TITLE, newSheet, put, type SheetMeta } from './model';
 import { apiError, invalid, reply } from './replies';
 
 /** `spreadsheets.batchUpdate`. A failed request stops the batch, and the requests before stay. */
@@ -17,13 +17,19 @@ export function batchUpdate(
 	for (const item of requests) {
 		const outcome = applyBatchRequest(context, doc, isRecord(item) ? item : {});
 		if (typeof outcome === 'string') {
-			put(context, KIND.doc, doc.id, doc);
+			save(context, doc, replies.length);
 			return apiError(400, 'invalid', outcome);
 		}
 		replies.push(outcome);
 	}
-	put(context, KIND.doc, doc.id, doc);
+	save(context, doc, replies.length);
 	return reply(200, { spreadsheetId: doc.id, replies });
+}
+
+/** Saves the spreadsheet, and records a change when a request of the batch was applied. */
+function save(context: ServiceContext, doc: Doc, applied: number) {
+	put(context, KIND.doc, doc.id, doc);
+	if (applied > 0) changed(context, doc);
 }
 
 function applyBatchRequest(

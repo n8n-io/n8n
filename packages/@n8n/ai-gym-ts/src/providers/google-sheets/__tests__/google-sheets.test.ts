@@ -386,6 +386,22 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect(bodyOf(await api('GET', `${SHEETS}/${id}/values/Sheet1`)).values).toBeUndefined();
 	});
 
+	it('records a change for each spreadsheets.batchUpdate that changes the spreadsheet', async () => {
+		const id = await create();
+		const updates = async () =>
+			(await tenant.events()).events.filter((event) => event.type === 'spreadsheet.updated');
+
+		await api('POST', `${SHEETS}/${id}:batchUpdate`, { requests: [] });
+		expect(await updates()).toHaveLength(0);
+		await api('POST', `${SHEETS}/${id}:batchUpdate`, {
+			requests: [{ addSheet: { properties: {} } }, { deleteSheet: { sheetId: 9 } }],
+		});
+
+		expect(await updates()).toEqual([
+			expect.objectContaining({ entity: { type: 'spreadsheet', id } }),
+		]);
+	});
+
 	it('names the unknown sheet in a values:batchClear error', async () => {
 		const id = await create();
 
