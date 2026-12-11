@@ -80,6 +80,28 @@ describe('sublimeSearch', () => {
 			expect(names).toEqual(['Pokemon Go']);
 		});
 
+		it('should fold letters without a separate accent mark, such as ł and ø', () => {
+			const names = sublimeSearch('lodz', [{ name: 'Łódź' }, { name: 'Lima' }], keys).map(
+				(r) => r.item.name,
+			);
+
+			expect(names).toEqual(['Łódź']);
+		});
+
+		it('should find a name with a letter that lowercases to a letter and a mark, such as İ', () => {
+			const names = sublimeSearch('istanbul', [{ name: 'İstanbul' }], keys).map((r) => r.item.name);
+
+			expect(names).toEqual(['İstanbul']);
+		});
+
+		it('should find a name by a query typed with a separate combining accent', () => {
+			const names = sublimeSearch('cafe\u0301', [{ name: 'Café Orders' }], keys).map(
+				(r) => r.item.name,
+			);
+
+			expect(names).toEqual(['Café Orders']);
+		});
+
 		it('should score an accented name the same as its unaccented spelling', () => {
 			const [accented] = sublimeSearch('cafe', [{ name: 'Café Orders' }], keys);
 			const [plain] = sublimeSearch('cafe', [{ name: 'Cafe Orders' }], keys);

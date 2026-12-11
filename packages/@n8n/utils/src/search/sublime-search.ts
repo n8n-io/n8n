@@ -17,14 +17,26 @@ export const DEFAULT_KEYS = [
 	{ key: 'properties.codex.alias', weight: 1 },
 ];
 
+// Letters that NFD does not split into a base letter and a diacritic, and that fold to one letter.
+// Letters that fold to two (æ, œ, ß, þ) are left as they are, so match positions stay the same.
+const FOLDED_LETTERS: Record<string, string> = {
+	đ: 'd',
+	ð: 'd',
+	ħ: 'h',
+	ı: 'i',
+	ł: 'l',
+	ø: 'o',
+};
+
 /**
  * Lowercases one character and strips its accent, so "É" and "e" compare equal.
  * Works on single characters so that match positions, and with them the score, stay the same.
  */
 function foldChar(char: string): string {
+	// Test the raw character: İ lowercases to an ASCII "i" plus a combining dot.
+	if (char.charCodeAt(0) < 128) return char.toLowerCase();
 	const lower = char.toLowerCase();
-	if (lower.charCodeAt(0) < 128) return lower;
-	return lower.normalize('NFD').replace(/\p{Diacritic}/gu, '');
+	return FOLDED_LETTERS[lower] ?? lower.normalize('NFD').replace(/\p{Diacritic}/gu, '');
 }
 
 /**
@@ -245,6 +257,8 @@ export function sublimeSearch<T extends object>(
 	limit?: number,
 ): Array<{ score: number; item: T }> {
 	const results: Array<{ score: number; item: T }> = [];
+	// Compose the query, so "e" + a combining accent doesn't leave a bare accent to match.
+	const pattern = filter.normalize('NFC');
 
 	for (const item of data) {
 		let itemMatchScore: number | undefined;
@@ -255,13 +269,13 @@ export function sublimeSearch<T extends object>(
 				for (const entry of value) {
 					if (typeof entry !== 'string') continue;
 
-					const score = scoreSearchValue(filter, entry, weight);
+					const score = scoreSearchValue(pattern, entry, weight);
 					if (score !== undefined && (itemMatchScore === undefined || score > itemMatchScore)) {
 						itemMatchScore = score;
 					}
 				}
 			} else if (typeof value === 'string') {
-				const score = scoreSearchValue(filter, value, weight);
+				const score = scoreSearchValue(pattern, value, weight);
 				if (score !== undefined && (itemMatchScore === undefined || score > itemMatchScore)) {
 					itemMatchScore = score;
 				}
