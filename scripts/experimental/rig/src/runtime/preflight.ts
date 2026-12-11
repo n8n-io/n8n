@@ -19,7 +19,6 @@ export async function preflight(
 ): Promise<void> {
 	validateTopology(env.topology);
 	const repoRoot = env.requireRepoRoot();
-	env.registerInstance();
 
 	const launchers = components.some((c) => c.kind === 'launcher');
 	const runners = components.filter((c) => c.kind === 'runner');
@@ -48,6 +47,7 @@ export async function preflight(
 		}
 	}
 
+	env.registerInstance();
 	if (env.topology.engineTls) ensureEngineTls(env.paths, (message) => ui.info(message));
 
 	const main = env.processes().find((c) => c.name === 'main-1');
