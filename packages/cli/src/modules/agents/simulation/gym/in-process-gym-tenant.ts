@@ -1,0 +1,146 @@
+import { OperationalError } from '@n8n/errors';
+
+import type { AgentSimulationGymTenant, GymRequest, GymResponse } from './agent-simulation-gym';
+
+/** What a tenant gives n8n to sign its requests. Both Gym packages return this shape. */
+export interface GymCredential {
+	token?: unknown;
+	access_token?: unknown;
+	accessToken?: unknown;
+	header?: unknown;
+	prefix?: unknown;
+	signing_secret?: unknown;
+}
+
+/**
+ * The part of a tenant of an in-process Gym that a test chat uses. A tenant of the published Zig
+ * Gym (`@n8n/ai-gym`) and of the TypeScript Gym (`@n8n/ai-gym-ts`) both have it.
+ */
+export interface InProcessGymTenant {
+	readonly id: string;
+	export?(): Promise<unknown>;
+	mintCredential(service: string): Promise<GymCredential>;
+	requestHandler(options: {
+		services: string[];
+	}): (request: GymRequest) => Promise<GymResponse | undefined>;
+	destroy(): Promise<unknown>;
+}
+
+const HEADER_NAME = /^[a-z0-9-]+$/i;
+
+/**
+ * A test chat world on a tenant of an in-process Gym. `isRefused` names the URLs that a tool must
+ * get no reply from, for example the management routes of the Gym. A redirect to such a URL gets
+ * no reply either.
+ */
+export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
+	private closed = false;
+
+	private readonly credentials = new Map<string, Promise<GymCredential>>();
+
+	private readonly handlers = new Map<string, ReturnType<InProcessGymTenant['requestHandler']>>();
+
+	constructor(
+		private readonly tenant: InProcessGymTenant,
+		private readonly isRefused: (url: string) => boolean = () => false,
+	) {}
+
+	get id(): string {
+		return this.tenant.id;
+	}
+
+	async handle(
+		vendor: string,
+		request: GymRequest,
+		options?: { signal?: AbortSignal },
+	): Promise<GymResponse | undefined> {
+		if (this.isRefused(request.url)) return undefined;
+		const credential = await this.credential(vendor);
+		// The Gym applies a request in one step that cannot stop. So a request that was stopped, or
+		// that timed out, must not start that step: it could change the tenant after n8n gave up.
+		if (options?.signal?.aborted) {
+			throw new OperationalError('The request to the AI Gym was stopped.');
+		}
+		let handler = this.handlers.get(vendor);
+		if (!handler) {
+			handler = this.tenant.requestHandler({ services: [vendor] });
+			this.handlers.set(vendor, handler);
+		}
+		const response = await handler({
+			method: request.method,
+			url: request.url,
+			headers: signedHeaders(request.headers, credential),
+			body: request.body,
+		});
+		return response && this.redirectsToRefused(response, request.url) ? undefined : response;
+	}
+
+	async signingSecret(vendor: string): Promise<string | undefined> {
+		const secret = (await this.credential(vendor)).signing_secret;
+		return typeof secret === 'string' && secret ? secret : undefined;
+	}
+
+	async export(): Promise<unknown> {
+		return this.tenant.export ? await this.tenant.export() : undefined;
+	}
+
+	async close(): Promise<void> {
+		if (this.closed) return;
+		this.closed = true;
+		await this.tenant.destroy();
+	}
+
+	/** One credential for each vendor. The tenant accepts only a credential that it minted. */
+	private async credential(vendor: string): Promise<GymCredential> {
+		let credential = this.credentials.get(vendor);
+		if (!credential) {
+			credential = this.tenant.mintCredential(vendor).catch((error: unknown) => {
+				// A later request can try again.
+				this.credentials.delete(vendor);
+				throw error;
+			});
+			this.credentials.set(vendor, credential);
+		}
+		return await credential;
+	}
+
+	/** A reply of the Gym must not send the tool to a URL that the tool cannot ask for. */
+	private redirectsToRefused(response: GymResponse, requestUrl: string): boolean {
+		if (response.statusCode < 300 || response.statusCode >= 400) return false;
+		const location = Object.entries(response.headers).find(
+			([name]) => name.toLowerCase() === 'location',
+		)?.[1];
+		if (typeof location !== 'string' || location === '') return false;
+		try {
+			return this.isRefused(new URL(location, requestUrl).href);
+		} catch {
+			return true;
+		}
+	}
+}
+
+/**
+ * The request arrives without auth: n8n removes it before the world sees the request. The header
+ * that the vendor reads gets the token that the tenant minted.
+ */
+function signedHeaders(
+	headers: Record<string, string> | undefined,
+	credential: GymCredential,
+): Record<string, string> {
+	const token = [credential.token, credential.access_token, credential.accessToken].find(
+		(value): value is string => typeof value === 'string' && value !== '',
+	);
+	if (!token) return { ...headers };
+	const name =
+		typeof credential.header === 'string' && HEADER_NAME.test(credential.header)
+			? credential.header.toLowerCase()
+			: 'authorization';
+	const defaultPrefix = name === 'authorization' ? 'Bearer ' : '';
+	const prefix = typeof credential.prefix === 'string' ? credential.prefix : defaultPrefix;
+	const signed: Record<string, string> = {};
+	for (const [key, value] of Object.entries(headers ?? {})) {
+		if (key.toLowerCase() !== name) signed[key] = value;
+	}
+	signed[name] = `${prefix}${token}`;
+	return signed;
+}

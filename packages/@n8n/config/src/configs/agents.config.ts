@@ -42,7 +42,7 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 	}
 }
 
-const simulationBackendSchema = z.enum(['llm-mock', 'gym']);
+const simulationBackendSchema = z.enum(['llm-mock', 'gym', 'gym-ts']);
 
 @Config
 export class AgentsConfig {
@@ -122,11 +122,23 @@ export class AgentsConfig {
 
 	/**
 	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.
-	 * `gym` serves it from the in-process AI Gym, so a later read sees an earlier write; it needs
-	 * a module that binds the Gym, and without one every simulated call is blocked.
+	 * `gym-ts` serves it from the TypeScript AI Gym in the n8n process, so a later read sees an
+	 * earlier write. It simulates Slack, Linear and Google Sheets, and a test chat blocks a tool of
+	 * any other service. `gym` serves it from the native AI Gym package instead, which needs its
+	 * native addon for the platform; without it every simulated call is blocked.
 	 */
 	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
-	simulationBackend: 'llm-mock' | 'gym' = 'llm-mock';
+	simulationBackend: 'llm-mock' | 'gym' | 'gym-ts' = 'gym-ts';
+
+	/**
+	 * Comma-separated list of the services that the AI Gym simulates in agent test chats when
+	 * `N8N_AGENTS_SIMULATION_BACKEND` is `gym-ts`, for example `slack,linear`. Leave empty to
+	 * simulate all of them: `slack`, `linear` and `google-sheets`. A test chat blocks a tool of a
+	 * service that is not in the list. When the list names an unknown service, test chats block
+	 * every simulated tool and the server log shows the cause.
+	 */
+	@Env('N8N_AGENTS_SIMULATION_GYM_PROVIDERS')
+	simulationGymProviders: string = '';
 
 	/** Enable sandbox-backed agent knowledge base operations. */
 	@Env('N8N_AGENTS_AI_SANDBOX_ENABLED')

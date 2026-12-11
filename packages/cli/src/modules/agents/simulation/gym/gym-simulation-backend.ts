@@ -4,6 +4,7 @@ import type { ToolCallEvidence, ToolTestCapability } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 
 import {
 	type OpenWorldInput,
@@ -35,8 +36,9 @@ const PER_REQUEST_KINDS = new Set<SimulatedTool['kind']>(['workflow']);
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
 /**
- * Credential types with a field for the secret that the service signs its events with. The
- * trigger node of the service checks an event against this field.
+ * Credential types with a field for the secret that the service signs its events with, for a
+ * Gym that does not name them itself (`PackagedAiGym`). The trigger node of the service checks
+ * an event against this field.
  */
 const SIGNING_SECRET_FIELDS: Record<string, { vendor: string; field: string }> = {
 	slackApi: { vendor: 'slack', field: 'signatureSecret' },
@@ -102,7 +104,11 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (tool.kind === 'node' && tool.nodeType) {
 			if (HTTP_REQUEST_NODE_TYPES.has(tool.nodeType)) return simulated;
 			if (await gym.vendorForNodeType(tool.nodeType)) return simulated;
-			return unsupportedTool(tool, `The test world does not have ${tool.nodeType} yet.`);
+			const off = await gym.turnedOff?.({ nodeType: tool.nodeType });
+			return unsupportedTool(
+				tool,
+				off ? turnedOffDetail(off) : `The test world does not have ${tool.nodeType} yet.`,
+			);
 		}
 		return unsupportedTool(tool, KIND_GAPS[tool.kind] ?? 'The test world cannot run this tool.');
 	}
@@ -114,13 +120,34 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (unavailable) throw new SimulatorUnavailableError(unavailable);
 		// A new world after a restart must not reuse a tenant a previous world held.
 		const tenant = await gym.openTenant(`agent-test-${testChatId}-${randomUUID()}`);
+		return this.worldOf(gym, tenant);
+	}
+
+	/** `undefined` when the Gym cannot export its tenants. */
+	async saveWorld(worldId: string): Promise<unknown> {
+		const tenant = this.tenants.get(worldId);
+		if (!tenant) throw new UnexpectedError('The test world is closed.');
+		if (!tenant.export) return undefined;
+		return await beforeDeadline(tenant.export());
+	}
+
+	async restoreWorld(worldId: string, saved: unknown): Promise<SimulationWorld> {
+		const gym = this.gymProvider.get();
+		if (!gym) throw new UnexpectedError(GYM_MISSING);
+		const unavailable = await this.loadFailure(gym);
+		if (unavailable) throw new SimulatorUnavailableError(unavailable);
+		if (!gym.importTenant) throw new SimulatorUnavailableError(GYM_CANNOT_IMPORT);
+		return this.worldOf(gym, await beforeDeadline(gym.importTenant(worldId, saved)));
+	}
+
+	private worldOf(gym: AgentSimulationGym, tenant: AgentSimulationGymTenant): SimulationWorld {
 		this.tenants.set(tenant.id, tenant);
 		return {
 			worldId: tenant.id,
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, tenant, request, call),
 			credentialValues: async (credentialType) =>
-				await this.credentialValues(tenant, credentialType),
+				await this.credentialValues(gym, tenant, credentialType),
 		};
 	}
 
@@ -129,12 +156,16 @@ export class GymSimulationBackend implements SimulationBackend {
 	 * settles gives no value: the credential keeps its placeholder and the tool call goes on.
 	 */
 	private async credentialValues(
+		gym: AgentSimulationGym,
 		tenant: AgentSimulationGymTenant,
 		credentialType: string,
 	): Promise<Record<string, string> | undefined> {
-		const signing = SIGNING_SECRET_FIELDS[credentialType];
-		if (!signing || !this.isOpen(tenant)) return undefined;
+		if (!this.isOpen(tenant)) return undefined;
 		try {
+			const signing = gym.signingSecretField
+				? await beforeDeadline(gym.signingSecretField(credentialType))
+				: SIGNING_SECRET_FIELDS[credentialType];
+			if (!signing) return undefined;
 			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor));
 			// closeWorld can run while the tenant looks up the secret.
 			if (!secret || !this.isOpen(tenant)) return undefined;
@@ -200,8 +231,15 @@ export class GymSimulationBackend implements SimulationBackend {
 			if (signal?.aborted) throw stoppedError();
 			// closeWorld can run while the Gym looks up the vendor.
 			if (!this.isOpen(tenant)) return WORLD_CLOSED;
-			if (!vendor)
-				return { outcome: 'unsupported', detail: `The test world does not have ${host}.` };
+			if (!vendor) {
+				const off = gym.turnedOff
+					? await untilSettled(gym.turnedOff({ host, nodeType }), signal, deadline.signal)
+					: undefined;
+				return {
+					outcome: 'unsupported',
+					detail: off ? turnedOffDetail(off) : `The test world does not have ${host}.`,
+				};
+			}
 			response = await untilSettled(
 				tenant.handle(
 					vendor,
@@ -241,7 +279,9 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!response || response.statusCode === 501) {
 			return {
 				outcome: 'unsupported',
-				detail: `The test world does not support ${request.method} ${host}${pathname} yet.`,
+				detail:
+					(response && gapDetail(response.body)) ??
+					`The test world does not support ${request.method} ${host}${pathname} yet.`,
 			};
 		}
 		if (response.statusCode === 507) {
@@ -267,6 +307,8 @@ export class GymSimulationBackend implements SimulationBackend {
 
 const GYM_MISSING = 'No module provides the test world.';
 
+const GYM_CANNOT_IMPORT = 'The test world of this instance cannot restore a saved world.';
+
 const GYM_NOT_LOADED =
 	'The test world did not load on this instance. The server log shows the cause.';
 
@@ -284,6 +326,24 @@ const KIND_GAPS: Partial<Record<SimulatedTool['kind'], string>> = {
 	mcp: 'The test world does not have MCP servers yet.',
 	web_search: 'The test world does not have web search yet.',
 };
+
+/**
+ * The words of a 501 of the Gym: what the service does not support, and what it supports. The
+ * model reads them, so it can pick another tool, and the user sees them in the test chat.
+ */
+function gapDetail(body: unknown): string | undefined {
+	if (!isRecord(body)) return undefined;
+	const detail = typeof body.detail === 'string' ? body.detail : undefined;
+	const message =
+		isRecord(body.error) && typeof body.error.message === 'string' ? body.error.message : undefined;
+	const text = detail ?? message;
+	// A sentence of the Gym, not a stack or a body of unknown size.
+	return text && text.length <= 600 && text.includes('test world') ? text : undefined;
+}
+
+function turnedOffDetail(service: string): string {
+	return `The test world of this instance does not simulate ${service}. An admin can turn it on with N8N_AGENTS_SIMULATION_GYM_PROVIDERS.`;
+}
 
 function unsupportedTool(tool: SimulatedTool, detail: string): ToolTestCapability {
 	return {
