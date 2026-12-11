@@ -29,6 +29,8 @@ function createSettings(
 			sandboxEnabled: false,
 			browserUseEnabled: false,
 			cloudBrowserEnabled: false,
+			mcpAccessEnabled: false,
+			permissions: [],
 		},
 		browserUseEnabled: true,
 		cloudBrowserEnabled: false,

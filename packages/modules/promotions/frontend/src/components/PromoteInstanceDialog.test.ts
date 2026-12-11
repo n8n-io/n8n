@@ -256,6 +256,20 @@ describe('PromoteInstanceDialog', () => {
 		expect(emitted('update:open')).toBeUndefined();
 	});
 
+	it('shows the commit message character count before typing and keeps it when cleared', async () => {
+		const { findByTestId, getByTestId } = renderComponent();
+
+		const field = await findByTestId('promote-commit-message');
+		expect(field).toHaveAttribute('maxlength', '1000');
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
+
+		await userEvent.type(field, 'Deploy today');
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('12/1000');
+
+		await userEvent.clear(field);
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
+	});
+
 	describe('missing dependencies', () => {
 		const statusOf = (row: HTMLElement) =>
 			within(row).queryByTestId('promotion-missing-dependency-status');

@@ -446,6 +446,18 @@ describe('useInstanceAiSettingsStore', () => {
 			expect(store.isEnvManagedSwitch('sandboxEnabled')).toBe(true);
 			expect(store.draft).toEqual({ browserUseEnabled: false });
 		});
+
+		it('leaves an approval setting that an env var sets out of the draft', () => {
+			store.$patch({
+				settings: { ...response, envManaged: { permissions: ['fetchUrl'] } },
+			} as never);
+
+			store.setPermission('fetchUrl', 'always_allow');
+			store.setPermission('webSearch', 'blocked');
+
+			expect(store.isEnvManagedPermission('fetchUrl')).toBe(true);
+			expect(store.draft).toEqual({ permissions: { webSearch: 'blocked' } });
+		});
 	});
 
 	describe('refreshModuleSettings', () => {
