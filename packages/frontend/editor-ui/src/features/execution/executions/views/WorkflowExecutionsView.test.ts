@@ -93,6 +93,7 @@ describe('WorkflowExecutionsView', () => {
 
 		expect(executionsStore.retryExecution).toHaveBeenCalledWith('exec-1', true);
 		expect(mockToastShowError).not.toHaveBeenCalled();
+		expect(mockToastShowMessage).toHaveBeenCalledTimes(1);
 		expect(mockToastShowMessage).toHaveBeenCalledWith({
 			title: 'Retry successful',
 			type: 'success',

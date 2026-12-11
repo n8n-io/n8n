@@ -272,12 +272,6 @@ async function onExecutionDelete(id?: string) {
 }
 
 async function onExecutionRetry(payload: { id: string; loadWorkflow: boolean }) {
-	toast.showMessage({
-		title: i18n.baseText('executionDetails.runningMessage'),
-		type: 'info',
-		duration: 2000,
-	});
-
 	await retryExecution(payload);
 	await onRefreshData();
 

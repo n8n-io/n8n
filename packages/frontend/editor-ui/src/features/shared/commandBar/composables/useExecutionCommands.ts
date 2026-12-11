@@ -161,12 +161,6 @@ export function useExecutionCommands(): CommandGroup {
 	}
 
 	async function handleRetryExecution(loadWorkflow: boolean) {
-		toast.showMessage({
-			title: i18n.baseText('executionDetails.runningMessage'),
-			type: 'info',
-			duration: 2000,
-		});
-
 		try {
 			const retriedExecution = await executionsStore.retryExecution(
 				activeExecution.value.id,
