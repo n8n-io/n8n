@@ -818,6 +818,59 @@ describe('httpRequest', () => {
 			expect(response.authorization).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
 			expect(response.cookie).toBe('session=secret');
 		});
+
+		test('should keep URL Basic auth instead of restoring authorization header on same-origin redirect', async () => {
+			let firstHopAuth: unknown;
+			nock(baseUrl)
+				.get('/redirect')
+				.reply(
+					301,
+					function () {
+						firstHopAuth = this.req.headers.authorization;
+						return '';
+					},
+					{ Location: `${baseUrl}/test` },
+				);
+			nock(baseUrl)
+				.get('/test')
+				.reply(200, function () {
+					return this.req.headers;
+				});
+
+			const response = (await httpRequest({
+				url: 'https://testuser:testpassword@example.com/redirect',
+				headers: {
+					authorization: 'Bearer user-token',
+					Cookie: 'session=secret',
+				},
+			})) as Record<string, string | undefined>;
+
+			expect(firstHopAuth).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
+			expect(response.authorization).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
+			expect(response.cookie).toBe('session=secret');
+		});
+
+		test('should forward whitespace-padded credential header names on same-host http-to-https upgrade', async () => {
+			nock('http://example.com')
+				.get('/redirect')
+				.reply(301, '', { Location: 'https://example.com/test' });
+			nock('https://example.com')
+				.get('/test')
+				.reply(200, function () {
+					return this.req.headers;
+				});
+
+			const response = (await httpRequest({
+				url: 'http://example.com/redirect',
+				headers: {
+					'authorization ': 'Bearer secret',
+					' cookie ': 'session=secret',
+				},
+			})) as Record<string, string | undefined>;
+
+			expect(response.authorization).toBe('Bearer secret');
+			expect(response.cookie).toBe('session=secret');
+		});
 	});
 });
 

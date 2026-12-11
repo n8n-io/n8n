@@ -195,10 +195,63 @@ function isSubdomainWithoutProtocolDowngrade(from: URL, to: URL): boolean {
 	);
 }
 
+export type RedirectCredentialPolicy =
+	| { allowCredentials: false }
+	| {
+			allowCredentials: true;
+			allowCookie: boolean;
+			allowAnyCaseAuthorization: boolean;
+	  };
+
+/**
+ * Decides which credentials may carry over from `originalUrl` to `targetUrl`.
+ * Shared by the axios `beforeRedirect` callback and the manual SSRF redirect follower.
+ */
+export function getRedirectCredentialPolicy(
+	originalUrl: string | undefined,
+	targetUrl: string,
+	sendCredentialsOnCrossOriginRedirect: boolean,
+): RedirectCredentialPolicy {
+	// Stryker disable next-line ConditionalExpression: tryParseUrl returns null for undefined as well
+	const originalParsed = originalUrl !== undefined ? tryParseUrl(originalUrl) : null;
+	const targetParsed = tryParseUrl(targetUrl);
+	if (originalParsed === null || targetParsed === null) {
+		return sendCredentialsOnCrossOriginRedirect
+			? { allowCredentials: true, allowCookie: false, allowAnyCaseAuthorization: false }
+			: { allowCredentials: false };
+	}
+
+	const isSameOriginOrHttpsUpgrade =
+		originalParsed.origin === targetParsed.origin ||
+		isSameHostHttpsUpgrade(originalParsed.href, targetParsed.href);
+	if (isSameOriginOrHttpsUpgrade) {
+		return {
+			allowCredentials: true,
+			allowCookie: true,
+			allowAnyCaseAuthorization: true,
+		};
+	}
+
+	if (!sendCredentialsOnCrossOriginRedirect) {
+		return { allowCredentials: false };
+	}
+
+	return {
+		allowCredentials: true,
+		allowCookie: false,
+		allowAnyCaseAuthorization: isSubdomainWithoutProtocolDowngrade(originalParsed, targetParsed),
+	};
+}
+
+function hasUrlCredentials(url: string): boolean {
+	const { username, password } = new URL(url);
+	return Boolean(username || password);
+}
+
 /** Removes credential headers and request auth from a `follow-redirects` request. */
 function removeCredentials(redirectedRequest: Record<string, any>): void {
 	for (const name of Object.keys(redirectedRequest.headers ?? {})) {
-		if (CREDENTIAL_HEADER_PATTERN.test(name)) {
+		if (CREDENTIAL_HEADER_PATTERN.test(name.trim())) {
 			delete redirectedRequest.headers[name];
 		}
 	}
@@ -214,7 +267,8 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
  * Restore `cookie` only on same-origin hops and same-host `https:` upgrades.
  * Restore `authorization` in any case on those hops and on subdomain hops without protocol
  * downgrade; for unrelated cross-origin hosts restore only exact-case `Authorization`.
- * Skip `authorization` headers when `axiosConfig.auth` is set, matching axios's first-hop precedence.
+ * Skip `authorization` headers when `axiosConfig.auth` or URL credentials are set,
+ * matching axios's first-hop Basic auth precedence.
  */
 function restoreCredentials(
 	redirectedRequest: Record<string, any>,
@@ -222,27 +276,29 @@ function restoreCredentials(
 	options: {
 		restoreCookie: boolean;
 		restoreAnyCaseAuthorization: boolean;
+		hasUrlCredentials: boolean;
 	},
 ): void {
 	if (axiosConfig.headers && redirectedRequest.headers) {
-		const includeAuthorization = !axiosConfig.auth;
+		const includeAuthorization = !axiosConfig.auth && !options.hasUrlCredentials;
 		for (const [name, value] of Object.entries(axiosConfig.headers)) {
-			const lowerName = name.toLowerCase();
+			const trimmedName = name.trim();
+			const lowerName = trimmedName.toLowerCase();
 			const isRestorableAuthorization =
 				includeAuthorization &&
 				(options.restoreAnyCaseAuthorization
 					? lowerName === 'authorization'
-					: name === 'Authorization');
+					: trimmedName === 'Authorization');
 			const isRestorableCookie = options.restoreCookie && lowerName === 'cookie';
 			if (!value || (!isRestorableAuthorization && !isRestorableCookie)) {
 				continue;
 			}
 			for (const existingName of Object.keys(redirectedRequest.headers)) {
-				if (existingName.toLowerCase() === lowerName) {
+				if (existingName.trim().toLowerCase() === lowerName) {
 					delete redirectedRequest.headers[existingName];
 				}
 			}
-			redirectedRequest.headers[name] = sanitizeHeaderValue(value);
+			redirectedRequest.headers[trimmedName] = sanitizeHeaderValue(value);
 		}
 	}
 	if (axiosConfig.auth) {
@@ -285,20 +341,17 @@ export const getBeforeRedirectFn =
 
 		// An original target that cannot be resolved counts as cross-origin.
 		const originalHref = buildTargetUrl(axiosConfig.url, axiosConfig.baseURL);
-		const targetParsed = new URL(targetUrl);
-		const isSameOriginOrHttpsUpgrade =
-			originalHref !== undefined &&
-			(new URL(originalHref).origin === targetParsed.origin ||
-				isSameHostHttpsUpgrade(originalHref, targetUrl));
+		const credentialPolicy = getRedirectCredentialPolicy(
+			originalHref,
+			targetUrl,
+			sendCredentialsOnCrossOriginRedirect,
+		);
 		// Copy auth headers
-		if (isSameOriginOrHttpsUpgrade || sendCredentialsOnCrossOriginRedirect) {
-			const restoreAnyCaseAuthorization =
-				isSameOriginOrHttpsUpgrade ||
-				(originalHref !== undefined &&
-					isSubdomainWithoutProtocolDowngrade(new URL(originalHref), targetParsed));
+		if (credentialPolicy.allowCredentials) {
 			restoreCredentials(redirectedRequest, axiosConfig, {
-				restoreCookie: isSameOriginOrHttpsUpgrade,
-				restoreAnyCaseAuthorization,
+				restoreCookie: credentialPolicy.allowCookie,
+				restoreAnyCaseAuthorization: credentialPolicy.allowAnyCaseAuthorization,
+				hasUrlCredentials: originalHref !== undefined && hasUrlCredentials(originalHref),
 			});
 		} else {
 			// follow-redirects keeps credential headers on subdomain and http-to-https hops.

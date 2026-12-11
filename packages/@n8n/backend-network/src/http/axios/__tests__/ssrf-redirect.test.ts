@@ -412,6 +412,11 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 					res.end();
 					return;
 				}
+				if (req.url === '/preserve-method') {
+					res.writeHead(307, { Location: `${originUrl}/landing` });
+					res.end();
+					return;
+				}
 				received = req.headers;
 				res.writeHead(200, { 'content-type': 'text/plain' });
 				res.end('reached');
@@ -464,7 +469,101 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 			expect(received.cookie).toBe('session=secret');
 		});
 
-		it('keeps Proxy-Authorization cross-origin when credentials are explicitly allowed', async () => {
+		it('drops Basic auth cross-origin when disabled and keeps it on a same-origin redirect', async () => {
+			const { bridge } = makeBridge('/never-matches');
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${origin.url}/cross`,
+					auth: { username: 'user', password: 'secret' },
+					sendCredentialsOnCrossOriginRedirect: false,
+				},
+				bridge,
+			);
+			expect(received.authorization).toBeUndefined();
+
+			received = {};
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${origin.url}/same`,
+					auth: { username: 'user', password: 'secret' },
+					sendCredentialsOnCrossOriginRedirect: false,
+				},
+				bridge,
+			);
+			expect(received.authorization).toBe('Basic dXNlcjpzZWNyZXQ=');
+		});
+
+		it('drops Host always and drops Content-* headers only when a redirect downgrades to GET', async () => {
+			const { bridge } = makeBridge('/never-matches');
+
+			await httpRequest(
+				{
+					method: 'POST',
+					url: `${origin.url}/same`,
+					body: 'payload',
+					headers: {
+						'Host ': 'spoofed.example.com',
+						'Content-Type ': 'text/plain',
+						'X-Content-Keep': 'keep',
+					},
+				},
+				bridge,
+			);
+
+			expect(received.host).toBe(new URL(origin.url).host);
+			expect(received['content-type']).toBeUndefined();
+			expect(received['x-content-keep']).toBe('keep');
+
+			received = {};
+
+			await httpRequest(
+				{
+					method: 'POST',
+					url: `${origin.url}/preserve-method`,
+					body: 'payload',
+					headers: {
+						'Host ': 'spoofed.example.com',
+						'Content-Type': 'text/plain',
+						'X-Content-Keep': 'keep',
+					},
+				},
+				bridge,
+			);
+
+			expect(received.host).toBe(new URL(origin.url).host);
+			expect(received['content-type']).toBe('text/plain');
+			expect(received['x-content-keep']).toBe('keep');
+		});
+
+		it('drops whitespace-padded credential header names on a cross-origin redirect when credentials are not allowed', async () => {
+			const { bridge } = makeBridge('/never-matches');
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${origin.url}/cross`,
+					headers: {
+						'Authorization ': 'Bearer secret',
+						' Proxy-Authorization ': 'Basic proxy-secret',
+						' cookie ': 'session=secret',
+						'X-Keep': 'keep-me',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+				},
+				bridge,
+			);
+
+			expect(received.authorization).toBeUndefined();
+			expect(received['proxy-authorization']).toBeUndefined();
+			expect(received.cookie).toBeUndefined();
+			expect(received['x-keep']).toBe('keep-me');
+		});
+
+		it('keeps exact-case Authorization and Proxy-Authorization but drops Cookie and lowercase authorization cross-origin when credentials are allowed', async () => {
 			const { bridge } = makeBridge('/never-matches');
 
 			await httpRequest(
@@ -477,7 +576,77 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 				bridge,
 			);
 
+			expect(received.authorization).toBe('Bearer secret');
 			expect(received['proxy-authorization']).toBe('Basic proxy-secret');
+			expect(received.cookie).toBeUndefined();
+			expect(received['x-keep']).toBe('keep-me');
+
+			received = {};
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${origin.url}/cross`,
+					headers: {
+						authorization: 'Bearer lower-secret',
+						Cookie: 'session=secret',
+						'X-Keep': 'keep-me',
+					},
+					sendCredentialsOnCrossOriginRedirect: true,
+				},
+				bridge,
+			);
+
+			expect(received.authorization).toBeUndefined();
+			expect(received.cookie).toBeUndefined();
+			expect(received['x-keep']).toBe('keep-me');
+		});
+
+		it('keeps lowercase authorization and Proxy-Authorization but drops Cookie on a subdomain redirect when credentials are allowed', async () => {
+			let proxiedHeaders: Record<string, string | string[] | undefined> = {};
+			const proxyServer = await startServer((req, res) => {
+				if (req.url === 'http://example.com/start') {
+					res.writeHead(302, { Location: 'http://api.example.com/dest' });
+					res.end();
+					return;
+				}
+				proxiedHeaders = req.headers;
+				res.writeHead(200, { 'content-type': 'text/plain' });
+				res.end('reached');
+			});
+
+			try {
+				const bridge = makeSsrfBridge({
+					createSecureLookup: () => dns.lookup as unknown as LookupFunction,
+				});
+
+				await httpRequest(
+					{
+						method: 'GET',
+						url: 'http://example.com/start',
+						proxy: {
+							host: 'localhost',
+							port: Number(new URL(proxyServer.url).port),
+							protocol: 'http',
+						},
+						headers: {
+							authorization: 'Bearer sub-secret',
+							'Proxy-Authorization': 'Basic proxy-secret',
+							Cookie: 'session=secret',
+							'X-Keep': 'keep-me',
+						},
+						sendCredentialsOnCrossOriginRedirect: true,
+					},
+					bridge,
+				);
+
+				expect(proxiedHeaders.authorization).toBe('Bearer sub-secret');
+				expect(proxiedHeaders['proxy-authorization']).toBe('Basic proxy-secret');
+				expect(proxiedHeaders.cookie).toBeUndefined();
+				expect(proxiedHeaders['x-keep']).toBe('keep-me');
+			} finally {
+				await proxyServer.close();
+			}
 		});
 	});
 });

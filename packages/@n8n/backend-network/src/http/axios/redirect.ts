@@ -7,16 +7,17 @@ import { invokeAxios } from './invoke';
 import {
 	buildTargetUrl,
 	CREDENTIAL_HEADER_PATTERN,
+	getRedirectCredentialPolicy,
 	getRedirectLocation,
 	getUrlFromProxyConfig,
 	isProxyPotentiallyActive,
 	isRedirectStatus,
-	isSameHostHttpsUpgrade,
 	resolveProxyOption,
 	sniFor,
 	throwIfDomainNotAllowed,
 	tryParseUrl,
 	validateUrlSsrf,
+	type RedirectCredentialPolicy,
 } from './utils';
 import type { SsrfBridge } from '../../ssrf';
 import { buildNodeAgents } from '../node-agents';
@@ -65,18 +66,6 @@ export function shouldFollowRedirectsManually(
 }
 
 /**
- * @returns the absolute origin of a URL, falling back to the raw string.
- */
-function safeOrigin(url: string): string {
-	return tryParseUrl(url)?.origin ?? url;
-}
-
-/** Whether two URLs live on different origins (scheme + host + port). */
-function isCrossOrigin(fromUrl: string, toUrl: string): boolean {
-	return safeOrigin(fromUrl) !== safeOrigin(toUrl);
-}
-
-/**
  * Whether a redirect must rewrite the request into a body-less GET.
  * Mirrors `follow-redirects`: 303 downgrades any non-GET/HEAD; 301/302 downgrade a POST.
  */
@@ -90,32 +79,44 @@ function redirectDowngradesToGet(method: string, status: number): boolean {
 }
 
 /**
- * Header names that must not carry over to the next hop:
+ * Whether a header must not carry over to the next hop:
  * - `Host`: always — the transport recomputes it for the new target
  * - `Content-*`: only when the body is dropped on a GET downgrade, so its descriptors go too
- * - `Authorization`/`Proxy-Authorization`/`Cookie`: credentials, dropped on a cross-origin hop unless explicitly allowed
+ * - `Authorization`/`Proxy-Authorization`/`Cookie`: governed by {@link getRedirectCredentialPolicy}
  */
-function headerPatternsToDropOnRedirect(
+function shouldDropHeaderOnRedirect(
+	rawName: string,
 	downgradeToGet: boolean,
-	stripCredentials: boolean,
-): RegExp[] {
-	return [
-		/^host$/i,
-		...(downgradeToGet ? [/^content-/i] : []),
-		...(stripCredentials ? [CREDENTIAL_HEADER_PATTERN] : []),
-	];
+	credentialPolicy: RedirectCredentialPolicy,
+): boolean {
+	const name = rawName.trim();
+	const lowerName = name.toLowerCase();
+
+	if (lowerName === 'host') return true;
+	if (downgradeToGet && lowerName.startsWith('content-')) return true;
+
+	if (!credentialPolicy.allowCredentials) {
+		return CREDENTIAL_HEADER_PATTERN.test(name);
+	}
+	if (!credentialPolicy.allowCookie && lowerName === 'cookie') {
+		return true;
+	}
+	if (
+		!credentialPolicy.allowAnyCaseAuthorization &&
+		lowerName === 'authorization' &&
+		name !== 'Authorization'
+	) {
+		return true;
+	}
+	return false;
 }
 
-/** @returns a copy of `headers` without the entries whose name matches any pattern. */
+/** @returns a copy of `headers` without the entries rejected by `shouldDrop`. */
 function omitHeaders(
 	headers: AxiosRequestConfig['headers'],
-	patterns: RegExp[],
+	shouldDrop: (name: string) => boolean,
 ): AxiosRequestConfig['headers'] {
-	return Object.fromEntries(
-		Object.entries(headers ?? {}).filter(
-			([name]) => !patterns.some((pattern) => pattern.test(name)),
-		),
-	);
+	return Object.fromEntries(Object.entries(headers ?? {}).filter(([name]) => !shouldDrop(name)));
 }
 
 /** Fresh agents bound to the next target's host, re-running the SSRF policy on the new connection. */
@@ -158,10 +159,11 @@ function buildRedirectHopConfig(
 	policy: SsrfRedirectPolicy,
 ): AxiosRequestConfig {
 	const downgradeToGet = redirectDowngradesToGet(prevConfig.method ?? 'GET', status);
-	const stripCredentials =
-		isCrossOrigin(originalUrl, nextUrl) &&
-		!isSameHostHttpsUpgrade(originalUrl, nextUrl) &&
-		!policy.sendCredentialsOnCrossOriginRedirect;
+	const credentialPolicy = getRedirectCredentialPolicy(
+		originalUrl,
+		nextUrl,
+		policy.sendCredentialsOnCrossOriginRedirect,
+	);
 
 	return {
 		...prevConfig,
@@ -172,10 +174,9 @@ function buildRedirectHopConfig(
 		// A GET downgrade drops the body, so its method and payload reset.
 		...(downgradeToGet ? { method: 'GET', data: undefined } : {}),
 		// Credentials must not follow a cross-origin hop unless explicitly allowed.
-		...(stripCredentials ? { auth: undefined } : {}),
-		headers: omitHeaders(
-			prevConfig.headers,
-			headerPatternsToDropOnRedirect(downgradeToGet, stripCredentials),
+		...(!credentialPolicy.allowCredentials ? { auth: undefined } : {}),
+		headers: omitHeaders(prevConfig.headers, (name) =>
+			shouldDropHeaderOnRedirect(name, downgradeToGet, credentialPolicy),
 		),
 		...buildRedirectHopAgents(nextUrl, policy),
 	};

@@ -18,6 +18,7 @@ import {
 	generateContentLengthHeader,
 	getBeforeRedirectFn,
 	getHostFromRequestObject,
+	getRedirectCredentialPolicy,
 	getRedirectLocation,
 	getUrlFromProxyConfig,
 	isIgnoreStatusErrorConfig,
@@ -156,6 +157,54 @@ describe('throwIfDomainNotAllowed', () => {
 	});
 });
 
+describe('getRedirectCredentialPolicy', () => {
+	test.each([
+		['https://example.com/a', 'https://example.com/b', false],
+		['http://example.com/a', 'https://example.com/b', false],
+	])(
+		'allows all credentials and cookies on same-origin or https upgrade from %s to %s',
+		(fromUrl, toUrl, sendCrossOrigin) => {
+			expect(getRedirectCredentialPolicy(fromUrl, toUrl, sendCrossOrigin)).toEqual({
+				allowCredentials: true,
+				allowCookie: true,
+				allowAnyCaseAuthorization: true,
+			});
+		},
+	);
+
+	test.each([
+		['https://example.com/a', 'https://other.com/b'],
+		['https://example.com/a', 'https://api.example.com/b'],
+		[undefined, 'https://example.com/b'],
+		['https://example.com/a', 'not-a-url'],
+	])(
+		'denies credentials when cross-origin credentials are disabled from %s to %s',
+		(fromUrl, toUrl) => {
+			expect(getRedirectCredentialPolicy(fromUrl, toUrl, false)).toEqual({
+				allowCredentials: false,
+			});
+		},
+	);
+
+	test.each([
+		['https://example.com/a', 'https://api.example.com/b', true],
+		['http://example.com/a', 'https://api.example.com/b', true],
+		['https://example.com/a', 'https://other.com/b', false],
+		['https://example.com/a', 'http://api.example.com/b', false],
+		[undefined, 'https://api.example.com/b', false],
+		['https://example.com/a', 'not-a-url', false],
+	])(
+		'allows cross-origin credentials without cookies from %s to %s (anyCaseAuth=%s)',
+		(fromUrl, toUrl, allowAnyCaseAuthorization) => {
+			expect(getRedirectCredentialPolicy(fromUrl, toUrl, true)).toEqual({
+				allowCredentials: true,
+				allowCookie: false,
+				allowAnyCaseAuthorization,
+			});
+		},
+	);
+});
+
 describe('getBeforeRedirectFn', () => {
 	const agentOptions = { rejectUnauthorized: true };
 	const axiosConfig: AxiosRequestConfig = {
@@ -204,6 +253,36 @@ describe('getBeforeRedirectFn', () => {
 		expect(redirectedRequest.headers).toEqual({ Cookie: 'session=secret' });
 		expect(redirectedRequest.auth).toBe('user:pass');
 	});
+
+	test.each([
+		'https://user:pass@example.com/api',
+		'https://user:@example.com/api',
+		'https://:pass@example.com/api',
+	])(
+		'should restore cookie but skip authorization header on same-origin redirect when original URL %s has credentials',
+		(url) => {
+			const urlAuthConfig: AxiosRequestConfig = {
+				url,
+				headers: {
+					authorization: 'Bearer token',
+					Cookie: 'session=secret',
+				},
+			};
+			const beforeRedirect = getBeforeRedirectFn(agentOptions, urlAuthConfig, undefined, false);
+			const redirectedRequest: Record<string, unknown> = {
+				href: 'https://example.com/other',
+				hostname: 'example.com',
+				headers: {} as Record<string, string>,
+				auth: 'user:pass',
+				agents: {},
+			};
+
+			beforeRedirect(redirectedRequest);
+
+			expect(redirectedRequest.headers).toEqual({ Cookie: 'session=secret' });
+			expect(redirectedRequest.auth).toBe('user:pass');
+		},
+	);
 
 	test('should not copy auth headers on cross-origin redirect when disabled', () => {
 		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, false);
@@ -423,6 +502,72 @@ describe('getBeforeRedirectFn', () => {
 			authorization: 'Bearer secret',
 			cookie: 'session=secret',
 			'X-Custom': 'keep',
+		});
+	});
+
+	test('should trim whitespace from credential header names when restoring and removing', () => {
+		const upgradeConfig: AxiosRequestConfig = {
+			url: 'http://example.com/api',
+			headers: {
+				'authorization ': 'Bearer secret',
+				' cookie ': 'session=secret',
+			},
+		};
+		const beforeUpgrade = getBeforeRedirectFn(agentOptions, upgradeConfig, undefined, false);
+		const upgradedRequest: Record<string, unknown> = {
+			href: 'https://example.com/api',
+			hostname: 'example.com',
+			headers: {
+				' Authorization ': 'stale',
+				' Cookie ': 'stale',
+			} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeUpgrade(upgradedRequest);
+
+		expect(upgradedRequest.headers).toEqual({
+			authorization: 'Bearer secret',
+			cookie: 'session=secret',
+		});
+
+		const crossOriginConfig: AxiosRequestConfig = {
+			url: 'https://example.com/api',
+			headers: {
+				' Authorization ': 'Bearer exact',
+				'authorization ': 'Bearer lower',
+			},
+		};
+		const beforeCrossOrigin = getBeforeRedirectFn(agentOptions, crossOriginConfig, undefined, true);
+		const crossOriginRequest: Record<string, unknown> = {
+			href: 'https://other.com/api',
+			hostname: 'other.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeCrossOrigin(crossOriginRequest);
+
+		expect(crossOriginRequest.headers).toEqual({
+			Authorization: 'Bearer exact',
+		});
+
+		const beforeStripped = getBeforeRedirectFn(agentOptions, crossOriginConfig, undefined, false);
+		const strippedRequest: Record<string, unknown> = {
+			href: 'https://other.com/api',
+			hostname: 'other.com',
+			headers: {
+				' authorization ': 'Bearer secret',
+				' cookie ': 'session=secret',
+				'X-Keep': 'keep',
+			} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeStripped(strippedRequest);
+
+		expect(strippedRequest.headers).toEqual({
+			'X-Keep': 'keep',
 		});
 	});
 
