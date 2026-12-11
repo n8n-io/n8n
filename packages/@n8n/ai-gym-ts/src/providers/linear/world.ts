@@ -127,6 +127,19 @@ export function eachIssueNewestFirst(
 	}
 }
 
+/** A team by ID, key or name. The key and the name ignore case. */
+export function findTeam(context: ServiceContext, ref: string): StoredRecord | undefined {
+	if (!ref) return undefined;
+	const byId = context.store.get(KIND.team, ref);
+	if (byId) return byId;
+	const wanted = ref.toLowerCase();
+	const teams = context.store.list(KIND.team);
+	return (
+		teams.find((team) => str(team.key).toLowerCase() === wanted) ??
+		teams.find((team) => str(team.name).toLowerCase() === wanted)
+	);
+}
+
 export function findIssue(context: ServiceContext, ref: string): StoredRecord | undefined {
 	if (!ref) return undefined;
 	const byId = context.store.get(KIND.issue, ref);
