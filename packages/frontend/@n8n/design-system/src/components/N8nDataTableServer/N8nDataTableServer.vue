@@ -814,6 +814,7 @@ const table = useVueTable({
 	font-size: var(--font-size--sm);
 
 	.sort-indicator {
+		display: inline;
 		margin-inline-start: var(--spacing--4xs);
 	}
 

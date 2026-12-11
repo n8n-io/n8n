@@ -123,5 +123,84 @@ describe('ExecutionRedactionServiceProxy', () => {
 				expect(execution.data).toStrictEqual(RUN_DATA_WITHOUT_PUSH_SESSION);
 			}
 		});
+
+		const createExecutionWithRunIdentity = (): RedactableExecution => ({
+			mode: 'manual',
+			workflowId: 'workflow-1',
+			data: {
+				resultData: { runData: {} },
+				executionData: {
+					contextData: {},
+					nodeExecutionStack: [],
+					metadata: {},
+					waitingExecution: {},
+					waitingExecutionSource: null,
+					runtimeData: {
+						version: 1,
+						establishedAt: 1,
+						source: 'manual',
+						credentials: 'encrypted-identity',
+					},
+				},
+			},
+			workflowData: { nodes: [] },
+		});
+
+		const RUNTIME_DATA_WITHOUT_IDENTITY = { version: 1, establishedAt: 1, source: 'manual' };
+
+		it('processExecution removes the run identity from runtime data', async () => {
+			const execution = createExecutionWithRunIdentity();
+
+			const result = await proxy.processExecution(execution, createOptions());
+
+			expect(result).toBe(execution);
+			expect(result.data.executionData?.runtimeData).toStrictEqual(RUNTIME_DATA_WITHOUT_IDENTITY);
+		});
+
+		it('processExecutions removes the run identity on every execution', async () => {
+			const executions = [createExecutionWithRunIdentity(), createExecutionWithRunIdentity()];
+
+			await proxy.processExecutions(executions, createOptions());
+
+			for (const execution of executions) {
+				expect(execution.data.executionData?.runtimeData).toStrictEqual(
+					RUNTIME_DATA_WITHOUT_IDENTITY,
+				);
+			}
+		});
+
+		it('processExecution with keepOriginal returns a copy without the run identity', async () => {
+			const execution = createExecutionWithRunIdentity();
+			const originalRuntimeData = execution.data.executionData?.runtimeData;
+
+			const result = await proxy.processExecution(execution, createOptions({ keepOriginal: true }));
+
+			expect(result).not.toBe(execution);
+			expect(result.data.executionData?.runtimeData).toStrictEqual(RUNTIME_DATA_WITHOUT_IDENTITY);
+			expect(result.data.resultData).toBe(execution.data.resultData);
+			expect(execution.data.executionData?.runtimeData).toBe(originalRuntimeData);
+			expect(originalRuntimeData?.credentials).toBe('encrypted-identity');
+		});
+
+		it('processExecutions with keepOriginal replaces each execution with a copy', async () => {
+			const original = createExecutionWithRunIdentity();
+			const executions = [original];
+
+			await proxy.processExecutions(executions, createOptions({ keepOriginal: true }));
+
+			expect(executions[0]).not.toBe(original);
+			expect(executions[0].data.executionData?.runtimeData).toStrictEqual(
+				RUNTIME_DATA_WITHOUT_IDENTITY,
+			);
+			expect(original.data.executionData?.runtimeData?.credentials).toBe('encrypted-identity');
+		});
+
+		it('processExecution with keepOriginal returns the original when there is no run identity', async () => {
+			const execution = createExecutionWithPushSession();
+
+			const result = await proxy.processExecution(execution, createOptions({ keepOriginal: true }));
+
+			expect(result).toBe(execution);
+		});
 	});
 });

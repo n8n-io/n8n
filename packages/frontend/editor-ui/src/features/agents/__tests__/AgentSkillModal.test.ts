@@ -255,6 +255,8 @@ function renderModal({
 		| 'latestVersion'
 		| 'initialStep'
 		| 'initialMethod'
+		| 'pickerTarget'
+		| 'listSkills'
 	>;
 } & Pick<
 	AgentSkillModalData,
@@ -2767,6 +2769,98 @@ describe('AgentSkillModal from Settings', () => {
 		).toBeInTheDocument();
 		expect(getByTestId('agent-skill-scope-badge')).toHaveTextContent('Global');
 		expect(onConfirm).not.toHaveBeenCalled();
+	});
+
+	describe('for a custom MCP server', () => {
+		const serverSkill = makeListItem({ id: 'tone', name: 'Support tone', scope: 'project' });
+		const sharedSkill = makeListItem({ id: 'sql', name: 'SQL helper', scope: 'instance' });
+
+		function renderServerPicker(options: Parameters<typeof renderModal>[0] = {}) {
+			const listSkills = vi.fn().mockResolvedValue([serverSkill, sharedSkill]);
+			const onAttach = vi.fn().mockResolvedValue(undefined);
+			const view = renderModal({
+				settings: { pickerTarget: 'mcp_server', listSkills },
+				skillRefsEnabled: true,
+				onAttach,
+				getAttachedSkills: () => [{ id: sharedSkill.id, name: sharedSkill.name }],
+				...options,
+			});
+			return { ...view, listSkills, onAttach };
+		}
+
+		it('lists the skills of the server, names the server and adds a skill', async () => {
+			const { findAllByTestId, getAllByTestId, listSkills, onAttach } = renderServerPicker();
+
+			expect(await findAllByTestId('agent-skill-picker-row')).toHaveLength(2);
+			expect(listSkills).toHaveBeenCalledTimes(1);
+			expect(listAttachableSkills).not.toHaveBeenCalled();
+			// A skill that the server has shows as added.
+			const [toAdd] = getAllByTestId('agent-skill-picker-add');
+			expect(getAllByTestId('agent-skill-picker-added')).toHaveLength(1);
+			expect(toAdd).toHaveAttribute(
+				'aria-label',
+				'agents.builder.skills.picker.addAriaLabel.mcpServer Support tone',
+			);
+
+			await fireEvent.click(toAdd);
+
+			expect(onAttach).toHaveBeenCalledWith(serverSkill);
+		});
+
+		it('does not tell the user to add a skill to edit it', async () => {
+			getSkillDetail.mockResolvedValue(
+				makeDetail({ id: 'tone', name: 'Support tone', scope: 'project', canEdit: true }),
+			);
+			const { findAllByTestId, findByTestId, getByTestId, queryByTestId } = renderServerPicker();
+
+			await fireEvent.click((await findAllByTestId('agent-skill-picker-row-open'))[0]);
+
+			expect(await findByTestId('agent-skill-preview')).toBeInTheDocument();
+			expect(getByTestId('agent-skill-preview-add')).toBeInTheDocument();
+			expect(queryByTestId('agent-skill-footer-hint')).not.toBeInTheDocument();
+		});
+
+		it('tags the "Manage skills" link with the server source', async () => {
+			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const { getByTestId } = renderServerPicker();
+
+			await fireEvent.click(getByTestId('agent-skill-picker-manage'));
+
+			expect(resolveRoute).toHaveBeenCalledWith({
+				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+				query: { skillsFrom: 'mcp_server_picker_manage' },
+			});
+			expect(open).toHaveBeenCalledWith('/settings/context/skills', '_blank', 'noopener');
+			open.mockRestore();
+		});
+
+		it('tags a recommended skill with the server entry point', async () => {
+			recommendedSkills.show.value = true;
+			const onConfirm = vi.fn().mockResolvedValue({ saved: true, skillId: 'skill-new' });
+			const { findByLabelText, getByTestId } = renderServerPicker({ onConfirm });
+
+			expect(recommendedSkills.trackCardsShown).toHaveBeenCalledExactlyOnceWith(
+				'mcp_server_skill_modal',
+			);
+			await fireEvent.click(
+				await findByLabelText('experiments.recommendedSkills.useAriaLabel cold-email'),
+			);
+			await waitFor(() =>
+				expect(getByTestId('agent-skill-name-input').querySelector('input')!).toHaveValue(
+					'cold-email',
+				),
+			);
+			await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+			await waitFor(() =>
+				expect(recommendedSkills.trackSkillAdded).toHaveBeenCalledWith(
+					'cold-email',
+					'skill-new',
+					'mcp_server_skill_modal',
+				),
+			);
+			recommendedSkills.show.value = false;
+		});
 	});
 
 	describe('moving a saved skill from Settings', () => {

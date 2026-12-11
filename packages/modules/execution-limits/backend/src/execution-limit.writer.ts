@@ -1,47 +1,41 @@
-import type { ExecutionLimitSettings } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
-import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { DbLock, DbLockService, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
+import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import { ExecutionLimitAuditRepository } from './execution-limit-audit.repository';
-import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type {
-	ExecutionLimitChange,
+	ExecutionLimitAuditEntry,
+	ExecutionLimits,
 	LimitWriteActor,
 	LimitWriteReport,
-	RecordedExecutionLimitChange,
+	RecordedExecutionLimitAuditEntry,
 	SystemWriteOrigin,
 } from './execution-limits.types';
 
 type LimitWriteResult<T> = {
 	result: T;
-	changes: ExecutionLimitChange[];
+	changes: ExecutionLimitAuditEntry[];
 	report?: LimitWriteReport | LimitWriteReport[];
 };
 
 export type LimitWrite<T> = (
 	ctx: OperationContext,
-	settings: ExecutionLimitSettings,
+	/** The limits of the instance policy, read under the lock. `null` when there is none. */
+	instance: ExecutionLimits | null,
 ) => Promise<LimitWriteResult<T>>;
 
-// Policy writes add no audit row on purpose. A follow-up change adds their audit, once the
-// audit table can hold policy changes.
-export function unaudited<T>(
-	result: T,
-	report?: LimitWriteReport | LimitWriteReport[],
-): LimitWriteResult<T> {
-	return { result, changes: [], report };
-}
-
 /**
- * Runs each execution limit write: it locks the settings row, records the audit rows, and
- * after the commit emits the events and reloads the limits in memory.
+ * Runs each execution limit write. It takes the write lock, so two writes run one after the
+ * other. Then it reads the instance limits and records the audit rows. After the commit it emits
+ * the events. It reloads the limits in memory only when the write recorded an audit row.
  */
 @Service()
 export class ExecutionLimitWriter {
 	constructor(
-		private readonly settingsStore: ExecutionLimitSettingsStore,
+		private readonly dbLockService: DbLockService,
+		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly auditRepository: ExecutionLimitAuditRepository,
@@ -81,9 +75,11 @@ export class ExecutionLimitWriter {
 	}
 
 	private async apply<T>(ctx: OperationContext, origin: SystemWriteOrigin, write: LimitWrite<T>) {
-		const settings = await this.settingsStore.lockAndRead(ctx);
-		const { result, changes, report } = await write(ctx, settings);
-		const recorded: RecordedExecutionLimitChange[] = changes.map((change) => ({
+		// The lock stays until the transaction ends, also for a write in the caller's transaction.
+		await this.dbLockService.lockInTransaction(DbLock.EXECUTION_LIMITS, ctx);
+		const instance = await this.assignmentRepository.findInstanceLimits(ctx);
+		const { result, changes, report } = await write(ctx, instance);
+		const recorded: RecordedExecutionLimitAuditEntry[] = changes.map((change) => ({
 			...change,
 			updatedBy: origin.userId,
 			loginId: origin.loginId,
@@ -93,9 +89,12 @@ export class ExecutionLimitWriter {
 		return { result, recorded, report };
 	}
 
-	private async announce(recorded: RecordedExecutionLimitChange[]): Promise<void> {
-		for (const change of recorded) {
-			this.eventService.emit('execution-limit-updated', change);
+	private async announce(recorded: RecordedExecutionLimitAuditEntry[]): Promise<void> {
+		// No audit row means that no limit changed, so the limits in memory are still correct.
+		if (recorded.length === 0) return;
+
+		for (const entry of recorded) {
+			this.eventService.emit('execution-limit-audit-recorded', entry);
 		}
 		await this.snapshot.refreshAfterWrite();
 	}
