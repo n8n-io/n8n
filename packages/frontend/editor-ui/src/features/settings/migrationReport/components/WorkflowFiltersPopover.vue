@@ -3,12 +3,12 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
+	N8nCombobox2,
 	N8nPopover,
 	N8nSegmentControl,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 import {
@@ -22,7 +22,7 @@ import {
 	type WorkflowFilters,
 } from '../workflowFilters';
 
-defineProps<{
+const props = defineProps<{
 	/** The owners of the listed workflows. */
 	owners: Array<{ id: string; label: string }>;
 	/** The projects of the listed workflows. */
@@ -60,6 +60,30 @@ function quickFilterLabel(
 }
 
 const anyLabel = computed(() => i18n.baseText('settings.migrationReport.detail.filters.any'));
+
+const ownerItems = computed(() => [
+	{ value: 'any', label: anyLabel.value },
+	{
+		value: UNASSIGNED_OWNER,
+		label: i18n.baseText('settings.migrationReport.detail.table.unassigned'),
+	},
+	...props.owners.map((owner) => ({ value: owner.id, label: owner.label })),
+]);
+
+const projectItems = computed(() => [
+	{ value: 'any', label: anyLabel.value },
+	...props.projects.map((project) => ({ value: project.id, label: project.label })),
+]);
+
+function onOwnerChange(value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	setFilter('owner', value);
+}
+
+function onProjectChange(value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	setFilter('project', value);
+}
 
 const ageOptions = computed<Array<{ value: AgeFilter; label: string }>>(() => [
 	{ value: 'any', label: anyLabel.value },
@@ -268,49 +292,30 @@ const publishedOptions = computed<Array<{ value: PublishedFilter; label: string 
 					<N8nText size="small" color="text-dark" bold>
 						{{ i18n.baseText('settings.migrationReport.detail.filters.owner') }}
 					</N8nText>
-					<!-- A select and not a segment control: a rule can list many owners. -->
-					<N8nSelect
+					<!-- A combobox: a rule can list many owners, and the user can search them. -->
+					<N8nCombobox2
 						size="small"
-						filterable
 						:class="$style.select"
+						:items="ownerItems"
 						:model-value="filters.owner"
+						:aria-label="i18n.baseText('settings.migrationReport.detail.filters.owner')"
 						data-test-id="migration-rule-filter-owner"
-						@update:model-value="setFilter('owner', $event)"
-					>
-						<N8nOption value="any" :label="anyLabel" />
-						<N8nOption
-							:value="UNASSIGNED_OWNER"
-							:label="i18n.baseText('settings.migrationReport.detail.table.unassigned')"
-						/>
-						<N8nOption
-							v-for="owner in owners"
-							:key="owner.id"
-							:value="owner.id"
-							:label="owner.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onOwnerChange"
+					/>
 				</div>
 				<div :class="$style.group">
 					<N8nText size="small" color="text-dark" bold>
 						{{ i18n.baseText('settings.migrationReport.detail.filters.project') }}
 					</N8nText>
-					<N8nSelect
+					<N8nCombobox2
 						size="small"
-						filterable
 						:class="$style.select"
+						:items="projectItems"
 						:model-value="filters.project"
+						:aria-label="i18n.baseText('settings.migrationReport.detail.filters.project')"
 						data-test-id="migration-rule-filter-project"
-						@update:model-value="setFilter('project', $event)"
-					>
-						<N8nOption value="any" :label="anyLabel" />
-						<N8nOption
-							v-for="project in projects"
-							:key="project.id"
-							:value="project.id"
-							:label="project.label"
-							data-test-id="migration-rule-filter-project-item"
-						/>
-					</N8nSelect>
+						@update:model-value="onProjectChange"
+					/>
 				</div>
 				<N8nCheckbox
 					:label="i18n.baseText('settings.migrationReport.detail.filters.showArchived')"
