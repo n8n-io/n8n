@@ -9,7 +9,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useNotificationsStore } from '@n8n/stores/notifications.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { SSO_LOGIN_REQUIRED_ERROR_CODE } from '@n8n/api-types';
 
 vi.mock('vue-router', () => {

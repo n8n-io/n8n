@@ -92,6 +92,7 @@ erDiagram
 }
 "public.oauth_access_tokens" {
   varchar clientId FK
+  uuid credentialId FK
   varchar resource
   varchar token
   uuid userId FK
@@ -127,8 +128,10 @@ erDiagram
 }
 "public.oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   timestamp_3__with_time_zone createdAt
   bigint expiresAt
+  uuid familyId
   varchar resource
   json scope
   varchar_255_ token
@@ -139,11 +142,14 @@ erDiagram
   varchar clientId FK
   bigint grantedAt
   integer id
+  timestamp_3__with_time_zone lastUsedAt
   json scope
   uuid userId FK
 }
 "public.service_account_details" {
   timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  text description
   varchar_128_ name
   timestamp_3__with_time_zone updatedAt
   uuid userId FK

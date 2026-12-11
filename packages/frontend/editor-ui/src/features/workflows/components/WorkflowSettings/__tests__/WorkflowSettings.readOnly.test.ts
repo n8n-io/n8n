@@ -166,6 +166,14 @@ describe('WorkflowSettings read-only states', () => {
 	) {
 		for (const { name, testId } of controls) {
 			const control = getFormControl(rendered, testId);
+
+			const isRekaTrigger =
+				control.getAttribute('role') === 'combobox' && !(control instanceof HTMLInputElement);
+			if (isRekaTrigger) {
+				if (state === 'enabled') expect(control, name).not.toHaveAttribute('data-disabled');
+				else expect(control, name).toHaveAttribute('data-disabled');
+				continue;
+			}
 			if (state === 'enabled') {
 				expect(control, name).toBeEnabled();
 			} else {

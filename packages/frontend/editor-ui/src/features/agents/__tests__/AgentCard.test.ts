@@ -123,12 +123,12 @@ const STUBS = {
 		template: '<span :data-variant="variant">{{ label }}</span>',
 		props: ['label', 'variant'],
 	},
-	N8nActionToggle: {
-		name: 'N8nActionToggle',
+	ActionDropdown: {
+		name: 'ActionDropdown',
 		template:
-			'<div :data-test-id="$attrs[\'data-test-id\']"><button v-for="a in actions" :key="a.value" :data-action="a.value" @click="$emit(\'action\', a.value)">{{ a.label }}</button></div>',
-		props: ['actions', 'theme'],
-		emits: ['action'],
+			'<div :data-test-id="$attrs[\'data-test-id\']"><button v-for="a in items" :key="a.id" :data-action="a.id" @click="$emit(\'select\', a.id)">{{ a.label }}</button></div>',
+		props: ['items', 'modal'],
+		emits: ['select'],
 	},
 	TimeAgo: { template: '<span />' },
 };
@@ -215,6 +215,12 @@ describe('AgentCard', () => {
 		await button.trigger('click');
 
 		expect(wrapper.emitted('new-chat')).toEqual([['agent-1', 'project-1']]);
+	});
+
+	it('keeps the actions menu non-modal', async () => {
+		const wrapper = await renderComponent();
+
+		expect(wrapper.getComponent({ name: 'ActionDropdown' }).props('modal')).toBe(false);
 	});
 
 	it('shows only the favorite toggle when no scopes grant publish or delete', async () => {

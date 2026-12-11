@@ -71,8 +71,54 @@ describe('Data Transformation Functions', () => {
 			);
 		});
 
-		test('.removeTags should work correctly on a string', () => {
-			expect(evaluate('={{ "<html><head>test</head></html>".removeTags() }}')).toEqual('test');
+		describe('.removeTags', () => {
+			test('should work correctly on a string', () => {
+				expect(evaluate('={{ "<html><head>test</head></html>".removeTags() }}')).toEqual('test');
+			});
+
+			test.each([
+				['<b>bold</b>, <a>link</a>', 'bold, link'],
+				['<p class="x">Hi</p><br/>there', 'Hithere'],
+				['<!-- note -->text', 'text'],
+				['<?xml version="1.0"?><a>x</a>', 'x'],
+				['<élan>x</élan>', 'x'],
+				['<_id>idhere</_id>', 'idhere'],
+				['<:x>y</:x>', 'y'],
+				['<ns:tag>y</ns:tag>', 'y'],
+				['trailing <b', 'trailing '],
+			])('should remove the tags from %s', (input, expected) => {
+				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(expected);
+			});
+
+			test.each([
+				['price < 100 USD', 'price  100 USD'],
+				['a<2 and b>1', 'a2 and b>1'],
+				['x <= y', 'x = y'],
+				['I <3 you', 'I 3 you'],
+				['a < b and c > d', 'a  b and c > d'],
+				['<< 3', ' 3'],
+				['<>', '>'],
+				['<%= name %>', '%= name %>'],
+				['price <€50 today', 'price €50 today'],
+				['<b>bold</b> < 100', 'bold  100'],
+			])('should keep the text after a less-than sign in %s', (input, expected) => {
+				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(expected);
+			});
+
+			test.each([
+				['<<b>script>alert(1)<</b>/script>', 'script>alert(1)/script>'],
+				['<<img>img src=x onerror=alert(1)>', 'img src=x onerror=alert(1)>'],
+			])('should not leave a tag in the output of %s', (input, expected) => {
+				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(expected);
+			});
+
+			test('should not form a tag when two outputs are joined', () => {
+				expect(
+					evaluate('={{ $json.code.removeTags() + $json.phone.removeTags() }}', [
+						{ code: '+49 <', phone: 'a href=https://example.com>Call' },
+					]),
+				).toEqual('+49 a href=https://example.com>Call');
+			});
 		});
 
 		test('.removeMarkdown should work correctly on a string', () => {

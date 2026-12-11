@@ -1,13 +1,16 @@
-import { DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
+import { ALLOWED_DOMAINS, DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import type { OutboundHttp } from '@n8n/backend-network';
+import { SsrfProtectionService, type OutboundHttp } from '@n8n/backend-network';
 import { type EventService, type CredentialsFinderService } from '@n8n/backend-services';
-import type { InstanceAiConfig } from '@n8n/config';
+import { InstanceAiConfig, SsrfProtectionConfig } from '@n8n/config';
 import { Person } from '@n8n/db';
 import type { CredentialsEntity, DbLockService, SettingsRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import { UnprocessableRequestError } from '@n8n/errors';
@@ -17,11 +20,15 @@ import {
 	INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
 	type SandboxSettingsService,
 } from '@/services/sandbox-settings.service';
+import { CredentialTypes } from '@/credential-types';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import type { License } from '@/license';
 
+import { AwsBedrockConnection } from '../aws-bedrock-connection';
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import { CustomModelEndpointConnection } from '../custom-model-endpoint-connection';
 import { InstanceAiModelService } from '../instance-ai-model.service';
 import {
 	INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
@@ -29,6 +36,7 @@ import {
 	InstanceAiSettingsService,
 } from '../instance-ai-settings.service';
 import type { InstanceAiThreadRepository } from '../repositories/instance-ai-thread.repository';
+import { modelCredentialTypes } from './model-credential-types.fixtures';
 
 type CredentialOperationContext = NonNullable<
 	Parameters<InstanceCredentialBroker['clearForUse']>[1]
@@ -38,11 +46,13 @@ describe('InstanceAiSettingsService', () => {
 	const globalConfig = mock<{
 		instanceAi: InstanceAiConfig;
 		deployment: { type: string };
+		security: { awsSystemCredentialsAccess: boolean };
 	}>({
 		instanceAi: {
 			model: 'openai/gpt-4',
 			modelUrl: '',
 			modelApiKey: '',
+			modelHeaders: '',
 			observerMessageTokens: 30_000,
 			reflectorObservationTokens: 40_000,
 			mcpServers: '',
@@ -54,6 +64,7 @@ describe('InstanceAiSettingsService', () => {
 			n8nSandboxServiceApiKey: '',
 		} as unknown as InstanceAiConfig,
 		deployment: { type: 'default' },
+		security: { awsSystemCredentialsAccess: false },
 	});
 	const operationContext: CredentialOperationContext = {};
 	const dbLockService = mock<DbLockService>();
@@ -67,6 +78,10 @@ describe('InstanceAiSettingsService', () => {
 	const license = mock<License>();
 	const threadRepository = mock<InstanceAiThreadRepository>();
 	const cloudBrowserService = mock<InstanceAiCloudBrowserService>();
+	const credentialsOverwrites = mock<CredentialsOverwrites>();
+	const connectionManager = mock<User>({
+		role: { scopes: [{ slug: 'credential:manageInstance' }] },
+	});
 	const logger = mock<Logger>();
 
 	let service: InstanceAiSettingsService;
@@ -85,6 +100,9 @@ describe('InstanceAiSettingsService', () => {
 			license,
 			threadRepository,
 			cloudBrowserService,
+			credentialsOverwrites,
+			new CustomModelEndpointConnection(mock<OutboundHttp>()),
+			new AwsBedrockConnection(),
 		);
 
 	beforeEach(() => {
@@ -97,7 +115,9 @@ describe('InstanceAiSettingsService', () => {
 		persistedSettingsValue = undefined;
 		logger.scoped.mockReturnValue(logger);
 		Container.set(Logger, logger);
+		Container.set(CredentialTypes, modelCredentialTypes());
 		Object.assign(globalConfig.instanceAi, {
+			...new InstanceAiConfig(),
 			model: 'openai/gpt-4',
 			modelApiKey: '',
 			modelUrl: '',
@@ -118,8 +138,11 @@ describe('InstanceAiSettingsService', () => {
 			cloudBrowserEnabled: true,
 			utilityModel: '',
 			approvalJudgeModel: '',
+			defaultTrustedDomainsEnabled: true,
+			trustedDomains: [],
 		});
 		globalConfig.deployment.type = 'default';
+		globalConfig.security.awsSystemCredentialsAccess = false;
 		license.isEnterprisePlan.mockReturnValue(false);
 		threadRepository.exists.mockResolvedValue(false);
 		instanceCredentialBroker.listForUse.mockResolvedValue([]);
@@ -194,9 +217,10 @@ describe('InstanceAiSettingsService', () => {
 			await expect(service.updateAdminSettings({ mcpServers: '[]' })).rejects.toThrow(
 				UnprocessableRequestError,
 			);
-			await service.updateAdminSettings({
-				n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-			});
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 			await expect(service.updateAdminSettings({ sandboxEnabled: true })).resolves.toBeDefined();
 		});
 
@@ -274,9 +298,10 @@ describe('InstanceAiSettingsService', () => {
 
 		it('should store service credential selections as broker assignments', async () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
-			await service.updateAdminSettings({
-				n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-			});
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 
 			await service.updateAdminSettings({
 				daytonaCredentialId: 'daytona-cred',
@@ -321,9 +346,10 @@ describe('InstanceAiSettingsService', () => {
 
 		it('should reject an n8n sandbox credential whose header name is not x-api-key', async () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
-			await service.updateAdminSettings({
-				n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-			});
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 			instanceCredentialBroker.resolveForUse.mockResolvedValue({
 				id: 'sandbox-cred',
 				name: 'Sandbox header',
@@ -338,9 +364,10 @@ describe('InstanceAiSettingsService', () => {
 
 		it('should accept an n8n sandbox credential with the x-api-key header', async () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
-			await service.updateAdminSettings({
-				n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-			});
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 			settingsRepository.upsert.mockResolvedValue(undefined as never);
 			instanceCredentialBroker.resolveForUse.mockResolvedValue({
 				id: 'sandbox-cred',
@@ -391,6 +418,121 @@ describe('InstanceAiSettingsService', () => {
 					expect.objectContaining({ id: 'instance-ai:model' }),
 					'new-cred',
 					operationContext,
+				);
+			});
+
+			it('should record a new connection in the audit log under the admin after the commit', async () => {
+				const order: string[] = [];
+				dbLockService.withLockContext.mockImplementation(async (_lockId, fn) => {
+					const result = await fn(operationContext);
+					order.push('commit');
+					return result;
+				});
+				eventService.emit.mockImplementation((eventName) => {
+					order.push(eventName);
+					return true;
+				});
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+				credentialsOverwrites.supportsManagedAuth.mockReturnValue(false);
+				credentialsOverwrites.usesManagedAuth.mockReturnValue(false);
+
+				await service.updateAdminSettings(
+					{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+					adminUser,
+				);
+
+				expect(credentialsOverwrites.usesManagedAuth).toHaveBeenCalledWith('openAiApi', {
+					apiKey: 'k',
+				});
+				expect(eventService.emit).toHaveBeenCalledWith('credentials-created', {
+					user: adminUser,
+					credentialType: 'openAiApi',
+					credentialId: 'new-cred',
+					credentialName: 'n8n Assistant model',
+					credentialDescriptionLength: 0,
+					publicApi: false,
+					isDynamic: false,
+					usesExternalSecrets: false,
+					jweEnabled: false,
+					supportsManagedAuth: false,
+					usesManagedAuth: false,
+				});
+				expect(order.indexOf('commit')).toBeLessThan(order.indexOf('credentials-created'));
+			});
+
+			it('should still save a new connection when its audit event fails', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+				credentialsOverwrites.supportsManagedAuth.mockImplementation(() => {
+					throw new Error('overwrites unavailable');
+				});
+
+				await expect(
+					service.updateAdminSettings(
+						{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+						adminUser,
+					),
+				).resolves.toBeDefined();
+
+				expect(credentialsService.createInstanceCredential).toHaveBeenCalled();
+				expect(settingsRepository.upsertByKey).toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to emit credentials-created for a provider connection',
+					{ credentialId: 'new-cred', error: 'overwrites unavailable' },
+				);
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'assistant-settings-updated',
+					expect.anything(),
+				);
+			});
+
+			it('should not record a new connection when the update rolls back', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+				settingsRepository.upsertByKey.mockRejectedValueOnce(new Error('write failed'));
+
+				await expect(
+					service.updateAdminSettings(
+						{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+						adminUser,
+					),
+				).rejects.toThrow('write failed');
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'credentials-created',
+					expect.anything(),
+				);
+			});
+
+			it('should not record a created credential when it updates the current one', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+					data: { apiKey: 'k2' },
+				});
+
+				await service.updateAdminSettings(
+					{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k2' } }, modelName: 'gpt-5' },
+					adminUser,
+				);
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'credentials-created',
+					expect.anything(),
 				);
 			});
 
@@ -666,9 +808,10 @@ describe('InstanceAiSettingsService', () => {
 				credentialsService.createInstanceCredential.mockResolvedValue({
 					id: 'daytona-cred',
 				} as never);
-				await service.updateAdminSettings({
-					n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-				});
+				await service.updateAdminSettings(
+					{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+					connectionManager,
+				);
 
 				await service.updateAdminSettings(
 					{
@@ -883,6 +1026,19 @@ describe('InstanceAiSettingsService', () => {
 						memberUser,
 					),
 				).rejects.toThrow('You do not have permission to manage provider connections');
+			});
+
+			it('should need the provider connection scope to change the sandbox service URL', async () => {
+				const n8nSandboxServiceUrl = 'https://sandbox.example.com';
+				await expect(
+					service.updateAdminSettings({ n8nSandboxServiceUrl }, memberUser),
+				).rejects.toThrow('You do not have permission to manage provider connections');
+
+				// The saved URL can be sent again, as the wizard does with an existing credential
+				await service.updateAdminSettings({ n8nSandboxServiceUrl }, adminUser);
+				await expect(
+					service.updateAdminSettings({ n8nSandboxServiceUrl }, memberUser),
+				).resolves.toBeDefined();
 			});
 
 			it('should reject connection payloads on cloud deployments', async () => {
@@ -1322,6 +1478,34 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isInstanceAiEnabled()).toBe(true);
 		});
 
+		it('keeps the plan default and warns when the keep-on query fails', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockRejectedValue(new Error('db down'));
+
+			await expect(service.loadFromDb()).resolves.toBeUndefined();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep n8n Assistant on at startup', {
+				error: 'db down',
+			});
+		});
+
+		it('keeps the plan default when the keep-on transaction fails to commit', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockResolvedValue(true);
+			dbLockService.withLockContext.mockImplementation(async (_lockId, fn) => {
+				await fn({});
+				throw new Error('commit failed');
+			});
+
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep n8n Assistant on at startup', {
+				error: 'commit failed',
+			});
+		});
+
 		it('does not overwrite a choice saved before it got the lock', async () => {
 			license.isEnterprisePlan.mockReturnValue(true);
 			threadRepository.exists.mockResolvedValue(true);
@@ -1337,19 +1521,43 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isInstanceAiEnabled()).toBe(false);
 		});
 
-		it('prefers a saved choice over the env var and the plan', async () => {
+		it('prefers the env var over a saved choice', async () => {
 			globalConfig.instanceAi.enabled = true;
 			persistedSettingsValue = JSON.stringify({ enabled: false });
 			await service.loadFromDb();
 
-			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(service.isInstanceAiEnabled()).toBe(true);
+			expect((await service.getAdminSettings()).envManaged.enabled).toBe(true);
 
 			globalConfig.instanceAi.enabled = false;
-			license.isEnterprisePlan.mockReturnValue(true);
 			persistedSettingsValue = JSON.stringify({ enabled: true });
 			await service.reloadFromDb();
 
+			expect(service.isInstanceAiEnabled()).toBe(false);
+		});
+
+		it('prefers a saved choice over the plan when the env var is unset', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			persistedSettingsValue = JSON.stringify({ enabled: true });
+			await service.loadFromDb();
+
 			expect(service.isInstanceAiEnabled()).toBe(true);
+			expect((await service.getAdminSettings()).envManaged.enabled).toBe(false);
+		});
+
+		it('rejects a different value when the env var sets it and accepts the same one', async () => {
+			globalConfig.instanceAi.enabled = false;
+
+			await expect(service.updateAdminSettings({ enabled: true })).rejects.toThrow(
+				'Cannot update environment-managed fields: enabled',
+			);
+			await expect(
+				service.updateAdminSettings({ enabled: false, mcpAccessEnabled: false }),
+			).resolves.toMatchObject({ enabled: false, mcpAccessEnabled: false });
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
+				mcpAccessEnabled: false,
+				modelName: null,
+			});
 		});
 
 		it('prefers the env var over the plan and saves nothing', async () => {
@@ -1387,33 +1595,159 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
-	describe('telemetryContent', () => {
-		it.each([
-			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED]' } },
-			{ deployment: 'cloud', enterprise: true, expected: {} },
-			{ deployment: 'default', enterprise: false, expected: {} },
-			{ deployment: 'default', enterprise: true, expected: {} },
-		])(
-			'returns $expected on a $deployment deployment when Enterprise is $enterprise',
-			({ deployment, enterprise, expected }) => {
-				globalConfig.deployment.type = deployment;
-				license.getValue.mockReturnValue(enterprise ? 'Enterprise' : 'Pro');
-				license.isEnterprisePlan.mockReturnValue(enterprise);
+	describe('switches set by env vars', () => {
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			Object.assign(globalConfig.instanceAi, {
+				sandboxEnabled: false,
+				browserUseEnabled: true,
+				cloudBrowserEnabled: true,
+			});
+		});
 
-				expect(service.canSendContentInTelemetry()).toBe('message' in expected);
-				expect(service.telemetryContent('message', 'Mail jane.doe@example.com')).toStrictEqual(
-					expected,
-				);
+		it('ignores saved values for switches that an env var sets', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_BROWSER_USE_ENABLED', 'true');
+			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
+			persistedSettingsValue = JSON.stringify({
+				browserUseEnabled: false,
+				sandboxEnabled: true,
+				cloudBrowserEnabled: false,
+			});
+
+			await service.loadFromDb();
+			const settings = await service.getAdminSettings();
+
+			expect(settings.browserUseEnabled).toBe(true);
+			expect(settings.sandboxEnabled).toBe(false);
+			expect(settings.cloudBrowserEnabled).toBe(false);
+			expect(settings.envManaged).toMatchObject({
+				browserUseEnabled: true,
+				sandboxEnabled: true,
+				cloudBrowserEnabled: false,
+			});
+		});
+
+		it.each(['yes', ' false', '"false"'])(
+			'treats %j as unset, because config parsing ignores it',
+			async (value) => {
+				vi.stubEnv('N8N_INSTANCE_AI_BROWSER_USE_ENABLED', value);
+				persistedSettingsValue = JSON.stringify({ browserUseEnabled: false });
+
+				await service.loadFromDb();
+				const settings = await service.getAdminSettings();
+
+				expect(settings.browserUseEnabled).toBe(false);
+				expect(settings.envManaged.browserUseEnabled).toBe(false);
 			},
 		);
 
-		it('returns no text on Cloud when the license has no plan loaded', () => {
-			globalConfig.deployment.type = 'cloud';
-			// A license with no valid certificate has no plan name and is not Enterprise.
-			license.getValue.mockReturnValue(undefined);
-			license.isEnterprisePlan.mockReturnValue(false);
+		it('detects an env var set through its _FILE variant', async () => {
+			const file = join(await mkdtemp(join(tmpdir(), 'instance-ai-env-')), 'value');
+			await writeFile(file, 'false\n');
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED_FILE', file);
 
-			expect(service.telemetryContent('message', 'Done')).toStrictEqual({});
+			expect((await service.getAdminSettings()).envManaged.cloudBrowserEnabled).toBe(true);
+		});
+
+		it('treats a quoted _FILE value as unset, because config parsing ignores it', async () => {
+			const file = join(await mkdtemp(join(tmpdir(), 'instance-ai-env-')), 'value');
+			await writeFile(file, '"false"\n');
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED_FILE', file);
+
+			expect((await service.getAdminSettings()).envManaged.cloudBrowserEnabled).toBe(false);
+		});
+
+		it('rejects a different value for a switch that an env var sets', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
+
+			await expect(service.updateAdminSettings({ sandboxEnabled: true })).rejects.toThrow(
+				'Cannot update environment-managed fields: sandboxEnabled',
+			);
+			await expect(service.updateAdminSettings({ sandboxEnabled: false })).resolves.toMatchObject({
+				sandboxEnabled: false,
+			});
+			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('sandboxEnabled');
+		});
+
+		it('does not switch on a sandbox that an env var keeps off when a connection is assigned', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
+
+			const result = await service.updateAdminSettings({
+				n8nSandboxCredentialId: 'sandbox-cred',
+			});
+
+			expect(result.sandboxEnabled).toBe(false);
+			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('sandboxEnabled');
+		});
+	});
+
+	describe('saved admin settings', () => {
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+		});
+
+		it('saves only the values an admin changed', async () => {
+			await service.updateAdminSettings({ browserUseEnabled: false });
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
+				browserUseEnabled: false,
+				modelName: null,
+			});
+		});
+
+		it('saves the full permission set when one permission changes', async () => {
+			await service.updateAdminSettings({ permissions: { runWorkflow: 'blocked' } });
+			await service.loadFromDb();
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toMatchObject({
+				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, runWorkflow: 'blocked' },
+			});
+			expect((await service.getAdminSettings()).permissions.executeNode).toBe(
+				DEFAULT_INSTANCE_AI_PERMISSIONS.executeNode,
+			);
+		});
+
+		it('keeps values saved before and adds the new ones', async () => {
+			persistedSettingsValue = JSON.stringify({ browserUseEnabled: false });
+
+			await service.updateAdminSettings({ mcpAccessEnabled: false });
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
+				browserUseEnabled: false,
+				mcpAccessEnabled: false,
+				modelName: null,
+			});
+		});
+
+		it('lets env vars apply again over values that older versions saved for them', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				mcpServers: 'github=https://mcp.example.com/sse',
+				sandboxImage: 'env-image',
+				sandboxTimeout: 120_000,
+			});
+			persistedSettingsValue = JSON.stringify({
+				mcpServers: '',
+				sandboxImage: 'saved-image',
+				sandboxTimeout: 60,
+				mcpAccessEnabled: false,
+			});
+
+			await service.loadFromDb();
+			await service.updateAdminSettings({ permissions: { createWorkflow: 'always_allow' } });
+
+			expect(globalConfig.instanceAi.mcpServers).toBe('github=https://mcp.example.com/sse');
+			expect(globalConfig.instanceAi.sandboxImage).toBe('env-image');
+			expect(globalConfig.instanceAi.sandboxTimeout).toBe(120_000);
+			expect(service.isMcpAccessEnabled()).toBe(false);
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
+				mcpAccessEnabled: false,
+				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, createWorkflow: 'always_allow' },
+				modelName: null,
+			});
 		});
 	});
 
@@ -1707,6 +2041,267 @@ describe('InstanceAiSettingsService', () => {
 				id: 'openai/gpt-5',
 				url: '',
 				apiKey: 'environment-key',
+			});
+			expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
+		});
+
+		it('uses the Bedrock environment variables without resolving stored credentials', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				bedrockRegion: 'us-east-1',
+				bedrockAccessKeyId: 'AKIAENV',
+				bedrockSecretAccessKey: 'env-secret',
+			});
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: 'stored-model',
+				name: 'Stored model',
+				type: 'openAiApi',
+				data: { apiKey: 'database-key' },
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
+				accessKeyId: 'AKIAENV',
+				secretAccessKey: 'env-secret',
+			});
+			expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+		});
+
+		it.each([
+			[
+				{ bedrockAccessKeyId: 'AKIAENV', bedrockSecretAccessKey: 'env-secret' },
+				'N8N_INSTANCE_AI_BEDROCK_REGION is not set',
+			],
+			[{ bedrockSecretAccessKey: 'env-secret' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[{ bedrockSessionToken: 'env-token' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[{ bedrockExternalId: 'env-external-id' }, 'N8N_INSTANCE_AI_BEDROCK_REGION is not set'],
+			[
+				{ bedrockEndpoint: 'https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com' },
+				'N8N_INSTANCE_AI_BEDROCK_REGION is not set',
+			],
+			[{ bedrockRegion: 'us-east-1' }, 'N8N_AWS_SYSTEM_CREDENTIALS_ACCESS_ENABLED=true'],
+			[
+				{ bedrockRegion: 'us-east-1', bedrockAccessKeyId: 'AKIAENV' },
+				'Set both N8N_INSTANCE_AI_BEDROCK_ACCESS_KEY_ID and N8N_INSTANCE_AI_BEDROCK_SECRET_ACCESS_KEY',
+			],
+			[
+				{
+					bedrockRegion: 'us-east-1',
+					bedrockAccessKeyId: 'AKIAENV',
+					bedrockSecretAccessKey: 'env-secret',
+					bedrockRoleArn: 'arn:aws:iam::123456789012:role/bedrock',
+				},
+				'External ID is required',
+			],
+		])(
+			'falls back to saved settings and warns once for incomplete Bedrock variables %j',
+			async (variables, warning) => {
+				Object.assign(globalConfig.instanceAi, {
+					model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+					...variables,
+				});
+				persistedSettingsValue = JSON.stringify({ modelName: 'eu.anthropic.claude-sonnet-4-5' });
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'saved-model',
+					name: 'Saved model',
+					type: 'aws',
+					data: { region: 'eu-central-1', accessKeyId: 'AKIASAVED', secretAccessKey: 'saved' },
+				});
+
+				expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+					kind: 'aws-bedrock',
+					id: 'aws-bedrock/eu.anthropic.claude-sonnet-4-5',
+					region: 'eu-central-1',
+					baseURL: 'https://bedrock-runtime.eu-central-1.amazonaws.com',
+					accessKeyId: 'AKIASAVED',
+					secretAccessKey: 'saved',
+				});
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(warning));
+			},
+		);
+
+		it('signs in to Bedrock with the identity of the host once an admin allows it', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				bedrockRegion: 'us-east-1',
+			});
+			// Without the permission, the model has no credentials and fails to start
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				region: 'us-east-1',
+			});
+
+			globalConfig.security.awsSystemCredentialsAccess = true;
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
+				credentialProvider: expect.any(Function),
+			});
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+		});
+
+		describe('Microsoft Foundry variables', () => {
+			const foundryEndpoint = 'https://acme.services.ai.azure.com/openai/v1';
+
+			beforeEach(() => {
+				persistedSettingsValue = JSON.stringify({ modelName: 'saved-deployment' });
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'foundry',
+					name: 'Foundry',
+					type: 'azureOpenAiApi',
+					data: {
+						endpointType: 'foundry',
+						foundryEndpoint: 'https://saved.services.ai.azure.com/openai/v1',
+						apiKey: 'saved-key',
+					},
+				});
+			});
+
+			it.each([
+				{
+					signInName: 'an API key',
+					variables: { modelApiKey: 'env-key' },
+					signIn: { apiKey: 'env-key' },
+				},
+				{
+					signInName: 'Entra ID',
+					variables: {
+						foundryTenantId: 'tenant-id',
+						foundryClientId: 'client-id',
+						foundryClientSecret: 'client-secret',
+					},
+					signIn: {
+						oauthClientId: 'client-id',
+						oauthClientSecret: 'client-secret',
+						oauthAccessTokenUrl: 'https://login.microsoftonline.com/tenant-id/oauth2/token',
+						oauthScope: 'openid offline_access',
+						oauthAuthentication: 'body',
+					},
+				},
+			])(
+				'uses the variables with $signInName instead of the saved connection',
+				async ({ variables, signIn }) => {
+					vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'azure-openai/anthropic/claude-opus-5-5');
+					Object.assign(globalConfig.instanceAi, {
+						model: 'azure-openai/anthropic/claude-opus-5-5',
+						modelUrl: foundryEndpoint,
+						...variables,
+					});
+
+					await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+						kind: 'azure-openai',
+						id: 'azure-openai/anthropic/claude-opus-5-5',
+						catalogModelId: 'azure-openai/claude-opus-5-5',
+						endpointType: 'foundry',
+						baseURL: foundryEndpoint,
+						...signIn,
+					});
+					expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
+					expect((await service.getAdminSettings()).envManaged.model).toMatchObject({
+						provider: true,
+						apiKey: true,
+						baseUrl: true,
+					});
+				},
+			);
+
+			it('checks another deployment with the API format of a run', async () => {
+				vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'azure-openai/gpt-6-luna');
+				Object.assign(globalConfig.instanceAi, {
+					model: 'azure-openai/gpt-6-luna',
+					modelUrl: foundryEndpoint,
+					modelApiKey: 'env-key',
+					modelApiFormat: 'chat',
+				});
+
+				// The name asks for the Responses API, and the pinned format wins
+				await expect(
+					service.resolveModelConfigForVerification(mock<User>(), 'gpt-6-sol'),
+				).resolves.toEqual({
+					kind: 'azure-openai',
+					id: 'azure-openai/gpt-6-sol',
+					endpointType: 'foundry',
+					baseURL: foundryEndpoint,
+					apiKey: 'env-key',
+				});
+			});
+
+			it('warns once and uses the saved connection when both sign-ins are set', async () => {
+				Object.assign(globalConfig.instanceAi, {
+					model: 'azure-openai/gpt-6-luna',
+					modelUrl: foundryEndpoint,
+					modelApiKey: 'env-key',
+					foundryTenantId: 'tenant-id',
+					foundryClientId: 'client-id',
+					foundryClientSecret: 'client-secret',
+				});
+
+				const saved = {
+					kind: 'azure-openai',
+					id: 'azure-openai/saved-deployment',
+					endpointType: 'foundry',
+					baseURL: 'https://saved.services.ai.azure.com/openai/v1',
+					apiKey: 'saved-key',
+				};
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual(saved);
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual(saved);
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledWith(
+					expect.stringContaining(
+						'Set N8N_INSTANCE_AI_MODEL_API_KEY or the N8N_INSTANCE_AI_FOUNDRY_* variables, not both',
+					),
+				);
+			});
+		});
+
+		it('builds a Vertex model from a saved credential until the Vertex variables are set', async () => {
+			persistedSettingsValue = JSON.stringify({ modelName: 'claude-opus-5-5' });
+			// The editor does not store default values, so the region and the project choice are missing
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: 'vertex',
+				name: 'Vertex',
+				type: 'googleVertexAiApi',
+				data: {
+					email: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+					projectId: 'acme',
+				},
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/claude-opus-5-5',
+				project: 'acme',
+				location: 'global',
+				clientEmail: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'private-key',
+			});
+
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-4-neon');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-4-neon',
+				vertexProjectId: 'env-project',
+				vertexServiceAccountJson: '{"client_email":"env@example.com","private_key":"env-key"}',
+			});
+			instanceCredentialBroker.resolveForUse.mockClear();
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/gemini-4-neon',
+				project: 'env-project',
+				location: 'global',
+				clientEmail: 'env@example.com',
+				privateKey: 'env-key',
 			});
 			expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
 		});
@@ -2371,6 +2966,32 @@ describe('InstanceAiSettingsService', () => {
 			expect((await service.getAdminSettings()).searchEnvConfigured).toBe(true);
 		});
 
+		it('reports the Bedrock sign-in and endpoint variables as environment-managed fields', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				model: 'aws-bedrock/us.anthropic.claude-opus-4-8',
+				bedrockRegion: 'us-east-1',
+				bedrockAccessKeyId: 'AKIAENV',
+				bedrockSecretAccessKey: 'env-secret',
+				bedrockEndpoint: 'https://vpce-1.bedrock-runtime.{region}.vpce.amazonaws.com',
+				// Leftovers of another provider, which a Bedrock model does not read
+				modelApiKey: '',
+				modelUrl: 'https://stale.example.com/v1',
+			});
+
+			expect((await service.getAdminSettings()).envManaged.model).toMatchObject({
+				provider: true,
+				apiKey: true,
+				baseUrl: true,
+			});
+
+			Object.assign(globalConfig.instanceAi, { bedrockSecretAccessKey: '', bedrockEndpoint: '' });
+			expect((await service.getAdminSettings()).envManaged.model).toMatchObject({
+				provider: false,
+				apiKey: false,
+				baseUrl: false,
+			});
+		});
+
 		it('only exposes env-management booleans for server-managed values', async () => {
 			globalConfig.instanceAi.modelApiKey = 'model-secret';
 			globalConfig.instanceAi.braveSearchApiKey = 'search-secret';
@@ -2539,6 +3160,334 @@ describe('InstanceAiSettingsService', () => {
 			).toThrow('The field "apiKey" or "url" is required');
 		});
 
+		it('builds a model config that signs in as a Custom Model Endpoint credential does', async () => {
+			const config = service.buildModelConfigForConnection(
+				{
+					type: 'customModelEndpointApi',
+					data: {
+						url: 'https://gateway.example.com/v1/',
+						authentication: 'header',
+						apiKey: 'gateway-key',
+						authHeaderName: 'Ocp-Apim-Subscription-Key',
+						gatewayHeaders: { headers: [{ name: 'x-team', value: 'platform' }] },
+					},
+				},
+				'gpt-5.4',
+			);
+
+			expect(config).toMatchObject({
+				kind: 'endpoint',
+				id: 'openai/gpt-5.4',
+				url: 'https://gateway.example.com/v1',
+			});
+			const baseFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+			if (typeof config !== 'object' || !('wrapFetch' in config)) throw new Error('no wrapper');
+			// The client signs each request with its key before the transport sees it
+			await config.wrapFetch?.(baseFetch)('https://gateway.example.com/v1/responses', {
+				headers: { authorization: 'Bearer client-key' },
+			});
+
+			const sent = new Headers(baseFetch.mock.calls[0][1]?.headers);
+			expect(Object.fromEntries(sent)).toEqual({
+				'ocp-apim-subscription-key': 'gateway-key',
+				'x-team': 'platform',
+			});
+		});
+
+		it('requires a usable base URL on a Custom Model Endpoint connection', () => {
+			expect(() =>
+				service.buildModelConfigForConnection(
+					{ type: 'customModelEndpointApi', data: { apiKey: 'key' } },
+					'gpt-5.4',
+				),
+			).toThrow('The field "url" is required');
+			// The check that the nodes of this credential make applies here too
+			expect(() =>
+				service.buildModelConfigForConnection(
+					{
+						type: 'customModelEndpointApi',
+						data: { url: 'https://name:secret@gateway.example.com/v1', authentication: 'none' },
+					},
+					'gpt-5.4',
+				),
+			).toThrow('carries a user name or a password');
+			// A save applies the same check, so a connection that cannot run is not stored
+			expect(() =>
+				INSTANCE_AI_MODEL_CREDENTIAL_POLICY.validate?.({
+					type: 'customModelEndpointApi',
+					data: { url: 'https://gateway.example.com/v1', authentication: 'oauth2', tokenUrl: '' },
+				}),
+			).toThrow('no usable Token URL');
+		});
+
+		it('builds a Bedrock model config from a draft connection of each AWS credential type', () => {
+			expect(
+				service.buildModelConfigForConnection(
+					{
+						type: 'aws',
+						data: {
+							region: 'eu-central-1',
+							accessKeyId: 'AKIAEXAMPLE',
+							secretAccessKey: 'secret',
+							temporaryCredentials: true,
+							sessionToken: 'session',
+							customEndpoints: true,
+							bedrockRuntimeEndpoint: 'https://vpce-1.bedrock-runtime.{region}.vpce.amazonaws.com/',
+						},
+					},
+					'eu.anthropic.claude-sonnet-4-5',
+				),
+			).toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/eu.anthropic.claude-sonnet-4-5',
+				region: 'eu-central-1',
+				accessKeyId: 'AKIAEXAMPLE',
+				secretAccessKey: 'secret',
+				sessionToken: 'session',
+				baseURL: 'https://vpce-1.bedrock-runtime.eu-central-1.vpce.amazonaws.com',
+			});
+
+			expect(
+				service.buildModelConfigForConnection(
+					{
+						type: 'awsAssumeRole',
+						data: {
+							region: 'us-east-1',
+							roleArn: 'arn:aws:iam::123456789012:role/bedrock',
+							externalId: 'external-id',
+							roleSessionName: 'n8n-session',
+							stsAccessKeyId: 'AKIASTS',
+							stsSecretAccessKey: 'sts-secret',
+						},
+					},
+					'us.anthropic.claude-sonnet-4-5',
+				),
+			).toEqual({
+				kind: 'aws-bedrock',
+				id: 'aws-bedrock/us.anthropic.claude-sonnet-4-5',
+				region: 'us-east-1',
+				baseURL: 'https://bedrock-runtime.us-east-1.amazonaws.com',
+				credentialProvider: expect.any(Function),
+			});
+		});
+
+		it.each([
+			[
+				'aws',
+				{ region: 'us-east-1', accessKeyId: 'AKIA' },
+				'The field "secretAccessKey" is required',
+			],
+			[
+				'aws',
+				{ region: 'mars-north-1', accessKeyId: 'AKIA', secretAccessKey: 'secret' },
+				'Unsupported AWS region',
+			],
+			[
+				'aws',
+				{
+					region: 'us-east-1',
+					accessKeyId: 'AKIA',
+					secretAccessKey: 'secret',
+					customEndpoints: true,
+					bedrockRuntimeEndpoint: 'https://user:pass@bedrock.example.com',
+				},
+				'The Bedrock endpoint carries a user name or a password',
+			],
+			[
+				'awsAssumeRole',
+				{
+					region: 'us-east-1',
+					roleArn: 'arn:aws:iam::123456789012:role/bedrock',
+					roleSessionName: 'n8n-session',
+					useSystemCredentialsForRole: true,
+				},
+				'External ID is required',
+			],
+			[
+				'googleVertexAiApi',
+				{ email: 'svc@acme.iam.gserviceaccount.com', privateKey: 'private-key' },
+				'Google Cloud project ID is required',
+			],
+			[
+				'azureOpenAiApi',
+				{ resourceName: 'acme', apiKey: 'az-key' },
+				'The Assistant supports only Microsoft Foundry endpoints',
+			],
+			[
+				'azureEntraCognitiveServicesOAuth2Api',
+				{
+					endpointType: 'foundry',
+					foundryEndpoint: 'https://acme.services.ai.azure.com/openai/v1',
+					clientId: 'client-id',
+					clientSecret: 'client-secret',
+				},
+				'Tenant ID is required',
+			],
+		])('refuses to save a %s connection that cannot sign in (%j)', (type, data, message) => {
+			expect(() => INSTANCE_AI_MODEL_CREDENTIAL_POLICY.validate?.({ type, data })).toThrow(message);
+		});
+
+		describe('Microsoft Foundry', () => {
+			const foundryEndpoint = 'https://acme.services.ai.azure.com/openai/v1';
+			// The editor stores only the values that differ from the defaults of the type
+			const apiKeyConnection = {
+				type: 'azureOpenAiApi',
+				data: { endpointType: 'foundry', foundryEndpoint, apiKey: 'az-key' },
+			};
+
+			afterEach(() => Container.reset());
+
+			it.each([
+				{
+					deployment: 'anthropic/claude-opus-5-5',
+					apiFormat: undefined,
+					expected: {
+						id: 'azure-openai/anthropic/claude-opus-5-5',
+						catalogModelId: 'azure-openai/claude-opus-5-5',
+					},
+				},
+				{
+					deployment: 'glm-5',
+					apiFormat: undefined,
+					expected: { id: 'azure-openai/glm-5' },
+				},
+				{
+					deployment: 'glm-5',
+					apiFormat: 'responses' as const,
+					expected: { id: 'azure-openai/glm-5', apiStyle: 'responses' },
+				},
+				{
+					deployment: 'gpt-6-luna',
+					apiFormat: 'auto' as const,
+					expected: { id: 'azure-openai/gpt-6-luna', apiStyle: 'responses' },
+				},
+				{
+					deployment: 'gpt-6-luna',
+					apiFormat: 'chat' as const,
+					expected: { id: 'azure-openai/gpt-6-luna' },
+				},
+			])(
+				'builds the deployment $deployment with the API format $apiFormat',
+				({ deployment, apiFormat, expected }) => {
+					expect(
+						service.buildModelConfigForConnection(apiKeyConnection, deployment, apiFormat),
+					).toEqual({
+						kind: 'azure-openai',
+						endpointType: 'foundry',
+						baseURL: foundryEndpoint,
+						apiKey: 'az-key',
+						...expected,
+					});
+				},
+			);
+
+			it('signs in with Entra ID under the outbound policy of the instance', () => {
+				const ssrfProtectionService = mock<SsrfProtectionService>();
+				Container.set(SsrfProtectionConfig, mock<SsrfProtectionConfig>({ enabled: true }));
+				Container.set(SsrfProtectionService, ssrfProtectionService);
+
+				expect(
+					service.buildModelConfigForConnection(
+						{
+							type: 'azureEntraCognitiveServicesOAuth2Api',
+							data: {
+								endpointType: 'foundry',
+								foundryEndpoint,
+								tenantId: 'acme.onmicrosoft.com',
+								clientId: 'client-id',
+								clientSecret: 'client-secret',
+							},
+						},
+						'gpt-6-luna',
+					),
+				).toEqual({
+					kind: 'azure-openai',
+					id: 'azure-openai/gpt-6-luna',
+					endpointType: 'foundry',
+					baseURL: foundryEndpoint,
+					oauthClientId: 'client-id',
+					oauthClientSecret: 'client-secret',
+					oauthAccessTokenUrl:
+						'https://login.microsoftonline.com/acme.onmicrosoft.com/oauth2/token',
+					oauthScope: 'openid offline_access',
+					oauthAuthentication: 'body',
+					ssrfBridge: ssrfProtectionService,
+					apiStyle: 'responses',
+				});
+			});
+		});
+
+		it('applies the chosen API format to a Custom Model Endpoint connection', () => {
+			expect(
+				service.buildModelConfigForConnection(
+					{
+						type: 'customModelEndpointApi',
+						data: { url: 'https://gateway.example.com/v1', authentication: 'none' },
+					},
+					'gateway-model',
+					'chat',
+				),
+			).toMatchObject({ id: 'openai/gateway-model', apiStyle: 'chat' });
+		});
+
+		it('builds a model config from an instance credential that is not assigned', async () => {
+			instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue({
+				id: 'cred-1',
+				name: 'Gateway',
+				type: 'openAiApi',
+				data: { apiKey: 'key' },
+			});
+
+			const user = mock<User>();
+			await expect(
+				service.buildModelConfigForCredential(user, 'cred-1', 'gpt-5.4'),
+			).resolves.toEqual({
+				kind: 'endpoint',
+				id: 'openai/gpt-5.4',
+				url: '',
+				apiKey: 'key',
+			});
+			expect(instanceCredentialBroker.resolveAvailableForUse).toHaveBeenCalledWith(
+				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
+				'cred-1',
+				user,
+			);
+		});
+
+		it('adds the headers of the environment to the environment model config', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			Object.assign(globalConfig.instanceAi, {
+				model: 'openai/gpt-4',
+				modelUrl: 'https://model.example.com/v1',
+				modelApiKey: 'model-key',
+				modelHeaders: '{"x-team":"platform","x-env":"prod"}',
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
+				id: 'openai/gpt-4',
+				url: 'https://model.example.com/v1',
+				apiKey: 'model-key',
+				headers: { 'x-team': 'platform', 'x-env': 'prod' },
+			});
+
+			// An entry that is not a valid HTTP header is left out
+			globalConfig.instanceAi.modelHeaders = '{"x team":"platform","x-env":"prod","x-count":1}';
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
+				headers: { 'x-env': 'prod' },
+			});
+			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('x team, x-count'));
+
+			globalConfig.instanceAi.modelHeaders = '["not","an","object"]';
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
+				id: 'openai/gpt-4',
+				url: 'https://model.example.com/v1',
+				apiKey: 'model-key',
+			});
+			globalConfig.instanceAi.modelHeaders = '';
+		});
+
 		it('builds model configs from environment URL and API key combinations', async () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
 			Object.assign(globalConfig.instanceAi, {
@@ -2564,6 +3513,167 @@ describe('InstanceAiSettingsService', () => {
 
 			globalConfig.instanceAi.modelApiKey = '';
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toBe('openai/gpt-4');
+		});
+
+		describe('with a model API format', () => {
+			const url = 'https://gateway.example.com/v1';
+			const endpoint = { kind: 'endpoint', url, apiKey: 'key' };
+
+			afterEach(() => {
+				globalConfig.instanceAi.modelApiFormat = 'auto';
+			});
+
+			const settingsConfig = (modelName: string) =>
+				service.buildModelConfigForConnection(
+					{ type: 'openAiApi', data: { apiKey: 'key', url } },
+					modelName,
+				);
+			const environmentConfig = async (model: string) => {
+				aiService.isProxyEnabled.mockReturnValue(false);
+				Object.assign(globalConfig.instanceAi, { model, modelUrl: url, modelApiKey: 'key' });
+				return await service.resolveModelConfig(mock<User>());
+			};
+
+			it.each([
+				{ format: 'auto', pin: {} },
+				{ format: 'chat', pin: { apiStyle: 'chat' } },
+				{ format: 'responses', pin: { apiStyle: 'responses', statelessResponses: true } },
+			] as const)(
+				'pins only the models with an automatic choice for the format $format',
+				async ({ format, pin }) => {
+					globalConfig.instanceAi.modelApiFormat = format;
+					const model = { ...endpoint, id: 'openai/gateway-model', ...pin };
+
+					expect(settingsConfig('gateway-model')).toEqual(model);
+					await expect(environmentConfig('openai/gateway-model')).resolves.toEqual(model);
+					// These models use Chat Completions only, so no value changes them.
+					expect(settingsConfig('moonshotai/Kimi-K3')).toEqual({
+						...endpoint,
+						id: 'custom/moonshotai/Kimi-K3',
+						supportsStructuredOutputs: true,
+					});
+					await expect(environmentConfig('gateway-model')).resolves.toEqual({
+						...endpoint,
+						id: 'custom/gateway-model',
+					});
+				},
+			);
+
+			const saveModel = async (modelApiFormat: 'auto' | 'responses' | 'chat') => {
+				const credential = { id: 'cred-1', name: 'Admin model', type: 'openAiApi' };
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					...credential,
+					data: { apiKey: 'key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue(credential);
+				return await service.updateAdminSettings({
+					modelCredentialId: credential.id,
+					modelName: 'gateway-model',
+					modelApiFormat,
+				});
+			};
+
+			it('pins the saved model to the format saved in Settings', async () => {
+				const saved = await saveModel('chat');
+
+				expect(saved.modelApiFormat).toBe('chat');
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+					...endpoint,
+					id: 'openai/gateway-model',
+					apiStyle: 'chat',
+				});
+			});
+
+			it('keeps the saved format when an update leaves it out', async () => {
+				await saveModel('chat');
+				instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue('cred-1');
+
+				const updated = await service.updateAdminSettings({ modelName: 'other-model' });
+
+				expect(updated.modelApiFormat).toBe('chat');
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
+					id: 'openai/other-model',
+					apiStyle: 'chat',
+				});
+			});
+
+			it('lets the environment format win over the format saved in Settings', async () => {
+				await saveModel('chat');
+				globalConfig.instanceAi.modelApiFormat = 'responses';
+
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
+					apiStyle: 'responses',
+				});
+				expect((await service.getAdminSettings()).envManaged.model.apiFormat).toBe(true);
+				await expect(service.updateAdminSettings({ modelApiFormat: 'auto' })).rejects.toThrow(
+					'Cannot update environment-managed fields: modelApiFormat',
+				);
+			});
+
+			it.each([
+				[
+					'the environment',
+					async () => {
+						globalConfig.instanceAi.modelApiFormat = 'chat';
+						return await environmentConfig('openai/gateway-model');
+					},
+				],
+				[
+					'Settings',
+					async () => {
+						await saveModel('chat');
+						return await service.resolveModelConfig(mock<User>());
+					},
+				],
+			])('pins the utility model and the approval judge to the format from %s', async (_, main) => {
+				Object.assign(globalConfig.instanceAi, {
+					utilityModel: 'gateway-small',
+					approvalJudgeModel: 'gateway-judge',
+				});
+				const mainModel = await main();
+				const modelService = new InstanceAiModelService(
+					service,
+					aiService,
+					mock<OutboundHttp>(),
+					logger,
+					globalConfig.instanceAi,
+				);
+				const user = mock<User>();
+				const pinned = { ...endpoint, apiStyle: 'chat' };
+
+				await expect(modelService.resolveUtilityModelConfig(user, mainModel, {})).resolves.toEqual({
+					...pinned,
+					id: 'openai/gateway-small',
+				});
+				await expect(
+					modelService.resolveApprovalJudgeModelConfig(user, mainModel, {}),
+				).resolves.toEqual({ ...pinned, id: 'openai/gateway-judge' });
+			});
+
+			it('applies a format only to an OpenAI-compatible model on a custom URL', async () => {
+				globalConfig.instanceAi.modelApiFormat = 'responses';
+
+				expect(
+					service.buildModelConfigForConnection(
+						{ type: 'openAiApi', data: { apiKey: 'key' } },
+						'gpt-5.4',
+					),
+				).toEqual({ kind: 'endpoint', id: 'openai/gpt-5.4', url: '', apiKey: 'key' });
+				expect(
+					service.buildModelConfigForConnection(
+						{ type: 'anthropicApi', data: { apiKey: 'key', url } },
+						'gateway-model',
+					),
+				).toEqual({ ...endpoint, id: 'anthropic/gateway-model' });
+				await expect(environmentConfig('anthropic/gateway-model')).resolves.toEqual({
+					...endpoint,
+					id: 'anthropic/gateway-model',
+				});
+				await expect(environmentConfig('custom/gateway-model')).resolves.toEqual({
+					...endpoint,
+					id: 'custom/gateway-model',
+				});
+			});
 		});
 
 		it('builds google-vertex-anthropic configs from Vertex environment variables', async () => {
@@ -2891,6 +4001,62 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
+	describe('getTrustedDomains', () => {
+		const setTrustedDomainsConfig = (
+			defaultTrustedDomainsEnabled: boolean,
+			trustedDomains: string[],
+		) => {
+			Object.assign(globalConfig.instanceAi, { defaultTrustedDomainsEnabled, trustedDomains });
+			service = createService();
+		};
+
+		it('returns the built-in list by default', () => {
+			expect(service.getTrustedDomains()).toEqual(ALLOWED_DOMAINS);
+		});
+
+		it('adds the configured domains to the built-in list', () => {
+			setTrustedDomainsConfig(true, ['wiki.example.com']);
+
+			const domains = service.getTrustedDomains();
+
+			expect(domains.has('wiki.example.com')).toBe(true);
+			expect(domains.size).toBe(ALLOWED_DOMAINS.size + 1);
+		});
+
+		it('uses only the configured domains when the built-in list is off', () => {
+			setTrustedDomainsConfig(false, [' *.Example.com ', 'https://docs.acme.io/guide']);
+
+			expect(service.getTrustedDomains()).toEqual(new Set(['example.com', 'docs.acme.io']));
+		});
+
+		it('trusts no domain when the built-in list is off and no domains are configured', () => {
+			setTrustedDomainsConfig(false, []);
+
+			expect(service.getTrustedDomains().size).toBe(0);
+		});
+
+		it('warns about entries that are not domains and drops them', () => {
+			setTrustedDomainsConfig(false, ['docs.example.com', 'a*b.example.com']);
+
+			expect(service.getTrustedDomains()).toEqual(new Set(['docs.example.com']));
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS',
+				{ entries: ['a*b.example.com'] },
+			);
+		});
+
+		it('checks the trusted domains at startup', async () => {
+			setTrustedDomainsConfig(false, ['a*b.example.com']);
+
+			await service.loadFromDb();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS',
+				{ entries: ['a*b.example.com'] },
+			);
+		});
+	});
+
 	describe('MCP tool permissions', () => {
 		beforeEach(() => {
 			aiService.isProxyEnabled.mockReturnValue(false);
@@ -3016,7 +4182,7 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
-	describe('instance-ai-settings-updated event', () => {
+	describe('assistant-settings-updated event', () => {
 		beforeEach(() => {
 			aiService.isProxyEnabled.mockReturnValue(false);
 			settingsRepository.upsert.mockResolvedValue(undefined as never);
@@ -3026,7 +4192,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ mcpAccessEnabled: false });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.any(Object),
 			);
 		});
@@ -3035,7 +4201,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ permissions: { createWorkflow: 'always_allow' } });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({ mcpSettingsChanged: false }),
 			);
 		});
@@ -3044,7 +4210,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ mcpAccessEnabled: false });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({ mcpSettingsChanged: true }),
 			);
 		});
@@ -3055,7 +4221,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({ mcpSettingsChanged: true }),
 			);
 		});
@@ -3064,7 +4230,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ mcpAccessEnabled: true });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({ mcpSettingsChanged: false }),
 			);
 		});
@@ -3077,6 +4243,161 @@ describe('InstanceAiSettingsService', () => {
 			await expect(service.updateAdminSettings({ mcpAccessEnabled: false })).resolves.toBeDefined();
 			expect(logger.warn).toHaveBeenCalledWith('Failed to apply local settings event', {
 				error: 'listener failed',
+			});
+		});
+	});
+
+	describe('assistant-admin-settings-saved event', () => {
+		// Saves that change a connection or the sandbox URL need this scope.
+		const admin = mock<User>({
+			id: 'admin-1',
+			role: { scopes: [{ slug: 'credential:manageInstance' }] },
+		});
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			settingsRepository.upsert.mockResolvedValue(undefined as never);
+		});
+
+		it('names the admin and the values that changed', async () => {
+			await service.updateAdminSettings(
+				{ mcpAccessEnabled: false, modelCredentialId: 'model-cred', modelName: 'gpt-4' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {
+					mcpAccessEnabled: { from: true, to: false },
+					modelCredentialId: { from: null, to: 'model-cred' },
+					modelName: { from: null, to: 'gpt-4' },
+				},
+				connectionsUpdated: [],
+			});
+		});
+
+		it('records a change of the model API format', async () => {
+			persistedSettingsValue = JSON.stringify({ modelApiFormat: 'auto' });
+
+			await service.updateAdminSettings({ modelApiFormat: 'chat' }, admin);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: { modelApiFormat: { from: 'auto', to: 'chat' } },
+				connectionsUpdated: [],
+			});
+		});
+
+		it('does not record the default model API format as a change when none was saved', async () => {
+			await service.updateAdminSettings({ modelApiFormat: 'auto' }, admin);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('does not emit for a save that changes nothing', async () => {
+			await service.updateAdminSettings({ mcpAccessEnabled: true }, admin);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('does not emit without a user', async () => {
+			await service.updateAdminSettings({ mcpAccessEnabled: false });
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('names the connection when a save only replaces its key', async () => {
+			persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5' });
+			instanceCredentialBroker.getAssignedCredentialId.mockImplementation(async (policy) =>
+				policy.id === 'instance-ai:model' ? 'cred-1' : null,
+			);
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: 'cred-1',
+				name: 'n8n Assistant model',
+				type: 'openAiApi',
+				data: { apiKey: 'old-key' },
+			});
+
+			await service.updateAdminSettings(
+				{ modelConnection: { type: 'openAiApi', data: { apiKey: 'new-key' } }, modelName: 'gpt-5' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {},
+				connectionsUpdated: ['model'],
+			});
+		});
+
+		it('compares with the saved settings, not a stale local copy', async () => {
+			// Another main saved this value, and this main has not reloaded yet.
+			persistedSettingsValue = JSON.stringify({ mcpAccessEnabled: false });
+
+			await service.updateAdminSettings({ mcpAccessEnabled: false }, admin);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('records a change of the token in the sandbox URL without the token', async () => {
+			persistedSettingsValue = JSON.stringify({
+				n8nSandboxServiceUrl: 'https://sandbox.example.com/api?token=old',
+			});
+
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'https://sandbox.example.com/api?token=new' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {
+					n8nSandboxServiceUrl: {
+						from: 'https://sandbox.example.com/api',
+						to: 'https://sandbox.example.com/api',
+					},
+				},
+				connectionsUpdated: [],
+			});
+		});
+
+		it('does not record a saved search choice that an env search connection overrides', async () => {
+			globalConfig.instanceAi.braveSearchApiKey = 'environment-key';
+			persistedSettingsValue = JSON.stringify({ searchDisabled: true });
+
+			await service.updateAdminSettings({ mcpAccessEnabled: false }, admin);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: { mcpAccessEnabled: { from: true, to: false } },
+				connectionsUpdated: [],
+			});
+		});
+
+		it('leaves secrets in the sandbox URL out of the event', async () => {
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'https://user:pass@sandbox.example.com/api?token=abc#frag' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {
+					n8nSandboxServiceUrl: { from: null, to: 'https://sandbox.example.com/api' },
+				},
+				connectionsUpdated: [],
 			});
 		});
 	});
@@ -3158,7 +4479,7 @@ describe('InstanceAiSettingsService', () => {
 			await service.updateAdminSettings({ modelCredentialId: 'model-cred', modelName: 'gpt-4' });
 
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-settings-updated',
+				'assistant-settings-updated',
 				expect.objectContaining({
 					credentialSelections: {
 						previous: expect.objectContaining({ modelCredentialId: null, modelName: null }),

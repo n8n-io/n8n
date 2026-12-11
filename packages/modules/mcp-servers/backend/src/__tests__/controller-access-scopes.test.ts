@@ -3,9 +3,11 @@ import { Container } from '@n8n/di';
 
 import { McpServerAccessController } from '../controllers/mcp-server-access.controller';
 import { McpServerRuntimeController } from '../controllers/mcp-server-runtime.controller';
+import { McpServerShareController } from '../controllers/mcp-server-share.controller';
 import { McpServerToolCallsController } from '../controllers/mcp-server-tool-calls.controller';
 import { McpServerToolsController } from '../controllers/mcp-server-tools.controller';
 import { McpServersListController } from '../controllers/mcp-servers-list.controller';
+import { McpServersSettingsController } from '../controllers/mcp-servers-settings.controller';
 import { McpServersController } from '../controllers/mcp-servers.controller';
 
 function routesOf(controller: object) {
@@ -56,6 +58,16 @@ describe('McpServersListController route access scopes', () => {
 	);
 });
 
+describe('McpServersSettingsController route access scopes', () => {
+	it.each(routesOf(McpServersSettingsController))(
+		'$handlerName is gated by global mcpServer:manage',
+		({ route }) => {
+			expect(route.skipAuth).toBeFalsy();
+			expect(route.accessScope).toEqual({ scope: 'mcpServer:manage', globalOnly: true });
+		},
+	);
+});
+
 describe('McpServerToolCallsController route access scopes', () => {
 	it.each(routesOf(McpServerToolCallsController))(
 		'$handlerName is gated by project-scoped mcpServer:read',
@@ -86,6 +98,23 @@ describe('McpServerRuntimeController routes', () => {
 			expect(route.skipAuth).toBe(true);
 			expect(route.accessScope).toBeUndefined();
 			expect(route.ipRateLimit).toEqual({ limit: 100 });
+		},
+	);
+});
+
+describe('McpServerShareController routes', () => {
+	const PUBLIC_HANDLERS = new Set(['publicShare', 'publicShareClick']);
+
+	it.each(routesOf(McpServerShareController))(
+		'$handlerName enforces the expected auth and IP rate limit rules',
+		({ handlerName, route }) => {
+			expect(route.accessScope).toBeUndefined();
+			if (PUBLIC_HANDLERS.has(handlerName)) {
+				expect(route.skipAuth).toBe(true);
+				expect(route.ipRateLimit).toEqual({ limit: 60, windowMs: 60_000 });
+			} else {
+				expect(route.skipAuth).toBeFalsy();
+			}
 		},
 	);
 });

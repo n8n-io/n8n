@@ -124,7 +124,7 @@ const InstanceAiConversationStub = defineComponent({
 	template: `<div data-test-id="conversation-stub" :data-has-before-send="String(typeof beforeSend === 'function')">
 		<textarea data-test-id="conversation-input" class="ignore-key-press-canvas" />
 		<button data-test-id="conversation-thread-missing" type="button" @click="$emit('thread-missing')" />
-		<slot name="empty" /><slot name="composer-start" /><slot name="composer-controls" />
+		<slot name="empty" /><slot name="composer-header" /><slot name="composer-controls" />
 	</div>`,
 });
 
@@ -132,7 +132,15 @@ const agentApplyHandoffMock = vi.hoisted(() => vi.fn());
 
 const AssistantAgentPanelThreadStub = defineComponent({
 	name: 'AssistantAgentPanelThread',
-	props: ['threadId', 'subject', 'newSession', 'beforeSend', 'visible', 'placeholderPreview'],
+	props: [
+		'threadId',
+		'subject',
+		'newSession',
+		'beforeSend',
+		'visible',
+		'placeholderPreview',
+		'centerEmptyState',
+	],
 	emits: ['content-change', 'session-created'],
 	methods: {
 		focus: vi.fn(),
@@ -165,6 +173,7 @@ function mountPanel(props: {
 	beforeNewThread?: () => Promise<void>;
 	visible?: boolean;
 	closable?: boolean;
+	centerEmptyState?: boolean;
 }) {
 	return mount(InstanceAiChatPanel, { props, global: { stubs: panelStubs } });
 }
@@ -512,17 +521,57 @@ describe('InstanceAiChatPanel', () => {
 		const wrapper = mountPanel({ subject, launch, threadId: 't-match' });
 		await flushPromises();
 
-		wrapper.vm.setPrefill({
+		const accepted = wrapper.vm.setPrefill({
 			text: 'I started from the Research Assistant template.',
 			prefillType: 'template_adjustment',
 			prefillId: 'research-assistant',
 		});
 
+		expect(accepted).toBe(true);
 		expect(setPrefillMock).toHaveBeenCalledWith({
 			text: 'I started from the Research Assistant template.',
 			prefillType: 'template_adjustment',
 			prefillId: 'research-assistant',
 		});
+	});
+
+	it('preserves a dirty composer draft when setPrefill requests preserveDirty', async () => {
+		const wrapper = mountPanel({ subject, launch, threadId: 't-match' });
+		await flushPromises();
+
+		isDirtyMock.mockReturnValueOnce(true);
+		const refused = wrapper.vm.setPrefill(
+			{
+				text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			},
+			{ preserveDirty: true },
+		);
+
+		expect(refused).toBe(false);
+		expect(setPrefillMock).not.toHaveBeenCalled();
+		expect(focusMock).not.toHaveBeenCalled();
+		expect(showMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: 'warning',
+			}),
+		);
+
+		isDirtyMock.mockReturnValueOnce(false);
+		const accepted = wrapper.vm.setPrefill(
+			{
+				text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			},
+			{ preserveDirty: true },
+		);
+
+		expect(accepted).toBe(true);
+		expect(setPrefillMock).toHaveBeenCalledWith({
+			text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+			prefillType: 'handoff_agent_change_request',
+		});
+		expect(focusMock).toHaveBeenCalledOnce();
 	});
 
 	it('forwards submitSuggestion to the mounted conversation', async () => {
@@ -1256,6 +1305,20 @@ describe('InstanceAiChatPanel', () => {
 			expect(wrapper.emitted('content-change')).toEqual([[true]]);
 			expect(wrapper.find('[data-test-id="conversation-stub"]').exists()).toBe(false);
 		});
+
+		it.each([true, false])(
+			'passes the host centered empty state choice (%s) to the thread',
+			async (centerEmptyState) => {
+				const wrapper = mountPanel({ subject, launch, centerEmptyState });
+				await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+				await wrapper.setProps({ threadId: 'thread-2' });
+				await flushPromises();
+
+				expect(wrapper.getComponent(AssistantAgentPanelThreadStub).props('centerEmptyState')).toBe(
+					centerEmptyState,
+				);
+			},
+		);
 
 		it('opens a new thread in the full view as new, with the agent as its subject', async () => {
 			const wrapper = mountPanel({ subject, launch });

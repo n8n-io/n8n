@@ -2,7 +2,9 @@ import * as openai from '@langchain/openai';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
 
 import * as langchainChatModelAdapter from 'src/adapters/langchain-chat-model';
-import { supplyModel } from 'src/suppliers/supplyModel';
+import { BaseChatModel } from 'src/chat-model/base';
+import type { ChatModel } from 'src/types/chat-model';
+import { isOpenAiModel, supplyModel } from 'src/suppliers/supplyModel';
 import * as failedAttemptHandler from 'src/utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
 import * as httpProxyAgent from 'src/utils/http-proxy-agent';
 import * as n8nLlmTracing from 'src/utils/n8n-llm-tracing';
@@ -123,6 +125,41 @@ describe('supplyModel', () => {
 					}),
 				}),
 			);
+		});
+
+		it('sends the headers of resolveHeaders on each request of the workflow model', async () => {
+			const baseFetch = vi.fn<
+				(input: string | URL | Request, init?: RequestInit) => Promise<Response>
+			>(async () => new Response('{}'));
+			createAiClientFetch.mockReturnValueOnce(baseFetch);
+			const resolveHeaders = vi
+				.fn<() => Promise<Record<string, string>>>()
+				.mockResolvedValueOnce({ Authorization: 'Bearer token-1' })
+				.mockResolvedValueOnce({ Authorization: 'Bearer token-2' });
+			supplyModel(mockCtx, {
+				type: 'openai',
+				baseUrl: 'https://gateway.example.com/v1',
+				model: 'gpt-4',
+				apiKey: 'unused',
+				resolveHeaders,
+			});
+			const { fetch } = ChatOpenAI.mock.calls[0][0]?.configuration ?? {};
+			const send = async () =>
+				await fetch?.('https://gateway.example.com/v1/chat/completions', {
+					method: 'POST',
+					headers: { Authorization: 'Bearer unused', 'X-Custom': 'value' },
+					redirect: 'manual',
+				});
+
+			await send();
+			await send();
+
+			const sentHeaders = baseFetch.mock.calls.map(([, init]) => new Headers(init?.headers));
+			expect(sentHeaders.map((headers) => headers.get('authorization'))).toEqual([
+				'Bearer token-1',
+				'Bearer token-2',
+			]);
+			expect(sentHeaders[0].get('x-custom')).toBe('value');
 		});
 
 		it('includes providerTools in metadata when model has providerTools', () => {
@@ -267,5 +304,52 @@ describe('supplyModel', () => {
 			expect(LangchainChatModelAdapter).toHaveBeenCalledWith(modelWithoutType, mockCtx);
 			expect(ChatOpenAI).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe('isOpenAiModel', () => {
+	class OpenAiTypedChatModel extends BaseChatModel {
+		readonly type = 'openai';
+
+		async generate(): Promise<never> {
+			throw new Error('not used');
+		}
+
+		stream(): AsyncIterable<never> {
+			throw new Error('not used');
+		}
+	}
+
+	it('accepts an OpenAI-compatible config', () => {
+		expect(
+			isOpenAiModel({ type: 'openai', baseUrl: 'https://llm.test/v1', apiKey: 'k', model: 'm' }),
+		).toBe(true);
+	});
+
+	it.each([
+		['a BaseChatModel with type "openai"', new OpenAiTypedChatModel('vendor', 'm')],
+		[
+			'a plain ChatModel',
+			{
+				provider: 'vendor',
+				modelId: 'm',
+				generate: vi.fn<ChatModel['generate']>(),
+				stream: vi.fn<ChatModel['stream']>(),
+				withTools: vi.fn<ChatModel['withTools']>(),
+			} satisfies ChatModel,
+		],
+		[
+			'a ChatModel with type "openai" that fails instanceof (another copy of the package)',
+			{
+				type: 'openai',
+				provider: 'vendor',
+				modelId: 'm',
+				generate: vi.fn<ChatModel['generate']>(),
+				stream: vi.fn<ChatModel['stream']>(),
+				withTools: vi.fn<ChatModel['withTools']>(),
+			} satisfies ChatModel & { type: 'openai' },
+		],
+	])('rejects %s', (_, model) => {
+		expect(isOpenAiModel(model)).toBe(false);
 	});
 });

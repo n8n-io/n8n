@@ -10,7 +10,6 @@ import type {
 import {
 	N8nButton,
 	N8nCallout,
-	N8nHeading,
 	N8nIcon,
 	N8nText,
 	N8nTooltip,
@@ -45,9 +44,18 @@ const props = withDefaults(
 		 * lists of the check do not detail, and that hold for the selection.
 		 */
 		missingDependencies?: PromotionMissingDependency[];
-		/** Promote only: what the selected workflows reference and this instance does not have. */
+		/**
+		 * Promote only: what the selected workflows reference and this instance does not have. Apply
+		 * lists such a reference in its missing dependencies.
+		 */
 		dependencyWarnings?: PromotionDependencyWarning[];
 		busy: boolean;
+		/** Replaces the text above the sections, for a page that is not a Promote or an Apply. */
+		intro?: string;
+		/** Replaces the text of the section "Outside your access", for such a page. */
+		outsideDescription?: string;
+		/** True for a page that does not open a change card. The workflow names are then plain text. */
+		plainWorkflowNames?: boolean;
 	}>(),
 	{ missingDependencies: () => [], dependencyWarnings: () => [] },
 );
@@ -123,7 +131,6 @@ type StatusKey =
 	| 'moved'
 	| 'otherProject'
 	| 'outside'
-	| 'notOnBranch'
 	| 'personal';
 
 const WARNING_STYLE: StatusStyle = { tone: 'warning', icon: 'circle-alert' };
@@ -131,7 +138,6 @@ const WARNING_STYLE: StatusStyle = { tone: 'warning', icon: 'circle-alert' };
 const STATUS_STYLES: Partial<Record<StatusKey, StatusStyle>> = {
 	resolved: { tone: 'success', icon: 'circle-check' },
 	...PROMOTE_STATUS_STYLES,
-	notOnBranch: { tone: 'neutral', icon: 'circle-minus' },
 };
 
 const status = (key: StatusKey) => ({
@@ -146,6 +152,17 @@ type HardConflict = Exclude<
 
 const conflictRow = (conflict: HardConflict, index: number): BlockerRow => {
 	if (conflict.code === 'moved') return movedRow(conflict.kind, conflict);
+	if (conflict.code === 'folder-forbidden') {
+		return {
+			key: `conflict:${index}`,
+			icon: resourceIcon('folder'),
+			name: conflict.name,
+			type: 'folder',
+			usedBy: usedBy(conflict.consumers),
+			status: status('conflict'),
+			detail: i18n.baseText(`promotions.bindings.conflicts.folder-forbidden.${conflict.reason}`),
+		};
+	}
 	const row = {
 		key: `conflict:${index}`,
 		status: status('conflict'),
@@ -217,18 +234,25 @@ const blockerRows = computed<BlockerRow[]>(() => {
 	if (!props.check) return [];
 	const { accessRequirements, movedWorkflows, movedFolders } = props.check;
 	return [
-		...bindings.rows.value.map(({ key, binding, status: bindingStatus }) => ({
-			key,
-			icon: resourceIcon(binding.kind),
-			name: binding.name,
-			type: binding.kind,
-			usedBy: usedBy(binding.consumers),
-			status: status(bindingStatus === 'resolved' ? 'resolved' : 'missing'),
-			createLabel:
-				bindingStatus === 'missing'
+		...bindings.rows.value.map(({ key, binding, status: bindingStatus }) => {
+			const missing = bindingStatus === 'missing';
+			const canCreate = missing && creation?.canCreate(binding) === true;
+			return {
+				key,
+				icon: resourceIcon(binding.kind),
+				name: binding.name,
+				type: binding.kind,
+				usedBy: usedBy(binding.consumers),
+				status: status(bindingStatus === 'resolved' ? 'resolved' : 'missing'),
+				createLabel: canCreate
 					? i18n.baseText(`promotions.preview.blockers.create.${binding.kind}`)
 					: undefined,
-		})),
+				detail:
+					missing && !canCreate
+						? i18n.baseText(`promotions.preview.blockers.createDenied.${binding.kind}`)
+						: undefined,
+			};
+		}),
 		...accessRequirements.map((access) => ({
 			key: `access:${access.sourceId}`,
 			icon: resourceIcon('credential'),
@@ -276,13 +300,12 @@ function dependencyDescription(
 		return i18n.baseText('promotions.preview.blockers.section.otherProject.description');
 	}
 	if (id === 'outsideAccess') {
-		if (!props.check) {
-			return i18n.baseText('promotions.preview.blockers.section.outsideAccess.description.promote');
-		}
+		if (props.outsideDescription !== undefined) return props.outsideDescription;
+		// No row of this section stops the Apply. See `stopsApply`.
 		return i18n.baseText(
-			dependencies.some(({ blocking }) => blocking)
-				? 'promotions.preview.blockers.section.outsideAccess.description.blocking'
-				: 'promotions.preview.blockers.section.outsideAccess.description',
+			props.check
+				? 'promotions.preview.blockers.section.outsideAccess.description'
+				: 'promotions.preview.blockers.section.outsideAccess.description.promote',
 		);
 	}
 	// A user cannot move what is in a personal project that the user cannot access.
@@ -380,57 +403,76 @@ function includeAction(
  * access". The user cannot change the workflow, so no text asks the user to.
  */
 const OUTSIDE_WORKFLOW_DETAILS: Partial<Record<PromotionMissingDependencyReason, BaseTextKey>> = {
-	'not-on-branch': 'promotions.preview.blockers.workflow.notOnBranch',
 	'not-on-instance': 'promotions.preview.blockers.workflow.notOnInstance',
 	archived: 'promotions.preview.blockers.workflow.archived.noAccess',
 	'caller-policy': 'promotions.preview.blockers.workflow.callerPolicy.noAccess',
 };
 
-// Apply: what a row of "Outside your access" shows, by the reason of the dependency.
+// Apply: what the row of a dependency outside the access of the user shows, by its reason.
 function outsideAccessOnApply({
 	kind,
 	reason,
 }: PromotionMissingDependency): Pick<BlockerRow, 'status' | 'detail' | 'disabledAction'> {
+	// The credential is on this instance, so the row offers nothing to add.
+	if (reason === 'not-shared' || reason === 'incompatible-usage-scope') {
+		return {
+			status: status('outside'),
+			detail: i18n.baseText('promotions.preview.blockers.credential.notUsable'),
+		};
+	}
 	const detailKey = kind === 'workflow' ? OUTSIDE_WORKFLOW_DETAILS[reason] : undefined;
 	const detail = detailKey && i18n.baseText(detailKey);
 	// The workflow is on this instance, so the row offers nothing to add.
 	if (reason === 'archived' || reason === 'caller-policy') {
 		return { status: status('outside'), detail };
 	}
-	// Apply cannot add a dependency that the branch does not hold, or that users cannot access.
-	// The button of the action only says why.
-	const notOnBranch = reason === 'not-on-branch';
+	// Apply cannot add a dependency that users cannot access. The button of the action only says why.
 	return {
-		status: status(notOnBranch ? 'notOnBranch' : 'outside'),
+		status: status('outside'),
 		detail,
 		disabledAction: {
 			label: i18n.baseText(`promotions.preview.blockers.create.${kind}`),
-			reason: i18n.baseText(
-				notOnBranch
-					? 'promotions.preview.blockers.disabled.notOnBranch.apply'
-					: 'promotions.preview.blockers.disabled.outside.apply',
-				{ interpolate: typeInSentence(kind) },
-			),
+			reason: i18n.baseText('promotions.preview.blockers.disabled.outside.apply', {
+				interpolate: typeInSentence(kind),
+			}),
 		},
 	};
 }
 
-// The kinds of issue, in the order that users read them. Only Apply has "Needs your action".
+/**
+ * Apply: a dependency outside the access of the user that stops the Apply. Someone with access
+ * must resolve it before the Apply can continue, so its row is in "Needs your action".
+ */
+const stopsApply = ({ group, blocking }: PromotionMissingDependency) =>
+	!!props.check && group === 'outside-access' && blocking;
+
+// The rows of "Needs your action", which only Apply has. Each row stops the Apply.
+const needsActionRows = computed<BlockerRow[]>(() => [
+	...blockerRows.value,
+	...props.missingDependencies.filter(stopsApply).map((dependency) => ({
+		...dependencyRow(dependency, 'blockers'),
+		...outsideAccessOnApply(dependency),
+	})),
+]);
+
+// The kinds of issue, in the order that users read them.
 const sections = computed(() =>
 	[
 		{
 			id: 'blockers' as const,
 			title: i18n.baseText('promotions.preview.blockers.section.blockers', {
-				interpolate: { count: String(blockerRows.value.length) },
+				interpolate: { count: String(needsActionRows.value.length) },
 			}),
 			// The text tells users to create dependencies, so it needs a row that they can create.
-			description: blockerRows.value.some(({ createLabel }) => createLabel !== undefined)
+			description: needsActionRows.value.some(({ createLabel }) => createLabel !== undefined)
 				? i18n.baseText('promotions.preview.blockers.section.blockers.description')
 				: undefined,
-			rows: blockerRows.value,
+			rows: needsActionRows.value,
 		},
 		...DEPENDENCY_SECTIONS.map((section) => {
-			const dependencies = props.missingDependencies.filter(({ group }) => group === section.group);
+			const dependencies = props.missingDependencies.filter(
+				(dependency) => dependency.group === section.group && !stopsApply(dependency),
+			);
 			return {
 				id: section.id,
 				title: i18n.baseText(`promotions.preview.blockers.section.${section.id}`, {
@@ -472,9 +514,12 @@ function removedColumns(
 		.join(', ');
 }
 
-const warnings = computed(() =>
-	(props.check?.warnings ?? []).filter(({ code }) => code === 'variable-shadowed'),
+const shadowedVariables = computed(() =>
+	(props.check?.warnings ?? []).flatMap((warning) =>
+		warning.code === 'variable-shadowed' ? [warning] : [],
+	),
 );
+const missingOnSourceText = 'promotions.preview.blockers.missingOnSource' as const;
 
 // Apply: the sub-workflows and error workflows that users can access, and that the workflows
 // cannot use on this instance. They do not stop the Apply, and this page cannot add them.
@@ -484,18 +529,20 @@ const unusableWorkflows = computed(() => props.missingDependencies.filter(isWarn
 const dependencyWarningGroups = computed(() =>
 	[
 		{
-			id: 'missingOnSource' as const,
+			id: 'missingOnSource',
+			text: missingOnSourceText,
 			rows: props.dependencyWarnings.map(({ kind, id, name, consumers }) => ({
 				key: `${kind}:${id ?? name}`,
 				icon: resourceIcon(kind),
 				name,
 				type: kind,
 				usedBy: usedBy(consumers),
-				detail: i18n.baseText(`promotions.preview.blockers.missingOnSource.${kind}`),
+				detail: i18n.baseText(`${missingOnSourceText}.${kind}`),
 			})),
 		},
 		{
-			id: 'unusableWorkflows' as const,
+			id: 'unusableWorkflows',
+			text: 'promotions.preview.blockers.unusableWorkflows' as const,
 			rows: unusableWorkflows.value.map((dependency) => dependencyRow(dependency, 'warnings')),
 		},
 	].filter(({ rows }) => rows.length > 0),
@@ -505,7 +552,7 @@ const dependencyWarningGroups = computed(() =>
 const warningCount = computed(
 	() =>
 		bindings.destructiveChanges.value.length +
-		warnings.value.length +
+		shadowedVariables.value.length +
 		props.dependencyWarnings.length +
 		unusableWorkflows.value.length,
 );
@@ -533,6 +580,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 		<slot />
 		<N8nText tag="p" color="text-base">
 			{{
+				intro ??
 				i18n.baseText(
 					check ? 'promotions.preview.blockers.intro' : 'promotions.preview.blockers.intro.promote',
 				)
@@ -549,6 +597,17 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 			data-test-id="promotion-preview-blockers-status"
 		>
 			{{ i18n.baseText('promotions.preview.blockers.none') }}
+		</N8nCallout>
+
+		<!-- Promote has no check. It has no issue when nothing is missing and nothing warns. -->
+		<N8nCallout
+			v-else-if="!check && missingDependencies.length === 0 && warningCount === 0"
+			theme="success"
+			slim
+			role="status"
+			data-test-id="promotion-preview-blockers-status"
+		>
+			{{ i18n.baseText('promotions.preview.blockers.none.promote') }}
 		</N8nCallout>
 
 		<N8nCallout v-if="bindings.error.value?.kind === 'creationMismatch'" theme="danger">
@@ -568,7 +627,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 				@click="open[section.id] = !open[section.id]"
 			>
 				<N8nIcon :icon="open[section.id] ? 'chevron-down' : 'chevron-right'" size="small" />
-				<N8nHeading tag="h2" size="medium">{{ section.title }}</N8nHeading>
+				<N8nText tag="h2" step="md">{{ section.title }}</N8nText>
 			</button>
 			<div v-show="open[section.id]">
 				<N8nText v-if="section.description" tag="p" color="text-base" :class="$style.description">
@@ -624,6 +683,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 									<PromotionWorkflowLinks
 										:workflows="row.usedBy"
 										list
+										:plain="plainWorkflowNames"
 										@inspect="emit('inspect', $event)"
 									/>
 								</N8nText>
@@ -682,14 +742,14 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 				@click="open.warnings = !open.warnings"
 			>
 				<N8nIcon :icon="open.warnings ? 'chevron-down' : 'chevron-right'" size="small" />
-				<N8nHeading tag="h2" size="medium">
+				<N8nText tag="h2" step="md">
 					{{
 						i18n.baseText('promotions.preview.blockers.section.warnings', {
 							adjustToNumber: warningCount,
 							interpolate: { count: String(warningCount) },
 						})
 					}}
-				</N8nHeading>
+				</N8nText>
 			</button>
 			<div v-show="open.warnings" :class="$style.groups">
 				<div v-if="bindings.destructiveChanges.value.length > 0" :class="$style.group">
@@ -730,6 +790,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 										<PromotionWorkflowLinks
 											:workflows="usedBy(table.consumers)"
 											list
+											:plain="plainWorkflowNames"
 											@inspect="emit('inspect', $event)"
 										/>
 									</N8nText>
@@ -741,7 +802,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 						</tbody>
 					</table>
 				</div>
-				<div v-if="warnings.length > 0" :class="$style.group">
+				<div v-if="shadowedVariables.length > 0" :class="$style.group">
 					<N8nCallout theme="info" :class="$style.callout">
 						<N8nText bold tag="p">{{
 							i18n.baseText('promotions.preview.blockers.shadowed.title')
@@ -760,7 +821,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 							</tr>
 						</thead>
 						<tbody>
-							<tr v-for="warning in warnings" :key="warning.name">
+							<tr v-for="warning in shadowedVariables" :key="warning.name">
 								<td>
 									<div :class="$style.name">
 										<N8nIcon :icon="resourceIcon('variable')" size="small" :class="$style.icon" />
@@ -771,6 +832,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 									<N8nText step="2xs" color="text-light">
 										<PromotionWorkflowLinks
 											:workflows="usedBy(warning.consumers)"
+											:plain="plainWorkflowNames"
 											@inspect="emit('inspect', $event)"
 										/>
 									</N8nText>
@@ -781,10 +843,8 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 				</div>
 				<div v-for="group in dependencyWarningGroups" :key="group.id" :class="$style.group">
 					<N8nCallout theme="warning" :class="$style.callout">
-						<N8nText bold tag="p">{{
-							i18n.baseText(`promotions.preview.blockers.${group.id}.title`)
-						}}</N8nText>
-						{{ i18n.baseText(`promotions.preview.blockers.${group.id}.description`) }}
+						<N8nText bold tag="p">{{ i18n.baseText(`${group.text}.title`) }}</N8nText>
+						{{ i18n.baseText(`${group.text}.description`) }}
 					</N8nCallout>
 					<table :class="$style.table">
 						<thead>
@@ -822,6 +882,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 										<PromotionWorkflowLinks
 											:workflows="row.usedBy"
 											list
+											:plain="plainWorkflowNames"
 											@inspect="emit('inspect', $event)"
 										/>
 									</N8nText>

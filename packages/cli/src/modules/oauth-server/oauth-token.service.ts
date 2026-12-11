@@ -82,21 +82,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			);
 		}
 
-		const accessToken = this.signingKeyService.signAccessToken(
-			{
-				iss: this.urlService.getInstanceBaseUrl(),
-				sub: userId,
-				client_id: clientId,
-				jti: randomUUID(),
-				iat: Math.floor(Date.now() / 1000),
-				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
-				// RFC 9068 space-delimited scope claim. Always present on new tokens
-				// (empty string for scope-less grants), so an absent claim
-				// unambiguously identifies a token minted before scoping shipped.
-				scope: scopes.join(' '),
-			},
-			audience,
-		);
+		const { token: accessToken } = this.mintAccessToken(userId, clientId, audience, scopes);
 
 		const refreshToken = randomBytes(32).toString('hex');
 
@@ -127,12 +113,42 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 						expiresAt: Date.now() + this.REFRESH_TOKEN_EXPIRY_MS,
 						scope: scopes,
 						resource,
+						familyId: randomUUID(),
 					},
 					ctx,
 				);
 			},
 			ctx,
 		);
+	}
+
+	/**
+	 * Signs an access token. Each grant uses this method, so the claims are the same for all.
+	 * Returns the `jti` claim with the token, so that a caller can name the token without it.
+	 */
+	mintAccessToken(
+		userId: string,
+		clientId: string,
+		audience: string,
+		scopes: string[],
+	): { token: string; jti: string } {
+		const jti = randomUUID();
+		const token = this.signingKeyService.signAccessToken(
+			{
+				iss: this.urlService.getInstanceBaseUrl(),
+				sub: userId,
+				client_id: clientId,
+				jti,
+				iat: Math.floor(Date.now() / 1000),
+				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
+				// RFC 9068 space-delimited scope claim. Always present on new tokens
+				// (empty string for scope-less grants), so an absent claim
+				// unambiguously identifies a token minted before scoping shipped.
+				scope: scopes.join(' '),
+			},
+			audience,
+		);
+		return { token, jti };
 	}
 
 	/**
@@ -144,6 +160,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		refreshToken: string,
 		clientId: string,
 		resource?: string,
+		onResourceResolved?: (grantedResource: string) => void,
 	): Promise<OAuthTokens> {
 		const refreshTokenRecord = await this.refreshTokenRepository.findByToken(
 			refreshToken,
@@ -163,6 +180,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		// Checked before the row is consumed, so a refused request leaves the refresh
 		// token usable.
 		const grantedResource = refreshTokenRecord.resource;
+		onResourceResolved?.(grantedResource);
 		if (
 			resource &&
 			!(await isSameProtectedResource(this.resourceRegistry, resource, grantedResource))
@@ -215,6 +233,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 					expiresAt: now + this.REFRESH_TOKEN_EXPIRY_MS,
 					scope: scopes,
 					resource: grantedResource,
+					familyId: refreshTokenRecord.familyId,
 				},
 				ctx,
 			);

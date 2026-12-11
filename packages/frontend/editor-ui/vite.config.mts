@@ -15,6 +15,7 @@ import browserslist from 'browserslist';
 import { isLocaleFile, sendLocaleUpdate } from './vite/i18n-locales-hmr-helpers';
 import { nodePopularityPlugin } from './vite/vite-plugin-node-popularity.mjs';
 import { editorUiAliases } from './vite/aliases.mjs';
+import { svgLoaderOptions } from '@n8n/frontend-vite-config';
 import { devServerPlugin } from './vite/dev-ports.mjs';
 // Imported from source, not from `@n8n/constants`: this file must resolve with no build step.
 import { HTML_NONCE_PLACEHOLDER } from '../../@n8n/constants/src/csp';
@@ -129,23 +130,7 @@ const plugins: UserConfig['plugins'] = [
 		],
 	}),
 	vue(),
-	svgLoader({
-		svgoConfig: {
-			plugins: [
-				{
-					name: 'preset-default',
-					params: {
-						overrides: {
-							// disable a default plugin
-							cleanupIds: false,
-							// preserve viewBox for scalability
-							removeViewBox: false,
-						},
-					},
-				},
-			],
-		},
-	}),
+	svgLoader(svgLoaderOptions),
 	{
 		name: 'Insert config script',
 		transformIndexHtml: (html, ctx) => {

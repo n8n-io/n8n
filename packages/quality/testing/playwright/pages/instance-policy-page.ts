@@ -5,6 +5,12 @@ import { BasePage } from './BasePage';
 type TypeKind = 'node' | 'credential';
 type AccessLabel = 'Allowed' | 'Restricted';
 
+/** An access option starts with its label and goes on with a help line. */
+const ACCESS_OPTION_NAME: Record<AccessLabel, RegExp> = {
+	Allowed: /^Allowed(?!\w)/,
+	Restricted: /^Restricted(?!\w)/,
+};
+
 export class InstancePolicyPage extends BasePage {
 	async goto(tab: TypeKind) {
 		await this.page.goto(`/settings/security/node-and-credential-policies/instance?tab=${tab}`);
@@ -38,9 +44,10 @@ export class InstancePolicyPage extends BasePage {
 	/** Sets the access of a type from the Access menu of its row, found by its display name. */
 	async setRowAccess(displayName: string, access: AccessLabel) {
 		await this.getRowAccess(displayName).click();
+		const name = ACCESS_OPTION_NAME[access];
 		await this.page
-			.getByRole('menuitemcheckbox', { name: access, exact: true })
-			.or(this.page.getByRole('menuitem', { name: access, exact: true }))
+			.getByRole('menuitemcheckbox', { name })
+			.or(this.page.getByRole('menuitem', { name }))
 			.click();
 	}
 
@@ -60,7 +67,7 @@ export class InstancePolicyPage extends BasePage {
 			.getByTestId(`${kind}-type-access-${kind}`)
 			.getByTestId('type-access-select')
 			.click();
-		await this.page.getByRole('option', { name: access, exact: true }).click();
+		await this.page.getByRole('option', { name: ACCESS_OPTION_NAME[access] }).click();
 	}
 
 	/**
@@ -71,14 +78,16 @@ export class InstancePolicyPage extends BasePage {
 		const path = `/rest/${kind}-type-policies/instance/access`;
 		let release = () => {};
 		const released = new Promise<void>((resolve) => (release = resolve));
-		// The access read uses the same path, so only the write waits.
-		await this.page.route(`**${path}`, async (route) => {
+		// The access read uses the same path, so only the write waits. The node write has a query.
+		const isPolicyAccess = (url: URL) => url.pathname.endsWith(path);
+		await this.page.route(isPolicyAccess, async (route) => {
 			if (route.request().method() === 'PATCH') await released;
 			await route.fallback();
 		});
 		return async () => {
 			const saved = this.page.waitForResponse(
-				(response) => response.url().endsWith(path) && response.request().method() === 'PATCH',
+				(response) =>
+					isPolicyAccess(new URL(response.url())) && response.request().method() === 'PATCH',
 			);
 			release();
 			const response = await saved;

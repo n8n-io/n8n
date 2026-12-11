@@ -188,6 +188,16 @@ export interface MockHandlerOptions {
 	chat?: boolean;
 	/** Aborted when the run ends: every later request fails, like a cancelled real request. */
 	signal?: AbortSignal;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
+	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
+	timeZone?: string;
+	/**
+	 * The largest file the mock answers with. A run against simulated services sets `medium`:
+	 * a simulated service holds small files only, so a larger download could not be uploaded to it.
+	 */
+	largestBinary?: FixtureSizeHint;
 }
 
 // A real request never answers in zero time. Instant cache hits let a node that
@@ -393,6 +403,10 @@ interface Generation {
 	waiters: number;
 }
 
+// A node that gets the same answer this many times in a row is caught in a loop (most often a list
+// that never reports its last page), so the mock stops it with an error instead of a timeout.
+const MAX_CACHED_REPLIES = 200;
+
 async function awaitGeneration(
 	generation: Generation,
 	signal?: AbortSignal,
@@ -447,6 +461,8 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 	const writeLedger: WriteLedgerEntry[] = [];
 	// Writes of this handler for each service. It counts up for ever, also when the ledger drops old entries.
 	const writeVersions = new Map<string, number>();
+	// The request each node sent last, and how many times in a row it was repeated.
+	const repeatStreaks = new Map<string, { key: string | undefined; count: number }>();
 
 	// Drops a generation from the cache, unless a newer one has taken its key.
 	const dropGeneration = (key: string, generation: Generation) => {
@@ -503,11 +519,19 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			const cachedEntry = cacheKey ? responseCache.get(cacheKey) : undefined;
 			// A generation that every caller gave up is dead until it settles. A new request starts its own.
 			const cached = cachedEntry?.controller.signal.aborted ? undefined : cachedEntry;
+			const streak = repeatStreaks.get(node.name);
+			const repeats = cacheKey !== undefined && streak?.key === cacheKey ? streak.count + 1 : 0;
+			repeatStreaks.set(node.name, { key: cacheKey, count: repeats });
 			if (cached) {
+				await sleep(CACHED_REPLY_DELAY_MS);
+				if (repeats > MAX_CACHED_REPLIES) {
+					throw new OperationalError(
+						`The mock served the same answer to this request ${MAX_CACHED_REPLIES} times in a row. The node is likely in a loop, for example asking for the next page of a list forever`,
+					);
+				}
 				Container.get(Logger).debug(
 					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url, options?.redactSecrets)} ("${node.name}")`,
 				);
-				await sleep(CACHED_REPLY_DELAY_MS);
 				const response = cloneMockResponse(await awaitGeneration(cached, signal));
 				if (signal?.aborted) return buildCancelledResponse();
 				record(requestOptions, node.name, response);
@@ -516,6 +540,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 
 			const controller = new AbortController();
 			const pending = generateMockResponse(requestOptions, node, {
+				largestBinary: options?.largestBinary,
 				scenarioHints: options?.scenarioHints,
 				globalContext: options?.globalContext,
 				nodeHint: options?.nodeHints?.[node.name],
@@ -526,6 +551,8 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				model: options?.model,
 				redactSecrets: options?.redactSecrets,
 				signal: controller.signal,
+				now: options?.now,
+				timeZone: options?.timeZone,
 			});
 			const generation: Generation = { promise: pending, controller, waiters: 0 };
 
@@ -658,6 +685,7 @@ export function isMockErrorSentinel(response: EvalMockHttpResponse): boolean {
 // ---------------------------------------------------------------------------
 
 interface MockResponseContext {
+	largestBinary?: FixtureSizeHint;
 	scenarioHints?: string;
 	globalContext?: string;
 	nodeHint?: string;
@@ -669,6 +697,8 @@ interface MockResponseContext {
 	model?: MockModel;
 	redactSecrets?: boolean;
 	signal?: AbortSignal;
+	now?: Date;
+	timeZone?: string;
 }
 
 async function generateMockResponse(
@@ -697,7 +727,7 @@ async function generateMockResponse(
 	const endpoint = extractEndpoint(request.url, context.redactSecrets);
 	const requestHostname = extractHostname(request.url);
 
-	const dateAnchors = buildDateAnchors(new Date());
+	const dateAnchors = buildDateAnchors(context.now ?? new Date(), context.timeZone);
 
 	const sections: string[] = [
 		'## Request',
@@ -790,7 +820,7 @@ async function generateMockResponse(
 
 	const requestPath = extractEndpointPath(request.url);
 	const requestMethod = request.method ?? 'GET';
-	const dateConstraints = extractDateFilterConstraints(request.body, request.qs);
+	const dateConstraints = extractDateFilterConstraints(request.body, request.qs, context.now);
 
 	for (let attempt = 0; attempt <= context.maxRetries; attempt++) {
 		if (context.signal?.aborted) return buildCancelledResponse();
@@ -813,7 +843,7 @@ async function generateMockResponse(
 				{ method: requestMethod, pathname: requestPath, hostname: requestHostname },
 				spec,
 			);
-			const response = materializeSpec(spec);
+			const response = materializeSpec(spec, context.largestBinary);
 			// Mark soft-fallback responses so the handler's cache evicts them.
 			if (softOnly) softFallbackResponses.add(response);
 			return response;
@@ -888,13 +918,13 @@ const MAX_DATE_KEY = /^(lte|lt|before|until|to|end_?(date|time))$/i;
 const DATE_FILTER_TOLERANCE_MS = 24 * 3600 * 1000;
 
 /** Parse an ISO-looking date string into epoch ms if it lands in a plausible filter window. */
-function parseFilterDate(value: unknown): number | undefined {
+function parseFilterDate(value: unknown, now: number): number | undefined {
 	if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return undefined;
 	const ts = Date.parse(value);
 	if (Number.isNaN(ts)) return undefined;
 	// Filters far outside the present are not test windows — ignore them.
 	const twoYearsMs = 2 * 365 * 24 * 3600 * 1000;
-	if (Math.abs(ts - Date.now()) > twoYearsMs) return undefined;
+	if (Math.abs(ts - now) > twoYearsMs) return undefined;
 	return ts;
 }
 
@@ -906,8 +936,11 @@ function parseFilterDate(value: unknown): number | undefined {
 export function extractDateFilterConstraints(
 	body: unknown,
 	qs?: Record<string, unknown>,
+	/** The present the windows are near. Omitted: the real clock. */
+	now: Date = new Date(),
 ): DateFilterConstraint[] {
 	const constraints: DateFilterConstraint[] = [];
+	const present = now.getTime();
 
 	const visit = (value: unknown, depth: number): void => {
 		if (depth > 6 || value === null || typeof value !== 'object') return;
@@ -918,10 +951,10 @@ export function extractDateFilterConstraints(
 		}
 		for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
 			if (MIN_DATE_KEY.test(key)) {
-				const ts = parseFilterDate(child);
+				const ts = parseFilterDate(child, present);
 				if (ts !== undefined) constraints.push({ label: key, min: ts });
 			} else if (MAX_DATE_KEY.test(key)) {
-				const ts = parseFilterDate(child);
+				const ts = parseFilterDate(child, present);
 				if (ts !== undefined) constraints.push({ label: key, max: ts });
 			}
 			visit(child, depth + 1);
@@ -1253,6 +1286,18 @@ function applyEndpointNormalizers(
 ): void {
 	normalizeGmailRawMessage(request, spec);
 	normalizeDriveResumableInit(request, spec);
+	normalizeGoogleLastPage(request, spec);
+}
+
+/**
+ * Google leaves `nextPageToken` out of the last page and never sends it as null. The Google
+ * nodes stop paging only when the field is missing or empty, so a null from the model makes
+ * them ask for the same page forever.
+ */
+function normalizeGoogleLastPage(request: { url: string }, spec: MockResponseSpec): void {
+	const host = extractHostname(request.url);
+	if (host !== 'googleapis.com' && !host?.endsWith('.googleapis.com')) return;
+	if (isRecord(spec.body) && spec.body.nextPageToken === null) delete spec.body.nextPageToken;
 }
 
 /**
@@ -1383,7 +1428,21 @@ function looksLikeRfc822(text: string): boolean {
 // Spec materialization
 // ---------------------------------------------------------------------------
 
-function materializeSpec(spec: MockResponseSpec): EvalMockHttpResponse {
+const BINARY_SIZES: FixtureSizeHint[] = ['small', 'medium', 'large'];
+
+/** The size hint of a binary answer, not above `largest`. */
+function binarySize(
+	hint: FixtureSizeHint | undefined,
+	largest: FixtureSizeHint | undefined,
+): FixtureSizeHint | undefined {
+	if (!hint || !largest) return hint;
+	return BINARY_SIZES.indexOf(hint) > BINARY_SIZES.indexOf(largest) ? largest : hint;
+}
+
+function materializeSpec(
+	spec: MockResponseSpec,
+	largestBinary?: FixtureSizeHint,
+): EvalMockHttpResponse {
 	switch (spec.type) {
 		case 'json':
 			// Distinguish "body omitted" (apply default) from "body: null" (intentional
@@ -1406,7 +1465,7 @@ function materializeSpec(spec: MockResponseSpec): EvalMockHttpResponse {
 			const filename = spec.filename ?? 'mock-file.dat';
 			const contentType = spec.contentType ?? 'application/octet-stream';
 			const body = synthesizeBinaryFixture(contentType, filename, {
-				sizeHint: spec.sizeHint,
+				sizeHint: binarySize(spec.sizeHint, largestBinary),
 				text: spec.textBody,
 			});
 			return {

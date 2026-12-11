@@ -3,7 +3,7 @@ import type { ExecutionAdmissionContext } from '@n8n/decorators';
 import { mock } from 'vitest-mock-extended';
 
 import { ExecutionLimitPolicyCheck } from '../execution-limit.check';
-import type { ExecutionLimitsService } from '../execution-limits.service';
+import type { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
 import type { ExecutionUsageService } from '../execution-usage.service';
 import { periodRange } from '../execution-usage-period';
 
@@ -15,6 +15,7 @@ const contextOf = (
 ): ExecutionAdmissionContext => ({
 	artifact: { kind: 'workflow', id: 'wf-1', name: 'Nightly sync' },
 	projectId: PROJECT_ID,
+	projectType: 'team',
 	mode: 'trigger',
 	source: null,
 	engine: 'v1',
@@ -22,14 +23,14 @@ const contextOf = (
 });
 
 describe('ExecutionLimitPolicyCheck', () => {
-	const limitsService = mock<ExecutionLimitsService>();
+	const snapshot = mock<ExecutionLimitsSnapshot>();
 	const usageService = mock<ExecutionUsageService>();
 	const licenseState = mock<LicenseState>();
 	const logger = mock<Logger>();
 	let check: ExecutionLimitPolicyCheck;
 
 	const setLimits = (projectMaxExecutions: number | null, instanceMaxExecutions: number | null) =>
-		limitsService.getApplicableLimits.mockReturnValue({
+		snapshot.read.mockReturnValue({
 			instance:
 				instanceMaxExecutions === null
 					? null
@@ -59,7 +60,7 @@ describe('ExecutionLimitPolicyCheck', () => {
 		vi.resetAllMocks();
 		logger.scoped.mockReturnValue(logger);
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
-		check = new ExecutionLimitPolicyCheck(limitsService, usageService, licenseState, logger);
+		check = new ExecutionLimitPolicyCheck(snapshot, usageService, licenseState, logger);
 		setLimits(1, 1);
 		setUsage(100, 100);
 	});
@@ -71,7 +72,7 @@ describe('ExecutionLimitPolicyCheck', () => {
 	])('allows %s and reads nothing', async (_, context) => {
 		expect(await run(context)).toEqual([]);
 
-		expect(limitsService.getApplicableLimits).not.toHaveBeenCalled();
+		expect(snapshot.read).not.toHaveBeenCalled();
 		expect(usageService.getCachedUsage).not.toHaveBeenCalled();
 	});
 
@@ -80,7 +81,7 @@ describe('ExecutionLimitPolicyCheck', () => {
 
 		expect(await run()).toEqual([]);
 
-		expect(limitsService.getApplicableLimits).not.toHaveBeenCalled();
+		expect(snapshot.read).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -133,7 +134,7 @@ describe('ExecutionLimitPolicyCheck', () => {
 	});
 
 	it('gives a null policy name when the limit is the own limit of the project', async () => {
-		limitsService.getApplicableLimits.mockReturnValue({
+		snapshot.read.mockReturnValue({
 			instance: null,
 			project: {
 				periodUnit: 'month',
@@ -152,7 +153,7 @@ describe('ExecutionLimitPolicyCheck', () => {
 		setLimits(null, 50);
 		setUsage(null, 50);
 
-		const violations = await run(contextOf({ projectId: null }));
+		const violations = await run(contextOf({ projectId: null, projectType: null }));
 
 		expect(violations).toHaveLength(1);
 		expect(violations[0]).not.toHaveProperty('projectId');
@@ -160,9 +161,25 @@ describe('ExecutionLimitPolicyCheck', () => {
 		expect(usageService.getCachedUsage).toHaveBeenCalledExactlyOnceWith({ type: 'instance' });
 	});
 
+	describe('project type', () => {
+		it.each(['personal', 'team'] as const)(
+			'passes the type of a %s project to the limit and the usage reads',
+			async (projectType) => {
+				await run(contextOf({ projectType }));
+
+				expect(snapshot.read).toHaveBeenCalledExactlyOnceWith(PROJECT_ID, projectType);
+				expect(usageService.getCachedUsage).toHaveBeenCalledWith({
+					type: 'project',
+					projectId: PROJECT_ID,
+					projectType,
+				});
+			},
+		);
+	});
+
 	describe('fails open', () => {
 		it('allows the run and warns when the limits are not loaded', async () => {
-			limitsService.getApplicableLimits.mockReturnValue(null);
+			snapshot.read.mockReturnValue(null);
 
 			expect(await run()).toEqual([]);
 

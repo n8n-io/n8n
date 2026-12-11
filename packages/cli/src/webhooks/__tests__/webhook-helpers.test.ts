@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import {
 	EventService,
+	JwtService,
 	type WorkflowPublishedDataService,
 	type WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
@@ -27,6 +28,7 @@ import { Person, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	ResourceAdmission,
+	SYSTEM_TRUSTED_SOURCE_ID,
 	TrustedSourceStore,
 	type Refused,
 	type TrustedSource,
@@ -108,6 +110,7 @@ import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { EngineV2WebhookResponseRegistry } from '@/modules/engine-v2/webhook-response/webhook-response-registry.service';
+import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
@@ -1608,16 +1611,25 @@ describe('invokeWebhook', () => {
 
 	it.each([
 		{
-			name: 'masks an internal error',
+			name: 'masks and reports an internal error',
 			error: new Error('private details'),
 			expectedMessage: 'Workflow Webhook Error: Workflow could not be started!',
+			shouldReport: true,
 		},
 		{
-			name: 'exposes a workflow configuration error',
-			error: new WorkflowConfigurationError(workflowStartNode, new Error('bad setup')),
-			expectedMessage: 'bad setup',
+			name: 'exposes a workflow configuration error without reporting it',
+			error: new WorkflowConfigurationError(
+				workflowStartNode,
+				new Error('Unused Respond to Webhook node found in the workflow'),
+				{
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				},
+			),
+			expectedMessage: 'Unused Respond to Webhook node found in the workflow',
+			shouldReport: false,
 		},
-	])('$name', async ({ error, expectedMessage }) => {
+	])('$name', async ({ error, expectedMessage, shouldReport }) => {
 		webhookService.runWebhook.mockRejectedValue(error);
 		const responseCallback = vi.fn();
 		const responder = new WebhookResponder(responseCallback);
@@ -1634,7 +1646,7 @@ describe('invokeWebhook', () => {
 		});
 
 		expect(responseCallback).toHaveBeenCalledWith(
-			expect.objectContaining({ message: expect.stringContaining(expectedMessage) }),
+			expect.objectContaining({ message: expectedMessage }),
 			{},
 		);
 		expect(responder.hasResponded).toBe(true);
@@ -1646,6 +1658,26 @@ describe('invokeWebhook', () => {
 		expect(result.runExecutionDataChanges.resultData).toEqual(
 			expect.objectContaining({ lastNodeExecuted: 'Webhook', error: expect.any(Object) }),
 		);
+		if (shouldReport) {
+			expect(Container.get(ErrorReporter).error).toHaveBeenCalledWith(error, {
+				extra: {
+					nodeName: workflowStartNode.name,
+					nodeType: workflowStartNode.type,
+					nodeVersion: workflowStartNode.typeVersion,
+					workflowId: WORKFLOW_ID,
+				},
+			});
+		} else {
+			expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+			expect(result.runExecutionDataChanges.resultData?.error).toEqual(
+				expect.objectContaining({
+					name: 'WorkflowConfigurationError',
+					message: 'Unused Respond to Webhook node found in the workflow',
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				}),
+			);
+		}
 		expect(workflowStatisticsService.emit).not.toHaveBeenCalledWith(
 			'nodeFetchedData',
 			expect.any(Object),
@@ -2094,7 +2126,6 @@ describe('executeWebhook credential-status gate', () => {
 	it.each(['onReceived', 'hostedChat'] as const)(
 		'marks a %s run as owing no webhook response, since main answers at enqueue',
 		async (responseMode) => {
-			// Not awaited: non-onReceived modes then wait on a post-execute promise that never settles here.
 			void runGate({ authentication: 'none', gateResult: missingGateResult, responseMode });
 			await vi.waitFor(() => expect(workflowRunner.run).toHaveBeenCalled());
 
@@ -2365,6 +2396,7 @@ describe('executeWebhook additional data', () => {
 			originalUrl: '/form/abc',
 			ip: '203.0.113.7',
 		}),
+		res = mock<express.Response>({ headersSent: false }),
 	) => {
 		resourceRegistry.getByResourceUrl.mockResolvedValue(undefined);
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
@@ -2419,7 +2451,7 @@ describe('executeWebhook additional data', () => {
 			undefined,
 			undefined,
 			req,
-			mock<express.Response>({ headersSent: false }),
+			res,
 			vi.fn(),
 			undefined,
 			{},
@@ -2542,11 +2574,116 @@ describe('executeWebhook additional data', () => {
 			});
 
 		/** The harness resets the registry; the resource is set after it ran. */
-		const resolveWithResource = async (req = request()) => {
-			const additionalData = await resolveAdditionalData(req);
+		const resolveWithResource = async (
+			req = request(),
+			res = mock<express.Response>({ headersSent: false }),
+		) => {
+			const additionalData = await resolveAdditionalData(req, res);
 			resourceRegistry.getByResourceUrl.mockResolvedValue(resource);
 			return additionalData;
 		};
+
+		describe('Last used of the OAuth client', () => {
+			const clientUsage = mockInstance(OAuthClientUsageService);
+			const jwtService = mockInstance(JwtService);
+
+			/** A context from n8n's own authorization server, which owns the local consents. */
+			const localContext: SecurityContext = {
+				...context,
+				subjectClaim: {
+					sourceId: SYSTEM_TRUSTED_SOURCE_ID,
+					issuer: 'https://n8n.test',
+					subject: 'user-1',
+				},
+				clientId: 'client-1',
+			};
+
+			beforeEach(() => {
+				jwtService.decodeUnverified.mockReturnValue({ jti: 'token-1' });
+			});
+
+			it('records the use of a local grant when the trigger accepts the identity', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const res = mock<express.Response>({ headersSent: false });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource(
+					request(),
+					res,
+				);
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(jwtService.decodeUnverified).toHaveBeenCalledWith('the-token');
+				expect(clientUsage.recordUseWhenServed).toHaveBeenCalledWith(res, {
+					userId: 'user-1',
+					clientId: 'client-1',
+					tokenId: 'token-1',
+					accessToken: 'the-token',
+				});
+			});
+
+			it('does not record the use of a token that the trigger does not accept', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const { validateN8nOAuth2Token } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use when the trigger accepts a different token', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('other-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				{ name: 'from an external trusted source', admitted: context },
+				{
+					name: 'without a client id',
+					admitted: { ...localContext, clientId: undefined },
+				},
+			])('does not record the use of a token $name', async ({ admitted }) => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: admitted });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use of a token without a token id', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				jwtService.decodeUnverified.mockReturnValue({});
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use of a refused token', async () => {
+				admission.admitBearer.mockResolvedValue({
+					ok: false,
+					reason: 'revoked',
+					advertised: {
+						surface: 'trigger',
+						resource: { url: RESOURCE_URL, acceptedAudiences: [RESOURCE_URL] },
+					},
+				});
+				const { validateN8nOAuth2Token } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+		});
 
 		beforeEach(() => {
 			admission.admitBearer.mockResolvedValue({ ok: true, context });
@@ -2669,7 +2806,14 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 	 * `WorkflowRunner`, plus the post-execute deferred and the response callback.
 	 * The caller decides in which order the two settle.
 	 */
-	const startWebhook = async () => {
+	const startWebhook = async ({
+		responseMode = 'responseNode',
+		startError,
+	}: {
+		responseMode?: string;
+		/** Models a run that fails before it starts, as `WorkflowRunner.run` does it. */
+		startError?: Error;
+	} = {}) => {
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
 		);
@@ -2677,9 +2821,15 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 			mock<Project>({ id: 'project-1', name: 'Project 1' }),
 		);
 		webhookService.runWebhook.mockResolvedValue({ workflowData: [[{ json: {} }]] });
-		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+		workflowRunner.run.mockImplementation(
+			async (_runData, _loadStaticData, _realtime, _restartData, responsePromise) => {
+				if (startError) responsePromise?.reject(startError);
+				return EXECUTION_ID;
+			},
+		);
 
 		const postExecute = createDeferredPromise<IRun | undefined>();
+		activeExecutions.has.mockReturnValue(startError === undefined);
 		activeExecutions.getPostExecutePromise.mockReturnValue(postExecute.promise);
 
 		const workflow = mock<Workflow>({
@@ -2704,13 +2854,13 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		});
 
 		const webhookData = {
-			webhookDescription: { name: 'default', responseMode: 'responseNode' },
+			webhookDescription: { name: 'default', responseMode },
 			workflowId: WORKFLOW_ID,
 		} as unknown as IWebhookData;
 
 		const responseCallback = vi.fn();
 
-		await executeWebhook(
+		const returned = await executeWebhook(
 			workflow,
 			webhookData,
 			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
@@ -2728,7 +2878,7 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		const responsePromise = workflowRunner.run.mock
 			.calls[0][4] as IDeferredPromise<IExecuteResponsePromiseData>;
 
-		return { responsePromise, postExecute, responseCallback };
+		return { responsePromise, postExecute, responseCallback, returned };
 	};
 
 	beforeEach(() => {
@@ -2759,6 +2909,37 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 				lastNodeExecuted: 'Agent',
 			},
 		);
+	});
+
+	it('responds 500 without a lookup when the run failed before it started', async () => {
+		const { responseCallback, returned } = await startWebhook({
+			responseMode: 'lastNode',
+			startError: new Error('Credential is not accessible'),
+		});
+
+		// Test webhooks read an undefined id as "the workflow did not run".
+		expect(returned).toBe(EXECUTION_ID);
+		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(null, {
+			data: { message: 'Error in workflow' },
+			responseCode: 500,
+		});
+		expect(logger.warn).toHaveBeenCalledWith('Webhook execution failed before it started', {
+			executionId: EXECUTION_ID,
+			workflowId: WORKFLOW_ID,
+			responseMode: 'lastNode',
+		});
+		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
+		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+	});
+
+	it('answers once with the start error when the run failed before it started', async () => {
+		const startError = new Error('Credential is not accessible');
+
+		const { responseCallback } = await startWebhook({ startError });
+		await new Promise(process.nextTick);
+
+		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(startError, {});
+		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
 	});
 
 	it('responds 500 when the post-execute promise settles first', async () => {
@@ -2925,6 +3106,7 @@ describe('executeWebhook manual chat history', () => {
 		vi.clearAllMocks();
 
 		postExecute = createDeferredPromise<IRun | undefined>();
+		activeExecutions.has.mockReturnValue(true);
 		activeExecutions.getPostExecutePromise.mockReturnValue(postExecute.promise);
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
@@ -3323,6 +3505,103 @@ describe('executeWebhook response-mode callback contract', () => {
 	});
 });
 
+describe('executeWebhook onReceived response body', () => {
+	const startTriggerWebhook = async (
+		webhookResult: IWebhookResponseData,
+		responseData?: string,
+	) => {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
+		);
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+		);
+		webhookService.runWebhook.mockResolvedValue(webhookResult);
+		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+
+		const workflow = mock<Workflow>({
+			id: WORKFLOW_ID,
+			name: 'Test Workflow',
+			nodeTypes: {
+				getByNameAndVersion: vi
+					.fn()
+					.mockReturnValue(mock<INodeType>({ description: { name: 'typeformTrigger' } })),
+			},
+			// Apply the default only for an unset parameter, as the real implementation does.
+			expression: {
+				getSimpleParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getSimpleParameterValue']>) =>
+						args[1] === undefined ? args[5] : args[1],
+				),
+				getComplexParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getComplexParameterValue']>) =>
+						args[1] === undefined ? args[5] : args[1],
+				),
+			},
+		});
+
+		const responseCallback = vi.fn();
+
+		await executeWebhook(
+			workflow,
+			{
+				webhookDescription: {
+					name: 'default',
+					httpMethod: 'POST',
+					responseMode: 'onReceived',
+					path: 'webhook',
+					responseData,
+				},
+				workflowId: WORKFLOW_ID,
+			} as unknown as IWebhookData,
+			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+			mock<INode>({
+				name: 'Typeform Trigger',
+				type: 'n8n-nodes-base.typeformTrigger',
+				typeVersion: 1,
+				parameters: {},
+			}),
+			'webhook',
+			undefined,
+			undefined,
+			undefined,
+			mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {} }),
+			mock<express.Response>({ headersSent: false }),
+			responseCallback,
+		);
+
+		await new Promise(process.nextTick);
+
+		return { responseCallback };
+	};
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		vi.clearAllMocks();
+	});
+
+	it.each([
+		[
+			'the default message when no response is set',
+			undefined,
+			{ workflowData: [[{ json: {} }]] },
+			{ message: 'Workflow was started' },
+		],
+		[
+			'the webhook response that the trigger returns',
+			undefined,
+			{ workflowData: [[{ json: {} }]], webhookResponse: { accepted: true } },
+			{ accepted: true },
+		],
+		['the configured response data', 'thanks!', { workflowData: [[{ json: {} }]] }, 'thanks!'],
+	])('answers with %s', async (_label, responseData, webhookResult, body) => {
+		const { responseCallback } = await startTriggerWebhook(webhookResult, responseData);
+
+		expect(responseCallback).toHaveBeenCalledTimes(1);
+		expect(responseCallback).toHaveBeenCalledWith(null, expect.objectContaining({ body }));
+	});
+});
+
 describe('executeWebhook policy refusals', () => {
 	const NOW = new Date('2026-12-01T00:00:00.000Z');
 	const startNode = mock<INode>({
@@ -3585,6 +3864,8 @@ describe('executeWebhook on engine v2', () => {
 		engineV2Dispatcher.handlesWorkflow.mockReturnValue(true);
 		engineDataPlaneProxy.isAvailable.mockReturnValue(true);
 		workflowRunner.run.mockResolvedValue(ENGINE_EXECUTION_ID);
+		// A v2 run keeps no control-plane execution.
+		activeExecutions.has.mockReturnValue(false);
 		dataPlane = new Map();
 		unsubscribe = vi.fn();
 	});

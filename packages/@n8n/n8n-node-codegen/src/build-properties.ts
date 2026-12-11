@@ -12,6 +12,8 @@ import type {
 
 export const NODE_PARAMETER_NAMES = ['resource', 'operation', 'returnAll', 'options'];
 
+const PROPERTIES_TYPE_IMPORT = "import type { INodeProperties } from 'n8n-workflow';";
+
 export const operationLabel = ({ summary, deprecated }: SpecOperation) =>
 	deprecated ? `${summary} (deprecated)` : summary;
 
@@ -68,17 +70,24 @@ function numberField({ default: value, minimum, maximum }: Schema): Field {
 	};
 }
 
+const optionsOf = (choices: unknown[]) =>
+	choices
+		.map((value) => ({ name: displayNameOf(String(value)), value: String(value) }))
+		.sort(byName);
+
 function fieldOf({ schema, location }: ApiParameter): Field {
 	if (isBooleanString(schema)) {
 		return { type: 'boolean', default: schema.default === 'true', value: '={{ String($value) }}' };
 	}
 	const choices = choicesOf(schema);
 	if (choices) {
-		const options = choices
-			.map((value) => ({ name: displayNameOf(String(value)), value: String(value) }))
-			.sort(byName);
 		const value = typeof schema.default === 'string' ? schema.default : '';
-		return { type: 'options', default: value, options };
+		return { type: 'options', default: value, options: optionsOf(choices) };
+	}
+	const itemChoices = schema.type === 'array' && schema.items && choicesOf(schema.items);
+	if (itemChoices) {
+		const values = Array.isArray(schema.default) ? schema.default.map(String) : [];
+		return { type: 'multiOptions', default: values, options: optionsOf(itemChoices) };
 	}
 	switch (schema.type) {
 		case 'string':
@@ -107,6 +116,9 @@ function routingOf(
 ): INodeProperties['routing'] {
 	if (location === 'path') return undefined;
 	if (location === 'wholeBody') return { request: { body: value ?? '={{ $value }}' } };
+	if (location === 'header') {
+		return { request: { headers: { [property]: value ?? '={{ $value || undefined }}' } } };
+	}
 	return { send: { type: location, property, value } };
 }
 
@@ -305,10 +317,52 @@ export function buildProperties(
 	return [resourceSelector, ...resourceProperties];
 }
 
-export function renderProperties(properties: INodeProperties[]): string {
-	// The n8n node lint rules check only keys without quotes.
-	// Before: "displayName": "Name"
-	// After:  displayName: "Name"
-	const literal = JSON.stringify(properties, null, '\t').replace(QUOTED_KEY, '$1$2:');
-	return `import type { INodeProperties } from 'n8n-workflow';\n\nexport const properties: INodeProperties[] = ${literal};\n`;
+// The n8n node lint rules check only keys without quotes.
+// Before: "displayName": "Name"
+// After:  displayName: "Name"
+const literalOf = (value: unknown) =>
+	JSON.stringify(value, null, '\t').replace(QUOTED_KEY, '$1$2:');
+
+function renderProperties(properties: INodeProperties[]): string {
+	return `${PROPERTIES_TYPE_IMPORT}\n\nexport const properties: INodeProperties[] = ${literalOf(properties)};\n`;
+}
+
+const variableOf = (resourceId: string) => `${resourceId}Properties`;
+
+function renderEntry(properties: INodeProperties[], resourceIds: string[]): string {
+	const items = [
+		...properties.map((property) => literalOf(property)),
+		...resourceIds.map((id) => `...${variableOf(id)}`),
+	];
+	return [
+		PROPERTIES_TYPE_IMPORT,
+		'',
+		...resourceIds.map(
+			(id) => `import { properties as ${variableOf(id)} } from './${id}.generated';`,
+		),
+		'',
+		'export const properties: INodeProperties[] = [',
+		items.map((item) => item.replace(/^/gm, '\t')).join(',\n'),
+		'];',
+		'',
+	].join('\n');
+}
+
+const resourcesOf = (property: INodeProperties) => property.displayOptions?.show?.resource;
+
+export function renderNodeFiles(
+	properties: INodeProperties[],
+	resourceIds: string[],
+	entryFile: string,
+): Map<string, string> {
+	const ofResource = (id: string) =>
+		properties.filter((property) => resourcesOf(property)?.includes(id));
+	const withoutResource = properties.filter((property) => resourcesOf(property) === undefined);
+	return new Map([
+		[entryFile, renderEntry(withoutResource, resourceIds)],
+		...resourceIds.map((id): [string, string] => [
+			`${id}.generated.ts`,
+			renderProperties(ofResource(id)),
+		]),
+	]);
 }

@@ -5,6 +5,7 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | clientId | varchar |  | false |  | [public.oauth_clients](public.oauth_clients.md) |  |
+| credentialId | uuid |  | true |  | [public.oauth_client_credential](public.oauth_client_credential.md) | ID of the credential with which the client logged in to get the token. NULL for a token that no credential of a service account opened, for example a token from the authorization-code flow |
 | resource | varchar |  | true |  |  | RFC 8707 resource indicator the token was minted for. NULL on rows created before this column existed |
 | token | varchar |  | false |  |  |  |
 | userId | uuid |  | false |  | [public.user](public.user.md) |  |
@@ -15,6 +16,7 @@
 | ---- | ---- | ---------- |
 | FK_7234a36d8e49a1fa85095328845 | FOREIGN KEY | FOREIGN KEY ("userId") REFERENCES "user"(id) ON DELETE CASCADE |
 | FK_78b26968132b7e5e45b75876481 | FOREIGN KEY | FOREIGN KEY ("clientId") REFERENCES oauth_clients(id) ON DELETE CASCADE |
+| FK_oauth_access_tokens_credentialId | FOREIGN KEY | FOREIGN KEY ("credentialId") REFERENCES oauth_client_credential(id) ON DELETE CASCADE |
 | PK_dcd71f96a5d5f4bf79e67d322bf | PRIMARY KEY | PRIMARY KEY (token) |
 | oauth_access_tokens_clientId_not_null | n | NOT NULL "clientId" |
 | oauth_access_tokens_token_not_null | n | NOT NULL token |
@@ -24,6 +26,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_oauth_access_tokens_credentialId | CREATE INDEX "IDX_oauth_access_tokens_credentialId" ON public.oauth_access_tokens USING btree ("credentialId") WHERE ("credentialId" IS NOT NULL) |
 | IDX_oauth_access_tokens_resource | CREATE INDEX "IDX_oauth_access_tokens_resource" ON public.oauth_access_tokens USING btree (resource) WHERE (resource IS NOT NULL) |
 | PK_dcd71f96a5d5f4bf79e67d322bf | CREATE UNIQUE INDEX "PK_dcd71f96a5d5f4bf79e67d322bf" ON public.oauth_access_tokens USING btree (token) |
 
@@ -33,10 +36,12 @@
 erDiagram
 
 "public.oauth_access_tokens" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
+"public.oauth_access_tokens" }o--o| "public.oauth_client_credential" : "FOREIGN KEY (#quot;credentialId#quot;) REFERENCES oauth_client_credential(id) ON DELETE CASCADE"
 "public.oauth_access_tokens" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 
 "public.oauth_access_tokens" {
   varchar clientId FK
+  uuid credentialId FK
   varchar resource
   varchar token
   uuid userId FK
@@ -54,6 +59,20 @@ erDiagram
   varchar_255_ tokenEndpointAuthMethod
   timestamp_3__with_time_zone updatedAt
 }
+"public.oauth_client_credential" {
+  varchar clientId FK
+  timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  timestamp_3__with_time_zone expiresAt
+  uuid id
+  timestamp_3__with_time_zone lastUsedAt
+  varchar_128_ name
+  timestamp_3__with_time_zone revokedAt
+  uuid revokedById FK
+  varchar_32_ type
+  timestamp_3__with_time_zone updatedAt
+  text verifier
+}
 "public.user" {
   timestamp_3__with_time_zone createdAt
   boolean disabled
@@ -69,6 +88,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

@@ -36,6 +36,8 @@ export const MCP_EMPTY_PREFERENCES_NOTE_FLAG = '140_mcp_empty_preferences_note';
 export const MCP_EMPTY_PREFERENCES_NOTE_MAX_IMPRESSIONS = 3;
 export const MCP_EMPTY_PREFERENCES_NOTE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
+export const MCP_MINIFIED_INSTRUCTIONS_FLAG = '166_minified_mcp_server_instructions';
+
 /**
  * Message constants
  */
@@ -87,6 +89,24 @@ export const MCP_GET_MIGRATION_REPORT_TOOL_NAME = 'get_migration_report';
 export const MCP_GET_MIGRATION_FINDINGS_TOOL_NAME = 'get_migration_findings';
 export const MCP_MIGRATE_WORKFLOW_TOOL_NAME = 'migrate_workflow';
 export const MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME = 'set_migration_finding_status';
+
+/**
+ * Custom MCP server tools. Reading needs `mcpServer:read`; building and editing need
+ * `mcpServer:write`.
+ */
+export const MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME = 'list_custom_mcp_servers';
+export const MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME = 'get_custom_mcp_server';
+export const MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME = 'create_custom_mcp_server';
+export const MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME = 'update_custom_mcp_server';
+export const MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME = 'delete_custom_mcp_server';
+export const MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME =
+	'list_custom_mcp_server_tool_candidates';
+export const MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME =
+	'add_custom_mcp_server_workflow_tools';
+export const MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME = 'add_custom_mcp_server_agent_tool';
+export const MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME = 'add_custom_mcp_server_node_tool';
+export const MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME = 'update_custom_mcp_server_tool';
+export const MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME = 'remove_custom_mcp_server_tool';
 
 export { SUPPORTED_PRODUCTION_MCP_TRIGGERS };
 

@@ -19,7 +19,7 @@ function makeLogger(): EngineLogger {
 /** Only `resumeDueSteps` is exercised here; the rest belong to other handlers. */
 function makeStepStore(resumeDueSteps = vi.fn().mockResolvedValue([])): StepStore {
 	return {
-		createSteps: vi.fn(),
+		createGraphSteps: vi.fn(),
 		loadStep: vi.fn(),
 		claimStep: vi.fn(),
 		completeStep: vi.fn(),
@@ -37,17 +37,22 @@ function makeStepStore(resumeDueSteps = vi.fn().mockResolvedValue([])): StepStor
 		acknowledgeSettledStep: vi.fn(),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
+		recordRound: vi.fn(),
+		hasRounds: vi.fn(),
+		loadRound: vi.fn(),
+		loadAction: vi.fn(),
+		createSpawnedSteps: vi.fn(),
 		cancelPendingSteps: vi.fn(),
 		cancelStep: vi.fn(),
-		loadStepsByKeys: vi.fn().mockResolvedValue({}),
-		loadStepSummariesByKeys: vi.fn().mockResolvedValue({}),
-		loadLatestStepSummaries: vi.fn().mockResolvedValue({}),
-		loadAllSteps: vi.fn().mockResolvedValue([]),
-		loadStepsByNodeIds: vi.fn().mockResolvedValue([]),
+		loadGraphStepsByKeys: vi.fn().mockResolvedValue({}),
+		loadGraphStepSummariesByKeys: vi.fn().mockResolvedValue({}),
+		loadLatestGraphStepSummaries: vi.fn().mockResolvedValue({}),
+		loadAllGraphSteps: vi.fn().mockResolvedValue([]),
+		loadGraphStepsByNodeIds: vi.fn().mockResolvedValue([]),
 		loadWaitingSteps: vi.fn().mockResolvedValue([]),
-		countSettledSteps: vi.fn().mockResolvedValue(0),
-		hasFailedSteps: vi.fn().mockResolvedValue(false),
-		loadFailedSteps: vi.fn().mockResolvedValue([]),
+		countSettledGraphSteps: vi.fn().mockResolvedValue(0),
+		hasFailedGraphSteps: vi.fn().mockResolvedValue(false),
+		loadFailedGraphSteps: vi.fn().mockResolvedValue([]),
 	};
 }
 

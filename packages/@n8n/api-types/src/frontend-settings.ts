@@ -365,6 +365,14 @@ export type FrontendModuleSettings = {
 		preferencesEnabled: boolean;
 	};
 
+	/**
+	 * Client settings for the custom MCP servers module.
+	 */
+	'mcp-servers'?: {
+		/** Whether an instance admin allows custom MCP servers on this instance. */
+		enabled: boolean;
+	};
+
 	skills?: {
 		skillSyncEnabled: boolean;
 		skillSyncManagedByEnv: boolean;
@@ -462,6 +470,16 @@ export type FrontendModuleSettings = {
 	};
 
 	/**
+	 * Client settings for the apps module.
+	 *
+	 * - `appUrl`: The fixed parts of an app URL around its namespace, for example
+	 *   `https://` and `--foo.apps.example.com`.
+	 */
+	apps?: {
+		enabled: boolean;
+		appUrl: { prefix: string; suffix: string };
+	};
+	/**
 	 * Client settings for the agents module.
 	 */
 	agents?: {
@@ -519,6 +537,11 @@ export type FrontendModuleSettings = {
 		 * PostHog flag `KNOWLEDGE_COLLECTIONS_FLAG`.
 		 */
 		collectionsEnabled?: boolean;
+		/**
+		 * Whether the sandbox is on and has a connection, so agents can search
+		 * knowledge files and collections.
+		 */
+		sandboxConfigured?: boolean;
 	};
 
 	/**
