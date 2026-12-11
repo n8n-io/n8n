@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { convertDbMessages } from '../messageMappers';
 import { getTurnLayout, getTurnTimes } from '../turnParts';
 import type { AgentsChatMessage } from '../types';
 
@@ -60,6 +61,34 @@ describe('getTurnLayout', () => {
 
 		expect(partNames(layout.trace)).toEqual(['reasoning:a1:reasoning', 'tool:tc1']);
 		expect(partNames(layout.response)).toEqual(['text:Answer']);
+	});
+
+	it('keeps persisted tool calls without IDs in their original positions', () => {
+		const messages = convertDbMessages([
+			{
+				id: 'a1',
+				role: 'assistant',
+				content: [
+					{ type: 'tool-call', toolName: 'search', state: 'resolved' },
+					{ type: 'reasoning', text: 'Found a match. Fetch the details.' },
+					{ type: 'tool-call', toolName: 'fetch', state: 'resolved' },
+					{ type: 'text', text: 'Done.' },
+				],
+			},
+		]);
+
+		const layout = getTurnLayout(messages);
+
+		expect(partNames(layout.trace)).toEqual([
+			'tool:a1:tool-call:0',
+			'reasoning:a1:reasoning:1',
+			'tool:a1:tool-call:2',
+		]);
+		expect(messages[0].toolCalls?.map(({ toolCallId }) => toolCallId)).toEqual([
+			'a1:tool-call:0',
+			'a1:tool-call:2',
+		]);
+		expect(partNames(layout.response)).toEqual(['text:Done.']);
 	});
 
 	it('leaves out the tool calls that the chat hides', () => {

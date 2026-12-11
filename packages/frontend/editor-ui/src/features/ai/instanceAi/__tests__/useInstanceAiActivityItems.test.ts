@@ -407,14 +407,16 @@ describe('useInstanceAiActivityItems with activity trace v2', () => {
 			},
 		});
 
-		const rows = [...container.querySelectorAll('[data-test-id]')]
-			.map((row) => row.getAttribute('data-test-id'))
-			.filter((id) => id === 'ai-activity-text' || id === 'ai-activity-tool');
+		const rows = [
+			...container.querySelectorAll(
+				'[data-test-id="ai-activity-text"], [data-test-id="ai-activity-tool"]',
+			),
+		].map((row) => row.textContent?.trim());
 		expect(rows).toEqual([
-			'ai-activity-text',
-			'ai-activity-tool',
-			'ai-activity-text',
-			'ai-activity-tool',
+			'Find the nodes.',
+			'Searching nodes',
+			'Now read their types.',
+			'Get node types',
 		]);
 	});
 

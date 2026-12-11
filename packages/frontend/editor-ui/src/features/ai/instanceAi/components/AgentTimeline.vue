@@ -33,10 +33,10 @@ import InstanceAiMcpConnect from './InstanceAiMcpConnect.vue';
 import PreferenceCard from './PreferenceCard.vue';
 import TaskChecklist from './TaskChecklist.vue';
 import TimelineTextSegment from './TimelineTextSegment.vue';
+import { elapsedSec } from '@/features/ai/shared/elapsedSec';
 import {
 	AiActivityTrace,
 	AiActivityWorkGroup,
-	elapsedSec,
 	splitSettledTurn,
 	type AiTurnPartRole,
 	type AiTurnSection,
@@ -269,7 +269,13 @@ function partToolCall(part: TurnPart | undefined): InstanceAiToolCallState | und
 }
 
 function toMs(iso: string | undefined): number | undefined {
-	return iso ? Date.parse(iso) : undefined;
+	const time = iso ? Date.parse(iso) : NaN;
+	return Number.isNaN(time) ? undefined : time;
+}
+
+function toolCompletedAt(toolCall: InstanceAiToolCallState | undefined): number | undefined {
+	// A swept interrupted call has an end time long after the work stopped.
+	return toolCall?.interrupted ? undefined : toMs(toolCall?.completedAt);
 }
 
 /** Earliest start and latest end of the tool calls in the parts. */
@@ -281,8 +287,7 @@ function toolCallBounds(parts: TurnPart[]): { start?: number; end?: number } {
 	);
 	for (const toolCall of toolCalls) {
 		const startedAt = toMs(toolCall.startedAt);
-		/** A swept interrupted call has an end time long after the work stopped. */
-		const completedAt = toolCall.interrupted ? undefined : toMs(toolCall.completedAt);
+		const completedAt = toolCompletedAt(toolCall);
 		if (startedAt !== undefined) start = Math.min(start ?? startedAt, startedAt);
 		if (completedAt !== undefined) end = Math.max(end ?? completedAt, completedAt);
 	}
@@ -298,7 +303,7 @@ function workDurationSec(section: AiTurnSection<TurnPart>, isFirst: boolean, isL
 	const parts = turnParts.value;
 	const own = toolCallBounds(section.parts);
 	const start =
-		toMs(partToolCall(parts[section.start - 1])?.completedAt) ??
+		toolCompletedAt(partToolCall(parts[section.start - 1])) ??
 		(isFirst ? toMs(props.agentNode.startedAt) : undefined) ??
 		own.start;
 	const end =

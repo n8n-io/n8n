@@ -99,41 +99,61 @@ describe('AgentTimeline settled work (activity trace v2)', () => {
 		expect(getAllByTestId('activity')).toHaveLength(2);
 	});
 
-	it('collapses the work before and after answered questions on their own', () => {
-		const node = agentNode({
-			toolCalls: [
-				{
-					toolCallId: 'tc-1',
-					toolName: 'search-nodes',
-					args: {},
-					isLoading: false,
-					startedAt: '2026-01-01T00:00:05.000Z',
-					completedAt: '2026-01-01T00:00:08.000Z',
-				},
-				{
-					toolCallId: 'tc-q',
-					toolName: 'ask-user',
-					args: {},
-					isLoading: false,
-					startedAt: '2026-01-01T00:00:10.000Z',
-					completedAt: '2026-01-01T00:00:50.000Z',
-					confirmation: { requestId: 'q1', severity: 'info', message: 'q', inputType: 'questions' },
-				},
-			],
-			timeline: [
-				{ type: 'reasoning', responseId: 'r1', content: 'Find the nodes.' },
-				{ type: 'tool-call', responseId: 'r1', toolCallId: 'tc-1' },
-				{ type: 'tool-call', responseId: 'r1', toolCallId: 'tc-q' },
-				{ type: 'reasoning', responseId: 'r2', content: 'The user picked Slack.' },
-				{ type: 'text', responseId: 'r2', content: 'Done.' },
-			],
-		});
-		const { getAllByTestId, getByTestId } = renderComponent({ props: { agentNode: node } });
+	it.each([
+		{ interrupted: false, resumedDuration: '22s' },
+		{ interrupted: true, resumedDuration: '7s' },
+	])(
+		'times the work on each side of a question (interrupted: $interrupted)',
+		({ interrupted, resumedDuration }) => {
+			const node = agentNode({
+				toolCalls: [
+					{
+						toolCallId: 'tc-1',
+						toolName: 'search-nodes',
+						args: {},
+						isLoading: false,
+						startedAt: '2026-01-01T00:00:05.000Z',
+						completedAt: '2026-01-01T00:00:08.000Z',
+					},
+					{
+						toolCallId: 'tc-q',
+						toolName: 'ask-user',
+						args: {},
+						isLoading: false,
+						startedAt: '2026-01-01T00:00:10.000Z',
+						completedAt: '2026-01-01T00:00:50.000Z',
+						interrupted,
+						confirmation: {
+							requestId: 'q1',
+							severity: 'info',
+							message: 'q',
+							inputType: 'questions',
+						},
+					},
+					{
+						toolCallId: 'tc-2',
+						toolName: 'search-nodes',
+						args: {},
+						isLoading: false,
+						startedAt: '2026-01-01T00:01:05.000Z',
+					},
+				],
+				timeline: [
+					{ type: 'reasoning', responseId: 'r1', content: 'Find the nodes.' },
+					{ type: 'tool-call', responseId: 'r1', toolCallId: 'tc-1' },
+					{ type: 'tool-call', responseId: 'r1', toolCallId: 'tc-q' },
+					{ type: 'reasoning', responseId: 'r2', content: 'The user picked Slack.' },
+					{ type: 'tool-call', responseId: 'r2', toolCallId: 'tc-2' },
+					{ type: 'text', responseId: 'r2', content: 'Done.' },
+				],
+			});
+			const { getAllByTestId, getByTestId } = renderComponent({ props: { agentNode: node } });
 
-		expect(getAllByTestId('ai-activity-work-group').map((group) => group.textContent)).toEqual([
-			expect.stringContaining('Worked for 10s'),
-			expect.stringContaining('Worked for 22s'),
-		]);
-		expect(getByTestId('answered-questions')).toBeInTheDocument();
-	});
+			expect(getAllByTestId('ai-activity-work-group').map((group) => group.textContent)).toEqual([
+				expect.stringContaining('Worked for 10s'),
+				expect.stringContaining(`Worked for ${resumedDuration}`),
+			]);
+			expect(getByTestId('answered-questions')).toBeInTheDocument();
+		},
+	);
 });
