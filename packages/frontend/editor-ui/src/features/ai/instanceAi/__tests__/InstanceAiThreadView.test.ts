@@ -1007,8 +1007,9 @@ describe('InstanceAiThreadView', () => {
 		const OpenResourceInputStub = defineComponent({
 			setup(_props, { expose }) {
 				const openResource = injectOpenResource();
-				// The conversation focuses its composer after a tab opens.
-				expose({ focus: () => {} });
+				// The conversation focuses its composer after a tab opens. The view reads
+				// the draft state for the post-publish offer.
+				expose({ focus: () => {}, isDirty: () => false });
 				return () =>
 					openResource?.isAvailable()
 						? h('button', {
