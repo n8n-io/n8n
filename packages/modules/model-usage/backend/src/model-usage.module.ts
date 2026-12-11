@@ -11,4 +11,9 @@ export class ModelUsageModule implements ModuleInterface {
 		// With capture off, the module sets up nothing: no sink, no request hook, no tasks.
 		if (!Container.get(ModelUsageConfig).enabled) return;
 	}
+
+	async entities() {
+		const { ModelUsageEntity } = await import('./database/entities/model-usage.entity.js');
+		return [ModelUsageEntity];
+	}
 }
