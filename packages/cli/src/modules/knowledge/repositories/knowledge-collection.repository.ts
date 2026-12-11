@@ -87,6 +87,51 @@ export class KnowledgeCollectionRepository {
 		});
 	}
 
+	/** Returns up to `limit` shared collections that have a home project, sorted by id, after `afterId`. */
+	async findSharedSnapshotPage(
+		afterId: string | null,
+		limit: number,
+		ctx: OperationContext,
+	): Promise<{ id: string; projectId: string; hasDescription: boolean }[]> {
+		const query = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(KnowledgeCollection, 'collection')
+			.select(['collection.id', 'collection.projectId', 'collection.description'])
+			.where('collection.kind = :kind', { kind: 'shared' })
+			.andWhere('collection.projectId IS NOT NULL')
+			.orderBy('collection.id', 'ASC')
+			.limit(limit);
+
+		if (afterId) {
+			query.andWhere('collection.id > :afterId', { afterId });
+		}
+
+		const collections = await query.getMany();
+
+		return collections.flatMap(({ id, projectId, description }) =>
+			projectId ? [{ id, projectId, hasDescription: (description ?? '').trim().length > 0 }] : [],
+		);
+	}
+
+	/** The number of collections that each agent uses. An agent without collections is not in the map. */
+	async countByAgentIds(agentIds: string[], ctx: OperationContext): Promise<Map<string, number>> {
+		if (agentIds.length === 0) {
+			return new Map();
+		}
+
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
+			.select('dependency.agentId', 'agentId')
+			.addSelect('COUNT(*)', 'collectionCount')
+			.where('dependency.agentId IN (:...agentIds)', { agentIds })
+			.groupBy('dependency.agentId')
+			.getRawMany<{ agentId: string; collectionCount: number | string }>();
+
+		// PostgreSQL returns COUNT as a string.
+		return new Map(rows.map((row) => [row.agentId, Number(row.collectionCount)]));
+	}
+
 	/** Returns whether the call added the link. `affected` counts an ignored duplicate as 0 on Postgres and SQLite. */
 	async addAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<boolean> {
 		try {
