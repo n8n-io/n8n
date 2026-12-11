@@ -318,9 +318,11 @@ export class Compression implements INodeType {
 
 					const binaryObject: IBinaryKeyData = {};
 
-					let zipIndex = 0;
+					// One counter for both branches keeps output keys unique when a zip and
+					// a gzip share an input item.
+					let outputIndex = 0;
 
-					for (const [index, binaryPropertyName] of binaryPropertyNames.entries()) {
+					for (const binaryPropertyName of binaryPropertyNames) {
 						const binaryData = this.helpers.assertBinaryData(i, binaryPropertyName);
 						const binaryDataBuffer = await this.helpers.getBinaryDataBuffer(i, binaryPropertyName);
 						const fileExtension = binaryData.fileExtension?.toLowerCase();
@@ -351,7 +353,7 @@ export class Compression implements INodeType {
 
 								const data = await this.helpers.prepareBinaryData(files[key], key);
 
-								binaryObject[`${outputPrefix}${zipIndex++}`] = data;
+								binaryObject[`${outputPrefix}${outputIndex++}`] = data;
 							}
 						} else if (['gz', 'gzip'].includes(fileExtension)) {
 							const file = await boundedGunzip(binaryDataBuffer, maxDecompressedSize);
@@ -372,7 +374,7 @@ export class Compression implements INodeType {
 								}
 							}
 
-							const propertyName = `${outputPrefix}${index}`;
+							const propertyName = `${outputPrefix}${outputIndex++}`;
 
 							binaryObject[propertyName] = await this.helpers.prepareBinaryData(
 								file,

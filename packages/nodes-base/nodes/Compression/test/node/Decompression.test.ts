@@ -377,6 +377,105 @@ describe('Compression Node - Decompress Operation', () => {
 		);
 	});
 
+	describe('Mixed Zip and Gzip Inputs', () => {
+		it.each([['zip,gz'], ['gz,zip']])(
+			'keeps every extracted file distinct for input order %s',
+			async (binaryPropertyName) => {
+				mockExecuteFunctions.getNodeParameter.mockImplementation((paramName: string) => {
+					const params: Record<string, string> = {
+						operation: 'decompress',
+						binaryPropertyName,
+						outputPrefix: 'file_',
+					};
+					return params[paramName];
+				});
+
+				vi.mocked(mockExecuteFunctions.helpers.assertBinaryData).mockImplementation(
+					(_itemIndex, name) =>
+						(name === 'zip'
+							? ({
+									data: 'base64data',
+									mimeType: 'application/zip',
+									fileName: 'a.zip',
+									fileExtension: 'zip',
+								} as IBinaryData)
+							: ({
+									data: 'base64data',
+									mimeType: 'application/gzip',
+									fileName: 'c.txt.gz',
+									fileExtension: 'gz',
+								} as IBinaryData)),
+				);
+				vi.mocked(mockExecuteFunctions.helpers.getBinaryDataBuffer).mockResolvedValue(
+					Buffer.from('mock data'),
+				);
+				mockBoundedUnzip({ a_txt: Buffer.from('a'), b_txt: Buffer.from('b') });
+				mockBoundedGunzip(Buffer.from('c'));
+
+				vi.mocked(mockExecuteFunctions.helpers.prepareBinaryData).mockImplementation(
+					async (buffer, fileName) =>
+						({
+							data: buffer.toString('base64'),
+							mimeType: 'text/plain',
+							fileName: fileName ?? 'file',
+							fileExtension: 'txt',
+						}) as IBinaryData,
+				);
+
+				const result = await compression.execute.call(mockExecuteFunctions);
+
+				expect(Object.keys(result[0]?.[0]?.binary ?? {})).toEqual(['file_0', 'file_1', 'file_2']);
+			},
+		);
+
+		it('keeps the gzip output at file_0 when the zip holds no visible entries', async () => {
+			mockExecuteFunctions.getNodeParameter.mockImplementation((paramName: string) => {
+				const params: Record<string, string> = {
+					operation: 'decompress',
+					binaryPropertyName: 'zip,gz',
+					outputPrefix: 'file_',
+				};
+				return params[paramName];
+			});
+
+			vi.mocked(mockExecuteFunctions.helpers.assertBinaryData).mockImplementation(
+				(_itemIndex, name) =>
+					(name === 'zip'
+						? ({
+								data: 'base64data',
+								mimeType: 'application/zip',
+								fileName: 'a.zip',
+								fileExtension: 'zip',
+							} as IBinaryData)
+						: ({
+								data: 'base64data',
+								mimeType: 'application/gzip',
+								fileName: 'c.txt.gz',
+								fileExtension: 'gz',
+							} as IBinaryData)),
+			);
+			vi.mocked(mockExecuteFunctions.helpers.getBinaryDataBuffer).mockResolvedValue(
+				Buffer.from('mock data'),
+			);
+			mockBoundedUnzip({ __MACOSX_meta: Buffer.from('x') });
+			mockBoundedGunzip(Buffer.from('c'));
+
+			vi.mocked(mockExecuteFunctions.helpers.prepareBinaryData).mockImplementation(
+				async (buffer, fileName) =>
+					({
+						data: buffer.toString('base64'),
+						mimeType: 'text/plain',
+						fileName: fileName ?? 'file',
+						fileExtension: 'txt',
+					}) as IBinaryData,
+			);
+
+			const result = await compression.execute.call(mockExecuteFunctions);
+
+			expect(Object.keys(result[0]?.[0]?.binary ?? {})).toEqual(['file_0']);
+		});
+	});
+
 	describe('Tar Decompression', () => {
 		const tarContents: Record<string, Buffer> = {
 			'a.txt': Buffer.from([72, 101, 108, 108, 111]),
