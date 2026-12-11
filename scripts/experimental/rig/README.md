@@ -8,6 +8,7 @@ flowchart LR
   subgraph local["Local processes (your checkout)"]
     main["main-1..N"]
     worker["worker-1..N"]
+    webhook["webhook-1..N"]
     engine["engine (v2)"]
     launcher["launcher@…"] --> runners["runner-js / runner-py"]
   end
@@ -17,7 +18,7 @@ flowchart LR
     mail[Mailpit]
     tunnel[Cloudflare tunnel]
   end
-  main & worker --> pg & redis
+  main & worker & webhook --> pg & redis
   main & worker --> mail
   tunnel --> main
   main & worker & engine --> launcher
@@ -27,7 +28,7 @@ flowchart LR
 |---|---|
 | Database | SQLite, Postgres |
 | Execution mode | Regular, queue |
-| Processes | One or more mains, workers |
+| Processes | One or more mains, workers, webhook processes |
 | Task runners | Through the launcher, or `direct` |
 | Engine v2 | Off, in-process (regular mode only), remote (also queue mode, optional mutual TLS) |
 | Extras | Public HTTPS URL, Mailpit, a stored [license](#licenses) |
@@ -131,6 +132,7 @@ pnpm rig stop --all                    # the same for every environment and inst
 | `postgres` | Postgres, regular mode, 1 main |
 | `queue` | Postgres, queue mode, 1 main, 1 worker |
 | `multi-main` | Postgres, queue mode, 2 mains, 1 worker |
+| `queue-webhook` | Postgres, queue mode, 1 main, 1 worker, 1 webhook process |
 | `enginev2-local` | Postgres, regular mode, 1 main, engine v2 in the main |
 | `enginev2-remote` | Postgres, queue mode, 1 main, 1 worker, engine v2 as a separate process |
 
@@ -163,6 +165,7 @@ keep the raw lines. `rig logs --raw` shows them.
 |---|---|
 | Regular mode | `main-1`, `launcher@main-1` |
 | Queue mode | `main-N`, `worker-N`, `launcher@worker-N` |
+| Queue mode with `webhooks: N` | The components of queue mode, plus `webhook-N` |
 | Engine v2 remote | The components of the mode, plus `engine` and `launcher@engine` |
 | `runners.via: direct` | No launchers. `runner-js@<host>` and `runner-py@<host>` for each process that runs tasks |
 
@@ -175,6 +178,22 @@ keep the raw lines. `rig logs --raw` shows them.
 - Use `runners.via: direct` (`--runners direct`) to debug a runner or to see
   its logs separately. `rig` gets the grant token from the broker, as the
   launcher does. A restart of a process also restarts its runners.
+
+### Webhook processes
+
+`webhooks: N` in `env.yaml` adds `webhook-1` to `webhook-N`. Each one runs
+`n8n webhook`. The wizard asks for them in queue mode.
+
+- The default is `0`, and the maximum is `2`. More would reach the ports of
+  the next slot.
+- They need queue mode. Engine v2 does not support them.
+- Ports: `webhook-N` listens on `5888 + 10 × (N - 1)`, plus the slot offset.
+  Mains start at `5678`, workers at `5778`, and the engine at `5878`.
+- A webhook process serves only production webhook URLs. Call its port, for
+  example `http://localhost:5888/webhook/<path>`. The editor shows the URLs of
+  the main, and the mains also serve production webhooks.
+- They send their executions to the workers, so they get no launcher.
+- Env layers: `env/webhook.env` and `env/webhook-N.env`.
 
 ### Separate terminals
 
@@ -392,7 +411,7 @@ flowchart LR
   L --> C["4. Profiles<br/>(in order)"]
   C --> D["5. secrets.env<br/>of the environment"]
   D --> E["6. env/shared.env"]
-  E --> F["7. env/&lt;role&gt;.env<br/>main, worker, engine, launcher"]
+  E --> F["7. env/&lt;role&gt;.env<br/>main, worker, webhook, engine, launcher"]
   F --> G["8. env/&lt;component&gt;.env<br/>e.g. worker-2"]
   G --> H["9. rig run -e K=V<br/>(not saved)"]
 ```
