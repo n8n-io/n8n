@@ -127,6 +127,8 @@ function merge(layers: Layer[]): ResolvedEnv {
 	const trace = new Map<string, EnvSource[]>();
 	for (const layer of layers) {
 		for (const { key, value, label } of layer.entries) {
+			// The owner credentials are for rig only, whichever layer holds them.
+			if (isOwnerKey(key)) continue;
 			env[key] = value;
 			const sources = trace.get(key) ?? [];
 			sources.push({ layer: layer.kind, label, value });
@@ -148,9 +150,8 @@ function ensureEngineModule(resolved: ResolvedEnv): void {
 	resolved.trace.set('N8N_ENABLED_MODULES', sources);
 }
 
-/** Keys of the secrets layers that components do not get. The owner keys are for rig only. */
 function secretsExclusion(topology: Topology): (key: string) => boolean {
-	return (key) => (topology.engine === 'off' && key.startsWith('N8N_ENGINE_')) || isOwnerKey(key);
+	return (key) => topology.engine === 'off' && key.startsWith('N8N_ENGINE_');
 }
 
 /** The profiles of the topology, in order. They sit between managed vars and shared.env. */

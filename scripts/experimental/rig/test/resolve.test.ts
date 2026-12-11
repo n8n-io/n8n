@@ -123,14 +123,22 @@ describe('resolveProcessEnv', () => {
 		expect(env.N8N_ENCRYPTION_KEY).toBe('k');
 	});
 
-	it('should keep the owner credentials of rig away from the components', () => {
+	it('should keep the owner credentials of rig away from the components in every layer', () => {
 		const { ctx, byName, topology } = setup(PRESETS.sqlite.topology);
 		writeFileSync(paths.secrets, 'N8N_ENCRYPTION_KEY=k\nRIG_OWNER_PASSWORD=Secret123\n');
+		layer('shared', 'RIG_OWNER_EMAIL=me@n8n.io\n');
+		layer('main', 'RIG_OWNER_FIRST_NAME=Me\n');
+		layer('runner-js', 'RIG_OWNER_LAST_NAME=Mine\n');
 		const main = byName('main-1');
 		const [launcher] = launcherComponents(topology, [main], () => false);
+		const owner = (env: Record<string, string>) =>
+			Object.keys(env).filter((key) => key.startsWith('RIG_OWNER_'));
 
-		expect(resolveProcessEnv(ctx, main).env.RIG_OWNER_PASSWORD).toBeUndefined();
-		expect(resolveLauncherEnv(ctx, launcher).env.RIG_OWNER_PASSWORD).toBeUndefined();
+		expect(owner(resolveProcessEnv({ ...ctx, oneOff: { RIG_OWNER_EMAIL: 'x' } }, main).env)).toEqual(
+			[],
+		);
+		expect(owner(resolveLauncherEnv(ctx, launcher).env)).toEqual([]);
+		expect(owner(resolveRunnerEnv(ctx, 'main-1', 'runner-js').env)).toEqual([]);
 		expect(resolveProcessEnv(ctx, main).env.N8N_ENCRYPTION_KEY).toBe('k');
 	});
 
