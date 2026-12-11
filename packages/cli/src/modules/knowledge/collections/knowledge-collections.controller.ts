@@ -2,6 +2,9 @@ import {
 	type AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
 	type KnowledgeCollectionDto,
+	type KnowledgeCollectionTransferPreviewDto,
+	TransferKnowledgeCollectionDto,
+	TransferPreviewQueryDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
@@ -13,6 +16,8 @@ import {
 	Patch,
 	Post,
 	ProjectScope,
+	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 import type { Response } from 'express';
@@ -81,5 +86,39 @@ export class KnowledgeCollectionsController {
 		@Param('collectionId') collectionId: string,
 	): Promise<{ success: true }> {
 		return await this.catalogService.delete(req.user, projectId, collectionId);
+	}
+
+	/** The destination needs `agent:update` too. The service checks it. */
+	@Get('/:collectionId/transfer-preview')
+	@ProjectScope('agent:update')
+	async transferPreview(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+		@Query query: TransferPreviewQueryDto,
+	): Promise<KnowledgeCollectionTransferPreviewDto> {
+		return await this.catalogService.previewTransfer(
+			req.user,
+			{ projectId, collectionId },
+			query.destinationProjectId,
+		);
+	}
+
+	/** The destination needs `agent:update` too. The service checks it. */
+	@Put('/:collectionId/transfer')
+	@ProjectScope('agent:update')
+	async transfer(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+		@Body payload: TransferKnowledgeCollectionDto,
+	): Promise<KnowledgeCollectionDto> {
+		return await this.catalogService.transfer(
+			req.user,
+			{ projectId, collectionId },
+			payload.destinationProjectId,
+		);
 	}
 }

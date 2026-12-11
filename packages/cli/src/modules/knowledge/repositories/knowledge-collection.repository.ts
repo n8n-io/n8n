@@ -24,6 +24,8 @@ export interface KnowledgeCollectionSummary {
 	totalFileSizeBytes: number;
 }
 
+const AGENT_ID_BATCH_SIZE = 500;
+
 class KnowledgeCollectionTable extends BaseRepository<KnowledgeCollection> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(KnowledgeCollection, dataSource.manager, transactionRunner);
@@ -274,6 +276,41 @@ export class KnowledgeCollectionRepository {
 		});
 
 		return collection !== null;
+	}
+
+	/**
+	 * Gives the shared collection to the destination project: its `projectId` and a
+	 * new owner row, which replaces every share row, as a workflow move does. Call it
+	 * inside a transaction. A destination collection with the same name fails the
+	 * unique index.
+	 */
+	async transferShared(id: string, destinationProjectId: string, ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+
+		// `update` skips the entity hooks, so the update time is set here.
+		await manager.update(
+			KnowledgeCollection,
+			{ id, kind: 'shared' },
+			{ projectId: destinationProjectId, updatedAt: new Date() },
+		);
+		await manager.delete(SharedKnowledgeCollection, { knowledgeCollectionId: id });
+		await manager.insert(SharedKnowledgeCollection, {
+			knowledgeCollectionId: id,
+			projectId: destinationProjectId,
+			role: 'knowledgeCollection:owner',
+		});
+	}
+
+	async removeAgents(collectionId: string, agentIds: string[], ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+
+		// In batches: SQLite limits the number of bound parameters.
+		for (let start = 0; start < agentIds.length; start += AGENT_ID_BATCH_SIZE) {
+			await manager.delete(AgentKnowledgeDependency, {
+				knowledgeCollectionId: collectionId,
+				agentId: In(agentIds.slice(start, start + AGENT_ID_BATCH_SIZE)),
+			});
+		}
 	}
 
 	/**

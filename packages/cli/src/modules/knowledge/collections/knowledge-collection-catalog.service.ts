@@ -3,13 +3,27 @@ import type {
 	CreateKnowledgeCollectionDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionListResponse,
+	KnowledgeCollectionTransferPreviewDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
-import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import { isUniqueConstraintError, ProjectRepository, TransactionRunner, type User } from '@n8n/db';
+import { EventService, ProjectScopeService, TelemetryProxy } from '@n8n/backend-services';
+import {
+	isUniqueConstraintError,
+	ProjectRepository,
+	TransactionRunner,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ConflictError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	NotFoundError,
+	UnexpectedError,
+} from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { customAlphabet } from 'nanoid';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -19,13 +33,16 @@ import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.ser
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { separateDatabaseContent } from '../files/knowledge-file-store';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import type { KnowledgeCollectionAgent } from '../knowledge-collection-usage';
 import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import {
 	KnowledgeCollectionRepository,
 	type KnowledgeCollectionSummary,
 } from '../repositories/knowledge-collection.repository';
+import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 import { SLUG_SUFFIX_LENGTH, slugFromName, slugWithSuffix } from './collection-slug';
+import { KnowledgeProjectBeingDeletedError } from './knowledge-project-being-deleted.error';
 
 const MAX_SLUG_ATTEMPTS = 5;
 const MAX_INSERT_ATTEMPTS = 2;
@@ -57,6 +74,8 @@ export class KnowledgeCollectionCatalogService {
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
 		private readonly transactions: TransactionRunner,
 		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
+		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
+		private readonly telemetry: TelemetryProxy,
 	) {}
 
 	async create(
@@ -212,12 +231,184 @@ export class KnowledgeCollectionCatalogService {
 
 		// After the delete, so a runtime rebuilt in between does not keep the collection.
 		if (agentIds.length > 0) {
-			this.eventService.emit('knowledge-collection-deleted', { agentIds });
+			this.eventService.emit('knowledge-collection-removed-from-agents', {
+				collectionId,
+				agentIds,
+				reason: 'deleted',
+			});
 		}
 
 		await this.fileCleanupService.deleteStoredFiles(filesStoredOutsideDatabase, { collectionId });
 
 		return { success: true };
+	}
+
+	/** What a move to the destination project changes, for the move dialog. */
+	async previewTransfer(
+		user: User,
+		ref: KnowledgeCollectionRef,
+		destinationProjectId: string,
+	): Promise<KnowledgeCollectionTransferPreviewDto> {
+		const collection = await this.getInProject(user, ref, 'agent:update');
+		await this.assertCanMoveTo(user, ref.projectId, destinationProjectId);
+
+		const [agentsOutside, nameInUse] = await Promise.all([
+			this.findAgentsOutsideProject(collection.id, destinationProjectId, {}),
+			this.collectionRepository.existsByProjectIdAndName(destinationProjectId, collection.name, {}),
+		]);
+
+		// Archived agents lose the collection too, but the agent count leaves them out.
+		const agents = agentsOutside.known
+			.filter(({ isArchived }) => !isArchived)
+			.map(({ id, name, projectId }) => ({ id, name, projectId }))
+			.sort((a, b) => a.name.localeCompare(b.name));
+
+		return { agents, nameInUse };
+	}
+
+	/**
+	 * Gives the collection to the destination project. The agents outside that
+	 * project lose the collection. The stored files and the slug do not change.
+	 */
+	async transfer(
+		user: User,
+		ref: KnowledgeCollectionRef,
+		destinationProjectId: string,
+	): Promise<KnowledgeCollectionDto> {
+		const collection = await this.getInProject(user, ref, 'agent:update');
+		await this.assertCanMoveTo(user, ref.projectId, destinationProjectId);
+
+		let removedAgentIds: string[];
+		try {
+			// The fences keep a project delete from cascading a collection that moves in or out.
+			removedAgentIds = await this.projectDeletionRepository.withWritableProject(
+				ref.projectId,
+				async (sourceCtx) =>
+					await this.projectDeletionRepository.withWritableProject(
+						destinationProjectId,
+						async (ctx) =>
+							await this.transferInTransaction(collection, ref, destinationProjectId, ctx),
+						sourceCtx,
+					),
+				{},
+			);
+		} catch (error) {
+			if (isUniqueConstraintError(error)) {
+				// Another collection took the name in the destination after the check.
+				throw this.nameTakenInDestinationError();
+			}
+			if (error instanceof KnowledgeProjectBeingDeletedError) {
+				throw new BadRequestError(
+					"This project is being deleted. Knowledge collections can't be moved to or from it.",
+				);
+			}
+			throw error;
+		}
+
+		// After the commit, so a runtime rebuilt in between does not keep the collection.
+		if (removedAgentIds.length > 0) {
+			this.eventService.emit('knowledge-collection-removed-from-agents', {
+				collectionId: collection.id,
+				agentIds: removedAgentIds,
+				reason: 'moved',
+			});
+		}
+
+		this.telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_MOVED_KNOWLEDGE_COLLECTION, {
+			user_id: user.id,
+			collection_id: collection.id,
+			source_project_id: ref.projectId,
+			destination_project_id: destinationProjectId,
+			agents_removed_count: removedAgentIds.length,
+		});
+
+		return await this.getDtoOrThrow(collection.id);
+	}
+
+	/** Returns the agents that lost the collection. */
+	private async transferInTransaction(
+		collection: KnowledgeCollection,
+		{ projectId }: KnowledgeCollectionRef,
+		destinationProjectId: string,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		const collectionExists = await this.collectionRepository.lockSharedInProject(
+			collection.id,
+			projectId,
+			ctx,
+		);
+		if (!collectionExists) {
+			throw new NotFoundError('Knowledge collection not found');
+		}
+
+		// The unique index also holds this rule. The check gives a clear error first.
+		if (
+			await this.collectionRepository.existsByProjectIdAndName(
+				destinationProjectId,
+				collection.name,
+				ctx,
+			)
+		) {
+			throw this.nameTakenInDestinationError();
+		}
+
+		const { ids: agentIds } = await this.findAgentsOutsideProject(
+			collection.id,
+			destinationProjectId,
+			ctx,
+		);
+
+		await this.collectionRepository.transferShared(collection.id, destinationProjectId, ctx);
+		await this.collectionRepository.removeAgents(collection.id, agentIds, ctx);
+
+		return agentIds;
+	}
+
+	/**
+	 * The agents of the collection whose project is not the destination. `ids` also
+	 * holds the agents that the agents module does not know (it is off), because
+	 * nothing shows that they are in the destination. `known` holds the rest.
+	 */
+	private async findAgentsOutsideProject(
+		collectionId: string,
+		destinationProjectId: string,
+		ctx: OperationContext,
+	): Promise<{ ids: string[]; known: KnowledgeCollectionAgent[] }> {
+		const agentIds = await this.collectionRepository.findAgentIds(collectionId, ctx);
+		const agents = await this.collectionUsage.findAgents(agentIds, ctx);
+		const projectOf = new Map(agents.map((agent) => [agent.id, agent.projectId]));
+
+		return {
+			ids: agentIds.filter((id) => projectOf.get(id) !== destinationProjectId),
+			known: agents.filter(({ projectId }) => projectId !== destinationProjectId),
+		};
+	}
+
+	/**
+	 * A destination where the user cannot change agents answers the same as a missing
+	 * project, so the error does not show which projects exist.
+	 */
+	private async assertCanMoveTo(
+		user: User,
+		sourceProjectId: string,
+		destinationProjectId: string,
+	): Promise<void> {
+		if (destinationProjectId === sourceProjectId) {
+			throw new BadRequestError('The collection is already in this project.');
+		}
+
+		const scopes: Scope[] = ['agent:update'];
+		const canChangeDestination = await userHasScopes(user, scopes, false, {
+			projectId: destinationProjectId,
+		});
+
+		// A global scope passes the scope check for any id, so make sure the project exists.
+		if (
+			!canChangeDestination ||
+			!(await this.projectRepository.existsBy({ id: destinationProjectId }))
+		) {
+			throw new NotFoundError('Project not found');
+		}
 	}
 
 	/** Returns the collection as the collection page shows it. */
@@ -398,6 +589,12 @@ export class KnowledgeCollectionCatalogService {
 
 	private nameTakenError() {
 		return new ConflictError('A collection with this name already exists in this project.');
+	}
+
+	private nameTakenInDestinationError() {
+		return new ConflictError(
+			'A collection with this name already exists in the destination project. Rename the collection first.',
+		);
 	}
 }
 
