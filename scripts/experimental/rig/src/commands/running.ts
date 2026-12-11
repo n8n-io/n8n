@@ -369,6 +369,7 @@ export const statusCommand = defineCommand({
 			throw new RigError(`Unknown format "${args.format}". Use text or json.`);
 		}
 		const env = loadEnv(args.env);
+		env.requireSlot();
 		const status = await collectStatus(env, newSupervisor(env));
 		if (args.format === 'json') {
 			console.log(JSON.stringify(status, null, 2));
@@ -496,6 +497,7 @@ export const openCommand = defineCommand({
 	},
 	async run({ args }) {
 		const env = loadEnv(args.env);
+		env.requireSlot();
 		if (args.mail) {
 			const url = env.mailUrl();
 			if (!url) {

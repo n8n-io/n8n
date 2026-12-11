@@ -279,6 +279,8 @@ describe('instance slots', () => {
 		const env = loadIn(checkout('b'));
 
 		expect(() => env.registerInstance()).toThrow('No port slot is free for a new instance of web');
+		expect(() => env.requireSlot()).toThrow('No port slot is free for a new instance of web');
+		expect(() => env.editorUrl()).toThrow('No port slot is free for a new instance of web');
 		expect(readInstances(envPaths('web')).b).toBeUndefined();
 	});
 });

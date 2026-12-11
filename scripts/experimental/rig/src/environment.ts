@@ -147,15 +147,19 @@ export class RigEnv {
 		return this.instance.primary ? this.name : `${this.name}_${this.instance.id}`;
 	}
 
+	/** Throws when this checkout needs a new instance and no slot is free for it. */
+	requireSlot(): void {
+		if (this.instance.slot !== undefined) return;
+		throw new RigError(
+			`No port slot is free for a new instance of ${this.name} in ${displayPath(this.instance.checkout ?? '')}.`,
+			`All slots from 0 to ${MAX_SLOT} are in use. Destroy an environment that you do not need with \`${RIG} destroy <name>\`.`,
+		);
+	}
+
 	/** Saves the instance of this checkout before its first start. */
 	registerInstance(): void {
 		if (this.instance.registered) return;
-		if (this.instance.slot === undefined) {
-			throw new RigError(
-				`No port slot is free for a new instance of ${this.name} in ${displayPath(this.instance.checkout ?? '')}.`,
-				`All slots from 0 to ${MAX_SLOT} are in use. Destroy an environment that you do not need with \`${RIG} destroy <name>\`.`,
-			);
-		}
+		this.requireSlot();
 		const registered = registerInstance(
 			new EnvPaths(this.paths.root),
 			this.definition,
@@ -236,6 +240,7 @@ export class RigEnv {
 
 	/** The URL of the Mailpit UI, when the environment has `mail: mailpit`. */
 	mailUrl(): string | undefined {
+		this.requireSlot();
 		return this.topology.mail.provider === 'mailpit' ? mailpitUrl(this.topology) : undefined;
 	}
 
@@ -298,6 +303,7 @@ export class RigEnv {
 	}
 
 	resolve(component: Component, overrides: Partial<ResolveContext> = {}): ResolvedEnv {
+		this.requireSlot();
 		return resolveEnv(this.context(overrides), component);
 	}
 
