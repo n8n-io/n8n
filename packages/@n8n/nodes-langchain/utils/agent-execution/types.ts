@@ -165,6 +165,15 @@ export type ThinkingMetadata = {
 	deepseek?: DeepSeekThinkingMetadata;
 };
 
+/** Running `ai.agent.*` counts of a top-level agent run, carried from one round to the next. */
+export type AgentTracingTotals = {
+	toolCallsRequested: number;
+	toolCallsCompleted: number;
+	iterations: number;
+	memoryLoads: number;
+	memorySaves: number;
+};
+
 /**
  * Metadata for engine requests and responses.
  */
@@ -189,6 +198,8 @@ export type RequestResponseMetadata = {
 	toolName?: string;
 	/** Text the model wrote in the same turn before its tool calls */
 	modelText?: string;
+	/** Running `ai.agent.*` tracing counts across the rounds of a top-level agent run */
+	tracingTotals?: AgentTracingTotals;
 };
 
 /**
