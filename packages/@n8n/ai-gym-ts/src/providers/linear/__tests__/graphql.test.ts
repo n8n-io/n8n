@@ -225,10 +225,14 @@ describe('Linear GraphQL API', () => {
 	});
 
 	it('keeps the comment that a reply answers', async () => {
+		const idOf = (reply: GymResponse | undefined, field: string, key: string) => {
+			const payload = bodyOf(reply).data?.[field]?.[key];
+			return (payload as { id: string } | undefined)?.id;
+		};
 		const created = await gql(CREATE, { title: 'Discussed', teamId: await teamId() });
-		const issueId = (bodyOf(created).data?.issueCreate.issue as { id: string }).id;
+		const issueId = idOf(created, 'issueCreate', 'issue');
 		const first = await gql(COMMENT, { issueId, body: 'first' });
-		const parentId = (bodyOf(first).data?.commentCreate.comment as { id: string }).id;
+		const parentId = idOf(first, 'commentCreate', 'comment');
 
 		await gql(COMMENT, { issueId, body: 'reply', parentId });
 
