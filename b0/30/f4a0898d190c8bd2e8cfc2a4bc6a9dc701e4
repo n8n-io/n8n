@@ -1,0 +1,34 @@
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_417d88152478c3::t_737ad45b9c1195 623-624,630,791-792
+  s_417d88152478c3::t_cb1649e1fb698c 785,793-794
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  s_417d88152478c3::t_65842f3f10b202 6,31,59-68,75,83-84,90,98-101,104-105,114,119
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_417d88152478c3::t_65842f3f10b202 45,67-73,93-97,115,159,166,195,684,1082,1105-1111,1116-1125,1262,1265,1347,1476,1556-1560,1604-1605,1626-1627,1630,1661-1662,1667-1670,1672-1673,1676-1678,1680-1682,1684-1685,1687,1768,1791-1793,1818-1824,1826-1827,1834-1843,1845-1852,1858,1875,1890,1959-1962,1966,1968-1969,1971,1976-1978,1982,2001-2006,2008,2013-2021,2023,2027,2033,2340-2344,2346-2347
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_417d88152478c3::t_65842f3f10b202 37,42-44,93-99,103,105,109-111,134-140,143-144,146-153,202-213
+packages/cli/src/modules/promotions.ee/promotions.types.ts
+  s_417d88152478c3::t_65842f3f10b202 13,103-104
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_417d88152478c3::t_65842f3f10b202 32,39,49-52,74,166,265-282,289,324,657-659,661-662,664-669,677-678,680,706-708,738-741,785-787,794,799,813,819,832,1316-1317,1319-1327,1338-1339,2825-2828,2868-2878,3805-3808
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_417d88152478c3::t_65842f3f10b202 51,139,285,1287,1304,1309-1365,1368-1370,1372-1427,1681,1688-1690,3085,3354,3359,3937-3955,4020-4021,4034-4036,4301,4352,4421,4468,5510-5511,5526,5528,5533-5534
+  s_417d88152478c3::t_b2149eb34a436c 3084,3631-3632,3634-3640
+  s_417d88152478c3::t_c35a9ef6bc8eda 3644-3665,5520,5532
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b030f4a0898d190c8bd2e8cfc2a4bc6a9dc701e4",
+  "prompts": {},
+  "sessions": {
+    "s_417d88152478c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e14d8f29-5eee-4a05-b612-3d12fc976c93",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

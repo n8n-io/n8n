@@ -1,0 +1,50 @@
+packages/@n8n/ai-gym-ts/src/conformance/__tests__/conformance-suite.ts
+  h_8a472ace01776f 1-86
+packages/@n8n/ai-gym-ts/src/conformance/conformance.ts
+  h_8a472ace01776f 1-337
+packages/@n8n/ai-gym-ts/src/conformance/providers.ts
+  h_8a472ace01776f 1-18
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/__tests__/conformance.test.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/conformance-allowed.ts
+  h_8a472ace01776f 1-11
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/conformance.ts
+  h_8a472ace01776f 1-173
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/golden.json
+  h_8a472ace01776f 1-2382
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/conformance.test.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance-allowed.ts
+  h_8a472ace01776f 1-135
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance.ts
+  h_8a472ace01776f 1-276
+packages/@n8n/ai-gym-ts/src/providers/linear/golden.json
+  h_8a472ace01776f 1-8153
+packages/@n8n/ai-gym-ts/src/providers/linear/node-queries.ts
+  h_8a472ace01776f 1-245
+packages/@n8n/ai-gym-ts/src/providers/slack/__tests__/conformance.test.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/src/providers/slack/conformance-allowed.ts
+  h_8a472ace01776f 1-4
+packages/@n8n/ai-gym-ts/src/providers/slack/conformance.ts
+  h_8a472ace01776f 1-157
+packages/@n8n/ai-gym-ts/src/providers/slack/golden.json
+  h_8a472ace01776f 1-1928
+packages/@n8n/ai-gym-ts/tsconfig.build.json
+  h_8a472ace01776f 9
+packages/cli/scripts/ai-gym-record-golden.mjs
+  h_8a472ace01776f 1-61
+packages/cli/src/modules/agents/simulation/__tests__/linear-node-queries.test.ts
+  h_8a472ace01776f 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ead46ea047a9f7e82c570ab4ff256a101da3887",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
