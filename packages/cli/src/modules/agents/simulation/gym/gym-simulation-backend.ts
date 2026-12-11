@@ -107,6 +107,33 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
 		// A new world after a restart must not reuse a tenant a previous world held.
 		const tenant = await gym.openTenant(`agent-test-${testChatId}-${randomUUID()}`);
+		return this.worldOf(gym, tenant, providers);
+	}
+
+	async saveWorld(worldId: string): Promise<string | undefined> {
+		const tenant = this.tenants.get(worldId);
+		if (!tenant) throw new UnexpectedError('The test world is closed.');
+		return tenant.export ? await beforeDeadline(tenant.export()) : undefined;
+	}
+
+	async restoreWorld(
+		worldId: string,
+		saved: unknown,
+		{ providers }: SimulatorScope = {},
+	): Promise<SimulationWorld> {
+		const gym = this.gymProvider.get();
+		if (!gym) throw new UnexpectedError(GYM_MISSING);
+		if (!gym.importTenant) {
+			throw new OperationalError('The test world of this instance cannot restore a saved world.');
+		}
+		return this.worldOf(gym, await beforeDeadline(gym.importTenant(worldId, saved)), providers);
+	}
+
+	private worldOf(
+		gym: AgentSimulationGym,
+		tenant: AgentSimulationGymTenant,
+		providers: string[] | undefined,
+	): SimulationWorld {
 		this.tenants.set(tenant.id, tenant);
 		return {
 			worldId: tenant.id,
