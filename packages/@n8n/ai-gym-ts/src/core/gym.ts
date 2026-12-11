@@ -1,144 +1,16 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import {
-	manifestOf,
-	type ProviderDefinition,
-	type ProviderService,
-	providerOfService,
-} from './provider';
-import type { LazyServiceDefinition, ServiceDefinition } from './service';
-import { type ByteBudget, SeedTemplate } from './store';
-import { Tenant, type TenantServices } from './tenant';
-import { DEFAULT_LIMITS, type GymLimits, type GymManifest } from './types';
+import type { ByteBudget } from './store';
+import { Tenant } from './tenant';
+import { DEFAULT_LIMITS, type GymLimits } from './types';
 
 export interface GymOptions {
-	/** The providers of the Gym, for example the built-in providers. */
-	providers?: ProviderDefinition[];
-	/** Services without a provider, for tests. Each gets a provider of its own. */
-	services?: Array<ServiceDefinition | LazyServiceDefinition>;
 	limits?: Partial<GymLimits>;
-}
-
-interface ServiceEntry {
-	provider: ProviderDefinition;
-	declared: ProviderService;
 }
 
 export interface CreateTenantOptions {
 	/** Auto-generated when omitted. */
 	id?: string;
-}
-
-/**
- * The providers and services of a Gym, found by slug without a scan. A provider loads the code
- * of its services on the first use of one of them.
- */
-export class ServiceRegistry implements TenantServices {
-	private readonly bySlug = new Map<string, ServiceEntry>();
-
-	private readonly loaded = new Map<string, ServiceDefinition>();
-
-	private readonly loading = new Map<string, Promise<void>>();
-
-	private readonly providers = new Map<string, ProviderDefinition>();
-
-	/** The provider of each store namespace. */
-	private readonly byNamespace = new Map<string, string>();
-
-	private readonly seeds = new Map<string, SeedTemplate>();
-
-	constructor(
-		providers: Iterable<ProviderDefinition>,
-		services: Iterable<ServiceDefinition | LazyServiceDefinition> = [],
-	) {
-		for (const provider of [...providers, ...[...services].map(providerOfService)]) {
-			if (this.providers.has(provider.id)) {
-				throw new Error(`The Gym has two providers with the ID ${provider.id}.`);
-			}
-			this.providers.set(provider.id, provider);
-			for (const namespace of provider.storeNamespaces) {
-				const owner = this.byNamespace.get(namespace);
-				if (owner) throw new Error(`The providers ${owner} and ${provider.id} share ${namespace}.`);
-				this.byNamespace.set(namespace, provider.id);
-			}
-			for (const declared of provider.services) {
-				if (this.bySlug.has(declared.slug)) {
-					throw new Error(`The Gym has two services with the slug ${declared.slug}.`);
-				}
-				this.bySlug.set(declared.slug, { provider, declared });
-			}
-		}
-	}
-
-	/** The service when its provider is loaded. See `load`. */
-	get(slug: string): ServiceDefinition | undefined {
-		return this.loaded.get(slug);
-	}
-
-	/** The service, loaded with the other services of its provider on the first call. */
-	async load(slug: string): Promise<ServiceDefinition | undefined> {
-		const known = this.loaded.get(slug);
-		if (known) return known;
-		const entry = this.bySlug.get(slug);
-		if (!entry) return undefined;
-		let loading = this.loading.get(entry.provider.id);
-		if (!loading) {
-			loading = this.loadProvider(entry.provider);
-			this.loading.set(entry.provider.id, loading);
-		}
-		await loading;
-		return this.loaded.get(slug);
-	}
-
-	private async loadProvider(provider: ProviderDefinition): Promise<void> {
-		const services = await provider.load();
-		for (const { slug: declared } of provider.services) {
-			const service = services[declared];
-			if (service?.slug !== declared) {
-				throw new Error(`The provider ${provider.id} did not load the service ${declared}.`);
-			}
-			this.loaded.set(declared, service);
-		}
-	}
-
-	/** The provider of a service. */
-	providerOf(slug: string): ProviderDefinition | undefined {
-		return this.bySlug.get(slug)?.provider;
-	}
-
-	provider(id: string): ProviderDefinition | undefined {
-		return this.providers.get(id);
-	}
-
-	/** How n8n sends the token of a service. */
-	auth(slug: string): ProviderService['auth'] | undefined {
-		return this.bySlug.get(slug)?.declared.auth;
-	}
-
-	/** The slug and hosts of each service, and each provider, without a load. */
-	manifest(): GymManifest {
-		return {
-			vendors: [...this.bySlug.values()].map(({ declared }) => ({
-				slug: declared.slug,
-				hosts: [...declared.hosts],
-			})),
-			providers: [...this.providers.values()].map(manifestOf),
-		};
-	}
-
-	/** The number of services that are loaded. */
-	get loadedCount(): number {
-		return this.loaded.size;
-	}
-
-	seed(service: ServiceDefinition): SeedTemplate {
-		let template = this.seeds.get(service.slug);
-		if (!template) {
-			template = new SeedTemplate(service.seedRecords?.() ?? []);
-			this.seeds.set(service.slug, template);
-		}
-		return template;
-	}
 }
 
 /** A Gym in this process. It holds its tenants in memory and sends nothing out of the process. */
@@ -148,31 +20,19 @@ export class Gym {
 	/** The token keys of the live tenants, so a new tenant checks its key without a scan. */
 	private readonly keys = new Set<string>();
 
-	private readonly services: ServiceRegistry;
-
 	readonly limits: Readonly<GymLimits>;
 
 	private readonly budget: ByteBudget;
 
 	private closed = false;
 
-	constructor(options: GymOptions) {
-		this.services = new ServiceRegistry(options.providers ?? [], options.services ?? []);
+	constructor(options: GymOptions = {}) {
 		this.limits = { ...DEFAULT_LIMITS, ...options.limits };
 		this.budget = { maxBytes: this.limits.maxBytes, usedBytes: 0 };
 	}
 
-	static async create(options: GymOptions): Promise<Gym> {
+	static async create(options: GymOptions = {}): Promise<Gym> {
 		return new Gym(options);
-	}
-
-	async manifest(): Promise<GymManifest> {
-		return this.services.manifest();
-	}
-
-	/** The number of services whose code the Gym loaded. A lazy service loads on its first use. */
-	get loadedServiceCount(): number {
-		return this.services.loadedCount;
 	}
 
 	async createTenant(options: CreateTenantOptions = {}): Promise<Tenant> {
@@ -193,7 +53,6 @@ export class Gym {
 
 	private tenantParts() {
 		return [
-			this.services,
 			this.limits,
 			this.budget,
 			(closed: Tenant) => {

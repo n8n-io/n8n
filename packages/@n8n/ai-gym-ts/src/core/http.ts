@@ -1,5 +1,3 @@
-import type { GymResponse } from './types';
-
 /** A request after the Gym read its URL, headers and body. */
 export interface ParsedRequest {
 	method: string;
@@ -15,18 +13,4 @@ export interface ParsedRequest {
 	invalidJson: boolean;
 }
 
-export const JSON_CONTENT_TYPE = 'application/json';
-
 export type RequestTarget = Pick<ParsedRequest, 'method' | 'host' | 'path' | 'query' | 'headers'>;
-
-export function json(
-	statusCode: number,
-	body: unknown,
-	contentType: string = JSON_CONTENT_TYPE,
-): GymResponse {
-	return { statusCode, headers: { 'content-type': contentType }, body };
-}
-
-export function empty(statusCode: number): GymResponse {
-	return { statusCode, headers: { 'content-type': JSON_CONTENT_TYPE }, body: '' };
-}

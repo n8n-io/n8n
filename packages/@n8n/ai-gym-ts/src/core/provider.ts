@@ -1,4 +1,4 @@
-import { isLazyService, type LazyServiceDefinition, type ServiceDefinition } from './service';
+import type { ServiceDefinition } from './service';
 
 /** How n8n sends the token that a tenant minted for a service. */
 export interface ProviderAuth {
@@ -70,29 +70,3 @@ export interface ProviderDefinition {
 
 /** What a Gym tells n8n about a provider: its definition without the code. */
 export type ProviderManifest = Omit<ProviderDefinition, 'load'>;
-
-/** A provider of one service that has no provider of its own, for tests and ad hoc services. */
-export function providerOfService(
-	service: ServiceDefinition | LazyServiceDefinition,
-): ProviderDefinition {
-	return {
-		id: service.slug,
-		title: service.slug,
-		version: 1,
-		services: [
-			{
-				slug: service.slug,
-				hosts: [...service.hosts],
-				auth: { header: 'authorization', prefix: 'Bearer ' },
-			},
-		],
-		storeNamespaces: [service.slug],
-		n8n: { nodeTypes: {}, credentialTypes: {} },
-		load: async () => ({ [service.slug]: isLazyService(service) ? service.load() : service }),
-	};
-}
-
-export function manifestOf(provider: ProviderDefinition): ProviderManifest {
-	const { load: _load, ...manifest } = provider;
-	return manifest;
-}
