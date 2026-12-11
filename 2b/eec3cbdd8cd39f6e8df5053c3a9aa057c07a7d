@@ -1,0 +1,11 @@
+packages/workflow/test/native-evaluation-verify.test.ts
+  ai_agent 3-4,44
+packages/workflow/test/setup-vm-evaluator.ts
+  ai_agent 1-2,34-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2beec3cbdd8cd39f6e8df5053c3a9aa057c07a7d",
+  "prompts": {}
+}
