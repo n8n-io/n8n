@@ -287,6 +287,20 @@ export type ActionsDeclaration = {
 	payload: Exclude<JsonValue, null>;
 };
 
+/** How one action ended: the outputs of its spawned step, or the error that failed it. */
+export type ActionOutcome =
+	| { status: 'completed'; outputs: StepSlots }
+	| { status: 'failed'; error: StepError };
+
+/** One earlier round: its payload, and each action with its outcome, in declared order. */
+export type ContinuationRound = {
+	payload: ActionsDeclaration['payload'];
+	actions: Array<ActionDeclaration & { outcome: ActionOutcome }>;
+};
+
+/** Every earlier round of a declaring step, in order. */
+export type Continuation = ContinuationRound[];
+
 /** What a resume request for a wait must name (ADR-20260904-a-derived-token-authorizes-a-resume-request). */
 export type ResumeBinding = 'execution' | 'step';
 

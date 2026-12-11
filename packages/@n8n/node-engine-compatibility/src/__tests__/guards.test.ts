@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { isV1NodeStepConfig } from '../guards';
+import { isEngineRequest, isV1Action, isV1NodeStepConfig } from '../guards';
+import type { V1Action } from '../types';
 
 const config = (credentials: unknown) => ({
 	nodeType: 'n8n-nodes-base.httpRequest',
@@ -90,5 +91,33 @@ describe('isV1NodeStepConfig', () => {
 		],
 	])('rejects a sub-node tree with %s', (_label, value) => {
 		expect(isV1NodeStepConfig(value)).toBe(false);
+	});
+});
+
+const action = {
+	actionType: 'ExecutionNodeAction',
+	id: 'call-1',
+	nodeName: 'Tool',
+	type: 'ai_tool',
+	input: {},
+	metadata: {},
+} satisfies V1Action;
+
+describe('isV1Action', () => {
+	it.each([
+		[true, 'a tool call', {}],
+		[false, 'another action type', { actionType: 'OtherAction' }],
+		[false, 'a non-string id', { id: 1 }],
+		[false, 'a non-string node name', { nodeName: undefined }],
+		[false, 'a type that is not a connection type', { type: 'not_a_connection' }],
+		[false, 'a non-object input', { input: 'query' }],
+	])('returns %s for %s', (expected, _label, change) => {
+		expect(isV1Action({ ...action, ...change })).toBe(expected);
+	});
+});
+
+describe('isEngineRequest', () => {
+	it('returns false for a request with an entry in actions that is not an action', () => {
+		expect(isEngineRequest({ actions: [action, { nodeName: 'Tool' }], metadata: {} })).toBe(false);
 	});
 });

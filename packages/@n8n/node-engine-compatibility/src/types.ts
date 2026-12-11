@@ -12,6 +12,7 @@ import type { ItemLinks } from './item-links';
 import type { SubWorkflowCalls } from './sub-workflow-calls';
 import type { DurableWaitExecuteContext } from './v1-adapters';
 import type {
+	EngineResponse,
 	INode,
 	INodeCredentials,
 	INodeExecutionData,
@@ -182,4 +183,8 @@ export interface CreateExecuteContextParams {
 export interface RunNodeParams {
 	nodeType: ExecutableNodeType;
 	context: DurableWaitExecuteContext;
+	stepConfig: V1NodeStepConfig;
+	response?: EngineResponse;
 }
+
+export type V1Action = EngineResponse['actionResponses'][number]['action'];

@@ -177,17 +177,12 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'trigger', config };
 		}
 
-		const isTool = subNodeTrees.isSpawnable(node);
-
-		// v1 returns the error of a tool to its agent, so a tool has no error output to route.
-		if (node.onError === 'continueErrorOutput' && !isTool) {
+		if (node.onError === 'continueErrorOutput') {
 			throw new UnsupportedWorkflowError(
 				`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
 			);
 		}
-
-		// The sub-node trees check the settings of a tool.
-		if (!isTool) assertSupportedExecutionSettings(node);
+		assertSupportedExecutionSettings(node);
 
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
@@ -567,7 +562,10 @@ class SubNodeTrees {
 
 			this.assertSupportedSubNode(source, parent);
 			assertSupportedExecutionSettings(source);
-			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
+			if (type === NodeConnectionTypes.AiTool) {
+				this.assertSupportedToolNodeSettings(source);
+				this.spawnableByName.set(source.name, source);
+			}
 
 			subNodesByKey.set(entryKey, {
 				id: source.id,
@@ -597,6 +595,20 @@ class SubNodeTrees {
 		if (source.type === TOOL_WORKFLOW_TYPE) {
 			throw new UnsupportedWorkflowError(
 				`Node "${source.name}" is a Call n8n Workflow tool, which is not supported yet.`,
+			);
+		}
+	}
+
+	/**
+	 * These settings cannot be set through the UI on tool sub-nodes.
+	 * Their v1 behavior seems more accidental than intentional.
+	 * => For now we rather reject them explicitly.
+	 * TODO(CET-1298): fatal error handling is deferred until CET-1298.
+	 */
+	private assertSupportedToolNodeSettings(node: INode): void {
+		if (node.continueOnFail === true || node.onError !== undefined) {
+			throw new UnsupportedWorkflowError(
+				`Sub-node "${node.name}" has an explicit continueOnFail or onError setting, which is not supported.`,
 			);
 		}
 	}

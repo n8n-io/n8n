@@ -1,4 +1,6 @@
 import type {
+	Continuation,
+	JsonObject,
 	JsonValue,
 	StepExecutionResult,
 	StepInputSources,
@@ -12,6 +14,7 @@ import {
 	UnrecognizedNodeTypeError,
 } from 'n8n-core';
 import type {
+	EngineRequest,
 	IConnections,
 	IDataObject,
 	INodeType,
@@ -26,14 +29,16 @@ import {
 	WAIT_INDEFINITELY,
 } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	EngineRequestNotSupportedError,
 	InvalidWaitDateError,
 	MalformedStepConfigError,
+	UnknownActionTargetError,
 	UnsupportedNodeTypeError,
 	UnsupportedStepTypeError,
+	UnsupportedSubWorkflowCallerError,
 	VmExpressionEngineRequiredError,
 } from '../errors';
 import { EXECUTE_WORKFLOW_TYPE } from '../constants';
@@ -53,6 +58,7 @@ import { realNodeTypes, splitOutNode } from './acceptance-fixtures';
 import {
 	items,
 	noSubWorkflows,
+	ReturnsEngineRequest,
 	stepRequest,
 	SuppliesMessage,
 	testAdditionalDataFactory,
@@ -62,6 +68,11 @@ import {
 } from './fixtures';
 
 const converter = new V1WorkflowConverter();
+
+beforeEach(() => {
+	ReturnsEngineRequest.result = undefined;
+	ReturnsEngineRequest.received = [];
+});
 
 // The converter drops nodes the trigger cannot reach.
 const manualTriggerTo = (name: string): IConnections => ({
@@ -489,13 +500,13 @@ describe('V1StepExecutor', () => {
 		await expect(execution).rejects.toThrow('boom from node');
 	});
 
-	it('throws on EngineRequest results instead of dropping them', async () => {
+	it('throws on an EngineRequest from a node without sub-nodes', async () => {
 		const graph = graphWith('test.returnsEngineRequest');
 		const execution = testStepExecutor(graph).execute(stepRequest(graph, 'n', items({ a: 1 })));
 		await expect(execution).rejects.toThrow(EngineRequestNotSupportedError);
 	});
 
-	it('does not let continueOnFail swallow the EngineRequest rejection', async () => {
+	it('does not let continueOnFail swallow the EngineRequest rejection of a node without sub-nodes', async () => {
 		const workflow = v1Workflow(
 			[
 				{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
@@ -1572,4 +1583,332 @@ describe('sub-nodes', () => {
 			expect(result.outputs).toEqual([[{ json: { response: [{ message: 'from-tool-model' }] } }]]);
 		});
 	});
+});
+
+describe('actions of a node with tools', () => {
+	/** Serializes as a LangChain message does: its JSON form differs from its fields. */
+	class Message {
+		constructor(readonly text: string) {}
+
+		toJSON() {
+			return { kwargs: { text: this.text } };
+		}
+	}
+
+	const toolCall = (id: string, nodeName: string, input: JsonObject, metadata: JsonObject) => ({
+		actionType: 'ExecutionNodeAction' as const,
+		nodeName,
+		input,
+		type: 'ai_tool' as const,
+		id,
+		metadata,
+	});
+
+	const taskData = (executionStatus: 'success' | 'error', json: JsonObject) => ({
+		startTime: 0,
+		executionTime: 0,
+		executionIndex: 0,
+		source: [],
+		executionStatus,
+		data: { ai_tool: [[{ json }]] },
+	});
+
+	// Tool sits behind Approval, as a tool behind an approval step does.
+	const agentGraph = (agentType = 'test.returnsEngineRequest', toolType = 'test.alwaysFails') =>
+		converter.convert(
+			v1Workflow(
+				[
+					{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+					{ id: 'agent', name: 'Agent', type: agentType },
+					{ id: 'model', name: 'Model', type: 'test.suppliesMessage' },
+					{ id: 'approval', name: 'Approval', type: 'test.readsSubNode' },
+					{ id: 'tool', name: 'Tool', type: toolType },
+				],
+				{
+					...manualTriggerTo('Agent'),
+					Model: { ai_languageModel: [[{ node: 'Agent', type: 'ai_languageModel', index: 0 }]] },
+					Approval: { ai_tool: [[{ node: 'Agent', type: 'ai_tool', index: 0 }]] },
+					Tool: { ai_tool: [[{ node: 'Approval', type: 'ai_tool', index: 0 }]] },
+				},
+			),
+		);
+
+	const runAgent = async (continuation?: Continuation, agentType?: string) => {
+		const graph = agentGraph(agentType);
+		const inputs = items(
+			{ x: 'item-0', shared: 'from-item' },
+			{ x: 'item-1', shared: 'from-item' },
+		);
+		const request = stepRequest(graph, 'agent', inputs);
+		request.continuation = continuation;
+		return await testStepExecutor(graph, { t: inputs }).execute(request);
+	};
+
+	const completed = (metadata: JsonObject, json: JsonObject) => ({
+		nodeId: 'tool',
+		inputs: { kind: 'raw' as const, value: [] },
+		metadata,
+		outcome: { status: 'completed' as const, outputs: [[{ json }]] },
+	});
+
+	it('declares one action for each tool call, with the target id from the tree, the agent item merged with the arguments, and the request metadata as payload', async () => {
+		ReturnsEngineRequest.result = {
+			actions: [
+				toolCall(
+					'call-1',
+					'Tool',
+					{ query: 'a', shared: 'from-arguments' },
+					{ itemIndex: 1, parentNodeName: 'Approval' },
+				),
+				toolCall('call-2', 'Approval', { query: 'b' }, {}),
+			],
+			metadata: { history: [new Message('hi')], dropped: undefined },
+		};
+
+		const result = await runAgent();
+
+		expect(result).toStrictEqual({
+			actions: {
+				actions: [
+					{
+						nodeId: 'tool',
+						inputs: {
+							kind: 'raw',
+							value: [
+								[
+									{
+										json: {
+											x: 'item-1',
+											shared: 'from-arguments',
+											query: 'a',
+											toolCallId: 'call-1',
+										},
+									},
+								],
+							],
+						},
+						metadata: toolCall(
+							'call-1',
+							'Tool',
+							{ query: 'a', shared: 'from-arguments' },
+							{ itemIndex: 1, parentNodeName: 'Approval' },
+						),
+					},
+					{
+						nodeId: 'approval',
+						inputs: {
+							kind: 'raw',
+							value: [
+								[{ json: { x: 'item-0', shared: 'from-item', query: 'b', toolCallId: 'call-2' } }],
+							],
+						},
+						metadata: toolCall('call-2', 'Approval', { query: 'b' }, {}),
+					},
+				],
+				payload: { history: [{ kwargs: { text: 'hi' } }] },
+			},
+		});
+		expect(ReturnsEngineRequest.received).toEqual([{ argument: undefined, onContext: undefined }]);
+	});
+
+	it.each([
+		['a node that is not in its tree', 'Elsewhere'],
+		['a sub-node that is not a tool', 'Model'],
+	])('fails the step when a tool call names %s', async (_label, nodeName) => {
+		ReturnsEngineRequest.result = { actions: [toolCall('call-1', nodeName, {}, {})], metadata: {} };
+
+		const error: unknown = await runAgent().catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(UnknownActionTargetError);
+		expect((error as Error).message).toBe(
+			`Node "Agent" asked to run "${nodeName}", but "${nodeName}" is not a tool of "Agent".`,
+		);
+	});
+
+	it('refuses a malformed engine request from a node with tools', async () => {
+		ReturnsEngineRequest.result = {
+			actions: [{ nodeName: 'Tool' }],
+			metadata: {},
+		} as unknown as EngineRequest;
+
+		const error: unknown = await runAgent().catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(EngineRequestNotSupportedError);
+		expect((error as Error).message).toBe(
+			'Node type "test.returnsEngineRequest" returned a result that engine v2 cannot use. Only a node with tools can ask the engine to run other nodes, and each request must be a valid tool call.',
+		);
+	});
+
+	it.each([
+		['its metadata', { turn: 1 }, { turn: 1 }],
+		['an empty object for missing metadata', undefined, {}],
+	])(
+		'declares a round without actions and with %s as payload when the node asks for no actions',
+		async (_label, metadata, payload) => {
+			ReturnsEngineRequest.result = { actions: [], metadata } as EngineRequest;
+
+			const result = await runAgent();
+
+			expect(result).toStrictEqual({ actions: { actions: [], payload } });
+		},
+	);
+
+	it('passes the node a response built from the last of two rounds, as argument and on the context', async () => {
+		ReturnsEngineRequest.result = [[{ json: { done: true } }]];
+		const approvalCall = toolCall('call-2', 'Approval', { query: 'b' }, { itemIndex: 0 });
+		const toolCallOfRound2 = toolCall('call-3', 'Tool', { query: 'c' }, { itemIndex: 1 });
+
+		await runAgent([
+			{
+				payload: { turn: 1 },
+				actions: [completed(toolCall('call-1', 'Tool', { query: 'a' }, {}), { result: 'a' })],
+			},
+			{
+				payload: { turn: 2 },
+				actions: [
+					completed(approvalCall, { result: 'b' }),
+					completed(toolCallOfRound2, { result: 'c' }),
+				],
+			},
+		]);
+
+		const response = {
+			actionResponses: [
+				{ action: approvalCall, data: taskData('success', { result: 'b' }) },
+				{ action: toolCallOfRound2, data: taskData('success', { result: 'c' }) },
+			],
+			metadata: { turn: 2 },
+		};
+		expect(ReturnsEngineRequest.received).toEqual([{ argument: response, onContext: response }]);
+	});
+
+	it('passes the response as argument to a node that is a plain INodeType', async () => {
+		ReturnsEngineRequest.result = [[{ json: { done: true } }]];
+		const call = toolCall('call-1', 'Tool', {}, {});
+
+		await runAgent(
+			[{ payload: { turn: 1 }, actions: [completed(call, { result: 'a' })] }],
+			'test.returnsEngineRequestPlain',
+		);
+
+		const response = {
+			actionResponses: [{ action: call, data: taskData('success', { result: 'a' }) }],
+			metadata: { turn: 1 },
+		};
+		expect(ReturnsEngineRequest.received).toEqual([{ argument: response, onContext: response }]);
+	});
+
+	it('gives the node back, in round 2, the actions it asked for in round 1', async () => {
+		const call = {
+			...toolCall('call-1', 'Tool', { query: 'a' }, {}),
+			metadata: { itemIndex: 0, hitl: undefined, toolName: 'x' },
+		};
+		ReturnsEngineRequest.result = { actions: [call], metadata: { history: ['round 1'] } };
+		const round1 = await runAgent();
+		if (!round1.actions) throw new Error('round 1 declared no actions');
+
+		ReturnsEngineRequest.result = [[{ json: { done: true } }]];
+		await runAgent([
+			{
+				payload: round1.actions.payload,
+				actions: round1.actions.actions.map((action) => ({
+					...action,
+					outcome: { status: 'completed' as const, outputs: [[{ json: { result: 'a' } }]] },
+				})),
+			},
+		]);
+
+		const { argument } = ReturnsEngineRequest.received[1];
+		expect(argument?.actionResponses.map(({ action }) => action)).toStrictEqual([
+			{ ...call, metadata: { itemIndex: 0, toolName: 'x' } },
+		]);
+		expect(argument?.metadata).toStrictEqual({ history: ['round 1'] });
+	});
+
+	it('passes the node no response for an empty continuation', async () => {
+		ReturnsEngineRequest.result = [[{ json: { done: true } }]];
+
+		await runAgent([]);
+
+		expect(ReturnsEngineRequest.received).toEqual([{ argument: undefined, onContext: undefined }]);
+	});
+
+	it('passes the node an empty response when the last round had no actions', async () => {
+		ReturnsEngineRequest.result = [[{ json: { done: true } }]];
+
+		await runAgent([
+			{
+				payload: { turn: 1 },
+				actions: [completed(toolCall('call-1', 'Tool', {}, {}), { result: 'a' })],
+			},
+			{ payload: { turn: 2 }, actions: [] },
+		]);
+
+		const response = { actionResponses: [], metadata: { turn: 2 } };
+		expect(ReturnsEngineRequest.received).toEqual([{ argument: response, onContext: response }]);
+	});
+
+	it('passes the node the error of a failed action as an error item, with the name and details of the step error', async () => {
+		ReturnsEngineRequest.result = [[{ json: { done: true } }]];
+		const call = toolCall('call-1', 'Tool', {}, {});
+
+		await runAgent([
+			{
+				payload: {},
+				actions: [
+					{
+						nodeId: 'tool',
+						inputs: { kind: 'raw', value: [] },
+						metadata: call,
+						outcome: {
+							status: 'failed',
+							error: {
+								name: 'NodeApiError',
+								message: 'The service refused',
+								details: { description: 'Rate limited', context: { code: 429 } },
+							},
+						},
+					},
+				],
+			},
+		]);
+
+		const [{ argument }] = ReturnsEngineRequest.received;
+		expect(argument).toEqual({
+			actionResponses: [
+				{
+					action: call,
+					data: {
+						...taskData('error', { error: 'The service refused' }),
+						error: expect.objectContaining({
+							name: 'NodeApiError',
+							message: 'The service refused',
+							description: 'Rate limited',
+							context: { code: 429 },
+						}),
+					},
+				},
+			],
+			metadata: {},
+		});
+	});
+
+	it.each([
+		{ label: 'an error', toolType: 'test.alwaysFails', error: 'boom from node' },
+		{
+			label: 'a refusal of the shim',
+			toolType: 'test.runsSubWorkflow',
+			error: UnsupportedSubWorkflowCallerError,
+		},
+	])(
+		'fails a tool step when its node throws $label, so its agent gets a failed action',
+		async ({ toolType, error }) => {
+			const graph = agentGraph(undefined, toolType);
+			const request = stepRequest(graph, 'tool', items({ query: 'a' }));
+
+			const execution = testStepExecutor(graph).execute(request);
+
+			await expect(execution).rejects.toThrow(error);
+		},
+	);
 });

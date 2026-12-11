@@ -11,8 +11,11 @@ export type {
 export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
 export type {
 	ActionDeclaration,
+	ActionOutcome,
 	ActionsDeclaration,
 	CallerContext,
+	Continuation,
+	ContinuationRound,
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,
