@@ -580,7 +580,7 @@ jobs:
         working-directory: packages/@n8n/instance-ai
         env:
           # Host-side verifier/judges always use Anthropic — never the builder experiment model.
-          N8N_INSTANCE_AI_EVAL_MODEL: anthropic/claude-sonnet-4-6
+          N8N_INSTANCE_AI_EVAL_MODEL: anthropic/claude-sonnet-5-5
           N8N_INSTANCE_AI_MODEL_API_KEY: ${{ secrets.EVALS_ANTHROPIC_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.EVALS_ANTHROPIC_KEY }}
           LANGSMITH_TRACING: 'true'
