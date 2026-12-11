@@ -167,11 +167,12 @@ const activeFixWithAiOffer = computed(() => {
 // --- "What do you want to do next?" offer (after the agent publishes a workflow) ---
 const {
 	workflowId: activePostPublishWorkflowId,
-	dismissOffer: dismissPostPublishOffer,
+	continueChatting: continuePostPublishChatting,
 	setUpSelfHealing: handlePostPublishSelfHealing,
 	sendErrorNotifications: sendPostPublishErrorNotifications,
 } = usePostPublishOffer({
 	thread,
+	runtime: 'instance-ai',
 	isBusy: () => isChatInProgress.value,
 	dismissedKeys: () => getDismissedContextKeys(store.getThreadMetadata(thread.id)),
 	dismiss: persistDismissedOfferKey,
@@ -190,7 +191,7 @@ function handlePostPublishErrorNotifications(workflowId: string) {
 }
 
 function handlePostPublishContinue(workflowId: string) {
-	dismissPostPublishOffer(workflowId);
+	continuePostPublishChatting(workflowId);
 	void nextTick(() => conversationRef.value?.focus());
 }
 

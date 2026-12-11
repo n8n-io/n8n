@@ -4317,6 +4317,14 @@ describe('InstanceAiThreadView', () => {
 				'What do you want to do next?',
 			);
 			expect(getByTestId('instance-ai-input-stub')).not.toBeVisible();
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'instance-ai',
+				},
+			);
 
 			inputFocusSpy.mockClear();
 			await user.click(getByTestId('instance-ai-post-publish-continue'));
@@ -4330,6 +4338,15 @@ describe('InstanceAiThreadView', () => {
 				dismissedContextKeys: ['post-publish:wf-1'],
 			});
 			expect(thread.sendMessage).not.toHaveBeenCalled();
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'instance-ai',
+					option: 'continue_chatting',
+				},
+			);
 		});
 
 		it('keeps the card closed when the dismissal does not save', async () => {
@@ -4393,6 +4410,15 @@ describe('InstanceAiThreadView', () => {
 					workflow_id: 'wf-1',
 				},
 			);
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'instance-ai',
+					option: 'self_healing',
+				},
+			);
 			expect(store.updateThreadMetadata).toHaveBeenCalledWith('thread-1', {
 				dismissedContextKeys: ['post-publish:wf-1'],
 			});
@@ -4412,6 +4438,15 @@ describe('InstanceAiThreadView', () => {
 				prefillType: 'post_publish_error_notifications',
 			});
 			expect(options?.attachments).toEqual([{ type: 'workflow', id: 'wf-1', name: 'Lead router' }]);
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'instance-ai',
+					option: 'error_notifications',
+				},
+			);
 			await vi.waitFor(() => {
 				expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
 			});
@@ -4497,6 +4532,10 @@ describe('InstanceAiThreadView', () => {
 
 			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
 			expect(getByTestId('instance-ai-input-stub')).toBeVisible();
+			expect(telemetryTrackSpy).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				expect.anything(),
+			);
 		});
 	});
 

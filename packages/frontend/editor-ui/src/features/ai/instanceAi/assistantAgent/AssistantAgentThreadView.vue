@@ -840,11 +840,12 @@ async function handleFixWithAiFromOffer(): Promise<void> {
 // --- Post-publish next steps (the card that takes the place of the composer) ---
 const {
 	workflowId: activePostPublishWorkflowId,
-	dismissOffer: dismissPostPublishOffer,
+	continueChatting: continuePostPublishChatting,
 	setUpSelfHealing: handlePostPublishSelfHealing,
 	sendErrorNotifications: sendPostPublishErrorNotifications,
 } = usePostPublishOffer({
 	thread,
+	runtime: 'agents',
 	isBusy: () => panel.value?.isBusy ?? false,
 	dismissedKeys: () =>
 		getDismissedContextKeys(threadsStore.threadsById.get(props.threadId)?.metadata),
@@ -861,7 +862,7 @@ function handlePostPublishErrorNotifications(workflowId: string): void {
 }
 
 function handlePostPublishContinue(workflowId: string): void {
-	dismissPostPublishOffer(workflowId);
+	continuePostPublishChatting(workflowId);
 	void nextTick(() => panel.value?.focusInput());
 }
 

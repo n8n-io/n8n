@@ -1931,6 +1931,14 @@ describe('AssistantAgentThreadView', () => {
 			expect(getByTestId('instance-ai-post-publish-panel')).toHaveTextContent(
 				'What do you want to do next?',
 			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+				},
+			);
 
 			await user.click(getByTestId('instance-ai-post-publish-continue'));
 			await flushPromises();
@@ -1943,6 +1951,15 @@ describe('AssistantAgentThreadView', () => {
 				'post-publish:wf-1',
 			);
 			expect(sendHostMessage).not.toHaveBeenCalled();
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'continue_chatting',
+				},
+			);
 		});
 
 		it('opens a new self-healing configuration in the project of the thread', async () => {
@@ -1960,6 +1977,15 @@ describe('AssistantAgentThreadView', () => {
 				'thread-1',
 				'post-publish:wf-1',
 			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'self_healing',
+				},
+			);
 		});
 
 		it('asks for error notifications past the composer, with the workflow attached', async () => {
@@ -1974,6 +2000,15 @@ describe('AssistantAgentThreadView', () => {
 				attachments: [{ type: 'workflow', id: 'wf-1', name: 'Lead router' }],
 			});
 			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'error_notifications',
+				},
+			);
 			const onMessageSending = panelProps.current.onMessageSending as (payload: unknown) => void;
 			onMessageSending({ text: PROMPT, files: [], isFirstMessage: false });
 			expect(telemetryTrack).toHaveBeenCalledWith(
@@ -2023,6 +2058,10 @@ describe('AssistantAgentThreadView', () => {
 
 			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
 			expect(panelSlots.current).not.toContain('composer-replacement');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				expect.anything(),
+			);
 		});
 	});
 

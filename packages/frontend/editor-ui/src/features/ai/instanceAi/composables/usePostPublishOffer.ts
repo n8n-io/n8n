@@ -1,5 +1,7 @@
 import type { InstanceAiWorkflowAttachment } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useI18n } from '@n8n/i18n';
+import { TELEMETRY_EVENT, type AssistantRuntime } from '@n8n/telemetry';
 import { computed, ref, watch } from 'vue';
 
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -14,6 +16,7 @@ import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHeali
 
 interface UsePostPublishOfferOptions {
 	thread: ArtifactThread;
+	runtime: AssistantRuntime;
 	/** A run is active, so the composer cannot send. */
 	isBusy: () => boolean;
 	/** The `dismissedContextKeys` of the thread metadata. */
@@ -37,12 +40,14 @@ interface ErrorNotificationsMessage {
  */
 export function usePostPublishOffer({
 	thread,
+	runtime,
 	isBusy,
 	dismissedKeys,
 	dismiss,
 	composerHasDraft,
 }: UsePostPublishOfferOptions) {
 	const i18n = useI18n();
+	const telemetry = useTelemetry();
 	const selfHealing = useSelfHealingEntry();
 	const selfHealingStatus = useSelfHealingStatus();
 	const workflowsListStore = useWorkflowsListStore();
@@ -87,6 +92,28 @@ export function usePostPublishOffer({
 		return selfHealingStatus.getWorkflowStatus(id)?.covered === false ? id : undefined;
 	});
 
+	watch(workflowId, (id) => {
+		if (id) {
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS, {
+				thread_id: thread.id,
+				workflow_id: id,
+				runtime,
+			});
+		}
+	});
+
+	function trackSelected(
+		id: string,
+		option: 'self_healing' | 'error_notifications' | 'continue_chatting',
+	) {
+		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP, {
+			thread_id: thread.id,
+			workflow_id: id,
+			runtime,
+			option,
+		});
+	}
+
 	function dismissOffer(id: string) {
 		// Best effort: the offer stays hidden in this session.
 		dismiss(postPublishOfferKey(id)).catch((error: unknown) => {
@@ -94,7 +121,13 @@ export function usePostPublishOffer({
 		});
 	}
 
+	function continueChatting(id: string) {
+		trackSelected(id, 'continue_chatting');
+		dismissOffer(id);
+	}
+
 	function setUpSelfHealing(id: string) {
+		trackSelected(id, 'self_healing');
 		dismissOffer(id);
 		void selfHealing.openNewConfiguration({
 			project: thread.projectId,
@@ -123,10 +156,11 @@ export function usePostPublishOffer({
 		id: string,
 		send: (message: ErrorNotificationsMessage) => Promise<boolean>,
 	) {
+		trackSelected(id, 'error_notifications');
 		checkedId.value = undefined;
 		if (await send(errorNotificationsMessage(id))) dismissOffer(id);
 		else if (candidate.value === id && !composerHasDraft()) checkedId.value = id;
 	}
 
-	return { workflowId, dismissOffer, setUpSelfHealing, sendErrorNotifications };
+	return { workflowId, continueChatting, setUpSelfHealing, sendErrorNotifications };
 }
