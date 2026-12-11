@@ -349,7 +349,7 @@ export function buildAgentPlanDisplayGroups(
 			!toolCalls.length &&
 			!group.active &&
 			!group.finalMessage?.content.trim() &&
-			!group.finalMessage?.attachments?.length &&
+			!group.attachments.length &&
 			!group.finalMessage?.renderParts?.some(
 				(part) => part.type === 'interactive' || (part.type === 'text' && part.text.trim()),
 			) &&
