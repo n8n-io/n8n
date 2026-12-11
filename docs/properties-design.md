@@ -184,12 +184,9 @@ Column notes:
 - `key` is unique, lower case and stable. The label can change.
 - `appliesTo` is `workflow`, `agent` or `both`.
 - `resourceType` is `workflow` or `agent`. `resourceId` has no database FK,
-  because it points at two tables. Some paths delete workflows with no
-  `workflow-deleted` event (`execute-node.service.ts:301`,
-  `agent-hitl-workflow.repository.ts:70`, project deletion). So a periodic
-  sweep deletes values whose resource no longer exists. Orphan rows are
-  harmless between sweeps: the list filter joins to existing resources, and
-  the distinct-values endpoint reads only accessible resources.
+  because it points at two tables. All reads join to live workflows and
+  Agents, so a value whose resource is gone (an orphan) is invisible. A
+  periodic sweep deletes orphans.
 - A multi-select value is one row for each selected option.
 - Exactly one typed column is set on each row. A check constraint enforces
   it where the database supports it.
@@ -425,11 +422,11 @@ only.
 
 | Method and path | Use | Scope |
 | --- | --- | --- |
-| `GET /properties` | List definitions with options | `property:list` |
+| `GET /properties` | List definitions with options | `property:read` |
 | `POST /properties` | Create a definition | `property:create` |
 | `PATCH /properties/:id` | Change label, options, required flag | `property:update` |
 | `DELETE /properties/:id` | Archive the definition | `property:delete` |
-| `GET /properties/:id/values?search=` | Distinct free-text values | `property:list` |
+| `GET /properties/:id/values?search=` | Distinct free-text values | `property:read` |
 
 ### Values on resources
 
@@ -454,12 +451,12 @@ Validation returns HTTP 400 when:
 - the key does not apply to this resource type,
 - a select value is outside the option list,
 - a user value is not an existing member,
-- the request includes `properties` and a required property has no value
-  after the write.
+- a required property has no value after a create, or after a `PATCH` that
+  writes `properties`.
 
-The required rule runs only when the request includes `properties`. A canvas
-save, an activation, a public API `PUT` without `properties`, a source
-control pull and an import never fail on it. When an admin marks a property
+The required rule runs only on create and on a `PATCH` that writes
+`properties`. Every other save passes: a canvas save, an activation, a public
+API `PUT`, a source control pull and an import. When an admin marks a property
 required, existing resources with no value show a "missing required" signal
 in the list and in the API response. This follows the AGENTS.md principle of
 no friction for the common case.
@@ -477,7 +474,7 @@ workflow and Agent objects, so one `PATCH` saves everything.
 | Scope | Owner, admin | Member | API key (admin) | API key (member) |
 | --- | --- | --- | --- | --- |
 | `property:create`, `property:update`, `property:delete` | yes | no | yes | no |
-| `property:list` | yes | yes | yes | yes |
+| `property:read` | yes | yes | yes | yes |
 | Write a value | Needs `workflow:update` or `agent:update` on the resource | same | same | same |
 
 Facts today: `tag:*` is global. Members have no `tag:delete`
@@ -492,7 +489,9 @@ Work items:
 3. Add them to `custom-role-scopes.ee.ts` so custom roles can hold them.
    Copy the tag entry (`custom-role-scopes.ee.ts:198`), which maps tag scopes
    to View and Manage bundles.
-4. Add them to the API key scope lists.
+4. Add them to the API key scope lists in `public-api-permissions.ee.ts`.
+   Admin keys get all four `property:*` scopes. Member keys get
+   `property:read` only, the same split as `tag:delete` today.
 
 A value write needs no new scope. It uses the update scope of the resource,
 because a value is part of the resource.
@@ -520,8 +519,10 @@ and stops on a name clash (`:1463`). For definitions:
 3. The import applies `properties.json` before the workflow and Agent files,
    so that values always find their definitions and options.
 
-`properties.json` needs a new `SourceControlledFile` type in
-`@n8n/api-types`. Status, push and pull must handle it.
+`properties.json` needs a new `SourceControlledFile` type, `'properties'`,
+next to `'tags'` in
+`packages/@n8n/api-types/src/schemas/source-controlled-file.schema.ts`.
+Status, push and pull must handle it.
 
 An archived definition stays in the file with `archivedAt` set.
 
@@ -573,15 +574,20 @@ required" signal in the list and in the API.
 | A. Yes, in the workflow and Agent files | Same values on every instance. Promotion runs once | Value changes create Git diffs. Prod edits fight with pulls |
 | B. No, values stay local | Each instance owns its values. No diff noise | Values set on dev do not reach prod |
 
-**Recommendation: A for workflows and Agents.** Tags already travel with the
-workflow file. Properties that do not travel feel broken next to tags.
+**Recommendation: A for select and text values.** Tags already travel with
+the workflow file. Properties that do not travel feel broken next to tags.
 
-User ids are different on each instance, so user values travel as email
-addresses. The pull maps each email to the member on the target. Source
-control already maps owners by email (`personalEmail`,
-`source-control-context.ts:52`). If no member matches, the pull clears the
-value. A cleared required value shows "missing required" and never blocks the
-pull.
+User values are a separate question, because user ids are different on each
+instance:
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. User values stay local | No wrong matches. Each instance sets its own people | Values set on dev do not reach prod |
+| B. Map by email | Values reach prod. Source control already maps owners by email (`personalEmail`, `source-control-context.ts:52`) | A missing or changed email clears the value. Emails go into Git |
+
+**Recommendation: A.** User values do not travel through source control. A
+required user property on the target shows "missing required" until someone
+sets it.
 
 ### Q3. Owner: built-in property or custom property?
 
@@ -620,9 +626,10 @@ ways. Instance AI replaces all tags on a write.
 all values. Tag writes through these tools match names case-insensitively
 before they create a new tag. This is a separate change.
 
-## Decisions to confirm
+## Open decisions
 
 1. Q1: clear and flag, plus move to the transferee.
-2. Q2: values travel with source control, user values by email.
+2. Q2: select and text values travel with source control. User values stay
+   local.
 3. Q3: owner as a built-in property.
 4. Q6: align MCP and Instance AI tag writes as a separate change.
