@@ -181,6 +181,12 @@ export class GymSimulationBackend implements SimulationBackend {
 		return this.worldOf(gym, tenant, input);
 	}
 
+	/** Without the Gym, the LLM mock answers each call, so a world keeps no state. */
+	async worldsKeepState(): Promise<boolean> {
+		const gym = this.gymProvider.get();
+		return gym !== undefined && (await this.loadFailure(gym)) === undefined;
+	}
+
 	async saveWorld(worldId: string): Promise<string | undefined> {
 		// The LLM mock answers each call of such a world, so it has no state to save.
 		if (this.fallbackOnlyWorlds.has(worldId)) return undefined;

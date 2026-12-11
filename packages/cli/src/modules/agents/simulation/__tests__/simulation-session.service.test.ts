@@ -206,6 +206,39 @@ describe('SimulationSessionService', () => {
 		);
 	});
 
+	describe('a new world for a test chat with earlier turns', () => {
+		function statefulBackend(keepsState: boolean): SimulationBackend {
+			return {
+				...llmBackend(),
+				id: 'shared-simulation-layer',
+				saveWorld: vi.fn(async () => undefined),
+				worldsKeepState: vi.fn(async () => keepsState),
+			};
+		}
+
+		it('reports a lost world when the backend keeps state', async () => {
+			const backend = statefulBackend(true);
+			const { service } = setup({ testChat: true, backend });
+
+			await service.openForDraftRun(openInput);
+
+			expect(backend.openWorld).toHaveBeenCalledWith(
+				expect.objectContaining({ lostWorld: 'world_missing' }),
+			);
+		});
+
+		it.each([
+			['a backend whose worlds keep no state now', statefulBackend(false)],
+			['a backend that cannot save its worlds', llmBackend()],
+		])('reports no lost world for %s', async (_name, backend) => {
+			const { service } = setup({ testChat: true, backend });
+
+			await service.openForDraftRun(openInput);
+
+			expect(vi.mocked(backend.openWorld).mock.calls[0][0]).not.toHaveProperty('lostWorld');
+		});
+	});
+
 	it('opens one world for each test chat and reuses it on the next turn', async () => {
 		const backend = llmBackend();
 		const { service } = setup({ backend });

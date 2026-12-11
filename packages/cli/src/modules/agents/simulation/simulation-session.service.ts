@@ -366,7 +366,7 @@ export class SimulationSessionService {
 				this.resetChats.delete(sessionKey(input));
 				return restored.session;
 			}
-			lostWorld = this.lostWorldReason(input, choice, restored, worldless);
+			lostWorld = await this.lostWorldReason(input, choice, restored, worldless);
 		}
 		// After a restart or an expired cache, a test chat gets a new world.
 		return await this.createSession(
@@ -384,15 +384,15 @@ export class SimulationSessionService {
 	 * Why a test chat with earlier turns has no world to go on with. `undefined` when it lost
 	 * nothing: the user reset the chat, the chat never had a world, or the backend keeps no state.
 	 */
-	private lostWorldReason(
+	private async lostWorldReason(
 		owner: SessionOwner,
 		choice: TestChatSimulatorChoice,
 		restored: { lost: WorldLostReason } | undefined,
 		worldless: CachedSession | undefined,
-	): WorldLostReason | undefined {
+	): Promise<WorldLostReason | undefined> {
 		// A reset that the user asked for starts a new world on purpose.
 		if (this.resetChats.delete(sessionKey(owner))) return undefined;
-		if (worldless || !this.backendFor(choice)?.saveWorld) return undefined;
+		if (worldless || !(await this.keepsWorldState(this.backendFor(choice)))) return undefined;
 		const reason = restored?.lost ?? 'world_missing';
 		this.logger.info('[SafeTesting] A test chat lost its world and starts a new one', {
 			agentId: owner.agentId,
@@ -400,6 +400,17 @@ export class SimulationSessionService {
 			reason,
 		});
 		return reason;
+	}
+
+	/** A backend without state, as the LLM mock or a Gym that did not load, loses nothing. */
+	private async keepsWorldState(backend: SimulationBackend | undefined): Promise<boolean> {
+		if (!backend?.saveWorld) return false;
+		if (!backend.worldsKeepState) return true;
+		try {
+			return await backend.worldsKeepState();
+		} catch {
+			return false;
+		}
 	}
 
 	private async createSession(

@@ -622,6 +622,12 @@ describe('GymSimulationBackend', () => {
 			await expect(opening).rejects.toThrow('The test world did not load on this instance.');
 			expect(gym.openTenant).not.toHaveBeenCalled();
 		});
+
+		it('says that its worlds keep no state', async () => {
+			await expect(setup({ loads: false }).backend.worldsKeepState()).resolves.toBe(false);
+			await expect(setup({ bound: false }).backend.worldsKeepState()).resolves.toBe(false);
+			await expect(setup().backend.worldsKeepState()).resolves.toBe(true);
+		});
 	});
 
 	describe('credential values of a world', () => {

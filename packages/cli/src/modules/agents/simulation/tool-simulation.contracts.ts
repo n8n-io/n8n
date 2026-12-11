@@ -52,6 +52,12 @@ export interface SimulationBackend {
 	saveWorld?(worldId: string): Promise<string | undefined>;
 
 	/**
+	 * Whether a world that this backend opens now keeps state, so that a chat can lose it.
+	 * Optional: a backend with `saveWorld` and without this method always keeps state.
+	 */
+	worldsKeepState?(): Promise<boolean>;
+
+	/**
 	 * Opens a world from the parsed value of `saveWorld`, under the same world ID. The world then answers
 	 * as the saved world did. Optional, and only useful together with `saveWorld`.
 	 */
