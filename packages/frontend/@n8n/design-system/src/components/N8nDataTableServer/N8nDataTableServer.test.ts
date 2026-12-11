@@ -962,12 +962,32 @@ describe('N8nDataTableServer', () => {
 		it('offers to select every row when the whole page is selected', async () => {
 			const { emitted } = renderTable({ selection: pageIds, selectAllCount: 10 });
 
-			const row = screen.getByTestId('data-table-select-all');
-			expect(row).toHaveAttribute('role', 'status');
-			expect(row).toHaveTextContent('All 3 rows on this page are selected.');
+			expect(screen.getByTestId('data-table-select-all')).toHaveTextContent(
+				'All 3 rows on this page are selected.',
+			);
 
 			await userEvent.click(screen.getByRole('button', { name: 'Select all 10 rows' }));
 			expect(emitted('selectAll')).toHaveLength(1);
+		});
+
+		// Screen readers often skip a live region that the page adds together with its text.
+		it('announces each select-all message in a live region that is in the page before it', async () => {
+			const { rerender } = renderTable({ selectAllCount: 10 });
+			const status = screen.getByRole('status');
+			expect(status).toHaveTextContent(/^$/);
+
+			await rerender({ selection: pageIds });
+			expect(screen.getByRole('status')).toBe(status);
+			expect(status.textContent?.trim()).toBe('All 3 rows on this page are selected.');
+
+			await rerender({ selection: [...pageIds, ...otherPageIds] });
+			expect(status.textContent?.trim()).toBe('All 10 rows are selected.');
+		});
+
+		it('adds no live region when the screen does not turn on the select-all row', () => {
+			renderTable({ selection: pageIds });
+
+			expect(screen.queryByRole('status')).not.toBeInTheDocument();
 		});
 
 		it('counts only the rows that can be selected on the page', () => {
