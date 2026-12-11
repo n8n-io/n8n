@@ -93,9 +93,9 @@ export class AgentsConfig {
 
 	/**
 	 * Whether users can share agent traces with the n8n team. When enabled, each
-	 * agent shows a setting to collect its traces. New agents start with collection
-	 * on, and existing agents start with it off. Only works when Gateway credits are
-	 * available on the instance.
+	 * agent shows a setting to collect its traces. Collection starts off, and users
+	 * turn it on for each agent. Only works when Gateway credits are available on
+	 * the instance.
 	 */
 	@Env('N8N_AGENTS_ALLOW_REPORTING_TRACES')
 	allowReportingTraces: boolean = false;
