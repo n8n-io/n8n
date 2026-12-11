@@ -4,14 +4,13 @@ import type { IDataObject, INode } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError, getNodeParameters } from 'n8n-workflow';
 import nock from 'nock';
 
-import { findFile, readFolder, searchFiles } from '../GenericFunctions';
+import { readFolder, searchFiles } from '../GenericFunctions';
 import { LATE_WRITE_SECONDS, NextCloudTrigger, WINDOW_LIMIT } from '../NextCloudTrigger.node';
 
 vi.mock('../GenericFunctions', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../GenericFunctions')>();
 	return {
 		...actual,
-		findFile: vi.fn(actual.findFile),
 		readFolder: vi.fn(actual.readFolder),
 		searchFiles: vi.fn(actual.searchFiles),
 	};
@@ -467,7 +466,7 @@ describe('Nextcloud Trigger', () => {
 	describe('watch a file', () => {
 		const byPath = { mode: 'path', value: '/Finance/a.txt' } as const;
 		const byId = { mode: 'id', value: '301' } as const;
-		const watched = () => ({ target: 'path:/Finance/a.txt', key: '301:e1' });
+		const watched = () => ({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
 
 		it('reads the file once on the first poll, emits nothing and stores its key', async () => {
 			fakeFile(file('a.txt', 301, 'e1', now - 60));
@@ -476,7 +475,7 @@ describe('Nextcloud Trigger', () => {
 			const { result, declareBoundedPoll } = await poll(state, { file: byPath });
 
 			expect(result).toBeNull();
-			expect(state).toEqual({ target: 'path:/Finance/a.txt', key: '301:e1' });
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
 			expect(declareBoundedPoll).toHaveBeenCalled();
 			expect(nock.isDone()).toBe(true);
 		});
@@ -492,7 +491,7 @@ describe('Nextcloud Trigger', () => {
 			expect(bodies[0]).toContain(
 				'<d:where><d:eq><d:prop><oc:fileid/></d:prop><d:literal>301</d:literal></d:eq></d:where>',
 			);
-			expect(state).toEqual({ target: 'id:301', key: '301:e1' });
+			expect(state).toEqual({ watch: 'file:id:301', key: '301:e1' });
 		});
 
 		it('emits nothing on a later poll when the file and its ETag are the same', async () => {
@@ -502,7 +501,7 @@ describe('Nextcloud Trigger', () => {
 			const { result } = await poll(state, { file: byPath });
 
 			expect(result).toBeNull();
-			expect(state).toEqual({ target: 'path:/Finance/a.txt', key: '301:e1' });
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
 		});
 
 		it('emits the file once when its ETag changes, with the fields of a folder watch', async () => {
@@ -526,7 +525,7 @@ describe('Nextcloud Trigger', () => {
 					},
 				],
 			]);
-			expect(state).toEqual({ target: 'path:/Finance/a.txt', key: '301:e2' });
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e2' });
 		});
 
 		it('emits a new file that takes the watched path, even with the same ETag', async () => {
@@ -536,7 +535,7 @@ describe('Nextcloud Trigger', () => {
 			const { result } = await poll(state, { file: byPath });
 
 			expect(emittedPaths(result)).toEqual(['/Finance/a.txt']);
-			expect(state).toEqual({ target: 'path:/Finance/a.txt', key: '302:e1' });
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '302:e1' });
 		});
 
 		it.each(['trigger', 'manual'] as const)(
@@ -555,12 +554,12 @@ describe('Nextcloud Trigger', () => {
 
 		it('keeps the key and emits nothing while the file is missing after the first poll', async () => {
 			fakeSearch([[]]);
-			const state: IDataObject = { target: 'id:301', key: '301:e1' };
+			const state: IDataObject = { watch: 'file:id:301', key: '301:e1' };
 
 			const { result } = await poll(state, { file: byId });
 
 			expect(result).toBeNull();
-			expect(state).toEqual({ target: 'id:301', key: '301:e1' });
+			expect(state).toEqual({ watch: 'file:id:301', key: '301:e1' });
 		});
 
 		it('rejects a folder as a configuration problem', async () => {
@@ -584,13 +583,13 @@ describe('Nextcloud Trigger', () => {
 			const { result, declareBoundedPoll } = await poll(state, { file: byPath, mode: 'manual' });
 
 			expect(emittedPaths(result)).toEqual(['/Finance/a.txt']);
-			expect(state).toEqual({ target: 'path:/Finance/a.txt', key: '301:e1' });
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
 			expect(declareBoundedPoll).not.toHaveBeenCalled();
 		});
 
 		it('starts again from now each time the watch switches between folder and file', async () => {
 			const state: IDataObject = {
-				folder: '/Finance',
+				watch: 'folder:/Finance',
 				since: now - 600,
 				seen: [['301:e1', now - 590]],
 				width: 51,
@@ -598,33 +597,26 @@ describe('Nextcloud Trigger', () => {
 
 			fakeFile(file('a.txt', 301, 'e1', now - 5));
 			expect((await poll(state, { file: byPath })).result).toBeNull();
-			expect(state).toEqual({ target: 'path:/Finance/a.txt', key: '301:e1' });
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e1' });
 
 			fakeFolder();
 			fakeSearch([[]]);
 			expect((await poll(state)).result).toBeNull();
-			expect(state).toEqual({
-				target: 'path:/Finance/a.txt',
-				key: '301:e1',
-				folder: '/Finance',
-				since: now,
-				seen: [],
-			});
+			expect(state).toEqual({ watch: 'folder:/Finance', since: now, seen: [] });
 
 			fakeFile(file('a.txt', 301, 'e2', now - 5));
 			expect((await poll(state, { file: byPath })).result).toBeNull();
-			expect(state).toEqual({ target: 'path:/Finance/a.txt', key: '301:e2' });
+			expect(state).toEqual({ watch: 'file:path:/Finance/a.txt', key: '301:e2' });
 		});
 
-		it.each([
-			['401', { cause: 'credential-invalid' }],
-			['500', undefined],
-		])('marks only a rejected login as a credential problem (%s)', async (httpCode, failure) => {
-			const rejected = apiError(httpCode);
-			vi.mocked(findFile).mockRejectedValueOnce(rejected);
+		it('starts again from now when the watched file changes', async () => {
+			fakeSearch([[file('b.txt', 302, 'e9', now - 5)]]);
+			const state: IDataObject = watched();
 
-			await expect(poll({}, { file: byPath })).rejects.toBe(rejected);
-			expect(rejected.failure).toEqual(failure);
+			const { result } = await poll(state, { file: { mode: 'id', value: '302' } });
+
+			expect(result).toBeNull();
+			expect(state).toEqual({ watch: 'file:id:302', key: '302:e9' });
 		});
 	});
 

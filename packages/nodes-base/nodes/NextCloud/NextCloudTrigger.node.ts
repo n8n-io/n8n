@@ -18,6 +18,7 @@ import {
 	searchCondition,
 	searchFiles,
 } from './GenericFunctions';
+import { fileLocator } from './descriptions';
 
 export const WINDOW_LIMIT = 1000;
 
@@ -57,18 +58,13 @@ async function pollFile(this: IPollFunctions): Promise<INodeExecutionData[][] | 
 	const missing = () =>
 		new NodeOperationError(this.getNode(), missingFileMessage(file), {
 			description:
-				'Check the "File" field. The file may be renamed, moved or deleted, or the credential cannot see it.',
+				file.mode === 'id'
+					? 'Check the "File" field. The file may be deleted, or the credential cannot see it.'
+					: 'Check the "File" field. The file may be renamed, moved or deleted, or the credential cannot see it.',
 			failure: { cause: 'configuration-invalid' },
 		});
 
-	const item = await findFile
-		.call(this, file, { failure: { cause: 'configuration-invalid' } })
-		.catch((error) => {
-			if (error instanceof NodeApiError && error.httpCode === '401') {
-				error.failure = { cause: 'credential-invalid' };
-			}
-			throw error;
-		});
+	const item = await findFile.call(this, file, { failure: { cause: 'configuration-invalid' } });
 
 	if (this.getMode() === 'manual') {
 		if (!item) throw missing();
@@ -77,20 +73,11 @@ async function pollFile(this: IPollFunctions): Promise<INodeExecutionData[][] | 
 
 	this.declareBoundedPoll?.();
 	const state = this.getWorkflowStaticData('node');
-	const target = `${file.mode}:${String(file.value ?? '')}`;
-	// Folder mode does not remove the file keys, so a folder cursor shows that the watch was switched
-	if (state.target !== target || typeof state.key !== 'string' || typeof state.since === 'number') {
+	const watch = `file:${file.mode}:${String(file.value ?? '')}`;
+	if (state.watch !== watch || typeof state.key !== 'string') {
 		// n8n runs this first poll on publish, so a wrong path or ID fails the publish
 		if (!item) throw missing();
-		// Folder mode starts again only when it has no cursor, so a switch back must not find an old one
-		Object.assign(state, {
-			folder: undefined,
-			since: undefined,
-			seen: undefined,
-			width: undefined,
-			target,
-			key: changeKey(item),
-		});
+		startWatch(state, watch, { key: changeKey(item) });
 		return null;
 	}
 
@@ -237,41 +224,16 @@ export class NextCloudTrigger implements INodeType {
 					'The folder to watch. Changes in its subfolders also start the workflow. A file moved or copied in from another folder does not, because Nextcloud keeps its old times. Files that this workflow writes into the folder or its subfolders start it again, so write its output to another folder.',
 			},
 			{
-				displayName: 'File',
-				name: 'file',
-				type: 'resourceLocator',
-				default: { mode: 'path', value: '' },
-				required: true,
+				...fileLocator(
+					'File',
+					'The file to watch.',
+					'A watch by path waits while no file is at the path, for example after a rename or a move. A watch by ID follows the file when it is renamed or moved. If this workflow updates the file, the update starts it again.',
+				),
 				displayOptions: {
 					show: {
 						watch: ['file'],
 					},
 				},
-				modes: [
-					{
-						displayName: 'By Path',
-						name: 'path',
-						type: 'string',
-						placeholder: 'e.g. /invoices/2019/invoice_1.pdf',
-					},
-					{
-						displayName: 'By ID',
-						name: 'id',
-						type: 'string',
-						placeholder: 'e.g. 12345',
-						validation: [
-							{
-								type: 'regex',
-								properties: {
-									regex: '\\d+',
-									errorMessage: 'Not a valid file ID. A file ID is a number.',
-								},
-							},
-						],
-					},
-				],
-				description:
-					'The file to watch. A file ID is the fileId field that Search, Create From Text and Folder List (node version 1.2 or later) return. If this workflow updates the file, the update starts it again.',
 			},
 		],
 	};
