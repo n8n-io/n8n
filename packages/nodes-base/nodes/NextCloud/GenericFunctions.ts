@@ -301,19 +301,19 @@ export function searchCondition(
 }
 
 /**
- * Runs a WebDAV SEARCH in the user's folder at `folderSegments`, newest first. Nextcloud ignores
+ * Runs a WebDAV SEARCH in the user's folder at `folder`, newest first. Nextcloud ignores
  * the depth, so the search always includes the subfolders.
  */
 export async function searchFiles(
 	this: NextCloudContext,
-	folderSegments: string[],
+	folder: string,
 	where: string,
 	limit?: number,
 ): Promise<IDataObject[]> {
 	// Nextcloud reads a relative scope href as it is and never decodes it (SearchDAV
 	// PathHelper::getPathFromUri), so the names stay raw. toPathSegment only rejects "." and "..".
-	const scope = [await nextCloudUserId.call(this), ...folderSegments].map((segment) =>
-		decodePathValue(toPathSegment(segment)),
+	const scope = [await nextCloudUserId.call(this), ...folder.split('/').filter(Boolean)].map(
+		(segment) => decodePathValue(toPathSegment(segment)),
 	);
 	const nresults =
 		limit === undefined ? '' : `<d:limit><d:nresults>${limit}</d:nresults></d:limit>`;

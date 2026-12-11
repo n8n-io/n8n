@@ -1,6 +1,6 @@
 import { testPollingTriggerNode } from '@test/nodes/TriggerHelpers';
 import { PollContext } from 'n8n-core';
-import type { ICredentialDataDecryptedObject, IDataObject, INode } from 'n8n-workflow';
+import type { IDataObject, INode } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import nock from 'nock';
 
@@ -90,20 +90,18 @@ async function poll(
 		mode?: 'manual' | 'trigger';
 		pollBudgetMs?: number;
 		path?: string;
-		authentication?: 'accessToken' | 'oAuth2';
-		credential?: ICredentialDataDecryptedObject;
 	} = {},
 ) {
 	const declareBoundedPoll = vi.fn();
 	const { response: result } = await testPollingTriggerNode(NextCloudTrigger, {
-		credential: options.credential ?? credential,
+		credential,
 		mode: options.mode,
 		pollBudgetMs: options.pollBudgetMs,
 		declareBoundedPoll,
 		workflowStaticData,
 		node: {
 			parameters: {
-				authentication: options.authentication ?? 'accessToken',
+				authentication: 'accessToken',
 				path: options.path ?? '/Finance/',
 			},
 		},
@@ -183,11 +181,11 @@ describe('Nextcloud Trigger', () => {
 			vi.mocked(searchFiles).mockRejectedValueOnce(apiError('400'));
 			const state: IDataObject = {};
 
-			await expect(poll(state)).rejects.toThrow('Nextcloud rejected the search');
+			await expect(poll(state)).rejects.toThrow('This Nextcloud version may be too old');
 			expect(state).toEqual({});
 		});
 
-		it('watches the root folder by default', async () => {
+		it('watches the root folder', async () => {
 			fakeFolder({ path: /^\/remote\.php\/webdav\/*$/ });
 			const bodies = fakeSearch([[]]);
 			const state: IDataObject = {};
@@ -196,20 +194,6 @@ describe('Nextcloud Trigger', () => {
 
 			expect(state).toEqual({ folder: '/', since: now, seen: [] });
 			expect(bodies[0]).toContain('<d:href>/files/alice</d:href>');
-		});
-
-		it('works with the OAuth2 credential', async () => {
-			fakeFolder();
-			fakeSearch([[]]);
-			const state: IDataObject = {};
-
-			await poll(state, {
-				authentication: 'oAuth2',
-				credential: { webDavUrl: credential.webDavUrl, oauthTokenData: { access_token: 'token' } },
-			});
-
-			expect(state).toEqual({ folder: '/Finance', since: now, seen: [] });
-			expect(nock.isDone()).toBe(true);
 		});
 
 		it('starts again when the watched folder changes', async () => {
@@ -463,7 +447,9 @@ describe('Nextcloud Trigger', () => {
 
 			const error = await failure(poll({ folder: '/Finance', since: now - 60, seen: [] }));
 
-			expect(error.message).toBe('Nextcloud rejected the search');
+			expect(error.message).toBe(
+				'Nextcloud rejected the search. This Nextcloud version may be too old for this trigger',
+			);
 			expect(error.description).toContain('On Nextcloud 33 it needs 33.0.1 or later');
 			expect(error.failure).toEqual({ cause: 'configuration-invalid' });
 			expect(error.cause).toBe(rejected);

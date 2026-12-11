@@ -9,7 +9,7 @@ import {
 	type IPollFunctions,
 } from 'n8n-workflow';
 
-import { readFolder, searchCondition, searchFiles } from './GenericFunctions';
+import { outputPath, readFolder, searchCondition, searchFiles } from './GenericFunctions';
 
 export const WINDOW_LIMIT = 1000;
 
@@ -125,8 +125,9 @@ export class NextCloudTrigger implements INodeType {
 	};
 
 	async poll(this: IPollFunctions): Promise<INodeExecutionData[][] | null> {
-		const segments = String(this.getNodeParameter('path', '/')).split('/').filter(Boolean);
-		const folder = `/${segments.join('/')}`;
+		const folder = outputPath(
+			this.getNodeParameter('path', '/', { ensureType: 'string' }) as string,
+		);
 
 		const { isFolder, serverTime } = await readFolder.call(this, folder).catch((error) => {
 			if (error instanceof NodeApiError && error.httpCode === '404') {
@@ -151,10 +152,12 @@ export class NextCloudTrigger implements INodeType {
 		}
 
 		const search = async (where: string, limit: number) =>
-			await searchFiles.call(this, segments, where, limit).catch((error) => {
+			await searchFiles.call(this, folder, where, limit).catch((error) => {
 				if (error instanceof NodeApiError && error.httpCode === '400') {
 					throw new NodeOperationError(this.getNode(), error, {
-						message: 'Nextcloud rejected the search',
+						// Publish shows only the message, so it names the likely cause
+						message:
+							'Nextcloud rejected the search. This Nextcloud version may be too old for this trigger',
 						description: `Older Nextcloud versions cannot search by upload time. ${VERSION_FLOOR} Update Nextcloud to use this trigger.`,
 						failure: { cause: 'configuration-invalid' },
 					});
