@@ -1355,6 +1355,8 @@ describe('SettingsInstanceAiView', () => {
 				const setField = vi.spyOn(store, 'setField');
 				const save = vi.spyOn(store, 'save').mockResolvedValue(true);
 				const { getByTestId } = renderComponent();
+				// The page load replaces the select. Open it after that load finishes.
+				await flushPromises();
 
 				await selectOption(
 					getByTestId('n8n-agent-saved-logins-mode'),
