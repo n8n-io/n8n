@@ -57,6 +57,8 @@ export class InProcessGymTenantAdapter implements AgentSimulationGymTenant {
 		if (options?.signal?.aborted) {
 			throw new OperationalError('The request to the AI Gym was stopped.');
 		}
+		// close() can run while the credential is minted. The tenant is then destroyed.
+		if (this.closed) throw new OperationalError('The AI Gym tenant is closed.');
 		let handler = this.handlers.get(vendor);
 		if (!handler) {
 			handler = this.tenant.requestHandler({ services: [vendor] });

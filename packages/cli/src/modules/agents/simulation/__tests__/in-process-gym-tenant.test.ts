@@ -69,6 +69,20 @@ describe('InProcessGymTenantAdapter', () => {
 		expect(handler).not.toHaveBeenCalled();
 	});
 
+	it('does not send a request when the tenant closed while the credential was minted', async () => {
+		const { adapter, tenant, handler } = setup();
+		tenant.mintCredential.mockImplementation(async () => {
+			await adapter.close();
+			return { token: 'xoxb-minted' };
+		});
+
+		await expect(adapter.handle('slack', request)).rejects.toThrow(
+			'The AI Gym tenant is closed.',
+		);
+		expect(tenant.requestHandler).not.toHaveBeenCalled();
+		expect(handler).not.toHaveBeenCalled();
+	});
+
 	it('mints one credential for each vendor and mints again after a failure', async () => {
 		const { adapter, tenant } = setup();
 		tenant.mintCredential.mockRejectedValueOnce(new Error('engine busy'));
