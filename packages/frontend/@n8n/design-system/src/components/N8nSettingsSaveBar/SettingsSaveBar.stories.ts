@@ -25,6 +25,7 @@ const storyComponents = {
 
 const meta = {
 	title: 'Areas/Settings/SettingsSaveBar',
+	tags: ['visual'],
 	component: N8nSettingsSaveBar,
 	parameters: {
 		docs: {

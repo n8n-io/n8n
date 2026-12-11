@@ -35,6 +35,7 @@ type SelectMeta = Omit<Meta<SelectStoryProps>, 'component'> & {
 
 const meta = {
 	title: 'Experimental/Select',
+	tags: ['visual'],
 	component: Select,
 	parameters: {
 		docs: {

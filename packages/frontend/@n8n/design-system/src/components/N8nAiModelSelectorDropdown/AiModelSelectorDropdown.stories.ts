@@ -39,6 +39,14 @@ function findItemByLabel(
 	return undefined;
 }
 
+/**
+ * One local logo for every provider, used as a mask. A remote logo depends on
+ * the network, so the visual tests could not compare it.
+ */
+const providerLogo = `data:image/svg+xml,${encodeURIComponent(
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 0 L15 9 L24 12 L15 15 L12 24 L9 15 L0 12 L9 9 Z"/></svg>',
+)}`;
+
 function getProviderLogoStyle(logoUrl: string) {
 	return {
 		width: '20px',
@@ -58,6 +66,7 @@ function getProviderLogoStyle(logoUrl: string) {
 
 const meta = {
 	title: 'Areas/Assistant/AiModelSelectorDropdown',
+	tags: ['visual'],
 	component: N8nAiModelSelectorDropdown,
 	parameters: {
 		docs: {
@@ -72,11 +81,7 @@ const meta = {
 		setup: () => {
 			const selectedItem = ref(findItemByLabel(args.items ?? [], args.selectedLabel));
 			const selectedLabel = ref(args.selectedLabel);
-			const getProviderId = (id: string) => id.split('::')[0];
-			const getProviderLogo = (id: string) => `https://models.dev/logos/${getProviderId(id)}.svg`;
-			const selectedProviderLogo = computed(() =>
-				selectedItem.value ? getProviderLogo(selectedItem.value.id) : undefined,
-			);
+			const selectedProviderLogo = computed(() => (selectedItem.value ? providerLogo : undefined));
 			const { search, filteredItems, handleSearch } = useDropdownSearch(() => args.items ?? [], {
 				flatList: true,
 				searchFields: (item) => [item.label, item.data?.fullName],
@@ -114,7 +119,7 @@ const meta = {
 			return {
 				storyArgs,
 				selectedProviderLogo,
-				getProviderLogo,
+				providerLogo,
 				getProviderLogoStyle,
 				handleSearch,
 				handleSelect,
@@ -136,7 +141,7 @@ const meta = {
 						:class="ui.class"
 						role="img"
 						aria-hidden="true"
-						:style="getProviderLogoStyle(getProviderLogo(item.id))"
+						:style="getProviderLogoStyle(providerLogo)"
 					/>
 				</template>
 			</N8nAiModelSelectorDropdown>

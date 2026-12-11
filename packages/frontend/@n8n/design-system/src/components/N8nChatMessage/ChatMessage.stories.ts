@@ -7,6 +7,7 @@ import N8nIconButton from '../N8nIconButton';
 
 export default {
 	title: 'Areas/Assistant/ChatMessage',
+	tags: ['visual'],
 	component: N8nChatMessage,
 	argTypes: {
 		role: {

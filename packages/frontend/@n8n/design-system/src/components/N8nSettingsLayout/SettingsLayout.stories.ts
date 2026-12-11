@@ -13,6 +13,7 @@ import N8nText from '../N8nText';
 
 const meta = {
 	title: 'Areas/Settings/SettingsLayout',
+	tags: ['visual'],
 	component: N8nSettingsLayout,
 	argTypes: {
 		showBack: { control: 'boolean' },

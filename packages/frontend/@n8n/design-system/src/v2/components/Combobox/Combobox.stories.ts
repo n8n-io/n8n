@@ -302,7 +302,7 @@ const storyContainerStyle = 'max-width: 400px';
 const meta = {
 	title: 'Experimental/Combobox',
 	component: Combobox,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },

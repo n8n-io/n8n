@@ -5,6 +5,7 @@ import N8nSettingsRowButton from './SettingsRowButton.vue';
 
 const meta = {
 	title: 'Areas/Settings/SettingsRowButton',
+	tags: ['visual'],
 	component: N8nSettingsRowButton,
 } satisfies Meta<typeof N8nSettingsRowButton>;
 

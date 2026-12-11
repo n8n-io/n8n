@@ -5,6 +5,7 @@ import AskAssistantButton from './AskAssistantButton.vue';
 
 export default {
 	title: 'Areas/Assistant/AskAssistantButton',
+	tags: ['visual'],
 	component: AskAssistantButton,
 	argTypes: {},
 };

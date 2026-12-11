@@ -6,6 +6,7 @@ import N8nSettingsRowGroup from '../N8nSettingsRowGroup';
 
 const meta = {
 	title: 'Areas/Settings/SettingsEnableRow',
+	tags: ['visual'],
 	component: N8nSettingsEnableRow,
 	parameters: {
 		docs: {

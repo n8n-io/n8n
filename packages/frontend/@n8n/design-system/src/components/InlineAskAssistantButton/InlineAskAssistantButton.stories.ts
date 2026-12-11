@@ -5,6 +5,7 @@ import InlineAskAssistantButton from './InlineAskAssistantButton.vue';
 
 export default {
 	title: 'Areas/Assistant/InlineAskAssistantButton',
+	tags: ['visual'],
 	component: InlineAskAssistantButton,
 	argTypes: {},
 };

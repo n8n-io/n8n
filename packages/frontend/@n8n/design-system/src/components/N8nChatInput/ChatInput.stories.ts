@@ -18,6 +18,7 @@ import type {
 
 export default {
 	title: 'Areas/Assistant/ChatInput',
+	tags: ['visual'],
 	component: N8nChatInput,
 	argTypes: {
 		modelValue: {

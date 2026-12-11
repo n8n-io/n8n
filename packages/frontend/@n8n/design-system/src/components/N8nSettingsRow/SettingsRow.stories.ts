@@ -13,6 +13,7 @@ import N8nText from '../N8nText';
 
 const meta = {
 	title: 'Areas/Settings/SettingsRow',
+	tags: ['visual'],
 	component: N8nSettingsRow,
 	argTypes: {
 		layout: { control: 'select', options: ['horizontal', 'vertical', 'custom'] },

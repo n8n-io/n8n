@@ -121,7 +121,7 @@ const controlledDemoItems: TreeBranch[] = [
 const meta = {
 	title: 'Experimental/Tree',
 	component: Tree,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	argTypes: {
 		disabled: {
 			control: 'boolean',
