@@ -19,7 +19,7 @@ import type {
 	SystemAgentStartTurn,
 } from '@/modules/agents/system-agents/system-agent.types';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import type { TelemetryProxy } from '@n8n/backend-services';
+import type { PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
@@ -120,6 +120,7 @@ function setup() {
 	const turnEvents = mock<SystemAgentTurnEventsService>();
 	turnEvents.readRecentHostEvents.mockResolvedValue([]);
 	const usageService = mock<AssistantUsageService>();
+	const postHogClient = mock<PostHogClient>();
 	const provider = new AssistantAgentProvider(
 		logger,
 		mock<GlobalConfig>({ ai: {} }),
@@ -139,8 +140,10 @@ function setup() {
 		runDebug,
 		turnEvents,
 		usageService,
+		postHogClient,
 	);
 	return {
+		postHogClient,
 		turnEvents,
 		userRepository,
 		provider,
@@ -259,6 +262,21 @@ describe('AssistantAgentProvider', () => {
 			runId: expect.stringMatching(/^run_/),
 			messageGroupId: expect.stringMatching(/^mg_/),
 			request: { timeZone: 'UTC' },
+		});
+	});
+
+	describe('usesSandboxFiles', () => {
+		it('follows the Assistant sandbox files flag, not the flag of project agents', async () => {
+			const { provider, postHogClient } = setup();
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				async (flag) => flag === '137_agent_sandbox_files',
+			);
+			await expect(provider.usesSandboxFiles()).resolves.toBe(false);
+
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				async (flag) => flag === '170_assistant_sandbox_files',
+			);
+			await expect(provider.usesSandboxFiles()).resolves.toBe(true);
 		});
 	});
 

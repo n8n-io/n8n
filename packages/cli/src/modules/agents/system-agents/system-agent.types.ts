@@ -117,7 +117,7 @@ interface SystemAgentTurnBase<TLease> {
 	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
-	 * the sandbox files flag is on.
+	 * `usesSandboxFiles` of the provider gives `true`.
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
 }
@@ -414,6 +414,13 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * runtime calls this only after its floor check and `authorizeUser` passed.
 	 */
 	authorize(user: User, projectId: string): Promise<boolean>;
+	/**
+	 * Whether the turns get the sandbox files of project agents: copy thread
+	 * files into the sandbox, store its output files and list the thread files.
+	 * The runtime asks before each turn, so a provider can read a feature flag.
+	 * Without it, the turns get no sandbox files.
+	 */
+	usesSandboxFiles?(): Promise<boolean>;
 	prepareTurn(turn: SystemAgentTurn<TLease>): Promise<SystemAgentTurnHandle>;
 	/**
 	 * The user-facing text and code of an error that `prepareTurn` threw. The

@@ -743,7 +743,7 @@ export class SystemAgentExecutionService {
 						emitHostEvent: hostEvents.emit,
 						emitTransientHostEvent: hostEvents.emitTransient,
 						...this.threadFilesOf(thread, resourceId),
-						...(await this.sandboxFilesOf(thread, resourceId)),
+						...(await this.sandboxFilesOf(provider, thread, resourceId)),
 						executionId: admission.executionId,
 						message: payload.message,
 						attachments,
@@ -842,7 +842,7 @@ export class SystemAgentExecutionService {
 					emitHostEvent: hostEvents.emit,
 					emitTransientHostEvent: hostEvents.emitTransient,
 					...this.threadFilesOf(thread, resourceId),
-					...(await this.sandboxFilesOf(thread, resourceId)),
+					...(await this.sandboxFilesOf(provider, thread, resourceId)),
 					runId,
 					toolCallId: pending.toolCallId,
 					checkpointHostMetadata,
@@ -1012,12 +1012,13 @@ export class SystemAgentExecutionService {
 		};
 	}
 
-	/** The sandbox files of project agents, with the same flag and caps. Set only when the flag is on. */
+	/** The sandbox files of project agents, with the same caps. Set only when the provider uses them. */
 	private async sandboxFilesOf(
+		provider: SystemAgentProvider,
 		thread: AgentExecutionThread,
 		resourceId: string,
 	): Promise<Pick<SystemAgentStartTurn, 'sandboxFiles'>> {
-		if (!(await this.sandboxFiles.isEnabled())) return {};
+		if (!(await provider.usesSandboxFiles?.())) return {};
 		return {
 			sandboxFiles: {
 				maxImportBytes: this.sandboxFiles.maxImportBytes,
