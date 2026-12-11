@@ -57,7 +57,7 @@ describe('owner credentials', () => {
 			email: 'test@n8n.io',
 			firstName: 'Test',
 			lastName: 'User',
-			password: 'test',
+			password: 'Test1234',
 		});
 
 		writeFileSync(paths.secrets, 'RIG_OWNER_PASSWORD=saved\n');
@@ -103,7 +103,7 @@ describe('owner env', () => {
 				N8N_INSTANCE_OWNER_FIRST_NAME: 'Test',
 				N8N_INSTANCE_OWNER_LAST_NAME: 'User',
 			});
-			expect(compareSync('test', vars.N8N_INSTANCE_OWNER_PASSWORD_HASH)).toBe(true);
+			expect(compareSync('Test1234', vars.N8N_INSTANCE_OWNER_PASSWORD_HASH)).toBe(true);
 			expect(Object.keys(vars).filter((key) => key.startsWith('RIG_OWNER_'))).toEqual([]);
 		}
 		expect(Object.keys(envOf(env, 'worker-1')).some((key) => key.includes('OWNER'))).toBe(false);

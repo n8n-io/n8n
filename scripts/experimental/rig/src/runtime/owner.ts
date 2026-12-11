@@ -15,7 +15,7 @@ export const DEFAULT_OWNER: OwnerCredentials = {
 	email: 'test@n8n.io',
 	firstName: 'Test',
 	lastName: 'User',
-	password: 'test',
+	password: 'Test1234',
 };
 
 export const OWNER_KEY_PREFIX = 'RIG_OWNER_';

@@ -281,7 +281,7 @@ pnpm rig env set RIG_OWNER_PASSWORD --secret          # change the password, the
 
 | Item | Value |
 |---|---|
-| Defaults | Email `test@n8n.io`, password `test`, name `Test User` |
+| Defaults | Email `test@n8n.io`, password `Test1234`, name `Test User` |
 | Saved credentials | `RIG_OWNER_EMAIL`, `RIG_OWNER_FIRST_NAME`, `RIG_OWNER_LAST_NAME`, `RIG_OWNER_PASSWORD` in `secrets.env`. n8n does not get them |
 | Env vars of the mains | `N8N_INSTANCE_OWNER_MANAGED_BY_ENV=true`, `N8N_INSTANCE_OWNER_EMAIL`, `N8N_INSTANCE_OWNER_FIRST_NAME`, `N8N_INSTANCE_OWNER_LAST_NAME`, `N8N_INSTANCE_OWNER_PASSWORD_HASH`. Workers and the engine do not get them |
 | Password hash | bcrypt. `rig` saves it as `RIG_OWNER_PASSWORD_HASH` in `secrets.env` and hashes again only when the password changes |
