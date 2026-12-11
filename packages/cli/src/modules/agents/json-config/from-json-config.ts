@@ -211,19 +211,22 @@ function wrapVectorStoreSearch(
  */
 const USER_TOOL_GROUPS: Record<
 	AgentJsonToolConfig['type'],
-	{ group: string; groupDescription: string }
+	{ group: string; groupDescription: string; includeDescriptions: true }
 > = {
 	workflow: {
 		group: 'workflows',
 		groupDescription: 'Workflow tools configured for this agent',
+		includeDescriptions: true,
 	},
 	node: {
 		group: 'nodes',
 		groupDescription: 'Node tools configured for this agent',
+		includeDescriptions: true,
 	},
 	custom: {
 		group: 'custom',
 		groupDescription: 'Custom tools configured for this agent',
+		includeDescriptions: true,
 	},
 };
 
@@ -276,7 +279,11 @@ export async function buildFromJson(
 				continue;
 
 			const client = await options.buildMcpClient(server);
-			agent.mcp(client, { deferred: true });
+			const serverDescription = server.description?.trim();
+			agent.mcp(client, {
+				deferred: true,
+				...(serverDescription ? { groupDescription: serverDescription } : {}),
+			});
 		}
 	}
 
@@ -297,6 +304,7 @@ export async function buildFromJson(
 					{
 						group: 'vector_stores',
 						groupDescription: 'Vector store search tools',
+						includeDescriptions: true,
 					},
 				);
 			} catch (error) {

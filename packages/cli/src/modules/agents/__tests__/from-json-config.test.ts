@@ -1910,6 +1910,92 @@ describe('buildFromJson()', () => {
 
 			expect(buildMcpClient).toHaveBeenCalledTimes(1);
 		});
+
+		it('passes user-provided MCP server description as groupDescription and marks user tools as described', async () => {
+			const buildMcpClient = vi.fn().mockImplementation(async () => ({
+				listTools: vi.fn().mockResolvedValue([
+					{
+						name: 'github_list_issues',
+						description: 'List GitHub issues',
+						mcpServerName: 'github',
+						handler: vi.fn(),
+					},
+				]),
+				getConnectionFailures: () => [],
+				declaresApproval: () => false,
+				close: vi.fn(),
+			}));
+			const fakeVectorTool = {
+				name: 'search_product_docs',
+				description: 'Use when answering product questions.',
+				handler: vi.fn(),
+			};
+			vi.mocked(buildVectorStore).mockResolvedValue({
+				asTool: vi.fn().mockReturnValue({ build: () => fakeVectorTool }),
+			} as never);
+
+			const agent = await buildFromJson(
+				makeConfig({
+					tools: [
+						{
+							type: 'workflow',
+							workflow: 'Escalation Flow',
+							name: 'log_escalation',
+							description: 'Use when a shift needs escalation.',
+						},
+						{
+							type: 'custom',
+							id: 'calc',
+						},
+					],
+					mcpServers: [
+						{
+							name: 'github',
+							description: 'Internal repositories and issue tracking',
+							url: 'https://api.example.test/mcp',
+							transport: 'streamableHttp',
+							authentication: 'none',
+						},
+					],
+					vectorStores: [
+						{
+							provider: 'qdrant',
+							name: 'product_docs',
+							credential: 'qdrant-cred',
+							useWhen: 'Use when answering product questions.',
+							embedding: { model: 'openai/text-embedding-3-small', credential: 'embed-cred' },
+							collectionName: 'docs',
+						},
+					],
+				}),
+				{
+					calc: makeToolDescriptor({ name: 'calc', description: 'Run calculations' }),
+				},
+				{
+					toolExecutor: makeMockToolExecutor(),
+					credentialProvider: makeMockCredentialProvider(),
+					memoryFactory: makeMockMemoryFactory(),
+					buildMcpClient,
+				},
+			);
+
+			const runtimeConfig = await (
+				agent as unknown as {
+					build(): Promise<{
+						deferredDescribedTools?: string[];
+						deferredToolGroupDescriptions?: Record<string, string>;
+					}>;
+				}
+			).build();
+
+			expect(runtimeConfig.deferredDescribedTools).toEqual(
+				expect.arrayContaining(['log_escalation', 'calc', 'search_product_docs']),
+			);
+			expect(runtimeConfig.deferredDescribedTools).not.toContain('github_list_issues');
+			expect(runtimeConfig.deferredToolGroupDescriptions).toMatchObject({
+				github: 'Internal repositories and issue tracking',
+			});
+		});
 	});
 
 	// -------------------------------------------------------------------------
