@@ -29,7 +29,8 @@ export function parseA1(raw: string): Range {
 	if (trimmed === '') return range;
 	let sheetPart = trimmed;
 	let cellPart = '';
-	const bang = trimmed.indexOf('!');
+	// A cell never holds `!`, so the last one ends the sheet title, which can hold `!` itself.
+	const bang = trimmed.lastIndexOf('!');
 	if (bang >= 0) {
 		sheetPart = trimmed.slice(0, bang);
 		cellPart = trimmed.slice(bang + 1).trim();

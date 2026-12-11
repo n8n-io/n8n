@@ -220,6 +220,16 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect((await append([['i', 'j']])).updatedRow).toBe(4);
 	});
 
+	it('reads a sheet whose title holds an exclamation mark', async () => {
+		const created = await api('POST', SHEETS, { sheets: [{ properties: { title: 'Hi!' } }] });
+		const at = `${SHEETS}/${bodyOf(created).spreadsheetId}/values/${encodeURIComponent("'Hi!'!A1")}`;
+
+		const written = await api('PUT', at, { values: [['x']] });
+
+		expect(bodyOf(written).updatedRange).toBe("'Hi!'!A1");
+		expect(bodyOf(await api('GET', at)).values).toEqual([['x']]);
+	});
+
 	it('reads a sheet whose title is longer than 64 characters', async () => {
 		const title = 'T'.repeat(90);
 		const created = await api('POST', SHEETS, { sheets: [{ properties: { title } }] });
