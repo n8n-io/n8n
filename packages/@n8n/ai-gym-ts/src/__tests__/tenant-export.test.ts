@@ -204,7 +204,43 @@ describe('Tenant export and import', () => {
 			SnapshotFormatError,
 		);
 	});
+
+	it('fails with SnapshotFormatError on JSON text that does not parse', async () => {
+		const { json } = await original.exportJson();
+
+		await expect(gymB.importTenant(json.slice(0, -1))).rejects.toThrow(SnapshotFormatError);
+	});
+
+	it.each<[string, (notes: Record<string, unknown>) => void]>([
+		['a seeded service that is not text', (notes) => (notes.seeded = [1])],
+		['a token that is not a pair', (notes) => (notes.tokens = [['only-token']])],
+		['a secret that is not text', (notes) => (notes.secrets = [['notes', 1]])],
+		[
+			'a kind whose rows are not pairs',
+			(notes) => (notes.store = { ...store(notes), kinds: [['notes.note', [1]]] }),
+		],
+		[
+			'a record that is not an object',
+			(notes) => (notes.store = { ...store(notes), kinds: [['notes.note', [['n1', 'x']]]] }),
+		],
+		[
+			'a deleted key without a kind',
+			(notes) => (notes.store = { ...store(notes), deleted: ['welcome'] }),
+		],
+		['an index that is not a pair', (notes) => (notes.store = { ...store(notes), indexes: [[1]] })],
+	])('fails with SnapshotFormatError on %s', async (_name, damage) => {
+		const snapshot = overTheWire(await original.export());
+		const [notes] = snapshot.providers;
+		damage(notes as unknown as Record<string, unknown>);
+
+		await expect(gymB.importTenant(snapshot)).rejects.toThrow(SnapshotFormatError);
+		expect(gymB.tenantCount).toBe(3);
+	});
 });
+
+function store(notes: Record<string, unknown>): Record<string, unknown> {
+	return notes.store as Record<string, unknown>;
+}
 
 describe('TenantStore snapshot', () => {
 	it('keeps the deleted seed records, the write order and the counts', () => {

@@ -80,23 +80,57 @@ function isTenantSnapshot(value: unknown): value is TenantSnapshot {
 	);
 }
 
-function isProviderSnapshot(value: unknown): value is ProviderSnapshot {
-	if (typeof value !== 'object' || value === null) return false;
-	const get = (name: string): unknown => (name in value ? Reflect.get(value, name) : undefined);
-	const store = get('store');
-	const list = (name: string): boolean =>
-		typeof store === 'object' && store !== null && Array.isArray(Reflect.get(store, name));
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A list of `[name, value]` pairs whose name is text and whose value passes `isValue`. */
+function isPairList(value: unknown, isValue: (item: unknown) => boolean): boolean {
 	return (
-		typeof get('id') === 'string' &&
-		typeof get('version') === 'number' &&
-		['seeded', 'tokens', 'secrets'].every((name) => Array.isArray(get(name))) &&
-		['kinds', 'deleted', 'indexes'].every(list)
+		Array.isArray(value) &&
+		value.every(
+			(pair) => Array.isArray(pair) && pair.length === 2 && isText(pair[0]) && isValue(pair[1]),
+		)
 	);
 }
 
-/** Checks the format and version of a snapshot, as an object or as JSON text. */
+function isStoreSnapshot(value: unknown): value is StoreSnapshot {
+	if (!isRecord(value)) return false;
+	const { kinds, deleted, indexes } = value;
+	return (
+		isPairList(kinds, (rows) => isPairList(rows, isRecord)) &&
+		Array.isArray(deleted) &&
+		deleted.every((key) => isText(key) && key.includes('\u0000')) &&
+		isPairList(indexes, () => true)
+	);
+}
+
+function isProviderSnapshot(value: unknown): value is ProviderSnapshot {
+	if (!isRecord(value)) return false;
+	const { id, version, seeded, tokens, secrets, store } = value;
+	return (
+		isText(id) &&
+		typeof version === 'number' &&
+		Array.isArray(seeded) &&
+		seeded.every(isText) &&
+		isPairList(tokens, isText) &&
+		isPairList(secrets, isText) &&
+		isStoreSnapshot(store)
+	);
+}
+
+function parseJson(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new SnapshotFormatError('The tenant snapshot is not valid JSON.');
+	}
+}
+
+/** Checks the format, version and shape of a snapshot, as an object or as JSON text. */
 export function parseTenantSnapshot(value: unknown): TenantSnapshot {
-	const parsed: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+	const parsed: unknown = typeof value === 'string' ? parseJson(value) : value;
 	if (field(parsed, 'format') !== TENANT_SNAPSHOT_FORMAT) {
 		throw new SnapshotFormatError(
 			`The value is not a tenant snapshot of this Gym (format ${TENANT_SNAPSHOT_FORMAT}).`,
@@ -109,7 +143,9 @@ export function parseTenantSnapshot(value: unknown): TenantSnapshot {
 		);
 	}
 	if (!isTenantSnapshot(parsed)) {
-		throw new SnapshotFormatError('The tenant snapshot is missing a field.');
+		throw new SnapshotFormatError(
+			'The tenant snapshot is missing a field or has one of another shape.',
+		);
 	}
 	return parsed;
 }
