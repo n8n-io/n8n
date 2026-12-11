@@ -23,7 +23,7 @@ import PublicationIndicator from '@/app/components/PublicationIndicator.vue';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import type { WorkflowListPublicationStatus } from '@n8n/api-types';
 import type { StatusDotVariant } from '@n8n/design-system';
-import { useRoute, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import type { EventBus } from '@n8n/utils/event-bus';
@@ -413,6 +413,10 @@ const isSelfHealingCovered = computed(
 	() => !props.data.isArchived && (selfHealingStatus.value?.covered ?? false),
 );
 
+const selfHealingFixesLocation = computed(() =>
+	selfHealingEntry.getInboxFixLocation(selfHealingStatus.value?.latestOpenFix),
+);
+
 const selfHealingFixesLabel = computed(() =>
 	locale.baseText('workflows.item.selfHealing.fixesToReview', {
 		adjustToNumber: selfHealingOpenFixCount.value,
@@ -542,12 +546,14 @@ async function configureSelfHealing() {
 	});
 }
 
-async function onSelfHealingFixesClick() {
-	await selfHealingEntry.openInboxFix({
+function onSelfHealingFixesClick() {
+	const target = selfHealingStatus.value?.latestOpenFix;
+	selfHealingEntry.trackEntry({
 		source: 'workflow_card_badge',
-		projectId: props.data.homeProject?.id,
+		action: 'view_fix',
+		projectId: props.data.homeProject?.id ?? target?.projectId,
 		workflowId: props.data.id,
-		target: selfHealingStatus.value?.latestOpenFix,
+		resultId: target?.resultId,
 	});
 }
 
@@ -830,17 +836,18 @@ const tags = computed(
 					source="workflow_card"
 					data-test-id="workflow-card-dependencies"
 				/>
-				<N8nBadge
+				<RouterLink
 					v-if="selfHealingOpenFixCount > 0"
-					variant="warning"
-					leading-icon="shield-check"
-					clickable
+					:to="selfHealingFixesLocation"
+					:class="$style.selfHealingFixesLink"
 					data-test-id="workflow-card-self-healing-fixes"
 					data-attr="workflow-card-self-healing-fixes"
 					@click="onSelfHealingFixesClick"
 				>
-					{{ selfHealingFixesLabel }}
-				</N8nBadge>
+					<N8nBadge variant="warning" leading-icon="shield-check">
+						{{ selfHealingFixesLabel }}
+					</N8nBadge>
+				</RouterLink>
 				<N8nTooltip
 					v-else-if="isSelfHealingCovered"
 					:content="locale.baseText('workflows.item.selfHealing.covered')"
@@ -979,6 +986,25 @@ const tags = computed(
 .privateCredentialIndicator {
 	display: inline-flex;
 	align-items: center;
+}
+
+.selfHealingFixesLink {
+	display: inline-flex;
+	text-decoration: none;
+	border-radius: var(--radius--2xs);
+	outline: none;
+
+	&:hover {
+		opacity: 0.85;
+	}
+
+	&:active {
+		opacity: 0.75;
+	}
+
+	&:focus-visible {
+		@include focus.focus-ring-with-border;
+	}
 }
 
 .selfHealingShield {
