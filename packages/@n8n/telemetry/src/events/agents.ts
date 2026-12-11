@@ -348,6 +348,21 @@ const knowledgeUploadedFile = z.object({
 		.describe('Size of the original file, not of the stored text extracted from a PDF'),
 });
 
+/** The properties of each simulated test chat request, whoever answered it. */
+const simulatedTestRequest = {
+	agent_id: z.string(),
+	user_id: z.string().describe('The user who runs the test chat'),
+	vendor: z
+		.string()
+		.optional()
+		.describe('The Gym service of the request, for example slack. Absent when none matched'),
+	node_type: z
+		.string()
+		.optional()
+		.describe('The node that sent the request. Absent for MCP and web search requests'),
+	protocol: z.enum(['http', 'mcp', 'web_search']),
+};
+
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEAMS_SETUP_STEP: {
 		name: 'Agent Teams setup step',
@@ -1694,6 +1709,35 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			variant: n8nChatVariant,
 			push_ref: pushRef,
 		}),
+	},
+	AGENT_TEST_REQUEST_SIMULATED: {
+		name: 'Agent test request simulated',
+		description:
+			'A tool of an agent test chat that uses the AI Gym sent one request, and the Gym answered it, or the LLM mock made up the reply in place of the Gym. Fires once for each answered request, so one tool call can send more than one event. A reply of the LLM mock always carries a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm-mock. Not sent for a test chat that uses only the LLM mock. Never carries the request, the reply, the URL or the host.',
+		properties: z.discriminatedUnion('served_by', [
+			z
+				.object({
+					served_by: z.literal('gym').describe('The reply comes from the Gym'),
+					...simulatedTestRequest,
+				})
+				.strict(),
+			z
+				.object({
+					served_by: z.literal('llm-mock').describe('The LLM mock made up the reply'),
+					fallback_reason: z
+						.enum([
+							'gym_unsupported_tool',
+							'gym_unknown_host',
+							'gym_auth_unsupported',
+							'gym_not_loaded',
+						])
+						.describe(
+							'gym_unsupported_tool: the Gym does not have the node, the tool kind or the route. gym_unknown_host: the Gym does not have the host. gym_auth_unsupported: the Gym did not accept the auth that n8n sent. gym_not_loaded: the Gym did not load on this instance',
+						),
+					...simulatedTestRequest,
+				})
+				.strict(),
+		]),
 	},
 	AGENT_SESSION_STARTED: {
 		name: 'Agent session started',
