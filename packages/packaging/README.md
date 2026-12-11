@@ -51,8 +51,9 @@ AMD64 uses `n8n-assistant-<version>.tar.gz`. ARM64 uses
 The Assistant manifest contains the n8n version and the workspace content hash
 of `package.json`, `tsconfig.json`, `build.mjs`, and `workflow-diagnostics.mts`,
 keyed by filename. The smoke test requires the manifest version to match the
-requested version. Consumers can verify the archive attestation and compare
-the manifest version with the GitHub release tag.
+requested version. Each release attaches `<archive>.sigstore.json` alongside the
+archive so consumers can verify the Sigstore attestation bundle offline and
+compare the manifest version with the GitHub release tag.
 
 For a preview from a published image, pass its immutable reference to the CLI:
 
@@ -81,9 +82,9 @@ The sandbox service mounts this volume at `/mnt/code-runtime`. It holds:
 The archive name is `code-runtime-n8n-js-<version>-<architecture>`. The version
 is in lower case, with each `+` replaced by `_`.
 
-This package does not name the volume. The job that publishes the archive to a
-sandbox service is not in this repository. It gives the volume the name
-`code-runtime-n8n-js-<version>`, without the architecture.
+This package does not name the volume. The publisher of the archive gives the
+volume the name `code-runtime-n8n-js-<version>`, without the architecture. n8n
+can be the publisher: see `packages/modules/code-sandbox/backend/README.md`.
 
 Build on a machine of the target architecture, with Docker Buildx:
 

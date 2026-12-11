@@ -4,6 +4,7 @@ import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import {
 	N8nButton,
 	N8nCallout,
+	N8nCount,
 	N8nEmptyState,
 	N8nIcon,
 	N8nLink,
@@ -470,14 +471,12 @@ const tabs = computed(() => [
 	{
 		value: 'changes' as const,
 		label: i18n.baseText('promotions.preview.tab.changes'),
-		tag: graph.value ? String(totalChanges.value) : undefined,
 	},
 	...(showBlockersTab.value
 		? [
 				{
 					value: 'blockers' as const,
 					label: i18n.baseText('promotions.preview.tab.blockers'),
-					tag: String(blockerCount.value),
 				},
 			]
 		: []),
@@ -558,7 +557,12 @@ const treeResizer = useResizablePanel({
 					:options="tabs"
 					:class="$style.tabs"
 					data-test-id="promotion-preview-tabs"
-				/>
+				>
+					<template #trailing="{ option }">
+						<N8nCount v-if="option.value === 'changes' && graph" :count="totalChanges" />
+						<N8nCount v-else-if="option.value === 'blockers'" :count="blockerCount" />
+					</template>
+				</N8nTabs>
 			</div>
 		</header>
 
@@ -732,11 +736,11 @@ const treeResizer = useResizablePanel({
 		</template>
 
 		<PromoteSelectionDialog
-			v-if="promoteDialogOpen && source && environment"
+			v-if="promoteDialogOpen && environment"
 			v-model:open="promoteDialogOpen"
 			v-model:commit-message="promoteCommitMessage"
 			:change-count="includedChanges"
-			:base-branch-name="source.branchName"
+			:environment-name="environment.name"
 			:create-branch-on-promotion="environment.createBranchOnPromotion ?? false"
 			:provider-type="environment.providerType"
 			:unresolved="unresolved"

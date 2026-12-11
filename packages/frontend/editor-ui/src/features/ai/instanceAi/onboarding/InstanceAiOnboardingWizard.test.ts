@@ -38,6 +38,144 @@ const customModelEndpointType = {
 	],
 } satisfies ICredentialType;
 
+const string = (name: string, extra: Partial<ICredentialType['properties'][number]> = {}) => ({
+	displayName: name,
+	name,
+	type: 'string' as const,
+	default: '',
+	...extra,
+});
+// Each AWS type also has a field of another AWS service, which the Assistant does not read
+const awsTypes = {
+	aws: {
+		name: 'aws',
+		displayName: 'AWS (IAM)',
+		properties: [
+			string('region', { default: 'us-east-1' }),
+			string('accessKeyId'),
+			string('secretAccessKey', { typeOptions: { password: true } }),
+			string('lambdaEndpoint'),
+		],
+	},
+	awsAssumeRole: {
+		name: 'awsAssumeRole',
+		displayName: 'AWS (Assume Role)',
+		properties: [
+			string('region', { default: 'us-east-1' }),
+			string('stsAccessKeyId', { required: true }),
+			string('stsSecretAccessKey', { required: true, typeOptions: { password: true } }),
+			string('roleArn', { required: true }),
+			string('externalId', { required: true }),
+			string('roleSessionName', { required: true, default: 'n8n-session' }),
+			string('lambdaEndpoint'),
+		],
+	},
+} satisfies Record<string, ICredentialType>;
+// The Vertex type takes the service account fields of its parent, which also has a field of other Google services
+const googleTypes = {
+	googleApi: {
+		name: 'googleApi',
+		displayName: 'Google Service Account API',
+		properties: [
+			{
+				displayName: 'Region',
+				name: 'region',
+				type: 'options',
+				options: [{ name: 'Global', value: 'global' }],
+				default: 'global',
+			},
+			string('email', { required: true }),
+			string('privateKey', { required: true, typeOptions: { password: true } }),
+			string('delegatedEmail'),
+		],
+	},
+	googleVertexAiApi: {
+		name: 'googleVertexAiApi',
+		displayName: 'Google Vertex AI',
+		extends: ['googleApi'],
+		properties: [
+			{
+				displayName: 'Project',
+				name: 'project',
+				type: 'options',
+				options: [{ name: 'Custom', value: '__custom__' }],
+				default: '__custom__',
+				required: true,
+			},
+			string('projectId', {
+				required: true,
+				displayOptions: { show: { project: ['__custom__'] } },
+			}),
+		],
+	},
+} satisfies Record<string, ICredentialType>;
+
+// The Foundry types also have classic endpoints. The Entra type takes its client fields from its parent.
+const foundryEndpointFields = [
+	{
+		displayName: 'Endpoint Type',
+		name: 'endpointType',
+		type: 'options' as const,
+		options: [
+			{ name: 'Classic', value: 'classic' },
+			{ name: 'Microsoft Foundry', value: 'foundry' },
+		],
+		default: 'classic',
+	},
+	string('resourceName', {
+		required: true,
+		displayOptions: { show: { endpointType: ['classic'] } },
+	}),
+	string('foundryEndpoint', {
+		required: true,
+		displayOptions: { show: { endpointType: ['foundry'] } },
+	}),
+];
+const clientFieldsShown = { show: { useDynamicClientRegistration: [false] } };
+const foundryTypes = {
+	azureOpenAiApi: {
+		name: 'azureOpenAiApi',
+		displayName: 'Microsoft Foundry (API Key)',
+		properties: [
+			...foundryEndpointFields,
+			string('apiKey', { required: true, typeOptions: { password: true } }),
+		],
+	},
+	oAuth2Api: {
+		name: 'oAuth2Api',
+		displayName: 'OAuth2 API',
+		properties: [
+			{
+				displayName: 'Use Dynamic Client Registration',
+				name: 'useDynamicClientRegistration',
+				type: 'hidden',
+				default: false,
+			},
+			string('clientId', { required: true, displayOptions: clientFieldsShown }),
+			string('clientSecret', {
+				required: true,
+				typeOptions: { password: true },
+				displayOptions: clientFieldsShown,
+			}),
+		],
+	},
+	azureEntraCognitiveServicesOAuth2Api: {
+		name: 'azureEntraCognitiveServicesOAuth2Api',
+		displayName: 'Microsoft Foundry (Entra ID)',
+		extends: ['oAuth2Api'],
+		properties: [
+			{
+				displayName: 'Grant Type',
+				name: 'grantType',
+				type: 'hidden',
+				default: 'clientCredentials',
+			},
+			...foundryEndpointFields,
+			string('tenantId', { required: true }),
+		],
+	},
+} satisfies Record<string, ICredentialType>;
+
 vi.mock('@/app/stores/pushConnection.store', () => ({
 	usePushConnectionStore: () => ({ addEventListener: vi.fn() }),
 }));
@@ -64,6 +202,31 @@ function inputFor(element: HTMLElement): HTMLInputElement {
 	const input = element.querySelector('input');
 	if (!input) throw new Error('Expected an input');
 	return input;
+}
+
+/** Opens a new select. A click on its input can choose the first option in jsdom. */
+function openMenu(element: HTMLElement) {
+	const combobox = element.matches('[role="combobox"]')
+		? element
+		: element.querySelector<HTMLElement>('[role="combobox"]');
+	if (combobox instanceof HTMLInputElement) {
+		const button = element.querySelector('button');
+		return userEvent.click(button ?? combobox);
+	}
+	return userEvent.click(combobox ?? element);
+}
+
+async function chooseOption(name: string | RegExp) {
+	await userEvent.click(await screen.findByRole('option', { name }));
+}
+
+async function chooseModelProvider(label: string) {
+	await openMenu(await screen.findByTestId('assistant-model-provider'));
+	await chooseOption(label);
+}
+
+async function type(testId: string, value: string) {
+	await fireEvent.update(inputFor(await screen.findByTestId(testId)), value);
 }
 
 function setupStore(overrides: Record<string, unknown> = {}) {
@@ -100,7 +263,12 @@ function setupStore(overrides: Record<string, unknown> = {}) {
 	vi.mocked(store.refreshInstanceModelCredentials).mockResolvedValue(undefined);
 	vi.mocked(store.loadModelCatalog).mockResolvedValue(undefined);
 	const credentialsStore = useCredentialsStore();
-	credentialsStore.state.credentialTypes = { customModelEndpointApi: customModelEndpointType };
+	credentialsStore.state.credentialTypes = {
+		customModelEndpointApi: customModelEndpointType,
+		...awsTypes,
+		...googleTypes,
+		...foundryTypes,
+	};
 	return { pinia, store, credentialsStore };
 }
 
@@ -122,10 +290,11 @@ describe('InstanceAiOnboardingWizard', () => {
 		});
 		const { findByRole, findByTestId } = renderWizard({ pinia });
 
-		const modelField = inputFor(await findByTestId('assistant-model-name'));
+		const modelField = await findByTestId('assistant-model-name');
+		const modelTrigger = modelField.querySelector('[role="combobox"]') ?? modelField;
 
-		expect(modelField).not.toHaveFocus();
-		expect(modelField).toHaveAttribute('aria-expanded', 'false');
+		expect(modelTrigger).not.toHaveFocus();
+		expect(modelTrigger).toHaveAttribute('aria-expanded', 'false');
 		// Focus still has to land inside the dialog so Tab and Escape work.
 		expect(document.activeElement).toBe(await findByRole('dialog'));
 	});
@@ -137,9 +306,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		const { pinia } = setupStore();
 		const { findByTestId } = renderWizard({ pinia });
 
-		const modelField = inputFor(await findByTestId('assistant-model-name'));
-
-		expect(modelField).toBeDisabled();
+		expect(await findByTestId('assistant-model-name')).toHaveAttribute('data-disabled');
 	});
 
 	it('loads and merges the model catalog without changing the selected model', async () => {
@@ -147,7 +314,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		const { findByTestId, findByText } = renderWizard({ pinia });
 
 		await waitFor(() => expect(store.loadModelCatalog).toHaveBeenCalledOnce());
-		await fireEvent.click(inputFor(await findByTestId('assistant-model-name')));
+		await openMenu(await findByTestId('assistant-model-name'));
 		expect(await findByText('claude-opus-5-5 · instanceAi.onboarding.recommended')).toBeVisible();
 
 		store.$patch({
@@ -177,12 +344,12 @@ describe('InstanceAiOnboardingWizard', () => {
 	it('keeps a user-selected model when catalog data arrives after a provider switch', async () => {
 		const { pinia, store } = setupStore();
 		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
-		const { findByTestId, findByText } = renderWizard({ pinia });
+		const { findByTestId } = renderWizard({ pinia });
 
-		await fireEvent.click(inputFor(await findByTestId('assistant-model-provider')));
-		await fireEvent.click(await findByText('OpenAI'));
-		await fireEvent.click(inputFor(await findByTestId('assistant-model-name')));
-		await fireEvent.click(await findByText('gpt-6-astra'));
+		await openMenu(await findByTestId('assistant-model-provider'));
+		await chooseOption('OpenAI');
+		await openMenu(await findByTestId('assistant-model-name'));
+		await chooseOption('gpt-6-astra');
 
 		store.$patch({
 			modelCatalog: {
@@ -319,7 +486,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		});
 		const { findByTestId, findByText } = renderWizard({ pinia });
 
-		await fireEvent.click(inputFor(await findByTestId('assistant-model-name')));
+		await openMenu(await findByTestId('assistant-model-name'));
 
 		expect(await findByText('Claude Dynamic')).toBeVisible();
 		expect(await findByText('GPT Dynamic')).toBeVisible();
@@ -330,11 +497,11 @@ describe('InstanceAiOnboardingWizard', () => {
 	it('saves the custom option as a Custom Model Endpoint credential', async () => {
 		const { pinia, store } = setupStore();
 		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
-		const { findByTestId, findByText, getByTestId } = renderWizard({ pinia });
+		const { findByTestId, getByTestId } = renderWizard({ pinia });
 
 		const providerSelect = await findByTestId('assistant-model-provider');
-		await fireEvent.click(inputFor(providerSelect));
-		await fireEvent.click(await findByText('instanceAi.onboarding.model.customProvider'));
+		await openMenu(providerSelect);
+		await chooseOption('instanceAi.onboarding.model.customProvider');
 		await fireEvent.update(
 			inputFor(await findByTestId('parameter-input-url')),
 			'https://gateway.example.com/v1',
@@ -414,15 +581,13 @@ describe('InstanceAiOnboardingWizard', () => {
 			],
 		});
 		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
-		const { findByTestId, findByText, getByTestId } = renderWizard({
+		const { findByTestId, getByTestId } = renderWizard({
 			pinia,
 			props: { editMode: true, surface: 'settings' },
 		});
 
-		await fireEvent.click(
-			inputFor(await findByTestId('n8n-agent-model-existing-credential-select')),
-		);
-		await fireEvent.click(await findByText('Gateway · Custom Model Endpoint'));
+		await openMenu(await findByTestId('n8n-agent-model-existing-credential-select'));
+		await chooseOption('Gateway · Custom Model Endpoint');
 		await fireEvent.update(inputFor(getByTestId('n8n-agent-model-name-input')), 'gateway-model');
 		await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 
@@ -433,6 +598,227 @@ describe('InstanceAiOnboardingWizard', () => {
 			}),
 		);
 		expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'gateway');
+	});
+
+	describe('Amazon Bedrock', () => {
+		const bedrockModel = 'us.anthropic.claude-sonnet-4-5-v1:0';
+
+		it('saves the fields of the chosen sign-in method and nothing else', async () => {
+			const { pinia, store } = setupStore();
+			vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+			renderWizard({ pinia });
+
+			await chooseModelProvider('Amazon Bedrock');
+			expect(await screen.findByTestId('parameter-input-accessKeyId')).toBeVisible();
+			expect(screen.queryByTestId('parameter-input-lambdaEndpoint')).toBeNull();
+			await type('parameter-input-region', 'eu-central-1');
+			await type('parameter-input-accessKeyId', 'AKIAKEY');
+			await userEvent.type(inputFor(screen.getByTestId('assistant-model-name')), bedrockModel);
+			// The AWS (IAM) type leaves the keys optional, but Bedrock needs them
+			expect(screen.getByTestId('wizard-primary')).toBeDisabled();
+
+			await userEvent.click(screen.getByTestId('assistant-model-sign-in'));
+			await userEvent.click(
+				within(await screen.findByRole('listbox')).getByText(
+					'instanceAi.onboarding.model.signIn.awsRole',
+				),
+			);
+			expect(await screen.findByTestId('parameter-input-roleArn')).toBeVisible();
+			expect(screen.queryByTestId('parameter-input-accessKeyId')).toBeNull();
+			await type('parameter-input-stsAccessKeyId', 'AKIASTS');
+			await type('parameter-input-stsSecretAccessKey', 'sts-secret');
+			await type('parameter-input-roleArn', 'arn:aws:iam::123456789012:role/bedrock');
+			await type('parameter-input-externalId', 'external-id');
+			await fireEvent.click(screen.getByTestId('wizard-primary'));
+
+			const connection = {
+				type: 'awsAssumeRole',
+				data: {
+					region: 'eu-central-1',
+					stsAccessKeyId: 'AKIASTS',
+					stsSecretAccessKey: 'sts-secret',
+					roleArn: 'arn:aws:iam::123456789012:role/bedrock',
+					externalId: 'external-id',
+					roleSessionName: 'n8n-session',
+				},
+			};
+			await waitFor(() =>
+				expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: bedrockModel }),
+			);
+			await waitFor(() =>
+				expect(store.setField).toHaveBeenCalledWith('modelConnection', connection),
+			);
+			expect(store.setField).toHaveBeenCalledWith('modelName', bedrockModel);
+		});
+
+		it('checks and saves an existing AWS credential with a typed model ID', async () => {
+			const { pinia, store } = setupStore();
+			store.$patch({
+				instanceModelCredentials: [
+					{ id: 'bedrock', name: 'Bedrock', type: 'aws' },
+					{ id: 'other', name: 'Other', type: 'openAiApi' },
+				],
+			});
+			vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+			renderWizard({ pinia, props: { editMode: true, surface: 'settings' } });
+
+			await openMenu(await screen.findByTestId('n8n-agent-model-existing-credential-select'));
+			await chooseOption('Bedrock · AWS (IAM)');
+			expect(screen.queryByTestId('n8n-agent-model-api-key-input')).toBeNull();
+			await userEvent.type(
+				inputFor(screen.getByTestId('n8n-agent-model-name-input')),
+				bedrockModel,
+			);
+			await fireEvent.click(screen.getByTestId('n8n-agent-model-dialog-save'));
+
+			await waitFor(() =>
+				expect(store.verifyModel).toHaveBeenCalledWith({
+					credentialId: 'bedrock',
+					modelName: bedrockModel,
+				}),
+			);
+			expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'bedrock');
+		});
+
+		it('opens a saved Bedrock connection with its sign-in method and values', async () => {
+			const { pinia, store, credentialsStore } = setupStore({
+				modelCredentialId: 'saved-bedrock',
+				modelName: bedrockModel,
+			});
+			store.$patch({
+				instanceModelCredentials: [{ id: 'saved-bedrock', name: 'Bedrock', type: 'awsAssumeRole' }],
+			});
+			vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
+				data: {
+					region: 'eu-west-1',
+					roleArn: 'arn:aws:iam::123456789012:role/bedrock',
+					externalId: CREDENTIAL_BLANKING_VALUE,
+				},
+			} as never);
+			renderWizard({ pinia, props: { editMode: true, surface: 'settings', allowUnchanged: true } });
+
+			expect(inputFor(await screen.findByTestId('parameter-input-roleArn'))).toHaveValue(
+				'arn:aws:iam::123456789012:role/bedrock',
+			);
+			expect(inputFor(screen.getByTestId('parameter-input-region'))).toHaveValue('eu-west-1');
+			expect(screen.getByTestId('assistant-model-sign-in')).toHaveTextContent(
+				'instanceAi.onboarding.model.signIn.awsRole',
+			);
+			expect(inputFor(screen.getByTestId('n8n-agent-model-name-input'))).toHaveValue(bedrockModel);
+		});
+	});
+
+	it('saves the service account fields of a Google Vertex AI connection with a typed model ID', async () => {
+		const { pinia, store } = setupStore();
+		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+		renderWizard({ pinia });
+
+		await chooseModelProvider('Google Vertex AI');
+		expect(await screen.findByTestId('parameter-input-region')).toBeVisible();
+		// The project list needs a saved credential, and the other field is for other Google services
+		expect(screen.queryByTestId('parameter-input-project')).toBeNull();
+		expect(screen.queryByTestId('parameter-input-delegatedEmail')).toBeNull();
+		expect(screen.queryByTestId('assistant-model-api-key')).toBeNull();
+		expect(screen.queryByTestId('assistant-model-sign-in')).toBeNull();
+		expect(screen.getByText('instanceAi.onboarding.model.vertexModelHint')).toBeVisible();
+		await type('parameter-input-email', 'svc@acme.iam.gserviceaccount.com');
+		await type('parameter-input-privateKey', 'private-key');
+		await type('parameter-input-projectId', 'acme');
+		await userEvent.type(inputFor(screen.getByTestId('assistant-model-name')), 'claude-opus-5-5');
+		await fireEvent.click(screen.getByTestId('wizard-primary'));
+
+		const connection = {
+			type: 'googleVertexAiApi',
+			data: {
+				region: 'global',
+				email: 'svc@acme.iam.gserviceaccount.com',
+				privateKey: 'private-key',
+				projectId: 'acme',
+			},
+		};
+		await waitFor(() =>
+			expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: 'claude-opus-5-5' }),
+		);
+		await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelConnection', connection));
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-opus-5-5');
+	});
+
+	it('opens a saved Google Vertex AI connection whose project comes from the project list', async () => {
+		const { pinia, store, credentialsStore } = setupStore({
+			modelCredentialId: 'saved-vertex',
+			modelName: 'claude-opus-5-5',
+		});
+		store.$patch({
+			instanceModelCredentials: [{ id: 'saved-vertex', name: 'Vertex', type: 'googleVertexAiApi' }],
+		});
+		vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
+			data: { email: 'svc@acme.iam.gserviceaccount.com', project: 'listed-project' },
+		} as never);
+		renderWizard({ pinia, props: { editMode: true, surface: 'settings', allowUnchanged: true } });
+
+		// The form has no project list, so the project shows in the project ID field
+		expect(inputFor(await screen.findByTestId('parameter-input-projectId'))).toHaveValue(
+			'listed-project',
+		);
+	});
+
+	it('saves a Microsoft Foundry connection with the Foundry endpoint type and a typed deployment name', async () => {
+		const foundryEndpoint = 'https://acme.services.ai.azure.com/openai/v1';
+		const { pinia, store } = setupStore();
+		vi.mocked(store.verifyModel).mockResolvedValue({ ok: true });
+		renderWizard({ pinia });
+
+		await chooseModelProvider('Microsoft Foundry');
+		expect(await screen.findByTestId('parameter-input-foundryEndpoint')).toBeVisible();
+		expect(screen.getByTestId('parameter-input-apiKey')).toBeVisible();
+		expect(screen.queryByTestId('parameter-input-endpointType')).toBeNull();
+		expect(screen.queryByTestId('parameter-input-resourceName')).toBeNull();
+		expect(screen.getByText('instanceAi.onboarding.model.foundryModelHint')).toBeVisible();
+		// A Foundry endpoint serves both APIs, so the admin can select one
+		expect(screen.getByTestId('assistant-model-api-format')).toHaveRole('combobox');
+		expect(screen.getByText('instanceAi.onboarding.model.apiFormat.foundryHint')).toBeVisible();
+		await type('parameter-input-foundryEndpoint', foundryEndpoint);
+		await type('parameter-input-apiKey', 'az-key');
+
+		await userEvent.click(screen.getByTestId('assistant-model-sign-in'));
+		await userEvent.click(
+			within(await screen.findByRole('listbox')).getByText(
+				'instanceAi.onboarding.model.signIn.entraId',
+			),
+		);
+		// The endpoint stays, and the client fields come from the parent type
+		expect(await screen.findByTestId('parameter-input-clientSecret')).toBeVisible();
+		expect(screen.queryByTestId('parameter-input-apiKey')).toBeNull();
+		expect(inputFor(screen.getByTestId('parameter-input-foundryEndpoint'))).toHaveValue(
+			foundryEndpoint,
+		);
+		await type('parameter-input-tenantId', 'tenant-id');
+		await type('parameter-input-clientId', 'client-id');
+		await type('parameter-input-clientSecret', 'client-secret');
+		await userEvent.type(
+			inputFor(screen.getByTestId('assistant-model-name')),
+			'anthropic/claude-opus-5-5',
+		);
+		await fireEvent.click(screen.getByTestId('wizard-primary'));
+
+		const connection = {
+			type: 'azureEntraCognitiveServicesOAuth2Api',
+			data: {
+				endpointType: 'foundry',
+				foundryEndpoint,
+				tenantId: 'tenant-id',
+				clientId: 'client-id',
+				clientSecret: 'client-secret',
+			},
+		};
+		await waitFor(() =>
+			expect(store.verifyModel).toHaveBeenCalledWith({
+				connection,
+				modelName: 'anthropic/claude-opus-5-5',
+			}),
+		);
+		await waitFor(() => expect(store.setField).toHaveBeenCalledWith('modelConnection', connection));
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'anthropic/claude-opus-5-5');
 	});
 
 	describe('API format', () => {
@@ -454,7 +840,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			return stores;
 		};
 
-		it('shows the control only for a custom endpoint, and masks an environment value', async () => {
+		it('shows the control for a custom endpoint and not for an API key option, and masks an environment value', async () => {
 			const otherProvider = renderWizard({ pinia: setupStore().pinia });
 			await screen.findByTestId('assistant-model-api-key');
 			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
@@ -492,12 +878,8 @@ describe('InstanceAiOnboardingWizard', () => {
 			const { pinia, store } = savedCustomEndpoint();
 			renderWizard({ pinia, props: { editMode: true } });
 
-			await userEvent.click(await screen.findByTestId('assistant-model-api-format'));
-			await userEvent.click(
-				within(await screen.findByRole('listbox')).getByText(
-					'instanceAi.onboarding.model.apiFormat.chat',
-				),
-			);
+			await openMenu(await screen.findByTestId('assistant-model-api-format'));
+			await chooseOption('instanceAi.onboarding.model.apiFormat.chat');
 			await userEvent.click(screen.getByTestId('wizard-primary'));
 
 			await waitFor(() =>
@@ -571,10 +953,8 @@ describe('InstanceAiOnboardingWizard', () => {
 			renderWizard({ pinia, props: { editMode: true, surface: 'settings' } });
 
 			await screen.findByTestId('assistant-model-api-format');
-			await fireEvent.click(
-				inputFor(screen.getByTestId('n8n-agent-model-existing-credential-select')),
-			);
-			await fireEvent.click(await screen.findByText(/Other model/));
+			await openMenu(screen.getByTestId('n8n-agent-model-existing-credential-select'));
+			await chooseOption(/Other model/);
 			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
 			await userEvent.click(screen.getByTestId('n8n-agent-model-dialog-save'));
 
@@ -589,8 +969,8 @@ describe('InstanceAiOnboardingWizard', () => {
 			renderWizard({ pinia, props: { editMode: true } });
 
 			await screen.findByTestId('assistant-model-api-format');
-			await fireEvent.click(inputFor(screen.getByTestId('assistant-model-provider')));
-			await fireEvent.click(await screen.findByText('Anthropic'));
+			await openMenu(screen.getByTestId('assistant-model-provider'));
+			await chooseOption('Anthropic');
 			await fireEvent.update(inputFor(screen.getByTestId('assistant-model-api-key')), 'key');
 			await userEvent.click(screen.getByTestId('wizard-primary'));
 
@@ -677,14 +1057,14 @@ describe('InstanceAiOnboardingWizard', () => {
 				{ id: 'existing-sandbox', name: 'Existing Sandbox', type: 'httpHeaderAuth' },
 			],
 		});
-		const { emitted, findByTestId, findByText, getByTestId } = renderWizard({
+		const { emitted, findByTestId, getByTestId } = renderWizard({
 			pinia,
 			props: { step: 'sandbox', editMode: true, surface: 'settings' },
 		});
 
 		const existingCredential = await findByTestId('n8n-agent-sandbox-existing-credential-select');
-		await fireEvent.click(inputFor(existingCredential));
-		await fireEvent.click(await findByText('Existing Daytona · Daytona'));
+		await openMenu(existingCredential);
+		await chooseOption('Existing Daytona · Daytona');
 		await fireEvent.click(getByTestId('n8n-agent-sandbox-dialog-save'));
 
 		await waitFor(() =>
@@ -695,6 +1075,29 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(store.setField).toHaveBeenCalledWith('sandboxEnabled', true);
 		expect(store.refreshCredentials).toHaveBeenCalled();
 		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
+	});
+
+	it('leaves the existing-credential select empty for a read-only user with no assignment', async () => {
+		vi.mocked(hasPermission).mockImplementation(
+			(_types, options) => options?.rbac?.scope !== 'credential:manageInstance',
+		);
+		const { pinia, store } = setupStore();
+		store.$patch({
+			serviceCredentials: [
+				{ id: 'existing-daytona', name: 'Existing Daytona', type: 'daytonaApi' },
+				{ id: 'existing-sandbox', name: 'Existing Sandbox', type: 'httpHeaderAuth' },
+			],
+		});
+		const { findByTestId } = renderWizard({
+			pinia,
+			props: { step: 'sandbox', editMode: true, surface: 'settings' },
+		});
+
+		const existingCredential = await findByTestId('n8n-agent-sandbox-existing-credential-select');
+		expect(existingCredential).not.toHaveTextContent('editable');
+		expect(existingCredential).not.toHaveTextContent(
+			'instanceAi.onboarding.existingConnection.new',
+		);
 	});
 
 	it('confirms an environment-managed sandbox and enables it', async () => {
@@ -826,14 +1229,14 @@ describe('InstanceAiOnboardingWizard', () => {
 				{ id: 'existing-searxng', name: 'Existing SearXNG', type: 'searXngApi' },
 			],
 		});
-		const { emitted, findByTestId, findByText, getByTestId } = renderWizard({
+		const { emitted, findByTestId, getByTestId } = renderWizard({
 			pinia,
 			props: { step: 'search', editMode: true, surface: 'settings' },
 		});
 
 		const existingCredential = await findByTestId('n8n-agent-search-existing-credential-select');
-		await fireEvent.click(inputFor(existingCredential));
-		await fireEvent.click(await findByText('Existing Brave · braveSearchApi'));
+		await openMenu(existingCredential);
+		await chooseOption('Existing Brave · braveSearchApi');
 		await fireEvent.click(getByTestId('n8n-agent-search-dialog-save'));
 
 		await waitFor(() =>
@@ -871,19 +1274,18 @@ describe('InstanceAiOnboardingWizard', () => {
 		vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
 			data: { apiKey: 'saved-openai-key' },
 		} as never);
-		const { findAllByText, findByTestId, findByText, getByTestId } = renderWizard({ pinia });
+		const { findByTestId, getByTestId } = renderWizard({ pinia });
 
 		await waitFor(() =>
 			expect(inputFor(getByTestId('assistant-model-api-key')).value).toBe('saved-openai-key'),
 		);
 		const provider = await findByTestId('assistant-model-provider');
-		await fireEvent.click(inputFor(provider));
-		await fireEvent.click(await findByText('Anthropic'));
+		await openMenu(provider);
+		await chooseOption('Anthropic');
 		expect(inputFor(getByTestId('assistant-model-api-key')).value).toBe('');
 
-		await fireEvent.click(inputFor(provider));
-		const openAiOptions = await findAllByText('OpenAI');
-		await fireEvent.click(openAiOptions.at(-1)!);
+		await openMenu(provider);
+		await chooseOption('OpenAI');
 
 		await waitFor(() =>
 			expect(inputFor(getByTestId('assistant-model-api-key')).value).toBe('saved-openai-key'),

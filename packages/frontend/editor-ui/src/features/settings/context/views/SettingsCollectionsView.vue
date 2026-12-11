@@ -9,11 +9,14 @@ import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
+import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
+import CollectionsSandboxCallout from '@/features/settings/context/components/CollectionsSandboxCallout.vue';
 import CollectionsTable from '@/features/settings/context/components/CollectionsTable.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
-import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 
 const i18n = useI18n();
 const router = useRouter();
@@ -21,6 +24,8 @@ const documentTitle = useDocumentTitle();
 const collectionsStore = useCollectionsStore();
 const { showError } = useToast();
 const { canCreate } = useCollectionPermissions();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
+const agentTelemetry = useAgentTelemetry();
 
 const modalOpen = ref(false);
 /** The collection the dialog edits. None means the dialog creates one. */
@@ -34,26 +39,30 @@ const showEmptyState = computed(
 	() => !collectionsStore.loading && !loadFailed.value && collectionsStore.count === 0,
 );
 
-async function load() {
+/** Returns whether the list loaded. */
+async function load(): Promise<boolean> {
 	const isLatest = nextLoad();
 	try {
 		await collectionsStore.fetchCollections();
 		if (isLatest()) {
 			loadFailed.value = false;
 		}
+		return true;
 	} catch (error) {
 		// A newer load owns the page now, so this one reports nothing.
 		if (!isLatest()) {
-			return;
+			return false;
 		}
 
 		loadFailed.value = true;
 		showError(error, i18n.baseText('settings.context.collections.error.load'));
+		return false;
 	}
 }
 
 // The edited collection stays set while the dialog closes, so its header does not change.
 function openCreateModal() {
+	agentTelemetry.trackStartedCreatingKnowledgeCollection({ source: 'settings' });
 	editingCollection.value = null;
 	modalOpen.value = true;
 }
@@ -94,7 +103,10 @@ async function goBack() {
 
 onMounted(async () => {
 	documentTitle.set(i18n.baseText('settings.context.collections.title'));
-	await load();
+	// Only the first load of the page counts as a view, not a reload after a save.
+	if (await load()) {
+		agentTelemetry.trackViewedKnowledgeCollections({ collectionCount: collectionsStore.count });
+	}
 });
 </script>
 
@@ -112,6 +124,8 @@ onMounted(async () => {
 			:description="i18n.baseText('settings.context.collections.description')"
 			:show-docs-link="false"
 		/>
+
+		<CollectionsSandboxCallout v-if="!sandboxConfigured" />
 
 		<div v-if="canCreate" :class="$style.toolbar">
 			<N8nButton
@@ -150,6 +164,7 @@ onMounted(async () => {
 		<CollectionModal
 			v-model:open="modalOpen"
 			:collection="editingCollection"
+			:telemetry-source="{ source: 'settings' }"
 			@saved="load"
 			@created="onCreated"
 		/>

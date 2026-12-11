@@ -53,7 +53,6 @@ const descriptionCountId = `${descriptionId}-count`;
 					:id="descriptionCountId"
 					:value="description"
 					:max="CREDENTIAL_DESCRIPTION_MAX_LENGTH"
-					show-when-empty
 					data-test-id="credential-description-character-count"
 				/>
 			</ElCol>

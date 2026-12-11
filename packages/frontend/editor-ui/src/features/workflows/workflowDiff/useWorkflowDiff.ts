@@ -98,19 +98,23 @@ function createWorkflowDiff(
 
 		return {
 			workflow: workflowRef,
-			nodes: nodes.value.map((node: CanvasNode) => {
-				node.draggable = false;
-				node.selectable = false;
-				node.focusable = false;
-				return node;
-			}),
-			connections: connections.value.map((connection: CanvasConnection) => {
-				connection.selectable = false;
-				connection.focusable = false;
-				// Remove execution data from connection labels in diff context
-				connection.label = '';
-				return connection;
-			}),
+			nodes: nodes.value.map(
+				(node: CanvasNode): CanvasNode => ({
+					...node,
+					draggable: false,
+					selectable: false,
+					focusable: false,
+				}),
+			),
+			connections: connections.value.map(
+				(connection: CanvasConnection): CanvasConnection => ({
+					...connection,
+					selectable: false,
+					focusable: false,
+					// Remove execution data from connection labels in diff context
+					label: '',
+				}),
+			),
 		};
 	});
 
