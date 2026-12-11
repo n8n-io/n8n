@@ -37,6 +37,7 @@ describe('formatToolNameForDisplay', () => {
 	});
 
 	it('returns an i18n key for native tool search tool names', () => {
+		expect(getToolNameTranslationKey('find_tools')).toBe(TOOL_SEARCH_TOOL_NAME_KEY);
 		expect(getToolNameTranslationKey('anthropic.tool_search')).toBe(TOOL_SEARCH_TOOL_NAME_KEY);
 		expect(getToolNameTranslationKey('anthropic.tool_search_2')).toBe(TOOL_SEARCH_TOOL_NAME_KEY);
 		expect(getToolNameTranslationKey('openai.tool_search')).toBe(TOOL_SEARCH_TOOL_NAME_KEY);
