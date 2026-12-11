@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, type PropType } from 'vue';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
 import type { AssistantUsageDay, AssistantUsageResponse, InsightsDateRange } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
@@ -29,7 +30,7 @@ vi.mock('../assistantUsage.api', () => ({
 	fetchAssistantUsageProjects: vi.fn(),
 }));
 
-// A native select, with the numeric values, the disabled periods and the trailing slot of the real one.
+// A native select, with the numeric values, the disabled periods and the label slot of the real one.
 vi.mock('@n8n/design-system', async (importOriginal) => ({
 	...(await importOriginal()),
 	N8nSelect2: defineComponent({
@@ -44,8 +45,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		template: `
 			<select :value="modelValue" @change="$emit('update:modelValue', Number($event.target.value))">
 				<option v-for="item in items" :key="item.value" :value="item.value" :disabled="item.disabled">
-					{{ item.label }}
-					<slot name="item-trailing" :item="item" :ui="{}" />
+					<slot name="item-label" :item="item">{{ item.label }}</slot>
 				</option>
 			</select>`,
 	}),
@@ -360,15 +360,18 @@ describe('AssistantUsage', () => {
 		]);
 	});
 
-	it('shows a lock on the periods that the license does not allow', async () => {
+	it('shows a lock and an upgrade tooltip on the periods that the license does not allow', async () => {
 		useInsightsLicense(['week', 'month']);
-		const { findByTestId, queryByTestId } = renderComponent();
+		const { findByTestId, findByText, getByTestId, queryByTestId } = renderComponent();
 		await findByTestId('assistant-usage-kpis');
 
 		expect(queryByTestId('assistant-usage-period-locked-7')).not.toBeInTheDocument();
 		expect(queryByTestId('assistant-usage-period-locked-30')).not.toBeInTheDocument();
 		expect(queryByTestId('assistant-usage-period-locked-90')).toBeInTheDocument();
 		expect(queryByTestId('assistant-usage-period-locked-365')).toBeInTheDocument();
+
+		await userEvent.hover(getByTestId('assistant-usage-period-locked-90'));
+		expect(await findByText('instanceAi.usage.period.locked')).toBeInTheDocument();
 	});
 
 	it('starts with the longest period of the license when 30 days are not allowed', async () => {
