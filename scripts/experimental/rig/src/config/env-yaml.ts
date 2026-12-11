@@ -25,6 +25,8 @@ export type EngineMode = z.infer<typeof engineModeSchema>;
 
 export const TUNNEL_METRICS_PORT = 20241;
 export const MAX_SLOT = 49;
+/** More webhook ports would reach the n8n ports of the next slot from the second row of slots. */
+export const MAX_WEBHOOKS = 2;
 /** The environment name that the shared services use for their compose project and containers. */
 export const SHARED_SERVICES_NAME = 'shared';
 /** Below the Postgres and Redis ports of slot 0, so no slot reaches them. */
@@ -94,6 +96,8 @@ export const topologySchema = z
 		queue: z.boolean().default(false),
 		mains: z.number().int().min(1).max(10).default(1),
 		workers: z.number().int().min(0).max(10).default(0),
+		/** `n8n webhook` processes. They need queue mode. */
+		webhooks: z.number().int().min(0).max(MAX_WEBHOOKS).default(0),
 		runners: z
 			.object({
 				mode: z.enum(['internal', 'external']).default('external'),
@@ -173,12 +177,11 @@ export function saveTopology(file: string, topology: Topology): void {
 	const header =
 		'# Topology of this rig environment. Run `rig status` after you change it.\n' +
 		'# Reference: scripts/experimental/rig/README.md in the n8n repository.\n';
-	// Rig checkouts from before the shared services reject `mode`, so leave out its default.
+	// Older rig checkouts reject unknown keys. Omit webhooks and the service mode at their defaults.
+	const { webhooks, ...rest } = topology;
+	const saved = webhooks > 0 ? topology : rest;
 	const { mode, ...services } = topology.services;
-	writeFileSync(
-		file,
-		header + stringify(mode === 'dedicated' ? { ...topology, services } : topology),
-	);
+	writeFileSync(file, header + stringify(mode === 'dedicated' ? { ...saved, services } : saved));
 }
 
 export type ServiceName = 'postgres' | 'redis' | 'tunnel' | 'mailpit';
@@ -243,6 +246,9 @@ export function describeTopology(topology: Topology): string {
 	];
 	if (topology.workers > 0) {
 		parts.push(`${topology.workers} worker${topology.workers > 1 ? 's' : ''}`);
+	}
+	if (topology.webhooks > 0) {
+		parts.push(`${topology.webhooks} webhook${topology.webhooks > 1 ? 's' : ''}`);
 	}
 	parts.push(
 		topology.runners.mode === 'external'

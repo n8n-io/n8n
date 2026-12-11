@@ -7,6 +7,7 @@ import {
 	type EngineMode,
 	type Language,
 	MAX_SLOT,
+	MAX_WEBHOOKS,
 	parseTopology,
 	requiredServices,
 	SHARED_SERVICES_NAME,
@@ -63,8 +64,12 @@ async function customTopology(): Promise<Omit<TopologyInput, 'name'>> {
 					1,
 				),
 				workers: await select('Workers', counts(0, 4), 1),
+				webhooks: await select('Webhook processes', counts(0, MAX_WEBHOOKS), 0),
 			}
 		: {};
+
+	// Engine v2 does not support webhook processes.
+	if (scale.webhooks) return { db, queue, ...scale, ...(await runnerSetup()) };
 
 	// The in-process engine cannot share queue mode.
 	const engine = await select<EngineMode>('Engine v2', [

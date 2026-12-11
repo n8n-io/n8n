@@ -1,6 +1,6 @@
 import type { Language, Topology } from '../config/env-yaml';
 
-export type ProcessRole = 'main' | 'worker' | 'engine';
+export type ProcessRole = 'main' | 'worker' | 'webhook' | 'engine';
 
 /**
  * Layers that configure the runners. With `runners.via: launcher` they are the
@@ -12,7 +12,14 @@ export type RunnerLayer = (typeof RUNNER_LAYERS)[number];
 
 export type Role = ProcessRole | 'launcher' | RunnerLayer;
 
-export const ROLES: readonly Role[] = ['main', 'worker', 'engine', 'launcher', ...RUNNER_LAYERS];
+export const ROLES: readonly Role[] = [
+	'main',
+	'worker',
+	'webhook',
+	'engine',
+	'launcher',
+	...RUNNER_LAYERS,
+];
 
 export const RUNNER_LAYER_OF: Record<Language, RunnerLayer> = {
 	js: 'runner-js',
@@ -37,6 +44,7 @@ export interface PortBlock {
 export const MAIN_PORT_BASE = 5678;
 export const WORKER_PORT_BASE = 5778;
 export const ENGINE_PORT_BASE = 5878;
+export const WEBHOOK_PORT_BASE = 5888;
 export const ENGINE_HTTP_PORT = 3000;
 /** Slot k moves every n8n port by this step times k, in two rows of slots. */
 export const SLOT_PORT_STEP = 1000;
@@ -145,6 +153,16 @@ export function processComponents(topology: Topology): ProcessComponent[] {
 			dependsOn: ['main-1'],
 		});
 	}
+	for (let i = 1; i <= topology.webhooks; i++) {
+		components.push({
+			kind: 'process',
+			name: `webhook-${i}`,
+			role: 'webhook',
+			index: i,
+			ports: block(offset + WEBHOOK_PORT_BASE + 10 * (i - 1)),
+			dependsOn: ['main-1'],
+		});
+	}
 	if (topology.engine === 'remote') {
 		components.push({
 			kind: 'process',
@@ -160,14 +178,15 @@ export function processComponents(topology: Topology): ProcessComponent[] {
 
 /**
  * Whether a process runs tasks, so it needs a launcher. In queue mode a main
- * runs tasks only when it does not offload manual executions to workers.
+ * runs tasks only when it does not offload manual executions to workers. A
+ * webhook process hands its executions to the workers.
  */
 export function runsTasks(
 	topology: Topology,
 	component: ProcessComponent,
 	offloadsManualExecutions: boolean,
 ): boolean {
-	if (topology.runners.mode !== 'external') return false;
+	if (topology.runners.mode !== 'external' || component.role === 'webhook') return false;
 	if (component.role !== 'main') return true;
 	return !topology.queue || !offloadsManualExecutions;
 }
@@ -244,6 +263,8 @@ export function startStages(components: Component[]): Component[][] {
 /** Ports a component listens on. `rig` checks them before it starts the component. */
 export function portsOf(component: Component, topology: Topology): number[] {
 	if (component.kind === 'process') {
+		// `n8n webhook` starts no task broker.
+		if (component.role === 'webhook') return [component.ports.http];
 		// The broker also listens in internal mode, where n8n starts the runners itself.
 		const ports = [component.ports.http, component.ports.broker];
 		if (component.role === 'main' && topology.engine === 'in-process') {

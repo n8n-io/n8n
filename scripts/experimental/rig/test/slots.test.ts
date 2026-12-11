@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
 	MAX_SLOT,
+	MAX_WEBHOOKS,
 	parseTopology,
 	requiredServices,
 	saveTopology,
@@ -73,6 +74,7 @@ describe('port slots', () => {
 				queue: true,
 				mains: 10,
 				workers: 10,
+				webhooks: MAX_WEBHOOKS,
 				engine: 'remote',
 				mail: 'mailpit',
 				tunnel: 'cloudflare',
@@ -93,6 +95,21 @@ describe('port slots', () => {
 				owner.set(port, slot);
 			}
 		}
+	});
+
+	it('should put the webhook ports of the second row below the next slot', () => {
+		const topology = parseTopology({
+			name: 's',
+			db: 'postgres',
+			queue: true,
+			webhooks: MAX_WEBHOOKS,
+			slot: 25,
+		});
+		const webhooks = processComponents(topology).filter((p) => p.role === 'webhook');
+		expect(webhooks.map((p) => p.ports.http)).toEqual([6660, 6670]);
+		expect(Math.max(...webhooks.map((p) => p.ports.controlPlane))).toBeLessThan(
+			processComponents(parseTopology({ name: 's', slot: 1 }))[0].ports.base,
+		);
 	});
 
 	it('should keep the default ports in slot 0', () => {

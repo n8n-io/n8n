@@ -140,3 +140,44 @@ describe('wizard services', () => {
 		);
 	});
 });
+
+describe('wizard webhook processes', () => {
+	afterEach(() => {
+		vi.mocked(select).mockReset();
+	});
+
+	function answer(answers: Record<string, unknown>) {
+		vi.mocked(select).mockImplementation(
+			async (message: string, choices: Array<Choice<unknown>>, initialValue?: unknown) =>
+				(message in answers ? answers[message] : (initialValue ?? choices[0].value)) as never,
+		);
+	}
+
+	function prompts() {
+		return vi.mocked(select).mock.calls.map(([message]) => message);
+	}
+
+	it('should ask for them in queue mode and skip engine v2 when there are some', async () => {
+		answer({
+			Topology: 'custom',
+			Database: 'postgres',
+			'Execution mode': true,
+			'Webhook processes': 2,
+		});
+
+		const input = await wizard('new');
+
+		expect(prompts()).toContain('Webhook processes');
+		expect(prompts()).not.toContain('Engine v2');
+		expect(input).toMatchObject({ queue: true, webhooks: 2 });
+		expect(input?.engine).toBeUndefined();
+	});
+
+	it('should not ask for them in regular mode', async () => {
+		answer({ Topology: 'custom', Database: 'postgres' });
+
+		await wizard('new');
+
+		expect(prompts()).not.toContain('Webhook processes');
+	});
+});
