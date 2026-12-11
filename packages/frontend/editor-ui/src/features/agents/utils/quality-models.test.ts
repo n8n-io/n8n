@@ -55,12 +55,21 @@ describe('numbersOf', () => {
 		expect(numbersOf(base)).toEqual({ reached: 3, total: 4, costUsd: 0.12, durationMs: 5000 });
 	});
 
+	it('gives null when no run finished', () => {
+		expect(numbersOf({ ...base, runs: 0 })).toBeNull();
+	});
+
 	it.each([
-		['no finished run', { runs: 0 }],
-		['an unknown cost', { meanCostUsd: null }],
-		['an unknown time', { meanLatencyMs: null }],
-	])('gives null for %s, never a made-up zero', (_name, patch) => {
-		expect(numbersOf({ ...base, ...patch })).toBeNull();
+		['an unknown cost', { meanCostUsd: null }, { costUsd: null }],
+		['an unknown time', { meanLatencyMs: null }, { durationMs: null }],
+	])('keeps the goals and says %s, never a made-up zero', (_name, patch, expected) => {
+		expect(numbersOf({ ...base, ...patch })).toEqual({
+			reached: 3,
+			total: 4,
+			costUsd: 0.12,
+			durationMs: 5000,
+			...expected,
+		});
 	});
 });
 

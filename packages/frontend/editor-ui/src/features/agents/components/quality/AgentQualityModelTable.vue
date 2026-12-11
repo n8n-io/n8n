@@ -128,6 +128,7 @@ function formatValue(value: LandingValue): string {
 			interpolate: { reached: String(value.goals.reached), total: String(value.goals.total) },
 		});
 	}
+	if (value.unknown) return i18n.baseText('agentQuality.landing.unknown');
 	if (value.usd !== undefined) return formatChatCost(value.usd);
 	if (value.ms !== undefined) return formatChatTime(value.ms);
 	return '';

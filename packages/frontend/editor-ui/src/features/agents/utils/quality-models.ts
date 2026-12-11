@@ -34,15 +34,13 @@ export function parseModelKey(key: string): ModelRef | null {
 }
 
 /**
- * The numbers of a row. `null` when the model has no finished run, or when a mean is unknown: a row
- * never shows a made-up zero for a cost or a time that the backend could not measure.
+ * The numbers of a row. `null` only when the model has no finished run. A cost or a time that the
+ * backend could not measure stays `null` inside the numbers: a row never shows a made-up zero.
  */
 export function numbersOf(
 	aggregate: Pick<ModelAggregate, 'achieved' | 'runs' | 'meanCostUsd' | 'meanLatencyMs'>,
 ): ModelNumbers | null {
-	if (aggregate.runs === 0 || aggregate.meanCostUsd === null || aggregate.meanLatencyMs === null) {
-		return null;
-	}
+	if (aggregate.runs === 0) return null;
 	return {
 		reached: aggregate.achieved,
 		total: aggregate.runs,

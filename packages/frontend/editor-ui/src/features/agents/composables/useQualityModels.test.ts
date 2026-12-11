@@ -146,6 +146,27 @@ describe('useQualityModels', () => {
 		scope.stop();
 	});
 
+	it('keeps a row that has a result when the cost of its model is unknown', async () => {
+		state.summaries = [summary('cmp-1')];
+		state.reports = {
+			'cmp-1': report('cmp-1', {
+				models: [
+					aggregate(NOW_KEY, true, 3, 0.2),
+					{ ...aggregate(TRIED_KEY, false, 4, 0.05), meanCostUsd: null },
+				] as never,
+			}),
+		};
+
+		const { tried, scope } = setup();
+		await flushPromises();
+
+		expect(tried.value[0]).toMatchObject({
+			hasResult: true,
+			numbers: { reached: 4, total: 4, costUsd: null, durationMs: 4000 },
+		});
+		scope.stop();
+	});
+
 	it('leaves out the comparisons of another model of now', async () => {
 		state.summaries = [summary('old', { baselineModelKey: 'openai/gpt-4@c1' })];
 		state.reports = { old: report('old') };

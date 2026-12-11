@@ -11155,6 +11155,7 @@
 	"agentQuality.landing.goals": "{reached} of {total}",
 	"agentQuality.landing.down": "↓ {percent}%",
 	"agentQuality.landing.up": "↑ {percent}%",
+	"agentQuality.landing.unknown": "Unknown",
 	"agentQuality.landing.same": "same",
 	"agentQuality.landing.fewer": "{count} fewer",
 	"agentQuality.landing.more": "{count} more",

@@ -140,10 +140,12 @@ function summaryOf(cells: ModelCell[]): string | undefined {
 	const goals = deltaOf('goals');
 	const cost = deltaOf('cost');
 	const time = deltaOf('time');
-	if (!goals || !cost || !time) return undefined;
-	const moved = [percentPart(cost, 'cost'), percentPart(time, 'time')].filter(
-		(part): part is string => Boolean(part),
-	);
+	// A cost or a time that is not measured has no change, and the sentence leaves it out.
+	if (!goals || (!cost && !time)) return undefined;
+	const moved = [
+		cost ? percentPart(cost, 'cost') : undefined,
+		time ? percentPart(time, 'time') : undefined,
+	].filter((part): part is string => Boolean(part));
 	const changes =
 		moved.length === 2
 			? i18n.baseText('agentQuality.models.summary.and', {

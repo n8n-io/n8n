@@ -18,6 +18,8 @@ export interface LandingValue {
 	goals?: { reached: number; total: number };
 	usd?: number;
 	ms?: number;
+	/** The backend could not measure the value, for example the cost of a model without a price. */
+	unknown?: true;
 }
 
 function percentDelta(from: number, to: number): LandingDelta | null {
@@ -46,12 +48,12 @@ export function improveSlotState(exampleCount: number): ImproveSlotState {
 	return exampleCount < MIN_EXAMPLES_TO_TRY ? 'few' : 'none';
 }
 
-/** The numbers of one model on the examples. */
+/** The numbers of one model on the examples. A cost or a time that is not measured is `null`. */
 export interface ModelNumbers {
 	reached: number;
 	total: number;
-	costUsd: number;
-	durationMs: number;
+	costUsd: number | null;
+	durationMs: number | null;
 }
 
 /** One cell of a model row: the value, and its change against the model of now. */
@@ -72,11 +74,15 @@ const percentTone = (delta: LandingDelta): LandingTone =>
  */
 export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell[] {
 	const goals = { reached: numbers.reached, total: numbers.total };
+	const cost: LandingValue =
+		numbers.costUsd === null ? { unknown: true } : { usd: numbers.costUsd };
+	const time: LandingValue =
+		numbers.durationMs === null ? { unknown: true } : { ms: numbers.durationMs };
 	if (!now) {
 		return [
 			{ id: 'goals', value: { goals }, delta: null, tone: 'same' },
-			{ id: 'cost', value: { usd: numbers.costUsd }, delta: null, tone: 'same' },
-			{ id: 'time', value: { ms: numbers.durationMs }, delta: null, tone: 'same' },
+			{ id: 'cost', value: cost, delta: null, tone: 'same' },
+			{ id: 'time', value: time, delta: null, tone: 'same' },
 		];
 	}
 	const diff = numbers.reached - now.reached;
@@ -84,8 +90,11 @@ export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell
 		diff === 0
 			? { kind: 'same' }
 			: { kind: 'goals', direction: diff > 0 ? 'more' : 'fewer', count: Math.abs(diff) };
-	const cost = percentDelta(now.costUsd, numbers.costUsd) ?? { kind: 'same' as const };
-	const time = percentDelta(now.durationMs, numbers.durationMs) ?? { kind: 'same' as const };
+	// A change needs both values. Without one there is nothing to compare, so the cell shows none.
+	const changeOf = (from: number | null, to: number | null): LandingDelta | null =>
+		from === null || to === null ? null : (percentDelta(from, to) ?? { kind: 'same' as const });
+	const costDelta = changeOf(now.costUsd, numbers.costUsd);
+	const timeDelta = changeOf(now.durationMs, numbers.durationMs);
 	return [
 		{
 			id: 'goals',
@@ -93,8 +102,18 @@ export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell
 			delta: goalsDelta,
 			tone: diff === 0 ? 'same' : diff > 0 ? 'better' : 'worse',
 		},
-		{ id: 'cost', value: { usd: numbers.costUsd }, delta: cost, tone: percentTone(cost) },
-		{ id: 'time', value: { ms: numbers.durationMs }, delta: time, tone: percentTone(time) },
+		{
+			id: 'cost',
+			value: cost,
+			delta: costDelta,
+			tone: costDelta ? percentTone(costDelta) : 'same',
+		},
+		{
+			id: 'time',
+			value: time,
+			delta: timeDelta,
+			tone: timeDelta ? percentTone(timeDelta) : 'same',
+		},
 	];
 }
 
@@ -106,16 +125,21 @@ export function metricWinners(
 	rows: Array<{ id: string; numbers: ModelNumbers }>,
 ): Record<string, LandingMetricId[]> {
 	const winners: Record<string, LandingMetricId[]> = {};
-	const pick = (id: LandingMetricId, score: (numbers: ModelNumbers) => number) => {
-		if (rows.length < 2) return;
-		const best = Math.max(...rows.map((row) => score(row.numbers)));
-		const top = rows.filter((row) => score(row.numbers) === best);
+	// A row with a value that is not measured does not race for that metric.
+	const pick = (id: LandingMetricId, score: (numbers: ModelNumbers) => number | null) => {
+		const scored = rows.flatMap((row) => {
+			const value = score(row.numbers);
+			return value === null ? [] : [{ id: row.id, value }];
+		});
+		if (scored.length < 2) return;
+		const best = Math.max(...scored.map((row) => row.value));
+		const top = scored.filter((row) => row.value === best);
 		if (top.length !== 1) return;
 		winners[top[0].id] = [...(winners[top[0].id] ?? []), id];
 	};
 	pick('goals', (numbers) => numbers.reached / (numbers.total || 1));
-	pick('cost', (numbers) => -numbers.costUsd);
-	pick('time', (numbers) => -numbers.durationMs);
+	pick('cost', (numbers) => (numbers.costUsd === null ? null : -numbers.costUsd));
+	pick('time', (numbers) => (numbers.durationMs === null ? null : -numbers.durationMs));
 	return winners;
 }
 
@@ -133,11 +157,15 @@ export function switchParts(cells: ModelCell[]): [SwitchPart, SwitchPart] | null
 	const goals = byId('goals');
 	const cost = byId('cost');
 	const time = byId('time');
-	if (!goals || !cost || !time) return null;
-	const money: SwitchPart =
-		cost.kind === 'same' && time.kind !== 'same'
-			? { kind: 'time', delta: time }
-			: { kind: 'cost', delta: cost };
+	if (!goals) return null;
+	// The cost leads, unless it holds and the time moves. A value that is not measured has no change.
+	const money: SwitchPart | null =
+		cost && (cost.kind !== 'same' || !time || time.kind === 'same')
+			? { kind: 'cost', delta: cost }
+			: time
+				? { kind: 'time', delta: time }
+				: null;
+	if (!money) return null;
 	const goalsPart: SwitchPart = { kind: 'goals', delta: goals };
 	return goals.kind === 'same' ? [money, goalsPart] : [goalsPart, money];
 }
