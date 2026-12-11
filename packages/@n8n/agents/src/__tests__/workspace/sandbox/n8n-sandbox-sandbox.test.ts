@@ -129,6 +129,16 @@ describe('start()', () => {
 			expect(mockCreateSandbox).toHaveBeenCalledWith({ ephemeral: true, egress: 'public' });
 		});
 
+		it('passes volumes through to createSandbox', async () => {
+			const volumes = [
+				{ name: 'n8n-assistant-3.4.1', mountPath: '/mnt/assistant', optional: true },
+			];
+			const sandbox = new N8nSandboxServiceSandbox({ ...makeDefaultOptions(), volumes });
+			await sandbox.start();
+
+			expect(mockCreateSandbox).toHaveBeenCalledWith({ egress: 'public', volumes });
+		});
+
 		it('times out stalled creation and removes a sandbox created after the timeout', async () => {
 			let resolveCreation!: (record: ReturnType<typeof makeSandboxRecord>) => void;
 			mockCreateSandbox.mockReturnValue(

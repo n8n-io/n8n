@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 import { BaseSandbox } from './base-sandbox';
 import { toShellCommand } from './shell-command';
+import type { N8nSandboxConfig } from './types';
 import { raceWithAbort } from '../../sdk/abort';
 import type {
 	AbortableOptions,
@@ -26,6 +27,7 @@ export interface N8nSandboxServiceSandboxOptions {
 	serviceUrl?: string;
 	timeout?: number;
 	env?: Record<string, string>;
+	volumes?: N8nSandboxConfig['volumes'];
 }
 
 /** Native agents sandbox adapter backed by the n8n sandbox service HTTP API. */
@@ -199,6 +201,7 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 			id: existingId,
 			ephemeral: this.options.ephemeral,
 			egress: 'public',
+			...(this.options.volumes?.length ? { volumes: this.options.volumes } : {}),
 		});
 		try {
 			return await this.withLifecycleTimeout(creation);
