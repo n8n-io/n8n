@@ -903,6 +903,35 @@ describe('httpRequest', () => {
 			expect(response.authorization).toBe('Bearer secret');
 			expect(response.cookie).toBe('session=secret');
 		});
+
+		test('should preserve Digest authorization header on http-to-https redirect after 401 challenge', async () => {
+			nock('http://example.com', { badheaders: ['authorization'] })
+				.get('/redirect')
+				.reply(401, '', {
+					'www-authenticate': 'Digest realm="test", nonce="abc123", qop="auth"',
+				});
+			nock('http://example.com', { reqheaders: { authorization: /^Digest /i } })
+				.get('/redirect')
+				.reply(302, '', { Location: 'https://example.com/redirect' });
+			nock('https://example.com')
+				.get('/redirect')
+				.reply(200, function () {
+					return this.req.headers;
+				});
+
+			const response = (await httpRequest({
+				url: 'http://example.com/redirect',
+				auth: {
+					username: 'testuser',
+					password: 'testpassword',
+					sendImmediately: false,
+				},
+			})) as Record<string, string | undefined>;
+
+			expect(response.authorization).toMatch(
+				/^Digest username="testuser",realm="test",nonce="abc123"/,
+			);
+		});
 	});
 });
 

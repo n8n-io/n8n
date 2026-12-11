@@ -602,6 +602,55 @@ describe('OutboundHttp.requests requestLegacy', () => {
 
 			expect(body).toBe('FILE_CONTENTS');
 		});
+
+		it('keeps Digest auth instead of switching to Basic on http-to-https redirect after challenge', async () => {
+			let httpsAuthHeader: string | undefined;
+			nock('http://digest.test', { badheaders: ['authorization'] })
+				.get('/get_file')
+				.reply(401, '', {
+					'www-authenticate': 'Digest realm="test", nonce="abc123", qop="auth"',
+				});
+			nock('http://digest.test', { reqheaders: { authorization: /^Digest /i } })
+				.get('/get_file')
+				.reply(302, '', { Location: 'https://digest.test/get_file' });
+			nock('https://digest.test')
+				.get('/get_file')
+				.reply(200, function () {
+					httpsAuthHeader = this.req.headers.authorization;
+					return 'FILE_CONTENTS';
+				});
+
+			const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
+
+			const body = await client.requestLegacy({
+				url: 'http://digest.test/get_file',
+				method: 'GET',
+				auth: { user: 'user', pass: 'pass', sendImmediately: false },
+			});
+
+			expect(body).toBe('FILE_CONTENTS');
+			expect(httpsAuthHeader).toMatch(/^Digest username="user",realm="test",nonce="abc123"/);
+		});
+
+		it('does not send Basic auth on http-to-https redirect before a Digest challenge', async () => {
+			nock('http://digest.test', { badheaders: ['authorization'] })
+				.get('/get_file')
+				.reply(301, '', { Location: 'https://digest.test/get_file' });
+			nock('http://digest.test', { reqheaders: { authorization: /^Digest /i } })
+				.get('/get_file')
+				.reply(301, '', { Location: 'https://digest.test/get_file' });
+			mockStrictDigestServer();
+
+			const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
+
+			const body = await client.requestLegacy({
+				url: 'http://digest.test/get_file',
+				method: 'GET',
+				auth: { user: 'user', pass: 'pass', sendImmediately: false },
+			});
+
+			expect(body).toBe('FILE_CONTENTS');
+		});
 	});
 
 	describe('body drain', () => {

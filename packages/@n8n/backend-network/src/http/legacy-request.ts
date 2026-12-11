@@ -6,7 +6,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 
 import type { Logger } from '@n8n/backend-common';
-import type { AxiosRequestConfig } from 'axios';
 import type { IRequestOptions } from 'n8n-workflow';
 import { NodeSslError } from 'n8n-workflow';
 import { IncomingMessage } from 'node:http';
@@ -96,23 +95,19 @@ async function sendLegacyRequest(
 	logger: Logger,
 	callbacks?: LegacyRequestCallbacks,
 ): Promise<unknown> {
-	let axiosConfig: AxiosRequestConfig = {
-		maxBodyLength: Infinity,
-		// -1 is the Axios sentinel for "no limit". Infinity also means no limit but
-		// Axios 1.15.1+ treats any value > -1 as a finite cap, wrapping stream responses
-		// in Readable.from() even when the limit is Infinity. That breaks the downstream
-		// `instanceof IncomingMessage` checks in parseIncomingMessage / prepareBinaryData.
-		maxContentLength: -1,
-	};
-
 	const url = ssrfBridge ? resolveLegacyRequestUrl(requestObject) : undefined;
 	await validateUrlSsrf(url, ssrfBridge);
 	await validateProxySsrf(requestObject.proxy, ssrfBridge);
 
-	axiosConfig = Object.assign(
-		axiosConfig,
-		await buildAxiosConfigFromLegacyRequest(requestObject, ssrfBridge),
-	);
+	// Mutate the config returned by `buildAxiosConfigFromLegacyRequest` in place so
+	// `beforeRedirect` sees later changes (such as `invokeAxios` clearing `auth` for Digest).
+	const axiosConfig = await buildAxiosConfigFromLegacyRequest(requestObject, ssrfBridge);
+	axiosConfig.maxBodyLength = Infinity;
+	// -1 is the Axios sentinel for "no limit". Infinity also means no limit but
+	// Axios 1.15.1+ treats any value > -1 as a finite cap, wrapping stream responses
+	// in Readable.from() even when the limit is Infinity. That breaks the downstream
+	// `instanceof IncomingMessage` checks in parseIncomingMessage / prepareBinaryData.
+	axiosConfig.maxContentLength = -1;
 	throwIfDomainNotAllowed(axiosConfig, requestObject.allowedDomains);
 	throwIfProxyNotAllowed(requestObject.proxy, requestObject.allowedDomains);
 

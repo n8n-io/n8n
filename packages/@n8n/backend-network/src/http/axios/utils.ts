@@ -131,34 +131,6 @@ export function resolveProxyOption(customProxyUrl: string | null): ProxyOption {
 	return 'env';
 }
 
-function trimHeaderOws(value: string): string {
-	let start = 0;
-	let end = value.length;
-	// Out-of-range charCodeAt returns NaN, which terminates both loops.
-	while (value.charCodeAt(start) === 0x09 || value.charCodeAt(start) === 0x20) {
-		start += 1;
-	}
-	while (value.charCodeAt(end - 1) === 0x09 || value.charCodeAt(end - 1) === 0x20) {
-		end -= 1;
-	}
-	return value.slice(start, end);
-}
-
-/**
- * Strips characters outside HTTP ByteString header values (HTAB, 0x20-0x7E, 0x80-0xFF)
- * and trims leading/trailing OWS (SP/HTAB), mirroring axios's `sanitizeByteStringHeaderValue`.
- */
-function sanitizeSingleHeaderValue(value: unknown): string {
-	return trimHeaderOws(String(value).replace(/[^\t\x20-\x7e\x80-\xff]/g, ''));
-}
-
-function sanitizeHeaderValue(value: unknown): string | string[] {
-	if (Array.isArray(value)) {
-		return value.map(sanitizeSingleHeaderValue);
-	}
-	return sanitizeSingleHeaderValue(value);
-}
-
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 
 /** Matches the names of headers that carry credentials, in any case. */
@@ -280,36 +252,50 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
  * Restores credential headers and `auth` on a redirect request.
  * Axios removes `authorization` and `cookie` before `beforeRedirect` on any origin change,
  * including same-host `http:` to `https:` upgrades and subdomain hops.
- * Read from `axiosConfig.headers` so chains that leave and return to the original origin
- * keep credentials, and sanitize each value the same way axios does.
+ * Prefer the first hop's `requestDetails.headers` (snapshotted per redirect chain) so
+ * redirects reflect the normalized, sanitized headers axios actually sent (including
+ * Digest headers and Basic-auth precedence) while preserving credentials across chains
+ * that leave and return to the original origin. Fall back to `axiosConfig.headers` when
+ * `requestDetails` is absent.
  * Restore `cookie` only on same-origin hops and same-host `https:` upgrades.
  * Restore `authorization` in any case on those hops and on subdomain hops without protocol
  * downgrade; for unrelated cross-origin hosts restore only exact-case `Authorization`.
- * When `axiosConfig.auth` or URL credentials are set, restore Basic `auth` and skip
- * `authorization` headers, matching axios's first-hop Basic auth precedence.
+ * When `axiosConfig.auth` or URL credentials are set and no `authorization` header was sent
+ * on the first hop, restore Basic `auth`.
  */
 function restoreCredentials(
 	redirectedRequest: Record<string, any>,
 	axiosConfig: AxiosRequestConfig,
 	options: {
+		sentHeaders?: Record<string, unknown>;
 		restoreCookie: boolean;
 		restoreAnyCaseAuthorization: boolean;
 		urlCredentials: AxiosRequestConfig['auth'];
 	},
 ): void {
 	const basicAuth = axiosConfig.auth ?? options.urlCredentials;
-	if (axiosConfig.headers && redirectedRequest.headers) {
-		const includeAuthorization = !basicAuth;
-		for (const [name, value] of Object.entries(axiosConfig.headers)) {
+	const hasSentHeaders = options.sentHeaders !== undefined;
+	const sourceHeaders = options.sentHeaders ?? axiosConfig.headers;
+	let sentAuthorizationHeader = false;
+
+	if (sourceHeaders && redirectedRequest.headers) {
+		const includeAuthorization = hasSentHeaders || !basicAuth;
+		for (const [name, value] of Object.entries(sourceHeaders)) {
+			if (!value) {
+				continue;
+			}
 			const trimmedName = name.trim();
 			const lowerName = trimmedName.toLowerCase();
+			if (hasSentHeaders && lowerName === 'authorization') {
+				sentAuthorizationHeader = true;
+			}
 			const isRestorableAuthorization =
 				includeAuthorization &&
 				(options.restoreAnyCaseAuthorization
 					? lowerName === 'authorization'
 					: trimmedName === 'Authorization');
 			const isRestorableCookie = options.restoreCookie && lowerName === 'cookie';
-			if (!value || (!isRestorableAuthorization && !isRestorableCookie)) {
+			if (!isRestorableAuthorization && !isRestorableCookie) {
 				continue;
 			}
 			for (const existingName of Object.keys(redirectedRequest.headers)) {
@@ -317,25 +303,33 @@ function restoreCredentials(
 					delete redirectedRequest.headers[existingName];
 				}
 			}
-			redirectedRequest.headers[trimmedName] = sanitizeHeaderValue(value);
+			redirectedRequest.headers[trimmedName] = value;
 		}
 	}
-	if (basicAuth) {
+	if (basicAuth && !sentAuthorizationHeader) {
 		redirectedRequest.auth = `${basicAuth.username}:${basicAuth.password}`;
 	}
 }
 
 /** Returns an axios `beforeRedirect` callback that re-applies agents and auth headers. */
-export const getBeforeRedirectFn =
-	(
-		agentOptions: AgentOptions,
-		axiosConfig: AxiosRequestConfig,
-		proxyConfig: IHttpRequestOptions['proxy'] | string | undefined,
-		sendCredentialsOnCrossOriginRedirect: boolean,
-		allowedDomains?: string,
-		ssrf: SsrfOption = 'disabled',
-	) =>
-	(redirectedRequest: Record<string, any>) => {
+export const getBeforeRedirectFn = (
+	agentOptions: AgentOptions,
+	axiosConfig: AxiosRequestConfig,
+	proxyConfig: IHttpRequestOptions['proxy'] | string | undefined,
+	sendCredentialsOnCrossOriginRedirect: boolean,
+	allowedDomains?: string,
+	ssrf: SsrfOption = 'disabled',
+) => {
+	// Snapshot the first hop's sent headers per redirect chain (`redirectedRequest` is
+	// follow-redirects' `this._options`, reused across hops of one request and freshly
+	// allocated on each new axios call such as a Digest retry).
+	const initialHeadersByRequest = new WeakMap<object, Record<string, unknown>>();
+
+	return (
+		redirectedRequest: Record<string, any>,
+		_responseDetails?: Record<string, any>,
+		requestDetails?: { headers?: Record<string, unknown> },
+	) => {
 		throwIfDomainNotAllowed(redirectedRequest.href, allowedDomains);
 		// SSRF: validate redirect target synchronously for direct-IP URIs.
 		// Hostname-based redirect targets are caught by secureLookup on the agent.
@@ -358,6 +352,12 @@ export const getBeforeRedirectFn =
 			: httpAgent;
 		redirectedRequest.agents = { http: httpAgent, https: httpsAgent };
 
+		let sentHeaders = initialHeadersByRequest.get(redirectedRequest);
+		if (!sentHeaders && requestDetails?.headers) {
+			sentHeaders = { ...requestDetails.headers };
+			initialHeadersByRequest.set(redirectedRequest, sentHeaders);
+		}
+
 		// An original target that cannot be resolved counts as cross-origin.
 		const originalHref = buildTargetUrl(axiosConfig.url, axiosConfig.baseURL);
 		const credentialPolicy = getRedirectCredentialPolicy(
@@ -368,6 +368,7 @@ export const getBeforeRedirectFn =
 		// Copy auth headers
 		if (credentialPolicy.allowCredentials) {
 			restoreCredentials(redirectedRequest, axiosConfig, {
+				sentHeaders,
 				restoreCookie: credentialPolicy.allowCookie,
 				restoreAnyCaseAuthorization: credentialPolicy.allowAnyCaseAuthorization,
 				urlCredentials: extractUrlCredentials(originalHref),
@@ -377,6 +378,7 @@ export const getBeforeRedirectFn =
 			removeCredentials(redirectedRequest);
 		}
 	};
+};
 
 /** Builds a Digest-Auth `Authorization` header from a 401 challenge response. */
 export function digestAuthAxiosConfig(

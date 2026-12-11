@@ -622,12 +622,13 @@ describe('getBeforeRedirectFn', () => {
 		});
 	});
 
-	test('should sanitize credential headers restored from axiosConfig', () => {
+	test('should prefer sanitized credential headers from requestDetails over raw axiosConfig values and skip Basic auth when authorization was sent', () => {
 		const rawConfig: AxiosRequestConfig = {
 			url: 'http://example.com/api',
+			auth: { username: 'user', password: 'pass' },
 			headers: {
-				Authorization: ' \tBearer\tsecret\r\n\u2603 \t',
-				Cookie: ['session=abc\n', ' \ttheme=café\x7f\t '],
+				Authorization: 'Bearer raw\n',
+				Cookie: 'session=raw\n',
 			},
 		};
 		const beforeRedirect = getBeforeRedirectFn(agentOptions, rawConfig, undefined, false);
@@ -638,47 +639,120 @@ describe('getBeforeRedirectFn', () => {
 			agents: {},
 		};
 
-		beforeRedirect(redirectedRequest);
+		beforeRedirect(redirectedRequest, undefined, {
+			headers: {
+				authorization: 'Digest username="user",nonce="abc"',
+				Cookie: 'session=sanitized',
+				'X-Ignored': 'value',
+			},
+		});
 
 		expect(redirectedRequest.headers).toEqual({
-			Authorization: 'Bearer\tsecret',
-			Cookie: ['session=abc', 'theme=café'],
+			authorization: 'Digest username="user",nonce="abc"',
+			Cookie: 'session=sanitized',
 		});
+		expect(redirectedRequest.auth).toBeUndefined();
 	});
 
-	test('should restore credentials from axiosConfig after a cross-origin hop returns to the original origin', () => {
+	test('should ignore empty or undefined credential headers and still restore Basic auth', () => {
+		const config: AxiosRequestConfig = {
+			url: 'http://example.com/api',
+			auth: { username: 'user', password: 'pass' },
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, config, undefined, false);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://example.com/api',
+			hostname: 'example.com',
+			headers: {} as Record<string, unknown>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest, undefined, {
+			headers: {
+				authorization: '',
+				Cookie: undefined,
+			},
+		});
+
+		expect(redirectedRequest.headers).toEqual({});
+		expect(redirectedRequest.auth).toBe('user:pass');
+	});
+
+	test('should not restore Basic auth when lowercase sent authorization is omitted on cross-origin redirect', () => {
+		const config: AxiosRequestConfig = {
+			url: 'https://example.com/api',
+			auth: { username: 'user', password: 'pass' },
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, config, undefined, true);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://other.com/api',
+			hostname: 'other.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest, undefined, {
+			headers: {
+				authorization: 'Digest username="user",nonce="abc"',
+			},
+		});
+
+		expect(redirectedRequest.headers).toEqual({});
+		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should snapshot first-hop requestDetails headers per redirect chain so a chain returning to the original origin restores them while a new request starts fresh', () => {
 		const config: AxiosRequestConfig = {
 			url: 'https://example.com/start',
 			headers: {
-				Authorization: 'Bearer secret\n',
-				Cookie: 'session=abc\n',
+				Authorization: 'Bearer raw\n',
+				Cookie: 'session=raw\n',
 			},
 		};
 		const beforeRedirect = getBeforeRedirectFn(agentOptions, config, undefined, false);
-		const crossOriginRequest: Record<string, unknown> = {
+		const redirectedRequest: Record<string, unknown> = {
 			href: 'https://other.com/mid',
 			hostname: 'other.com',
 			headers: {
-				Authorization: 'Bearer secret',
-				Cookie: 'session=abc',
+				Authorization: 'Bearer sanitized',
+				Cookie: 'session=sanitized',
 			} as Record<string, string>,
 			agents: {},
 		};
 
-		beforeRedirect(crossOriginRequest);
-		expect(crossOriginRequest.headers).toEqual({});
+		beforeRedirect(redirectedRequest, undefined, {
+			headers: {
+				Authorization: 'Bearer sanitized',
+				Cookie: 'session=sanitized',
+			},
+		});
+		expect(redirectedRequest.headers).toEqual({});
 
-		const returnRequest: Record<string, unknown> = {
-			href: 'https://example.com/final',
+		redirectedRequest.href = 'https://example.com/final';
+		redirectedRequest.hostname = 'example.com';
+
+		beforeRedirect(redirectedRequest, undefined, {
+			headers: {},
+		});
+		expect(redirectedRequest.headers).toEqual({
+			Authorization: 'Bearer sanitized',
+			Cookie: 'session=sanitized',
+		});
+
+		const nextRequest: Record<string, unknown> = {
+			href: 'https://example.com/retry',
 			hostname: 'example.com',
 			headers: {} as Record<string, string>,
 			agents: {},
 		};
 
-		beforeRedirect(returnRequest);
-		expect(returnRequest.headers).toEqual({
-			Authorization: 'Bearer secret',
-			Cookie: 'session=abc',
+		beforeRedirect(nextRequest, undefined, {
+			headers: {
+				authorization: 'Digest username="user",nonce="fresh"',
+			},
+		});
+		expect(nextRequest.headers).toEqual({
+			authorization: 'Digest username="user",nonce="fresh"',
 		});
 	});
 
