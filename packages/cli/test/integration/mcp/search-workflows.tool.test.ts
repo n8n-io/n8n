@@ -26,6 +26,24 @@ import { createMember, createOwner } from '../shared/db/users';
 mockInstance(LoadNodesAndCredentials);
 mockInstance(ActiveWorkflowManager);
 
+let workflowService: WorkflowService;
+let folderFinderService: FolderFinderService;
+
+beforeAll(async () => {
+	await testDb.init();
+
+	const license = new LicenseMocker();
+	license.mock(Container.get(License));
+	license.mockLicenseState(Container.get(LicenseState));
+
+	workflowService = Container.get(WorkflowService);
+	folderFinderService = Container.get(FolderFinderService);
+});
+
+afterAll(async () => {
+	await testDb.terminate();
+});
+
 /**
  * Exercises the folder filter against a real database: the folder subtree is
  * resolved with a recursive query and fed into the workflow list query, so a
@@ -33,8 +51,6 @@ mockInstance(ActiveWorkflowManager);
  * which workflows actually come back.
  */
 describe('searchWorkflows folder filter', () => {
-	let workflowService: WorkflowService;
-	let folderFinderService: FolderFinderService;
 	let owner: User;
 	let ownerProject: Project;
 	let triggers: Folder;
@@ -46,14 +62,14 @@ describe('searchWorkflows folder filter', () => {
 	};
 
 	beforeAll(async () => {
-		await testDb.init();
-
-		const license = new LicenseMocker();
-		license.mock(Container.get(License));
-		license.mockLicenseState(Container.get(LicenseState));
-
-		workflowService = Container.get(WorkflowService);
-		folderFinderService = Container.get(FolderFinderService);
+		await testDb.truncate([
+			'WorkflowEntity',
+			'SharedWorkflow',
+			'Folder',
+			'ProjectRelation',
+			'Project',
+			'User',
+		]);
 
 		owner = await createOwner();
 		ownerProject = await getPersonalProject(owner);
@@ -68,10 +84,6 @@ describe('searchWorkflows folder filter', () => {
 		await createWorkflow({ name: 'Slack trigger', parentFolder: triggers }, ownerProject);
 		await createWorkflow({ name: 'Nested slack trigger', parentFolder: nested }, ownerProject);
 		await createWorkflow({ name: 'Other flow', parentFolder: other }, ownerProject);
-	});
-
-	afterAll(async () => {
-		await testDb.terminate();
 	});
 
 	test('returns every workflow when no folder is given', async () => {
@@ -162,5 +174,64 @@ describe('searchWorkflows folder filter', () => {
 		await expect(
 			searchWorkflows(owner, workflowService, folderFinderService, { folderId: 'does-not-exist' }),
 		).rejects.toThrow(FolderNotFoundError);
+	});
+});
+
+/**
+ * Exercises the availableInMCP filter against a real database: availableInMCP
+ * lives inside the JSON settings column and defaults to unavailable when unset,
+ * so a real query verifies both explicit false and unset settings.
+ */
+describe('searchWorkflows availableInMCP filter', () => {
+	let member: User;
+
+	const names = async (params: Parameters<typeof searchWorkflows>[3]) => {
+		const result = await searchWorkflows(member, workflowService, folderFinderService, params);
+		return { names: result.data.map((workflow) => workflow.name).sort(), count: result.count };
+	};
+
+	beforeAll(async () => {
+		await testDb.truncate([
+			'WorkflowEntity',
+			'SharedWorkflow',
+			'Folder',
+			'ProjectRelation',
+			'Project',
+			'User',
+		]);
+
+		member = await createMember();
+		const memberProject = await getPersonalProject(member);
+
+		await createWorkflow(
+			{ name: 'MCP enabled', settings: { availableInMCP: true } },
+			memberProject,
+		);
+		await createWorkflow(
+			{ name: 'MCP disabled', settings: { availableInMCP: false } },
+			memberProject,
+		);
+		await createWorkflow({ name: 'MCP unset', settings: {} }, memberProject);
+	});
+
+	test('returns only enabled workflows when availableInMCP is true', async () => {
+		expect(await names({ availableInMCP: true })).toEqual({
+			names: ['MCP enabled'],
+			count: 1,
+		});
+	});
+
+	test('returns disabled and unset workflows when availableInMCP is false', async () => {
+		expect(await names({ availableInMCP: false })).toEqual({
+			names: ['MCP disabled', 'MCP unset'],
+			count: 2,
+		});
+	});
+
+	test('returns all workflows when availableInMCP is omitted', async () => {
+		expect(await names({})).toEqual({
+			names: ['MCP disabled', 'MCP enabled', 'MCP unset'],
+			count: 3,
+		});
 	});
 });
