@@ -84,9 +84,8 @@ describe('validate-workflow-code MCP tool', () => {
 
 			expect(description).toContain('Validate n8n Workflow SDK code without saving it.');
 			expect(description).toContain(
-				'Not needed before create_workflow_from_code, which validates the same way',
+				'create_workflow_from_code validates the same way before it saves, so do not call this before it.',
 			);
-			expect(description).toContain('use this only to check code that must not be saved');
 			expect(description).not.toContain('Required before creating');
 			// Still points at the reference for an agent that has not read it.
 			expect(description).toContain('get_workflow_sdk_reference');

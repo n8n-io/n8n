@@ -85,9 +85,7 @@ describe('getMcpInstructions', () => {
 			expect(instructions).toContain(
 				'It validates the code before it saves, so do NOT send the code to validate_workflow or the nodes to validate_node_config first',
 			);
-			expect(instructions).toContain(
-				'Use validate_workflow only to check code that must not be saved.',
-			);
+			expect(instructions).not.toContain('only to check code that must not be saved');
 		});
 
 		test('has no validate step', () => {
