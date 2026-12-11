@@ -109,6 +109,11 @@ describe('EvalAgentExecutionService with memory', () => {
 			buildRuntime,
 		};
 		agentEvaluation.prepare.mockResolvedValue({ preparation });
+		agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+			running: 0,
+			awaitingApproval: 0,
+			unreceived: [],
+		});
 		generate = vi.fn();
 		approve = vi.fn();
 		close = vi.fn();

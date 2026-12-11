@@ -12,6 +12,7 @@ import {
 	createAgentSkillRefsService,
 	storedAgentConfig,
 } from '../../__tests__/test-utils/stored-agent-config';
+import { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import { Agent } from '../../entities/agent.entity';
 import { createAgentCredentialProvider } from '../../utils/agent-credential-provider';
 import { AgentEvaluationService } from '../agent-evaluation.service';
@@ -606,6 +607,61 @@ describe('AgentEvaluationService', () => {
 				'user-1',
 				txCtx,
 			);
+		});
+	});
+
+	describe('eval background jobs', () => {
+		const job = (overrides: Partial<AgentBackgroundJob>) =>
+			Object.assign(new AgentBackgroundJob(), {
+				id: 'job-1',
+				kind: 'subagent',
+				title: 'Market size',
+				status: 'completed',
+				result: 'The market is large.',
+				error: null,
+				pauseRequestId: null,
+				...overrides,
+			});
+
+		it('counts running and suspended jobs and lists the results the parent did not receive', async () => {
+			const { service, backgroundJobs, backgroundJobRepository } = setup();
+			backgroundJobs.listForThread.mockResolvedValue([
+				job({ id: 'job-1', status: 'completed' }),
+				job({ id: 'job-2', status: 'running' }),
+				job({ id: 'job-3', status: 'suspended' }),
+			]);
+			backgroundJobRepository.findWakeableUnconsumed.mockResolvedValue([
+				job({ id: 'job-1', status: 'completed' }),
+				job({ id: 'job-3', status: 'suspended' }),
+			]);
+
+			const state = await service.evalBackgroundJobs('thread-1');
+
+			expect(backgroundJobs.listForThread).toHaveBeenCalledWith('thread-1');
+			expect(state).toEqual({
+				running: 1,
+				awaitingApproval: 1,
+				unreceived: [{ id: 'job-1', title: 'Market size', status: 'completed' }],
+				wakeMessage: expect.stringContaining('The market is large.'),
+			});
+		});
+
+		it('has no wake message when every result was received', async () => {
+			const { service, backgroundJobs, backgroundJobRepository } = setup();
+			backgroundJobs.listForThread.mockResolvedValue([]);
+			backgroundJobRepository.findWakeableUnconsumed.mockResolvedValue([]);
+
+			const state = await service.evalBackgroundJobs('thread-1');
+
+			expect(state).toEqual({ running: 0, awaitingApproval: 0, unreceived: [] });
+		});
+
+		it('marks delivered results as received', async () => {
+			const { service, backgroundJobs } = setup();
+
+			await service.consumeEvalBackgroundResults('thread-1', ['job-1']);
+
+			expect(backgroundJobs.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1']);
 		});
 	});
 

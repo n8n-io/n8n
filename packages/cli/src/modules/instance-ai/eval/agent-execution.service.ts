@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { isRecord } from '@n8n/utils/is-record';
 import {
@@ -26,6 +27,7 @@ import type {
 	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalAgentSideCallUsage,
 	InstanceAiEvalAgentApprovalPolicy,
+	InstanceAiEvalAgentBackgroundWake,
 } from '@n8n/api-types';
 import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -35,7 +37,10 @@ import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import type { EvalLlmMockHandler } from 'n8n-core';
 
-import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/agent-evaluation.contracts';
+import type {
+	AgentEvaluationBackgroundJobs,
+	AgentEvaluationPreparation,
+} from '@/modules/agents/evaluation/agent-evaluation.contracts';
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
@@ -109,6 +114,9 @@ const MAX_ITERATIONS_CAP = 40;
 /** Approval decisions (granted or denied) one turn may make before it stops. */
 const MAX_AUTO_APPROVALS = 20;
 const MAX_RECORDED_TOOL_VALUE_CHARS = 4_000;
+/** Wake turns one eval turn may run. Each wake can start more background jobs. */
+const MAX_BACKGROUND_WAKES = 5;
+const BACKGROUND_JOB_POLL_MS = 1_000;
 
 // Keyed by the runtime tool name so entries merge with GenerateResult's tool
 // calls; a name collision across kinds (e.g. an MCP `<server>_<tool>` equal to
@@ -396,7 +404,7 @@ export class EvalAgentExecutionService {
 
 		try {
 			const persistence = this.buildPersistence(threadId, resourceId, world.hostMetadata);
-			const { output } = await this.runTurn(world, world.seed.openingMessage, options, {
+			const { output } = await this.runTurnWithWakes(world, world.seed.openingMessage, options, {
 				persistence,
 			});
 			return output;
@@ -483,7 +491,7 @@ export class EvalAgentExecutionService {
 			awaitMemory: options.awaitMemory === true,
 			tasks: [],
 		};
-		const { output, threadMessages } = await this.runTurn(world, plan.input, options, {
+		const { output, threadMessages } = await this.runTurnWithWakes(world, plan.input, options, {
 			persistence,
 			memoryTurn,
 		});
@@ -792,6 +800,84 @@ export class EvalAgentExecutionService {
 			toolLedger: new Map(),
 			credentialHelpers: [],
 		};
+	}
+
+	/**
+	 * Run a turn. When it starts background jobs, wait for them and run the
+	 * parent's wake turns, as a production wake would. A production wake cannot
+	 * run here: it would build an unmocked runtime. The thread messages include
+	 * every wake exchange, so a later turn sees the final reply.
+	 */
+	private async runTurnWithWakes(
+		world: EvalAgentWorld,
+		input: AgentInput,
+		options: InstanceAiEvalAgentExecutionRequest,
+		turnContext: { persistence: EvalPersistence; memoryTurn?: MemoryTurn },
+	): Promise<{ output: InstanceAiEvalAgentExecutionResult; threadMessages?: AgentMessage[] }> {
+		const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+		const first = await this.runTurn(world, input, options, turnContext);
+		if (!first.threadMessages) return first;
+
+		let output = first.output;
+		let threadMessages = first.threadMessages;
+		const wakes: InstanceAiEvalAgentBackgroundWake[] = [];
+		const { threadId } = turnContext.persistence;
+		for (let index = 0; ; index++) {
+			const jobs = await this.waitForBackgroundJobs(threadId, deadline);
+			const stopReason = backgroundStopReason(jobs, index);
+			if (stopReason !== undefined || !jobs.wakeMessage) {
+				return {
+					output: withBackgroundWakes(output, wakes, first.output, stopReason),
+					threadMessages,
+				};
+			}
+			const wakeMessage = jobs.wakeMessage;
+			const wakeInput = world.memoryOn
+				? wakeMessage
+				: [...toMessages(input), ...threadMessages, userMessageOf(wakeMessage)];
+			const remainingMs = Math.max(1, deadline - Date.now());
+			const wake = await this.runTurn(
+				world,
+				wakeInput,
+				{ ...options, timeoutMs: remainingMs },
+				turnContext,
+			);
+			await this.consumeBackgroundResults(threadId, jobs);
+			wakes.push(wakeRecord(jobs, wake.output));
+			output = mergeWakeOutput(output, wake.output);
+			if (!wake.threadMessages) {
+				return { output: withBackgroundWakes(output, wakes, first.output) };
+			}
+			threadMessages = [...threadMessages, userMessageOf(wakeMessage), ...wake.threadMessages];
+		}
+	}
+
+	/** Poll the thread's background jobs until none runs or the budget ends. */
+	private async waitForBackgroundJobs(
+		threadId: string,
+		deadline: number,
+	): Promise<AgentEvaluationBackgroundJobs> {
+		const agentEvaluation = Container.get(AgentEvaluationService);
+		for (;;) {
+			const jobs = await agentEvaluation.evalBackgroundJobs(threadId);
+			const remainingMs = deadline - Date.now();
+			if (jobs.running === 0 || remainingMs <= 0) return jobs;
+			await sleep(Math.min(BACKGROUND_JOB_POLL_MS, remainingMs));
+		}
+	}
+
+	/** Best-effort: an unmarked result only means a later wake would repeat it. */
+	private async consumeBackgroundResults(threadId: string, jobs: AgentEvaluationBackgroundJobs) {
+		try {
+			await Container.get(AgentEvaluationService).consumeEvalBackgroundResults(
+				threadId,
+				jobs.unreceived.map((job) => job.id),
+			);
+		} catch (error) {
+			this.logger.warn('[EvalAgentMock] Marking background results as received failed', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	/** Run one turn in the world, with fresh evidence so it reports only its own calls. */
@@ -1311,6 +1397,85 @@ export class EvalAgentExecutionService {
 			),
 		};
 	}
+}
+
+function userMessageOf(text: string): AgentMessage {
+	return { role: 'user', content: [{ type: 'text', text }] };
+}
+
+function toMessages(input: AgentInput): AgentMessage[] {
+	return typeof input === 'string' ? [userMessageOf(input)] : input;
+}
+
+/** Why the harness stops before the next wake, or undefined to go on. */
+function backgroundStopReason(
+	jobs: AgentEvaluationBackgroundJobs,
+	wakesRun: number,
+): string | undefined {
+	if (jobs.running > 0) {
+		return `${String(jobs.running)} background job(s) still running when the eval budget ended`;
+	}
+	if (jobs.wakeMessage && wakesRun >= MAX_BACKGROUND_WAKES) {
+		return `Background jobs still had results after ${String(MAX_BACKGROUND_WAKES)} wake turns`;
+	}
+	if (!jobs.wakeMessage && jobs.awaitingApproval > 0) {
+		return `${String(jobs.awaitingApproval)} background job(s) waits for an approval. The eval harness does not resume background approvals`;
+	}
+	return undefined;
+}
+
+function wakeRecord(
+	jobs: AgentEvaluationBackgroundJobs,
+	wake: InstanceAiEvalAgentExecutionResult,
+): InstanceAiEvalAgentBackgroundWake {
+	return {
+		jobs: jobs.unreceived.map(({ title, status }) => ({ title, status })),
+		finalText: wake.finalText,
+		toolCallCount: wake.toolCalls.length,
+	};
+}
+
+function sumTokens(a: number | undefined, b: number | undefined): number | undefined {
+	return a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
+}
+
+/** The turn so far plus one wake turn: the wake's reply, and the calls and usage of both. */
+function mergeWakeOutput(
+	turn: InstanceAiEvalAgentExecutionResult,
+	wake: InstanceAiEvalAgentExecutionResult,
+): InstanceAiEvalAgentExecutionResult {
+	const sideCallUsage = [...(turn.sideCallUsage ?? []), ...(wake.sideCallUsage ?? [])];
+	const usage = {
+		inputTokens: sumTokens(turn.usage?.inputTokens, wake.usage?.inputTokens),
+		outputTokens: sumTokens(turn.usage?.outputTokens, wake.usage?.outputTokens),
+	};
+	return {
+		...turn,
+		success: turn.success && wake.success,
+		errors: [...turn.errors, ...wake.errors],
+		finalText: wake.finalText,
+		model: wake.model ?? turn.model,
+		finishReason: wake.finishReason,
+		toolCalls: [...turn.toolCalls, ...wake.toolCalls],
+		modelTurns: [...turn.modelTurns, ...wake.modelTurns],
+		mockedCredentials: [...turn.mockedCredentials, ...wake.mockedCredentials],
+		...(turn.usage || wake.usage ? { usage } : {}),
+		...(sideCallUsage.length > 0 ? { sideCallUsage } : {}),
+	};
+}
+
+/** Add the wake record, and fail the turn when the harness stopped early. */
+function withBackgroundWakes(
+	output: InstanceAiEvalAgentExecutionResult,
+	wakes: InstanceAiEvalAgentBackgroundWake[],
+	first: InstanceAiEvalAgentExecutionResult,
+	stopReason?: string,
+): InstanceAiEvalAgentExecutionResult {
+	return {
+		...output,
+		...(wakes.length > 0 ? { backgroundWakes: { firstReplyText: first.finalText, wakes } } : {}),
+		...(stopReason ? { success: false, errors: [...output.errors, stopReason] } : {}),
+	};
 }
 
 /** The turn's failed and skipped memory tasks, as a suffix for "memory not settled". */

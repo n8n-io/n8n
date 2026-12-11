@@ -105,6 +105,11 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 			buildRuntime,
 		};
 		agentEvaluation.prepare.mockResolvedValue({ preparation });
+		agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+			running: 0,
+			awaitingApproval: 0,
+			unreceived: [],
+		});
 		generate = vi.fn();
 		buildRuntime.mockImplementation(async () => ({ generate, close: vi.fn() }));
 	});

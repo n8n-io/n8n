@@ -22,6 +22,7 @@ import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { AgentExecutionLogStore } from '../execution-log/agent-execution-log-store';
+import { formatWakeMessage } from '../background/background-job-messages';
 import { Agent, type ProjectAgent } from '../entities/agent.entity';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
@@ -32,6 +33,7 @@ import { AgentRepository } from '../repositories/agent.repository';
 import { environmentTimeZone } from '../tools/environment-tool';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import type {
+	AgentEvaluationBackgroundJobs,
 	AgentRuntimeInstrumentation,
 	AgentEvaluationPreparationResult,
 	AgentEvaluationSkippedFeature,
@@ -164,6 +166,30 @@ export class AgentEvaluationService {
 			storedAt === 'db' ? [] : [{ agentId, threadId, executionId: id, storedAt }],
 		);
 		if (refs.length > 0) await this.executionLogs.delete(refs);
+	}
+
+	/**
+	 * The background jobs of an eval thread. Production wakes cannot run for an
+	 * eval thread, so the eval harness waits on this state and runs the wake
+	 * turns itself on its instrumented runtime.
+	 */
+	async evalBackgroundJobs(threadId: string): Promise<AgentEvaluationBackgroundJobs> {
+		// Settles orphaned rows first, so a lost run does not look like a running job.
+		const jobs = await this.backgroundJobs.listForThread(threadId);
+		const unreceived = (await this.backgroundJobRepository.findWakeableUnconsumed(threadId)).filter(
+			(job) => job.status !== 'suspended',
+		);
+		return {
+			running: jobs.filter((job) => job.status === 'running').length,
+			awaitingApproval: jobs.filter((job) => job.status === 'suspended').length,
+			unreceived: unreceived.map(({ id, title, status }) => ({ id, title, status })),
+			...(unreceived.length > 0 ? { wakeMessage: formatWakeMessage(unreceived) } : {}),
+		};
+	}
+
+	/** Mark background results as received after an eval wake turn delivered them. */
+	async consumeEvalBackgroundResults(threadId: string, jobIds: string[]): Promise<void> {
+		await this.backgroundJobs.markMailConsumed(threadId, jobIds);
 	}
 
 	private async collectThreadLineage(
