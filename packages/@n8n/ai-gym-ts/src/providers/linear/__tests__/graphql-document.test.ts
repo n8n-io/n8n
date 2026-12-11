@@ -115,6 +115,16 @@ describe('the filter', () => {
 		expect(eq(parse(query))).toBeUndefined();
 	});
 
+	it('reads `eq` inside a variable that a literal filter holds, at any depth', () => {
+		const nested = (literal: string, vars: Record<string, unknown>) =>
+			eq(parse(`query { issues(filter: ${literal}) { nodes { id } } }`, vars));
+
+		expect(nested('{ team: $t }', { t: { key: { eq: 'ENG' } } })).toBe('ENG');
+		expect(nested('{ team: { key: $k } }', { k: { eqIgnoreCase: 'eng' } })).toBe('eng');
+		expect(nested('{ team: { key: { eq: $v } } }', { v: 'ENG' })).toBe('ENG');
+		expect(nested('{ team: $t }', { t: null })).toBeUndefined();
+	});
+
 	it('lists the fields of the filter, at the top or at a path', () => {
 		const variable = parse(query, { f: { team: { key: { eq: 'ENG' } }, labels: {}, state: 'x' } });
 
@@ -130,6 +140,9 @@ describe('the filter', () => {
 		expect(filterFields(literal)).toEqual(['state', 'team']);
 		expect(filterFields(literal, 'state', 'type')).toEqual(['eq']);
 		expect(filterFields(literal, 'team')).toEqual(['name']);
+		// The walk goes on inside a variable that the literal holds.
+		expect(filterFields(literal, 'team', 'name')).toEqual(['eq']);
+		expect(filterFields(literal, 'team', 'nope')).toBeUndefined();
 		expect(filterFields(literal, 'state', 'type', 'eq')).toBeUndefined();
 		expect(filterFields(parse(query))).toBeUndefined();
 	});
