@@ -974,7 +974,6 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 
 // The select root is full width. This box keeps the control on the right.
 .permissionSelect {
-	width: 11rem;
-	flex-shrink: 0;
+	flex: 0 0 11rem;
 }
 </style>
