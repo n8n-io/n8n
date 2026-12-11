@@ -71,6 +71,22 @@ const isSameOriginOrHttpToHttpsUpgrade = (fromUrl: URL, toUrl: URL): boolean =>
 	fromUrl.origin === toUrl.origin ||
 	(fromUrl.protocol === 'http:' && toUrl.protocol === 'https:' && fromUrl.host === toUrl.host);
 
+const deleteHeaderCaseInsensitive = (
+	headers: Record<string, unknown> | undefined,
+	headerName: string,
+): void => {
+	if (!headers) {
+		return;
+	}
+
+	const targetHeader = headerName.toLowerCase();
+	for (const key of Object.keys(headers)) {
+		if (key.toLowerCase() === targetHeader) {
+			delete headers[key];
+		}
+	}
+};
+
 /** Returns an axios `beforeRedirect` callback that re-applies agents and auth headers. */
 export const getBeforeRedirectFn = (
 	agentOptions: AgentOptions,
@@ -131,9 +147,11 @@ export const getBeforeRedirectFn = (
 				redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
 			}
 		} else {
-			// Clear Basic auth that axios's internal beforeRedirects.auth may have restored
-			// when a multi-hop chain returns to the initial origin after a downgrade or cross-origin hop.
+			// Clear Basic auth and any surviving Authorization header on untrusted redirects
+			// (e.g. when axios's internal beforeRedirects.auth restores auth on return to the
+			// initial origin, or headers survive a cross-origin/subdomain redirect before this hook runs).
 			redirectedRequest.auth = undefined;
+			deleteHeaderCaseInsensitive(redirectedRequest.headers, 'authorization');
 		}
 		if (isTrustedRedirect) {
 			const cookieHeaderKey = searchForHeader(axiosConfig, 'cookie');
@@ -141,6 +159,8 @@ export const getBeforeRedirectFn = (
 				redirectedRequest.headers ??= {};
 				redirectedRequest.headers[cookieHeaderKey] = axiosConfig.headers[cookieHeaderKey];
 			}
+		} else {
+			deleteHeaderCaseInsensitive(redirectedRequest.headers, 'cookie');
 		}
 	};
 };

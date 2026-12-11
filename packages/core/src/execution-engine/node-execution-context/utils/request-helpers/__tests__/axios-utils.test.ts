@@ -368,7 +368,11 @@ describe('getBeforeRedirectFn', () => {
 		const redirectedRequest: Record<string, unknown> = {
 			href: 'https://example.com/other',
 			hostname: 'example.com',
-			headers: {} as Record<string, string>,
+			headers: {
+				Authorization: 'Bearer token',
+				Cookie: 'session=abc',
+				'X-Custom': 'keep',
+			} as Record<string, string>,
 			agents: {},
 			auth: 'user:pass',
 		};
@@ -377,6 +381,66 @@ describe('getBeforeRedirectFn', () => {
 
 		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
 		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBeUndefined();
+		expect((redirectedRequest.headers as Record<string, string>)['X-Custom']).toBe('keep');
+		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should strip surviving authorization and cookie headers case-insensitively on subdomain redirect when cross-origin credentials are disabled', () => {
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, false);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://sub.example.com/api',
+			hostname: 'sub.example.com',
+			headers: {
+				AUTHORIZATION: 'Bearer token',
+				authorization: 'Bearer lower-token',
+				CoOkIe: 'session=abc',
+				cookie: 'sid=xyz',
+				'X-Trace-Id': '123',
+			} as Record<string, string>,
+			agents: {},
+			auth: 'user:pass',
+		};
+
+		beforeRedirect(redirectedRequest, undefined, { url: 'https://example.com/api' });
+
+		expect(redirectedRequest.headers).toEqual({ 'X-Trace-Id': '123' });
+		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should strip surviving cookie headers case-insensitively on subdomain redirect even when cross-origin credentials are enabled', () => {
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, true);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://sub.example.com/api',
+			hostname: 'sub.example.com',
+			headers: {
+				Cookie: 'session=abc',
+				cookie: 'sid=xyz',
+				'X-Trace-Id': '123',
+			} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest, undefined, { url: 'https://example.com/api' });
+
+		expect(redirectedRequest.headers).toEqual({
+			Authorization: 'Bearer token',
+			'X-Trace-Id': '123',
+		});
+		expect(redirectedRequest.auth).toBe('user:pass');
+	});
+
+	test('should handle undefined headers on untrusted redirect without throwing', () => {
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, false);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://other.com/api',
+			hostname: 'other.com',
+			agents: {},
+			auth: 'user:pass',
+		};
+
+		expect(() =>
+			beforeRedirect(redirectedRequest, undefined, { url: 'https://example.com/api' }),
+		).not.toThrow();
 		expect(redirectedRequest.auth).toBeUndefined();
 	});
 

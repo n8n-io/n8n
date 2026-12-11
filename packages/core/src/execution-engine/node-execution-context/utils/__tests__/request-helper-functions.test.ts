@@ -442,6 +442,82 @@ describe('Request Helper Functions', () => {
 				expect(finalHeaders.cookie).toBeUndefined();
 			});
 
+			test('should strip authorization and cookie headers on cross-origin subdomain redirect when cross-origin credentials are disabled', async () => {
+				nock('https://example.com')
+					.get('/start')
+					.reply(302, '', { Location: 'https://sub.example.com/target' });
+				nock('https://sub.example.com')
+					.get('/target')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'https://example.com/start',
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const finalHeaders = JSON.parse(response.body);
+				expect(finalHeaders.authorization).toBeUndefined();
+				expect(finalHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip authorization and cookie headers on relative redirect to a different host via Host header when cross-origin credentials are disabled', async () => {
+				nock('https://example.com').get('/start').reply(302, '', { Location: '/target' });
+				nock('https://sub.example.com')
+					.get('/target')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'https://example.com/start',
+					headers: {
+						Host: 'sub.example.com',
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const finalHeaders = JSON.parse(response.body);
+				expect(finalHeaders.authorization).toBeUndefined();
+				expect(finalHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip cookie header but keep authorization on relative redirect to a different host via Host header when cross-origin credentials are enabled', async () => {
+				nock('https://example.com').get('/start').reply(302, '', { Location: '/target' });
+				nock('https://sub.example.com')
+					.get('/target')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'https://example.com/start',
+					headers: {
+						Host: 'sub.example.com',
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: true,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const finalHeaders = JSON.parse(response.body);
+				expect(finalHeaders.authorization).toBe('Bearer secret-token');
+				expect(finalHeaders.cookie).toBeUndefined();
+			});
+
 			test('should not follow redirects when configured', async () => {
 				nock(baseUrl)
 					.get('/redirect')
