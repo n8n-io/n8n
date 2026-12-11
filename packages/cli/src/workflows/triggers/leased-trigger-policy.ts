@@ -47,8 +47,8 @@ export class LeasedTriggerPolicy {
 			);
 			return !!trigger && !poll && !webhook;
 		} catch {
-			// An unknown node type or version stays with the leader.
-			return false;
+			// A listed type that no longer loads stays leased, so its registration can be removed.
+			return true;
 		}
 	}
 

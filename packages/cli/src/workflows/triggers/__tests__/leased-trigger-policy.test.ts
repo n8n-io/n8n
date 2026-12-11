@@ -122,13 +122,22 @@ describe('LeasedTriggerPolicy', () => {
 		expect(policy.isLeased(node('n1', 'custom.node'))).toBe(false);
 	});
 
-	it('should refuse a listed type that cannot be resolved', () => {
+	it('should keep a listed type that cannot be loaded leased', () => {
 		nodeTypes.getByNameAndVersion.mockImplementation(() => {
 			throw new Error('Unrecognized node type');
 		});
 		const policy = create(listed('custom.trigger'));
 
-		expect(policy.isLeased(node('n1', 'custom.trigger'))).toBe(false);
+		expect(policy.isLeased(node('n1', 'custom.trigger'))).toBe(true);
+	});
+
+	it('should not lease an unlisted type whose load would throw', () => {
+		nodeTypes.getByNameAndVersion.mockImplementation(() => {
+			throw new Error('Unrecognized node type');
+		});
+		const policy = create(listed('custom.trigger'));
+
+		expect(policy.isLeased(node('n1', 'other.trigger'))).toBe(false);
 	});
 
 	it('should partition nodes into leased and leader-owned in order', () => {
