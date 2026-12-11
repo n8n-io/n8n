@@ -829,7 +829,7 @@ defineExpose({ onSetupTaskAction });
 				>
 					<div :class="$style.settingsCards">
 						<AgentInfoPanel
-							v-if="canvasMode && !showSection('sub-agents')"
+							v-if="canvasMode && showSection('model')"
 							:config="effectiveConfig"
 							:project-id="projectId"
 							:disabled="childrenDisabled"

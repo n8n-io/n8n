@@ -1132,4 +1132,14 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(wrapper.find('[data-testid="agent-canvas-modal-save"]').exists()).toBe(false);
 		expect(wrapper.findComponent({ name: 'AgentHitlPanel' }).exists()).toBe(false);
 	});
+
+	it('omits the model selector in the canvas settings modal', async () => {
+		const wrapper = await mountColumn({
+			canvasMode: true,
+			canvasSection: 'settings',
+		});
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentInfoPanel' }).exists()).toBe(false);
+	});
 });
