@@ -166,7 +166,7 @@ describe('TranslatedTypeFilesService', () => {
 		expect(messages('warn')).toEqual([
 			`Skipped the translation file "${path.join(nodesDir, '@n8n/n8n-nodes-langchain.agent.json')}", because it is not a JSON object. Its text shows in English.`,
 			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.gmail.json')}", because n8n could not read it. Its text shows in English.`,
-			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.slack.json')}", because it is outside the locales folder. Its text shows in English.`,
+			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.slack.json')}", because its real path is outside its folder. Its text shows in English.`,
 		]);
 	});
 
