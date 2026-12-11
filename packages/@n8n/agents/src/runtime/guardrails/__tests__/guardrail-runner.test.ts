@@ -5,7 +5,9 @@ import type {
 	ModelGuardrail,
 	TokenUsage,
 } from '../../../types';
+import { createBudgetGuardrail } from '../budget-guardrail';
 import { GuardrailRunner } from '../guardrail-runner';
+import { spendLedger } from './spend-ledger';
 
 const allow: GuardrailDecision = { action: 'allow' };
 const stop = (code: string): GuardrailDecision => ({ action: 'stop', code });
@@ -30,6 +32,7 @@ const modelCtx: GuardrailModelCallContext = {
 	callId: 'call-1',
 	model: 'openai/gpt-4o-mini',
 	source: 'turn',
+	input: 'hello',
 };
 
 const toolCtx: GuardrailToolCallContext = {
@@ -54,27 +57,51 @@ describe('GuardrailRunner', () => {
 		});
 	});
 
+	describe('hasAfterModelHooks', () => {
+		it('is true when a hook can stop or redact the model output', () => {
+			const runner = runnerFor([makeHook({ checksOutput: true })]);
+			expect(runner.hasAfterModelHooks).toBe(true);
+		});
+
+		it('is false when after only records spend', () => {
+			const runner = runnerFor([
+				createBudgetGuardrail({
+					ledger: spendLedger(),
+					sessionId: 'session-1',
+					sessionCostCapUsd: 1,
+				}),
+			]);
+			expect(runner.hasAfterModelHooks).toBe(false);
+		});
+
+		it('is false when no hook checks the model output', () => {
+			const runner = runnerFor([{ before: vi.fn(), after: vi.fn() }]);
+			expect(runner.hasAfterModelHooks).toBe(false);
+		});
+	});
+
 	describe('modelCallContext()', () => {
 		it('mints a distinct callId for every call', () => {
 			const runner = runnerFor([makeHook()]);
 
-			const first = runner.modelCallContext('turn', 'openai/gpt-4o-mini');
-			const second = runner.modelCallContext('turn', 'openai/gpt-4o-mini');
+			const first = runner.modelCallContext('turn', 'openai/gpt-4o-mini', 'hello');
+			const second = runner.modelCallContext('turn', 'openai/gpt-4o-mini', 'hello');
 
 			expect(first.callId).toEqual(expect.any(String));
 			expect(first.callId).not.toBe(second.callId);
 		});
 
-		it('copies ids, model and source', () => {
+		it('copies ids, model, source and input', () => {
 			const runner = runnerFor([makeHook()]);
 
-			const ctx = runner.modelCallContext('turn', 'openai/gpt-4o-mini');
+			const ctx = runner.modelCallContext('turn', 'openai/gpt-4o-mini', 'hello');
 
 			expect(ctx).toMatchObject({
 				agentId: 'agent-1',
 				threadId: 'thread-1',
 				model: 'openai/gpt-4o-mini',
 				source: 'turn',
+				input: 'hello',
 			});
 		});
 	});
@@ -114,6 +141,35 @@ describe('GuardrailRunner', () => {
 			expect(allowing.before).toHaveBeenCalledTimes(1);
 			expect(silent.before).toHaveBeenCalledTimes(1);
 		});
+
+		it('skips a content check that already ran and still runs a spend check', async () => {
+			const content = makeHook({ checksInput: true });
+			const spend = makeHook();
+			const ctx = { ...modelCtx };
+
+			const result = await runnerFor([content, spend]).before(ctx, { contentChecked: true });
+
+			expect(result).toBeUndefined();
+			expect(content.before).not.toHaveBeenCalled();
+			expect(spend.before).toHaveBeenCalledWith(ctx);
+		});
+
+		it('threads a before-stage redact into the context and later hooks', async () => {
+			const redact = makeHook({
+				before: vi
+					.fn<NonNullable<ModelGuardrail['before']>>()
+					.mockResolvedValue({ action: 'redact', code: 'guardrail.redact', value: 'redacted' }),
+			});
+			const later = makeHook();
+
+			const ctx = { ...modelCtx };
+			const result = await runnerFor([redact, later]).before(ctx);
+
+			expect(result).toBeUndefined();
+			expect(ctx.input).toBe('redacted');
+			expect(later.before).toHaveBeenCalledWith(ctx);
+			expect(vi.mocked(later.before).mock.calls[0]?.[0].input).toBe('redacted');
+		});
 	});
 
 	describe('after()', () => {
@@ -123,10 +179,51 @@ describe('GuardrailRunner', () => {
 			const noAfter: ModelGuardrail = { before: vi.fn() };
 			const second = makeHook();
 
-			await runnerFor([first, noAfter, second]).after(modelCtx, usage);
+			const result = await runnerFor([first, noAfter, second]).after(modelCtx, usage);
 
 			expect(first.after).toHaveBeenCalledWith(modelCtx, usage);
 			expect(second.after).toHaveBeenCalledWith(modelCtx, usage);
+			expect(result).toBeUndefined();
+		});
+
+		it('returns the first stop and does not call later hooks', async () => {
+			const first = makeHook();
+			const second = makeHook({ after: vi.fn().mockResolvedValue(stop('after.a')) });
+			const third = makeHook({ after: vi.fn().mockResolvedValue(stop('after.b')) });
+			const usage: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+
+			const result = await runnerFor([first, second, third]).after(modelCtx, usage);
+
+			expect(result).toEqual({ stop: { code: 'after.a' } });
+			expect(third.after).not.toHaveBeenCalled();
+		});
+
+		it('threads an after-stage redact into the context and later hooks', async () => {
+			const seen: unknown[] = [];
+			const first = makeHook({
+				after: vi.fn<NonNullable<ModelGuardrail['after']>>().mockImplementation(async (ctx) => {
+					seen.push(ctx.input);
+					return { action: 'redact', code: 'guardrail.pii', value: 'masked email' };
+				}),
+			});
+			const second = makeHook({
+				after: vi.fn<NonNullable<ModelGuardrail['after']>>().mockImplementation(async (ctx) => {
+					seen.push(ctx.input);
+					return {
+						action: 'redact',
+						code: 'guardrail.secretKeys',
+						value: `${String(ctx.input)} and key`,
+					};
+				}),
+			});
+			const usage: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+			const ctx = { ...modelCtx };
+
+			const result = await runnerFor([first, second]).after(ctx, usage);
+
+			expect(seen).toEqual(['hello', 'masked email']);
+			expect(result).toEqual({ redacted: 'masked email and key' });
+			expect(ctx.input).toBe('masked email and key');
 		});
 	});
 

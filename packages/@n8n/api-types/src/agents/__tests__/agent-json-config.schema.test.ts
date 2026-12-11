@@ -200,7 +200,7 @@ describe('AgentJsonConfigSchema — tools', () => {
 			});
 			expect(result.success).toBe(false);
 			if (!result.success) {
-				expect(result.error.errors[0].message).toBe('Duplicate custom tool id: "duplicate"');
+				expect(result.error.issues[0].message).toBe('Duplicate custom tool id: "duplicate"');
 			}
 		});
 
@@ -522,7 +522,7 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Vector store names must be unique within an agent',
 			);
 		}
@@ -552,7 +552,7 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Vector store names must be unique within an agent',
 			);
 		}
@@ -696,7 +696,7 @@ describe('AgentJsonConfigSchema — skills', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe('Duplicate skill id: "summarize_notes"');
+			expect(result.error.issues[0].message).toBe('Duplicate skill id: "summarize_notes"');
 		}
 	});
 });
@@ -711,7 +711,7 @@ describe('AgentJsonConfigSchema — model/credential coupling', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].path).toEqual(['credential']);
+			expect(result.error.issues[0].path).toEqual(['credential']);
 		}
 	});
 
@@ -1029,6 +1029,19 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		expect(parseGuardrails([bare]).success).toBe(true);
 	});
 
+	it.each([
+		{ kind: 'keywords', keywords: ['a'] },
+		{ kind: 'pii', type: 'all' },
+		{ kind: 'secretKeys', permissiveness: 'balanced' },
+		{ kind: 'urls' },
+		{ kind: 'jailbreak' },
+		{ kind: 'nsfw' },
+		{ kind: 'topicalAlignment' },
+		{ kind: 'workflow', workflowId: 'wf-1' },
+	])('accepts a %s guardrail with no stage, response, or tools', (guardrail) => {
+		expect(parseGuardrails([{ id: 'guardrail_1', ...guardrail }]).success).toBe(true);
+	});
+
 	it('rejects an empty tools array', () => {
 		expect(
 			parseGuardrails([{ ...baseGuardrail, kind: 'keywords', keywords: ['a'], tools: [] }]).success,
@@ -1043,7 +1056,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe('Duplicate tool guardrail id: "guardrail_1"');
+			expect(result.error.issues[0].message).toBe('Duplicate tool guardrail id: "guardrail_1"');
 		}
 	});
 
@@ -1085,7 +1098,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		]);
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'A workflow guardrail cannot run after a tool call',
 			);
 		}
@@ -1131,7 +1144,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		]);
 		expect(reviewless.success).toBe(false);
 		if (!reviewless.success) {
-			expect(reviewless.error.errors[0].message).toBe(
+			expect(reviewless.error.issues[0].message).toBe(
 				'Send to review requires a human-review configuration',
 			);
 		}
@@ -1147,7 +1160,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		]);
 		expect(misconfigured.success).toBe(false);
 		if (!misconfigured.success) {
-			expect(misconfigured.error.errors[0].message).toBe(
+			expect(misconfigured.error.issues[0].message).toBe(
 				'A human-review configuration only applies to send to review',
 			);
 		}
@@ -1175,7 +1188,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Select a human-review configuration of this agent',
 			);
 		}
@@ -1233,7 +1246,7 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 		});
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			expect(result.error.errors[0].message).toBe(
+			expect(result.error.issues[0].message).toBe(
 				'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
 			);
 		}
@@ -1252,6 +1265,247 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 							keywords: ['a'],
 							response: 'approval',
 							approvalConfigurationId: 'config-missing',
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(false);
+	});
+});
+
+describe('AgentJsonConfigSchema — config.guardrails.main', () => {
+	const parseMain = (main: unknown[]) =>
+		AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { guardrails: { main } },
+		});
+
+	it('accepts a keywords model guardrail with stage before and no tools', () => {
+		expect(
+			parseMain([
+				{ kind: 'keywords', id: 'g1', stage: 'before', response: 'block', keywords: ['secret'] },
+			]).success,
+		).toBe(true);
+	});
+
+	it('accepts a keywords model guardrail with stage after', () => {
+		expect(
+			parseMain([
+				{ kind: 'keywords', id: 'g1', stage: 'after', response: 'redact', keywords: ['secret'] },
+			]).success,
+		).toBe(true);
+	});
+
+	it('accepts a model guardrail with absent stage: it runs at both', () => {
+		expect(
+			parseMain([{ kind: 'keywords', id: 'g1', response: 'block', keywords: ['secret'] }]).success,
+		).toBe(true);
+	});
+
+	it.each([
+		{ kind: 'keywords', keywords: ['secret'] },
+		{ kind: 'pii', type: 'all' },
+		{ kind: 'pii', type: 'selected', entities: ['EMAIL_ADDRESS'] },
+		{ kind: 'secretKeys', permissiveness: 'balanced' },
+		{
+			kind: 'urls',
+			allowedUrls: ['https://example.com'],
+			allowedSchemes: ['https'],
+			blockUserinfo: true,
+			allowSubdomains: false,
+		},
+		{ kind: 'jailbreak', stage: 'after', threshold: 0.7 },
+		{ kind: 'nsfw', stage: 'after', threshold: 0 },
+		{ kind: 'topicalAlignment', prompt: 'Stay on topic', threshold: 1 },
+		{ kind: 'workflow', workflowId: 'wf-1' },
+	])('accepts a valid %s model guardrail', (guardrail) => {
+		expect(
+			parseMain([{ id: 'g1', stage: 'before', response: 'block', ...guardrail }]).success,
+		).toBe(true);
+	});
+
+	it('rejects a model guardrail that includes a tools array', () => {
+		expect(
+			parseMain([
+				{
+					kind: 'keywords',
+					id: 'g1',
+					stage: 'before',
+					response: 'block',
+					keywords: ['secret'],
+					tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+				},
+			]).success,
+		).toBe(false);
+	});
+
+	it('rejects a model guardrail with an unknown kind', () => {
+		expect(
+			parseMain([{ id: 'g1', stage: 'before', response: 'block', kind: 'profanity' }]).success,
+		).toBe(false);
+	});
+
+	it('accepts a config with only guardrails.tools and no main (backward compat)', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'block',
+							keywords: ['secret'],
+							tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(true);
+		expect(result.data?.config?.guardrails?.main).toBeUndefined();
+	});
+
+	it('accepts a config with both guardrails.tools and guardrails.main', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'tool_g1',
+							stage: 'before',
+							response: 'block',
+							keywords: ['secret'],
+							tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+						},
+					],
+					main: [
+						{
+							kind: 'keywords',
+							id: 'model_g1',
+							stage: 'before',
+							response: 'redact',
+							keywords: ['secret'],
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(true);
+	});
+
+	it('rejects a model review guardrail whose configuration is not on the agent', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			hitlConfigurations: [
+				{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+			],
+			config: {
+				guardrails: {
+					main: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							keywords: ['secret'],
+							approvalConfigurationId: 'config-missing',
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.error.errors[0].message).toBe(
+				'Select a human-review configuration of this agent',
+			);
+		}
+	});
+
+	it('rejects a model review guardrail that points at a channel configuration', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					main: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							keywords: ['secret'],
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.error.errors[0].message).toBe(
+				'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
+			);
+		}
+	});
+
+	it('accepts a model review guardrail that points at a workflow configuration', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			hitlConfigurations: [
+				{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+			],
+			config: {
+				guardrails: {
+					main: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							keywords: ['secret'],
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(true);
+	});
+
+	it('rejects a duplicate id within guardrails.main', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					main: [
+						{
+							kind: 'keywords',
+							id: 'dup',
+							stage: 'before',
+							response: 'block',
+							keywords: ['secret'],
+						},
+						{
+							kind: 'keywords',
+							id: 'dup',
+							stage: 'after',
+							response: 'block',
+							keywords: ['secret'],
 						},
 					],
 				},

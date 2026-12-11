@@ -3,7 +3,7 @@ import { computed, useCssModule } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiGlyph.vue';
-import type { IconOrEmojiGlyphProps } from '@n8n/design-system/components/N8nIconPicker/types';
+import type { IconOrEmojiGlyphProps } from '../../../utils/iconOrEmoji';
 
 import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
 import type { ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';

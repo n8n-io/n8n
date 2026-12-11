@@ -10,6 +10,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
+import { usePostHog } from '@/app/stores/posthog.store';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
 import {
@@ -150,6 +151,17 @@ describe('AssistantAgentPanelThread', () => {
 		expect(selector.attributes('data-thread-id')).toBe('thread-1');
 		const extensions = panelProps.current['interaction-extensions'] as Array<{ key: string }>;
 		expect(extensions.map((extension) => extension.key)).toContain('assistant_auto_approval');
+	});
+
+	it.each([
+		{ flag: '170_assistant_sandbox_files', enabled: true },
+		{ flag: '137_agent_sandbox_files', enabled: false },
+	])('shows session files only with the Assistant flag ($flag on)', async (input) => {
+		vi.spyOn(usePostHog(), 'isFeatureEnabled').mockImplementation((flag) => flag === input.flag);
+
+		await render();
+
+		expect(panelProps.current['session-files-enabled']).toBe(input.enabled);
 	});
 
 	it('keeps the composer from steering a card that waits for an answer', async () => {

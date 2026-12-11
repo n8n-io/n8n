@@ -13,6 +13,7 @@ import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-type
 import type { OperationContext } from '@n8n/db';
 import type { Principal } from '@n8n/permissions';
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -163,6 +164,7 @@ export class AgentTurnExecutionService {
 		private readonly toolApprovalService: AgentToolApprovalService,
 		private readonly knowledgeUsageTracker: AgentKnowledgeUsageTracker,
 		private readonly sandboxFiles: AgentSandboxFilesService,
+		private readonly eventService: EventService,
 	) {}
 
 	async getSessionMode(threadId: string): Promise<AgentSessionMode> {
@@ -282,6 +284,28 @@ export class AgentTurnExecutionService {
 		return config.agentAccount ? withAgentAccount(ctx, config.agentAccount) : ctx;
 	}
 
+	/** Audit one event for each published run. A resume continues the run, so it sends none. */
+	private emitRunStarted(
+		turn: AgentTurnRequest,
+		config: ExecuteTurnConfig,
+		state: TurnExecutionState,
+		runId: string,
+	) {
+		if (!config.agentAccount) return;
+		const { source, taskId } = turn.recording;
+		const requesterId = config.ctx?.requester?.id;
+		this.eventService.emit('agent-run-started', {
+			serviceAccountId: config.agentAccount.id,
+			agentId: config.context.agentId,
+			projectId: config.context.projectId,
+			runId,
+			...(state.executionId !== undefined && { executionId: state.executionId }),
+			...(source !== undefined && { source }),
+			...(taskId !== undefined && { taskId }),
+			...(requesterId !== undefined && { requesterId }),
+		});
+	}
+
 	private async startTurn(
 		turn: AgentTurnRequest,
 		config: ExecuteTurnConfig,
@@ -304,6 +328,7 @@ export class AgentTurnExecutionService {
 				config.context.agentId,
 			);
 			state.runId = started.runId;
+			this.emitRunStarted(turn, config, state, started.runId);
 			return started.stream;
 		}
 
@@ -832,18 +857,31 @@ export class AgentTurnExecutionService {
 			void this.agentExecutionService.recordSideCallUsage(executionId, threadId, report);
 			await callerOnSideCallUsage?.(report);
 		};
-		// The SDK stores a generated title beside the turn. Copy it to the thread
-		// list as soon as it exists, so open lists do not wait for the turn to end.
-		const callerOnThreadTitle = turn.options.onThreadTitle;
-		turn.options.onThreadTitle = async (update: ThreadTitleUpdate) => {
+		turn.options.onThreadTitle = this.threadTitleHandler(
+			config.context,
+			turn.options.onThreadTitle,
+		);
+		return await this.startTurn(turn, config, recorder, state);
+	}
+
+	/**
+	 * The `onThreadTitle` callback of a recorded run. The SDK stores a generated
+	 * title beside the run. This copies it to the thread list as soon as it
+	 * exists, so open lists do not wait for the run to end. Every recorded run
+	 * must pass it: no other path copies the title to the thread list.
+	 */
+	threadTitleHandler(
+		context: { projectId: string; agentId: string; threadId: string },
+		callerOnThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>,
+	): (update: ThreadTitleUpdate) => Promise<void> {
+		return async (update) => {
 			await this.agentExecutionService.applyGeneratedTitle(
-				config.context,
+				context,
 				update.title,
 				update.emoji ?? null,
 			);
 			await callerOnThreadTitle?.(update);
 		};
-		return await this.startTurn(turn, config, recorder, state);
 	}
 
 	private *streamStartTurnNotices(

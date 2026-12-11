@@ -17,6 +17,7 @@ import {
 	HANDSHAKE_FAILED_ERROR_MESSAGE,
 	MISSING_PROTOCOL_VERSION_ERROR_MESSAGE,
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
+	MCP_MINIFIED_INSTRUCTIONS_FLAG,
 } from './mcp.constants';
 import { McpService, type McpFeatureFlags } from './mcp.service';
 import { isJSONRPCRequest } from './mcp.typeguards';
@@ -144,6 +145,7 @@ export class McpController {
 			protocol_version: getProtocolVersion(req),
 			auth_type: (req as McpAuthenticatedRequest).mcpCaller?.authType,
 			[`$feature/${MCP_EMPTY_PREFERENCES_NOTE_FLAG}`]: featureFlags.preferencesNoteVariant,
+			[`$feature/${MCP_MINIFIED_INSTRUCTIONS_FLAG}`]: featureFlags.minifiedInstructionsVariant,
 		};
 
 		// In stateless mode, create a new instance of transport and server for each request

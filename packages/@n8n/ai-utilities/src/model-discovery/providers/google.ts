@@ -4,17 +4,32 @@ import { z } from 'zod';
 import { baseUrl, byName, getJson } from '../request';
 import type { ListModelsFn } from '../types';
 
+/** Name parts of models whose output a chat chain cannot use. Nano Banana ids do not contain `image`. */
+const NON_CHAT_NAME_PARTS = [
+	'image',
+	'nano-banana',
+	'tts',
+	'embedding',
+	'veo',
+	'aqa',
+	'lyria',
+	'audio',
+	'transcribe',
+];
+
+/** Live API models stream over a socket and do not answer `generateContent`. */
+const LIVE_MODEL_NAME = /(^|[^a-z])live([^a-z]|$)/;
+
 /**
  * Keep only chat-capable Gemini models. A chat model reports `generateContent`
  * in `supportedGenerationMethods`; embedding (`embedContent`), Veo
  * (`predictLongRunning`), Imagen (`predict`) and AQA (`generateAnswer`) models
  * do not, so require that method when the list reports it. Some proxies, such
- * as Bifrost, send no methods, so a model without the field is kept. Image, TTS
- * and embedding models are dropped by name as well: they return output a chat
- * chain cannot use, and the method check alone does not hold for a proxied
- * list — Gateway credits report `generateContent` for every model they serve,
- * embeddings included. Nano Banana models are image models without `image` in
- * the id.
+ * as Bifrost, send no methods, so a model without the field is kept, and only
+ * the name check below filters it. Non-chat models are dropped by name in all
+ * cases, because the method check alone does not hold for a proxied list —
+ * Gateway credits report `generateContent` for every model they serve,
+ * embeddings included.
  */
 export function shouldIncludeGoogleModel(model: {
 	name: string;
@@ -24,10 +39,8 @@ export function shouldIncludeGoogleModel(model: {
 	const supportsChat = !Array.isArray(methods) || methods.includes('generateContent');
 	return (
 		supportsChat &&
-		!model.name.includes('image') &&
-		!model.name.includes('nano-banana') &&
-		!model.name.includes('tts') &&
-		!model.name.includes('embedding')
+		!NON_CHAT_NAME_PARTS.some((part) => model.name.includes(part)) &&
+		!LIVE_MODEL_NAME.test(model.name)
 	);
 }
 

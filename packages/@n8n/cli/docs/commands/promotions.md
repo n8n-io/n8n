@@ -520,6 +520,9 @@ The table has the same columns as
 Apply deletes each team project that the package does not hold. The table lists
 such a project as `deleted`, together with everything in it.
 
+While project environments are on, projects that apply from their own
+environment are left out.
+
 After the table, the command lists the
 [missing dependencies](#missing-dependencies) of the workflows by group, as
 `list-changes` does for `apply`. The command prints them on stderr, so stdout
@@ -534,7 +537,8 @@ Use `--json` to get the full preview:
 - `check`: what blocks the Apply. A team project that Apply deletes is a
   `project-deletion` conflict. `movedWorkflows` and `movedFolders` list the
   workflows and folders that the branch and this instance hold in different
-  projects. Apply can't move them between projects, so it refuses them.
+  projects, unless both projects apply from their own environment. Apply can't
+  move them between projects, so it refuses them.
   `missingDependencies` holds the missing dependencies of the Apply.
 - `revision`: the value to pass to `--expected-preview-revision`.
 
@@ -585,7 +589,7 @@ Apply has no such line. `Warnings` always keeps its line.
 | `Outside your access` | Apply | You can't add the dependency from here. It is in a project that you can't access, or the branch does not hold it. |
 | `Cannot be promoted` | Promote | The dependency is in a personal project. Move it to a team project to promote it. When you can't access one of the entries, the group says that someone with access must move them. |
 | `Needs your action` | Apply | Resolve the dependency on this instance. An entry that stops the Apply must be resolved before you apply. |
-| `Warnings` | Promote, Apply (result only) | The reference points to something that does not exist on the source instance. A warning needs no confirmation. |
+| `Warnings` | Promote | The reference points to something that does not exist on the source instance. A warning needs no confirmation. |
 | `Other` | Promote, Apply | The server sent a group that this version of the CLI does not know. The group has no description line. Use `--json` for the details. |
 
 Each line shows one entry:
@@ -1015,12 +1019,17 @@ each team project that the package does not hold, with all its workflows,
 credentials, and data tables. The Apply check reports each such project as a
 `project-deletion` conflict.
 
+While project environments are on, projects that apply from their own
+environment are left out. For a `project-deletion` conflict, a project can use
+its own environment on the source instance, or the source instance did not
+promote it back yet. Check this before you confirm the deletion.
+
 Workflows and folders move within their project to match the branch, and folders
 take the name on the branch. `counts.workflows.moved` is part of
 `counts.workflows.updated`. `counts.folders.moved` and `counts.folders.renamed` are
-parts of `counts.folders.updated`. A workflow or folder that the branch and this
-instance hold in different projects is refused before any write, and nothing is
-imported.
+parts of `counts.folders.updated`. Unless both projects apply from their own
+environment, a workflow or folder that the branch and this instance hold in
+different projects is refused before any write, and nothing is imported.
 
 This command works on an `instance` Apply environment only. The API key needs
 `promotions:apply`.
@@ -1028,6 +1037,9 @@ This command works on an `instance` Apply environment only. The API key needs
 ## `promotion-environment apply-continue`
 
 Continue an Apply that was `blocked`, after you resolve the missing bindings, access requirements, or conflicts.
+
+While project environments are on, projects that apply from their own
+environment are left out.
 
 ```bash
 n8n-cli promotion-environment apply-continue env-2 \

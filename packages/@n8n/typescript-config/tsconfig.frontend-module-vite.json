@@ -7,10 +7,17 @@
 //
 // `${configDir}` is the directory of the module's `tsconfig.vite.json`, so one base serves every
 // module. The build info file is separate from the one of the main program.
+//
+// The main program's `rootDirs`, `types` and `files` are for `src`, so this program empties them.
+// An empty `types` is also the TypeScript 6 default. The `types` of the main program add
+// `@testing-library/jest-dom`, which is the conflict above.
 {
 	"extends": "./tsconfig.frontend-module.json",
 	"compilerOptions": {
-		"tsBuildInfoFile": "${configDir}/.turbo/typecheck-vite.tsbuildinfo"
+		"tsBuildInfoFile": "${configDir}/.turbo/typecheck-vite.tsbuildinfo",
+		"rootDirs": [],
+		"types": []
 	},
+	"files": [],
 	"include": ["${configDir}/vite.config.ts"]
 }

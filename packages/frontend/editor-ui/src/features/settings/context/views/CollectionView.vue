@@ -11,6 +11,7 @@ import type {
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBreadcrumbs,
+	N8nBreadcrumbsCurrentItem,
 	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
@@ -30,6 +31,7 @@ import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
 import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -38,12 +40,15 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
+import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
+import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
 
-type CollectionAction = 'rename' | 'edit-description' | 'delete';
+type CollectionAction = 'rename' | 'edit-description' | 'move' | 'delete';
 
 const props = defineProps<{
 	projectId: string;
@@ -56,9 +61,11 @@ const toast = useToast();
 const collectionsStore = useCollectionsStore();
 const projectsStore = useProjectsStore();
 const { checkUpload } = useKnowledgeUploadChecks();
+const agentTelemetry = useAgentTelemetry();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 
 const files = ref<KnowledgeCollectionFileDto[]>([]);
 const viewedFile = ref<KnowledgeCollectionFileDto | null>(null);
@@ -67,6 +74,10 @@ const deletingFileId = ref<string | null>(null);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
+// Agents search collection files in the sandbox, so an upload without one would never be searched.
+const uploadDisabledReason = computed(() =>
+	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
+);
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
 // The name edits get the saved name, so a refused name stays in their text and the user can send it again.
@@ -78,6 +89,7 @@ const modalOpen = ref(false);
 /** The collection that the description dialog edits. It stays set while the dialog closes. */
 const editingCollection = ref<KnowledgeCollectionDto | null>(null);
 const deletingCollection = ref<KnowledgeCollectionDto | null>(null);
+const movingCollection = ref<KnowledgeCollectionDto | null>(null);
 
 const canEdit = computed(() => collection.value !== null && canChange(collection.value));
 
@@ -93,6 +105,11 @@ const collectionActions = computed<Array<DropdownMenuItemProps<CollectionAction>
 		id: 'edit-description',
 		label: i18n.baseText('settings.context.collections.actions.editDescription'),
 		icon: { type: 'icon', value: 'square-pen' },
+	},
+	{
+		id: 'move',
+		label: i18n.baseText('settings.context.collections.actions.move'),
+		icon: { type: 'icon', value: 'arrow-right-from-line' },
 	},
 	{
 		id: 'delete',
@@ -169,6 +186,7 @@ watch(
 		modalOpen.value = false;
 		editingCollection.value = null;
 		deletingCollection.value = null;
+		movingCollection.value = null;
 		viewerOpen.value = false;
 		try {
 			const [loadedCollection, fileList, agentList] = await Promise.all([
@@ -256,6 +274,8 @@ function onAction(action: CollectionAction) {
 	} else if (action === 'edit-description') {
 		editingCollection.value = current;
 		modalOpen.value = true;
+	} else if (action === 'move') {
+		movingCollection.value = current;
 	} else {
 		deletingCollection.value = current;
 	}
@@ -286,6 +306,24 @@ async function onDeleted(deleted: KnowledgeCollectionDto) {
 	await router.replace(collectionsRoute);
 }
 
+function closeMoveDialog() {
+	movingCollection.value = null;
+}
+
+// The URL holds the project, so the page opens again under the new project. Replace, so
+// Back does not open the old URL, which answers not found now.
+async function onMoved(moved: KnowledgeCollectionDto) {
+	closeMoveDialog();
+	if (moved.id !== props.collectionId) {
+		return;
+	}
+
+	await router.replace({
+		name: VIEWS.KNOWLEDGE_COLLECTION,
+		params: { projectId: moved.homeProject.id, collectionId: moved.id },
+	});
+}
+
 async function onFilesSelected(event: Event) {
 	const input = event.target;
 	if (!(input instanceof HTMLInputElement)) {
@@ -299,11 +337,22 @@ async function onFilesSelected(event: Event) {
 
 	const existingSizeBytes = files.value.reduce((total, file) => total + file.fileSizeBytes, 0);
 	// The server sees one file for each request, so only this check limits the count of the selection.
-	const { accepted, rejection } = checkUpload(selectedFiles, existingSizeBytes, {
+	const check = checkUpload(selectedFiles, existingSizeBytes, {
 		title: 'settings.context.collections.files.uploadTotalTooLarge.title',
 		message: 'settings.context.collections.files.uploadTotalTooLarge.message',
 	});
-	if (rejection || accepted.length === 0) {
+	const { accepted, rejection } = check;
+	for (const { reason, fileCount } of uploadRejectionReports(check)) {
+		agentTelemetry.trackFailedKnowledgeCollectionUpload({
+			collectionId: props.collectionId,
+			reason,
+			fileCount,
+		});
+	}
+	if (rejection) {
+		return;
+	}
+	if (accepted.length === 0) {
 		return;
 	}
 
@@ -343,24 +392,30 @@ async function loadFileContent(file: KnowledgeFileSummary) {
 	);
 }
 
-async function deleteFile(file: KnowledgeCollectionFileDto) {
+/** The file viewer asks for its own confirmation, so it passes `confirmed`. */
+async function deleteFile(
+	file: KnowledgeCollectionFileDto,
+	{ confirmed = false }: { confirmed?: boolean } = {},
+) {
 	if (deletingFileId.value !== null) {
 		return;
 	}
 
 	// The confirmation stays open when the route changes, so delete from the collection that the user saw.
 	const { projectId, collectionId } = props;
-	const confirmed = await openAgentConfirmationModal({
-		title: i18n.baseText('agents.builder.files.deleteModal.title', {
-			interpolate: { name: file.fileName },
-		}),
-		description: i18n.baseText('settings.context.collections.files.deleteModal.description', {
-			interpolate: { name: file.fileName },
-		}),
-		confirmButtonText: i18n.baseText('agents.builder.files.deleteModal.button.delete'),
-		cancelButtonText: i18n.baseText('generic.cancel'),
-	});
-	if (confirmed !== MODAL_CONFIRM) {
+	const confirmation = confirmed
+		? MODAL_CONFIRM
+		: await openAgentConfirmationModal({
+				title: i18n.baseText('agents.builder.files.deleteModal.title', {
+					interpolate: { name: file.fileName },
+				}),
+				description: i18n.baseText('settings.context.collections.files.deleteModal.description', {
+					interpolate: { name: file.fileName },
+				}),
+				confirmButtonText: i18n.baseText('agents.builder.files.deleteModal.button.delete'),
+				cancelButtonText: i18n.baseText('generic.cancel'),
+			});
+	if (confirmation !== MODAL_CONFIRM) {
 		return;
 	}
 
@@ -379,7 +434,7 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 
 function onViewerDelete() {
 	if (viewedFile.value) {
-		void deleteFile(viewedFile.value);
+		void deleteFile(viewedFile.value, { confirmed: true });
 	}
 }
 
@@ -405,18 +460,18 @@ watch(files, (current) => {
 					<ProjectIcon :icon="projectIcon" size="mini" />
 				</template>
 				<template v-if="collection && canEdit" #append>
-					<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
-					<N8nInlineTextEdit
-						ref="crumbNameEdit"
-						:model-value="collection.name"
-						:disabled="renaming"
-						:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
-						:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
-						:class="$style.crumbName"
-						data-test-id="collection-name-crumb-edit"
-						@update:model-value="onRename"
-						@focusin="renameError = ''"
-					/>
+					<N8nBreadcrumbsCurrentItem>
+						<N8nInlineTextEdit
+							ref="crumbNameEdit"
+							:model-value="collection.name"
+							:disabled="renaming"
+							:max-length="KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH"
+							:placeholder="i18n.baseText('settings.context.collections.modal.name.label')"
+							data-test-id="collection-name-crumb-edit"
+							@update:model-value="onRename"
+							@focusin="renameError = ''"
+						/>
+					</N8nBreadcrumbsCurrentItem>
 				</template>
 			</N8nBreadcrumbs>
 			<!-- A user who cannot change the collection has no menu. -->
@@ -493,6 +548,7 @@ watch(files, (current) => {
 						:item-count="files.length"
 						:add-label="i18n.baseText('agents.builder.files.upload')"
 						:disabled="uploading"
+						:add-disabled-reason="uploadDisabledReason"
 						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>
@@ -568,6 +624,12 @@ watch(files, (current) => {
 			@close="closeDeleteDialog"
 			@deleted="onDeleted"
 		/>
+		<MoveCollectionDialog
+			v-if="movingCollection"
+			:collection="movingCollection"
+			@close="closeMoveDialog"
+			@moved="onMoved"
+		/>
 		<AgentKnowledgeFileModal
 			v-model:open="viewerOpen"
 			:file="viewedFile"
@@ -602,17 +664,6 @@ watch(files, (current) => {
 	:global(.n8n-breadcrumbs > ul > li:first-child) {
 		display: none;
 	}
-}
-
-.crumbSeparator {
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-	font-size: var(--font-size--xl);
-	user-select: none;
-}
-
-.crumbName {
-	font-size: var(--font-size--sm);
 }
 
 .body {

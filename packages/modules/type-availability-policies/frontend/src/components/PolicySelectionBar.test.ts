@@ -50,6 +50,26 @@ describe('PolicySelectionBar', () => {
 		expect(emitted('clear')).toHaveLength(1);
 	});
 
+	it('shows Let projects decide only on a page that can set it', async () => {
+		expect(setup().queryByRole('button', { name: 'Let projects decide' })).not.toBeInTheDocument();
+
+		const { getByRole, emitted } = renderComponent({ props: { count: 2, showDelegate: true } });
+		await userEvent.click(getByRole('button', { name: 'Let projects decide' }));
+
+		expect(emitted('delegate')).toHaveLength(1);
+	});
+
+	it('disables Let projects decide when every selected row already has it', () => {
+		const { getByRole } = renderComponent({
+			props: { count: 2, showDelegate: true, canDelegate: false },
+		});
+
+		expect(getByRole('button', { name: 'Let projects decide' })).toHaveAttribute(
+			'aria-disabled',
+			'true',
+		);
+	});
+
 	it('disables an action that would change no selected row', () => {
 		const { getByRole } = setup({ canAllow: false });
 

@@ -67,6 +67,11 @@ export type DisplayGroup =
 			/** Review-failed callouts from every folded message, deduped by code and reason. */
 			guardrailNotices: NonNullable<AgentsChatMessage['guardrailNotices']>;
 			/**
+			 * Model-guardrail stop code from a folded message. A stop can land
+			 * on a tool-only message, and the chat shows the callout on the group.
+			 */
+			guardrailStopCode?: string;
+			/**
 			 * Trailing assistant message in the turn that carries text content.
 			 * With `orderedRuns`, later steps of the same run still fold in, so the
 			 * turn keeps one bubble, and its text is narration when more work follows.
@@ -227,6 +232,14 @@ function appendToolCalls(existing: ToolCall[], next: ToolCall[]): ToolCall[] {
 	return merged;
 }
 
+/** Keeps the first stop code. A turn records one model-guardrail stop. */
+function keepGuardrailStop(
+	current: string | undefined,
+	next: string | undefined,
+): string | undefined {
+	return current ?? next;
+}
+
 function appendBudgetNotices(
 	existing: NonNullable<AgentsChatMessage['budgetNotices']>,
 	next: AgentsChatMessage['budgetNotices'],
@@ -298,6 +311,7 @@ function startToolRun(message: AgentsChatMessage): ToolRunGroup {
 		interactives: getMessageInteractives(message),
 		budgetNotices: appendBudgetNotices([], message.budgetNotices),
 		guardrailNotices: appendGuardrailNotices([], message.guardrailNotices),
+		...(message.guardrailStopCode ? { guardrailStopCode: message.guardrailStopCode } : {}),
 		...(message.content.trim() ? { finalMessage: message } : {}),
 		...(message.executionId ? { executionId: message.executionId } : {}),
 	};
@@ -317,6 +331,7 @@ function appendToToolRun(group: ToolRunGroup, message: AgentsChatMessage): void 
 	);
 	group.budgetNotices = appendBudgetNotices(group.budgetNotices, message.budgetNotices);
 	group.guardrailNotices = appendGuardrailNotices(group.guardrailNotices, message.guardrailNotices);
+	group.guardrailStopCode = keepGuardrailStop(group.guardrailStopCode, message.guardrailStopCode);
 	group.awaitingInput = group.interactives.some((payload) => payload.resolvedAt === undefined);
 	group.executionId ??= message.executionId;
 	if (message.content.trim()) group.finalMessage = message;
@@ -368,7 +383,8 @@ export function buildDisplayGroups(
 				!getMessageThinkingSegments(message).length &&
 				!getMessageInteractives(message).length &&
 				!message.attachments?.length &&
-				!message.hostEvents?.length
+				!message.hostEvents?.length &&
+				!message.guardrailStopCode
 			)
 				continue;
 		}

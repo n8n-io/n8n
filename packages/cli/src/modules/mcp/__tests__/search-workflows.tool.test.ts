@@ -1,4 +1,5 @@
 import type { Mock } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
 import type { Folder, WorkflowEntity } from '@n8n/db';
@@ -519,6 +520,117 @@ describe('search-workflows MCP tool', () => {
 			const parsed = schema.parse({ data: [item], count: 1 });
 
 			expect(parsed.data[0]).toHaveProperty('resource', 'workflow');
+		});
+	});
+
+	describe('availableInMCP filtering', () => {
+		test.each([
+			{ label: 'available workflows', availableInMCP: true, id: 'wf-enabled', name: 'Enabled' },
+			{
+				label: 'unavailable workflows',
+				availableInMCP: false,
+				id: 'wf-disabled',
+				name: 'Disabled',
+			},
+		])(
+			'forwards availableInMCP filter for $label to workflowService and telemetry',
+			async ({ availableInMCP, id, name }) => {
+				const workflows = [
+					createWorkflow({
+						id,
+						name,
+						activeVersionId: 'version-1',
+						settings: { availableInMCP },
+					}),
+				];
+				const workflowService = mock<WorkflowService>({
+					getMany: vi.fn().mockResolvedValue({ workflows, count: 1 }),
+				});
+				const telemetry = mock<TelemetryProxy>({ track: vi.fn() });
+				const tool = createSearchWorkflowsTool(
+					user,
+					workflowService,
+					folderFinderService,
+					telemetry,
+				);
+
+				const result = await tool.handler({ availableInMCP });
+
+				expect(workflowService.getMany).toHaveBeenCalledWith(
+					user,
+					expect.objectContaining({
+						filter: {
+							isArchived: false,
+							availableInMCP,
+						},
+					}),
+				);
+				expect(telemetry.track).toHaveBeenCalledWith(
+					'User called mcp tool',
+					expect.objectContaining({
+						user_id: 'user-1',
+						tool_name: 'search_workflows',
+						parameters: expect.objectContaining({ availableInMCP }),
+						results: { success: true, data: { count: 1 } },
+					}),
+				);
+				expect(result.structuredContent).toEqual({
+					data: [
+						expect.objectContaining({
+							id,
+							availableInMCP,
+						}),
+					],
+					count: 1,
+				});
+			},
+		);
+
+		test('omits availableInMCP from filter when not provided so unavailable workflows remain discoverable', async () => {
+			const workflows = [
+				createWorkflow({
+					id: 'wf-disabled',
+					name: 'Disabled',
+					activeVersionId: 'version-1',
+					settings: { availableInMCP: false },
+				}),
+			];
+			const workflowService = mock<WorkflowService>({
+				getMany: vi.fn().mockResolvedValue({ workflows, count: 1 }),
+			});
+			const telemetry = mock<TelemetryProxy>({ track: vi.fn() });
+			const tool = createSearchWorkflowsTool(user, workflowService, folderFinderService, telemetry);
+
+			const result = await tool.handler({});
+
+			expect(workflowService.getMany).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({
+					filter: {
+						isArchived: false,
+					},
+				}),
+			);
+			expect(result.structuredContent).toEqual({
+				data: [
+					expect.objectContaining({
+						id: 'wf-disabled',
+						availableInMCP: false,
+					}),
+				],
+				count: 1,
+			});
+		});
+
+		test('keeps availableInMCP optional with no default in inputSchema', () => {
+			const workflowService = mock<WorkflowService>();
+			const telemetry = mock<TelemetryProxy>();
+			const tool = createSearchWorkflowsTool(user, workflowService, folderFinderService, telemetry);
+			const schema = z.object(tool.config.inputSchema as z.ZodRawShape).shape.availableInMCP;
+
+			expect(schema.safeParse(undefined)).toEqual({ success: true, data: undefined });
+			expect(schema.safeParse(true)).toEqual({ success: true, data: true });
+			expect(schema.safeParse(false)).toEqual({ success: true, data: false });
 		});
 	});
 });

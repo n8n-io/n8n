@@ -30,6 +30,36 @@ describe('SessionExecutionErrorItem', () => {
 		},
 	);
 
+	it('shows the guardrail callout for a model stop and keeps the time', () => {
+		const item: TimelineItem = {
+			kind: 'execution-error',
+			executionId: 'e1',
+			timestamp: Date.parse('2026-08-03T12:00:02.000Z'),
+			guardrailCode: 'guardrail.pii.pii_1',
+		};
+		const wrapper = mount(SessionExecutionErrorItem, { props: { item, selected: false } });
+		expect(wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]').text()).toBe(
+			'Model call stopped by Guardrail PII detection',
+		);
+		expect(wrapper.text()).not.toContain('Run stopped');
+		expect(wrapper.text()).toMatch(/\d/);
+		wrapper.unmount();
+	});
+
+	it('keeps the budget stop row for a budget code', () => {
+		const item: TimelineItem = {
+			kind: 'execution-error',
+			executionId: 'e1',
+			timestamp: 0,
+			guardrailCode: 'budget.session',
+		};
+		const wrapper = mount(SessionExecutionErrorItem, { props: { item, selected: false } });
+		expect(wrapper.find('[data-test-id="agent-chat-guardrail-stop-callout"]').exists()).toBe(false);
+		expect(wrapper.text()).toContain('Run stopped');
+		expect(wrapper.text()).toContain('The session reached its cost cap.');
+		wrapper.unmount();
+	});
+
 	it.each(['error', 'interrupted'] as const)(
 		'preserves the supplied %s message',
 		(executionStatus) => {

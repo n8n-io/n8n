@@ -356,6 +356,7 @@ export function buildAgentPlanDisplayGroups(
 			!group.thinkingSegments.length &&
 			!group.budgetNotices.length &&
 			!group.guardrailNotices.length &&
+			!group.guardrailStopCode &&
 			!group.interactives.length &&
 			!group.hostEvents?.length
 		) {

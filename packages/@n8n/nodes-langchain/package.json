@@ -19,6 +19,11 @@
       "import": "./dist/utils/custom-model-endpoint/index.js",
       "require": "./dist/utils/custom-model-endpoint/index.js"
     },
+    "./aws": {
+      "types": "./dist/utils/aws/index.d.ts",
+      "import": "./dist/utils/aws/index.js",
+      "require": "./dist/utils/aws/index.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -293,7 +298,7 @@
     "lodash": "catalog:",
     "mammoth": "1.12.3",
     "mime-types": "catalog:",
-    "mongodb": "^6.17.0",
+    "mongodb": "catalog:",
     "mysql2": "catalog:",
     "n8n-core": "workspace:*",
     "n8n-nodes-base": "workspace:*",

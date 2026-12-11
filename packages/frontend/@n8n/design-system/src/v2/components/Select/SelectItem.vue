@@ -9,7 +9,7 @@ import { computed, useCssModule } from 'vue';
 import type { SelectItemOverflow, SelectItemSlots, SelectOptionBase } from './Select.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
 import IconOrEmojiGlyph from '../../../components/N8nIcon/IconOrEmojiGlyph.vue';
-import type { IconOrEmojiGlyphProps } from '../../../components/N8nIconPicker/types';
+import type { IconOrEmojiGlyphProps } from '../../../utils/iconOrEmoji';
 import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
 
 defineOptions({ inheritAttrs: false });

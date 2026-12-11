@@ -4,7 +4,7 @@ import { Service } from '@n8n/di';
 import promClient from 'prom-client';
 
 import type { PrometheusMetricsCollector } from './base';
-import { DURATION_BUCKETS_SECONDS } from './constant';
+import { EXECUTION_DURATION_BUCKETS_SECONDS } from './constant';
 
 /**
  * Observes workflow execution duration as a histogram (`n8n_workflow_execution_duration_seconds`).
@@ -34,7 +34,7 @@ export class PrometheusWorkflowExecutionDurationMetricsService
 			name: `${this.config.prefix}workflow_execution_duration_seconds`,
 			help: 'Workflow execution duration in seconds.',
 			labelNames,
-			buckets: DURATION_BUCKETS_SECONDS,
+			buckets: EXECUTION_DURATION_BUCKETS_SECONDS,
 		});
 
 		this.eventService.on('workflow-post-execute', ({ runData, workflow }) => {

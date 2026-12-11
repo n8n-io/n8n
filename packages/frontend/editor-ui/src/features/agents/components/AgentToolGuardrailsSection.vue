@@ -40,6 +40,8 @@ export interface ToolGuardrailsWiring {
 	getApprovalContext?: () => AgentHitlContext | undefined;
 	/** The agent's project: the check workflow picker lists its workflows. */
 	getProjectId?: () => string | undefined;
+	/** The agent that owns the guardrails, for telemetry. */
+	getAgentId?: () => string | undefined;
 	validationIssues?: MaybeRefOrGetter<AgentConfigValidationIssue[]>;
 	disabled?: MaybeRefOrGetter<boolean>;
 }

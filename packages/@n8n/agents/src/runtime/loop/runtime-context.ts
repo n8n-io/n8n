@@ -30,14 +30,12 @@ import {
 	resolveEpisodicMemoryCapture,
 } from '../memory/episodic-memory-capture';
 import { createReadHistoryTool, READ_HISTORY_TOOL_NAME } from '../memory/history-recall-tool';
-import { getGoogleVertexQuirksProvider } from '../model/google-vertex';
 import { loadAi } from '../model/lazy-ai';
 import type { AgentMessageList } from '../model/message-list';
 import {
 	createModel,
 	resolveNativeToolDeferral,
 	supportsSplitSystemMessages,
-	usesOfficialAnthropicApi,
 } from '../model/model-factory';
 import { applyNativeToolDeferral, type NativeToolDeferral } from '../model/native-tool-deferral';
 import { applyOpenRouterPromptCache } from '../model/openrouter-prompt-cache';
@@ -52,7 +50,7 @@ import {
 } from '../model/prompt-cache';
 import {
 	fitThinkingBudgetIntoOutputLimit,
-	getProviderQuirks,
+	getModelProviderQuirks,
 	PROVIDER_QUIRKS,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
@@ -531,18 +529,8 @@ export class RuntimeContextBuilder {
 	private buildThinkingProviderOptions(): Record<string, Record<string, unknown>> | undefined {
 		if (!this.config.thinking) return undefined;
 
-		const { provider, model } = splitModelId(this.modelId);
-		const modelConfig = this.config.model;
-		const sdk =
-			typeof modelConfig === 'object' && 'sdk' in modelConfig && typeof modelConfig.sdk === 'string'
-				? modelConfig.sdk
-				: undefined;
-		const quirksProvider =
-			provider === 'google-vertex' ? getGoogleVertexQuirksProvider(model, sdk) : provider;
-		const quirks = getProviderQuirks(quirksProvider);
-		return quirks.thinkingToProviderOptions?.(this.config.thinking, this.modelId, {
-			isOfficialApi: usesOfficialAnthropicApi(modelConfig),
-		});
+		const quirks = getModelProviderQuirks(this.config.model);
+		return quirks.thinkingToProviderOptions?.(this.config.thinking, this.modelId);
 	}
 
 	/**

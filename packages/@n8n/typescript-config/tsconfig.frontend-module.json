@@ -1,4 +1,5 @@
-// Base tsconfig for frontend module packages (`packages/modules/*/frontend`).
+// Base tsconfig for frontend module packages (`packages/modules/*/frontend`). A module's
+// `tsconfig.json` extends it and adds only `include`, for the `vize check` reason below.
 //
 // Hand-maintained, and it has to agree with editor-ui's Vite aliases and its own tsconfig `paths`
 // — a package pointed at a different src here would typecheck modules against something the
@@ -7,22 +8,45 @@
 // `paths` lists the L0-L2 packages a module consumes from source. Module packages are absent
 // from it on purpose, which stops an *accidental* cross-module import — but it is not a
 // boundary: `paths` is additive, so once a module declares another module as a dependency,
-// pnpm symlinks it and the import typechecks clean. Boundary enforcement is the ESLint rule.
+// pnpm symlinks it and the import typechecks clean. No lint rule enforces the boundary yet.
 //
-// Modules declare their own `include`, `rootDirs` and `types`, and cannot inherit them: relative
-// entries in those three resolve against the *consuming* config, so inheriting them from here
-// would point them at this directory. `paths` is the exception — it anchors to the file that
-// declares it, which is what lets one base serve modules at any depth.
+// A relative path in this file resolves against this file's directory, in every field. That is
+// why `paths`, `files` and the second `rootDirs` entry can serve modules at any depth.
+// `${configDir}` is the exception: TypeScript replaces it with the directory of the module's
+// own `tsconfig.json`, also when this base declares it. `include` and the first `rootDirs` entry
+// use it to point at the module.
+//
+// `vize check` (0.715) does not expand `${configDir}` in `include`. With only this `include`, it
+// checks the two files in `files` and reports no errors. So each module also declares `include`
+// with relative paths. Remove those when Vize expands `${configDir}`.
+//
+// `types` entries are package names, not paths. TypeScript resolves them from the module's
+// directory, so each module must declare these packages as dependencies.
+//
+// `vite.config.ts` is not in this program: `tsconfig.frontend-module-vite.json` checks it in a
+// program of its own, and says why.
 //
 // `useUnknownInCatchVariables` is a cost of consuming L1/L2 packages from source rather than from
-// a built `dist`; see the comment on it below. The ambient `.d.ts` shims are the other half of
-// that cost, and live in each module's own tsconfig for the resolution reason above.
+// a built `dist`; see the comment on it below. The ambient `.d.ts` shims in `files` are the other
+// half of that cost.
 {
 	"extends": "./tsconfig.frontend.json",
 	"compilerOptions": {
 		"moduleResolution": "bundler",
 		"noEmit": true,
 		"useUnknownInCatchVariables": false,
+		"rootDirs": ["${configDir}", "../../frontend/@n8n/design-system/src"],
+		"types": [
+			"vite/client",
+			"vitest/globals",
+			"unplugin-icons/types/vue",
+			// The matchers of `@testing-library/jest-dom` for `expect`. The shared test harness
+			// imports them from a built package, so only this entry adds them to the program.
+			"@testing-library/jest-dom/vitest",
+			// The declarations of `.svg?component` imports. Without `vite.config.ts` in the
+			// program, no other file adds them.
+			"vite-svg-loader"
+		],
 		"paths": {
 			"@n8n/api-types": ["../api-types/src/index.ts"],
 			"@n8n/api-types/*": ["../api-types/src/*"],
@@ -64,5 +88,14 @@
 				"../../frontend/@n8n/design-system/node_modules/element-plus/lib/*/index.d.ts"
 			]
 		}
-	}
+	},
+	// Ambient declarations that a module never imports, so no import adds them to the program:
+	// `~icons/*` and `markdown-it-task-lists` for the source of design-system, `window.BASE_PATH`
+	// for the source of `@n8n/stores`. A built `dist` would carry them. They are in `files`, not in
+	// `types`: `vize check` cannot resolve a relative `types` entry (TS2688).
+	"files": [
+		"../../frontend/@n8n/design-system/src/shims-modules.d.ts",
+		"../../frontend/@n8n/stores/src/shims.d.ts"
+	],
+	"include": ["${configDir}/src/**/*.ts", "${configDir}/src/**/*.vue"]
 }

@@ -290,7 +290,7 @@ export class Server extends AbstractServer {
 		Container.get(PubSubRegistry).init();
 
 		// register all known controllers
-		Container.get(ControllerRegistry).activate(app);
+		this.warnAboutHiddenRootPaths(Container.get(ControllerRegistry).activate(app));
 
 		// The agent webhook keeps the OpenAI error shape for unknown routes and unparsable bodies.
 		app.use(`/${this.globalConfig.endpoints.agentWebhook}`, ...responsesApiFallback);

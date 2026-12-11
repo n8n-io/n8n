@@ -473,6 +473,7 @@ export {
 	workflowsArchivedPayloadSchema,
 	ASSISTANT_TRACE_EVENT,
 	assistantTracePayloadSchema,
+	instanceAiNodeVersionChangesResultSchema,
 	agentSpawnedPayloadSchema,
 	agentActivitySchema,
 	agentChangeSchema,
@@ -530,9 +531,11 @@ export {
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
+	NODE_VERSION_PICKER_FLAG,
 	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	INSTANCE_CONTEXT_SURFACE_DEPTH,
 	instanceContextSurfaceSchema,
 	instanceContextReachSchema,
@@ -643,6 +646,7 @@ export {
 	findSeedFolderIssues,
 	applyBranchReadOnlyOverrides,
 	resolveInstanceAiPermissions,
+	instanceAiPermissionModeSchema,
 	deriveInstanceAiSetupState,
 	INSTANCE_AI_THREAD_SOURCES,
 	UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
@@ -738,6 +742,9 @@ export type {
 	InstanceAiSkillUpdatePayload,
 	InstanceAiErrorEvent,
 	AssistantTracePayload,
+	InstanceAiNodeVersionChange,
+	InstanceAiNodeVersionChangesResult,
+	InstanceAiNodeVersionOutcome,
 	McpTool,
 	McpToolAnnotations,
 	McpToolCallRequest,
@@ -1030,6 +1037,7 @@ export {
 
 export {
 	AGENT_EVALS_FLAG,
+	AGENTS_MODEL_COMPARISON_FLAG,
 	agentEvalColumnMappingSchema,
 	agentEvalRunStatusSchema,
 	agentEvalResultStatusSchema,
@@ -1098,6 +1106,35 @@ export type {
 	ApplyPreviewSuggestionOptions,
 	ApplyPreviewSuggestionResult,
 } from './schemas/agent-evals.schema';
+export {
+	goldCaseStateSchema,
+	GoldCaseStateDto,
+	modelRefSchema,
+	MODEL_COMPARISON_MAX_MODELS,
+	MODEL_COMPARISON_MAX_REPEATS,
+	MODEL_COMPARISON_MAX_RUNS,
+	MODEL_COMPARISON_MIN_REPEATS,
+	StartModelComparisonDto,
+	modelComparisonStatusSchema,
+	modelComparisonRunStatusSchema,
+	modelComparisonRunVerdictSchema,
+} from './schemas/agent-model-comparison.schema';
+export type {
+	GoldCaseState,
+	GoldCaseRecord,
+	ModelRef,
+	ModelComparisonStatus,
+	ModelComparisonRunStatus,
+	ModelComparisonRunVerdict,
+	SkippedCase,
+	ModelComparisonEstimate,
+	ModelAggregate,
+	ModelAggregateDelta,
+	ModelComparisonCaseRun,
+	ModelComparisonCaseRow,
+	ModelComparisonReport,
+	ModelComparisonSummary,
+} from './schemas/agent-model-comparison.schema';
 
 export {
 	aiInsightsStatusSchema,

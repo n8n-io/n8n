@@ -1,5 +1,6 @@
 import type {
 	GuardrailModelCallContext,
+	GuardrailModelCallOutcome,
 	GuardrailModelCallSource,
 	GuardrailStop,
 	GuardrailToolCallContext,
@@ -31,8 +32,17 @@ export class GuardrailRunner {
 		});
 	}
 
-	modelCallContext(source: GuardrailModelCallSource, model: string): GuardrailModelCallContext {
-		return { callId: crypto.randomUUID(), ...this.ids, model, source };
+	/** True when any hook can stop or redact the model output, so the caller buffers the stream. */
+	get hasAfterModelHooks(): boolean {
+		return this.hooks.some((hook) => hook.checksOutput === true);
+	}
+
+	modelCallContext(
+		source: GuardrailModelCallSource,
+		model: string,
+		input: unknown,
+	): GuardrailModelCallContext {
+		return { callId: crypto.randomUUID(), ...this.ids, model, source, input };
 	}
 
 	toolCallContext(call: {
@@ -44,18 +54,38 @@ export class GuardrailRunner {
 		return { ...call, ...this.ids };
 	}
 
-	async before(ctx: GuardrailModelCallContext): Promise<GuardrailStop | undefined> {
+	async before(
+		ctx: GuardrailModelCallContext,
+		options?: { contentChecked?: boolean },
+	): Promise<GuardrailStop | undefined> {
 		for (const hook of this.hooks) {
+			// This user message was already checked. Skip hooks that read it.
+			// A spend check still runs before every model call.
+			if (options?.contentChecked && hook.checksInput === true) continue;
 			const decision = await hook.before?.(ctx);
 			if (decision?.action === 'stop') return { code: decision.code };
+			// A redact rewrites the input the model receives; later hooks see
+			// the rewritten value.
+			if (decision?.action === 'redact') ctx.input = decision.value;
 		}
 		return undefined;
 	}
 
-	async after(ctx: GuardrailModelCallContext, usage: TokenUsage | undefined): Promise<void> {
+	async after(
+		ctx: GuardrailModelCallContext,
+		usage: TokenUsage | undefined,
+	): Promise<GuardrailModelCallOutcome | undefined> {
+		let redacted = false;
 		for (const hook of this.hooks) {
-			await hook.after?.(ctx, usage);
+			const decision = await hook.after?.(ctx, usage);
+			if (decision?.action === 'stop') return { stop: { code: decision.code } };
+			// Avoid a new redaction discarding the previous one
+			if (decision?.action === 'redact') {
+				ctx.input = decision.value;
+				redacted = true;
+			}
 		}
+		return redacted ? { redacted: ctx.input } : undefined;
 	}
 
 	async beforeTool(ctx: GuardrailToolCallContext): Promise<GuardrailStop | undefined> {

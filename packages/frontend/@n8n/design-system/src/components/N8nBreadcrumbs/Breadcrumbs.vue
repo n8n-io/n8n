@@ -2,13 +2,13 @@
 import { computed, ref, watch } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 import type {
 	DropdownMenuExposed,
 	DropdownMenuItemProps,
 } from '../N8nDropdownMenu/DropdownMenu.types';
 import N8nDropdownMenu from '../N8nDropdownMenu/DropdownMenu.vue';
 import N8nIcon from '../N8nIcon';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
 import N8nLink from '../N8nLink';
 import N8nLoading from '../N8nLoading';
 import N8nText from '../N8nText';

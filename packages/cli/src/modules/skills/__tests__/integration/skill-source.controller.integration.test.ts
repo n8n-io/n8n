@@ -1823,32 +1823,141 @@ describe('SkillSourceController', () => {
 					const url = `${REPO}/blob/main/skills/${path}/SKILL.md`;
 					const { data } = await discover(owner, { url, scope: 'instance' });
 					expect(data.duplicate).toEqual({ kind: 'blocked', where: 'global', sourceId });
-					await connect(
-						owner,
-						{ url, scope: 'instance', skillKeys: data.skills.map(({ key }) => key) },
-						409,
-					);
+					expect(data.skills).toEqual([]);
+					await connect(owner, { url, scope: 'instance', skillKeys: ['skills/pdf'] }, 409);
 				}
 				expect(await countSources()).toBe(2);
 			},
 		);
 
 		it.each([
-			['skills', 'skills/pdf'],
-			['skills/pdf', 'skills'],
-			['', 'skills/pdf'],
-			['skills/pdf', ''],
-		])('blocks overlapping source folders: %s then %s', async (firstPath, nextPath) => {
-			const { data: first } = await connectFolder(firstPath);
-			const url = `${REPO}/tree/main/${nextPath}`;
-			const { data } = await discover(owner, { url, scope: 'instance' });
-			expect(data.duplicate).toEqual({
+			['skills', 'skills/pdf', 'acme/skills / skills'],
+			['skills/pdf', 'skills', 'acme/skills / skills/pdf'],
+			['', 'skills/pdf', 'acme/skills'],
+			['skills/pdf', '', 'acme/skills / skills/pdf'],
+		])(
+			'blocks overlapping source folders: %s then %s',
+			async (firstPath, nextPath, existingLabel) => {
+				const { data: first } = await connectFolder(firstPath);
+				const url = `${REPO}/tree/main/${nextPath}`;
+				const { data } = await discover(owner, { url, scope: 'instance' });
+				expect(data.duplicate).toEqual({
+					kind: 'blocked',
+					where: 'global',
+					sourceId: first.sourceId,
+					overlap: true,
+					existingSource: {
+						label: existingLabel,
+						ref: 'main',
+						path: firstPath,
+					},
+				});
+				expect(data.skills).toEqual([]);
+				const body = await connect(
+					owner,
+					{ url, scope: 'instance', skillKeys: ['skills/pdf'] },
+					409,
+				);
+				expect(body.message).toContain('overlaps an existing source');
+				expect(await countSources()).toBe(1);
+			},
+		);
+
+		it('marks an overlap without disclosing the Global source to a member without Global create access', async () => {
+			await connectFolder('skills/pdf');
+			const scope = { scope: 'project', projectId: team.id };
+
+			const parent = await discover(editor, { url: `${REPO}/tree/main/skills`, ...scope });
+			expect(parent.data.duplicate).toEqual({
 				kind: 'blocked',
 				where: 'global',
-				sourceId: first.sourceId,
+				sourceId: null,
+				overlap: true,
 			});
-			await connect(owner, { url, scope: 'instance', skillKeys: keysOf(data, ['pdf']) }, 409);
-			expect(await countSources()).toBe(1);
+
+			const root = await discover(editor, { url: REPO, ...scope });
+			expect(root.data.duplicate).toEqual({
+				kind: 'blocked',
+				where: 'global',
+				sourceId: null,
+				overlap: true,
+			});
+		});
+
+		it('identifies a connected child source deterministically when parent or root overlaps multiple child folders', async () => {
+			await connectFolder('skills/pdf');
+			const { data: docx } = await connectFolder('skills/docx');
+
+			for (const url of [`${REPO}/tree/main/skills`, REPO]) {
+				const { data } = await discover(owner, { url, scope: 'instance' });
+				expect(data.duplicate).toEqual({
+					kind: 'blocked',
+					where: 'global',
+					sourceId: docx.sourceId,
+					overlap: true,
+					existingSource: {
+						label: 'acme/skills / skills/docx',
+						ref: 'main',
+						path: 'skills/docx',
+					},
+				});
+			}
+		});
+
+		it('blocks overlapping folders in a project scope and reports overlap errors on connect and public tool callers', async () => {
+			const scope = { scope: 'project', projectId: team.id } as const;
+			const { data: child } = await connectFolder('skills/pdf', editor, scope);
+
+			const parentDiscovery = await discover(editor, { url: `${REPO}/tree/main/skills`, ...scope });
+			expect(parentDiscovery.data.duplicate).toEqual({
+				kind: 'blocked',
+				where: 'scope',
+				sourceId: child.sourceId,
+				overlap: true,
+				existingSource: {
+					label: 'acme/skills / skills/pdf',
+					ref: 'main',
+					path: 'skills/pdf',
+				},
+			});
+
+			const scopeConflict = await connect(
+				editor,
+				{ url: `${REPO}/tree/main/skills`, ...scope, skillKeys: ['skills/pdf'] },
+				409,
+			);
+			expect(scopeConflict.message).toBe(
+				'This location overlaps an existing source in this scope.',
+			);
+
+			const { data: globalChild } = await connectFolder('skills/docx');
+			const service = Container.get(SkillSourceService);
+			for (const url of [`${REPO}/tree/main/skills`, REPO]) {
+				const preview = await service.discoverPublic(ownerUser, { url, scope: 'instance' }, 'mcp');
+				expect(preview.duplicate).toEqual({
+					kind: 'blocked',
+					where: 'global',
+					sourceId: globalChild.sourceId,
+					overlap: true,
+					existingSource: {
+						label: 'acme/skills / skills/docx',
+						ref: 'main',
+						path: 'skills/docx',
+					},
+				});
+				expect(preview.skills).toEqual([]);
+				await expect(
+					service.checkPublicImport(
+						ownerUser,
+						{ url, scope: 'instance', revision: 'rev-1', skillKeys: ['skills/docx'] },
+						'assistant',
+					),
+				).rejects.toMatchObject({
+					message:
+						'This location overlaps an existing source in Global. Every project can use its skills.',
+					meta: { reason: 'duplicate_source' },
+				});
+			}
 		});
 
 		it('applies Global and hidden-project rules to overlapping folders only', async () => {

@@ -1,10 +1,12 @@
 import type {
+	AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
 	KnowledgeCollectionAgentDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
 	KnowledgeCollectionListResponse,
+	KnowledgeCollectionTransferPreviewDto,
 	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
@@ -19,6 +21,18 @@ export async function fetchCollections(
 		context,
 		'GET',
 		'/knowledge/collections',
+	);
+}
+
+/** The collections that the project owns, by name, in the shape of an agent's list with none used. */
+export async function fetchProjectCollections(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<AgentKnowledgeCollectionDto[]> {
+	return await makeRestApiRequest<AgentKnowledgeCollectionDto[]>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections`,
 	);
 }
 
@@ -59,6 +73,34 @@ export async function deleteCollection(
 		context,
 		'DELETE',
 		`/projects/${projectId}/knowledge/collections/${collectionId}`,
+	);
+}
+
+export async function getCollectionTransferPreview(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	destinationProjectId: string,
+): Promise<KnowledgeCollectionTransferPreviewDto> {
+	return await makeRestApiRequest<KnowledgeCollectionTransferPreviewDto>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/transfer-preview`,
+		{ destinationProjectId },
+	);
+}
+
+export async function transferCollection(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	destinationProjectId: string,
+): Promise<KnowledgeCollectionDto> {
+	return await makeRestApiRequest<KnowledgeCollectionDto>(
+		context,
+		'PUT',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/transfer`,
+		{ destinationProjectId },
 	);
 }
 

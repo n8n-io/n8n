@@ -1,3 +1,5 @@
+import { MockLanguageModelV3 } from 'ai/test';
+
 import type { BuiltMemory, BuiltTool } from '../../../types';
 import type { ModelConfig } from '../../../types/sdk/agent';
 import { READ_HISTORY_TOOL_NAME } from '../../memory/history-recall-tool';
@@ -110,7 +112,11 @@ describe('Vertex thinking options', () => {
 			thinking: { budgetTokens: 4096 },
 			expected: {
 				anthropic: {
-					thinking: { type: 'adaptive', display: 'summarized' },
+					thinking: {
+						type: 'adaptive',
+						display: 'summarized',
+						blockBinding: { prefixMismatchBehavior: 'drop_block' },
+					},
 					effort: 'medium',
 				},
 			},
@@ -156,6 +162,25 @@ describe('Vertex thinking options', () => {
 
 		expect(builder.buildStaticLoopContext().providerOptions).toEqual(expected);
 		expect(builder.modelId).toBe(modelId);
+	});
+
+	it('maps thinking options for a pre-built Vertex Claude model', () => {
+		const builder = new RuntimeContextBuilder(
+			{
+				name: 'test',
+				model: new MockLanguageModelV3({
+					provider: 'googleVertex.anthropic.messages',
+					modelId: 'claude-sonnet-4-5',
+				}),
+				instructions: '',
+				thinking: { budgetTokens: 4096 },
+			},
+			undefined,
+		);
+
+		expect(builder.buildStaticLoopContext().providerOptions).toEqual({
+			anthropic: { thinking: { type: 'enabled', budgetTokens: 4096 } },
+		});
 	});
 });
 

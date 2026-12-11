@@ -248,7 +248,7 @@ but for that push only the lines in those files have coverage data.
 
 | Event                      | Workflow                    | Condition                                            |
 |----------------------------|-----------------------------|------------------------------------------------------|
-| Review submitted or dismissed | `util-notify-pr-status.yml` | Triggers required-review checks for fork PRs; notifies only for approved or dismissed reviews on PRs without the community label |
+| Review submitted, edited or dismissed | `util-notify-pr-status.yml` | Triggers required-review checks; notifies only for submitted approvals or dismissed reviews on PRs without the community label |
 
 **Why Instance AI evals fire once per PR state-change, not per push:** the
 workflow eval is the most expensive job in PR CI (LLM-bound builds). Running it
@@ -336,6 +336,18 @@ each tested archive, and attaches both the archive and its `.sigstore.json`
 attestation bundle. Retry failed volume jobs without republishing npm packages
 or images. A retried upload reuses the same archive and never replaces an
 existing asset.
+
+The JS code runtime volume does not wait for npm or Docker publication. The
+`stage-code-runtime-js-volume` job builds `@n8n/code-runtime-js` from the release
+checkout one time. The two architecture builds use that build output. The
+release gets `code-runtime-n8n-js-<version>-<architecture>.tar.gz` and its
+`.sigstore.json` for `amd64` and `arm64`. n8n builds the download URL of this
+asset from its version and its CPU architecture, so the asset name is a public
+contract.
+
+Each upload job gives a `volume` name that is unique in the release. The name
+is part of the concurrency group of the upload. A shared group cancels a
+pending upload when a third upload starts.
 
 Volume failures turn the release workflow red and notify the release Slack
 channel, but they do not block release creation or promotion. The automatic

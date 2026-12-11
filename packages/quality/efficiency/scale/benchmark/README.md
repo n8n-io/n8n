@@ -129,7 +129,7 @@ A benchmark scenario defines one or multiple steps to execute and measure. It co
 
 Available scenarios are located in [`./scenarios`](./scenarios/).
 
-A workflow keeps the `id` from its file when the CLI imports it. Before the import, the CLI deletes the benchmark workflows (names that start with `[BENCHMARK]`) that have the same name or the same `id`. If a different workflow uses the same `id`, the import fails and the CLI does not change that workflow. To call a workflow from another workflow (for example as a sub-workflow), set a fixed `id` in the workflow file that is called and use that `id` in the workflow that calls it.
+Before the import, the CLI deletes existing benchmark workflows (names that start with `[BENCHMARK]`) that have the same name, then lets n8n generate a new `id` for each imported workflow. To call a workflow from another workflow (for example as a sub-workflow), set a placeholder `id` in the called workflow file, list it before the caller in `workflowFiles`, and use that `id` in the caller. The CLI replaces that `id` with the generated `id` before it imports the caller.
 
 ## n8n setups
 

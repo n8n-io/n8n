@@ -1,6 +1,6 @@
 import type { Mock } from 'vitest';
 import type { Agent as RuntimeAgent } from '@n8n/agents';
-import type { AgentToolGuardrailConfig } from '@n8n/api-types';
+import type { AgentModelGuardrailConfig, AgentToolGuardrailConfig } from '@n8n/api-types';
 import type { LanguageModel } from 'ai';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
@@ -173,6 +173,23 @@ describe('AgentRuntimeCacheService', () => {
 		// The cache service rebuilds the runtime object explicitly, so every
 		// reconstruction field must be carried over by hand.
 		expect(runtime.toolGuardrails).toBe(toolGuardrails);
+	});
+
+	it('carries the model guardrails from the reconstruction onto the cached runtime', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		const modelGuardrails: AgentModelGuardrailConfig[] = [
+			{ kind: 'pii', id: 'pii_1', stage: 'before', response: 'block', type: 'all' },
+		];
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			modelGuardrails,
+		});
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+
+		expect(runtime.modelGuardrails).toBe(modelGuardrails);
 	});
 
 	it('carries the guardrail model from the reconstruction onto the cached runtime', async () => {
@@ -1002,5 +1019,65 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			expect.objectContaining({ goalBasedFlags: bothFlags }),
 		);
+	});
+});
+
+describe('AgentRuntimeCacheService model override', () => {
+	const override = { model: 'openai/gpt-4o', credential: 'cred-1' };
+
+	async function build(params: Array<{ model: string; credential: string } | undefined>) {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockImplementation(async () => makeRuntime());
+		for (const modelOverride of params) {
+			await service.getRuntime({ agentId, projectId, modelOverride });
+		}
+		return { agent, reconstructionService };
+	}
+
+	it('reuses the runtime of an equal override', async () => {
+		const { reconstructionService } = await build([override, { ...override }]);
+
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(1);
+	});
+
+	it('builds a runtime for each model', async () => {
+		const { reconstructionService } = await build([
+			override,
+			{ model: 'anthropic/claude-sonnet-4', credential: 'cred-2' },
+		]);
+
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	it('builds another runtime for the same model with another credential', async () => {
+		const { reconstructionService } = await build([
+			override,
+			{ ...override, credential: 'cred-9' },
+		]);
+
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not share a runtime between a run with an override and a run without', async () => {
+		const { reconstructionService } = await build([undefined, override, undefined, override]);
+
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	it('builds the runtime from the override and leaves the agent unchanged', async () => {
+		const { agent, reconstructionService } = await build([override]);
+		const [source] = reconstructionService.reconstructFromAgentEntity.mock.calls[0];
+
+		expect(source.agent.schema).toMatchObject({ model: 'openai/gpt-4o', credential: 'cred-1' });
+		expect(agent.schema).toEqual({
+			name: 'Draft',
+			model: 'openai:gpt-4o',
+			instructions: 'Help',
+			tools: [],
+			skills: [],
+		});
+		expect(source.agent).not.toBe(agent);
 	});
 });

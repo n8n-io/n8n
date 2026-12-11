@@ -6,7 +6,7 @@ export * from './plugin';
 export * from './types';
 export * from './utils';
 export * from './directives';
-export { isIconOrEmoji, type IconOrEmoji } from './components/N8nIconPicker/types';
+export { isIconOrEmoji, type IconOrEmoji } from './utils/iconOrEmoji';
 export { IconBodyLoaderKey, useInjectIconBodyLoader } from './composables/useIconBodyLoader';
 export type { IconBodyLoader } from './composables/useIconBodyLoader';
 export { useResizablePanel } from './composables/useResizablePanel';
@@ -43,8 +43,8 @@ export type * from './components/N8nRadioGroup/RadioGroupItem.types';
 export type * from './components/N8nRadioGroup/RadioGroup.types';
 export { default as N8nTree2 } from './v2/components/Tree/Tree.vue';
 export type * from './v2/components/Tree/Tree.types';
-export { default as N8nCombobox2 } from './v2/components/Combobox/Combobox.vue';
-export { default as N8nCombobox2Item } from './v2/components/Combobox/ComboboxItem.vue';
+export { default as N8nCombobox } from './v2/components/Combobox/Combobox.vue';
+export { default as N8nComboboxItem } from './v2/components/Combobox/ComboboxItem.vue';
 export type { ComboboxItemProps } from './v2/components/Combobox/reka-ui';
 export type {
 	ComboboxEmits,

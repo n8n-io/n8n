@@ -103,7 +103,7 @@ export interface ResumePreparedDraftRunInput
 }
 
 type ExecuteDraftRunInput = PrepareDraftRunInput &
-	Pick<ExecuteForChatConfig, 'message' | 'user' | 'source' | 'abortSignal'> &
+	Pick<ExecuteForChatConfig, 'message' | 'user' | 'source' | 'abortSignal' | 'modelOverride'> &
 	Pick<ExecutePreparedDraftRunInput, 'chatMode'>;
 
 interface ResumeDraftRunInput

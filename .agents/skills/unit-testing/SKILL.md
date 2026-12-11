@@ -152,13 +152,24 @@ When you write a test after the code, break the line that it guards. Run the
 test and see it fail. Restore the line. If the test stays green, fix it or
 delete it.
 
-Before you open the PR, run `pnpm mutate:diff`. It mutates only the lines that
-your branch changed, compared with `origin/master`. It passes only when no
-mutant survives. For each mutant that survives, add an assertion that catches
-it. If the mutant does not change behavior, mark it with
-`// Stryker disable next-line <Mutator>: <reason>`. The command skips `.vue`
-files. For `packages/cli`, it uses only the test files that your branch
-changed, and it fails when the branch changed none. See
+Do not run mutation testing (`pnpm mutate`, `pnpm mutate:diff`) unless the
+developer asks for it.
+
+Propose a mutation run in your answer when the change has risky logic:
+
+- It parses or validates input that comes from outside the unit.
+- It decides access, permissions or limits.
+- It changes or deletes stored data.
+
+Give the command for the changed lines and their test file. Both paths are
+relative to the repository root:
+`pnpm mutate packages/cli/src/foo.ts:10-40 --test-files packages/cli/src/__tests__/foo.test.ts`
+
+Do not wait for a reply. If the developer asks for the run, run it one time.
+For each surviving mutant that changes behavior, add an assertion that
+catches it. List the other survivors in your answer, each with the reason it
+does not change behavior. The gate then fails; this is expected. Do not add
+`Stryker disable` comments and do not run it again. See
 [scripts/mutation-health/README.md](../../../scripts/mutation-health/README.md).
 
 ## Run
@@ -185,6 +196,6 @@ root [AGENTS.md](../../../AGENTS.md).
 - Expected values are literals.
 - You fixed the bad tests in the block that you changed. Your answer or PR
   description lists the bad tests that you did not change.
-- You ran the focused command in "Run" and `pnpm mutate:diff`. If you could
-  not run a check, your answer says so. Do not report a check that did not
-  run.
+- You ran the focused command in "Run". If you could not run a check, your
+  answer says so. Do not report a check that did not run.
+- If the change has risky logic, your answer proposes the mutation command.

@@ -67,11 +67,13 @@ import AgentChatTaskSummary from './AgentChatTaskSummary.vue';
 import AiTypingIndicator from '@/features/ai/shared/components/AiTypingIndicator.vue';
 import AgentBudgetNoticeCard from './AgentBudgetNoticeCard.vue';
 import AgentChatGuardrailReviewFailedCallout from './AgentChatGuardrailReviewFailedCallout.vue';
+import AgentChatGuardrailStopCallout from './AgentChatGuardrailStopCallout.vue';
 import InteractiveCard from './interactive/InteractiveCard.vue';
 import type { AgentFixWithAssistantFailure, AgentSendToAssistantEvent } from '../types';
 import { looksLikeAgentChangeRequest } from '../utils/agent-change-request';
 import { buildAgentPlanDisplayGroups, getTaskSummaryGroupIds } from '../utils/agent-plan';
 import { isRetryableChatError } from '../utils/errors';
+import { parseModelGuardrailStop, type ModelGuardrailStop } from '../utils/guardrail-stop';
 import { isSameLocalDay, useChatDividerTimestamp } from '../utils/relative-time';
 import {
 	CHAT_MESSAGE_ROLE,
@@ -101,8 +103,6 @@ const props = defineProps<{
 	preparingSummary?: boolean;
 	/** The results were not summarized in time. */
 	summaryMissing?: boolean;
-	/** The thread has turns older than `messages`. */
-	hasOlderMessages?: boolean;
 	/** An older page is loading. */
 	loadingOlderMessages?: boolean;
 	/** The last older page failed to load. */
@@ -300,7 +300,8 @@ function hasBubbleContent(message: ChatMessage): boolean {
 		message.interactives?.length ||
 		message.attachments?.length ||
 		message.budgetNotices?.length ||
-		message.guardrailNotices?.length
+		message.guardrailNotices?.length ||
+		message.guardrailStopCode
 	);
 }
 
@@ -502,11 +503,10 @@ function isReplyComplete(groupId: string, toolCalls: readonly ToolCall[]): boole
 const formatChatDividerTimestamp = useChatDividerTimestamp();
 
 /**
- * Divider label by group id: the first user message gets one, and so does any
- * later user message whose gap since the previous one exceeds the window above.
- * Messages without a `createdAt` (older history) are skipped and never become
- * the "previous" reference. While older pages are not loaded, the first message
- * gets no divider: the gap to the message before it is not known yet.
+ * Divider label by group id: the first user message gets no divider; any later
+ * user message gets one when the gap since the previous user message exceeds an
+ * hour or crosses a local calendar day. Messages without a `createdAt` (older
+ * history) are skipped and never become the "previous" reference.
  */
 const dividerLabels = computed(() => {
 	const labels = new Map<string, string>();
@@ -519,11 +519,10 @@ const dividerLabels = computed(() => {
 		// A new local day always earns a divider, even inside the window: without
 		// it a chat that crosses midnight files today's messages under a
 		// "Yesterday at ..." heading.
-		if (previousUserCreatedAt === undefined) {
-			if (!props.hasOlderMessages) labels.set(group.id, formatChatDividerTimestamp(createdAt));
-		} else if (
-			createdAt - previousUserCreatedAt > TIME.HOUR ||
-			!isSameLocalDay(new Date(createdAt), new Date(previousUserCreatedAt))
+		if (
+			previousUserCreatedAt !== undefined &&
+			(createdAt - previousUserCreatedAt > TIME.HOUR ||
+				!isSameLocalDay(new Date(createdAt), new Date(previousUserCreatedAt)))
 		) {
 			labels.set(group.id, formatChatDividerTimestamp(createdAt));
 		}
@@ -723,6 +722,10 @@ function getAssistantRunContent(groupId: string): string {
 	}
 
 	return lines.join('\n\n');
+}
+
+function modelGuardrailStop(code: string | undefined): ModelGuardrailStop | undefined {
+	return code === undefined ? undefined : parseModelGuardrailStop(code);
 }
 
 function canIncreaseForNotice(notice: NonNullable<ChatMessage['budgetNotices']>[number]) {
@@ -1015,6 +1018,10 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:key="notice.id"
 						:reason="notice.reason"
 					/>
+					<AgentChatGuardrailStopCallout
+						v-if="modelGuardrailStop(group.guardrailStopCode)"
+						:stop="modelGuardrailStop(group.guardrailStopCode)!"
+					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
@@ -1245,6 +1252,10 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-for="notice in group.message.guardrailNotices ?? []"
 						:key="notice.id"
 						:reason="notice.reason"
+					/>
+					<AgentChatGuardrailStopCallout
+						v-if="modelGuardrailStop(group.message.guardrailStopCode)"
+						:stop="modelGuardrailStop(group.message.guardrailStopCode)!"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #after-actions>
