@@ -108,6 +108,27 @@ describe('buildContextCueQuery', () => {
 		]);
 		expect(withCode.intent).toBe('Insert rows x using');
 	});
+
+	it('names the tool that a call_tool call runs, with its argument keys', () => {
+		const query = buildContextCueQuery([
+			user('Build it'),
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'c1',
+						toolName: 'call_tool',
+						input: { tool: 'search_nodes', arguments: { query: 'slack' } },
+						state: 'resolved',
+						output: 'NODE RESULT',
+					},
+				],
+			},
+		]);
+
+		expect(query.step).toBe('Called search_nodes with query');
+	});
 });
 
 describe('createContextCueProvider', () => {

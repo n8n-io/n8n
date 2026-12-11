@@ -1,3 +1,5 @@
+import { unwrapToolCatalogCall } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	type AgentMessage,
 	type ContextCueProvider,
@@ -80,7 +82,11 @@ function detectInstanceAiCuePhases(messages: readonly AgentMessage[]): Set<Insta
 			if (part.type !== 'tool-call' || part.state !== 'resolved' || part.canceled) continue;
 			// Denied or failed calls report `success: false` and change no workflow.
 			if (isFailedOutput(part.output)) continue;
-			const name = part.toolName;
+			// In tool catalog mode, `call_tool` runs the build and read tools.
+			const { toolName: name } = unwrapToolCatalogCall(
+				part.toolName,
+				isRecord(part.input) ? part.input : {},
+			);
 			if (AFTER_BUILD_TOOLS.has(name)) phases.add('after-build');
 			if (EDITING_TOOLS.has(name)) phases.add('editing');
 			if (name === DOMAIN_TOOL_IDS.BUILD_WORKFLOW) {
