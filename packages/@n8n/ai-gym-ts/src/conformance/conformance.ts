@@ -170,6 +170,12 @@ function flatten(value: unknown, path: string, out: Map<string, string>): void {
 	out.set(path, masked ? '<masked>' : (JSON.stringify(shown) ?? 'undefined'));
 }
 
+/** Tests a pattern from its start, also when it has the `g` or `y` flag. */
+function matches(pattern: RegExp, text: string): boolean {
+	pattern.lastIndex = 0;
+	return pattern.test(text);
+}
+
 /** The status, the content type and the body as `path -> value`, masked. */
 export function flattenReply(reply: ConformanceReply, mask: RegExp[] = []): Record<string, string> {
 	const out = new Map<string, string>();
@@ -177,7 +183,7 @@ export function flattenReply(reply: ConformanceReply, mask: RegExp[] = []): Reco
 	flatten({ status: reply.statusCode, contentType, body: normalize(reply.body) }, '', out);
 	const paths: Record<string, string> = {};
 	for (const [path, value] of out) {
-		paths[path] = mask.some((re) => re.test(path)) ? '<masked>' : value;
+		paths[path] = mask.some((re) => matches(re, path)) ? '<masked>' : value;
 	}
 	return paths;
 }
@@ -205,7 +211,9 @@ export async function runConformance(
 			const credential = await tenant.mintCredential(service);
 			// A Google credential of the reference Gym has no `token`, only an OAuth `access_token`.
 			const token = credential.token ?? credential.access_token;
-			auth[service] = { authorization: `Bearer ${String(token)}` };
+			const header = typeof credential.header === 'string' ? credential.header : 'authorization';
+			const prefix = typeof credential.prefix === 'string' ? credential.prefix : 'Bearer ';
+			auth[service] = { [header]: `${prefix}${String(token)}` };
 			handlers[service] = tenant.requestHandler({ services: [service] });
 		}
 		const memo: Record<string, unknown> = {};
@@ -275,6 +283,10 @@ export function compareWithGolden(
 	actual: Record<ConformanceMode, RecordedReply[]>,
 	allowed: AllowedDifference[],
 ): ConformanceResult {
+	const unexplained = allowed.find((entry) => entry.reason.trim() === '');
+	if (unexplained) {
+		throw new Error(`The allowed difference of ${unexplained.calls.join(', ')} has no reason.`);
+	}
 	const result: ConformanceResult = {
 		unexpected: [],
 		accepted: [],
@@ -310,7 +322,7 @@ export function compareWithGolden(
 					(entry) =>
 						(entry.mode === undefined || entry.mode === mode) &&
 						entry.calls.includes(name) &&
-						(entry.path === undefined || entry.path.test(path)),
+						(entry.path === undefined || matches(entry.path, path)),
 				);
 				if (allowance) {
 					used.set(allowance, (used.get(allowance) ?? new Set()).add(name));
