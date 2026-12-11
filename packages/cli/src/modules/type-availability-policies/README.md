@@ -266,11 +266,10 @@ the instance denies a type. Nothing is stored. Every request computes the warnin
 current instance policy. A policy document write has no project, so it never returns
 `blockedByInstance`.
 
-Every admin policy `GET` returns the same `warnings` as the matching `PUT`, for both kinds. The
-`GET` lints the flattened rules of the scope in evaluation order. A `PUT` edits a scope that has
-one attached document, so both lists agree for every policy that a `PUT` can edit. A `GET` does
-not validate the stored rules, and so it never rejects them. The public API reads return no
-`warnings`. A public project `PUT` returns `blockedByInstance`, because it shares the write path.
+Every policy `GET` returns the same `warnings` as the matching `PUT`, for both kinds and in the
+admin and public APIs. The `GET` lints the flattened rules of the scope in evaluation order. A
+`PUT` edits a scope that has one attached document, so both lists agree for every policy that a
+`PUT` can edit. A `GET` does not validate the stored rules, and so it never rejects them.
 
 ### Reading it on the execution path
 
@@ -493,6 +492,14 @@ Unlike `PUT`, a call that leaves the rules as they are writes nothing and keeps 
 it does not fail the next write of another admin. A stale `version` still fails with `409`, but
 the `409` for several attachments or a shared document does not apply, because the call changes
 no document.
+
+The response holds the policy that the call left, and `access`: the access of each type under that
+version, in the shape of the matching `GET .../access`. The node instance route takes the same
+`includeUninstalledCommunityTypes` query as its read. The server evaluates the access from the
+rules that it wrote, not from a new read, so `access` always has the version of the response and
+the client needs no second read. The inputs that can fail (the instance policy of a project write,
+the hidden types, the community node catalog) are read before the write, so that a saved change
+does not return an error.
 
 ### Usage counts of each credential type
 

@@ -24,3 +24,10 @@ export type ProjectTypeAccessResponse = {
 	projectVersion: number;
 	types: ProjectTypeAccess[];
 };
+
+/**
+ * What `PATCH /projects/:projectId/node-type-policies/project/access` and
+ * `PATCH /projects/:projectId/credential-type-policies/project/access` return next to the saved
+ * policy: the access of each type under the project version that the write left.
+ */
+export type ProjectTypeAccessWriteResult = { access: ProjectTypeAccessResponse };

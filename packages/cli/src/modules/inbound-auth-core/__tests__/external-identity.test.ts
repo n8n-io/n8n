@@ -5,6 +5,7 @@ import {
 	type ExternalIdentity,
 	type Result,
 } from '@n8n/inbound-auth';
+import { Expression, ExpressionEngineError, IsolateError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { translateClaims } from '../identity/external-identity';
@@ -23,8 +24,8 @@ const ENTRA_MAPPING = ClaimMappingSchema.parse({
 	scopes: 'scp',
 });
 
-function translate(claims: Record<string, unknown>, mapping: ClaimMapping = DEFAULT_MAPPING) {
-	return translateClaims(claims, mapping, logger);
+async function translate(claims: Record<string, unknown>, mapping: ClaimMapping = DEFAULT_MAPPING) {
+	return await translateClaims(claims, mapping, logger);
 }
 
 function expectOk(result: Result<ExternalIdentity>): ExternalIdentity {
@@ -39,7 +40,7 @@ describe('translateClaims', () => {
 	});
 
 	describe('mapping', () => {
-		it('reads the RFC 9068 claims with the default mapping', () => {
+		it('reads the RFC 9068 claims with the default mapping', async () => {
 			const claims = {
 				sub: 'user-1',
 				email: 'Ada@Example.com',
@@ -49,7 +50,7 @@ describe('translateClaims', () => {
 				scope: 'read write read',
 			};
 
-			const identity = expectOk(translate(claims));
+			const identity = expectOk(await translate(claims));
 
 			expect(identity).toEqual({
 				subject: 'user-1',
@@ -63,7 +64,7 @@ describe('translateClaims', () => {
 			expect(identity.assurance).toBeUndefined();
 		});
 
-		it('reads Entra claims with an array scope and the preferred_username fallback', () => {
+		it('reads Entra claims with an array scope and the preferred_username fallback', async () => {
 			const claims = {
 				oid: 'oid-1',
 				preferred_username: 'Ada@Contoso.com',
@@ -72,7 +73,7 @@ describe('translateClaims', () => {
 				scp: ['Mail.Read', 'Mail.Read', 'User.Read'],
 			};
 
-			const identity = expectOk(translate(claims, ENTRA_MAPPING));
+			const identity = expectOk(await translate(claims, ENTRA_MAPPING));
 
 			expect(identity).toEqual({
 				subject: 'oid-1',
@@ -84,19 +85,19 @@ describe('translateClaims', () => {
 			});
 		});
 
-		it('prefers the first operand of the ?? fallback when that claim is present', () => {
+		it('prefers the first operand of the ?? fallback when that claim is present', async () => {
 			const claims = { oid: 'oid-1', email: 'Ada@Example.com', preferred_username: 'other' };
 
-			expect(expectOk(translate(claims, ENTRA_MAPPING)).email).toBe('ada@example.com');
+			expect(expectOk(await translate(claims, ENTRA_MAPPING)).email).toBe('ada@example.com');
 		});
 
-		it('joins several claims in a displayName expression', () => {
+		it('joins several claims in a displayName expression', async () => {
 			const mapping = ClaimMappingSchema.parse({
 				displayName: '={{ $claims.given_name }} {{ $claims.family_name }}',
 			});
 			const claims = { sub: 'user-1', given_name: 'Ada', family_name: 'Lovelace' };
 
-			expect(expectOk(translate(claims, mapping)).displayName).toBe('Ada Lovelace');
+			expect(expectOk(await translate(claims, mapping)).displayName).toBe('Ada Lovelace');
 		});
 
 		it.each([
@@ -106,10 +107,10 @@ describe('translateClaims', () => {
 			['a thrown error', '={{ $claims.x.y.z }}', {}],
 		])(
 			'leaves the attribute absent and logs at debug when an expression yields %s',
-			(_label, displayName, extraClaims) => {
+			async (_label, displayName, extraClaims) => {
 				const mapping = ClaimMappingSchema.parse({ displayName });
 
-				const result = translate({ sub: 'user-1', ...extraClaims }, mapping);
+				const result = await translate({ sub: 'user-1', ...extraClaims }, mapping);
 
 				expect(result.ok).toBe(true);
 				expect(expectOk(result).displayName).toBeUndefined();
@@ -117,15 +118,15 @@ describe('translateClaims', () => {
 			},
 		);
 
-		it('reads a plain claim name with own-property semantics, not the prototype chain', () => {
+		it('reads a plain claim name with own-property semantics, not the prototype chain', async () => {
 			const mapping = ClaimMappingSchema.parse({ displayName: 'constructor' });
 
-			expect(expectOk(translate({ sub: 'user-1' }, mapping)).displayName).toBeUndefined();
+			expect(expectOk(await translate({ sub: 'user-1' }, mapping)).displayName).toBeUndefined();
 		});
 
-		it('leaves the attribute absent when the plain claim is not a string', () => {
-			expect(expectOk(translate({ sub: 'user-1', name: 7 })).displayName).toBeUndefined();
-			expect(expectOk(translate({ sub: 'user-1', name: '' })).displayName).toBeUndefined();
+		it('leaves the attribute absent when the plain claim is not a string', async () => {
+			expect(expectOk(await translate({ sub: 'user-1', name: 7 })).displayName).toBeUndefined();
+			expect(expectOk(await translate({ sub: 'user-1', name: '' })).displayName).toBeUndefined();
 		});
 	});
 
@@ -134,14 +135,14 @@ describe('translateClaims', () => {
 			['the claim is missing', { email: 'a@example.com' }],
 			['the claim is not a string', { sub: 42 }],
 			['the claim is an empty string', { sub: '' }],
-		])('rejects with unknown-subject when %s', (_label, claims) => {
-			expect(translate(claims)).toEqual({ ok: false, reason: 'unknown-subject' });
+		])('rejects with unknown-subject when %s', async (_label, claims) => {
+			expect(await translate(claims)).toEqual({ ok: false, reason: 'unknown-subject' });
 		});
 	});
 
 	describe('email', () => {
-		it('lowercases the email', () => {
-			expect(expectOk(translate({ sub: 'u', email: 'Ada.L@EXAMPLE.org' })).email).toBe(
+		it('lowercases the email', async () => {
+			expect(expectOk(await translate({ sub: 'u', email: 'Ada.L@EXAMPLE.org' })).email).toBe(
 				'ada.l@example.org',
 			);
 		});
@@ -155,8 +156,8 @@ describe('translateClaims', () => {
 			['TRUE', undefined],
 			[1, undefined],
 			[undefined, undefined],
-		])('maps email_verified %j to %j', (email_verified, expected) => {
-			expect(expectOk(translate({ sub: 'u', email_verified })).emailVerified).toBe(expected);
+		])('maps email_verified %j to %j', async (email_verified, expected) => {
+			expect(expectOk(await translate({ sub: 'u', email_verified })).emailVerified).toBe(expected);
 		});
 	});
 
@@ -168,24 +169,24 @@ describe('translateClaims', () => {
 			['an array with an empty string', ['a', ''], []],
 			['an absent claim', undefined, []],
 			['an empty string', '', []],
-		])('yields %s as %j', (_label, scope, expected) => {
-			expect(expectOk(translate({ sub: 'u', scope })).scopes).toEqual(expected);
+		])('yields %s as %j', async (_label, scope, expected) => {
+			expect(expectOk(await translate({ sub: 'u', scope })).scopes).toEqual(expected);
 		});
 	});
 
 	describe('assurance', () => {
-		it('is undefined when no assurance claim is present', () => {
-			expect(expectOk(translate({ sub: 'u' })).assurance).toBeUndefined();
+		it('is undefined when no assurance claim is present', async () => {
+			expect(expectOk(await translate({ sub: 'u' })).assurance).toBeUndefined();
 		});
 
-		it('reads acr as a non-empty string', () => {
-			const identity = expectOk(translate({ sub: 'u', acr: 'urn:mace:incommon:iap:silver' }));
+		it('reads acr as a non-empty string', async () => {
+			const identity = expectOk(await translate({ sub: 'u', acr: 'urn:mace:incommon:iap:silver' }));
 
 			expect(identity.assurance).toEqual({ acr: 'urn:mace:incommon:iap:silver' });
 		});
 
-		it('keeps only the string entries of amr', () => {
-			const identity = expectOk(translate({ sub: 'u', amr: ['pwd', 7, 'mfa'] }));
+		it('keeps only the string entries of amr', async () => {
+			const identity = expectOk(await translate({ sub: 'u', amr: ['pwd', 7, 'mfa'] }));
 
 			expect(identity.assurance).toEqual({ amr: ['pwd', 'mfa'] });
 		});
@@ -193,8 +194,8 @@ describe('translateClaims', () => {
 		it.each([
 			['a number of seconds', 1700000000],
 			['a numeric string of seconds', '1700000000'],
-		])('reads auth_time given as %s into a Date', (_label, auth_time) => {
-			const identity = expectOk(translate({ sub: 'u', auth_time }));
+		])('reads auth_time given as %s into a Date', async (_label, auth_time) => {
+			const identity = expectOk(await translate({ sub: 'u', auth_time }));
 
 			expect(identity.assurance?.authTime).toEqual(new Date(1700000000 * 1000));
 		});
@@ -205,14 +206,70 @@ describe('translateClaims', () => {
 			['not numeric', 'yesterday'],
 			['an empty string', ''],
 			['beyond the Date range', 1e300],
-		])('leaves authTime absent when auth_time is %s', (_label, auth_time) => {
-			expect(expectOk(translate({ sub: 'u', auth_time })).assurance?.authTime).toBeUndefined();
+		])('leaves authTime absent when auth_time is %s', async (_label, auth_time) => {
+			expect(
+				expectOk(await translate({ sub: 'u', auth_time })).assurance?.authTime,
+			).toBeUndefined();
 		});
 	});
 
-	it('keeps the input claims object as raw', () => {
+	it('keeps the input claims object as raw', async () => {
 		const claims = { sub: 'u', extra: { nested: true } };
 
-		expect(expectOk(translate(claims)).raw).toBe(claims);
+		expect(expectOk(await translate(claims)).raw).toBe(claims);
+	});
+
+	describe('isolated expression engine', () => {
+		beforeAll(async () => {
+			await Expression.initExpressionEngine({
+				engine: 'vm',
+				poolSize: 1,
+				maxCodeCacheSize: 16,
+				bridgeTimeout: 5000,
+				bridgeMemoryLimit: 128,
+			});
+		});
+
+		afterAll(async () => {
+			await Expression.disposeExpressionEngine();
+			Expression.setExpressionEngine('legacy');
+		});
+
+		it('reads claims with mapping expressions', async () => {
+			const claims = { oid: 'oid-1', preferred_username: 'Ada@Contoso.com', scp: ['Mail.Read'] };
+
+			const mapping = ClaimMappingSchema.parse({
+				subject: 'oid',
+				email: '={{ $claims.email ?? $claims.preferred_username }}',
+				scopes: '={{ $claims.scp }}',
+			});
+
+			const identity = expectOk(await translate(claims, mapping));
+
+			expect(identity.email).toBe('ada@contoso.com');
+			expect(identity.scopes).toEqual(['Mail.Read']);
+		});
+
+		it('rejects when the engine does not complete an evaluation', async () => {
+			vi.spyOn(Expression['vmEvaluator']!, 'evaluate').mockImplementation(() => {
+				throw new IsolateError('stopped');
+			});
+			const mapping = ClaimMappingSchema.parse({ scopes: '={{ $claims.scp }}' });
+
+			await expect(translate({ sub: 'user-1', scp: ['a'] }, mapping)).rejects.toThrow(
+				ExpressionEngineError,
+			);
+			vi.restoreAllMocks();
+		});
+
+		it('does not call a function that the claims hold', async () => {
+			const name = vi.fn(() => 'Ada');
+			const mapping = ClaimMappingSchema.parse({ displayName: '={{ $claims.name() }}' });
+
+			const identity = expectOk(await translate({ sub: 'user-1', name }, mapping));
+
+			expect(name).not.toHaveBeenCalled();
+			expect(identity.displayName).toBeUndefined();
+		});
 	});
 });

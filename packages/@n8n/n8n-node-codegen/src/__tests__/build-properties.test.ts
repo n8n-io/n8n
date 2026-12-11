@@ -1,6 +1,6 @@
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
-import { buildProperties } from '../build-properties';
+import { buildProperties, renderNodeFiles } from '../build-properties';
 import { N8N_NODE_CONFIG } from '../n8n-node.config';
 import type { OperationRow } from '../types';
 import { asDefault, getTag, getWorkflow, parameter, row, workflowId } from './fixtures';
@@ -240,6 +240,9 @@ describe('buildProperties', () => {
 					parameter('count', { schema: { type: 'integer', default: 5, maximum: 10 } }),
 					parameter('page', { schema: { type: 'integer', minimum: 1 } }),
 					parameter('active', { schema: { type: 'boolean' } }),
+					parameter('categories', {
+						schema: { type: 'array', items: { type: 'string', enum: ['nodes', 'database'] } },
+					}),
 					parameter('nodes', { schema: { type: 'array', items: { type: 'object' } } }),
 					parameter('settings', { schema: { anyOf: [{ type: 'string' }, { type: 'object' }] } }),
 				].map((field) => ({ ...field, required: true })),
@@ -255,7 +258,10 @@ describe('buildProperties', () => {
 				hint: property.hint,
 				typeOptions: property.typeOptions,
 				value: property.routing?.send?.value,
-				values: property.type === 'options' ? choicesOf(property).map((c) => c.value) : undefined,
+				values:
+					property.type === 'options' || property.type === 'multiOptions'
+						? choicesOf(property).map((c) => c.value)
+						: undefined,
 			}));
 
 		expect(fields).toEqual([
@@ -278,6 +284,7 @@ describe('buildProperties', () => {
 			{ name: 'count', type: 'number', default: 5, typeOptions: { maxValue: 10 } },
 			{ name: 'page', type: 'number', default: 1, typeOptions: { minValue: 1 } },
 			{ name: 'active', type: 'boolean', default: false },
+			{ name: 'categories', type: 'multiOptions', default: [], values: ['database', 'nodes'] },
 			{ name: 'nodes', type: 'json', default: '[]', value: PARSED_JSON },
 			{ name: 'settings', type: 'json', default: '{}', value: PARSED_JSON },
 		]);
@@ -488,5 +495,27 @@ describe('buildProperties', () => {
 				routing: { send: { type: 'query', property: 'workflowId' } },
 			}),
 		]);
+	});
+});
+
+describe('renderNodeFiles', () => {
+	const files = renderNodeFiles(
+		buildProperties([getTag], N8N_NODE_CONFIG.spec),
+		['agent', 'tag'],
+		'properties.generated.ts',
+	);
+
+	it('should write the entry file and a file for each given resource', () => {
+		expect([...files.keys()]).toEqual([
+			'properties.generated.ts',
+			'agent.generated.ts',
+			'tag.generated.ts',
+		]);
+	});
+
+	it('should write no properties in the file of a resource without operations in the node', () => {
+		expect(files.get('agent.generated.ts')).toBe(
+			"import type { INodeProperties } from 'n8n-workflow';\n\nexport const properties: INodeProperties[] = [];\n",
+		);
 	});
 });

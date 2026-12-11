@@ -338,4 +338,24 @@ describe('PromotionChangeCard', () => {
 			),
 		);
 	});
+
+	it('should not count a missing credential as its own workflow when no workflow uses it', () => {
+		const { getByTestId } = renderComponent({
+			pinia: createTestingPinia(),
+			props: {
+				resource: { ...billingResources.stripe, change: 'added' },
+				graph: buildSelectionGraph(billingPreview(), 'apply'),
+				direction: 'apply',
+				selection: readOnly(false),
+				inspected: false,
+				blockers: [
+					{ kind: 'missing', resourceKey: 'credential:c1', workflowKeys: ['credential:c1'] },
+				],
+			},
+		});
+
+		const label = getByTestId('promotion-preview-card-blocker').getAttribute('aria-label');
+		expect(label).toContain("This credential isn't on this instance. Add it to resolve the issue.");
+		expect(label).not.toContain('workflow');
+	});
 });

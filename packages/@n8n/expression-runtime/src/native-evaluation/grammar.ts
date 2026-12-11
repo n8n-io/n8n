@@ -1,4 +1,4 @@
-import type { namedTypes } from '@n8n/tournament';
+import type { namedTypes } from '@n8n/tournament/transform';
 import { DateTime } from 'luxon';
 
 import { EXTENSION_OBJECTS } from '../extensions/extend';

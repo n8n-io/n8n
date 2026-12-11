@@ -71,14 +71,16 @@ export class InstancePolicyPage extends BasePage {
 		const path = `/rest/${kind}-type-policies/instance/access`;
 		let release = () => {};
 		const released = new Promise<void>((resolve) => (release = resolve));
-		// The access read uses the same path, so only the write waits.
-		await this.page.route(`**${path}`, async (route) => {
+		// The access read uses the same path, so only the write waits. The node write has a query.
+		const isPolicyAccess = (url: URL) => url.pathname.endsWith(path);
+		await this.page.route(isPolicyAccess, async (route) => {
 			if (route.request().method() === 'PATCH') await released;
 			await route.fallback();
 		});
 		return async () => {
 			const saved = this.page.waitForResponse(
-				(response) => response.url().endsWith(path) && response.request().method() === 'PATCH',
+				(response) =>
+					isPolicyAccess(new URL(response.url())) && response.request().method() === 'PATCH',
 			);
 			release();
 			const response = await saved;
