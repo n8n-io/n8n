@@ -495,7 +495,7 @@ Work items:
    to View and Manage bundles.
 4. Add them to the API key scope lists in `public-api-permissions.ee.ts`.
    Admin keys get all four `property:*` scopes. Member keys get
-   `property:read` only, the same split as `tag:delete` today.
+   `property:read` only, the same split as the member role.
 
 A value write needs no new scope. It uses the update scope of the resource,
 because a value is part of the resource.
@@ -578,20 +578,20 @@ required" signal in the list and in the API.
 | A. Yes, in the workflow and Agent files | Same values on every instance. Promotion runs once | Value changes create Git diffs. Prod edits fight with pulls |
 | B. No, values stay local | Each instance owns its values. No diff noise | Values set on dev do not reach prod |
 
-**Recommendation: A for select and text values.** Tags already travel with
-the workflow file. Properties that do not travel feel broken next to tags.
+**Recommendation: A for workflows and Agents.** Tags already travel with the
+workflow file. Properties that do not travel feel broken next to tags.
 
-User values are a separate question, because user ids are different on each
-instance:
+User ids are different on each instance, so user values need their own rule:
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. User values stay local | No wrong matches. Each instance sets its own people | Values set on dev do not reach prod |
-| B. Map by email | Values reach prod. Source control already maps owners by email (`personalEmail`, `source-control-context.ts:52`) | A missing or changed email clears the value. Emails go into Git |
+| A. Map by email | Values reach prod. Source control already maps owners by email (`personalEmail`, `source-control-context.ts:52`) | A missing or changed email clears the value. Emails go into Git |
+| B. User values stay local | No wrong matches. Each instance sets its own people | Values set on dev do not reach prod |
 
-**Recommendation: A.** User values do not travel through source control. A
-required user property on the target shows "missing required" until someone
-sets it.
+**Recommendation: A.** User values travel as email addresses. The pull maps
+each email to the member on the target. If no member matches, the pull clears
+the value. A cleared required value shows "missing required" and never blocks
+the pull.
 
 ### Q3. Owner: built-in property or custom property?
 
@@ -633,7 +633,6 @@ before they create a new tag. This is a separate change.
 ## Open decisions
 
 1. Q1: clear and flag, plus move to the transferee.
-2. Q2: select and text values travel with source control. User values stay
-   local.
+2. Q2: values travel with source control, user values as email addresses.
 3. Q3: owner as a built-in property.
 4. Q6: align MCP and Instance AI tag writes as a separate change.
