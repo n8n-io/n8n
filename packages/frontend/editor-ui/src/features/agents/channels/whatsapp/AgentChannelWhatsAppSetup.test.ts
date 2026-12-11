@@ -405,6 +405,80 @@ describe('AgentChannelWhatsAppSetup', () => {
 			expect(showError).not.toHaveBeenCalled();
 		});
 
+		it('skips the credential check and token reload when unmounted before saving finishes', async () => {
+			const persist = deferred<void>();
+			const ensureAgentPersisted = vi.fn(async () => await persist.promise);
+			getWhatsAppVerifyToken.mockRejectedValueOnce(new Error('not saved yet'));
+			vi.mocked(resetWhatsAppWebhookStatus).mockRejectedValueOnce(
+				new ResponseError('not found', { httpStatusCode: 404 }),
+			);
+
+			const { unmount } = renderComponent({
+				props: props({ modelValue: 'cred-1', ensureAgentPersisted }),
+			});
+			await flushPromises();
+			expect(ensureAgentPersisted).toHaveBeenCalledOnce();
+			expect(getWhatsAppVerifyToken).toHaveBeenCalledTimes(1);
+
+			unmount();
+			persist.resolve();
+			await flushPromises();
+
+			expect(getWhatsAppVerifyToken).toHaveBeenCalledTimes(1);
+			expect(getWhatsAppWebhookStatus).not.toHaveBeenCalled();
+			expect(checkWhatsAppCredential).not.toHaveBeenCalled();
+			expect(trackMock).not.toHaveBeenCalled();
+		});
+
+		it('skips the stale credential check when another credential is picked before saving finishes', async () => {
+			const firstPersist = deferred<void>();
+			const secondPersist = deferred<void>();
+			const ensureAgentPersisted = vi
+				.fn<() => Promise<void>>()
+				.mockReturnValueOnce(firstPersist.promise)
+				.mockReturnValueOnce(secondPersist.promise);
+
+			const { rerender } = renderComponent({
+				props: props({ modelValue: 'cred-1', ensureAgentPersisted }),
+			});
+			await flushPromises();
+			expect(ensureAgentPersisted).toHaveBeenCalledTimes(1);
+
+			await rerender(props({ modelValue: 'cred-2', ensureAgentPersisted }));
+			await flushPromises();
+			expect(ensureAgentPersisted).toHaveBeenCalledTimes(2);
+
+			firstPersist.resolve();
+			await flushPromises();
+			expect(checkWhatsAppCredential).not.toHaveBeenCalled();
+
+			secondPersist.resolve();
+			await waitFor(() =>
+				expect(checkWhatsAppCredential).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					'p',
+					'a',
+					'cred-2',
+				),
+			);
+		});
+
+		it('does not track telemetry when unmounted while the credential check is in flight', async () => {
+			const answer = deferred<WhatsAppCredentialCheck>();
+			vi.mocked(checkWhatsAppCredential).mockReturnValueOnce(answer.promise);
+
+			const { unmount } = renderComponent({
+				props: props({ modelValue: 'cred-1' }),
+			});
+			await waitFor(() => expect(checkWhatsAppCredential).toHaveBeenCalledOnce());
+
+			unmount();
+			answer.resolve({ status: 'ok', profile: PROFILE });
+			await flushPromises();
+
+			expect(trackMock).not.toHaveBeenCalled();
+		});
+
 		it('does not check again when a different credential is saved', async () => {
 			renderComponent({ props: props({ modelValue: 'cred-1' }) });
 			await waitFor(() => expect(checkWhatsAppCredential).toHaveBeenCalledTimes(1));
