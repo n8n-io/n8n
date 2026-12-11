@@ -90,19 +90,11 @@ async function rerunVisualTests({ octokit, owner, repo, prNumber, headSha, sleep
 		return;
 	}
 
+	// `checks.rerequestRun` refuses Actions jobs ("not rerequestable"), so re-run the job.
 	try {
-		await octokit.rest.checks.rerequestRun({ owner, repo, check_run_id: checkRun.id });
-	} catch (rerequestError) {
-		console.log(
-			`Re-requesting check run ${checkRun.id} failed (${rerequestError}). Re-running its job.`,
-		);
-		try {
-			await octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: checkRun.id });
-		} catch (rerunError) {
-			throw new Error(
-				`GitHub did not re-run \`${VISUAL_TESTS_CHECK}\` (${rerequestError}; ${rerunError}). ${MANUAL_RERUN}`,
-			);
-		}
+		await octokit.rest.actions.reRunJobForWorkflowRun({ owner, repo, job_id: checkRun.id });
+	} catch (error) {
+		throw new Error(`GitHub did not re-run \`${VISUAL_TESTS_CHECK}\` (${error}). ${MANUAL_RERUN}`);
 	}
 	appendStepSummary(`Re-ran \`${VISUAL_TESTS_CHECK}\` (check run ${checkRun.id}) on ${headSha}.`);
 }
