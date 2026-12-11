@@ -132,6 +132,7 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		agentEvaluation.deleteEvalThreads.mockResolvedValue();
 		agentEvaluation.consumeEvalBackgroundResults.mockResolvedValue();
 		agentEvaluation.evalBackgroundJobs.mockResolvedValue(NO_JOBS);
+		agentEvaluation.runEvalWake.mockImplementation(async (_threadId, run) => await run());
 		generate = vi.fn();
 		buildRuntime.mockImplementation(async () => ({ generate, close: vi.fn() }));
 	});
@@ -263,6 +264,100 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 			'Reading the background jobs of the eval thread failed: database is gone',
 		]);
 		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalled();
+	});
+
+	it('adds the model turns and usage of the wake to those of the first reply', async () => {
+		agentEvaluation.evalBackgroundJobs
+			.mockResolvedValueOnce(SETTLED)
+			.mockResolvedValueOnce(NO_JOBS);
+		generate
+			.mockResolvedValueOnce({ ...delegated, usage: { promptTokens: 100, completionTokens: 10 } })
+			.mockResolvedValueOnce({ ...reported, usage: { promptTokens: 300, completionTokens: 30 } });
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+		expect(result.usage).toEqual({ inputTokens: 400, outputTokens: 40 });
+	});
+
+	it('runs the wake turn as an active wake of the eval thread', async () => {
+		const order: string[] = [];
+		agentEvaluation.evalBackgroundJobs
+			.mockResolvedValueOnce(SETTLED)
+			.mockResolvedValueOnce(NO_JOBS);
+		agentEvaluation.runEvalWake.mockImplementation(async (_threadId, run) => {
+			order.push('wake start');
+			const result = await run();
+			order.push('wake end');
+			return result;
+		});
+		generate.mockResolvedValueOnce(delegated).mockImplementationOnce(async () => {
+			order.push('wake turn');
+			return reported;
+		});
+		agentEvaluation.consumeEvalBackgroundResults.mockImplementation(async () => {
+			order.push('consume');
+		});
+
+		await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+		expect(order).toEqual(['wake start', 'wake turn', 'wake end', 'consume']);
+	});
+
+	it('stops with an error and runs no second wake when marking the results fails', async () => {
+		agentEvaluation.evalBackgroundJobs.mockResolvedValue(SETTLED);
+		agentEvaluation.consumeEvalBackgroundResults.mockRejectedValue(new Error('write failed'));
+		generate.mockResolvedValueOnce(delegated).mockResolvedValueOnce(reported);
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+		expect(generate).toHaveBeenCalledTimes(2);
+		expect(result.success).toBe(false);
+		expect(result.finalText).toBe('Final report: the EV market grows 20% a year.');
+		expect(result.errors).toEqual([
+			'Marking the background results as received failed: write failed',
+		]);
+	});
+
+	it('starts no wake when the budget ends as the jobs settle', async () => {
+		agentEvaluation.evalBackgroundJobs.mockImplementation(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 80));
+			return SETTLED;
+		});
+		generate.mockResolvedValueOnce(delegated);
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...singleShot,
+			timeoutMs: 50,
+		});
+
+		expect(generate).toHaveBeenCalledTimes(1);
+		expect(result.success).toBe(false);
+		expect(result.errors).toEqual([
+			'The eval budget ended before the Agent received the results of 1 background job(s)',
+		]);
+	});
+
+	it('reports the configured budget when a wake turn runs out of time', async () => {
+		agentEvaluation.evalBackgroundJobs.mockResolvedValue(SETTLED);
+		generate
+			.mockImplementationOnce(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 700));
+				return delegated;
+			})
+			.mockImplementationOnce(
+				async (_input: unknown, options: { abortSignal: AbortSignal }) =>
+					await new Promise((_resolve, reject) => {
+						options.abortSignal.addEventListener('abort', () => reject(new Error('aborted')));
+					}),
+			);
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...singleShot,
+			timeoutMs: 1_600,
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.errors).toEqual(['Agent run exceeded its 2s eval budget and was stopped']);
 	});
 
 	it('keeps the wake exchange in the thread for the next turn', async () => {

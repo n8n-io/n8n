@@ -25,6 +25,7 @@ import {
 	resolveBuilderToolName,
 } from '../builder-tool-names';
 import { agentSkillSchema } from '../agents/agent-skill.schema';
+import type { AgentBackgroundJobDto } from '../agents/background-job';
 import { clientMintedAgentIdSchema } from '../agents/dto';
 import type { McpToolPermissions } from './mcp-tool-permissions.schema';
 import { threadTitleSearchSchema } from './thread-title-search.schema';
@@ -3783,7 +3784,7 @@ export interface InstanceAiEvalAgentSideCallUsage {
 /** One parent turn that received the results of settled background jobs. */
 export interface InstanceAiEvalAgentBackgroundWake {
 	/** The jobs whose results this wake delivered. */
-	jobs: Array<{ title: string; status: string }>;
+	jobs: Array<Pick<AgentBackgroundJobDto, 'title' | 'status'>>;
 	/** The parent's reply in this wake turn. */
 	finalText: string;
 	/** The entries of `toolCalls` that this wake added. They follow the entries of earlier turns. */

@@ -814,7 +814,8 @@ export class EvalAgentExecutionService {
 		options: InstanceAiEvalAgentExecutionRequest,
 		turnContext: { persistence: EvalPersistence; memoryTurn?: MemoryTurn },
 	): Promise<{ output: InstanceAiEvalAgentExecutionResult; threadMessages?: AgentMessage[] }> {
-		const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+		const budgetMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+		const deadline = Date.now() + budgetMs;
 		const first = await this.runTurn(world, input, options, turnContext);
 		if (!first.threadMessages) return first;
 
@@ -824,7 +825,8 @@ export class EvalAgentExecutionService {
 		const { threadId } = turnContext.persistence;
 		for (let index = 0; ; index++) {
 			const jobs = await this.waitForBackgroundJobs(threadId, deadline);
-			const stopReason = 'error' in jobs ? jobs.error : backgroundStopReason(jobs, index);
+			const stopReason =
+				'error' in jobs ? jobs.error : backgroundStopReason(jobs, index, deadline - Date.now());
 			if ('error' in jobs || stopReason !== undefined || !jobs.wakeMessage) {
 				return {
 					output: withBackgroundWakes(output, wakes, first.output, stopReason),
@@ -835,21 +837,56 @@ export class EvalAgentExecutionService {
 			const wakeInput = world.memoryOn
 				? wakeMessage
 				: [...toMessages(input), ...threadMessages, userMessageOf(wakeMessage)];
-			const remainingMs = Math.max(1, deadline - Date.now());
-			const wake = await this.runTurn(
-				world,
-				wakeInput,
-				{ ...options, timeoutMs: remainingMs },
-				turnContext,
-			);
-			await this.consumeBackgroundResults(threadId, jobs);
+			const wake = await this.runWakeTurn(world, wakeInput, jobs, options, {
+				...turnContext,
+				deadline,
+				budgetMs,
+			});
 			wakes.push(wakeRecord(jobs, wake.output));
 			output = mergeWakeOutput(output, wake.output);
 			if (!wake.threadMessages) {
-				return { output: withBackgroundWakes(output, wakes, first.output) };
+				return { output: withBackgroundWakes(output, wakes, first.output, wake.consumeError) };
 			}
 			threadMessages = [...threadMessages, userMessageOf(wakeMessage), ...wake.threadMessages];
+			if (wake.consumeError) {
+				return {
+					output: withBackgroundWakes(output, wakes, first.output, wake.consumeError),
+					threadMessages,
+				};
+			}
 		}
+	}
+
+	/**
+	 * One wake turn, run as an active wake of the thread so it gets no duplicate
+	 * cues. Then mark its results as received. `consumeError` is set when that
+	 * failed: the next poll would deliver the same results again.
+	 */
+	private async runWakeTurn(
+		world: EvalAgentWorld,
+		wakeInput: AgentInput,
+		jobs: AgentEvaluationBackgroundJobs,
+		options: InstanceAiEvalAgentExecutionRequest,
+		context: {
+			persistence: EvalPersistence;
+			memoryTurn?: MemoryTurn;
+			deadline: number;
+			budgetMs: number;
+		},
+	) {
+		const { persistence, memoryTurn, deadline, budgetMs } = context;
+		const wake = await Container.get(AgentEvaluationService).runEvalWake(
+			persistence.threadId,
+			async () =>
+				await this.runTurn(
+					world,
+					wakeInput,
+					{ ...options, timeoutMs: Math.max(1, deadline - Date.now()) },
+					{ persistence, memoryTurn, budgetMs },
+				),
+		);
+		const consumeError = await this.consumeBackgroundResults(persistence.threadId, jobs);
+		return { ...wake, consumeError };
 	}
 
 	/** Poll the thread's background jobs until none runs or the budget ends. */
@@ -872,17 +909,20 @@ export class EvalAgentExecutionService {
 		}
 	}
 
-	/** Best-effort: an unmarked result only means a later wake would repeat it. */
-	private async consumeBackgroundResults(threadId: string, jobs: AgentEvaluationBackgroundJobs) {
+	/** Mark the delivered results as received. The error text, or undefined on success. */
+	private async consumeBackgroundResults(
+		threadId: string,
+		jobs: AgentEvaluationBackgroundJobs,
+	): Promise<string | undefined> {
 		try {
 			await Container.get(AgentEvaluationService).consumeEvalBackgroundResults(
 				threadId,
 				jobs.unreceived.map((job) => job.id),
 			);
+			return undefined;
 		} catch (error) {
-			this.logger.warn('[EvalAgentMock] Marking background results as received failed', {
-				error: error instanceof Error ? error.message : String(error),
-			});
+			const message = error instanceof Error ? error.message : String(error);
+			return `Marking the background results as received failed: ${message}`;
 		}
 	}
 
@@ -891,7 +931,12 @@ export class EvalAgentExecutionService {
 		world: EvalAgentWorld,
 		input: AgentInput,
 		options: InstanceAiEvalAgentExecutionRequest,
-		turnContext?: { persistence?: EvalPersistence; memoryTurn?: MemoryTurn },
+		turnContext?: {
+			persistence?: EvalPersistence;
+			memoryTurn?: MemoryTurn;
+			/** The budget that error messages name, when it differs from `options.timeoutMs`. */
+			budgetMs?: number;
+		},
 	) {
 		const evidence = this.newEvidence();
 		world.evidence.current = evidence;
@@ -903,6 +948,7 @@ export class EvalAgentExecutionService {
 			input,
 			{
 				timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+				budgetMs: turnContext?.budgetMs,
 				persistence: turnContext?.persistence,
 				memoryTurn: turnContext?.memoryTurn,
 				approvals: options.approvals,
@@ -1042,11 +1088,13 @@ export class EvalAgentExecutionService {
 		input: AgentInput,
 		{
 			timeoutMs,
+			budgetMs = timeoutMs,
 			persistence,
 			memoryTurn,
 			approvals,
 		}: {
 			timeoutMs: number;
+			budgetMs?: number;
 			persistence?: EvalPersistence;
 			memoryTurn?: MemoryTurn;
 			approvals?: InstanceAiEvalAgentApprovalPolicy;
@@ -1067,7 +1115,7 @@ export class EvalAgentExecutionService {
 		} catch (error) {
 			return {
 				output: this.errorResult(
-					this.runErrorMessage(error, budgetSignal, timeoutMs, 'Failed to build agent runtime'),
+					this.runErrorMessage(error, budgetSignal, budgetMs, 'Failed to build agent runtime'),
 					seed,
 					skippedFeatures,
 				),
@@ -1099,7 +1147,7 @@ export class EvalAgentExecutionService {
 			await recorder.flush();
 			return {
 				output: this.errorResult(
-					this.runErrorMessage(error, budgetSignal, timeoutMs, 'Agent run failed'),
+					this.runErrorMessage(error, budgetSignal, budgetMs, 'Agent run failed'),
 					seed,
 					skippedFeatures,
 					{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
@@ -1417,12 +1465,16 @@ function toMessages(input: AgentInput): AgentMessage[] {
 function backgroundStopReason(
 	jobs: AgentEvaluationBackgroundJobs,
 	wakesRun: number,
+	remainingMs: number,
 ): string | undefined {
 	if (jobs.running > 0) {
 		return `${String(jobs.running)} background job(s) still running when the eval budget ended`;
 	}
 	if (jobs.wakeMessage && wakesRun >= MAX_BACKGROUND_WAKES) {
 		return `Background jobs still had results after ${String(MAX_BACKGROUND_WAKES)} wake turns`;
+	}
+	if (jobs.wakeMessage && remainingMs <= 0) {
+		return `The eval budget ended before the Agent received the results of ${String(jobs.unreceived.length)} background job(s)`;
 	}
 	if (!jobs.wakeMessage && jobs.awaitingApproval > 0) {
 		return `${String(jobs.awaitingApproval)} background job(s) waits for an approval. The eval harness does not resume background approvals`;

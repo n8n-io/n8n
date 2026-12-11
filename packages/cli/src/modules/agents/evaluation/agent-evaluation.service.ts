@@ -4,7 +4,7 @@ import {
 	type InstanceAiEvalAgentPinnedClock,
 	type InstanceAiEvalAgentRunOptions,
 } from '@n8n/api-types';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
 import { TransactionRunner, type User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
@@ -185,6 +185,12 @@ export class AgentEvaluationService {
 			unreceived: unreceived.map(({ id, title, status }) => ({ id, title, status })),
 			...(unreceived.length > 0 ? { wakeMessage: formatWakeMessage(unreceived) } : {}),
 		};
+	}
+
+	/** Run an eval wake turn as an active wake of the thread, so it gets no duplicate cues. */
+	async runEvalWake<T>(threadId: string, run: () => Promise<T>): Promise<T> {
+		const { AgentWakeService } = await import('../background/agent-wake.service.js');
+		return await Container.get(AgentWakeService).runAsActiveWake(threadId, run);
 	}
 
 	/** Mark background results as received after an eval wake turn delivered them. */

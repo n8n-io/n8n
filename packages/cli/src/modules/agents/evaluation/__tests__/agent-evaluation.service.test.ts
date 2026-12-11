@@ -12,6 +12,7 @@ import {
 	createAgentSkillRefsService,
 	storedAgentConfig,
 } from '../../__tests__/test-utils/stored-agent-config';
+import { AgentWakeService } from '../../background/agent-wake.service';
 import { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import { Agent } from '../../entities/agent.entity';
 import { createAgentCredentialProvider } from '../../utils/agent-credential-provider';
@@ -654,6 +655,18 @@ describe('AgentEvaluationService', () => {
 			const state = await service.evalBackgroundJobs('thread-1');
 
 			expect(state).toEqual({ running: 0, awaitingApproval: 0, unreceived: [] });
+		});
+
+		it('runs an eval wake as an active wake of the thread', async () => {
+			const { service } = setup();
+			const wakes = mock<AgentWakeService>();
+			wakes.runAsActiveWake.mockImplementation(async (_threadId, run) => await run());
+			Container.set(AgentWakeService, wakes);
+
+			const result = await service.runEvalWake('thread-1', async () => 'reply');
+
+			expect(result).toBe('reply');
+			expect(wakes.runAsActiveWake).toHaveBeenCalledWith('thread-1', expect.any(Function));
 		});
 
 		it('marks delivered results as received', async () => {
