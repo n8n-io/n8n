@@ -13,6 +13,10 @@ const mocks = vi.hoisted(() => ({
 	workers: [] as Array<{ terminate: ReturnType<typeof vi.fn>; dispatchEvent: (e: Event) => void }>,
 	workerNames: [] as string[],
 	ports: [] as Array<{ close: ReturnType<typeof vi.fn> }>,
+	// Changes the next fake coordinator before the tab connects to it.
+	setUpNextCoordinator: undefined as
+		| ((coordinator: ReturnType<typeof createFakeCoordinator>) => void)
+		| undefined,
 }));
 
 let locks: ReturnType<typeof createFakeLocks>;
@@ -50,6 +54,8 @@ vi.mock('comlink', () => ({
 	// The SharedWorker was just created, so its name is the last one.
 	wrap: () => {
 		const coordinator = createFakeCoordinator(buildScopeOfWorker(mocks.workerNames.at(-1) ?? ''));
+		mocks.setUpNextCoordinator?.(coordinator);
+		mocks.setUpNextCoordinator = undefined;
 		mocks.coordinators.push(coordinator);
 		return coordinator;
 	},
@@ -97,6 +103,7 @@ describe('Data worker main thread API', () => {
 		mocks.workers.length = 0;
 		mocks.workerNames.length = 0;
 		mocks.ports.length = 0;
+		mocks.setUpNextCoordinator = undefined;
 		liveCoordinators.clear();
 		locks = createFakeLocks();
 		Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
@@ -151,8 +158,10 @@ describe('Data worker main thread API', () => {
 	it('should connect again on the next call after a registration that never answers', async () => {
 		vi.useFakeTimers();
 		const workers = await loadModule();
+		mocks.setUpNextCoordinator = (coordinator) => {
+			coordinator.registerTab.mockReturnValue(new Promise(() => {}));
+		};
 		const first = workers.initialize(context);
-		mocks.coordinators[0].registerTab.mockReturnValue(new Promise(() => {}));
 
 		const assertion = expect(first).rejects.toThrow('No answer in 60 seconds');
 		await vi.advanceTimersByTimeAsync(60_000);
@@ -200,8 +209,10 @@ describe('Data worker main thread API', () => {
 
 	it('should reject with the cause, and connect again on the next call, after a failed registration', async () => {
 		const workers = await loadModule();
+		mocks.setUpNextCoordinator = (coordinator) => {
+			coordinator.initialize.mockRejectedValue(new Error('database file is damaged'));
+		};
 		const first = workers.initialize(context);
-		mocks.coordinators[0].initialize.mockRejectedValue(new Error('database file is damaged'));
 
 		await expect(first).rejects.toThrow('database file is damaged');
 
@@ -212,8 +223,21 @@ describe('Data worker main thread API', () => {
 		expect(mocks.ports[1].close).not.toHaveBeenCalled();
 	});
 
+	it('should wait for the context before it connects, then answer the call', async () => {
+		const workers = await loadModule();
+
+		const call = workers.getAllNodeTypes();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(mocks.coordinators).toHaveLength(0);
+		await workers.initialize(context);
+
+		await expect(call).resolves.toEqual({ etag: 'e1', nodeTypes: [] });
+		expect(mocks.coordinators[0].initialize).toHaveBeenCalledWith(context);
+	});
+
 	it('should send the SQL calls to the coordinator', async () => {
 		const workers = await loadModule();
+		await workers.initialize(context);
 
 		await workers.exec('DELETE FROM metadata');
 		await workers.query('SELECT 1');
@@ -255,9 +279,11 @@ describe('Data worker main thread API', () => {
 
 	it('should reject calls at once when a worker fails to load', async () => {
 		const workers = await loadModule();
+		mocks.setUpNextCoordinator = (coordinator) => {
+			coordinator.registerTab.mockReturnValue(new Promise(() => {}));
+		};
 		const call = workers.initialize(context);
-		const [coordinator] = mocks.coordinators;
-		coordinator.registerTab.mockReturnValue(new Promise(() => {}));
+		await vi.waitFor(() => expect(mocks.workers).toHaveLength(1));
 
 		mocks.workers[0].dispatchEvent(new ErrorEvent('error', { message: 'Failed to fetch' }));
 

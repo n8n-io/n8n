@@ -1,9 +1,6 @@
 /**
- * Tab Management Operations
- *
- * The coordinator does not choose the active tab. The browser does: each tab's data worker waits
- * for the Web Lock `DATA_DB_LOCK`, and the tab whose worker gets it becomes active. When that tab
- * dies, the browser frees the lock and gives it to the next waiting worker.
+ * Tab Management Operations. The browser chooses the active tab: the one whose data worker gets the
+ * database lock. When that tab dies, the browser gives the lock to the next waiting worker.
  */
 
 import * as Comlink from 'comlink';

@@ -35,7 +35,6 @@ import { removePreviewToken } from '@/features/shared/nodeCreator/nodeCreator.ut
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
 import type * as DataWorker from '@/app/workers';
-import { getBrowserId } from '@n8n/constants';
 import { UnexpectedError } from '@n8n/errors';
 import type { WorkflowObjectAccessors } from '../types';
 
@@ -354,7 +353,6 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	let cachedEtag: string | null = null;
 	let lastRead = 0;
 	let lastAppliedRead = 0;
-	let listensToDataWorker = false;
 
 	// Replaces the cache, so a type that the worker no longer has leaves it. A read that ends after
 	// a newer read is dropped.
@@ -371,32 +369,18 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		nodeTypes.value = groupNodeTypesByNameAndType(snapshot.nodeTypes);
 	};
 
-	const connectDataWorker = async (): Promise<typeof DataWorker> => {
-		const worker = await import('@/app/workers');
-		await worker.initialize({
-			version: rootStore.versionCli,
-			locale: rootStore.defaultLocale,
-			baseUrl: rootStore.baseUrl,
-			restUrl: rootStore.restUrl,
-			browserId: getBrowserId(),
+	// App initialization connects the data worker, and calls this when another tab changed the node types.
+	const onDataWorkerNodeTypesChanged = (etag: string | null) => {
+		// Without an ETag, as behind a proxy that strips it, every notice is read.
+		if (etag !== null && etag === cachedEtag) return;
+		import('@/app/workers').then(readNodeTypesFromDataWorker).catch((error: unknown) => {
+			console.error('Failed to read the changed node types from the data worker', error);
 		});
-		if (!listensToDataWorker) {
-			listensToDataWorker = true;
-			// Another tab changed the node types.
-			worker.onNodeTypesChanged((etag) => {
-				// Without an ETag, as behind a proxy that strips it, every notice is read.
-				if (etag !== null && etag === cachedEtag) return;
-				readNodeTypesFromDataWorker(worker).catch((error: unknown) => {
-					console.error('Failed to read the changed node types from the data worker', error);
-				});
-			});
-		}
-		return worker;
 	};
 
 	// The worker syncs with the server first, then the cache is replaced from the worker.
 	const syncNodeTypesFromDataWorker = async () => {
-		const worker = await connectDataWorker();
+		const worker = await import('@/app/workers');
 		await worker.syncNodeTypes();
 		await readNodeTypesFromDataWorker(worker);
 	};
@@ -418,7 +402,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		replace = true,
 	): Promise<INodeTypeDescription[]> => {
 		const nodesInformation = usesDataWorker()
-			? await (await connectDataWorker()).getNodesInformation(nodeInfos)
+			? await (await import('@/app/workers')).getNodesInformation(nodeInfos)
 			: await nodeTypesApi.getNodesInformation(rootStore.restApiContext, nodeInfos);
 
 		nodesInformation.forEach((nodeInformation) => {
@@ -631,6 +615,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		getNodeTranslationHeaders,
 		setNodeTypes,
 		removeNodeTypes,
+		onDataWorkerNodeTypesChanged,
 		getCommunityNodeAttributes,
 		getIsNodeInstalled,
 		isNodeTypeUnavailable,

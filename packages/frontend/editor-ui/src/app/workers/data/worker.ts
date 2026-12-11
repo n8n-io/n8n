@@ -66,10 +66,7 @@ const DB_NAME = 'n8n';
 const BUILD_SCOPE = buildScopeOfWorker(self.name);
 const VFS_NAME = `${DATA_VFS_PREFIX}-${BUILD_SCOPE}`;
 const DB_LOCK = withBuildScope(DATA_DB_LOCK, BUILD_SCOPE);
-/**
- * The browser frees the lock of a dead worker and its OPFS access handles separately, in no fixed
- * order. So the next owner tries to take the handles again before it fails.
- */
+// The browser frees a dead worker's lock and OPFS handles in no fixed order, so the open retries.
 const OPEN_ATTEMPTS = 5;
 const OPEN_RETRY_DELAY = 200;
 
@@ -79,13 +76,12 @@ const DB_QUEUE_KEY = 'db';
 const enqueue: Enqueue = async (operation) =>
 	await runSerially(pendingOperations, DB_QUEUE_KEY, operation);
 
-// A DOMException is not an Error in every realm, so only its name is checked.
+// DOMException isn't an Error in every realm, so check the name. Safari uses `InvalidStateError`.
 function isAccessHandleBusy(error: unknown): boolean {
 	return (
 		typeof error === 'object' &&
 		error !== null &&
 		'name' in error &&
-		// Safari reports a held handle as `InvalidStateError`.
 		(error.name === 'NoModificationAllowedError' || error.name === 'InvalidStateError')
 	);
 }
@@ -106,10 +102,7 @@ async function openVfs(module: unknown): Promise<AccessHandlePoolVFS> {
 	}
 }
 
-/**
- * Removes the databases of other builds. A directory that a worker of another build still holds
- * can't be removed, and stays until a later owner opens the database.
- */
+/** Removes the databases of other builds. A directory that another build still holds stays. */
 async function removeDatabasesOfOtherBuilds(): Promise<void> {
 	const root = await navigator.storage.getDirectory();
 	for await (const [name, handle] of root.entries()) {
@@ -154,9 +147,8 @@ let ownership: Promise<void> | undefined;
 let releaseDatabase: (() => void) | undefined;
 
 /**
- * Resolves when this worker holds the database lock of its build and has opened the database. The worker keeps
- * the lock until `close()` or until it ends, and then the browser gives it to the next worker.
- * Rejects when the database doesn't open, and then frees the lock. The next call tries again.
+ * Resolves when this worker holds its build's database lock and opened the database, and keeps the
+ * lock until `close()` or the worker ends. A failed open frees the lock, and the next call retries.
  */
 async function whenOwner(): Promise<void> {
 	ownership ??= new Promise<void>((resolve, reject) => {
@@ -182,18 +174,14 @@ async function whenOwner(): Promise<void> {
 	await ownership;
 }
 
-/**
- * Stores the values the worker needs to call the server. The main thread sends them with every
- * initialize, so a new `browser-id` replaces the old one.
- */
+/** Stores the context the worker needs to call the server. Each initialize replaces it. */
 function initialize(context: DataWorkerContext): void {
 	state.context = context;
 }
 
 /**
- * Makes the stored node types match the server, and tells every tab when they change.
- * A call while a sync runs starts one more sync after it, so a file that the server rewrites
- * during a sync is always read.
+ * Makes the stored node types match the server and tells every tab of a change. A call during a
+ * sync runs one more sync after it, so a rewrite during a sync is always read.
  */
 const syncNodeTypes = latestWins(async () => {
 	const { changed, etag } = await syncNodeTypesOp(state, enqueue);

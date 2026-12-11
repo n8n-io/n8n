@@ -49,11 +49,8 @@ class CoordinatorGoneError extends Error {
 	}
 }
 
-class CallTimeoutError extends OperationalError {
-	constructor() {
-		super(`[DataWorker] No answer in ${CALL_TIMEOUT / TIME.SECOND} seconds`);
-	}
-}
+const callTimeoutError = () =>
+	new OperationalError(`[DataWorker] No answer in ${CALL_TIMEOUT / TIME.SECOND} seconds`);
 
 interface Connection {
 	coordinator: Comlink.Remote<CoordinatorApi>;
@@ -70,6 +67,8 @@ interface Connection {
 let dataWorker: Worker | null = null;
 let connection: Connection | null = null;
 let context: DataWorkerContext | null = null;
+// Calls wait until app initialization sends the context.
+const contextSent = createDeferredPromise();
 
 function connect(): Connection {
 	dataWorker ??= new Worker(new URL('./data/worker.ts', import.meta.url), {
@@ -109,9 +108,8 @@ function connect(): Connection {
 		worker.postMessage({ type: 'connect', port: channel.port1 }, [channel.port1]);
 		await coordinator.registerTab(tabId, Comlink.transfer(channel.port2, [channel.port2]));
 
-		// The coordinator holds this lock while it lives, so the tab gets it when the coordinator dies.
-		// The tab registers again at once: its data worker can own the database, and a new coordinator
-		// only routes calls to the tabs it knows.
+		// The tab gets the coordinator's lock when the coordinator dies, and registers again at once:
+		// its worker can own the database, and a new coordinator only knows the tabs that registered.
 		navigator.locks
 			.request(withBuildScope(DATA_COORDINATOR_LOCK, BUILD_SCOPE), () => {
 				current.close();
@@ -147,6 +145,7 @@ function connect(): Connection {
 }
 
 async function callOnce<T>(operation: (coordinator: Comlink.Remote<CoordinatorApi>) => Promise<T>) {
+	await contextSent.promise;
 	for (let attempt = 1; ; attempt++) {
 		connection ??= connect();
 		const { coordinator, registered, failed } = connection;
@@ -163,7 +162,7 @@ async function call<T>(
 	operation: (coordinator: Comlink.Remote<CoordinatorApi>) => Promise<T>,
 ): Promise<T> {
 	try {
-		return await withTimeout(callOnce(operation), CALL_TIMEOUT, () => new CallTimeoutError());
+		return await withTimeout(callOnce(operation), CALL_TIMEOUT, callTimeoutError);
 	} catch (error) {
 		// A registration that failed, or that a stopped coordinator never answers, leaves the
 		// connection unusable, so the next call starts a new one.
@@ -193,11 +192,12 @@ window.addEventListener('pageshow', (event) => {
 });
 
 /**
- * Send the values the data worker needs to call the server. Call it before the other functions,
- * and again when the values can have changed.
+ * Send the values the data worker needs to call the server. App initialization calls it, and the
+ * other functions wait for it.
  */
 export async function initialize(newContext: DataWorkerContext): Promise<void> {
 	context = newContext;
+	contextSent.resolve();
 	await call(async (coordinator) => await coordinator.initialize(newContext));
 }
 
