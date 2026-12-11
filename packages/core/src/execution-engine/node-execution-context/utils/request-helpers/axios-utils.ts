@@ -98,15 +98,28 @@ export const getBeforeRedirectFn =
 		const originalUrl = axiosConfig.baseURL
 			? new URL(axiosConfig.url ?? '', axiosConfig.baseURL)
 			: new URL(axiosConfig.url ?? '');
-		const originalOrigin = originalUrl.origin;
-		const targetOrigin = new URL(targetUrl).origin;
+		const parsedTargetUrl = new URL(targetUrl);
+		const isSameOrigin = originalUrl.origin === parsedTargetUrl.origin;
+		const isHttpToHttpsUpgrade =
+			originalUrl.protocol === 'http:' &&
+			parsedTargetUrl.protocol === 'https:' &&
+			originalUrl.host === parsedTargetUrl.host;
 		// Copy auth headers
-		if (originalOrigin === targetOrigin || sendCredentialsOnCrossOriginRedirect) {
-			if (axiosConfig.headers?.Authorization) {
-				redirectedRequest.headers.Authorization = axiosConfig.headers.Authorization;
+		if (isSameOrigin || isHttpToHttpsUpgrade || sendCredentialsOnCrossOriginRedirect) {
+			const authHeaderKey = searchForHeader(axiosConfig, 'authorization');
+			if (authHeaderKey && axiosConfig.headers?.[authHeaderKey]) {
+				redirectedRequest.headers ??= {};
+				redirectedRequest.headers[authHeaderKey] = axiosConfig.headers[authHeaderKey];
 			}
 			if (axiosConfig.auth) {
 				redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
+			}
+		}
+		if (isSameOrigin || isHttpToHttpsUpgrade) {
+			const cookieHeaderKey = searchForHeader(axiosConfig, 'cookie');
+			if (cookieHeaderKey && axiosConfig.headers?.[cookieHeaderKey]) {
+				redirectedRequest.headers ??= {};
+				redirectedRequest.headers[cookieHeaderKey] = axiosConfig.headers[cookieHeaderKey];
 			}
 		}
 	};
