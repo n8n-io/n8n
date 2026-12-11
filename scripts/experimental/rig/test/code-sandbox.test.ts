@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,8 +16,12 @@ import { EnvPaths } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { buildCompose, serviceAddress } from '../src/services/compose';
-import { processComponents } from '../src/topology/components';
-import { envPaths } from '../src/environment';
+import {
+	launcherComponents,
+	processComponents,
+	runnerComponents,
+} from '../src/topology/components';
+import { envPaths, RigEnv } from '../src/environment';
 
 vi.mock('../src/ui/prompt', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../src/ui/prompt')>()),
@@ -57,6 +61,7 @@ describe('code sandbox topology', () => {
 		});
 		expect(requiredServices(topology)).toEqual(['sandbox-api', 'sandbox-runner']);
 		expect(describeTopology(topology)).toContain('code sandbox: local 1.19.0');
+		expect(describeTopology(topology)).not.toContain('runners:');
 	});
 
 	it('should be off by default', () => {
@@ -70,6 +75,19 @@ describe('code sandbox topology', () => {
 		expect(servicePorts(topology, 'sandbox-api')).toEqual([8092]);
 		expect(servicePorts(topology, 'sandbox-runner')).toEqual([]);
 		expect(serviceAddress(topology, paths, 'sandbox-api')).toBe('http://127.0.0.1:8092');
+	});
+
+	it('should start no launcher and no task runner', () => {
+		const offloads = () => false;
+		const viaLauncher = parseTopology({ name: 'c', codeSandbox: 'local' });
+		expect(launcherComponents(viaLauncher, processComponents(viaLauncher), offloads)).toEqual([]);
+
+		const viaDirect = parseTopology({
+			name: 'c',
+			codeSandbox: 'local',
+			runners: { via: 'direct' },
+		});
+		expect(runnerComponents(viaDirect, processComponents(viaDirect), offloads)).toEqual([]);
 	});
 });
 
@@ -177,5 +195,7 @@ describe('rig create --code-sandbox', () => {
 
 		expect(wizard).not.toHaveBeenCalled();
 		expect(loadTopology(envPaths('cs').envYaml).codeSandbox.provider).toBe('local');
+		expect(existsSync(envPaths('cs').layerFile('launcher'))).toBe(false);
+		expect(new RigEnv('cs', envPaths('cs')).layerTargets()).not.toContain('launcher');
 	});
 });

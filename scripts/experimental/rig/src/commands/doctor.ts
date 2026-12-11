@@ -47,7 +47,7 @@ import {
 } from '../services/runtime';
 import { RIG, runningVersion } from '../meta';
 import { checkBuild, CLI_DIR, type ResolvedSource, resolveSource } from '../source';
-import { portsOf } from '../topology/components';
+import { portsOf, usesExternalRunners } from '../topology/components';
 import { ui } from '../ui/output';
 import { envArg } from './common';
 
@@ -231,7 +231,7 @@ function sourceChecks(source: ResolvedSource, env: RigEnv | undefined): Check[] 
 		},
 	];
 	const languages = env?.topology.runners.languages ?? ['js'];
-	const external = env ? env.topology.runners.mode === 'external' : true;
+	const external = env ? usesExternalRunners(env.topology) : true;
 	const build = checkBuild(source.root, {
 		jsRunner: external && languages.includes('js'),
 		pyRunner: external && languages.includes('python'),

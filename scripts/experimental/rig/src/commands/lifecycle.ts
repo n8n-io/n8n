@@ -33,6 +33,7 @@ import { envArg, loadEnv, newSupervisor, offerRestart, stopComponents } from './
 import { editFile } from '../integrations/editor';
 import { wizard } from './wizard';
 import { RIG } from '../meta';
+import { usesExternalRunners } from '../topology/components';
 import { parseSlot, slotsInUse } from '../topology/slots';
 import { ensureContainerRuntime } from '../services/runtime';
 import { licenseForNewEnv, requireLicense } from '../licenses';
@@ -61,7 +62,7 @@ function layersFor(topology: Topology): string[] {
 	const layers = ['shared', 'main'];
 	if (topology.workers > 0) layers.push('worker');
 	if (topology.engine === 'remote') layers.push('engine');
-	if (topology.runners.mode === 'external') layers.push('launcher', 'runner-js', 'runner-py');
+	if (usesExternalRunners(topology)) layers.push('launcher', 'runner-js', 'runner-py');
 	return layers;
 }
 

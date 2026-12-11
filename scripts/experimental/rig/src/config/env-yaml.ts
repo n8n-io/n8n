@@ -238,11 +238,13 @@ export function describeTopology(topology: Topology): string {
 	if (topology.workers > 0) {
 		parts.push(`${topology.workers} worker${topology.workers > 1 ? 's' : ''}`);
 	}
-	parts.push(
-		topology.runners.mode === 'external'
-			? `runners: ${topology.runners.languages.join('+')} via ${topology.runners.via}`
-			: 'runners: internal',
-	);
+	if (topology.codeSandbox.provider !== 'local') {
+		parts.push(
+			topology.runners.mode === 'external'
+				? `runners: ${topology.runners.languages.join('+')} via ${topology.runners.via}`
+				: 'runners: internal',
+		);
+	}
 	if (topology.engine !== 'off') {
 		parts.push(`engine: ${topology.engine}${topology.engineTls ? ' (TLS)' : ''}`);
 	}
