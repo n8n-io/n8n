@@ -645,6 +645,37 @@ describe('HttpRequestV3', () => {
 		);
 	});
 
+	describe('Generic Auth Type Validation', () => {
+		it.each(['', 'httpUnknownAuth'])(
+			'should throw instead of sending an unauthenticated request when genericAuthType is "%s"',
+			async (genericAuthType) => {
+				(executeFunctions.getInputData as Mock).mockReturnValue([{ json: {} }]);
+				(executeFunctions.getNodeParameter as Mock).mockImplementation((paramName: string) => {
+					switch (paramName) {
+						case 'method':
+							return 'GET';
+						case 'url':
+							return baseUrl;
+						case 'authentication':
+							return 'genericCredentialType';
+						case 'genericAuthType':
+							return genericAuthType;
+						case 'options':
+							return options;
+						default:
+							return undefined;
+					}
+				});
+
+				await expect(node.execute.call(executeFunctions)).rejects.toThrow(
+					`Unsupported generic auth type "${genericAuthType}"`,
+				);
+				expect(executeFunctions.getCredentials).not.toHaveBeenCalled();
+				expect(executeFunctions.helpers.request).not.toHaveBeenCalled();
+			},
+		);
+	});
+
 	describe('URL Parameter Validation', () => {
 		it('should throw error when URL is undefined', async () => {
 			(executeFunctions.getInputData as Mock).mockReturnValue([{ json: {} }]);
