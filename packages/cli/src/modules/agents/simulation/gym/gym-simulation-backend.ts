@@ -5,16 +5,17 @@ import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 
-import type {
-	OpenWorldInput,
-	OutboundRequest,
-	SimulatedAgent,
-	SimulatedReply,
-	SimulatedTool,
-	SimulationBackend,
-	SimulationWorld,
-	SimulatorScope,
-	ToolCallContext,
+import {
+	type OpenWorldInput,
+	type OutboundRequest,
+	type SimulatedAgent,
+	type SimulatedReply,
+	type SimulatedTool,
+	type SimulationBackend,
+	type SimulationWorld,
+	SimulatorUnavailableError,
+	type SimulatorScope,
+	type ToolCallContext,
 } from '../tool-simulation.contracts';
 import {
 	type AgentSimulationGym,
@@ -69,18 +70,29 @@ export class GymSimulationBackend implements SimulationBackend {
 		{ providers }: SimulatorScope = {},
 	): Promise<ToolTestCapability[]> {
 		const gym = this.gymProvider.get();
-		if (!gym) {
+		const unavailable = gym ? await this.loadFailure(gym) : GYM_MISSING;
+		if (!gym || unavailable) {
 			return agent.tools.map((tool) => ({
 				toolName: tool.toolName,
 				kind: tool.kind,
 				testability: 'blocked',
 				reason: 'simulator_unavailable',
-				detail: GYM_MISSING,
+				detail: unavailable,
 			}));
 		}
 		return await Promise.all(
 			agent.tools.map(async (tool) => await this.describeTool(gym, tool, providers)),
 		);
+	}
+
+	/** The detail to show when the Gym cannot run on this instance. The Gym logs the cause. */
+	private async loadFailure(gym: AgentSimulationGym): Promise<string | undefined> {
+		try {
+			await gym.ready();
+			return undefined;
+		} catch {
+			return GYM_NOT_LOADED;
+		}
 	}
 
 	private async describeTool(
@@ -105,6 +117,8 @@ export class GymSimulationBackend implements SimulationBackend {
 	async openWorld({ testChatId, providers }: OpenWorldInput): Promise<SimulationWorld> {
 		const gym = this.gymProvider.get();
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
+		const unavailable = await this.loadFailure(gym);
+		if (unavailable) throw new SimulatorUnavailableError(unavailable);
 		// A new world after a restart must not reuse a tenant a previous world held.
 		const tenant = await gym.openTenant(`agent-test-${testChatId}-${randomUUID()}`);
 		this.tenants.set(tenant.id, tenant);
@@ -267,6 +281,8 @@ export class GymSimulationBackend implements SimulationBackend {
 }
 
 const GYM_MISSING = 'No module provides the test world.';
+
+const GYM_NOT_LOADED = 'The test world did not load on this instance.';
 
 const WORLD_CLOSED: SimulatedReply = {
 	outcome: 'unavailable',

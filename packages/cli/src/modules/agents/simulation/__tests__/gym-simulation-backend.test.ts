@@ -9,7 +9,11 @@ import {
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
 import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
-import type { OutboundRequest, SimulatedAgent } from '../tool-simulation.contracts';
+import {
+	type OutboundRequest,
+	type SimulatedAgent,
+	SimulatorUnavailableError,
+} from '../tool-simulation.contracts';
 
 const VENDORS_BY_NODE: Record<string, string> = { 'n8n-nodes-base.slackTool': 'slack' };
 const VENDORS_BY_HOST: Record<string, string> = { 'slack.com': 'slack' };
@@ -44,9 +48,12 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 	};
 }
 
-function setup({ bound = true } = {}) {
+function setup({ bound = true, loads = true } = {}) {
 	const tenants: ReturnType<typeof fakeTenant>[] = [];
 	const gym: AgentSimulationGym = {
+		ready: vi.fn(async () => {
+			if (!loads) throw new Error('Cannot find module @n8n/ai-gym-ts');
+		}),
 		vendorForNodeType: vi.fn(async (nodeType: string) => VENDORS_BY_NODE[nodeType]),
 		vendorForHost: vi.fn(async (host: string) => VENDORS_BY_HOST[host]),
 		openTenant: vi.fn(async (id: string) => {
@@ -534,6 +541,35 @@ describe('GymSimulationBackend', () => {
 			await expect(backend.openWorld(openInput)).rejects.toThrow(
 				'No module provides the test world.',
 			);
+		});
+	});
+
+	describe('when the Gym does not load', () => {
+		it('reports every tool as blocked because the simulator is unavailable', async () => {
+			const { backend } = setup({ loads: false });
+
+			const capabilities = await backend.describeTools(agent);
+
+			expect(capabilities).toHaveLength(agent.tools.length);
+			for (const capability of capabilities) {
+				expect(capability).toEqual(
+					expect.objectContaining({
+						testability: 'blocked',
+						reason: 'simulator_unavailable',
+						detail: 'The test world did not load on this instance.',
+					}),
+				);
+			}
+		});
+
+		it('fails to open a world with a message the test chat can show', async () => {
+			const { backend, gym } = setup({ loads: false });
+
+			const opening = backend.openWorld(openInput);
+
+			await expect(opening).rejects.toThrow(SimulatorUnavailableError);
+			await expect(opening).rejects.toThrow('The test world did not load on this instance.');
+			expect(gym.openTenant).not.toHaveBeenCalled();
 		});
 	});
 

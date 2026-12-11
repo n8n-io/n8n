@@ -1,11 +1,21 @@
-import type { ToolCallEvidence, ToolTestCapability, ToolTestKind } from '@n8n/api-types';
+import type {
+	ToolCallEvidence,
+	ToolCallFallbackReason,
+	ToolTestCapability,
+	ToolTestKind,
+} from '@n8n/api-types';
+import { OperationalError } from '@n8n/errors';
 
 import type { ToolActionMode } from './tool-action-classifier';
 
 /**
  * Contract between n8n and a simulation backend. Each test chat gets one world; every request a
- * tool would send goes to it instead. A backend never sends anything real. When it cannot answer,
- * n8n blocks the call and never falls back to the real service.
+ * tool would send goes to it instead. A backend never sends anything real.
+ *
+ * A backend that cannot answer from its own state can answer with a `made_up` reply that carries
+ * a `fallbackReason`, for example the AI Gym when the LLM mock answers in its place. n8n blocks the
+ * call only when the reply is `unsupported` or `unavailable`. It never falls back to the real
+ * service.
  */
 export interface SimulationBackend {
 	readonly id: SimulationBackendId;
@@ -13,7 +23,10 @@ export interface SimulationBackend {
 	/** Which of the agent's tools this backend can serve. Called before a run. */
 	describeTools(agent: SimulatedAgent, scope?: SimulatorScope): Promise<ToolTestCapability[]>;
 
-	/** A test chat gets a new world after a restart or an expired cache. */
+	/**
+	 * A test chat gets a new world after a restart or an expired cache. Throw
+	 * `SimulatorUnavailableError` to tell the user why no world can open.
+	 */
 	openWorld(input: OpenWorldInput): Promise<SimulationWorld>;
 
 	/**
@@ -67,6 +80,12 @@ export interface SimulationWorld {
 	): Promise<Record<string, string> | undefined>;
 }
 
+/**
+ * The backend cannot open a world on this instance. The test chat shows the message to the user
+ * as the detail of each blocked call.
+ */
+export class SimulatorUnavailableError extends OperationalError {}
+
 /** What a tool would have sent. Auth headers and secret-like values are removed. */
 export type OutboundRequest =
 	| {
@@ -114,6 +133,8 @@ export type SimulatedReply =
 			source: 'world_state' | 'made_up';
 			/** What this request did. Optional: a backend that cannot tell leaves it out. */
 			evidence?: ToolCallEvidence[];
+			/** Set with `made_up` when the LLM mock answered in place of the AI Gym. */
+			fallbackReason?: ToolCallFallbackReason;
 			status: number;
 			/** A list keeps each value apart, for example one `set-cookie` value for each cookie. */
 			headers?: Record<string, string | string[]>;

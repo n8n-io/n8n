@@ -10,6 +10,12 @@ import { Service } from '@n8n/di';
  */
 export interface AgentSimulationGym {
 	/**
+	 * Resolves when the Gym can serve requests. Rejects when it cannot run on this instance, for
+	 * example when its package does not load.
+	 */
+	ready(): Promise<void>;
+
+	/**
 	 * The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`.
 	 * With `providers`, only a vendor of these providers counts.
 	 */
