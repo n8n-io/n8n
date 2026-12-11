@@ -31,6 +31,7 @@ import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
 import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -39,13 +40,15 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
+import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
+import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
 
-type CollectionAction = 'rename' | 'edit-description' | 'delete';
+type CollectionAction = 'rename' | 'edit-description' | 'move' | 'delete';
 
 const props = defineProps<{
 	projectId: string;
@@ -58,6 +61,7 @@ const toast = useToast();
 const collectionsStore = useCollectionsStore();
 const projectsStore = useProjectsStore();
 const { checkUpload } = useKnowledgeUploadChecks();
+const agentTelemetry = useAgentTelemetry();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
@@ -85,6 +89,7 @@ const modalOpen = ref(false);
 /** The collection that the description dialog edits. It stays set while the dialog closes. */
 const editingCollection = ref<KnowledgeCollectionDto | null>(null);
 const deletingCollection = ref<KnowledgeCollectionDto | null>(null);
+const movingCollection = ref<KnowledgeCollectionDto | null>(null);
 
 const canEdit = computed(() => collection.value !== null && canChange(collection.value));
 
@@ -100,6 +105,11 @@ const collectionActions = computed<Array<DropdownMenuItemProps<CollectionAction>
 		id: 'edit-description',
 		label: i18n.baseText('settings.context.collections.actions.editDescription'),
 		icon: { type: 'icon', value: 'square-pen' },
+	},
+	{
+		id: 'move',
+		label: i18n.baseText('settings.context.collections.actions.move'),
+		icon: { type: 'icon', value: 'arrow-right-from-line' },
 	},
 	{
 		id: 'delete',
@@ -176,6 +186,7 @@ watch(
 		modalOpen.value = false;
 		editingCollection.value = null;
 		deletingCollection.value = null;
+		movingCollection.value = null;
 		viewerOpen.value = false;
 		try {
 			const [loadedCollection, fileList, agentList] = await Promise.all([
@@ -263,6 +274,8 @@ function onAction(action: CollectionAction) {
 	} else if (action === 'edit-description') {
 		editingCollection.value = current;
 		modalOpen.value = true;
+	} else if (action === 'move') {
+		movingCollection.value = current;
 	} else {
 		deletingCollection.value = current;
 	}
@@ -293,6 +306,24 @@ async function onDeleted(deleted: KnowledgeCollectionDto) {
 	await router.replace(collectionsRoute);
 }
 
+function closeMoveDialog() {
+	movingCollection.value = null;
+}
+
+// The URL holds the project, so the page opens again under the new project. Replace, so
+// Back does not open the old URL, which answers not found now.
+async function onMoved(moved: KnowledgeCollectionDto) {
+	closeMoveDialog();
+	if (moved.id !== props.collectionId) {
+		return;
+	}
+
+	await router.replace({
+		name: VIEWS.KNOWLEDGE_COLLECTION,
+		params: { projectId: moved.homeProject.id, collectionId: moved.id },
+	});
+}
+
 async function onFilesSelected(event: Event) {
 	const input = event.target;
 	if (!(input instanceof HTMLInputElement)) {
@@ -306,11 +337,22 @@ async function onFilesSelected(event: Event) {
 
 	const existingSizeBytes = files.value.reduce((total, file) => total + file.fileSizeBytes, 0);
 	// The server sees one file for each request, so only this check limits the count of the selection.
-	const { accepted, rejection } = checkUpload(selectedFiles, existingSizeBytes, {
+	const check = checkUpload(selectedFiles, existingSizeBytes, {
 		title: 'settings.context.collections.files.uploadTotalTooLarge.title',
 		message: 'settings.context.collections.files.uploadTotalTooLarge.message',
 	});
-	if (rejection || accepted.length === 0) {
+	const { accepted, rejection } = check;
+	for (const { reason, fileCount } of uploadRejectionReports(check)) {
+		agentTelemetry.trackFailedKnowledgeCollectionUpload({
+			collectionId: props.collectionId,
+			reason,
+			fileCount,
+		});
+	}
+	if (rejection) {
+		return;
+	}
+	if (accepted.length === 0) {
 		return;
 	}
 
@@ -581,6 +623,12 @@ watch(files, (current) => {
 			:agents="agents"
 			@close="closeDeleteDialog"
 			@deleted="onDeleted"
+		/>
+		<MoveCollectionDialog
+			v-if="movingCollection"
+			:collection="movingCollection"
+			@close="closeMoveDialog"
+			@moved="onMoved"
 		/>
 		<AgentKnowledgeFileModal
 			v-model:open="viewerOpen"

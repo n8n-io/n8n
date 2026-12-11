@@ -20,7 +20,12 @@ describe('selfHealing.api', () => {
 
 	it('posts workflow IDs to the workflow self-healing status endpoint', async () => {
 		const expected = {
-			'wf-1': { covered: true, configurationId: 3, openFixCount: 1 },
+			'wf-1': {
+				covered: true,
+				configurationId: 3,
+				openFixCount: 1,
+				latestOpenFix: { resultId: 'res-1', projectId: 'proj-1', workflowId: 'wf-1' },
+			},
 		};
 		makeRestApiRequestMock.mockResolvedValueOnce(expected);
 

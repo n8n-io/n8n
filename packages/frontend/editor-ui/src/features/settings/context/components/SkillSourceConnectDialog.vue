@@ -41,9 +41,13 @@ import { useCredentialOAuth } from '@/features/credentials/composables/useCreden
 import SkillSourceDialogHeader from './SkillSourceDialogHeader.vue';
 import SkillSourceReview from './SkillSourceReview.vue';
 import SkillScopeBadge from './SkillScopeBadge.vue';
-import { useSkillsStore } from '../skills.store';
-import { isSelectableSkill, sourceLineOf } from '../skillSourceReview.utils';
-import { parseScope, useSkillSourceReasons } from '../skills.utils';
+import { useSkillsStore } from '@/features/settings/context/skills.store';
+import {
+	isSelectableSkill,
+	resolveBlockedDuplicate,
+	sourceLineOf,
+} from '@/features/settings/context/skillSourceReview.utils';
+import { parseScope, useSkillSourceReasons } from '@/features/settings/context/skills.utils';
 
 /** What the page needs to confirm an import: the answer, and the names it shows in the toast. */
 export type SkillSourceConnected = {
@@ -176,6 +180,8 @@ let repositoriesRun = 0;
 let dialogSession = 0;
 /** A GitHub sign-in is open. The OAuth helper holds one at a time, so the select waits. */
 const signingIn = ref(false);
+/** Closing via View source moves focus to the source row instead of restoring dialog focus. */
+let openingSource = false;
 
 function resetRepositories() {
 	repositoriesRun += 1;
@@ -216,6 +222,7 @@ watch(
 			credentialOAuth.cancelAuthorize();
 			return;
 		}
+		openingSource = false;
 		discoverRun += 1;
 		credentialsRun += 1;
 		discovering.value = false;
@@ -627,14 +634,39 @@ const catalogDuplicate = computed(() => {
 /** A repository that is already connected in Global or in the scope is an error of the field. */
 const duplicateError = computed(() => {
 	const dup = duplicate.value;
-	if (dup.kind !== 'blocked') return '';
-	const repo = sourceLine.value;
+	if (dup.kind !== 'blocked' || !discovery.value) return '';
+	const scope = selectedScope.value?.label ?? '';
+	const { overlap, existingLine } = resolveBlockedDuplicate(
+		dup,
+		discovery.value.source,
+		skillsStore.sources,
+	);
+	if (overlap) {
+		const repo = sourceLine.value;
+		if (existingLine) {
+			return dup.where === 'global'
+				? i18n.baseText('settings.context.skills.connect.duplicate.overlapGlobal', {
+						interpolate: { repo, existing: existingLine },
+					})
+				: i18n.baseText('settings.context.skills.connect.duplicate.overlapScope', {
+						interpolate: { repo, existing: existingLine, scope },
+					});
+		}
+		return dup.where === 'global'
+			? i18n.baseText('settings.context.skills.connect.duplicate.overlapGlobalUnknown', {
+					interpolate: { repo },
+				})
+			: i18n.baseText('settings.context.skills.connect.duplicate.overlapScopeUnknown', {
+					interpolate: { repo, scope },
+				});
+	}
+	const repo = existingLine ?? sourceLine.value;
 	return dup.where === 'global'
 		? i18n.baseText('settings.context.skills.connect.duplicate.global', {
 				interpolate: { repo },
 			})
 		: i18n.baseText('settings.context.skills.connect.duplicate.scope', {
-				interpolate: { repo, scope: selectedScope.value?.label ?? '' },
+				interpolate: { repo, scope },
 			});
 });
 
@@ -805,6 +837,15 @@ function onOpenChange(open: boolean) {
 function onInteractOutside(event: Event) {
 	if (credentialModalOpen.value) event.preventDefault();
 }
+
+function onOpenExistingSource(sourceId: string) {
+	openingSource = true;
+	emit('openSource', sourceId);
+}
+
+function onCloseAutoFocus(event: Event) {
+	if (openingSource) event.preventDefault();
+}
 </script>
 
 <template>
@@ -817,6 +858,7 @@ function onInteractOutside(event: Event) {
 		data-test-id="skill-source-connect-dialog"
 		@update:open="onOpenChange"
 		@interact-outside="onInteractOutside"
+		@close-auto-focus="onCloseAutoFocus"
 	>
 		<SkillSourceDialogHeader
 			:title="dialogTitle"
@@ -961,7 +1003,7 @@ function onInteractOutside(event: Event) {
 						size="small"
 						:label="i18n.baseText('settings.context.skills.sources.view')"
 						data-test-id="skill-source-view-existing"
-						@click="emit('openSource', duplicateSourceId)"
+						@click="onOpenExistingSource(duplicateSourceId)"
 					/>
 				</N8nText>
 				<N8nText v-else-if="!preset" size="small" color="text-light">

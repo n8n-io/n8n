@@ -1,6 +1,10 @@
+import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { KnowledgeCollectionUsage } from './knowledge-collection-usage';
+import {
+	KnowledgeCollectionUsage,
+	type KnowledgeCollectionAgent,
+} from './knowledge-collection-usage';
 
 /**
  * Holds the `KnowledgeCollectionUsage` of the agents module, which registers it on init.
@@ -18,5 +22,10 @@ export class KnowledgeCollectionUsageProxy extends KnowledgeCollectionUsage {
 	async countAgentsByCollection(collectionIds: string[]): Promise<Map<string, number>> {
 		if (!this.impl || collectionIds.length === 0) return new Map();
 		return await this.impl.countAgentsByCollection(collectionIds);
+	}
+
+	async findAgents(agentIds: string[], ctx: OperationContext): Promise<KnowledgeCollectionAgent[]> {
+		if (!this.impl || agentIds.length === 0) return [];
+		return await this.impl.findAgents(agentIds, ctx);
 	}
 }

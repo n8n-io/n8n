@@ -295,9 +295,16 @@ describe('Skill source scope moves', () => {
 				locator: parent,
 			},
 		);
-		expect((await preview(first.sourceId, request(from.id, to.id))).duplicate).toMatchObject({
+		expect((await preview(first.sourceId, request(from.id, to.id))).duplicate).toEqual({
 			kind: 'blocked',
+			where: 'scope',
 			sourceId: second.sourceId,
+			overlap: true,
+			existingSource: {
+				label: 'acme/skills / skills',
+				ref: 'main',
+				path: 'skills',
+			},
 		});
 		await move(first.sourceId, request(from.id, to.id), 409);
 	});

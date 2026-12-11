@@ -23,11 +23,14 @@ import {
 import { isRecord } from './guards';
 import type { SubNode, TriggerStepConfig, V1NodeStepConfig } from './types';
 
+type ExecutionSetting = [keyof Pick<INode, 'retryOnFail' | 'executeOnce'>, string];
+
 /** Node settings the step executor ignores, with the label the editor shows for each. */
-const UNSUPPORTED_EXECUTION_SETTINGS: Array<
-	[keyof Pick<INode, 'retryOnFail' | 'executeOnce'>, string]
-> = [
-	['retryOnFail', 'Retry On Fail'],
+const UNSUPPORTED_EXECUTION_SETTINGS: ExecutionSetting[] = [['retryOnFail', 'Retry On Fail']];
+
+/** Execute Once is only checked against the v1 semantics for main-flow nodes so far. */
+const UNSUPPORTED_SUB_NODE_EXECUTION_SETTINGS: ExecutionSetting[] = [
+	...UNSUPPORTED_EXECUTION_SETTINGS,
 	['executeOnce', 'Execute Once'],
 ];
 
@@ -192,10 +195,15 @@ export class V1WorkflowConverter {
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
 		if (node.type === SPLIT_IN_BATCHES_TYPE) {
-			// The engine runs a batch node itself, and does not apply this setting.
+			// The engine runs a batch node itself, and does not apply these settings.
 			if (node.alwaysOutputData === true) {
 				throw new UnsupportedWorkflowError(
 					`Node "${node.name}" is a Split In Batches node with Always Output Data, which is not supported yet.`,
+				);
+			}
+			if (node.executeOnce === true) {
+				throw new UnsupportedWorkflowError(
+					`Node "${node.name}" is a Split In Batches node with Execute Once, which is not supported yet.`,
 				);
 			}
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
@@ -470,6 +478,7 @@ function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig 
 	};
 	// Set only when present, so a node without them serializes without the keys.
 	if (node.alwaysOutputData === true) config.alwaysOutputData = true;
+	if (node.executeOnce === true) config.executeOnce = true;
 	if (node.credentials !== undefined) config.credentials = node.credentials;
 	if (subNodes.length > 0) config.subNodes = subNodes;
 	return config;
@@ -479,8 +488,11 @@ function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig 
  * The step executor does not apply these node settings yet, so a workflow
  * that relies on one is refused instead of run with the setting ignored.
  */
-function assertSupportedExecutionSettings(node: INode): void {
-	const unsupported = UNSUPPORTED_EXECUTION_SETTINGS.find(([key]) => node[key] === true);
+function assertSupportedExecutionSettings(
+	node: INode,
+	settings: ExecutionSetting[] = UNSUPPORTED_EXECUTION_SETTINGS,
+): void {
+	const unsupported = settings.find(([key]) => node[key] === true);
 	if (unsupported) {
 		throw new UnsupportedWorkflowError(
 			`Node "${node.name}" uses ${unsupported[1]}, which is not supported yet.`,
@@ -566,7 +578,7 @@ class SubNodeTrees {
 			}
 
 			this.assertSupportedSubNode(source, parent);
-			assertSupportedExecutionSettings(source);
+			assertSupportedExecutionSettings(source, UNSUPPORTED_SUB_NODE_EXECUTION_SETTINGS);
 			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
 
 			subNodesByKey.set(entryKey, {

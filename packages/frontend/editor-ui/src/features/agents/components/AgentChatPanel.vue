@@ -2475,7 +2475,6 @@ onBeforeUnmount(() => {
 				:budget-increase-pending="budgetIncreasePending"
 				:retry-message-id="retryMessageId"
 				:retry-disabled="retryDisabled"
-				:has-older-messages="hasOlderMessages"
 				:loading-older-messages="isLoadingOlderMessages"
 				:load-older-messages-failed="loadOlderMessagesFailed"
 				:thinking-label="props.thinkingLabel"
