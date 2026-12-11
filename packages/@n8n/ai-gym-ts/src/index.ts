@@ -1,6 +1,5 @@
 import { Gym, type GymOptions } from './core/gym';
 import { builtInProviders } from './providers/registry';
-import { WorkerGym, type WorkerGymOptions } from './worker/worker-gym';
 
 export { Gym } from './core/gym';
 export type { CreateTenantOptions, GymOptions } from './core/gym';
@@ -34,8 +33,6 @@ export { ServiceRegistry } from './core/gym';
 export type { ParsedRequest } from './core/http';
 export { DEFAULT_LIMITS } from './core/types';
 export { jsonBytes } from './core/store';
-export { GymWorkerExitedError, WorkerGym, WorkerTenant } from './worker/worker-gym';
-export type { WorkerGymOptions } from './worker/worker-gym';
 export type {
 	CredentialResult,
 	GymEvent,
@@ -60,12 +57,4 @@ export async function createAiGym(options: CreateAiGymOptions = {}): Promise<Gym
 	const { enabledProviders, ...rest } = options;
 	const providers = rest.providers ?? (rest.services ? [] : builtInProviders(enabledProviders));
 	return await Gym.create({ ...rest, providers });
-}
-
-/**
- * A Gym with the built-in providers of this package, in a worker thread with a heap cap. The
- * worker starts with the first tenant.
- */
-export async function createWorkerAiGym(options: WorkerGymOptions = {}): Promise<WorkerGym> {
-	return await WorkerGym.create(options);
 }

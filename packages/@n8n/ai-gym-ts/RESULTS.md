@@ -1,12 +1,15 @@
 # The TypeScript and Zig AI Gyms under load
 
-`node scripts/ai-gym-scale-push.mjs --run=<fair1000|burst|throughput|worlds|soak|container>`
-measured these numbers. Each Gym ran in a child process of its own, one child for each measure
-and level, with the same call mix: Slack post and history, Linear create and list, Sheets append
-and read. Both Gyms ran with raised limits, so no preset limit stopped either one.
+A scale script measured these numbers. It was removed to keep the change small. It is in the
+history of this branch (`packages/cli/scripts/ai-gym-scale-push.mjs` at commit `9c1a568fb7f`).
+Each Gym ran in a child process of its own, one child for each measure and level, with the same
+call mix: Slack post and history, Linear create and list, Sheets append and read. Both Gyms ran
+with raised limits, so no preset limit stopped either one.
 
 - Zig: `@n8n/ai-gym@0.13.0` (native addon), in process.
-- TS: `@n8n/ai-gym-ts` in the n8n thread ("TS"), and in a worker thread ("TS worker").
+- TS: `@n8n/ai-gym-ts` in the n8n thread. A worker-thread variant was also measured. It is not
+  in this branch. It kept the event loop of n8n free (loop delay p99 ≤ 2.5 ms) at about the same
+  throughput, at the cost of more RSS.
 - Host: Apple M5 Pro × 18, 48 GB, macOS (darwin 27.0.0), arm64, Node v26.12.0.
 - Linux: `node:26-bookworm-slim` in Docker Desktop on the same host, with a memory limit.
 
@@ -24,20 +27,20 @@ and read. Both Gyms ran with raised limits, so no preset limit stopped either on
 
 ## Summary
 
-| Measure | Zig 0.13.0 | TS | TS worker |
-| --- | --- | --- | --- |
-| Sustained calls/s on the host (p99 ≤ 50 ms) | 32,500 | **57,500** (2 runs) | 50,000 / 57,500 (2 runs) |
-| Call p99 at the sustained rate | 9.0 ms | 13.4 / 48.3 ms | 16.0 / 37.0 ms |
-| CPU at the sustained rate (% of a core) | 90 | 126–129 | 151–153 |
-| Live heap / RSS at the sustained rate | 240 / 2,742 MB | 1,707 / 2,345–2,657 MB | 298–342 / 2,875–5,241 MB |
-| RSS for each open chat | 42 KB | 21–24 KB | 29–47 KB |
-| Open 200,000 chats | 9.8 s | 3.9 s | 20.7 s |
-| Burst, 50,000 chats: slowest round | 1,195 ms | 416 ms | 578 ms |
-| Burst, 200,000 chats: slowest round | 5,385 ms | 3,528 ms | 2,498 ms |
-| GC pauses, 200,000-chat burst | 2.9 s | 11.5 s | not measured (worker) |
-| Linux 512 MiB / 1 GiB / 2 GiB, sustained calls/s | 5,000 / 10,000 / 22,500 | 10,000 / 17,500 / 20,000 (before the fix) | not run |
-| 30-minute soak at about half the sustained rate | 0 failed of 29.2M | 0 failed of 22.4M | 0 failed of 9.0M |
-| Native addon loaded | yes, in each child | no child | no child |
+| Measure | Zig 0.13.0 | TS |
+| --- | --- | --- |
+| Sustained calls/s on the host (p99 ≤ 50 ms) | 32,500 | **57,500** (2 runs) |
+| Call p99 at the sustained rate | 9.0 ms | 13.4 / 48.3 ms |
+| CPU at the sustained rate (% of a core) | 90 | 126–129 |
+| Live heap / RSS at the sustained rate | 240 / 2,742 MB | 1,707 / 2,345–2,657 MB |
+| RSS for each open chat | 42 KB | 21–24 KB |
+| Open 200,000 chats | 9.8 s | 3.9 s |
+| Burst, 50,000 chats: slowest round | 1,195 ms | 416 ms |
+| Burst, 200,000 chats: slowest round | 5,385 ms | 3,528 ms |
+| GC pauses, 200,000-chat burst | 2.9 s | 11.5 s |
+| Linux 512 MiB / 1 GiB / 2 GiB, sustained calls/s | 5,000 / 10,000 / 22,500 | 10,000 / 17,500 / 20,000 (before the fix) |
+| 30-minute soak at about half the sustained rate | 0 failed of 29.2M | 0 failed of 22.4M |
+| Native addon loaded | yes, in each child | no child |
 
 What it shows:
 
@@ -45,8 +48,6 @@ What it shows:
   more heap. Both saturate one thread: neither can use more cores in one process.
 - Zig has shorter GC pauses, because its data lives outside the V8 heap.
 - TS uses about half the memory for each chat, so it goes further under a small memory limit.
-- The worker variant keeps the event loop of n8n free (loop delay p99 ≤ 2.5 ms at its sustained
-  rate), at the cost of more RSS.
 - No Gym failed a call in any burst, throughput or soak run once its limits were raised.
 
 ## Large worlds: one chat, then a save and a restore through Redis
@@ -78,8 +79,8 @@ Zig 0.13.0, with its defaults, failed first:
   256 bytes (32 MiB). With a raised pool: 0 failures, and each export and import worked.
 - One sheet stops at about 21,500 rows (`507 … max_records`) with the default pool.
 - `maxWorlds` (16 by default) limits the imported tenants that can be open. The JavaScript
-  wrapper does not pass it to the addon, so `Gym.create` cannot raise it. The script wraps the
-  addon to pass it.
+  wrapper does not pass it to the addon, so `Gym.create` cannot raise it. The scale script
+  wrapped the addon to pass it.
 
 TS has the same default total of 32 MiB for all tenants (`DEFAULT_LIMITS`), and 8 MiB for each
 tenant. It had 0 failures at its defaults at 1,000 chats.
@@ -87,8 +88,8 @@ tenant. It had 0 failures at its defaults at 1,000 chats.
 ## Conformance with the Zig Gym
 
 Each provider has a golden file of the replies of `@n8n/ai-gym@0.13.0`
-(`scripts/ai-gym-record-golden.mjs`). The conformance test sends the same requests to the TS Gym
-and compares each JSON path, with IDs and times masked.
+(`packages/cli/scripts/ai-gym-record-golden.mjs`). The conformance test sends the same requests
+to the TS Gym and compares each JSON path, with IDs and times masked.
 
 | Provider | Calls that match | Allowed differences |
 | --- | --- | --- |

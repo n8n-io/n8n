@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createAiGym, createWorkerAiGym } from '../../index';
+import { createAiGym } from '../../index';
 import {
 	CONFORMANCE_MODES,
 	compareWithGolden,
@@ -38,8 +38,7 @@ async function runAll(gym: ConformanceGym, provider: string) {
 }
 
 /**
- * The conformance test of one provider: this Gym, in this thread and in a worker thread, against
- * the golden file that the reference Gym recorded. The reference Gym is not needed.
+ * The conformance test of one provider: this Gym against the golden file that the reference Gym recorded. The reference Gym is not needed.
  */
 export function describeConformance(provider: string): void {
 	const conformance = PROVIDER_CONFORMANCE[provider];
@@ -66,20 +65,6 @@ export function describeConformance(provider: string): void {
 				);
 			} finally {
 				gym.close();
-			}
-		});
-
-		it('answers the same in a worker thread', async () => {
-			const inProcess = await createAiGym();
-			const worker = await createWorkerAiGym();
-			try {
-				const here = await runAll(inProcess, provider);
-				const there = await runAll(worker, provider);
-				const result = compareWithGolden({ ...golden, modes: here }, there, []);
-				expect(show(result.unexpected)).toBe('');
-			} finally {
-				inProcess.close();
-				worker.close();
 			}
 		});
 	});
