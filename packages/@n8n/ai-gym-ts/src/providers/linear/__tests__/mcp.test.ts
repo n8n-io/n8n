@@ -1,3 +1,6 @@
+import { join } from 'node:path';
+
+import { readGolden } from '../../../conformance/__tests__/conformance-suite';
 import { createAiGym, type Gym, type GymResponse, type RequestHandler } from '../../../index';
 import { IGNORED_ARGUMENTS, UNSUPPORTED_ARGUMENTS } from '../mcp';
 import { LINEAR_NODE_QUERIES as Q } from '../node-queries';
@@ -261,6 +264,20 @@ describe('Linear MCP', () => {
 		);
 	});
 
+	it('answers 501 for each tool that the reference Gym lists and this Gym does not serve', async () => {
+		const golden = readGolden(join(__dirname, 'golden.json'));
+		const listed = golden.modes.plain.find((reply) => reply.name === 'tools/list');
+		const referenceTools = Object.keys(listed?.paths ?? {}).flatMap(
+			(path) => /^body\.result\.tools\.([a-z_]+)\.name$/.exec(path)?.[1] ?? [],
+		);
+		const served = new Set(Object.keys(IMPLEMENTED_ARGUMENTS));
+		expect(referenceTools.length).toBeGreaterThan(50);
+
+		for (const name of referenceTools.filter((tool) => !served.has(tool))) {
+			expect({ name, status: (await tool(name))?.statusCode }).toEqual({ name, status: 501 });
+		}
+	});
+
 	it.each(['save_comment', 'save_issue'])(
 		'answers 501 for the %s tool, which it does not implement yet',
 		async (name) => {
@@ -271,10 +288,12 @@ describe('Linear MCP', () => {
 	);
 
 	it('reports an unknown tool in the tool result, and a missing tool name as an RPC error', async () => {
-		expect(rpcOf(await tool('make_coffee')).result).toEqual({
-			content: [{ type: 'text', text: 'Error: Unknown tool: make_coffee' }],
-			isError: true,
-		});
+		for (const name of ['make_coffee', '__proto__', 'constructor', 'toString']) {
+			expect(rpcOf(await tool(name)).result).toEqual({
+				content: [{ type: 'text', text: `Error: Unknown tool: ${name}` }],
+				isError: true,
+			});
+		}
 		expect(rpcOf(await rpc('tools/call', {})).error).toEqual({
 			code: -32602,
 			message: 'Missing tool name',
@@ -291,10 +310,16 @@ describe('Linear MCP', () => {
 			message: 'Method not found',
 		});
 		expect(rpcOf(await mcp('{not json')).error).toEqual({ code: -32700, message: 'Parse error' });
-		expect(rpcOf(await mcp({ jsonrpc: '2.0', id: {}, method: 'ping' })).error).toEqual({
-			code: -32600,
-			message: 'Invalid Request',
-		});
+		for (const invalid of [
+			{ jsonrpc: '2.0', id: {}, method: 'ping' },
+			{ id: 1, method: 'ping' },
+			{ jsonrpc: '1.0', id: 1, method: 'ping' },
+		]) {
+			expect(rpcOf(await mcp(invalid)).error).toEqual({
+				code: -32600,
+				message: 'Invalid Request',
+			});
+		}
 	});
 
 	it('accepts a notification without a reply', async () => {
