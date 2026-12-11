@@ -595,7 +595,8 @@ does not run in the merge queue.
 
 **Inputs:** the filter leaves out `i18n/src`, `stores/src` and `chat/src`,
 because no screenshot loads them. `visual/visual-imports.test.mjs` fails when a
-design-system file starts to import one of them.
+design-system file starts to import one of them. The `Render screenshots` job
+runs it, so it runs on each PR that changes the design system.
 
 ### Other Manual Workflows
 

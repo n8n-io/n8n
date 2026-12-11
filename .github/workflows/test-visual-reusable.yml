@@ -46,6 +46,12 @@ jobs:
         with:
           build-command: ''
 
+      # The `visual` filter leaves out packages that no screenshot loads. This
+      # test fails when a design-system file starts to import one of them. It
+      # runs here, so that it runs on each PR that changes the design system.
+      - name: Check the visual inputs
+        run: node --test .github/scripts/visual/visual-imports.test.mjs
+
       - name: Compare screenshots
         id: compare
         env:
