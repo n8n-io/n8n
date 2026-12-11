@@ -134,7 +134,7 @@ describe('Linear MCP', () => {
 		}
 	});
 
-	it('handles, refuses or ignores each argument of each tool schema', async () => {
+	it('classifies each argument of each tool schema as read, refused or ignored', async () => {
 		const tools = (rpcOf(await rpc('tools/list')).result?.tools ?? []) as ToolDefinition[];
 
 		for (const definition of tools) {
