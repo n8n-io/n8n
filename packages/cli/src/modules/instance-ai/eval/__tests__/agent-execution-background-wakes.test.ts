@@ -251,6 +251,20 @@ describe('EvalAgentExecutionService background sub-agent jobs', () => {
 		expect(result.errors).toEqual([expect.stringContaining('waits for an approval')]);
 	});
 
+	it('keeps the first reply and fails the run when reading the jobs fails', async () => {
+		agentEvaluation.evalBackgroundJobs.mockRejectedValue(new Error('database is gone'));
+		generate.mockResolvedValueOnce(delegated);
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, singleShot);
+
+		expect(result.success).toBe(false);
+		expect(result.finalText).toBe('Research started. I will report back.');
+		expect(result.errors).toEqual([
+			'Reading the background jobs of the eval thread failed: database is gone',
+		]);
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalled();
+	});
+
 	it('keeps the wake exchange in the thread for the next turn', async () => {
 		const service = buildService();
 		agentEvaluation.evalBackgroundJobs

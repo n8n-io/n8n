@@ -824,8 +824,8 @@ export class EvalAgentExecutionService {
 		const { threadId } = turnContext.persistence;
 		for (let index = 0; ; index++) {
 			const jobs = await this.waitForBackgroundJobs(threadId, deadline);
-			const stopReason = backgroundStopReason(jobs, index);
-			if (stopReason !== undefined || !jobs.wakeMessage) {
+			const stopReason = 'error' in jobs ? jobs.error : backgroundStopReason(jobs, index);
+			if ('error' in jobs || stopReason !== undefined || !jobs.wakeMessage) {
 				return {
 					output: withBackgroundWakes(output, wakes, first.output, stopReason),
 					threadMessages,
@@ -856,10 +856,16 @@ export class EvalAgentExecutionService {
 	private async waitForBackgroundJobs(
 		threadId: string,
 		deadline: number,
-	): Promise<AgentEvaluationBackgroundJobs> {
+	): Promise<AgentEvaluationBackgroundJobs | { error: string }> {
 		const agentEvaluation = Container.get(AgentEvaluationService);
 		for (;;) {
-			const jobs = await agentEvaluation.evalBackgroundJobs(threadId);
+			let jobs: AgentEvaluationBackgroundJobs;
+			try {
+				jobs = await agentEvaluation.evalBackgroundJobs(threadId);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return { error: `Reading the background jobs of the eval thread failed: ${message}` };
+			}
 			const remainingMs = deadline - Date.now();
 			if (jobs.running === 0 || remainingMs <= 0) return jobs;
 			await sleep(Math.min(BACKGROUND_JOB_POLL_MS, remainingMs));
