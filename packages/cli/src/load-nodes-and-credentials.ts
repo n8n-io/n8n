@@ -709,10 +709,7 @@ export class LoadNodesAndCredentials {
 				known.credentials[type] = {
 					className,
 					sourcePath: loader.resolveSourcePath(sourcePath),
-					supportedNodes:
-						loader instanceof PackageDirectoryLoader
-							? supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`)
-							: undefined,
+					supportedNodes: supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`),
 					extends: extendsArr,
 				};
 			}

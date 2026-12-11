@@ -12,6 +12,7 @@ type GenerateTextCall = {
 			parse(value: unknown): unknown;
 		};
 	};
+	providerOptions?: Record<string, Record<string, unknown>>;
 };
 
 type OutputObjectOptions = {
@@ -135,5 +136,29 @@ describe('episodic memory defaults', () => {
 		expect(counter.incrementTokenCount).toHaveBeenCalledWith(13);
 		expect(counter.incrementMessageCount).not.toHaveBeenCalled();
 		expect(counter.incrementToolCallCount).not.toHaveBeenCalled();
+	});
+
+	it('passes low effort providerOptions for Claude 5+ models', async () => {
+		const consolidation = {
+			facts: [
+				{
+					candidateId: 'candidate-1',
+					relations: [{ entryId: 'entry-1', reason: 'Same renewal date.', relation: 'update' }],
+					mergedContent: 'Acme renewal is on 15 March.',
+				},
+			],
+		};
+		mockGenerateText.mockResolvedValue({
+			output: consolidation,
+			finalStep: { providerMetadata: undefined },
+		} as GenerateTextResult);
+
+		await createEpisodicMemoryConsolidateFn('anthropic/claude-haiku-5-5')(consolidatorInput);
+		await createEpisodicMemoryConsolidateFn('openai/gpt-4o-mini')(consolidatorInput);
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: { effort: 'low' },
+		});
+		expect(mockGenerateText.mock.calls[1][0].providerOptions).toBeUndefined();
 	});
 });
