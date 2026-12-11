@@ -578,8 +578,8 @@ export function labelIds(issue: StoredRecord): string[] {
 // Replies
 // ---------------------------------------------------------------------------------------------
 
-/** The reply of Linear to a missing or unknown token. */
-export function unauthorized(): ServiceReply {
+/** The reply of Linear to a missing or unknown token, on GraphQL and on the MCP server. */
+export function unauthorized(eventType = 'linear.graphql'): ServiceReply {
 	const body = {
 		errors: [
 			{
@@ -596,7 +596,7 @@ export function unauthorized(): ServiceReply {
 			},
 		],
 	};
-	return { response: json(401, body, CONTENT_TYPE), eventType: 'linear.graphql', ok: false };
+	return { response: json(401, body, CONTENT_TYPE), eventType, ok: false };
 }
 
 function data(doc: Doc, value: unknown): ServiceReply {
