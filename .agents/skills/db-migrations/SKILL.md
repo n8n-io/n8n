@@ -125,6 +125,7 @@ CI checks the items marked **(CI)** on each migration file that a PR adds. The `
 - [ ] **If using `addColumns`, `dropColumns`, `addNotNull`, `dropNotNull`, `addEnumCheck`, or `dropEnumCheck`:** verified whether the target table has incoming FKs. If so, either set `withFKsDisabled = true as const` (in a `sqlite/` subclass if this is a `common/` migration) or use raw `ALTER TABLE ADD COLUMN` for nullable/defaulted columns. — [SQLite table recreation risk](#sqlite-table-recreation-risk)
 - [ ] **Each SQLite table is rebuilt at most once.** Several recreating calls on the same table copy it several times. Combine them, or use raw `ALTER TABLE ADD COLUMN` for nullable columns. — [SQLite table recreation risk](#sqlite-table-recreation-risk)
 - [ ] **An index on a busy table has a measured build time** in the PR description. — [Locks on existing Postgres tables](#locks-on-existing-postgres-tables)
+- [ ] **No table rewrite or full scan on a busy table.** A type change, `SET NOT NULL`, a new foreign key or `CHECK`, or a default that is not a constant follows [Locks on existing Postgres tables](#locks-on-existing-postgres-tables). On a busy table, a new foreign key or `CHECK` is added `NOT VALID` and validated in a later release.
 - [ ] **The migration cannot block startup.** A new `NOT NULL` column without a default has its rows cleared or backfilled first. Every loop ends. A failed precondition throws, and does not skip the work silently. — [Do not block startup](#do-not-block-startup)
 - [ ] **No live-app value imports** in the migration body. Inline types/utility code locally, for example a local copy of `IUserSettings`. Helpers from `@n8n/utils`, such as `isRecord`, are allowed. **(CI)** — [Never import entities as values](#never-import-entities-as-values)
 - [ ] **Each `runInBatches` query has `ORDER BY`** on a unique column. **(CI)** — [Use Batch Operations](#use-batch-operations)
@@ -454,6 +455,20 @@ All six require a final options parameter with `recreatesOnSqlite: true` — Typ
 On Postgres, some changes scan the whole table while they hold a lock. This is a problem on a busy table. A busy table can hold millions of rows, or the app writes to it often. `DEFAULT_BUSY_TABLES` in the [`migration-busy-table`](../../../packages/quality/policy/code-health/src/rules/migration-busy-table.rule.ts) code-health rule lists the busy tables, for example `execution_entity` and `workflow_entity`. Use that list. Do not keep a second list in this skill.
 
 **Measure an index on a busy table.** `CREATE INDEX` blocks writes until it finishes. `CREATE INDEX CONCURRENTLY` cannot run inside a transaction, and n8n always runs migrations in a transaction. Use a normal index, measure the build time on a realistic row count, and write the result in the PR description.
+
+**All pending migrations share one transaction on Postgres.** n8n runs them inside the transaction that holds the migration lock (`migrateWithAdvisoryLock` in `db-connection.ts`). A lock that one migration takes stays held until the last pending migration commits. An instance that upgrades across several releases runs all of them in that one transaction. If the instance sets a statement timeout, it applies to every migration statement, and one slow statement rolls back the whole upgrade.
+
+**Know which changes scan or rewrite the table.** On a busy table, these hold a lock that blocks reads or writes while they scan or rewrite every row:
+
+| Change | What Postgres does | Instead |
+|---|---|---|
+| Change a column's type | Rewrites the table. Exception: a change that keeps the stored format, for example `varchar(n)` to `text` or to a longer `varchar`. | Add a new column, write both, switch reads, and drop the old column in a later release. |
+| `SET NOT NULL` | Scans every row. | Backfill first (see [Do not block startup](#do-not-block-startup)). On a busy table, measure it like an index. |
+| Add a foreign key | Scans the referencing table to check every row. | Add it with `NOT VALID`, then run `VALIDATE CONSTRAINT` in a later release. Validation takes a weaker lock that does not block writes. |
+| Add a `CHECK` constraint | Scans every row. | Same as a foreign key: `NOT VALID` now, `VALIDATE CONSTRAINT` later. |
+| Add a column with a default that is not a constant, such as `now()` or `gen_random_uuid()` | Rewrites the table. A constant default does not (Postgres 11 and later). | Add the column without a default or with a constant default, and fill it in application code or in batches. |
+
+The DSL has no `NOT VALID` option, so use raw SQL, as `1791542683581-AddTimeoutSecondsToScheduler.ts` does. Adding a nullable column, dropping a column, and dropping `NOT NULL` only change the catalog, so they are fast on any table.
 
 ### Column types
 
@@ -794,7 +809,7 @@ Count source vs temp before swapping; throw on mismatch. Silent row loss during 
 
 ### Atomic SQL within the migration's transaction
 
-Some migrations override with `transaction = false as const` for big DDL on engines that disallow it inside a transaction. Otherwise, leave transactions alone — TypeORM wraps each migration in one by default.
+On Postgres, all pending migrations run in the migration lock's transaction (see [Locks on existing Postgres tables](#locks-on-existing-postgres-tables)), so `transaction = false` has no effect there. On SQLite, each migration runs in its own transaction, and `transaction = false as const` runs it outside one. Otherwise, leave transactions alone.
 
 ---
 
