@@ -301,23 +301,26 @@ vi.mock('@ai-sdk/minimax', () => ({
 }));
 
 vi.mock('@ai-sdk/amazon-bedrock', () => ({
-	createAmazonBedrock:
-		(opts?: {
-			apiKey?: string;
-			region?: string;
-			accessKeyId?: string;
-			secretAccessKey?: string;
-			sessionToken?: string;
-		}) =>
-		(model: string) => ({
+	createAmazonBedrock: (opts?: {
+		apiKey?: string;
+		region?: string;
+		accessKeyId?: string;
+		secretAccessKey?: string;
+		sessionToken?: string;
+	}) => {
+		const describe = (model: string) => ({
 			provider: 'aws-bedrock',
 			modelId: model,
 			apiKey: opts?.apiKey,
 			region: opts?.region,
 			accessKeyId: opts?.accessKeyId,
 			secretAccessKey: opts?.secretAccessKey,
+			sessionToken: opts?.sessionToken,
 			specificationVersion: 'v3',
-		}),
+		});
+		// The chat path calls the factory result; the embedding path reads `embeddingModel`
+		return Object.assign(describe, { embeddingModel: describe });
+	},
 }));
 
 vi.mock('@ai-sdk/google-vertex/anthropic', () => ({
@@ -576,6 +579,24 @@ describe('createModel', () => {
 			expect(paths).toEqual(['/v1/responses']);
 		});
 
+		it.each([
+			[true, { openai: { store: false } }],
+			[undefined, undefined],
+		])(
+			'sends pinned Responses calls with store disabled only when statelessResponses is %s',
+			async (statelessResponses, providerOptions) => {
+				const { fetchFn } = fakeEndpoint({ '/v1/responses': 200 });
+				const model = build(
+					{ url: 'https://gateway.example/v1', apiStyle: 'responses', statelessResponses },
+					fetchFn,
+				);
+
+				const result = await model.doGenerate({ prompt: [] });
+
+				expect(result.providerOptions).toEqual(providerOptions);
+			},
+		);
+
 		it('keeps the official API on /responses without a probe', async () => {
 			const { fetchFn, paths } = fakeEndpoint({ '/v1/chat/completions': 200 });
 			const model = build({}, fetchFn);
@@ -657,6 +678,20 @@ describe('createModel', () => {
 			'x-proxy-auth': 'Bearer abc',
 			'anthropic-beta': 'tools-2024',
 		});
+	});
+
+	it('should build the model on the transport that the config wraps', () => {
+		const injected = vi.fn<typeof globalThis.fetch>();
+		const wrapped = vi.fn<typeof globalThis.fetch>();
+		const wrapFetch = vi.fn(() => wrapped);
+
+		const model = createModel(
+			{ id: 'anthropic/claude-sonnet-5-5', apiKey: 'sk-test', wrapFetch },
+			injected,
+		) as unknown as Record<string, unknown>;
+
+		expect(wrapFetch).toHaveBeenCalledWith(injected);
+		expect(model.fetch).toBe(wrapped);
 	});
 
 	it('should prefer HTTPS_PROXY over HTTP_PROXY', () => {
@@ -1158,6 +1193,19 @@ describe('createModel', () => {
 			expect(mockClientOAuth2.credentials.getToken).toHaveBeenCalledTimes(1);
 		});
 
+		it('mints a bearer token when the credential has no stored token', async () => {
+			const { oauthTokenData: _omit, ...withoutToken } = entraCreds;
+			const model = createModel({
+				id: 'azure-openai/gpt-4o',
+				resourceName: 'my-resource',
+				apiVersion: '2024-02-01',
+				endpointType: 'classic',
+				...withoutToken,
+			}) as unknown as { tokenProvider: () => Promise<string> };
+
+			await expect(model.tokenProvider()).resolves.toBe('minted-bearer');
+		});
+
 		it('calls the Responses API with a minted bearer for Foundry Entra', async () => {
 			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
 			let capturedHeaders: Headers | undefined;
@@ -1515,9 +1563,38 @@ describe('createModel', () => {
 		});
 	});
 
+	describe('ollama', () => {
+		it('uses the local chat endpoint without requiring an API key', () => {
+			expect(createModel('ollama/gemma4:latest')).toMatchObject({
+				provider: 'ollama',
+				modelId: 'gemma4:latest',
+				baseURL: 'http://localhost:11434/v1',
+				apiKey: undefined,
+				includeUsage: true,
+				supportsStructuredOutputs: true,
+			});
+		});
+
+		it.each(['https://models.example.com/ollama/', 'https://models.example.com/ollama/v1'])(
+			'preserves proxy paths and credentials for %s',
+			(baseURL) => {
+				const fetch = vi.fn();
+				expect(
+					createModel({ id: 'ollama/team/gemma4:latest', baseURL, apiKey: 'proxy-key' }, fetch),
+				).toMatchObject({
+					provider: 'ollama',
+					modelId: 'team/gemma4:latest',
+					baseURL: 'https://models.example.com/ollama/v1',
+					apiKey: 'proxy-key',
+					fetch,
+				});
+			},
+		);
+	});
+
 	describe('unsupported provider', () => {
-		it('should throw for ollama', () => {
-			expect(() => createModel('ollama/llama3')).toThrow(/Unsupported provider: "ollama"/);
+		it('should throw for an unknown provider', () => {
+			expect(() => createModel('unknown/llama3')).toThrow(/Unsupported provider: "unknown"/);
 		});
 
 		it('should include supported providers in the error message', () => {
@@ -1597,6 +1674,57 @@ describe('createEmbeddingModel', () => {
 		expect(model.provider).toBe('openai');
 		expect(model.modelId).toBe('text-embedding-3-small');
 		expect(model.apiKey).toBe('sk-test');
+	});
+
+	// n8n always names a credential: the resolver returns an object, empty at the least
+	it.each(['bedrock', 'amazon'])(
+		'should give %s embeddings a value for every field the SDK reads from the environment',
+		(prefix) => {
+			const model = createEmbeddingModel(
+				`${prefix}/amazon.titan-embed-text-v2:0`,
+				{},
+			) as unknown as Record<string, unknown>;
+
+			expect(model).toMatchObject({
+				provider: 'aws-bedrock',
+				apiKey: '',
+				accessKeyId: '',
+				secretAccessKey: '',
+			});
+			// Not key material, and a caller may leave it to AWS_REGION
+			expect(model.region).toBeUndefined();
+		},
+	);
+
+	// A caller of this package that names no credential has none to protect, so taking
+	// the SDK's own lookup away from it would only break it
+	it('should leave the Bedrock SDK its own lookup when no options are given', () => {
+		const model = createEmbeddingModel('bedrock/amazon.titan-embed-text-v2:0') as unknown as Record<
+			string,
+			unknown
+		>;
+
+		expect(model.provider).toBe('aws-bedrock');
+		expect(model.apiKey).toBeUndefined();
+		expect(model.accessKeyId).toBeUndefined();
+		expect(model.secretAccessKey).toBeUndefined();
+	});
+
+	it('should carry the resolved Bedrock credential through unchanged', () => {
+		const model = createEmbeddingModel('bedrock/amazon.titan-embed-text-v2:0', {
+			region: 'eu-central-1',
+			accessKeyId: 'AKIAEXAMPLE',
+			secretAccessKey: 'secret',
+			sessionToken: 'session',
+		}) as unknown as Record<string, unknown>;
+
+		expect(model).toMatchObject({
+			apiKey: '',
+			region: 'eu-central-1',
+			accessKeyId: 'AKIAEXAMPLE',
+			secretAccessKey: 'secret',
+			sessionToken: 'session',
+		});
 	});
 
 	it('should pass baseURL through to OpenAI-compatible embedding providers', () => {

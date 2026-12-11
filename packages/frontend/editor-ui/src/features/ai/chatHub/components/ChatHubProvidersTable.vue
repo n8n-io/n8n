@@ -2,7 +2,13 @@
 import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { type TableHeader } from '@n8n/design-system/legacy';
-import { N8nEmptyState, N8nActionToggle, N8nButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nEmptyState,
+	N8nActionDropdown,
+	N8nButton,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
 import {
 	type ChatHubLLMProvider,
@@ -73,7 +79,7 @@ const tableHeaders = ref<Array<TableHeader<ChatProviderSettingsDto>>>([
 const tableActions = computed(() => [
 	{
 		label: i18n.baseText('settings.chatHub.providers.table.action.editProvider'),
-		value: 'editProvider',
+		id: 'editProvider',
 		disabled: props.disabled,
 	},
 ]);
@@ -190,11 +196,10 @@ const onTableAction = (action: string, settings: ChatProviderSettingsDto) => {
 					</span>
 				</template>
 				<template #[`item.actions`]="{ item }">
-					<N8nActionToggle
+					<N8nActionDropdown
 						placement="bottom"
-						:actions="tableActions"
-						theme="dark"
-						@action="onTableAction($event, item)"
+						:items="tableActions"
+						@select="onTableAction($event, item)"
 					/>
 				</template>
 			</N8nDataTableServer>

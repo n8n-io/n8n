@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { DEBOUNCE_TIME, MIGRATE_WORKFLOW_MODAL_KEY, VIEWS } from '@/app/constants';
+import { DEBOUNCE_TIME, MIGRATE_WORKFLOW_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import type {
 	BreakingChangeRuleDetailResult,
@@ -65,6 +66,7 @@ import {
 	isBusy,
 	isSelectable,
 	isStale,
+	isUnresolved,
 	type MigrationContext,
 	type RowContext,
 } from './findingState';
@@ -270,8 +272,14 @@ function openMigrateModal(workflows: AffectedWorkflow[]) {
 }
 
 // Won't fix counts as resolved, so the badge counts only the unresolved findings. A
-// migration fixes the finding on save, so a migrated row is not unresolved either.
-const openCount = computed(() => quickFilterCounts.value.open);
+// migration fixes the finding on save, so a migrated row is not unresolved either. An
+// archived workflow does not run, so the badge leaves it out whatever the table shows.
+const openCount = computed(
+	() =>
+		state.value.affectedWorkflows.filter(
+			(row) => !row.isArchived && isUnresolved(row, migrationContext.value),
+		).length,
+);
 
 const { savingWorkflowIds, onFindingStatusChange, changeFindingStatuses } = useFindingTriage({
 	ruleId: () => props.migrationRuleId,
@@ -445,7 +453,12 @@ const onSearchInput = (value: string) => {
 const currentUserId = computed(() => usersStore.currentUserId ?? undefined);
 
 const quickFilterCounts = computed(() =>
-	countQuickFilters(state.value.affectedWorkflows, migrationContext.value, currentUserId.value),
+	countQuickFilters(
+		state.value.affectedWorkflows,
+		migrationContext.value,
+		currentUserId.value,
+		workflowFilters.value.showArchived,
+	),
 );
 
 const ownerFilterOptions = computed(() =>

@@ -13,11 +13,6 @@ import { Container } from '@n8n/di';
 @BackendModule({ name: 'execution-limits' })
 export class ExecutionLimitsModule implements ModuleInterface {
 	async init() {
-		const { FoldStepRegistry } = await import('@n8n/db');
-		const { ExecutionLimitUsageFoldStep } = await import('./execution-limit-usage.fold-step.js');
-
-		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
-
 		// Loaded even when unlicensed so an unlicensed instance returns 403 instead of 404.
 		await import('./execution-limits.controller.js');
 
@@ -59,6 +54,13 @@ export class ExecutionLimitsModule implements ModuleInterface {
 
 		const { ExecutionUsageCache } = await import('./execution-usage-cache.js');
 		await Container.get(ExecutionUsageCache).start();
+	}
+
+	async registerFoldSteps() {
+		const { FoldStepRegistry } = await import('@n8n/db');
+		const { ExecutionLimitUsageFoldStep } = await import('./execution-limit-usage.fold-step.js');
+
+		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
 	}
 
 	async systemTasks() {

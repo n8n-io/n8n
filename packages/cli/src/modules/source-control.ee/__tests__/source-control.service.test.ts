@@ -933,6 +933,24 @@ describe('SourceControlService', () => {
 			});
 		});
 
+		it('rejects a new workflow with an invalid id before importing anything', async () => {
+			mockStatusService.getStatus.mockResolvedValueOnce([
+				mock<SourceControlledFile>({ id: 'wf-1', type: 'workflow', status: 'created' }),
+				mock<SourceControlledFile>({ id: '-bad', type: 'workflow', status: 'created' }),
+				mock<SourceControlledFile>({ id: 'a.b', type: 'workflow', status: 'modified' }),
+			]);
+
+			await expect(
+				sourceControlService.pullWorkfolder(mock<User>({ id: 'user-1' }), {
+					force: true,
+					autoPublish: 'none',
+				}),
+			).rejects.toThrow(/^Invalid workflow ids: -bad$/);
+
+			expect(sourceControlImportService.importTeamProjectsFromWorkFolder).not.toHaveBeenCalled();
+			expect(sourceControlImportService.importWorkflowFromWorkFolder).not.toHaveBeenCalled();
+		});
+
 		it('stores the pulled commit after a successful pull', async () => {
 			mockStatusService.getStatus.mockResolvedValueOnce([]);
 			sourceControlImportService.importWorkflowFromWorkFolder.mockResolvedValue([]);

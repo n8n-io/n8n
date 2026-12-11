@@ -94,10 +94,86 @@ describe('credentials in the Promote preview', () => {
 			expect(credentialRow(resources)).toMatchObject({ selectable: false, parentKey: null });
 		});
 
-		it('does not make a credential selectable on Apply', () => {
+		it('makes an added credential of the project selectable on Apply', () => {
 			const { resources } = preview(side([]), side([{ target: OWNED_TARGET }]), 'apply');
 
-			expect(credentialRow(resources)).toMatchObject({ selectable: false });
+			expect(credentialRow(resources)).toMatchObject({ change: 'added', selectable: true });
+		});
+
+		it('does not list a credential that the Apply plan keeps', () => {
+			const { resources } = buildPreview({
+				operation: {
+					direction: 'apply',
+					planned: new Map([['credential:C', { change: 'unchanged' }]]),
+				},
+				projectIds: [PROJECT.id],
+				base: side([]),
+				desired: side([{ target: OWNED_TARGET }]),
+			});
+
+			expect(credentialRow(resources)).toBeUndefined();
+		});
+
+		it('keeps a required credential that the user cannot see as a dependency that is not selectable', () => {
+			const visible = new Set<string>();
+			const { resources } = preview(
+				{ ...side([]), visibleCredentialIds: visible },
+				{ ...side([{ target: OWNED_TARGET, usedBy: 'wf' }]), visibleCredentialIds: visible },
+				'apply',
+			);
+
+			expect(credentialRow(resources)).toMatchObject({ selectable: false, parentKey: null });
+		});
+
+		it('lists a credential that the Apply plan renames as selectable', () => {
+			const { resources } = buildPreview({
+				operation: {
+					direction: 'apply',
+					planned: new Map([['credential:C', { change: 'modified', previousName: 'Old key' }]]),
+				},
+				projectIds: [PROJECT.id],
+				base: side([]),
+				desired: side([{ target: OWNED_TARGET }]),
+			});
+
+			expect(credentialRow(resources)).toMatchObject({ change: 'modified', selectable: true });
+		});
+	});
+
+	describe('A changed credential lists the workflows that use it only when it is not selectable', () => {
+		const workflowKeys = (resources: Array<{ type: string; key: string }>) =>
+			resources.filter(({ type }) => type === 'workflow').map(({ key }) => key);
+
+		it.each(['promote', 'apply'] as const)(
+			'lists a selectable credential on %s without the unchanged workflow that uses it',
+			(direction) => {
+				const { resources } = buildPreview({
+					operation: {
+						direction,
+						// On Apply, the import plan decides the change of a credential.
+						planned:
+							direction === 'apply'
+								? new Map([['credential:C', { change: 'modified', previousName: 'CRM key' }]])
+								: null,
+					},
+					projectIds: [PROJECT.id],
+					base: side([{ target: OWNED_TARGET, usedBy: 'wf' }]),
+					desired: side([{ target: OWNED_TARGET, usedBy: 'wf', name: 'CRM token', blob: 'other' }]),
+				});
+
+				expect(credentialRow(resources)).toMatchObject({ change: 'modified', selectable: true });
+				expect(workflowKeys(resources)).toEqual([]);
+			},
+		);
+
+		it('lists the workflow that carries a changed credential that is not selectable', () => {
+			const { resources } = preview(
+				side([{ target: TOP_LEVEL_TARGET, usedBy: 'wf' }]),
+				side([{ target: TOP_LEVEL_TARGET, usedBy: 'wf', name: 'CRM token', blob: 'other' }]),
+			);
+
+			expect(credentialRow(resources)).toMatchObject({ change: 'modified', selectable: false });
+			expect(workflowKeys(resources)).toEqual(['workflow:wf']);
 		});
 	});
 
