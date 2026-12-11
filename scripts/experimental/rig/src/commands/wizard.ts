@@ -8,6 +8,7 @@ import {
 	type Language,
 	MAX_SLOT,
 	parseTopology,
+	requiredServices,
 	type TopologyInput,
 } from '../config/env-yaml';
 import { isPresetName, PRESETS, type PresetName } from '../config/presets';
@@ -248,6 +249,22 @@ export async function wizard(
 		},
 	]);
 	if (mail) topology.mail = { provider: 'mailpit' };
+	topology.services = 'shared';
+	const containers = requiredServices(parseTopology({ name: 'wizard', ...topology }));
+	if (containers.includes('postgres') || containers.includes('redis')) {
+		topology.services = await select(
+			'Postgres and Redis',
+			[
+				{
+					value: 'shared',
+					label: 'Shared',
+					hint: 'one container each for all shared environments, a database per instance',
+				},
+				{ value: 'dedicated', label: 'Dedicated', hint: 'own containers for this environment' },
+			],
+			'shared',
+		);
+	}
 	const license =
 		options.license === undefined ? await licenseStep(topology.mains ?? 1) : options.license;
 	if (license) topology.license = license;

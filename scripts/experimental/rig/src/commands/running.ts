@@ -1,7 +1,7 @@
 import { defineCommand } from 'citty';
 import pc from 'picocolors';
 
-import { requiredServices } from '../config/env-yaml';
+import { requiredServices, sharedServices } from '../config/env-yaml';
 import { displayPath } from '../config/paths';
 import { listEnvNames, RigEnv } from '../environment';
 import { RigError } from '../errors';
@@ -11,7 +11,8 @@ import { type DependencyMode, Session } from '../runtime/session';
 import { openSplit, splitPanes, splitPlan } from '../runtime/split';
 import { collectStatus, type EnvStatus } from '../runtime/status';
 import { type InspectMode, Supervisor } from '../runtime/supervisor';
-import { serviceAddress, servicesDown, servicesUp } from '../services/compose';
+import { serviceAddress, servicesDown, servicesUp, sharedServicesDown } from '../services/compose';
+import { liveStates } from '../runtime/state';
 import type { Component } from '../topology/components';
 import { instanceLabel } from '../topology/slots';
 import { validateTopology } from '../topology/validate';
@@ -196,8 +197,29 @@ async function stopEnvironment(env: RigEnv): Promise<void> {
 	if ((await stopEverything(env)).length === 0) ui.success('No component was running.');
 	if (requiredServices(env.topology).length > 0) {
 		await servicesDown(env.instanceKey, env.paths);
-		ui.success('Stopped the services. The data stays.');
+		ui.success(
+			sharedServices(env.topology).length > 0
+				? 'Stopped the services. The data stays. The shared services keep running.'
+				: 'Stopped the services. The data stays.',
+		);
 	}
+}
+
+/** The instances of shared environments whose components run. */
+function sharedServiceUsers(): string[] {
+	const users: string[] = [];
+	for (const name of listEnvNames()) {
+		try {
+			for (const env of RigEnv.load(name).instances()) {
+				if (sharedServices(env.topology).length > 0 && liveStates(env.paths).length > 0) {
+					users.push(instanceLabel(name, env.instance));
+				}
+			}
+		} catch {
+			// rig reports the error when the environment loads.
+		}
+	}
+	return users;
 }
 
 /** Stops every environment. A failure in one instance does not stop the others. */
@@ -229,6 +251,7 @@ async function stopAllEnvironments(): Promise<void> {
 		}
 	}
 	if (failed.length > 0) throw new RigError(`Could not stop ${failed.join(', ')}.`);
+	if (await sharedServicesDown()) ui.success('Stopped the shared services. The data stays.');
 	ui.success(`Stopped ${names.length} environment${names.length === 1 ? '' : 's'}.`);
 }
 
@@ -331,14 +354,41 @@ export const servicesCommand = defineCommand({
 				const services = await servicesUp(env.instanceKey, env.topology, env.paths);
 				if (services.length === 0) ui.info('This topology needs no services.');
 				for (const service of services) {
-					ui.success(`${service} is ready: ${serviceAddress(env.topology, env.paths, service)}`);
+					ui.success(
+						`${service} is ready: ${serviceAddress(env.topology, env.paths, service, env.instanceKey)}`,
+					);
 				}
 			},
 		}),
 		down: defineCommand({
 			meta: { name: 'down', description: 'Stop the services. The data stays' },
-			args: { ...envArg },
+			args: {
+				...envArg,
+				shared: {
+					type: 'boolean',
+					description: 'Stop the shared Postgres and Redis of all shared environments instead',
+				},
+				force: {
+					type: 'boolean',
+					description: 'With --shared: stop them also while components of shared environments run',
+				},
+			},
 			async run({ args }) {
+				if (args.shared) {
+					const users = sharedServiceUsers();
+					if (users.length > 0 && !args.force) {
+						throw new RigError(
+							`Running components of ${users.join(', ')} use the shared services.`,
+							`Stop them with \`${RIG} stop --env <name>\`, or add --force.`,
+						);
+					}
+					ui.success(
+						(await sharedServicesDown())
+							? 'Stopped the shared services. The data stays.'
+							: 'The shared services do not run.',
+					);
+					return;
+				}
 				const env = loadEnv(args.env);
 				await servicesDown(env.instanceKey, env.paths);
 				ui.success('Stopped the services.');

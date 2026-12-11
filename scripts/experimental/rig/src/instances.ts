@@ -234,6 +234,14 @@ function withInstancesLock<T>(fn: () => T): T {
 	}
 }
 
+/** The keys `<env>` and `<env>_<id>` of every instance of an environment, also of the retired ones. */
+export function allInstanceKeys(env: string, paths: EnvPaths): string[] {
+	const later = Object.entries(readInstances(paths))
+		.filter(([, entry]) => entry.slot !== undefined || entry.retired)
+		.map(([id]) => `${env}_${id}`);
+	return [env, ...later];
+}
+
 function writeInstances(paths: EnvPaths, registry: InstanceRegistry): void {
 	const temp = `${paths.instancesFile}.${process.pid}.tmp`;
 	writeFileSync(temp, `${JSON.stringify(registry, null, '\t')}\n`);

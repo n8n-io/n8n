@@ -1,6 +1,7 @@
-import { describeTopology, requiredServices, servicePorts } from '../config/env-yaml';
+import { describeTopology, isSharedService, requiredServices } from '../config/env-yaml';
 import type { RigEnv } from '../environment';
 import { serviceAddress, servicesStatus, type ServiceName } from '../services/compose';
+import { hostPorts, sharedDatabase, sharedRedisPrefixes } from '../services/shared';
 import { type Component, portsOf } from '../topology/components';
 import { isReady, readinessProbe } from './health';
 import { type ComponentState, liveState } from './state';
@@ -21,6 +22,12 @@ export interface ServiceStatusEntry {
 	/** The host ports, with the slot. */
 	ports: number[];
 	address: string;
+	/** True when the shared Postgres or Redis serves this service. */
+	shared: boolean;
+	/** The database of the instance in the shared Postgres. Null for other services. */
+	database: string | null;
+	/** The Redis key prefixes of the instance in the shared Redis. Null for other services. */
+	keyPrefixes: string[] | null;
 }
 
 export interface ComponentStatusEntry {
@@ -94,12 +101,17 @@ export async function collectStatus(env: RigEnv, supervisor: Supervisor): Promis
 	const statuses = needed.length > 0 ? servicesStatus(env.instanceKey, env.topology) : [];
 	const services = needed.map((name): ServiceStatusEntry => {
 		const status = statuses.find((s) => s.name === name);
+		const shared = isSharedService(env.topology, name);
 		return {
 			name,
 			state: status?.state ?? 'stopped',
 			health: status?.health || null,
-			ports: servicePorts(env.topology, name),
-			address: serviceAddress(env.topology, env.paths, name),
+			ports: hostPorts(env.topology, name),
+			address: serviceAddress(env.topology, env.paths, name, env.instanceKey),
+			shared,
+			database: shared && name === 'postgres' ? sharedDatabase(env.instanceKey) : null,
+			keyPrefixes:
+				shared && name === 'redis' ? Object.values(sharedRedisPrefixes(env.instanceKey)) : null,
 		};
 	});
 

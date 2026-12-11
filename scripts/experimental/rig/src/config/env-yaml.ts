@@ -25,6 +25,11 @@ export type EngineMode = z.infer<typeof engineModeSchema>;
 
 export const TUNNEL_METRICS_PORT = 20241;
 export const MAX_SLOT = 49;
+/** The environment name that the shared services use for their compose project and containers. */
+export const SHARED_SERVICES_NAME = 'shared';
+/** Below the Postgres and Redis ports of slot 0, so no slot reaches them. */
+export const SHARED_POSTGRES_PORT = 5431;
+export const SHARED_REDIS_PORT = 6378;
 
 /**
  * A public HTTPS URL through a Cloudflare tunnel. `tunnel: cloudflare` is the
@@ -80,7 +85,10 @@ export type MailConfig = z.infer<typeof mailSchema>;
 
 export const topologySchema = z
 	.object({
-		name: z.string().regex(ENV_NAME_PATTERN, 'use lowercase letters, digits, and dashes'),
+		name: z
+			.string()
+			.regex(ENV_NAME_PATTERN, 'use lowercase letters, digits, and dashes')
+			.refine((name) => name !== SHARED_SERVICES_NAME, 'the shared services use this name'),
 		/** `auto`: the checkout of the current directory, then the checkout of rig. `repo:<path>`: that checkout. */
 		source: z
 			.union([z.literal('auto'), z.string().regex(/^repo:.+/, 'use auto or repo:<path>')])
@@ -119,13 +127,23 @@ export const topologySchema = z
 			.string()
 			.regex(LICENSE_NAME_PATTERN, 'use lowercase letters, digits, - and _')
 			.optional(),
-		services: z
-			.object({
-				postgres: serviceSchema(5432),
-				redis: serviceSchema(6379),
-			})
-			.strict()
-			.default({}),
+		/**
+		 * `shared`: one Postgres and one Redis serve every shared environment, with
+		 * a database and key prefixes for each instance. `services: shared` is the
+		 * short form of `services: { mode: shared }`. The image and port of each
+		 * service apply only to `dedicated`.
+		 */
+		services: z.preprocess(
+			(value) => (typeof value === 'string' ? { mode: value } : value),
+			z
+				.object({
+					mode: z.enum(['dedicated', 'shared']).default('dedicated'),
+					postgres: serviceSchema(5432),
+					redis: serviceSchema(6379),
+				})
+				.strict()
+				.default({}),
+		),
 	})
 	.strict();
 
@@ -173,6 +191,26 @@ export function requiredServices(topology: Topology): ServiceName[] {
 	return services;
 }
 
+export type SharedServiceName = 'postgres' | 'redis';
+
+/** Whether the shared services serve this service of the topology. */
+export function isSharedService(
+	topology: Topology,
+	service: ServiceName,
+): service is SharedServiceName {
+	return topology.services.mode === 'shared' && (service === 'postgres' || service === 'redis');
+}
+
+/** The services of the topology that the shared services serve. */
+export function sharedServices(topology: Topology): SharedServiceName[] {
+	return requiredServices(topology).filter((service) => isSharedService(topology, service));
+}
+
+/** The services of the topology that run in the compose project of the instance. */
+export function dedicatedServices(topology: Topology): ServiceName[] {
+	return requiredServices(topology).filter((service) => !isSharedService(topology, service));
+}
+
 /**
  * The main host port of a service, with the slot. The tunnel publishes only
  * its metrics port. For Mailpit it is the SMTP port.
@@ -216,6 +254,7 @@ export function describeTopology(topology: Topology): string {
 		parts.push(`tunnel: ${topology.tunnel.hostname ?? 'cloudflare quick tunnel'}`);
 	}
 	if (topology.mail.provider === 'mailpit') parts.push('mail: mailpit');
+	if (sharedServices(topology).length > 0) parts.push('services: shared');
 	if (topology.license) parts.push(`license: ${topology.license}`);
 	if (topology.slot > 0) parts.push(`slot ${topology.slot}`);
 	return parts.join(' · ');

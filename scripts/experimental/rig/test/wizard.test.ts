@@ -91,7 +91,7 @@ describe('wizard ports', () => {
 		const input = await wizard('new');
 
 		expect(portsPrompt()).toEqual(['Ports', slotChoices(new Map()), 1]);
-		expect(input).toMatchObject({ name: 'new', slot: 1 });
+		expect(input).toMatchObject({ name: 'new', slot: 1, services: 'shared' });
 	});
 
 	it('should select the first free slot above the slots of other environments', async () => {

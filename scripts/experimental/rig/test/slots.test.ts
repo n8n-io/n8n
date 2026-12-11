@@ -8,6 +8,8 @@ import {
 	saveTopology,
 	servicePort,
 	servicePorts,
+	SHARED_POSTGRES_PORT,
+	SHARED_REDIS_PORT,
 } from '../src/config/env-yaml';
 import { envsDir, EnvPaths } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
@@ -58,9 +60,12 @@ describe('port slots', () => {
 		expect(services.postgres.ports).toEqual(['127.0.0.1:5434:5432']);
 	});
 
-	it('should give every slot its own ports, below the ephemeral range and away from common ports', () => {
+	it('should give every slot its own ports, below the ephemeral range and away from common ports and the shared services', () => {
 		const avoid = [3306, 5000, 5173, 7000, 8080, 9229];
-		const owner = new Map<number, number>();
+		const owner = new Map<number, number | string>([
+			[SHARED_POSTGRES_PORT, 'shared'],
+			[SHARED_REDIS_PORT, 'shared'],
+		]);
 		for (let slot = 0; slot <= MAX_SLOT; slot++) {
 			const topology = parseTopology({
 				name: 's',

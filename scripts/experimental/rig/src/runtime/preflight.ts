@@ -60,7 +60,9 @@ export async function preflight(
 		ui.info(`Starting services: ${services.join(', ')}`);
 		await servicesUp(env.instanceKey, env.topology, env.paths);
 		for (const service of services) {
-			ui.success(`${service} is ready: ${serviceAddress(env.topology, env.paths, service)}`);
+			ui.success(
+				`${service} is ready: ${serviceAddress(env.topology, env.paths, service, env.instanceKey)}`,
+			);
 		}
 	}
 }

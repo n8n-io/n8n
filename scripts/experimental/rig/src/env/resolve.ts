@@ -66,6 +66,8 @@ export interface ResolveContext {
 	inheritEnv?: boolean;
 	/** The public URL of the tunnel, when it runs. */
 	tunnelUrl?: string;
+	/** The environment name, then `_<id>` for an instance after the first. */
+	instanceKey?: string;
 }
 
 /** Parent shell keys that every component gets. */
@@ -196,7 +198,7 @@ export function resolveProcessEnv(ctx: ResolveContext, component: ProcessCompone
 
 	const resolved = merge([
 		shellLayer(ctx),
-		fromRecord('default', 'rig default', defaultProcessEnv()),
+		fromRecord('default', 'rig default', defaultProcessEnv(ctx)),
 		fromRecord('managed', 'rig', managedProcessEnv(ctx, component)),
 		...fileLayers(
 			ctx,

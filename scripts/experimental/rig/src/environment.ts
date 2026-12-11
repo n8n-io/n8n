@@ -229,6 +229,7 @@ export class RigEnv {
 			paths: this.paths,
 			repoRoot: this.repoRoot,
 			tunnelUrl: this.tunnelUrl(),
+			instanceKey: this.instanceKey,
 			...this.overrides,
 			...overrides,
 		};
