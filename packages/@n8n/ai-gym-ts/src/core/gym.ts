@@ -235,7 +235,8 @@ export class Gym {
 	}
 
 	/**
-	 * A tenant from `Tenant.export()` or `Tenant.exportJson()` of this Gym or of another Gym. It
+	 * A tenant from the snapshot of `Tenant.export()`, or from the `json` text of
+	 * `Tenant.exportJson()`, of this Gym or of another Gym. It
 	 * answers each call as the original did: the same records in the same order, the ID counter,
 	 * the tokens and secrets, the deleted seed records and the event position. Its event log
 	 * starts empty. The records of a provider that this Gym does not have stay in the tenant for
