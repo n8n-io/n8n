@@ -211,7 +211,9 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 			id: 'version-change-reply',
 			phase: 'after-build',
 			text: "When `workflow_builder_build_workflow` returns `nodeVersionChanges`, the chat shows that list under the save step. Do not repeat the list in the reply. Do not contradict it. Name only the parameters that need the user's action, for example a value that the save did not carry over. Do not quote their values.",
-			appliesWhen: 'The user asked to upgrade, downgrade or change the version of a node.',
+			// Retrieval never sees tool results, so this matches the user's request, not the save result.
+			appliesWhen:
+				'The user asked to upgrade, update, migrate, downgrade or change the version of a node, or to use the latest, newest or an older version (v2).',
 		},
 		{
 			id: 'unique-webhook-path',
