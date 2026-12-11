@@ -1347,6 +1347,24 @@ export class AgentRepository extends BaseRepository<Agent> {
 		await this.serviceAccountRepository.rename(previous.identityId, name, ctx);
 	}
 
+	/** The project agents among `ids`, archived agents included. */
+	async findNamesAndProjectsByIds(
+		ids: string[],
+		ctx: OperationContext,
+	): Promise<Array<ProjectScoped<Pick<Agent, 'id' | 'name' | 'projectId' | 'isArchived'>>>> {
+		const agents: Array<Pick<Agent, 'id' | 'name' | 'projectId' | 'isArchived'>> = [];
+		// In batches: a collection can have more agents than SQLite allows bound parameters.
+		for (const chunk of chunkIds([...new Set(ids)])) {
+			agents.push(
+				...(await this.managerFor(ctx).find(Agent, {
+					where: { id: In(chunk) },
+					select: ['id', 'name', 'projectId', 'isArchived'],
+				})),
+			);
+		}
+		return agents.filter(isProjectAgent);
+	}
+
 	/** The project of each agent, to send an update push to the right project. */
 	async findProjectIdsByIds(
 		ids: string[],
