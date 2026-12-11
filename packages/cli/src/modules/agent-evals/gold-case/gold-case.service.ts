@@ -86,11 +86,12 @@ export class GoldCaseService {
 		);
 		return rows
 			.filter(({ threadId }) => readable.has(threadId))
-			.map(({ id, threadId, state, userMessages }) => ({
+			.map(({ id, threadId, state, userMessages, goal }) => ({
 				id,
 				threadId,
 				state,
 				firstUserMessage: truncate(userMessages[0] ?? '', FIRST_MESSAGE_LENGTH),
+				goal,
 			}));
 	}
 }

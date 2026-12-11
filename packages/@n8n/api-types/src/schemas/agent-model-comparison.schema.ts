@@ -17,6 +17,8 @@ export interface GoldCaseRecord {
 	state: GoldCaseState;
 	/** The first user message of the session, cut to 140 characters. */
 	firstUserMessage: string;
+	/** What the user wanted. `null` until the first comparison finds it. */
+	goal: string | null;
 }
 
 export class GoldCaseStateDto extends Z.class({

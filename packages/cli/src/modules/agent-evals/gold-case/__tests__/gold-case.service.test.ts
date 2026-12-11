@@ -199,18 +199,30 @@ describe('GoldCaseService', () => {
 		expect(repository.listByAgent).not.toHaveBeenCalled();
 	});
 
-	it('lists the gold cases of an agent with the first message cut to 140 characters', async () => {
+	it('lists the gold cases of an agent with the first message cut to 140 characters and the goal when known', async () => {
 		repository.listByAgent.mockResolvedValue([
-			goldRow({ id: 'a', threadId: 't-a', state: 'gold', userMessages: ['x'.repeat(300)] }),
-			goldRow({ id: 'b', threadId: 't-b', state: 'rejected', userMessages: [] }),
+			goldRow({
+				id: 'a',
+				threadId: 't-a',
+				state: 'gold',
+				userMessages: ['x'.repeat(300)],
+				goal: 'Find the order',
+			}),
+			goldRow({ id: 'b', threadId: 't-b', state: 'rejected', userMessages: [], goal: null }),
 		]);
 		threads.findManyByIds.mockResolvedValue([thread('t-a'), thread('t-b')]);
 
 		const list = await service().list(user, 'project-1', 'agent-1');
 
 		expect(list).toEqual([
-			{ id: 'a', threadId: 't-a', state: 'gold', firstUserMessage: `${'x'.repeat(140)}...` },
-			{ id: 'b', threadId: 't-b', state: 'rejected', firstUserMessage: '' },
+			{
+				id: 'a',
+				threadId: 't-a',
+				state: 'gold',
+				firstUserMessage: `${'x'.repeat(140)}...`,
+				goal: 'Find the order',
+			},
+			{ id: 'b', threadId: 't-b', state: 'rejected', firstUserMessage: '', goal: null },
 		]);
 	});
 
