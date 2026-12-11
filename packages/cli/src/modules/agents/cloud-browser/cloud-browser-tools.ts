@@ -1,14 +1,21 @@
-import type { BuiltTool, ToolContext } from '@n8n/agents';
+import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
+import type { CloudBrowserSessionClosedReason } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import { Tool } from '@n8n/agents/tool';
+import {
+	APPROVAL_RESUME_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA,
+	type ApprovalResumePayload,
+	type ApprovalSuspendPayload,
+	Tool,
+} from '@n8n/agents/tool';
 import { OperationalError, UserError } from '@n8n/errors';
-import type { CallToolResult, ToolDefinition } from '@n8n/mcp-browser';
+import type { AffectedResource, CallToolResult, ToolDefinition } from '@n8n/mcp-browser';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
 
 import {
 	safeErrorDetails,
-	type CloudBrowserSessionClosedReason,
+	type CloudBrowserWindowChange,
 	type CloudBrowserSessionManager,
 } from './cloud-browser-session-manager';
 import type { CloudBrowserSession } from './cloud-browser-session-provider';
@@ -43,6 +50,9 @@ const CLOUD_BROWSER_TOOLKIT_TOOLS: ReadonlySet<string> = new Set([
 	'browser_content',
 	'browser_console',
 	'browser_network',
+	// Windows. A site opens a window itself; the agent can only list and close them.
+	'browser_tab_list',
+	'browser_tab_close',
 ]);
 
 const START_SESSION_DESCRIPTION =
@@ -70,6 +80,7 @@ const SESSION_CLOSED_MESSAGES: Record<CloudBrowserSessionClosedReason, string> =
 	idleTimeout: `The browser session was closed because no browser tool was used for ${CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS / 60_000} minutes. Its pages, sign-ins and cookies are gone. ${START_SESSION_HINT}`,
 	connectionLost: `The browser session closed unexpectedly. Its pages, sign-ins and cookies are gone. ${START_SESSION_HINT}`,
 };
+const UNSUPPORTED_RESOURCE_MESSAGE = 'The cloud browser does not support this action.';
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
 const TOOL_NOT_AVAILABLE_MESSAGE = 'This browser tool is not available.';
 const TOOL_FAILED_MESSAGE = 'The browser tool failed.';
@@ -95,8 +106,26 @@ const startSessionInputSchema = z.object({
 		),
 });
 
-/** The part of a run that a browser tool reads. */
-type BrowserToolRunContext = Pick<ToolContext, 'persistence' | 'hostContext' | 'abortSignal'>;
+/**
+ * The hostname that the toolkit reports for a page without one: `about:blank`, and `data:`,
+ * `javascript:` and `file:` URLs, whose pages can reach any website.
+ */
+const NO_HOSTNAME = 'browser';
+
+const OTHER_WINDOW_MESSAGE =
+	'Browser tools work only in the current window. When a site opens a new window, the tools move to it.';
+
+const CLOSE_FIRST_WINDOW_MESSAGE =
+	'This is the first window of the session, so it cannot be closed. Only a window that a site opened can be closed.';
+
+/** The run of a browser tool. A tool suspends only to ask the user about a hostname. */
+type BrowserToolRunContext = InterruptibleToolContext<
+	ApprovalSuspendPayload,
+	ApprovalResumePayload
+>;
+
+/** The user's answer on the card for a hostname. */
+type HostnameDecision = ApprovalResumePayload & { hostname: string };
 
 /**
  * Builds the cloud browser tools of an agent. Each tool acts on the session of
@@ -126,9 +155,62 @@ export async function createCloudBrowserTools({
 	// No tool the cloud browser shows reads `dir`.
 	const toolkitContext = { dir: tmpdir() };
 
-	const runOnSession = async (threadId: string | undefined, name: string, args: unknown) => {
-		if (!threadId) return errorResult(NOT_AVAILABLE_MESSAGE);
-		return await sessions.use(threadId, async (toolkit) => {
+	/**
+	 * Lets a call use the hostnames it touches. Returns what stops the call: a refusal, or the
+	 * card that asks the user about the first hostname without a grant. Returns nothing when
+	 * the call can run.
+	 */
+	const gateHostnames = async (
+		threadId: string,
+		ctx: BrowserToolRunContext,
+		toolName: string,
+		resources: AffectedResource[],
+	) => {
+		for (const { kind, resource: hostname, description } of resources) {
+			// Only hostnames are checked here, so a call that touches anything else does not run.
+			if (kind !== 'host') return errorResult(UNSUPPORTED_RESOURCE_MESSAGE);
+			if (hostname === NO_HOSTNAME) return errorResult(NO_HOST_MESSAGE);
+			if (sessions.isHostnameAllowed(threadId, hostname)) continue;
+			if (ctx.approvalContext?.approvedKeys.has(hostnameGrantKey(hostname))) continue;
+			return await ctx.suspend(
+				{
+					type: 'approval',
+					toolName,
+					displayName: description,
+					// Only a run with an approval context can keep an answer for the session.
+					...(ctx.approvalContext && { supportsSessionApproval: true }),
+					args: { hostname },
+				},
+				{ resumeSchema: APPROVAL_RESUME_SCHEMA },
+			);
+		}
+		return undefined;
+	};
+
+	/** Records the user's answer. The host keeps an answer "for the session" as a grant of the thread. */
+	const recordHostnameDecision = async (
+		ctx: BrowserToolRunContext,
+		{ hostname, ...decision }: HostnameDecision,
+	) => {
+		if (decision.scope === 'session' && !ctx.approvalContext) {
+			throw new UserError('Session approvals are not available for this tool.');
+		}
+		await ctx.approvalContext?.onDecision(hostnameGrantKey(hostname), decision);
+		ctx.abortSignal?.throwIfAborted();
+	};
+
+	/**
+	 * Runs a toolkit tool on the session of the thread. First it checks the hostnames that
+	 * the call touches, unless the caller checked them already.
+	 */
+	const runOnSession = async (
+		ctx: BrowserToolRunContext,
+		threadId: string,
+		name: string,
+		args: unknown,
+		{ checkHostnames = true }: { checkHostnames?: boolean } = {},
+	) =>
+		await sessions.use(threadId, async (toolkit) => {
 			if (!toolkit) {
 				const closedReason = sessions.closedReason(threadId);
 				return errorResult(
@@ -138,7 +220,25 @@ export async function createCloudBrowserTools({
 			const tool = toolkit.tools.find((candidate) => candidate.name === name);
 			if (!tool) return errorResult(TOOL_NOT_AVAILABLE_MESSAGE);
 			try {
-				return await tool.execute(args, toolkitContext);
+				const parsedArgs: unknown = tool.inputSchema.parse(args);
+				const { activePageId, adapter } = toolkit.connection.getConnection();
+				const pageId = z.object({ pageId: z.string() }).safeParse(parsedArgs).data?.pageId;
+				if (pageId !== undefined && pageId !== activePageId)
+					return errorResult(OTHER_WINDOW_MESSAGE);
+				if (name === 'browser_tab_close' && sessions.windowCount(threadId) === 1) {
+					return errorResult(CLOSE_FIRST_WINDOW_MESSAGE);
+				}
+				if (checkHostnames) {
+					// Checked on the session that the call runs on, with the arguments that it runs with.
+					const resources = await tool.getAffectedResources(parsedArgs, toolkitContext);
+					const blocked = await gateHostnames(threadId, ctx, name, resources);
+					if (blocked) return blocked;
+				}
+				const result = await tool.execute(parsedArgs, toolkitContext);
+				const windowChange = sessions.readUnreportedWindowChange(threadId);
+				if (!windowChange) return result;
+				const pageUrl = adapter.getPageUrl(windowChange.pageId);
+				return withWindowChangeNote(result, windowChangeNote(windowChange, pageUrl));
 			} catch (error) {
 				// A failed tool returns an error result and does not throw, so this error is unexpected.
 				// Its message can contain data that the model must not see, so the model gets a fixed text.
@@ -150,6 +250,19 @@ export async function createCloudBrowserTools({
 				return errorResult(TOOL_FAILED_MESSAGE);
 			}
 		});
+
+	/** Runs a toolkit tool for the run, after it records the user's answer on a hostname card. */
+	const runToolkitTool = async (ctx: BrowserToolRunContext, name: string, args: unknown) => {
+		const threadId = ctx.persistence?.threadId;
+		if (!threadId) return errorResult(NOT_AVAILABLE_MESSAGE);
+		const decision = readHostnameDecision(ctx);
+		if (decision) {
+			await recordHostnameDecision(ctx, decision);
+			if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
+			if (decision.scope !== 'session') sessions.allowHostname(threadId, decision.hostname);
+		}
+		// The gate runs again after an answer: the page can be on another hostname by now.
+		return await runOnSession(ctx, threadId, name, args);
 	};
 
 	const startSession = async (
@@ -157,6 +270,7 @@ export async function createCloudBrowserTools({
 		ctx: BrowserToolRunContext,
 	) => {
 		if (!isWebsiteUrl(url)) return errorResult(NO_HOST_MESSAGE);
+		const hostname = new URL(url).hostname;
 
 		const threadId = ctx.persistence?.threadId;
 		const userId = getRunOperationContext(ctx.hostContext).requester?.id;
@@ -164,6 +278,24 @@ export async function createCloudBrowserTools({
 		if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
 		// A cancelled run has released its session. Do not open one that nothing releases.
 		if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
+
+		// Asked before the session opens, so a hostname the user denies costs no browser.
+		const decision = readHostnameDecision(ctx);
+		if (decision) {
+			await recordHostnameDecision(ctx, decision);
+			if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
+		}
+		if (decision?.hostname !== hostname) {
+			const stop = await gateHostnames(threadId, ctx, CLOUD_BROWSER_START_SESSION_TOOL_NAME, [
+				{
+					toolGroup: 'browser',
+					kind: 'host',
+					resource: hostname,
+					description: `Browser: ${hostname}`,
+				},
+			]);
+			if (stop) return stop;
+		}
 
 		let session: CloudBrowserSession;
 		try {
@@ -176,13 +308,21 @@ export async function createCloudBrowserTools({
 					: 'Could not open a browser session.',
 			);
 		}
-		return withBrowserLocation(await runOnSession(threadId, 'browser_navigate', { url }), session);
+		// The new session holds what the user allowed for this session only.
+		if (decision && decision.scope !== 'session') sessions.allowHostname(threadId, hostname);
+		return withBrowserLocation(
+			// The hostname was checked before the session opened.
+			await runOnSession(ctx, threadId, 'browser_navigate', { url }, { checkHostnames: false }),
+			session,
+		);
 	};
 
 	const startSessionTool = new Tool(CLOUD_BROWSER_START_SESSION_TOOL_NAME)
 		.description(START_SESSION_DESCRIPTION)
 		.systemInstruction(SYSTEM_INSTRUCTION)
 		.input(startSessionInputSchema)
+		.suspend(APPROVAL_SUSPEND_SCHEMA)
+		.resume(APPROVAL_RESUME_SCHEMA)
 		.untrustedOutput()
 		.handler(async (input, ctx: BrowserToolRunContext) =>
 			throwIfFailed(await startSession(input, ctx)),
@@ -194,15 +334,42 @@ export async function createCloudBrowserTools({
 		new Tool(definition.name)
 			.description(definition.description)
 			.input(definition.inputSchema)
+			.suspend(APPROVAL_SUSPEND_SCHEMA)
+			.resume(APPROVAL_RESUME_SCHEMA)
 			.untrustedOutput()
 			.handler(async (args: unknown, ctx: BrowserToolRunContext) =>
-				throwIfFailed(await runOnSession(ctx.persistence?.threadId, definition.name, args)),
+				throwIfFailed(await runToolkitTool(ctx, definition.name, args)),
 			)
 			.toModelOutput(toModelOutput)
 			.build(),
 	);
 
 	return [startSessionTool, ...toolkitTools];
+}
+
+/**
+ * The user's answer on the card for a hostname, or nothing when the call is not a resume. The
+ * hostname comes from the card, not from the page now. An answer that cannot be read is a denial.
+ */
+function readHostnameDecision(ctx: BrowserToolRunContext): HostnameDecision | undefined {
+	const payload = APPROVAL_SUSPEND_SCHEMA.safeParse(ctx.suspendPayload);
+	if (!payload.success) return undefined;
+	const card = z.object({ hostname: z.string() }).safeParse(payload.data.args);
+	if (!card.success) return undefined;
+	const decision = APPROVAL_RESUME_SCHEMA.safeParse(ctx.resumeData);
+	return decision.success
+		? { hostname: card.data.hostname, ...decision.data }
+		: { hostname: card.data.hostname, approved: false };
+}
+
+/** Names the hostname, not the tool: a grant for one hostname must not allow the others. */
+function hostnameGrantKey(hostname: string): string {
+	return JSON.stringify(['cloud-browser-hostname', hostname]);
+}
+
+function hostnameDeniedMessage({ hostname, reason }: HostnameDecision): string {
+	const message = `The user did not allow the browser on ${hostname}`;
+	return reason ? `${message}: ${reason}` : `${message}.`;
 }
 
 /** Whether the URL is an http or https address. A session only opens websites. */
@@ -230,6 +397,28 @@ function withBrowserLocation(
 		...(proxyCountry && { proxyCountry }),
 	};
 	return { ...result, structuredContent: { browserLocation, ...result.structuredContent } };
+}
+
+/** Tells the model that the tools moved to another window, so it does not act on a page it cannot see. */
+function windowChangeNote({ type, pageId }: CloudBrowserWindowChange, pageUrl?: string) {
+	const hostname = pageUrl && URL.canParse(pageUrl) ? new URL(pageUrl).hostname : '';
+	const on = hostname ? ` on ${hostname}` : '';
+	if (type === 'closed') {
+		return `The window closed. Browser tools act on the previous window${on} again.`;
+	}
+	return (
+		`A new window opened${on}. Browser tools now act in it. ` +
+		`If you do not need it, close it with browser_tab_close and pageId "${pageId}". ` +
+		'When it closes, the tools act on the previous window again.'
+	);
+}
+
+/** Like the browser location, the note goes first in the structured content, to stay visible when a large page is cut. */
+function withWindowChangeNote(result: CallToolResult, windowChange: string): CallToolResult {
+	if (result.structuredContent) {
+		return { ...result, structuredContent: { windowChange, ...result.structuredContent } };
+	}
+	return { ...result, content: [...result.content, { type: 'text', text: windowChange }] };
 }
 
 function errorResult(message: string): CallToolResult {

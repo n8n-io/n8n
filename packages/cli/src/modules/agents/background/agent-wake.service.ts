@@ -5,7 +5,7 @@ import { UserRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import { OperationalError, UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
@@ -329,14 +329,10 @@ export class AgentWakeService {
 	): Promise<void> {
 		const first = jobs[0];
 		const ids = jobs.map((job) => job.id);
-		const userId = userIdFromSystemChatMemoryResourceId(first.parentResourceId);
-		const user = userId ? await this.userRepository.findByIdWithRole(userId) : null;
-		const thread =
-			user && !user.disabled
-				? await this.threadRepository.findOwnedById(provider.agentId, user.id, threadId)
-				: null;
+		const chat = await this.findSystemAgentChat(provider, first.parentResourceId, threadId);
 
-		if (user && thread && (await canUseSystemAgent(provider, user, thread.projectId))) {
+		if (chat) {
+			const { user, thread } = chat;
 			const message = provider.formatBackgroundJobsMessage
 				? await provider.formatBackgroundJobsMessage({ user, thread, jobs })
 				: formatWakeMessage(jobs);
@@ -354,6 +350,20 @@ export class AgentWakeService {
 		}
 		// The results of a user who can no longer use the thread are dropped: nobody can read them.
 		await this.backgroundJobService.markMailConsumed(threadId, ids, Boolean(first.pauseRequestId));
+	}
+
+	/** The user and the thread of a system agent's chat, when the user can still use it. */
+	private async findSystemAgentChat(
+		provider: SystemAgentProvider,
+		resourceId: string,
+		threadId: string,
+	) {
+		const userId = userIdFromSystemChatMemoryResourceId(resourceId);
+		const user = userId ? await this.userRepository.findByIdWithRole(userId) : null;
+		if (!user || user.disabled) return undefined;
+		const thread = await this.threadRepository.findOwnedById(provider.agentId, user.id, threadId);
+		if (!thread || !(await canUseSystemAgent(provider, user, thread.projectId))) return undefined;
+		return { user, thread };
 	}
 
 	private async releaseClaim(threadId: string, wakeAttemptId: string): Promise<void> {
@@ -390,18 +400,23 @@ export class AgentWakeService {
 		try {
 			const approval = await this.backgroundJobService.getApproval(job);
 			if (!approval) return;
-			const { agent, identity } = await this.resolveWakeTarget(job);
-			if (signal.aborted) return;
-			await this.orchestrator.deliverBackgroundApproval(
-				{
-					agentId: agent.id,
-					projectId: agent.projectId,
-					memory: { threadId: job.parentThreadId, resourceId: job.parentResourceId },
-					identity,
-				},
-				job.title,
-				approval,
-			);
+			const systemAgent = this.systemAgents.get(job.parentAgentId);
+			if (systemAgent) {
+				await this.checkSystemAgentChatAccess(systemAgent, job);
+			} else {
+				const { agent, identity } = await this.resolveWakeTarget(job);
+				if (signal.aborted) return;
+				await this.orchestrator.deliverBackgroundApproval(
+					{
+						agentId: agent.id,
+						projectId: agent.projectId,
+						memory: { threadId: job.parentThreadId, resourceId: job.parentResourceId },
+						identity,
+					},
+					job.title,
+					approval,
+				);
+			}
 			if (signal.aborted) return;
 			await this.jobRepository.markApprovalDelivered(
 				job.id,
@@ -415,6 +430,12 @@ export class AgentWakeService {
 				this.logger.warn('Failed to deliver a background approval', { jobId: job.id });
 			}
 		}
+	}
+
+	/** Like the n8n Chat UI, the chat of a system agent reads approvals from its job list. */
+	private async checkSystemAgentChatAccess(provider: SystemAgentProvider, job: AgentBackgroundJob) {
+		const chat = await this.findSystemAgentChat(provider, job.parentResourceId, job.parentThreadId);
+		if (!chat) throw new UserError('The user can no longer use the chat of the background job');
 	}
 
 	private async resolveIdentity(

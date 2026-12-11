@@ -305,6 +305,25 @@ describe('useAgentApi', () => {
 			]);
 		});
 
+		it('stops only the turn of a system agent, not its background tasks', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ cancelRequested: true });
+
+			await cancelAgentChatRun(restApiContext, 'project-1', 'assistant', 'run-1', 'system');
+			await cancelAgentChatExecution(
+				restApiContext,
+				'project-1',
+				'assistant',
+				'thread-1',
+				'execution-1',
+				'system',
+			);
+
+			expect(vi.mocked(makeRestApiRequest).mock.calls.map((call) => call.slice(2))).toEqual([
+				['/agents/system/assistant/chat/runs/run-1', { scope: 'foreground' }],
+				['/agents/system/assistant/chat/thread-1/executions/execution-1', { scope: 'foreground' }],
+			]);
+		});
+
 		it('reads a page of chat messages, with the cursor only when set', async () => {
 			vi.mocked(makeRestApiRequest).mockResolvedValue({ messages: [], openSuspensions: [] });
 
