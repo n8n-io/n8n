@@ -1,3 +1,11 @@
+## [1.123.107](https://github.com/n8n-io/n8n/compare/n8n@1.123.106...n8n@1.123.107) (2026-12-11)
+
+
+### Bug Fixes
+
+* **Microsoft SQL Node:** Update mssql to 10.0.6 on 1.x ([#46828](https://github.com/n8n-io/n8n/issues/46828)) ([78fb3a5](https://github.com/n8n-io/n8n/commit/78fb3a5231ee61a804fe19e0e417bdee669e30f4))
+
+
 ## [1.123.106](https://github.com/n8n-io/n8n/compare/n8n@1.123.105...n8n@1.123.106) (2026-12-10)
 
 
