@@ -33,7 +33,7 @@ export class SeedTemplate {
 				entries = new Map();
 				kinds.set(kind, entries);
 			}
-			const size = key.length + jsonBytes(record);
+			const size = Buffer.byteLength(key, 'utf8') + jsonBytes(record);
 			if (!entries.has(key)) records++;
 			bytes += size - (entries.get(key)?.bytes ?? 0);
 			entries.set(key, Object.freeze({ record: deepFreeze(record), bytes: size }));
@@ -128,7 +128,7 @@ export class TenantStore {
 		const own = rows?.get(key);
 		// A write over a shared seed record makes a copy for this tenant.
 		const previous = own ?? this.seedEntry(kind, key);
-		const bytes = this.counts ? key.length + jsonBytes(record) : 0;
+		const bytes = this.counts ? Buffer.byteLength(key, 'utf8') + jsonBytes(record) : 0;
 		const growth = bytes - (previous?.bytes ?? 0);
 		if (!previous && this.records >= this.maxRecords) return false;
 		if (

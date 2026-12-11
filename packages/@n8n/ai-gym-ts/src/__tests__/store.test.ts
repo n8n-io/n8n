@@ -79,6 +79,14 @@ describe('TenantStore', () => {
 		expect(store.get('k', 'b')).toBeUndefined();
 	});
 
+	it('counts a key in UTF-8 bytes', () => {
+		const store = new TenantStore(10, 1_000);
+		store.put('k', 'ключ', { id: 1 });
+		expect(store.byteSize).toBe(Buffer.byteLength('ключ') + jsonBytes({ id: 1 }));
+		const template = new SeedTemplate([['k', 'ключ', { id: 1 }]]);
+		expect(template.bytes).toBe(store.byteSize);
+	});
+
 	it('gives the bytes of a deleted or smaller record back to the Gym budget', () => {
 		const budget = { maxBytes: 1_000, usedBytes: 0 };
 		const store = new TenantStore(10, 1_000, budget);
