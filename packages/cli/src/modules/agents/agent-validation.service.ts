@@ -6,6 +6,7 @@ import {
 	AGENT_DECISION_TRIGGER_NODE_TYPE,
 	AI_GATEWAY_MANAGED_TAG,
 	agentTaskSchema,
+	findReservedToolCatalogNameCollisions,
 	findToolGuardrailRefIssues,
 	findVectorStoreToolNameCollisions,
 	getAgentModelProviderCredentialTypes,
@@ -402,6 +403,7 @@ export class AgentValidationService {
 			await this.prefetchReferenceLookups(ctx, skillWorkflowTools);
 
 		this.collectCoreIssues(config, issues);
+		this.collectReservedToolNameIssues(config, issues);
 		this.collectVectorStoreIssues(config, issues);
 		// Tool guardrails ride the approvals module: with it off, stale guardrails
 		// stay inert at run time and must not block publish or run with issues.
@@ -731,6 +733,30 @@ export class AgentValidationService {
 			if (!agentTaskSchema.safeParse(task).success || !isValidCronExpression(task.cronExpression)) {
 				issues.push(issue('invalid_value', `tasks.${index}`, { kind: 'task', id: ref.id, index }));
 			}
+		}
+	}
+
+	/**
+	 * Every user tool is deferred into the tool catalog, so names reserved by
+	 * the catalog (`find_tools`, `call_tool`) fail at runtime build time.
+	 */
+	private collectReservedToolNameIssues(
+		config: AgentJsonConfig,
+		issues: AgentConfigValidationIssue[],
+	) {
+		for (const collision of findReservedToolCatalogNameCollisions(config)) {
+			const path =
+				collision.toolType === 'custom'
+					? `tools.${collision.index}.id`
+					: `tools.${collision.index}.name`;
+			issues.push(
+				issue('invalid_value', path, {
+					kind: 'tool',
+					id: collision.name,
+					index: collision.index,
+					toolType: collision.toolType,
+				}),
+			);
 		}
 	}
 

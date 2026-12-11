@@ -5,6 +5,7 @@ import { AgentIntegrationConfigSchema } from './agent-integration.schema';
 import { AgentApprovalRouteSchema, AgentHitlConfigurationSchema } from './agent-hitl.schema';
 import { AGENT_MODEL_STRING_REGEX } from './model-providers';
 import { AGENT_REASONING_LEVELS } from './reasoning';
+import { sanitizeAgentToolName } from './sanitize-agent-tool-name';
 /**
  * Regex for valid custom tool ids. Shared with the backend service layer
  * so validation stays in sync with the JSON config schema.
@@ -990,6 +991,44 @@ export function tryParseConfigJson(
 		const msg = e instanceof SyntaxError ? e.message : String(e);
 		return { ok: false, errors: [{ path: '(root)', message: `JSON parse error: ${msg}` }] };
 	}
+}
+
+/** Tool names reserved by the runtime tool catalog (`find_tools`, `call_tool`). */
+export const RESERVED_TOOL_CATALOG_NAMES: ReadonlySet<string> = new Set([
+	'find_tools',
+	'call_tool',
+]);
+
+export interface ReservedToolNameCollision {
+	index: number;
+	toolType: AgentJsonToolConfig['type'];
+	name: string;
+}
+
+/**
+ * Flags enabled user tools whose runtime name collides with a reserved tool
+ * catalog name (`find_tools`, `call_tool`). Every user tool is deferred into
+ * the tool catalog, so a tool with one of those names fails when the agent builds.
+ */
+export function findReservedToolCatalogNameCollisions(
+	config: Pick<AgentJsonConfig, 'tools'>,
+): ReservedToolNameCollision[] {
+	const collisions: ReservedToolNameCollision[] = [];
+	const tools = config.tools ?? [];
+	for (let index = 0; index < tools.length; index++) {
+		const tool = tools[index];
+		if (tool.enabled === false) continue;
+		const name =
+			tool.type === 'custom'
+				? tool.id
+				: tool.type === 'workflow'
+					? sanitizeAgentToolName(tool.name ?? tool.workflow)
+					: tool.name;
+		if (RESERVED_TOOL_CATALOG_NAMES.has(name)) {
+			collisions.push({ index, toolType: tool.type, name });
+		}
+	}
+	return collisions;
 }
 
 /**
