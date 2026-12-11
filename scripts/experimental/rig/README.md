@@ -216,7 +216,7 @@ URLs of an environment:
 | `source` | The checkout that a start from the current directory uses |
 | `instance` | `id` and `checkout` of the [instance](#checkout). Before the first start of the instance, `id` is the id that it will get. Both are `null` when `rig` finds no checkout and no checkout has run the environment yet |
 | `urls` | `editor`, `mail`, and `public`. `null` when the environment does not have it |
-| `services[]` | `name`, `state` (`stopped` when there is no container), `health` (`null` without a health check), `ports`, `address` |
+| `services[]` | `name`, `state` (`stopped` when there is no container), `health` (`null` without a health check), `ports`, `address`, `shared` (`true` when the [shared services](#shared-services) serve it), `database` (the database of the instance in the shared Postgres, else `null`), `keyPrefixes` (the key prefixes of the instance in the shared Redis, else `null`) |
 | `components[]` | `name`, `kind`, `role`, `state` (`stopped`, `starting`, `ready`), `pid`, `ports`, `inspectPort`, `url` (mains), `startedAt`, `owner` (`null` in the background), `drift`, `source` |
 
 `rig panes --format json` has a `schemaVersion` too.
