@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { sleep } from '@n8n/utils/sleep';
 import { TEST_CONTAINER_IMAGES } from 'n8n-containers/test-containers';
 import { stringify } from 'yaml';
@@ -14,7 +15,7 @@ import {
 	servicePort,
 	type Topology,
 } from '../config/env-yaml';
-import type { EnvPaths } from '../config/paths';
+import { EnvPaths } from '../config/paths';
 import {
 	ENGINE_DATABASE,
 	POSTGRES_DATABASE,
@@ -387,22 +388,61 @@ export function removeProjectContainers(envName: string, paths: EnvPaths): boole
 	return true;
 }
 
-/** Removes the volumes of later instances of an environment, also of instances that rig no longer lists. */
-export async function removeInstanceVolumes(envName: string): Promise<void> {
-	const runtime = runningRuntime();
-	if (!runtime) return;
+/** Whether an instance of the environment, also a retired one, has a compose file: it used services. */
+function usedServices(paths: EnvPaths): boolean {
+	if (existsSync(new EnvPaths(paths.root).compose)) return true;
+	const instancesDir = join(paths.root, 'instances');
+	return (
+		existsSync(instancesDir) &&
+		readdirSync(instancesDir).some((id) =>
+			existsSync(new EnvPaths(paths.root, join(instancesDir, id)).compose),
+		)
+	);
+}
+
+export interface InstanceVolumes {
+	runtime: ContainerRuntime;
+	names: string[];
+}
+
+/**
+ * The volumes of the later instances of an environment, also of instances that
+ * rig no longer lists. Throws when the environment used services and they
+ * cannot be listed, so a delete does not report success with volumes left.
+ */
+export function instanceVolumes(envName: string, paths: EnvPaths): InstanceVolumes | undefined {
+	if (!usedServices(paths)) return undefined;
+	let runtime: ContainerRuntime;
+	try {
+		runtime = containerRuntime();
+	} catch {
+		// No runtime is installed, so no volumes are left.
+		return undefined;
+	}
+	assertRuntimeRunning(runtime);
 	const prefix = `${projectName(envName)}_`;
 	const result = spawnSync(runtime, ['volume', 'ls', '-q', '--filter', `name=${prefix}`], {
 		encoding: 'utf8',
 		stdio: ['ignore', 'pipe', 'ignore'],
 	});
-	if (result.status !== 0) return;
+	if (result.status !== 0) {
+		throw new RigError(
+			`Could not list the volumes of ${envName} with ${runtime}.`,
+			'Check that the container runtime runs, then try again.',
+		);
+	}
 	// The name filter matches anywhere in the name.
-	const volumes = result.stdout
+	const names = result.stdout
 		.split('\n')
 		.map((line) => line.trim())
 		.filter((volume) => volume.startsWith(prefix));
-	if (volumes.length > 0) await run(runtime, ['volume', 'rm', ...volumes]);
+	return { runtime, names };
+}
+
+export async function removeInstanceVolumes(volumes: InstanceVolumes | undefined): Promise<void> {
+	if (volumes && volumes.names.length > 0) {
+		await run(volumes.runtime, ['volume', 'rm', ...volumes.names]);
+	}
 }
 
 export function servicesStatus(envName: string, topology: Topology): ServiceStatus[] {

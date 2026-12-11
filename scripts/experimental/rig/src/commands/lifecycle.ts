@@ -25,7 +25,7 @@ import { setInDotenv } from '../env/dotenv';
 import { setEnvValue } from '../env/secret-store';
 import { ensureSecrets } from '../env/secrets';
 import { RigError } from '../errors';
-import { removeInstanceVolumes, servicesDown } from '../services/compose';
+import { instanceVolumes, removeInstanceVolumes, servicesDown } from '../services/compose';
 import { liveState, liveStates } from '../runtime/state';
 import { validateTopology } from '../topology/validate';
 import { printError, table, ui } from '../ui/output';
@@ -454,11 +454,12 @@ export const destroyCommand = defineCommand({
 			if (!isInteractive()) throw new RigError('Add --yes to confirm.');
 			if (!(await confirm(`Delete ${pc.bold(env.name)} and all its data?`, false))) return;
 		}
+		const volumes = instanceVolumes(env.name, env.paths);
 		for (const instance of env.instances()) {
 			await stopEverything(instance);
 			await servicesDown(instance.instanceKey, instance.paths, { volumes: true });
 		}
-		await removeInstanceVolumes(env.name);
+		await removeInstanceVolumes(volumes);
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);
 		ui.success(`Deleted ${env.name}.`);
