@@ -84,6 +84,20 @@ export const WithBadges: Story = {
 					icon: 'sparkles',
 					creditsTag: '120 left',
 				},
+				{
+					id: 'credits-low',
+					label: 'Gateway credits',
+					icon: 'sparkles',
+					creditsTag: '$0.35 left',
+					creditsTagVariant: 'warning',
+				},
+				{
+					id: 'credits-empty',
+					label: 'Gateway credits',
+					icon: 'sparkles',
+					creditsTag: '$0.00 left',
+					creditsTagVariant: 'danger',
+				},
 			];
 			return { items };
 		},

@@ -22,7 +22,30 @@ const managedAppVersion = z
 		'Version of the managed app that the credential uses, or that a new connection would use. Absent for a user-owned app or a type with no managed app. Use it to follow a managed app rollout. Reported when the credential is saved, so it does not show that the OAuth flow finished.',
 	);
 
+const topUpNudgesVariant = z.enum(['control', 'variant']);
+
 export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
+	GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED: {
+		name: 'Gateway credits top-up nudge exposed',
+		description:
+			'A user in the top-up nudges experiment reached a point where a nudge applies, such as a low Gateway credits balance after a run. Fires for the control variant too, which sees no nudge.',
+		properties: z.object({
+			placement: z
+				.enum([
+					'canvas_run_toast',
+					'settings_badge',
+					'editor_header',
+					'evaluation_run',
+					'production_checklist',
+					'canvas_chat',
+					'n8n_chat',
+					'agent_chat',
+				])
+				.describe('Where the nudge applies'),
+			variant: topUpNudgesVariant,
+			'$feature/168_gateway_credits_top_up_nudges': topUpNudgesVariant,
+		}),
+	},
 	USER_VIEWED_GATEWAY_CREDITS_CREDENTIAL_ERROR_NUDGE: {
 		name: 'User viewed Gateway credits credential error nudge',
 		description:
