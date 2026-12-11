@@ -207,4 +207,17 @@ describe('policy refusal handling', () => {
 			body,
 		);
 	});
+
+	it('returns plain-text body without throwing on non-JSON HTTP 429', async () => {
+		vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+			new Response('Too Many Requests', {
+				status: 429,
+				headers: { 'Content-Type': 'text/plain' },
+			}),
+		);
+
+		await expect(post('https://example.com/webhook', { action: 'sendMessage' })).resolves.toBe(
+			'Too Many Requests',
+		);
+	});
 });

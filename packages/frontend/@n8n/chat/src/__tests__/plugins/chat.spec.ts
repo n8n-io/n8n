@@ -446,6 +446,61 @@ describe('ChatPlugin', () => {
 			expect(chatStore.messages.value).toHaveLength(0);
 		});
 
+		it('should preserve newer session and messages when loadPreviousSession hits a policy refusal while in flight', async () => {
+			const staleSessionId = '5123f177-df4b-4c0b-b2a1-645432140313';
+			let rejectHistoryLoad!: (reason?: unknown) => void;
+			vi.mocked(api.loadPreviousSession).mockImplementationOnce(
+				async () =>
+					await new Promise<LoadPreviousSessionResponse>((_resolve, reject) => {
+						rejectHistoryLoad = reject;
+					}),
+			);
+			vi.mocked(api.sendMessage).mockResolvedValueOnce({ output: 'Hi there!' });
+
+			(window.localStorage.getItem as ReturnType<typeof vi.fn>)
+				.mockReturnValueOnce(staleSessionId)
+				.mockReturnValueOnce(null);
+
+			const loadPromise = chatStore.loadPreviousSession?.();
+
+			// User clicks Get Started and sends a message before the history request settles
+			await chatStore.startNewSession?.();
+			const activeSessionId = chatStore.currentSessionId.value;
+			expect(activeSessionId).not.toBe(staleSessionId);
+			await chatStore.sendMessage('Hello!');
+
+			vi.mocked(window.localStorage.setItem).mockClear();
+
+			rejectHistoryLoad(
+				new PolicyRefusalError('The execution limit of this project is reached (1 of 1).'),
+			);
+			const result = await loadPromise;
+
+			expect(result).toBe(activeSessionId);
+			expect(chatStore.currentSessionId.value).toBe(activeSessionId);
+			// eslint-disable-next-line @typescript-eslint/unbound-method
+			expect(window.localStorage.setItem).not.toHaveBeenCalled();
+			expect(chatStore.messages.value).toHaveLength(2);
+			expect(chatStore.messages.value[0]).toMatchObject({
+				text: 'Hello!',
+				sender: 'user',
+			});
+			expect(chatStore.messages.value[1]).toMatchObject({
+				text: 'Hi there!',
+				sender: 'bot',
+			});
+		});
+
+		it('should rethrow non-policy errors from loadPreviousSession', async () => {
+			(window.localStorage.getItem as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+				'5123f177-df4b-4c0b-b2a1-645432140313',
+			);
+			vi.mocked(api.loadPreviousSession).mockRejectedValueOnce(new Error('Network error'));
+
+			await expect(chatStore.loadPreviousSession?.()).rejects.toThrow('Network error');
+			expect(chatStore.currentSessionId.value).toBeNull();
+		});
+
 		it('should skip loading if loadPreviousSession is false', async () => {
 			mockOptions.loadPreviousSession = false;
 			chatStore = setupChatStore(mockOptions);
