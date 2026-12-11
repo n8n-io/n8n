@@ -7,8 +7,8 @@ import {
 	providerOfService,
 } from './provider';
 import type { LazyServiceDefinition, ServiceDefinition } from './service';
-import { type ByteBudget, SeedTemplate } from './store';
-import { Tenant, type TenantServices } from './tenant';
+import { type ByteBudget, SeedTemplate, SnapshotFormatError } from './store';
+import { parseTenantSnapshot, type ProviderSnapshot, Tenant, type TenantServices } from './tenant';
 import { DEFAULT_LIMITS, type GymLimits, type GymManifest } from './types';
 
 const MAX_TENANT_ID_LENGTH = 256;
@@ -70,6 +70,10 @@ export class ServiceRegistry implements TenantServices {
 			}
 			this.providers.set(provider.id, provider);
 			for (const namespace of provider.storeNamespaces) {
+				// A store name is `<namespace>.<name>`, so its owner is the text before the first dot.
+				if (namespace === '' || namespace.includes('.')) {
+					throw new Error(`The provider ${provider.id} has the store namespace "${namespace}".`);
+				}
 				const owner = this.byNamespace.get(namespace);
 				if (owner !== undefined) {
 					throw new Error(`The providers ${owner} and ${provider.id} share ${namespace}.`);
@@ -149,6 +153,12 @@ export class ServiceRegistry implements TenantServices {
 	/** The provider of a service. */
 	providerOf(slug: string): ProviderDefinition | undefined {
 		return this.bySlug.get(slug)?.provider;
+	}
+
+	/** The ID of the provider that owns a store kind or index, by its namespace. */
+	providerOfStoreName(name: string): string | undefined {
+		const dot = name.indexOf('.');
+		return dot < 0 ? undefined : this.byNamespace.get(name.slice(0, dot));
 	}
 
 	provider(id: string): ProviderDefinition | undefined {
@@ -278,6 +288,64 @@ export class Gym {
 		do key = randomBytes(7).toString('hex');
 		while (this.keys.has(key));
 		return this.add(new Tenant(id, key, ...this.tenantParts()));
+	}
+
+	/**
+	 * A tenant from the snapshot of `Tenant.export()`, or from the `json` text of
+	 * `Tenant.exportJson()`, of this Gym or of another Gym. It
+	 * answers each call as the original did: the same records in the same order, the ID counter,
+	 * the tokens and secrets, the deleted seed records and the event position. Its event log
+	 * starts empty. The records of a provider that this Gym does not have stay in the tenant for
+	 * its next export.
+	 */
+	async importTenant(snapshot: unknown, options: CreateTenantOptions = {}): Promise<Tenant> {
+		const parsed = parseTenantSnapshot(snapshot);
+		for (const provider of parsed.providers) this.checkOwner(provider);
+		// The seed records of a service come with its code.
+		for (const provider of parsed.providers) {
+			if (this.services.provider(provider.id)?.version !== provider.version) continue;
+			for (const slug of provider.seeded) await this.services.load(slug);
+		}
+		const id = this.freeId(options.id ?? parsed.id);
+		// The tokens of the snapshot carry its key, so the key must not name a live tenant.
+		if (this.keys.has(parsed.key)) {
+			throw new Error(`The Gym already has a tenant with the token key of tenant ${parsed.id}.`);
+		}
+		const tenant = new Tenant(id, parsed.key, ...this.tenantParts());
+		try {
+			tenant.restore(parsed);
+		} catch (error) {
+			await tenant.destroy();
+			throw error;
+		}
+		return this.add(tenant);
+	}
+
+	/**
+	 * Each service and store name of a provider entry must belong to that provider. A name that
+	 * this Gym does not know is allowed only in the entry of a provider that the tenant keeps.
+	 */
+	private checkOwner(saved: ProviderSnapshot): void {
+		const live = this.services.provider(saved.id)?.version === saved.version;
+		const check = (name: string, owner: string | undefined) => {
+			if (owner === undefined ? live : owner !== saved.id) {
+				throw new SnapshotFormatError(
+					`The snapshot lists ${name} under the provider ${saved.id}, which does not own it.`,
+				);
+			}
+		};
+		const slugs = [
+			...saved.seeded,
+			...saved.tokens.map(([, slug]) => slug),
+			...saved.secrets.map(([slug]) => slug),
+		];
+		for (const slug of slugs) check(slug, this.services.providerOf(slug)?.id);
+		const names = [
+			...saved.store.kinds.map(([kind]) => kind),
+			...saved.store.deleted.map((key) => key.slice(0, key.indexOf('\u0000'))),
+			...saved.store.indexes.map(([name]) => name),
+		];
+		for (const name of names) check(name, this.services.providerOfStoreName(name));
 	}
 
 	private freeId(id: string): string {
