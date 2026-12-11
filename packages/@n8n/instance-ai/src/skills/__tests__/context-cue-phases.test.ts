@@ -1,6 +1,7 @@
 import type { AgentMessage } from '@n8n/agents';
+import { toJsonValue, type JSONValue } from '@n8n/utils/json/to-json-value';
 
-import { DOMAIN_TOOL_IDS } from '../../tools/tool-ids';
+import { DOMAIN_TOOL_IDS, ORCHESTRATION_TOOL_IDS } from '../../tools/tool-ids';
 import { createInstanceAiContextCueProvider } from '../context-cues';
 
 const EDITING_CUE = 'cue:workflow-builder:keep-node-ids-and-layout';
@@ -12,23 +13,27 @@ const user = (text: string): AgentMessage => ({ role: 'user', content: [{ type: 
 
 let callCount = 0;
 
-/** A call as the tool catalog records it: `call_tool` with the tool it runs. */
-const viaToolCatalog = (
-	tool: string,
-	output: Record<string, string | boolean> = { success: true },
-): AgentMessage => ({
+/** A resolved call, with the output as the history stores it. */
+const toolCall = (toolName: string, input: JSONValue, output: unknown): AgentMessage => ({
 	role: 'assistant',
 	content: [
 		{
 			type: 'tool-call',
 			toolCallId: `call-${++callCount}`,
-			toolName: 'call_tool',
-			input: { tool, arguments: { workflowId: '1' } },
+			toolName,
+			input,
 			state: 'resolved',
-			output,
+			output: toJsonValue(output),
 		},
 	],
 });
+
+/** A call as the tool catalog records it: `call_tool` with the tool it runs. */
+const viaToolCatalog = (
+	tool: string,
+	output: unknown = { success: true },
+	args: Record<string, string> = { workflowId: '1' },
+) => toolCall('call_tool', { tool, arguments: args }, output);
 
 async function cueIds(messages: AgentMessage[]) {
 	const provider = createInstanceAiContextCueProvider();
@@ -41,10 +46,36 @@ async function cueIds(messages: AgentMessage[]) {
 }
 
 const { BUILD_WORKFLOW, GET_WORKFLOW_AS_CODE, LIST_WORKFLOWS, RUN_WORKFLOW } = DOMAIN_TOOL_IDS;
+const { VERIFY_BUILT_WORKFLOW } = ORCHESTRATION_TOOL_IDS;
 
 describe('context cue phases with tool catalog calls', () => {
+	beforeEach(() => {
+		callCount = 0;
+		// The provider reads these eval settings. Keep the shell's values out of the test.
+		vi.stubEnv('N8N_INSTANCE_AI_CONTEXT_CUE_ABLATE', undefined);
+		vi.stubEnv('N8N_INSTANCE_AI_CONTEXT_CUE_THRESHOLD', undefined);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	it.each([
 		['the workflow code was fetched', [user(EDIT_REQUEST), viaToolCatalog(GET_WORKFLOW_AS_CODE)]],
+		[
+			'the workflow code was fetched by a former tool name',
+			[
+				user(EDIT_REQUEST),
+				viaToolCatalog('workflows', { success: true }, { action: 'get-as-code', workflowId: '1' }),
+			],
+		],
+		[
+			'the workflow code was fetched directly by a former tool name',
+			[
+				user(EDIT_REQUEST),
+				toolCall('workflows', { action: 'get-as-code', workflowId: '1' }, { success: true }),
+			],
+		],
 		[
 			'the workflow was saved in an earlier turn',
 			[user('Build a Kafka workflow'), viaToolCatalog(BUILD_WORKFLOW), user(EDIT_REQUEST)],
@@ -60,24 +91,75 @@ describe('context cue phases with tool catalog calls', () => {
 	it.each([
 		['the first save of a new workflow', viaToolCatalog(BUILD_WORKFLOW)],
 		['another tool', viaToolCatalog(LIST_WORKFLOWS)],
-		['a failed fetch', viaToolCatalog(GET_WORKFLOW_AS_CODE, { success: false })],
 		[
-			'a tool that the catalog does not have',
-			viaToolCatalog(GET_WORKFLOW_AS_CODE, { error: 'Tool is not in the tool catalog.' }),
+			'a failed fetch',
+			viaToolCatalog(GET_WORKFLOW_AS_CODE, {
+				workflowId: '1',
+				name: '',
+				code: '',
+				error: 'Workflow not found',
+			}),
+		],
+		['a call that reports no success', viaToolCatalog(GET_WORKFLOW_AS_CODE, { success: false })],
+		[
+			'a call that the tool catalog did not run because the tool is in the toolset',
+			viaToolCatalog(GET_WORKFLOW_AS_CODE, {
+				error: `"${GET_WORKFLOW_AS_CODE}" is already in your toolset. Call it directly.`,
+			}),
+		],
+		[
+			'a call that the tool catalog did not run because it does not have the tool',
+			viaToolCatalog(GET_WORKFLOW_AS_CODE, {
+				error: `Tool "${GET_WORKFLOW_AS_CODE}" is not in the tool catalog.`,
+				didYouMean: [],
+			}),
 		],
 	])('stays out of the editing phase after %s', async (_, call) => {
 		expect(await cueIds([user(EDIT_REQUEST), call])).not.toContain(EDITING_CUE);
 	});
 
-	it('reaches the after-build phase when call_tool ran the workflow', async () => {
-		const ids = await cueIds([user(PUBLISH_REQUEST), viaToolCatalog(RUN_WORKFLOW)]);
-
-		expect(ids).toContain(AFTER_BUILD_CUE);
+	it.each([
+		['ran the workflow', viaToolCatalog(RUN_WORKFLOW, { executionId: '1', status: 'success' })],
+		[
+			'ran the workflow and the execution failed',
+			viaToolCatalog(RUN_WORKFLOW, {
+				executionId: '1',
+				status: 'error',
+				error: 'Node "HTTP Request" failed',
+			}),
+		],
+		[
+			'verified the workflow, with an `error` key that has no value',
+			viaToolCatalog(VERIFY_BUILT_WORKFLOW, {
+				success: true,
+				status: 'success',
+				error: undefined,
+			}),
+		],
+		[
+			'verified the workflow by a former tool name',
+			viaToolCatalog('verify-built-workflow', { success: true, status: 'success' }),
+		],
+	])('reaches the after-build phase when call_tool %s', async (_, call) => {
+		expect(await cueIds([user(PUBLISH_REQUEST), call])).toContain(AFTER_BUILD_CUE);
 	});
 
-	it('stays out of the after-build phase when call_tool ran another tool', async () => {
-		const ids = await cueIds([user(PUBLISH_REQUEST), viaToolCatalog(LIST_WORKFLOWS)]);
-
-		expect(ids).not.toContain(AFTER_BUILD_CUE);
+	it.each([
+		['ran another tool', viaToolCatalog(LIST_WORKFLOWS)],
+		[
+			'ran the workflow and the user denied the run',
+			viaToolCatalog(RUN_WORKFLOW, {
+				executionId: '',
+				status: 'error',
+				denied: true,
+				reason: 'User denied the action',
+			}),
+		],
+		[
+			'could not read the files for the run',
+			viaToolCatalog(RUN_WORKFLOW, { executionId: '', status: 'error', error: 'File not found' }),
+		],
+	])('stays out of the after-build phase when call_tool %s', async (_, call) => {
+		expect(await cueIds([user(PUBLISH_REQUEST), call])).not.toContain(AFTER_BUILD_CUE);
 	});
 });

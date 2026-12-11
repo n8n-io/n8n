@@ -1,6 +1,7 @@
 import type { EmbeddingModel } from 'ai';
 import { MockEmbeddingModelV3 } from 'ai/test';
 
+import { CALL_TOOL_TOOL_NAME } from '../../runtime/tools/tool-catalog';
 import type { ContextCueRequest } from '../../types/runtime/agent-runtime';
 import type { AgentMessage } from '../../types/sdk/message';
 import {
@@ -118,7 +119,7 @@ describe('buildContextCueQuery', () => {
 					{
 						type: 'tool-call',
 						toolCallId: 'c1',
-						toolName: 'call_tool',
+						toolName: CALL_TOOL_TOOL_NAME,
 						input: { tool: 'search_nodes', arguments: { query: 'slack' } },
 						state: 'resolved',
 						output: 'NODE RESULT',
@@ -137,7 +138,7 @@ describe('buildContextCueQuery', () => {
 					{
 						type: 'tool-call',
 						toolCallId: 'c2',
-						toolName: 'call_tool',
+						toolName: CALL_TOOL_TOOL_NAME,
 						input: { tool: '', arguments: { query: 'slack' } },
 						state: 'resolved',
 						output: 'NODE RESULT',
@@ -146,6 +147,41 @@ describe('buildContextCueQuery', () => {
 			},
 		]);
 		expect(withoutTool.step).toBe('Called call_tool with tool, arguments');
+	});
+
+	it.each([
+		[
+			'the tool it runs, without arguments that are not an object',
+			{ tool: 'run', arguments: [1] },
+			'Called run',
+		],
+		[
+			'only the outer tool of a nested call_tool',
+			{
+				tool: CALL_TOOL_TOOL_NAME,
+				arguments: { tool: 'search_nodes', arguments: { query: 'slack' } },
+			},
+			'Called call_tool with tool, arguments',
+		],
+	])('names %s', (_, input, step) => {
+		const query = buildContextCueQuery([
+			user('Build it'),
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'c1',
+						toolName: CALL_TOOL_TOOL_NAME,
+						input,
+						state: 'resolved',
+						output: 'RESULT',
+					},
+				],
+			},
+		]);
+
+		expect(query.step).toBe(step);
 	});
 });
 
