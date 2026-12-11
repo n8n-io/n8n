@@ -2,6 +2,7 @@ import { defineCommand } from 'citty';
 import pc from 'picocolors';
 
 import { requiredServices } from '../config/env-yaml';
+import { displayPath } from '../config/paths';
 import { listEnvNames, RigEnv } from '../environment';
 import { RigError } from '../errors';
 import { LogFollower, tailLines } from '../runtime/logs';
@@ -12,6 +13,7 @@ import { collectStatus, type EnvStatus } from '../runtime/status';
 import { type InspectMode, Supervisor } from '../runtime/supervisor';
 import { serviceAddress, servicesDown, servicesUp } from '../services/compose';
 import type { Component } from '../topology/components';
+import { instanceLabel } from '../topology/slots';
 import { validateTopology } from '../topology/validate';
 import { PrefixPrinter, printError, table, ui } from '../ui/output';
 import { openUrl } from '../integrations/browser';
@@ -193,7 +195,7 @@ export const runCommand = defineCommand({
 async function stopEnvironment(env: RigEnv): Promise<void> {
 	if ((await stopEverything(env)).length === 0) ui.success('No component was running.');
 	if (requiredServices(env.topology).length > 0) {
-		await servicesDown(env.name, env.paths);
+		await servicesDown(env.instanceKey, env.paths);
 		ui.success('Stopped the services. The data stays.');
 	}
 }
@@ -207,9 +209,11 @@ async function stopAllEnvironments(): Promise<void> {
 	}
 	const failed: string[] = [];
 	for (const name of names) {
-		ui.step(pc.bold(name));
 		try {
-			await stopEnvironment(RigEnv.load(name));
+			for (const env of RigEnv.load(name).instances()) {
+				ui.step(pc.bold(instanceLabel(name, env.instance)));
+				await stopEnvironment(env);
+			}
 		} catch (error) {
 			printError(error);
 			failed.push(name);
@@ -314,7 +318,8 @@ export const servicesCommand = defineCommand({
 			args: { ...envArg },
 			async run({ args }) {
 				const env = loadEnv(args.env);
-				const services = await servicesUp(env.name, env.topology, env.paths);
+				env.registerInstance();
+				const services = await servicesUp(env.instanceKey, env.topology, env.paths);
 				if (services.length === 0) ui.info('This topology needs no services.');
 				for (const service of services) {
 					ui.success(`${service} is ready: ${serviceAddress(env.topology, env.paths, service)}`);
@@ -326,7 +331,7 @@ export const servicesCommand = defineCommand({
 			args: { ...envArg },
 			async run({ args }) {
 				const env = loadEnv(args.env);
-				await servicesDown(env.name, env.paths);
+				await servicesDown(env.instanceKey, env.paths);
 				ui.success('Stopped the services.');
 			},
 		}),
@@ -366,6 +371,13 @@ export const statusCommand = defineCommand({
 
 function printStatus(status: EnvStatus): void {
 	ui.header(`${status.env} · ${status.topology}`);
+	if (status.instance.id) {
+		console.log(
+			pc.dim(
+				`Instance: ${status.instance.id}${status.instance.checkout ? ` (${displayPath(status.instance.checkout)})` : ''}`,
+			),
+		);
+	}
 
 	if (status.services.length > 0) {
 		const rows = [[pc.dim('SERVICE'), pc.dim('STATE'), pc.dim('ADDRESS')]];

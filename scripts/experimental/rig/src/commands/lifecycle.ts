@@ -11,6 +11,7 @@ import {
 	type Topology,
 	type TopologyInput,
 } from '../config/env-yaml';
+import { displayPath } from '../config/paths';
 import { isPresetName, PRESETS } from '../config/presets';
 import {
 	currentEnvName,
@@ -290,24 +291,34 @@ export const lsCommand = defineCommand({
 			return;
 		}
 		const current = currentEnvName();
-		const rows = [[pc.dim(''), pc.dim('NAME'), pc.dim('TOPOLOGY'), pc.dim('RUNNING')]];
+		const rows = [
+			[pc.dim(''), pc.dim('NAME'), pc.dim('INSTANCE'), pc.dim('TOPOLOGY'), pc.dim('RUNNING')],
+		];
 		for (const name of names) {
 			try {
-				const env = new RigEnv(name, envPaths(name));
-				const components = env.components();
-				const running = components.filter((c) => liveState(env.paths, c.name)).length;
-				rows.push([
-					name === current ? pc.green('*') : ' ',
-					pc.bold(name),
-					describeTopology(env.topology),
-					running > 0
-						? pc.green(`${running}/${components.length}`)
-						: pc.dim(`0/${components.length}`),
-				]);
+				const loaded = new RigEnv(name, envPaths(name));
+				for (const env of loaded.instances()) {
+					const components = env.components();
+					const running = components.filter((c) => liveState(env.paths, c.name)).length;
+					const { id, checkout } = env.instance;
+					const here =
+						loaded.definition.source === 'auto' &&
+						env.paths.instanceRoot === loaded.paths.instanceRoot;
+					rows.push([
+						name === current ? pc.green('*') : ' ',
+						pc.bold(name),
+						`${id ?? pc.dim('not run yet')}${checkout ? pc.dim(` ${displayPath(checkout)}`) : ''}${here ? pc.cyan(' (this checkout)') : ''}`,
+						describeTopology(env.topology),
+						running > 0
+							? pc.green(`${running}/${components.length}`)
+							: pc.dim(`0/${components.length}`),
+					]);
+				}
 			} catch (error) {
 				rows.push([
 					' ',
 					pc.bold(name),
+					'',
 					pc.red(error instanceof Error ? error.message : String(error)),
 					'',
 				]);
@@ -407,7 +418,7 @@ export const resetCommand = defineCommand({
 		}
 		await stopEverything(env);
 		if (args.db || both) {
-			await servicesDown(env.name, env.paths, { volumes: true });
+			await servicesDown(env.instanceKey, env.paths, { volumes: true });
 			if (existsSync(env.paths.dataRoot)) {
 				for (const entry of readdirSync(env.paths.dataRoot)) {
 					const n8nDir = join(env.paths.dataRoot, entry, '.n8n');
@@ -443,8 +454,10 @@ export const destroyCommand = defineCommand({
 			if (!isInteractive()) throw new RigError('Add --yes to confirm.');
 			if (!(await confirm(`Delete ${pc.bold(env.name)} and all its data?`, false))) return;
 		}
-		await stopEverything(env);
-		await servicesDown(env.name, env.paths, { volumes: true });
+		for (const instance of env.instances()) {
+			await stopEverything(instance);
+			await servicesDown(instance.instanceKey, instance.paths, { volumes: true });
+		}
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);
 		ui.success(`Deleted ${env.name}.`);

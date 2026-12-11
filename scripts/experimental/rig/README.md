@@ -88,6 +88,26 @@ External task runners need the
 one environment to another checkout, set `source: repo:<path>` in its
 `env.yaml`.
 
+An environment with `source: auto` (the default) has one instance for each
+checkout that runs it. An instance is a separate copy of the environment: its
+own data, logs, port slot, and containers. All instances share `env.yaml`, the
+env layers, the profiles, the license, and `secrets.env`, so they also share
+`N8N_ENCRYPTION_KEY`.
+
+- `rig` picks the instance from the checkout of the current directory. Outside
+  a checkout, it uses the checkout of `rig`.
+- The instance id is the directory name of the checkout, in lowercase letters,
+  digits, and dashes. When two checkouts have the same directory name, the
+  second id gets a short suffix.
+- The first checkout that starts the environment gets the first instance. The
+  first instance uses the directory, the slot, and the container names of the
+  environment, so environments from older versions of `rig` keep their data.
+- Each later checkout gets a new instance with a free slot at its first start.
+- An environment with `source: repo:<path>` has one instance.
+- Commands act on the instance of the current checkout. `rig ls` lists the
+  instances of each environment. `rig status` shows the instance and its
+  checkout.
+
 To run `rig` from a subdirectory, use `pnpm -w rig`, or add an alias:
 
 ```bash
@@ -102,7 +122,7 @@ pnpm rig create mm --preset multi-main
 pnpm rig up                            # services and all components, merged logs
 pnpm rig clone <env> <new>             # copy an environment with fresh data
 pnpm rig stop                          # stop the components and services, keep the data
-pnpm rig stop --all                    # the same for every environment (also -a)
+pnpm rig stop --all                    # the same for every environment and instance (also -a)
 ```
 
 | Preset | Topology |
@@ -171,7 +191,7 @@ pnpm rig up --split    # one tmux pane for each n8n process
 | `--wait-deps` | Wait for another terminal to start it |
 
 `--split` adds a window in tmux. Outside tmux, it creates and attaches the
-session `rig-<env>`.
+session `rig-<env>`, or `rig-<env>_<instance>` for an instance after the first.
 
 To use another terminal multiplexer, get the panes from `rig panes`. Run the
 `prepare` command once, then open one pane for each entry of `panes`. Each
@@ -191,8 +211,9 @@ URLs of an environment:
 | Field | Content |
 |---|---|
 | `schemaVersion` | `1`. A new version removes or changes a field. New fields keep the version |
-| `env`, `topology`, `slot` | The name of the environment, a summary of its topology, and its port slot |
+| `env`, `topology`, `slot` | The name of the environment, a summary of its topology, and the port slot of the instance |
 | `source` | The checkout that a start from the current directory uses |
+| `instance` | `id` and `checkout` of the [instance](#checkout). `id` is `null` before a checkout runs the environment |
 | `urls` | `editor`, `mail`, and `public`. `null` when the environment does not have it |
 | `services[]` | `name`, `state` (`stopped` when there is no container), `health` (`null` without a health check), `ports`, `address` |
 | `components[]` | `name`, `kind`, `role`, `state` (`stopped`, `starting`, `ready`), `pid`, `ports`, `inspectPort`, `url` (mains), `startedAt`, `owner` (`null` in the background), `drift`, `source` |
@@ -240,7 +261,7 @@ For a named tunnel:
 | Env vars | `N8N_WEBHOOK_URL` is the public URL. `N8N_PROXY_HOPS=1`. OAuth callback URLs use the public URL |
 | Editor | Stays on localhost |
 | New URL | Running components show drift |
-| Token | In the container env, not in the compose file or `ps`. `docker inspect rig-<env>-tunnel` shows it |
+| Token | In the container env, not in the compose file or `ps`. `docker inspect rig-<env>-tunnel` shows it (`rig-<env>_<instance>-tunnel` for an instance after the first) |
 | Show / open | `pnpm rig status` / `pnpm rig open --public` |
 
 ## Email
@@ -331,7 +352,10 @@ pnpm rig license rm stage
 ## Parallel environments
 
 Each environment has a port slot (`slot` in `env.yaml`, default `0`).
-Environments with different slots run at the same time.
+Environments with different slots run at the same time. The first
+[instance](#checkout) of an environment uses this slot. A later instance gets
+the lowest slot that no instance of any environment uses, at its first start.
+When no slot is free, the start fails.
 
 | Ports | Offset for slot `k` |
 |---|---|
@@ -350,8 +374,8 @@ environment uses a port, `rig` names it and suggests a free slot.
 
 `engineTls: true` (`--engine-tls`) turns on mutual TLS between the main and
 the engine in `engine: remote`. `rig` uses openssl to create a CA and one
-certificate for each plane in `engine-tls/`. It renews them before they
-expire.
+certificate for each plane in `engine-tls/` of each instance. It renews them
+before they expire.
 
 ## Env vars
 
@@ -518,7 +542,7 @@ saves it in `secrets.backend` in the global config:
 
 | Command | Function |
 |---|---|
-| `create`, `ls`, `use`, `reset`, `destroy`, `clone` | Manage environments |
+| `create`, `ls`, `use`, `reset`, `destroy`, `clone` | Manage environments. `reset` deletes the data of the current instance. `destroy` deletes all instances. `clone` copies the configuration, not the instances |
 | `up`, `run`, `stop`, `restart`, `status`, `logs`, `open` | Run components. `status --format json` is for scripts |
 | `panes` | Print the panes of `up --split` for another terminal multiplexer |
 | `services up\|down` | Start or stop only the containers |
@@ -551,8 +575,10 @@ To select an environment, `rig` uses the first of these:
 | `~/.local/share/rig/envs/<name>/env.yaml` | Topology | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/env/*.env` | Env layers | `RIG_DATA_DIR` |
 | `~/.local/share/rig/envs/<name>/secrets.env` | Generated and own secrets | `RIG_DATA_DIR` |
-| `~/.local/share/rig/envs/<name>/logs/` | One log file for each component | `RIG_DATA_DIR` |
-| `~/.local/share/rig/envs/<name>/data/` | User folders and binary data | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/instances.json` | The checkout and slot of each instance | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/logs/` | One log file for each component of the first instance | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/data/` | User folders and binary data of the first instance | `RIG_DATA_DIR` |
+| `~/.local/share/rig/envs/<name>/instances/<id>/` | `logs/`, `data/`, and the runtime state of a later instance | `RIG_DATA_DIR` |
 | `~/.cache/rig/env-catalog/` | Env var catalog of each checkout | `RIG_CACHE_DIR` |
 | `~/.cache/rig/launcher/` | Launcher releases | `RIG_CACHE_DIR` |
 

@@ -54,6 +54,8 @@ export interface EnvStatus {
 	 * it can differ from the `source` of the running components.
 	 */
 	source: string | null;
+	/** The instance of the environment: `id` (null before a checkout runs it) and the real path of its checkout. */
+	instance: { id: string | null; checkout: string | null };
 	urls: { editor: string | null; mail: string | null; public: string | null };
 	services: ServiceStatusEntry[];
 	components: ComponentStatusEntry[];
@@ -85,7 +87,7 @@ function componentEntry(
 /** Reads the state of the services and components of an environment. */
 export async function collectStatus(env: RigEnv, supervisor: Supervisor): Promise<EnvStatus> {
 	const needed = requiredServices(env.topology);
-	const statuses = needed.length > 0 ? servicesStatus(env.name, env.topology) : [];
+	const statuses = needed.length > 0 ? servicesStatus(env.instanceKey, env.topology) : [];
 	const services = needed.map((name): ServiceStatusEntry => {
 		const status = statuses.find((s) => s.name === name);
 		return {
@@ -119,6 +121,7 @@ export async function collectStatus(env: RigEnv, supervisor: Supervisor): Promis
 		topology: describeTopology(env.topology),
 		slot: env.topology.slot,
 		source: env.repoRoot ?? null,
+		instance: { id: env.instance.id ?? null, checkout: env.instance.checkout ?? null },
 		urls: {
 			editor: env.component('main-1') ? env.editorUrl('main-1') : null,
 			mail: env.mailUrl() ?? null,
