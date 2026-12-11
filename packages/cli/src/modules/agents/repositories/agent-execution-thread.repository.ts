@@ -33,6 +33,7 @@ import {
 	type AgentThreadAccess,
 } from '../entities/agent-execution-thread.entity';
 import type { AgentTaskStop } from '../types/agent-task-stop';
+import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 import {
 	getDelegatedChildCheckpoints,
 	type DelegatedChildCheckpoint,
@@ -764,15 +765,30 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	}
 
 	/** `undefined` when the thread does not exist yet: its first turn creates it. */
-	async findTestChatState(threadId: string): Promise<{ testChat: boolean } | undefined> {
-		const thread = await this.findOne({ select: ['testChat'], where: { id: threadId } });
-		return thread ? { testChat: thread.testChat } : undefined;
+	async findTestChatState(
+		threadId: string,
+	): Promise<{ testChat: boolean; simulator: TestChatSimulatorChoice | null } | undefined> {
+		const thread = await this.findOne({
+			select: ['testChat', 'testChatSimulator'],
+			where: { id: threadId },
+		});
+		return thread
+			? { testChat: thread.testChat, simulator: thread.testChatSimulator ?? null }
+			: undefined;
 	}
 
-	/** Returns false when the thread does not exist. */
-	async markTestChat(threadId: string): Promise<boolean> {
+	/**
+	 * Returns false when the thread does not exist. The first call saves the simulator of the
+	 * chat. A later call keeps the saved one.
+	 */
+	async markTestChat(threadId: string, simulator: TestChatSimulatorChoice): Promise<boolean> {
 		const result = await this.update({ id: threadId }, { testChat: true });
-		return (result.affected ?? 0) > 0;
+		if ((result.affected ?? 0) === 0) return false;
+		await this.update(
+			{ id: threadId, testChatSimulator: IsNull() },
+			{ testChatSimulator: simulator },
+		);
+		return true;
 	}
 
 	async findProjectId(threadId: string): Promise<string | null> {
