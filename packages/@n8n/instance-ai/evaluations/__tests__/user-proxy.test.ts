@@ -10,6 +10,7 @@ import type { InstanceAiCredentialSetupHint } from '@n8n/api-types';
 
 import type { N8nClient } from '../clients/n8n-client';
 import { createOneCredential } from '../credentials/seeder';
+import { buildAutoApprovePayload } from '../harness/chat-loop';
 import type { EvalLogger } from '../harness/logger';
 import type { CapturedEvent } from '../types';
 import { UserProxyLlm } from '../utils/user-proxy';
@@ -1830,6 +1831,45 @@ describe('UserProxyLlm.respondToConfirmation', () => {
 			approved: true,
 		});
 		expect(agent.prompts).toHaveLength(0);
+	});
+
+	describe('chat channel setup card', () => {
+		const channelEvent = {
+			timestamp: 100,
+			type: 'confirmation-request',
+			data: {
+				type: 'confirmation-request',
+				payload: {
+					requestId: 'req-channel',
+					toolCallId: 'tc-channel',
+					toolName: 'agent_builder_finish_setup',
+					args: {},
+					severity: 'info',
+					message: 'Set up the slack channel',
+					channelConfig: { integrationType: 'slack', agentId: 'agent-1' },
+				},
+			},
+		} as CapturedEvent;
+
+		it('skips the card without consulting the agent, also when a stage direction is pending', async () => {
+			const agent = new FakeAgent();
+			const proxy = new UserProxyLlm({
+				conversation: [
+					{ role: 'user', text: 'Build me an agent that answers customer questions on Slack.' },
+					{ role: 'user', text: "[Dismiss every setup card. Then send exactly: 'publish'.]" },
+				],
+				agent,
+			});
+
+			const response = await proxy.respondToConfirmation(channelEvent);
+
+			expect(response).toEqual({ kind: 'approval', approved: false });
+			expect(agent.callCount).toBe(0);
+		});
+
+		it('skips the card when a single-turn run auto-approves', () => {
+			expect(buildAutoApprovePayload(channelEvent)).toEqual({ kind: 'approval', approved: false });
+		});
 	});
 
 	it('handles domain-access events deterministically with allow_all', async () => {
