@@ -24,9 +24,9 @@ import { ExecutionRedactionService } from '../execution-redaction.service';
 
 /**
  * Nobody can use a deleted credential, and n8n does not know who could use it
- * before. Its executions stay redacted. A user with the global
- * `credential:share` scope can reveal them, and so can the owner of the
- * personal project that holds the workflow.
+ * before. Its executions stay redacted, and a user with the global
+ * `credential:share` scope can reveal them. The owner of the personal project
+ * that holds the workflow saw the data before, so it stays visible to them.
  */
 describe('ExecutionRedactionService with deleted credentials (integration)', () => {
 	mockInstance(InstanceRedactionEnforcementService);
@@ -185,24 +185,17 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 	});
 
 	describe('in a workflow of a personal project', () => {
-		it('lets a member reveal their own execution after they delete their credential', async () => {
+		it('keeps showing a member their own execution after they delete their credential', async () => {
 			const member = await createMember();
 			const deletedId = await createDeletedCredential(member);
 			const workflow = await createWorkflow({}, member);
 
-			const redacted = await redaction.processExecution(executionUsing(workflow.id, deletedId), {
+			const execution = await redaction.processExecution(executionUsing(workflow.id, deletedId), {
 				user: member,
-			});
-			expect(redacted.data.redactionInfo).toMatchObject({
-				reason: 'credential_deleted',
-				canReveal: true,
 			});
 
-			const revealed = await redaction.processExecution(executionUsing(workflow.id, deletedId), {
-				user: member,
-				redactExecutionData: false,
-			});
-			expect(outputOf(revealed)).toEqual(OUTPUT);
+			expect(execution.data.redactionInfo).toBeUndefined();
+			expect(outputOf(execution)).toEqual(OUTPUT);
 		});
 
 		it('does not let a member the workflow is shared with reveal it', async () => {

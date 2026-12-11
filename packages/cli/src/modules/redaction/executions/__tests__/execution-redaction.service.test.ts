@@ -1865,14 +1865,12 @@ describe('ExecutionRedactionService', () => {
 				);
 			};
 
-			it('lets the owner of the personal project reveal it without the scope', async () => {
+			it('does not redact it for the owner of the personal project', async () => {
 				deleted('cred-1');
 				inPersonalProjectOf(member.id);
 
 				await service.processExecution(executionUsing('cred-1'), { user: member });
-				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
-				expect(context.enforceDeletedCredentialRedaction).toBe(true);
-				expect(context.userCanReveal).toBe(true);
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
 
 				await expect(
 					service.processExecution(executionUsing('cred-1'), {
@@ -1898,12 +1896,30 @@ describe('ExecutionRedactionService', () => {
 				).rejects.toThrow(ForbiddenError);
 			});
 
-			it('does not look up the project for a user with the scope', async () => {
+			it('does not redact it for an owner of the personal project who also has the scope', async () => {
 				deleted('cred-1');
+				inPersonalProjectOf(admin.id);
 
 				await service.processExecution(executionUsing('cred-1'), { user: admin });
 
-				expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
+			});
+
+			it('still applies a redaction policy for the owner of the personal project', async () => {
+				deleted('cred-1');
+				inPersonalProjectOf(member.id);
+				workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+					new Set(['workflow-123']),
+				);
+
+				await service.processExecution(
+					makeExecution({ policy: 'all', mode: 'trigger', nodes: [nodeWithCredential('cred-1')] }),
+					{ user: member },
+				);
+
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceDeletedCredentialRedaction).toBe(false);
+				expect(context.userCanReveal).toBe(true);
 			});
 		});
 
@@ -1923,15 +1939,13 @@ describe('ExecutionRedactionService', () => {
 					nodes: [nodeWithCredential(credentialId)],
 				});
 
-			it('lets the user it ran as reveal it without the scope', async () => {
+			it('does not redact it for the user it ran as', async () => {
 				deleted('cred-1');
 
 				await service.processExecution(dynamicExecutionUsing('cred-1', member.id), {
 					user: member,
 				});
-				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
-				expect(context.enforceDeletedCredentialRedaction).toBe(true);
-				expect(context.userCanReveal).toBe(true);
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
 
 				await expect(
 					service.processExecution(dynamicExecutionUsing('cred-1', member.id), {

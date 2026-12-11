@@ -40,8 +40,6 @@ const MANUAL_MODES: ReadonlySet<WorkflowExecuteMode> = new Set(['manual']);
  * deleted credential, and n8n does not know who could use it before. A holder of
  * this scope could share any credential with themselves while it existed, so
  * this gives them no new access. Owners and admins have it by default.
- * The owner of a personal project can also reveal the executions of its
- * workflows: they were the only user who could see that data.
  */
 const DELETED_CREDENTIAL_REVEAL_SCOPE: Scope = 'credential:share';
 
@@ -144,7 +142,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				: Promise.resolve(new Set<string>()),
 			this.resolveCredentialInaccessibleExecutions(processable, options.user),
 		]);
-		const canRevealDeletedCredentials = await this.resolveDeletedCredentialRevealers(
+		const deletedCredentialAccess = await this.resolveDeletedCredentialAccess(
 			credentialCheck.deleted,
 			options.user,
 		);
@@ -188,7 +186,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				// The user an end-user credential execution ran as can always reveal it.
 				if (
 					credentialCheck.deleted.has(execution) &&
-					!canRevealDeletedCredentials(execution) &&
+					!deletedCredentialAccess.canReveal(execution) &&
 					!(
 						this.hasDynamicCredentials(execution) &&
 						this.isOwnDynamicCredentialsExecution(execution, options.user.id)
@@ -251,15 +249,20 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			const policyAllowsReveal = this.policyAllowsReveal(execution);
 			const inaccessibleCredentialIds = credentialCheck.inaccessible.get(execution) ?? [];
 			const enforceCredentialUsabilityRedaction = inaccessibleCredentialIds.length > 0;
+			// The user an end-user credential execution ran as, and the owner of a
+			// personal workflow, saw this data before the deletion: it stays visible.
 			const enforceDeletedCredentialRedaction =
-				!enforceCredentialUsabilityRedaction && credentialCheck.deleted.has(execution);
+				!enforceCredentialUsabilityRedaction &&
+				credentialCheck.deleted.has(execution) &&
+				!isOwnDynCreds &&
+				!deletedCredentialAccess.ownsData(execution);
 			const policyGrantsReveal = policyAllowsReveal || revealableIds.has(execution.workflowId);
 			const userCanReveal = enforceCredentialUsabilityRedaction
 				? false
 				: hasDynCreds
 					? isOwnDynCreds
 					: enforceDeletedCredentialRedaction
-						? canRevealDeletedCredentials(execution) && policyGrantsReveal
+						? deletedCredentialAccess.canReveal(execution) && policyGrantsReveal
 						: policyGrantsReveal;
 			const enforceDynCredRedaction = hasDynCreds && !isOwnDynCreds;
 			const context: RedactionContext = {
@@ -451,17 +454,21 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	}
 
 	/**
-	 * Who may reveal each execution that used a deleted credential: a holder of
-	 * {@link DELETED_CREDENTIAL_REVEAL_SCOPE}, or the owner of the personal
-	 * project that holds the workflow. Looks nothing up when no execution used a
-	 * deleted credential.
+	 * Access to the executions that used a deleted credential:
+	 * - `ownsData`: the workflow lives in the viewer's personal project. They were
+	 *   the only user who could see that data, so it is not redacted for them.
+	 * - `canReveal`: the viewer owns the data or holds
+	 *   {@link DELETED_CREDENTIAL_REVEAL_SCOPE}.
+	 * Looks nothing up when no execution used a deleted credential.
 	 */
-	private async resolveDeletedCredentialRevealers(
+	private async resolveDeletedCredentialAccess(
 		deleted: Set<RedactableExecution>,
 		user: User,
-	): Promise<(execution: RedactableExecution) => boolean> {
-		if (deleted.size === 0) return () => false;
-		if (hasGlobalScope(user, DELETED_CREDENTIAL_REVEAL_SCOPE)) return () => true;
+	): Promise<{
+		ownsData: (execution: RedactableExecution) => boolean;
+		canReveal: (execution: RedactableExecution) => boolean;
+	}> {
+		if (deleted.size === 0) return { ownsData: () => false, canReveal: () => false };
 
 		const workflowIds = [...new Set([...deleted].map((e) => e.workflowId))];
 		const owned = await Promise.all(
@@ -471,7 +478,10 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			),
 		);
 		const ownWorkflowIds = new Set(owned.filter(([, isOwn]) => isOwn).map(([id]) => id));
-		return (execution) => ownWorkflowIds.has(execution.workflowId);
+		const hasRevealScope = hasGlobalScope(user, DELETED_CREDENTIAL_REVEAL_SCOPE);
+
+		const ownsData = (execution: RedactableExecution) => ownWorkflowIds.has(execution.workflowId);
+		return { ownsData, canReveal: (execution) => hasRevealScope || ownsData(execution) };
 	}
 
 	/** True when the workflow lives in a personal project that `user` owns. */
