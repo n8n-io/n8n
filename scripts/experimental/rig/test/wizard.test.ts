@@ -114,3 +114,27 @@ describe('wizard name', () => {
 		expect(validate?.('web')).toBeUndefined();
 	});
 });
+
+describe('wizard services', () => {
+	it('should ask about Postgres and Redis for a Postgres topology and save dedicated', async () => {
+		vi.mocked(select)
+			.mockResolvedValueOnce('postgres')
+			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce('dedicated');
+
+		const input = await wizard('new');
+
+		const prompt = vi.mocked(select).mock.calls.find(([message]) => message === 'Postgres and Redis');
+		expect(prompt?.[1].map((choice) => choice.value)).toEqual(['shared', 'dedicated']);
+		expect(input).toMatchObject({ db: 'postgres', services: 'dedicated' });
+	});
+
+	it('should not ask about Postgres and Redis for a SQLite topology', async () => {
+		await wizard('new');
+
+		expect(vi.mocked(select).mock.calls.map(([message]) => message)).not.toContain(
+			'Postgres and Redis',
+		);
+	});
+});
