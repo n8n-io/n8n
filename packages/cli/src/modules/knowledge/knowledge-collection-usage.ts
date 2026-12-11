@@ -1,3 +1,13 @@
+import type { OperationContext } from '@n8n/db';
+
+/** An agent that uses a collection. */
+export interface KnowledgeCollectionAgent {
+	id: string;
+	name: string;
+	projectId: string;
+	isArchived: boolean;
+}
+
 /**
  * What the knowledge module needs to know about the agents that use a collection.
  * The agents module implements it and registers it on `KnowledgeCollectionUsageProxy`
@@ -9,4 +19,10 @@ export abstract class KnowledgeCollectionUsage {
 	 * so it counts again when it is unarchived. Collections nobody uses are left out.
 	 */
 	abstract countAgentsByCollection(collectionIds: string[]): Promise<Map<string, number>>;
+
+	/** The project agents among `agentIds`, archived agents included. */
+	abstract findAgents(
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<KnowledgeCollectionAgent[]>;
 }

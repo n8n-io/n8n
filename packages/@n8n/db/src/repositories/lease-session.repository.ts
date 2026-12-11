@@ -78,6 +78,17 @@ export class LeaseSessionRepository {
 		return count === 1;
 	}
 
+	/** Counts the unexpired sessions of a lease kind, by database time. */
+	async countUnexpired(leaseKind: string, ctx: OperationContext): Promise<number> {
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(LeaseSession, 'leaseSession')
+			.where(`"leaseKind" = :leaseKind AND "expiresAt" > ${dbClockNowLiteral(this.isPostgres)}`, {
+				leaseKind,
+			})
+			.getCount();
+	}
+
 	async deleteSession(id: string, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).delete(LeaseSession, { id });
 	}
