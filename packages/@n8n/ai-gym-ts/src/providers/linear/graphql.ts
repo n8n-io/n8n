@@ -230,13 +230,14 @@ function issueFilter(context: ServiceContext, doc: Doc): (issue: StoredRecord) =
 	return (issue) => {
 		if (!includeArchived && str(issue.archivedAt)) return false;
 		if (teamId !== undefined && issue.teamId !== teamId) return false;
-		if (teamName || teamKey) {
+		// An empty string is a filter value too: it matches no team or state, not all of them.
+		if (teamName !== undefined || teamKey !== undefined) {
 			const team = context.store.get(KIND.team, str(issue.teamId));
 			if (!team) return false;
-			if (teamName && lower(team.name) !== teamName.toLowerCase()) return false;
-			if (teamKey && lower(team.key) !== teamKey.toLowerCase()) return false;
+			if (teamName !== undefined && lower(team.name) !== teamName.toLowerCase()) return false;
+			if (teamKey !== undefined && lower(team.key) !== teamKey.toLowerCase()) return false;
 		}
-		if (stateType) {
+		if (stateType !== undefined) {
 			const state = context.store.get(KIND.state, str(issue.stateId));
 			if (!state || lower(state.type) !== stateType.toLowerCase()) return false;
 		}

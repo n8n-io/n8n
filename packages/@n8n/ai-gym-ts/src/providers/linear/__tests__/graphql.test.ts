@@ -230,6 +230,24 @@ describe('Linear GraphQL API', () => {
 		expect(bodyOf(reply).data?.issues.nodes).toHaveLength(1);
 	});
 
+	it.each([
+		{ team: { name: { eq: '' } } },
+		{ team: { key: { eq: '' } } },
+		{ state: { type: { eq: '' } } },
+	])(
+		'reads an empty value in the issues filter %j as a value that matches nothing',
+		async (filter) => {
+			await gql(CREATE, { title: 'Any', teamId: await teamId() });
+
+			const reply = await gql('query ($f: IssueFilter) { issues(filter: $f) { nodes { id } } }', {
+				f: filter,
+			});
+
+			expect(reply?.statusCode).toBe(200);
+			expect(bodyOf(reply).data?.issues.nodes).toEqual([]);
+		},
+	);
+
 	it('answers 501 for a null branch that it does not read', async () => {
 		const reply = await gql('{ issues(filter: { labels: null }) { nodes { id } } }');
 
