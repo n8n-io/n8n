@@ -48,6 +48,9 @@ export type { AgentExecutionThread as SystemAgentThread } from '../entities/agen
 /** Who pays for a cloud browser session. See `cloudBrowserSessionAttribution`. */
 export type { CloudBrowserRequestAttribution as SystemAgentCloudBrowserAttribution } from '../cloud-browser/cloud-browser-session-provider';
 
+/** How the cloud browser handles site approval. See `cloudBrowserSiteApprovalPolicy`. */
+export type { CloudBrowserSiteApprovalPolicy as SystemAgentCloudBrowserSiteApprovalPolicy } from '../cloud-browser/cloud-browser-session-provider';
+
 /** The stream chunks that a system-agent provider sees through `onChunk`. */
 export type { AgentExecutionStreamChunk, SteeredMessageEvent } from '../types/agent-steering';
 

@@ -52,6 +52,7 @@ import { nanoid } from 'nanoid';
 import type {
 	SystemAgentAfterThreadDeletion,
 	SystemAgentCloudBrowserAttribution,
+	SystemAgentCloudBrowserSiteApprovalPolicy,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
 	SystemAgentEndedBackgroundJob,
@@ -68,7 +69,6 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import type { CloudBrowserSiteApprovalPolicy } from '@/modules/agents/cloud-browser/cloud-browser-session-provider';
 import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
@@ -253,7 +253,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 
 	/** From the "Fetch URLs" permission of Settings > Assistant, which the local browser also uses. */
-	cloudBrowserSiteApprovalPolicy(): CloudBrowserSiteApprovalPolicy {
+	cloudBrowserSiteApprovalPolicy(): SystemAgentCloudBrowserSiteApprovalPolicy {
 		return this.settingsService.getPermissions().fetchUrl;
 	}
 
