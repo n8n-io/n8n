@@ -47,14 +47,22 @@ function toSummary(source: TrustedSource): TrustedSourceSummary {
 /** Stored secrets never leave the instance; the response carries the blanking value instead. */
 export function redact(source: TrustedSource): TrustedSource {
 	let { config } = source;
-	const { client } = config.authentication;
-	if (client?.kind === 'registered' && client.clientSecret !== undefined) {
+	const { authentication } = config;
+	if (authentication.type === 'oauth2') {
+		const { client } = authentication;
+		if (client?.kind === 'registered' && client.clientSecret !== undefined) {
+			config = {
+				...config,
+				authentication: {
+					...authentication,
+					client: { ...client, clientSecret: CREDENTIAL_BLANKING_VALUE },
+				},
+			};
+		}
+	} else if (authentication.signingPrivateKey !== undefined) {
 		config = {
 			...config,
-			authentication: {
-				...config.authentication,
-				client: { ...client, clientSecret: CREDENTIAL_BLANKING_VALUE },
-			},
+			authentication: { ...authentication, signingPrivateKey: CREDENTIAL_BLANKING_VALUE },
 		};
 	}
 	const ssoLogin = config['sso-login'];
@@ -78,6 +86,10 @@ function restoreSecret(
 	config: TrustedSourceConfigInput,
 	current: TrustedSourceConfigLatest,
 ): TrustedSourceConfigInput {
+	// The API refuses a SAML config, and the store refuses to update a SAML source.
+	if (config.authentication.type !== 'oauth2' || current.authentication.type !== 'oauth2') {
+		return config;
+	}
 	const { client } = config.authentication;
 	if (client?.kind !== 'registered' || client.clientSecret !== CREDENTIAL_BLANKING_VALUE) {
 		return config;
@@ -126,9 +138,13 @@ export class TrustedSourceController {
 	@Licensed('feat:trustedSourceManage')
 	@GlobalScope('trustedSource:create')
 	async create(req: AuthenticatedRequest, _res: Response, @Body dto: CreateTrustedSourceDto) {
-		const { client } = dto.config.authentication;
+		const { authentication } = dto.config;
 		// The blanking value stands for a stored secret, and a new source has none to stand for.
-		if (client?.kind === 'registered' && client.clientSecret === CREDENTIAL_BLANKING_VALUE) {
+		if (
+			authentication.type === 'oauth2' &&
+			authentication.client?.kind === 'registered' &&
+			authentication.client.clientSecret === CREDENTIAL_BLANKING_VALUE
+		) {
 			throw new BadRequestError(
 				'clientSecret must be a real secret on create, not the blanking value',
 			);

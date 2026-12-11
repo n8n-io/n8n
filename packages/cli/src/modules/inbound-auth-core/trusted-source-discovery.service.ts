@@ -105,6 +105,9 @@ export class TrustedSourceDiscoveryService {
 		const { authentication } = config;
 		const fetchedAt = new Date().toISOString();
 
+		// A SAML source has nothing to discover: the identity provider metadata is in its config.
+		if (authentication.type !== 'oauth2') return [];
+
 		if (authentication.keys.kind === 'local-keystore') {
 			const document = await this.localServer.getMetadata();
 			// The same checks as the remote path: the document must name this issuer and a JWKS.

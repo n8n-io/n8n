@@ -218,6 +218,7 @@ describe('Oauth2BearerDriver', () => {
 
 			it('rejects a token with no typ when the source snapshot has no missingTokenType', async () => {
 				const src = source();
+				if (src.config.authentication.type !== 'oauth2') throw new Error('Not an OAuth2 source');
 				const { missingTokenType: _missingTokenType, ...authentication } =
 					src.config.authentication;
 				const snapshot = { ...src, config: { ...src.config, authentication } } as TrustedSource;
@@ -422,6 +423,33 @@ describe('Oauth2BearerDriver', () => {
 			expect(await verify(await sign(), src)).toMatchObject({
 				ok: false,
 				reason: 'source-unusable',
+			});
+		});
+
+		it('rejects a SAML source with the same issuer as unusable', async () => {
+			const oauth2 = source();
+			const saml: TrustedSource = {
+				...oauth2,
+				type: 'saml',
+				config: {
+					...oauth2.config,
+					authentication: {
+						type: 'saml',
+						metadata: '<md:EntityDescriptor/>',
+						ignoreSSL: false,
+						loginBinding: 'redirect',
+						acsBinding: 'post',
+						authnRequestsSigned: false,
+						wantAssertionsSigned: true,
+						wantMessageSigned: true,
+					},
+				},
+			};
+
+			expect(await verify(await sign(), saml)).toEqual({
+				ok: false,
+				reason: 'source-unusable',
+				detail: 'Not an OAuth2 trusted source',
 			});
 		});
 	});

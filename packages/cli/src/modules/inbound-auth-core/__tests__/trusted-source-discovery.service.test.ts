@@ -147,6 +147,38 @@ describe('TrustedSourceDiscoveryService', () => {
 			});
 		});
 
+		it('marks a SAML source healthy without a request, because its metadata is in the config', async () => {
+			const oauth2 = source();
+			const src: TrustedSource = {
+				...oauth2,
+				type: 'saml',
+				config: {
+					...oauth2.config,
+					authentication: {
+						type: 'saml',
+						metadata: '<md:EntityDescriptor/>',
+						ignoreSSL: false,
+						loginBinding: 'redirect',
+						acsBinding: 'post',
+						authnRequestsSigned: false,
+						wantAssertionsSigned: true,
+						wantMessageSigned: true,
+					},
+				},
+			};
+
+			await refresh(src);
+
+			expect(client.fetchOpenIdConfiguration).not.toHaveBeenCalled();
+			expect(client.fetchOAuth2ServerMetadata).not.toHaveBeenCalled();
+			expect(client.fetchJwks).not.toHaveBeenCalled();
+			expect(recorded()).toEqual({
+				metadata: { version: 1, documents: [] },
+				status: 'healthy',
+				lastError: null,
+			});
+		});
+
 		it('is healthy with the OIDC document alone when the issuer offers no RFC 8414 document', async () => {
 			client.fetchOAuth2ServerMetadata.mockResolvedValue(undefined);
 			const src = source();
