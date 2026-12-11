@@ -7,6 +7,7 @@ import { invokeAxios } from './invoke';
 import {
 	buildTargetUrl,
 	CREDENTIAL_HEADER_PATTERN,
+	extractUrlCredentials,
 	getRedirectCredentialPolicy,
 	getRedirectLocation,
 	getUrlFromProxyConfig,
@@ -79,44 +80,56 @@ function redirectDowngradesToGet(method: string, status: number): boolean {
 }
 
 /**
- * Whether a header must not carry over to the next hop:
- * - `Host`: always — the transport recomputes it for the new target
- * - `Content-*`: only when the body is dropped on a GET downgrade, so its descriptors go too
- * - `Authorization`/`Proxy-Authorization`/`Cookie`: governed by {@link getRedirectCredentialPolicy}
+ * Whether a credential header from the initial request may carry over to the next hop.
+ * Mirrors `restoreCredentials` in `./utils`:
+ * - `Cookie`: only when `credentialPolicy.allowCookie`
+ * - `Authorization`: any case when `allowAnyCaseAuthorization`, else exact-case `Authorization`
+ *   (when `auth` is set on the hop config, axios deletes any `Authorization` header itself)
+ * - `Proxy-Authorization`: allowed whenever `credentialPolicy.allowCredentials` is true
  */
-function shouldDropHeaderOnRedirect(
+function shouldRestoreCredentialHeaderOnRedirect(
 	rawName: string,
-	downgradeToGet: boolean,
-	credentialPolicy: RedirectCredentialPolicy,
+	credentialPolicy: Extract<RedirectCredentialPolicy, { allowCredentials: true }>,
 ): boolean {
 	const name = rawName.trim();
 	const lowerName = name.toLowerCase();
 
-	if (lowerName === 'host') return true;
-	if (downgradeToGet && lowerName.startsWith('content-')) return true;
-
-	if (!credentialPolicy.allowCredentials) {
-		return CREDENTIAL_HEADER_PATTERN.test(name);
+	if (!CREDENTIAL_HEADER_PATTERN.test(name)) return false;
+	if (lowerName === 'cookie') return credentialPolicy.allowCookie;
+	if (lowerName === 'authorization') {
+		return credentialPolicy.allowAnyCaseAuthorization || name === 'Authorization';
 	}
-	if (!credentialPolicy.allowCookie && lowerName === 'cookie') {
-		return true;
-	}
-	if (
-		!credentialPolicy.allowAnyCaseAuthorization &&
-		lowerName === 'authorization' &&
-		name !== 'Authorization'
-	) {
-		return true;
-	}
-	return false;
+	return true;
 }
 
-/** @returns a copy of `headers` without the entries rejected by `shouldDrop`. */
-function omitHeaders(
-	headers: AxiosRequestConfig['headers'],
-	shouldDrop: (name: string) => boolean,
-): AxiosRequestConfig['headers'] {
-	return Object.fromEntries(Object.entries(headers ?? {}).filter(([name]) => !shouldDrop(name)));
+/**
+ * Builds the next-hop headers: carries non-credential headers from `prevHeaders`
+ * (dropping `Host` always and `Content-*` on a GET downgrade) and restores allowed
+ * credential headers from `initialHeaders` so chains that leave and return to the
+ * original origin preserve initial credentials.
+ */
+function buildRedirectHopHeaders(
+	prevHeaders: NonNullable<AxiosRequestConfig['headers']>,
+	initialHeaders: NonNullable<AxiosRequestConfig['headers']>,
+	downgradeToGet: boolean,
+	credentialPolicy: RedirectCredentialPolicy,
+): NonNullable<AxiosRequestConfig['headers']> {
+	const carriedHeaders = Object.entries(prevHeaders).filter(([rawName]) => {
+		const lowerName = rawName.trim().toLowerCase();
+		if (lowerName === 'host') return false;
+		if (downgradeToGet && lowerName.startsWith('content-')) return false;
+		return !CREDENTIAL_HEADER_PATTERN.test(lowerName);
+	});
+
+	if (!credentialPolicy.allowCredentials) {
+		return Object.fromEntries(carriedHeaders);
+	}
+
+	const restoredCredentials = Object.entries(initialHeaders).filter(([rawName]) =>
+		shouldRestoreCredentialHeaderOnRedirect(rawName, credentialPolicy),
+	);
+
+	return Object.fromEntries([...carriedHeaders, ...restoredCredentials]);
 }
 
 /** Fresh agents bound to the next target's host, re-running the SSRF policy on the new connection. */
@@ -146,18 +159,24 @@ function discardResponseBody(response: AxiosResponse): void {
 	}
 }
 
+interface InitialRedirectCredentials {
+	headers: NonNullable<AxiosRequestConfig['headers']>;
+	auth: AxiosRequestConfig['auth'];
+}
+
 /**
  * Builds the next-hop axios config, mirroring how `follow-redirects` rewrites a
  * request across a redirect: method/body downgrade, credential stripping on
  * cross-origin hops, and fresh agents bound to the new target's host.
  */
 function buildRedirectHopConfig(
-	prevConfig: AxiosRequestConfig,
+	prevConfig: AxiosRequestConfig & { headers: NonNullable<AxiosRequestConfig['headers']> },
+	initialCredentials: InitialRedirectCredentials,
 	status: number,
 	originalUrl: string,
 	nextUrl: string,
 	policy: SsrfRedirectPolicy,
-): AxiosRequestConfig {
+): AxiosRequestConfig & { headers: NonNullable<AxiosRequestConfig['headers']> } {
 	const downgradeToGet = redirectDowngradesToGet(prevConfig.method ?? 'GET', status);
 	const credentialPolicy = getRedirectCredentialPolicy(
 		originalUrl,
@@ -174,9 +193,12 @@ function buildRedirectHopConfig(
 		// A GET downgrade drops the body, so its method and payload reset.
 		...(downgradeToGet ? { method: 'GET', data: undefined } : {}),
 		// Credentials must not follow a cross-origin hop unless explicitly allowed.
-		...(!credentialPolicy.allowCredentials ? { auth: undefined } : {}),
-		headers: omitHeaders(prevConfig.headers, (name) =>
-			shouldDropHeaderOnRedirect(name, downgradeToGet, credentialPolicy),
+		auth: credentialPolicy.allowCredentials ? initialCredentials.auth : undefined,
+		headers: buildRedirectHopHeaders(
+			prevConfig.headers,
+			initialCredentials.headers,
+			downgradeToGet,
+			credentialPolicy,
 		),
 		...buildRedirectHopAgents(nextUrl, policy),
 	};
@@ -228,6 +250,10 @@ export async function followSsrfRedirects(
 	const maxRedirects = initialConfig.maxRedirects ?? MAX_REDIRECTS_DEFAULT;
 	const originalUrl =
 		buildTargetUrl(initialConfig.url, initialConfig.baseURL) ?? initialConfig.url ?? '';
+	const initialCredentials: InitialRedirectCredentials = {
+		headers: { ...initialConfig.headers },
+		auth: initialConfig.auth ?? extractUrlCredentials(originalUrl),
+	};
 	const baseValidateStatus =
 		initialConfig.validateStatus ?? ((status: number) => status >= 200 && status < 300);
 
@@ -236,15 +262,17 @@ export async function followSsrfRedirects(
 	// and pass every 3xx through so we can inspect it for a `Location` to follow.
 	// The caller's status policy still applies to the final, non-redirect response
 	// (a non-3xx via axios here, a 3xx-without-Location via `throwIfStatusRejected`).
-	const prepareHop = (config: AxiosRequestConfig): AxiosRequestConfig => ({
-		...config,
+	const prepareHop = (
+		hopConfig: AxiosRequestConfig & { headers: NonNullable<AxiosRequestConfig['headers']> },
+	): AxiosRequestConfig & { headers: NonNullable<AxiosRequestConfig['headers']> } => ({
+		...hopConfig,
 		maxRedirects: 0,
 		proxy: false,
 		validateStatus: (status: number) =>
 			isRedirectStatus(status) ? true : baseValidateStatus(status),
 	});
 
-	let config = prepareHop(initialConfig);
+	let config = prepareHop({ ...initialConfig, headers: { ...initialCredentials.headers } });
 	let currentUrl = originalUrl;
 
 	for (let redirectCount = 0; ; redirectCount++) {
@@ -272,7 +300,14 @@ export async function followSsrfRedirects(
 		await validateUrlSsrf(nextUrl, policy.ssrf);
 
 		config = prepareHop(
-			buildRedirectHopConfig(config, response.status, originalUrl, nextUrl, policy),
+			buildRedirectHopConfig(
+				config,
+				initialCredentials,
+				response.status,
+				originalUrl,
+				nextUrl,
+				policy,
+			),
 		);
 		currentUrl = nextUrl;
 	}

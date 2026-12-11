@@ -15,6 +15,7 @@ import {
 	createFormDataObject,
 	destroyRequestBody,
 	digestAuthAxiosConfig,
+	extractUrlCredentials,
 	generateContentLengthHeader,
 	getBeforeRedirectFn,
 	getHostFromRequestObject,
@@ -255,32 +256,82 @@ describe('getBeforeRedirectFn', () => {
 	});
 
 	test.each([
-		'https://user:pass@example.com/api',
-		'https://user:@example.com/api',
-		'https://:pass@example.com/api',
+		[
+			'https://user:pass@example.com/api',
+			'https://example.com/other',
+			'example.com',
+			false,
+			'user:pass',
+			{ Cookie: 'session=secret' },
+		],
+		[
+			'https://user:@example.com/api',
+			'https://example.com/other',
+			'example.com',
+			false,
+			'user:',
+			{ Cookie: 'session=secret' },
+		],
+		[
+			'https://:pass@example.com/api',
+			'https://example.com/other',
+			'example.com',
+			false,
+			':pass',
+			{ Cookie: 'session=secret' },
+		],
+		[
+			'http://my%40user:p%3Ass@example.com/api',
+			'https://example.com/api',
+			'example.com',
+			false,
+			'my@user:p:ss',
+			{ Cookie: 'session=secret' },
+		],
+		[
+			'https://user:pass@example.com/api',
+			'https://api.example.com/api',
+			'api.example.com',
+			true,
+			'user:pass',
+			{},
+		],
+		[
+			'https://user:pass@example.com/api',
+			'https://other.com/api',
+			'other.com',
+			true,
+			'user:pass',
+			{},
+		],
 	])(
-		'should restore cookie but skip authorization header on same-origin redirect when original URL %s has credentials',
-		(url) => {
+		'should restore decoded URL credentials as auth and skip authorization header on allowed redirect from %s to %s',
+		(url, targetHref, targetHostname, allowCrossOrigin, expectedAuth, expectedHeaders) => {
 			const urlAuthConfig: AxiosRequestConfig = {
 				url,
 				headers: {
-					authorization: 'Bearer token',
+					Authorization: 'Bearer token',
+					authorization: 'Bearer lower-token',
 					Cookie: 'session=secret',
 				},
 			};
-			const beforeRedirect = getBeforeRedirectFn(agentOptions, urlAuthConfig, undefined, false);
+			const beforeRedirect = getBeforeRedirectFn(
+				agentOptions,
+				urlAuthConfig,
+				undefined,
+				allowCrossOrigin,
+			);
 			const redirectedRequest: Record<string, unknown> = {
-				href: 'https://example.com/other',
-				hostname: 'example.com',
+				href: targetHref,
+				hostname: targetHostname,
 				headers: {} as Record<string, string>,
-				auth: 'user:pass',
 				agents: {},
 			};
 
 			beforeRedirect(redirectedRequest);
 
-			expect(redirectedRequest.headers).toEqual({ Cookie: 'session=secret' });
-			expect(redirectedRequest.auth).toBe('user:pass');
+			expect(redirectedRequest.headers).toEqual(expectedHeaders);
+			expect(redirectedRequest.auth).toBe(expectedAuth);
 		},
 	);
 
@@ -712,6 +763,24 @@ describe('getBeforeRedirectFn', () => {
 		beforeRedirect(redirectedRequest);
 
 		expect((redirectedRequest.agent as { type: string }).type).toBe('http');
+	});
+});
+
+describe('extractUrlCredentials', () => {
+	test.each([
+		[undefined, undefined],
+		['https://example.com/api', undefined],
+		['not-a-url', undefined],
+		['https://user:pass@example.com/api', { username: 'user', password: 'pass' }],
+		['https://user@example.com/api', { username: 'user', password: '' }],
+		['https://:pass@example.com/api', { username: '', password: 'pass' }],
+		[
+			'https://my%40email.com:p%3Ass@example.com/api',
+			{ username: 'my@email.com', password: 'p:ss' },
+		],
+		['https://user%ZZ:pass%ZZ@example.com/api', { username: 'user%ZZ', password: 'pass%ZZ' }],
+	])('extracts credentials from %s', (url, expected) => {
+		expect(extractUrlCredentials(url)).toEqual(expected);
 	});
 });
 

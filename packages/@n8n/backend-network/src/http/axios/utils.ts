@@ -243,9 +243,27 @@ export function getRedirectCredentialPolicy(
 	};
 }
 
-function hasUrlCredentials(url: string): boolean {
-	const { username, password } = new URL(url);
-	return Boolean(username || password);
+function decodeURIComponentSafe(value: string): string {
+	try {
+		return decodeURIComponent(value);
+	} catch {
+		return value;
+	}
+}
+
+/** Extracts decoded HTTP Basic credentials embedded in a URL, matching axios's http adapter. */
+export function extractUrlCredentials(
+	url: string | undefined,
+): { username: string; password: string } | undefined {
+	// Stryker disable next-line ConditionalExpression: tryParseUrl returns null for undefined as well
+	const parsed = url !== undefined ? tryParseUrl(url) : null;
+	if (!parsed || (!parsed.username && !parsed.password)) {
+		return undefined;
+	}
+	return {
+		username: decodeURIComponentSafe(parsed.username),
+		password: decodeURIComponentSafe(parsed.password),
+	};
 }
 
 /** Removes credential headers and request auth from a `follow-redirects` request. */
@@ -267,8 +285,8 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
  * Restore `cookie` only on same-origin hops and same-host `https:` upgrades.
  * Restore `authorization` in any case on those hops and on subdomain hops without protocol
  * downgrade; for unrelated cross-origin hosts restore only exact-case `Authorization`.
- * Skip `authorization` headers when `axiosConfig.auth` or URL credentials are set,
- * matching axios's first-hop Basic auth precedence.
+ * When `axiosConfig.auth` or URL credentials are set, restore Basic `auth` and skip
+ * `authorization` headers, matching axios's first-hop Basic auth precedence.
  */
 function restoreCredentials(
 	redirectedRequest: Record<string, any>,
@@ -276,11 +294,12 @@ function restoreCredentials(
 	options: {
 		restoreCookie: boolean;
 		restoreAnyCaseAuthorization: boolean;
-		hasUrlCredentials: boolean;
+		urlCredentials: AxiosRequestConfig['auth'];
 	},
 ): void {
+	const basicAuth = axiosConfig.auth ?? options.urlCredentials;
 	if (axiosConfig.headers && redirectedRequest.headers) {
-		const includeAuthorization = !axiosConfig.auth && !options.hasUrlCredentials;
+		const includeAuthorization = !basicAuth;
 		for (const [name, value] of Object.entries(axiosConfig.headers)) {
 			const trimmedName = name.trim();
 			const lowerName = trimmedName.toLowerCase();
@@ -301,8 +320,8 @@ function restoreCredentials(
 			redirectedRequest.headers[trimmedName] = sanitizeHeaderValue(value);
 		}
 	}
-	if (axiosConfig.auth) {
-		redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
+	if (basicAuth) {
+		redirectedRequest.auth = `${basicAuth.username}:${basicAuth.password}`;
 	}
 }
 
@@ -351,7 +370,7 @@ export const getBeforeRedirectFn =
 			restoreCredentials(redirectedRequest, axiosConfig, {
 				restoreCookie: credentialPolicy.allowCookie,
 				restoreAnyCaseAuthorization: credentialPolicy.allowAnyCaseAuthorization,
-				hasUrlCredentials: originalHref !== undefined && hasUrlCredentials(originalHref),
+				urlCredentials: extractUrlCredentials(originalHref),
 			});
 		} else {
 			// follow-redirects keeps credential headers on subdomain and http-to-https hops.

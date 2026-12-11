@@ -384,6 +384,10 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 		let origin: LocalServer;
 		let crossOrigin: LocalServer;
 		let received: Record<string, string | string[] | undefined> = {};
+		let receivedMethod: string | undefined;
+		let receivedBody = '';
+		let firstHopHeaders: Record<string, string | string[] | undefined> = {};
+		let intermediateHeaders: Record<string, string | string[] | undefined> = {};
 
 		const credentialHeaders = {
 			Authorization: 'Bearer secret',
@@ -394,32 +398,58 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 
 		beforeEach(async () => {
 			received = {};
+			receivedMethod = undefined;
+			receivedBody = '';
+			firstHopHeaders = {};
+			intermediateHeaders = {};
+
+			let originUrl = '';
 			crossOrigin = await startServer((req, res) => {
+				if (req.url === '/back') {
+					intermediateHeaders = req.headers;
+					res.writeHead(302, { Location: `${originUrl}/landing` });
+					res.end();
+					return;
+				}
 				received = req.headers;
 				res.writeHead(200, { 'content-type': 'text/plain' });
 				res.end('reached');
 			});
 
-			let originUrl = '';
 			origin = await startServer((req, res) => {
 				if (req.url === '/cross') {
+					firstHopHeaders = req.headers;
 					res.writeHead(302, { Location: `${crossOrigin.url}/dest` });
 					res.end();
 					return;
 				}
+				if (req.url === '/cross-and-back') {
+					firstHopHeaders = req.headers;
+					res.writeHead(302, { Location: `${crossOrigin.url}/back` });
+					res.end();
+					return;
+				}
 				if (req.url === '/same') {
+					firstHopHeaders = req.headers;
 					res.writeHead(302, { Location: `${originUrl}/landing` });
 					res.end();
 					return;
 				}
 				if (req.url === '/preserve-method') {
+					firstHopHeaders = req.headers;
 					res.writeHead(307, { Location: `${originUrl}/landing` });
 					res.end();
 					return;
 				}
-				received = req.headers;
-				res.writeHead(200, { 'content-type': 'text/plain' });
-				res.end('reached');
+				const chunks: Buffer[] = [];
+				req.on('data', (chunk: Buffer) => chunks.push(chunk));
+				req.on('end', () => {
+					received = req.headers;
+					receivedMethod = req.method;
+					receivedBody = Buffer.concat(chunks).toString('utf8');
+					res.writeHead(200, { 'content-type': 'text/plain' });
+					res.end('reached');
+				});
 			});
 			originUrl = origin.url;
 		});
@@ -514,11 +544,15 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 				bridge,
 			);
 
+			expect(receivedMethod).toBe('GET');
+			expect(receivedBody).toBe('');
 			expect(received.host).toBe(new URL(origin.url).host);
 			expect(received['content-type']).toBeUndefined();
 			expect(received['x-content-keep']).toBe('keep');
 
 			received = {};
+			receivedMethod = undefined;
+			receivedBody = '';
 
 			await httpRequest(
 				{
@@ -534,24 +568,27 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 				bridge,
 			);
 
+			expect(receivedMethod).toBe('POST');
+			expect(receivedBody).toBe('payload');
 			expect(received.host).toBe(new URL(origin.url).host);
 			expect(received['content-type']).toBe('text/plain');
 			expect(received['x-content-keep']).toBe('keep');
 		});
 
-		it('drops whitespace-padded credential header names on a cross-origin redirect when credentials are not allowed', async () => {
+		it('trims whitespace-padded credential header names when dropping cross-origin and keeping same-origin', async () => {
 			const { bridge } = makeBridge('/never-matches');
+			const paddedHeaders = {
+				'Authorization ': 'Bearer secret',
+				' Proxy-Authorization ': 'Basic proxy-secret',
+				' cookie ': 'session=secret',
+				'X-Keep': 'keep-me',
+			};
 
 			await httpRequest(
 				{
 					method: 'GET',
 					url: `${origin.url}/cross`,
-					headers: {
-						'Authorization ': 'Bearer secret',
-						' Proxy-Authorization ': 'Basic proxy-secret',
-						' cookie ': 'session=secret',
-						'X-Keep': 'keep-me',
-					},
+					headers: { ...paddedHeaders },
 					sendCredentialsOnCrossOriginRedirect: false,
 				},
 				bridge,
@@ -560,6 +597,23 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 			expect(received.authorization).toBeUndefined();
 			expect(received['proxy-authorization']).toBeUndefined();
 			expect(received.cookie).toBeUndefined();
+			expect(received['x-keep']).toBe('keep-me');
+
+			received = {};
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${origin.url}/same`,
+					headers: { ...paddedHeaders },
+					sendCredentialsOnCrossOriginRedirect: false,
+				},
+				bridge,
+			);
+
+			expect(received.authorization).toBe('Bearer secret');
+			expect(received['proxy-authorization']).toBe('Basic proxy-secret');
+			expect(received.cookie).toBe('session=secret');
 			expect(received['x-keep']).toBe('keep-me');
 		});
 
@@ -647,6 +701,122 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 			} finally {
 				await proxyServer.close();
 			}
+		});
+
+		it('preserves URL Basic auth instead of switching to a configured Authorization header across an absolute redirect', async () => {
+			const { bridge } = makeBridge('/never-matches');
+			const originWithAuth = origin.url.replace('://', '://my%40user:p%3Ass@');
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${originWithAuth}/same`,
+					headers: {
+						Authorization: 'Bearer competing-token',
+						Cookie: 'session=secret',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+				},
+				bridge,
+			);
+
+			expect(firstHopHeaders.authorization).toBe('Basic bXlAdXNlcjpwOnNz');
+			expect(received.authorization).toBe('Basic bXlAdXNlcjpwOnNz');
+			expect(received.cookie).toBe('session=secret');
+
+			received = {};
+			firstHopHeaders = {};
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${originWithAuth}/cross`,
+					headers: {
+						Authorization: 'Bearer competing-token',
+						Cookie: 'session=secret',
+					},
+					sendCredentialsOnCrossOriginRedirect: true,
+				},
+				bridge,
+			);
+
+			expect(firstHopHeaders.authorization).toBe('Basic bXlAdXNlcjpwOnNz');
+			expect(received.authorization).toBe('Basic bXlAdXNlcjpwOnNz');
+			expect(received.cookie).toBeUndefined();
+
+			received = {};
+			firstHopHeaders = {};
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${originWithAuth}/cross`,
+					headers: {
+						Authorization: 'Bearer competing-token',
+						Cookie: 'session=secret',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+				},
+				bridge,
+			);
+
+			expect(firstHopHeaders.authorization).toBe('Basic bXlAdXNlcjpwOnNz');
+			expect(received.authorization).toBeUndefined();
+			expect(received.cookie).toBeUndefined();
+		});
+
+		it.each([false, true])(
+			'restores initial credentials and Cookie when a redirect chain leaves and returns to the original origin with sendCredentialsOnCrossOriginRedirect=%s',
+			async (sendCredentialsOnCrossOriginRedirect) => {
+				const { bridge } = makeBridge('/never-matches');
+
+				await httpRequest(
+					{
+						method: 'GET',
+						url: `${origin.url}/cross-and-back`,
+						headers: { ...credentialHeaders },
+						sendCredentialsOnCrossOriginRedirect,
+					},
+					bridge,
+				);
+
+				expect(intermediateHeaders.authorization).toBe(
+					sendCredentialsOnCrossOriginRedirect ? 'Bearer secret' : undefined,
+				);
+				expect(intermediateHeaders['proxy-authorization']).toBe(
+					sendCredentialsOnCrossOriginRedirect ? 'Basic proxy-secret' : undefined,
+				);
+				expect(intermediateHeaders.cookie).toBeUndefined();
+				expect(intermediateHeaders['x-keep']).toBe('keep-me');
+
+				expect(received.authorization).toBe('Bearer secret');
+				expect(received['proxy-authorization']).toBe('Basic proxy-secret');
+				expect(received.cookie).toBe('session=secret');
+				expect(received['x-keep']).toBe('keep-me');
+			},
+		);
+
+		it('restores Basic auth and Cookie when a redirect chain returns to the original origin without restoring a competing authorization header', async () => {
+			const { bridge } = makeBridge('/never-matches');
+
+			await httpRequest(
+				{
+					method: 'GET',
+					url: `${origin.url}/cross-and-back`,
+					auth: { username: 'user', password: 'secret' },
+					headers: {
+						authorization: 'Bearer competing-token',
+						Cookie: 'session=secret',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+				},
+				bridge,
+			);
+
+			expect(intermediateHeaders.authorization).toBeUndefined();
+			expect(intermediateHeaders.cookie).toBeUndefined();
+			expect(received.authorization).toBe('Basic dXNlcjpzZWNyZXQ=');
+			expect(received.cookie).toBe('session=secret');
 		});
 	});
 });
