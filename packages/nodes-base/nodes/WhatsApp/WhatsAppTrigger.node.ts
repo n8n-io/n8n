@@ -48,7 +48,6 @@ export const filterStatuses = (
  * matters because a copy of the workflow on another instance has the same webhook ID.
  */
 const isOwnWebhookUrl = (callbackUrl: string, ownUrls: string[], webhookId: string | undefined) => {
-	// Stryker disable next-line ConditionalExpression,BooleanLiteral: without the guard the path check is still false.
 	if (!webhookId) return false;
 	if (!URL.canParse(callbackUrl)) return false;
 	const callback = new URL(callbackUrl);
@@ -105,7 +104,6 @@ export class WhatsAppTrigger implements INodeType {
 				type: 'notice',
 				default: '',
 			},
-			// Stryker disable all: static UI description, no logic to test.
 			{
 				displayName:
 					'To receive messages, subscribe your Meta app to your WhatsApp Business Account. <a href="https://docs.n8n.io/integrations/builtin/trigger-nodes/n8n-nodes-base.whatsapptrigger/" target="_blank">More info</a>',
@@ -113,7 +111,6 @@ export class WhatsAppTrigger implements INodeType {
 				type: 'notice',
 				default: '',
 			},
-			// Stryker restore all
 			{
 				displayName: 'Trigger On',
 				name: 'updates',
@@ -251,7 +248,6 @@ export class WhatsAppTrigger implements INodeType {
 						throw new NodeOperationError(
 							this.getNode(),
 							'This workflow is published, so WhatsApp sends events to its production URL. Unpublish the workflow to test this trigger in the editor, then publish it again.',
-							// Stryker disable next-line ObjectLiteral: 'warning' is also the default level.
 							{ level: 'warning' },
 						);
 					}
