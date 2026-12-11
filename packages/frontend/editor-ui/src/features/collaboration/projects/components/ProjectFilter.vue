@@ -37,7 +37,8 @@ const i18n = useI18n();
 const projectsStore = useProjectsStore();
 const searchFn = useAvailableProjectSearch();
 
-// A personal project is named `<email>`, which is not a useful thing to filter by.
+// A personal project has the name `First Last <email>`. A user without a full name, such as a
+// pending user, gets only `<email>`. Such a user has usually not signed in, so hide the project.
 const emailPattern = /^<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})>$/;
 const filterFn = (project: ProjectListItem) =>
 	!!project.name && !emailPattern.test(project.name.trim());
@@ -92,6 +93,7 @@ onBeforeMount(async () => {
 		:class="$attrs.class"
 		:search-fn="searchFn"
 		:filter-fn="filterFn"
+		team-projects-first
 		:placeholder="placeholder"
 		:empty-options-text="i18n.baseText('projects.sharing.noMatchingProjects')"
 		:size="size"

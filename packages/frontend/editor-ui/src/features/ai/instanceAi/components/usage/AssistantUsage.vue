@@ -8,9 +8,11 @@ import type {
 import {
 	N8nCard,
 	N8nEmptyState,
+	N8nIcon,
 	N8nLoading2,
 	N8nSelect2,
 	N8nText,
+	N8nTooltip,
 	type SelectOptionBase,
 	type SelectValue,
 } from '@n8n/design-system';
@@ -24,6 +26,7 @@ import {
 	type AssistantUsageFilter,
 } from '@/features/ai/instanceAi/assistantUsage.api';
 import AssistantUsageCharts from './AssistantUsageCharts.vue';
+import AssistantUsageProjectsTable from './AssistantUsageProjectsTable.vue';
 import AssistantUsageUsersTable from './AssistantUsageUsersTable.vue';
 import { formatNumber, totalTokens } from './usageFormat';
 
@@ -143,15 +146,36 @@ onMounted(loadUsage);
 				size="small"
 				:class="$style.projectFilter"
 			/>
-			<N8nSelect2
-				:model-value="periodDays"
-				:items="periodItems"
-				size="small"
-				:aria-label="i18n.baseText('instanceAi.usage.period.label')"
-				:class="$style.period"
-				data-test-id="assistant-usage-period"
-				@update:model-value="onPeriodChange"
-			/>
+			<!-- The select puts its class on the trigger, and its outer element is full width. -->
+			<div :class="$style.period">
+				<N8nSelect2
+					:model-value="periodDays"
+					:items="periodItems"
+					size="small"
+					:aria-label="i18n.baseText('instanceAi.usage.period.label')"
+					data-test-id="assistant-usage-period"
+					@update:model-value="onPeriodChange"
+				>
+					<!-- The same lock as the locked date ranges on the Workflows tab of Insights. The label holds
+					it, so the tooltip shows on all of the row. -->
+					<template #item-label="{ item }">
+						<N8nTooltip
+							v-if="item.disabled"
+							:content="i18n.baseText('instanceAi.usage.period.locked')"
+							placement="right"
+						>
+							<span
+								:class="$style.lockedPeriod"
+								:data-test-id="`assistant-usage-period-locked-${item.value}`"
+							>
+								{{ item.label }}
+								<N8nIcon icon="lock" />
+							</span>
+						</N8nTooltip>
+						<template v-else>{{ item.label }}</template>
+					</template>
+				</N8nSelect2>
+			</div>
 		</div>
 
 		<div v-if="isLoading && !usage">
@@ -196,7 +220,15 @@ onMounted(loadUsage);
 			<template v-else>
 				<AssistantUsageCharts :days="usage.byDay" :refreshing="isLoading" />
 
-				<section :class="$style.users">
+				<!-- With one project selected, the table would have that project only. -->
+				<section v-if="!filter.projectId" :class="$style.table">
+					<N8nText step="md" :bold="true">
+						{{ i18n.baseText('instanceAi.usage.projects.title') }}
+					</N8nText>
+					<AssistantUsageProjectsTable :filter="filter" />
+				</section>
+
+				<section :class="$style.table">
 					<N8nText step="md" :bold="true">
 						{{ i18n.baseText('instanceAi.usage.users.title') }}
 					</N8nText>
@@ -221,8 +253,20 @@ onMounted(loadUsage);
 	gap: var(--spacing--xs);
 }
 
+// The same width as the project picker on the Workflows tab of Insights: 200px, and 26px after the text.
 .projectFilter {
-	min-width: var(--spacing--5xl);
+	min-width: calc(var(--spacing--4xl) + var(--spacing--3xl) + var(--spacing--2xs));
+
+	:global(.el-input--suffix .el-input__inner) {
+		padding-right: calc(var(--spacing--lg) + var(--spacing--5xs));
+	}
+}
+
+.lockedPeriod {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
 }
 
 .period {
@@ -247,7 +291,7 @@ onMounted(loadUsage);
 	font-variant-numeric: tabular-nums;
 }
 
-.users {
+.table {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
