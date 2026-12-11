@@ -208,6 +208,19 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 			appliesWhen: 'Editing, fixing or extending an existing saved workflow from its code.',
 		},
 		{
+			id: 'keep-node-versions',
+			phase: 'editing',
+			text: 'When editing a saved workflow, keep the `version` of each node as `get_workflow_as_code` wrote it. Change a version only when the user asks to change it.',
+			appliesWhen: 'Editing, fixing or extending an existing saved workflow from its code.',
+		},
+		{
+			id: 'version-change-reply',
+			phase: 'after-build',
+			text: "When `workflow_builder_build_workflow` returns `nodeVersionChanges`, the chat already shows that list under the save step: do not repeat that list in the reply, and do not contradict it. Explain only the values that need the user's action, for example a value that was not carried over.",
+			appliesWhen:
+				'A workflow save changed the version of a node and its result lists `nodeVersionChanges`.',
+		},
+		{
 			id: 'unique-webhook-path',
 			text: 'Give every Webhook and Form Trigger an explicit, readable `path` specific to this workflow (`acme-contact-form`): paths are shared across the instance.',
 			appliesWhen: 'The workflow starts with a Webhook trigger or a Form Trigger.',
