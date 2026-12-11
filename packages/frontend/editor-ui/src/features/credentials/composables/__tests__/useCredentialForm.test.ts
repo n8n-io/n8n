@@ -11,6 +11,8 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { IUser } from '@n8n/rest-api-client/api/users';
+import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
+import { mockRestrictedCredentialTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { useCredentialsStore } from '../../credentials.store';
 import type { ICredentialsDecryptedResponse } from '../../credentials.types';
 import { useCredentialForm } from '../useCredentialForm';
@@ -408,6 +410,61 @@ describe('useCredentialForm', () => {
 			await form.initialize();
 
 			expect(form.isCredentialTestable.value).toBe(true);
+			expect(form.isTestBlockedByPolicy.value).toBe(false);
+		});
+
+		describe('with a policy', () => {
+			beforeEach(() => {
+				stubStoreTestable(true);
+				mockRestrictedCredentialTypes({ httpBasicAuth: 'instance' });
+			});
+
+			it('is not testable when a policy restricts the credential type', async () => {
+				useTypeAvailabilityPoliciesStore().loadedProjectId = 'project-1';
+				const form = useCredentialForm({
+					mode: 'new',
+					activeId: 'httpBasicAuth',
+					policyProjectId: 'project-1',
+				});
+				await form.initialize();
+
+				expect(form.isCredentialTestable.value).toBe(false);
+				expect(form.isTestBlockedByPolicy.value).toBe(true);
+			});
+
+			it('is testable when the policy store holds another project', async () => {
+				useTypeAvailabilityPoliciesStore().loadedProjectId = 'project-2';
+				const form = useCredentialForm({
+					mode: 'new',
+					activeId: 'httpBasicAuth',
+					policyProjectId: 'project-1',
+				});
+				await form.initialize();
+
+				expect(form.isCredentialTestable.value).toBe(true);
+				expect(form.isTestBlockedByPolicy.value).toBe(false);
+			});
+
+			it('is testable when the form names no policy project', async () => {
+				useTypeAvailabilityPoliciesStore().loadedProjectId = 'project-1';
+				const form = useCredentialForm({ mode: 'new', activeId: 'httpBasicAuth' });
+				await form.initialize();
+
+				expect(form.isCredentialTestable.value).toBe(true);
+			});
+
+			it('reports no policy block for a type that has no test', async () => {
+				stubStoreTestable(false);
+				useTypeAvailabilityPoliciesStore().loadedProjectId = 'project-1';
+				const form = useCredentialForm({
+					mode: 'new',
+					activeId: 'httpBasicAuth',
+					policyProjectId: 'project-1',
+				});
+				await form.initialize();
+
+				expect(form.isTestBlockedByPolicy.value).toBe(false);
+			});
 		});
 
 		it('is not testable when the store finds no test on any version', async () => {

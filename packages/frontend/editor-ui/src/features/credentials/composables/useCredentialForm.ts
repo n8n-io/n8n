@@ -17,6 +17,10 @@ import type {
 import { CREDENTIAL_EMPTY_VALUE, deepCopy, NodeHelpers } from 'n8n-workflow';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useI18n } from '@n8n/i18n';
+import {
+	useCredentialTypeRestriction,
+	useTypeAvailabilityPoliciesStore,
+} from '@n8n/frontend-module-type-availability-policies';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import type { InstanceAiCredentialSetupHint } from '@n8n/api-types';
@@ -73,6 +77,8 @@ export interface UseCredentialFormOptions {
 	/** Agent-supplied Templated Custom Auth recipe — seeds the template fields of
 	 * a new credential so the form opens on the guided simple view. */
 	setupHint?: MaybeRefOrGetter<InstanceAiCredentialSetupHint | undefined>;
+	/** Project whose type policy applies to this credential. Without it, no policy blocks the test. */
+	policyProjectId?: MaybeRefOrGetter<string | undefined>;
 	/** Ran after a connection test completes — host hook (e.g. scroll the result banner into view). */
 	onTestComplete?: () => void;
 }
@@ -94,6 +100,7 @@ export function useCredentialForm(options: UseCredentialFormOptions) {
 	const rootStore = useRootStore();
 	const nodeHelpers = useNodeHelpers();
 	const i18n = useI18n();
+	const policiesStore = useTypeAvailabilityPoliciesStore();
 
 	// --- state -------------------------------------------------------------
 	const credentialData = ref<ICredentialDataDecryptedObject>({});
@@ -331,7 +338,14 @@ export function useCredentialForm(options: UseCredentialFormOptions) {
 			/^https?:\/\//i.test(credentialData.value.testUrl),
 	);
 
-	const isCredentialTestable = computed(() => {
+	const { isRestricted } = useCredentialTypeRestriction(() => credentialTypeName.value);
+
+	const isRestrictedByPolicy = computed(() => {
+		const projectId = toValue(options.policyProjectId);
+		return !!projectId && policiesStore.loadedProjectId === projectId && isRestricted.value;
+	});
+
+	const meetsTestPrerequisites = computed(() => {
 		if (isOAuthType.value || !requiredPropertiesFilled.value) return false;
 
 		if (isTemplatedAuthProbeable.value) return true;
@@ -346,6 +360,13 @@ export function useCredentialForm(options: UseCredentialFormOptions) {
 
 		return credentialsStore.isCredentialTypeTestable(credentialTypeName.value);
 	});
+
+	const isCredentialTestable = computed(
+		() => meetsTestPrerequisites.value && !isRestrictedByPolicy.value,
+	);
+	const isTestBlockedByPolicy = computed(
+		() => meetsTestPrerequisites.value && isRestrictedByPolicy.value,
+	);
 
 	const credentialPermissions = computed(() => {
 		const permissions = getResourcePermissions(
@@ -728,6 +749,7 @@ export function useCredentialForm(options: UseCredentialFormOptions) {
 		credentialProperties,
 		requiredPropertiesFilled,
 		isCredentialTestable,
+		isTestBlockedByPolicy,
 		credentialPermissions,
 		canUseCustomOAuth,
 		// helpers
