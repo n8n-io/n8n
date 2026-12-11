@@ -105,10 +105,18 @@ export function indexIssue(context: ServiceContext, issue: StoredRecord) {
 	index.byIdentifier.set(String(issue.identifier), String(issue.id));
 }
 
+/** Removes a deleted issue from the index, so create and delete cycles do not grow it. */
 export function unindexIssue(context: ServiceContext, issue: StoredRecord) {
 	const index = issueIndex(context);
-	index.position.delete(String(issue.id));
+	const id = String(issue.id);
+	const at = index.position.get(id);
+	index.position.delete(id);
 	index.byIdentifier.delete(String(issue.identifier));
+	if (at === undefined) return;
+	index.order.splice(at, 1);
+	for (let position = at; position < index.order.length; position++) {
+		index.position.set(index.order[position], position);
+	}
 }
 
 /**
