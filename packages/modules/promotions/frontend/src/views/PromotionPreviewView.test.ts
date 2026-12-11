@@ -926,7 +926,7 @@ describe('PromotionPreviewView', () => {
 		expect(getByTestId('promote-commit-message')).toHaveValue('');
 	});
 
-	it('should name the destination environment and branch and not promote when the dialog is canceled', async () => {
+	it('should name the destination environment and not promote when the dialog is canceled', async () => {
 		const preview = billingPreview();
 		vi.mocked(api.getPromotionPreview).mockResolvedValue({
 			...preview,
@@ -935,43 +935,44 @@ describe('PromotionPreviewView', () => {
 		});
 		const { getByTestId, queryByTestId } = await render();
 		await userEvent.click(getByTestId('promotion-preview-submit'));
-		expect(getByTestId('promote-selection-dialog')).toHaveTextContent(
-			'This promotes the selected changes to Production on branch release.',
-		);
+		const dialog = getByTestId('promote-selection-dialog');
+		expect(dialog).toHaveTextContent('This promotes the selected changes to Production.');
+		expect(dialog).not.toHaveTextContent('release');
 		await userEvent.click(getByTestId('promote-cancel-button'));
 
 		await waitFor(() => expect(queryByTestId('promote-selection-dialog')).not.toBeInTheDocument());
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
+	// LIGO-1667: selection dialog title and body use the approved copy without naming the branch.
 	it.each([
 		{
 			setup: 'Generic Git pushing directly to the base branch',
 			providerType: 'git' as const,
 			createBranchOnPromotion: false,
-			expected: 'This promotes the selected changes to Staging on branch release.',
+			expected: 'This promotes the selected changes to Staging.',
 		},
 		{
 			setup: 'GitLab pushing directly to the base branch',
 			providerType: 'gitlab' as const,
 			createBranchOnPromotion: false,
-			expected: 'This promotes the selected changes to Staging on branch release.',
+			expected: 'This promotes the selected changes to Staging.',
 		},
 		{
 			setup: 'Generic Git creating a new branch',
 			providerType: 'git' as const,
 			createBranchOnPromotion: true,
-			expected: 'This promotes the selected changes to Staging on a new branch.',
+			expected: 'This pushes the changes to a new branch. Merge it to get them to Staging.',
 		},
 		{
 			setup: 'GitLab opening a merge request',
 			providerType: 'gitlab' as const,
 			createBranchOnPromotion: true,
 			expected:
-				'This promotes the selected changes to Staging on a new branch and opens a merge request into branch release.',
+				'This opens a merge request in GitLab. The changes reach Staging when it is merged.',
 		},
 	])(
-		'should name the destination environment in the promote dialog body for $setup',
+		'should name the destination environment in the promote dialog title and body for $setup',
 		async ({ providerType, createBranchOnPromotion, expected }) => {
 			const preview = billingPreview();
 			vi.mocked(api.getPromotionPreview).mockResolvedValue({
@@ -985,15 +986,18 @@ describe('PromotionPreviewView', () => {
 				getByRole('heading', { level: 1, name: 'Promote Billing changes to Staging' }),
 			).toBeVisible();
 
+			const label = getByTestId('promotion-preview-submit').textContent?.trim();
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 			const dialog = getByTestId('promote-selection-dialog');
 			const body = dialog.querySelector('[data-slot="dialog-body"]');
 
+			expect(getByRole('heading', { name: `${label} to Staging?` })).toBeVisible();
 			expect(body).toHaveTextContent(expected);
+			expect(body).not.toHaveTextContent('release');
 		},
 	);
 
-	it('should keep the promotion toast open and link the merge request', async () => {
+	it('should show the promotion toast for the standard duration and link the merge request', async () => {
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
 				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
@@ -1005,9 +1009,11 @@ describe('PromotionPreviewView', () => {
 		const { getByTestId } = await render();
 		await promote(getByTestId);
 
-		expect(showMessage).toHaveBeenCalledWith(
-			expect.objectContaining({ title: 'Changes promoted', type: 'success', duration: 0 }),
-		);
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			type: 'success',
+			message: expect.anything(),
+		});
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
 		expect(toast.container).toHaveTextContent('A merge request was opened.');
@@ -1792,8 +1798,10 @@ describe('PromotionPreviewView', () => {
 			const submit = getByTestId('promotion-preview-submit');
 			const openDialog = async () => {
 				await userEvent.click(submit);
-				// The title and the confirm button repeat the count of the page button.
-				expect(getByRole('heading', { name: /^Promote \d+ changes\?$/ })).toBeVisible();
+				// The title names the destination environment and repeats the count of the page button.
+				expect(
+					getByRole('heading', { name: /^Promote \d+ changes to Production\?$/ }),
+				).toBeVisible();
 			};
 			const closeDialog = async () => await userEvent.click(getByTestId('promote-cancel-button'));
 
@@ -1829,7 +1837,7 @@ describe('PromotionPreviewView', () => {
 			await openDialog();
 			expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 			expect(getByTestId('promote-selection-dialog')).toHaveTextContent(
-				'This promotes the selected changes to Production on branch main.',
+				'This promotes the selected changes to Production.',
 			);
 			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 		});
@@ -1851,7 +1859,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 
 			const dialog = getByTestId('promote-selection-dialog');
-			expect(getByRole('heading', { name: `${label}?` })).toBeVisible();
+			expect(getByRole('heading', { name: `${label} to Production?` })).toBeVisible();
 			expect(getByTestId('promotion-unresolved-lead')).toHaveTextContent(
 				"2 workflows can't be published because their dependencies can't be promoted.",
 			);
@@ -1919,7 +1927,7 @@ describe('PromotionPreviewView', () => {
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Promote \d+ changes$/);
 			await userEvent.click(getByTestId('promotion-preview-submit'));
 
-			expect(getByRole('heading', { name: /^Promote \d+ changes\?$/ })).toBeVisible();
+			expect(getByRole('heading', { name: /^Promote \d+ changes to Production\?$/ })).toBeVisible();
 			expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
 			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 			await userEvent.click(getByTestId('promote-confirm-button'));
