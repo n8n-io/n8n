@@ -2,7 +2,15 @@ import type { ParsedRequest } from '../../core/http';
 import type { ServiceContext, ServiceReply } from '../../core/service';
 import { decodePath, formatRange, parseA1, quoteSheet, type Range } from './a1';
 import { readRow, sheetBounds, writeRow } from './cells';
-import { type Cell, changed, type Doc, MAX_CELL, type SheetMeta, sortedSheets } from './model';
+import {
+	type Cell,
+	changed,
+	type Doc,
+	MAX_CELL,
+	type Row,
+	type SheetMeta,
+	sortedSheets,
+} from './model';
 import { cellTooLong, invalid, reply } from './replies';
 
 export interface Resolved {
@@ -56,12 +64,9 @@ export function valueRange(
 	const show = (cell: Cell | undefined) => cellJson(cell, unformatted);
 	const rows: unknown[][] = [];
 	if (byColumns) {
-		const cells = (row: number) => readRow(context, doc.id, sheet.sid, row);
-		for (let col = c1; col <= c2; col++) {
-			const column: unknown[] = [];
-			for (let row = r1; row <= r2; row++) column.push(show(cells(row)[col - 1]));
-			rows.push(column);
-		}
+		const read: Row[] = [];
+		for (let row = r1; row <= r2; row++) read.push(readRow(context, doc.id, sheet.sid, row));
+		for (let col = c1; col <= c2; col++) rows.push(read.map((cells) => show(cells[col - 1])));
 	} else {
 		for (let row = r1; row <= r2; row++) {
 			const cells = readRow(context, doc.id, sheet.sid, row);
