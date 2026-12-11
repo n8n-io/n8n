@@ -2,8 +2,6 @@ import type { AllowedDifference } from '../../conformance/conformance';
 
 /** The tools that the reference Gym lists and this Gym does not serve yet. */
 const TOOLS_ONLY_THE_REFERENCE_LISTS = [
-	'get_issue',
-	'list_issues',
 	'save_issue',
 	'get_attachment',
 	'prepare_attachment_upload',
@@ -66,7 +64,7 @@ export const LINEAR_ALLOWED: AllowedDifference[] = [
 		calls: ['tools/list'],
 		path: new RegExp(`^body\\.result\\.tools\\.(${TOOLS_ONLY_THE_REFERENCE_LISTS.join('|')})\\.`),
 		reason:
-			'Coverage gap: the reference Gym lists 60 tools of the Linear MCP server, this Gym lists the 4 it serves so far. A model sees only tools that work. Each listed tool matches field by field.',
+			'Coverage gap: the reference Gym lists 60 tools of the Linear MCP server, this Gym lists the 6 it serves so far. A model sees only tools that work. Each listed tool matches field by field.',
 	},
 	{
 		calls: [
