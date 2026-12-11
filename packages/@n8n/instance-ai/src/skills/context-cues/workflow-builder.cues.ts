@@ -204,21 +204,14 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 		{
 			id: 'keep-node-ids-and-layout',
 			phase: 'editing',
-			text: 'When editing a saved workflow, keep every `config.id` exactly as `get_workflow_as_code` wrote it, omit `id` on new nodes, and never add `position`.',
-			appliesWhen: 'Editing, fixing or extending an existing saved workflow from its code.',
-		},
-		{
-			id: 'keep-node-versions',
-			phase: 'editing',
-			text: 'When editing a saved workflow, keep the `version` of each node as `get_workflow_as_code` wrote it. Change a version only when the user asks to change it.',
+			text: 'When editing a saved workflow, keep every `config.id` and every node `version` exactly as `get_workflow_as_code` wrote it, omit `id` on new nodes, and never add `position`. Change a node version only when the user asks to change it.',
 			appliesWhen: 'Editing, fixing or extending an existing saved workflow from its code.',
 		},
 		{
 			id: 'version-change-reply',
 			phase: 'after-build',
-			text: "When `workflow_builder_build_workflow` returns `nodeVersionChanges`, the chat already shows that list under the save step: do not repeat that list in the reply, and do not contradict it. Explain only the values that need the user's action, for example a value that was not carried over.",
-			appliesWhen:
-				'A workflow save changed the version of a node and its result lists `nodeVersionChanges`.',
+			text: "When `workflow_builder_build_workflow` returns `nodeVersionChanges`, the chat shows that list under the save step. Do not repeat the list in the reply. Do not contradict it. Name only the parameters that need the user's action, for example a value that the save did not carry over. Do not quote their values.",
+			appliesWhen: 'The user asked to upgrade, downgrade or change the version of a node.',
 		},
 		{
 			id: 'unique-webhook-path',
