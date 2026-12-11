@@ -15,8 +15,10 @@ import {
 	type ActionDropdownItem,
 	N8nActionDropdown,
 	N8nButton,
+	N8nIcon,
 	N8nIconButton,
 	N8nSpinner,
+	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
@@ -71,6 +73,9 @@ import {
 	REVIEW_INBOX_QUERY_PARAM,
 	WORKFLOW_REVIEW_REQUESTS_VIEW,
 } from '@/features/workflow-reviews/constants';
+// Experiment cleanup (169_clarify_publishing)
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
+// EOF Experiment cleanup
 
 const props = defineProps<{
 	id: IWorkflowDb['id'];
@@ -110,6 +115,9 @@ const workflowActivate = useWorkflowActivate();
 const { isWorkflowReviewsEnabled, reviewRequiredBy } = useWorkflowReviewsFeature();
 const reviewRequiredStore = useReviewRequiredStore();
 const reviewStatusStore = useWorkflowReviewStatusStore();
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingStore = useClarifyPublishingStore();
+// EOF Experiment cleanup
 const { publishChoiceDismissed, submittedDialogDismissed } = useWorkflowReviewDialogPreferences();
 
 const homeProject = computed(() => workflowDocumentStore.value.homeProject);
@@ -659,6 +667,25 @@ const publishButtonText = computed(() =>
 		: publishButtonConfig.value.text,
 );
 
+// Experiment cleanup (169_clarify_publishing)
+/**
+ * The workflow can be published for the first time right now. It reuses the state that
+ * enables the Publish button, so the experiment and the button cannot disagree.
+ */
+const canPublishNow = computed(
+	() =>
+		workflowPublishState.value === 'not-published-eligible' &&
+		!activeVersion.value &&
+		!shouldHidePublishButton.value &&
+		!shouldDisablePublishButton.value &&
+		!showSubmitForReview.value,
+);
+
+const showPublishNudge = computed(() =>
+	clarifyPublishingStore.isNudgeActive(props.id, canPublishNow.value),
+);
+// EOF Experiment cleanup
+
 /**
  * A workflow that is ready to publish has nothing to explain, so the tooltip
  * stays off. A credential this user cannot use is the exception: the button is
@@ -935,6 +962,22 @@ useKeybindings({
 	},
 });
 
+// Experiment cleanup (169_clarify_publishing)
+// The success toast uses the same state to decide whether it gets a "Publish workflow" button.
+watch(
+	[() => props.id, canPublishNow],
+	([id, canPublish], previous) => {
+		const [previousId] = previous ?? [];
+		if (previousId !== undefined && previousId !== id) {
+			clarifyPublishingStore.setWorkflowPublishable(previousId, false);
+		}
+		clarifyPublishingStore.setWorkflowPublishable(id, canPublish);
+	},
+	{ immediate: true },
+);
+onBeforeUnmount(() => clarifyPublishingStore.setWorkflowPublishable(props.id, false));
+// EOF Experiment cleanup
+
 onMounted(() => {
 	nodeViewEventBus.on('publishWorkflow', onPublishButtonClick);
 	nodeViewEventBus.on('unpublishWorkflow', onUnpublish);
@@ -972,7 +1015,36 @@ onBeforeUnmount(() => {
 			/>
 		</div>
 		<div v-if="!shouldHidePublishButton" :class="$style.publishButtonWrapper">
-			<div :class="$style.buttonGroup">
+			<!--
+				Experiment cleanup (169_clarify_publishing): the nudge below, `buttonGroupNudge`, `nudgeTransition`,
+				`data-publish-nudge` and the `showPublishNudge` ? 'success' : 'ghost' variants of both buttons.
+			-->
+			<Transition
+				:enter-from-class="$style.publishNudgeHidden"
+				:leave-to-class="$style.publishNudgeHidden"
+				:enter-active-class="$style.publishNudgeActive"
+				:leave-active-class="$style.publishNudgeActive"
+			>
+				<div
+					v-if="showPublishNudge"
+					:class="$style.publishNudge"
+					data-test-id="workflow-publish-nudge"
+				>
+					<N8nIcon icon="info" size="small" aria-hidden="true" />
+					<N8nText size="small" color="text-base">
+						{{ i18n.baseText('workflows.publish.clarifyPublishing.message') }}
+					</N8nText>
+				</div>
+			</Transition>
+			<!-- EOF Experiment cleanup -->
+			<div
+				:class="[
+					$style.buttonGroup,
+					clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+					showPublishNudge && $style.buttonGroupNudge,
+				]"
+				:data-publish-nudge="showPublishNudge || undefined"
+			>
 				<N8nTooltip as-child :disabled="isPublishTooltipDisabled" :show-after="300" :offset="15">
 					<template #content>
 						<div>
@@ -1008,11 +1080,14 @@ onBeforeUnmount(() => {
 						</div>
 					</template>
 					<N8nButton
-						:class="$style.groupButtonLeft"
+						:class="[
+							$style.groupButtonLeft,
+							clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+						]"
 						:loading="autoSaveForPublish || isCheckingReviewStatus"
 						:disabled="!publishButtonConfig.enabled || shouldDisablePublishButton"
 						:focusable-when-disabled="!!publishButtonConfig.tooltip && !publishButtonConfig.loading"
-						variant="ghost"
+						:variant="showPublishNudge ? 'success' : 'ghost'"
 						data-test-id="workflow-open-publish-modal-button"
 						@click="onPublishButtonClick"
 					>
@@ -1053,8 +1128,11 @@ onBeforeUnmount(() => {
 				>
 					<template #activator>
 						<N8nIconButton
-							:class="$style.groupButtonRight"
-							variant="ghost"
+							:class="[
+								$style.groupButtonRight,
+								clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+							]"
+							:variant="showPublishNudge ? 'success' : 'ghost'"
 							icon="chevron-down"
 							:disabled="shouldDisableActionDropdown"
 							:aria-label="i18n.baseText('node.moreActions')"
@@ -1155,6 +1233,49 @@ onBeforeUnmount(() => {
 	border: var(--border);
 	border-radius: var(--radius--full);
 }
+
+// Experiment cleanup (169_clarify_publishing)
+// One timing for the message and the button styling, so they appear together.
+$publish-nudge-transition: 600ms var(--easing--ease-out);
+
+.publishNudge {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	margin-right: var(--spacing--xs);
+	color: var(--text-color--subtle);
+	white-space: nowrap;
+}
+
+.publishNudgeActive {
+	transition: opacity $publish-nudge-transition;
+}
+
+.publishNudgeHidden {
+	opacity: 0;
+}
+
+// Set for every enrolled user, so the styling fades both in and out.
+.nudgeTransition {
+	transition:
+		background-color $publish-nudge-transition,
+		border-color $publish-nudge-transition,
+		box-shadow $publish-nudge-transition,
+		color $publish-nudge-transition;
+}
+
+// Mirrors the colour of the `success` button variant, so the ring matches the button.
+.buttonGroupNudge {
+	--publish-nudge--color: light-dark(var(--color--green-600), var(--color--green-700));
+
+	box-shadow: 0 0 0 var(--spacing--4xs)
+		color-mix(in srgb, var(--publish-nudge--color) 30%, transparent);
+
+	.groupButtonRight {
+		border-left-color: color-mix(in srgb, var(--color--neutral-white) 40%, transparent);
+	}
+}
+// EOF Experiment cleanup
 
 .groupButtonLeft,
 .groupButtonLeft:disabled,

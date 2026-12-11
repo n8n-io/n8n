@@ -7377,6 +7377,8 @@
 	"workflows.publish.publishing.tooltip": "Activating triggers — this can take a moment.",
 	"workflows.publish.partial.tooltip": "The workflow is partially published, but some triggers failed to activate. Publish again to retry.",
 	"workflows.publish.failed.tooltip": "This workflow isn't running. Publish again to retry.",
+	"workflows.publish.clarifyPublishing.message": "Publish your workflow so it runs automatically",
+	"workflows.publish.clarifyPublishing.toastAction": "Publish workflow",
 	"workflows.publish.failures.label": "Failed triggers:",
 	"workflows.unpublish": "Unpublish",
 	"workflows.unpublish.notPublished": "This workflow isn't published",

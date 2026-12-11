@@ -9,6 +9,7 @@ import { createMockEnterpriseSettings, mockNodeTypeDescription } from '@/__tests
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
+import { nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { onTestFinished } from 'vitest';
 import WorkflowHeaderDraftPublishActions from '@/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue';
@@ -55,6 +56,11 @@ import {
 	updateWorkflowReviewRequestVersion,
 } from '@/features/workflow-reviews/workflowReviews.api';
 import { ResponseError } from '@n8n/rest-api-client';
+// Experiment cleanup (169_clarify_publishing)
+import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
+import { usePostHog } from '@/app/stores/posthog.store';
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
+// EOF Experiment cleanup
 
 // Hoisted: the vue-router mock factory runs before module-level consts initialize
 const { mockRouterPush, mockRouterResolve } = vi.hoisted(() => ({
@@ -3041,4 +3047,176 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expect(queryByText('Auth failed')).not.toBeInTheDocument();
 		});
 	});
+	// Experiment cleanup (169_clarify_publishing)
+	describe('Clarify publishing experiment', () => {
+		const NUDGE_MESSAGE = 'Publish your workflow so it runs automatically';
+		let clarifyPublishingStore: ReturnType<typeof useClarifyPublishingStore>;
+		let posthogStore: ReturnType<typeof usePostHog>;
+
+		const setFlag = (value: string | undefined) => {
+			posthogStore.overrides =
+				value === undefined ? {} : { [CLARIFY_PUBLISHING_EXPERIMENT.name]: { value } };
+		};
+
+		const expectNudgeHidden = (utils: ReturnType<typeof renderComponent>) => {
+			expect(utils.queryByTestId('workflow-publish-nudge')).not.toBeInTheDocument();
+			expect(utils.queryByText(NUDGE_MESSAGE)).not.toBeInTheDocument();
+			expect(utils.getByTestId('workflow-open-publish-modal-button').className).not.toMatch(
+				/success/,
+			);
+		};
+
+		beforeEach(() => {
+			clarifyPublishingStore = useClarifyPublishingStore();
+			posthogStore = usePostHog();
+			clarifyPublishingStore.workflowsWithManualRun = {};
+			setFlag('variant-a');
+			// The state a run reaches once its delay has passed.
+			clarifyPublishingStore.workflowsWithManualRun = { '1': true };
+			setupEnabledPublishButton();
+		});
+
+		afterEach(() => {
+			setFlag(undefined);
+			clarifyPublishingStore.workflowsWithManualRun = {};
+			clarifyPublishingStore.publishableWorkflowId = undefined;
+		});
+
+		it('reports the workflow to the store as publishable, and withdraws it when it is published', async () => {
+			renderComponent();
+			expect(clarifyPublishingStore.publishableWorkflowId).toBe('1');
+
+			workflowDocumentStore.setActiveState({
+				activeVersionId: 'version-1',
+				activeVersion: createMockActiveVersion('version-1'),
+			});
+			await nextTick();
+
+			expect(clarifyPublishingStore.publishableWorkflowId).toBeUndefined();
+		});
+
+		it('withdraws the report when the header goes away', () => {
+			const { unmount } = renderComponent();
+			expect(clarifyPublishingStore.publishableWorkflowId).toBe('1');
+
+			unmount();
+
+			expect(clarifyPublishingStore.publishableWorkflowId).toBeUndefined();
+		});
+
+		it('shows the message, the info icon and the green button group', () => {
+			const { getByTestId } = renderComponent();
+
+			const nudge = getByTestId('workflow-publish-nudge');
+			expect(nudge).toHaveTextContent(NUDGE_MESSAGE);
+			const icon = nudge.querySelector('svg');
+			expect(icon).toBeInTheDocument();
+			// The info icon sits to the left of the message.
+			expect(icon?.nextElementSibling).toHaveTextContent(NUDGE_MESSAGE);
+			expect(getByTestId('workflow-open-publish-modal-button').className).toMatch(/success/);
+			expect(getByTestId('version-menu-button').className).toMatch(/success/);
+			expect(document.querySelector('[data-publish-nudge="true"]')).toBeInTheDocument();
+		});
+
+		it('hides every part of the state when the workflow is published without changes', () => {
+			workflowDocumentStore.setActiveState({
+				activeVersionId: 'version-1',
+				activeVersion: createMockActiveVersion('version-1'),
+			});
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('hides every part of the state for the control arm', () => {
+			setFlag('control');
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('hides every part of the state when the flag is not set', () => {
+			setFlag(undefined);
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('hides every part of the state when the workflow has not run successfully', () => {
+			clarifyPublishingStore.workflowsWithManualRun = {};
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('hides every part of the state when only another workflow ran', () => {
+			clarifyPublishingStore.workflowsWithManualRun = { 'other-workflow': true };
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('hides every part of the state when the workflow has no trigger', () => {
+			workflowDocumentStore.setNodes([]);
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('hides every part of the state without publish permission', () => {
+			expectNudgeHidden(
+				renderComponent({
+					props: {
+						...defaultWorkflowProps,
+						workflowPermissions: { ...defaultWorkflowProps.workflowPermissions, publish: false },
+					},
+				}),
+			);
+		});
+
+		it('hides every part of the state for a new workflow', () => {
+			expectNudgeHidden(
+				renderComponent({ props: { ...defaultWorkflowProps, isNewWorkflow: true } }),
+			);
+		});
+
+		it('hides every part of the state while collaboration is read-only', () => {
+			collaborationStore.shouldBeReadOnly = true;
+
+			expectNudgeHidden(renderComponent());
+		});
+
+		it('hides every part of the state when the button reads Submit for review', async () => {
+			setWorkflowReviewGates({ alwaysRequired: true });
+			await setServerReviewRequirement('instance');
+			setHomeProjectType('team');
+
+			const utils = renderComponent();
+
+			expect(utils.getByTestId('workflow-open-publish-modal-button')).toHaveTextContent(
+				'Submit for review',
+			);
+			expectNudgeHidden(utils);
+		});
+
+		it('shows the state one second after the run, and hides it once it is published', async () => {
+			vi.useFakeTimers();
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			clarifyPublishingStore.workflowsWithManualRun = {};
+			const utils = renderComponent();
+			expectNudgeHidden(utils);
+
+			clarifyPublishingStore.recordSuccessfulManualExecution('1');
+			await vi.advanceTimersByTimeAsync(999);
+			expectNudgeHidden(utils);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(utils.getByTestId('workflow-publish-nudge')).toBeInTheDocument();
+			expect(utils.getByTestId('workflow-open-publish-modal-button').className).toMatch(/success/);
+
+			workflowDocumentStore.setActiveState({
+				activeVersionId: 'version-1',
+				activeVersion: createMockActiveVersion('version-1'),
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			expectNudgeHidden(utils);
+		});
+	});
+	// EOF Experiment cleanup
 });

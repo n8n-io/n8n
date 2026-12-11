@@ -23,6 +23,9 @@ import { useTrialIntroModalAutoOpen } from '@/experiments/trialIntroModal/useTri
 import { useUnpublishedWorkflowsReminderAutoOpen } from '@/experiments/unpublishedWorkflowsReminder/composables/useUnpublishedWorkflowsReminderAutoOpen';
 // EOF Experiment cleanup
 import WorkflowErrorNudge from '@/features/ai/instanceAi/workflowErrorNudge/components/WorkflowErrorNudge.vue';
+// Experiment cleanup (169_clarify_publishing)
+import ClarifyPublishingToastNudge from '@/experiments/clarifyPublishing/components/ClarifyPublishingToastNudge.vue';
+// EOF Experiment cleanup
 import { CODEMIRROR_TOOLTIP_CONTAINER_ELEMENT_ID, HIRING_BANNER } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -172,6 +175,9 @@ useExposeCssVar('--ask-assistant--floating-button--margin-bottom', askAiFloating
 				<div :id="CODEMIRROR_TOOLTIP_CONTAINER_ELEMENT_ID" />
 				<E2ETestModeMarker />
 				<WorkflowErrorNudge />
+				<!-- Experiment cleanup (169_clarify_publishing) -->
+				<ClarifyPublishingToastNudge />
+				<!-- EOF Experiment cleanup -->
 			</template>
 			<template #aside>
 				<AppChatPanel v-if="layoutRef" :layout-ref="layoutRef" />

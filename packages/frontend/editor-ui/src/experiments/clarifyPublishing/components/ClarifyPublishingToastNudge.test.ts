@@ -1,0 +1,152 @@
+// Experiment cleanup (169_clarify_publishing)
+import { createTestingPinia } from '@pinia/testing';
+import { setActivePinia } from 'pinia';
+import userEvent from '@testing-library/user-event';
+import { within } from '@testing-library/vue';
+import { nextTick } from 'vue';
+
+import { createComponentRenderer } from '@/__tests__/render';
+import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
+import { nodeViewEventBus } from '@/app/event-bus';
+import { usePostHog } from '@/app/stores/posthog.store';
+import {
+	CLARIFY_PUBLISHING_DELAY_MS,
+	useClarifyPublishingStore,
+} from '../stores/clarifyPublishing.store';
+import ClarifyPublishingToastNudge from './ClarifyPublishingToastNudge.vue';
+
+const WORKFLOW_ID = 'wf-1';
+
+vi.mock('vue-router', () => ({
+	useRouter: () => ({ push: vi.fn() }),
+	useRoute: () => ({ params: { workflowId: WORKFLOW_ID }, query: {} }),
+}));
+
+const renderComponent = createComponentRenderer(ClarifyPublishingToastNudge);
+
+const TOAST = (extraClass: string, bottom: number) =>
+	`<div class="el-notification content-toast ${extraClass}" style="bottom: ${bottom}px"><div class="el-notification__group"></div></div>`;
+
+let appRoot: HTMLElement | undefined;
+let unmount: (() => void) | undefined;
+
+interface Options {
+	flag?: string;
+	publishable?: boolean;
+	ran?: boolean;
+	workflowId?: string;
+	toasts?: string;
+}
+
+async function setup({
+	flag = 'variant-a',
+	publishable = true,
+	ran = true,
+	workflowId = WORKFLOW_ID,
+	toasts = TOAST('clarify-publishing-toast', 16),
+}: Options = {}) {
+	appRoot = document.createElement('div');
+	appRoot.id = 'n8n-app';
+	appRoot.innerHTML = toasts;
+	document.body.append(appRoot);
+
+	const pinia = createTestingPinia({ stubActions: false });
+	setActivePinia(pinia);
+	usePostHog().overrides = { [CLARIFY_PUBLISHING_EXPERIMENT.name]: { value: flag } };
+	const store = useClarifyPublishingStore();
+
+	unmount = renderComponent({ pinia }).unmount;
+
+	vi.useFakeTimers();
+	store.setWorkflowPublishable(workflowId, publishable);
+	if (ran) store.recordSuccessfulManualExecution(workflowId);
+	await vi.advanceTimersByTimeAsync(CLARIFY_PUBLISHING_DELAY_MS);
+	await nextTick();
+	vi.useRealTimers();
+
+	return { root: within(appRoot), store };
+}
+
+describe('ClarifyPublishingToastNudge', () => {
+	afterEach(() => {
+		unmount?.();
+		unmount = undefined;
+		appRoot?.remove();
+		appRoot = undefined;
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	it('injects a "Publish workflow" button into the marked success toast', async () => {
+		const { root } = await setup();
+
+		const button = root.getByTestId('clarify-publishing-toast-action');
+
+		expect(button).toHaveTextContent('Publish workflow');
+		expect(button.closest('.el-notification')).toBe(appRoot?.firstElementChild);
+	});
+
+	it('uses the regular secondary button, without colour overrides', async () => {
+		const { root } = await setup();
+
+		const button = root.getByTestId('clarify-publishing-toast-action');
+
+		expect(button.className).toMatch(/outline/);
+		expect(button.className).not.toMatch(/success|solid|destructive/);
+		expect(button.getAttribute('style') ?? '').not.toMatch(/--button--/);
+	});
+
+	it('opens the publish flow of the header when the button is clicked', async () => {
+		const emit = vi.spyOn(nodeViewEventBus, 'emit');
+		const { root } = await setup();
+
+		await userEvent.click(root.getByTestId('clarify-publishing-toast-action'));
+
+		expect(emit).toHaveBeenCalledWith('publishWorkflow');
+	});
+
+	it.each<[string, Options]>([
+		['the control arm', { flag: 'control' }],
+		['a workflow that is not ready to publish', { publishable: false }],
+		['a workflow that has not run successfully', { ran: false }],
+		['a toast of another workflow', { workflowId: 'other-workflow' }],
+	])('does not inject the button for %s', async (_label, options) => {
+		const { root } = await setup(options);
+
+		expect(root.queryByTestId('clarify-publishing-toast-action')).toBeNull();
+	});
+
+	it('leaves toasts without the marker alone, such as the error toast', async () => {
+		const { root } = await setup({
+			toasts: TOAST('workflow-error-nudge-toast', 16) + TOAST('', 72),
+		});
+
+		expect(root.queryByTestId('clarify-publishing-toast-action')).toBeNull();
+	});
+
+	it('removes the button when the workflow is no longer ready to publish', async () => {
+		const { root, store } = await setup();
+		expect(root.getByTestId('clarify-publishing-toast-action')).toBeTruthy();
+
+		store.setWorkflowPublishable(WORKFLOW_ID, false);
+		await nextTick();
+
+		expect(root.queryByTestId('clarify-publishing-toast-action')).toBeNull();
+	});
+
+	it('moves the button to the next success toast', async () => {
+		const { root } = await setup();
+		expect(root.getAllByTestId('clarify-publishing-toast-action')).toHaveLength(1);
+
+		appRoot?.replaceChildren();
+		appRoot?.insertAdjacentHTML('beforeend', TOAST('clarify-publishing-toast', 16));
+		await vi.waitFor(() =>
+			expect(root.getAllByTestId('clarify-publishing-toast-action')).toHaveLength(1),
+		);
+
+		expect(root.getByTestId('clarify-publishing-toast-action').closest('.el-notification')).toBe(
+			appRoot?.firstElementChild,
+		);
+	});
+});
+// EOF Experiment cleanup

@@ -11,6 +11,7 @@ import {
 } from './executionFinished';
 import type {
 	ExecutionError,
+	ExecutionStatus,
 	IRunExecutionData,
 	ITaskData,
 	INodeTypeDescription,
@@ -42,6 +43,11 @@ import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import type { PushHandlerOptions } from './types';
+// Experiment cleanup (169_clarify_publishing)
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
+import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
+import { usePostHog } from '@/app/stores/posthog.store';
+// EOF Experiment cleanup
 
 // Instantiates a store that derives the workflow id from the route. These tests run
 // without a router, so resolve the id directly.
@@ -1196,6 +1202,121 @@ describe('workflow error nudge', () => {
 
 		expect(nudge.trigger).not.toHaveBeenCalled();
 		expect(mockShowMessage).not.toHaveBeenCalled();
+	});
+});
+// EOF Experiment cleanup
+
+// Experiment cleanup (169_clarify_publishing)
+describe('clarify publishing manual run tracking', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+		vi.clearAllMocks();
+	});
+
+	function finish(status: ExecutionStatus, source?: 'instance_ai') {
+		return executionFinished(
+			{
+				type: 'executionFinished',
+				data: { executionId: 'exec-1', workflowId: '1', status, source },
+			},
+			opts,
+		);
+	}
+
+	function trackExecution(activeExecutionId: string) {
+		vi.spyOn(
+			useWorkflowExecutionStateStore(documentId),
+			'activeExecutionId',
+			'get',
+		).mockReturnValue(activeExecutionId);
+		vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue(null);
+	}
+
+	it('records a successful run that the user started', async () => {
+		trackExecution('exec-1');
+
+		await finish('success');
+
+		expect(
+			useClarifyPublishingStore().recordSuccessfulManualExecution,
+		).toHaveBeenCalledExactlyOnceWith('1');
+	});
+
+	it.each<[ExecutionStatus, 'instance_ai' | undefined]>([
+		['error', undefined],
+		['canceled', undefined],
+		['crashed', undefined],
+		['success', 'instance_ai'],
+	])('does not record a run with status %s and source %s', async (status, source) => {
+		trackExecution('exec-1');
+
+		await finish(status, source);
+
+		expect(useClarifyPublishingStore().recordSuccessfulManualExecution).not.toHaveBeenCalled();
+	});
+
+	it('does not record the finish of an execution this document is not tracking', async () => {
+		trackExecution('another-exec');
+
+		await finish('success');
+
+		expect(useClarifyPublishingStore().recordSuccessfulManualExecution).not.toHaveBeenCalled();
+	});
+});
+// EOF Experiment cleanup
+
+// Experiment cleanup (169_clarify_publishing)
+describe('clarify publishing success toast', () => {
+	function setFlag(value: string | undefined) {
+		usePostHog().overrides =
+			value === undefined ? {} : { [CLARIFY_PUBLISHING_EXPERIMENT.name]: { value } };
+	}
+
+	function showWorkflowSuccessToast(isUserStartedRun: boolean | undefined) {
+		handleExecutionFinishedWithSuccessOrOther(
+			createWorkflowDocumentId(''),
+			'success',
+			false,
+			false,
+			isUserStartedRun,
+		);
+	}
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		vi.clearAllMocks();
+	});
+
+	afterEach(() => {
+		setFlag(undefined);
+	});
+
+	it('marks the toast of a run the user started, in the variant-a arm', () => {
+		setFlag('variant-a');
+
+		showWorkflowSuccessToast(true);
+
+		expect(mockShowMessage).toHaveBeenCalledWith({
+			title: 'Workflow executed successfully',
+			type: 'success',
+			customClass: 'content-toast clarify-publishing-toast',
+		});
+	});
+
+	it.each([
+		['the control arm', 'control', true],
+		['no flag', undefined, true],
+		['a run that the Assistant started', 'variant-a', false],
+		['a caller that does not say who started the run', 'variant-a', undefined],
+	])('leaves the toast unchanged for %s', (_label, flag, isUserStartedRun) => {
+		setFlag(flag);
+
+		showWorkflowSuccessToast(isUserStartedRun);
+
+		expect(mockShowMessage).toHaveBeenCalledWith({
+			title: 'Workflow executed successfully',
+			type: 'success',
+		});
 	});
 });
 // EOF Experiment cleanup

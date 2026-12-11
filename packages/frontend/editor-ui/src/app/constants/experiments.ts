@@ -322,6 +322,13 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+// Experiment cleanup (169_clarify_publishing)
+export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publishing', {
+	control: 'control',
+	variantA: 'variant-a',
+});
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
@@ -384,5 +391,8 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
+	// EOF Experiment cleanup
+	// Experiment cleanup (169_clarify_publishing)
+	CLARIFY_PUBLISHING_EXPERIMENT.name,
 	// EOF Experiment cleanup
 ];

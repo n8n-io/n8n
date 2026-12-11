@@ -8,6 +8,12 @@ import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
 import { codeNodeEditorEventBus, globalLinkActionsEventBus } from '@/app/event-bus';
+// Experiment cleanup (169_clarify_publishing)
+import {
+	CLARIFY_PUBLISHING_TOAST_CUSTOM_CLASS,
+	useClarifyPublishingStore,
+} from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
+// EOF Experiment cleanup
 import { useAITemplatesStarterCollectionStore } from '@/experiments/aiTemplatesStarterCollection/stores/aiTemplatesStarterCollection.store';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -118,6 +124,13 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 		return;
 	}
 
+	// Experiment cleanup (169_clarify_publishing)
+	// `source` is absent for runs the user started. Assistant runs carry a source.
+	if (data.status === 'success' && data.source === undefined) {
+		useClarifyPublishingStore().recordSuccessfulManualExecution(data.workflowId);
+	}
+	// EOF Experiment cleanup
+
 	dismissWorkflowErrorNudge();
 
 	// A run using an n8n-managed credential consumes credits; invalidate the wallet
@@ -166,6 +179,9 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			data.status,
 			successToastAlreadyShown,
 			suppressExecutionSuccessToasts,
+			// Experiment cleanup (169_clarify_publishing)
+			data.source === undefined,
+			// EOF Experiment cleanup
 		);
 		successToastAlreadyShown = true;
 	}
@@ -201,6 +217,9 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			execution.status,
 			successToastAlreadyShown,
 			suppressExecutionSuccessToasts,
+			// Experiment cleanup (169_clarify_publishing)
+			data.source === undefined,
+			// EOF Experiment cleanup
 		);
 	}
 
@@ -486,6 +505,9 @@ function handleExecutionFinishedSuccessfully(
 	message: string,
 	documentId: WorkflowDocumentId,
 	suppressToasts = false,
+	// Experiment cleanup (169_clarify_publishing)
+	canCarryPublishNudge = false,
+	// EOF Experiment cleanup
 ) {
 	const toast = useToast();
 
@@ -495,6 +517,12 @@ function handleExecutionFinishedSuccessfully(
 		toast.showMessage({
 			title: message,
 			type: 'success',
+			// Experiment cleanup (169_clarify_publishing)
+			// Marks the toast. The experiment decides later whether it gets a "Publish workflow" button.
+			...(canCarryPublishNudge && useClarifyPublishingStore().isVariantAEnabled
+				? { customClass: CLARIFY_PUBLISHING_TOAST_CUSTOM_CLASS }
+				: {}),
+			// EOF Experiment cleanup
 		});
 	}
 }
@@ -507,6 +535,9 @@ export function handleExecutionFinishedWithSuccessOrOther(
 	executionStatus: ExecutionStatus,
 	successToastAlreadyShown: boolean,
 	suppressToasts = false,
+	// Experiment cleanup (169_clarify_publishing)
+	isUserStartedRun = false,
+	// EOF Experiment cleanup
 ) {
 	const toast = useToast();
 	const i18n = useI18n();
@@ -562,6 +593,9 @@ export function handleExecutionFinishedWithSuccessOrOther(
 			i18n.baseText('pushConnection.workflowExecutedSuccessfully'),
 			documentId,
 			suppressToasts,
+			// Experiment cleanup (169_clarify_publishing)
+			isUserStartedRun,
+			// EOF Experiment cleanup
 		);
 	}
 
