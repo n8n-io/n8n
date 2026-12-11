@@ -17,12 +17,14 @@ has_pull_request_review_trigger(workflow) if {
 	event.name == "pull_request_review"
 }
 
-review_reachable_workflow(pkg, workflow) if {
+_review_workflows contains [pkg.purl, workflow] if {
+	pkg := input.packages[_]
 	workflow := pkg.github_actions_workflows[_]
 	has_pull_request_review_trigger(workflow)
 }
 
-review_reachable_workflow(pkg, callee) if {
+_review_workflows contains [pkg.purl, callee] if {
+	pkg := input.packages[_]
 	caller := pkg.github_actions_workflows[_]
 	has_pull_request_review_trigger(caller)
 	caller_job := caller.jobs[_]
@@ -65,14 +67,13 @@ is_untrusted_ref(step) if {
 	not is_safe_base_ref(ref)
 }
 
-results contains poutine.finding(rule, pkg.purl, {
+results contains poutine.finding(rule, pkg_purl, {
 	"path": workflow.path,
 	"job": job.id,
 	"step": i,
 	"details": "checkout on pull_request_review must pin to a trusted base ref",
 }) if {
-	pkg := input.packages[_]
-	review_reachable_workflow(pkg, workflow)
+	[pkg_purl, workflow] := _review_workflows[_]
 	job := workflow.jobs[_]
 	step := job.steps[i]
 	is_checkout_step(step)

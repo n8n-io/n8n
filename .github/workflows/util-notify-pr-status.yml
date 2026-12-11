@@ -24,17 +24,22 @@ jobs:
     steps:
       - name: Check actor permission
         id: check-actor
-        if: >-
-          github.event_name == 'pull_request_review' ||
-          (github.event_name == 'pull_request' &&
-           github.event.pull_request.merged == false &&
-           !(github.event.sender.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository))
+        if: github.event_name == 'pull_request_review' || (github.event_name == 'pull_request' && github.event.pull_request.merged == false)
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           ACTOR: ${{ github.event.sender.login }}
+          ACTOR_TYPE: ${{ github.event.sender.type }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Org automation (e.g. util-close-stale-draft-prs) closes internal drafts as a bot,
+          # which is not a repo collaborator in the permission API.
+          if [[ "$EVENT_NAME" == "pull_request" && "$ACTOR_TYPE" == "Bot" && "$SAME_REPO" == "true" ]]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           perm=$(gh api "repos/${REPOSITORY}/collaborators/${ACTOR}/permission" --jq '.permission' 2>/dev/null || echo 'none')
           if [[ "$perm" == "admin" || "$perm" == "write" || "$perm" == "maintain" ]]; then
             echo "allowed=true" >> "$GITHUB_OUTPUT"
@@ -47,8 +52,7 @@ jobs:
         if: >-
           env.NOTIFY_URL != '' &&
           !contains(github.event.pull_request.labels.*.name, 'community') &&
-          ((github.event_name == 'pull_request' && (github.event.pull_request.merged == true || (github.event.sender.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository))) ||
-           steps.check-actor.outputs.allowed == 'true')
+          ((github.event_name == 'pull_request' && github.event.pull_request.merged == true) || steps.check-actor.outputs.allowed == 'true')
         name: Notify
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

@@ -59,7 +59,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
           TARGET: ${{ matrix.bake_target }}
-          PR_PATHS: .github/workflows/build-base-image.yml${{ matrix.smoke_check && format(',{0}', matrix.smoke_check) || '' }}
+          PR_PATHS: .github/workflows/build-base-image.yml,.github/scripts/docker/bake-inputs-changed.mjs${{ matrix.smoke_check && format(',{0}', matrix.smoke_check) || '' }}
         run: |
           node .github/scripts/docker/bake-inputs-changed.mjs --event "$EVENT" --base "$BASE_COMMIT" \
             --targets "$TARGET" --pr-paths "$PR_PATHS"
