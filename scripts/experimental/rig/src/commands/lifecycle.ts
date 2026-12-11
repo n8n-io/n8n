@@ -5,14 +5,16 @@ import pc from 'picocolors';
 
 import {
 	describeTopology,
+	isSharedService,
 	MAX_SLOT,
 	parseTopology,
 	requiredServices,
 	saveTopology,
+	SHARED_SERVICES_NAME,
 	type Topology,
 	type TopologyInput,
 } from '../config/env-yaml';
-import { displayPath } from '../config/paths';
+import { displayPath, EnvPaths } from '../config/paths';
 import { isPresetName, PRESETS } from '../config/presets';
 import {
 	currentEnvName,
@@ -26,7 +28,14 @@ import { setInDotenv } from '../env/dotenv';
 import { setEnvValue } from '../env/secret-store';
 import { ensureSecrets } from '../env/secrets';
 import { RigError } from '../errors';
-import { instanceVolumes, removeInstanceVolumes, servicesDown } from '../services/compose';
+import { allInstanceKeys } from '../instances';
+import {
+	deleteSharedData,
+	instanceVolumes,
+	removeDedicatedPostgresVolumes,
+	removeInstanceVolumes,
+	servicesDown,
+} from '../services/compose';
 import { liveState, liveStates } from '../runtime/state';
 import { validateTopology } from '../topology/validate';
 import { printError, table, ui } from '../ui/output';
@@ -83,6 +92,9 @@ function parseDb(value: string): 'sqlite' | 'postgres' {
 }
 
 export function assertNewEnv(name: string): void {
+	if (name === SHARED_SERVICES_NAME) {
+		throw new RigError(`The shared services use the name "${name}".`, 'Choose another name.');
+	}
 	if (existsSync(envPaths(name).envYaml)) {
 		throw new RigError(
 			`Environment "${name}" exists.`,
@@ -104,10 +116,16 @@ interface TopologyFlags {
 	mail?: boolean;
 	'engine-tls'?: boolean;
 	slot?: string;
+	services?: string;
+}
+
+function parseServices(value: string): 'shared' | 'dedicated' {
+	if (value === 'shared' || value === 'dedicated') return value;
+	throw new RigError('--services must be shared or dedicated.');
 }
 
 function inputFromFlags(name: string, args: TopologyFlags): TopologyInput {
-	let input: TopologyInput = { name };
+	let input: TopologyInput = { name, services: 'shared' };
 	if (args.preset) {
 		if (!isPresetName(args.preset)) {
 			throw new RigError(
@@ -145,6 +163,7 @@ function inputFromFlags(name: string, args: TopologyFlags): TopologyInput {
 	if (args.tunnel) input.tunnel = { provider: 'cloudflare' };
 	if (args.mail) input.mail = { provider: 'mailpit' };
 	if (args['engine-tls']) input.engineTls = true;
+	if (args.services !== undefined) input.services = parseServices(args.services);
 	const slot = parseSlot(args.slot, name);
 	if (slot !== undefined) input.slot = slot;
 	return input;
@@ -236,6 +255,11 @@ export const createCommand = defineCommand({
 			type: 'string',
 			description: `Port slot: 0 (default ports) to ${MAX_SLOT}, or auto for the lowest free slot`,
 		},
+		services: {
+			type: 'string',
+			description:
+				'Postgres and Redis: shared (default, one for all shared environments) or dedicated (own containers)',
+		},
 		license: {
 			type: 'string',
 			description: 'A stored license. Default: the default license. --no-license uses none',
@@ -263,6 +287,7 @@ export const createCommand = defineCommand({
 			args.mail,
 			args['engine-tls'],
 			args.slot,
+			args.services,
 		].some((value) => value !== undefined);
 
 		if (args.name) assertNewEnv(args.name);
@@ -422,6 +447,10 @@ export const resetCommand = defineCommand({
 		await stopEverything(env);
 		if (args.db || both) {
 			await servicesDown(env.instanceKey, env.paths, { volumes: true });
+			await deleteSharedData([env.instanceKey], env.topology, { recreate: true });
+			if (isSharedService(env.topology, 'postgres')) {
+				await removeDedicatedPostgresVolumes([env.instanceKey]);
+			}
 			if (existsSync(env.paths.dataRoot)) {
 				for (const entry of readdirSync(env.paths.dataRoot)) {
 					const n8nDir = join(env.paths.dataRoot, entry, '.n8n');
@@ -463,6 +492,9 @@ export const destroyCommand = defineCommand({
 			await servicesDown(instance.instanceKey, instance.paths, { volumes: true });
 		}
 		await removeInstanceVolumes(volumes);
+		const instanceKeys = allInstanceKeys(env.name, new EnvPaths(env.paths.root));
+		if (volumes) await removeDedicatedPostgresVolumes(instanceKeys);
+		if (existsSync(env.paths.sharedServicesMarker)) await deleteSharedData(instanceKeys);
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);
 		ui.success(`Deleted ${env.name}.`);

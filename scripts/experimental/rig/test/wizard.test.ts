@@ -5,7 +5,7 @@ import { MAX_SLOT, parseTopology, saveTopology } from '../src/config/env-yaml';
 import { envsDir } from '../src/config/paths';
 import { envPaths } from '../src/environment';
 import { preferredSlot, slotChoices, wizard } from '../src/commands/wizard';
-import { type Choice, select } from '../src/ui/prompt';
+import { ask, type Choice, select } from '../src/ui/prompt';
 
 // Each prompt answers with its default, or with its first choice.
 vi.mock('../src/ui/prompt', () => ({
@@ -91,7 +91,7 @@ describe('wizard ports', () => {
 		const input = await wizard('new');
 
 		expect(portsPrompt()).toEqual(['Ports', slotChoices(new Map()), 1]);
-		expect(input).toMatchObject({ name: 'new', slot: 1 });
+		expect(input).toMatchObject({ name: 'new', slot: 1, services: 'shared' });
 	});
 
 	it('should select the first free slot above the slots of other environments', async () => {
@@ -102,6 +102,42 @@ describe('wizard ports', () => {
 
 		expect(portsPrompt()?.[1].map((choice) => choice.value)).toEqual([0, 2]);
 		expect(input?.slot).toBe(2);
+	});
+});
+
+describe('wizard name', () => {
+	it('should ask again for the name of the shared services', async () => {
+		await wizard();
+
+		const validate = vi.mocked(ask).mock.calls[0][1]?.validate;
+		expect(validate?.('shared')).toBe('The shared services use this name. Choose another name.');
+		expect(validate?.('web')).toBeUndefined();
+	});
+});
+
+describe('wizard services', () => {
+	it('should ask about Postgres and Redis for a Postgres topology and save dedicated', async () => {
+		vi.mocked(select)
+			.mockResolvedValueOnce('postgres')
+			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce('dedicated');
+
+		const input = await wizard('new');
+
+		const prompt = vi
+			.mocked(select)
+			.mock.calls.find(([message]) => message === 'Postgres and Redis');
+		expect(prompt?.[1].map((choice) => choice.value)).toEqual(['shared', 'dedicated']);
+		expect(input).toMatchObject({ db: 'postgres', services: 'dedicated' });
+	});
+
+	it('should not ask about Postgres and Redis for a SQLite topology', async () => {
+		await wizard('new');
+
+		expect(vi.mocked(select).mock.calls.map(([message]) => message)).not.toContain(
+			'Postgres and Redis',
+		);
 	});
 });
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { defineCommand } from 'citty';
 import pc from 'picocolors';
 
-import { requiredServices, servicePorts } from '../config/env-yaml';
+import { requiredServices, sharedServices } from '../config/env-yaml';
 import { CONTAINER_RUNTIMES, loadGlobalConfig } from '../config/global-config';
 import { displayPath } from '../config/paths';
 import { RigEnv } from '../environment';
@@ -36,6 +36,7 @@ import { liveState } from '../runtime/state';
 import { browserLabel, installedBrowsers } from '../integrations/browser';
 import { editorLabel, installedEditors } from '../integrations/editor';
 import { servicesStatus } from '../services/compose';
+import { hostPorts } from '../services/shared';
 import {
 	type ContainerRuntime,
 	configuredRuntime,
@@ -338,9 +339,22 @@ async function portChecks(env: RigEnv): Promise<Check[]> {
 			.filter((status) => status.state === 'running')
 			.map((status) => status.name),
 	);
+	const shared = sharedServices(env.topology);
+	if (shared.length > 0) {
+		checks.push({
+			status: 'info',
+			label: 'Shared services',
+			detail: shared
+				.map(
+					(service) =>
+						`${service} on ${hostPorts(env.topology, service).join(', ')} ${running.has(service) ? 'runs' : 'does not run'}`,
+				)
+				.join(', '),
+		});
+	}
 	for (const service of requiredServices(env.topology)) {
 		if (running.has(service)) continue;
-		for (const port of servicePorts(env.topology, service)) {
+		for (const port of hostPorts(env.topology, service)) {
 			if (await isPortFree(port)) continue;
 			conflicts.push(`${port} (${service}) is used by ${portOwner(port) ?? 'another process'}`);
 		}

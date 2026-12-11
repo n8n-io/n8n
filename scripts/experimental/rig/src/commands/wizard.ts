@@ -9,6 +9,8 @@ import {
 	MAX_SLOT,
 	MAX_WEBHOOKS,
 	parseTopology,
+	requiredServices,
+	SHARED_SERVICES_NAME,
 	type TopologyInput,
 } from '../config/env-yaml';
 import { isPresetName, PRESETS, type PresetName } from '../config/presets';
@@ -161,6 +163,8 @@ function freeName(base: string): string {
 
 function validateName(name: string): string | undefined {
 	if (!ENV_NAME_PATTERN.test(name)) return 'Use lowercase letters, digits, and dashes.';
+	if (name === SHARED_SERVICES_NAME)
+		return 'The shared services use this name. Choose another name.';
 	if (existsSync(envPaths(name).envYaml)) return `"${name}" exists. Choose another name.`;
 	return undefined;
 }
@@ -253,6 +257,22 @@ export async function wizard(
 		},
 	]);
 	if (mail) topology.mail = { provider: 'mailpit' };
+	topology.services = 'shared';
+	const containers = requiredServices(parseTopology({ name: 'wizard', ...topology }));
+	if (containers.includes('postgres') || containers.includes('redis')) {
+		topology.services = await select(
+			'Postgres and Redis',
+			[
+				{
+					value: 'shared',
+					label: 'Shared',
+					hint: 'one container each for all shared environments, a database per instance',
+				},
+				{ value: 'dedicated', label: 'Dedicated', hint: 'own containers for this environment' },
+			],
+			'shared',
+		);
+	}
 	const license =
 		options.license === undefined ? await licenseStep(topology.mains ?? 1) : options.license;
 	if (license) topology.license = license;
