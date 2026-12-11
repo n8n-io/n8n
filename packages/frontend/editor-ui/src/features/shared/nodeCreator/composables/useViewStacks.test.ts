@@ -1,6 +1,24 @@
 import { createPinia, setActivePinia } from 'pinia';
+import {
+	NodeConnectionTypes,
+	type INodeTypeDescription,
+	type NodeConnectionType,
+} from 'n8n-workflow';
 
-import { DEFAULT_SUBCATEGORY, TRIGGER_NODE_CREATOR_VIEW } from '@/app/constants';
+import {
+	AI_CATEGORY_LANGUAGE_MODELS,
+	AI_CATEGORY_MCP_NODES,
+	AI_CATEGORY_OTHER_TOOLS,
+	AI_CATEGORY_TOOLS,
+	AI_MCP_TOOL_NODE_TYPE,
+	AI_SUBCATEGORY,
+	DEFAULT_SUBCATEGORY,
+	TRIGGER_NODE_CREATOR_VIEW,
+} from '@/app/constants';
+import { mockNodeTypeDescription } from '@/__tests__/mocks';
+import type { INodeUi } from '@/Interface';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { flattenCreateElements } from '@/features/shared/nodeCreator/nodeCreator.utils';
 import {
 	mockActionCreateElement,
 	mockSimplifiedNodeType,
@@ -13,7 +31,7 @@ import { useViewStacks } from './useViewStacks';
 const mockDocumentStoreState = {
 	allNodes: [],
 	workflowTriggerNodes: [],
-	aiNodes: [],
+	aiNodes: [] as INodeUi[],
 	getExpressionHandler: () => null,
 };
 vi.mock('@/app/stores/workflowDocument.store', () => ({
@@ -107,6 +125,129 @@ describe('useViewStacks', () => {
 			mockRestrictedNodeTypes({ [TRIGGER_NAME]: 'instance' });
 
 			expect(openAppTriggerSubcategory()).toEqual(['Acme Trigger']);
+		});
+	});
+
+	describe('restricted nodes in a sub-node slot', () => {
+		const toolCodex = {
+			categories: [AI_SUBCATEGORY],
+			subcategories: {
+				[AI_SUBCATEGORY]: [AI_CATEGORY_TOOLS],
+				[AI_CATEGORY_TOOLS]: [AI_CATEGORY_OTHER_TOOLS],
+			},
+		};
+
+		function addNodes(
+			nodes: Array<{
+				name: string;
+				displayName: string;
+				connectionType: NodeConnectionType;
+				codex: INodeTypeDescription['codex'];
+			}>,
+		) {
+			const descriptions = nodes.map(({ name, displayName, connectionType, codex }) =>
+				mockNodeTypeDescription({ name, displayName, outputs: [connectionType], codex }),
+			);
+			useNodeTypesStore().setNodeTypes(descriptions);
+			useNodeCreatorStore().setMergeNodes(
+				nodes.map(({ name, displayName, connectionType, codex }) =>
+					mockSimplifiedNodeType({ name, displayName, outputs: [connectionType], codex }),
+				),
+			);
+		}
+
+		beforeEach(() => {
+			mockDocumentStoreState.aiNodes = [{} as INodeUi];
+		});
+
+		afterEach(() => {
+			mockDocumentStoreState.aiNodes = [];
+		});
+
+		it('lists a restricted tool in the tool slot', async () => {
+			addNodes([
+				{
+					name: 'n8n-nodes-base.gmailTool',
+					displayName: 'Gmail Tool',
+					connectionType: NodeConnectionTypes.AiTool,
+					codex: toolCodex,
+				},
+				{
+					name: 'n8n-nodes-base.slackTool',
+					displayName: 'Slack Tool',
+					connectionType: NodeConnectionTypes.AiTool,
+					codex: toolCodex,
+				},
+			]);
+			mockRestrictedNodeTypes({ 'n8n-nodes-base.gmailTool': 'instance' });
+			const viewStacks = useViewStacks();
+
+			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
+
+			const otherTools = viewStacks.activeViewStack.items?.find(
+				(item) => item.key === AI_CATEGORY_OTHER_TOOLS,
+			);
+			expect(
+				otherTools?.type === 'subcategory' && otherTools.properties.items.map((i) => i.key),
+			).toEqual(['n8n-nodes-base.gmailTool', 'n8n-nodes-base.slackTool']);
+		});
+
+		it('does not pin a restricted MCP Client Tool above the other servers', async () => {
+			addNodes([
+				{
+					name: AI_MCP_TOOL_NODE_TYPE,
+					displayName: 'MCP Client Tool',
+					connectionType: NodeConnectionTypes.AiTool,
+					codex: {
+						categories: [AI_SUBCATEGORY],
+						subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES] },
+					},
+				},
+			]);
+			mockRestrictedNodeTypes({ [AI_MCP_TOOL_NODE_TYPE]: 'instance' });
+			const viewStacks = useViewStacks();
+
+			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiTool);
+
+			const mcpServers = viewStacks.activeViewStack.items?.find(
+				(item) => item.key === AI_CATEGORY_MCP_NODES,
+			);
+			const mcpItems = mcpServers?.type === 'subcategory' ? mcpServers.properties.items : [];
+			expect(mcpItems.map((item) => item.type)).toEqual(['node']);
+			expect(mcpItems.map((item) => item.key)).toEqual([AI_MCP_TOOL_NODE_TYPE]);
+		});
+
+		it('lists a restricted chat model last in the model slot', async () => {
+			const modelCodex = {
+				categories: [AI_SUBCATEGORY],
+				subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_LANGUAGE_MODELS] },
+			};
+			addNodes([
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatAcme',
+					displayName: 'Acme Chat Model',
+					connectionType: NodeConnectionTypes.AiLanguageModel,
+					codex: modelCodex,
+				},
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatZeta',
+					displayName: 'Zeta Chat Model',
+					connectionType: NodeConnectionTypes.AiLanguageModel,
+					codex: modelCodex,
+				},
+			]);
+			mockRestrictedNodeTypes({ '@n8n/n8n-nodes-langchain.lmChatAcme': 'instance' });
+			const viewStacks = useViewStacks();
+
+			await viewStacks.gotoCompatibleConnectionView(NodeConnectionTypes.AiLanguageModel);
+
+			const nodeKeys = flattenCreateElements(viewStacks.activeViewStack.items ?? []).map(
+				(item) => item.key,
+			);
+			expect(nodeKeys).toEqual([
+				'@n8n/n8n-nodes-langchain.lmChatZeta',
+				'@n8n/n8n-nodes-langchain.lmChatAcme',
+			]);
 		});
 	});
 });
