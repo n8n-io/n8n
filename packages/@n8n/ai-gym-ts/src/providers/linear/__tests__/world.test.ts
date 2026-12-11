@@ -51,7 +51,7 @@ const worldService: ServiceDefinition = {
 			const titles: unknown[] = [];
 			eachIssueNewestFirst(
 				context,
-				(issue) => titles.push(issue.title) < Number(fields.limit ?? 50),
+				(issue) => titles.length < Number(fields.limit ?? 50) && titles.push(issue.title) > 0,
 			);
 			body = { titles, defaultState: defaultState(context, context.store.list(KIND.team)[0].id) };
 		}
@@ -131,6 +131,7 @@ describe('the Linear world', () => {
 
 		expect((await run({ op: 'list' })).titles).toEqual(['c', 'b', 'a']);
 		expect((await run({ op: 'list', limit: 2 })).titles).toEqual(['c', 'b']);
+		expect((await run({ op: 'list', limit: 0 })).titles).toEqual([]);
 		expect(await run({ op: 'delete', ref: 'ENG-2' })).toEqual({ deleted: true });
 		expect((await run({ op: 'list' })).titles).toEqual(['c', 'a']);
 		expect(await run({ op: 'find', ref: 'ENG-2' })).toBeNull();
