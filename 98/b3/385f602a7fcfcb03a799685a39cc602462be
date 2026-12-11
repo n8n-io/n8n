@@ -1,0 +1,36 @@
+packages/@n8n/instance-ai/src/skills/context-cues/index.ts
+  s_79d9cc486b9420::t_da971b5bd98881 62-65,68-75
+  s_79d9cc486b9420::t_ce2063c9137741 106,109-110,112
+  s_79d9cc486b9420::t_91e3cd352affa7 76-87
+  s_79d9cc486b9420::t_d3e2668546e5a8 1
+  s_79d9cc486b9420::t_18729f69659a39 111,113,115
+packages/@n8n/instance-ai/src/skills/__tests__/context-cue-phases.test.ts
+  s_79d9cc486b9420::t_fd3d0a2b2ba69f 95,97-106,108-114
+  s_79d9cc486b9420::t_918ab416a7fdb3 158-161
+  s_79d9cc486b9420::t_0ac70e46f618e1 2,4,16-17,23-24,26,31-37,49,52-62,65-78,96,107,115,121-144,147-157,162-163
+packages/@n8n/agents/src/context-cues/provider.ts
+  s_79d9cc486b9420::t_99c2e8c0286660 1-2
+  s_79d9cc486b9420::t_a18ff95faf6d08 103-105
+packages/@n8n/agents/src/context-cues/__tests__/provider.test.ts
+  s_79d9cc486b9420::t_dac9f76784ca87 153-157
+  s_79d9cc486b9420::t_b46a64eb2fbef2 4
+  s_79d9cc486b9420::t_00dedf6ad049a8 160-163
+  s_79d9cc486b9420::t_bdedbcb2770f34 151-152,158-159,164-174,176-185
+  s_79d9cc486b9420::t_eb6967e2a586ac 122,141,175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "98b3385f602a7fcfcb03a799685a39cc602462be",
+  "prompts": {},
+  "sessions": {
+    "s_79d9cc486b9420": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ff372012-6c45-4e0a-b2a2-d79d0f3ff3c4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

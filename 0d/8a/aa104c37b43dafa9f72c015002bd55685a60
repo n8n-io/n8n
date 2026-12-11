@@ -1,0 +1,66 @@
+packages/@n8n/ai-gym-ts/oxlint.config.mts
+  h_8a472ace01776f 1-7
+packages/@n8n/ai-gym-ts/package.json
+  h_8a472ace01776f 1-38
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 1-174
+packages/@n8n/ai-gym-ts/src/__tests__/linear-mcp.test.ts
+  h_8a472ace01776f 1-188
+packages/@n8n/ai-gym-ts/src/__tests__/slack.test.ts
+  h_8a472ace01776f 1-163
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 1-71
+packages/@n8n/ai-gym-ts/src/core/http.ts
+  h_8a472ace01776f 1-138
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 1-63
+packages/@n8n/ai-gym-ts/src/core/store.ts
+  h_8a472ace01776f 1-55
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 1-204
+packages/@n8n/ai-gym-ts/src/core/types.ts
+  h_8a472ace01776f 1-67
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 1-29
+packages/@n8n/ai-gym-ts/src/services/linear-mcp.ts
+  h_8a472ace01776f 1-682
+packages/@n8n/ai-gym-ts/src/services/slack.ts
+  h_8a472ace01776f 1-426
+packages/@n8n/ai-gym-ts/tsconfig.build.json
+  h_8a472ace01776f 1-10
+packages/@n8n/ai-gym-ts/tsconfig.json
+  h_8a472ace01776f 1-7
+packages/@n8n/ai-gym-ts/vitest.config.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/config/src/configs/agents.config.ts
+  h_8a472ace01776f 45,126-127,130
+packages/cli/package.json
+  h_8a472ace01776f 164
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 1-467
+packages/cli/src/modules/agents/simulation/__tests__/register-gym-simulation-backend.test.ts
+  h_8a472ace01776f 12,62-71
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 1-400
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 1,74-92,94,164-169,172,196,198,319
+packages/cli/src/modules/agents/simulation/gym/register-gym-simulation-backend.ts
+  h_8a472ace01776f 9,12-15,18,21-22,25-26
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  h_8a472ace01776f 1-21
+packages/cli/tsconfig.json
+  h_8a472ace01776f 41
+pnpm-lock.yaml
+  h_8a472ace01776f 1470-1496,5246-5248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0d8aaa104c37b43dafa9f72c015002bd55685a60",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

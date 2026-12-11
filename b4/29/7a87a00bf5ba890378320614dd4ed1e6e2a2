@@ -1,0 +1,19 @@
+packages/workflow/test/expression-items-engine-parity.test.ts
+  s_f82cdc3f403b04::t_9324fba8a574c6 6-8,10,120-332
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b4297a87a00bf5ba890378320614dd4ed1e6e2a2",
+  "prompts": {},
+  "sessions": {
+    "s_f82cdc3f403b04": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e8cc4536-ef08-4648-b03a-5ff6bf3da71d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

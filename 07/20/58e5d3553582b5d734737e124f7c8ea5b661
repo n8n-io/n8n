@@ -1,0 +1,40 @@
+packages/@n8n/expression-runtime/src/native-evaluation/__tests__/items.test.ts
+  s_f82cdc3f403b04::t_e5200ced192dbd 1-122
+packages/@n8n/expression-runtime/src/native-evaluation/skeleton.ts
+  s_f82cdc3f403b04::t_192de29d432a2b 20
+  s_f82cdc3f403b04::t_7acd9c25ccef52 21
+packages/@n8n/expression-runtime/src/native-evaluation/grammar.ts
+  s_f82cdc3f403b04::t_192de29d432a2b 205
+  s_f82cdc3f403b04::t_d48fd509caf2f5 39,93-96
+packages/workflow/test/native-evaluation-parity.test.ts
+  s_f82cdc3f403b04::t_b175db8ce035e8 131
+packages/@n8n/expression-runtime/src/native-evaluation/evaluator.ts
+  s_f82cdc3f403b04::t_960ecc20f1e1e2 551
+  s_f82cdc3f403b04::t_192de29d432a2b 549,553,559,564,566-567,655-656
+  s_f82cdc3f403b04::t_d48fd509caf2f5 550,552,554-558,560-563,565
+packages/workflow/test/native-evaluation-corpus.ts
+  s_f82cdc3f403b04::t_fcd80a485b39f0 193-196,420-423
+  s_f82cdc3f403b04::t_c859dcf42190e9 345-346
+  s_f82cdc3f403b04::t_960ecc20f1e1e2 197
+packages/@n8n/expression-runtime/src/native-evaluation/parser.ts
+  s_f82cdc3f403b04::t_192de29d432a2b 168-169
+  s_f82cdc3f403b04::t_9324fba8a574c6 11
+  s_f82cdc3f403b04::t_7acd9c25ccef52 146-153,159-163,293
+  s_f82cdc3f403b04::t_d48fd509caf2f5 145,154-158,164-167,292,294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "072058e5d3553582b5d734737e124f7c8ea5b661",
+  "prompts": {},
+  "sessions": {
+    "s_f82cdc3f403b04": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e8cc4536-ef08-4648-b03a-5ff6bf3da71d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
