@@ -42,6 +42,7 @@ import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
+import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
@@ -308,36 +309,20 @@ async function onFilesSelected(event: Event) {
 
 	const existingSizeBytes = files.value.reduce((total, file) => total + file.fileSizeBytes, 0);
 	// The server sees one file for each request, so only this check limits the count of the selection.
-	const { accepted, wrongType, tooLarge, rejection } = checkUpload(
-		selectedFiles,
-		existingSizeBytes,
-		{
-			title: 'settings.context.collections.files.uploadTotalTooLarge.title',
-			message: 'settings.context.collections.files.uploadTotalTooLarge.message',
-		},
-	);
-	// Same reports as the agent tab: a rejected selection reports only its own reason.
+	const check = checkUpload(selectedFiles, existingSizeBytes, {
+		title: 'settings.context.collections.files.uploadTotalTooLarge.title',
+		message: 'settings.context.collections.files.uploadTotalTooLarge.message',
+	});
+	const { accepted, rejection } = check;
+	for (const { reason, fileCount } of uploadRejectionReports(check)) {
+		agentTelemetry.trackFailedKnowledgeCollectionUpload({
+			collectionId: props.collectionId,
+			reason,
+			fileCount,
+		});
+	}
 	if (rejection) {
-		agentTelemetry.trackFailedKnowledgeCollectionUpload({
-			collectionId: props.collectionId,
-			reason: rejection,
-			fileCount: accepted.length,
-		});
 		return;
-	}
-	if (wrongType.length > 0) {
-		agentTelemetry.trackFailedKnowledgeCollectionUpload({
-			collectionId: props.collectionId,
-			reason: 'file_type',
-			fileCount: wrongType.length,
-		});
-	}
-	if (tooLarge.length > 0) {
-		agentTelemetry.trackFailedKnowledgeCollectionUpload({
-			collectionId: props.collectionId,
-			reason: 'file_size',
-			fileCount: tooLarge.length,
-		});
 	}
 	if (accepted.length === 0) {
 		return;
