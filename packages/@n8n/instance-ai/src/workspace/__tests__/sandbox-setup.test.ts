@@ -1199,7 +1199,7 @@ describe('setupSandboxWorkspace', () => {
 	const isCopyAssistantVolumeCommand = (command: string) =>
 		command.startsWith("test -d '/mnt/assistant/node_modules' && ");
 	const cleanUpAssistantVolumeCopyCommand =
-		"rm -f .sandbox-initialized && if [ -L 'node_modules' ]; then rm -f 'node_modules'; fi && if [ -L '.n8n-packages' ]; then rm -f '.n8n-packages'; fi && rm -rf '.knowledge-base.tmp'";
+		"rm -f .sandbox-initialized && if [ -L 'node_modules' ]; then rm -f 'node_modules'; fi && rm -rf '.knowledge-base.tmp'";
 	const installAndWriteMarkerCommand =
 		'npm install --ignore-scripts --no-audit --no-fund --prefer-online && date -u +%Y-%m-%dT%H:%M:%SZ > .sandbox-initialized';
 	const volumeFallbackWarning =
@@ -1356,117 +1356,8 @@ describe('setupSandboxWorkspace', () => {
 		});
 	});
 
-<<<<<<< HEAD
-	it('does not copy the volume or write the marker when writing the node catalog fails', async () => {
-=======
-	it('reuses a prebaked Daytona workspace without overwriting package.json or running npm install', async () => {
-		const workspaceFilesHash = await expectedWorkspaceFilesHash();
-		const files = new Map<string, string | Buffer>([
-			[
-				`${PORTABLE_WORKSPACE_ROOT}/.assistant-bundle-manifest.json`,
-				JSON.stringify({ schemaVersion: 1, workspaceFilesHash }),
-			],
-		]);
-		const writeFile = vi.fn(async (filePath: string, content: string | Buffer) => {
-			files.set(filePath, content);
-		});
-		const writeFiles = vi.fn(async (entries: Array<{ path: string; content: string | Buffer }>) => {
-			for (const entry of entries) files.set(entry.path, entry.content);
-		});
-		const readFile = vi.fn(async (filePath: string) => {
-			const content = files.get(filePath);
-			if (content === undefined) return await Promise.reject(new Error(`ENOENT: ${filePath}`));
-			return await Promise.resolve(content);
-		});
-		const runInSandbox: RunInSandboxMock = vi.fn(
-			async () => await Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
-		);
-		const setup = loadSetupSandboxWorkspaceWithFsMocks(
-			runInSandbox,
-			vi.fn(async () => await Promise.resolve(null)),
-		);
-		const workspace: SandboxWorkspace = {
-			sandbox: { provider: 'daytona', exec: vi.fn() } as unknown as SandboxWorkspace['sandbox'],
-			filesystem: {
-				basePath: PORTABLE_WORKSPACE_ROOT,
-				mkdir: vi.fn(async () => {}),
-				writeFile,
-				writeFiles,
-				readFile,
-			} as unknown as SandboxWorkspace['filesystem'],
-		};
-
-		await expect(setup(workspace, createSetupContext())).resolves.toBe(true);
-
-		expect(installCommandsFrom(runInSandbox)).toEqual([]);
-		expect(files.has(`${PORTABLE_WORKSPACE_ROOT}/package.json`)).toBe(false);
-		expect(files.has(`${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt`)).toBe(true);
-		expect(
-			runInSandbox.mock.calls.some(([, command]) => command.includes('.sandbox-initialized')),
-		).toBe(true);
-	});
-
-	it('uploads host SDK tarballs when a prebaked Daytona workspace manifest does not match', async () => {
-		const files = new Map<string, string | Buffer>([
-			[
-				`${PORTABLE_WORKSPACE_ROOT}/.assistant-bundle-manifest.json`,
-				JSON.stringify({ schemaVersion: 1, workspaceFilesHash: 'stale0000000' }),
-			],
-		]);
-		const writeFile = vi.fn(async (filePath: string, content: string | Buffer) => {
-			files.set(filePath, content);
-		});
-		const writeFiles = vi.fn(async (entries: Array<{ path: string; content: string | Buffer }>) => {
-			for (const entry of entries) files.set(entry.path, entry.content);
-		});
-		const readFile = vi.fn(async (filePath: string) => {
-			const content = files.get(filePath);
-			if (content === undefined) return await Promise.reject(new Error(`ENOENT: ${filePath}`));
-			return await Promise.resolve(content);
-		});
-		const runInSandbox: RunInSandboxMock = vi.fn(
-			async () => await Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
-		);
-		const setup = loadSetupSandboxWorkspaceWithFsMocks(
-			runInSandbox,
-			vi.fn(async () => await Promise.resolve(null)),
-		);
-		const workspace: SandboxWorkspace = {
-			sandbox: { provider: 'daytona', exec: vi.fn() } as unknown as SandboxWorkspace['sandbox'],
-			filesystem: {
-				basePath: PORTABLE_WORKSPACE_ROOT,
-				mkdir: vi.fn(async () => {}),
-				writeFile,
-				writeFiles,
-				readFile,
-			} as unknown as SandboxWorkspace['filesystem'],
-		};
-		const context = createSetupContext();
-
-		await expect(setup(workspace, context)).resolves.toBe(true);
-
-		expect(
-			files.get(`${PORTABLE_WORKSPACE_ROOT}/.n8n-packages/n8n-workflow-sdk-1.6.0.tgz`),
-		).toEqual(Buffer.from('sdk-tarball'));
-		expect(String(files.get(`${PORTABLE_WORKSPACE_ROOT}/package.json`))).toContain(
-			'file:.n8n-packages/n8n-workflow-sdk-1.6.0.tgz',
-		);
-		expect(
-			runInSandbox.mock.calls.some(([, command]) =>
-				command.startsWith(
-					'rm -rf node_modules package-lock.json && npm install --ignore-scripts --no-audit --no-fund --prefer-offline',
-				),
-			),
-		).toBe(true);
-		expect(context.logger.warn).toHaveBeenCalledWith(
-			'Prebaked Daytona workspace manifest does not match; reinstalling from host bundle',
-			expect.objectContaining({ actual: 'stale0000000' }),
-		);
-	});
-
 	it('falls back to npm install without copying the volume or cleaning up when writing the node catalog fails', async () => {
 		const context = createSetupContext();
->>>>>>> a2dc875f (fix(ai-builder): Fall back to npm install when the Assistant volume copy fails (no-changelog) (#46888))
 		const workspaceFilesHash = await expectedWorkspaceFilesHash();
 		const catalogWriteCommand = `write '${PORTABLE_WORKSPACE_ROOT}/node-types/index.txt'`;
 		const fixture = createVolumeSandboxFixture(

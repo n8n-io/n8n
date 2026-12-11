@@ -612,7 +612,7 @@ function buildCopyAssistantVolumeCommand(configFileNames: Iterable<string>): str
 /**
  * Undo what a failed volume copy can leave that the regular setup does not overwrite.
  * The marker goes first, so a partial cleanup cannot mark a broken workspace as set up.
- * Writes and `npm install` must not follow symlinks into the shared volume.
+ * Writes and `npm install` must not follow the `node_modules` symlink into the shared volume.
  */
 async function cleanUpAssistantVolumeCopy(
 	workspace: SandboxWorkspace,
@@ -621,9 +621,7 @@ async function cleanUpAssistantVolumeCopy(
 ): Promise<void> {
 	const command = [
 		`rm -f ${INITIALIZATION_MARKER}`,
-		...['node_modules', WORKSPACE_SDK_BUNDLE_DIR].map(
-			(link) => `if [ -L '${link}' ]; then rm -f '${link}'; fi`,
-		),
+		"if [ -L 'node_modules' ]; then rm -f 'node_modules'; fi",
 		`rm -rf '${KNOWLEDGE_BASE_TEMP_DIR}'`,
 	].join(' && ');
 	try {
