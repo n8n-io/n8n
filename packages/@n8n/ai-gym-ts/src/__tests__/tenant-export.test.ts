@@ -233,6 +233,23 @@ describe('TenantStore snapshot', () => {
 		expect(copy.index('channel.names', () => new Map())).toEqual(new Map([['x', new Set(['y'])]]));
 	});
 
+	it('keeps a deleted seed key that this Gym has no seed record for', () => {
+		const withSeed = new SeedTemplate([['channel', 'a', { name: 'a' }]]);
+		const store = new TenantStore(100);
+		store.attach(withSeed);
+		store.delete('channel', 'a');
+
+		// A Gym whose seed has no record `a` keeps the key for its next export.
+		const without = new TenantStore(100);
+		expect(without.restore(overTheWire(store.snapshot()), [new SeedTemplate([])])).toBe(true);
+		expect(without.snapshot().deleted).toEqual(['channel\u0000a']);
+
+		const back = new TenantStore(100);
+		expect(back.restore(overTheWire(without.snapshot()), [withSeed])).toBe(true);
+		expect(back.get('channel', 'a')).toBeUndefined();
+		expect(back.size).toBe(0);
+	});
+
 	it('refuses a snapshot that does not fit, and stays empty', () => {
 		const store = new TenantStore(100);
 		for (let n = 0; n < 5; n++) store.put('kind', `k${n}`, { n });

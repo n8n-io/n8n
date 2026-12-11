@@ -246,7 +246,11 @@ export class TenantStore {
 		for (const template of seeds) this.attach(template);
 		for (const deletedKey of snapshot.deleted) {
 			const at = deletedKey.indexOf('\u0000');
-			if (at >= 0) this.delete(deletedKey.slice(0, at), deletedKey.slice(at + 1));
+			if (at < 0) continue;
+			// Keep a key that no seed record of this Gym has, so the next export still holds it.
+			if (!this.delete(deletedKey.slice(0, at), deletedKey.slice(at + 1))) {
+				(this.deleted ??= new Set()).add(deletedKey);
+			}
 		}
 		for (const [kind, rows] of snapshot.kinds) {
 			for (const [key, record] of rows) {
