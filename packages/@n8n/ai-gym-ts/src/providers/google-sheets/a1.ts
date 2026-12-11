@@ -1,0 +1,108 @@
+/** A range in A1 notation. `0` is an open end: a whole row or a whole column. */
+export interface Range {
+	sheet: string;
+	hasSheet: boolean;
+	rowStart: number;
+	rowEnd: number;
+	colStart: number;
+	colEnd: number;
+}
+
+export function parseA1(raw: string): Range {
+	const range: Range = {
+		sheet: '',
+		hasSheet: false,
+		rowStart: 0,
+		rowEnd: 0,
+		colStart: 0,
+		colEnd: 0,
+	};
+	const trimmed = raw.trim();
+	if (trimmed === '') return range;
+	let sheetPart = trimmed;
+	let cellPart = '';
+	const bang = trimmed.indexOf('!');
+	if (bang >= 0) {
+		sheetPart = trimmed.slice(0, bang);
+		cellPart = trimmed.slice(bang + 1).trim();
+		range.hasSheet = true;
+	}
+	if (cellPart === '') {
+		if (range.hasSheet) {
+			range.sheet = unquote(sheetPart.trim());
+			return range;
+		}
+		if (!looksLikeCell(sheetPart)) {
+			range.sheet = unquote(sheetPart);
+			range.hasSheet = true;
+			return range;
+		}
+		cellPart = sheetPart;
+	} else {
+		range.sheet = unquote(sheetPart.trim());
+	}
+	const colon = cellPart.indexOf(':');
+	const start = parseCell(colon >= 0 ? cellPart.slice(0, colon) : cellPart);
+	const end = parseCell(colon >= 0 ? cellPart.slice(colon + 1) : cellPart);
+	range.rowStart = start.row;
+	range.colStart = start.col;
+	range.rowEnd = end.row;
+	range.colEnd = end.col;
+	return range;
+}
+
+function parseCell(raw: string): { row: number; col: number } {
+	const match = /^\$*([A-Za-z]*)\$*(\d*)$/.exec(raw.trim());
+	if (!match) return { row: 0, col: 0 };
+	let col = 0;
+	for (const letter of match[1].toUpperCase()) col = col * 26 + letter.charCodeAt(0) - 64;
+	return { row: match[2] ? Number(match[2]) : 0, col };
+}
+
+function looksLikeCell(text: string): boolean {
+	const parts = text.split(':');
+	if (parts.length > 4) return false;
+	return parts.every((part) => {
+		const match = /^\$*([A-Za-z]*)\$*(\d*)$/.exec(part.trim());
+		return match !== null && (match[1] !== '' || match[2] !== '') && match[1].length <= 3;
+	});
+}
+
+function unquote(raw: string): string {
+	if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+		return raw.slice(1, -1).replaceAll("''", "'").slice(0, 64);
+	}
+	return raw.slice(0, 64);
+}
+
+function columnLetters(col: number): string {
+	let out = '';
+	for (let rest = col; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+		out = String.fromCharCode(65 + ((rest - 1) % 26)) + out;
+	}
+	return out;
+}
+
+export function quoteSheet(title: string): string {
+	if (!/[ !'\-#@$%^&*()[\]{}+=;:,"]/.test(title)) return title;
+	return `'${title.replaceAll("'", "''")}'`;
+}
+
+export function formatRange(title: string, range: Range): string {
+	const sheet = quoteSheet(title);
+	if (range.rowStart === 0 && range.colStart === 0) return sheet;
+	const start = `${columnLetters(range.colStart)}${range.rowStart > 0 ? range.rowStart : ''}`;
+	const end = `${columnLetters(range.colEnd)}${range.rowEnd > 0 ? range.rowEnd : ''}`;
+	return `${sheet}!${start}${end !== '' && end !== start ? `:${end}` : ''}`;
+}
+
+/** Percent-decoding of a path, as the reference Gym reads it: `+` stays, a bad escape stays. */
+export function decodePath(raw: string): string {
+	return raw.replace(/(%[0-9a-fA-F]{2})+/g, (run) => {
+		try {
+			return decodeURIComponent(run);
+		} catch {
+			return run;
+		}
+	});
+}
