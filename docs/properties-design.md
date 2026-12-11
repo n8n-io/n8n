@@ -179,7 +179,12 @@ Column notes:
   `(definitionId, labelKey)` makes option labels unique without case. Many
   users create options at the same time, so the database holds this rule,
   not the service.
-- `userId` references `user`. Open decision 3 covers member deletion.
+- `userId` references `user` with `ON DELETE CASCADE`. A deleted user
+  deletes the value row, so the value clears and the check constraint holds.
+  `n8n user-management:reset` (`commands/user-management/reset.ts:38`) and
+  `n8n ldap:reset` (`commands/ldap/reset.ts:126`) delete users without the
+  module handler, so they need this. Open decision 3 covers the move to a
+  transferee.
 
 Indexes:
 
@@ -365,7 +370,7 @@ cannot import `@/…`.
 **Recommendation: B, with the C split for the table code.** The module needs
 only one thing from cli, the resource scope check, and the manifest adapter
 already solves that for two modules. Every other touch point is a cli → module
-call that data-table already makes. James decides.
+call that data-table already makes. The product lead decides.
 
 Plain words: put the feature in its own package, like data tables. cli calls
 into it. The one question the module asks cli goes through an adapter that
@@ -517,20 +522,40 @@ Workflow and Agent `PATCH` accept `properties` as a partial map. A key set
 to `null` clears the value. A select value is an option id or
 `{ "label": "..." }` for a new option.
 
+The public API updates a workflow with `PUT /workflows/:workflowId`
+(`workflows.public.controller.ts:482`), a full replace. Tags use a separate
+`PUT /workflows/:workflowId/tags`. Properties follow the tag behaviour: a
+`PUT` without `properties` keeps the values. A `PUT` with `properties`
+applies it as the same partial map, and accepts `{ "label": "..." }`.
+
 ### Option creation: one method, one check
 
 Every new option goes through one service method,
-`PropertyOptionService.findOrCreate(definitionId, label, actor, resource)`.
-The resource `PATCH` and the package import call it. Admins also edit options
-through `PATCH /properties/:id`.
+`PropertyOptionService.findOrCreate(definitionId, label, actor, authority)`.
+Three callers use it: the resource `PATCH` (and public `PUT`), the package
+import and the source control pull. Admins also edit options through
+`PATCH /properties/:id`.
 
-1. The method checks one rule: the actor holds `workflow:update` or
-   `agent:update` on the resource.
-2. It inserts the option with `ON CONFLICT (definitionId, labelKey) DO
-   NOTHING`. SQLite and Postgres both support this.
-3. It reads the option by `labelKey` and returns it.
+`authority` is one of two things:
 
-James expects a later permission that limits who can create a value. That
+- **A resource.** The picker and the resource write pass the workflow or
+  Agent. The check is `workflow:update` or `agent:update` on it.
+- **An import.** An import applies the options of `properties.json` before
+  any workflow exists on the target. The check is the scope of that import:
+  `sourceControl:pull` for a pull, and the import scope of the package
+  (`workflow:import` or `agent:import`) for a package.
+
+The method runs three steps:
+
+1. It checks the one rule for its `authority`.
+2. It inserts the option with `.orIgnore()`, the idiom that `@n8n/db`
+   already uses (`settings.repository.ts`). This emits `ON CONFLICT DO
+   NOTHING` on Postgres and `INSERT OR IGNORE` on SQLite.
+3. It reads the option by `labelKey` and returns it. It throws when no row
+   exists, because SQLite `INSERT OR IGNORE` also ignores NOT NULL and CHECK
+   failures.
+
+The product lead expects a later permission that limits who can create a value. That
 permission changes step 1 only.
 
 ### Validation
@@ -613,17 +638,19 @@ Rules that hold for both options:
 
 1. The import applies definitions and options before the workflow and Agent
    files, so that values always find their definitions.
-2. A source control pull archives local-only definitions and options. It
-   never deletes them, because values reference them with
-   `ON DELETE RESTRICT`. An archived definition stays in the file with
-   `archivedAt` set.
-3. User values travel as email addresses. Source control already maps owners
+2. A source control pull archives local-only definitions. It never deletes
+   them, because values reference them with `ON DELETE RESTRICT`. An archived
+   definition stays in the file with `archivedAt` set.
+3. A pull never archives a local-only option. Users create options on every
+   instance at the time of add, so a local-only option is normal. A pull
+   archives an option only when the source file marks it archived.
+4. User values travel as email addresses. Source control already maps owners
    by email (`personalEmail`,
    `source-control.ee/types/source-control-context.ts:52`). The import maps each
    email to a member on the target. When no member matches, the value
    clears, and the import result lists it. A cleared required value shows
    "missing required" and never stops the import.
-4. Values are part of the resource. A Git diff shows a value change, and a
+5. Values are part of the resource. A Git diff shows a value change, and a
    pull overwrites a value that someone changed on the target.
 
 **Packages.** The packages module has an exporter, a requirements
@@ -643,7 +670,7 @@ member on prod, or the owner value clears.
 
 ## How a property is identified across instances
 
-This is open decision 1. James decides.
+This is open decision 1. The product lead decides.
 
 The question: when a workflow moves from dev to prod, how does prod know
 which definition, option and user a value points at?
@@ -671,10 +698,12 @@ created with its source id (`TagMissingMode.Create`). A clash follows
 - **For:** the code pattern exists. An option rename on the source reaches
   the target.
 - **Against:** with create at the time of add, both instances grow options
-  on their own, so their ids never line up. Two instances that each create
-  `department` clash on every import. Three conflict policies must be
-  carried for definitions and again for options. Workflow files hold uuids,
-  so a Git diff is hard to read.
+  on their own, so their ids never line up. Each same-name pair clashes once.
+  `TagConflictPolicy.Rename` resolves a tag clash by re-keying the target
+  tag to the package id. For an option, a re-key must also update every
+  `property_value` row that holds the old id, under `ON DELETE RESTRICT`.
+  The three conflict policies must be carried for definitions and again for
+  options. Workflow files hold uuids, so a Git diff is hard to read.
 
 ### Option B: natural keys
 
@@ -691,13 +720,19 @@ import finds or creates.
 "properties": { "department": ["Finance"], "owner": ["ada@acme.com"] }
 ```
 
-- **For:** there is no conflict case. It works with options that grow on
-  both sides. A Git diff reads as plain words. One lookup rule serves
-  source control and packages. A missing option uses
+- **For:** options that grow on both sides match by label, with no
+  conflict. A Git diff reads as plain words. One lookup rule serves source
+  control and packages. A missing option uses
   `PropertyOptionService.findOrCreate`, the same method as the picker.
 - **Against:** an option renamed on the source arrives as a new option. The
-  old option stays on the target with its values. A missing definition must
-  be created on import.
+  old option stays on the target with its values. Two conflicts remain, and
+  each needs a rule:
+  - **Type mismatch.** The key exists on both sides with a different type,
+    for example single-select on dev and user on prod. Recommendation: the
+    import drops the values of that key and lists them.
+  - **Archived match.** The key or the label matches an archived definition
+    or option on the target. Recommendation: the import unarchives it, the
+    same as an admin unarchive.
 
 ### Comparison
 
@@ -707,13 +742,14 @@ Source: [`promotion-identity.excalidraw`](properties-design/promotion-identity.e
 
 | Question | A: ids travel | B: natural keys |
 | --- | --- | --- |
-| Options created on both sides | Ids diverge, clash on import | Same label, same option |
-| Same key created on both sides | Clash every time | Match |
+| Options created on both sides | Ids diverge, each pair clashes once, a re-key updates value rows | Same label, same option |
+| Same key created on both sides | Clash once, then a re-key | Match, or a type mismatch rule |
 | Option rename on source | Reaches target | New option on target, old one stays |
-| Conflict policies to build | Three, for definitions and options | None |
+| Conflict rules to build | Three policies, for definitions and options | Two rules: type mismatch, archived match |
 | Git diff of a workflow file | Uuids | Keys and labels |
 | Existing code to copy | Tag import decision | Option `findOrCreate` |
 | `properties.json` keyed by | Definition id | Definition key |
+| Missing definition on the target | Created on import, needs `property:create` | Same |
 
 ### Who can create a missing definition
 
@@ -724,7 +760,9 @@ Both options create a missing definition on import. That needs
   admin roles hold it (`global-scopes.ee.ts:78`). A pull can always create a
   definition.
 - **Package import** runs as the caller, with a check for each entity it
-  writes (`n8n-packages/engine/import-gates.ts:205` for tags). Members can
+  writes. For tags, `n8n-packages/engine/import-gates.ts:205` checks the
+  API key scopes, and `entities/tag/tag-importer.ts:77` checks the user
+  role with `hasGlobalScope`. Members can
   import (`workflow:import` API key scope), and members hold `tag:create`, so
   tags pass today. A member's import that needs a new definition fails the
   `property:create` check.
@@ -737,10 +775,10 @@ needs the resource update scope only.
 ### Recommendation: B
 
 Create at the time of add makes ids diverge by design. Option A then turns
-every import into a conflict case. Option B matches what a user means
+each same-name pair into a conflict, and each re-key rewrites value rows. Option B matches what a user means
 ("Finance" on dev is "Finance" on prod) and keeps the files readable. The
 rename cost is small: a rename is rare, and an admin can merge the old
-option on the target. James decides.
+option on the target. The product lead decides.
 
 This choice also sets the source control format: `properties.json` keyed by
 id (A) or by key (B).
@@ -795,7 +833,7 @@ definition response small. We raise it when a customer asks, with data.
 ## Open decisions
 
 1. **Identity across instances: A or B.** See the section above.
-   Recommendation: B, natural keys. James decides.
+   Recommendation: B, natural keys. The product lead decides.
 2. **Tag-family conversion (`tier:1` tags to a property).** "Promotion"
    meant environment promotion, so this conversion is no longer a v1 item.
    Recommendation: leave it out of v1. A script against the public API can
@@ -825,7 +863,7 @@ definition response small. We raise it when a customer asks, with data.
      transfer.
 4. **Where the code lives.** Recommendation: a workspace module in
    `packages/modules/asset-properties`, with the entities, migrations and
-   filter helper in `@n8n/db`. James decides.
+   filter helper in `@n8n/db`. The product lead decides.
 5. **MCP and Instance AI tag case handling.** Today MCP `update_workflow`
    and Instance AI handle tag case in different ways. Instance AI replaces
    all tags on a write. Recommendation: both use the `PATCH` partial map, and
