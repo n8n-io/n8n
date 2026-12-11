@@ -3,7 +3,7 @@ import type { ProviderDefinition } from '../../core/provider';
 const BEARER = { header: 'authorization', prefix: 'Bearer ' };
 
 /**
- * Google Sheets, as the Google Sheets node calls it. Two services read and write
+ * Google Sheets, and the Drive file calls of the Google Sheets node. Two services read and write
  * the same spreadsheets of a tenant: `google-sheets`, and `google`, which n8n picks for a Google
  * host that several services share. The provider has no seed: each tenant starts with no
  * spreadsheet.

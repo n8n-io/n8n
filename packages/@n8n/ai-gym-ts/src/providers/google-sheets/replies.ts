@@ -63,8 +63,17 @@ export function notImplemented(path: string, plain = false): ServiceReply {
 	return apiError(
 		501,
 		'notImplemented',
-		`Google Sheets in the test world does not support ${path} yet. It supports spreadsheets and their values.`,
+		`Google Sheets in the test world does not support ${path} yet. It supports spreadsheets, their sheets and values, and the Drive file list.`,
 	);
+}
+
+export function oauthError(status: number, code: string, description: string): ServiceReply {
+	const failure = reply(status, { error: code, error_description: description });
+	Object.assign(failure.response.headers, {
+		'cache-control': 'no-cache, no-store, max-age=0, must-revalidate',
+		pragma: 'no-cache',
+	});
+	return failure;
 }
 
 export function errorStatus(

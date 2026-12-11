@@ -7,6 +7,7 @@ import {
 } from '../../../index';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 
 interface Body {
 	spreadsheetId: string;
@@ -236,20 +237,104 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect((await api('GET', 'https://sheets.googleapis.com/v4/other'))?.statusCode).toBe(501);
 	});
 
-	it('answers the routes it does not serve yet with 501', async () => {
+	it('updates, clears and batch-reads values', async () => {
+		const id = await create();
+		const at = (path: string) => `${SHEETS}/${id}${path}`;
+		await api('PUT', at('/values/Sheet1!A1?valueInputOption=RAW'), {
+			values: [
+				['a', 1],
+				['b', 2],
+				['c', 3],
+			],
+		});
+
+		await api('POST', at('/values:batchUpdate'), {
+			data: [{ range: 'Sheet1!B2', values: [[20]] }],
+		});
+		await api('POST', at(`/values/${encodeURIComponent('Sheet1!A1:B1')}:clear`), {});
+		await api('POST', at('/values:batchClear'), { ranges: ['Sheet1!A3'] });
+		const read = await api(
+			'GET',
+			at(`/values:batchGet?ranges=${encodeURIComponent('Sheet1!A1:B3')}&ranges=Sheet1!B2`),
+		);
+
+		expect(bodyOf(read).valueRanges).toEqual([
+			{ range: 'Sheet1!A1:B3', majorDimension: 'ROWS', values: [[], ['b', '20'], ['', '3']] },
+			{ range: 'Sheet1!B2', majorDimension: 'ROWS', values: [['20']] },
+		]);
+	});
+
+	it('adds, renames and deletes sheets, and deletes rows', async () => {
+		const id = await create();
+		const at = (path: string) => `${SHEETS}/${id}${path}`;
+		await api('PUT', at('/values/Sheet1!A1?valueInputOption=RAW'), {
+			values: [['a'], ['b'], ['c']],
+		});
+
+		const added = await api('POST', at(':batchUpdate'), {
+			requests: [{ addSheet: { properties: {} } }, { deleteSheet: { sheetId: 1 } }],
+		});
+		expect(bodyOf(added).replies).toEqual([
+			{ addSheet: { properties: { sheetId: 2, title: 'Sheet3', index: 2 } } },
+			{},
+		]);
+		await api('POST', at(':batchUpdate'), {
+			requests: [
+				{
+					deleteDimension: { range: { sheetId: 0, dimension: 'ROWS', startIndex: 0, endIndex: 1 } },
+				},
+			],
+		});
+		expect(bodyOf(await api('GET', at('/values/Sheet1'))).values).toEqual([['b'], ['c']]);
+		expect((await api('PUT', at('/values/Sheet1!A3'), { values: [['d']] }))?.statusCode).toBe(200);
+		expect(bodyOf(await api('GET', at('/values/Sheet1'))).values).toEqual([['b'], ['c'], ['d']]);
+		const refused = await api('POST', at(':batchUpdate'), {
+			requests: [{ deleteSheet: { sheetId: 9 } }],
+		});
+		expect(refused?.statusCode).toBe(400);
+		expect(bodyOf(refused).error?.message).toBe('no such sheet');
+	});
+
+	it('lists spreadsheets in Drive by name, with the fields asked for', async () => {
 		const id = await create();
 
-		for (const [method, path] of [
-			['POST', ':batchUpdate'],
-			['GET', '/values:batchGet'],
-			['POST', '/values:batchUpdate'],
-			['POST', '/values:batchClear'],
-			['POST', '/values/Sheet1!A1:clear'],
-		]) {
-			expect((await api(method, `${SHEETS}/${id}${path}`, {}))?.statusCode).toBe(501);
-		}
-		expect((await api('POST', 'https://oauth2.googleapis.com/token'))?.statusCode).toBe(501);
-		expect((await api('GET', 'https://www.googleapis.com/drive/v3/files'))?.statusCode).toBe(501);
+		const files = await api(
+			'GET',
+			`${DRIVE}?q=${encodeURIComponent("name contains 'bud' and mimeType = 'application/vnd.google-apps.spreadsheet'")}&fields=${encodeURIComponent('nextPageToken, files(id, name, webViewLink)')}`,
+		);
+
+		expect(bodyOf(files)).toEqual({
+			files: [
+				{ id, name: 'Budget', webViewLink: `https://docs.google.com/spreadsheets/d/${id}/edit` },
+			],
+		});
+	});
+
+	it('removes the Drive file and keeps the spreadsheet on a Drive delete, as the reference Gym does', async () => {
+		const id = await create();
+
+		expect((await api('DELETE', `${DRIVE}/${id}`))?.statusCode).toBe(204);
+
+		expect(bodyOf(await api('GET', DRIVE)).files).toEqual([]);
+		expect((await api('DELETE', `${DRIVE}/${id}`))?.statusCode).toBe(404);
+		expect((await api('GET', `${SHEETS}/${id}`))?.statusCode).toBe(200);
+	});
+
+	it('refreshes an access token, and refuses an unknown refresh token', async () => {
+		const credential = await tenant.mintCredential(service);
+		const refresh = async (token: string) =>
+			await call({
+				method: 'POST',
+				url: 'https://oauth2.googleapis.com/token',
+				headers: { 'content-type': 'application/x-www-form-urlencoded' },
+				body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(token)}`,
+			});
+
+		const access = bodyOf(await refresh(String(credential.refresh_token))).access_token as string;
+
+		expect(access).toMatch(/^ya29\./);
+		expect((await api('GET', DRIVE, undefined, `Bearer ${access}`))?.statusCode).toBe(200);
+		expect(bodyOf(await refresh('1//0nope'))).toMatchObject({ error: 'invalid_grant' });
 	});
 });
 
