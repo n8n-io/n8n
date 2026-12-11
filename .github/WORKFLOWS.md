@@ -328,10 +328,17 @@ never deletes them. `PROTECTED` does not stop a write: a template
 that emitted one of these paths would overwrite it.
 ### Release volumes
 
+`release-publish.yml` has one build job and one upload job for each volume.
+The build jobs call `release-build-volumes-reusable.yml`, which builds the AMD64
+and ARM64 archives. The upload jobs call `release-upload-volumes-reusable.yml`
+after the GitHub Release exists. A failure in one volume does not stop the
+other volume. The two architectures of one volume ship together: if one build
+fails, the other archive waits until the failed jobs are retried.
+
 After npm and Docker publication, `release-build-volume-reusable.yml` stages
 the Assistant inputs from the published image digest for each architecture. It
 builds and smoke tests AMD64 and ARM64 archives on native runners.
-`release-upload-volume-reusable.yml` waits for the versioned release, attests
+`release-upload-volume-reusable.yml` attests
 each tested archive, and attaches both the archive and its `.sigstore.json`
 attestation bundle. Retry failed volume jobs without republishing npm packages
 or images. A retried upload reuses the same archive and never replaces an
@@ -581,6 +588,10 @@ ci-master.yml
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
     │                                 └──────────▶  security-trivy-scan-callable.yml
+    ├──────────────────────────▶  release-build-volumes-reusable.yml
+    │                                 └──────────▶  release-build-volume-reusable.yml
+    ├──────────────────────────▶  release-upload-volumes-reusable.yml
+    │                                 └──────────▶  release-upload-volume-reusable.yml
     └──────────────────────────▶  sbom-generation-callable.yml
 
 release-publish-post-release.yml
@@ -945,6 +956,8 @@ Workflows with `workflow_call` trigger:
 | `sbom-generation-callable.yml`     | `n8n_version`, `release_tag_ref`              | SBOM generation       |
 | `sbom-validation-callable.yml`     | `sha`                                         | Read-only SBOM validation |
 | `release-publish-new-package.yml`  | `package-path`                                | Set up npm trusted publishing for one package |
+| `release-build-volumes-reusable.yml` | `recipe`, `version`, `input-artifact`, `source-image` | Build the AMD64 and ARM64 archives of one volume |
+| `release-upload-volumes-reusable.yml` | `tag`, `volume`, `amd64-artifact`, `arm64-artifact` | Attach the archives of one volume to the release |
 | `test-single-instance-npm.yml`     | `scope`, `base-ref`, `base-branch`, `blocking`, `timeout-minutes` | Dependency duplication |
 
 ---

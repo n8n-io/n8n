@@ -163,27 +163,15 @@ jobs:
       n8n_version: ${{ needs.determine-version-info.outputs.version }}
     secrets: inherit
 
-  build-assistant-amd64-volume:
-    name: Build Assistant volume (AMD64)
+  build-assistant-volumes:
+    name: Build Assistant volumes
     needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
     permissions:
       contents: read
-    uses: ./.github/workflows/release-build-volume-reusable.yml
+    uses: ./.github/workflows/release-build-volumes-reusable.yml
     with:
       recipe: assistant
       version: ${{ needs.determine-version-info.outputs.version }}
-      source-image: ${{ format('{0}@{1}', needs.publish-to-docker-hub.outputs.n8n_image, needs.publish-to-docker-hub.outputs.n8n_digest) }}
-
-  build-assistant-arm64-volume:
-    name: Build Assistant volume (ARM64)
-    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
-    permissions:
-      contents: read
-    uses: ./.github/workflows/release-build-volume-reusable.yml
-    with:
-      recipe: assistant
-      version: ${{ needs.determine-version-info.outputs.version }}
-      architecture: arm64
       source-image: ${{ format('{0}@{1}', needs.publish-to-docker-hub.outputs.n8n_image, needs.publish-to-docker-hub.outputs.n8n_digest) }}
 
   stage-code-runtime-js-volume:
@@ -214,27 +202,15 @@ jobs:
           path: packages/@n8n/code-runtime-js/dist
           if-no-files-found: error
 
-  build-code-runtime-js-amd64-volume:
-    name: Build JS code runtime volume (AMD64)
+  build-code-runtime-js-volumes:
+    name: Build JS code runtime volumes
     needs: [determine-version-info, stage-code-runtime-js-volume]
     permissions:
       contents: read
-    uses: ./.github/workflows/release-build-volume-reusable.yml
+    uses: ./.github/workflows/release-build-volumes-reusable.yml
     with:
       recipe: code-runtime
       version: ${{ needs.determine-version-info.outputs.version }}
-      input-artifact: ${{ needs.stage-code-runtime-js-volume.outputs.artifact }}
-
-  build-code-runtime-js-arm64-volume:
-    name: Build JS code runtime volume (ARM64)
-    needs: [determine-version-info, stage-code-runtime-js-volume]
-    permissions:
-      contents: read
-    uses: ./.github/workflows/release-build-volume-reusable.yml
-    with:
-      recipe: code-runtime
-      version: ${{ needs.determine-version-info.outputs.version }}
-      architecture: arm64
       input-artifact: ${{ needs.stage-code-runtime-js-volume.outputs.artifact }}
 
   create-github-release:
@@ -250,57 +226,33 @@ jobs:
       is_experimental: ${{ needs.determine-version-info.outputs.release_type == 'rc' }}
     secrets: inherit
 
-  upload-assistant-amd64-volume:
-    name: Attach Assistant volume to release (AMD64)
-    needs: [determine-version-info, create-github-release, build-assistant-amd64-volume]
+  upload-assistant-volumes:
+    name: Attach Assistant volumes to release
+    needs: [determine-version-info, create-github-release, build-assistant-volumes]
     permissions:
       attestations: write
       contents: write
       id-token: write
-    uses: ./.github/workflows/release-upload-volume-reusable.yml
+    uses: ./.github/workflows/release-upload-volumes-reusable.yml
     with:
       tag: n8n@${{ needs.determine-version-info.outputs.version }}
-      artifact: ${{ needs.build-assistant-amd64-volume.outputs.artifact }}
-      volume: assistant-amd64
+      volume: assistant
+      amd64-artifact: ${{ needs.build-assistant-volumes.outputs.amd64-artifact }}
+      arm64-artifact: ${{ needs.build-assistant-volumes.outputs.arm64-artifact }}
 
-  upload-assistant-arm64-volume:
-    name: Attach Assistant volume to release (ARM64)
-    needs: [determine-version-info, create-github-release, build-assistant-arm64-volume]
+  upload-code-runtime-js-volumes:
+    name: Attach JS code runtime volumes to release
+    needs: [determine-version-info, create-github-release, build-code-runtime-js-volumes]
     permissions:
       attestations: write
       contents: write
       id-token: write
-    uses: ./.github/workflows/release-upload-volume-reusable.yml
+    uses: ./.github/workflows/release-upload-volumes-reusable.yml
     with:
       tag: n8n@${{ needs.determine-version-info.outputs.version }}
-      artifact: ${{ needs.build-assistant-arm64-volume.outputs.artifact }}
-      volume: assistant-arm64
-
-  upload-code-runtime-js-amd64-volume:
-    name: Attach JS code runtime volume to release (AMD64)
-    needs: [determine-version-info, create-github-release, build-code-runtime-js-amd64-volume]
-    permissions:
-      attestations: write
-      contents: write
-      id-token: write
-    uses: ./.github/workflows/release-upload-volume-reusable.yml
-    with:
-      tag: n8n@${{ needs.determine-version-info.outputs.version }}
-      artifact: ${{ needs.build-code-runtime-js-amd64-volume.outputs.artifact }}
-      volume: code-runtime-js-amd64
-
-  upload-code-runtime-js-arm64-volume:
-    name: Attach JS code runtime volume to release (ARM64)
-    needs: [determine-version-info, create-github-release, build-code-runtime-js-arm64-volume]
-    permissions:
-      attestations: write
-      contents: write
-      id-token: write
-    uses: ./.github/workflows/release-upload-volume-reusable.yml
-    with:
-      tag: n8n@${{ needs.determine-version-info.outputs.version }}
-      artifact: ${{ needs.build-code-runtime-js-arm64-volume.outputs.artifact }}
-      volume: code-runtime-js-arm64
+      volume: code-runtime-js
+      amd64-artifact: ${{ needs.build-code-runtime-js-volumes.outputs.amd64-artifact }}
+      arm64-artifact: ${{ needs.build-code-runtime-js-volumes.outputs.arm64-artifact }}
 
   move-track-tag:
     name: Move track tag
@@ -401,15 +353,11 @@ jobs:
         move-track-tag,
         promote-stable-tag,
         generate-and-attach-sbom,
-        build-assistant-amd64-volume,
-        build-assistant-arm64-volume,
-        upload-assistant-amd64-volume,
-        upload-assistant-arm64-volume,
+        build-assistant-volumes,
         stage-code-runtime-js-volume,
-        build-code-runtime-js-amd64-volume,
-        build-code-runtime-js-arm64-volume,
-        upload-code-runtime-js-amd64-volume,
-        upload-code-runtime-js-arm64-volume,
+        build-code-runtime-js-volumes,
+        upload-assistant-volumes,
+        upload-code-runtime-js-volumes,
         merge-release-tag-to-master,
         merge-release-tag-to-rc-branch,
         post-release,
@@ -434,7 +382,7 @@ jobs:
         run: |
           failures=$(jq -c '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled")]' <<< "$JOB_RESULTS")
           jobs=$(jq -r 'map(.key + " (" + .value.result + ")") | join(", ")' <<< "$failures")
-          if jq -e 'all(.[]; .key | test("-volume$"))' <<< "$failures" >/dev/null; then
+          if jq -e 'all(.[]; .key | test("-volumes?$"))' <<< "$failures" >/dev/null; then
             summary="Release volume jobs did not complete for n8n@$VERSION"
           else
             summary="Release publish failed for n8n@$VERSION"
