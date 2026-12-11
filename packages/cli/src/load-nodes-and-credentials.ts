@@ -50,6 +50,7 @@ import {
 	CredentialTypeConflictError,
 	formatCredentialTypeConflicts,
 } from '@/errors/response-errors/credential-type-conflict.error';
+import { applyManagedCredentialToTypes } from '@/managed-credential-types';
 import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
 import { createAiTools, createHitlTools } from '@/tool-generation';
 
@@ -744,6 +745,8 @@ export class LoadNodesAndCredentials {
 		this.injectCustomApiCallOptions();
 
 		this.injectContextEstablishmentHooks();
+
+		applyManagedCredentialToTypes(this.types);
 
 		for (const postProcessor of this.postProcessors) {
 			await postProcessor();
