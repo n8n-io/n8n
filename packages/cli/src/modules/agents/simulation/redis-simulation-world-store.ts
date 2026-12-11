@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Logger } from '@n8n/backend-common';
 import { RedisClientService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
@@ -46,6 +48,12 @@ if ARGV[1] ~= '' and fields[1] ~= ARGV[1] then return 0 end
 return redis.call('HDEL', KEYS[1], 'data')
 `;
 
+/** Deletes a claim only while it holds the token ARGV[1]. */
+const RELEASE_SCRIPT = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('DEL', KEYS[1])
+`;
+
 /**
  * A `SimulationWorldStore` in the Redis of n8n. One hash for each test chat holds the saved data
  * and its revision. Each claim of a held action is a key of its own. The session key of the chat
@@ -57,6 +65,9 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		private readonly client: Redis | Cluster,
 		private readonly prefix: string,
 	) {}
+
+	/** The tokens of the claims that this store holds, until they expire. */
+	private readonly ownClaims = new Map<string, { token: string; until: number }>();
 
 	/** The Redis key of a saved world. `key` is the session key of the test chat. */
 	worldKey(key: string): string {
@@ -105,20 +116,34 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		);
 	}
 
-	/** Sets the claim only when it is absent (`SET NX`), with its own expiry. */
+	/**
+	 * Sets the claim only when it is absent (`SET NX`), with its own expiry. The value is a token
+	 * of this claim, so a release removes only a claim of this store.
+	 */
 	async claimAction(key: string, actionId: string, ttlMs: number): Promise<boolean> {
-		const claimed = await this.client.set(
-			this.claimKey(key, actionId),
-			'1',
-			'PX',
-			toPositiveMs(ttlMs),
-			'NX',
-		);
-		return claimed === 'OK';
+		const claimKey = this.claimKey(key, actionId);
+		const token = randomUUID();
+		const ms = toPositiveMs(ttlMs);
+		const claimed = await this.client.set(claimKey, token, 'PX', ms, 'NX');
+		if (claimed !== 'OK') return false;
+		this.dropExpiredTokens();
+		this.ownClaims.set(claimKey, { token, until: Date.now() + ms });
+		return true;
 	}
 
+	/** Removes the claim only while it holds the token of this store. */
 	async releaseAction(key: string, actionId: string): Promise<void> {
-		await this.client.del(this.claimKey(key, actionId));
+		const claimKey = this.claimKey(key, actionId);
+		const own = this.ownClaims.get(claimKey);
+		if (!own) return;
+		this.ownClaims.delete(claimKey);
+		await this.client.eval(RELEASE_SCRIPT, 1, claimKey, own.token);
+	}
+
+	private dropExpiredTokens(): void {
+		const now = Date.now();
+		for (const [claimKey, { until }] of this.ownClaims)
+			if (until <= now) this.ownClaims.delete(claimKey);
 	}
 }
 

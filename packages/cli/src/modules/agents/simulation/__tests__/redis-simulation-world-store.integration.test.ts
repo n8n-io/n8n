@@ -158,6 +158,17 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 		await expect(store.claimAction('chat', 'tc-2', TTL)).resolves.toBe(true);
 	});
 
+	it('does not release the claim of another main after its own claim expired', async () => {
+		const onMainB = new RedisSimulationWorldStore(other, prefix);
+		await expect(store.claimAction('chat', 'tc-1', 50)).resolves.toBe(true);
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		await expect(onMainB.claimAction('chat', 'tc-1', TTL)).resolves.toBe(true);
+
+		await store.releaseAction('chat', 'tc-1');
+
+		await expect(store.claimAction('chat', 'tc-1', TTL)).resolves.toBe(false);
+	});
+
 	it('gives a claim again after a release or when it expires', async () => {
 		await store.claimAction('chat', 'tc-1', TTL);
 		await store.releaseAction('chat', 'tc-1');
