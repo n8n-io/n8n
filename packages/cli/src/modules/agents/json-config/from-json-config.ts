@@ -7,6 +7,7 @@ import type {
 	CredentialProvider,
 	FetchFn,
 	McpClient,
+	MemoryClock,
 	ModelConfig,
 	ToolDescriptor,
 	JSONObject,
@@ -147,6 +148,11 @@ export interface BuildFromJsonOptions {
 	 * every call goes through a tool handler.
 	 */
 	disableProviderTools?: boolean;
+	/**
+	 * Dates memory instead of the real clock. Give `memoryFactory` the same
+	 * clock. Set by eval runs that pin the date.
+	 */
+	memoryClock?: MemoryClock;
 	/**
 	 * Attach MCP servers whose credential is still pending instead of skipping
 	 * them. Only safe when MCP traffic cannot reach the real server — set by
@@ -623,10 +629,12 @@ async function applyMemoryFromConfig(
 		credentialProvider,
 		resolveManagedEmbeddingProviderOptions,
 		modelFetch,
+		memoryClock,
 	}: BuildFromJsonOptions,
 ) {
 	const { Memory } = await import('@n8n/agents');
 	const memory = new Memory();
+	if (memoryClock) memory.clock(memoryClock);
 
 	const builtMemory = memoryFactory(memoryConfig);
 	memory.storage(await Promise.resolve(builtMemory));

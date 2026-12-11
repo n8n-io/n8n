@@ -1,4 +1,10 @@
-import type { Agent, FetchFn, McpToolCallSettledEvent, ToolCallInterceptor } from '@n8n/agents';
+import type {
+	Agent,
+	FetchFn,
+	McpToolCallSettledEvent,
+	MemoryClock,
+	ToolCallInterceptor,
+} from '@n8n/agents';
 import type { IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import type { AgentJsonConfig, InstanceAiEvalAgentPinnedClock } from '@n8n/api-types';
 
@@ -95,6 +101,11 @@ export interface AgentRuntimeInstrumentation {
 	 * runs of a case that pins its date. Also applies to sub-agents.
 	 */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
+	/**
+	 * Dates the Agent's memory instead of the real clock. Set by eval runs of a
+	 * case that pins its date. One clock serves every turn of the run.
+	 */
+	memoryClock?: MemoryClock;
 	/**
 	 * Transforms a configured sub-agent's config before its delegated runtime
 	 * is reconstructed (the child inherits this instrumentation, so its seams
