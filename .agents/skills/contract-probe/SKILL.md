@@ -38,6 +38,9 @@ instances and their project and credential ids.
 ## Prerequisites
 
 - Access to the target as in the table above.
+
+The next two apply to the hosted instances only, not to the local stack:
+
 - A provider project on the instance that holds the credential for the node
   (`Microsoft`, `Google`, `Relational engines`, ...). Credentials never live
   in a personal project. No credential, no probe: ask the project owner.
@@ -54,10 +57,12 @@ in two places, in this order:
    the developer's own n8n (`http://localhost:5678`, public API or UI), with
    a copy of the provider credential (values from the project owner, or a
    dev app of your own; a local stack is personal by nature, so the
-   no-personal-project rule does not apply there), no error workflow, run
-   by hand. It checks
+   no-personal-project rule does not apply there), run by hand. It checks
    the change against the real vendor before review. Keep the JSON with the
-   branch notes. A trigger probe needs the vendor to reach the local stack:
+   branch notes. A local probe never alerts anyone: leave
+   `settings.errorWorkflow` out, build no `Alerts:` workflow and no handler
+   copy, add no Slack or Linear credential, and do not publish it. A red run
+   stays in the local executions list, which is where the developer reads it. A trigger probe needs the vendor to reach the local stack:
    start a tunnel (`cloudflared tunnel --url http://localhost:5678` or
    ngrok), set `N8N_WEBHOOK_URL` to the tunnel URL before starting n8n so the
    subscription registers with a public address, and unpublish the trigger
@@ -87,7 +92,8 @@ Check the instance version before publishing: the About dialog, or the
    create `probe-<workflow id>-<execution id>` entities and delete them in the
    same run, teardown on both outputs; one `Sweep:` per project as backstop.
 7. The error workflow is the project's `Alerts: <provider>`. No error
-   workflow, no published probe. A `Repro:` stays unpublished and has none.
+   workflow, no published probe. A `Repro:` stays unpublished and has none,
+   and so does every probe on the local stack.
 8. Build in the draft, publish when green. Manual runs never reach the error
    workflow. A published red probe opens a ticket on its first scheduled run.
 9. No secrets in workflows. Credentials only through credential objects.

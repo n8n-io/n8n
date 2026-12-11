@@ -85,6 +85,9 @@ Schedule Trigger, Config, node under test, Assert shape.
 }
 ```
 
+On the local stack remove `errorWorkflow` from `settings`: a local probe
+posts to no channel and opens no ticket.
+
 Types in `required`: `string`, `number`, `boolean`, `object`, `array`, or a
 union like `object|null`. Nested fields with dots.
 
