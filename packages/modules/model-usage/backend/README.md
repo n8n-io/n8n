@@ -4,7 +4,8 @@ Records each model call that the instance makes: the model, the tokens, an estim
 who made the call. Capture points in other packages will report the calls, and this module will
 receive the records, store them and serve them.
 
-The module has the storage for now. Later changes add the capture, the pricing and the endpoints.
+The module has the storage and its pruning for now. Later changes add the capture, the pricing and
+the endpoints.
 
 ## Storage
 
@@ -20,18 +21,27 @@ column.
   includes `reasoningTokens`. Do not add them up.
 - `ModelUsageRepository` is the only reader and writer of the table.
 
+## Retention
+
+The `model-usage-pruning` system task deletes calls older than the retention period. It runs every
+hour, once for the cluster, on a main and never on a worker. It deletes 1,000 rows at a time, so a
+big backlog never locks the table for long. Hourly runs keep each run small, because the table gets a row for each call.
+
 ## Settings
 
 | Env var | Purpose |
 |---|---|
 | `N8N_MODEL_USAGE_ENABLED` | Set to `true` to record model calls |
+| `N8N_MODEL_USAGE_RETENTION_DAYS` | How long to keep the calls, in days, from 1 to 36500 |
 
 Until the module is a default module, it also needs `N8N_ENABLED_MODULES=model-usage`.
 
 - The module runs on main and workers, because both run workflows. Webhook processes only queue
   executions, so they do not load it.
-- With `N8N_MODEL_USAGE_ENABLED` off, the module sets up nothing: no sink, no request hook, no
-  tasks. Each new feature in the module follows this rule.
+- With `N8N_MODEL_USAGE_ENABLED` off, the module records nothing: no sink, no request hook. Each
+  new capture feature in the module follows this rule. Pruning still runs, so the calls recorded
+  before go away after the retention period. Pruning stops when you remove `model-usage` from
+  `N8N_ENABLED_MODULES`, so the rows stay until you add it back.
 
 ## Development
 

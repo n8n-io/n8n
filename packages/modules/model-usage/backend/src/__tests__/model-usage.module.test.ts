@@ -19,4 +19,10 @@ describe('ModelUsageModule', () => {
 
 		await expect(new ModelUsageModule().entities()).resolves.toEqual([ModelUsageEntity]);
 	});
+
+	it('registers the pruning task, also with capture off', async () => {
+		const { ModelUsagePruningTask } = await import('../model-usage-pruning.task.js');
+
+		await expect(new ModelUsageModule().systemTasks()).resolves.toEqual([ModelUsagePruningTask]);
+	});
 });
