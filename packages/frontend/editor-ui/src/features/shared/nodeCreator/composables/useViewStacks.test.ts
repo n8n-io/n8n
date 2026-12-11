@@ -187,21 +187,31 @@ describe('useViewStacks', () => {
 			const otherTools = viewStacks.activeViewStack.items?.find(
 				(item) => item.key === AI_CATEGORY_OTHER_TOOLS,
 			);
-			expect(
-				otherTools?.type === 'subcategory' && otherTools.properties.items.map((i) => i.key),
-			).toEqual(['n8n-nodes-base.gmailTool', 'n8n-nodes-base.slackTool']);
+			const otherToolItems =
+				otherTools?.type === 'subcategory' ? (otherTools.properties.items ?? []) : [];
+			expect(otherToolItems.map((item) => item.key)).toEqual([
+				'n8n-nodes-base.gmailTool',
+				'n8n-nodes-base.slackTool',
+			]);
 		});
 
 		it('does not pin a restricted MCP Client Tool above the other servers', async () => {
+			const mcpCodex = {
+				categories: [AI_SUBCATEGORY],
+				subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES] },
+			};
 			addNodes([
 				{
 					name: AI_MCP_TOOL_NODE_TYPE,
 					displayName: 'MCP Client Tool',
 					connectionType: NodeConnectionTypes.AiTool,
-					codex: {
-						categories: [AI_SUBCATEGORY],
-						subcategories: { [AI_SUBCATEGORY]: [AI_CATEGORY_MCP_NODES] },
-					},
+					codex: mcpCodex,
+				},
+				{
+					name: 'n8n-nodes-base.zetaMcpServer',
+					displayName: 'Zeta MCP Server',
+					connectionType: NodeConnectionTypes.AiTool,
+					codex: mcpCodex,
 				},
 			]);
 			mockRestrictedNodeTypes({ [AI_MCP_TOOL_NODE_TYPE]: 'instance' });
@@ -212,9 +222,18 @@ describe('useViewStacks', () => {
 			const mcpServers = viewStacks.activeViewStack.items?.find(
 				(item) => item.key === AI_CATEGORY_MCP_NODES,
 			);
-			const mcpItems = mcpServers?.type === 'subcategory' ? mcpServers.properties.items : [];
-			expect(mcpItems.map((item) => item.type)).toEqual(['node']);
-			expect(mcpItems.map((item) => item.key)).toEqual([AI_MCP_TOOL_NODE_TYPE]);
+			if (mcpServers?.type !== 'subcategory') throw new Error('MCP servers tile is missing');
+			viewStacks.pushViewStack({
+				...viewStacks.subcategoryStack(mcpServers, viewStacks.activeViewStack.rootView),
+				showRestrictedNodes: viewStacks.activeViewStack.showRestrictedNodes,
+			});
+
+			const items = viewStacks.activeViewStack.items ?? [];
+			expect(items.map((item) => item.type)).toEqual(['node', 'node']);
+			expect(items.map((item) => item.key)).toEqual([
+				'n8n-nodes-base.zetaMcpServer',
+				AI_MCP_TOOL_NODE_TYPE,
+			]);
 		});
 
 		it('lists a restricted chat model last in the model slot', async () => {
