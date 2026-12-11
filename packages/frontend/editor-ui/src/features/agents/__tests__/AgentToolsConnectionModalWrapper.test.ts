@@ -24,6 +24,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import type {
 	ToolConnectionItem,
 	WorkflowConnectionItem,
@@ -1401,6 +1402,53 @@ describe('AgentToolsConnectionModalWrapper', () => {
 				status: 'active',
 				aiGatewayKind: 'action',
 			};
+
+			let adoptionNudgesStore: ReturnType<
+				typeof mockedStore<typeof useGatewayCreditsAdoptionNudgesStore>
+			>;
+
+			// The catalog lists actions only in the variant group of the adoption experiment.
+			beforeEach(() => {
+				adoptionNudgesStore = mockedStore(useGatewayCreditsAdoptionNudgesStore);
+				adoptionNudgesStore.shouldShowNudges = true;
+				adoptionNudgesStore.trackExposure = vi.fn();
+			});
+
+			describe('adoption experiment', () => {
+				it('lists no action for the control group, but tracks the exposure', async () => {
+					adoptionNudgesStore.shouldShowNudges = false;
+					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+					render();
+					await flushPromises();
+
+					expect(getItems().some((item) => item.id === `registry:${readWebPage.slug}`)).toBe(false);
+					expect(adoptionNudgesStore.trackExposure).toHaveBeenCalledWith('agent_tools_modal');
+				});
+
+				it('tracks the exposure for the variant group', async () => {
+					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+					render();
+					await flushPromises();
+
+					expect(adoptionNudgesStore.trackExposure).toHaveBeenCalledWith('agent_tools_modal');
+				});
+
+				it('tracks no exposure when the catalog has no action', async () => {
+					render();
+					await flushPromises();
+
+					expect(adoptionNudgesStore.trackExposure).not.toHaveBeenCalled();
+				});
+
+				it('tracks no exposure while Gateway credits are off', async () => {
+					settingsStore.isAiGatewayEnabled = false;
+					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+					render();
+					await flushPromises();
+
+					expect(adoptionNudgesStore.trackExposure).not.toHaveBeenCalled();
+				});
+			});
 
 			// No own tab: the action sits in the Gateway credits tab, after its nodes.
 			it('puts an action in the Gateway credits tab after the nodes, not under Connectors', async () => {

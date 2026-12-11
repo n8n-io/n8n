@@ -301,7 +301,14 @@ export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+export const GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT = createExperiment(
+	'171_gateway_credits_adoption_nudges',
+);
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
+	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name,
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,

@@ -37,6 +37,7 @@ import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useUIStore } from '@/app/stores/ui.store';
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useInstallNode } from '@/features/settings/communityNodes/composables/useInstallNode';
@@ -162,6 +163,7 @@ const uiStore = useUIStore();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const aiGatewayStore = useAiGatewayStore();
+const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
 // The shared modal/rows read the credits pill copy through injection so they
 // stay free of editor-ui stores (see toolsConnection/types.ts).
 provide(
@@ -260,6 +262,10 @@ const configContent = ref<InstanceType<typeof AgentToolConfigContent> | null>(nu
 const configTitle = ref('');
 const configSession = ref(0);
 const mcpCatalog = ref<McpRegistryServerResponse[]>([]);
+/** The catalog offers Gateway credits actions only in the variant group of the adoption experiment. */
+const showGatewayActions = computed(
+	() => settingsStore.isAiGatewayEnabled && adoptionNudgesStore.shouldShowNudges,
+);
 const credentialPicker = ref<InstanceType<typeof AgentToolConfigCredentialPicker> | null>(null);
 const configIsRestricted = ref(false);
 /** The tool whose config step is open, for the guardrail handover's resume. */
@@ -1175,7 +1181,7 @@ const categories = computed<ToolCategoryKey[]>(() => {
 
 	const baseCategories = BASE_CATEGORIES.filter((category) => category !== 'workflows');
 	const hasActions =
-		settingsStore.isAiGatewayEnabled &&
+		showGatewayActions.value &&
 		mcpCatalog.value.some((server) => server.aiGatewayKind === 'action');
 	if (n8nConnectItems.value.length === 0 && !hasActions) return baseCategories;
 	const [all, ...rest] = baseCategories;
@@ -1209,7 +1215,7 @@ const items = computed<ToolConnectionItem[]>(() => {
 	}
 	for (const server of mcpCatalog.value) {
 		// Stored action rows stay while Gateway credits are off, but they cannot run.
-		if (server.aiGatewayKind === 'action' && !settingsStore.isAiGatewayEnabled) continue;
+		if (server.aiGatewayKind === 'action' && !showGatewayActions.value) continue;
 		if (!configuredRegistryNodeTypes.has(server.nodeTypeName)) {
 			out.push(availableRegistryItem(server));
 		}
@@ -1228,6 +1234,21 @@ const items = computed<ToolConnectionItem[]>(() => {
 	}
 	return out;
 });
+
+// Counts the control group too, which opens the tools modal and sees no actions.
+watch(
+	() =>
+		isOpen.value &&
+		!isWorkflow.value &&
+		settingsStore.isAiGatewayEnabled &&
+		mcpCatalog.value.some(
+			(server) => server.aiGatewayKind === 'action' && server.status === 'active',
+		),
+	(applies) => {
+		if (applies) adoptionNudgesStore.trackExposure('agent_tools_modal');
+	},
+	{ immediate: true },
+);
 
 function addActionLabel(item: ToolConnectionItem): string {
 	if (item.kind === 'mcp-server') return i18n.baseText('tools.connection.action.connect');

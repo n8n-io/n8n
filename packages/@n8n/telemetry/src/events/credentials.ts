@@ -22,7 +22,21 @@ const managedAppVersion = z
 		'Version of the managed app that the credential uses, or that a new connection would use. Absent for a user-owned app or a type with no managed app. Use it to follow a managed app rollout. Reported when the credential is saved, so it does not show that the OAuth flow finished.',
 	);
 
+const adoptionNudgesVariant = z.enum(['control', 'variant']);
+
 export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
+	GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED: {
+		name: 'Gateway credits adoption nudge exposed',
+		description:
+			'A user in the Gateway credits adoption experiment reached a point where Gateway credits actions apply, such as the @ menu of the Assistant. Fires for the control variant too, which sees no actions.',
+		properties: z.object({
+			placement: z
+				.enum(['assistant_offer', 'assistant_mention_picker', 'agent_tools_modal'])
+				.describe('Where the Gateway credits actions apply'),
+			variant: adoptionNudgesVariant,
+			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
+		}),
+	},
 	USER_VIEWED_GATEWAY_CREDITS_CREDENTIAL_ERROR_NUDGE: {
 		name: 'User viewed Gateway credits credential error nudge',
 		description:

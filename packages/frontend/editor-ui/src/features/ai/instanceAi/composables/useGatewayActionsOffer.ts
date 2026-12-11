@@ -4,6 +4,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getWorkflow } from '@/app/api/workflows';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import { getAgent } from '@/features/agents/composables/useAgentApi';
 import type { ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 import {
@@ -66,12 +67,14 @@ function hasFailedAgentCall(turns: readonly ArtifactTurn[]): boolean {
  * workflow or an Agent, or one that answers a question that names a fitting task.
  * Loads the action list, the wallet and the workflow or Agent only when an offer
  * could show, and treats a failed load as "no offer": the offer is an extra,
- * never an error the user has to deal with.
+ * never an error the user has to deal with. The offer shows only in the variant
+ * group of the adoption experiment.
  */
 export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 	const rootStore = useRootStore();
 	const settingsStore = useSettingsStore();
 	const aiGatewayStore = useAiGatewayStore();
+	const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
 
 	const { actions, load: loadActions } = useGatewayActionChips();
 	const builtNodes = ref<GatewayActionsOfferNode[] | undefined>();
@@ -143,7 +146,7 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 		{ immediate: true },
 	);
 
-	return computed(() => {
+	const applicableOffer = computed(() => {
 		const offer = getGatewayActionsOffer({
 			isRunSettled: !toValue(options.isStreaming),
 			latestBuildId: target.value?.id ?? null,
@@ -160,4 +163,15 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 		// The offer line names what the actions are for.
 		return offer && target.value ? { ...offer, targetType: target.value.type } : null;
 	});
+
+	// Counts the control group too, which gets no offer.
+	watch(
+		() => applicableOffer.value !== null,
+		(applies) => {
+			if (applies) adoptionNudgesStore.trackExposure('assistant_offer');
+		},
+		{ immediate: true },
+	);
+
+	return computed(() => (adoptionNudgesStore.shouldShowNudges ? applicableOffer.value : null));
 }

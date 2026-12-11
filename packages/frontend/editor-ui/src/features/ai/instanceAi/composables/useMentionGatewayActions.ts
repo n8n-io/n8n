@@ -1,12 +1,14 @@
 import { computed, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import { useGatewayActionChips } from './useGatewayActionChips';
 
 /**
  * The Gateway credits actions for the @ menu. They load when the menu first
  * opens, show only while Gateway credits can pay for them (as the offer does),
- * and leave out the actions that are already in the input.
+ * and leave out the actions that are already in the input. They show only in
+ * the variant group of the adoption experiment.
  */
 export function useMentionGatewayActions(options: {
 	menuOpen: MaybeRefOrGetter<boolean>;
@@ -14,6 +16,7 @@ export function useMentionGatewayActions(options: {
 }) {
 	const settingsStore = useSettingsStore();
 	const aiGatewayStore = useAiGatewayStore();
+	const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
 	const { actions, load } = useGatewayActionChips();
 
 	watch(
@@ -26,10 +29,21 @@ export function useMentionGatewayActions(options: {
 		{ immediate: true },
 	);
 
-	return computed(() => {
+	const applicableActions = computed(() => {
 		const balance = aiGatewayStore.balance;
 		if (!settingsStore.isAiGatewayEnabled || balance === undefined || balance <= 0) return [];
 		const attached = new Set(toValue(options.attachedSlugs));
 		return actions.value.filter((action) => !attached.has(action.slug));
 	});
+
+	// Counts the control group too, which opens the menu and sees no actions.
+	watch(
+		() => toValue(options.menuOpen) && applicableActions.value.length > 0,
+		(applies) => {
+			if (applies) adoptionNudgesStore.trackExposure('assistant_mention_picker');
+		},
+		{ immediate: true },
+	);
+
+	return computed(() => (adoptionNudgesStore.shouldShowNudges ? applicableActions.value : []));
 }

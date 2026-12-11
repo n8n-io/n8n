@@ -7,6 +7,7 @@ const fetchMcpRegistryCatalog = vi.fn();
 const fetchWallet = vi.fn();
 const aiGateway = { balance: 5 as number | undefined, fetchWallet };
 const settings = { isAiGatewayEnabled: true };
+const adoptionNudges = { shouldShowNudges: true, trackExposure: vi.fn() };
 
 vi.mock('@/features/shared/toolsConnection/mcpRegistry.api', () => ({
 	fetchMcpRegistryCatalog: (...args: unknown[]) => fetchMcpRegistryCatalog(...args),
@@ -14,6 +15,10 @@ vi.mock('@/features/shared/toolsConnection/mcpRegistry.api', () => ({
 vi.mock('@/app/stores/aiGateway.store', () => ({ useAiGatewayStore: () => aiGateway }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
+vi.mock(
+	'@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store',
+	() => ({ useGatewayCreditsAdoptionNudgesStore: () => adoptionNudges }),
+);
 
 import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
 
@@ -51,6 +56,7 @@ describe('useMentionGatewayActions', () => {
 		vi.clearAllMocks();
 		aiGateway.balance = 5;
 		settings.isAiGatewayEnabled = true;
+		adoptionNudges.shouldShowNudges = true;
 		fetchMcpRegistryCatalog.mockResolvedValue([action('search'), action('read')]);
 	});
 
@@ -98,6 +104,38 @@ describe('useMentionGatewayActions', () => {
 		await flushPromises();
 
 		expect(actions.value).toEqual([]);
+	});
+
+	describe('adoption experiment', () => {
+		it('tracks the exposure once the menu opens with actions to show', async () => {
+			const { menuOpen } = setup();
+			await flushPromises();
+			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
+
+			menuOpen.value = true;
+			await flushPromises();
+
+			expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('assistant_mention_picker');
+		});
+
+		it('shows no actions to the control group, but still tracks the exposure', async () => {
+			adoptionNudges.shouldShowNudges = false;
+			const { actions, menuOpen } = setup();
+			menuOpen.value = true;
+			await flushPromises();
+
+			expect(actions.value).toEqual([]);
+			expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('assistant_mention_picker');
+		});
+
+		it('tracks no exposure when no action applies', async () => {
+			aiGateway.balance = 0;
+			const { menuOpen } = setup();
+			menuOpen.value = true;
+			await flushPromises();
+
+			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
+		});
 	});
 
 	it('loads nothing when Gateway credits are off', async () => {

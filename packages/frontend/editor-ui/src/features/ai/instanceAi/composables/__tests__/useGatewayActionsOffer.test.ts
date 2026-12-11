@@ -12,6 +12,7 @@ const latestBuild = ref<{ workflowId: string; toolCallId: string } | undefined>(
 const latestRuns = ref(new Map<string, { executionId: string; status: 'success' | 'error' }>());
 const aiGateway = { balance: 5 as number | undefined, fetchWallet };
 const settings = { isAiGatewayEnabled: true };
+const adoptionNudges = { shouldShowNudges: true, trackExposure: vi.fn() };
 
 vi.mock('@/features/shared/toolsConnection/mcpRegistry.api', () => ({
 	fetchMcpRegistryCatalog: (...args: unknown[]) => fetchMcpRegistryCatalog(...args),
@@ -22,6 +23,10 @@ vi.mock('@/app/api/workflows', () => ({
 vi.mock('@/app/stores/aiGateway.store', () => ({ useAiGatewayStore: () => aiGateway }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
+vi.mock(
+	'@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store',
+	() => ({ useGatewayCreditsAdoptionNudgesStore: () => adoptionNudges }),
+);
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	getAgent: (...args: unknown[]) => getAgent(...args),
 }));
@@ -109,6 +114,7 @@ describe('useGatewayActionsOffer', () => {
 		latestRuns.value = new Map([['wf-1', { executionId: 'ex-1', status: 'success' }]]);
 		aiGateway.balance = 5;
 		settings.isAiGatewayEnabled = true;
+		adoptionNudges.shouldShowNudges = true;
 		fetchMcpRegistryCatalog.mockResolvedValue([searchTheWeb]);
 		getWorkflow.mockResolvedValue({ nodes: [{ type: 'n8n-nodes-base.slack', name: 'Slack' }] });
 	});
@@ -132,6 +138,32 @@ describe('useGatewayActionsOffer', () => {
 		});
 		expect(fetchWallet).toHaveBeenCalled();
 		expect(getWorkflow).toHaveBeenCalledWith({}, 'wf-1');
+	});
+
+	describe('adoption experiment', () => {
+		it('tracks the exposure when an offer applies', async () => {
+			setup();
+			await flushPromises();
+
+			expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('assistant_offer');
+		});
+
+		it('shows no offer to the control group, but still tracks the exposure', async () => {
+			adoptionNudges.shouldShowNudges = false;
+			const { offer } = setup();
+			await flushPromises();
+
+			expect(offer.value).toBeNull();
+			expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('assistant_offer');
+		});
+
+		it('tracks no exposure when no offer applies', async () => {
+			latestRuns.value.set('wf-1', { executionId: 'ex-1', status: 'error' });
+			setup();
+			await flushPromises();
+
+			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
+		});
 	});
 
 	// Nothing loads for a card the user would not see.
