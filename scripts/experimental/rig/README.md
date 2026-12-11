@@ -213,7 +213,7 @@ URLs of an environment:
 | `schemaVersion` | `1`. A new version removes or changes a field. New fields keep the version |
 | `env`, `topology`, `slot` | The name of the environment, a summary of its topology, and the port slot of the instance |
 | `source` | The checkout that a start from the current directory uses |
-| `instance` | `id` and `checkout` of the [instance](#checkout). `id` is `null` before a checkout runs the environment |
+| `instance` | `id` and `checkout` of the [instance](#checkout). Before the first start of the instance, `id` is the id that it will get. Both are `null` when `rig` finds no checkout and no checkout has run the environment yet |
 | `urls` | `editor`, `mail`, and `public`. `null` when the environment does not have it |
 | `services[]` | `name`, `state` (`stopped` when there is no container), `health` (`null` without a health check), `ports`, `address` |
 | `components[]` | `name`, `kind`, `role`, `state` (`stopped`, `starting`, `ready`), `pid`, `ports`, `inspectPort`, `url` (mains), `startedAt`, `owner` (`null` in the background), `drift`, `source` |
