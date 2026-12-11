@@ -67,15 +67,17 @@ that policy. If a project has several policies, the lowest daily rate applies.
 The instance limit and its period are in the instance policy: a policy with no name that is
 assigned to the `instance` scope. An instance with no instance policy has a monthly period
 and no maximum. The first write of the instance limit makes the policy. A migration moved
-the instance limit out of the `features.executionLimits` settings row. Writes still lock that
-row, and no longer change it.
+the instance limit out of the `features.executionLimits` settings row. No write reads or
+changes that row.
 
 Write shared policies through `ExecutionLimitPolicyService`, and assignments and
 project-specific limits through `ExecutionLimitAssignmentService`. Each has its own
 repository. Write the instance limit through `ExecutionLimitsService`. Every write runs
-through `ExecutionLimitWriter`, which locks the settings row, reads the instance limit and adds
-the audit rows. After the commit, it reloads the limits in memory, but only when the write
-recorded an audit row.
+through `ExecutionLimitWriter`, which takes the `DbLock.EXECUTION_LIMITS` lock, reads the
+instance limit and adds the audit rows. The lock stays until the transaction ends, so two
+writes run one after the other, also when a write runs in the transaction of a project delete.
+On SQLite the single write connection does this job. After the commit, the writer reloads the
+limits in memory, but only when the write recorded an audit row.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or project-specific
