@@ -7,9 +7,11 @@ import type {
 } from '@n8n/agents';
 import type { AgentTestRunCommitActionResult, AgentTestRunCommitResponse } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
 import { redactText } from '@n8n/utils/redaction/redact-text';
 
@@ -20,6 +22,7 @@ import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { withToolGuardrails } from '../tool-guardrails';
 import { draftChatMemoryResourceId } from '../utils/agent-memory-scope';
+import { safeTrack, telemetryBackend } from './safe-testing-telemetry';
 import type { HeldActionDescriptor } from './simulation-session';
 import { SimulationSessionService } from './simulation-session.service';
 
@@ -44,6 +47,11 @@ interface PendingCommitItem {
 	action: HeldActionDescriptor;
 }
 
+type RunOutcome = Pick<
+	InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS>,
+	'done_count' | 'failed_count' | 'error_stage'
+>;
+
 /**
  * Replays held write actions from a test chat once against the agent's real built tools.
  * Enforces session ownership and an idempotent one-shot guard so no action executes twice.
@@ -55,6 +63,7 @@ export class HeldActionCommitService {
 		private readonly logger: Logger,
 		private readonly simulationSessions: SimulationSessionService,
 		private readonly runtimeCache: AgentRuntimeCacheService,
+		private readonly telemetry: TelemetryProxy,
 	) {}
 
 	async commitHeldActions(input: CommitHeldActionsInput): Promise<AgentTestRunCommitResponse> {
@@ -79,10 +88,13 @@ export class HeldActionCommitService {
 			() => undefined,
 		);
 		const pending: PendingCommitItem[] = [];
+		let alreadyCommittedCount = 0;
+		let alreadyFailedCount = 0;
 
 		for (const [index, actionId] of input.actionIds.entries()) {
 			const claim = session.beginCommitAction(actionId);
 			if (claim.status === 'already_committed') {
+				alreadyCommittedCount += 1;
 				results[index] = {
 					actionId,
 					toolName: claim.action.toolName,
@@ -91,6 +103,7 @@ export class HeldActionCommitService {
 				continue;
 			}
 			if (claim.status === 'already_failed') {
+				alreadyFailedCount += 1;
 				results[index] = {
 					actionId,
 					toolName: claim.action.toolName,
@@ -111,6 +124,26 @@ export class HeldActionCommitService {
 			pending.push({ index, action: claim.action });
 		}
 
+		const trackRun = (outcome: RunOutcome) =>
+			safeTrack(this.telemetry, this.logger, TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS, {
+				agent_id: input.agentId,
+				project_id: input.projectId,
+				user_id: input.user.id,
+				backend: telemetryBackend(session.backend),
+				requested_count: input.actionIds.length,
+				already_committed_count: alreadyCommittedCount,
+				already_failed_count: alreadyFailedCount,
+				...outcome,
+			});
+
+		// The replay did not start, so nothing was sent: hold the claimed actions again.
+		const abortPending = (errorStage: NonNullable<RunOutcome['error_stage']>) => {
+			for (const item of pending) {
+				session.abortCommitAction(item.action.actionId);
+			}
+			trackRun({ done_count: 0, failed_count: pending.length, error_stage: errorStage });
+		};
+
 		if (pending.length > 0) {
 			let runtime;
 			try {
@@ -128,9 +161,7 @@ export class HeldActionCommitService {
 					}),
 				});
 			} catch (error) {
-				for (const item of pending) {
-					session.abortCommitAction(item.action.actionId);
-				}
+				abortPending('runtime');
 				throw error;
 			}
 
@@ -143,9 +174,7 @@ export class HeldActionCommitService {
 						[...runtime.agent.declaredTools, ...mcpTools].map((tool) => [tool.name, tool]),
 					);
 				} catch (error) {
-					for (const item of pending) {
-						session.abortCommitAction(item.action.actionId);
-					}
+					abortPending('tools');
 					throw error;
 				}
 
@@ -255,12 +284,19 @@ export class HeldActionCommitService {
 			}
 		}
 
-		return {
-			committedAt,
-			results: results.filter(
-				(result): result is AgentTestRunCommitActionResult => result !== undefined,
-			),
-		};
+		const reported = results.filter(
+			(result): result is AgentTestRunCommitActionResult => result !== undefined,
+		);
+		// A double submit or a retry of actions that all ran or failed before replays nothing, so it
+		// has no event. Only a newly claimed action counts as a replay.
+		if (pending.length > 0) {
+			// Every claimed action ends as done or failed. Earlier failures and unknown ids are
+			// reported as failed in the response, but did not run in this request.
+			const doneCount = pending.filter(({ index }) => results[index]?.status === 'done').length;
+			trackRun({ done_count: doneCount, failed_count: pending.length - doneCount });
+		}
+
+		return { committedAt, results: reported };
 	}
 }
 
