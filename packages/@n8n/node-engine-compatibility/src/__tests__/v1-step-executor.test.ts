@@ -28,7 +28,7 @@ import {
 	WAIT_FOR_SUB_EXECUTION,
 	WAIT_INDEFINITELY,
 } from 'n8n-workflow';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -1720,6 +1720,7 @@ describe('actions of a node with tools', () => {
 		const error: unknown = await runAgent().catch((e: unknown) => e);
 
 		expect(error).toBeInstanceOf(UnknownActionTargetError);
+		expect(error).toBeInstanceOf(UnexpectedError);
 		expect((error as Error).message).toBe(
 			`Node "Agent" asked to run "${nodeName}", but "${nodeName}" is not a tool of "Agent".`,
 		);

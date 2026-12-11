@@ -526,10 +526,6 @@ class SubNodeTrees {
 		return [...this.spawnableByName.values()];
 	}
 
-	isSpawnable(node: INode): boolean {
-		return this.spawnableByName.has(node.name);
-	}
-
 	subNodesOf(node: INode): SubNode[] {
 		return this.subNodesByParent.get(node.name) ?? [];
 	}

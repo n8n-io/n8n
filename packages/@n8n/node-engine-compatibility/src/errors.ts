@@ -87,7 +87,7 @@ export class EngineRequestNotSupportedError extends UserError {
 	}
 }
 
-export class UnknownActionTargetError extends UserError {
+export class UnknownActionTargetError extends UnexpectedError {
 	constructor(nodeName: string, targetName: string) {
 		super(
 			`Node "${nodeName}" asked to run "${targetName}", but "${targetName}" is not a tool of "${nodeName}".`,
