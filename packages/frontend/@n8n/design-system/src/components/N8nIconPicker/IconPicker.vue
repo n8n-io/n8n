@@ -4,6 +4,7 @@ import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 import { useScrollEdges } from '../../composables/useScrollEdges';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
 import type { IconName } from '../N8nIcon/icons';
@@ -26,7 +27,6 @@ import {
 import { ICON_PICKER_BLOCKLIST } from './iconPickerBlocklist';
 import type { LucideIconMeta } from './lucideIconData';
 import SkinTonePicker from './SkinTonePicker.vue';
-import type { IconOrEmoji } from './types';
 import { useIconPickerSearch } from './useIconPickerSearch';
 import { useProgressiveRender } from './useProgressiveRender';
 import {

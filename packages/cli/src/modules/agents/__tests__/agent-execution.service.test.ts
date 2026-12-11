@@ -34,6 +34,7 @@ import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from '../utils/fatal-session-outcome';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
+import type { EventService } from '@n8n/backend-services';
 
 const previewAccess = { accessScope: 'user' as const, ownerId: 'user-1' };
 
@@ -103,6 +104,7 @@ function makeMessageRecord(overrides: Partial<MessageRecord> = {}): MessageRecor
 const projectDeletion = mock<AgentProjectDeletionRepository>();
 const executionMetrics = mock<AgentExecutionMetrics>();
 const traceCollection = mock<AgentTraceCollectionService>();
+const eventService = mock<EventService>();
 projectDeletion.withWritableProject.mockImplementation(
 	async (_projectId, write, ctx = {}) => await write(ctx),
 );
@@ -181,6 +183,7 @@ describe('AgentExecutionService', () => {
 			executionMetrics,
 			goalBasedTelemetry,
 			traceCollection,
+			eventService,
 		);
 	});
 
@@ -195,6 +198,72 @@ describe('AgentExecutionService', () => {
 		);
 		return await service.finalizeExecution(executionId, params);
 	}
+
+	it.each([
+		['a finished run', undefined, 'stop', [['agent-run-ended', { threadId: 'thread-1' }]]],
+		['a resumed run', 'resumed' as const, 'stop', [['agent-run-ended', { threadId: 'thread-1' }]]],
+		// A suspended or paused run continues later, so it has not ended.
+		['a suspended run', 'suspended' as const, 'tool-calls', []],
+		['a paused run', undefined, 'paused', []],
+	])('tells if the run of the thread ended: %s', async (_, hitlStatus, finishReason, events) => {
+		agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
+			thread: makeThread(),
+			created: false,
+		});
+		agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
+		agentExecutionRepository.saveInContext.mockResolvedValue({
+			id: 'execution-1',
+		} as AgentExecution);
+
+		await recordExecution({
+			threadId: 'thread-1',
+			agentId: 'agent-1',
+			agentName: 'Agent',
+			projectId: 'project-1',
+			userMessage: 'Run',
+			record: makeMessageRecord({ finishReason }),
+			hitlStatus,
+		});
+
+		expect(eventService.emit.mock.calls).toEqual(events);
+	});
+
+	it('tells that the run ended when the execution cannot be stored', async () => {
+		agentExecutionRepository.updateIfRunning.mockResolvedValue(false);
+
+		await expect(
+			service.finalizeExecution('execution-1', {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				record: makeMessageRecord(),
+			}),
+		).rejects.toThrow('no longer running');
+
+		expect(eventService.emit).toHaveBeenCalledWith('agent-run-ended', { threadId: 'thread-1' });
+	});
+
+	it.each([
+		['the sweep interrupted', true, [['agent-run-ended', { threadId: 'thread-1' }]]],
+		['another process settled first', false, []],
+	])('tells if a run that no process runs ended, when %s', async (_, finalized, events) => {
+		agentExecutionRepository.updateIfRunning.mockResolvedValue(finalized);
+
+		await service.finalizeInterruptedExecution(
+			{
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(0),
+				updatedAt: new Date(0),
+				timeline: null,
+			},
+			new Date(),
+		);
+
+		expect(eventService.emit.mock.calls).toEqual(events);
+	});
 
 	it('broadcasts public usage fields without changing saved totals', () => {
 		const context = {
@@ -1074,6 +1143,7 @@ describe('AgentExecutionService', () => {
 				executionMetrics,
 				mock<AgentGoalBasedTelemetryService>(),
 				traceCollection,
+				eventService,
 			);
 
 			const record = makeMessageRecord({
@@ -1186,6 +1256,7 @@ describe('AgentExecutionService', () => {
 					executionMetrics,
 					mock<AgentGoalBasedTelemetryService>(),
 					traceCollection,
+					eventService,
 				);
 
 				const record = makeMessageRecord({
@@ -1979,6 +2050,7 @@ describe('AgentExecutionService', () => {
 				executionMetrics,
 				mock<AgentGoalBasedTelemetryService>(),
 				traceCollection,
+				eventService,
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -2956,7 +3028,7 @@ describe('AgentExecutionService', () => {
 	});
 
 	describe('deleteThread', () => {
-		it('deletes thread memory, attachments, and the execution thread', async () => {
+		it('deletes thread memory, attachments, and the execution thread, and ends its run', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
 				refs: { attachmentBinaryDataIds: ['binary-1'], executionLogs: [] },
@@ -2977,6 +3049,8 @@ describe('AgentExecutionService', () => {
 			expect(agentChatAttachmentService.deleteStoredData).toHaveBeenCalledWith(['binary-1'], {
 				threadId: 'thread-1',
 			});
+			// A suspended run can still hold a cloud browser session. This event releases it.
+			expect(eventService.emit).toHaveBeenCalledWith('agent-run-ended', { threadId: 'thread-1' });
 		});
 
 		it('deletes blob-stored logs when deleting a thread', async () => {
@@ -3020,6 +3094,7 @@ describe('AgentExecutionService', () => {
 			expect(n8nMemory.getImplementation).not.toHaveBeenCalled();
 			expect(memoryBackend.deleteThread).not.toHaveBeenCalled();
 			expect(agentChatAttachmentService.deleteStoredData).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalledWith('agent-run-ended', expect.anything());
 		});
 
 		it('clears the session bindings of the deleted thread after the delete', async () => {
@@ -3053,6 +3128,8 @@ describe('AgentExecutionService', () => {
 
 			expect(integrationMessageContext.findBoundThreadIds).not.toHaveBeenCalled();
 			expect(integrationMessageContext.clearSessionBindings).not.toHaveBeenCalled();
+			// The running turn still uses its session.
+			expect(eventService.emit).not.toHaveBeenCalledWith('agent-run-ended', expect.anything());
 		});
 
 		it('reports the deletion when the session bindings fail to clear', async () => {

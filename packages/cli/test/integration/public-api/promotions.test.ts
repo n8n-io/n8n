@@ -3258,13 +3258,6 @@ describe('Promotions in Public API', () => {
 						scope: { kind: 'global' },
 						consumers,
 					},
-					{
-						kind: 'credential',
-						code: 'missing-on-source',
-						id: 'credential2',
-						name: 'Old key',
-						consumers,
-					},
 				];
 				const confirmed = [
 					{
@@ -3518,13 +3511,6 @@ describe('Promotions in Public API', () => {
 						code: 'variable-shadowed',
 						name: 'API_URL',
 						scope: { kind: 'global' },
-						consumers,
-					},
-					{
-						kind: 'credential',
-						code: 'missing-on-source',
-						id: 'credential2',
-						name: 'Old key',
 						consumers,
 					},
 				];

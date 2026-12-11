@@ -12,6 +12,7 @@ import type {
 import { Logger } from '@n8n/backend-common';
 import type { StorageLocation } from '@n8n/blob-storage';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import chunk from 'lodash/chunk';
@@ -234,6 +235,7 @@ export class AgentExecutionService {
 		private readonly metrics: AgentExecutionMetrics,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly traceCollection: AgentTraceCollectionService,
+		private readonly eventService: EventService,
 	) {}
 
 	async startExecutionRecording(
@@ -562,6 +564,11 @@ export class AgentExecutionService {
 		} catch (error) {
 			this.errorReporter.error(error);
 			throw error;
+		} finally {
+			// The run ended, unless it is suspended or paused: then it waits for the user and continues.
+			if (params.hitlStatus !== 'suspended' && params.record.finishReason !== 'paused') {
+				this.eventService.emit('agent-run-ended', { threadId: params.threadId });
+			}
 		}
 	}
 
@@ -621,7 +628,10 @@ export class AgentExecutionService {
 				ctx,
 			);
 		});
-		if (finalized) void this.notifyAbandonedExecution(execution);
+		if (finalized) {
+			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
+			void this.notifyAbandonedExecution(execution);
+		}
 		return finalized;
 	}
 
@@ -846,6 +856,8 @@ export class AgentExecutionService {
 			throw new ConflictError('The session has active work and cannot be deleted');
 		}
 		const { refs, boundThreadIds } = result;
+		// A suspended run does not block the delete. Its run cannot continue now, so release what it holds.
+		this.eventService.emit('agent-run-ended', { threadId });
 
 		// The thread is already deleted, so a failed cleanup here only leaves stale data.
 		await Promise.all([
