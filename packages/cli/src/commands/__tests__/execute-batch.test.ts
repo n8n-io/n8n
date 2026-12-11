@@ -1,4 +1,4 @@
-import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState, LockService, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
@@ -12,6 +12,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { type SelectQueryBuilder } from '@n8n/typeorm';
+import fs from 'fs';
 import { ErrorReporter } from 'n8n-core';
 import {
 	createEmptyRunExecutionData,
@@ -19,6 +20,7 @@ import {
 	type INode,
 	type IRun,
 } from 'n8n-workflow';
+import os from 'os';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
@@ -35,6 +37,7 @@ import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CommunityPackagesService } from '@/modules/community-packages/community-packages.service';
 import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { RedisLockService } from '@/scaling/redis-lock.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { ShutdownService } from '@/shutdown/shutdown.service';
 import { TaskRunnerModule } from '@/task-runners/task-runner-module';
@@ -73,6 +76,7 @@ const deploymentKeyRepository = mockInstance(DeploymentKeyRepository);
 deploymentKeyRepository.findActiveIdentifier.mockResolvedValue(null);
 deploymentKeyRepository.seedActiveIdentifier.mockResolvedValue(undefined);
 mockInstance(EncryptionBootstrapService);
+const redisLockService = mockInstance(RedisLockService);
 
 test('should start a task runner and the policy modules', async () => {
 	// arrange
@@ -108,9 +112,13 @@ test('should start a task runner and the policy modules', async () => {
 			codeExecution: { backend: 'task-runners' },
 			nodes: {},
 			executions: { mode: 'queue' },
+			multiMainSetup: { enabled: false },
+			cache: { backend: 'auto' },
+			database: { type: 'postgresdb' },
 		}),
 	);
 
+	const setLockProvider = vi.spyOn(Container.get(LockService), 'setProvider');
 	const initModules = vi.spyOn(Container.get(ModuleRegistry), 'initModules');
 	const modesAtModuleInit: string[] = [];
 	initModules.mockImplementation(async () => {
@@ -131,6 +139,7 @@ test('should start a task runner and the policy modules', async () => {
 
 	// assert
 
+	expect(setLockProvider).toHaveBeenCalledWith(redisLockService);
 	expect(taskRunnerModule.start).toHaveBeenCalledTimes(1);
 	expect(initModules).toHaveBeenCalledWith(expect.anything(), [
 		'policy-infrastructure',
@@ -227,6 +236,7 @@ describe('policy refusal handling', () => {
 		activeExecutions.getPostExecutePromise.mockReset();
 		errorReporter.error.mockReset();
 		logger.error.mockReset();
+		logger.info.mockReset();
 	});
 
 	test('reports a policy violation message without sending it to the error reporter', async () => {
@@ -294,13 +304,151 @@ describe('policy refusal handling', () => {
 		expect(result.error).toBe('The execution limit of this project is reached (429 of 429).');
 	});
 
-	test('does not retry a policy-refused workflow while still retrying other failures and exiting with 1', async () => {
-		const blockedWorkflow = makeWorkflow('201');
-		const flakyWorkflow = makeWorkflow('202');
+	test('does not retry policy-refused workflows while still retrying other failures and exiting with 1', async () => {
+		const violationWorkflow = makeWorkflow('201');
+		const checkFailureWorkflow = makeWorkflow('202');
+		const serializedViolationWorkflow = makeWorkflow('203');
+		const serializedCheckFailureWorkflow = makeWorkflow('204');
+		const flakyWorkflow = makeWorkflow('205');
 
 		const queryBuilder = mock<SelectQueryBuilder<WorkflowEntity>>({
 			andWhere: vi.fn().mockReturnThis(),
-			getMany: vi.fn().mockResolvedValue([blockedWorkflow, flakyWorkflow]),
+			getMany: vi
+				.fn()
+				.mockResolvedValue([
+					violationWorkflow,
+					checkFailureWorkflow,
+					serializedViolationWorkflow,
+					serializedCheckFailureWorkflow,
+					flakyWorkflow,
+				]),
+		});
+		workflowRepository.createQueryBuilder.mockReturnValue(queryBuilder);
+		ownershipService.getInstanceOwner.mockResolvedValue(mock<User>({ id: 'owner-id' }));
+		activeExecutions.shutdown.mockResolvedValue(undefined);
+
+		let flakyAttempts = 0;
+		const transientError = new Error('transient error');
+		workflowRunner.run.mockImplementation(async ({ workflowData }) => {
+			if (workflowData.id === '201') {
+				throw violation;
+			}
+			if (workflowData.id === '202') {
+				throw checkFailure;
+			}
+			if (workflowData.id === '203') {
+				return 'exec-203';
+			}
+			if (workflowData.id === '204') {
+				return 'exec-204';
+			}
+			flakyAttempts++;
+			if (flakyAttempts === 1) {
+				throw transientError;
+			}
+			return 'exec-205';
+		});
+		activeExecutions.getPostExecutePromise.mockImplementation(async (executionId) => {
+			if (executionId === 'exec-203') {
+				return {
+					...mock<IRun>(),
+					startedAt: new Date('2026-01-01T00:00:00Z'),
+					stoppedAt: new Date('2026-01-01T00:00:01Z'),
+					data: {
+						...createEmptyRunExecutionData(),
+						resultData: {
+							runData: {},
+							error: Object.assign(
+								mock<ExecutionError>({
+									message: violation.message,
+									description: undefined,
+								}),
+								{ isPolicyRefusal: true },
+							),
+						},
+					},
+				};
+			}
+			if (executionId === 'exec-204') {
+				return {
+					...mock<IRun>(),
+					startedAt: new Date('2026-01-01T00:00:00Z'),
+					stoppedAt: new Date('2026-01-01T00:00:01Z'),
+					data: {
+						...createEmptyRunExecutionData(),
+						resultData: {
+							runData: {},
+							error: Object.assign(
+								mock<ExecutionError>({
+									message: checkFailure.message,
+									description: undefined,
+								}),
+								{
+									isPolicyCheckFailure: true,
+									meta: { correlationIds: ['correlation-3'] },
+								},
+							),
+						},
+					},
+				};
+			}
+			return {
+				...mock<IRun>(),
+				startedAt: new Date('2026-01-01T00:00:00Z'),
+				stoppedAt: new Date('2026-01-01T00:00:01Z'),
+				data: createEmptyRunExecutionData(),
+			};
+		});
+
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+		try {
+			const cmd = new ExecuteBatch();
+			// @ts-expect-error Protected property
+			cmd.flags = { debug: false, concurrency: 1, retries: 2 };
+			// @ts-expect-error Protected property
+			cmd.errorReporter = errorReporter;
+
+			await cmd.run();
+
+			const callsByWorkflow = workflowRunner.run.mock.calls.map(([data]) => data.workflowData.id);
+			expect(callsByWorkflow).toEqual(['201', '202', '203', '204', '205', '205']);
+			expect(errorReporter.error).toHaveBeenCalledTimes(2);
+			expect(errorReporter.error).toHaveBeenCalledWith(checkFailure, {
+				extra: { workflowId: '202' },
+			});
+			expect(errorReporter.error).toHaveBeenCalledWith(transientError, {
+				extra: { workflowId: '205' },
+			});
+			expect(logger.error).toHaveBeenCalledWith(
+				'Correlation IDs of the failed policy checks: correlation-1, correlation-2',
+			);
+			expect(logger.error).toHaveBeenCalledWith(
+				'Correlation IDs of the failed policy checks: correlation-3',
+			);
+			const jsonOutput = logger.info.mock.calls
+				.map(([message]) => message)
+				.find((message) => typeof message === 'string' && message.trimStart().startsWith('{'));
+			expect(JSON.parse(jsonOutput!)).toMatchObject({
+				summary: {
+					successfulExecutions: 1,
+					failedExecutions: 4,
+					warningExecutions: 0,
+				},
+			});
+			expect(exitSpy).toHaveBeenCalledWith(1);
+		} finally {
+			exitSpy.mockRestore();
+			ExecuteBatch.cancelled = false;
+		}
+	});
+
+	test('writes slackMessage once from the merged results after retries when githubWorkflow is enabled', async () => {
+		const refusedWorkflow = makeWorkflow('301');
+		const flakyWorkflow = makeWorkflow('302');
+
+		const queryBuilder = mock<SelectQueryBuilder<WorkflowEntity>>({
+			andWhere: vi.fn().mockReturnThis(),
+			getMany: vi.fn().mockResolvedValue([refusedWorkflow, flakyWorkflow]),
 		});
 		workflowRepository.createQueryBuilder.mockReturnValue(queryBuilder);
 		ownershipService.getInstanceOwner.mockResolvedValue(mock<User>({ id: 'owner-id' }));
@@ -308,14 +456,14 @@ describe('policy refusal handling', () => {
 
 		let flakyAttempts = 0;
 		workflowRunner.run.mockImplementation(async ({ workflowData }) => {
-			if (workflowData.id === '201') {
+			if (workflowData.id === '301') {
 				throw violation;
 			}
 			flakyAttempts++;
 			if (flakyAttempts === 1) {
 				throw new Error('transient error');
 			}
-			return 'exec-202';
+			return 'exec-302';
 		});
 		activeExecutions.getPostExecutePromise.mockResolvedValue({
 			...mock<IRun>(),
@@ -324,21 +472,46 @@ describe('policy refusal handling', () => {
 			data: createEmptyRunExecutionData(),
 		});
 
+		const previousGithubOutput = process.env.GITHUB_OUTPUT;
+		process.env.GITHUB_OUTPUT = '/tmp/github-output';
+		const appendFileSyncSpy = vi.spyOn(fs, 'appendFileSync').mockImplementation(() => {});
 		const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 		try {
 			const cmd = new ExecuteBatch();
 			// @ts-expect-error Protected property
-			cmd.flags = { debug: false, concurrency: 1, retries: 1 };
+			cmd.flags = { debug: false, concurrency: 1, retries: 1, githubWorkflow: true };
 			// @ts-expect-error Protected property
 			cmd.errorReporter = errorReporter;
 
 			await cmd.run();
 
-			const callsByWorkflow = workflowRunner.run.mock.calls.map(([data]) => data.workflowData.id);
-			expect(callsByWorkflow).toEqual(['201', '202', '202']);
+			const expectedMessage =
+				'*1 Executions errors*. Workflows failing: *301*: The execution limit of this project is reached (429 of 429). ';
+			expect(appendFileSyncSpy).toHaveBeenCalledTimes(1);
+			expect(appendFileSyncSpy).toHaveBeenCalledWith(
+				'/tmp/github-output',
+				`slackMessage=${JSON.stringify(expectedMessage)}${os.EOL}`,
+			);
+			const jsonOutput = logger.info.mock.calls
+				.map(([message]) => message)
+				.find((message) => typeof message === 'string' && message.trimStart().startsWith('{'));
+			expect(JSON.parse(jsonOutput!)).toMatchObject({
+				slackMessage: expectedMessage,
+				summary: {
+					successfulExecutions: 1,
+					failedExecutions: 1,
+				},
+			});
 			expect(exitSpy).toHaveBeenCalledWith(1);
 		} finally {
+			appendFileSyncSpy.mockRestore();
 			exitSpy.mockRestore();
+			if (previousGithubOutput === undefined) {
+				delete process.env.GITHUB_OUTPUT;
+			} else {
+				process.env.GITHUB_OUTPUT = previousGithubOutput;
+			}
+			ExecuteBatch.githubWorkflow = false;
 			ExecuteBatch.cancelled = false;
 		}
 	});

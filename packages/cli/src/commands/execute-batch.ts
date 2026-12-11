@@ -209,12 +209,13 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async init() {
+		await super.init();
+
 		if (this.globalConfig.executions.mode === 'queue') {
 			this.logger.warn('`executeBatch` does not support queue mode. Falling back to regular mode.');
 			this.globalConfig.executions.mode = 'regular';
 		}
 
-		await super.init();
 		await this.initLicense();
 		await this.initPolicyEnforcement();
 		await this.initExecutionLimits();
@@ -366,6 +367,20 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 			this.mergeResults(results, retryResults);
 			// By now, `results` has been updated with the new successful executions.
 			retries--;
+		}
+
+		if (ExecuteBatch.githubWorkflow) {
+			if (results.summary.errors.length < 6) {
+				const errorMessage = results.summary.errors.map((error) => {
+					return `*${error.workflowId}*: ${error.error}`;
+				});
+				results.slackMessage = `*${
+					results.summary.errors.length
+				} Executions errors*. Workflows failing: ${errorMessage.join(' ')} `;
+			} else {
+				results.slackMessage = `*${results.summary.errors.length} Executions errors*`;
+			}
+			this.setOutput('slackMessage', JSON.stringify(results.slackMessage));
 		}
 
 		if (flags.output !== undefined) {
@@ -547,19 +562,6 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 			}
 
 			await Promise.allSettled(promisesArray);
-			if (ExecuteBatch.githubWorkflow) {
-				if (result.summary.errors.length < 6) {
-					const errorMessage = result.summary.errors.map((error) => {
-						return `*${error.workflowId}*: ${error.error}`;
-					});
-					result.slackMessage = `*${
-						result.summary.errors.length
-					} Executions errors*. Workflows failing: ${errorMessage.join(' ')} `;
-				} else {
-					result.slackMessage = `*${result.summary.errors.length} Executions errors*`;
-				}
-				this.setOutput('slackMessage', JSON.stringify(result.slackMessage));
-			}
 			res(result);
 		});
 	}
@@ -718,7 +720,12 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 					const resultError = data.data.resultData.error;
 					if (resultError) {
-						if (isPolicyRefusal(resultError)) {
+						if (isPolicyCheckFailure(resultError)) {
+							this.logger.error(
+								`Correlation IDs of the failed policy checks: ${resultError.meta.correlationIds.join(', ')}`,
+							);
+						}
+						if (isRefusal(resultError)) {
 							this.policyRefusedWorkflowIds.add(workflowData.id);
 						}
 						executionResult.error = resultError.description || resultError.message;
@@ -898,9 +905,10 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 						`Correlation IDs of the failed policy checks: ${e.meta.correlationIds.join(', ')}`,
 					);
 				}
-				if (isPolicyRefusal(e)) {
+				if (isRefusal(e)) {
 					this.policyRefusedWorkflowIds.add(workflowData.id);
-				} else {
+				}
+				if (!isPolicyRefusal(e)) {
 					this.errorReporter?.error(e, {
 						extra: {
 							workflowId: workflowData.id,
