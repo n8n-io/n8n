@@ -1101,6 +1101,20 @@ describe('N8nDataTableServer', () => {
 			expect(emitted('update:selection').at(-1)).toEqual([[items[1].id, items[2].id]]);
 		});
 
+		it('acts on the row for a click in a select cell that has no checkbox', async () => {
+			const { container, emitted } = renderTable({
+				itemSelectable: (item: Item) => item.id !== items[0].id,
+				unselectableCheckbox: 'hidden',
+			});
+			const selectCells = container.querySelectorAll('tbody td.cell-select');
+
+			await userEvent.click(selectCells[0]);
+			expect(emitted('click:row')).toHaveLength(1);
+
+			await userEvent.click(selectCells[1]);
+			expect(emitted('click:row')).toHaveLength(1);
+		});
+
 		describe('focusPageCheckbox', () => {
 			const mountTable = (props: Record<string, unknown> = {}) =>
 				mount(N8nDataTableServer<Item>, {
