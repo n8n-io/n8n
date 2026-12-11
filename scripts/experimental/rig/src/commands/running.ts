@@ -205,9 +205,10 @@ async function stopEnvironment(env: RigEnv): Promise<void> {
 	}
 }
 
-/** The instances of shared environments whose components run. */
-function sharedServiceUsers(): string[] {
+/** The instances of shared environments whose components run, and the environments that rig cannot load. */
+function sharedServiceUsers(): { users: string[]; unreadable: string[] } {
 	const users: string[] = [];
+	const unreadable: string[] = [];
 	for (const name of listEnvNames()) {
 		try {
 			for (const env of RigEnv.load(name).instances()) {
@@ -216,10 +217,10 @@ function sharedServiceUsers(): string[] {
 				}
 			}
 		} catch {
-			// rig reports the error when the environment loads.
+			unreadable.push(name);
 		}
 	}
-	return users;
+	return { users, unreadable };
 }
 
 /** Stops every environment. A failure in one instance does not stop the others. */
@@ -376,11 +377,17 @@ export const servicesCommand = defineCommand({
 			},
 			async run({ args }) {
 				if (args.shared) {
-					const users = sharedServiceUsers();
+					const { users, unreadable } = sharedServiceUsers();
 					if (users.length > 0 && !args.force) {
 						throw new RigError(
 							`Running components of ${users.join(', ')} use the shared services.`,
 							`Stop them with \`${RIG} stop --env <name>\`, or add --force.`,
+						);
+					}
+					if (unreadable.length > 0 && !args.force) {
+						throw new RigError(
+							`Cannot load ${unreadable.join(', ')}, so rig cannot tell whether they use the shared services.`,
+							'Fix their env.yaml, or add --force.',
 						);
 					}
 					ui.success(

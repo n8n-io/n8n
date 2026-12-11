@@ -322,6 +322,22 @@ describe('services down --shared', () => {
 			`compose -p rig-shared -f ${sharedComposeFile()} down --remove-orphans`,
 		);
 	});
+
+	it('should refuse while an environment cannot load, unless forced', async () => {
+		const env = saveEnv('web', queue);
+		writeFileSync(env.paths.envYaml, 'db: [');
+		createdSharedStack();
+		const log = fakeDocker();
+
+		await expect(runCommand(servicesCommand, { rawArgs: ['down', '--shared'] })).rejects.toThrow(
+			'Cannot load web, so rig cannot tell whether they use the shared services.',
+		);
+
+		await runCommand(servicesCommand, { rawArgs: ['down', '--shared', '--force'] });
+		expect(readFileSync(log, 'utf8')).toContain(
+			`compose -p rig-shared -f ${sharedComposeFile()} down --remove-orphans`,
+		);
+	});
 });
 
 describe('stop --all', () => {

@@ -390,7 +390,7 @@ Many environments and instances can share one Postgres and one Redis container. 
 - The shared containers use the same images as dedicated ones. Mailpit and the tunnel stay in the containers of each instance.
 - `up`, `run`, and `services up` of a shared environment start the shared containers when they do not run.
 - `stop` keeps the shared containers running. `stop --all` stops them too.
-- `rig services down --shared` stops them. When components of a shared environment run, it refuses. Add `--force` to stop them anyway.
+- `rig services down --shared` stops them. When components of a shared environment run, or an environment cannot load, it refuses. Add `--force` to stop them anyway.
 - The data stays in the volume `rig-shared-pgdata`.
 - No environment can have the name `shared`.
 
