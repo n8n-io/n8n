@@ -196,6 +196,15 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect(made?.statusCode).toBe(404);
 	});
 
+	it('opens no stand-in for a route that it does not serve', async () => {
+		const real = '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms';
+
+		expect((await api('PUT', `${SHEETS}/${real}`, {}))?.statusCode).toBe(404);
+		expect((await api('POST', `${SHEETS}/${real}:batchUpdate`, {}))?.statusCode).toBe(404);
+
+		expect(await tenant.state('google-sheets')).toMatchObject({ spreadsheets: [] });
+	});
+
 	it('keeps the bounds of a sheet when its last row and its widest row go', async () => {
 		const id = await create();
 		const at = (path: string) => `${SHEETS}/${id}${path}`;

@@ -222,7 +222,9 @@ function spreadsheet(
 	const end = cut.length > 0 ? Math.min(...cut) : tail.length;
 	const id = tail.slice(0, end);
 	const rest = tail.slice(end);
-	const stored = id ? (context.store.get(KIND.doc, id) ?? standIn(context, id, caller)) : undefined;
+	const known = id ? context.store.get(KIND.doc, id) : undefined;
+	// A stand-in opens only for a route that this Gym serves, so a refused call leaves nothing behind.
+	const stored = known ?? (id && served(method, rest) ? standIn(context, id, caller) : undefined);
 	if (!stored) return notFound();
 	const doc = stored as Doc;
 	if (doc.owner.toLowerCase() !== caller.toLowerCase()) {
@@ -250,6 +252,14 @@ function spreadsheet(
 	}
 	if (/:(append|clear|batchUpdate)$/.test(range)) return notFound();
 	return putValues(context, request, doc, range);
+}
+
+/** `true` for a route of one spreadsheet that `spreadsheet()` answers with a handler. */
+function served(method: string, rest: string): boolean {
+	if (method === 'GET' || method === 'HEAD') return rest === '' || rest.startsWith('/values/');
+	if (!rest.startsWith('/values/')) return false;
+	if (method === 'POST') return rest.endsWith(':append');
+	return !/:(append|clear|batchUpdate)$/.test(rest);
 }
 
 /** The ID of a spreadsheet of Google: 44 letters, digits, `-` and `_`. This Gym makes 33. */
