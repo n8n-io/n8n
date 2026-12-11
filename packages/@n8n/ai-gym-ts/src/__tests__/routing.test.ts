@@ -366,14 +366,27 @@ describe('Service registry', () => {
 			n8n: { nodeTypes: {}, credentialTypes: {}, mcpServers: { [url]: slug } },
 			load: async () => ({}),
 		};
-		expect(() => new Gym({ providers: [provider] })).toThrow(
+		// Another provider has the service `elsewhere` on the same host.
+		const other: ProviderDefinition = {
+			id: 'other',
+			title: 'Other',
+			version: 1,
+			services: [
+				{ slug: 'elsewhere', hosts: ['mcp.example.com'], auth: { header: 'x', prefix: '' } },
+			],
+			storeNamespaces: ['other'],
+			n8n: { nodeTypes: {}, credentialTypes: {} },
+			load: async () => ({}),
+		};
+		const providers = [provider, other];
+		expect(() => new Gym({ providers })).toThrow(
 			`The MCP server ${url} of the provider tools is not on a host of its service ${slug}.`,
 		);
 		provider.n8n.mcpServers = { 'https://mcp.example.com/mcp': 'mcp' };
-		expect(() => new Gym({ providers: [provider] })).not.toThrow();
+		expect(() => new Gym({ providers })).not.toThrow();
 		// The router matches the host name without the port.
 		provider.n8n.mcpServers = { 'https://mcp.example.com:8443/mcp': 'mcp' };
-		expect(() => new Gym({ providers: [provider] })).not.toThrow();
+		expect(() => new Gym({ providers })).not.toThrow();
 	});
 });
 
