@@ -158,10 +158,11 @@ Indexes:
 | Unique `(definitionId, labelKey)` on `property_option` | One option for each label, without case |
 
 **Single-value replace.** Single-select and user values hold one row in v1,
-and no index can express that. The service locks the workflow or Agent row
-(`SELECT ... FOR UPDATE`), deletes the old row and writes the new one in one
-transaction. Without the lock, two writes on Postgres READ COMMITTED can
-leave two rows.
+and no index can express that. On Postgres, the service locks the workflow
+or Agent row (`SELECT ... FOR UPDATE`), deletes the old row and writes the
+new one in one transaction. Without the lock, two writes on Postgres READ
+COMMITTED can leave two rows. SQLite has no row locks and runs one write
+transaction at a time, so it needs none (`lease.repository.ts:161`).
 
 We store option ids, not labels. A rename changes one `property_option` row
 and no value rows.
