@@ -71,7 +71,8 @@ const destinationLabel = computed(() => (destination.value ? projectLabel(destin
 const homeProjectLabel = computed(() => projectLabel(props.collection.homeProject));
 const isInTeamProject = computed(() => props.collection.homeProject.type === 'team');
 
-// A member searches only `myProjects`, which can be stale, so the dialog loads it again.
+// The list of the user can be stale, and the table and the collection page read it, so
+// the dialog loads it again. Only a member searches it, so only a member waits for it.
 async function reloadMyProjects() {
 	try {
 		await projectsStore.getMyProjects();
@@ -80,13 +81,14 @@ async function reloadMyProjects() {
 	}
 }
 
-const myProjectsLoaded = projectsStore.globalProjectPermissions.list
-	? Promise.resolve()
-	: reloadMyProjects();
+const myProjectsLoaded = reloadMyProjects();
 const searchProjects = useAvailableProjectSearch();
 
 async function searchDestinations(query: string) {
-	await myProjectsLoaded;
+	if (!projectsStore.globalProjectPermissions.list) {
+		await myProjectsLoaded;
+	}
+
 	return await searchProjects(query);
 }
 

@@ -164,6 +164,8 @@ describe('MoveCollectionDialog', () => {
 			],
 		});
 		mockedStore(useRBACStore).hasScope.mockImplementation((scope) => scope === 'agent:update');
+		// The reload of the project list never ends, so a search that waits for it lists nothing.
+		projectsStore.getMyProjects.mockReturnValue(new Promise(() => {}));
 		const view = renderDialog({ pinia, props: { collection } });
 
 		const options = (await destinationOptions(view)).map((option) => option.textContent);
@@ -172,8 +174,8 @@ describe('MoveCollectionDialog', () => {
 		expect(options.some((text) => text?.includes('Ada Lovelace'))).toBe(true);
 		expect(options.some((text) => text?.includes('Darwin'))).toBe(false);
 		expect(projectsStore.searchProjects).toHaveBeenCalledWith({ search: '', take: 50 });
-		// The search of all projects does not read the project list of the user.
-		expect(projectsStore.getMyProjects).not.toHaveBeenCalled();
+		// The table and the page read the project list, so the dialog reloads it for an admin too.
+		expect(projectsStore.getMyProjects).toHaveBeenCalledOnce();
 	});
 
 	it('lists the cached projects of a member when the reload of the project list fails', async () => {
