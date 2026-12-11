@@ -403,6 +403,12 @@ function saveIssue(context: ServiceContext, args: Record<string, unknown>): Tool
 	if (!team) return notFound('Team');
 	const unsupported = unsupportedArgument('save_issue', args);
 	if (unsupported) return unsupported;
+	// The rules of the tool schema: `labels` replaces the labels, the other two change them.
+	if ('labels' in args && ('addLabels' in args || 'removeLabels' in args)) {
+		return failText(
+			'Error: labels cannot be combined with addLabels or removeLabels. Nothing was changed.',
+		);
+	}
 	if (!existing && !('title' in args)) {
 		return failText('Error: title is required when creating an issue');
 	}

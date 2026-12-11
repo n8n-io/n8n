@@ -122,6 +122,22 @@ describe('Linear MCP save_issue', () => {
 		expect(await save({ id: 'ENG-1', labels: [] })).toMatchObject({ labels: [] });
 	});
 
+	it('refuses labels with addLabels or removeLabels, and changes nothing', async () => {
+		await save({ team: 'ENG', title: 'Labelled', labels: ['Bug'] });
+
+		for (const args of [
+			{ labels: ['Bug'], removeLabels: ['Bug'] },
+			{ labels: [], addLabels: ['Bug'] },
+		]) {
+			expect(await save({ id: 'ENG-1', ...args })).toBe(
+				'Error: labels cannot be combined with addLabels or removeLabels. Nothing was changed.',
+			);
+		}
+		expect(toolOutput(await tool('get_issue', { id: 'ENG-1' }))).toMatchObject({
+			labels: ['Bug'],
+		});
+	});
+
 	it('reads arguments as the reference Gym reads them', async () => {
 		await save({ team: 'ENG', title: 'Typed', priority: 3, dueDate: '2026-01-01' });
 
