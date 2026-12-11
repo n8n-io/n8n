@@ -9,6 +9,7 @@ import {
 	MAX_SLOT,
 	parseTopology,
 	requiredServices,
+	SHARED_SERVICES_NAME,
 	type TopologyInput,
 } from '../config/env-yaml';
 import { isPresetName, PRESETS, type PresetName } from '../config/presets';
@@ -157,6 +158,7 @@ function freeName(base: string): string {
 
 function validateName(name: string): string | undefined {
 	if (!ENV_NAME_PATTERN.test(name)) return 'Use lowercase letters, digits, and dashes.';
+	if (name === SHARED_SERVICES_NAME) return 'The shared services use this name. Choose another name.';
 	if (existsSync(envPaths(name).envYaml)) return `"${name}" exists. Choose another name.`;
 	return undefined;
 }
