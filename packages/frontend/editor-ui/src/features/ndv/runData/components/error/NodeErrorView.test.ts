@@ -212,6 +212,18 @@ describe('NodeErrorView.vue', () => {
 			);
 		});
 
+		it('keeps code formatting within one line', () => {
+			expect(renderDescription({ description: 'Unexpected `\nUse `foo`' })).toBe(
+				'Unexpected `<br>Use <code>foo</code>',
+			);
+		});
+
+		it('shows each line of a description with a placeholder in angle brackets', () => {
+			expect(
+				renderDescription({ description: 'Set the <column name> field\nThen try again' }),
+			).toContain('<br>Then try again');
+		});
+
 		it('adds no line breaks to a description with HTML markup', () => {
 			expect(renderDescription({ description: '<ul>\n<li>One</li>\n<li>Two</li>\n</ul>' })).toBe(
 				'<ul>\n<li>One</li>\n<li>Two</li>\n</ul>',
