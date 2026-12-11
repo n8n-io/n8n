@@ -428,6 +428,25 @@ describe('AppWorkflowAdapter', () => {
 				appVisitor: 'user:user-1',
 			});
 		});
+
+		it('returns the generic failure message when an error run has data without resultData', async () => {
+			const { adapter, loader, runner, executions } = setup();
+			loader.loadWorkflow.mockResolvedValue(workflow());
+			runner.run.mockResolvedValue('12');
+			executions.findSingleExecution.mockResolvedValue({
+				workflowId: 'workflow-1',
+				status: 'crashed',
+				workflowData: { nodes },
+				data: { version: 1 },
+			} as never);
+
+			expect(await adapter.run(ctx, 'workflow-1', {})).toEqual({
+				executionId: '12',
+				status: 'error',
+				output: [],
+				error: 'The workflow failed.',
+			});
+		});
 	});
 
 	describe('concurrency limit', () => {
