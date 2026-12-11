@@ -88,6 +88,8 @@ const iconProps = {
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/utils';
+
 .row {
 	display: flex;
 	align-items: center;
@@ -95,18 +97,17 @@ const iconProps = {
 	box-sizing: border-box;
 	margin: 0;
 	// Taller than the label so the track can stop short of the chevron.
+	// Vertical space sits on the label. Padding on this row shrinks the rail.
 	min-height: var(--height--xs);
 	// Match the version row inset so the rail lines up.
-	padding-block: var(--spacing--2xs);
 	padding-inline: var(--version-history--body-pad, var(--spacing--3xs));
 	text-align: start;
 }
 
 .label {
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	padding-block: var(--spacing--2xs);
+	@include utils.utils-ellipsis;
 }
 
 .chevron {

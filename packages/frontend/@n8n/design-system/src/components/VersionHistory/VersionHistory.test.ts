@@ -115,8 +115,11 @@ describe('VersionHistory', () => {
 
 		expect(row).toHaveAttribute('aria-disabled', 'true');
 		await fireEvent.click(row);
+		await fireEvent.click(row, { metaKey: true });
+		await fireEvent.keyDown(row, { key: 'Enter', ctrlKey: true });
 
 		expect(emitted('select')).toBeUndefined();
+		expect(emitted('selectSeparate')).toBeUndefined();
 	});
 
 	it('highlights the whole row with the arrow keys and selects it on Enter', async () => {
@@ -162,15 +165,13 @@ describe('VersionHistory', () => {
 
 		compare.focus();
 		await userEvent.keyboard('{ArrowDown}');
-		expect(compare).toHaveFocus();
-		expect(current).toHaveAttribute('data-highlighted');
-		expect(next).not.toHaveAttribute('data-highlighted');
+		expect(next).toHaveAttribute('data-highlighted');
 
 		menu?.focus();
 		await userEvent.keyboard('{ArrowDown}');
 		expect(document.activeElement).toHaveAttribute('role', 'menuitem');
-		expect(current).toHaveAttribute('data-highlighted');
-		expect(next).not.toHaveAttribute('data-highlighted');
+		expect(next).toHaveAttribute('data-highlighted');
+		expect(current).not.toHaveAttribute('data-highlighted');
 	});
 
 	it('opens and closes a group with the left and right arrow keys', async () => {
@@ -225,6 +226,17 @@ describe('VersionHistory', () => {
 		expect(emitted('selectSeparate')).toEqual([['v2']]);
 		expect(emitted('select')).toBeUndefined();
 		expect(getByRole('option', { name: /v1/ })).toHaveAttribute('aria-selected', 'true');
+	});
+
+	it('does not open a version from Compare or the menu with Control and Enter', async () => {
+		const { getAllByTestId, emitted } = renderHistory({ selectedId: 'v1' });
+		const compare = getAllByTestId('version-history-compare')[0];
+		const menu = getAllByTestId('version-history-actions')[0];
+
+		await fireEvent.keyDown(compare, { key: 'Enter', ctrlKey: true });
+		await fireEvent.keyDown(menu, { key: 'Enter', ctrlKey: true });
+
+		expect(emitted('selectSeparate')).toBeUndefined();
 	});
 
 	it('hides compare and keeps the menu', () => {
@@ -352,7 +364,10 @@ describe('VersionHistory', () => {
 		const { getAllByTestId } = renderHistory({ items: disabledItems });
 
 		for (const compare of getAllByTestId('version-history-compare')) {
-			expect(compare).toBeDisabled();
+			expect(compare).toHaveAttribute('aria-disabled', 'true');
+			expect(compare).not.toHaveAttribute('disabled');
+			compare.focus();
+			expect(compare).toHaveFocus();
 		}
 
 		for (const menu of getAllByTestId('version-history-actions')) {
@@ -426,6 +441,14 @@ describe('VersionHistory', () => {
 		expect(rows[1].querySelector('[data-test-id="version-history-line"]')).toBeNull();
 		expect(rows[2].querySelector('[data-segment="gap"]')).toBeNull();
 		expect(rows[2].querySelector('[data-segment="above"]')).toBeNull();
+
+		const options = getAllByTestId('version-history-row')
+			.map((row) => row.querySelector('[role="option"]'))
+			.filter((option): option is HTMLElement => option instanceof HTMLElement);
+		expect(options).toHaveLength(2);
+		expect(options[0]).toHaveAttribute('aria-setsize', '2');
+		expect(options[0]).toHaveAttribute('aria-posinset', '1');
+		expect(options[1]).toHaveAttribute('aria-posinset', '2');
 	});
 
 	it('draws no line when there is one version', () => {
@@ -741,6 +764,30 @@ describe('VersionHistory', () => {
 			});
 		});
 
+		it('opens the group when the scroll target arrives after loading', async () => {
+			await withMeasuredRows(async () => {
+				const grouped: VersionHistoryEntry[] = [
+					{ id: 'v3', label: 'v3' },
+					{ type: 'group', id: 'unnamed', label: '2 versions', items },
+				];
+				const { rerender, getByRole } = renderHistory({
+					items: [],
+					loading: true,
+					scrollToId: 'v1',
+				});
+				await nextTick();
+
+				await rerender({ items: grouped, loading: false, scrollToId: 'v1' });
+				await nextTick();
+				await nextTick();
+
+				expect(getByRole('option', { name: '2 versions' })).toHaveAttribute(
+					'aria-expanded',
+					'true',
+				);
+			});
+		});
+
 		it('keeps the scroll position when the open version changes', async () => {
 			await withMeasuredRows(async () => {
 				const versions = manyItems();
@@ -810,6 +857,29 @@ describe('VersionHistory', () => {
 			intersect();
 
 			expect(emitted('loadMore')).toHaveLength(1);
+		});
+
+		it('does not ask again when a page load ends without new versions', async () => {
+			const { rerender, emitted } = renderHistory({ hasMore: true });
+			await nextTick();
+
+			intersect();
+			expect(emitted('loadMore')).toHaveLength(1);
+
+			await rerender({ hasMore: true, loadingMore: true });
+			await rerender({ hasMore: true, loadingMore: false });
+			await nextTick();
+
+			intersect();
+
+			expect(emitted('loadMore')).toHaveLength(1);
+
+			const scroller = document.querySelector('.recycle-scroller-wrapper');
+			expect(scroller).toBeInstanceOf(HTMLElement);
+			if (!(scroller instanceof HTMLElement)) return;
+			await fireEvent.scroll(scroller);
+
+			expect(emitted('loadMore')).toHaveLength(2);
 		});
 
 		it('shows a status at the end while the next page loads', async () => {

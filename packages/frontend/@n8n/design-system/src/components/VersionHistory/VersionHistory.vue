@@ -25,7 +25,7 @@ import N8nRecycleScroller from '../N8nRecycleScroller';
 import N8nScrollArea from '../N8nScrollArea/N8nScrollArea.vue';
 import N8nSpinner from '../N8nSpinner';
 
-defineOptions({ name: 'VersionHistory' });
+defineOptions({ name: 'N8nVersionHistory' });
 
 const props = withDefaults(defineProps<VersionHistoryProps>(), {
 	items: () => [],
@@ -116,10 +116,21 @@ const scrollRoot = computed(() => {
 
 // One request at a time. The parent sets loadingMore, then appends the page.
 const loadRequested = ref(false);
+// A page that adds nothing stays blocked until the user scrolls or the list grows.
+const blockUntilScroll = ref(false);
+const countAtRequest = ref(0);
 
 function requestMore() {
-	if (loadRequested.value || !props.hasMore || props.loadingMore || props.loading) return;
+	if (
+		loadRequested.value ||
+		blockUntilScroll.value ||
+		!props.hasMore ||
+		props.loadingMore ||
+		props.loading
+	)
+		return;
 	loadRequested.value = true;
+	countAtRequest.value = props.items.length;
 	emit('loadMore');
 }
 
@@ -164,6 +175,11 @@ watch(
 	(loadingMore, wasLoading) => {
 		if (!wasLoading || loadingMore) return;
 		loadRequested.value = false;
+		// The page did not grow. Wait for a scroll or a new item before asking again.
+		if (props.items.length === countAtRequest.value) {
+			blockUntilScroll.value = true;
+			return;
+		}
 		void nextTick(() => maybeLoadMore());
 	},
 );
@@ -171,6 +187,7 @@ watch(
 watch(
 	() => props.items.length,
 	() => {
+		blockUntilScroll.value = false;
 		loadRequested.value = false;
 		void nextTick(() => maybeLoadMore());
 	},
@@ -193,6 +210,7 @@ function openGroup(groupId: string | undefined) {
 watch(selectedGroupId, (groupId) => openGroup(groupId), { immediate: true });
 
 const rows = computed(() => buildHistoryRows(props.items, expandedIds.value));
+const optionCount = computed(() => rows.value.filter((row) => row.kind !== 'heading').length);
 
 const showEnd = computed(() => props.hasMore || props.loadingMore || Boolean(slots.footer));
 
@@ -229,9 +247,13 @@ function onModifiedActivation(event: KeyboardEvent) {
 	if (event.key !== 'Enter' && event.key !== ' ') return;
 	if (!event.metaKey && !event.ctrlKey) return;
 	if (!(event.target instanceof Element)) return;
+	// Compare and the menu handle their own keys. A disabled row cannot open.
+	if (event.target.closest('[data-version-history-actions]')) return;
 
 	const option = event.target.closest('[role="option"]');
 	if (!(option instanceof HTMLElement) || option.hasAttribute('aria-expanded')) return;
+	if (option.getAttribute('aria-disabled') === 'true' || option.hasAttribute('data-disabled'))
+		return;
 
 	const id = option.dataset.value;
 	if (!id) return;
@@ -289,6 +311,8 @@ function flushScroll() {
 		return;
 	}
 
+	// Items can arrive after the first scroll request. Open the group on this pass.
+	openGroup(groupIdForVersion(props.items, id));
 	// The row is missing until its group opens. Keep the request for the next pass.
 	if (!rows.value.some((row) => row.key === id)) return;
 
@@ -323,6 +347,7 @@ watch(
 );
 
 function onListScroll() {
+	if (blockUntilScroll.value) blockUntilScroll.value = false;
 	maybeLoadMore();
 }
 
@@ -438,7 +463,7 @@ defineExpose({ scrollTo });
 								:item="item.item"
 								:connect-above="item.connectAbove"
 								:connect-below="item.connectBelow"
-								:aria-setsize="rows.length"
+								:aria-setsize="optionCount"
 								:aria-posinset="item.position"
 								@compare="emit('compare', $event)"
 								@select-separate="emit('selectSeparate', $event)"
@@ -455,7 +480,7 @@ defineExpose({ scrollTo });
 								:expanded="item.expanded"
 								:connect-above="item.connectAbove"
 								:connect-below="item.connectBelow"
-								:aria-setsize="rows.length"
+								:aria-setsize="optionCount"
 								:aria-posinset="item.position"
 								@toggle="onToggle(item.groupId)"
 							/>
@@ -548,6 +573,7 @@ defineExpose({ scrollTo });
 
 	:global(.recycle-scroller-wrapper) {
 		min-height: 0;
+		overscroll-behavior: contain;
 	}
 }
 
@@ -591,7 +617,7 @@ defineExpose({ scrollTo });
 .gap {
 	position: absolute;
 	top: 0;
-	left: calc(
+	inset-inline-start: calc(
 		var(--version-history--inset, var(--spacing--2xs)) + var(--version-history--body-pad) +
 			var(--version-history--rail-margin) + (var(--version-history--rail-size) / 2)
 	);
@@ -600,6 +626,10 @@ defineExpose({ scrollTo });
 	transform: translateX(-50%);
 	background-color: var(--color--foreground);
 	pointer-events: none;
+
+	:global([dir='rtl']) & {
+		transform: translateX(50%);
+	}
 }
 
 .loading {

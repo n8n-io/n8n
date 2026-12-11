@@ -99,6 +99,11 @@ const accessibleName = computed(() =>
 
 function onActionsKeydown(event: KeyboardEvent) {
 	if (event.key === 'Tab') return;
+	// Arrow keys stay with the list. The menu keeps them for its own items.
+	const fromCompare =
+		event.target instanceof Element &&
+		Boolean(event.target.closest('[data-test-id="version-history-compare"]'));
+	if (fromCompare && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) return;
 	event.stopPropagation();
 }
 
@@ -116,7 +121,7 @@ function isSeparateSelect(event: Event): boolean {
 }
 
 function onListboxSelect(event: Event) {
-	if (!isSeparateSelect(event)) return;
+	if (props.item.disabled || !isSeparateSelect(event)) return;
 	event.preventDefault();
 	emit('selectSeparate', props.item.id);
 }
@@ -154,11 +159,11 @@ function onAction(action: string) {
 							:data-status="status"
 						/>
 					</span>
-					<span :class="$style.tooltipTitleText">{{ item.tooltip.title }}</span>
+					<N8nText bold size="small">{{ item.tooltip.title }}</N8nText>
 				</span>
-				<span v-if="item.tooltip.detail" :class="$style.tooltipDetail">{{
+				<N8nText v-if="item.tooltip.detail" size="small" :class="$style.tooltipDetail">{{
 					item.tooltip.detail
-				}}</span>
+				}}</N8nText>
 			</template>
 			<div :class="$style.body">
 				<VersionHistoryRail mark="dot" :connect-above="connectAbove" :connect-below="connectBelow">
@@ -182,7 +187,8 @@ function onAction(action: string) {
 					</span>
 					<span v-if="item.author || item.createdAt" :class="$style.metaRow">
 						<N8nText v-if="item.author" size="small" color="text-base" :class="$style.author">
-							{{ item.author }}<template v-if="item.createdAt">, </template>
+							<bdi>{{ item.author }}</bdi
+							><template v-if="item.createdAt">, </template>
 						</N8nText>
 						<time v-if="item.createdAt" :datetime="item.createdAtIso" :class="$style.time">
 							<N8nText size="small" color="text-base">{{ item.createdAt }}</N8nText>
@@ -193,22 +199,19 @@ function onAction(action: string) {
 				<div
 					v-if="showActionControls"
 					:class="$style.actions"
+					data-version-history-actions
 					@click.stop
 					@keydown="onActionsKeydown"
 				>
 					<slot name="actions" :item="item">
-						<N8nTooltip
-							v-if="showCompare"
-							placement="top"
-							:disabled="item.compareDisabled"
-							:content-class="$style.compareTooltip"
-						>
+						<N8nTooltip v-if="showCompare" placement="top" :content-class="$style.compareTooltip">
 							<template #content>
 								<span :class="$style.compareTooltipText">{{ compareTooltip }}</span>
 							</template>
 							<N8nIconButton
 								v-bind="compareButtonProps"
 								:disabled="item.compareDisabled"
+								focusable-when-disabled
 								:aria-label="compareLabel"
 								data-test-id="version-history-compare"
 								@click.stop="onCompare"
@@ -230,6 +233,7 @@ function onAction(action: string) {
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/utils';
 .body {
 	display: flex;
 	align-items: center;
@@ -267,9 +271,7 @@ function onAction(action: string) {
 
 .detail {
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 
 .metaRow {
@@ -317,10 +319,6 @@ function onAction(action: string) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
-}
-
-.tooltipTitleText {
-	font-weight: var(--font-weight--bold);
 }
 
 .tooltipDetail {

@@ -188,7 +188,7 @@ export { default as N8nRoute } from './N8nRoute';
 export { default as N8nRecycleScroller } from './N8nRecycleScroller';
 export { default as N8nResizeWrapper } from './N8nResizeWrapper';
 export {
-	default as VersionHistory,
+	default as N8nVersionHistory,
 	isVersionHistoryGroup,
 	isVersionHistoryHeading,
 } from './VersionHistory';
@@ -215,13 +215,7 @@ export { default as N8nSuggestedActions } from './N8nSuggestedActions';
 export { default as N8nSwitch } from './N8nSwitch';
 export { default as N8nSlider } from './N8nSlider';
 export type * from './N8nSlider/Slider.types';
-export {
-	N8nTabs,
-	N8nTabsContent,
-	N8nTabsList,
-	N8nTabsRoot,
-	N8nTabsTrigger,
-} from './N8nTabs';
+export { N8nTabs, N8nTabsContent, N8nTabsList, N8nTabsRoot, N8nTabsTrigger } from './N8nTabs';
 export type {
 	N8nTabsContentProps,
 	N8nTabsListProps,

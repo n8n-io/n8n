@@ -122,6 +122,8 @@ export function buildHistoryRows(
 		});
 	}
 
+	let optionPosition = 0;
+
 	return rows.map((row, index) => {
 		const previous = rows[index - 1];
 		const next = rows[index + 1];
@@ -129,12 +131,14 @@ export function buildHistoryRows(
 		// A heading ends the line. The next mark starts a new one.
 		const connectAbove = !isHeading && previous !== undefined && previous.kind !== 'heading';
 		const connectBelow = !isHeading && next !== undefined && next.kind !== 'heading';
+		// Headings are not options. The position counts only versions and groups.
+		if (!isHeading) optionPosition += 1;
 
 		return {
 			...row,
 			isFirst: index === 0,
 			isLast: index === rows.length - 1,
-			position: index + 1,
+			position: isHeading ? 0 : optionPosition,
 			connectAbove,
 			connectBelow,
 		};
