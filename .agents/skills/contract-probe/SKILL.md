@@ -61,12 +61,15 @@ in two places, in this order:
    the change against the real vendor before review. Keep the JSON with the
    branch notes. A local probe never alerts anyone: leave
    `settings.errorWorkflow` out, build no `Alerts:` workflow and no handler
-   copy, add no Slack or Linear credential, and do not publish it. A red run
-   stays in the local executions list, which is where the developer reads it. A trigger probe needs the vendor to reach the local stack:
-   start a tunnel (`cloudflared tunnel --url http://localhost:5678` or
-   ngrok), set `N8N_WEBHOOK_URL` to the tunnel URL before starting n8n so the
-   subscription registers with a public address, and unpublish the trigger
-   when done so n8n deletes the vendor-side subscription. An own-app OAuth2
+   copy, and add no Slack or Linear credential. A scheduled probe stays
+   unpublished. A red run stays in the local executions list, which is where
+   the developer reads it. A trigger probe is the one exception to
+   "unpublished", because a trigger only registers with the vendor when it is
+   published: start a tunnel (`cloudflared tunnel --url http://localhost:5678`
+   or ngrok), set `N8N_WEBHOOK_URL` to the tunnel URL before starting n8n so
+   the subscription registers with a public address, publish the trigger for
+   the delivery test, still without an error workflow, and unpublish it when
+   done so n8n deletes the vendor-side subscription. An own-app OAuth2
    credential on the local stack uses the local or tunnel callback, not the
    Cloud one.
 2. **On a hosted instance, after the change shipped.** A probe for behaviour
