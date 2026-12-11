@@ -277,7 +277,7 @@ catalog:
   proxy-from-env: ^1.1.0
   qs: 6.16.0
   reflect-metadata: 0.2.2
-  rimraf: 6.0.1
+  rimraf: 6.1.4
   sanitize-html: 2.18.0
   sass-embedded: ^1.98.0
   semver: 7.7.3
