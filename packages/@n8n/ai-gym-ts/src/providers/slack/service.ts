@@ -39,7 +39,7 @@ const MAX_BLOCKS = 50;
  * implement gets a 501. Any other method gets `unknown_method`, as on Slack.
  */
 const KNOWN_FAMILIES = new Set([
-	...'admin apps assistant auth bookmarks bots calls canvases chat conversations'.split(' '),
+	...'admin api apps assistant auth bookmarks bots calls canvases chat conversations'.split(' '),
 	...'dialog dnd emoji files functions migration oauth openid pins reactions'.split(' '),
 	...'reminders rtm search stars team tooling usergroups users views workflows'.split(' '),
 ]);

@@ -156,6 +156,7 @@ describe('Slack', () => {
 			statusCode: 501,
 			body: { ok: false, error: 'not_implemented' },
 		});
+		await expect(api('api.test', {})).resolves.toMatchObject({ statusCode: 501 });
 		await expect(
 			call({ method: 'POST', url: 'https://hooks.slack.com/other', body: {} }),
 		).resolves.toMatchObject({ statusCode: 501 });
