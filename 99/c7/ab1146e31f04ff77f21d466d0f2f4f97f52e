@@ -1,0 +1,18 @@
+packages/cli/test/integration/agents/test-chat-world-across-mains.test.ts
+  h_8a472ace01776f 221
+pnpm-lock.yaml
+  h_8a472ace01776f 365-366,5245,14506-14507,14512-14513,14518-14519,14524-14525,14530-14531,14536-14537,14542-14543,14548-14549,14554-14555,19002,19443,22277,32648,33423,33426,33429,33432,33435,33438,33441,33444,33447,33449-33456,45548,45552-45556,45581,45588-45598
+pnpm-workspace.yaml
+  h_8a472ace01776f 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "99c7ab1146e31f04ff77f21d466d0f2f4f97f52e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
