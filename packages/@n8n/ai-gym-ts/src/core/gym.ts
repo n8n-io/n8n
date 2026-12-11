@@ -70,6 +70,10 @@ export class ServiceRegistry implements TenantServices {
 			}
 			this.providers.set(provider.id, provider);
 			for (const namespace of provider.storeNamespaces) {
+				// A store name is `<namespace>.<name>`, so its owner is the text before the first dot.
+				if (namespace === '' || namespace.includes('.')) {
+					throw new Error(`The provider ${provider.id} has the store namespace "${namespace}".`);
+				}
 				const owner = this.byNamespace.get(namespace);
 				if (owner !== undefined) {
 					throw new Error(`The providers ${owner} and ${provider.id} share ${namespace}.`);

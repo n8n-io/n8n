@@ -171,6 +171,15 @@ describe('Tenant export and import', () => {
 		}
 	});
 
+	it('refuses a store namespace that is empty or has a dot, so each store name has one owner', () => {
+		for (const namespace of ['', 'notes.archive']) {
+			const provider = { ...notesProvider('archive'), storeNamespaces: [namespace] };
+			expect(() => new Gym({ providers: [notesProvider(), provider] })).toThrow(
+				`The provider archive has the store namespace "${namespace}".`,
+			);
+		}
+	});
+
 	it('refuses a second live tenant with the same token key in one Gym', async () => {
 		const snapshot = overTheWire(await original.export());
 
