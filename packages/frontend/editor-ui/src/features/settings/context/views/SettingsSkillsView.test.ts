@@ -642,11 +642,10 @@ describe('SettingsSkillsView', () => {
 			vi.useRealTimers();
 
 			expect(skillsStore.fetchAgents).not.toHaveBeenCalledWith({ search: term });
-			await userEvent.click(
-				within(view.getByTestId('skills-filter-agent')).getByRole('button', {
-					name: 'Show popup',
-				}),
-			);
+			const select = view.getByTestId('skills-filter-agent');
+			if (screen.queryAllByRole('option').length === 0) {
+				await userEvent.click(within(select).getByRole('button', { name: 'Show popup' }));
+			}
 			await waitFor(() =>
 				expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
 					'Support bot',
