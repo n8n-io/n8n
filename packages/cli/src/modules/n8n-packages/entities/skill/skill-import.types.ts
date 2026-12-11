@@ -11,7 +11,7 @@ import { isSameSkillTarget, type LatestSkill, type SkillTarget } from '@/modules
 import type { SkillSnapshotPlan } from './skill-snapshot-plan';
 
 import type { SerializedSkill } from '../../spec/serialized/skill.schema';
-import type { AgentImportIssue } from '../agent/agent-import.types';
+import type { AgentImportIssue, ResolvedAgentSkillRefs } from '../agent/agent-import.types';
 
 /** One skill that the import creates or, with `base`, saves as a new version. */
 export interface SkillWrite {
@@ -33,6 +33,11 @@ export interface SkillImportPlan {
 	shared: SharedSkillWrite[];
 	/** The Agents that use a project or instance skill that the import writes. */
 	sharedUsers: Set<string>;
+}
+
+export interface AppliedSkillSelection {
+	outcomes: ImportedSkillSummary[];
+	agentSkillRefs: ResolvedAgentSkillRefs;
 }
 
 export interface SkillSelectionPlan {

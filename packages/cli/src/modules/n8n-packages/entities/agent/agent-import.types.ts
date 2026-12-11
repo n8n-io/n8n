@@ -30,7 +30,7 @@ export interface AgentImportPlan {
 	plannedDestinations?: PlannedAgentDestinations;
 	issues: AgentImportIssue[];
 	skills?: SkillImportPlan;
-	snapshotBindings?: boolean;
+	packageFormatVersion?: string;
 }
 
 export type PersistedAgentOutcome =
@@ -97,3 +97,5 @@ export function requiredAgentScopes(plan: AgentImportPlan): Scope[] {
 	}
 	return [...scopes];
 }
+
+export type ResolvedAgentSkillRefs = ReadonlyMap<string, AgentJsonSkillConfig[]>;

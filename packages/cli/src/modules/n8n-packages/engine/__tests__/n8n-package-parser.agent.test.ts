@@ -87,6 +87,16 @@ describe('N8nPackageParser.getAgents', () => {
 		},
 	);
 
+	it('rejects format-3 Agents outside the declared package projects', async () => {
+		const input = projectAgentsFixture();
+		input.manifest.packageFormatVersion = '3';
+		input.manifest.skills = [];
+		delete input.manifest.projects;
+		await expect(parser.getAgentsAndSkills(memoryReader(input), input.manifest)).rejects.toThrow(
+			'An Agent is outside the package project scopes.',
+		);
+	});
+
 	it('does not read folder files for loose Agents', async () => {
 		fixture.manifest.folders = [
 			{ id: 'unrelated', name: 'Unrelated', target: 'folders/unrelated' },

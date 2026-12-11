@@ -29,7 +29,10 @@ import * as WorkflowHelpers from '@/workflow-helpers';
 
 import { deriveParentFolderId, foldersInScope, workflowsInScope } from './package-layout';
 import { toImportBlockedError } from './import-blocked.error';
-import { parseSkillSnapshotPackage } from './skill-snapshot-package-parser';
+import {
+	readSkillSnapshots,
+	validateSkillSnapshotReferences,
+} from './skill-snapshot-package-parser';
 import { agentBodyIssues } from '../entities/agent/agent-body-issues';
 import { dropUnshareableCredentialData } from '../entities/credential/credential-shareable-values';
 import type { PreparedAgent } from '../entities/agent/agent-import.types';
@@ -115,8 +118,12 @@ export class N8nPackageParser {
 		return workflows;
 	}
 
-	async getAgents(reader: PackageReader, basePrefix = ''): Promise<PreparedAgent[]> {
-		const manifest = await this.getManifest(reader);
+	async getAgents(
+		reader: PackageReader,
+		basePrefix = '',
+		manifest?: PackageManifest,
+	): Promise<PreparedAgent[]> {
+		manifest ??= await this.getManifest(reader);
 		const folderTargetToId = new Map(
 			(manifest.folders ?? []).map((folder) => [folder.target, folder.id]),
 		);
@@ -145,6 +152,26 @@ export class N8nPackageParser {
 			});
 		}
 		return agents;
+	}
+
+	/** Read each Agent once, then check its snapshot references before planning. */
+	async getAgentsAndSkills(reader: PackageReader, manifest: PackageManifest) {
+		const skills = await this.getSkills(reader, manifest);
+		const agents: PreparedAgent[] = [];
+		for (const prefix of ['', ...(manifest.projects ?? []).map(({ target }) => `${target}/`)]) {
+			agents.push(...(await this.getAgents(reader, prefix, manifest)));
+		}
+		if (manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) {
+			if (agents.length !== (manifest.agents?.length ?? 0)) {
+				throw new BadRequestError('An Agent is outside the package project scopes.');
+			}
+			validateSkillSnapshotReferences(
+				manifest,
+				skills.filter((skill) => 'snapshots' in skill),
+				agents.map(({ sourceAgentId, config }) => ({ id: sourceAgentId, config })),
+			);
+		}
+		return { agents, skills };
 	}
 
 	/** Read portable Preferences and derive their source projects from the package layout. */
@@ -182,10 +209,10 @@ export class N8nPackageParser {
 	}
 
 	/** Reads every skill of the package. Agents in any scope can reference an instance skill. */
-	async getSkills(reader: PackageReader): Promise<PackageSkill[]> {
-		const manifest = await this.getManifest(reader);
+	async getSkills(reader: PackageReader, manifest?: PackageManifest): Promise<PackageSkill[]> {
+		manifest ??= await this.getManifest(reader);
 		if (manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) {
-			return (await parseSkillSnapshotPackage(reader)).skills;
+			return await readSkillSnapshots(reader, manifest);
 		}
 		const skills: SerializedSkill[] = [];
 		for (const entry of manifest.skills ?? []) {

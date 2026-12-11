@@ -20,6 +20,8 @@ import type {
 	CredentialUpdateScope,
 } from '../entities/credential/credential.types';
 import type { DataTableImportRequest } from '../entities/data-table/data-table.types';
+import { SKILL_SNAPSHOT_FORMAT_VERSION } from '../spec/constants';
+import type { PreparedAgent, ResolvedAgentSkillRefs } from '../entities/agent/agent-import.types';
 import { ProjectImporter, projectRefusalError } from '../entities/project/project-importer';
 import type { ProjectImportPlan } from '../entities/project/project-import.types';
 import type { TagImportRequest } from '../entities/tag/tag.types';
@@ -43,7 +45,7 @@ import type {
 } from '../n8n-packages.types';
 import { mergeBindings } from '../n8n-packages.types';
 import { assertPackageImportApiKeyScopes, assertProjectWritesAllowed } from './import-gates';
-import { toImportBlockedError } from './import-blocked.error';
+import { toImportBlockedError, throwWithSkillResults } from './import-blocked.error';
 import { PreferenceImportError } from './preference-import.error';
 import {
 	needsBundledCredentialFiles,
@@ -74,12 +76,7 @@ import { PackageImportPreflight } from './package-import-preflight';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import type { PackageSkill } from '../spec/serialized/skill.schema';
 import type { SkillSelectionPlan } from '../entities/skill/skill-import.types';
-import {
-	planSelectedSkills,
-	applySelectedSkills,
-	addSkillResults,
-	throwWithSkillResults,
-} from './package-skill-plan';
+import { planSelectedSkills, applySelectedSkills, addSkillResults } from './package-skill-plan';
 
 /** Everything an import will do, read before its first write. */
 export interface PackageImportPlan {
@@ -180,7 +177,12 @@ export class ProjectPackageImporter {
 			packageCredentials,
 		);
 		// Read once: Agents in any project can reference an instance skill.
-		const packageSkills = manifest.skills?.length ? await this.packageParser.getSkills(reader) : [];
+		const snapshotContents =
+			manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION
+				? await this.packageParser.getAgentsAndSkills(reader, manifest)
+				: undefined;
+		const packageSkills =
+			snapshotContents?.skills ?? (await this.packageParser.getSkills(reader, manifest));
 		// Projects match by id, so a package project id is also its destination project id.
 		const updateScope = credentialUpdateScope(selectedProjects.map(({ id }) => id));
 		// Projects the user is creating (vs matching an existing one). They will be admin of these,
@@ -220,6 +222,7 @@ export class ProjectPackageImporter {
 					packageCredentials,
 					selectedCredentials,
 					packageSkills,
+					packageAgents: snapshotContents?.agents,
 					credentialUpdateScope: updateScope,
 				},
 				importSource,
@@ -262,14 +265,19 @@ export class ProjectPackageImporter {
 		if (plan.preferences) await this.preferenceImporter.check(request, plan.preferences);
 
 		const projectSummaries = await this.projectImporter.apply(request.user, projectPlan.items);
-		const skillOutcomes = await applySelectedSkills(
+		const { outcomes: skillOutcomes, agentSkillRefs } = await applySelectedSkills(
 			request,
 			plan.skillPlan,
-			'writes',
 			planned.map(({ plan }) => plan),
+			'writes',
 		);
 		try {
-			const outcome = await this.applyProjectContent(plan, projectSummaries, skillOutcomes);
+			const outcome = await this.applyProjectContent(
+				plan,
+				projectSummaries,
+				skillOutcomes,
+				agentSkillRefs,
+			);
 			return { ...outcome, result: addSkillResults(outcome.result, skillOutcomes, plan.skillPlan) };
 		} catch (error) {
 			throwWithSkillResults(error, skillOutcomes);
@@ -286,6 +294,7 @@ export class ProjectPackageImporter {
 		}: PackageImportPlan,
 		projectSummaries: ImportedProjectSummary[],
 		skillOutcomes: ImportedSkillSummary[],
+		agentSkillRefs: ResolvedAgentSkillRefs,
 	): Promise<ImportOutcome> {
 		// Resolve every project's workflow ids up front so a sub-workflow reference
 		// that points into another project resolves when its parent is applied.
@@ -304,10 +313,10 @@ export class ProjectPackageImporter {
 			applied.push({
 				project,
 				plan,
-				content: await this.importOrchestrator.apply(plan, packageWorkflowBindings),
+				content: await this.importOrchestrator.apply(plan, packageWorkflowBindings, agentSkillRefs),
 			});
 		}
-		skillOutcomes.push(...(await applySelectedSkills(request, skillPlan, 'removals')));
+		skillOutcomes.push(...(await applySelectedSkills(request, skillPlan, [], 'removals')).outcomes);
 
 		const preferences = preferencePlan
 			? await this.preferenceImporter.apply(request, preferencePlan)
@@ -430,6 +439,7 @@ export class ProjectPackageImporter {
 			packageCredentials: Map<string, SerializedCredential> | undefined;
 			selectedCredentials: SerializedCredential[];
 			packageSkills: PackageSkill[];
+			packageAgents?: PreparedAgent[];
 			credentialUpdateScope: CredentialUpdateScope;
 		},
 		importSource: PackageImportSource,
@@ -437,9 +447,14 @@ export class ProjectPackageImporter {
 		const basePrefix = `${project.target}/`;
 		const allFolders = await this.packageParser.getFolders(reader, basePrefix);
 		const allWorkflows = await this.packageParser.getWorkflows(reader, basePrefix);
+		const scopeAgentIds = new Set(
+			manifest.agents?.filter(({ target }) => target.startsWith(basePrefix)).map(({ id }) => id),
+		);
 		const agents =
 			!request.selection && manifest.agents?.length
-				? await this.packageParser.getAgents(reader, basePrefix)
+				? (importWide.packageAgents?.filter(({ sourceAgentId }) =>
+						scopeAgentIds.has(sourceAgentId),
+					) ?? (await this.packageParser.getAgents(reader, basePrefix)))
 				: [];
 
 		// Do not expand the selection to include referenced sub-workflows.
@@ -519,6 +534,7 @@ export class ProjectPackageImporter {
 			workflows,
 			agents,
 			skills: importWide.packageSkills,
+			packageFormatVersion: manifest.packageFormatVersion,
 			skipEmptyWorkflowPublishing:
 				!!manifest.skills && workflows.length === 0 && agents.length === 0,
 			agentRequirements: identifyRequirements(manifest.requirements?.agents, workflows, agents),

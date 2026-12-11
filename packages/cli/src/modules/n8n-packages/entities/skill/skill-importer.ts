@@ -426,14 +426,28 @@ export class SkillImporter {
 		row: LatestSkill | undefined,
 	): Promise<{ skill: T; row: LatestSkill | undefined } | undefined> {
 		if (row && isSameSkillTarget(row.target, target)) return { skill: packaged, row };
-		const id = copyIdOf(packaged.id, target);
-		const copy = (await this.skillService.findLatest([id])).get(id);
-		if (copy && isSameSkillTarget(copy.target, target)) {
-			return { skill: { ...packaged, id }, row: copy };
-		}
-		if (!row) return { skill: packaged, row: undefined };
-		if (copy) return undefined;
-		return { skill: { ...packaged, id }, row: undefined };
+		const copyId = copyIdOf(packaged.id, target);
+		const copy = (await this.skillService.findLatest([copyId])).get(copyId);
+		return resolveDestinationSkill(packaged, target, row, copy);
+	}
+
+	/** Match snapshot dependencies with one lookup for source and prior-copy identities. */
+	async destinationSkills<T extends { id: string }>(
+		selections: Array<{ skill: T; target: SkillTarget }>,
+	) {
+		if (!selections.length) return [];
+		const ids = [
+			...new Set(selections.flatMap(({ skill, target }) => [skill.id, copyIdOf(skill.id, target)])),
+		];
+		const existing = await this.skillService.findLatest(ids);
+		return selections.map(({ skill, target }) =>
+			resolveDestinationSkill(
+				skill,
+				target,
+				existing.get(skill.id),
+				existing.get(copyIdOf(skill.id, target)),
+			),
+		);
 	}
 
 	private async createNameProblem(
@@ -640,4 +654,19 @@ function nameClashIssues(
 		const message = `Skill name "${name}" is hard to tell apart from another skill name of this Agent. Rename one of the skills.`;
 		return [skillIssue(item.sourceAgentId, id, message)];
 	});
+}
+
+function resolveDestinationSkill<T extends { id: string }>(
+	packaged: T,
+	target: SkillTarget,
+	row: LatestSkill | undefined,
+	copy: LatestSkill | undefined,
+): { skill: T; row: LatestSkill | undefined } | undefined {
+	if (row && isSameSkillTarget(row.target, target)) return { skill: packaged, row };
+	const id = copyIdOf(packaged.id, target);
+	if (copy && isSameSkillTarget(copy.target, target))
+		return { skill: { ...packaged, id }, row: copy };
+	if (!row) return { skill: packaged, row: undefined };
+	if (copy) return undefined;
+	return { skill: { ...packaged, id }, row: undefined };
 }

@@ -1,16 +1,19 @@
-import type { ImportedSkillSummary } from '@n8n/api-types';
+import type { AgentJsonSkillConfig, ImportedSkillSummary } from '@n8n/api-types';
 import { TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError, ConflictError, UnexpectedError } from '@n8n/errors';
+import { BadRequestError, UnexpectedError } from '@n8n/errors';
 
 import { AgentsService } from '@/modules/agents/agents.service';
 import { SkillService } from '@/modules/skills';
 
-import { SkillImportFailedError } from './import-blocked.error';
+import { throwWithSkillResults } from './import-blocked.error';
 import type { ImportPlan } from './import-orchestrator';
 import { AgentImporter } from '../entities/agent/agent-importer';
 import { SkillImporter } from '../entities/skill/skill-importer';
-import type { SkillSelectionPlan } from '../entities/skill/skill-import.types';
+import type {
+	AppliedSkillSelection,
+	SkillSelectionPlan,
+} from '../entities/skill/skill-import.types';
 import {
 	SkillSnapshotPlanner,
 	type SkillSnapshotPlan,
@@ -41,7 +44,7 @@ export class PackageSkillSnapshots {
 		selected: Array<{ skill: PackageSkill; projectId: string | null }>,
 		deletedIds: string[],
 		plans: ImportPlan[],
-		options: { pendingProjectIds?: Set<string>; destinationProjectId?: string },
+		options: { pendingProjectIds?: Set<string>; allowedProjectIds: Set<string> },
 	): Promise<SkillSelectionPlan> {
 		const { pendingProjectIds } = options;
 		const plan = await this.importer.planSelected(
@@ -49,52 +52,23 @@ export class PackageSkillSnapshots {
 			[],
 			deletedIds,
 			request.conflictPolicy,
-			{
-				pendingProjectIds,
-				allowedProjectIds: new Set(
-					request.selection?.selectedProjectId
-						? [request.selection.selectedProjectId]
-						: (manifest.projects?.map(({ id }) => id) ??
-								// Stryker disable next-line ArrayDeclaration: Without a destination project, removals can only target instance Skills.
-								(options.destinationProjectId ? [options.destinationProjectId] : [])),
-				),
-			},
+			options,
 		);
 		plan.snapshotDependenciesOnly = selected.length === 0 && deletedIds.length === 0;
-		const selections = new Map<string, SnapshotSkillSelection>();
-		const add = async (skill: PackageSkill, projectId: string | null, dependency: boolean) => {
-			// Stryker disable next-line ConditionalExpression: The format-3 reader rejects legacy Skills before planning.
-			if (!('snapshots' in skill))
-				// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the reader contract.
-				throw new BadRequestError('Format 3 requires Skill snapshots.');
+		const selections = new Map<
+			string,
+			Omit<SnapshotSkillSelection, 'localId'> & { dependency: boolean }
+		>();
+		const add = (skill: PackageSkill, projectId: string | null, dependency: boolean) => {
+			if (!('snapshots' in skill)) throw new BadRequestError('Format 3 requires Skill snapshots.');
 			if (!dependency && !skill.currentVersionId)
 				throw new BadRequestError('A selected Skill requires a current snapshot.');
 			const target = { projectId: skill.scope === 'instance' ? null : projectId };
 			const key = JSON.stringify([skill.id, target.projectId]);
-			// Stryker disable next-line ConditionalExpression: Repeated references replace the same Map entry; this guard avoids duplicate reads.
-			if (selections.has(key)) return;
-			const latest = (await this.skills.findLatest([skill.id])).get(skill.id);
-			const destination = dependency
-				? await this.importer.destinationSkill(skill, target, latest)
-				: { skill, row: latest };
-			if (!destination) {
-				plan.issues.push({
-					type: 'skill-conflict',
-					skillId: skill.id,
-					message: 'The destination Skill identity belongs to another scope.',
-				});
-				return;
-			}
-			if (deletedIds.includes(destination.skill.id)) {
-				plan.issues.push({
-					type: 'skill-conflict',
-					skillId: skill.id,
-					message: 'An imported Agent requires this Skill.',
-				});
-			}
-			selections.set(key, { skill, localId: destination.skill.id, target });
+			// A direct selection keeps its identity when an Agent also uses it.
+			if (!selections.has(key)) selections.set(key, { skill, target, dependency });
 		};
-		for (const { skill, projectId } of selected) await add(skill, projectId, false);
+		for (const { skill, projectId } of selected) add(skill, projectId, false);
 		const agents = [];
 		for (const scope of plans) {
 			if (!scope.agentPlan) continue;
@@ -121,16 +95,61 @@ export class PackageSkillSnapshots {
 						)
 					)
 						throw new BadRequestError('An Agent references a Skill in another package project.');
-					await add(skill, projectId, true);
+					add(skill, projectId, true);
 				}
 			}
 		}
+		const dependencies = [...selections.values()].filter(({ dependency }) => dependency);
+		const destinations = await this.importer.destinationSkills(dependencies);
+		const matches = new Map(
+			dependencies.map((selection, index) => [selection, destinations[index]]),
+		);
+		const resolved: SnapshotSkillSelection[] = [];
+		for (const selection of selections.values()) {
+			const { skill, target, dependency } = selection;
+			const destination = dependency ? matches.get(selection) : { skill };
+			if (!destination) {
+				plan.issues.push({
+					type: 'skill-conflict',
+					skillId: skill.id,
+					message: 'The destination Skill identity belongs to another scope.',
+				});
+				continue;
+			}
+			if (deletedIds.includes(destination.skill.id)) {
+				plan.issues.push({
+					type: 'skill-conflict',
+					skillId: skill.id,
+					message: dependency
+						? 'An imported Agent requires this Skill.'
+						: 'A Skill cannot be imported and removed in the same request.',
+				});
+				continue;
+			}
+			resolved.push({ skill, target, localId: destination.skill.id });
+		}
+		// Resolve identity conflicts before checking content and Agent bindings.
+		if (plan.issues.length) return plan;
 		plan.snapshots = await this.planner.plan(request.user, {
-			skills: [...selections.values()],
+			skills: resolved,
 			agents,
 			conflictPolicy: request.conflictPolicy,
 			pendingProjectIds,
 		});
+		for (const { sourceSkillId, input, preview } of plan.snapshots.items) {
+			const writes = preview.addedSnapshots.length > 0 || preview.preservationCopy !== null;
+			plan.outcomes.push({
+				sourceSkillId,
+				localId: input.skillId,
+				name: preview.name,
+				projectId: input.target.projectId,
+				status: !writes ? 'unchanged' : input.expectedVersionId === null ? 'created' : 'updated',
+				followingAgentCount:
+					input.expectedVersionId === null
+						? 0
+						: await this.skills.countFollowingAgents(input.skillId),
+			});
+		}
 		plan.issues.push(...plan.snapshots.issues);
 		return plan;
 	}
@@ -139,12 +158,12 @@ export class PackageSkillSnapshots {
 		request: ImportRequest,
 		plan: SkillSnapshotPlan,
 		scopes: ImportPlan[],
-	): Promise<ImportedSkillSummary[]> {
+	): Promise<AppliedSkillSelection> {
 		for (const { input, agentPlan } of scopes) {
 			if (agentPlan) await this.agentImporter.assertCanApply(input.context, agentPlan);
 		}
 		const results = new Map<string, SkillSnapshotImportResult>();
-		const outcomes = await this.transactions.run({}, async (ctx) => {
+		const applied = await this.transactions.run({}, async (ctx) => {
 			const existingAgents = scopes
 				.flatMap(
 					({ input, agentPlan }) =>
@@ -198,38 +217,29 @@ export class PackageSkillSnapshots {
 					},
 				});
 			}
-			return committed;
-		});
-		try {
-			for (const scope of scopes) {
-				if (!scope.agentPlan) continue;
-				scope.agentPlan.snapshotBindings = true;
-				for (const item of scope.agentPlan.items) {
-					if (item.action === 'skip' || !item.config) continue;
-					const agent = plan.agents.find(({ id }) => id === item.sourceAgentId);
-					// Stryker disable next-line ConditionalExpression: Recheck validates the bindings of every active Agent before commit.
-					if (!agent)
-						// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the planner contract.
-						throw new ConflictError('The Agent import changed after planning.');
-					item.config.skills = agent.bindings.map(({ id, pin }) => {
+			const agentSkillRefs = new Map<string, AgentJsonSkillConfig[]>();
+			for (const agent of plan.agents) {
+				agentSkillRefs.set(
+					agent.id,
+					agent.bindings.map(({ id, pin }) => {
 						if (!pin) return { type: 'skill', id };
-						// Stryker disable next-line OptionalChaining: The checked plan and writer supply a mapping for each pin.
 						const versionId = results.get(id)?.mappings.get(pin.originVersionId)?.versionId;
-						// Stryker disable next-line ConditionalExpression: Every planned pin has a committed mapping.
 						if (!versionId)
-							// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the writer contract.
 							throw new UnexpectedError('The imported Skill snapshot has no mapping.');
 						return { type: 'skill', id, versionId };
-					});
-				}
+					}),
+				);
 			}
+			return { outcomes: committed, agentSkillRefs };
+		});
+		try {
 			const following = [
 				...new Set([...results.values()].flatMap(({ followingAgentIds }) => followingAgentIds)),
 			];
 			if (following.length) await this.skills.refreshFollowingAgents(following);
 		} catch (error) {
-			throw new SkillImportFailedError(error, outcomes);
+			throwWithSkillResults(error, applied.outcomes);
 		}
-		return outcomes;
+		return applied;
 	}
 }

@@ -250,17 +250,19 @@ the destination content current. It still saves missing snapshots required by ne
 Agents. When needed, it appends a copy of the kept content last. The highest local
 version remains current. A retry reuses saved mappings and adds no duplicate history.
 A destination Skill that has an external sync link blocks a format 3 import.
-Source snapshots become editable copies without a sync link.
+Source snapshots become editable copies without a sync link. External-source updates
+do not update these destination copies.
 
 Format 3 results include `skills[].snapshots`: version mappings, all added version
 UUIDs, the preservation UUID, the final current UUID, and the independent-copy policy.
 Successful Agent results include `skillRefs` with the committed local pins. Use
 `--json` to inspect these fields. A later failure includes only committed Skill results.
-Workflow mentions within snapshots are not rewritten by this import path.
+This import path keeps workflow mentions within snapshots unchanged.
 
 The exporter still uses format 2 for explicit Skill selections. This destination
-reads formats 1, 2, and 3. Older destinations reject format 2. Skills must be available on the
-destination. Unsupported formats and files fail validation before writes.
+reads formats 1, 2, and 3. Destinations that do not support the package format reject
+the import. Update the destination to a version that supports that format, including format 3 for snapshots.
+Enable Skills on the destination. Unsupported formats and files fail validation before writes.
 The main Skill definition uses Markdown. Supporting files can use any extension,
 such as `.md`, `.py`, or `.png`, with safe paths relative to the Skill folder.
 Packages preserve text as text and binary content as Base64. Agents can read

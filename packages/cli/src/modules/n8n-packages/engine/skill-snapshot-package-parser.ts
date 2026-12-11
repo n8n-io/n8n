@@ -4,9 +4,19 @@ import type { z } from 'zod';
 
 import { entityFilePath } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
-import { snapshotPackageManifestSchema, type ManifestEntry } from '../spec/manifest.schema';
-import { serializedVersionedSkillSchema } from '../spec/serialized/skill-snapshot.schema';
-import { serializedVersionedAgentSchema } from '../spec/serialized/versioned-agent.schema';
+import {
+	snapshotPackageManifestSchema,
+	type ManifestEntry,
+	type PackageManifest,
+} from '../spec/manifest.schema';
+import {
+	serializedVersionedSkillSchema,
+	type SerializedVersionedSkill,
+} from '../spec/serialized/skill-snapshot.schema';
+import {
+	serializedVersionedAgentSchema,
+	type SerializedVersionedAgent,
+} from '../spec/serialized/versioned-agent.schema';
 
 /** Validate snapshot identities and Agent references before planning writes. */
 export async function parseSkillSnapshotPackage(reader: PackageReader) {
@@ -30,6 +40,26 @@ export async function parseSkillSnapshotPackage(reader: PackageReader) {
 		manifest.agents,
 		serializedVersionedAgentSchema,
 	);
+	validateSkillSnapshotReferences(manifest, skills, agents);
+	return { manifest, skills, agents };
+}
+
+export async function readSkillSnapshots(reader: PackageReader, manifest: PackageManifest) {
+	const skills = await readEntries(
+		reader,
+		'skills',
+		manifest.skills,
+		serializedVersionedSkillSchema,
+	);
+	validateSkillSnapshotReferences(manifest, skills, []);
+	return skills;
+}
+
+export function validateSkillSnapshotReferences(
+	manifest: PackageManifest,
+	skills: SerializedVersionedSkill[],
+	agents: Array<Pick<SerializedVersionedAgent, 'id' | 'config'>>,
+) {
 	const snapshotsBySkillId = new Map(
 		skills.map(({ id, currentVersionId, snapshots }) => [
 			id,
@@ -61,7 +91,6 @@ export async function parseSkillSnapshotPackage(reader: PackageReader) {
 			}
 		}
 	}
-	return { manifest, skills, agents };
 }
 
 async function readEntries<T extends { id: string }>(

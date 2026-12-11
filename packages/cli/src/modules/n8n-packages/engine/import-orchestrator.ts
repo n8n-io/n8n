@@ -14,6 +14,7 @@ import {
 import {
 	requiredAgentScopes,
 	type AgentImportOutcome,
+	type ResolvedAgentSkillRefs,
 	type AgentImportPlan,
 	type AgentPlanItem,
 	type PreparedAgent,
@@ -125,6 +126,7 @@ import {
 import { identifyRequirements } from './import-result';
 
 export interface ImportOrchestrationInput {
+	packageFormatVersion?: string;
 	skipEmptyWorkflowPublishing?: boolean;
 	context: ImportContext;
 	folders: PreparedFolder[];
@@ -458,7 +460,11 @@ export class ImportOrchestrator {
 				{ ...input.context, projectPendingCreation: input.projectPendingCreation },
 				input.agents,
 				input.skills ?? [],
-				{ ...input.options, checkRootPlacement: input.checkRootPlacement },
+				{
+					...input.options,
+					checkRootPlacement: input.checkRootPlacement,
+					packageFormatVersion: input.packageFormatVersion,
+				},
 			);
 			input = scopeAgentRequirements(input, agentPlan);
 		}
@@ -582,6 +588,7 @@ export class ImportOrchestrator {
 	async apply(
 		plan: ImportPlan,
 		seedWorkflowBindings?: ImportBindingMap,
+		agentSkillRefs?: ResolvedAgentSkillRefs,
 	): Promise<ImportContentResult> {
 		const {
 			input,
@@ -629,7 +636,7 @@ export class ImportOrchestrator {
 		let agentOutcomes: PersistedAgentOutcome[] = [];
 		if (plan.agentPlan) {
 			const agentImporter = await this.getAgentImporter();
-			agentOutcomes = await agentImporter.apply(context, plan.agentPlan);
+			agentOutcomes = await agentImporter.apply(context, plan.agentPlan, agentSkillRefs);
 		}
 		for (const { sourceAgentId, agent } of agentOutcomes) {
 			bindings.agents.set(sourceAgentId, agent.id);

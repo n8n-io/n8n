@@ -1,7 +1,7 @@
 import type { AgentIntegrationConfig, ImportedAgentChannel } from '@n8n/api-types';
 import { ProjectScopeService, UrlService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
-import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 
 import { AgentConfigService } from '@/modules/agents/agent-config.service';
@@ -24,6 +24,7 @@ import { AgentImportMatchService } from './agent-import-match.service';
 import {
 	requiredAgentScopes,
 	type AgentImportMatchContext,
+	type ResolvedAgentSkillRefs,
 	type AgentImportPlan,
 	type AgentImportIssue,
 	type AgentPlanItem,
@@ -32,6 +33,7 @@ import {
 } from './agent-import.types';
 import { LayoutConflictPolicy, type ImportEntityProperties } from '../../n8n-packages.types';
 import type { PackageSkill, SerializedSkill } from '../../spec/serialized/skill.schema';
+import { SKILL_SNAPSHOT_FORMAT_VERSION } from '../../spec/constants';
 import { decideImportConflictAction } from '../import-conflict-policy';
 import { SkillImporter } from '../skill/skill-importer';
 import { decideWorkflowArchiveTransition } from '../workflow/workflow-archive-transition';
@@ -39,6 +41,7 @@ import { derivePublishedState } from '../workflow/workflow-published-state';
 import { decidePublishingAction } from '../workflow/workflow-publishing-policy';
 
 type AgentImportOptions = ImportEntityProperties & {
+	packageFormatVersion?: string;
 	checkRootPlacement: boolean;
 	layoutConflictPolicy?: LayoutConflictPolicy;
 };
@@ -68,6 +71,7 @@ export class AgentImporter {
 		const plan: AgentImportPlan = {
 			items: [],
 			issues: [],
+			packageFormatVersion: options.packageFormatVersion,
 		};
 		if (agents.length === 0) return plan;
 		const { matches, idConflicts } = await this.matcher.findImportMatches(
@@ -99,8 +103,7 @@ export class AgentImporter {
 		const active = plan.items.filter(({ action }) => action !== 'skip');
 		if (active.length > 0) await this.settingsService.assertEnabled();
 		for (const item of active) plan.issues.push(...agentBodyIssues(item));
-		// Stryker disable next-line MethodExpression: A validated package uses one Skill format; an empty set has no writes.
-		if (skills.some((skill) => 'snapshots' in skill)) return plan;
+		if (options.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) return plan;
 		const skillPlan = await this.skillImporter.plan(
 			context,
 			plan.items,
@@ -159,8 +162,16 @@ export class AgentImporter {
 	async apply(
 		context: AgentImportMatchContext,
 		plan: AgentImportPlan,
+		agentSkillRefs?: ResolvedAgentSkillRefs,
 	): Promise<PersistedAgentOutcome[]> {
 		const outcomes: PersistedAgentOutcome[] = [];
+		const snapshots = plan.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION;
+		if (
+			snapshots &&
+			plan.items.some((item) => item.action !== 'skip' && !agentSkillRefs?.has(item.sourceAgentId))
+		) {
+			throw new UnexpectedError('Resolved Skill references are required before importing Agents.');
+		}
 		// The project has been created. Pending-project planning grants no apply-time exception.
 		await this.assertCanApply(context, plan);
 		if (plan.skills) await this.skillImporter.applyShared(context.user, plan.skills);
@@ -174,6 +185,12 @@ export class AgentImporter {
 				continue;
 			}
 			const definition = completeDefinition(item);
+			if (snapshots && definition.config) {
+				definition.config = {
+					...definition.config,
+					skills: agentSkillRefs?.get(item.sourceAgentId),
+				};
+			}
 			const options = {
 				metadata: {
 					availableInMCP: item.availableInMCP,
@@ -221,9 +238,7 @@ export class AgentImporter {
 				agent,
 				sourceAgentId: item.sourceAgentId,
 				publishingAction: item.publishingAction,
-				...(plan.snapshotBindings
-					? { skillRefs: await this.skillRefs.refsForDraft(agent, {}) }
-					: {}),
+				...(snapshots ? { skillRefs: await this.skillRefs.refsForDraft(agent, {}) } : {}),
 				channels,
 				...(channels.some(({ status }) => status === 'setup-required')
 					? { blockedFromPublish: 'channel-setup-required' as const }
