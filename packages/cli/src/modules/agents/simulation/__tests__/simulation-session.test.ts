@@ -167,13 +167,14 @@ describe('SimulationSession', () => {
 		{ name: 'a world state reply', source: 'world_state', fallbackReason: 'gym_unknown_host' },
 		{ name: 'an unknown reason', source: 'made_up', fallbackReason: 'real_call' },
 	] as const)('records no fallback reason for $name', async ({ source, fallbackReason }) => {
+		// A broken backend can send what the contract does not allow.
 		const world = makeWorld({
 			outcome: 'served',
 			source,
-			fallbackReason: fallbackReason as never,
+			fallbackReason,
 			status: 200,
 			body: {},
-		});
+		} as unknown as SimulatedReply);
 		const session = new SimulationSession({
 			testChatId: 't',
 			world,

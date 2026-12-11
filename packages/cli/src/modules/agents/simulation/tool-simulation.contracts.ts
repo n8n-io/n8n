@@ -127,23 +127,30 @@ export interface ToolCallContext {
 }
 
 export type SimulatedReply =
-	| {
-			outcome: 'served';
-			/** `world_state`: from seeded or earlier state. `made_up`: invented by an LLM. */
-			source: 'world_state' | 'made_up';
-			/** What this request did. Optional: a backend that cannot tell leaves it out. */
-			evidence?: ToolCallEvidence[];
-			/** Set with `made_up` when the LLM mock answered in place of the AI Gym. */
-			fallbackReason?: ToolCallFallbackReason;
-			status: number;
-			/** A list keeps each value apart, for example one `set-cookie` value for each cookie. */
-			headers?: Record<string, string | string[]>;
-			body: unknown;
-	  }
+	| (ServedReply &
+			(
+				| { /** From seeded or earlier state. */ source: 'world_state'; fallbackReason?: never }
+				| {
+						/** Invented by an LLM. */
+						source: 'made_up';
+						/** Set when the LLM mock answered in place of the AI Gym. */
+						fallbackReason?: ToolCallFallbackReason;
+				  }
+			))
 	/** For example a 501. Shown as a simulator gap, not an agent failure. */
 	| { outcome: 'unsupported'; detail?: string }
 	/** Down, timed out or failed. */
 	| { outcome: 'unavailable'; detail?: string };
+
+interface ServedReply {
+	outcome: 'served';
+	/** What this request did. Optional: a backend that cannot tell leaves it out. */
+	evidence?: ToolCallEvidence[];
+	status: number;
+	/** A list keeps each value apart, for example one `set-cookie` value for each cookie. */
+	headers?: Record<string, string | string[]>;
+	body: unknown;
+}
 
 /** No credentials. */
 export interface SimulatedAgent {
