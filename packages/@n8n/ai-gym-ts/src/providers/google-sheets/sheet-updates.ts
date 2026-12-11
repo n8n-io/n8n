@@ -40,7 +40,10 @@ function applyBatchRequest(
 	const body = (name: string) => (isRecord(item[name]) ? item[name] : undefined);
 	const add = body('addSheet');
 	if (add) {
-		const sheet = newSheet(doc.nextSheetId, doc.sheets.length, '');
+		// A delete keeps the indexes of the other sheets, as the reference Gym does, so a new
+		// sheet goes after the highest index, not at the count of sheets.
+		const idx = Math.max(-1, ...doc.sheets.map((other) => other.idx)) + 1;
+		const sheet = newSheet(doc.nextSheetId, idx, '');
 		doc.nextSheetId++;
 		const title = isRecord(add.properties) ? fitting(add.properties.title, MAX_TITLE) : '';
 		sheet.title = title || `Sheet${sheet.sid + 1}`;

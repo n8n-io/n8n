@@ -386,6 +386,24 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect(bodyOf(await api('GET', `${SHEETS}/${id}/values/Sheet1`)).values).toBeUndefined();
 	});
 
+	it('gives a sheet added after a delete an index that no other sheet has', async () => {
+		const id = await create();
+
+		const added = await api('POST', `${SHEETS}/${id}:batchUpdate`, {
+			requests: [
+				{ addSheet: { properties: { title: 'Third' } } },
+				{ deleteSheet: { sheetId: 1 } },
+				{ addSheet: { properties: { title: 'Fourth' } } },
+			],
+		});
+
+		expect(bodyOf(added).replies).toEqual([
+			{ addSheet: { properties: { sheetId: 2, title: 'Third', index: 2 } } },
+			{},
+			{ addSheet: { properties: { sheetId: 3, title: 'Fourth', index: 3 } } },
+		]);
+	});
+
 	it('records a change for each spreadsheets.batchUpdate that changes the spreadsheet', async () => {
 		const id = await create();
 		const updates = async () =>
