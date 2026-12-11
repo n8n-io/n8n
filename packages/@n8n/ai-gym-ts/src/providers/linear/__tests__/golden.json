@@ -2163,6 +2163,65 @@
 				}
 			},
 			{
+				"name": "list_issues (unknown label)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text#json.issues": "[]",
+					"body.result.content[0].text#json.hasNextPage": "false"
+				}
+			},
+			{
+				"name": "list_issues (unknown assignee)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text#json.error": "\"invalid_request\"",
+					"body.result.content[0].text#json.message": "\"Could not find referenced User.\"",
+					"body.result.content[0].text#json.status": "400",
+					"body.result.content[0].text#json.requestId": "<masked>",
+					"body.result.isError": "true"
+				}
+			},
+			{
+				"name": "list_issues (query too long)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text": "\"Error: query is too long (128 bytes at most). Nothing was changed.\"",
+					"body.result.isError": "true"
+				}
+			},
+			{
+				"name": "list_issues (two unsupported)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text": "\"Error: list_issues does not support the createdAt argument in this gym yet.\"",
+					"body.result.isError": "true"
+				}
+			},
+			{
 				"name": "list_teams (query part of the key)",
 				"served": true,
 				"status": 200,
@@ -2210,6 +2269,23 @@
 					"body.result.content[0].type": "\"text\"",
 					"body.result.content[0].text#json.teams": "[]",
 					"body.result.content[0].text#json.hasNextPage": "false"
+				}
+			},
+			{
+				"name": "get_issue (missing)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text#json.error": "\"invalid_request\"",
+					"body.result.content[0].text#json.message": "\"Could not find referenced Issue.\"",
+					"body.result.content[0].text#json.status": "400",
+					"body.result.content[0].text#json.requestId": "<masked>",
+					"body.result.isError": "true"
 				}
 			},
 			{
@@ -5056,6 +5132,65 @@
 				}
 			},
 			{
+				"name": "list_issues (unknown label)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text#json.issues": "[]",
+					"body.result.content[0].text#json.hasNextPage": "false"
+				}
+			},
+			{
+				"name": "list_issues (unknown assignee)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text#json.error": "\"invalid_request\"",
+					"body.result.content[0].text#json.message": "\"Could not find referenced User.\"",
+					"body.result.content[0].text#json.status": "400",
+					"body.result.content[0].text#json.requestId": "<masked>",
+					"body.result.isError": "true"
+				}
+			},
+			{
+				"name": "list_issues (query too long)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text": "\"Error: query is too long (128 bytes at most). Nothing was changed.\"",
+					"body.result.isError": "true"
+				}
+			},
+			{
+				"name": "list_issues (two unsupported)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text": "\"Error: list_issues does not support the createdAt argument in this gym yet.\"",
+					"body.result.isError": "true"
+				}
+			},
+			{
 				"name": "list_teams (query part of the key)",
 				"served": true,
 				"status": 200,
@@ -5103,6 +5238,23 @@
 					"body.result.content[0].type": "\"text\"",
 					"body.result.content[0].text#json.teams": "[]",
 					"body.result.content[0].text#json.hasNextPage": "false"
+				}
+			},
+			{
+				"name": "get_issue (missing)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json\"",
+					"body.jsonrpc": "\"2.0\"",
+					"body.id": "1",
+					"body.result.content[0].type": "\"text\"",
+					"body.result.content[0].text#json.error": "\"invalid_request\"",
+					"body.result.content[0].text#json.message": "\"Could not find referenced Issue.\"",
+					"body.result.content[0].text#json.status": "400",
+					"body.result.content[0].text#json.requestId": "<masked>",
+					"body.result.isError": "true"
 				}
 			},
 			{
