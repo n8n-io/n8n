@@ -90,7 +90,7 @@ export class AppBindingsService {
 	async getBindings(projectId: string, appId: string): Promise<AppBindingsResponse> {
 		const app = await this.requireApp(projectId, appId);
 		const draft = app.draftVersionId
-			? await this.versions.findVersionById(app.draftVersionId)
+			? await this.versions.findVersionById(app.draftVersionId, {})
 			: null;
 		return await this.describe(app, draft?.id ?? null, draft?.bindings ?? []);
 	}
@@ -312,7 +312,7 @@ export class AppBindingsService {
 
 	private async requireVersion(appId: string, versionId: string): Promise<AppVersion> {
 		const version = appVersionSchema.shape.id.safeParse(versionId).success
-			? await this.versions.findVersionById(versionId)
+			? await this.versions.findVersionById(versionId, {})
 			: null;
 		if (version?.appId !== appId) throw new NotFoundError('App version not found');
 		return version;

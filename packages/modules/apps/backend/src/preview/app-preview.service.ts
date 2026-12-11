@@ -77,7 +77,7 @@ export class AppPreviewService {
 		if (!app) throw new NotFoundError('App not found.');
 		const origin = this.hosts.previewOrigin(app.namespace);
 		if (!origin) throw new BadRequestError('Use a valid app namespace before previewing this app.');
-		assertBuiltVersion(await this.versions.findVersionById(versionId), appId);
+		assertBuiltVersion(await this.versions.findVersionById(versionId, {}), appId);
 
 		const signIn = await this.auth.startSignIn(app, 'preview', { userId, versionId });
 		const code = randomBytes(32).toString('hex');

@@ -267,7 +267,7 @@ describe('AppVersionService', () => {
 
 		await service.saveSource('project', appId, versionId, files);
 
-		expect(versions.findVersionById).toHaveBeenCalledWith(versionId);
+		expect(versions.findVersionById).toHaveBeenCalledWith(versionId, {});
 		expect(sourceVersions.createVersion).toHaveBeenCalledWith(
 			expect.objectContaining({ bindings: [binding] }),
 			files,
@@ -320,7 +320,7 @@ describe('AppVersionService', () => {
 			...version,
 			label,
 		});
-		expect(versions.setLabel).toHaveBeenCalledWith(versionId, label);
+		expect(versions.setLabel).toHaveBeenCalledWith(versionId, label, {});
 	});
 
 	it('rejects an oversized label before changing the version', async () => {
