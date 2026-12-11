@@ -413,10 +413,6 @@ const isSelfHealingCovered = computed(
 	() => !props.data.isArchived && (selfHealingStatus.value?.covered ?? false),
 );
 
-const selfHealingFixesLocation = computed(() =>
-	selfHealingEntry.getInboxFixLocation(selfHealingStatus.value?.latestOpenFix),
-);
-
 const selfHealingFixesLabel = computed(() =>
 	locale.baseText('workflows.item.selfHealing.fixesToReview', {
 		adjustToNumber: selfHealingOpenFixCount.value,
@@ -546,14 +542,12 @@ async function configureSelfHealing() {
 	});
 }
 
-function onSelfHealingFixesClick() {
-	const target = selfHealingStatus.value?.latestOpenFix;
-	selfHealingEntry.trackEntry({
+async function onSelfHealingFixesClick() {
+	await selfHealingEntry.openInboxFix({
 		source: 'workflow_card_badge',
-		action: 'view_fix',
-		projectId: props.data.homeProject?.id ?? target?.projectId,
+		projectId: props.data.homeProject?.id,
 		workflowId: props.data.id,
-		resultId: target?.resultId,
+		target: selfHealingStatus.value?.latestOpenFix,
 	});
 }
 
@@ -838,9 +832,9 @@ const tags = computed(
 				/>
 				<N8nBadge
 					v-if="selfHealingOpenFixCount > 0"
-					:to="selfHealingFixesLocation"
 					variant="warning"
 					leading-icon="shield-check"
+					clickable
 					data-test-id="workflow-card-self-healing-fixes"
 					data-attr="workflow-card-self-healing-fixes"
 					@click="onSelfHealingFixesClick"

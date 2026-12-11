@@ -68,7 +68,7 @@ vi.mock('vue-router', async (importOriginal) => {
 			params: {},
 			location: {},
 		}),
-		RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
+		RouterLink: { template: '<a><slot /></a>' },
 	};
 });
 
@@ -1778,7 +1778,7 @@ describe('WorkflowCard', () => {
 			['1 fix to review', 1],
 			['2 fixes to review', 2],
 		])(
-			'shows "%s" badge link instead of the shield and tracks Inbox entry on click',
+			'shows "%s" badge instead of the shield and opens the newest fix in Inbox on click',
 			async (label, openFixCount) => {
 				const latestOpenFix = {
 					resultId: 'res-42',
@@ -1797,17 +1797,16 @@ describe('WorkflowCard', () => {
 				});
 
 				expect(queryByTestId('workflow-card-self-healing-shield')).not.toBeInTheDocument();
-				const badgeLink = getByTestId('workflow-card-self-healing-fixes');
-				expect(badgeLink.tagName).toBe('A');
-				expect(badgeLink).toHaveTextContent(label);
-				expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({
+				const badge = getByTestId('workflow-card-self-healing-fixes');
+				expect(badge).toHaveTextContent(label);
+
+				await userEvent.click(badge);
+
+				expect(router.push).toHaveBeenCalledWith({
 					name: 'InboxAssistantResult',
 					params: { resultId: 'res-42' },
 					query: { projectId: 'proj-team', workflowId: '1' },
 				});
-
-				await userEvent.click(badgeLink);
-
 				expect(track).toHaveBeenCalledWith(
 					TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
 					{
@@ -1818,11 +1817,10 @@ describe('WorkflowCard', () => {
 						result_id: 'res-42',
 					},
 				);
-				expect(router.push).not.toHaveBeenCalled();
 			},
 		);
 
-		it('attributes sub-workflow fix badge clicks to the clicked card while linking to the parent result', async () => {
+		it('attributes sub-workflow fix badge clicks to the clicked card while opening the parent result', async () => {
 			await seedStatus('sub-1', {
 				covered: false,
 				configurationId: null,
@@ -1838,15 +1836,13 @@ describe('WorkflowCard', () => {
 				props: { data: createWorkflow({ id: 'sub-1', homeProject: teamHomeProject }) },
 			});
 
-			const badgeLink = getByTestId('workflow-card-self-healing-fixes');
-			expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({
+			await userEvent.click(getByTestId('workflow-card-self-healing-fixes'));
+
+			expect(router.push).toHaveBeenCalledWith({
 				name: 'InboxAssistantResult',
 				params: { resultId: 'res-parent' },
 				query: { projectId: 'proj-team', workflowId: 'parent-1' },
 			});
-
-			await userEvent.click(badgeLink);
-
 			expect(track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
 				{
@@ -1859,7 +1855,7 @@ describe('WorkflowCard', () => {
 			);
 		});
 
-		it('falls back to the Inbox root link when open fixes exist without a latest fix target', async () => {
+		it('falls back to the Inbox root when open fixes exist without a latest fix target', async () => {
 			await seedStatus('1', {
 				covered: true,
 				configurationId: 7,
@@ -1871,8 +1867,9 @@ describe('WorkflowCard', () => {
 				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
 			});
 
-			const badgeLink = getByTestId('workflow-card-self-healing-fixes');
-			expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({ name: INBOX_VIEW });
+			await userEvent.click(getByTestId('workflow-card-self-healing-fixes'));
+
+			expect(router.push).toHaveBeenCalledWith({ name: INBOX_VIEW });
 		});
 
 		it('hides the menu action until workflow self-healing status has loaded', async () => {

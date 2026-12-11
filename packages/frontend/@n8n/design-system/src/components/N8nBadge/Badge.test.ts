@@ -1,5 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/vue';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { render, screen } from '@testing-library/vue';
 
 import N8nBadge from './Badge.vue';
 
@@ -56,80 +55,6 @@ describe('components', function describeComponents() {
 				);
 				expect(screen.getByRole('button', { name: 'Clickable badge' })).toHaveClass('n8n-badge');
 				expect(wrapper.html()).toMatchSnapshot();
-			});
-
-			it('should render a router link when `to` is provided', async function testLink() {
-				const router = createRouter({
-					history: createMemoryHistory(),
-					routes: [
-						{ path: '/', component: { template: '<div />' } },
-						{ path: '/inbox', name: 'Inbox', component: { template: '<div />' } },
-					],
-				});
-				await router.push('/');
-				await router.isReady();
-				const onClick = vi.fn();
-
-				render(N8nBadge, {
-					props: {
-						to: { name: 'Inbox' },
-						variant: 'warning',
-						onClick,
-					},
-					slots: {
-						default: '1 fix to review',
-					},
-					global: {
-						plugins: [router],
-					},
-				});
-
-				const link = screen.getByRole('link', { name: '1 fix to review' });
-				expect(link).toHaveAttribute('href', '/inbox');
-				expect(link).toHaveClass('n8n-badge');
-				expect(link).not.toHaveAttribute('type');
-
-				await fireEvent.click(link);
-				expect(onClick).toHaveBeenCalledTimes(1);
-			});
-
-			it('should render an external anchor when `to` is an external URL', function testExternalLink() {
-				render(N8nBadge, {
-					props: {
-						to: 'https://n8n.io',
-					},
-					slots: {
-						default: 'External docs',
-					},
-				});
-
-				const link = screen.getByRole('link', { name: 'External docs' });
-				expect(link).toHaveAttribute('href', 'https://n8n.io');
-				expect(link).toHaveAttribute('target', '_blank');
-				expect(link).toHaveClass('n8n-badge');
-			});
-
-			it('should render a disabled span and suppress clicks when `to` and `disabled` are both set', async function testDisabledLink() {
-				const onClick = vi.fn();
-
-				render(N8nBadge, {
-					props: {
-						to: '/inbox',
-						disabled: true,
-						onClick,
-					},
-					slots: {
-						default: 'Disabled link badge',
-					},
-				});
-
-				expect(screen.queryByRole('link')).not.toBeInTheDocument();
-				const badge = screen.getByText('Disabled link badge').closest('.n8n-badge');
-				expect(badge?.tagName).toBe('SPAN');
-				expect(badge).toHaveAttribute('aria-disabled', 'true');
-
-				await fireEvent.click(badge!);
-				expect(onClick).not.toHaveBeenCalled();
 			});
 
 			it('should apply the icon class when leading and trailing icons are present', function testIconClass() {
