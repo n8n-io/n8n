@@ -1870,6 +1870,21 @@ describe('JsTaskRunner', () => {
 				}),
 			).rejects.toThrow('The function "$evaluateExpression" is not available in this context');
 		});
+
+		it('should evaluate a node parameter that holds an expression', async () => {
+			const taskData = newDataRequestResponse([wrapIntoJson({ a: 1 })]);
+			taskData.node.parameters.sum = '={{ (() => 1 + 1)() }}';
+
+			const outcome = await execTaskWithParams({
+				task: newTaskParamsWithSettings({
+					code: 'return { val: $parameter.sum }',
+					nodeMode: 'runOnceForAllItems',
+				}),
+				taskData,
+			});
+
+			expect(outcome.result).toEqual({ val: 2 });
+		});
 	});
 
 	describe('runCode mode', () => {
