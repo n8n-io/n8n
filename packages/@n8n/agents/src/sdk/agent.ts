@@ -132,6 +132,8 @@ interface DeferredToolOptions {
 	group?: string;
 	/** Tool catalog mode: one line on what the tool group holds, shown next to its tool names. */
 	groupDescription?: string;
+	/** Tool catalog mode: include each tool's description in the catalog list instead of names only. */
+	includeDescriptions?: boolean;
 }
 
 type ActiveRuntime = {
@@ -271,6 +273,8 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	private deferredToolGroups: Record<string, string> = {};
 
 	private deferredToolGroupDescriptions: Record<string, string> = {};
+
+	private deferredDescribedTools = new Set<string>();
 
 	private providerTools: BuiltProviderTool[] = [];
 
@@ -470,6 +474,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			this.assertToolRegistrationAllowed(built);
 			this.deferredTools.push(built);
 			if (options?.group) this.deferredToolGroups[built.name] = options.group;
+			if (options?.includeDescriptions) this.deferredDescribedTools.add(built.name);
 		}
 		if (options?.group && options.groupDescription) {
 			this.deferredToolGroupDescriptions[options.group] = options.groupDescription;
@@ -1441,10 +1446,13 @@ export class Agent implements BuiltAgent, AgentBuilder {
 				: undefined;
 		const runState = (this.runStateManager ??= new RunStateManager(this.checkpointStore));
 
+		const deferredDescribedTools = [...this.deferredDescribedTools];
+
 		allTools = this.completeInlineDelegateTools(allTools, {
 			deferredTools: finalDeferredTools,
 			deferredToolGroups,
 			deferredToolGroupDescriptions,
+			deferredDescribedTools,
 			modelConfig,
 			runState,
 			...(telemetry !== undefined ? { telemetry } : {}),
@@ -1492,6 +1500,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			toolDeferral: this.toolDeferralConfig,
 			deferredToolGroups,
 			deferredToolGroupDescriptions,
+			...(deferredDescribedTools.length > 0 ? { deferredDescribedTools } : {}),
 			toolCallConcurrency: this.concurrencyValue,
 			...(this.toolCallInterceptorValue !== undefined
 				? { toolCallInterceptor: this.toolCallInterceptorValue }
@@ -1517,6 +1526,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			deferredTools: BuiltTool[];
 			deferredToolGroups: Record<string, string>;
 			deferredToolGroupDescriptions: Record<string, string>;
+			deferredDescribedTools: string[];
 			modelConfig: ModelConfig;
 			runState: RunStateManager;
 			telemetry?: BuiltTelemetry;
@@ -1603,6 +1613,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		deferredTools: BuiltTool[];
 		deferredToolGroups: Record<string, string>;
 		deferredToolGroupDescriptions: Record<string, string>;
+		deferredDescribedTools: string[];
 		modelConfig: ModelConfig;
 		runState: RunStateManager;
 		telemetry?: BuiltTelemetry;
@@ -1656,6 +1667,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 				toolDeferral: this.toolDeferralConfig,
 				deferredToolGroups: options.deferredToolGroups,
 				deferredToolGroupDescriptions: options.deferredToolGroupDescriptions,
+				...(options.deferredDescribedTools.length > 0
+					? { deferredDescribedTools: options.deferredDescribedTools }
+					: {}),
 				runState: options.runState,
 				...(childThinkingConfig !== undefined ? { thinking: childThinkingConfig } : {}),
 				...(this.reasoningLevel !== undefined ? { reasoning: this.reasoningLevel } : {}),

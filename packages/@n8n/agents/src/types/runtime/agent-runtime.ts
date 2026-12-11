@@ -102,6 +102,8 @@ export interface AgentRuntimeConfig {
 	deferredToolGroups?: Record<string, string>;
 	/** Tool catalog mode: one line on what each tool group holds, by tool group. */
 	deferredToolGroupDescriptions?: Record<string, string>;
+	/** Tool catalog mode: deferred tool names whose descriptions appear in the catalog list. */
+	deferredDescribedTools?: string[];
 	/** Tool catalog mode: the most tools a `find_tools` query returns. */
 	toolSearch?: {
 		topK?: number;

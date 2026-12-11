@@ -264,6 +264,7 @@ export class AgentRuntime {
 					...config.toolSearch,
 					toolGroups: config.deferredToolGroups,
 					toolGroupDescriptions: config.deferredToolGroupDescriptions,
+					describedTools: config.deferredDescribedTools,
 					// A lookup for an always-available tool says to call it directly.
 					activeTools: config.tools,
 					unloadedSkillsForGroup: (group) => {

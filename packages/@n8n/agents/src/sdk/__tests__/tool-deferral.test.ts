@@ -35,15 +35,16 @@ async function build(agent: Agent): Promise<AgentRuntimeConfig> {
 }
 
 describe('Agent tool deferral', () => {
-	it('forwards toolDeferral and deferred tool groups to the runtime config', async () => {
+	it('forwards toolDeferral, deferred tool groups, and described tools to the runtime config', async () => {
 		const agent = makeAgent()
 			.toolDeferral({ mode: 'tool-catalog' })
-			.deferredTool(makeTool('lookup'), { group: 'crm' });
+			.deferredTool(makeTool('lookup'), { group: 'crm', includeDescriptions: true });
 
 		const config = await build(agent);
 
 		expect(config.toolDeferral).toEqual({ mode: 'tool-catalog' });
 		expect(config.deferredToolGroups).toEqual({ lookup: 'crm' });
+		expect(config.deferredDescribedTools).toEqual(['lookup']);
 		expect(agent.snapshot.toolDeferral).toEqual({ mode: 'tool-catalog' });
 	});
 

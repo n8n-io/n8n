@@ -40,7 +40,12 @@ export interface AgentBuilder {
 	toolDeferral(config: ToolDeferralConfig): this;
 	deferredTool(
 		t: BuiltTool | BuiltTool[],
-		options?: { search?: { topK?: number }; group?: string; groupDescription?: string },
+		options?: {
+			search?: { topK?: number };
+			group?: string;
+			groupDescription?: string;
+			includeDescriptions?: boolean;
+		},
 	): this;
 	skills(sourceOrSkills: RuntimeSkillSource | RuntimeSkill[]): this;
 	providerTool(t: BuiltProviderTool): this;
