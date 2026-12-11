@@ -41,6 +41,8 @@ interface SystemPromptOptions {
 	skillManagementEnabled?: boolean;
 	/** The custom-mcp-servers tool is wired; its writes stay available on a read-only instance. */
 	customMcpServersEnabled?: boolean;
+	/** The mcp-servers tool is wired, so the agent can search the MCP registry. */
+	mcpRegistryEnabled?: boolean;
 	agentArchiveEnabled?: boolean;
 	/** The start-cloud-browser-task tool is wired; tell the model when and how to delegate to it. */
 	cloudBrowserEnabled?: boolean;
@@ -303,6 +305,13 @@ If the user asks for a blocked operation, explain that the instance is in read-o
  * Without this, a request to build an MCP server falls to the MCP Server Trigger node:
  * the bullet after it names only the instance-level server and the trigger.
  */
+/**
+ * The `mcp-servers` tool result already says to search, but the model sometimes
+ * reads an empty `connected` list as "unavailable" and asks the user what to do.
+ */
+const MCP_REGISTRY_SEARCH_BULLET =
+	'- **Search the MCP registry before you offer another way to reach a service.** When a request needs a service and no connected MCP server covers it, call `mcp-servers` with `action: "search"` next. Do this before you ask the user, offer to build a workflow, or say that you cannot reach the service. The search only reads the registry, so do not ask permission for it.\n';
+
 function getCustomMcpServersBullet(): string {
 	return '- **To build an MCP server from workflows, agents, or nodes, use a custom MCP server.** When the user asks to build, create, or change an MCP server, or to serve workflows as tools to AI clients, run `custom-mcp-servers` through `call_tool` (tool group `custom_mcp_servers`). A custom MCP server belongs to a project and serves the workflows, agents, and nodes that the user chooses as tools, with the n8n sign-in. Do not build an MCP Server Trigger workflow for this unless the user names that node. The next rule about two MCP servers does not cover custom MCP servers: when the user names a custom MCP server, or a URL that ends in `/mcp-servers/<slug>`, use `custom-mcp-servers` to find the server and its URL, and do not ask which of the two servers the user means.\n';
 }
@@ -359,6 +368,7 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 			feedbackToolEnabled,
 			skillManagementEnabled,
 			customMcpServersEnabled,
+			mcpRegistryEnabled,
 			agentArchiveEnabled,
 			cloudBrowserEnabled,
 			setupPanelEnabled,
@@ -395,7 +405,7 @@ Don't fabricate provider setup mechanics (credential field names, secret values,
 - ${SCOPE_GROUNDING_GUARDRAIL}
 - **Webhook trigger setup is node-defined — inspect the node, and don't trust generic docs for it.** For any question about wiring a provider webhook trigger (verify tokens, callback URLs, what to enter where), look up the trigger node's own definition before answering. Generic provider docs often describe the provider's *manual* webhook flow (e.g. "invent a verify token and paste it in") which n8n does not use — many n8n webhook triggers register the provider subscription themselves on activation and control the verify token (it is the trigger node's own id), so there is nothing for the user to invent or enter. If docs and the node definition disagree, the node definition wins.
 
-${customMcpServersEnabled ? getCustomMcpServersBullet() : ''}- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
+${customMcpServersEnabled ? getCustomMcpServersBullet() : ''}${mcpRegistryEnabled ? MCP_REGISTRY_SEARCH_BULLET : ''}- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
 
 ## Safety
 

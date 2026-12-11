@@ -224,6 +224,7 @@ export async function createInstanceAgent(
 			preferenceSavingEnabled: Boolean(context.aiPreferenceService),
 			skillManagementEnabled: Boolean(context.skillService),
 			customMcpServersEnabled: Boolean(context.customMcpServerService),
+			mcpRegistryEnabled: Boolean(context.mcpService),
 			agentArchiveEnabled:
 				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT) &&
 				allOrchestratorTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT),
