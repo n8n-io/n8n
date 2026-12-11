@@ -30,7 +30,7 @@ The rule checks named script imports and named re-exports. In Vue files it also 
 
 ### `no-removed-components`
 
-Disallow removed design-system component names and aliases, such as `N8nSwitch2` (replaced by `N8nSwitch`). Add removed names to `src/rules/removed-component-bans.ts`.
+Disallow removed design-system component names and aliases, such as `N8nSwitch2` (replaced by `N8nSwitch`) and `N8nCombobox2` (replaced by `N8nCombobox`). Add removed names to `src/rules/removed-component-bans.ts`.
 
 The rule checks imports, exports, variable declarations, stub keys, `name` lookups, and Vue template tags.
 

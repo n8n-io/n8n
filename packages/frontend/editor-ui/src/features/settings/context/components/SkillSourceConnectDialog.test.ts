@@ -77,8 +77,8 @@ vi.mock('@n8n/design-system', async () => {
 			</template>
 		`,
 	};
-	const N8nCombobox2 = {
-		name: 'N8nCombobox2',
+	const N8nCombobox = {
+		name: 'N8nCombobox',
 		props: ['modelValue', 'items', 'placeholder', 'emptyText', 'loading'],
 		emits: ['update:modelValue', 'update:searchTerm'],
 		template: `
@@ -104,7 +104,7 @@ vi.mock('@n8n/design-system', async () => {
 		...actual,
 		N8nDialog,
 		N8nSelect2,
-		N8nCombobox2,
+		N8nCombobox,
 		N8nDialogTitle: { template: '<h2><slot /></h2>' },
 	};
 });

@@ -17,7 +17,7 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -924,7 +924,7 @@ function onInteractOutside(event: Event) {
 					:label="i18n.baseText('settings.context.skills.connect.repository.label')"
 					color="text-dark"
 				>
-					<N8nCombobox2
+					<N8nCombobox
 						:model-value="repository || undefined"
 						:items="repositoryItems"
 						size="large"
@@ -945,7 +945,7 @@ function onInteractOutside(event: Event) {
 								:title="i18n.baseText('settings.context.skills.connect.repository.private')"
 							/>
 						</template>
-					</N8nCombobox2>
+					</N8nCombobox>
 				</N8nInputLabel>
 				<!-- The error takes the place of the hint, so the field shows one line under it. -->
 				<N8nText

@@ -13,6 +13,16 @@ export type RemovedComponentBan = {
 
 export const removedComponentBans = [
 	{
+		name: 'N8nCombobox2',
+		templateNames: ['N8nCombobox2', 'n8n-combobox2', 'n8n-combobox-2'],
+		replacement: 'N8nCombobox',
+	},
+	{
+		name: 'N8nCombobox2Item',
+		templateNames: ['N8nCombobox2Item', 'n8n-combobox2-item', 'n8n-combobox-2-item'],
+		replacement: 'N8nComboboxItem',
+	},
+	{
 		name: 'N8nSwitch2',
 		templateNames: ['N8nSwitch2', 'n8n-switch2', 'n8n-switch-2'],
 		replacement: 'N8nSwitch',
