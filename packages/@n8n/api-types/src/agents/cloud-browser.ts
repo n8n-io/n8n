@@ -14,15 +14,13 @@ export type CloudBrowserLiveView =
 	| { status: 'no-session' }
 	| { status: 'closed'; reason: CloudBrowserSessionClosedReason };
 
-/** The fields of an approval card that asks before a cloud browser tool uses a hostname. */
-export const cloudBrowserHostnameApprovalSchema = z.object({
+/**
+ * The extra fields of an approval card that asks before a cloud browser tool uses a hostname.
+ * `kind` names the card, so a second kind of card can join this as a union later.
+ */
+export const cloudBrowserApprovalSchema = z.object({
 	kind: z.literal('cloud-browser-hostname'),
 	hostname: z.string(),
 });
-
-/** The extra fields of a cloud browser approval card, one member for each `kind`. */
-export const cloudBrowserApprovalSchema = z.discriminatedUnion('kind', [
-	cloudBrowserHostnameApprovalSchema,
-]);
 
 export type CloudBrowserApproval = z.infer<typeof cloudBrowserApprovalSchema>;

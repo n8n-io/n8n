@@ -928,6 +928,7 @@ function createHostMetadata(
 					resumeContext: createResumeContext(runtimeSource.source),
 					runtimeSnapshot: JSON.stringify(runtimeSource),
 					difficulty: context.selfDelegationDifficulty,
+					rootSessionCapUsd: context.rootSessionCapUsd,
 					sharedWorkspace: context.parentWorkspaceHandle !== undefined,
 					...(context.parentWorkspaceHandle !== undefined
 						? { sharedWorkspaceEgress: context.parentWorkspaceHandle.egressEnabled }

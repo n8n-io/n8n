@@ -44,6 +44,9 @@ const browserHostname = computed(() =>
 		: undefined,
 );
 
+/** A hostname card asks only about the site, so it shows no tool args. */
+const approvalArgs = computed(() => (browserHostname.value ? undefined : props.input.args));
+
 const approvalTitle = computed(() => {
 	const hostname = browserHostname.value;
 	if (!hostname) {
@@ -102,7 +105,7 @@ function submit(key: string) {
 		:title="approvalTitle"
 		:labels="approvalLabels"
 		:description="input.description"
-		:args="input.args"
+		:args="approvalArgs"
 		:supports-session-approval="input.supportsSessionApproval"
 		:disabled="disabled"
 		:auto-focus="autoFocus"

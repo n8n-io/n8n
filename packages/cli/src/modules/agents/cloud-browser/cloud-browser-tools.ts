@@ -1,8 +1,5 @@
 import { zodToJsonSchema, type BuiltTool, type InterruptibleToolContext } from '@n8n/agents';
-import {
-	cloudBrowserHostnameApprovalSchema,
-	type CloudBrowserSessionClosedReason,
-} from '@n8n/api-types';
+import { cloudBrowserApprovalSchema, type CloudBrowserSessionClosedReason } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import {
 	APPROVAL_RESUME_SCHEMA,
@@ -128,9 +125,7 @@ const CLOSE_FIRST_WINDOW_MESSAGE =
  * The card of a browser tool. A tool suspends only to ask the user about a hostname. The
  * hostname is beside the approval fields, not in `args`: the chat shows `args` to the user as JSON.
  */
-const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA.extend(
-	cloudBrowserHostnameApprovalSchema.shape,
-);
+const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA.extend(cloudBrowserApprovalSchema.shape);
 
 type BrowserToolRunContext = InterruptibleToolContext<
 	z.infer<typeof HOSTNAME_APPROVAL_SCHEMA>,

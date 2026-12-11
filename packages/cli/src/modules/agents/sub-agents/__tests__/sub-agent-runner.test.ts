@@ -8,6 +8,7 @@ import {
 	type BuiltAgent,
 	type BuiltTelemetry,
 	type CredentialProvider,
+	type SerializableAgentState,
 	type StreamChunk,
 	type StreamResult,
 	type ToolApprovalContext,
@@ -47,6 +48,7 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
 import type { SystemAgentUsageRelay } from '../../system-agents/system-agent-usage-relay';
+import { readBackgroundSubAgentState } from '../../background/sub-agent-background-state';
 import { SubAgentRunner } from '../sub-agent-runner';
 import type {
 	ResolvedSubAgentRuntimeSource,
@@ -993,6 +995,23 @@ describe('SubAgentRunner', () => {
 			expect(saved).toContain('Instance Helper');
 			expect(saved).not.toContain('host-key');
 			expect(saved).not.toContain('openai/gpt-4o');
+		});
+
+		it('saves the root session cap in the background configuration', async () => {
+			registerSystemAgent();
+			Container.set(AgentSpendLedger, mock<AgentSpendLedger>());
+
+			await runner.run(spawnRequest, {
+				...context(),
+				backgroundJobId: 'job-1',
+				rootSessionCapUsd: 2,
+			});
+
+			const hostMetadata = childAgent.stream.mock.calls[0][1]?.persistence?.hostMetadata;
+			const state = readBackgroundSubAgentState({
+				persistence: { hostMetadata },
+			} as SerializableAgentState);
+			expect(state?.rootSessionCapUsd).toBe(2);
 		});
 
 		it('asks for the model again when the run continues', async () => {

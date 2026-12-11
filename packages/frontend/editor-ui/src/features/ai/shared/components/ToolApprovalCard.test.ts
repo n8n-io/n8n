@@ -187,6 +187,28 @@ describe('ToolApprovalCard', () => {
 		);
 	});
 
+	it('hides the tool args on a hostname card', () => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'browser_navigate',
+			args: { url: 'https://app.todoist.com/app/today' },
+			kind: 'cloud-browser-hostname',
+			hostname: 'app.todoist.com',
+		});
+		const wrapper = mountCard(input!);
+		expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+	});
+
+	it('shows the tool args on a card that is not a hostname card', () => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'browser_navigate',
+			args: { url: 'https://app.todoist.com/app/today' },
+		});
+		const wrapper = mountCard(input!);
+		expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(true);
+	});
+
 	it('falls back to the tool name when display metadata is missing', () => {
 		const wrapper = mountCard({ type: 'approval', toolName: 'calculator', args: {} });
 		expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Agent wants to use calculator');

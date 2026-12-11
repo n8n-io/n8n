@@ -255,6 +255,7 @@ export class SubAgentBackgroundRunner {
 						// Same root session as the first run and a paused resume: the run debits the parent
 						// thread, and a system agent keeps "for session" approvals there.
 						rootSessionId: job.parentThreadId,
+						rootSessionCapUsd: metadata.rootSessionCapUsd,
 						budgetForwarded: true,
 						beforeResume: async () => {
 							// The child thread is reserved here. Recheck the gate after admission.

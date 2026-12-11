@@ -33,6 +33,8 @@ const backgroundStateSchema = z.object({
 	resumeContext: z.object({ agentId: z.string().min(1), versionId: z.string().min(1).optional() }),
 	runtimeSnapshot: z.string().optional(),
 	difficulty: z.enum(SUB_AGENT_TASK_DIFFICULTIES).optional(),
+	/** Session cap of the root agent at the first run. */
+	rootSessionCapUsd: z.number().positive().optional(),
 	sharedWorkspace: z.boolean(),
 	sharedWorkspaceEgress: z.boolean().optional(),
 	messageContext: z.custom<IntegrationMessageContext>(isIntegrationMessageContext).nullable(),
