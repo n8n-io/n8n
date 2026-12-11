@@ -1,0 +1,35 @@
+packages/modules/promotions/frontend/src/composables/usePromotionReviewPolicy.ts
+  s_fadf26f3815c7f::t_4ed1b815d77aca 1,8-9,11,17,19,21
+packages/@n8n/api-types/src/dto/index.ts
+  s_fadf26f3815c7f::t_2cf33d2b9661b2 880,1010,1012
+packages/@n8n/api-types/src/dto/promotions/promotion-settings.dto.ts
+  s_fadf26f3815c7f::t_2cf33d2b9661b2 71-81
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.vue
+  s_fadf26f3815c7f::t_4ed1b815d77aca 25,50,119-120,123-125
+  s_fadf26f3815c7f::t_bb0a040d07829f 2-6
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-settings.dto.test.ts
+  s_fadf26f3815c7f::t_1a364cfa49c595 1-15
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionSettings.generated.yml
+  ai_agent 8
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  s_fadf26f3815c7f::t_4ed1b815d77aca 37,78,121,123-125
+  s_fadf26f3815c7f::t_b3e28462be0b71 5
+packages/@n8n/api-types/src/dto/promotions/promotion-provider.dto.ts
+  s_fadf26f3815c7f::t_2cf33d2b9661b2 18-21,23-24,30-31,46-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "97bd4af4e7d96af0a038bd1564281c4285e6a776",
+  "prompts": {},
+  "sessions": {
+    "s_fadf26f3815c7f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c8b2c853-6a45-4120-9ebd-a5deb50b6af9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

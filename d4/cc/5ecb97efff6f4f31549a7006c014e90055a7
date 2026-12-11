@@ -1,0 +1,26 @@
+.github/workflows/release-publish.yml
+  s_17730822202b92::t_6bc1779eae59e2 213,226
+.github/scripts/workflow-validation.test.mjs
+  s_17730822202b92::t_8ba049b04b4796 841-873
+.github/workflows/release-upload-volume-reusable.yml
+  s_17730822202b92::t_178b376460833a 12-15
+  s_17730822202b92::t_57d0097a290fd2 27-28,30
+.github/WORKFLOWS.md
+  s_17730822202b92::t_0064090753f6f8 340-343
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d4cc5ecb97efff6f4f31549a7006c014e90055a7",
+  "prompts": {},
+  "sessions": {
+    "s_17730822202b92": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84baabe9-1803-4941-a002-f49047954bd9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
