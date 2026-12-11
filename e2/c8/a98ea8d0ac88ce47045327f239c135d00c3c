@@ -1,0 +1,22 @@
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 1,341-379
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 3,10,14-16,28,30-31,33-34,41,43,50-51,58,60-74,77-81,85-88,134-139
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 66-82
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 9-15
+packages/cli/scripts/ai-gym-compare.mjs
+  h_8a472ace01776f 19,1907-2767,2848,2863,2950-2960,3256-3257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e2c8a98ea8d0ac88ce47045327f239c135d00c3c",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
