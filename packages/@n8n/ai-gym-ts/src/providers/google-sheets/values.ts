@@ -98,7 +98,8 @@ export function checkMatrix(values: unknown): ServiceReply | undefined {
 	for (const row of values) {
 		if (!Array.isArray(row)) continue;
 		for (const cell of row) {
-			if (typeof cell === 'string' && Buffer.byteLength(cell) > MAX_CELL) return cellTooLong();
+			const stored = toCell(cell);
+			if (typeof stored === 'string' && Buffer.byteLength(stored) > MAX_CELL) return cellTooLong();
 			if (typeof cell === 'string' && LONE_SURROGATE.test(cell)) {
 				return invalid(
 					'A cell holds a string escape that the gym cannot decode, for example one half of a surrogate pair.',

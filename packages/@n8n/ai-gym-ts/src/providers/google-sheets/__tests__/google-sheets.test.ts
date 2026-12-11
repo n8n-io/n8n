@@ -167,8 +167,12 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		const refused = await api('PUT', `${SHEETS}/${id}/values/Sheet1!A1`, {
 			values: [['ok', 'x'.repeat(4081)]],
 		});
+		const refusedObject = await api('PUT', `${SHEETS}/${id}/values/Sheet1!A1`, {
+			values: [['ok', { k: 'x'.repeat(4080) }]],
+		});
 
 		expect(refused?.statusCode).toBe(400);
+		expect(refusedObject?.statusCode).toBe(400);
 		expect(bodyOf(await api('GET', `${SHEETS}/${id}/values/Sheet1`)).values).toBeUndefined();
 	});
 
