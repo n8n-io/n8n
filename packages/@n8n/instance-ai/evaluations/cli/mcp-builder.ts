@@ -398,12 +398,12 @@ async function runClaude(context: ClaudeRunContext, turn: ClaudeTurnOptions): Pr
 			env: {
 				...process.env,
 				MCP_TIMEOUT: String(settings.mcpTimeoutMs),
+				// Disable auto-memory for all builds so cases and iterations do not share memory files.
+				CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
 				...(isolation
 					? {
 							CLAUDE_CONFIG_DIR: isolation.configDir,
 							CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-							// An empty home has no memory: without this, `claude` spends a call reading it.
-							CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
 						}
 					: {}),
 			},
