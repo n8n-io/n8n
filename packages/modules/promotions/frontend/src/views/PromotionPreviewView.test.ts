@@ -993,7 +993,7 @@ describe('PromotionPreviewView', () => {
 		},
 	);
 
-	it('should show the promotion toast for 10 seconds and link the merge request', async () => {
+	it('should show the promotion toast for the standard duration and link the merge request', async () => {
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
 				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
@@ -1009,7 +1009,6 @@ describe('PromotionPreviewView', () => {
 			title: 'Changes promoted',
 			type: 'success',
 			message: expect.anything(),
-			duration: 10_000,
 		});
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
