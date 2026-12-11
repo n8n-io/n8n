@@ -105,6 +105,7 @@ import {
 	type IntegrationToolConnectionDescriptor,
 } from './integrations/integration-tools';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
+import { AgentMemoryStorageFactory } from './integrations/memory-storage';
 import { N8nMemory } from './integrations/n8n-memory';
 import {
 	buildFromJson,
@@ -528,6 +529,7 @@ export class AgentRuntimeReconstructionService {
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 		private readonly sandboxFiles: AgentSandboxFilesService,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
+		private readonly memoryStorageFactory?: AgentMemoryStorageFactory,
 	) {}
 
 	async reconstructFromAgentEntity(
@@ -1106,7 +1108,7 @@ export class AgentRuntimeReconstructionService {
 				return resolved;
 			},
 			skills,
-			memoryFactory: this.getMemoryFactory(memoryOwnerAgentId),
+			memoryFactory: this.getMemoryFactory(memoryOwnerAgentId, credentialProvider),
 			buildMcpClient,
 			resolveManagedEmbeddingProviderOptions: async () =>
 				await this.resolveManagedEmbeddingProviderOptions(projectId),
@@ -1397,8 +1399,15 @@ export class AgentRuntimeReconstructionService {
 		return { sourcesById, availableSubAgents };
 	}
 
-	private getMemoryFactory(agentId: string): MemoryFactory {
-		return (_params: AgentJsonMemoryConfig) => this.n8nMemory.getImplementation(agentId);
+	private getMemoryFactory(
+		agentId: string,
+		credentialProvider: AgentCredentialProvider,
+	): MemoryFactory {
+		const factory =
+			this.memoryStorageFactory ??
+			new AgentMemoryStorageFactory(this.n8nMemory, this.credentialsService);
+		return async (memoryConfig: AgentJsonMemoryConfig) =>
+			await factory.resolve({ agentId, memoryConfig, credentialProvider });
 	}
 
 	/**

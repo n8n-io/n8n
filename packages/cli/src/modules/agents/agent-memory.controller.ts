@@ -18,7 +18,13 @@ export class AgentMemoryController {
 		@Param('agentId') agentId: string,
 		@Query query: ListAgentMemoryEntriesQueryDto,
 	) {
-		return await this.agentMemoryEntriesService.list(agentId, projectId, req.user.id, query);
+		return await this.agentMemoryEntriesService.list(
+			agentId,
+			projectId,
+			req.user.id,
+			query,
+			req.user,
+		);
 	}
 
 	@Get('/:agentId/memory-entries/facets')
@@ -29,32 +35,37 @@ export class AgentMemoryController {
 		@Param('projectId') projectId: string,
 		@Param('agentId') agentId: string,
 	) {
-		return await this.agentMemoryEntriesService.listSourceFacets(agentId, projectId, req.user.id);
+		return await this.agentMemoryEntriesService.listSourceFacets(
+			agentId,
+			projectId,
+			req.user.id,
+			req.user,
+		);
 	}
 
 	@Delete('/:agentId/memory-entries/:entryId')
 	@ProjectScope('agent:update')
 	async deleteMemoryEntry(
-		_req: AuthenticatedRequest<{ projectId: string }>,
+		req: AuthenticatedRequest<{ projectId: string }>,
 		_res: Response,
 		@Param('projectId') projectId: string,
 		@Param('agentId') agentId: string,
 		@Param('entryId') entryId: string,
 	) {
-		await this.agentMemoryEntriesService.delete(agentId, projectId, entryId);
+		await this.agentMemoryEntriesService.delete(agentId, projectId, entryId, req.user);
 		return { success: true };
 	}
 
 	@Delete('/:agentId/memory-captures/:captureId')
 	@ProjectScope('agent:update')
 	async deleteMemoryCapture(
-		_req: AuthenticatedRequest<{ projectId: string }>,
+		req: AuthenticatedRequest<{ projectId: string }>,
 		_res: Response,
 		@Param('projectId') projectId: string,
 		@Param('agentId') agentId: string,
 		@Param('captureId') captureId: string,
 	) {
-		await this.agentMemoryEntriesService.deleteCapture(agentId, projectId, captureId);
+		await this.agentMemoryEntriesService.deleteCapture(agentId, projectId, captureId, req.user);
 		return { success: true };
 	}
 }
