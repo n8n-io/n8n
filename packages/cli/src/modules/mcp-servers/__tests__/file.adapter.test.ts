@@ -45,9 +45,16 @@ describe('FileAdapter', () => {
 
 	it('reads the files through the knowledge module while it is on', async () => {
 		const { adapter } = setup(true);
-		service.listFiles.mockResolvedValue([]);
+		const file = {
+			id: 'f1',
+			fileName: 'policy.md',
+			mimeType: 'text/markdown',
+			fileSizeBytes: 20,
+			createdAt: '2026-12-11T10:00:00.000Z',
+		};
+		service.listFiles.mockResolvedValue([file]);
 
-		await adapter.list(ref);
+		await expect(adapter.list(ref)).resolves.toEqual([file]);
 
 		expect(service.listFiles).toHaveBeenCalledWith(ref);
 	});

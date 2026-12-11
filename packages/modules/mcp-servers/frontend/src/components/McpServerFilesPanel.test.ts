@@ -100,6 +100,22 @@ describe('McpServerFilesPanel', () => {
 		expect(api.uploadMcpServerFiles).not.toHaveBeenCalled();
 	});
 
+	it('keeps a file that was uploaded while the first list was loading', async () => {
+		let finishList: (files: McpServerFileDto[]) => void = () => {};
+		api.listMcpServerFiles.mockReturnValueOnce(
+			new Promise<McpServerFileDto[]>((resolve) => (finishList = resolve)),
+		);
+		api.uploadMcpServerFiles.mockResolvedValue([{ ...policy, id: 'f2', fileName: 'prices.csv' }]);
+		renderPanel();
+
+		await pick([new File(['a,b'], 'prices.csv')]);
+		await waitFor(() => expect(screen.getByText('prices.csv')).toBeInTheDocument());
+		finishList([policy]);
+
+		await waitFor(() => expect(api.uploadMcpServerFiles).toHaveBeenCalled());
+		expect(screen.getByText('prices.csv')).toBeInTheDocument();
+	});
+
 	it('shows the error of a failed upload and lets the builder try again', async () => {
 		const error = new Error('Storage is full');
 		api.uploadMcpServerFiles.mockRejectedValueOnce(error);

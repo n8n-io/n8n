@@ -167,6 +167,9 @@ beforeAll(async () => {
 beforeEach(async () => {
 	await clearMcpServerTables();
 	await testDb.truncate(['RefreshToken']);
+	// The rows go with their stored content, so no test leaves content behind.
+	const rows = await fileRows();
+	await Container.get(KnowledgeFileStore).delete(rows);
 	await Container.get(DataSource)
 		.createQueryBuilder()
 		.delete()

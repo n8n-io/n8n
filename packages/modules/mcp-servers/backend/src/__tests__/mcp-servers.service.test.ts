@@ -177,7 +177,7 @@ describe('McpServersService telemetry', () => {
 		);
 	});
 
-	it('keeps the files when the server is not found', async () => {
+	it('keeps the files when another request deleted the server between the lookup and the soft delete', async () => {
 		const { service, servers, files } = setup();
 		servers.findInProject.mockResolvedValue(serverRow());
 		servers.softDelete.mockResolvedValue(false);

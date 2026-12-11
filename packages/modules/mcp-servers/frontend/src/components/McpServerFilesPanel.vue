@@ -20,6 +20,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { formatMbOrGb } from '@n8n/utils/number/bytes';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import {
@@ -59,13 +60,18 @@ const deleting = ref(false);
 const limits = computed(() => settingsStore.moduleSettings.knowledge?.limits);
 const isMarkdown = computed(() => /\.(md|markdown)$/i.test(selected.value?.fileName ?? ''));
 
+/** Counts the changes of the list, so a list response that is older than a change is ignored. */
+let listVersion = 0;
+
 async function load() {
+	const version = ++listVersion;
 	try {
-		files.value = await listMcpServerFiles(
+		const listed = await listMcpServerFiles(
 			rootStore.restApiContext,
 			props.projectId,
 			props.serverId,
 		);
+		if (version === listVersion) files.value = listed;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.files.loadError'));
 	}
@@ -73,8 +79,6 @@ async function load() {
 
 onMounted(load);
 watch(() => props.serverId, load);
-
-const toMb = (bytes: number) => String(Math.floor(bytes / (1024 * 1024)));
 
 /** Checks the limits that the editor knows before the request, as the agent builder does. */
 function uploadProblem(picked: File[]): string | null {
@@ -88,7 +92,7 @@ function uploadProblem(picked: File[]): string | null {
 	const tooLarge = picked.find((file) => file.size > max.maxFileSizeBytes);
 	if (tooLarge) {
 		return i18n.baseText('mcpServers.files.upload.tooLarge', {
-			interpolate: { name: tooLarge.name, size: toMb(max.maxFileSizeBytes) },
+			interpolate: { name: tooLarge.name, size: formatMbOrGb(max.maxFileSizeBytes) },
 		});
 	}
 	const total = [
@@ -97,7 +101,7 @@ function uploadProblem(picked: File[]): string | null {
 	];
 	if (total.reduce((sum, size) => sum + size, 0) > max.maxTotalSizeBytes) {
 		return i18n.baseText('mcpServers.files.upload.totalTooLarge', {
-			interpolate: { size: toMb(max.maxTotalSizeBytes) },
+			interpolate: { size: formatMbOrGb(max.maxTotalSizeBytes) },
 		});
 	}
 	return null;
@@ -128,6 +132,7 @@ async function onFilesPicked(event: Event) {
 			props.serverId,
 			picked,
 		);
+		listVersion++;
 		files.value = [...files.value, ...added];
 	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.files.upload.error'));
@@ -167,6 +172,7 @@ async function deleteSelected() {
 	deleting.value = true;
 	try {
 		await deleteMcpServerFile(rootStore.restApiContext, props.projectId, props.serverId, file.id);
+		listVersion++;
 		files.value = files.value.filter(({ id }) => id !== file.id);
 		selected.value = null;
 	} catch (error) {
