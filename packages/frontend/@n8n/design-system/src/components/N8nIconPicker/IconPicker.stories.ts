@@ -1,11 +1,13 @@
 import type { StoryFn } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 import N8nIconPicker from './IconPicker.vue';
 
 export default {
 	title: 'Core/IconPicker',
+	tags: ['visual'],
 	component: N8nIconPicker,
 	argTypes: {
 		buttonTooltip: {
@@ -96,4 +98,17 @@ export const WithColorPicker = ColorPickerTemplate.bind({});
 WithColorPicker.args = {
 	buttonTooltip: 'Select an icon color',
 	showColorPicker: true,
+};
+
+/*
+ * Open state for the visual tests. The story clicks the button and waits until
+ * the picker shows. The picker teleports to `body`, so the screenshot is of the
+ * full viewport.
+ */
+export const DefaultOpen = DefaultTemplate.bind({});
+DefaultOpen.args = Default.args;
+DefaultOpen.parameters = { visual: { target: 'viewport' } };
+DefaultOpen.play = async ({ canvasElement }) => {
+	await userEvent.click(within(canvasElement).getByRole('button'));
+	await waitFor(async () => await expect(within(document.body).getByRole('dialog')).toBeVisible());
 };

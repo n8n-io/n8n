@@ -25,6 +25,7 @@ const ICON_EXAMPLES = [
 
 const meta = {
 	title: 'Core/Badge',
+	tags: ['visual'],
 	component: N8nBadge,
 	argTypes: {
 		variant: {
@@ -151,6 +152,14 @@ export const WithIcons: Story = {
 };
 
 export const Clickable: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: function renderClickable() {
 		return {
 			components: { N8nBadge },

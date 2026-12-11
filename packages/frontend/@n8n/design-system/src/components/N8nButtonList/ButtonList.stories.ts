@@ -6,6 +6,7 @@ import N8nIconButton from '../N8nIconButton/IconButton.vue';
 
 const meta = {
 	title: 'Core/ButtonList',
+	tags: ['visual'],
 	component: N8nButtonList,
 	parameters: {
 		docs: {
@@ -35,6 +36,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nButtonList, N8nButton },
 		setup() {

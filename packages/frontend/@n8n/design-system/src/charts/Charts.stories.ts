@@ -7,6 +7,7 @@ const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 // No `component`: the stories render both chart components, and each needs its own `data`.
 const meta = {
 	title: 'Core/Charts',
+	tags: ['visual'],
 } satisfies Meta;
 
 export default meta;

@@ -4,6 +4,7 @@ import N8nInputLabel from './InputLabel.vue';
 
 export default {
 	title: 'Core/InputLabel',
+	tags: ['visual'],
 	component: N8nInputLabel,
 	argTypes: {},
 	parameters: {

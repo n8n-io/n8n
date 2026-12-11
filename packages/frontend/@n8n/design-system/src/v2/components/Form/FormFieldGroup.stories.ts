@@ -7,6 +7,7 @@ import { N8nRadioGroup, N8nRadioGroupItem } from '../../../components/N8nRadioGr
 
 const meta = {
 	title: 'Core/Form/FormFieldGroup',
+	tags: ['visual'],
 	component: FormFieldGroup,
 	parameters: {
 		docs: {

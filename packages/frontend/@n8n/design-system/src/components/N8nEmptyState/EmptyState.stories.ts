@@ -10,6 +10,7 @@ import N8nText from '../N8nText';
 
 export default {
 	title: 'Core/EmptyState',
+	tags: ['visual'],
 	component: N8nEmptyState,
 	argTypes: {
 		calloutTheme: {

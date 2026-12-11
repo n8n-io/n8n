@@ -4,6 +4,7 @@ import N8nInfoTip from './InfoTip.vue';
 
 export default {
 	title: 'Core/InfoTip',
+	tags: ['visual'],
 	component: N8nInfoTip,
 
 	parameters: {

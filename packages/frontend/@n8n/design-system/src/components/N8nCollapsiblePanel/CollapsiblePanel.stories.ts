@@ -10,6 +10,7 @@ import N8nSelect from '../N8nSelect';
 
 export default {
 	title: 'Core/CollapsiblePanel',
+	tags: ['visual'],
 	component: N8nCollapsiblePanel,
 	argTypes: {
 		modelValue: {
@@ -91,6 +92,14 @@ Default.args = {
 	title: 'Query Parameter 1',
 	modelValue: true,
 	showActionsOnHover: true,
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'button' },
+			{ name: 'focus', action: 'focus', selector: 'button' },
+		],
+	},
 };
 
 export const Collapsed = DefaultWithActions.bind({});

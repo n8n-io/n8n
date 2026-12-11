@@ -6,6 +6,7 @@ import PreviewBadge from '../PreviewBadge/PreviewBadge.vue';
 
 const meta = {
 	title: 'Core/EnterpriseReadinessBadge',
+	tags: ['visual'],
 	component: EnterpriseReadinessBadge,
 	argTypes: {
 		size: {

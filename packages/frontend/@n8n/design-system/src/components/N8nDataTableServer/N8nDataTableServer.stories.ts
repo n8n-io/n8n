@@ -46,6 +46,7 @@ function formatSort(sortBy: TableOptions['sortBy']) {
 
 export default {
 	title: 'Core/DataTableServer',
+	tags: ['visual'],
 	component: N8nDataTableServer,
 	parameters: {
 		docs: {

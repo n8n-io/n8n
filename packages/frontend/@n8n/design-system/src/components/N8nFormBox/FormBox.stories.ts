@@ -5,6 +5,7 @@ import N8nFormBox from './FormBox.vue';
 
 export default {
 	title: 'Core/FormBox',
+	tags: ['visual'],
 	component: N8nFormBox,
 	argTypes: {},
 	parameters: {

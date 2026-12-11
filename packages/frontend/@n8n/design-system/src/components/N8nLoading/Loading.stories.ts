@@ -6,6 +6,7 @@ import N8nSpinner from '../N8nSpinner/Spinner.vue';
 
 export default {
 	title: 'Core/Loading',
+	tags: ['visual'],
 	component: N8nLoading,
 	argTypes: {
 		animated: {

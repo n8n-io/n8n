@@ -7,6 +7,7 @@ import N8nText from '../N8nText/Text.vue';
 
 export default {
 	title: 'Core/Card',
+	tags: ['visual'],
 	component: N8nCard,
 
 	parameters: {
@@ -45,6 +46,11 @@ export const Hoverable: StoryFn = (args, { argTypes }) => ({
 
 Hoverable.args = {
 	hoverable: true,
+};
+Hoverable.parameters = {
+	visual: {
+		states: [{ name: 'hover', action: 'hover', selector: '[class*="card"]' }],
+	},
 };
 
 export const WithSlots: StoryFn = (args, { argTypes }) => ({
