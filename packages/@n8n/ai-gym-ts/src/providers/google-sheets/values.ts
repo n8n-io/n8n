@@ -91,6 +91,8 @@ function cellJson(cell: Cell | undefined, unformatted: boolean): unknown {
 
 interface WriteCounts {
 	rows: number;
+	/** The rows that got at least one cell. A row of `null` only, with `skipNull`, gets none. */
+	writtenRows: number;
 	maxCols: number;
 	cells: number;
 }
@@ -124,7 +126,7 @@ export function writeMatrix(
 	values: unknown,
 	skipNull: boolean,
 ): WriteCounts {
-	const counts: WriteCounts = { rows: 0, maxCols: 0, cells: 0 };
+	const counts: WriteCounts = { rows: 0, writtenRows: 0, maxCols: 0, cells: 0 };
 	if (!Array.isArray(values)) return counts;
 	for (const [offset, row] of values.entries()) {
 		const items = Array.isArray(row) ? row : [];
@@ -136,7 +138,10 @@ export function writeMatrix(
 			written = true;
 			counts.cells++;
 		}
-		if (written) writeRow(context, docId, sid, startRow + offset, cells);
+		if (written) {
+			writeRow(context, docId, sid, startRow + offset, cells);
+			counts.writtenRows++;
+		}
 		counts.maxCols = Math.max(counts.maxCols, items.length);
 		counts.rows++;
 	}
@@ -312,7 +317,7 @@ export function batchUpdateValues(
 			item.values,
 			true,
 		);
-		totalRows += counts.rows;
+		totalRows += counts.writtenRows;
 		totalCells += counts.cells;
 	}
 	changed(context, doc);

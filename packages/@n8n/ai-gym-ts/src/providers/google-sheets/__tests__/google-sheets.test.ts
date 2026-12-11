@@ -357,6 +357,16 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		]);
 	});
 
+	it('counts only the rows that get a cell in values:batchUpdate', async () => {
+		const id = await create();
+
+		const updated = await api('POST', `${SHEETS}/${id}/values:batchUpdate`, {
+			data: [{ range: 'Sheet1!A1', values: [[null], ['x']] }],
+		});
+
+		expect(bodyOf(updated)).toMatchObject({ totalUpdatedRows: 1, totalUpdatedCells: 1 });
+	});
+
 	it('adds, renames and deletes sheets, and deletes rows', async () => {
 		const id = await create();
 		const at = (path: string) => `${SHEETS}/${id}${path}`;
