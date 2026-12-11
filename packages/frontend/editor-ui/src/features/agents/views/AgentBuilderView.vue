@@ -2394,7 +2394,7 @@ function normalizeAgentMemoryConfig(config: AgentJsonConfig): AgentJsonConfig {
 		memory: {
 			...config.memory,
 			enabled: true,
-			storage: 'n8n',
+			storage: config.memory?.storage ?? 'n8n',
 		},
 	};
 }

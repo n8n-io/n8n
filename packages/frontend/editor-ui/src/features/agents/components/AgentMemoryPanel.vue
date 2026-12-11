@@ -7,11 +7,22 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIconButton,
+	N8nInput,
+	N8nOption,
+	N8nSelect,
 	N8nText,
 	N8nSwitch,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { MANAGED_CREDENTIAL_TOKEN } from '@n8n/api-types';
+import {
+	DEFAULT_MONGODB_MEMORY_COLLECTION_NAME,
+	DEFAULT_POSTGRES_MEMORY_TABLE_NAME,
+	DEFAULT_REDIS_MEMORY_KEY_PREFIX,
+	DEFAULT_REDIS_MEMORY_TTL_SECONDS,
+	MANAGED_CREDENTIAL_TOKEN,
+	type AgentMemoryStorageType,
+	type ExternalMemoryStorageConfig,
+} from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import CredentialPicker from '@/features/credentials/components/CredentialPicker/CredentialPicker.vue';
 import { AGENT_EPISODIC_MEMORY_CREDENTIAL_TYPE } from '../constants';
@@ -21,6 +32,15 @@ import AgentPanel from './AgentPanel.vue';
 
 import type { AgentJsonConfig } from '../types';
 import shared from '../styles/agent-panel.module.scss';
+
+const EXTERNAL_STORAGE_CREDENTIAL_META: Record<
+	Exclude<AgentMemoryStorageType, 'n8n'>,
+	{ credentialType: string; appName: string }
+> = {
+	postgres: { credentialType: 'postgres', appName: 'Postgres' },
+	redis: { credentialType: 'redis', appName: 'Redis' },
+	mongodb: { credentialType: 'mongoDb', appName: 'MongoDB' },
+};
 
 const props = withDefaults(
 	defineProps<{ config: AgentJsonConfig | null; disabled?: boolean; embedded?: boolean }>(),
@@ -36,6 +56,34 @@ const credentialDialogOpen = ref(false);
 const guidanceDialogOpen = ref(false);
 const settingsStore = useSettingsStore();
 const projectId = useAgentProjectId();
+
+const storageType = computed<AgentMemoryStorageType>(() => props.config?.memory?.storage ?? 'n8n');
+const externalStorage = computed<ExternalMemoryStorageConfig | null>(
+	() => props.config?.memory?.externalStorage ?? null,
+);
+const externalCredentialMeta = computed(() =>
+	storageType.value === 'n8n' ? null : EXTERNAL_STORAGE_CREDENTIAL_META[storageType.value],
+);
+
+const storageOptions = computed(() => [
+	{
+		value: 'n8n' as const,
+		label: i18n.baseText('agents.builder.memory.storage.option.n8n' as BaseTextKey),
+	},
+	{
+		value: 'postgres' as const,
+		label: i18n.baseText('agents.builder.memory.storage.option.postgres' as BaseTextKey),
+	},
+	{
+		value: 'redis' as const,
+		label: i18n.baseText('agents.builder.memory.storage.option.redis' as BaseTextKey),
+	},
+	{
+		value: 'mongodb' as const,
+		label: i18n.baseText('agents.builder.memory.storage.option.mongodb' as BaseTextKey),
+	},
+]);
+
 const episodicMemory = computed(() => props.config?.memory?.episodicMemory ?? null);
 const episodicMemoryEnabled = computed(() => episodicMemory.value?.enabled === true);
 const episodicMemoryGuidance = computed(() => {
@@ -56,8 +104,111 @@ function buildEnabledMemoryConfig() {
 	return {
 		...existingMemory,
 		enabled: true,
-		storage: 'n8n' as const,
+		storage: existingMemory?.storage ?? ('n8n' as const),
 	};
+}
+
+function defaultExternalStorage(
+	type: Exclude<AgentMemoryStorageType, 'n8n'>,
+): ExternalMemoryStorageConfig {
+	switch (type) {
+		case 'postgres':
+			return {
+				type: 'postgres',
+				credential: '',
+				tableName: DEFAULT_POSTGRES_MEMORY_TABLE_NAME,
+			};
+		case 'mongodb':
+			return {
+				type: 'mongodb',
+				credential: '',
+				collectionName: DEFAULT_MONGODB_MEMORY_COLLECTION_NAME,
+				databaseName: '',
+			};
+		case 'redis':
+			return {
+				type: 'redis',
+				credential: '',
+				keyPrefix: DEFAULT_REDIS_MEMORY_KEY_PREFIX,
+				ttlSeconds: DEFAULT_REDIS_MEMORY_TTL_SECONDS,
+			};
+	}
+}
+
+function onStorageTypeChange(nextType: AgentMemoryStorageType) {
+	const base = buildEnabledMemoryConfig();
+	if (nextType === 'n8n') {
+		const { externalStorage: _removed, ...rest } = base;
+		emit('update:config', {
+			memory: {
+				...rest,
+				storage: 'n8n',
+			},
+		});
+		return;
+	}
+
+	const existingMatches = base.externalStorage?.type === nextType ? base.externalStorage : null;
+	emit('update:config', {
+		memory: {
+			...base,
+			storage: nextType,
+			externalStorage: existingMatches ?? defaultExternalStorage(nextType),
+		},
+	});
+}
+
+function updateExternalStorage(
+	updater: (current: ExternalMemoryStorageConfig) => ExternalMemoryStorageConfig,
+) {
+	if (storageType.value === 'n8n') return;
+	const current =
+		externalStorage.value?.type === storageType.value
+			? externalStorage.value
+			: defaultExternalStorage(storageType.value);
+	emit('update:config', {
+		memory: {
+			...buildEnabledMemoryConfig(),
+			storage: storageType.value,
+			externalStorage: updater(current),
+		},
+	});
+}
+
+function onExternalCredentialSelected(credentialId: string) {
+	updateExternalStorage((current) => ({ ...current, credential: credentialId }));
+}
+
+function onPostgresTableNameChange(value: string) {
+	updateExternalStorage((current) =>
+		current.type === 'postgres' ? { ...current, tableName: value } : current,
+	);
+}
+
+function onMongoCollectionNameChange(value: string) {
+	updateExternalStorage((current) =>
+		current.type === 'mongodb' ? { ...current, collectionName: value } : current,
+	);
+}
+
+function onMongoDatabaseNameChange(value: string) {
+	updateExternalStorage((current) =>
+		current.type === 'mongodb' ? { ...current, databaseName: value } : current,
+	);
+}
+
+function onRedisKeyPrefixChange(value: string) {
+	updateExternalStorage((current) =>
+		current.type === 'redis' ? { ...current, keyPrefix: value } : current,
+	);
+}
+
+function onRedisTtlChange(value: string | number) {
+	const parsed = Number.parseInt(String(value), 10);
+	const ttlSeconds = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+	updateExternalStorage((current) =>
+		current.type === 'redis' ? { ...current, ttlSeconds } : current,
+	);
 }
 
 function enableEpisodicMemory(credentialId: string) {
@@ -126,6 +277,173 @@ function onEpisodicMemoryToggle(enabled: boolean) {
 				{{ i18n.baseText('agents.builder.memory.alwaysOn') }}
 			</N8nText>
 		</template>
+
+		<div :class="shared.settingRow">
+			<div :class="shared.settingLabel">
+				<N8nText step="sm" bold :class="shared.dataEntryLabel">
+					{{ i18n.baseText('agents.builder.memory.storage.label' as BaseTextKey) }}
+				</N8nText>
+				<N8nText step="sm" color="text-light">
+					{{ i18n.baseText('agents.builder.memory.storage.hint' as BaseTextKey) }}
+				</N8nText>
+			</div>
+			<div :class="[shared.settingControl, $style.storageSelect]">
+				<N8nSelect
+					:model-value="storageType"
+					size="small"
+					:disabled="props.disabled"
+					data-testid="agent-memory-storage-select"
+					@update:model-value="(value) => onStorageTypeChange(value as AgentMemoryStorageType)"
+				>
+					<N8nOption
+						v-for="option in storageOptions"
+						:key="option.value"
+						:value="option.value"
+						:label="option.label"
+					/>
+				</N8nSelect>
+			</div>
+		</div>
+
+		<div
+			v-if="externalCredentialMeta && externalStorage"
+			:class="$style.externalStorageConfig"
+			data-testid="agent-memory-external-storage-config"
+		>
+			<div :class="$style.fieldRow">
+				<N8nText step="sm" bold :class="shared.dataEntryLabel">
+					{{ i18n.baseText('agents.builder.memory.storage.credential.label' as BaseTextKey) }}
+				</N8nText>
+				<CredentialPicker
+					:key="externalCredentialMeta.credentialType"
+					:app-name="externalCredentialMeta.appName"
+					size="small"
+					button-size="small"
+					:credential-type="externalCredentialMeta.credentialType"
+					:selected-credential-id="externalStorage.credential || null"
+					:project-id="projectId"
+					:show-delete="false"
+					:hide-create-new="false"
+					teleported
+					credential-modal-append-to-body
+					data-testid="agent-memory-external-credential-picker"
+					@credential-selected="onExternalCredentialSelected"
+				/>
+			</div>
+
+			<template v-if="externalStorage.type === 'postgres'">
+				<div :class="$style.fieldRow">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">
+						{{
+							i18n.baseText('agents.builder.memory.storage.postgres.tableName.label' as BaseTextKey)
+						}}
+					</N8nText>
+					<N8nInput
+						:model-value="externalStorage.tableName"
+						size="small"
+						:disabled="props.disabled"
+						:placeholder="DEFAULT_POSTGRES_MEMORY_TABLE_NAME"
+						data-testid="agent-memory-postgres-table-name"
+						@update:model-value="onPostgresTableNameChange"
+					/>
+					<N8nText size="small" color="text-light">
+						{{
+							i18n.baseText('agents.builder.memory.storage.postgres.tableName.hint' as BaseTextKey)
+						}}
+					</N8nText>
+				</div>
+			</template>
+
+			<template v-else-if="externalStorage.type === 'mongodb'">
+				<div :class="$style.fieldRow">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">
+						{{
+							i18n.baseText(
+								'agents.builder.memory.storage.mongodb.collectionName.label' as BaseTextKey,
+							)
+						}}
+					</N8nText>
+					<N8nInput
+						:model-value="externalStorage.collectionName"
+						size="small"
+						:disabled="props.disabled"
+						:placeholder="DEFAULT_MONGODB_MEMORY_COLLECTION_NAME"
+						data-testid="agent-memory-mongodb-collection-name"
+						@update:model-value="onMongoCollectionNameChange"
+					/>
+					<N8nText size="small" color="text-light">
+						{{
+							i18n.baseText(
+								'agents.builder.memory.storage.mongodb.collectionName.hint' as BaseTextKey,
+							)
+						}}
+					</N8nText>
+				</div>
+				<div :class="$style.fieldRow">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">
+						{{
+							i18n.baseText(
+								'agents.builder.memory.storage.mongodb.databaseName.label' as BaseTextKey,
+							)
+						}}
+					</N8nText>
+					<N8nInput
+						:model-value="externalStorage.databaseName ?? ''"
+						size="small"
+						:disabled="props.disabled"
+						:placeholder="
+							i18n.baseText(
+								'agents.builder.memory.storage.mongodb.databaseName.placeholder' as BaseTextKey,
+							)
+						"
+						data-testid="agent-memory-mongodb-database-name"
+						@update:model-value="onMongoDatabaseNameChange"
+					/>
+				</div>
+			</template>
+
+			<template v-else-if="externalStorage.type === 'redis'">
+				<div :class="$style.fieldRow">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">
+						{{
+							i18n.baseText('agents.builder.memory.storage.redis.keyPrefix.label' as BaseTextKey)
+						}}
+					</N8nText>
+					<N8nInput
+						:model-value="externalStorage.keyPrefix"
+						size="small"
+						:disabled="props.disabled"
+						:placeholder="DEFAULT_REDIS_MEMORY_KEY_PREFIX"
+						data-testid="agent-memory-redis-key-prefix"
+						@update:model-value="onRedisKeyPrefixChange"
+					/>
+					<N8nText size="small" color="text-light">
+						{{ i18n.baseText('agents.builder.memory.storage.redis.keyPrefix.hint' as BaseTextKey) }}
+					</N8nText>
+				</div>
+				<div :class="$style.fieldRow">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">
+						{{
+							i18n.baseText('agents.builder.memory.storage.redis.ttlSeconds.label' as BaseTextKey)
+						}}
+					</N8nText>
+					<N8nInput
+						:model-value="externalStorage.ttlSeconds"
+						type="number"
+						:min="0"
+						size="small"
+						:disabled="props.disabled"
+						data-testid="agent-memory-redis-ttl-seconds"
+						@update:model-value="onRedisTtlChange"
+					/>
+					<N8nText size="small" color="text-light">
+						{{
+							i18n.baseText('agents.builder.memory.storage.redis.ttlSeconds.hint' as BaseTextKey)
+						}}
+					</N8nText>
+				</div>
+			</template>
+		</div>
 
 		<div :class="shared.settingRow">
 			<div :class="shared.settingLabel">
@@ -242,6 +560,26 @@ function onEpisodicMemoryToggle(enabled: boolean) {
 	overflow-y: auto;
 	scrollbar-width: thin;
 	scrollbar-color: var(--border-color) transparent;
+}
+
+.storageSelect {
+	min-width: 160px;
+}
+
+.externalStorageConfig {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	padding: var(--spacing--sm);
+	border: 1px solid var(--border-color);
+	border-radius: var(--radius);
+	background: var(--color--background--light-2);
+}
+
+.fieldRow {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--3xs);
 }
 
 .titleGroup {
