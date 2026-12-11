@@ -13036,6 +13036,7 @@
 	"promotions.preview.card.calledBy": "Called by {names}",
 	"promotions.preview.card.globalScope": "Global",
 	"promotions.preview.card.credential.valuesNotPromoted": "Credential values are not promoted. Enter them on the destination.",
+	"promotions.preview.card.credential.outsideAccess": "This credential is outside your access. You can apply without it.",
 	"promotions.preview.field.before": "Before",
 	"promotions.preview.field.after": "After",
 	"promotions.preview.field.empty": "None",
