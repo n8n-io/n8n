@@ -320,9 +320,19 @@ function encodeIndex(value: unknown): unknown {
 	const out: Record<string, unknown> = {};
 	for (const [key, item] of Object.entries(value)) {
 		if (key.startsWith('$')) throw new Error(`The store cannot save the index key ${key}.`);
-		out[key] = encodeIndex(item);
+		setOwn(out, key, encodeIndex(item));
 	}
 	return out;
+}
+
+/** Sets a key as an own property, so a key such as `__proto__` does not change the prototype. */
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+	Object.defineProperty(target, key, {
+		value,
+		enumerable: true,
+		writable: true,
+		configurable: true,
+	});
 }
 
 function isTagged<K extends string>(value: object, tag: K): value is Record<K, unknown> {
@@ -349,7 +359,7 @@ function decodeIndex(value: unknown): unknown {
 	const out: Record<string, unknown> = {};
 	for (const [key, item] of Object.entries(value)) {
 		if (key.startsWith('$')) throw new SnapshotFormatError(`The index key ${key} is not valid.`);
-		out[key] = decodeIndex(item);
+		setOwn(out, key, decodeIndex(item));
 	}
 	return out;
 }

@@ -332,6 +332,19 @@ describe('TenantStore snapshot', () => {
 		expect(() => new TenantStore(100).restore(snapshot, [])).toThrow(SnapshotFormatError);
 	});
 
+	it('restores a __proto__ key of an index as an own key', () => {
+		const snapshot = overTheWire<StoreSnapshot>({ kinds: [], deleted: [], indexes: [] });
+		snapshot.indexes.push(['x.index', JSON.parse('{"__proto__":{"polluted":true},"a":1}')]);
+		const store = new TenantStore(100);
+		expect(store.restore(snapshot, [])).toBe(true);
+
+		const index = store.index<Record<string, unknown>>('x.index', () => ({}));
+		expect(Object.getPrototypeOf(index)).toBe(Object.prototype);
+		expect(Object.keys(index)).toEqual(['__proto__', 'a']);
+		expect(index.polluted).toBeUndefined();
+		expect(store.snapshot().indexes).toEqual(snapshot.indexes);
+	});
+
 	it('restores a sorted index that keeps its order', () => {
 		const store = new TenantStore(100);
 		const snapshot: StoreSnapshot = {
