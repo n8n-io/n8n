@@ -220,6 +220,16 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect((await append([['i', 'j']])).updatedRow).toBe(4);
 	});
 
+	it('reads a sheet whose title is longer than 64 characters', async () => {
+		const title = 'T'.repeat(90);
+		const created = await api('POST', SHEETS, { sheets: [{ properties: { title } }] });
+		const at = `${SHEETS}/${bodyOf(created).spreadsheetId}/values/${encodeURIComponent(`'${title}'!A1`)}`;
+
+		await api('PUT', at, { values: [['x']] });
+
+		expect(bodyOf(await api('GET', at)).values).toEqual([['x']]);
+	});
+
 	it('refuses a range that does not parse', async () => {
 		const id = await create();
 

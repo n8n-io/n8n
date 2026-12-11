@@ -80,9 +80,9 @@ function looksLikeCell(text: string): boolean {
 
 function unquote(raw: string): string {
 	if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
-		return raw.slice(1, -1).replaceAll("''", "'").slice(0, 64);
+		return raw.slice(1, -1).replaceAll("''", "'");
 	}
-	return raw.slice(0, 64);
+	return raw;
 }
 
 function columnLetters(col: number): string {
