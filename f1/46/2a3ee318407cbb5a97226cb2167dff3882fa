@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/package.json
+  ai_agent 84
+packages/frontend/editor-ui/src/app/init/legacyExpressionEvaluator.ts
+  s_c4b4c31ad8b32c::t_faa81adb5890d5 7
+pnpm-lock.yaml
+  ai_agent 7394-7396
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f1462a3ee318407cbb5a97226cb2167dff3882fa",
+  "prompts": {},
+  "sessions": {
+    "s_c4b4c31ad8b32c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e3f6965-9937-4105-96f0-28f5920861ad",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+packages/@n8n/workflow-sdk/package.json
+  ai_agent 98
+packages/@n8n/workflow-sdk/src/workflow-builder/layout-utils.test.ts
+  ai_agent 19,667-669
+pnpm-lock.yaml
+  ai_agent 5201-5203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4dbc8c44ab5b95d450bdccd5f30d09242ee1ca89",
+  "prompts": {}
+}
