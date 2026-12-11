@@ -77,6 +77,7 @@ export class AgentTestRunController {
 		// A world belongs to the chat of the run. No run uses a thread that the server could guess.
 		const chat = { userId: req.user.id, projectId, agentId, testChatId: payload.sessionId };
 		this.simulationSessions.resetForTestChat(chat);
+		await this.simulationSessions.clearSavedWorld(chat);
 		// Any main can run the chat's next turn, so each one drops its world. A no-op outside queue mode.
 		try {
 			await this.publisher.publishCommand({ command: 'reset-agent-test-run', payload: chat });

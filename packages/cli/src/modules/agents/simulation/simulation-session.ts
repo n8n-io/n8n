@@ -158,7 +158,20 @@ export interface SimulationSessionInit {
 	markTestChat?: () => Promise<void>;
 	/** When true, safe read-only HTTP calls may pass through while writes stay held. Default: false. */
 	allowReadThrough?: boolean;
+	/** The held actions of a session that another main saved. */
+	heldActions?: HeldActionDescriptor[];
+	/** Saves the world and the held actions for the other mains. Never throws. */
+	saveWorld?: () => Promise<void>;
+	/**
+	 * True when the chat had a saved world that could not be restored, so this session starts on
+	 * a new, empty world. The first served tool call tells the user.
+	 */
+	worldReset?: boolean;
 }
+
+/** Shown on the first served tool call after the saved world of a test chat was lost. */
+export const WORLD_RESET_DETAIL =
+	'The test world of this chat was lost and started again empty. Earlier writes in this chat are not in it.';
 
 /** Guards every tool call of one test chat and records each call's route. Fails closed. */
 export class SimulationSession {
@@ -177,6 +190,10 @@ export class SimulationSession {
 	private capabilities: Map<string, ToolTestCapability>;
 
 	private readonly markTestChatFn: SimulationSessionInit['markTestChat'];
+
+	private readonly saveWorldFn: SimulationSessionInit['saveWorld'];
+
+	private worldResetPending: boolean;
 
 	// A cached runtime keeps this session's hooks, so a replacement session needs its own runtime.
 	private readonly instanceId = randomUUID();
@@ -201,11 +218,22 @@ export class SimulationSession {
 		this.allowReadThrough = init.allowReadThrough === true;
 		this.capabilities = new Map(init.capabilities.map((tool) => [tool.toolName, tool]));
 		this.markTestChatFn = init.markTestChat;
+		this.saveWorldFn = init.saveWorld;
+		this.worldResetPending = init.worldReset === true;
+		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
 	}
 
 	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
 	async markTestChat(): Promise<void> {
 		await this.markTestChatFn?.();
+	}
+
+	/**
+	 * After a turn or a commit: saves the world and the held actions, so that the main that runs
+	 * the next turn can restore them. Does nothing without a shared store.
+	 */
+	async saveWorld(): Promise<void> {
+		await this.saveWorldFn?.();
 	}
 
 	get runtimeCacheKey(): string {
@@ -217,7 +245,12 @@ export class SimulationSession {
 		this.capabilities = new Map(capabilities.map((tool) => [tool.toolName, tool]));
 	}
 
-	private recordDecision(toolCallId: string, decision: ToolCallSimulation): void {
+	private recordDecision(toolCallId: string, made: ToolCallSimulation): void {
+		let decision = made;
+		if (this.worldResetPending && decision.route !== 'blocked') {
+			this.worldResetPending = false;
+			decision = { ...decision, detail: decision.detail ?? WORLD_RESET_DETAIL };
+		}
 		this.decisions.delete(toolCallId);
 		this.decisions.set(toolCallId, decision);
 		if (this.decisions.size > MAX_PENDING_DECISIONS) {

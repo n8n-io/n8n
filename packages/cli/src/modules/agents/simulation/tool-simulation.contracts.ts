@@ -35,6 +35,18 @@ export interface SimulationBackend {
 	 * moment a thread is removed. Best effort: n8n logs a failure and does not retry. Optional.
 	 */
 	closeWorld?(worldId: string): Promise<void>;
+
+	/**
+	 * The state of an open world as a JSON-safe value, so that another main can restore it.
+	 * `undefined` when this backend cannot save its worlds. Optional.
+	 */
+	saveWorld?(worldId: string): Promise<unknown>;
+
+	/**
+	 * Opens a world from the value of `saveWorld`, under the same world ID. The world then
+	 * answers as the saved world did. Optional, and only useful together with `saveWorld`.
+	 */
+	restoreWorld?(worldId: string, saved: unknown): Promise<SimulationWorld>;
 }
 
 export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';

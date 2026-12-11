@@ -1,8 +1,9 @@
 import { Service } from '@n8n/di';
 
 /**
- * What a test chat needs from the in-process AI Gym (`@n8n/ai-gym`). The module that loads the Gym
- * binds it to `AgentSimulationGymProvider`.
+ * What a test chat needs from the in-process AI Gym: `PackagedAiGym` (`@n8n/ai-gym`, backend `gym`)
+ * or `TsAiGym` (`@n8n/ai-gym-ts`, backend `gym-ts`). The module that loads the Gym binds it to
+ * `AgentSimulationGymProvider`.
  *
  * The port speaks in Gym vendors and requests, never in n8n credentials: the Gym mints the token a
  * tenant accepts and signs the request itself, so no stored secret reaches it.
@@ -10,7 +11,7 @@ import { Service } from '@n8n/di';
 export interface AgentSimulationGym {
 	/**
 	 * Resolves when the Gym can serve requests. Rejects when it cannot run on this instance, for
-	 * example when its native addon does not load.
+	 * example when its package or its native addon does not load.
 	 */
 	ready(): Promise<void>;
 
@@ -24,8 +25,27 @@ export interface AgentSimulationGym {
 	 */
 	vendorForHost(host: string, nodeType?: string): Promise<string | undefined>;
 
+	/**
+	 * The field of an n8n credential type that holds the secret its service signs events with,
+	 * and the Gym vendor of that service. `undefined` when the credential type has none. A Gym
+	 * without this method gets the fixed list of the simulation backend.
+	 */
+	signingSecretField?(credentialType: string): Promise<SigningSecretField | undefined>;
+
+	/**
+	 * The name of a service that the Gym has but this instance turned off, for a node type or a
+	 * host. `undefined` when the Gym never had the service. A test chat says so to the user.
+	 */
+	turnedOff?(target: { nodeType?: string; host?: string }): Promise<string | undefined>;
+
 	/** Opens an empty tenant. Each test chat world gets its own. */
 	openTenant(id: string): Promise<AgentSimulationGymTenant>;
+
+	/**
+	 * Opens a tenant from the value of `AgentSimulationGymTenant.export`, also of another
+	 * process. Rejects when this Gym cannot import a tenant. Optional.
+	 */
+	importTenant?(id: string, exported: unknown): Promise<AgentSimulationGymTenant>;
 }
 
 /**
@@ -73,8 +93,19 @@ export interface AgentSimulationGymTenant {
 	 */
 	signingSecret(vendor: string): Promise<string | undefined>;
 
+	/**
+	 * The state of the tenant as a JSON-safe value for `AgentSimulationGym.importTenant`.
+	 * `undefined` when this Gym cannot export a tenant. Optional.
+	 */
+	export?(): Promise<unknown>;
+
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;
+}
+
+export interface SigningSecretField {
+	vendor: string;
+	field: string;
 }
 
 /** The subset of n8n's request options the Gym request handler reads. */

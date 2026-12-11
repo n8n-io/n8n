@@ -1,0 +1,306 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+
+import {
+	manifestOf,
+	type ProviderDefinition,
+	type ProviderService,
+	providerOfService,
+} from './provider';
+import type { LazyServiceDefinition, ServiceDefinition } from './service';
+import { type ByteBudget, SeedTemplate } from './store';
+import { parseTenantSnapshot, Tenant, type TenantServices } from './tenant';
+import { DEFAULT_LIMITS, type GymLimits, type GymManifest } from './types';
+
+export interface GymOptions {
+	/** The providers of the Gym, for example the built-in providers. */
+	providers?: ProviderDefinition[];
+	/** Services without a provider, for tests. Each gets a provider of its own. */
+	services?: Array<ServiceDefinition | LazyServiceDefinition>;
+	limits?: Partial<GymLimits>;
+}
+
+interface ServiceEntry {
+	provider: ProviderDefinition;
+	declared: ProviderService;
+}
+
+export interface CreateTenantOptions {
+	/** Auto-generated when omitted. */
+	id?: string;
+}
+
+/**
+ * The providers and services of a Gym, found by slug and by host without a scan. An exact host
+ * wins over a wildcard host (`*.example.com`), and a longer wildcard wins over a shorter one. A
+ * host that several services share lists them in the order of the Gym. A provider loads the code
+ * of its services on the first use of one of them.
+ */
+export class ServiceRegistry implements TenantServices {
+	private readonly bySlug = new Map<string, ServiceEntry>();
+
+	private readonly loaded = new Map<string, ServiceDefinition>();
+
+	private readonly loading = new Map<string, Promise<void>>();
+
+	private readonly providers = new Map<string, ProviderDefinition>();
+
+	/** The provider of each store namespace. */
+	private readonly byNamespace = new Map<string, string>();
+
+	/** The slugs of each exact host. */
+	private readonly byHost = new Map<string, string[]>();
+
+	/** The slugs of each wildcard host, by suffix, for example `.example.com`. */
+	private readonly bySuffix = new Map<string, string[]>();
+
+	/** The lengths of the wildcard suffixes, longest first. */
+	private readonly suffixLengths: number[] = [];
+
+	private readonly seeds = new Map<string, SeedTemplate>();
+
+	constructor(
+		providers: Iterable<ProviderDefinition>,
+		services: Iterable<ServiceDefinition | LazyServiceDefinition> = [],
+	) {
+		for (const provider of [...providers, ...[...services].map(providerOfService)]) {
+			if (this.providers.has(provider.id)) {
+				throw new Error(`The Gym has two providers with the ID ${provider.id}.`);
+			}
+			this.providers.set(provider.id, provider);
+			for (const namespace of provider.storeNamespaces) {
+				const owner = this.byNamespace.get(namespace);
+				if (owner) throw new Error(`The providers ${owner} and ${provider.id} share ${namespace}.`);
+				this.byNamespace.set(namespace, provider.id);
+			}
+			for (const declared of provider.services) {
+				if (this.bySlug.has(declared.slug)) {
+					throw new Error(`The Gym has two services with the slug ${declared.slug}.`);
+				}
+				this.bySlug.set(declared.slug, { provider, declared });
+				for (const pattern of declared.hosts) {
+					const host = pattern.toLowerCase();
+					const [index, key] = host.startsWith('*')
+						? [this.bySuffix, host.slice(1)]
+						: [this.byHost, host];
+					const list = index.get(key);
+					if (list) list.push(declared.slug);
+					else index.set(key, [declared.slug]);
+				}
+			}
+		}
+		const lengths = new Set([...this.bySuffix.keys()].map((suffix) => suffix.length));
+		this.suffixLengths.push(...[...lengths].sort((a, b) => b - a));
+	}
+
+	/** The service when its provider is loaded. See `load`. */
+	get(slug: string): ServiceDefinition | undefined {
+		return this.loaded.get(slug);
+	}
+
+	/** The service, loaded with the other services of its provider on the first call. */
+	async load(slug: string): Promise<ServiceDefinition | undefined> {
+		const known = this.loaded.get(slug);
+		if (known) return known;
+		const entry = this.bySlug.get(slug);
+		if (!entry) return undefined;
+		let loading = this.loading.get(entry.provider.id);
+		if (!loading) {
+			loading = this.loadProvider(entry.provider);
+			this.loading.set(entry.provider.id, loading);
+		}
+		await loading;
+		return this.loaded.get(slug);
+	}
+
+	private async loadProvider(provider: ProviderDefinition): Promise<void> {
+		const services = await provider.load();
+		for (const { slug: declared } of provider.services) {
+			const service = services[declared];
+			if (service?.slug !== declared) {
+				throw new Error(`The provider ${provider.id} did not load the service ${declared}.`);
+			}
+			this.loaded.set(declared, service);
+		}
+	}
+
+	/** The provider of a service. */
+	providerOf(slug: string): ProviderDefinition | undefined {
+		return this.bySlug.get(slug)?.provider;
+	}
+
+	/** The provider that owns a store kind or index, by its namespace. */
+	providerOfStoreName(name: string): string | undefined {
+		const dot = name.indexOf('.');
+		return dot < 0 ? undefined : this.byNamespace.get(name.slice(0, dot));
+	}
+
+	provider(id: string): ProviderDefinition | undefined {
+		return this.providers.get(id);
+	}
+
+	/** How n8n sends the token of a service. */
+	auth(slug: string): ProviderService['auth'] | undefined {
+		return this.bySlug.get(slug)?.declared.auth;
+	}
+
+	/** The slug and hosts of each service, and each provider, without a load. */
+	manifest(): GymManifest {
+		return {
+			vendors: [...this.bySlug.values()].map(({ declared }) => ({
+				slug: declared.slug,
+				hosts: [...declared.hosts],
+			})),
+			providers: [...this.providers.values()].map(manifestOf),
+		};
+	}
+
+	/** The number of services that are loaded. */
+	get loadedCount(): number {
+		return this.loaded.size;
+	}
+
+	/** The slug of the first service, of the selected ones, that serves the host. No load. */
+	slugForHost(host: string, selected?: ReadonlySet<string>): string | undefined {
+		const pick = (list: readonly string[] | undefined) =>
+			list && (selected ? list.find((candidate) => selected.has(candidate)) : list[0]);
+		const exact = pick(this.byHost.get(host));
+		if (exact) return exact;
+		for (const length of this.suffixLengths) {
+			if (host.length <= length) continue;
+			const wildcard = pick(this.bySuffix.get(host.slice(host.length - length)));
+			if (wildcard) return wildcard;
+		}
+		return undefined;
+	}
+
+	/** The first service, of the selected ones, that serves the host, loaded. */
+	async forHost(
+		host: string,
+		selected?: ReadonlySet<string>,
+	): Promise<ServiceDefinition | undefined> {
+		const slug = this.slugForHost(host, selected);
+		return slug === undefined ? undefined : await this.load(slug);
+	}
+
+	seed(service: ServiceDefinition): SeedTemplate {
+		let template = this.seeds.get(service.slug);
+		if (!template) {
+			template = new SeedTemplate(service.seedRecords?.() ?? []);
+			this.seeds.set(service.slug, template);
+		}
+		return template;
+	}
+}
+
+/** A Gym in this process. It holds its tenants in memory and sends nothing out of the process. */
+export class Gym {
+	private readonly tenants = new Map<string, Tenant>();
+
+	/** The token keys of the live tenants, so a new tenant checks its key without a scan. */
+	private readonly keys = new Set<string>();
+
+	private readonly services: ServiceRegistry;
+
+	readonly limits: Readonly<GymLimits>;
+
+	private readonly budget: ByteBudget;
+
+	private closed = false;
+
+	constructor(options: GymOptions) {
+		this.services = new ServiceRegistry(options.providers ?? [], options.services ?? []);
+		this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+		this.budget = { maxBytes: this.limits.maxBytes, usedBytes: 0 };
+	}
+
+	static async create(options: GymOptions): Promise<Gym> {
+		return new Gym(options);
+	}
+
+	async manifest(): Promise<GymManifest> {
+		return this.services.manifest();
+	}
+
+	/** The number of services whose code the Gym loaded. A lazy service loads on its first use. */
+	get loadedServiceCount(): number {
+		return this.services.loadedCount;
+	}
+
+	async createTenant(options: CreateTenantOptions = {}): Promise<Tenant> {
+		const id = this.freeId(options.id ?? randomUUID());
+		let key: string;
+		do key = randomBytes(7).toString('hex');
+		while (this.keys.has(key));
+		return this.add(new Tenant(id, key, ...this.tenantParts()));
+	}
+
+	/**
+	 * A tenant from `Tenant.export()` of this Gym or of another Gym. It answers each call as the
+	 * original did: the same records in the same order, the ID counter, the tokens and secrets,
+	 * the deleted seed records and the event position. Its event log starts empty.
+	 */
+	async importTenant(snapshot: unknown, options: CreateTenantOptions = {}): Promise<Tenant> {
+		const parsed = parseTenantSnapshot(snapshot);
+		// The seed records of the services come with their code.
+		for (const provider of parsed.providers) {
+			for (const slug of provider.seeded) await this.services.load(slug);
+		}
+		const id = this.freeId(options.id ?? parsed.id);
+		// The tokens of the snapshot carry its key, so it must not name a live tenant of this Gym.
+		if (this.keys.has(parsed.key)) {
+			throw new Error(`The Gym already has a tenant with the token key of tenant ${parsed.id}.`);
+		}
+		const tenant = new Tenant(id, parsed.key, ...this.tenantParts());
+		tenant.restore(parsed);
+		return this.add(tenant);
+	}
+
+	private freeId(id: string): string {
+		if (this.closed) throw new Error('The Gym is closed.');
+		if (this.tenants.has(id)) throw new Error(`tenant ${id} already exists`);
+		if (this.tenants.size >= this.limits.maxTenants)
+			throw new Error('The Gym has no free tenant slot.');
+		return id;
+	}
+
+	private tenantParts() {
+		return [
+			this.services,
+			this.limits,
+			this.budget,
+			(closed: Tenant) => {
+				if (this.tenants.get(closed.id) !== closed) return;
+				this.tenants.delete(closed.id);
+				this.keys.delete(closed.key);
+			},
+		] as const;
+	}
+
+	private add(tenant: Tenant): Tenant {
+		this.tenants.set(tenant.id, tenant);
+		this.keys.add(tenant.key);
+		return tenant;
+	}
+
+	async tenant(id: string): Promise<Tenant> {
+		const tenant = this.tenants.get(id);
+		if (!tenant) throw new Error(`tenant ${id} does not exist`);
+		return tenant;
+	}
+
+	get tenantCount(): number {
+		return this.tenants.size;
+	}
+
+	/** The bytes of records that the tenants of the Gym hold together. */
+	get usedBytes(): number {
+		return this.budget.usedBytes;
+	}
+
+	/** Destroys each tenant. Safe to call more than once. */
+	close(): void {
+		if (this.closed) return;
+		this.closed = true;
+		for (const tenant of [...this.tenants.values()]) void tenant.destroy();
+	}
+}

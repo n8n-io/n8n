@@ -1,0 +1,591 @@
+import { randomBytes } from 'node:crypto';
+
+import { bearerToken, json, parseTarget, withBody } from './http';
+import type { ProviderAuth, ProviderDefinition } from './provider';
+import { type ServiceContext, type ServiceDefinition, unknownTenant } from './service';
+import { type ByteBudget, type SeedTemplate, type StoreSnapshot, TenantStore } from './store';
+import type { CredentialResult, GymEvent, GymLimits, GymRequest, GymResponse } from './types';
+
+export const TENANT_SNAPSHOT_FORMAT = 'ai-gym-ts-tenant';
+
+export const TENANT_SNAPSHOT_VERSION = 2;
+
+/** What a tenant holds for one provider, in a snapshot. */
+export interface ProviderSnapshot {
+	/** The ID of the provider. */
+	id: string;
+	/** The version of the provider that wrote the records. */
+	version: number;
+	/** The services of the provider whose seed records the tenant has. */
+	seeded: string[];
+	/** Token to service slug. */
+	tokens: Array<[token: string, service: string]>;
+	/** Service slug to signing secret. */
+	secrets: Array<[service: string, secret: string]>;
+	store: StoreSnapshot;
+}
+
+/**
+ * What `Tenant.export()` returns: plain JSON. It holds what the tenant wrote, by provider, not the
+ * shared seed records, and not the buffered events: an import continues the event sequence with
+ * an empty log.
+ */
+export interface TenantSnapshot {
+	format: typeof TENANT_SNAPSHOT_FORMAT;
+	version: typeof TENANT_SNAPSHOT_VERSION;
+	id: string;
+	/** The key that the tokens of the tenant carry. */
+	key: string;
+	/** The last value of the ID counter. */
+	seq: number;
+	/** The sequence number of the last event. */
+	eventSeq: number;
+	providers: ProviderSnapshot[];
+}
+
+/** An import gets a value of a different format or version. */
+export class SnapshotFormatError extends Error {}
+
+export function parseTenantSnapshot(value: unknown): TenantSnapshot {
+	const snapshot = value as Partial<TenantSnapshot> | null;
+	if (
+		snapshot === null ||
+		typeof snapshot !== 'object' ||
+		snapshot.format !== TENANT_SNAPSHOT_FORMAT
+	) {
+		throw new SnapshotFormatError(
+			`The value is not a tenant snapshot of this Gym (format ${TENANT_SNAPSHOT_FORMAT}).`,
+		);
+	}
+	if (snapshot.version !== TENANT_SNAPSHOT_VERSION) {
+		throw new SnapshotFormatError(
+			`The tenant snapshot has version ${String(snapshot.version)}. This Gym reads version ${TENANT_SNAPSHOT_VERSION} only.`,
+		);
+	}
+	return snapshot as TenantSnapshot;
+}
+
+/** Events that one tenant keeps. Older events are dropped first. */
+const MAX_EVENTS = 1_000;
+
+/** A service throws it when the tenant cannot hold one more record. */
+export class CapacityExceededError extends Error {
+	constructor() {
+		super('The tenant is full.');
+	}
+}
+
+export interface RequestHandlerOptions {
+	/** Slugs of the services to simulate. Omit for each service of the Gym. */
+	services?: string[];
+}
+
+export type RequestHandler = (request: GymRequest) => Promise<GymResponse | undefined>;
+
+/** What a tenant needs from its Gym: the providers, services and their shared seed records. */
+export interface TenantServices {
+	/** The service when its provider is loaded. */
+	get(slug: string): ServiceDefinition | undefined;
+	/** The service, loaded with its provider on the first call. */
+	load(slug: string): Promise<ServiceDefinition | undefined>;
+	/** The first service, of the selected ones, that serves the host, loaded. */
+	forHost(host: string, selected?: ReadonlySet<string>): Promise<ServiceDefinition | undefined>;
+	/** The shared seed records of the service, built on the first call. */
+	seed(service: ServiceDefinition): SeedTemplate;
+	providerOf(slug: string): ProviderDefinition | undefined;
+	provider(id: string): ProviderDefinition | undefined;
+	providerOfStoreName(name: string): string | undefined;
+	auth(slug: string): ProviderAuth | undefined;
+}
+
+/**
+ * One isolated world. Each test chat gets its own tenant, and a tenant shares no state with
+ * another tenant. A service gets its state in the tenant on the first call to it, so a tenant
+ * costs nothing for a service that its chat does not use.
+ */
+export class Tenant {
+	private destroyed = false;
+
+	private readonly store: TenantStore;
+
+	private seq = 0;
+
+	private readonly eventLog = new EventLog();
+
+	/** Token to service slug. */
+	private readonly tokens = new Map<string, string>();
+
+	/** Service slug to the secret the tenant signs its events with. */
+	private readonly secrets = new Map<string, string>();
+
+	/** The services whose shared seed records the store has. */
+	private readonly seeded = new Set<string>();
+
+	/**
+	 * The records of providers that a snapshot named and this Gym cannot read: a provider that it
+	 * does not have, or another version of one. They go back into each export as they came, and
+	 * the tenant does not serve the provider.
+	 */
+	private readonly carried = new Map<string, ProviderSnapshot>();
+
+	private readonly context: ServiceContext;
+
+	/**
+	 * @param key 14 random hex digits, unique among the live tenants of the Gym. It is random, not
+	 * a counter, so a tenant that another Gym imports does not take the key of one of its tenants.
+	 */
+	constructor(
+		readonly id: string,
+		readonly key: string,
+		private readonly services: TenantServices,
+		readonly limits: Readonly<GymLimits>,
+		budget: ByteBudget,
+		private readonly onDestroy: (tenant: Tenant) => void,
+	) {
+		this.store = new TenantStore(limits.maxRecordsPerTenant, limits.maxBytesPerTenant, budget);
+		this.context = new TenantContext(this, this.store);
+	}
+
+	get isDestroyed(): boolean {
+		return this.destroyed;
+	}
+
+	/** The bytes of the records of this tenant, as its byte limit counts them. */
+	get usedBytes(): number {
+		return this.store.byteSize;
+	}
+
+	/**
+	 * A token names the tenant that minted it, as a token of the reference Gym does. Another tenant of
+	 * the Gym, or a later tenant with the same ID, answers it with 401 `unknown_tenant`.
+	 */
+	async mintCredential(service: string): Promise<CredentialResult> {
+		const definition = await this.loadService(service);
+		const token = `${definition.tokenPrefix}gym_${this.key}_${randomBytes(16).toString('hex')}`;
+		this.tokens.set(token, service);
+		let secret = this.secrets.get(service);
+		if (!secret) {
+			secret = randomBytes(16).toString('hex');
+			this.secrets.set(service, secret);
+		}
+		const auth = this.services.auth(service);
+		return {
+			...definition.mintCredential(this.context, token, secret),
+			...(auth ? { header: auth.header, prefix: auth.prefix } : {}),
+		};
+	}
+
+	/** The IDs of the providers whose saved records this tenant keeps but cannot serve. */
+	get carriedProviders(): string[] {
+		return [...this.carried.keys()];
+	}
+
+	/**
+	 * A handler in the shape that n8n calls: a request to a host of a selected service gets a
+	 * reply, a request to any other host gets `undefined`.
+	 */
+	requestHandler(options: RequestHandlerOptions = {}): RequestHandler {
+		const selected = options.services ? new Set(options.services) : undefined;
+		return async (request) => await this.dispatch(selected, request);
+	}
+
+	async state(service: string): Promise<Record<string, unknown>> {
+		this.assertLive();
+		const definition = await this.loadService(service);
+		this.ensureSeeded(definition);
+		return definition.stateView(this.context);
+	}
+
+	async events(options: { since?: number } = {}): Promise<{ events: GymEvent[] }> {
+		return { events: this.eventLog.since(options.since ?? 0, this.id) };
+	}
+
+	/** Puts the state back to a new tenant. The tokens and the event log are kept. */
+	async reset(): Promise<{ reset: boolean }> {
+		this.assertLive();
+		this.store.clear();
+		this.seeded.clear();
+		this.carried.clear();
+		this.eventLog.add('admin', 'tenant.reset', '', true);
+		return { reset: true };
+	}
+
+	/**
+	 * The state of the tenant as plain JSON, for `Gym.importTenant`. The records are the objects
+	 * of the tenant, so serialise the snapshot before the next call to the tenant.
+	 */
+	async export(): Promise<TenantSnapshot> {
+		this.assertLive();
+		const byProvider = new Map<string, ProviderSnapshot>();
+		const entry = (providerId: string): ProviderSnapshot => {
+			let found = byProvider.get(providerId);
+			if (!found) {
+				const provider = this.services.provider(providerId);
+				if (!provider) throw new Error(`The Gym has no provider ${providerId}.`);
+				found = {
+					id: providerId,
+					version: provider.version,
+					seeded: [],
+					tokens: [],
+					secrets: [],
+					store: { kinds: [], deleted: [], indexes: [] },
+				};
+				byProvider.set(providerId, found);
+			}
+			return found;
+		};
+		const ofService = (slug: string) => {
+			const provider = this.services.providerOf(slug);
+			if (!provider) throw new Error(`The Gym has no service ${slug}.`);
+			return provider.id;
+		};
+		const ofStoreName = (name: string) => {
+			const provider = this.services.providerOfStoreName(name);
+			if (!provider) throw new Error(`No provider owns the store name ${name}.`);
+			return provider;
+		};
+		const live = (providerId: string) => !this.carried.has(providerId);
+
+		for (const slug of this.seeded) {
+			const id = ofService(slug);
+			if (live(id)) entry(id).seeded.push(slug);
+		}
+		for (const [token, slug] of this.tokens) {
+			const id = ofService(slug);
+			if (live(id)) entry(id).tokens.push([token, slug]);
+		}
+		for (const [slug, secret] of this.secrets) {
+			const id = ofService(slug);
+			if (live(id)) entry(id).secrets.push([slug, secret]);
+		}
+		const store = this.store.snapshot();
+		for (const [kind, rows] of store.kinds) {
+			const id = ofStoreName(kind);
+			if (live(id)) entry(id).store.kinds.push([kind, rows]);
+		}
+		for (const deleted of store.deleted) {
+			const id = ofStoreName(deleted.slice(0, deleted.indexOf('\u0000')));
+			if (live(id)) entry(id).store.deleted.push(deleted);
+		}
+		for (const [name, value] of store.indexes) {
+			const id = ofStoreName(name);
+			if (live(id)) entry(id).store.indexes.push([name, value]);
+		}
+		return {
+			format: TENANT_SNAPSHOT_FORMAT,
+			version: TENANT_SNAPSHOT_VERSION,
+			id: this.id,
+			key: this.key,
+			seq: this.seq,
+			eventSeq: this.eventLog.position,
+			providers: [...byProvider.values(), ...this.carried.values()],
+		};
+	}
+
+	/**
+	 * Fills a new tenant from a snapshot. For `Gym.importTenant` only. The records of a provider
+	 * that this Gym does not have, or has in another version, stay as they are for the next export.
+	 */
+	restore(snapshot: TenantSnapshot): void {
+		for (const saved of snapshot.providers) {
+			const provider = this.services.provider(saved.id);
+			if (!provider || provider.version !== saved.version) {
+				this.carried.set(saved.id, saved);
+				continue;
+			}
+			const seeds = saved.seeded.map((slug) => {
+				const service = this.service(slug);
+				this.seeded.add(slug);
+				return this.services.seed(service);
+			});
+			if (!this.store.restore(saved.store, seeds)) throw new CapacityExceededError();
+			for (const [token, service] of saved.tokens) this.tokens.set(token, service);
+			for (const [service, secret] of saved.secrets) this.secrets.set(service, secret);
+		}
+		this.seq = snapshot.seq;
+		this.eventLog.position = snapshot.eventSeq;
+	}
+
+	async destroy(): Promise<{ deleted: boolean }> {
+		if (this.destroyed) return { deleted: false };
+		this.destroyed = true;
+		this.store.clear();
+		this.tokens.clear();
+		this.eventLog.clear();
+		this.onDestroy(this);
+		return { deleted: true };
+	}
+
+	/** For the context of the services. */
+	nextSeq(): number {
+		return ++this.seq;
+	}
+
+	ownsToken(service: string, token: string): boolean {
+		return this.tokens.get(token) === service;
+	}
+
+	mintUrlToken(prefix: string): string {
+		return `${prefix}gymr_${this.key}_${randomBytes(4).toString('hex')}`;
+	}
+
+	recordChange(type: string, entity: { type: string; id: string }) {
+		this.eventLog.add('state_change', type, '', true, undefined, entity);
+	}
+
+	/**
+	 * Answers one request. After the service is loaded, the reply runs in one step without an
+	 * `await`, so two calls to a tenant never interleave their writes.
+	 */
+	private async dispatch(
+		selected: ReadonlySet<string> | undefined,
+		request: GymRequest,
+	): Promise<GymResponse | undefined> {
+		const target = parseTarget(request);
+		if (!target) return undefined;
+		const service = await this.services.forHost(target.host, selected);
+		if (!service) return undefined;
+		const provider = this.services.providerOf(service.slug);
+		if (provider && this.carried.has(provider.id)) return undefined;
+		// A handler can outlive its tenant. It then answers as the reference Gym, and does not throw.
+		if (this.destroyed) return service.replyWithoutTenant(target);
+		if (this.isForeignToken(bearerToken(target))) {
+			return this.logged(service.slug, target, '', false, unknownTenant());
+		}
+		const parsed = withBody(target, request.body, this.limits.maxJsonDepth);
+		if (Buffer.byteLength(parsed.rawBody) > this.limits.maxBodyBytes) {
+			return this.logged(service.slug, parsed, '', false, json(413, requestTooLarge));
+		}
+		this.ensureSeeded(service);
+		try {
+			const reply = service.handle(this.context, parsed);
+			return this.logged(service.slug, parsed, reply.eventType, reply.ok, reply.response);
+		} catch (error) {
+			if (error instanceof CapacityExceededError) {
+				return this.logged(service.slug, parsed, '', false, json(507, capacityExceeded));
+			}
+			throw error;
+		}
+	}
+
+	private logged(
+		service: string,
+		request: { method: string; host: string; path: string },
+		type: string,
+		ok: boolean,
+		response: GymResponse,
+	): GymResponse {
+		const success = ok && response.statusCode < 400;
+		this.eventLog.add('request', type, service, success, request, undefined, response.statusCode);
+		return response;
+	}
+
+	/** The seed of a service always fits, so a full Gym can still serve a new tenant. */
+	private ensureSeeded(service: ServiceDefinition) {
+		if (!service.seedRecords) return;
+		const template = this.services.seed(service);
+		if (!this.store.hasSeed(template)) {
+			this.store.attach(template);
+			this.seeded.add(service.slug);
+		}
+	}
+
+	private service(slug: string): ServiceDefinition {
+		const service = this.services.get(slug);
+		if (!service) throw new Error(`The Gym has no service ${slug}.`);
+		return service;
+	}
+
+	private async loadService(slug: string): Promise<ServiceDefinition> {
+		const service = await this.services.load(slug);
+		if (!service) throw new Error(`The Gym has no service ${slug}.`);
+		return service;
+	}
+
+	private assertLive() {
+		if (this.destroyed) throw new Error(`tenant ${this.id} was destroyed`);
+	}
+
+	private isForeignToken(token: string): boolean {
+		const minted = GYM_TOKEN.exec(token);
+		return minted !== null && minted[1] !== this.key;
+	}
+}
+
+/** What a service gets for one call: the tenant, without its own methods. */
+class TenantContext implements ServiceContext {
+	constructor(
+		private readonly tenant: Tenant,
+		readonly store: TenantStore,
+	) {}
+
+	get tenantId(): string {
+		return this.tenant.id;
+	}
+
+	get limits(): Readonly<GymLimits> {
+		return this.tenant.limits;
+	}
+
+	now(): number {
+		return Date.now();
+	}
+
+	nextSeq(): number {
+		return this.tenant.nextSeq();
+	}
+
+	ownsToken(service: string, token: string): boolean {
+		return this.tenant.ownsToken(service, token);
+	}
+
+	mintUrlToken(prefix: string): string {
+		return this.tenant.mintUrlToken(prefix);
+	}
+
+	recordChange(type: string, entity: { type: string; id: string }): void {
+		this.tenant.recordChange(type, entity);
+	}
+}
+
+type EventKind = GymEvent['kind'];
+
+/**
+ * What most events share: the kind, type, service and request line. The Gym keeps one of each,
+ * so an event of a tenant holds a reference to it. The cache stops growing at its limit; an
+ * event after that gets a shape of its own.
+ */
+interface EventShape {
+	kind: EventKind;
+	type: string;
+	service: string;
+	success: boolean;
+	request?: { method: string; host: string; path: string };
+	entityType?: string;
+}
+
+const SHAPES = new Map<string, EventShape>();
+const MAX_SHAPES = 4_096;
+
+function shapeOf(shape: EventShape): EventShape {
+	const { kind, type, service, success, request, entityType } = shape;
+	const key = [
+		kind,
+		type,
+		service,
+		success ? 1 : 0,
+		request?.method,
+		request?.host,
+		request?.path,
+		entityType,
+	].join('\u0000');
+	const known = SHAPES.get(key);
+	if (known) return known;
+	const frozen = Object.freeze({
+		...shape,
+		...(request ? { request: Object.freeze({ ...request }) } : {}),
+	});
+	if (SHAPES.size < MAX_SHAPES) SHAPES.set(key, frozen);
+	return frozen;
+}
+
+/**
+ * The event log of a tenant, in columns: a time, a shared shape, a status and an entity ID for
+ * each event. The columns grow to `MAX_EVENTS` and then hold the newest events in a ring, so an
+ * event costs the same with a full log. The log builds the `GymEvent` objects, with their ISO
+ * times, only when a caller reads them.
+ */
+class EventLog {
+	private times: number[] = [];
+
+	private shapes: EventShape[] = [];
+
+	private statuses: number[] = [];
+
+	private entityIds: Array<string | undefined> = [];
+
+	/** The column position of the oldest event, once the ring is full. */
+	private head = 0;
+
+	/** The sequence number of the last event. */
+	private last = 0;
+
+	/** The sequence number of the last event. An import sets it on an empty log. */
+	get position(): number {
+		return this.last;
+	}
+
+	set position(seq: number) {
+		this.last = seq;
+	}
+
+	add(
+		kind: EventKind,
+		type: string,
+		service: string,
+		success: boolean,
+		request?: { method: string; host: string; path: string },
+		entity?: { type: string; id: string },
+		status = 0,
+	) {
+		const shape = shapeOf({ kind, type, service, success, request, entityType: entity?.type });
+		this.last++;
+		if (this.times.length < MAX_EVENTS) {
+			this.times.push(Date.now());
+			this.shapes.push(shape);
+			this.statuses.push(status);
+			this.entityIds.push(entity?.id);
+			return;
+		}
+		const at = this.head;
+		this.times[at] = Date.now();
+		this.shapes[at] = shape;
+		this.statuses[at] = status;
+		this.entityIds[at] = entity?.id;
+		this.head = (at + 1) % MAX_EVENTS;
+	}
+
+	since(seq: number, tenant: string): GymEvent[] {
+		const count = this.times.length;
+		const first = this.last - count + 1;
+		const events: GymEvent[] = [];
+		for (let n = Math.max(0, seq - first + 1); n < count; n++) {
+			const at = (this.head + n) % count;
+			const shape = this.shapes[at];
+			const event: GymEvent = {
+				outcome: shape.success ? 'success' : 'failure',
+				kind: shape.kind,
+				type: shape.type,
+				service: shape.service,
+				seq: first + n,
+				ts: new Date(this.times[at]).toISOString(),
+				tenant,
+			};
+			if (shape.request) event.request = { ...shape.request, status: this.statuses[at] };
+			if (shape.entityType !== undefined) {
+				event.entity = { type: shape.entityType, id: this.entityIds[at] ?? '' };
+			}
+			events.push(event);
+		}
+		return events;
+	}
+
+	clear() {
+		this.times = [];
+		this.shapes = [];
+		this.statuses = [];
+		this.entityIds = [];
+		this.head = 0;
+	}
+}
+
+/** The key of the tenant in a token that a tenant of a Gym minted. */
+const GYM_TOKEN = /^[a-z0-9_.]+-?gym_([0-9a-f]{14})_[0-9a-f]+$/;
+
+const requestTooLarge = {
+	ok: false,
+	error: 'request_too_large',
+	detail: "the request body is larger than the gym's request buffer",
+};
+
+const capacityExceeded = { ok: false, error: 'gym_capacity_exceeded' };

@@ -87,6 +87,13 @@ async function captureHeldWrite(
 	);
 }
 
+/** A session service whose store claims each action for this main. */
+function sessionService() {
+	const service = mock<SimulationSessionService>();
+	service.claimHeldAction.mockResolvedValue(true);
+	return service;
+}
+
 function makeAgent(tools: BuiltTool[], mcpTools: BuiltTool[] = []) {
 	return {
 		declaredTools: tools,
@@ -109,7 +116,7 @@ describe('HeldActionCommitService', () => {
 
 	it('rejects a commit from a user without agent:read, because the replay runs the draft', async () => {
 		vi.mocked(userHasScopes).mockResolvedValue(false);
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		const runtimeCache = mock<AgentRuntimeCacheService>();
 		const service = new HeldActionCommitService(mock<Logger>(), simulationSessions, runtimeCache);
 
@@ -150,7 +157,7 @@ describe('HeldActionCommitService', () => {
 		expect(world.handleRequest).toHaveBeenCalledTimes(2);
 		expect(session.listHeldActions().map((a) => a.actionId)).toEqual(['tc-1', 'tc-2']);
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 
 		const { agent, runtimeCache } = makeRuntime([
@@ -203,6 +210,57 @@ describe('HeldActionCommitService', () => {
 		expect(runtimeCache.getRuntime).toHaveBeenCalledTimes(1);
 	});
 
+	it('reports an action that another main claimed as already committed, and does not run it', async () => {
+		const { session } = createSimulatedSession();
+		const realSlack = vi.fn(async () => ({ ok: true }));
+		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hello' }, realSlack);
+		const simulationSessions = sessionService();
+		simulationSessions.getSession.mockResolvedValue(session);
+		simulationSessions.claimHeldAction.mockResolvedValue(false);
+		const { runtimeCache } = makeRuntime([
+			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
+		]);
+		const service = new HeldActionCommitService(mock<Logger>(), simulationSessions, runtimeCache);
+
+		const result = await service.commitHeldActions({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			user,
+			testChatId: 'chat-1',
+			actionIds: ['tc-1'],
+		});
+
+		expect(result.results).toEqual([
+			{ actionId: 'tc-1', toolName: 'slack_post_message', status: 'already_committed' },
+		]);
+		expect(realSlack).not.toHaveBeenCalled();
+		expect(runtimeCache.getRuntime).not.toHaveBeenCalled();
+		// The claim of this main is given back, so the action is not stuck on this main.
+		expect(session.beginCommitAction('tc-1')).toMatchObject({ status: 'ready' });
+	});
+
+	it('gives the store claim back when a replay does not start', async () => {
+		const { session } = createSimulatedSession();
+		await captureHeldWrite(session, 'slack_post_message', 'tc-1', {}, vi.fn());
+		const simulationSessions = sessionService();
+		simulationSessions.getSession.mockResolvedValue(session);
+		const { runtimeCache } = makeRuntime([]);
+		const service = new HeldActionCommitService(mock<Logger>(), simulationSessions, runtimeCache);
+
+		await service.commitHeldActions({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			user,
+			testChatId: 'chat-1',
+			actionIds: ['tc-1'],
+		});
+
+		expect(simulationSessions.releaseHeldAction).toHaveBeenCalledWith(
+			expect.objectContaining({ testChatId: 'chat-1' }),
+			'tc-1',
+		);
+	});
+
 	it('prevents double execution when duplicate actionIds arrive in the same request or concurrently', async () => {
 		const { session } = createSimulatedSession();
 		let releaseTool!: () => void;
@@ -215,7 +273,7 @@ describe('HeldActionCommitService', () => {
 
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Once' }, realSlack);
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
@@ -264,7 +322,7 @@ describe('HeldActionCommitService', () => {
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Fail' }, vi.fn());
 		await captureHeldWrite(session, 'gmail_send_email', 'tc-2', { to: 'a@b.com' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
@@ -313,7 +371,7 @@ describe('HeldActionCommitService', () => {
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Once' }, vi.fn());
 		await captureHeldWrite(session, 'gmail_send_email', 'tc-2', { to: 'a@b.com' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
@@ -353,7 +411,7 @@ describe('HeldActionCommitService', () => {
 		const realSlack = vi.fn().mockResolvedValue({ ok: true });
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Later' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtime, runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
@@ -390,7 +448,7 @@ describe('HeldActionCommitService', () => {
 		const realMcp = vi.fn().mockResolvedValue({ ok: true });
 		await captureHeldWrite(session, 'crm_update_contact', 'tc-1', { id: 'c-1' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtimeCache } = makeRuntime(
 			[],
@@ -417,7 +475,7 @@ describe('HeldActionCommitService', () => {
 		const realSlack = vi.fn().mockResolvedValue({ ok: true });
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Deploy now' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtime, runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
@@ -470,7 +528,7 @@ describe('HeldActionCommitService', () => {
 			.mockResolvedValueOnce({ ok: true });
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hi' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
@@ -505,7 +563,7 @@ describe('HeldActionCommitService', () => {
 		const realSlack = vi.fn().mockResolvedValue({ ok: true });
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hi' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
@@ -532,7 +590,7 @@ describe('HeldActionCommitService', () => {
 		const { session } = createSimulatedSession();
 		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hi' }, vi.fn());
 
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(session);
 		const { runtimeCache } = makeRuntime([
 			{ name: 'slack_post_message', description: 'Slack', handler: vi.fn() },
@@ -556,7 +614,7 @@ describe('HeldActionCommitService', () => {
 	});
 
 	it('throws NotFoundError when no simulation session is bound to the caller, agent, and test chat', async () => {
-		const simulationSessions = mock<SimulationSessionService>();
+		const simulationSessions = sessionService();
 		simulationSessions.getSession.mockResolvedValue(undefined);
 		const runtimeCache = mock<AgentRuntimeCacheService>();
 

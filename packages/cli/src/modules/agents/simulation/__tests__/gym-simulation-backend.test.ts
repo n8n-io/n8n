@@ -52,10 +52,18 @@ function setup({ bound = true, loads = true } = {}) {
 	const tenants: ReturnType<typeof fakeTenant>[] = [];
 	const gym: AgentSimulationGym = {
 		ready: vi.fn(async () => {
-			if (!loads) throw new Error('Unable to locate aigym.node');
+			if (!loads) throw new Error("Cannot find module '@n8n/ai-gym-ts'");
 		}),
 		vendorForNodeType: vi.fn(async (nodeType: string) => VENDORS_BY_NODE[nodeType]),
 		vendorForHost: vi.fn(async (host: string) => VENDORS_BY_HOST[host]),
+		signingSecretField: vi.fn(async (credentialType: string) =>
+			credentialType.startsWith('slack')
+				? { vendor: 'slack', field: 'signatureSecret' }
+				: undefined,
+		),
+		turnedOff: vi.fn(async ({ nodeType, host }: { nodeType?: string; host?: string }) =>
+			nodeType === 'n8n-nodes-base.linearTool' || host === 'api.linear.app' ? 'Linear' : undefined,
+		),
 		openTenant: vi.fn(async (id: string) => {
 			const tenant = fakeTenant(id);
 			tenants.push(tenant);
@@ -133,6 +141,49 @@ describe('GymSimulationBackend', () => {
 				detail: 'The test world does not have web search yet.',
 			},
 		]);
+	});
+
+	it('says which service the instance turned off, and how to turn it on', async () => {
+		const { backend } = setup();
+		const turnedOff =
+			'The test world of this instance does not simulate Linear. An admin can turn it on with N8N_AGENTS_SIMULATION_GYM_PROVIDERS.';
+
+		const [capability] = await backend.describeTools({
+			...agent,
+			tools: [{ toolName: 'Create issue', kind: 'node', nodeType: 'n8n-nodes-base.linearTool' }],
+		});
+		const world = await backend.openWorld(openInput);
+		const reply = await world.handleRequest(
+			{ protocol: 'http', method: 'POST', url: 'https://api.linear.app/graphql' },
+			call,
+		);
+
+		expect(capability).toMatchObject({ testability: 'blocked', detail: turnedOff });
+		expect(reply).toEqual({ outcome: 'unsupported', detail: turnedOff });
+	});
+
+	it('says only that the test world lacks a service when the Gym names no turned-off ones', async () => {
+		const { backend, gym } = setup();
+		delete gym.turnedOff;
+
+		const [capability] = await backend.describeTools({
+			...agent,
+			tools: [{ toolName: 'Create issue', kind: 'node', nodeType: 'n8n-nodes-base.linearTool' }],
+		});
+		const world = await backend.openWorld(openInput);
+		const reply = await world.handleRequest(
+			{ protocol: 'http', method: 'POST', url: 'https://api.linear.app/graphql' },
+			call,
+		);
+
+		expect(capability).toMatchObject({
+			testability: 'blocked',
+			detail: 'The test world does not have n8n-nodes-base.linearTool yet.',
+		});
+		expect(reply).toEqual({
+			outcome: 'unsupported',
+			detail: 'The test world does not have api.linear.app.',
+		});
 	});
 
 	it('serves a later read from an earlier write in the same world', async () => {
@@ -574,6 +625,21 @@ describe('GymSimulationBackend', () => {
 				await expect(world.credentialValues?.(credentialType)).resolves.toEqual({
 					signatureSecret: `signing-secret-of-${world.worldId}`,
 				});
+			},
+		);
+
+		it.each(['slackApi', 'slackOAuth2Api'])(
+			'gives %s the Slack secret from the fixed list when the Gym names no signing fields',
+			async (credentialType) => {
+				const { backend, gym } = setup();
+				delete gym.signingSecretField;
+				delete gym.turnedOff;
+				const world = await backend.openWorld(openInput);
+
+				await expect(world.credentialValues?.(credentialType)).resolves.toEqual({
+					signatureSecret: `signing-secret-of-${world.worldId}`,
+				});
+				await expect(world.credentialValues?.('githubApi')).resolves.toBeUndefined();
 			},
 		);
 

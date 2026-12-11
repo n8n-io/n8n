@@ -1,15 +1,11 @@
-import type { CredentialResult, Gym, GymManifest, GymOptions, Tenant } from '@n8n/ai-gym';
+import type { Gym, GymManifest, GymOptions, Tenant } from '@n8n/ai-gym';
 import { Logger } from '@n8n/backend-common';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 
-import type {
-	AgentSimulationGym,
-	AgentSimulationGymTenant,
-	GymRequest,
-	GymResponse,
-} from './agent-simulation-gym';
+import type { AgentSimulationGym, AgentSimulationGymTenant } from './agent-simulation-gym';
+import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
 
 /** Nodes whose name does not match the name of the Gym vendor that serves them. */
 const VENDOR_ALIASES: Record<string, string> = {
@@ -29,8 +25,6 @@ const VENDOR_ALIASES: Record<string, string> = {
  * these vendors is valid for each API on such a host. The token of a narrower vendor is not.
  */
 const SHARED_HOST_VENDORS = ['google'];
-
-const HEADER_NAME = /^[a-z0-9-]+$/i;
 
 /**
  * The first path segment of the routes that the Gym serves for its own management on each vendor
@@ -76,9 +70,17 @@ interface LoadedGym {
 	vendors: VendorIndex;
 }
 
+/** The Gym checks the value of an export itself, so n8n passes it on as it is. */
+interface TenantImporter {
+	importTenant(exported: unknown, options: { id: string; tokens: 'remint' }): Promise<Tenant>;
+}
+
 /**
- * The published AI Gym package (`@n8n/ai-gym`), in this process. The package and its native addon
- * load on the first use, so an instance that serves no test chat from the Gym never loads them.
+ * The published Zig AI Gym package (`@n8n/ai-gym`), in this process, for
+ * `N8N_AGENTS_SIMULATION_BACKEND=gym`. Test chats use the TypeScript Gym (`TsAiGym`) by default,
+ * so this class and its native addon stay unplugged unless an operator selects `gym`. The package
+ * and its native addon load on the first use, so an instance that serves no test chat from this
+ * Gym never loads them.
  */
 @Service()
 export class PackagedAiGym implements AgentSimulationGym {
@@ -122,7 +124,15 @@ export class PackagedAiGym implements AgentSimulationGym {
 
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
-		return new PackagedAiGymTenant(await gym.createTenant({ id }));
+		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), isServiceRequest);
+	}
+
+	async importTenant(id: string, exported: unknown): Promise<AgentSimulationGymTenant> {
+		const importer: TenantImporter = (await this.load()).gym;
+		// n8n mints new tokens for each tenant object, so the Gym drops the old ones: a kept token
+		// can clash with a token of a tenant of this Gym (409 `token_origin_conflict`).
+		const tenant = await importer.importTenant(exported, { id, tokens: 'remint' });
+		return new InProcessGymTenantAdapter(tenant, isServiceRequest);
 	}
 
 	/** Runs after the test chats closed their tenants. The Gym then frees its native memory. */
@@ -161,71 +171,6 @@ export class PackagedAiGym implements AgentSimulationGym {
 			});
 			throw new OperationalError('The AI Gym did not load on this instance.', { cause: error });
 		}
-	}
-}
-
-class PackagedAiGymTenant implements AgentSimulationGymTenant {
-	private closed = false;
-
-	private readonly credentials = new Map<string, Promise<CredentialResult>>();
-
-	private readonly handlers = new Map<string, ReturnType<Tenant['requestHandler']>>();
-
-	constructor(private readonly tenant: Tenant) {}
-
-	get id(): string {
-		return this.tenant.id;
-	}
-
-	async handle(
-		vendor: string,
-		request: GymRequest,
-		options?: { signal?: AbortSignal },
-	): Promise<GymResponse | undefined> {
-		if (isServiceRequest(request.url)) return undefined;
-		const credential = await this.credential(vendor);
-		// The Gym applies a request in one step that cannot stop. So a request that was stopped, or
-		// that timed out, must not start that step: it could change the tenant after n8n gave up.
-		if (options?.signal?.aborted) {
-			throw new OperationalError('The request to the AI Gym was stopped.');
-		}
-		let handler = this.handlers.get(vendor);
-		if (!handler) {
-			handler = this.tenant.requestHandler({ services: [vendor] });
-			this.handlers.set(vendor, handler);
-		}
-		const response = await handler({
-			method: request.method,
-			url: request.url,
-			headers: signedHeaders(request.headers, credential),
-			body: request.body,
-		});
-		return response && redirectsToServiceRoute(response, request.url) ? undefined : response;
-	}
-
-	async signingSecret(vendor: string): Promise<string | undefined> {
-		const secret = (await this.credential(vendor)).signing_secret;
-		return typeof secret === 'string' && secret ? secret : undefined;
-	}
-
-	async close(): Promise<void> {
-		if (this.closed) return;
-		this.closed = true;
-		await this.tenant.destroy();
-	}
-
-	/** One credential for each vendor. The tenant accepts only a credential that it minted. */
-	private async credential(vendor: string): Promise<CredentialResult> {
-		let credential = this.credentials.get(vendor);
-		if (!credential) {
-			credential = this.tenant.mintCredential(vendor).catch((error: unknown) => {
-				// A later request can try again.
-				this.credentials.delete(vendor);
-				throw error;
-			});
-			this.credentials.set(vendor, credential);
-		}
-		return await credential;
 	}
 }
 
@@ -274,20 +219,6 @@ function isServicePath(path: string): boolean {
 	return first !== undefined && SERVICE_ROUTES.has(first);
 }
 
-/** A reply of the Gym must not send the tool to a route that the tool cannot ask for. */
-function redirectsToServiceRoute(response: GymResponse, requestUrl: string): boolean {
-	if (response.statusCode < 300 || response.statusCode >= 400) return false;
-	const location = Object.entries(response.headers).find(
-		([name]) => name.toLowerCase() === 'location',
-	)?.[1];
-	if (typeof location !== 'string' || location === '') return false;
-	try {
-		return isServiceRequest(new URL(location, requestUrl).href);
-	} catch {
-		return true;
-	}
-}
-
 function normalize(name: string): string {
 	return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
@@ -306,30 +237,4 @@ function indexVendors(manifest: GymManifest): VendorIndex {
 		}
 	}
 	return index;
-}
-
-/**
- * The request arrives without auth: n8n removes it before the world sees the request. The header
- * that the vendor reads gets the token that the tenant minted.
- */
-function signedHeaders(
-	headers: Record<string, string> | undefined,
-	credential: CredentialResult,
-): Record<string, string> {
-	const token = [credential.token, credential.access_token, credential.accessToken].find(
-		(value): value is string => typeof value === 'string' && value !== '',
-	);
-	if (!token) return { ...headers };
-	const name =
-		typeof credential.header === 'string' && HEADER_NAME.test(credential.header)
-			? credential.header.toLowerCase()
-			: 'authorization';
-	const defaultPrefix = name === 'authorization' ? 'Bearer ' : '';
-	const prefix = typeof credential.prefix === 'string' ? credential.prefix : defaultPrefix;
-	const signed: Record<string, string> = {};
-	for (const [key, value] of Object.entries(headers ?? {})) {
-		if (key.toLowerCase() !== name) signed[key] = value;
-	}
-	signed[name] = `${prefix}${token}`;
-	return signed;
 }

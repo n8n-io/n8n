@@ -9,6 +9,7 @@ import { AgentSimulationGymProvider } from '../gym/agent-simulation-gym';
 import { GymSimulationBackend } from '../gym/gym-simulation-backend';
 import { PackagedAiGym } from '../gym/packaged-ai-gym';
 import { registerGymSimulationBackend } from '../gym/register-gym-simulation-backend';
+import { TsAiGym } from '../gym/ts-ai-gym';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationBackend } from '../tool-simulation.contracts';
 
@@ -40,7 +41,7 @@ describe('registerGymSimulationBackend', () => {
 		loadAiGym.mockClear();
 	});
 
-	it('keeps the LLM mock by default and binds no Gym', () => {
+	it('keeps the LLM mock and binds no Gym when the LLM mock is selected', () => {
 		const { registry, gymProvider } = setup('llm-mock');
 
 		registerGymSimulationBackend();
@@ -56,6 +57,16 @@ describe('registerGymSimulationBackend', () => {
 
 		expect(registry.get()).toBeInstanceOf(GymSimulationBackend);
 		expect(gymProvider.get()).toBeInstanceOf(PackagedAiGym);
+	});
+
+	it('binds the TypeScript Gym by default, without the packaged Gym', () => {
+		const { registry, gymProvider } = setup(new AgentsConfig().simulationBackend);
+
+		registerGymSimulationBackend();
+
+		expect(registry.get()).toBeInstanceOf(GymSimulationBackend);
+		expect(gymProvider.get()).toBeInstanceOf(TsAiGym);
+		expect(loadAiGym).not.toHaveBeenCalled();
 	});
 
 	it.each(['worker', 'webhook'] as const)(
