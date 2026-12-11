@@ -62,14 +62,14 @@ export function buildAgentCapabilityTelemetryProperties(
 
 export function buildAgentConfigurationTelemetry(
 	{ agent, skillRefs }: AgentRunSource,
-	numCollections?: number,
+	collectionCount?: number,
 ): IAgentConfigurationTelemetryProperties {
 	return {
 		...buildAgentConfigurationTelemetryFromConfig(
 			agent.schema ? toAgentDocument(agent.schema, skillRefs) : null,
 			agent.integrations,
 		),
-		...(numCollections !== undefined ? { num_collections: numCollections } : {}),
+		...(collectionCount !== undefined ? { collection_count: collectionCount } : {}),
 	};
 }
 

@@ -80,11 +80,11 @@ describe('AgentKnowledgeUsageTracker', () => {
 			tracker.startToolCall(
 				'run-1',
 				call,
-			)({ failed: false, contentChars: 10, collectionHit: true });
+			)({ failed: false, contentChars: 10, showedCollectionFile: true });
 			tracker.startToolCall(
 				'run-1',
 				call,
-			)({ failed: false, contentChars: 10, collectionHit: false });
+			)({ failed: false, contentChars: 10, showedCollectionFile: false });
 			tracker.startToolCall('run-1', call)({ failed: false, contentChars: 10 });
 
 			expect(tracker.takeRunUsage('run-1')).toMatchObject({ [key]: 1 });
@@ -99,7 +99,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 			)({
 				failed: false,
 				contentChars: 10,
-				collectionHit: true,
+				showedCollectionFile: true,
 			});
 
 			expect(tracker.takeRunUsage('run-1')).toMatchObject({
@@ -118,7 +118,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 			)({
 				failed: false,
 				contentChars: 40,
-				collectionHit: true,
+				showedCollectionFile: true,
 			});
 
 			expect(tracker.takeRunUsage('run-1')).toMatchObject({
@@ -134,7 +134,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 			(call) => {
 				const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
-				tracker.startToolCall('run-1', call)({ failed: true, collectionScoped: true });
+				tracker.startToolCall('run-1', call)({ failed: true, targetedOnlyCollections: true });
 
 				expect(tracker.takeRunUsage('run-1')).toMatchObject({
 					file_failed_count: 1,
@@ -147,7 +147,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
 			tracker.startToolCall('run-1', 'file_read')({ failed: true });
-			tracker.startToolCall('run-1', 'file_read')({ failed: true, collectionScoped: false });
+			tracker.startToolCall('run-1', 'file_read')({ failed: true, targetedOnlyCollections: false });
 
 			expect(tracker.takeRunUsage('run-1')).toMatchObject({
 				file_failed_count: 2,
@@ -160,7 +160,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 			const finish = tracker.startToolCall('run-1', 'file_read');
 			tracker.takeRunUsage('run-1');
 
-			finish({ failed: false, contentChars: 10, collectionHit: true });
+			finish({ failed: false, contentChars: 10, showedCollectionFile: true });
 
 			expect(tracker.takeRunUsage('run-1')).toBeUndefined();
 		});
@@ -174,7 +174,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 			)({
 				failed: false,
 				contentChars: 10,
-				collectionHit: true,
+				showedCollectionFile: true,
 			});
 
 			tracker.sendRunUsage('run-1', { agentId: 'agent-1', runType: 'production' });

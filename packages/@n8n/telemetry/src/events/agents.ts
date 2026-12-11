@@ -73,7 +73,7 @@ const agentConfigurationTelemetry = {
 		'n8n_episodic',
 		'n8n_observational_episodic',
 	]),
-	num_collections: z
+	collection_count: z
 		.number()
 		.optional()
 		.describe('Knowledge collections that the agent uses. Absent when collections are off.'),

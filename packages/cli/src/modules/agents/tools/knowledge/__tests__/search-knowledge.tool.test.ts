@@ -179,7 +179,7 @@ describe('createKnowledgeRetrievalTools', () => {
 		expect(finishToolCall).toHaveBeenCalledWith({
 			failed: false,
 			contentChars,
-			collectionHit: false,
+			showedCollectionFile: false,
 			readFile: { fileId: 'file-1', uploadedAt: '2026-10-01T00:00:00.000Z' },
 		});
 	});
@@ -195,7 +195,7 @@ describe('createKnowledgeRetrievalTools', () => {
 		expect(startToolCall).toHaveBeenCalledWith('run-1', 'file_search');
 		expect(finishToolCall).toHaveBeenCalledWith({
 			failed: true,
-			collectionScoped: false,
+			targetedOnlyCollections: false,
 			searchDurationMs: expect.any(Number),
 			errorType: 'Error',
 		});
@@ -286,7 +286,7 @@ describe('createKnowledgeRetrievalTools', () => {
 
 		await getToolHandler(tool)({ file: 'notes.txt' }, { runId: 'run-1' });
 
-		expect(finishToolCall).toHaveBeenCalledWith({ failed: true, collectionScoped: false });
+		expect(finishToolCall).toHaveBeenCalledWith({ failed: true, targetedOnlyCollections: false });
 	});
 
 	describe('collection files', () => {
@@ -322,13 +322,13 @@ describe('createKnowledgeRetrievalTools', () => {
 		it('marks a find_file call that listed a collection file as a hit', async () => {
 			const finish = await runFind(['notes.txt', 'handbook/refunds.md']);
 
-			expect(finish).toHaveBeenCalledWith(expect.objectContaining({ collectionHit: true }));
+			expect(finish).toHaveBeenCalledWith(expect.objectContaining({ showedCollectionFile: true }));
 		});
 
 		it('does not mark a find_file call with own files only, even if collections are listed', async () => {
 			const finish = await runFind(['notes.txt']);
 
-			expect(finish).toHaveBeenCalledWith(expect.objectContaining({ collectionHit: false }));
+			expect(finish).toHaveBeenCalledWith(expect.objectContaining({ showedCollectionFile: false }));
 		});
 
 		it.each([
@@ -356,7 +356,9 @@ describe('createKnowledgeRetrievalTools', () => {
 				{ runId: 'run-1' },
 			);
 
-			expect(finishToolCall).toHaveBeenCalledWith(expect.objectContaining({ collectionHit: true }));
+			expect(finishToolCall).toHaveBeenCalledWith(
+				expect.objectContaining({ showedCollectionFile: true }),
+			);
 		});
 
 		it.each([
@@ -382,7 +384,7 @@ describe('createKnowledgeRetrievalTools', () => {
 			);
 
 			expect(finishToolCall).toHaveBeenCalledWith(
-				expect.objectContaining({ collectionHit: false }),
+				expect.objectContaining({ showedCollectionFile: false }),
 			);
 		});
 
@@ -410,14 +412,14 @@ describe('createKnowledgeRetrievalTools', () => {
 			);
 
 			expect(finishToolCall).toHaveBeenCalledWith(
-				expect.objectContaining({ collectionHit: false }),
+				expect.objectContaining({ showedCollectionFile: false }),
 			);
 		});
 
 		it.each([
 			['a collection file', 'handbook/a.md', true],
 			['an own file', 'notes.txt', false],
-		] as const)('marks a read_file call of %s', async (_name, file, collectionHit) => {
+		] as const)('marks a read_file call of %s', async (_name, file, showedCollectionFile) => {
 			const { startToolCall, finishToolCall } = mockToolCallTracking();
 			const retriever = mock<KnowledgeRetriever>();
 			retriever.readFile.mockResolvedValue({
@@ -432,7 +434,9 @@ describe('createKnowledgeRetrievalTools', () => {
 				{ runId: 'run-1' },
 			);
 
-			expect(finishToolCall).toHaveBeenCalledWith(expect.objectContaining({ collectionHit }));
+			expect(finishToolCall).toHaveBeenCalledWith(
+				expect.objectContaining({ showedCollectionFile }),
+			);
 		});
 
 		async function runFailing(
@@ -461,12 +465,12 @@ describe('createKnowledgeRetrievalTools', () => {
 			['read_file', { file: 'notes.txt' }, false],
 			['read_file', { fileId: 'file-1' }, false],
 		] as const)(
-			'on a failed %s call with %j, sets collectionScoped to %s',
+			'on a failed %s call with %j, sets targetedOnlyCollections to %s',
 			async (tool, input, scoped) => {
 				const finish = await runFailing(tool, input);
 
 				expect(finish).toHaveBeenCalledWith(
-					expect.objectContaining({ failed: true, collectionScoped: scoped }),
+					expect.objectContaining({ failed: true, targetedOnlyCollections: scoped }),
 				);
 			},
 		);
@@ -534,7 +538,7 @@ describe('createKnowledgeRetrievalTools', () => {
 
 			expect(finishToolCall).toHaveBeenCalledWith({
 				failed: true,
-				collectionScoped: false,
+				targetedOnlyCollections: false,
 				preparationWait: wait,
 			});
 		});
@@ -547,7 +551,7 @@ describe('createKnowledgeRetrievalTools', () => {
 
 			await getToolHandler(tool)({ file: 'missing.txt' }, { runId: 'run-1' });
 
-			expect(finishToolCall).toHaveBeenCalledWith({ failed: true, collectionScoped: false });
+			expect(finishToolCall).toHaveBeenCalledWith({ failed: true, targetedOnlyCollections: false });
 		});
 	});
 

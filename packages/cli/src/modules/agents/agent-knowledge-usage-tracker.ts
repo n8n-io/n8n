@@ -15,13 +15,14 @@ export type KnowledgeToolCall = 'file_find' | 'file_search' | 'file_read' | 'vec
  * `readFile` is the file that a successful read used, with its upload time.
  * `searchDurationMs`, `emptySearch` and `errorType` describe search calls only.
  * `preparationWait` is set when a file call reached the sandbox, also when it failed.
- * `collectionHit` and `collectionScoped` mark file calls that involve collection files.
+ * `showedCollectionFile` is true when the output that the model sees shows at least one collection file.
+ * `targetedOnlyCollections` is true when every path that the failed call targeted is a collection path.
  */
 export type KnowledgeToolCallResult =
 	| {
 			failed: false;
 			contentChars: number;
-			collectionHit?: boolean;
+			showedCollectionFile?: boolean;
 			readFile?: { fileId: string; uploadedAt: string };
 			searchDurationMs?: number;
 			emptySearch?: boolean;
@@ -29,7 +30,7 @@ export type KnowledgeToolCallResult =
 	  }
 	| {
 			failed: true;
-			collectionScoped?: boolean;
+			targetedOnlyCollections?: boolean;
 			searchDurationMs?: number;
 			errorType?: string;
 			preparationWait?: KnowledgePreparationWait;
@@ -89,7 +90,7 @@ const failedKeyByCall: Record<KnowledgeToolCall, keyof KnowledgeRunUsage> = {
 	vector_store_search: 'vector_store_failed_count',
 };
 
-const collectionHitKeyByCall: Partial<Record<KnowledgeToolCall, keyof KnowledgeRunUsage>> = {
+const showedCollectionFileKeyByCall: Partial<Record<KnowledgeToolCall, keyof KnowledgeRunUsage>> = {
 	file_find: 'collection_file_find_count',
 	file_search: 'collection_file_search_count',
 	file_read: 'collection_file_read_count',
@@ -178,14 +179,14 @@ export class AgentKnowledgeUsageTracker {
 
 			if (result.failed) {
 				run.usage[failedKeyByCall[call]]++;
-				if (result.collectionScoped && call !== 'vector_store_search') {
+				if (result.targetedOnlyCollections && call !== 'vector_store_search') {
 					run.usage.collection_file_failed_count++;
 				}
 			} else {
 				run.usage[contentKeyByCall[call]] += result.contentChars;
-				const collectionHitKey = collectionHitKeyByCall[call];
-				if (result.collectionHit && collectionHitKey) {
-					run.usage[collectionHitKey]++;
+				const showedCollectionFileKey = showedCollectionFileKeyByCall[call];
+				if (result.showedCollectionFile && showedCollectionFileKey) {
+					run.usage[showedCollectionFileKey]++;
 				}
 				if (result.readFile) {
 					recordReadFile(run, result.readFile, toolCallOrder);

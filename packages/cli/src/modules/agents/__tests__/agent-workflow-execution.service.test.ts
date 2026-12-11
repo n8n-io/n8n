@@ -617,7 +617,7 @@ describe('AgentWorkflowExecutionService', () => {
 		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
 			expect.objectContaining({
 				telemetry: expect.objectContaining({
-					configuration: expect.objectContaining({ num_collections: 2 }),
+					configuration: expect.objectContaining({ collection_count: 2 }),
 				}),
 			}),
 			expect.any(Date),

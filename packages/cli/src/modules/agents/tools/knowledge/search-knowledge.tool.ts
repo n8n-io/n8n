@@ -87,12 +87,12 @@ function toKnowledgeToolCallResult(
 	output: unknown,
 	toModelOutput: (output: unknown) => unknown,
 	collection: {
-		isHit: (modelOutput: unknown) => boolean;
-		isScoped: boolean;
+		showsCollectionFile: (modelOutput: unknown) => boolean;
+		targetsOnlyCollections: boolean;
 	},
 ): KnowledgeToolCallResult {
 	if (isKnowledgeToolErrorOutput(output)) {
-		return { failed: true, collectionScoped: collection.isScoped };
+		return { failed: true, targetedOnlyCollections: collection.targetsOnlyCollections };
 	}
 
 	const modelOutput = toModelOutput(output);
@@ -100,7 +100,7 @@ function toKnowledgeToolCallResult(
 	return {
 		failed: false,
 		contentChars: json?.length ?? 0,
-		collectionHit: collection.isHit(modelOutput),
+		showedCollectionFile: collection.showsCollectionFile(modelOutput),
 	};
 }
 
@@ -423,8 +423,8 @@ export function createKnowledgeRetrievalTools({
 			const finishToolCall = startToolCall(ctx.runId, 'file_find');
 			const output = await runKnowledgeTool(async () => await retriever.findFiles(scope, input));
 			const result = toKnowledgeToolCallResult(output, toFindKnowledgeFilesModelOutput, {
-				isHit: findShowedCollectionFile,
-				isScoped: input.pattern.includes('/'),
+				showsCollectionFile: findShowedCollectionFile,
+				targetsOnlyCollections: input.pattern.includes('/'),
 			});
 			finishToolCall(result);
 			return output;
@@ -449,8 +449,8 @@ export function createKnowledgeRetrievalTools({
 			);
 			const durationMs = Date.now() - startedAt;
 			const result = toKnowledgeToolCallResult(output, toSearchKnowledgeTextModelOutput, {
-				isHit: searchShowedCollectionFile,
-				isScoped: searchPathsAreCollectionPaths(input.path),
+				showsCollectionFile: searchShowedCollectionFile,
+				targetsOnlyCollections: searchPathsAreCollectionPaths(input.path),
 			});
 			const resultWithStats = withSearchStats(result, output, durationMs);
 			finishToolCall(withPreparationWait(resultWithStats, preparation.observed.wait));
@@ -474,9 +474,9 @@ export function createKnowledgeRetrievalTools({
 				async () => await retriever.readFile(scope, input, preparation.observer),
 			);
 			const result = toKnowledgeToolCallResult(output, toReadKnowledgeFileModelOutput, {
-				isHit: (modelOutput) =>
+				showsCollectionFile: (modelOutput) =>
 					isReadKnowledgeFileResult(modelOutput) && isCollectionFile(modelOutput.file),
-				isScoped: input.file?.includes('/') ?? false,
+				targetsOnlyCollections: input.file?.includes('/') ?? false,
 			});
 			const resultWithFile = withFileUploadedAt(result, output);
 			finishToolCall(withPreparationWait(resultWithFile, preparation.observed.wait));

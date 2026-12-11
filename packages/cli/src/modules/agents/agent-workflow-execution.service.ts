@@ -1049,7 +1049,7 @@ export class AgentWorkflowExecutionService {
 			prepareForEval,
 		} = params;
 		// Runs next to the preparation, so the count adds no wait to the run.
-		const numCollectionsPromise = this.collectionTelemetry.countCollections(agentId);
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId);
 		// Keep the original intent if deletion happens during preparation.
 		const sessionMode = await this.turnExecutionService.getSessionMode(threadId);
 		const loaded = await this.loadWorkflowAgent(params);
@@ -1059,8 +1059,8 @@ export class AgentWorkflowExecutionService {
 			prepareForEval,
 		);
 		const agentData = runSource.agent;
-		const numCollections = await numCollectionsPromise;
-		const telemetryConfiguration = buildAgentConfigurationTelemetry(runSource, numCollections);
+		const collectionCount = await collectionCountPromise;
+		const telemetryConfiguration = buildAgentConfigurationTelemetry(runSource, collectionCount);
 		const runType: AgentRunTelemetryType = useDraftVersion ? 'test' : 'production';
 
 		const recordingParams: StartExecutionParams = {

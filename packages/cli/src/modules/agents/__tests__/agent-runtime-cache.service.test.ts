@@ -115,7 +115,7 @@ describe('AgentRuntimeCacheService', () => {
 		vi.clearAllMocks();
 	});
 
-	describe('num_collections', () => {
+	describe('collection_count', () => {
 		it('records the collection count in the run telemetry', async () => {
 			const { service, agentRepository, reconstructionService, collectionTelemetry } =
 				makeService();
@@ -125,7 +125,7 @@ describe('AgentRuntimeCacheService', () => {
 
 			const runtime = await service.getRuntime({ agentId, projectId });
 
-			expect(runtime.telemetryConfiguration.num_collections).toBe(2);
+			expect(runtime.telemetryConfiguration.collection_count).toBe(2);
 			expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId);
 		});
 
@@ -136,7 +136,7 @@ describe('AgentRuntimeCacheService', () => {
 
 			const runtime = await service.getRuntime({ agentId, projectId });
 
-			expect(runtime.telemetryConfiguration).not.toHaveProperty('num_collections');
+			expect(runtime.telemetryConfiguration).not.toHaveProperty('collection_count');
 		});
 	});
 

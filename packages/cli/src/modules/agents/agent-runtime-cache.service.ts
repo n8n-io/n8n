@@ -415,7 +415,7 @@ export class AgentRuntimeCacheService {
 			ctx,
 		);
 		// Runs next to the reconstruction, so the count adds no wait to the build.
-		const numCollectionsPromise = this.collectionTelemetry.countCollections(agentId);
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId);
 		const reconstruction = this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 			runSource,
 			credentialProvider,
@@ -440,7 +440,7 @@ export class AgentRuntimeCacheService {
 			guardrailApproval,
 		} = await reconstruction;
 
-		const numCollections = await numCollectionsPromise;
+		const collectionCount = await collectionCountPromise;
 
 		return {
 			agent: agentInstance,
@@ -454,7 +454,7 @@ export class AgentRuntimeCacheService {
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
 			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
 			projectId,
-			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource, numCollections),
+			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource, collectionCount),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
 			toolAccessCheckedAt: Date.now(),
 			...(agentAccount !== undefined ? { agentAccount } : {}),
