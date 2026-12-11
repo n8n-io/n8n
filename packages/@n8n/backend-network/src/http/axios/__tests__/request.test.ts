@@ -724,26 +724,65 @@ describe('httpRequest', () => {
 			},
 		);
 
-		test('should not forward lowercase authorization header on cross-origin redirect when sendCredentialsOnCrossOriginRedirect is true', async () => {
-			nock(baseUrl).get('/redirect').reply(301, '', { Location: 'https://otherdomain.com/test' });
-			nock('https://otherdomain.com')
-				.get('/test')
-				.reply(200, function () {
-					return this.req.headers;
-				});
+		test.each([
+			['https://example.com', 'https://www.example.com'],
+			['http://example.com', 'https://www.example.com'],
+		])(
+			'should forward lowercase authorization header without cookie on subdomain redirect from %s to %s when sendCredentialsOnCrossOriginRedirect is true',
+			async (fromOrigin, toOrigin) => {
+				nock(fromOrigin)
+					.get('/redirect')
+					.reply(301, '', { Location: `${toOrigin}/test` });
+				nock(toOrigin)
+					.get('/test')
+					.reply(200, function () {
+						return this.req.headers;
+					});
 
-			const response = (await httpRequest({
-				url: `${baseUrl}/redirect`,
-				headers: {
-					authorization: 'Bearer secret',
-					'X-Other-Header': 'otherHeaderContent',
-				},
-				sendCredentialsOnCrossOriginRedirect: true,
-			})) as Record<string, string | undefined>;
+				const response = (await httpRequest({
+					url: `${fromOrigin}/redirect`,
+					headers: {
+						authorization: 'Bearer secret',
+						Cookie: 'session=secret',
+						'X-Other-Header': 'otherHeaderContent',
+					},
+					sendCredentialsOnCrossOriginRedirect: true,
+				})) as Record<string, string | undefined>;
 
-			expect(response.authorization).toBeUndefined();
-			expect(response['x-other-header']).toBe('otherHeaderContent');
-		});
+				expect(response.authorization).toBe('Bearer secret');
+				expect(response.cookie).toBeUndefined();
+				expect(response['x-other-header']).toBe('otherHeaderContent');
+			},
+		);
+
+		test.each([
+			['https://example.com', 'https://otherdomain.com'],
+			['https://example.com', 'http://www.example.com'],
+		])(
+			'should not forward lowercase authorization header on cross-origin or protocol-downgraded redirect from %s to %s when sendCredentialsOnCrossOriginRedirect is true',
+			async (fromOrigin, toOrigin) => {
+				nock(fromOrigin)
+					.get('/redirect')
+					.reply(301, '', { Location: `${toOrigin}/test` });
+				nock(toOrigin)
+					.get('/test')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = (await httpRequest({
+					url: `${fromOrigin}/redirect`,
+					headers: {
+						authorization: 'Bearer secret',
+						'X-Other-Header': 'otherHeaderContent',
+					},
+					sendCredentialsOnCrossOriginRedirect: true,
+				})) as Record<string, string | undefined>;
+
+				expect(response.authorization).toBeUndefined();
+				expect(response['x-other-header']).toBe('otherHeaderContent');
+			},
+		);
 
 		test('should keep Basic auth instead of restoring authorization header on same-origin redirect when auth is set', async () => {
 			let firstHopAuth: unknown;

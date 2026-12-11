@@ -283,18 +283,86 @@ describe('getBeforeRedirectFn', () => {
 		expect(redirectedRequest.auth).toBeUndefined();
 	});
 
-	test('should not copy lowercase authorization on cross-origin redirect when enabled', () => {
-		const crossOriginConfig: AxiosRequestConfig = {
-			url: 'https://example.com/api',
+	test.each([
+		['https://example.com/api', 'https://www.example.com/api', 'www.example.com'],
+		['http://example.com/api', 'http://www.example.com/api', 'www.example.com'],
+		['http://example.com/api', 'https://www.example.com/api', 'www.example.com'],
+		['https://example.com:8443/api', 'https://www.example.com:8443/api', 'www.example.com'],
+	])(
+		'should copy lowercase authorization without cookie on subdomain redirect from %s to %s when enabled',
+		(fromUrl, toUrl, toHostname) => {
+			const subdomainConfig: AxiosRequestConfig = {
+				url: fromUrl,
+				headers: {
+					authorization: 'Bearer token',
+					Cookie: 'session=secret',
+				},
+			};
+			const beforeRedirect = getBeforeRedirectFn(agentOptions, subdomainConfig, undefined, true);
+			const redirectedRequest: Record<string, unknown> = {
+				href: toUrl,
+				hostname: toHostname,
+				headers: {} as Record<string, string>,
+				agents: {},
+			};
+
+			beforeRedirect(redirectedRequest);
+
+			expect(redirectedRequest.headers).toEqual({
+				authorization: 'Bearer token',
+			});
+			expect(redirectedRequest.auth).toBeUndefined();
+		},
+	);
+
+	test.each([
+		['https://example.com/api', 'https://other.com/api', 'other.com'],
+		['https://example.com/api', 'http://www.example.com/api', 'www.example.com'],
+		['ftp://example.com/api', 'https://www.example.com/api', 'www.example.com'],
+		['http://example.com/api', 'ftp://www.example.com/api', 'www.example.com'],
+		['https://www.example.com/api', 'https://example.com/api', 'example.com'],
+		['https://a.example.com/api', 'https://b.example.com/api', 'b.example.com'],
+		['https://example.com/api', 'https://notexample.com/api', 'notexample.com'],
+		['https://example.com/api', 'https://www.example.com:8443/api', 'www.example.com'],
+		['https://example.com/api', 'https://.example.com/api', '.example.com'],
+	])(
+		'should not copy lowercase authorization on non-subdomain or downgraded redirect from %s to %s when enabled',
+		(fromUrl, toUrl, toHostname) => {
+			const crossOriginConfig: AxiosRequestConfig = {
+				url: fromUrl,
+				headers: {
+					authorization: 'Bearer token',
+					Cookie: 'session=secret',
+				},
+			};
+			const beforeRedirect = getBeforeRedirectFn(agentOptions, crossOriginConfig, undefined, true);
+			const redirectedRequest: Record<string, unknown> = {
+				href: toUrl,
+				hostname: toHostname,
+				headers: {} as Record<string, string>,
+				agents: {},
+			};
+
+			beforeRedirect(redirectedRequest);
+
+			expect(redirectedRequest.headers).toEqual({});
+			expect(redirectedRequest.auth).toBeUndefined();
+		},
+	);
+
+	test('should not copy lowercase authorization when original target cannot be resolved and cross-origin credentials are enabled', () => {
+		const unresolvedConfig: AxiosRequestConfig = {
+			url: '/api',
+			baseURL: 'http://[',
 			headers: {
 				authorization: 'Bearer token',
 				Cookie: 'session=secret',
 			},
 		};
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, crossOriginConfig, undefined, true);
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, unresolvedConfig, undefined, true);
 		const redirectedRequest: Record<string, unknown> = {
-			href: 'https://other.com/api',
-			hostname: 'other.com',
+			href: 'https://www.example.com/api',
+			hostname: 'www.example.com',
 			headers: {} as Record<string, string>,
 			agents: {},
 		};

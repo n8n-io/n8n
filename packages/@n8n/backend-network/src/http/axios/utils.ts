@@ -180,6 +180,21 @@ export function isSameHostHttpsUpgrade(fromUrl: string, toUrl: string): boolean 
 	);
 }
 
+/**
+ * Whether a redirect targets a subdomain of the original host on the same port
+ * without downgrading the protocol.
+ */
+function isSubdomainWithoutProtocolDowngrade(from: URL, to: URL): boolean {
+	const isProtocolAllowed =
+		to.protocol === from.protocol || (from.protocol === 'http:' && to.protocol === 'https:');
+	return (
+		isProtocolAllowed &&
+		from.port === to.port &&
+		to.hostname.length > from.hostname.length + 1 &&
+		to.hostname.endsWith(`.${from.hostname}`)
+	);
+}
+
 /** Removes credential headers and request auth from a `follow-redirects` request. */
 function removeCredentials(redirectedRequest: Record<string, any>): void {
 	for (const name of Object.keys(redirectedRequest.headers ?? {})) {
@@ -193,17 +208,21 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
 /**
  * Restores credential headers and `auth` on a redirect request.
  * Axios removes `authorization` and `cookie` before `beforeRedirect` on any origin change,
- * including same-host `http:` to `https:` upgrades.
+ * including same-host `http:` to `https:` upgrades and subdomain hops.
  * Read from `axiosConfig.headers` so chains that leave and return to the original origin
  * keep credentials, and sanitize each value the same way axios does.
- * Restore `cookie` and case-insensitive `authorization` only on same-origin hops and
- * same-host `https:` upgrades; cross-origin hops restore only exact-case `Authorization`.
+ * Restore `cookie` only on same-origin hops and same-host `https:` upgrades.
+ * Restore `authorization` in any case on those hops and on subdomain hops without protocol
+ * downgrade; for unrelated cross-origin hosts restore only exact-case `Authorization`.
  * Skip `authorization` headers when `axiosConfig.auth` is set, matching axios's first-hop precedence.
  */
 function restoreCredentials(
 	redirectedRequest: Record<string, any>,
 	axiosConfig: AxiosRequestConfig,
-	isSameOriginOrHttpsUpgrade: boolean,
+	options: {
+		restoreCookie: boolean;
+		restoreAnyCaseAuthorization: boolean;
+	},
 ): void {
 	if (axiosConfig.headers && redirectedRequest.headers) {
 		const includeAuthorization = !axiosConfig.auth;
@@ -211,8 +230,10 @@ function restoreCredentials(
 			const lowerName = name.toLowerCase();
 			const isRestorableAuthorization =
 				includeAuthorization &&
-				(isSameOriginOrHttpsUpgrade ? lowerName === 'authorization' : name === 'Authorization');
-			const isRestorableCookie = isSameOriginOrHttpsUpgrade && lowerName === 'cookie';
+				(options.restoreAnyCaseAuthorization
+					? lowerName === 'authorization'
+					: name === 'Authorization');
+			const isRestorableCookie = options.restoreCookie && lowerName === 'cookie';
 			if (!value || (!isRestorableAuthorization && !isRestorableCookie)) {
 				continue;
 			}
@@ -264,14 +285,21 @@ export const getBeforeRedirectFn =
 
 		// An original target that cannot be resolved counts as cross-origin.
 		const originalHref = buildTargetUrl(axiosConfig.url, axiosConfig.baseURL);
-		const targetOrigin = new URL(targetUrl).origin;
+		const targetParsed = new URL(targetUrl);
 		const isSameOriginOrHttpsUpgrade =
 			originalHref !== undefined &&
-			(new URL(originalHref).origin === targetOrigin ||
+			(new URL(originalHref).origin === targetParsed.origin ||
 				isSameHostHttpsUpgrade(originalHref, targetUrl));
 		// Copy auth headers
 		if (isSameOriginOrHttpsUpgrade || sendCredentialsOnCrossOriginRedirect) {
-			restoreCredentials(redirectedRequest, axiosConfig, isSameOriginOrHttpsUpgrade);
+			const restoreAnyCaseAuthorization =
+				isSameOriginOrHttpsUpgrade ||
+				(originalHref !== undefined &&
+					isSubdomainWithoutProtocolDowngrade(new URL(originalHref), targetParsed));
+			restoreCredentials(redirectedRequest, axiosConfig, {
+				restoreCookie: isSameOriginOrHttpsUpgrade,
+				restoreAnyCaseAuthorization,
+			});
 		} else {
 			// follow-redirects keeps credential headers on subdomain and http-to-https hops.
 			removeCredentials(redirectedRequest);
