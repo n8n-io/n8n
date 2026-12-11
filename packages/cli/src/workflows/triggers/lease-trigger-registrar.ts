@@ -40,6 +40,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			const versionId = (await this.workflowRepository.findActiveVersionIds([workflowId], ctx)).get(
 				workflowId,
 			);
+			// An unpublished workflow gets no registration and no error.
 			if (!versionId) return [];
 			return await this.repository.upsertRegistrations(
 				workflowId,
@@ -69,6 +70,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 		try {
 			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
 		} catch (error) {
+			// The rows are already committed, so a failed announcement is logged and not rethrown.
 			this.logger.warn('Failed to announce a change of workflow trigger leases', {
 				kind: WORKFLOW_TRIGGER_LEASE_KIND,
 				keyCount: keys.length,
