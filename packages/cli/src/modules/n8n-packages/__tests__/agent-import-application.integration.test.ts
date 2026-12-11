@@ -1792,30 +1792,47 @@ describe('Skill snapshot packages', () => {
 			const plan = await planPackage();
 			expect(plan.issues).toEqual([]);
 			expect(plan.skillPlan?.outcomes).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'created' }),
+				expect.objectContaining({ localId: 'shared', status: 'created', followingAgentCount: 0 }),
 			]);
 			expect(await readSkillTables()).toEqual([[], [], []]);
 			const result = await service.applyPackagePlan(plan);
 			expect(result.skills).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'created' }),
+				expect.objectContaining({ localId: 'shared', status: 'created', followingAgentCount: 0 }),
 			]);
 			expect(await findLatestSkillVersion('shared')).toMatchObject({
 				version: 1,
 				instructions: 'Current instructions.',
 			});
-			expect((await planPackage()).skillPlan?.outcomes).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'unchanged' }),
+			const follower = await createAgent({
+				projectId: input.manifest.projects![0].id,
+				schema: { name: 'Follower', model: '', instructions: '' },
+			});
+			await Container.get(AgentSkillRefsService).replaceDraftRefs(
+				follower,
+				[{ type: 'skill', id: 'shared' }],
+				{},
+			);
+			const unchanged = await planPackage();
+			expect(unchanged.skillPlan?.outcomes).toEqual([
+				expect.objectContaining({ localId: 'shared', status: 'unchanged', followingAgentCount: 0 }),
+			]);
+			expect((await service.applyPackagePlan(unchanged)).skills).toEqual([
+				expect.objectContaining({ localId: 'shared', status: 'unchanged', followingAgentCount: 0 }),
 			]);
 			await createSkillVersion('shared', { name: 'Reference', instructions: 'Destination edit.' });
 			const update = await planPackage();
 			expect(update.skillPlan?.outcomes).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'updated' }),
+				expect.objectContaining({ localId: 'shared', status: 'updated', followingAgentCount: 1 }),
 			]);
 			expect(await findLatestSkillVersion('shared')).toMatchObject({
 				version: 2,
 				instructions: 'Destination edit.',
 			});
-			expect((await service.applyPackagePlan(update)).counts.skills?.updated).toBe(1);
+			const updated = await service.applyPackagePlan(update);
+			expect(updated.counts.skills?.updated).toBe(1);
+			expect(updated.skills).toEqual([
+				expect.objectContaining({ localId: 'shared', status: 'updated', followingAgentCount: 1 }),
+			]);
 			expect(await findLatestSkillVersion('shared')).toMatchObject({
 				version: 3,
 				instructions: 'Current instructions.',
@@ -2280,6 +2297,25 @@ describe('Skill snapshot packages', () => {
 			snapshots: { addedVersionIds: [], preservationVersionId: null },
 		});
 		expect(result.agents).toHaveLength(2);
+	});
+
+	it('keeps a legacy Agent unchanged when its save fails after Skill imports commit', async () => {
+		await createAgent({
+			id: 'support_source',
+			projectId: project.id,
+			versionId: null,
+			schema: { name: 'Support', model: '', instructions: 'Original instructions.' },
+		});
+		const before = await agents.findById('support_source');
+		vi.spyOn(tasks, 'replaceForAgent').mockRejectedValueOnce(new Error('Agent write failed'));
+
+		await expect(importSelected(snapshotsFixture())).rejects.toMatchObject({
+			meta: { counts: { skills: { created: 1 } } },
+		});
+
+		expect(await agents.findById('support_source')).toEqual(before);
+		expect(await Container.get(DataSource).getRepository(AgentHistory).count()).toBe(0);
+		expect(await findLatestSkillVersion('shared')).toMatchObject({ version: 2 });
 	});
 
 	it('rejects a Skill changed after planning without replacing the concurrent edit', async () => {

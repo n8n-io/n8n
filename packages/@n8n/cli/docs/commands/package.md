@@ -439,9 +439,9 @@ needs only `aiPreference:import`. The user must still have access to each
 Preference. Project permissions and permissions for other package entities still
 apply.
 
-Packages with a Preferences collection use package format `2`. They require an
-n8n destination that supports this format and has Preferences enabled. Older
-readers reject the package. Packages without the collection keep format `1`. The source n8n
-version does not override the format check. A format `2` manifest with an
-unknown field fails before any writes. Other format numbers also fail. Do not
-change the format number to bypass a rejection.
+Exports with Preferences or an explicit Skill selection use format `2`.
+Other exports use format `1`. The importer also accepts format `3` with Skill
+snapshots and Preferences. The destination must support the format and have
+Preferences enabled to import Preferences. Unknown fields in format `2` or `3`
+manifests and unsupported formats fail before writes. The source n8n version
+does not override this check. Do not change the format number to bypass a rejection.

@@ -144,10 +144,7 @@ export class PackageSkillSnapshots {
 				name: preview.name,
 				projectId: input.target.projectId,
 				status: !writes ? 'unchanged' : input.expectedVersionId === null ? 'created' : 'updated',
-				followingAgentCount:
-					input.expectedVersionId === null
-						? 0
-						: await this.skills.countFollowingAgents(input.skillId),
+				followingAgentCount: preview.followingAgentIds.length,
 			});
 		}
 		plan.issues.push(...plan.snapshots.issues);
