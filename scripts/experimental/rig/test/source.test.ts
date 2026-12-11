@@ -1,10 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseTopology } from '../src/config/env-yaml';
-import { RigError } from '../src/errors';
+import { loadOrCreateEnv } from '../src/commands/lifecycle';
+import { parseTopology, saveTopology } from '../src/config/env-yaml';
+import { envsDir } from '../src/config/paths';
+import { envNameForCheckout, envPaths, selectEnvName, setCurrentEnv } from '../src/environment';
+import { NoEnvironmentError, RigError } from '../src/errors';
 import {
 	DEFAULT_LAUNCHER_VERSION,
 	ensureLauncherBinary,
@@ -61,6 +64,73 @@ describe('source resolution', () => {
 			origin: 'env.yaml',
 		});
 		expect(resolveSource(`repo:${outside}`).problem?.message).toContain('is not an n8n checkout');
+	});
+});
+
+describe('environment of the current checkout', () => {
+	function saveEnv(name: string, source = 'auto') {
+		const paths = envPaths(name);
+		mkdirSync(paths.root, { recursive: true });
+		saveTopology(paths.envYaml, parseTopology({ name, source }));
+	}
+
+	beforeEach(() => {
+		vi.stubEnv('INIT_CWD', join(checkout, 'packages/cli'));
+	});
+
+	afterEach(() => {
+		rmSync(envsDir(), { recursive: true, force: true });
+		setCurrentEnv(undefined);
+	});
+
+	it('should pick the environment pinned to the checkout before the default environment', () => {
+		saveEnv('other');
+		saveEnv('here', `repo:${checkout}`);
+		setCurrentEnv('other');
+		expect(selectEnvName(undefined)).toBe('here');
+	});
+
+	it('should compare real paths', () => {
+		const link = join(root, 'link');
+		symlinkSync(checkout, link);
+		saveEnv('other');
+		saveEnv('here', `repo:${link}`);
+		expect(selectEnvName(undefined)).toBe('here');
+	});
+
+	it('should prefer --env and RIG_ENV over the checkout', () => {
+		saveEnv('other');
+		saveEnv('here', `repo:${checkout}`);
+		expect(selectEnvName('other')).toBe('other');
+		vi.stubEnv('RIG_ENV', 'other');
+		expect(selectEnvName(undefined)).toBe('other');
+	});
+
+	it('should fall back to the default environment when no environment is pinned to the checkout', () => {
+		saveEnv('other');
+		saveEnv('elsewhere', `repo:${outside}`);
+		setCurrentEnv('other');
+		expect(selectEnvName(undefined)).toBe('other');
+	});
+
+	it('should fail when several environments are pinned to the checkout', () => {
+		saveEnv('one', `repo:${checkout}`);
+		saveEnv('two', `repo:${checkout}`);
+		expect(() => selectEnvName(undefined)).toThrow('Environments one, two all use the checkout');
+		expect(selectEnvName('two')).toBe('two');
+	});
+
+	it('should keep the error without a terminal when no environment is selected', async () => {
+		saveEnv('one');
+		saveEnv('two');
+		await expect(loadOrCreateEnv(undefined)).rejects.toThrow(NoEnvironmentError);
+	});
+
+	it('should derive a valid environment name from the checkout directory', () => {
+		expect(envNameForCheckout('/work/n8n')).toBe('n8n');
+		expect(envNameForCheckout('/work/Fix_Login.Bug')).toBe('fix-login-bug');
+		expect(envNameForCheckout('/work/--x--')).toBe('x');
+		expect(envNameForCheckout('/work/___')).toBe('local');
 	});
 });
 

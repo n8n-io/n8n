@@ -14,6 +14,7 @@ import {
 import { isPresetName, PRESETS } from '../config/presets';
 import {
 	currentEnvName,
+	envNameForCheckout,
 	envPaths,
 	listEnvNames,
 	RigEnv,
@@ -23,7 +24,7 @@ import {
 import { setInDotenv } from '../env/dotenv';
 import { setEnvValue } from '../env/secret-store';
 import { ensureSecrets } from '../env/secrets';
-import { RigError } from '../errors';
+import { CancelledError, NoEnvironmentError, RigError } from '../errors';
 import { servicesDown } from '../services/compose';
 import { liveState, liveStates } from '../runtime/state';
 import { validateTopology } from '../topology/validate';
@@ -36,6 +37,8 @@ import { RIG } from '../meta';
 import { parseSlot, slotsInUse } from '../topology/slots';
 import { ensureContainerRuntime } from '../services/runtime';
 import { licenseForNewEnv, requireLicense } from '../licenses';
+import { displayPath } from '../config/paths';
+import { findMonorepoRoot } from '../source';
 
 const LAYER_HEADERS: Record<string, string> = {
 	shared: 'every component (mains, workers, engine, launchers)',
@@ -274,12 +277,32 @@ export const createCommand = defineCommand({
 			throw new RigError(`Give a name: \`${RIG} create <name> --preset <preset>\`.`);
 		}
 
-		const topology = parseTopology(input);
-		// The first environment with services picks the container runtime.
-		if (requiredServices(topology).length > 0) await ensureContainerRuntime();
-		createEnvironment(topology);
+		await createFromInput(input);
 	},
 });
+
+async function createFromInput(input: TopologyInput): Promise<RigEnv> {
+	const topology = parseTopology(input);
+	// The first environment with services picks the container runtime.
+	if (requiredServices(topology).length > 0) await ensureContainerRuntime();
+	return createEnvironment(topology);
+}
+
+/** Loads the selected environment. When none is selected inside a checkout, offers to create one for it. */
+export async function loadOrCreateEnv(flag: unknown): Promise<RigEnv> {
+	try {
+		return loadEnv(flag);
+	} catch (error) {
+		const root = findMonorepoRoot();
+		if (!(error instanceof NoEnvironmentError) || !root || !isInteractive()) throw error;
+		if (!(await confirm(`No environment selected. Create one for ${displayPath(root)}?`, true))) {
+			throw error;
+		}
+		const input = await wizard(undefined, { defaultName: envNameForCheckout(root) });
+		if (!input) throw new CancelledError();
+		return await createFromInput({ ...input, source: `repo:${root}` });
+	}
+}
 
 export const lsCommand = defineCommand({
 	meta: { name: 'ls', description: 'List environments' },

@@ -15,7 +15,7 @@ import type { Component } from '../topology/components';
 import { validateTopology } from '../topology/validate';
 import { PrefixPrinter, printError, table, ui } from '../ui/output';
 import { openUrl } from '../integrations/browser';
-import { stopEverything } from './lifecycle';
+import { loadOrCreateEnv, stopEverything } from './lifecycle';
 import {
 	envArg,
 	loadEnv,
@@ -72,7 +72,7 @@ export const upCommand = defineCommand({
 		},
 	},
 	async run({ args }) {
-		const env = loadEnv(args.env);
+		const env = await loadOrCreateEnv(args.env);
 		const targets = env.components();
 		await preflight(env, targets);
 		if (args.split) {
@@ -149,7 +149,7 @@ export const runCommand = defineCommand({
 	async run({ args, rawArgs }) {
 		// One-off values can decide which launchers and runners a process needs.
 		const oneOff = parseAssignments(repeatedFlag(rawArgs, ['-e', '--e']));
-		const env = loadEnv(args.env).withOverrides({
+		const env = (await loadOrCreateEnv(args.env)).withOverrides({
 			oneOff,
 			inheritEnv: Boolean(args['inherit-env']),
 		});

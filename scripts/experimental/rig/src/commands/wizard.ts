@@ -211,7 +211,7 @@ async function licenseStep(mains: number): Promise<string | undefined> {
  */
 export async function wizard(
 	givenName?: string,
-	options: { license?: string | false } = {},
+	options: { license?: string | false; defaultName?: string } = {},
 ): Promise<TopologyInput | undefined> {
 	intro(pc.bold('rig · new environment'));
 
@@ -250,7 +250,7 @@ export async function wizard(
 	const name =
 		givenName ??
 		(await ask('Environment name', {
-			defaultValue: freeName(start === 'custom' ? 'local' : start),
+			defaultValue: freeName(options.defaultName ?? (start === 'custom' ? 'local' : start)),
 			validate: validateName,
 		}));
 
