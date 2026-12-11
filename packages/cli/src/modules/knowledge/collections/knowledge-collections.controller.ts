@@ -1,4 +1,5 @@
 import {
+	type AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
 	type KnowledgeCollectionDto,
 	UpdateKnowledgeCollectionDto,
@@ -25,6 +26,17 @@ import { KnowledgeCollectionCatalogService } from './knowledge-collection-catalo
 @RestController('/projects/:projectId/knowledge/collections')
 export class KnowledgeCollectionsController {
 	constructor(private readonly catalogService: KnowledgeCollectionCatalogService) {}
+
+	/** In the shape of an agent's list, for an agent that is not saved yet: none is used. */
+	@Get('/')
+	@ProjectScope('agent:read')
+	async list(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+	): Promise<AgentKnowledgeCollectionDto[]> {
+		return await this.catalogService.listForAgent(req.user, projectId);
+	}
 
 	@Post('/')
 	@ProjectScope('agent:update')
