@@ -1,7 +1,16 @@
 import { isRecord, type ParsedRequest } from '../../core/http';
 import type { ServiceContext, ServiceReply } from '../../core/service';
 import { clearCells, readRow, rowsOf, sheetBounds, writeRow } from './cells';
-import { changed, type Doc, fitting, KIND, MAX_TITLE, newSheet, put, type SheetMeta } from './model';
+import {
+	changed,
+	type Doc,
+	fitting,
+	KIND,
+	MAX_TITLE,
+	newSheet,
+	put,
+	type SheetMeta,
+} from './model';
 import { apiError, invalid, reply } from './replies';
 
 /** `spreadsheets.batchUpdate`. A failed request stops the batch, and the requests before stay. */
