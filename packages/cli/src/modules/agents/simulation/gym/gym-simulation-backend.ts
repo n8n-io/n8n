@@ -137,6 +137,8 @@ export class GymSimulationBackend implements SimulationBackend {
 			if (!fields) return undefined;
 			const values: Record<string, string> = { ...fields.urlFields };
 			if (fields.signingSecretField) {
+				// The run can stop, or closeWorld can run, while the Gym looks up the fields.
+				if (signal?.aborted || !this.isOpen(tenant)) return undefined;
 				const secret = await untilSettled(
 					tenant.signingSecret(fields.vendor),
 					signal,

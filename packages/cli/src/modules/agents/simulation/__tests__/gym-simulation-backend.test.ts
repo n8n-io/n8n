@@ -656,6 +656,25 @@ describe('GymSimulationBackend', () => {
 			}
 		});
 
+		it('asks the tenant for no secret when the world closes during the field lookup', async () => {
+			const { backend, gym, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+			let answer: (fields: GymCredentialFields) => void = () => {};
+			vi.mocked(gym.credentialFields).mockReturnValue(
+				new Promise((resolve) => {
+					answer = resolve;
+				}),
+			);
+
+			const values = world.credentialValues?.('slackApi');
+			await backend.closeWorld(world.worldId);
+			answer({ vendor: 'slack', signingSecretField: 'signatureSecret' });
+
+			await expect(values).resolves.toBeUndefined();
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
 		it('waits one deadline for the whole lookup, not one for each step', async () => {
 			vi.useFakeTimers();
 			try {
