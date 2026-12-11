@@ -85,6 +85,11 @@ export class OAuthServerModule implements ModuleInterface {
 		);
 	}
 
+	async systemTasks() {
+		const { ExpiredTokenCleanupTask } = await import('./expired-token-cleanup.task.js');
+		return [ExpiredTokenCleanupTask];
+	}
+
 	async entities() {
 		const { OAuthClient } = await import('./database/entities/oauth-client.entity.js');
 		const { OAuthClientCredential } = await import(

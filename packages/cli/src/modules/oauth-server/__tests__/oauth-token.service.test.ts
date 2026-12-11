@@ -225,7 +225,13 @@ describe('OAuthTokenService', () => {
 			expect(grantTransactionRunner.run).toHaveBeenCalled();
 
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
-				{ token: accessToken, clientId, userId, resource: TEST_RESOURCE_URL },
+				{
+					token: accessToken,
+					clientId,
+					userId,
+					resource: TEST_RESOURCE_URL,
+					expiresAt: expect.any(Number),
+				},
 				expect.anything(),
 			);
 
@@ -308,6 +314,7 @@ describe('OAuthTokenService', () => {
 					clientId,
 					userId: 'user-456',
 					resource: TEST_RESOURCE_URL,
+					expiresAt: expect.any(Number),
 				},
 				expect.anything(),
 			);

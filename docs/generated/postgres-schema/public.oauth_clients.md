@@ -93,6 +93,7 @@ erDiagram
 "public.oauth_access_tokens" {
   varchar clientId FK
   uuid credentialId FK
+  bigint expiresAt
   varchar resource
   varchar token
   uuid userId FK

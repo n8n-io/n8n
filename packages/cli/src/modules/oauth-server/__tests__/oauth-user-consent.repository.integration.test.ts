@@ -67,7 +67,16 @@ beforeEach(async () => {
 			tokenEndpointAuthMethod: 'none',
 		});
 	await saveGrantAt(at(-60 * 60_000));
-	await accessTokens.insertToken({ token: accessToken, userId: user.id, clientId, resource }, {});
+	await accessTokens.insertToken(
+		{
+			token: accessToken,
+			userId: user.id,
+			clientId,
+			resource,
+			expiresAt: Date.now() + 60 * 60_000,
+		},
+		{},
+	);
 });
 
 afterEach(async () => {
@@ -115,7 +124,13 @@ describe('UserConsentRepository.recordLastUsed', () => {
 		await revokeGrant();
 		await saveGrantAt(at(500));
 		await accessTokens.insertToken(
-			{ token: 'access-token-2', userId: user.id, clientId, resource },
+			{
+				token: 'access-token-2',
+				userId: user.id,
+				clientId,
+				resource,
+				expiresAt: Date.now() + 60 * 60_000,
+			},
 			{},
 		);
 
@@ -130,7 +145,13 @@ describe('UserConsentRepository.recordLastUsed', () => {
 		await revokeGrant();
 		await saveGrantAt(at(-30 * 60_000));
 		await accessTokens.insertToken(
-			{ token: 'access-token-2', userId: user.id, clientId, resource },
+			{
+				token: 'access-token-2',
+				userId: user.id,
+				clientId,
+				resource,
+				expiresAt: Date.now() + 60 * 60_000,
+			},
 			{},
 		);
 
@@ -152,7 +173,13 @@ describe('UserConsentRepository.recordLastUsed', () => {
 				tokenEndpointAuthMethod: 'none',
 			});
 		await accessTokens.insertToken(
-			{ token: 'other-client-token', userId: user.id, clientId: 'other-client', resource },
+			{
+				token: 'other-client-token',
+				userId: user.id,
+				clientId: 'other-client',
+				resource,
+				expiresAt: Date.now() + 60 * 60_000,
+			},
 			{},
 		);
 
