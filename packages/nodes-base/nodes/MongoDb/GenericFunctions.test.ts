@@ -2,9 +2,11 @@ import { ObjectId } from 'mongodb';
 import type { INode } from 'n8n-workflow';
 
 import {
+	buildMongoConnectionParams,
 	buildParameterizedConnString,
 	buildUpdateFilter,
 	prepareItems,
+	removeObsoleteUriOptions,
 	sanitizeMongoUriInMessage,
 } from './GenericFunctions';
 
@@ -36,6 +38,38 @@ describe('MongoDB Node: Generic Functions', () => {
 			});
 
 			expect(connectionString).toBe('mongodb://user:password@localhost:27017');
+		});
+	});
+
+	describe('removeObsoleteUriOptions', () => {
+		it.each([
+			[
+				'mongodb://u:p@h:27017/db?useNewUrlParser=true&retryWrites=true&useUnifiedTopology=true',
+				'mongodb://u:p@h:27017/db?retryWrites=true',
+			],
+			[
+				'mongodb+srv://u:p@cluster.example.com/?USENEWURLPARSER=true',
+				'mongodb+srv://u:p@cluster.example.com/',
+			],
+			['mongodb://h:27017/?%75seNewUrlParser=true&w=1', 'mongodb://h:27017/?w=1'],
+			['mongodb://h:27017/?useNewUrlParser=true;useUnifiedTopology=true', 'mongodb://h:27017/'],
+			[
+				'mongodb://h1:1,h2:2/?replicaSet=rs&w=majority',
+				'mongodb://h1:1,h2:2/?replicaSet=rs&w=majority',
+			],
+			['mongodb://h:27017', 'mongodb://h:27017'],
+		])('turns %s into %s', (input, expected) => {
+			expect(removeObsoleteUriOptions(input)).toBe(expected);
+		});
+
+		it('is applied to connection string credentials', () => {
+			const { connectionString } = buildMongoConnectionParams(mockNode, {
+				configurationType: 'connectionString',
+				connectionString: ' mongodb://h:27017/?useUnifiedTopology=true ',
+				database: 'db',
+			});
+
+			expect(connectionString).toBe('mongodb://h:27017/');
 		});
 	});
 
