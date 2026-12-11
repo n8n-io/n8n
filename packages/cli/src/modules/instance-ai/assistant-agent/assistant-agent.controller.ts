@@ -1,6 +1,7 @@
 import {
 	AssistantAgentFeedbackRequestDto,
 	AssistantAgentTargetRequestDto,
+	AssistantDismissContextKeyRequestDto,
 	AssistantPreferenceCardEditRequestDto,
 	AssistantPreferenceCardUndoRequestDto,
 	AssistantSetupCredentialMetadataRequestDto,
@@ -121,6 +122,29 @@ export class AssistantAgentController {
 			(current) => ({ ...current, ...payload.metadata }),
 		);
 		return { metadata: setupCredentialMetadata(metadata) };
+	}
+
+	/** Keep a chat offer that the user dismissed, so the thread does not offer it again. */
+	@Post('/threads/:threadId/dismissed-context-keys')
+	@GlobalScope('instanceAi:message')
+	async dismissContextKey(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('threadId') threadId: string,
+		@Body { key }: AssistantDismissContextKeyRequestDto,
+	): Promise<void> {
+		await this.threadMetadata.update(
+			ASSISTANT_AGENT_ID,
+			req.user,
+			threadId,
+			'dismissedContextKeys',
+			(current) => {
+				const keys = Array.isArray(current)
+					? current.filter((value): value is string => typeof value === 'string')
+					: [];
+				return keys.includes(key) ? undefined : [...keys, key];
+			},
+		);
 	}
 
 	/** The preference cards of the thread that the user edited or undid. */

@@ -20,6 +20,7 @@
  */
 
 import { $, echo, fs, chalk, os } from 'zx';
+import { useGitBashPaths } from './zx-git-bash-paths.mjs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 
@@ -28,6 +29,8 @@ process.env.FORCE_COLOR = '1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.basename(__dirname) === 'scripts' ? path.join(__dirname, '..') : __dirname;
+
+useGitBashPaths();
 
 const BAKE_FILE = path.join(rootDir, 'docker/docker-bake.hcl');
 

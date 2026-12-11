@@ -17,6 +17,9 @@ interface HeldLeaseArgs {
 	leaseSessionId: string;
 	createdAtMs: number;
 	leases: LeaseRepository;
+	onEnded: () => void;
+	onReady: () => void;
+	onFenceChecked: (held: boolean) => void;
 	remainingMs: () => number | undefined;
 	fenceBound: FenceBound;
 }
@@ -38,6 +41,12 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private readonly leases: LeaseRepository;
 
+	private readonly onEnded: () => void;
+
+	private readonly onReady: () => void;
+
+	private readonly onFenceChecked: (held: boolean) => void;
+
 	private readonly remainingMs: () => number | undefined;
 
 	private readonly fenceBound: FenceBound;
@@ -50,6 +59,8 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private lastReadyCall: Promise<void> | undefined;
 
+	private ended = false;
+
 	constructor(args: HeldLeaseArgs) {
 		this.kind = args.kind;
 		this.key = args.key;
@@ -58,6 +69,9 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		this.leaseSessionId = args.leaseSessionId;
 		this.createdAtMs = args.createdAtMs;
 		this.leases = args.leases;
+		this.onEnded = args.onEnded;
+		this.onReady = args.onReady;
+		this.onFenceChecked = args.onFenceChecked;
 		this.remainingMs = args.remainingMs;
 		this.fenceBound = args.fenceBound;
 	}
@@ -87,7 +101,14 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		if (this.endReason !== undefined) return false;
 		this.endReason = reason;
 		this.controller.abort(new LeaseEndedError(reason));
+		this.finish();
 		return true;
+	}
+
+	finish(): void {
+		if (this.ended) return;
+		this.ended = true;
+		this.onEnded();
 	}
 
 	async ready(): Promise<void> {
@@ -108,8 +129,11 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (this.readyMarked) return;
 		const marked = await this.leases.markReadyIfStillHeld(this.fence, {});
-		// Set before the abort check so `isReady` follows the committed mark.
-		if (marked) this.readyMarked = true;
+		// A committed mark counts for release, but only a live lease counts toward the ready gauge.
+		if (marked && !this.readyMarked) {
+			this.readyMarked = true;
+			if (!this.ended) this.onReady();
+		}
 		// The lease can end while `markReadyIfStillHeld` runs.
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (!marked) {
@@ -129,6 +153,16 @@ export class HeldLease implements Lease<LeaseTransaction> {
 				`Lease fencing for kind "${this.kind}" and key "${this.key}" needs a transaction`,
 			);
 		}
+		let held = false;
+		try {
+			held = await this.checkFence(ctx);
+			return held;
+		} finally {
+			this.onFenceChecked(held);
+		}
+	}
+
+	private async checkFence(ctx: LeaseTransaction): Promise<boolean> {
 		if (this.signal.aborted) return false;
 
 		const bound = this.fenceBound;
