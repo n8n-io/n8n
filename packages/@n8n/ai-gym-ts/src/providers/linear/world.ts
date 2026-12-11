@@ -127,9 +127,10 @@ export function eachIssueNewestFirst(
 	}
 }
 
+/** An issue by ID or identifier. Both ignore case, as a UUID does. */
 export function findIssue(context: ServiceContext, ref: string): StoredRecord | undefined {
 	if (!ref) return undefined;
-	const byId = context.store.get(KIND.issue, ref);
+	const byId = context.store.get(KIND.issue, ref.toLowerCase());
 	if (byId) return byId;
 	const id = issueIndex(context).byIdentifier.get(ref.toUpperCase());
 	return id === undefined ? undefined : context.store.get(KIND.issue, id);
