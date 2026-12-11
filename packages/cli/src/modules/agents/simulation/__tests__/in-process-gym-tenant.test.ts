@@ -76,9 +76,7 @@ describe('InProcessGymTenantAdapter', () => {
 			return { token: 'xoxb-minted' };
 		});
 
-		await expect(adapter.handle('slack', request)).rejects.toThrow(
-			'The AI Gym tenant is closed.',
-		);
+		await expect(adapter.handle('slack', request)).rejects.toThrow('The AI Gym tenant is closed.');
 		expect(tenant.requestHandler).not.toHaveBeenCalled();
 		expect(handler).not.toHaveBeenCalled();
 	});
