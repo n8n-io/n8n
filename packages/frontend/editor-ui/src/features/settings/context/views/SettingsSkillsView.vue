@@ -1010,6 +1010,19 @@ async function openMoveDialog(item: Pick<SkillListItem, 'id'>) {
 	}
 }
 
+/** Blocks a destination that already has a skill with this name, and says why. */
+function blockTakenName(moving: NonNullable<typeof movingSkill.value>, scope: string) {
+	const destination = moving.destinations.find(({ value }) => value === scope)?.label ?? '';
+	const reasons = new Map(moving.blockedReasons);
+	reasons.set(
+		scope,
+		i18n.baseText('settings.context.skills.moveSkill.nameTaken', {
+			interpolate: { destination, name: moving.detail.name },
+		}),
+	);
+	movingSkill.value = { ...moving, blockedReasons: reasons };
+}
+
 /** A move is a save in the new scope that keeps the content. */
 async function onSkillMoveConfirm(scope: string) {
 	const moving = movingSkill.value;
@@ -1017,7 +1030,11 @@ async function onSkillMoveConfirm(scope: string) {
 	skillMoveBusy.value = true;
 	try {
 		const failure = await onSave(moving.detail.id, undefined, moving.detail.skillHash, scope);
-		if (failure) return;
+		if (failure) {
+			// The dialog has no name field, so a taken name blocks this destination instead.
+			if (failure.nameError) blockTakenName(moving, scope);
+			return;
+		}
 		movingSkill.value = null;
 		// A skill that the filters now hide already got its own message.
 		if (skillsStore.skills.some(({ id }) => id === moving.detail.id)) {

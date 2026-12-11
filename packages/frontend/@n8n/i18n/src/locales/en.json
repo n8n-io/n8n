@@ -5119,6 +5119,7 @@
 	"settings.context.skills.moveSkill.noDestinations": "No other destinations are available. Ask an administrator for permission to create skills in another scope.",
 	"settings.context.skills.moveSkill.confirm": "Move skill",
 	"settings.context.skills.moveSkill.success": "Skill moved",
+	"settings.context.skills.moveSkill.nameTaken": "{destination} already has a skill named \"{name}\". Rename one of the skills, then move this skill again.",
 	"settings.context.skills.synced.scopeLocked": "Set by the source {repo}. To move all its skills, select Move in the source menu. To move only this skill, stop syncing it first.",
 	"settings.context.skills.stopSyncing.action": "Stop syncing",
 	"settings.context.skills.stopSyncing.confirm.title": "Stop syncing {name}?",

@@ -1812,6 +1812,24 @@ describe('SettingsSkillsView', () => {
 			await waitFor(() => expect(showErrorMock).toHaveBeenCalled());
 			expect(view.getByTestId('skill-move-dialog')).toBeInTheDocument();
 		});
+
+		it('says why and blocks the destination when it already has a skill with the name', async () => {
+			skillsStore.fetchSkill.mockResolvedValue(detail({ scope: 'instance', usedByAgents: 0 }));
+			skillsStore.saveSkill.mockRejectedValue(
+				new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
+			);
+			const view = await openMove();
+
+			await pickPersonalProject(view);
+			await userEvent.click(view.getByTestId('skill-move-submit'));
+
+			// The dialog has no name field, so the reason shows in the dialog itself.
+			expect(await view.findByTestId('skill-move-blocked')).toHaveTextContent(
+				'Personal project already has a skill named',
+			);
+			expect(view.getByTestId('skill-move-submit')).toBeDisabled();
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('download', () => {
