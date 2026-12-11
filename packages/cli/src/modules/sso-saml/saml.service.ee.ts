@@ -583,11 +583,11 @@ export class SamlService {
 	}
 
 	/**
-	 * Copies the saved settings to the SAML trusted source for the identity provider. Settings
-	 * without metadata name no provider, so they remove the SAML login from the trusted sources.
-	 * The store runs the write in a transaction of its own, after the settings commit. The login
-	 * still reads the settings row, so a failure, a write lock timeout included, is logged and
-	 * does not fail the save.
+	 * Copies the saved settings to the trusted source for the issuer of the identity provider.
+	 * Settings without metadata name no provider, so they remove the SAML login from the trusted
+	 * sources. The store runs the write in a transaction of its own, after the settings commit. The
+	 * login still reads the settings row, so a failure, a write lock timeout included, is logged
+	 * and does not fail the save.
 	 */
 	private async storeAsTrustedSource(): Promise<void> {
 		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
@@ -602,17 +602,8 @@ export class SamlService {
 		try {
 			const { metadata } = settings;
 			issuer = metadata ? this.getIdentityProviderInstance().entityMeta.getEntityID() : undefined;
-			const config =
-				metadata && issuer
-					? fromSamlSettings(settings, {
-							metadata,
-							// The source mirrors the stored key, whether request signing is on or not.
-							signingPrivateKey: this._samlPreferences.signingPrivateKey
-								? await this.cipher.decryptV2(this._samlPreferences.signingPrivateKey)
-								: undefined,
-							audience: getServiceProviderEntityId(),
-						})
-					: undefined;
+			// The signing key goes to the source as the settings hold it: encrypted.
+			const config = metadata && issuer ? fromSamlSettings({ ...settings, metadata }) : undefined;
 			if (config && issuer) {
 				await store.saveSsoLogin({
 					name: SAML_TRUSTED_SOURCE_NAME,
@@ -625,6 +616,16 @@ export class SamlService {
 			}
 		} catch (error) {
 			this.logger.error('Could not store the SAML settings as a trusted source', { issuer, error });
+		}
+	}
+
+	/** The settings row is gone, so no trusted source holds the SAML login. A failure is logged. */
+	private async removeFromTrustedSources(): Promise<void> {
+		if (!this.moduleRegistry.isActive('inbound-auth-core')) return;
+		try {
+			await Container.get(TrustedSourceDbStore).removeSsoLogin('saml');
+		} catch (error) {
+			this.logger.error('Could not remove the SAML login from the trusted sources', { error });
 		}
 	}
 
@@ -917,5 +918,6 @@ export class SamlService {
 	async reset() {
 		await setSamlLoginEnabled(false);
 		await this.settingsRepository.delete({ key: SAML_PREFERENCES_DB_KEY });
+		await this.removeFromTrustedSources();
 	}
 }
