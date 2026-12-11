@@ -61,7 +61,7 @@ import { createAiTools, createHitlTools } from '@/tool-generation';
  * package already used the name. Both definitions have the same `apiKey` field,
  * and Instance AI and Agents only read that field. This is a temporary fix: the
  * correct fix is to rename the core credential and migrate its saved credentials.
- * Remove this entry when that is done.
+ * Remove this entry when that is done (RLY-690).
  */
 const ALLOWED_CREDENTIAL_TYPE_OVERRIDES: Readonly<
 	Record<string, { packageName: string; replaces: string }>
