@@ -53,6 +53,7 @@ export interface ClaimSettings {
 	backoffBaseSeconds: number;
 	backoffMaxSeconds: number;
 	handoverSeconds: number;
+	disarmGraceSeconds: number;
 }
 
 export function assertClaimSettings(settings: ClaimSettings): void {
@@ -66,6 +67,7 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 		backoffBaseSeconds,
 		backoffMaxSeconds,
 		handoverSeconds,
+		disarmGraceSeconds,
 	} = settings;
 
 	const maxClaimPollMs = Math.floor(
@@ -94,6 +96,11 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 	if (handoverSeconds < minHandoverSeconds) {
 		throw new UserError(
 			`N8N_LEASES_HANDOVER_SECONDS must be at least ${minHandoverSeconds} seconds, which is three times N8N_LEASES_RENEW_SECONDS (${renewSeconds}) times one plus N8N_LEASES_RENEW_JITTER_RATIO (${renewJitterRatio}), plus N8N_LEASES_HELD_CHECK_TIMEOUT_MS (${heldLeaseCheckTimeoutMs}) in seconds, rounded up, plus N8N_LEASES_MARGIN_SECONDS (${marginSeconds}), got ${handoverSeconds}`,
+		);
+	}
+	if (handoverSeconds < disarmGraceSeconds) {
+		throw new UserError(
+			`N8N_LEASES_HANDOVER_SECONDS (${handoverSeconds}) must be at least N8N_LEASES_DISARM_GRACE_SECONDS, got ${disarmGraceSeconds}`,
 		);
 	}
 }
