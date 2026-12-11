@@ -20,6 +20,7 @@ import {
 	argStr,
 	type Doc,
 	filterFields,
+	filterIsNull,
 	filterNestedEq,
 	parseDocument,
 	selectionHas,
@@ -178,13 +179,18 @@ const ISSUE_FILTER: FilterShape = { team: ['id', 'name', 'key'], state: ['type']
 const LIST_FILTER: FilterShape = { team: ['id'] };
 const FILTER_OPERATORS = ['eq', 'eqIgnoreCase'];
 
-/** The first part of the filter that `shape` does not cover, as a dotted path. */
+/**
+ * The first part of the filter that `shape` does not cover, as a dotted path. A supported field
+ * that is `null` filters nothing, as in GraphQL.
+ */
 function unreadFilter(doc: Doc, shape: FilterShape): string | undefined {
 	for (const outer of filterFields(doc) ?? []) {
 		const inners = Object.hasOwn(shape, outer) ? shape[outer] : undefined;
+		if (inners && filterIsNull(doc, outer)) continue;
 		const innerFields = filterFields(doc, outer);
 		if (!inners || !innerFields) return outer;
 		for (const inner of innerFields) {
+			if (inners.includes(inner) && filterIsNull(doc, outer, inner)) continue;
 			const operators = filterFields(doc, outer, inner);
 			if (!inners.includes(inner) || !operators) return `${outer}.${inner}`;
 			const operator = operators.find((name) => !FILTER_OPERATORS.includes(name));

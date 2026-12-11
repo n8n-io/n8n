@@ -214,6 +214,28 @@ describe('Linear GraphQL API', () => {
 		expect(JSON.stringify(reply?.body)).toContain(`${field} filter ${unread} yet`);
 	});
 
+	it.each([
+		{ team: null },
+		{ team: { key: null }, state: null },
+		{ team: { key: { eq: null } } },
+		{ state: { type: null } },
+	])('reads the null branches of the issues filter %j as no filter', async (filter) => {
+		await gql(CREATE, { title: 'Any', teamId: await teamId() });
+
+		const reply = await gql('query ($f: IssueFilter) { issues(filter: $f) { nodes { id } } }', {
+			f: filter,
+		});
+
+		expect(reply?.statusCode).toBe(200);
+		expect(bodyOf(reply).data?.issues.nodes).toHaveLength(1);
+	});
+
+	it('answers 501 for a null branch that it does not read', async () => {
+		const reply = await gql('{ issues(filter: { labels: null }) { nodes { id } } }');
+
+		expect(reply?.statusCode).toBe(501);
+	});
+
 	it('reads the team filter of a list, and a filter variable that is null', async () => {
 		const states = await gql(STATES, {
 			filter: { team: { id: { eqIgnoreCase: await teamId() } } },

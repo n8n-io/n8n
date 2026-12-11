@@ -4,6 +4,7 @@ import {
 	argStr,
 	type Doc,
 	filterFields,
+	filterIsNull,
 	filterNestedEq,
 	parseDocument,
 	selectionHas,
@@ -123,6 +124,20 @@ describe('the filter', () => {
 		expect(nested('{ team: { key: $k } }', { k: { eqIgnoreCase: 'eng' } })).toBe('eng');
 		expect(nested('{ team: { key: { eq: $v } } }', { v: 'ENG' })).toBe('ENG');
 		expect(nested('{ team: $t }', { t: null })).toBeUndefined();
+	});
+
+	it('tells a null branch of the filter, from a literal, a variable or a missing variable', () => {
+		const literal = parse(
+			'query ($t: TeamFilter) { issues(filter: { team: null, state: $t }) { id } }',
+		);
+
+		expect(filterIsNull(literal, 'team')).toBe(true);
+		expect(filterIsNull(literal, 'state')).toBe(true);
+		expect(filterIsNull(parse(query, { f: { team: { key: null } } }), 'team', 'key')).toBe(true);
+		expect(filterIsNull(parse(query, { f: { team: {} } }), 'team')).toBe(false);
+		expect(filterIsNull(parse(query, { f: {} }), 'team')).toBe(false);
+		expect(filterIsNull(parse(query))).toBe(true);
+		expect(filterIsNull(parse('{ issues { nodes { id } } }'))).toBe(false);
 	});
 
 	it('lists the fields of the filter, at the top or at a path', () => {
