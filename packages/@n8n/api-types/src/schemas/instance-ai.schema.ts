@@ -2189,6 +2189,8 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `workflow_error_nudge` — nudge on a workflow error toast that opens the Assistant to fix the run
  * - `credential_edit` — credential setup help from the credential edit modal
  * - `credentials_list` — credential setup help from the credentials list
+ * - `executions_list` — "Fix with Assistant" in the menu of a failed execution in the executions list
+ * - `execution_preview` — "Fix with Assistant" in the header of a failed execution preview
  * - `agent_builder_page` — Instance AI hand-off from the agent builder
  * - `app_builder_page` — Instance AI hand-off from the app builder
  * - `mcp_server_page` — the Assistant panel or hand-off of a custom MCP server page
@@ -2217,6 +2219,8 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'workflow_error_nudge',
 	'credential_edit',
 	'credentials_list',
+	'executions_list',
+	'execution_preview',
 	'agent_builder_page',
 	'app_builder_page',
 	'mcp_server_page',
@@ -2753,7 +2757,11 @@ export interface InstanceAiConfirmResponse {
 // Settings types (runtime-configurable subset of InstanceAiConfig)
 // ---------------------------------------------------------------------------
 
-const instanceAiPermissionModeSchema = z.enum(['require_approval', 'always_allow', 'blocked']);
+export const instanceAiPermissionModeSchema = z.enum([
+	'require_approval',
+	'always_allow',
+	'blocked',
+]);
 
 export type InstanceAiPermissionMode = z.infer<typeof instanceAiPermissionModeSchema>;
 
@@ -2904,6 +2912,9 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'customModelEndpointApi',
 	'aws',
 	'awsAssumeRole',
+	'googleVertexAiApi',
+	'azureOpenAiApi',
+	'azureEntraCognitiveServicesOAuth2Api',
 ] as const;
 
 export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = ['braveSearchApi', 'searXngApi'] as const;
@@ -2944,6 +2955,9 @@ export interface InstanceAiEnvManagedFields {
 	sandboxEnabled: boolean;
 	browserUseEnabled: boolean;
 	cloudBrowserEnabled: boolean;
+	mcpAccessEnabled: boolean;
+	/** The approval settings that an env var sets, which win over saved values. */
+	permissions: Array<keyof InstanceAiPermissions>;
 }
 
 /**
@@ -3337,6 +3351,13 @@ export const INSTANCE_AI_NODE_USAGE_FLAG = '109_instance_ai_node_usage';
 
 /** Rollout gate for cloud browser use in the n8n Assistant. */
 export const INSTANCE_AI_CLOUD_BROWSER_FLAG = '129_instance_ai_cloud_browser';
+
+/**
+ * Instance-level PostHog flag for the sandbox files of the Assistant on the
+ * Agents runtime: import, share and list conversation files in its sandbox.
+ * Project agents use `AGENT_SANDBOX_FILES_FLAG`.
+ */
+export const INSTANCE_AI_SANDBOX_FILES_FLAG = '170_assistant_sandbox_files';
 
 /**
  * Records a credential field that was rewritten (e.g. routed to the eval wire

@@ -11,7 +11,7 @@ import {
 import {
 	ExecutionLimitAssignmentService,
 	ExecutionLimitPolicyService,
-	ExecutionLimitsService,
+	ExecutionLimitsSnapshot,
 } from '@n8n/backend-module-execution-limits';
 import { EventService } from '@n8n/backend-services';
 import {
@@ -200,7 +200,7 @@ describe('ProjectService', () => {
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
 				expect(
-					Container.get(ExecutionLimitsService).getApplicableLimits(project.id, 'team')?.project,
+					Container.get(ExecutionLimitsSnapshot).read(project.id, 'team')?.project,
 				).toMatchObject({ policy: { id: policyId }, maxExecutions: 10 });
 			});
 
@@ -218,8 +218,7 @@ describe('ProjectService', () => {
 				expect(await assignmentsOf(personal.id)).toEqual([]);
 				expect(await assignmentsOf(team.id)).toEqual([newProjectsPolicy]);
 				expect(
-					Container.get(ExecutionLimitsService).getApplicableLimits(personal.id, 'personal')
-						?.project,
+					Container.get(ExecutionLimitsSnapshot).read(personal.id, 'personal')?.project,
 				).toMatchObject({ policy: { id: personalPolicy }, maxExecutions: 10 });
 			});
 

@@ -8,21 +8,22 @@ The sandbox provider is also overridable there (via the sandbox connection); a p
 persisted in settings takes precedence over `N8N_INSTANCE_AI_SANDBOX_PROVIDER`.
 
 The on/off switches `N8N_INSTANCE_AI_ENABLED`, `N8N_INSTANCE_AI_SANDBOX_ENABLED`,
-`N8N_INSTANCE_AI_BROWSER_USE_ENABLED`, and `N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED` work the
-other way. When one of them is set, it wins over the saved value, and the settings page locks
-the switch. A save stores only the values that an admin changed. Older versions saved every
-value, including values copied from env vars. When the env var is unset, such a saved value
-still applies.
+`N8N_INSTANCE_AI_BROWSER_USE_ENABLED`, `N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED`,
+`N8N_INSTANCE_AI_MCP_ACCESS_ENABLED`, and `N8N_AI_ALLOW_MODEL_TRAINING` work the other way.
+When one of them is set, it wins over the saved value, and the settings page locks the switch.
+`N8N_INSTANCE_AI_PERMISSIONS` does the same for each approval setting that it lists. A save
+stores only the values that an admin changed. Older versions saved every value, including
+values copied from env vars. When the env var is unset, such a saved value still applies.
 
 ### Core
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `N8N_INSTANCE_AI_ENABLED` | boolean | unset | Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. When unset, the choice in Settings > Assistant applies, and without one, it's off on the Enterprise plan and on for all other plans. |
-| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, or `google-vertex-anthropic/claude-opus-5-5`. Amazon Bedrock models: `aws-bedrock/<model ID, inference profile ID, or ARN>`. |
-| `N8N_INSTANCE_AI_MODEL_URL` | string | `''` | Base URL for an OpenAI-compatible endpoint (e.g. `http://localhost:1234/v1` for LM Studio). When set, model requests go to this URL instead of the built-in provider. An `openai/<model>` on a URL that is not OpenAI's own API gets no default reasoning effort, because the gateway behind the URL can serve any model. The model's own default applies. |
+| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, or `google-vertex-anthropic/claude-opus-5-5`. Amazon Bedrock models: `aws-bedrock/<model ID, inference profile ID, or ARN>`. Microsoft Foundry models: `azure-openai/<deployment name>`, or `azure-openai/anthropic/<deployment name>` for a Claude deployment with a name that does not start with `claude-`. |
+| `N8N_INSTANCE_AI_MODEL_URL` | string | `''` | Base URL for an OpenAI-compatible endpoint (e.g. `http://localhost:1234/v1` for LM Studio). When set, model requests go to this URL instead of the built-in provider. An `openai/<model>` on a URL that is not OpenAI's own API gets no default reasoning effort, because the gateway behind the URL can serve any model. The model's own default applies. For an `azure-openai/*` model, this is the Microsoft Foundry endpoint, `https://<resource>.services.ai.azure.com/openai/v1`. |
 | `N8N_INSTANCE_AI_MODEL_API_KEY` | string | `''` | Explicit API key for the environment-selected model. It works with built-in providers and custom endpoints. When it is empty, built-in providers can use their standard API-key environment variable. Some local endpoints do not require a key. |
-| `N8N_INSTANCE_AI_MODEL_HEADERS` | string | `''` | JSON object of extra HTTP headers for the environment-selected model, for example `{"x-team":"platform"}`. n8n sends them on every model request, the Settings check included. Google Vertex, Amazon Bedrock, and OpenRouter models do not use them. An `openai/` model still sends a bearer key; to send a key in a named header with no bearer key, use a bare model name or a Custom Model Endpoint credential. A value that is not a JSON object is ignored, and so is an entry that is not a valid HTTP header. |
+| `N8N_INSTANCE_AI_MODEL_HEADERS` | string | `''` | JSON object of extra HTTP headers for the environment-selected model, for example `{"x-team":"platform"}`. n8n sends them on every model request, the Settings check included. Google Vertex, Amazon Bedrock, Microsoft Foundry, and OpenRouter models do not use them. An `openai/` model still sends a bearer key; to send a key in a named header with no bearer key, use a bare model name or a Custom Model Endpoint credential. A value that is not a JSON object is ignored, and so is an entry that is not a valid HTTP header. |
 | `N8N_INSTANCE_AI_UTILITY_MODEL` | string | `''` | Smaller model for background and helper calls: observational memory, thread titles, and the verification helpers (destructiveness classifier and simulation fixtures). Same format as `N8N_INSTANCE_AI_MODEL`. It runs on the main model's provider and credentials. When unset, an Anthropic main model uses `claude-haiku-5-5` and an OpenAI main model uses `gpt-6-luna`, but only when the main model calls the provider's own API. Other providers, custom base URLs, and pre-built clients use the main model. |
 | `N8N_INSTANCE_AI_VERTEX_PROJECT_ID` | string | `''` | Google Cloud project for `google-vertex/*` and `google-vertex-anthropic/*`. Falls back to `GOOGLE_VERTEX_PROJECT`, then `project_id` in the service-account JSON. |
 | `N8N_INSTANCE_AI_VERTEX_LOCATION` | string | `''` | Vertex location for `google-vertex/*` and `google-vertex-anthropic/*` (e.g. `global`, `us-east5`). Empty falls back to `GOOGLE_VERTEX_LOCATION`, then `global`. |
@@ -34,10 +35,14 @@ still applies.
 | `N8N_INSTANCE_AI_BEDROCK_EXTERNAL_ID` | string | `''` | External ID for the STS call. Required with `N8N_INSTANCE_AI_BEDROCK_ROLE_ARN`. |
 | `N8N_INSTANCE_AI_BEDROCK_ROLE_SESSION_NAME` | string | `n8n-session` | Session name for the STS call. |
 | `N8N_INSTANCE_AI_BEDROCK_ENDPOINT` | string | `''` | Bedrock runtime endpoint that replaces the default endpoint, for example a VPC endpoint (PrivateLink). n8n replaces `{region}` with the region. The URL must use `http` or `https` and must not contain a user name or a password. |
-| `N8N_INSTANCE_AI_REASONING_EFFORT` | string | unset | Optional reasoning effort override (`none`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max`). For `custom/*`, unset uses the known-model map in `src/utils/custom-model-defaults.ts`, and unresolved values omit reasoning. For OpenRouter, an explicit effort takes precedence; otherwise n8n sends `low`, `medium`, `high`, `xhigh`, or `max`, and omits `reasoning` when unset or unrecognized. For Gemini (`google/*` and `google-vertex/gemini-*`), an explicit effort takes precedence; otherwise n8n sends the configured value through AI SDK `reasoning`, and omits it when unset or unrecognized. |
+| `N8N_INSTANCE_AI_FOUNDRY_TENANT_ID` / `N8N_INSTANCE_AI_FOUNDRY_CLIENT_ID` / `N8N_INSTANCE_AI_FOUNDRY_CLIENT_SECRET` | string | `''` | Microsoft Entra ID app registration for an `azure-openai/*` model. n8n gets a token for the app (client credentials grant) and calls the endpoint in `N8N_INSTANCE_AI_MODEL_URL`. With an API key instead, set only `N8N_INSTANCE_AI_MODEL_URL` and `N8N_INSTANCE_AI_MODEL_API_KEY`. A complete Foundry sign-in wins over the model connection in Settings. When the variables are incomplete, or when the API key and these variables are both set, n8n logs one warning and uses the saved settings. |
+| `N8N_INSTANCE_AI_REASONING_EFFORT` | string | unset | Optional reasoning effort override (`none`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max`). For `custom/*`, unset uses the known-model map in `src/utils/custom-model-defaults.ts`, and unresolved values omit reasoning. For OpenRouter, an explicit effort takes precedence; otherwise n8n sends `low`, `medium`, `high`, `xhigh`, or `max`, and omits `reasoning` when unset or unrecognized. For Gemini (`google/*` and `google-vertex/gemini-*`), an explicit effort takes precedence; otherwise n8n sends the configured value through AI SDK `reasoning`, and omits it when unset or unrecognized. A Microsoft Foundry deployment that is not Claude gets only this configured value, and no effort from a helper call. |
 | `N8N_INSTANCE_AI_REPLAY_REASONING` | string | unset | Set to `conversation` to send a `custom/*` model the reasoning of earlier turns as well. Unset = reasoning is sent back within the current tool chain only. Use it when the model's chat template keeps earlier reasoning. |
 | `N8N_INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS` | string | unset | Optional `true`/`false` for `custom/*` structured-output support. Unset = known-model map; still unresolved = omit. |
 | `N8N_INSTANCE_AI_MCP_SERVERS` | string | `''` | Comma-separated MCP server configs. Format: `name=url,name=url` |
+| `N8N_INSTANCE_AI_MCP_ACCESS_ENABLED` | boolean | `true` | Whether users can connect the n8n Assistant to servers from the MCP registry. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. It does not affect `N8N_MCP_ACCESS_ENABLED`, which controls the instance-level MCP server. |
+| `N8N_INSTANCE_AI_PERMISSIONS` | string | `''` | Approval settings as comma-separated `action=mode` pairs, for example `fetchUrl=blocked,webSearch=blocked`. The mode is `require_approval`, `always_allow`, or `blocked`. `createPreference` accepts only `always_allow` and `blocked`. Each listed action overrides its choice in Settings > Assistant, and admins can't change it there. Actions that are not listed keep the saved value or the default. A blocked `runWorkflow` also blocks `executeNode` when the list does not set `executeNode`. n8n logs a warning that lists the known actions, and ignores a pair with an unknown action or mode. When the list sets an action twice, the first pair applies and n8n logs the second. The actions are `createWorkflow`, `updateWorkflow`, `runWorkflow`, `publishWorkflow`, `deleteWorkflow`, `restoreWorkflowVersion`, `tagWorkflow`, `moveWorkflowToFolder`, `executeNode`, `createFolder`, `deleteFolder`, `createDataTable`, `mutateDataTableSchema`, `mutateDataTableRows`, `deleteDataTable`, `createCredential`, `deleteCredential`, `cleanupTestExecutions`, `fetchUrl`, `webSearch`, `mcpRead`, `mcpWrite`, `createPreference`, `createSkill`, `updateSkill`, `deleteSkill`, and `deleteMcpServer`. On a protected (read-only) source control branch, n8n blocks every action except `fetchUrl`, `webSearch`, `mcpRead`, `mcpWrite`, `publishWorkflow`, `createCredential`, `deleteCredential`, `restoreWorkflowVersion`, `mutateDataTableRows`, and `deleteMcpServer`, whatever this variable sets. The actions in this list keep the mode from this variable or Settings > Assistant. |
+| `N8N_AI_ALLOW_MODEL_TRAINING` | boolean | unset | Whether n8n can use this instance's Assistant traces to train models. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. When unset, the saved choice applies, and without one, the Enterprise plan is opted out and all other plans are opted in. This is a global n8n AI setting. |
 | `N8N_AI_ALLOW_SENDING_PARAMETER_VALUES` | boolean | `true` | Deprecated; removal is planned for v4. Allow Instance AI to receive workflow and node parameter values. The effective value is `true` only when this variable and the "Send actual data values" setting in Settings > AI usage are both on. Instance AI reads it at the start of each run. When it is `false`, the adapter hides parameter values and execution data, and the Assistant runs in a limited mode: it cannot create or edit workflows. After it is turned on, the Assistant must read a workflow again before it can rebuild or save it. This is a global n8n AI setting. |
 
 For built-in providers, the setup service recognizes `ANTHROPIC_API_KEY`,
@@ -178,10 +183,30 @@ be OpenAI-compatible.
 
 For Amazon Bedrock, the model connection accepts an AWS credential (`aws`, access keys)
 or an AWS (Assume Role) credential (`awsAssumeRole`). The sign-in rules and the endpoint
-rules are the same as for the `N8N_INSTANCE_AI_BEDROCK_*` variables above. The Settings
-check and every model request of a run (main, utility and judge model) use the same
-connection. Bedrock has no default utility model, so the main model does that work
-unless `N8N_INSTANCE_AI_UTILITY_MODEL` is set.
+rules are the same as for the `N8N_INSTANCE_AI_BEDROCK_*` variables above. For Google
+Vertex AI, it accepts a Google Vertex AI credential (`googleVertexAiApi`): the email and
+the private key of a service account, a project ID, and a region. The
+`N8N_INSTANCE_AI_VERTEX_*` variables win over it: for a `google-vertex/*` model when they
+hold a service account and a project ID, and for a `google-vertex-anthropic/*` model
+when they hold a project ID. For
+Microsoft Foundry, it accepts a Microsoft Foundry credential with an API key
+(`azureOpenAiApi`) or with an Entra ID app registration
+(`azureEntraCognitiveServicesOAuth2Api`). The endpoint type must be Microsoft Foundry.
+The model name is the deployment name. n8n does not look up the model of a deployment.
+It reads a name that starts with `claude-`, for example `claude-opus-5-5`, as the Claude
+model ID: the deployment runs on the Anthropic API with thinking. A Claude deployment
+with any other name needs the `anthropic/` prefix, for example `anthropic/opus-prod`,
+and runs without thinking. Any other deployment uses Chat Completions, which every
+Foundry model has. A name that starts like an OpenAI model (`gpt-`, `o1`, `o3`, `o4`,
+`codex`, but not `gpt-oss`) uses the Responses API. The case of the name does not
+count. The API format setting, or
+`N8N_INSTANCE_AI_MODEL_API_FORMAT`, replaces this choice for the main model and for
+its check in Settings. A utility or judge model on another deployment follows its own name. A
+complete Foundry sign-in from the
+environment wins over it. For all three providers, the Settings check and every model
+request of a run (main, utility and judge model) use the same connection. None of them
+has a default utility model, so the main model does that work unless
+`N8N_INSTANCE_AI_UTILITY_MODEL` is set.
 
 The environment variables above remain the fallback when no provider connection is
 selected. The effective model name resolves as the instance setting, then the per-user

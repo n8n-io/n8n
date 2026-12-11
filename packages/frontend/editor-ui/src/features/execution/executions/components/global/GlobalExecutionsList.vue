@@ -6,6 +6,10 @@ import { useToast } from '@n8n/composables/useToast';
 import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+import { useFixExecutionWithAssistant } from '@/features/execution/executions/composables/useFixExecutionWithAssistant';
+import { useSelfHealingEntry } from '@/features/shared/selfHealing/useSelfHealingEntry';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import type { IWorkflowDb } from '@/Interface';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
@@ -15,10 +19,14 @@ import type { ExecutionSummary } from 'n8n-workflow';
 import { computed, ref, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import { useExecutionsStore } from '../../executions.store';
 import type { ExecutionFilterType, ExecutionSummaryWithScopes } from '../../executions.types';
-import { executionRetryMessage } from '../../executions.utils';
+import {
+	executionRetryMessage,
+	isFailedExecutionStatus,
+} from '@/features/execution/executions/executions.utils';
 import ConcurrentExecutionsHeader from '../ConcurrentExecutionsHeader.vue';
 import ExecutionsFilter from '../ExecutionsFilter.vue';
 import ExecutionStopAllText from '../ExecutionStopAllText.vue';
+import ExecutionsSelfHealingButton from './ExecutionsSelfHealingButton.vue';
 import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
 
 import {
@@ -54,6 +62,10 @@ const workflowsListStore = useWorkflowsListStore();
 const executionsStore = useExecutionsStore();
 const settingsStore = useSettingsStore();
 const pageRedirectionHelper = usePageRedirectionHelper();
+const assistantReady = useInstanceAiReady();
+const { fixWithAssistant } = useFixExecutionWithAssistant('executions_list');
+const { openInboxFix } = useSelfHealingEntry();
+const { fetchExecutionStatuses, getExecutionStatus } = useSelfHealingStatus();
 
 const autoRefresh = computed({
 	get: () => executionsStore.autoRefresh,
@@ -116,6 +128,19 @@ watch(
 		}
 		adjustSelectionAfterMoreItemsLoaded();
 	},
+);
+
+// Fixes exist only for failed executions, so only their statuses are fetched.
+watch(
+	() =>
+		props.executions
+			.filter(({ status }) => isFailedExecutionStatus(status))
+			.map(({ id }) => id)
+			.join(),
+	(ids) => {
+		if (ids) void fetchExecutionStatuses(ids.split(','));
+	},
+	{ immediate: true },
 );
 
 watch(
@@ -307,6 +332,15 @@ async function retryExecution(execution: ExecutionSummary, loadWorkflow?: boolea
 	});
 }
 
+async function viewFix(execution: ExecutionSummary) {
+	await openInboxFix({
+		source: 'executions_list_menu',
+		target: getExecutionStatus(execution.id),
+		workflowId: execution.workflowId,
+		executionId: execution.id,
+	});
+}
+
 async function stopExecution(execution: ExecutionSummary) {
 	try {
 		await executionsStore.stopCurrentExecution(execution.id);
@@ -393,6 +427,7 @@ const goToUpgrade = () => {
 			/>
 			<div :class="$style.execHeaderRight">
 				<ExecutionStopAllText :executions="props.executions" />
+				<ExecutionsSelfHealingButton />
 				<ExecutionsFilter
 					:initial-filters="props.filters"
 					:workflows="workflows"
@@ -444,12 +479,16 @@ const goToUpgrade = () => {
 							:selected="selectedItems[execution.id] || allExistingSelected"
 							:concurrency-cap="settingsStore.concurrency"
 							:is-cloud-deployment="settingsStore.isCloudDeployment"
+							:can-fix-with-assistant="assistantReady"
+							:fix-outcome="getExecutionStatus(execution.id)?.outcome"
 							data-test-id="global-execution-list-item"
 							@stop="stopExecution"
 							@delete="deleteExecution"
 							@select="toggleSelectExecution"
 							@retry-saved="retrySavedExecution"
 							@retry-original="retryOriginalExecution"
+							@fix-with-assistant="fixWithAssistant"
+							@view-fix="viewFix"
 							@go-to-upgrade="goToUpgrade"
 						/>
 						<template v-if="isInitialLoad && executionsStore.loading && !executions.length">

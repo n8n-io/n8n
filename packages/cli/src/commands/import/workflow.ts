@@ -162,7 +162,7 @@ export class ImportWorkflowsCommand extends BaseCommand<z.infer<typeof flagsSche
 
 		this.logger.info(`Importing ${workflows.length} workflows...`);
 
-		const { violations } = await Container.get(ImportService).importWorkflows(
+		const { violations, imported } = await Container.get(ImportService).importWorkflows(
 			workflows,
 			project.id,
 			userId,
@@ -179,6 +179,8 @@ export class ImportWorkflowsCommand extends BaseCommand<z.infer<typeof flagsSche
 			activeState: flags.activeState,
 			workflowCount: importedCount,
 			separate: flags.separate,
+			userId,
+			workflows: imported,
 		});
 	}
 
