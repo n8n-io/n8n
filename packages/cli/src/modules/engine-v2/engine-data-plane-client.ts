@@ -6,6 +6,7 @@ import type {
 	AuthenticatedCaller,
 	CancelExecutionResponse,
 	EngineErrorResponse,
+	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
 	ExecutionStatus,
 	FindLatestExecutionRequest,
@@ -125,6 +126,23 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
 
 		return response.body as ExecutionSnapshot;
+	}
+
+	async getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined> {
+		const response = await this.http.request<ExecutionProgressSnapshot | EngineErrorResponse>({
+			url: `/api/workflow-executions/${encodeURIComponent(id)}/progress`,
+			method: 'GET',
+			json: true,
+			returnFullResponse: true,
+			ignoreHttpStatusErrors: true,
+			disableFollowRedirect: true,
+		});
+
+		if (response.statusCode === 404) return undefined;
+
+		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+
+		return response.body as ExecutionProgressSnapshot;
 	}
 
 	/** Lists executions stored in the engine's data plane, matching `request`. */
