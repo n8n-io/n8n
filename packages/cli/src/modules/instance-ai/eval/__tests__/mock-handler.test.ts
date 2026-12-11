@@ -1759,6 +1759,20 @@ describe('S3 bucket location lookup', () => {
 			request: { url: 'https://leads.s3.amazonaws.com/', qs: { location: '' } },
 			region: 'us-east-1',
 		},
+		{
+			label: 'path-style host for a bucket name with a dot',
+			request: {
+				url: 'https://s3.eu-central-1.amazonaws.com/my.leads',
+				method: 'GET',
+				qs: { location: '' },
+			},
+			region: 'eu-central-1',
+		},
+		{
+			label: 'path-style host without a region',
+			request: { url: 'https://s3.amazonaws.com/my.leads?location=', method: 'GET' },
+			region: 'us-east-1',
+		},
 	])(
 		'answers the region lookup with a LocationConstraint document ($label)',
 		async ({ request, region }) => {
@@ -1813,6 +1827,31 @@ describe('S3 bucket location lookup', () => {
 		);
 
 		expect(result.body).toBe(bucketListing);
+	});
+
+	it('keeps an error the model serves for the region lookup', async () => {
+		const noSuchBucket =
+			'<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>NoSuchBucket</Code></Error>';
+		llmSubmits({
+			type: 'error',
+			statusCode: 404,
+			textBody: noSuchBucket,
+			contentType: 'application/xml',
+		});
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(
+			handler,
+			{
+				url: 'https://leads.s3.eu-west-1.amazonaws.com/',
+				method: 'GET',
+				qs: { location: '' },
+			} as IHttpRequestOptions,
+			s3Node,
+		);
+
+		expect(result.statusCode).toBe(404);
+		expect(result.body).toBe(noSuchBucket);
 	});
 });
 

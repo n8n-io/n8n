@@ -1290,7 +1290,9 @@ function applyEndpointNormalizers(
 	normalizeS3BucketLocation(request, spec);
 }
 
-const S3_REGION_HOST = /\.s3[.-]([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com$/;
+// Virtual-hosted (`<bucket>.s3.<region>`) and path-style (`s3.<region>`, for bucket names with a dot).
+const S3_HOST = /(?:^|\.)s3[.-]/;
+const S3_REGION_HOST = /(?:^|\.)s3[.-]([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com$/;
 
 /**
  * The S3 node looks up the bucket region with `GET /?location=` before it lists the
@@ -1301,6 +1303,8 @@ function normalizeS3BucketLocation(
 	request: { url: string; qs?: Record<string, unknown>; method?: string },
 	spec: MockResponseSpec,
 ): void {
+	// Keep errors the scenario asks for, such as NoSuchBucket or AccessDenied.
+	if (spec.type === 'error') return;
 	if ((request.method ?? 'GET').toUpperCase() !== 'GET') return;
 	let url: URL;
 	try {
@@ -1308,7 +1312,7 @@ function normalizeS3BucketLocation(
 	} catch {
 		return;
 	}
-	if (!url.hostname.endsWith('.amazonaws.com') || !url.hostname.includes('.s3')) return;
+	if (!url.hostname.endsWith('.amazonaws.com') || !S3_HOST.test(url.hostname)) return;
 	const hasLocation =
 		(request.qs !== undefined && Object.hasOwn(request.qs, 'location')) ||
 		url.searchParams.has('location');
