@@ -143,13 +143,20 @@ export interface ModelComparisonCaseRun {
 	repeatIndex: number;
 	status: ModelComparisonRunStatus;
 	verdict: ModelComparisonRunVerdict | null;
-	/** The replayed session, for the link to its transcript. */
+	/**
+	 * The replayed session, for the link to its transcript. It is set when the run starts, so the
+	 * editor can read the session while the run goes on.
+	 */
 	sessionId: string | null;
+	/** Why the goal check gave the verdict. Empty when the user cannot read the original session. */
+	verdictReason: string | null;
 }
 
 export interface ModelComparisonCaseRow {
 	originalThreadId: string;
 	caseTitle: string;
+	/** What the user wanted in the original session. `null` when unknown or not readable by the user. */
+	goal: string | null;
 	byModel: Record<string, ModelComparisonCaseRun[]>;
 }
 

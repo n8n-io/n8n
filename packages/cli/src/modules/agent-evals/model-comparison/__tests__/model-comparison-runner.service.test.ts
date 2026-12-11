@@ -224,6 +224,21 @@ describe('ModelComparisonRunner', () => {
 		);
 	});
 
+	it('stores the session of a run before its first turn, so the report can show it live', async () => {
+		const storedBeforeTheTurn: boolean[] = [];
+		behavior = async (index, sessionId) => {
+			storedBeforeTheTurn.push(
+				rowPatches(`run-${index}`).some((patch) => patch?.sessionId === sessionId),
+			);
+		};
+
+		await start();
+		await finished();
+
+		expect(storedBeforeTheTurn).toHaveLength(4);
+		expect(storedBeforeTheTurn.every(Boolean)).toBe(true);
+	});
+
 	it('keeps a run when its session cannot be labelled', async () => {
 		threads.renameOwned.mockRejectedValue(new Error('db down'));
 

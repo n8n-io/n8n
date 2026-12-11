@@ -392,6 +392,8 @@ export class ModelComparisonRunner {
 					// The guard run id is `${agentId}-${sessionId}`. Reads are recorded or replayed from here.
 					beforeFirstTurn: async (sessionId) => {
 						guardRunId = `${agentId}-${sessionId}`;
+						// The report shows the session while the run goes on.
+						await this.runs.update(row.id, { sessionId });
 						await this.beginReads(guardRunId, mode, recordingId);
 					},
 				},

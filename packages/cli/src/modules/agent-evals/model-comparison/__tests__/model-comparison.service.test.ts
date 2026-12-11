@@ -12,6 +12,7 @@ import type {
 	RunRow,
 } from '../../repositories/model-comparison-run.repository';
 import type { ReadableSessions } from '../../gold-case/readable-sessions';
+import type { GoldCaseRepository } from '../../repositories/gold-case.repository';
 import { ModelComparisonService } from '../model-comparison.service';
 import type { ModelComparisonRunner } from '../model-comparison-runner.service';
 
@@ -60,12 +61,14 @@ describe('ModelComparisonService', () => {
 	const runner = mock<ModelComparisonRunner>();
 	const agents = mock<AgentRepository>();
 	const readableSessions = mock<ReadableSessions>();
+	const goldCases = mock<GoldCaseRepository>();
 	const service = () =>
-		new ModelComparisonService(comparisons, runs, runner, agents, readableSessions);
+		new ModelComparisonService(comparisons, runs, runner, agents, readableSessions, goldCases);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		runs.listByComparison.mockResolvedValue([]);
+		goldCases.listByAgent.mockResolvedValue([]);
 		agents.existsByIdAndProjectId.mockResolvedValue(true);
 		readableSessions.of.mockImplementation(async (_user, _project, _agent, ids) => new Set(ids));
 	});
@@ -100,6 +103,32 @@ describe('ModelComparisonService', () => {
 			]);
 			expect(report.cases.map(({ caseTitle }) => caseTitle)).toEqual(['']);
 			expect(report.skipped.map(({ caseTitle }) => caseTitle)).toEqual(['']);
+		});
+
+		it('adds the goal of the gold case and the verdict reason, and leaves both out for a session the user cannot read', async () => {
+			comparisons.find.mockResolvedValue(comparison('cmp-1'));
+			runs.listByComparison.mockResolvedValue([
+				{ ...run('r1', 'completed'), verdictReason: 'It found the order.' } as RunRow,
+				{
+					...run('r2', 'completed'),
+					originalThreadId: 'thread-2',
+					verdictReason: 'Private detail.',
+				} as RunRow,
+			]);
+			goldCases.listByAgent.mockResolvedValue([
+				{ threadId: 'thread-1', goal: 'Find the order' },
+				{ threadId: 'thread-2', goal: 'Secret goal' },
+			] as never);
+			readableSessions.of.mockResolvedValue(new Set(['thread-1']));
+
+			const report = await service().get(user, 'project-1', 'agent-1', 'cmp-1');
+
+			expect(goldCases.listByAgent).toHaveBeenCalledWith('agent-1');
+			const [readable, hidden] = report.cases;
+			expect(readable.goal).toBe('Find the order');
+			expect(readable.byModel['openai/gpt-4o@c1'][0].verdictReason).toBe('It found the order.');
+			expect(hidden.goal).toBeNull();
+			expect(hidden.byModel['openai/gpt-4o@c1'][0].verdictReason).toBeNull();
 		});
 
 		it('refuses a comparison that the agent does not have', async () => {

@@ -1,4 +1,5 @@
 import type {
+	ModelComparisonCaseRow,
 	ModelComparisonReport,
 	ModelComparisonStatus,
 	ModelComparisonSummary,
@@ -18,7 +19,21 @@ import {
 	ModelComparisonRepository,
 	type ComparisonRow,
 } from '../repositories/model-comparison.repository';
+import { GoldCaseRepository } from '../repositories/gold-case.repository';
 import { ModelComparisonRunRepository } from '../repositories/model-comparison-run.repository';
+
+/** Removes what a case shows of the content of its original session. */
+const hideSessionContent = (row: ModelComparisonCaseRow): ModelComparisonCaseRow => ({
+	...row,
+	caseTitle: '',
+	goal: null,
+	byModel: Object.fromEntries(
+		Object.entries(row.byModel).map(([modelKey, runs]) => [
+			modelKey,
+			runs.map((run) => ({ ...run, verdictReason: null })),
+		]),
+	),
+});
 
 const isUnfinished = (status: ModelComparisonStatus) => status === 'queued' || status === 'running';
 
@@ -31,11 +46,12 @@ export class ModelComparisonService {
 		private readonly runner: ModelComparisonRunner,
 		private readonly agents: AgentRepository,
 		private readonly readableSessions: ReadableSessions,
+		private readonly goldCases: GoldCaseRepository,
 	) {}
 
 	/**
-	 * A case title is the first message of a session. The report leaves it out for a session that the
-	 * user cannot open, as the gold case list does.
+	 * A case title, a goal and a verdict reason come from the content of a session. The report leaves
+	 * them out for a session that the user cannot open, as the gold case list does.
 	 */
 	async get(
 		user: User,
@@ -45,7 +61,11 @@ export class ModelComparisonService {
 	): Promise<ModelComparisonReport> {
 		await assertAgentInProject(this.agents, projectId, agentId);
 		const comparison = await this.findOrThrow(agentId, id);
-		const report = buildReport(comparison, await this.runs.listByComparison(id));
+		const goals = new Map<string, string>();
+		for (const { threadId, goal } of await this.goldCases.listByAgent(agentId)) {
+			if (goal) goals.set(threadId, goal);
+		}
+		const report = buildReport(comparison, await this.runs.listByComparison(id), goals);
 		const readable = await this.readableSessions.of(user.id, projectId, agentId, [
 			...report.cases.map(({ originalThreadId }) => originalThreadId),
 			...report.skipped.map(({ threadId }) => threadId),
@@ -53,7 +73,7 @@ export class ModelComparisonService {
 		return {
 			...report,
 			cases: report.cases.map((row) =>
-				readable.has(row.originalThreadId) ? row : { ...row, caseTitle: '' },
+				readable.has(row.originalThreadId) ? row : hideSessionContent(row),
 			),
 			skipped: report.skipped.map((row) =>
 				readable.has(row.threadId) ? row : { ...row, caseTitle: '' },

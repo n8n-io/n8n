@@ -249,6 +249,27 @@ describe('buildReport', () => {
 		expect(report.cases[0].byModel[BASELINE_KEY][0].sessionId).toEqual(expect.any(String));
 	});
 
+	it('carries the verdict reason of each run and the goal of each case', () => {
+		const report = buildReport(
+			comparison(),
+			[
+				run({
+					originalThreadId: 'thread-a',
+					caseTitle: 'Alpha',
+					verdictReason: 'It found the order.',
+				}),
+				run({ originalThreadId: 'thread-b', caseTitle: 'Beta', verdictReason: null }),
+			],
+			new Map([['thread-a', 'Find the order']]),
+		);
+
+		const [alpha, beta] = report.cases;
+		expect(alpha.goal).toBe('Find the order');
+		expect(alpha.byModel[CANDIDATE_KEY][0].verdictReason).toBe('It found the order.');
+		expect(beta.goal).toBeNull();
+		expect(beta.byModel[CANDIDATE_KEY][0].verdictReason).toBeNull();
+	});
+
 	it('counts cancelled runs in the finished runs of the report and not in the rate', () => {
 		const report = buildReport(comparison({ status: 'cancelled' }), [
 			run({ verdict: 'achieved' }),

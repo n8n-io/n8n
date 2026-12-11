@@ -85,7 +85,7 @@ export const countFinishedRuns = (runs: RunRow[]): number =>
 const byRepeat = (a: RunRow, b: RunRow) =>
 	a.repeatIndex - b.repeatIndex || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-function buildCases(runs: RunRow[]): ModelComparisonCaseRow[] {
+function buildCases(runs: RunRow[], goalByThread: Map<string, string>): ModelComparisonCaseRow[] {
 	const grouped = new Map<string, RunRow[]>();
 	for (const run of runs) {
 		grouped.set(run.originalThreadId, [...(grouped.get(run.originalThreadId) ?? []), run]);
@@ -102,10 +102,16 @@ function buildCases(runs: RunRow[]): ModelComparisonCaseRow[] {
 						status: run.status,
 						verdict: run.verdict,
 						sessionId: run.sessionId,
+						verdictReason: run.verdictReason,
 					},
 				];
 			}
-			return { originalThreadId, caseTitle: caseRuns[0].caseTitle, byModel };
+			return {
+				originalThreadId,
+				caseTitle: caseRuns[0].caseTitle,
+				goal: goalByThread.get(originalThreadId) ?? null,
+				byModel,
+			};
 		})
 		.sort(
 			(a, b) =>
@@ -119,9 +125,13 @@ function buildCases(runs: RunRow[]): ModelComparisonCaseRow[] {
  * achieved rate is achieved runs divided by achieved, not achieved and agent error runs. Inconclusive
  * runs and other failures are not in it, and the report shows them apart. Means use completed runs
  * only, and a mean of an unknown value says how many runs it uses. The mean latency leaves out the
- * recording runs.
+ * recording runs. `goalByThread` holds the goal of each original session that is known.
  */
-export function buildReport(comparison: ComparisonRow, runs: RunRow[]): ModelComparisonReport {
+export function buildReport(
+	comparison: ComparisonRow,
+	runs: RunRow[],
+	goalByThread: Map<string, string> = new Map(),
+): ModelComparisonReport {
 	const refs: Array<{ ref: ModelRef; isBaseline: boolean }> = [
 		{ ref: comparison.baseline, isBaseline: true },
 		...comparison.models.map((ref) => ({ ref, isBaseline: false })),
@@ -152,6 +162,6 @@ export function buildReport(comparison: ComparisonRow, runs: RunRow[]): ModelCom
 		error: comparison.error,
 		skipped: comparison.skipped ?? [],
 		models,
-		cases: buildCases(runs),
+		cases: buildCases(runs, goalByThread),
 	};
 }
