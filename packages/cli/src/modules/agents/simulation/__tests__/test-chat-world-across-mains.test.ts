@@ -482,6 +482,65 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 			'[SafeTesting] Failed to restore a simulated world',
 			expect.anything(),
 		);
+		// The unreadable world went, so the new world could take its place.
+		const stored = await store.load(key);
+		expect(JSON.parse(stored!.data)).toMatchObject({ worldId: read.session.worldId });
+	});
+
+	it('runs the saves of one session one at a time, so none is lost', async () => {
+		const mainA = startMain('main-a');
+		const testChatId = newTestChat();
+		const { session } = await turn(mainA, testChatId, 'Send_Slack');
+		logger.warn.mockClear();
+
+		await Promise.all([session.saveWorld(), session.saveWorld(), session.saveWorld()]);
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		const saved = await store.load(`user-1:project-1:agent-1:${testChatId}`);
+		expect(JSON.parse(saved!.data)).toMatchObject({ worldId: session.worldId });
+	});
+
+	it('does not bring back a world that a reset cleared during its restore', async () => {
+		let releaseLoad!: () => void;
+		let loading!: () => void;
+		const loadStarted = new Promise<void>((resolve) => (loading = resolve));
+		const slowStore = new (class extends InMemorySimulationWorldStore {
+			gated = false;
+
+			async load(key: string) {
+				const loaded = await super.load(key);
+				if (this.gated) {
+					loading();
+					await new Promise<void>((resolve) => (releaseLoad = resolve));
+				}
+				return loaded;
+			}
+		})();
+		const [mainA, mainB] = [startMain('main-a', {}, slowStore), startMain('main-b', {}, slowStore)];
+		const testChatId = newTestChat();
+		const post = await turn(mainA, testChatId, 'Send_Slack');
+
+		slowStore.gated = true;
+		const restoring = startTurn(mainB, testChatId);
+		await loadStarted;
+		await reset(testChatId, [mainA, mainB]);
+		slowStore.gated = false;
+		releaseLoad();
+		await restoring;
+
+		const after = await turn(mainB, testChatId, 'Read_Slack');
+		expect(after.session.worldId).not.toBe(post.session.worldId);
+		expect(messageTexts(after.output)).not.toContain(MESSAGE);
+	});
+
+	it('gives back only its own claim of a held action', async () => {
+		const mainA = startMain('main-a');
+		const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId: newTestChat() };
+
+		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBe(true);
+		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBe(false);
+		await mainA.sessions.releaseHeldAction(owner, 'tc-x');
+		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBe(true);
 	});
 
 	it('keeps each world to its main without a shared store', async () => {
@@ -525,6 +584,17 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 			await expect(callTool(full, 'Send_Slack')).rejects.toThrow('most test worlds');
 
 			expect(full.worldId).toBeUndefined();
+		});
+
+		it('counts the worlds that still open, so overlapping opens keep to the cap', async () => {
+			const mainA = startMain('main-a', { maxOpenWorlds: 1 });
+
+			const sessions = await Promise.all([
+				startTurn(mainA, newTestChat()),
+				startTurn(mainA, newTestChat()),
+			]);
+
+			expect(sessions.filter((session) => session.worldId !== undefined)).toHaveLength(1);
 		});
 
 		it('does not restore a saved world past the cap of open worlds', async () => {
