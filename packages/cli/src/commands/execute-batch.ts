@@ -365,7 +365,7 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 			const retryResults = await this.runTests(newWorkflowList);
 
 			this.mergeResults(results, retryResults);
-			// By now, `results` has been updated with the new successful executions.
+			// By now, `results` has been updated with the latest retry outcomes.
 			retries--;
 		}
 
@@ -416,42 +416,58 @@ export class ExecuteBatch extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	mergeResults(results: IResult, retryResults: IResult) {
-		if (retryResults.summary.successfulExecutions === 0) {
-			// Nothing to replace.
-			return;
-		}
-
-		// Find successful executions and replace them on previous result.
 		retryResults.executions.forEach((newExecution) => {
-			if (newExecution.executionStatus === 'success') {
-				// Remove previous execution from list.
-				results.executions = results.executions.filter(
-					(previousExecutions) => previousExecutions.workflowId !== newExecution.workflowId,
-				);
-
-				const errorIndex = results.summary.errors.findIndex(
-					(summaryInformation) => summaryInformation.workflowId === newExecution.workflowId,
-				);
-				if (errorIndex !== -1) {
-					// This workflow errored previously. Decrement error count.
-					results.summary.failedExecutions--;
-					// Remove from the list of errors.
-					results.summary.errors.splice(errorIndex, 1);
-				}
-
-				const warningIndex = results.summary.warnings.findIndex(
-					(summaryInformation) => summaryInformation.workflowId === newExecution.workflowId,
-				);
-				if (warningIndex !== -1) {
-					// This workflow errored previously. Decrement error count.
-					results.summary.warningExecutions--;
-					// Remove from the list of errors.
-					results.summary.warnings.splice(warningIndex, 1);
-				}
-				// Increment successful executions count and push it to all executions array.
-				results.summary.successfulExecutions++;
-				results.executions.push(newExecution);
+			if (
+				newExecution.executionStatus !== 'success' &&
+				newExecution.executionStatus !== 'warning' &&
+				newExecution.executionStatus !== 'error'
+			) {
+				return;
 			}
+
+			const previousExecutionIndex = results.executions.findIndex(
+				(previousExecution) => previousExecution.workflowId === newExecution.workflowId,
+			);
+			if (previousExecutionIndex !== -1) {
+				if (results.executions[previousExecutionIndex].executionStatus === 'success') {
+					results.summary.successfulExecutions--;
+				}
+				results.executions.splice(previousExecutionIndex, 1);
+			}
+
+			const errorIndex = results.summary.errors.findIndex(
+				(summaryInformation) => summaryInformation.workflowId === newExecution.workflowId,
+			);
+			if (errorIndex !== -1) {
+				results.summary.failedExecutions--;
+				results.summary.errors.splice(errorIndex, 1);
+			}
+
+			const warningIndex = results.summary.warnings.findIndex(
+				(summaryInformation) => summaryInformation.workflowId === newExecution.workflowId,
+			);
+			if (warningIndex !== -1) {
+				results.summary.warningExecutions--;
+				results.summary.warnings.splice(warningIndex, 1);
+			}
+
+			if (newExecution.executionStatus === 'success') {
+				results.summary.successfulExecutions++;
+			} else if (newExecution.executionStatus === 'warning') {
+				results.summary.warningExecutions++;
+				results.summary.warnings.push({
+					workflowId: newExecution.workflowId,
+					error: newExecution.error!,
+				});
+			} else {
+				results.summary.failedExecutions++;
+				results.summary.errors.push({
+					workflowId: newExecution.workflowId,
+					error: newExecution.error!,
+				});
+			}
+
+			results.executions.push(newExecution);
 		});
 	}
 

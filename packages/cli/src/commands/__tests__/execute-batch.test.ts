@@ -515,4 +515,131 @@ describe('policy refusal handling', () => {
 			ExecuteBatch.cancelled = false;
 		}
 	});
+
+	test('merges retry failures into summary, slackMessage, and exit code when a warning fails on retry', async () => {
+		const warningThenRefusedWorkflow = makeWorkflow('401');
+		const warningErrorWarningWorkflow = makeWorkflow('402');
+
+		const queryBuilder = mock<SelectQueryBuilder<WorkflowEntity>>({
+			andWhere: vi.fn().mockReturnThis(),
+			getMany: vi.fn().mockResolvedValue([warningThenRefusedWorkflow, warningErrorWarningWorkflow]),
+		});
+		workflowRepository.createQueryBuilder.mockReturnValue(queryBuilder);
+		ownershipService.getInstanceOwner.mockResolvedValue(mock<User>({ id: 'owner-id' }));
+		activeExecutions.shutdown.mockResolvedValue(undefined);
+
+		let attempts401 = 0;
+		let attempts402 = 0;
+		workflowRunner.run.mockImplementation(async ({ workflowData }) => {
+			if (workflowData.id === '401') {
+				attempts401++;
+				if (attempts401 === 1) {
+					return 'exec-401-warn';
+				}
+				throw violation;
+			}
+			attempts402++;
+			if (attempts402 === 1) {
+				return 'exec-402-warn-1';
+			}
+			if (attempts402 === 2) {
+				throw new Error('retry failure');
+			}
+			return 'exec-402-warn-2';
+		});
+		activeExecutions.getPostExecutePromise.mockImplementation(async (executionId) => {
+			const messages: Record<string, string> = {
+				'exec-401-warn': 'Request failed with status code 429',
+				'exec-402-warn-1': 'Service unavailable 503',
+				'exec-402-warn-2': 'Bad gateway 502',
+			};
+			return {
+				...mock<IRun>(),
+				startedAt: new Date('2026-01-01T00:00:00Z'),
+				stoppedAt: new Date('2026-01-01T00:00:01Z'),
+				data: {
+					...createEmptyRunExecutionData(),
+					resultData: {
+						runData: {},
+						error: mock<ExecutionError>({
+							message: messages[executionId],
+							description: undefined,
+						}),
+					},
+				},
+			};
+		});
+
+		const previousGithubOutput = process.env.GITHUB_OUTPUT;
+		process.env.GITHUB_OUTPUT = '/tmp/github-output';
+		const appendFileSyncSpy = vi.spyOn(fs, 'appendFileSync').mockImplementation(() => {});
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+		try {
+			const cmd = new ExecuteBatch();
+			// @ts-expect-error Protected property
+			cmd.flags = { debug: false, concurrency: 1, retries: 2, githubWorkflow: true };
+			// @ts-expect-error Protected property
+			cmd.errorReporter = errorReporter;
+
+			await cmd.run();
+
+			const callsByWorkflow = workflowRunner.run.mock.calls.map(([data]) => data.workflowData.id);
+			expect(callsByWorkflow).toEqual(['401', '402', '401', '402', '402']);
+
+			const expectedMessage =
+				'*1 Executions errors*. Workflows failing: *401*: The execution limit of this project is reached (429 of 429). ';
+			expect(appendFileSyncSpy).toHaveBeenCalledTimes(1);
+			expect(appendFileSyncSpy).toHaveBeenCalledWith(
+				'/tmp/github-output',
+				`slackMessage=${JSON.stringify(expectedMessage)}${os.EOL}`,
+			);
+
+			const jsonOutput = logger.info.mock.calls
+				.map(([message]) => message)
+				.find((message) => typeof message === 'string' && message.trimStart().startsWith('{'));
+			expect(JSON.parse(jsonOutput!)).toMatchObject({
+				slackMessage: expectedMessage,
+				summary: {
+					successfulExecutions: 0,
+					failedExecutions: 1,
+					warningExecutions: 1,
+					errors: [
+						{
+							workflowId: '401',
+							error: 'The execution limit of this project is reached (429 of 429).',
+						},
+					],
+					warnings: [
+						{
+							workflowId: '402',
+							error: 'Bad gateway 502',
+						},
+					],
+				},
+				executions: [
+					expect.objectContaining({
+						workflowId: '401',
+						executionStatus: 'error',
+						error: 'The execution limit of this project is reached (429 of 429).',
+					}),
+					expect.objectContaining({
+						workflowId: '402',
+						executionStatus: 'warning',
+						error: 'Bad gateway 502',
+					}),
+				],
+			});
+			expect(exitSpy).toHaveBeenCalledWith(1);
+		} finally {
+			appendFileSyncSpy.mockRestore();
+			exitSpy.mockRestore();
+			if (previousGithubOutput === undefined) {
+				delete process.env.GITHUB_OUTPUT;
+			} else {
+				process.env.GITHUB_OUTPUT = previousGithubOutput;
+			}
+			ExecuteBatch.githubWorkflow = false;
+			ExecuteBatch.cancelled = false;
+		}
+	});
 });
