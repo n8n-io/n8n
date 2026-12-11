@@ -7,6 +7,7 @@ import {
 	type LazyServiceDefinition,
 	type ProviderDefinition,
 	type ServiceDefinition,
+	ServiceRegistry,
 	type Tenant,
 } from '../index';
 
@@ -97,6 +98,53 @@ describe('Tenant request handler', () => {
 		expect((await call(two, withToken('made-up')))?.statusCode).toBe(200);
 	});
 
+	it('logs only the request line, not the headers, query or body', async () => {
+		gym = await Gym.create({ services: [notesService()] });
+		const tenant = await gym.createTenant();
+		await call(tenant, {
+			method: 'POST',
+			url: 'https://notes.example.com/v1?key=secret',
+			headers: { authorization: 'Bearer secret' },
+			body: 'secret',
+		});
+		const { events } = await tenant.events();
+		expect(events.at(-1)?.request).toEqual({
+			method: 'POST',
+			host: 'notes.example.com',
+			path: '/v1',
+			status: 200,
+		});
+		expect(JSON.stringify(events)).not.toContain('secret');
+	});
+
+	it('reads the token from the header that the provider declares', async () => {
+		const provider: ProviderDefinition = {
+			id: 'keyed',
+			title: 'Keyed',
+			version: 1,
+			services: [
+				{ slug: 'keyed', hosts: ['keyed.example.com'], auth: { header: 'X-Api-Key', prefix: '' } },
+			],
+			storeNamespaces: ['keyed'],
+			n8n: { nodeTypes: {}, credentialTypes: {} },
+			load: async () => ({ keyed: { ...notesService('keyed'), tokenPrefix: 'KEY:' } }),
+		};
+		gym = await Gym.create({ providers: [provider] });
+		const one = await gym.createTenant();
+		const two = await gym.createTenant();
+		const { token } = await one.mintCredential('keyed');
+		const request = { url: 'https://keyed.example.com/', headers: { 'x-api-key': token } };
+		expect((await call(two, request))?.statusCode).toBe(401);
+		expect((await call(one, request))?.statusCode).toBe(200);
+	});
+
+	it('refuses a credential for a destroyed tenant', async () => {
+		gym = await Gym.create({ services: [notesService()] });
+		const tenant = await gym.createTenant({ id: 'gone' });
+		await tenant.destroy();
+		await expect(tenant.mintCredential('notes')).rejects.toThrow('tenant gone was destroyed');
+	});
+
 	it('mints a token that names the tenant, and one secret for each tenant', async () => {
 		gym = await Gym.create({ services: [notesService()] });
 		const one = await gym.createTenant();
@@ -163,6 +211,7 @@ describe('Tenant request handler', () => {
 		'/%5Fsim/tenants',
 		'/%5fgym/tenants',
 		'/%255Fsim/tenants',
+		'/%25252525255Fgym/tenants',
 		'/_SIM/tenants',
 		'/_Gym/tenants',
 		'//_sim/tenants',
@@ -293,6 +342,8 @@ describe('Service registry', () => {
 		expect(await slugOf('www.example.com')).toBe('wide');
 		expect(await slugOf('example.com')).toBeUndefined();
 		expect(await slugOf('one.api.example.com', ['wide'])).toBe('wide');
+		const registry = new ServiceRegistry([], [notesService('exact', ['one.api.example.com'])]);
+		expect(registry.slugForHost('ONE.API.example.com')).toBe('exact');
 	});
 
 	it('serves a shared host with the first selected service, in the order of the Gym', async () => {

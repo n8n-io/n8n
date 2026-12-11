@@ -154,7 +154,8 @@ export class ServiceRegistry implements TenantServices {
 	}
 
 	/** The slug of the first service, of the selected ones, that serves the host. No load. */
-	slugForHost(host: string, selected?: ReadonlySet<string>): string | undefined {
+	slugForHost(rawHost: string, selected?: ReadonlySet<string>): string | undefined {
+		const host = rawHost.toLowerCase();
 		const pick = (list: readonly string[] | undefined) =>
 			list && (selected ? list.find((candidate) => selected.has(candidate)) : list[0]);
 		const exact = pick(this.byHost.get(host));

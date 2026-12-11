@@ -86,7 +86,9 @@ export class Tenant {
 	 * the Gym, or a later tenant with the same ID, answers it with 401 `unknown_tenant`.
 	 */
 	async mintCredential(service: string): Promise<CredentialResult> {
+		this.assertLive();
 		const definition = await this.loadService(service);
+		this.assertLive();
 		const token = `${definition.tokenPrefix}gym_${this.key}_${randomBytes(16).toString('hex')}`;
 		this.tokens.set(token, service);
 		let secret = this.secrets.get(service);
@@ -173,7 +175,7 @@ export class Tenant {
 		if (isAdminPath(target.path)) {
 			return this.logged(service.slug, target, '', false, json(404, adminPath));
 		}
-		if (this.isForeignToken(bearerToken(target))) {
+		if (this.isForeignToken(bearerToken(target, this.services.auth(service.slug)))) {
 			return this.logged(service.slug, target, '', false, unknownTenant());
 		}
 		// Refuse a large text body before it is parsed.
@@ -204,7 +206,9 @@ export class Tenant {
 		response: GymResponse,
 	): GymResponse {
 		const success = ok && response.statusCode < 400;
-		this.eventLog.add('request', type, service, success, request, undefined, response.statusCode);
+		// Only the request line: the headers and the body can hold tokens.
+		const line = { method: request.method, host: request.host, path: request.path };
+		this.eventLog.add('request', type, service, success, line, undefined, response.statusCode);
 		return response;
 	}
 
@@ -397,7 +401,7 @@ class EventLog {
 }
 
 /** The key of the tenant in a token that a tenant of a Gym minted. */
-const GYM_TOKEN = /^[a-z0-9_.]+-?gym_([0-9a-f]{14})_[0-9a-f]+$/;
+const GYM_TOKEN = /gym_([0-9a-f]{14})_[0-9a-f]+$/;
 
 const requestTooLarge = {
 	ok: false,
