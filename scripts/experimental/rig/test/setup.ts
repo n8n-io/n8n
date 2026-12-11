@@ -12,6 +12,7 @@ process.env.RIG_CACHE_DIR = join(root, 'cache');
 process.env.RIG_SECRETS_BACKEND = 'file';
 delete process.env.RIG_LAUNCHER_PATH;
 delete process.env.RIG_ENV;
+delete process.env.RIG_CONTAINER_RUNTIME;
 
 afterAll(() => {
 	rmSync(root, { recursive: true, force: true });

@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import type { SettingsSectionId } from '@n8n/frontend-module-sdk';
 
 import { useSettingsItems } from './useSettingsItems';
-import { VIEWS } from '../constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { hasPermission } from '../utils/rbac/permissions';
 
 const isAiGatewayCloudUbbEnabled = ref(false);

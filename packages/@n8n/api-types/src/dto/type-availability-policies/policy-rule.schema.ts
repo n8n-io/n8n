@@ -38,7 +38,7 @@ export function rejectDuplicates<Key extends string>(key: Key, label: string) {
 		for (const [index, item] of items.entries()) {
 			if (seen.has(item[key])) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: `Duplicate ${label}: ${item[key]}`,
 					path: [index, key],
 				});

@@ -5,4 +5,7 @@ export const FORMAT_VERSION = '1';
  */
 export const EXTENDED_FORMAT_VERSION = '2';
 
+/** Preserves Skill snapshots and exact Agent pins across instances. */
+export const SKILL_SNAPSHOT_FORMAT_VERSION = '3';
+
 export const MANIFEST_FILE = 'manifest.json';

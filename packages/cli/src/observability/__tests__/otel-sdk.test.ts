@@ -94,6 +94,8 @@ describe('OtelSdk', () => {
 		diag.disable();
 		delete process.env.OTEL_SDK_DISABLED;
 		delete process.env.OTEL_LOG_LEVEL;
+		delete process.env.OTEL_TRACES_SAMPLER;
+		delete process.env.OTEL_TRACES_SAMPLER_ARG;
 		process.env.OTEL_NODE_RESOURCE_DETECTORS = originalDetectors;
 	});
 
@@ -247,6 +249,31 @@ describe('OtelSdk', () => {
 			});
 			expect(consoleInfo).not.toHaveBeenCalled();
 		});
+
+		it.each([
+			['traceidratio', undefined],
+			['traceidratio', '5'],
+			['traceidratio', 'abc'],
+			['jaeger_remote', undefined],
+		])(
+			'drops the SDK messages about OTEL_TRACES_SAMPLER=%s and OTEL_TRACES_SAMPLER_ARG=%s, and forwards the others',
+			(sampler, samplerArg) => {
+				process.env.OTEL_TRACES_SAMPLER = sampler;
+				if (samplerArg !== undefined) process.env.OTEL_TRACES_SAMPLER_ARG = samplerArg;
+				createSdk().start();
+
+				new NodeTracerProvider();
+				diag.error('exporter failed');
+
+				const samplerMessages = [...logger.error.mock.calls, ...logger.warn.mock.calls].filter(
+					(call) => JSON.stringify(call).includes('OTEL_TRACES_SAMPLER'),
+				);
+				expect(samplerMessages).toEqual([]);
+				expect(logger.error).toHaveBeenCalledWith('OpenTelemetry diagnostics error', {
+					args: ['exporter failed'],
+				});
+			},
+		);
 
 		it('flushes and shuts down the span processors through the SDK', async () => {
 			const sdk = createSdk();

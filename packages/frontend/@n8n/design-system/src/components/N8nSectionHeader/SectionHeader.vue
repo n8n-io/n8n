@@ -72,9 +72,8 @@ withDefaults(defineProps<Props>(), {
 	margin-left: auto;
 	padding-left: var(--spacing--xs);
 
-	// Style all buttons and action toggles to have consistent icon colors
-	:global(.n8n-icon-button),
-	:global(.action-toggle) {
+	// Give standalone header actions the primary hover color.
+	:global(.n8n-icon-button) {
 		color: var(--color--text--shade-1);
 
 		&:hover {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { McpServerListItem } from '@n8n/api-types';
-import { N8nActionToggle, N8nCard, N8nText } from '@n8n/design-system';
+import { N8nActionDropdown, N8nCard, N8nText, type ActionDropdownItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { RouterLink, type RouteLocationRaw } from 'vue-router';
@@ -23,10 +23,10 @@ const i18n = useI18n();
 
 type CardAction = 'open' | 'copy-share-link' | 'copy-url';
 
-const actions = computed<Array<{ value: CardAction; label: string }>>(() => [
-	{ value: 'open', label: i18n.baseText('mcpServers.actions.open') },
-	{ value: 'copy-share-link', label: i18n.baseText('mcpServers.actions.copyShareLink') },
-	{ value: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
+const actions = computed<Array<ActionDropdownItem<CardAction>>>(() => [
+	{ id: 'open', label: i18n.baseText('mcpServers.actions.open') },
+	{ id: 'copy-share-link', label: i18n.baseText('mcpServers.actions.copyShareLink') },
+	{ id: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
 ]);
 
 // `null`: the user can list the servers but cannot read them, so the card hides the count.
@@ -52,13 +52,12 @@ function onAction(action: CardAction) {
 				<N8nText tag="h2" bold :class="$style.name" data-test-id="mcp-server-card-name">
 					{{ server.name }}
 				</N8nText>
-				<div :class="$style.actions" @click.stop.prevent>
-					<N8nActionToggle
-						:actions="actions"
+				<div :class="$style.actions" data-test-id="mcp-server-card-actions" @click.stop.prevent>
+					<N8nActionDropdown
+						:items="actions"
 						:aria-label="i18n.baseText('mcpServers.server.menu')"
 						placement="bottom-end"
-						data-test-id="mcp-server-card-actions"
-						@action="onAction"
+						@select="onAction"
 					/>
 				</div>
 			</template>

@@ -114,7 +114,6 @@ vi.mock('@n8n/stores/users.store', () => ({
 		initialize: vi.fn(),
 		registerLoginHook: vi.fn(),
 		registerLogoutHook: vi.fn(),
-		registerModalOpeners: vi.fn(),
 		setPermissionsResolvers: vi.fn(),
 		setUserQuota: vi.fn(),
 	}),
@@ -638,9 +637,6 @@ describe('Init', () => {
 			expect(nodeTranslationSpy).toHaveBeenCalled();
 			expect(versionsSpy).toHaveBeenCalled();
 			expect(usersStore.setUserQuota).toHaveBeenCalled();
-			// Modal openers are provided to the decoupled stores at bootstrap.
-			expect(usersStore.registerModalOpeners).toHaveBeenCalled();
-			expect(versionsStore.registerModalOpeners).toHaveBeenCalled();
 
 			await initializeAuthenticatedFeatures();
 

@@ -41,6 +41,14 @@ describe('builder guidance', () => {
 		);
 	});
 
+	it('tells the builder not to add duplicate confirmation for approval tools', () => {
+		const skill = getBuilderRuntimeSkills().find((s) => s.id === 'agent-builder-config');
+
+		expect(skill?.instructions).toContain(
+			'If a tool call requires approval, do not add a separate text confirmation',
+		);
+	});
+
 	it('provides the agent-builder-custom-tools skill', () => {
 		const skill = getBuilderRuntimeSkills().find((s) => s.id === 'agent-builder-custom-tools');
 

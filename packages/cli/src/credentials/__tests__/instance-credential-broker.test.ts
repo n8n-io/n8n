@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type { CredentialsEntity, InstanceCredentialAssignmentRepository } from '@n8n/db';
+import type { CredentialsEntity, InstanceCredentialAssignmentRepository, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '../credentials.service';
@@ -113,6 +113,41 @@ describe('InstanceCredentialBroker', () => {
 
 		await expect(broker.assignForUse(credentialUse, 'credential-id')).rejects.toThrow(
 			'deadlock detected',
+		);
+	});
+
+	it('resolves a credential that the use accepts before it is assigned', async () => {
+		const credential = mock<CredentialsEntity>({
+			id: 'credential-id',
+			name: 'Primary model',
+			type: 'openAiApi',
+		});
+		const user = mock<User>();
+		assignmentRepository.findAvailableCredential.mockResolvedValue(credential);
+		credentialsService.decryptForUse.mockResolvedValue({ apiKey: 'secret' });
+
+		await expect(
+			broker.resolveAvailableForUse(credentialUse, credential.id, user),
+		).resolves.toEqual({
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			data: { apiKey: 'secret' },
+		});
+		expect(assignmentRepository.findAvailableCredential).toHaveBeenCalledWith(
+			credential.id,
+			credentialUse.credentialTypes,
+		);
+		// The secret goes to the provider, so the decrypt is the one that applies the credential policy
+		expect(credentialsService.decryptForUse).toHaveBeenCalledWith(
+			credential,
+			{ kind: 'user', user },
+			null,
+		);
+
+		assignmentRepository.findAvailableCredential.mockResolvedValue(null);
+		await expect(broker.resolveAvailableForUse(credentialUse, 'other', user)).rejects.toThrow(
+			'is not valid for instance credential use',
 		);
 	});
 

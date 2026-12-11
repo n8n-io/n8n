@@ -2,13 +2,14 @@
 import { computed, ref, useId, watch } from 'vue';
 import dateformat from 'dateformat';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nCard,
 	N8nIcon,
 	N8nIconButton,
 	N8nText,
 	N8nTooltip,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -18,6 +19,9 @@ import TimeAgo from '@/app/components/TimeAgo.vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
+import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { deleteAgent } from '../composables/useAgentApi';
 import { useAgentArchive } from '../composables/useAgentArchive';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
@@ -26,16 +30,22 @@ import { useAgentPublish } from '../composables/useAgentPublish';
 import { useTalkToAgent } from '../composables/useTalkToAgent';
 import { removeProjectAgentFromListCache } from '../composables/useProjectAgentsList';
 import type { AgentListItem } from '../agent.types';
-import type { AgentResource } from '../types';
+import type { AgentListRowResource, AgentResource } from '../types';
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
-import type { ActionToggleItem } from '@n8n/design-system/components/N8nActionToggle/ActionToggle.types';
 
-const props = defineProps<{
-	agent: AgentListItem;
-	projectId: string;
-	showFolderPath?: boolean;
-}>();
+const props = withDefaults(
+	defineProps<{
+		agent: AgentListItem;
+		projectId: string;
+		showFolderPath?: boolean;
+		showOwnershipBadge?: boolean;
+	}>(),
+	{
+		showFolderPath: false,
+		showOwnershipBadge: false,
+	},
+);
 
 const emit = defineEmits<{
 	select: [agentId: string];
@@ -54,6 +64,7 @@ const toast = useToast();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const mcpStore = useMCPStore();
+const projectsStore = useProjectsStore();
 const mcp = useMcp();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const { publish, unpublish } = useAgentPublish();
@@ -74,6 +85,11 @@ const { canCreate, canUpdate, canDelete, canPublish, canUnpublish, canExecute } 
 	useAgentPermissions(() => props.projectId);
 
 const isPublished = computed(() => props.agent.activeVersionId !== null);
+const resourceTypeLabel = computed(() => locale.baseText('generic.agent').toLowerCase());
+const badgeResource = computed<AgentListRowResource>(() => ({
+	...props.agent,
+	resourceType: 'agent',
+}));
 
 const hasUnpublishedChanges = computed(() => hasAgentUnpublishedChanges(props.agent));
 const isUntitled = computed(() => props.agent.name === locale.baseText('agents.new.defaultName'));
@@ -102,25 +118,25 @@ const showMcpIndicator = computed(
 const favoriteStore = useFavoritesStore();
 const isFavorite = computed(() => favoriteStore.isFavorite(props.agent.id, 'agent'));
 
-const archiveActions = computed((): ActionToggleItem[] => {
+const archiveActions = computed((): Array<ActionDropdownItem<string>> => {
 	if (!canDelete.value) return [];
 	if (!props.agent.isArchived) {
-		return [{ value: 'archive', label: locale.baseText('menuActions.archive'), divided: true }];
+		return [{ id: 'archive', label: locale.baseText('menuActions.archive'), divided: true }];
 	}
 	return [
 		{
-			value: 'delete',
+			id: 'delete',
 			label: locale.baseText('agents.list.actions.delete'),
 			divided: true,
-			destructive: true,
+			variant: 'destructive',
 		},
-		{ value: 'unarchive', label: locale.baseText('menuActions.unarchive') },
+		{ id: 'unarchive', label: locale.baseText('menuActions.unarchive') },
 	];
 });
 
 const favoriteAction = computed(
-	(): ActionToggleItem => ({
-		value: 'toggleFavorite',
+	(): ActionDropdownItem<string> => ({
+		id: 'toggleFavorite',
 		label: locale.baseText(isFavorite.value ? 'favorites.remove' : 'favorites.add'),
 	}),
 );
@@ -129,10 +145,10 @@ const actions = computed(() => {
 	// An archived agent is read-only. Offer only the favorite and archive actions.
 	if (props.agent.isArchived) return [favoriteAction.value, ...archiveActions.value];
 
-	const items: ActionToggleItem[] = [];
+	const items: Array<ActionDropdownItem<string>> = [];
 
 	if (canUpdate.value && settingsStore.isFoldersFeatureEnabled) {
-		items.push({ value: 'move', label: locale.baseText('agents.folders.move') });
+		items.push({ id: 'move', label: locale.baseText('agents.folders.move') });
 	}
 
 	items.push({
@@ -142,26 +158,26 @@ const actions = computed(() => {
 
 	if (canCreate.value) {
 		items.push({
-			value: 'duplicate',
+			id: 'duplicate',
 			label: locale.baseText('agents.list.actions.duplicate'),
 		});
 	}
 
 	if (isPublished.value && canUnpublish.value) {
 		items.push({
-			value: 'unpublish',
+			id: 'unpublish',
 			label: locale.baseText('agents.list.actions.unpublish'),
 		});
 	} else if (!isPublished.value && canPublish.value) {
 		items.push({
-			value: 'publish',
+			id: 'publish',
 			label: locale.baseText('agents.list.actions.publish'),
 		});
 	}
 
 	if (isMcpEnabled.value && canUpdate.value) {
 		items.push({
-			value: 'toggleMCPAccess',
+			id: 'toggleMCPAccess',
 			label: locale.baseText(
 				isAvailableInMCP.value
 					? 'agents.list.actions.disableMCPAccess'
@@ -298,6 +314,14 @@ async function toggleMCPAccess(enabled: boolean) {
 		</div>
 		<template #append>
 			<div :class="$style.cardActions" @click.stop>
+				<ProjectCardBadge
+					v-if="showOwnershipBadge && agent.project"
+					:resource="badgeResource"
+					:resource-type="ResourceType.Agent"
+					:resource-type-label="resourceTypeLabel"
+					:personal-project="projectsStore.personalProject"
+					:show-badge-border="false"
+				/>
 				<N8nText
 					v-if="agent.isArchived"
 					color="text-light"
@@ -356,13 +380,14 @@ async function toggleMCPAccess(enabled: boolean) {
 						@click="emit('new-chat', agent.id, projectId)"
 					/>
 				</N8nTooltip>
-				<N8nActionToggle
-					v-if="showActions"
-					:actions="actions"
-					theme="dark"
-					data-test-id="agent-card-actions"
-					@action="onAction"
-				/>
+				<span v-if="showActions" data-test-id="agent-card-actions">
+					<N8nActionDropdown
+						:items="actions"
+						placement="bottom-end"
+						:modal="false"
+						@select="onAction"
+					/>
+				</span>
 			</div>
 		</template>
 	</N8nCard>

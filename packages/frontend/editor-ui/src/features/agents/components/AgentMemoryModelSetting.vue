@@ -137,6 +137,9 @@ function onMemoryModelChange(selection: AgentModelSelection) {
 	const existingMemory = props.config?.memory;
 	const existingEpisodicMemory = existingMemory?.episodicMemory;
 
+	if (selection.provider === 'ollama' && pendingCredential.value?.provider === 'ollama') {
+		selectCredential('ollama', credentialId);
+	}
 	selectedMemoryModel.value = model;
 	emit('update:config', {
 		memory: {
@@ -161,8 +164,12 @@ function onMemoryModelChange(selection: AgentModelSelection) {
 }
 
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
-	selectCredential(provider, credentialId);
+	if (provider !== 'ollama') selectCredential(provider, credentialId);
 	pendingCredential.value = credentialId ? { provider, credentialId } : null;
+}
+
+function onPickerClose() {
+	if (pendingCredential.value?.provider === 'ollama') pendingCredential.value = null;
 }
 </script>
 
@@ -190,6 +197,7 @@ function onSelectCredential(provider: AgentModelProvider, credentialId: string |
 				data-testid="agent-memory-recall-model-selector"
 				@change="onMemoryModelChange"
 				@select-credential="onSelectCredential"
+				@close="onPickerClose"
 			/>
 		</div>
 	</div>

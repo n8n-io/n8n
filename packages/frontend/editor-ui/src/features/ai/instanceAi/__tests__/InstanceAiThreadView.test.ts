@@ -51,6 +51,12 @@ import {
 	makeThread,
 } from './createThreadComponentRenderer';
 
+const previewContextKey = handoffContextKey({
+	source: 'agent-preview',
+	agentId: 'agent-1',
+	threadId: 'preview-thread-1',
+});
+
 const mockWindowSizeState = vi.hoisted(() => ({
 	width: { value: 1200 } as Ref<number>,
 }));
@@ -271,7 +277,7 @@ const InstanceAiAgentPreviewStub = defineComponent({
 	emits: ['preview-open-change', 'assistant-handoff'],
 	setup(props, { emit }) {
 		const openAgentChatPreview = inject<
-			((agentId: string, projectId: string) => boolean) | undefined
+			((agentId: string, projectId: string, sessionId?: string) => boolean) | undefined
 		>('openAgentChatPreview', undefined);
 
 		return () =>
@@ -326,6 +332,14 @@ const InstanceAiAgentPreviewStub = defineComponent({
 							onClick: () => openAgentChatPreview?.(props.agentId, props.projectId),
 						},
 						'Preview',
+					),
+					h(
+						'button',
+						{
+							'data-test-id': 'instance-ai-agent-preview-card-link',
+							onClick: () => openAgentChatPreview?.(props.agentId, props.projectId, 'card-session'),
+						},
+						'Test run card',
 					),
 					h(
 						'button',
@@ -1308,6 +1322,29 @@ describe('InstanceAiThreadView', () => {
 		});
 	});
 
+	it('drops a clicked test run card session on a later hand-off', async () => {
+		const { getByTestId, user } = await renderAgentArtifact();
+		store.updateThreadMetadata.mockResolvedValueOnce(undefined);
+		const stub = () => getByTestId('instance-ai-agent-preview-stub');
+
+		await user.click(getByTestId('instance-ai-agent-preview-card-link'));
+		expect(stub()).toHaveAttribute('data-preview-session-id', 'card-session');
+
+		await user.click(getByTestId('instance-ai-agent-preview-fix-with-assistant'));
+		expect(stub()).toHaveAttribute('data-preview-session-id', 'preview-session-1');
+	});
+
+	it('drops a clicked test run card session when the test chat dock closes', async () => {
+		const { getByTestId, user } = await renderAgentArtifact();
+
+		await user.click(getByTestId('instance-ai-agent-preview-card-link'));
+		await user.click(getByTestId('instance-ai-agent-preview-close-dock'));
+
+		expect(getByTestId('instance-ai-agent-preview-stub')).not.toHaveAttribute(
+			'data-preview-session-id',
+		);
+	});
+
 	// The edit/accept distinction is the point of prompt_modified, so assert the
 	// true path on a send that actually goes through.
 	it('reports an edited pre-fill as modified when the send succeeds', async () => {
@@ -2112,7 +2149,7 @@ describe('InstanceAiThreadView', () => {
 		await userEvent.click(getByTestId('instance-ai-input-dismiss-context-chip'));
 
 		expect(store.updateThreadMetadata).toHaveBeenCalledWith('thread-1', {
-			dismissedContextKeys: ['agent-preview:agent-1:preview-thread-1:'],
+			dismissedContextKeys: [previewContextKey],
 		});
 	});
 
@@ -2496,6 +2533,35 @@ describe('InstanceAiThreadView', () => {
 		const { getByTestId } = await renderAgentArtifact({ threadAreaWidth: 1200 });
 
 		expect(getByTestId('instance-ai-preview-panel').style.width).toBe('400px');
+	});
+
+	describe('app preview width', () => {
+		async function renderAppArtifact() {
+			mockThreadAreaSizeState.width.value = 1200;
+			store.threads[0].metadata = {
+				instanceAiAppTargets: [{ appId: 'app-1', projectId: 'project-1' }],
+			};
+			thread.producedArtifacts = new Map([
+				['app-1', { type: 'app', id: 'app-1', projectId: 'project-1', name: 'First app' }],
+			]) as typeof thread.producedArtifacts;
+			mockRouteState.query.value = { appId: 'app-1' };
+			const rendered = renderView({ props: { threadId: 'thread-1' } });
+			await rendered.findByTestId('instance-ai-app-preview-stub');
+			return rendered;
+		}
+
+		it('gives the chat 400px by default', async () => {
+			const { getByTestId } = await renderAppArtifact();
+
+			expect(getByTestId('instance-ai-preview-panel').style.width).toBe('800px');
+		});
+
+		it('uses the stored chat panel width ratio', async () => {
+			localStorageState.store.set(LOCAL_STORAGE_INSTANCE_AI_CHAT_PANEL_WIDTH_RATIO, '0.6');
+			const { getByTestId } = await renderAppArtifact();
+
+			expect(getByTestId('instance-ai-preview-panel').style.width).toBe('480px');
+		});
 	});
 
 	it('reveals the Assistant column when the agent dock opens from an expanded artifact', async () => {

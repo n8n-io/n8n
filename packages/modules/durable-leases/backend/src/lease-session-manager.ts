@@ -82,6 +82,12 @@ export class LeaseSessionManager {
 		return this.currentId;
 	}
 
+	get remainingMs(): number | undefined {
+		if (this.currentId === undefined) return undefined;
+		const now = this.readClock();
+		return Math.min(this.deadline.mono - now.mono, this.deadline.wall - now.wall);
+	}
+
 	setListener(listener: LeaseSessionListener): void {
 		this.listener = listener;
 	}

@@ -20,6 +20,7 @@ import {
 	FOLDER_FEATURE_TOOLS,
 	SKILL_SOURCE_TOOLS,
 	TOOLS_BY_SCOPE,
+	WORKFLOW_FORM_TOOLS,
 } from './mcp-scopes';
 import {
 	areAgentToolsAvailable,
@@ -125,6 +126,8 @@ export class McpProtectedResource implements ProtectedResource {
 		// Consent has no user, so it reads only the instance part of the Skill Sync gate. A user
 		// without the Skill Sync flag still sees the source tools here and gets none of them.
 		const skillSourcesAvailable = Container.get(SkillSyncFlagGate).isAvailable;
+		const workflowFormsAvailable =
+			this.mcpConfig.workflowFormsEnabled && this.globalConfig.endpoints.mcpAppsEnabled;
 
 		return Object.fromEntries(
 			Object.entries(TOOLS_BY_SCOPE)
@@ -136,7 +139,8 @@ export class McpProtectedResource implements ProtectedResource {
 							(builderEnabled || !BUILDER_TOOLS.has(tool)) &&
 							(foldersLicensed || !FOLDER_FEATURE_TOOLS.has(tool)) &&
 							(instanceContextAvailable || !ACTIVITY_LOG_TOOLS.has(tool)) &&
-							(skillSourcesAvailable || !SKILL_SOURCE_TOOLS.has(tool)),
+							(skillSourcesAvailable || !SKILL_SOURCE_TOOLS.has(tool)) &&
+							(workflowFormsAvailable || !WORKFLOW_FORM_TOOLS.has(tool)),
 					),
 				]),
 		);

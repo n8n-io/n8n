@@ -14,7 +14,7 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 /** Above this number, the agent names move from the warning text to a tooltip on the count. */
 const MAX_INLINE_AGENT_NAMES = 5;

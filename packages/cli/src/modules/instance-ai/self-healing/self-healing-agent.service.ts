@@ -421,7 +421,7 @@ export class SelfHealingAgentService {
 		if (targets.size > MAX_SUB_WORKFLOW_TARGETS) {
 			return { refusal: 'This run has reached the maximum number of sub-workflows.' };
 		}
-		if (!(await this.dependencies.isCalledBy(workflowId, callerVersionIds))) {
+		if (!(await this.dependencies.isCalledBy(workflowId, callerVersionIds, {}))) {
 			return {
 				refusal: 'No published version of a workflow that this run can change calls this workflow.',
 			};
@@ -647,6 +647,7 @@ export class SelfHealingAgentService {
 			modelId,
 			context,
 			thinkingEnabled: this.config.instanceAi.thinkingEnabled,
+			maxOutputTokens: this.config.instanceAi.maxOutputTokens,
 			modelFetch: this.models.getLabeledModelFetch({ runId, threadId }),
 			requestLabels: this.config.instanceAi.modelRequestLabels,
 			abortSignal: signal,

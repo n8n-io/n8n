@@ -1,4 +1,5 @@
 import Audit from './commands/audit/index';
+import ConfigSetApiEndpoint from './commands/config/set-api-endpoint';
 import ConfigSetApiKey from './commands/config/set-api-key';
 import ConfigSetUrl from './commands/config/set-url';
 import ConfigShow from './commands/config/show';
@@ -95,6 +96,7 @@ export const commands = {
 
 	'config:set-url': ConfigSetUrl,
 	'config:set-api-key': ConfigSetApiKey,
+	'config:set-api-endpoint': ConfigSetApiEndpoint,
 	'config:show': ConfigShow,
 
 	'workflow:list': WorkflowList,

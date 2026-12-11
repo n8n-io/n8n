@@ -1,11 +1,12 @@
-import { AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH } from '@n8n/api-types';
+import { AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH, SKILL_SYNC_FLAG } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, ref, type PropType } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { useUIStore } from '@/app/stores/ui.store';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -130,6 +131,7 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 
 const recommendedSkills = vi.hoisted(() => ({
 	show: { value: false },
+	discovery: { value: false },
 	trackExposure: vi.fn(),
 	trackCardsShown: vi.fn(),
 	trackSkillAdded: vi.fn(),
@@ -137,6 +139,7 @@ const recommendedSkills = vi.hoisted(() => ({
 vi.mock('@/experiments/recommendedSkills/useRecommendedSkillsExperiment', () => ({
 	useRecommendedSkillsExperiment: () => ({
 		showRecommendedSkills: recommendedSkills.show,
+		showDiscovery: recommendedSkills.discovery,
 		trackExposure: recommendedSkills.trackExposure,
 		trackCardsShown: recommendedSkills.trackCardsShown,
 		trackSkillAdded: recommendedSkills.trackSkillAdded,
@@ -219,6 +222,8 @@ function renderModal({
 		| 'latestVersion'
 		| 'initialStep'
 		| 'initialMethod'
+		| 'pickerTarget'
+		| 'listSkills'
 	>;
 } & Pick<
 	AgentSkillModalData,
@@ -281,6 +286,8 @@ function renderModal({
 
 // Every suite renders an open modal with fresh stores.
 beforeEach(() => {
+	recommendedSkills.show.value = false;
+	recommendedSkills.discovery.value = false;
 	vi.clearAllMocks();
 	createTestingPinia({ stubActions: false });
 	const uiStore = mockedStore(useUIStore);
@@ -622,6 +629,7 @@ describe('AgentSkillModal', () => {
 	});
 
 	it('opens the editor after import and saves only when confirmed', async () => {
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const onConfirm = vi.fn();
 		const { getByTestId, queryByTestId } = renderModal({ onConfirm });
 		const file = new File(
@@ -654,11 +662,16 @@ describe('AgentSkillModal', () => {
 				instructions: 'Main instructions',
 			},
 			method: 'upload',
+			telemetry: expect.objectContaining({
+				navigation_source: 'agent_picker',
+				add_entry_point: 'agent_picker',
+			}),
 		});
 		expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
 	});
 
 	it('validates a manual skill and saves its edited reference', async () => {
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const onConfirm = vi.fn();
 		const { getByTestId } = renderModal({ onConfirm });
 		await fireEvent.click(getByTestId('agent-skill-add-manually'));
@@ -692,6 +705,10 @@ describe('AgentSkillModal', () => {
 				references: [{ path: 'references/guide.md', content: '# Guide' }],
 			},
 			method: 'manual',
+			telemetry: expect.objectContaining({
+				navigation_source: 'agent_picker',
+				add_entry_point: 'agent_picker',
+			}),
 		});
 		expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
 	});
@@ -1319,9 +1336,135 @@ describe('AgentSkillModal', () => {
 
 			await fireEvent.click(getByTestId('agent-skill-picker-manage'));
 
-			expect(resolveRoute).toHaveBeenCalledWith({ name: VIEWS.SETTINGS_CONTEXT_SKILLS });
+			expect(resolveRoute).toHaveBeenCalledWith({
+				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+				query: { skillsFrom: 'agent_picker_manage' },
+			});
 			expect(open).toHaveBeenCalledWith('/settings/context/skills', '_blank', 'noopener');
 			open.mockRestore();
+		});
+
+		function enableCatalog() {
+			mockedStore(useProjectsStore).myProjects = [
+				{ id: 'team-1', type: 'team', scopes: ['projectSkill:read', 'projectSkill:create'] },
+			] as ProjectListItem[];
+			recommendedSkills.show.value = true;
+			recommendedSkills.discovery.value = true;
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
+				(flag) => flag === SKILL_SYNC_FLAG,
+			);
+			mockedStore(useSettingsStore).moduleSettings.skills = {
+				skillSyncEnabled: true,
+				skillSyncManagedByEnv: false,
+			};
+		}
+
+		it('offers discovery alongside the three recommendations when Skill Sync is enabled', async () => {
+			enableCatalog();
+			resolveRoute.mockReturnValueOnce({ href: '/settings/context/skills?view=discover' });
+			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const view = renderModal({ skillRefsEnabled: true, onAttach: vi.fn() });
+			await fireEvent.click(view.getByTestId('agent-skill-picker-discover'));
+			expect(resolveRoute).toHaveBeenCalledWith({
+				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+				query: { skillsFrom: 'agent_picker_discover', view: 'discover' },
+			});
+			expect(open).toHaveBeenCalledWith(
+				'/settings/context/skills?view=discover',
+				'_blank',
+				'noopener',
+			);
+			for (const recommended of RECOMMENDED_SKILLS) {
+				expect(view.getByText(recommended.name)).toBeVisible();
+			}
+			expect(recommendedSkills.trackCardsShown).toHaveBeenCalledExactlyOnceWith(
+				'agent_skill_modal',
+			);
+			open.mockRestore();
+			recommendedSkills.show.value = false;
+		});
+
+		it.each([
+			{ sync: false, discovery: true, writable: true },
+			{ sync: true, discovery: false, writable: true },
+			{ sync: true, discovery: true, writable: false },
+		])('hides discovery when access is missing (%o)', ({ sync, discovery, writable }) => {
+			enableCatalog();
+			recommendedSkills.discovery.value = discovery;
+			if (!writable) mockedStore(useProjectsStore).myProjects[0].scopes = ['projectSkill:read'];
+			mockedStore(useSettingsStore).moduleSettings.skills = {
+				skillSyncEnabled: sync,
+				skillSyncManagedByEnv: false,
+			};
+			const view = renderModal({ skillRefsEnabled: true, onAttach: vi.fn() });
+			expect(view.queryByTestId('agent-skill-picker-discover')).not.toBeInTheDocument();
+			expect(view.getByTestId('agent-skill-picker-manage')).toBeVisible();
+		});
+
+		it('refreshes skills on return without replacing the picker or overlapping requests', async () => {
+			enableCatalog();
+			const initial = Promise.withResolvers<SkillListItem[]>();
+			const refresh = Promise.withResolvers<SkillListItem[]>();
+			listAttachableSkills
+				.mockReturnValueOnce(initial.promise)
+				.mockReturnValueOnce(refresh.promise);
+			const onAttach = vi.fn();
+			const view = renderModal({ skillRefsEnabled: true, onAttach });
+			const picker = view.getByTestId('agent-skill-picker');
+
+			await fireEvent(window, new Event('focus'));
+			await fireEvent(window, new Event('focus'));
+			expect(listAttachableSkills).toHaveBeenCalledTimes(1);
+			initial.resolve([projectSkill]);
+			await view.findByText(projectSkill.name);
+
+			expect(listAttachableSkills).toHaveBeenCalledTimes(2);
+			expect(view.getByText(projectSkill.name)).toBeVisible();
+			refresh.resolve([projectSkill, instanceSkill]);
+			await view.findByText(instanceSkill.name);
+			expect(view.getByTestId('agent-skill-picker')).toBe(picker);
+			const addedRow = view
+				.getAllByTestId('agent-skill-picker-row')
+				.find((row) => row.textContent?.includes(instanceSkill.name))!;
+			await fireEvent.click(within(addedRow).getByTestId('agent-skill-picker-add'));
+			expect(onAttach).toHaveBeenCalledWith(instanceSkill);
+		});
+
+		it('keeps the current skills when a refresh fails and retries on the next return', async () => {
+			enableCatalog();
+			listAttachableSkills.mockResolvedValue([projectSkill]);
+			const view = renderModal({ skillRefsEnabled: true, onAttach: vi.fn() });
+			await view.findByText(projectSkill.name);
+			const error = new Error('Network unavailable');
+			listAttachableSkills.mockRejectedValueOnce(error);
+
+			await fireEvent(window, new Event('focus'));
+
+			await waitFor(() =>
+				expect(showError).toHaveBeenCalledWith(error, 'agents.builder.skills.picker.loadError'),
+			);
+			expect(view.getByText(projectSkill.name)).toBeVisible();
+			listAttachableSkills.mockResolvedValue([projectSkill, instanceSkill]);
+			await fireEvent(window, new Event('focus'));
+			expect(await view.findByText(instanceSkill.name)).toBeVisible();
+		});
+
+		it('does not refresh when the picker is closed, on another step, or unmounted', async () => {
+			enableCatalog();
+			listAttachableSkills.mockResolvedValue([projectSkill]);
+			const view = renderModal({ skillRefsEnabled: true, onAttach: vi.fn() });
+			await view.findByText(projectSkill.name);
+
+			uiStore.modalsById[MODAL_NAME].open = false;
+			await fireEvent(window, new Event('focus'));
+			uiStore.modalsById[MODAL_NAME].open = true;
+			await flushPromises();
+			await fireEvent.click(view.getByTestId('agent-skill-picker-create'));
+			await fireEvent(window, new Event('focus'));
+			view.unmount();
+			await fireEvent(window, new Event('focus'));
+
+			expect(listAttachableSkills).toHaveBeenCalledTimes(1);
 		});
 
 		it('shows the settings link only on the picker step', async () => {
@@ -2624,6 +2767,98 @@ describe('AgentSkillModal from Settings', () => {
 		expect(onConfirm).not.toHaveBeenCalled();
 	});
 
+	describe('for a custom MCP server', () => {
+		const serverSkill = makeListItem({ id: 'tone', name: 'Support tone', scope: 'project' });
+		const sharedSkill = makeListItem({ id: 'sql', name: 'SQL helper', scope: 'instance' });
+
+		function renderServerPicker(options: Parameters<typeof renderModal>[0] = {}) {
+			const listSkills = vi.fn().mockResolvedValue([serverSkill, sharedSkill]);
+			const onAttach = vi.fn().mockResolvedValue(undefined);
+			const view = renderModal({
+				settings: { pickerTarget: 'mcp_server', listSkills },
+				skillRefsEnabled: true,
+				onAttach,
+				getAttachedSkills: () => [{ id: sharedSkill.id, name: sharedSkill.name }],
+				...options,
+			});
+			return { ...view, listSkills, onAttach };
+		}
+
+		it('lists the skills of the server, names the server and adds a skill', async () => {
+			const { findAllByTestId, getAllByTestId, listSkills, onAttach } = renderServerPicker();
+
+			expect(await findAllByTestId('agent-skill-picker-row')).toHaveLength(2);
+			expect(listSkills).toHaveBeenCalledTimes(1);
+			expect(listAttachableSkills).not.toHaveBeenCalled();
+			// A skill that the server has shows as added.
+			const [toAdd] = getAllByTestId('agent-skill-picker-add');
+			expect(getAllByTestId('agent-skill-picker-added')).toHaveLength(1);
+			expect(toAdd).toHaveAttribute(
+				'aria-label',
+				'agents.builder.skills.picker.addAriaLabel.mcpServer Support tone',
+			);
+
+			await fireEvent.click(toAdd);
+
+			expect(onAttach).toHaveBeenCalledWith(serverSkill);
+		});
+
+		it('does not tell the user to add a skill to edit it', async () => {
+			getSkillDetail.mockResolvedValue(
+				makeDetail({ id: 'tone', name: 'Support tone', scope: 'project', canEdit: true }),
+			);
+			const { findAllByTestId, findByTestId, getByTestId, queryByTestId } = renderServerPicker();
+
+			await fireEvent.click((await findAllByTestId('agent-skill-picker-row-open'))[0]);
+
+			expect(await findByTestId('agent-skill-preview')).toBeInTheDocument();
+			expect(getByTestId('agent-skill-preview-add')).toBeInTheDocument();
+			expect(queryByTestId('agent-skill-footer-hint')).not.toBeInTheDocument();
+		});
+
+		it('tags the "Manage skills" link with the server source', async () => {
+			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const { getByTestId } = renderServerPicker();
+
+			await fireEvent.click(getByTestId('agent-skill-picker-manage'));
+
+			expect(resolveRoute).toHaveBeenCalledWith({
+				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+				query: { skillsFrom: 'mcp_server_picker_manage' },
+			});
+			expect(open).toHaveBeenCalledWith('/settings/context/skills', '_blank', 'noopener');
+			open.mockRestore();
+		});
+
+		it('tags a recommended skill with the server entry point', async () => {
+			recommendedSkills.show.value = true;
+			const onConfirm = vi.fn().mockResolvedValue({ saved: true, skillId: 'skill-new' });
+			const { findByLabelText, getByTestId } = renderServerPicker({ onConfirm });
+
+			expect(recommendedSkills.trackCardsShown).toHaveBeenCalledExactlyOnceWith(
+				'mcp_server_skill_modal',
+			);
+			await fireEvent.click(
+				await findByLabelText('experiments.recommendedSkills.useAriaLabel cold-email'),
+			);
+			await waitFor(() =>
+				expect(getByTestId('agent-skill-name-input').querySelector('input')!).toHaveValue(
+					'cold-email',
+				),
+			);
+			await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+			await waitFor(() =>
+				expect(recommendedSkills.trackSkillAdded).toHaveBeenCalledWith(
+					'cold-email',
+					'skill-new',
+					'mcp_server_skill_modal',
+				),
+			);
+			recommendedSkills.show.value = false;
+		});
+	});
+
 	describe('moving a saved skill from Settings', () => {
 		const settings = {
 			scopeOptions: [
@@ -3006,6 +3241,97 @@ describe('Assistant availability', () => {
 	it('does not show the toggle when the caller does not enable it', () => {
 		const { queryByTestId } = renderModal({ skill: savedSkill, skillId: 'skill-1', settings });
 		expect(queryByTestId('skill-assistant-availability')).not.toBeInTheDocument();
+	});
+});
+
+// Settings opens a synced skill as it does any skill with `canEdit: false`: `readOnly` is set.
+// `syncedFrom.canStopSyncing` tells if the user has the edit permission on the skill.
+describe('availability of a synced skill', () => {
+	const syncedSkill: AgentSkill = {
+		name: 'Tone',
+		description: 'Writing style',
+		instructions: 'Be brief.',
+		references: [{ path: 'references/guide.md', content: 'Read this.' }],
+	};
+
+	function renderSynced(canStopSyncing: boolean, onConfirm = vi.fn()) {
+		return renderModal({
+			skill: syncedSkill,
+			skillId: 'skill-1',
+			onConfirm,
+			settings: {
+				readOnly: true,
+				scopeOptions: [{ value: 'instance', label: 'Global', icon: 'globe' as const }],
+				initialScope: 'instance',
+				availableToAssistant: false,
+				availableToMCP: false,
+				syncedFrom: {
+					sourceId: 'src-1',
+					type: 'github',
+					label: 'acme/skills',
+					ref: 'main',
+					webUrl: 'https://github.com/acme/skills',
+					canStopSyncing,
+				},
+				...(canStopSyncing ? { onStopSyncing: vi.fn() } : {}),
+			},
+		});
+	}
+
+	it('shows the Assistant and MCP toggles to a user who can edit the skill', () => {
+		const { getByTestId } = renderSynced(true);
+
+		expect(getByTestId('agent-skill-menu-assistant')).not.toBeDisabled();
+		expect(getByTestId('agent-skill-menu-mcp')).not.toBeDisabled();
+	});
+
+	it('saves the availability of a synced skill and keeps its content read-only', async () => {
+		const onConfirm = vi.fn();
+		const { getByTestId, queryByTestId } = renderSynced(true, onConfirm);
+
+		expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-add-reference')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-menu-change-scope')).not.toBeInTheDocument();
+		expect(getByTestId('agent-skill-description-text')).toHaveTextContent('Writing style');
+		expect(getByTestId('agent-skill-instructions-text')).toBeInTheDocument();
+		expect(queryByTestId('agent-skill-description-input')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-instructions-editor')).not.toBeInTheDocument();
+
+		await userEvent.click(getByTestId('agent-skill-reference-nav-item-references-guide-md'));
+		expect(getByTestId('agent-skill-reference-text')).toHaveTextContent('Read this.');
+		expect(queryByTestId('agent-skill-reference-name-input')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-reference-editor')).not.toBeInTheDocument();
+		expect(
+			queryByTestId('agent-skill-reference-nav-item-references-guide-md-remove'),
+		).not.toBeInTheDocument();
+
+		await userEvent.click(getByTestId('agent-skill-menu-assistant'));
+		await userEvent.click(getByTestId('agent-skill-menu-mcp'));
+		await userEvent.click(getByTestId('agent-skill-create-save'));
+
+		await waitFor(() =>
+			expect(onConfirm).toHaveBeenCalledWith(
+				expect.objectContaining({
+					id: 'skill-1',
+					skill: syncedSkill,
+					availableToAssistant: true,
+					availableToMCP: true,
+				}),
+			),
+		);
+		expect(onConfirm.mock.calls[0][0]).not.toHaveProperty('scope');
+	});
+
+	it('does not let a user without the edit permission change the toggles', async () => {
+		const onConfirm = vi.fn();
+		const { queryByTestId } = renderSynced(false, onConfirm);
+
+		for (const testId of ['agent-skill-menu-assistant', 'agent-skill-menu-mcp']) {
+			const item = queryByTestId(testId);
+			expect(item === null || item.hasAttribute('disabled')).toBe(true);
+		}
+		expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
+		expect(onConfirm).not.toHaveBeenCalled();
 	});
 });
 

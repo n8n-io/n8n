@@ -6,7 +6,7 @@ import { render } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 
 import { useWorkflowInitialization } from './useWorkflowInitialization';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';

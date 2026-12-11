@@ -26,6 +26,14 @@ export class InstanceCredentialAssignmentRepository extends BaseRepository<Insta
 		});
 	}
 
+	async findAvailableCredential(
+		credentialId: string,
+		credentialTypes: readonly string[],
+		ctx: OperationContext = {},
+	): Promise<CredentialsEntity | null> {
+		return await this.findCredential(credentialId, credentialTypes, this.managerFor(ctx));
+	}
+
 	async assignCredential(
 		credentialUseId: string,
 		credentialId: string,

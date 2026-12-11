@@ -43,9 +43,28 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 
 ### Resolution order
 
-1. Command-line flags (`--url`, `--api-key`)
-2. Environment variables (`N8N_URL`, `N8N_API_KEY`)
+1. Command-line flags (`--url`, `--api-key`, `--api-endpoint`)
+2. Environment variables (`N8N_URL`, `N8N_API_KEY`, `N8N_PUBLIC_API_ENDPOINT`)
 3. Config file (`~/.n8n-cli/config.json`)
+
+### Custom public API endpoint
+
+The CLI sends requests to `<url>/api/v1` by default. If the instance sets
+`N8N_PUBLIC_API_ENDPOINT`, give the CLI the same value:
+
+```bash
+n8n-cli config set-api-endpoint custom-api   # config file
+export N8N_PUBLIC_API_ENDPOINT=custom-api    # environment variable
+n8n-cli workflow list --api-endpoint=custom-api   # flag
+```
+
+`n8n-cli login` saves the API endpoint with the URL and API key. It asks for the
+endpoint only when you do not give `--api-endpoint` or `N8N_PUBLIC_API_ENDPOINT`.
+
+If the URL already ends in the API path, the CLI uses it as is. For example,
+`--url=https://n8n.example.com/custom-api/v1 --api-endpoint=custom-api` sends
+requests to `https://n8n.example.com/custom-api/v1`. A URL that ends in
+`/api/v1` is always used as is.
 
 ## Commands
 
@@ -59,7 +78,7 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 | `variable` | `list`, `create`, `update`, `delete` |
 | `data-table` | `list`, `get`, `create`, `delete`, `rows`, `add-rows`, `update-rows`, `upsert-rows`, `delete-rows` |
 | `user` | `list`, `get` |
-| `config` | `set-url`, `set-api-key`, `show` |
+| `config` | `set-url`, `set-api-key`, `set-api-endpoint`, `show` |
 | `promotion-provider` | `list`, `get`, `create`, `update`, `delete`, `list-repositories`, `list-branches` |
 | `promotion-environment` | `list`, `get`, `create`, `update`, `delete`, `connect`, `disconnect`, `list-changes`, `list-apply-changes`, `promote-check`, `promote`, `promote-selection`, `apply`, `apply-continue`, `apply-selection`, `apply-selection-continue`, `list-projects`, `list-missing-projects`, `create-missing-projects`, `add-project`, `remove-project` |
 | `promotion-review` | `list`, `get` |
@@ -85,6 +104,12 @@ and `--delete-skill-id` for explicit removals. `package import-selection` accept
 `--conflict-policy`. Published pins remain unchanged.
 See [package commands](docs/commands/package.md)
 for scopes, defaults, and examples. Agent packages use the ordinary import command.
+
+`promotion-environment promote`, `promote-selection`, `apply-continue`, and
+`apply-selection-continue` stop with exit code `4` when workflows have missing
+dependencies that need a confirmation. They list the dependencies and change
+nothing. Pass `--confirm-missing-dependencies` to continue without them. See
+[Confirm missing dependencies](docs/commands/promotions.md#confirm-missing-dependencies).
 
 ## Output formats
 

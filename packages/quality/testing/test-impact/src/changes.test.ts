@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -16,12 +18,22 @@ import {
 
 describe('isNonImpactful', () => {
 	it.each([
+		'.agents/skills/foo/script.mjs',
 		'.claude/skills/foo.md',
 		'.claude/agents/bar.json',
+		'.claude-plugin/marketplace.json',
+		'.opencode/settings.json',
+		'.devcontainer/codespaces/agent-worker.mjs',
 		'.vscode/settings.json',
 		'.idea/workspace.xml',
 		'.editorconfig',
 		'.gitattributes',
+		'.gitignore',
+		'OWNERS',
+		'cubic.yaml',
+		'codecov.yml',
+		'.poutine.yml',
+		'agent-harness.lock.json',
 		'README.mdx',
 		'packages/cli/CHANGELOG.md',
 		'LICENSE',
@@ -30,6 +42,7 @@ describe('isNonImpactful', () => {
 		'docs/images/diagram.png',
 		'assets/logo.svg',
 		'scripts/release/build.mjs',
+		'scripts/experimental/rig/src/cli.ts',
 		'turbo.json',
 		'biome.jsonc',
 		'packages/quality/testing/test-impact/vitest.config.ts',
@@ -48,14 +61,39 @@ describe('isNonImpactful', () => {
 		// Dependency changes — handled by devDep classifier / dep-graph, not ignored
 		'pnpm-lock.yaml',
 		'packages/cli/package.json',
-		// Container + patches affect runtime / a dependency — never ignored
+		// Container + patches + runtime build scripts affect shipped runtime — never ignored
 		'docker/images/n8n/Dockerfile',
 		'patches/some-dep.patch',
+		'scripts/build-n8n.mjs',
+		'scripts/dockerize-n8n.mjs',
+		'scripts/smoke-n8n-image.mjs',
+		'scripts/generate-emoji-data.mjs',
 		// tsconfig can carry module-resolution keys → routed via tsconfigForcesBroad
 		'tsconfig.json',
 		'packages/cli/tsconfig.build.json',
 	])('treats %s as impactful', (file) => {
 		expect(isNonImpactful(file)).toBe(false);
+	});
+
+	it('stays aligned with @non_runtime_scripts allowlist in .github/ci-filters/pull-requests.yml', () => {
+		const repoRoot = path.resolve(__dirname, '../../../../..');
+		const policyText = readFileSync(
+			path.join(repoRoot, '.github/ci-filters/pull-requests.yml'),
+			'utf8',
+		);
+		const block = policyText.match(/non_runtime_scripts:\n([\s\S]*?)\n\n/)?.[1] ?? '';
+		const reIncludedScripts = [...block.matchAll(/^\s*-\s+(scripts\/[^\s]+)$/gm)].map((m) => m[1]);
+		expect(reIncludedScripts.length).toBeGreaterThan(0);
+		for (const pattern of reIncludedScripts) {
+			const sample = pattern.replace('*', 'foo');
+			expect(isNonImpactful(sample), `${sample} must be impactful to match pull-requests.yml`).toBe(
+				false,
+			);
+			expect(
+				forcesBroad(sample),
+				`${sample} must force broad because scripts/* has no V8 coverage map entries`,
+			).toBe(true);
+		}
 	});
 });
 

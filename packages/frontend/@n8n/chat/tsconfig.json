@@ -14,7 +14,20 @@
 		"types": ["vitest/globals", "vitest/browser", "@testing-library/vue"],
 		"paths": {
 			"@n8n/chat/*": ["./src/*"],
-			"@n8n/design-system*": ["../design-system/src*"]
+			"@n8n/design-system*": ["../design-system/src*"],
+			// `vize check` walks the runtime modules of `element-plus` and needs about 16 GB for them.
+			// These entries point it at the declaration files that the `types` conditions of the
+			// package name, so TypeScript resolves the same files. Remove them when Vize stops the walk
+			// or the repository no longer uses `element-plus`.
+			"element-plus": ["../design-system/node_modules/element-plus/es/index.d.ts"],
+			"element-plus/es/*": [
+				"../design-system/node_modules/element-plus/es/*.d.ts",
+				"../design-system/node_modules/element-plus/es/*/index.d.ts"
+			],
+			"element-plus/lib/*": [
+				"../design-system/node_modules/element-plus/lib/*.d.ts",
+				"../design-system/node_modules/element-plus/lib/*/index.d.ts"
+			]
 		},
 		"lib": ["esnext", "dom", "dom.iterable", "scripthost"],
 		// TODO: remove all options below this line

@@ -70,7 +70,7 @@ export const AgentHitlConfigurationSchema = z
 			(configuration.recipient.kind !== 'user' || !/^\d+$/.test(configuration.recipient.id))
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['recipient', 'id'],
 				message: 'Enter a numeric Telegram user ID',
 			});
@@ -80,7 +80,7 @@ export const AgentHitlConfigurationSchema = z
 			(!configuration.guildId || !/^\d+$/.test(configuration.recipient.id))
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['recipient'],
 				message: 'Select a Discord server and destination',
 			});

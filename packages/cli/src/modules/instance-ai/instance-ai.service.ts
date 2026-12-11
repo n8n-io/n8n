@@ -1,4 +1,4 @@
-import { settleAbandonedToolCallsInMemory } from '@n8n/agents';
+import { OutputLimitReachedError, settleAbandonedToolCallsInMemory } from '@n8n/agents';
 import type { Message, ScopedMemoryTaskEvent } from '@n8n/agents';
 import {
 	type InstanceAiApprovalMode,
@@ -107,8 +107,10 @@ import { trackBuilderAskedForInput } from './builder-input-telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { AiService } from '@/services/ai.service';
 import { assertNever } from '@/utils';
+import { toUserLike } from '@/utils/to-user-like';
 
 import { buildPreferencesAppliedTelemetry } from './ai-preferences-telemetry';
+import { approvalDecisionOf } from './assistant-audit';
 import { InstanceAiSkillTelemetry } from './instance-ai-skill-telemetry';
 import {
 	trackInstanceContextTurn,
@@ -299,8 +301,6 @@ function getAbortReason(signal: AbortSignal): string {
 
 /** Error details for the 'Builder generation errored' telemetry event. */
 type RunFinishErrorInfo = {
-	/** Raw error message — the SSE run-finish payload carries the user-facing reason instead. */
-	errorMessage?: string;
 	/** 'stream' = the run reported an error but terminated cleanly; 'exception' = the run loop threw. */
 	errorSource?: 'stream' | 'exception';
 };
@@ -595,6 +595,7 @@ export class InstanceAiService {
 			eventBus: this.eventBus,
 			backgroundTaskManager: this.backgroundTasks,
 			cloudBrowserService: this.cloudBrowserService,
+			maxOutputTokens: this.instanceAiConfig.maxOutputTokens,
 			creditService: this.cloudBrowserCredits(),
 			tracing: this.tracing,
 			resolveTracingProxyConfig: async (user) =>
@@ -646,7 +647,7 @@ export class InstanceAiService {
 
 		// Runtime clients capture provider settings at creation, so rebuild them
 		// after admin settings change. In-flight sandbox users retain their entry.
-		this.eventService.on('instance-ai-settings-updated', ({ mcpSettingsChanged }) => {
+		this.eventService.on('assistant-settings-updated', ({ mcpSettingsChanged }) => {
 			this.sandboxService.invalidateCachedWorkspaces();
 			if (!mcpSettingsChanged) return;
 			this.agentFactory.disconnectMcpClients().catch((error: unknown) => {
@@ -802,7 +803,11 @@ export class InstanceAiService {
 		 */
 		turnHadAttachments: boolean;
 		producedNoOutput: boolean;
+		error: unknown;
 	}): boolean {
+		// The runtime names a reached output limit, so this failure is known not to
+		// come from the files.
+		if (args.error instanceof OutputLimitReachedError) return false;
 		return args.turnHadAttachments && args.producedNoOutput;
 	}
 
@@ -1349,10 +1354,7 @@ export class InstanceAiService {
 					status: 'errored',
 					reason: QUOTA_EXHAUSTED_USER_MESSAGE,
 					errorCode: 'quota_exhausted',
-					errorInfo: {
-						errorMessage: abortReason.message,
-						errorSource: 'exception',
-					},
+					errorInfo: { errorSource: 'exception' },
 					messageGroupId: suspended.messageGroupId,
 					user: suspended.user,
 					...(suspended.modelId !== undefined ? { modelId: suspended.modelId } : {}),
@@ -2082,9 +2084,48 @@ export class InstanceAiService {
 	}
 
 	/** Records a message that the user sent: a new run, or a correction to a running task. */
-	recordMessage(userId: string, threadId: string): void {
-		this.recordUsage(userId, threadId, async (scope) => {
+	recordMessage(user: User, threadId: string, runId?: string): void {
+		this.recordUsage(user.id, threadId, async (scope) => {
+			this.eventService.emit('assistant-message-sent', {
+				user: toUserLike(user),
+				threadId,
+				...(runId ? { runId } : {}),
+				projectId: scope.projectId,
+			});
 			await this.usageService.recordAction(scope, { type: 'message-sent' });
+		});
+	}
+
+	/**
+	 * Records the answer to a card: Assistant usage when the card names its tool,
+	 * and an audit event when the card asked to approve an action.
+	 */
+	private recordCardAnswer(
+		user: User,
+		card: { threadId: string; runId?: string; toolName?: string; suspendPayload?: unknown },
+		data: ConfirmationData,
+	): void {
+		const { threadId, runId, toolName } = card;
+		const approval = approvalDecisionOf(data, card);
+		if (!toolName && !approval) return;
+		this.recordUsage(user.id, threadId, async (scope) => {
+			if (approval) {
+				this.eventService.emit('assistant-approval-decided', {
+					user: toUserLike(user),
+					threadId,
+					...(runId ? { runId } : {}),
+					projectId: scope.projectId,
+					...(toolName ? { toolName } : {}),
+					...approval,
+					decidedBy: 'user',
+				});
+			}
+			if (toolName) {
+				await this.usageService.recordAction(scope, {
+					type: 'card-answered',
+					data: { toolName, approved: data.approved },
+				});
+			}
 		});
 	}
 
@@ -2184,6 +2225,16 @@ export class InstanceAiService {
 			recordModelUsage: (usage) => this.recordTokens(user.id, threadId, usage),
 			recordAutoApproval: (approval) => {
 				this.recordUsage(user.id, threadId, async (scope) => {
+					this.eventService.emit('assistant-approval-decided', {
+						user: toUserLike(user),
+						threadId,
+						runId,
+						projectId: scope.projectId,
+						toolName: approval.toolName,
+						approved: true,
+						scope: 'once',
+						decidedBy: approval.decidedBy,
+					});
 					await this.usageService.recordAutoApproval(scope, approval);
 				});
 			},
@@ -2783,7 +2834,7 @@ export class InstanceAiService {
 			);
 			// Recorded after the environment checks the thread, so a refused run counts nothing.
 			// An internal follow-up run has a resume reason, and no message of the user.
-			if (!resumeReason) this.recordMessage(user.id, threadId);
+			if (!resumeReason) this.recordMessage(user, threadId, runId);
 			const {
 				context,
 				modelId: resolvedModelId,
@@ -3072,7 +3123,6 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						...this.settingsService.telemetryContent('message', intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -3170,6 +3220,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: turnHadFileAttachments,
 				producedNoOutput: result.status === 'errored' && outputText.length === 0,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({ threadId, resourceId: user.id })
 				: undefined;
@@ -3228,12 +3279,7 @@ export class InstanceAiService {
 				errorReason: userFacingErrorMessage,
 				...(result.status === 'errored'
 					? {
-							errorInfo: {
-								errorMessage: terminalError
-									? getErrorMessage(terminalError)
-									: 'Instance AI stream errored',
-								errorSource: 'stream' as const,
-							},
+							errorInfo: { errorSource: 'stream' as const },
 						}
 					: {}),
 			});
@@ -3253,7 +3299,6 @@ export class InstanceAiService {
 				this.telemetry.track('Builder sent message', {
 					thread_id: threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					...this.settingsService.telemetryContent('message', outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: threadId,
@@ -3342,6 +3387,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: turnHadFileAttachments,
 				producedNoOutput: true,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({ threadId, resourceId: user.id })
 				: undefined;
@@ -3400,7 +3446,6 @@ export class InstanceAiService {
 				archivedWorkflowIds,
 				user.id,
 				{
-					errorMessage,
 					errorSource: 'exception',
 					promptVersion,
 					contextReach,
@@ -3497,6 +3542,12 @@ export class InstanceAiService {
 				approved: data.approved,
 			});
 			const runId = this.runState.getActiveRunId(pending.threadId);
+			// The card keeps the run that raised it: the user can answer after a newer run started.
+			this.recordCardAnswer(
+				freshUser,
+				{ threadId: pending.threadId, runId: pending.runId ?? runId },
+				data,
+			);
 			return {
 				ok: true,
 				...(runId ? { runId } : {}),
@@ -3813,14 +3864,7 @@ export class InstanceAiService {
 		if (!this.runState.activateSuspendedRun(threadId, resumeExecutionToken)) {
 			return { ok: true, runId };
 		}
-		if (toolName) {
-			this.recordUsage(activeUser.id, threadId, async (scope) => {
-				await this.usageService.recordAction(scope, {
-					type: 'card-answered',
-					data: { toolName, approved: data.approved },
-				});
-			});
-		}
+		this.recordCardAnswer(activeUser, { threadId, runId, toolName, suspendPayload }, data);
 
 		// The in-memory `suspendedRuns` map carries no resolver callback, so
 		// the suspended-kind DB row has to be dropped explicitly here. The
@@ -3889,7 +3933,7 @@ export class InstanceAiService {
 					runId,
 					status: 'errored',
 					reason: OPERATIONAL_ERROR_USER_MESSAGE,
-					errorInfo: { errorMessage: rebuildFailure, errorSource: 'exception' },
+					errorInfo: { errorSource: 'exception' },
 					messageGroupId,
 					user: activeUser,
 					...(modelId !== undefined ? { modelId } : {}),
@@ -4174,7 +4218,6 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: opts.threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						...this.settingsService.telemetryContent('message', intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -4268,6 +4311,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: true,
 				producedNoOutput: result.status === 'errored' && outputText.length === 0,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({
 						threadId: opts.threadId,
@@ -4342,12 +4386,7 @@ export class InstanceAiService {
 				errorReason: userFacingErrorMessage,
 				...(result.status === 'errored'
 					? {
-							errorInfo: {
-								errorMessage: terminalError
-									? getErrorMessage(terminalError)
-									: 'Instance AI resumed stream errored',
-								errorSource: 'stream' as const,
-							},
+							errorInfo: { errorSource: 'stream' as const },
 						}
 					: {}),
 			});
@@ -4370,7 +4409,6 @@ export class InstanceAiService {
 				this.telemetry.track('Builder sent message', {
 					thread_id: opts.threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					...this.settingsService.telemetryContent('message', outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: opts.threadId,
@@ -4473,6 +4511,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: true,
 				producedNoOutput: !resumedRunProducedOutput,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({
 						threadId: opts.threadId,
@@ -4533,7 +4572,6 @@ export class InstanceAiService {
 				archivedWorkflowIds,
 				opts.user.id,
 				{
-					errorMessage,
 					errorSource: 'exception',
 					promptVersion,
 					contextReach,
@@ -4674,7 +4712,7 @@ export class InstanceAiService {
 					status: 'errored',
 					reason: outcome.reason,
 					errorCode: outcome.errorCode,
-					errorInfo: { errorMessage: outcome.errorMessage, errorSource },
+					errorInfo: { errorSource },
 					// The resume trace context is never registered before the claim, so the
 					// message group has to come from the suspended run, not the trace registry.
 					messageGroupId: opts.messageGroupId,
@@ -4899,10 +4937,6 @@ export class InstanceAiService {
 				run_id: runId,
 				...(metadata?.promptVersion ? { prompt_version: metadata.promptVersion } : {}),
 				...this.telemetryModelId(metadata?.modelId),
-				...this.settingsService.telemetryContent(
-					'error_message',
-					metadata?.errorMessage ?? reason ?? 'unknown',
-				),
 				...(metadata?.errorSource ? { error_source: metadata.errorSource } : {}),
 				...(userId ? { user_id: userId } : {}),
 			});

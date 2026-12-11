@@ -46,20 +46,17 @@ const projectScopes = (projectId: string) => {
 };
 
 // Users who cannot promote or apply see no promotions UI, so a direct link leads home.
-// Apply from a project role ships with LIGO-1476. Until then only the instance role counts.
+// The whole-instance Apply has no project, so only the instance role counts there.
 const requireOperationScope =
 	(direction: PromotionDirection, otherScopes: Scope[] = []) =>
 	(to: RouteLocationNormalized) => {
-		const required: Scope[] = [
-			direction === 'promote' ? 'promotions:promote' : 'promotions:apply',
-			...otherScopes,
-		];
+		const required: Scope[] = [`promotions:${direction}`, ...otherScopes];
 		let canOperate: boolean;
-		if (direction === 'promote') {
+		if (to.params.projectId === undefined) {
+			canOperate = useRBACStore().hasScope(required, {}, { mode: 'allOf' });
+		} else {
 			const scopes = projectScopes(String(to.params.projectId));
 			canOperate = required.every((scope) => scopes.includes(scope));
-		} else {
-			canOperate = useRBACStore().hasScope(required, {}, { mode: 'allOf' });
 		}
 		return (isPromotionsEnabled() && canOperate) || { name: VIEWS.HOMEPAGE };
 	};

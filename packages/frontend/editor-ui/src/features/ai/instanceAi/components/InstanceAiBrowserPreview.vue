@@ -11,10 +11,10 @@ import {
 	FocusScope,
 	N8nButton,
 	N8nCallout,
-	N8nIcon,
 	N8nIconButton,
 	N8nInput,
 	N8nLink,
+	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
@@ -24,7 +24,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { computed, inject, ref, watch } from 'vue';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT } from '@/app/constants/durations';
 import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
 import {
@@ -383,11 +383,10 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 					:class="$style.placeholder"
 					data-test-id="instance-ai-browser-preview-placeholder"
 				>
-					<N8nIcon
+					<N8nSpinner
 						v-if="!isDisconnected"
-						icon="loader-circle"
+						type="dots"
 						size="small"
-						spin
 						aria-hidden="true"
 						data-test-id="instance-ai-browser-preview-spinner"
 					/>
