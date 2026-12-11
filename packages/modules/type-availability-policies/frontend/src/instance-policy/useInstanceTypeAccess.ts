@@ -1,7 +1,7 @@
 import { computed, onMounted } from 'vue';
 
 import { useInstancePolicyStore, type InstanceTypeAccessEntry } from './instance-policy.store';
-import { isTypeAccessEditable } from './typeAccessRule';
+import { INSTANCE_ACCESS_OPTIONS } from '../policy-access/accessOptions';
 import type { TypeAccessRow } from '../policy-access/typeAccessTable.types';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
 import { useTypeAccessChanges } from '../policy-access/useTypeAccessChanges';
@@ -29,7 +29,8 @@ export function useInstanceTypeAccess(kind: RestrictedTypeKind) {
 		name: type.name,
 		access: pending.get(type.name)?.access ?? type.access,
 		matchedRuleId: type.matchedRuleId,
-		editable: isTypeAccessEditable(type),
+		editable: true,
+		options: INSTANCE_ACCESS_OPTIONS,
 		checking: isChecking(type.name),
 		community: type.community,
 	});
