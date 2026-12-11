@@ -1,8 +1,10 @@
 import type { PromotionPromoteCheck } from '@n8n/api-types';
+import type { NotificationOptions } from '@n8n/composables/useToast';
 import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
-import { waitFor, within } from '@testing-library/vue';
+import { render as renderToast, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { defineComponent } from 'vue';
 
 import { promoted } from '../__tests__/bindings.fixtures';
 import {
@@ -29,7 +31,7 @@ vi.mock('../promotions.api', () => ({
 }));
 
 const mockShowError = vi.fn();
-const mockShowMessage = vi.fn();
+const mockShowMessage = vi.fn<(options: Partial<NotificationOptions>) => void>();
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: mockShowError, showMessage: mockShowMessage }),
@@ -210,7 +212,8 @@ describe('PromoteInstanceDialog', () => {
 		},
 	);
 
-	it('promotes with the trimmed message and shows the result in the dialog', async () => {
+	// LIGO-1673: instance Promote shows the result in a toast and closes the dialog.
+	it('promotes with the trimmed message, shows a success toast and closes the dialog', async () => {
 		api.promotePackage.mockResolvedValue(promoteResult('main'));
 		const { findByTestId, findByRole, getByTestId, queryByTestId, emitted } = renderComponent({
 			props: { environmentName: 'Staging' },
@@ -225,15 +228,58 @@ describe('PromoteInstanceDialog', () => {
 				commitMessage: 'Deploy today',
 			}),
 		);
-		expect(mockShowMessage).not.toHaveBeenCalled();
-		expect(emitted('update:open')).toBeUndefined();
-		expect(await findByTestId('promote-result-summary')).toHaveTextContent('Pushed to main.');
-		expect(getByTestId('promote-close-button')).toBeInTheDocument();
-		expect(queryByTestId('promote-confirm-button')).not.toBeInTheDocument();
-		expect(queryByTestId('promote-cancel-button')).not.toBeInTheDocument();
+		await waitFor(() =>
+			expect(mockShowMessage).toHaveBeenCalledWith({
+				title: 'Instance promoted',
+				message: 'Promoted to Staging.',
+				type: 'success',
+			}),
+		);
+		expect(emitted('update:open')).toEqual([[false]]);
+		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
+		expect(queryByTestId('promote-close-button')).not.toBeInTheDocument();
 	});
 
-	it('links the merge request n8n wrote and leaves URLs in GitLab warnings as text', async () => {
+	// LIGO-1673: a merge request without warnings closes the dialog and uses the standard toast duration.
+	it('links the merge request in a success toast with the standard duration and closes the dialog', async () => {
+		api.promotePackage.mockResolvedValue({
+			...promoteResult('n8n-promotion/2026-01-01T00-00-00-000Z'),
+			// eslint-disable-next-line id-denylist -- the merge request number of the API
+			review: { reviewId: 'review-1', number: 3, webUrl: 'https://gitlab.example/mr/3' },
+		});
+		const { findByTestId, getByTestId, queryByTestId, emitted } = renderComponent({
+			props: { environmentName: 'Staging', providerType: 'gitlab', createBranchOnPromotion: true },
+		});
+
+		await userEvent.type(await findByTestId('promote-commit-message'), 'Deploy today');
+		await userEvent.click(getByTestId('promote-confirm-button'));
+
+		await waitFor(() =>
+			expect(mockShowMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'Instance promoted',
+					type: 'success',
+				}),
+			),
+		);
+		const toastOptions = mockShowMessage.mock.calls[0]?.[0];
+		expect(toastOptions?.duration).toBeUndefined();
+		expect(emitted('update:open')).toEqual([[false]]);
+		expect(queryByTestId('promote-merge-request-link')).not.toBeInTheDocument();
+		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
+		expect(queryByTestId('promote-close-button')).not.toBeInTheDocument();
+
+		const toast = renderToast(defineComponent({ render: () => toastOptions?.message }));
+		expect(toast.container).toHaveTextContent('A merge request was opened.');
+		const link = toast.getByRole('link', { name: 'merge request' });
+		expect(link).toHaveAttribute('href', 'https://gitlab.example/mr/3');
+		expect(link).toHaveAttribute('target', '_blank');
+		expect(link).toHaveStyle({ textDecoration: 'underline' });
+		expect(toast.queryByText(/Promoted to|Pushed to/)).not.toBeInTheDocument();
+	});
+
+	// LIGO-1673: warnings close the dialog and keep a warning toast open with safe links.
+	it('links the merge request n8n wrote and leaves URLs in GitLab warnings as text in a sticky warning toast', async () => {
 		api.promotePackage.mockResolvedValue({
 			...promoteResult('n8n-promotion/2026-01-01T00-00-00-000Z'),
 			// eslint-disable-next-line id-denylist -- the merge request number of the API
@@ -250,24 +296,44 @@ describe('PromoteInstanceDialog', () => {
 				},
 			],
 		});
-		const { findByTestId, getByTestId, getAllByTestId, queryByTestId } = renderComponent();
+		const { findByTestId, getByTestId, queryByTestId, emitted } = renderComponent();
 
 		await userEvent.type(await findByTestId('promote-commit-message'), 'Deploy today');
 		await userEvent.click(getByTestId('promote-confirm-button'));
 
-		const link = await findByTestId('promote-merge-request-link');
-		expect(link).toHaveAttribute('href', 'https://gitlab.example/mr/3');
-		expect(link).toHaveAttribute('target', '_blank');
-		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
-		const warnings = getAllByTestId('promote-warning');
-		expect(warnings[0]).toHaveTextContent('see https://gitlab.example/help');
-		expect(warnings[0]?.querySelector('a')).toBeNull();
-		const recordedLink = warnings[1]?.querySelector('a');
-		expect(recordedLink).toHaveAttribute('href', 'https://gitlab.example/mr/9');
-		expect(warnings[1]).toHaveTextContent(
-			'The merge request https://gitlab.example/mr/9 was opened, but n8n could not record the review. Review it on GitLab.',
+		await waitFor(() =>
+			expect(mockShowMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'Instance promoted',
+					type: 'warning',
+					duration: 0,
+				}),
+			),
 		);
-		expect(warnings[1]).not.toHaveTextContent('ignored by the ui');
+		expect(emitted('update:open')).toEqual([[false]]);
+		expect(queryByTestId('promote-merge-request-link')).not.toBeInTheDocument();
+		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
+		expect(queryByTestId('promote-warning')).not.toBeInTheDocument();
+		expect(queryByTestId('promote-close-button')).not.toBeInTheDocument();
+
+		const message = mockShowMessage.mock.calls[0]?.[0].message;
+		const toast = renderToast(defineComponent({ render: () => message }));
+		expect(toast.container).toHaveTextContent('A merge request was opened.');
+		expect(toast.queryByText(/Promoted to|Pushed to/)).not.toBeInTheDocument();
+
+		const links = toast.getAllByRole('link', { name: 'merge request' });
+		expect(links).toHaveLength(2);
+		expect(links[0]).toHaveAttribute('href', 'https://gitlab.example/mr/3');
+		expect(links[0]).toHaveAttribute('target', '_blank');
+		expect(links[1]).toHaveAttribute('href', 'https://gitlab.example/mr/9');
+		expect(links[1]).toHaveAttribute('target', '_blank');
+
+		const unsafeWarning = toast.getByText(/see https:\/\/gitlab\.example\/help/);
+		expect(unsafeWarning.querySelector('a')).toBeNull();
+		expect(toast.container).toHaveTextContent(
+			'The merge request was opened, but n8n could not record the review. Review it on GitLab.',
+		);
+		expect(toast.container).not.toHaveTextContent('ignored by the ui');
 	});
 
 	it('shows an error and stays open when the push fails', async () => {
@@ -389,7 +455,7 @@ describe('PromoteInstanceDialog', () => {
 			const missingDependencies = [otherProjectCredential, personalWorkflow];
 			api.fetchPromoteCheck.mockResolvedValue(promoteCheck({ missingDependencies }));
 			api.promotePackage.mockResolvedValue(promoted({ missingDependencies }));
-			const { findByTestId, getByTestId } = renderComponent();
+			const { findByTestId, getByTestId, emitted } = renderComponent();
 			await findByTestId('promote-missing-dependencies');
 
 			await userEvent.type(getByTestId('promote-commit-message'), 'Deploy today');
@@ -402,17 +468,21 @@ describe('PromoteInstanceDialog', () => {
 					expectedPreviewRevision: REVISION,
 				}),
 			);
-			// The result says what the Promote left out.
-			expect(await findByTestId('promote-result-summary')).toHaveTextContent('Pushed to main.');
-			expect(getByTestId('promote-result-not-included')).toHaveTextContent(
-				/^2 dependencies are not included\.$/,
+			// The toast says what the Promote left out and the dialog closes.
+			await waitFor(() =>
+				expect(mockShowMessage).toHaveBeenCalledWith({
+					title: 'Instance promoted',
+					message: 'Promoted to Production. 2 dependencies are not included.',
+					type: 'success',
+				}),
 			);
+			expect(emitted('update:open')).toEqual([[false]]);
 		});
 
 		it('asks for no confirmation when the check has only warnings', async () => {
 			api.fetchPromoteCheck.mockResolvedValue(promoteCheck({ warnings: [deletedWorkflowWarning] }));
 			api.promotePackage.mockResolvedValue(promoteResult('main'));
-			const { findByTestId, getByRole, getByTestId, queryByTestId } = renderComponent();
+			const { findByTestId, getByRole, getByTestId, emitted } = renderComponent();
 
 			expect(await findByTestId('promote-missing-dependencies')).toHaveTextContent(
 				'These dependencies do not exist on this instance.',
@@ -425,8 +495,14 @@ describe('PromoteInstanceDialog', () => {
 			await waitFor(() =>
 				expect(api.promotePackage).toHaveBeenCalledWith(expect.anything(), 'environment-1', {}),
 			);
-			expect(await findByTestId('promote-result-summary')).toBeVisible();
-			expect(queryByTestId('promote-result-not-included')).not.toBeInTheDocument();
+			await waitFor(() =>
+				expect(mockShowMessage).toHaveBeenCalledWith({
+					title: 'Instance promoted',
+					message: 'Promoted to Production.',
+					type: 'success',
+				}),
+			);
+			expect(emitted('update:open')).toEqual([[false]]);
 		});
 
 		it.each([
@@ -449,16 +525,16 @@ describe('PromoteInstanceDialog', () => {
 			api.promotePackage
 				.mockResolvedValueOnce({ environmentId: 'environment-1', ...fields })
 				.mockResolvedValue(promoteResult('main'));
-			const { findByTestId, getByTestId, queryByTestId, emitted } = renderComponent();
+			const { findByTestId, getByTestId, emitted } = renderComponent();
 			await findByTestId('promotion-unresolved-summary');
 
 			await userEvent.click(getByTestId('promote-confirm-button'));
 
-			// Nothing was pushed, so the dialog shows no result.
+			// Nothing was pushed, so no toast shows and the dialog stays open.
 			expect(await findByTestId('promote-missing-changed')).toHaveTextContent(
 				'The list has changed. Review it before you continue.',
 			);
-			expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
+			expect(mockShowMessage).not.toHaveBeenCalled();
 			expect(emitted('update:open')).toBeUndefined();
 			expect(mockShowError).not.toHaveBeenCalled();
 			expect(api.fetchPromoteCheck).toHaveBeenCalledTimes(2);
@@ -476,13 +552,20 @@ describe('PromoteInstanceDialog', () => {
 					expectedPreviewRevision: newRevision,
 				}),
 			);
-			expect(await findByTestId('promote-result-summary')).toBeVisible();
+			await waitFor(() =>
+				expect(mockShowMessage).toHaveBeenCalledWith({
+					title: 'Instance promoted',
+					message: 'Promoted to Production.',
+					type: 'success',
+				}),
+			);
+			expect(emitted('update:open')).toEqual([[false]]);
 		});
 
 		it('sends no confirmation while the check loads', async () => {
 			api.fetchPromoteCheck.mockReturnValue(new Promise(() => {}));
 			api.promotePackage.mockResolvedValue(promoteResult('main'));
-			const { findByTestId, getByTestId } = renderComponent();
+			const { findByTestId, getByTestId, emitted } = renderComponent();
 			await findByTestId('promote-check-loading');
 
 			await userEvent.click(getByTestId('promote-confirm-button'));
@@ -490,7 +573,14 @@ describe('PromoteInstanceDialog', () => {
 			await waitFor(() =>
 				expect(api.promotePackage).toHaveBeenCalledWith(expect.anything(), 'environment-1', {}),
 			);
-			expect(await findByTestId('promote-result-summary')).toBeVisible();
+			await waitFor(() =>
+				expect(mockShowMessage).toHaveBeenCalledWith({
+					title: 'Instance promoted',
+					message: 'Promoted to Production.',
+					type: 'success',
+				}),
+			);
+			expect(emitted('update:open')).toEqual([[false]]);
 		});
 
 		describe('when the check fails and the Promote answers with a list', () => {
@@ -517,7 +607,7 @@ describe('PromoteInstanceDialog', () => {
 			}
 
 			it('shows the list of the answer', async () => {
-				const { findByTestId, getAllByTestId, queryByTestId } = await showListOfAnswer();
+				const { findByTestId, getAllByTestId, emitted } = await showListOfAnswer();
 
 				// The user confirmed nothing, because the dialog showed no list.
 				expect(api.promotePackage).toHaveBeenLastCalledWith(expect.anything(), 'environment-1', {});
@@ -527,11 +617,12 @@ describe('PromoteInstanceDialog', () => {
 				expect(rows(getAllByTestId)).toEqual([
 					'Archive invoicesWorkflow · Used by Invoice reconciliation',
 				]);
-				expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
+				expect(mockShowMessage).not.toHaveBeenCalled();
+				expect(emitted('update:open')).toBeUndefined();
 			});
 
 			it('reads the check again and confirms the same list with its revision', async () => {
-				const { findByTestId, getByTestId } = await showListOfAnswer();
+				const { getByTestId, emitted } = await showListOfAnswer();
 				api.fetchPromoteCheck.mockResolvedValue(
 					promoteCheck({ missingDependencies: [otherProjectCredential] }),
 				);
@@ -544,14 +635,18 @@ describe('PromoteInstanceDialog', () => {
 						expectedPreviewRevision: REVISION,
 					}),
 				);
-				expect(await findByTestId('promote-result-not-included')).toHaveTextContent(
-					'1 dependency is not included.',
+				await waitFor(() =>
+					expect(mockShowMessage).toHaveBeenCalledWith({
+						title: 'Instance promoted',
+						message: 'Promoted to Production. 1 dependency is not included.',
+						type: 'success',
+					}),
 				);
+				expect(emitted('update:open')).toEqual([[false]]);
 			});
 
 			it('does not promote and shows the new list when the check has a different list', async () => {
-				const { findByTestId, getAllByTestId, getByTestId, queryByTestId } =
-					await showListOfAnswer();
+				const { findByTestId, getAllByTestId, getByTestId, emitted } = await showListOfAnswer();
 				api.fetchPromoteCheck.mockResolvedValue(
 					promoteCheck({ missingDependencies: [otherProjectCredential, outsideAccessWorkflow] }),
 				);
@@ -562,7 +657,8 @@ describe('PromoteInstanceDialog', () => {
 				expect(api.promotePackage).toHaveBeenCalledTimes(1);
 				expect(getByTestId('promote-missing-changed')).toBeVisible();
 				expect(summaryRows(getAllByTestId)).toHaveLength(2);
-				expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
+				expect(mockShowMessage).not.toHaveBeenCalled();
+				expect(emitted('update:open')).toBeUndefined();
 				expect(mockShowError).not.toHaveBeenCalled();
 
 				await userEvent.click(getByTestId('promote-confirm-button'));
@@ -573,10 +669,18 @@ describe('PromoteInstanceDialog', () => {
 						expectedPreviewRevision: REVISION,
 					}),
 				);
+				await waitFor(() =>
+					expect(mockShowMessage).toHaveBeenCalledWith({
+						title: 'Instance promoted',
+						message: 'Promoted to Production. 1 dependency is not included.',
+						type: 'success',
+					}),
+				);
+				expect(emitted('update:open')).toEqual([[false]]);
 			});
 
 			it('does not promote and keeps the list when the check fails again', async () => {
-				const { getAllByTestId, getByTestId, queryByTestId } = await showListOfAnswer();
+				const { getAllByTestId, getByTestId, emitted } = await showListOfAnswer();
 				const failure = new Error('The check is not available');
 				api.fetchPromoteCheck.mockRejectedValue(failure);
 
@@ -587,7 +691,8 @@ describe('PromoteInstanceDialog', () => {
 				);
 				expect(api.promotePackage).toHaveBeenCalledTimes(1);
 				expect(summaryRows(getAllByTestId)).toEqual(['Invoice reconciliationMissing CRM key.']);
-				expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
+				expect(mockShowMessage).not.toHaveBeenCalled();
+				expect(emitted('update:open')).toBeUndefined();
 				expect(getByTestId('promote-confirm-button')).toBeEnabled();
 			});
 		});
@@ -683,14 +788,21 @@ describe('PromoteInstanceDialog', () => {
 		it('shows the dialog without the list and promotes when the check fails', async () => {
 			api.fetchPromoteCheck.mockRejectedValue(new Error('The check is not available'));
 			api.promotePackage.mockResolvedValue(promoteResult('main'));
-			const { findByTestId, getByTestId, queryByTestId } = renderComponent();
+			const { findByTestId, getByTestId, queryByTestId, emitted } = renderComponent();
 
 			await userEvent.type(await findByTestId('promote-commit-message'), 'Deploy today');
 			expect(queryByTestId('promote-missing-dependencies')).not.toBeInTheDocument();
 			expect(mockShowError).not.toHaveBeenCalled();
 
 			await userEvent.click(getByTestId('promote-confirm-button'));
-			expect(await findByTestId('promote-result-summary')).toHaveTextContent('Pushed to main.');
+			await waitFor(() =>
+				expect(mockShowMessage).toHaveBeenCalledWith({
+					title: 'Instance promoted',
+					message: 'Promoted to Production.',
+					type: 'success',
+				}),
+			);
+			expect(emitted('update:open')).toEqual([[false]]);
 		});
 	});
 });
