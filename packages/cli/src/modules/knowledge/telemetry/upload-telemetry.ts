@@ -1,6 +1,9 @@
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 
-import { KnowledgeUploadError, type KnowledgeUploadFailureReason } from './knowledge-upload.error';
+import {
+	KnowledgeUploadError,
+	type KnowledgeUploadFailureReason,
+} from '../files/knowledge-upload.error';
 
 interface UploadedFileResult {
 	file: { mimeType: string; fileSizeBytes: number };

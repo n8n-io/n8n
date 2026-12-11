@@ -1,7 +1,7 @@
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 
-import { KnowledgeUploadError } from '../knowledge-upload.error';
-import { toUploadedFilesTelemetry, uploadFailureReason } from '../knowledge-upload-telemetry';
+import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
+import { toUploadedFilesTelemetry, uploadFailureReason } from '../upload-telemetry';
 
 describe('toUploadedFilesTelemetry', () => {
 	it('counts the files and sums their bytes', () => {

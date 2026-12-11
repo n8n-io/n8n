@@ -14,7 +14,7 @@ import { KnowledgeUploadError } from '@/modules/knowledge/files/knowledge-upload
 import {
 	toUploadedFilesTelemetry,
 	uploadFailureReason,
-} from '@/modules/knowledge/files/knowledge-upload-telemetry';
+} from '@/modules/knowledge/telemetry/upload-telemetry';
 import {
 	KnowledgeUploadMiddleware,
 	cleanupUploadedTempFiles,

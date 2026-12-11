@@ -18,7 +18,7 @@ import {
 	cleanupUploadedTempFiles,
 	multerFailureReason,
 } from '../files/knowledge-upload.middleware';
-import { toUploadedFilesTelemetry, uploadFailureReason } from '../files/knowledge-upload-telemetry';
+import { toUploadedFilesTelemetry, uploadFailureReason } from '../telemetry/upload-telemetry';
 import {
 	KnowledgeCollectionFileService,
 	type KnowledgeCollectionFileUploadResult,
