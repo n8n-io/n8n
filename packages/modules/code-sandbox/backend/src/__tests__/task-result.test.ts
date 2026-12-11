@@ -5,7 +5,6 @@ import {
 } from '@n8n/code-task-contract';
 import { WrappedExecutionError } from '@n8n/errors';
 import type { CodeTaskDoneEvent } from '@n8n/sandbox-client';
-import { toResult } from '@n8n/utils/result';
 import { InvalidExecutionMetadataError } from 'n8n-core';
 import { createRunExecutionData, type Workflow } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
@@ -15,6 +14,7 @@ import {
 	CodeTaskResultTooLargeError,
 	MAX_INLINE_RESULT_BYTES,
 	readTaskResult,
+	type DownloadTaskOutput,
 } from '../task-result';
 
 const success: CodeTaskResult = {
@@ -32,60 +32,126 @@ const done: CodeTaskDoneEvent = {
 };
 
 describe('readTaskResult', () => {
-	it('returns the inline result', () => {
-		expect(readTaskResult(done)).toEqual(success);
+	const largeSize = MAX_INLINE_RESULT_BYTES + 1;
+	const largeFile = { path: 'result.json', size: largeSize };
+	const large: CodeTaskDoneEvent = { ...done, result: null, outputs: [largeFile] };
+	const downloadOutput = vi.fn<DownloadTaskOutput>();
+
+	beforeEach(() => {
+		downloadOutput.mockReset().mockResolvedValue(Buffer.from(JSON.stringify(success)));
+	});
+
+	it('returns the inline result and downloads nothing', async () => {
+		await expect(readTaskResult(done, downloadOutput)).resolves.toEqual(success);
+		expect(downloadOutput).not.toHaveBeenCalled();
 	});
 
 	it.each([null, undefined])(
-		'fails with the file size when a large inline result is %s',
-		(result) => {
-			const size = MAX_INLINE_RESULT_BYTES + 1;
-			const large = { ...done, result, outputs: [{ path: 'result.json', size }] };
+		'downloads the result file when a large inline result is %s',
+		async (result) => {
+			const otherFile = { path: 'bin/0', size: 7 };
 
-			const parsed = toResult(() => readTaskResult(large));
-
-			expect(parsed).toEqual({
-				ok: false,
-				error: expect.any(CodeTaskResultTooLargeError),
-			});
-			expect(parsed).toHaveProperty('error.extra', {
-				sizeBytes: size,
-				maxBytes: MAX_INLINE_RESULT_BYTES,
-			});
+			await expect(
+				readTaskResult({ ...large, result, outputs: [otherFile, largeFile] }, downloadOutput),
+			).resolves.toEqual(success);
+			expect(downloadOutput).toHaveBeenCalledExactlyOnceWith(largeFile);
 		},
 	);
 
-	it.each([120, MAX_INLINE_RESULT_BYTES])(
-		'fails with an invalid file when the sandbox left a result of %i bytes out of the event',
-		(size) => {
-			const missing = { ...done, result: null, outputs: [{ path: 'result.json', size }] };
+	it('downloads a result file of the max size', async () => {
+		const maxFile = { path: 'result.json', size: 64 * 1024 * 1024 };
 
-			expect(() => readTaskResult(missing)).toThrow(InvalidCodeTaskFileError);
-		},
-	);
-
-	it('fails when the task has no inline result and no list of outputs', () => {
-		const noOutputs = { ...done, result: null, outputs: null } as unknown as CodeTaskDoneEvent;
-
-		expect(() => readTaskResult(noOutputs)).toThrow('The task has no result file.');
+		await expect(readTaskResult({ ...large, outputs: [maxFile] }, downloadOutput)).resolves.toEqual(
+			success,
+		);
 	});
 
-	it('fails when the task has no inline result and no result file', () => {
-		const empty = {
-			...done,
-			result: null,
-			outputs: [{ path: 'other.bin', size: MAX_INLINE_RESULT_BYTES + 1 }],
-		};
+	it('fails with the file size and downloads nothing when the result file is over the max size', async () => {
+		const size = 64 * 1024 * 1024 + 1;
+		const tooLarge = { ...large, outputs: [{ path: 'result.json', size }] };
 
-		expect(() => readTaskResult(empty)).toThrow(InvalidCodeTaskFileError);
+		const error: unknown = await readTaskResult(tooLarge, downloadOutput).catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(CodeTaskResultTooLargeError);
+		expect(error).toHaveProperty('extra', { sizeBytes: size, maxBytes: 64 * 1024 * 1024 });
+		expect(error).toHaveProperty(
+			'description',
+			'Return less data from the code. The max is 64 MiB.',
+		);
+		expect(downloadOutput).not.toHaveBeenCalled();
+	});
+
+	it.each([120, MAX_INLINE_RESULT_BYTES])(
+		'fails and downloads nothing when the sandbox left a result of %i bytes out of the event',
+		async (size) => {
+			const missing = { ...done, result: null, outputs: [{ path: 'result.json', size }] };
+
+			await expect(readTaskResult(missing, downloadOutput)).rejects.toThrow(
+				'The task event has no inline result.',
+			);
+			expect(downloadOutput).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([undefined, NaN, -1, 1.5, '2000000'])(
+		'fails and downloads nothing when the result file has size %s',
+		async (size) => {
+			const noSize = { ...large, outputs: [{ path: 'result.json', size }] } as CodeTaskDoneEvent;
+
+			await expect(readTaskResult(noSize, downloadOutput)).rejects.toThrow(
+				'The result file has no valid size.',
+			);
+			expect(downloadOutput).not.toHaveBeenCalled();
+		},
+	);
+
+	it('fails when the task has no inline result and no list of outputs', async () => {
+		const noOutputs = { ...large, outputs: null } as unknown as CodeTaskDoneEvent;
+
+		await expect(readTaskResult(noOutputs, downloadOutput)).rejects.toThrow(
+			'The task has no result file.',
+		);
+	});
+
+	it('fails when the task has no inline result and no result file', async () => {
+		const empty = { ...large, outputs: [{ path: 'other.bin', size: largeSize }] };
+
+		await expect(readTaskResult(empty, downloadOutput)).rejects.toThrow(
+			'The task has no result file.',
+		);
+		expect(downloadOutput).not.toHaveBeenCalled();
+	});
+
+	it('fails when the downloaded result file is not JSON', async () => {
+		downloadOutput.mockResolvedValue(Buffer.from('{"version":'));
+
+		await expect(readTaskResult(large, downloadOutput)).rejects.toThrow(
+			'The result file is not valid JSON.',
+		);
+	});
+
+	it('fails when the downloaded result file has another version', async () => {
+		const other = { ...success, version: CODE_TASK_CONTRACT_VERSION + 1 };
+		downloadOutput.mockResolvedValue(Buffer.from(JSON.stringify(other)));
+
+		await expect(readTaskResult(large, downloadOutput)).rejects.toThrow(InvalidCodeTaskFileError);
+	});
+
+	it('passes on a failed download', async () => {
+		const failure = new Error('socket hang up');
+		downloadOutput.mockRejectedValue(failure);
+
+		await expect(readTaskResult(large, downloadOutput)).rejects.toBe(failure);
 	});
 
 	it.each([
 		['another version', { ...success, version: CODE_TASK_CONTRACT_VERSION + 1 }],
 		['no console', { version: CODE_TASK_CONTRACT_VERSION, status: 'success', result: [] }],
 		['an unknown status', { ...success, status: 'pending' }],
-	])('fails when the inline result has %s', (_, result) => {
-		expect(() => readTaskResult({ ...done, result })).toThrow(InvalidCodeTaskFileError);
+	])('fails when the inline result has %s', async (_, result) => {
+		await expect(readTaskResult({ ...done, result }, downloadOutput)).rejects.toThrow(
+			InvalidCodeTaskFileError,
+		);
 	});
 });
 
