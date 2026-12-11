@@ -207,7 +207,11 @@ export class SlackIntegration extends AgentChatIntegration {
 		return prepareSlackInboundText(text, context);
 	}
 
-	readonly chatAccess = { refreshSettings: true, notifyOnDenial: true };
+	readonly chatAccess = {
+		refreshSettings: true,
+		notifyOnDenial: true,
+		isOneToOneThread: (threadId: string) => threadId.startsWith('slack:D'),
+	};
 
 	isUserAllowed(
 		author: Author,

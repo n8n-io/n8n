@@ -697,15 +697,19 @@ export class AgentChatBridge {
 	}
 
 	private async postAccessDenied(thread: Thread<unknown, unknown>, author: Author): Promise<void> {
-		if (!this.integrationImpl?.chatAccess?.notifyOnDenial) return;
-		try {
-			if (await thread.postEphemeral(author, CHAT_ACCESS_DENIED_NOTICE, { fallbackToDM: false }))
-				return;
-		} catch {
-			// If the channel rejects the ephemeral reply, try a direct message instead.
+		const access = this.integrationImpl?.chatAccess;
+		if (!access?.notifyOnDenial) return;
+		const isOneToOne = access.isOneToOneThread?.(thread.id) === true;
+		if (!isOneToOne) {
+			try {
+				if (await thread.postEphemeral(author, CHAT_ACCESS_DENIED_NOTICE, { fallbackToDM: false }))
+					return;
+			} catch {
+				// If the channel rejects the ephemeral reply, try a direct message instead.
+			}
 		}
 		try {
-			const dm = await this.chat.openDM(author);
+			const dm = isOneToOne ? thread : await this.chat.openDM(author);
 			await dm.post(CHAT_ACCESS_DENIED_NOTICE);
 		} catch (error) {
 			this.logger.warn('Failed to send a private chat access notice', {

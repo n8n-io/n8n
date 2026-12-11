@@ -758,6 +758,8 @@ export abstract class AgentChatIntegration {
 	chatAccess?: {
 		refreshSettings?: boolean;
 		notifyOnDenial?: boolean;
+		/** True only if the source thread is a one-to-one conversation with the sender. */
+		isOneToOneThread?: (threadId: string) => boolean;
 	};
 
 	/**

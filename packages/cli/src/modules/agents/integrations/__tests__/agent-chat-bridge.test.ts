@@ -4235,11 +4235,18 @@ describe('AgentChatBridge — Slack thread history', () => {
 				if (shouldSubscribe) expect(thread.subscribe).toHaveBeenCalledOnce();
 				else expect(thread.subscribe).not.toHaveBeenCalled();
 			} else {
-				expect(thread.postEphemeral).toHaveBeenCalledWith(author, expect.any(String), {
-					fallbackToDM: false,
-				});
 				expect(thread.subscribe).not.toHaveBeenCalled();
-				expect(thread.post).not.toHaveBeenCalled();
+				const notice =
+					'I do not have permission to chat here, please ask your administrator to enable access';
+				if (channelType === 'im') {
+					expect(thread.post).toHaveBeenCalledExactlyOnceWith(notice);
+					expect(thread.postEphemeral).not.toHaveBeenCalled();
+				} else {
+					expect(thread.postEphemeral).toHaveBeenCalledExactlyOnceWith(author, notice, {
+						fallbackToDM: false,
+					});
+					expect(thread.post).not.toHaveBeenCalled();
+				}
 			}
 		},
 	);
@@ -4290,7 +4297,9 @@ describe('AgentChatBridge — Slack thread history', () => {
 			raw: { channel: 'D_OTHER', channel_type: 'im' },
 		});
 		expect(executor2.captured).toHaveLength(0);
-		expect(botThread.postEphemeral).toHaveBeenCalledOnce();
+		expect(botThread.post).toHaveBeenCalledExactlyOnceWith(
+			'I do not have permission to chat here, please ask your administrator to enable access',
+		);
 	});
 
 	it('fails closed when loading current access settings rejects or returns undefined', async () => {
@@ -4397,6 +4406,45 @@ describe('AgentChatBridge — Slack thread history', () => {
 			if (expectUnsubscribe) expect(thread.unsubscribe).toHaveBeenCalledOnce();
 			else expect(thread.unsubscribe).not.toHaveBeenCalled();
 			expect(thread.post).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([false, true])(
+		'replies in a subscribed Slack DM after access is revoked (afterEnqueue: %s)',
+		async (afterEnqueue) => {
+			const { bot, handlers } = makeBot();
+			const executor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+			const thread = makeThread('slack:D_OTHER:1779466577.518139');
+			const loadConnection = vi
+				.fn<() => Promise<AgentIntegrationConfig>>()
+				.mockResolvedValue(restrictedIntegration);
+			if (afterEnqueue) loadConnection.mockResolvedValueOnce(slackIntegration);
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				executor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				slackIntegration,
+				undefined,
+				undefined,
+				undefined,
+				loadConnection,
+			);
+
+			await handlers.subscribed!(thread, {
+				id: 'reply',
+				text: 'hello',
+				author: { userId: 'U_OTHER', userName: 'alice' },
+				raw: { channel: 'D_OTHER', channel_type: 'im' },
+			});
+
+			expect(executor.captured).toHaveLength(0);
+			expect(thread.post).toHaveBeenCalledExactlyOnceWith(
+				'I do not have permission to chat here, please ask your administrator to enable access',
+			);
+			expect(thread.postEphemeral).not.toHaveBeenCalled();
 		},
 	);
 
