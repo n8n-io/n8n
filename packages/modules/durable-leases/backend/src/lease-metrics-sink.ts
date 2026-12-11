@@ -6,6 +6,7 @@ const noOpLeaseMetrics: LeaseMetrics = {
 	setLeasesHeld: () => {},
 	setLeasesReady: () => {},
 	setLiveSessions: () => {},
+	clearLiveSessions: () => {},
 	recordClaims: () => {},
 	recordSessionLost: () => {},
 };
