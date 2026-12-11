@@ -8,6 +8,7 @@ import {
 import {
 	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	InstanceAiConfirmRequestDto,
 	type AiPreferencesAppliedPayload,
 	type InstanceAiAgentAttachment,
@@ -23,7 +24,7 @@ import {
 	resolveModelCapabilities,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig, type AiConfig } from '@n8n/config';
+import { GlobalConfig, type AgentsConfig, type AiConfig } from '@n8n/config';
 import { UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
@@ -49,6 +50,7 @@ import type {
 	SystemAgentProvider,
 	SystemAgentStartTurn,
 	SystemAgentThreadDeletionScope,
+	SystemAgentThreadScope,
 	SystemAgentTurn,
 	SystemAgentTurnHandle,
 	SystemAgentTurnOptions,
@@ -56,11 +58,13 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import { TelemetryProxy } from '@n8n/backend-services';
+import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
+import { toUserLike } from '@/utils/to-user-like';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
+import { approvalDecisionOf } from '../assistant-audit';
 import {
 	readAssistantConfirmationPayload,
 	trackBuilderAskedForInput,
@@ -188,6 +192,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	private readonly aiConfig: AiConfig;
 
+	private readonly agentsConfig: AgentsConfig;
+
 	constructor(
 		logger: Logger,
 		globalConfig: GlobalConfig,
@@ -207,9 +213,24 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly runDebug: AssistantRunDebugService,
 		private readonly turnEvents: SystemAgentTurnEventsService,
 		private readonly usageService: AssistantUsageService,
+		private readonly eventService: EventService,
+		private readonly postHogClient: PostHogClient,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
+		this.agentsConfig = globalConfig.agents;
+	}
+
+	/** The OTel spans of a turn record inputs and outputs only when the operator opts in. */
+	recordsTraceContent(): boolean {
+		return this.agentsConfig.tracingRecordAssistant;
+	}
+
+	/** The sandbox files have their own rollout flag for the Assistant. Off by default. */
+	async usesSandboxFiles(): Promise<boolean> {
+		return (
+			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_SANDBOX_FILES_FLAG)) === true
+		);
 	}
 
 	/**
@@ -251,6 +272,22 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	readMessageReferences(modelInput: AgentMessage): InstanceAiResourceAttachment[] {
 		const content = 'content' in modelInput ? modelInput.content : undefined;
 		return extractEditorContextResourceAttachments(extractTextFromContent(content));
+	}
+
+	onThreadCreated({ user, thread }: SystemAgentThreadScope): void {
+		this.eventService.emit('assistant-thread-created', {
+			user: toUserLike(user),
+			threadId: thread.id,
+			projectId: thread.projectId,
+		});
+	}
+
+	onThreadDeleted({ user, thread }: SystemAgentThreadScope): void {
+		this.eventService.emit('assistant-thread-deleted', {
+			user: toUserLike(user),
+			threadId: thread.id,
+			projectId: thread.projectId,
+		});
 	}
 
 	/**
@@ -311,6 +348,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		const { request } = options;
 		// Reports one Sentry event for each error of the turn. `onSettled` ends it.
 		const errorReporting = this.errorReporter.beginRun(options.runId);
+		// The queue admitted the message and keeps it in the transcript even when setup fails.
+		if (turn.type === 'start') {
+			this.eventService.emit('assistant-message-sent', auditScopeOf(turn, options.runId));
+		}
 		let trace: AssistantTurnTrace | undefined;
 		try {
 			const experimentGates = await this.adapterService.resolveExperimentGates(user);
@@ -344,12 +385,31 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			this.trackRunEnd(
 				{ threadId: turn.thread.id, userId: turn.user.id, runId: options.runId },
 				aborted ? 'cancelled' : 'errored',
-				{ error, errorSource: 'exception' },
+				{ errorSource: 'exception' },
 			);
 			this.errorReporter.endRun(options.runId, errorReporting);
 			await trace?.finish({ status: aborted ? 'cancelled' : 'errored', error });
 			throw error;
 		}
+	}
+
+	/** The audit event of what the user did to resume the turn: a message, or an answer to an approval card. */
+	private emitResumeAudit(turn: SystemAgentTurn<AssistantSandboxLease>, runId: string): void {
+		if (turn.type === 'start') return;
+		const scope = auditScopeOf(turn, runId);
+		if (isCancellation(turn.resumeData)) {
+			this.eventService.emit('assistant-message-sent', scope);
+			return;
+		}
+		const card = turn.openSuspensions.find(({ toolCallId }) => toolCallId === turn.toolCallId);
+		const approval = approvalDecisionOf(turn.resumeData, card);
+		if (!approval) return;
+		this.eventService.emit('assistant-approval-decided', {
+			...scope,
+			...(card ? { toolName: card.toolName } : {}),
+			...approval,
+			decidedBy: 'user',
+		});
 	}
 
 	private async prepareTracedTurn(
@@ -414,7 +474,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			read: async (fileId) => await turn.readFile(fileId),
 			// Workflow runs take conversation files and return their files, as the workflow tools of project agents do.
 			readBinary: async (fileId) => await turn.readFileBinary(fileId),
-			storeWorkflowFile: async (binary, source) => await turn.storeWorkflowFile(binary, source),
+			storeWorkflowFile: async (binary, source, options) =>
+				await turn.storeWorkflowFile(binary, source, options),
 			// The files list of the chat has the same flag.
 			...(sandboxFiles ? { list: async () => await sandboxFiles.listFiles() } : {}),
 			// The same check as the file store, which loads only these types for the model.
@@ -545,6 +606,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				if (instruction) trace?.recordHostInstruction(instruction);
 				return instruction;
 			},
+			// Only an admitted resume records what the user did: the runtime can still reject
+			// a resume after this point, for example a second answer to the same card.
+			onExecutionStarted: () => this.emitResumeAudit(turn, runId),
 			onChunk: (chunk) => {
 				trace?.observeChunk(chunk);
 				contextTurn.observeChunk(chunk);
@@ -553,6 +617,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				// A message that the user sends while the turn runs joins the turn.
 				if (chunk.type === 'message-steered') {
 					void this.usageService.recordAction(usageScope, { type: 'message-sent' });
+					this.eventService.emit('assistant-message-sent', auditScopeOf(turn, runId));
 				}
 				if (chunk.type === 'tool-call-suspended') {
 					setupRoute.observeSuspension(chunk.toolName, chunk.suspendPayload);
@@ -706,13 +771,14 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	/**
 	 * Sends the events of a settled turn segment, as the current runtime does.
-	 * A suspended segment reports only the text before its card. Only a start
-	 * turn has preferences, so a resume does not report them again.
+	 * A suspended segment sends the message event only when it wrote text before
+	 * its card. Only a start turn has preferences, so a resume does not report
+	 * them again.
 	 */
 	private trackSettledTurn(
 		turn: SystemAgentTurn<AssistantSandboxLease>,
 		runId: string,
-		{ status, error }: SystemAgentTurnOutcome,
+		{ status }: SystemAgentTurnOutcome,
 		segment: {
 			errorSource: 'stream' | 'exception';
 			modelId: ModelConfig;
@@ -748,13 +814,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (status === 'completed' || (status === 'suspended' && segment.replyText)) {
 			this.telemetry.track('Builder sent message', {
 				...scope,
-				...this.settingsService.telemetryContent('message', segment.replyText),
 				...(status === 'suspended' ? { is_intermediate: true } : {}),
 			});
 		}
 		if (status === 'completed') this.telemetry.track('Builder satisfied user intent', scope);
 		if (status !== 'suspended') {
-			this.trackRunEnd({ threadId, userId, runId }, status, { ...segment, error });
+			this.trackRunEnd({ threadId, userId, runId }, status, segment);
 		}
 	}
 
@@ -765,7 +830,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		details: {
 			promptVersion?: string;
 			modelId?: ModelConfig;
-			error?: unknown;
 			errorSource?: 'stream' | 'exception';
 		} = {},
 	): void {
@@ -785,10 +849,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (status !== 'errored') return;
 		this.telemetry.track('Builder generation errored', {
 			...props,
-			...this.settingsService.telemetryContent(
-				'error_message',
-				details.error === undefined ? 'unknown' : getErrorMessage(details.error),
-			),
 			error_source: details.errorSource,
 		});
 	}
@@ -866,6 +926,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			},
 			recordAutoApproval: (approval) => {
 				void this.usageService.recordAutoApproval(usageScope, approval);
+				this.eventService.emit('assistant-approval-decided', {
+					...auditScopeOf(turn, options.runId),
+					toolName: approval.toolName,
+					approved: true,
+					scope: 'once',
+					decidedBy: approval.decidedBy,
+				});
 			},
 			recordWorkflowCodeSnapshot: this.runDebug.workflowCodeRecorderForTurn({
 				runId: options.runId,
@@ -1149,6 +1216,16 @@ function userActionOf(turn: SystemAgentTurn<AssistantSandboxLease>): AssistantUs
 	return {
 		type: 'card-answered',
 		data: { toolName: card.toolName, approved: resumeData.approved },
+	};
+}
+
+/** The user, thread, run and working project that the audit events of a turn name. */
+function auditScopeOf(turn: SystemAgentTurn<AssistantSandboxLease>, runId: string) {
+	return {
+		user: toUserLike(turn.user),
+		threadId: turn.thread.id,
+		runId,
+		projectId: turn.thread.projectId,
 	};
 }
 

@@ -2,13 +2,16 @@
 import {
 	isPromotionGitHostType,
 	promotionProviderTypeSchema,
+	supportsPromotionReviews,
 	type PromotionDirection,
+	type PromotionEnvironmentScope,
 	type PromotionProviderType,
 	type PromotionRepository,
 } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nFormInput,
@@ -20,6 +23,7 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nText,
+	type IconName,
 } from '@n8n/design-system';
 import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
@@ -32,8 +36,12 @@ import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import PromotionGitHostSelect from '../components/PromotionGitHostSelect.vue';
 import PromotionProviderDialog from '../components/PromotionProviderDialog.vue';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
-import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
-import { ENVIRONMENTS_PLAN_DOCS_URL, PROMOTIONS_SETTINGS_VIEW } from '../promotions.constants';
+import { usePromotionReviewPolicy } from '../composables/usePromotionReviewPolicy';
+import {
+	ENVIRONMENTS_PLAN_DOCS_URL,
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+	PROMOTIONS_SETTINGS_VIEW,
+} from '../promotions.constants';
 import {
 	createPromotionEnvironment,
 	deleteProviderIfUnused,
@@ -50,10 +58,14 @@ import {
 	type PromotionProviderChange,
 } from '../promotionsSettings.utils';
 
-const props = defineProps<{
-	direction?: PromotionDirection;
-	environmentId?: string;
-}>();
+const props = withDefaults(
+	defineProps<{
+		direction?: PromotionDirection;
+		environmentId?: string;
+		scope?: PromotionEnvironmentScope;
+	}>(),
+	{ direction: undefined, environmentId: undefined, scope: 'instance' },
+);
 
 const i18n = useI18n();
 const toast = useToast();
@@ -63,11 +75,19 @@ const rootStore = useRootStore();
 const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
-const { canConnect, connect } = usePromotionCheckout();
+const { canConnect, connect, connectErrors } = usePromotionCheckout();
 // The form still saves the environment's own setting, so it applies again when the lock goes.
-const { isAlwaysRequired: isReviewLocked } = usePromotionRequireApproval();
+const { isAlwaysRequired, isReviewsOff } = usePromotionReviewPolicy();
 
-const overview = { name: PROMOTIONS_SETTINGS_VIEW };
+const isProjectEnvironment = props.scope === 'projects';
+const overview = {
+	name: isProjectEnvironment ? PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW : PROMOTIONS_SETTINGS_VIEW,
+};
+const upcomingProviders = [
+	{ id: 'bitbucket', icon: 'git-branch' },
+	{ id: 'github', icon: 'git-branch' },
+	{ id: 'n8n', icon: 'n8n' },
+] as const satisfies ReadonlyArray<{ id: 'bitbucket' | 'github' | 'n8n'; icon: IconName }>;
 
 const isLoading = ref(true);
 const step = ref<'provider' | 'settings'>(props.environmentId ? 'settings' : 'provider');
@@ -105,6 +125,12 @@ const pageTitle = computed(() =>
 watch(pageTitle, (title) => documentTitle.set(title), { immediate: true });
 const providerId = computed(() => sharedProvider.value?.id ?? createdProviderId.value);
 const providerType = computed(() => sharedProvider.value?.type ?? pickedType.value);
+// "Always required" applies only to providers that can enforce a review.
+const isReviewLocked = computed(() =>
+	providerType.value && supportsPromotionReviews(providerType.value)
+		? isAlwaysRequired.value
+		: false,
+);
 const hasHostApi = computed(
 	() => !!providerType.value && isPromotionGitHostType(providerType.value),
 );
@@ -129,6 +155,10 @@ onMounted(async () => {
 	try {
 		if (props.environmentId) {
 			const environment = await fetchPromotionEnvironment(context, props.environmentId);
+			if (environment.scope !== props.scope) {
+				await router.replace(overview);
+				return;
+			}
 			loaded.value = environment;
 			sharedProvider.value = environment.provider;
 			Object.assign(form, {
@@ -140,8 +170,12 @@ onMounted(async () => {
 					environment.direction === 'promote' && environment.settings.createBranchOnPromotion,
 			});
 		} else {
+			// The instance environments seed the shared provider, also on the project add page (LIGO-1603).
 			const environments = await fetchPromotionEnvironments(context, { scope: 'instance' });
-			if (environments.some((environment) => environment.direction === props.direction)) {
+			if (
+				!isProjectEnvironment &&
+				environments.some((environment) => environment.direction === props.direction)
+			) {
 				await router.replace(overview);
 				return;
 			}
@@ -264,7 +298,7 @@ async function save() {
 		} else {
 			saved = await createPromotionEnvironment(context, {
 				name,
-				scope: 'instance',
+				scope: props.scope,
 				providerId: selectedProviderId,
 				remote,
 				...directionFields,
@@ -277,6 +311,17 @@ async function save() {
 		return;
 	} finally {
 		isSaving.value = false;
+	}
+	if (!connected && isProjectEnvironment) {
+		// The project environments page has no card to show the connection error.
+		toast.showMessage({
+			title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.connect', {
+				interpolate: { name: saved.name },
+			}),
+			message: connectErrors.get(saved.id),
+			type: 'error',
+			duration: 0,
+		});
 	}
 	if (connected) {
 		toast.showMessage({
@@ -313,7 +358,13 @@ onBeforeRouteLeave(() => {
 	<N8nSettingsLayout
 		:class="$style.layout"
 		show-back
-		:back-label="i18n.baseText('settings.promotions.environment.back')"
+		:back-label="
+			i18n.baseText(
+				isProjectEnvironment
+					? 'settings.promotions.projectEnvironments.back'
+					: 'settings.promotions.environment.back',
+			)
+		"
 		@back="router.push(overview)"
 	>
 		<N8nSettingsPageHeader
@@ -347,6 +398,26 @@ onBeforeRouteLeave(() => {
 					</template>
 					<template #action>
 						<N8nIcon icon="chevron-right" color="text-light" size="small" />
+					</template>
+				</N8nSettingsRow>
+				<N8nSettingsRow
+					v-for="provider in upcomingProviders"
+					:key="provider.id"
+					clickable
+					disabled
+					:title="i18n.baseText(`settings.promotions.providers.type.${provider.id}`)"
+					:description="
+						i18n.baseText(`settings.promotions.environment.provider.${provider.id}.description`)
+					"
+					:data-test-id="`promotion-provider-type-${provider.id}`"
+				>
+					<template #visual>
+						<N8nIcon :icon="provider.icon" size="xlarge" />
+					</template>
+					<template #action>
+						<N8nBadge variant="subtle" size="small">
+							{{ i18n.baseText('settings.promotions.environment.provider.comingSoon') }}
+						</N8nBadge>
 					</template>
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
@@ -488,7 +559,7 @@ onBeforeRouteLeave(() => {
 							/>
 
 							<N8nCheckbox
-								v-if="direction === 'promote'"
+								v-if="direction === 'promote' && !isReviewsOff"
 								:model-value="isReviewLocked === true || form.createBranchOnPromotion"
 								:disabled="isSaving || isReviewLocked === true"
 								data-test-id="promotion-environment-create-branch"
@@ -548,16 +619,10 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style lang="scss" module>
-.layout {
-	padding-top: 0;
-}
+@use '../settings-subpage';
 
-/* Pin the back action to the top-left of the settings area so the heading lines up with the overview. */
-.layout > div:first-child {
-	position: absolute;
-	top: var(--spacing--lg);
-	left: var(--spacing--lg);
-	width: auto;
+.layout {
+	@include settings-subpage.layout;
 }
 
 .settings {

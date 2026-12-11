@@ -162,6 +162,29 @@ describe('createOneCredential — static template path (regression)', () => {
 	});
 });
 
+describe('credentials of a simulated service', () => {
+	it('gives a working account to a valid credential and a broken token to one declared invalid', async () => {
+		const createCredential = vi
+			.fn<N8nClient['createCredential']>()
+			.mockResolvedValue({ id: 'cred-1' });
+		const simulatedData = vi.fn(async () => ({ accessToken: 'token-of-the-simulated-account' }));
+
+		await createDeclaredCredentials(
+			makeClient(createCredential),
+			[
+				{ type: 'slackApi', name: 'Working' },
+				{ type: 'slackApi', name: 'Old key', valid: false },
+			],
+			{ simulatedData },
+		);
+
+		const [working, broken] = createCredential.mock.calls.map(([, , data]) => data);
+		expect(working).toEqual({ accessToken: 'token-of-the-simulated-account' });
+		expect(broken).not.toEqual(working);
+		expect(simulatedData).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('credential descriptions', () => {
 	it('keeps descriptions with their declared credentials outside the secret data', async () => {
 		const createCredential = vi

@@ -12,11 +12,9 @@ import {
 	instanceAiApprovalDetailsSchema,
 	instanceAiApprovalResumeSchema,
 	instanceAiConfirmationSeveritySchema,
-	MAX_APPROVAL_FILE_NAMES,
 } from '@n8n/api-types';
 import type { ExecutionToolAction, InstanceAiApprovalDetails } from '@n8n/api-types';
 import { Tool } from '@n8n/agents';
-import type { IBinaryData, IBinaryKeyData } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
@@ -28,6 +26,14 @@ import {
 	TRIGGER_NODE_NAME_DESCRIPTION,
 } from './shared/trigger-input-descriptions';
 import { recordLiveRunVerification } from './orchestration/verification/record-live-run';
+import {
+	approvalFilesOf,
+	describeInputFiles,
+	inputItemFilesSchema,
+	readInputFiles,
+	readItemFiles,
+	workflowFilesOf,
+} from './shared/workflow-files';
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -98,6 +104,20 @@ const runAction = z.object({
 		),
 });
 
+const MOCK_INPUT_DESCRIPTION =
+	'Items to feed the target node, as `{ json }` items, skipping every node above it. Good for ' +
+	'studying one node on its own: probing an edge case, or holding the input ' +
+	'still while upstream data changes between runs. The result shows the node ' +
+	'handles THIS input; it shows nothing about what the workflow really ' +
+	'produces, so use reuseExecutionId or a chain run when that is the ' +
+	'question. This does not make a write node safe: the node still runs for ' +
+	'real, only its input is invented.';
+
+const mockInputItem = z.object({ json: z.record(z.unknown()) });
+
+// Only when the host can pass files to runs. See `actionSchemaFor`.
+const mockInputItemWithFiles = mockInputItem.extend({ files: inputItemFilesSchema });
+
 const runStepAction = z.object({
 	action: z
 		.literal('run-step')
@@ -126,18 +146,7 @@ const runStepAction = z.object({
 				'it is the fastest option and the input is real. The execution must belong ' +
 				'to the same workflow.',
 		),
-	mockInput: z
-		.array(z.record(z.unknown()))
-		.optional()
-		.describe(
-			'Items to feed the target node, skipping every node above it. Good for ' +
-				'studying one node on its own: probing an edge case, or holding the input ' +
-				'still while upstream data changes between runs. The result shows the node ' +
-				'handles THIS input; it shows nothing about what the workflow really ' +
-				'produces, so use reuseExecutionId or a chain run when that is the ' +
-				'question. This does not make a write node safe: the node still runs for ' +
-				'real, only its input is invented.',
-		),
+	mockInput: z.array(mockInputItemWithFiles).optional().describe(MOCK_INPUT_DESCRIPTION),
 	toolArguments: z
 		.union([z.string(), z.record(z.unknown())])
 		.optional()
@@ -241,54 +250,6 @@ const ACTION_SCHEMAS = {
 } as const satisfies Record<ExecutionToolAction, z.ZodDiscriminatedUnionOption<'action'>>;
 
 type Input = z.infer<(typeof ACTION_SCHEMAS)[ExecutionToolAction]>;
-
-/**
- * The file reads and writes that let a workflow run take conversation files
- * and return its files. Only hosts that store conversation files set them.
- */
-function workflowFilesOf(context: InstanceAiContext) {
-	const { storedFiles } = context;
-	const readBinary = storedFiles?.readBinary?.bind(storedFiles);
-	const storeWorkflowFile = storedFiles?.storeWorkflowFile?.bind(storedFiles);
-	return readBinary && storeWorkflowFile ? { readBinary, storeWorkflowFile } : undefined;
-}
-
-/**
- * The names of the files that a run gets, one time for each file. The names
- * come from the stored files, not from the model.
- */
-function inputFileNames(binaries: Array<IBinaryKeyData | undefined>): string[] {
-	const names = new Map<IBinaryData | string, string>();
-	for (const entry of binaries.flatMap((binary) => Object.values(binary ?? {}))) {
-		names.set(entry.id ?? entry, entry.fileName ?? 'file');
-	}
-	return [...names.values()];
-}
-
-/** The files that the approval card lists. Empty when the run gets no files. */
-function approvalFilesOf(binaries: Array<IBinaryKeyData | undefined>): {
-	files?: string[];
-	moreFiles?: number;
-} {
-	const names = inputFileNames(binaries);
-	if (names.length === 0) return {};
-	const more = names.length - MAX_APPROVAL_FILE_NAMES;
-	return {
-		files: names.slice(0, MAX_APPROVAL_FILE_NAMES),
-		...(more > 0 ? { moreFiles: more } : {}),
-	};
-}
-
-/**
- * The approval message names the files that a run gets, because the run can
- * send them to an outside service. Empty when the run gets no files.
- */
-function describeInputFiles(binaries: Array<IBinaryKeyData | undefined>): string {
-	const { files, moreFiles } = approvalFilesOf(binaries);
-	if (!files) return '';
-	const count = files.length + (moreFiles ?? 0);
-	return ` with ${count === 1 ? 'the file' : 'the files'} ${files.join(', ')}${moreFiles ? ` and ${moreFiles} more` : ''}`;
-}
 
 interface ExecutionsToolOptions {
 	allowedActions?: readonly ExecutionToolAction[];
@@ -394,24 +355,10 @@ async function handleRun(
 
 	// Read the files before the approval, so a missing file fails early and the card can name them.
 	const workflowFiles = workflowFilesOf(context);
-	let binary: IBinaryKeyData | undefined;
-	if (workflowFiles && input.files && Object.keys(input.files).length > 0) {
-		const entries = new Map<string, IBinaryData>();
-		for (const [key, fileId] of Object.entries(input.files)) {
-			const entry = await workflowFiles.readBinary(fileId);
-			if (!entry) {
-				return {
-					executionId: '',
-					status: 'error' as const,
-					error: `File "${fileId}" not found in this conversation`,
-				};
-			}
-			entries.set(key, entry);
-		}
-		// A plain object would take a `__proto__` key as its prototype. `fromEntries` defines
-		// own properties only, so no key from the model can change a prototype.
-		binary = Object.fromEntries(entries);
-	}
+	const { binary, error: fileError } = workflowFiles
+		? await readInputFiles(workflowFiles, input.files)
+		: {};
+	if (fileError) return { executionId: '', status: 'error' as const, error: fileError };
 
 	// The run can send the files to an outside service, so the user confirms every run
 	// with files. Grants and the `always_allow` permission cover only runs without files.
@@ -511,7 +458,28 @@ async function handleRunStep(
 		context.sessionApprovedToolKeys?.has(buildRunWorkflowSessionGrantKey(input.workflowId)) ===
 			true;
 
-	const needsApproval = !allowedByScope && !allowedBySessionGrant;
+	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
+		return {
+			executionId: '',
+			status: 'error' as const,
+			denied: true,
+			reason: 'User denied the action',
+		};
+	}
+
+	// Read the files before the approval, so a missing file fails early and the prompt can name them.
+	const read = input.mockInput
+		? await readItemFiles(workflowFilesOf(context), input.mockInput)
+		: undefined;
+	if (read?.error !== undefined) {
+		return { executionId: '', status: 'error' as const, error: read.error };
+	}
+	const mockInput = read?.items;
+
+	// The node can send the files to an outside service, so the user confirms every step run
+	// with files. Grants and the `always_allow` permission cover only step runs without files.
+	const carriesFiles = mockInput?.some((item) => item.binary !== undefined) ?? false;
+	const needsApproval = carriesFiles || (!allowedByScope && !allowedBySessionGrant);
 
 	if (needsApproval && (resumeData === undefined || resumeData === null)) {
 		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
@@ -522,27 +490,19 @@ async function handleRunStep(
 				.catch(() => undefined)) ?? input.workflowId;
 		return await suspend({
 			requestId: nanoid(),
-			message: `Run the node "${input.nodeName}" in ${workflowName}`,
+			message: `Run the node "${input.nodeName}" in ${workflowName}${describeInputFiles((mockInput ?? []).map((item) => item.binary))}`,
 			severity: 'warning' as const,
 		});
 	}
 
-	if (resumeData !== undefined && resumeData !== null && !resumeData.approved) {
-		return {
-			executionId: '',
-			status: 'error' as const,
-			denied: true,
-			reason: 'User denied the action',
-		};
-	}
-
-	if (resumeData?.approved && resumeData.scope === 'session') {
+	// A step run with files never stores a grant, because it must not approve the next one.
+	if (resumeData?.approved && resumeData.scope === 'session' && !carriesFiles) {
 		await context.grantSessionToolApproval?.(stepGrantKey);
 	}
 
 	return await context.executionService.runStep(input.workflowId, input.nodeName, {
 		reuseExecutionId: input.reuseExecutionId,
-		mockInput: input.mockInput,
+		mockInput,
 		toolArguments: input.toolArguments,
 		versionId: input.versionId,
 		timeout: input.timeout,
@@ -681,6 +641,11 @@ function actionSchemaFor(
 	if (workflowFilesOf(context)) return ACTION_SCHEMAS[action];
 	if (action === 'run') return runAction.omit({ files: true });
 	if (action === 'get-node-output') return getNodeOutputAction.omit({ storeFiles: true });
+	if (action === 'run-step') {
+		return runStepAction.extend({
+			mockInput: z.array(mockInputItem).optional().describe(MOCK_INPUT_DESCRIPTION),
+		});
+	}
 	return ACTION_SCHEMAS[action];
 }
 

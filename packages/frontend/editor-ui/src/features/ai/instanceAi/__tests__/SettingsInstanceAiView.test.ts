@@ -7,6 +7,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { setActivePinia } from 'pinia';
 import { createComponentRenderer } from '@/__tests__/render';
 import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import SettingsInstanceAiView from '../views/SettingsInstanceAiView.vue';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
@@ -14,7 +15,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { fetchSettings } from '../instanceAi.settings.api';
-import type { FrontendModuleSettings } from '@n8n/api-types';
+import type { FrontendModuleSettings, InstanceAiPermissions } from '@n8n/api-types';
 import type { ICredentialType } from 'n8n-workflow';
 import type { NavigationGuard } from 'vue-router';
 import { defaultModuleSettings } from './createThreadComponentRenderer';
@@ -516,6 +517,38 @@ describe('SettingsInstanceAiView', () => {
 			expect(store.settings?.sandboxEnabled).toBe(true);
 		});
 
+		it('explains why setup cannot start when an env var keeps the sandbox off', async () => {
+			disable({
+				modelEnvConfigured: true,
+				sandboxEnabled: false,
+				searchDisabled: true,
+				envManaged: {
+					model: { provider: false, apiKey: false, baseUrl: false, model: false },
+					sandbox: { provider: false, serviceUrl: false, apiKey: false },
+					search: { provider: false, apiKey: false, url: false },
+					enabled: false,
+					sandboxEnabled: true,
+					browserUseEnabled: false,
+					cloudBrowserEnabled: false,
+				},
+			});
+			const persistEnabled = mockPersistEnabled();
+			const save = mockSave();
+			const { getByTestId } = renderComponent();
+
+			await fireEvent.click(getByTestId('n8n-agent-enable-toggle'));
+
+			expect(toastMock.showMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'settings.n8nAgent.envManaged.sandboxOff.title',
+					type: 'warning',
+				}),
+			);
+			expect(getByTestId('n8n-agent-enable-toggle')).toHaveAttribute('aria-checked', 'false');
+			expect(persistEnabled).not.toHaveBeenCalled();
+			expect(save).not.toHaveBeenCalled();
+		});
+
 		describe('with a saved model credential', () => {
 			const savedModel = {
 				modelCredentialId: 'openai-id',
@@ -876,7 +909,11 @@ describe('SettingsInstanceAiView', () => {
 
 	describe('data sharing', () => {
 		const setDataSharing = (allowSendingParameterValues: boolean) => {
-			settingsStore.settings.ai = { allowSendingParameterValues, allowModelTraining: true };
+			settingsStore.settings.ai = {
+				allowSendingParameterValues,
+				allowModelTraining: true,
+				allowModelTrainingManagedByEnv: false,
+			};
 		};
 
 		it('shows the AI usage controls inline with a docs link', () => {
@@ -969,7 +1006,11 @@ describe('SettingsInstanceAiView', () => {
 		const enableOptOut = () => {
 			setModuleSettings(settingsStore, { ...defaultModuleSettings, proxyEnabled: true });
 			usePostHog().overrides[MODEL_TRAINING_OPT_OUT_EXPERIMENT.name] = { value: true };
-			settingsStore.settings.ai = { allowSendingParameterValues: true, allowModelTraining: true };
+			settingsStore.settings.ai = {
+				allowSendingParameterValues: true,
+				allowModelTraining: true,
+				allowModelTrainingManagedByEnv: false,
+			};
 		};
 
 		it('keeps the old section copy and hides the switch while the flag is off', () => {
@@ -1040,6 +1081,24 @@ describe('SettingsInstanceAiView', () => {
 			expect(toggleAfter).not.toBeDisabled();
 		});
 
+		it('locks the switch and says why when an env var sets it', () => {
+			enableOptOut();
+			settingsStore.settings.ai = {
+				allowSendingParameterValues: true,
+				allowModelTraining: false,
+				allowModelTrainingManagedByEnv: true,
+			};
+
+			const { getByTestId } = renderComponent();
+
+			const toggle = getByTestId('n8n-agent-model-training-toggle');
+			expect(toggle).toBeDisabled();
+			expect(toggle).toHaveAttribute('aria-checked', 'false');
+			expect(getByTestId('n8n-agent-model-training-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+		});
+
 		it('locks the switch without permission to manage AI usage', () => {
 			enableOptOut();
 			vi.mocked(hasPermission).mockImplementation(
@@ -1056,6 +1115,157 @@ describe('SettingsInstanceAiView', () => {
 		it('shows the browser use toggle', () => {
 			const { getByTestId } = renderComponent();
 			expect(getByTestId('n8n-agent-browser-use-toggle')).toBeVisible();
+		});
+	});
+
+	describe('switches set by env vars', () => {
+		beforeEach(() => {
+			// The cloud browser switch shows only with Gateway credits on Cloud usage-based billing.
+			settingsStore.settings = {
+				...settingsStore.settings,
+				aiGateway: { enabled: true, budget: 0, cloudUbbEnabled: true },
+			};
+		});
+
+		function setEnvManaged(
+			switches: Record<string, boolean>,
+			overrides = {},
+			permissions: Array<keyof InstanceAiPermissions> = [],
+		) {
+			store.$patch({
+				settings: {
+					...store.settings!,
+					...overrides,
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: false, apiKey: false, url: false },
+						enabled: false,
+						sandboxEnabled: false,
+						browserUseEnabled: false,
+						cloudBrowserEnabled: false,
+						mcpAccessEnabled: false,
+						permissions,
+						...switches,
+					},
+				},
+			});
+		}
+
+		it('locks the switches that env vars set', () => {
+			setEnvManaged({ enabled: true, browserUseEnabled: true, cloudBrowserEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-enable-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-browser-use-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-cloud-browser-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).not.toBeDisabled();
+		});
+
+		it('shows why each locked switch is locked and links the reason to the switch', () => {
+			setEnvManaged({ enabled: true, browserUseEnabled: true, cloudBrowserEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			for (const [toggle, reason] of [
+				['n8n-agent-enable-toggle', 'settings-enable-row-disabled-reason'],
+				['n8n-agent-browser-use-toggle', 'n8n-agent-browser-use-env-reason'],
+				['n8n-agent-cloud-browser-toggle', 'n8n-agent-cloud-browser-env-reason'],
+			]) {
+				const reasonText = getByTestId(reason);
+				expect(reasonText).toHaveTextContent('settings.n8nAgent.envManaged.description');
+				expect(getByTestId(toggle)).toHaveAttribute('aria-describedby', reasonText.id);
+			}
+		});
+
+		it('locks the MCP access switch that an env var sets and says why', () => {
+			setEnvManaged({ mcpAccessEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			const reason = getByTestId('n8n-agent-mcp-access-env-reason');
+			expect(reason).toHaveTextContent('settings.n8nAgent.envManaged.description');
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).toHaveAttribute(
+				'aria-describedby',
+				reason.id,
+			);
+		});
+
+		it('locks only the approval settings that the env var sets and says why', async () => {
+			setEnvManaged({}, {}, ['fetchUrl']);
+			// The page loads the settings on mount, so the load returns the ones set here.
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+
+			const { getByTestId, getByLabelText, queryByTestId } = renderComponent();
+			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			await waitFor(() => expect(getByTestId('n8n-agent-permission-fetchUrl')).toBeVisible());
+
+			const lockedInput = getByTestId('n8n-agent-permission-fetchUrl').querySelector('input');
+			const openInput = getByTestId('n8n-agent-permission-webSearch').querySelector('input');
+			const reason = getByTestId('n8n-agent-permission-group-web-env-reason');
+			expect(lockedInput).toBeDisabled();
+			expect(openInput).not.toBeDisabled();
+			expect(reason).toHaveTextContent('settings.n8nAgent.permissions.envManaged');
+			// The locked select can't take focus to open its tooltip, so screen readers get the reason.
+			expect(reason.id).not.toBe('');
+			expect(lockedInput).toHaveAttribute('aria-describedby', reason.id);
+			expect(openInput).not.toHaveAttribute('aria-describedby');
+
+			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.folders'));
+			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());
+			expect(queryByTestId('n8n-agent-permission-group-folders-env-reason')).toBeNull();
+		});
+
+		it('leaves the switches unlocked when no env var sets them', () => {
+			setEnvManaged({});
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-enable-toggle')).not.toBeDisabled();
+			expect(getByTestId('n8n-agent-browser-use-toggle')).not.toBeDisabled();
+			expect(getByTestId('n8n-agent-cloud-browser-toggle')).not.toBeDisabled();
+		});
+
+		it('shows the locked switch instead of the empty state when an env var keeps it off', () => {
+			setEnvManaged({ enabled: true }, { enabled: false });
+			setModuleSettings(settingsStore, { ...defaultModuleSettings, enabled: false });
+
+			const { getByTestId, queryByText } = renderComponent();
+
+			expect(queryByText('settings.n8nAgent.empty.title')).toBeNull();
+			expect(getByTestId('n8n-agent-enable-toggle')).toBeDisabled();
+		});
+
+		it('disables enabling the sandbox when an env var keeps it off', () => {
+			setEnvManaged(
+				{ sandboxEnabled: true },
+				{ sandboxEnabled: false, sandboxEnvConfigured: true },
+			);
+
+			const { getByTestId } = renderComponent();
+
+			const button = getByTestId('n8n-agent-sandbox-enable');
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(button).toHaveAttribute(
+				'aria-describedby',
+				getByTestId('n8n-agent-sandbox-env-reason').id,
+			);
+		});
+
+		it('disables adding a sandbox when an env var keeps it off', async () => {
+			setEnvManaged({ sandboxEnabled: true }, { sandboxEnabled: false });
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			const button = getByTestId('n8n-agent-sandbox-add');
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(getByTestId('n8n-agent-sandbox-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+			await fireEvent.click(button);
+			expect(queryByTestId('n8n-agent-sandbox-dialog-save')).toBeNull();
 		});
 	});
 
@@ -1761,6 +1971,81 @@ describe('SettingsInstanceAiView', () => {
 
 			expect(setPermission).toHaveBeenCalledWith('createFolder', 'always_allow');
 			expect(save).toHaveBeenCalled();
+		});
+	});
+
+	describe('usage insights', () => {
+		const insightsSettings = {
+			summary: true,
+			dashboard: true,
+			dateRanges: [],
+			earliestDataDate: null,
+		};
+		const useInsights = () => {
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: insightsSettings,
+			};
+			settingsStore.settings.activeModules = ['insights'];
+		};
+
+		it('links to the Assistant tab of Insights', () => {
+			useInsights();
+
+			const { getByTestId } = renderComponent({
+				global: {
+					stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' } },
+				},
+			});
+
+			expect(getByTestId('n8n-agent-usage-insights-section')).toHaveTextContent(
+				'settings.n8nAgent.usageInsights.title',
+			);
+			expect(getByTestId('n8n-agent-usage-insights-link')).toHaveAttribute(
+				'data-to',
+				VIEWS.INSIGHTS_ASSISTANT,
+			);
+		});
+
+		it('hides the section when the Assistant is off', () => {
+			setModuleSettings(settingsStore, { ...defaultModuleSettings, enabled: false });
+			settingsStore.settings.activeModules = ['insights'];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when Insights is off', () => {
+			useInsights();
+			settingsStore.settings.activeModules = [];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when the license has no Insights dashboard', () => {
+			useInsights();
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: { ...insightsSettings, dashboard: false },
+			};
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section from a viewer who cannot see the usage', () => {
+			useInsights();
+			vi.mocked(hasPermission).mockImplementation(
+				(_permissionNames, options) => options?.rbac?.scope !== 'instanceAi:viewUsage',
+			);
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
 		});
 	});
 });

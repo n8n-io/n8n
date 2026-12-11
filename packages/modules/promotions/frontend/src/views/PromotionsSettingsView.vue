@@ -1,9 +1,5 @@
 <script setup lang="ts">
-import {
-	isPromotionGitHostType,
-	promotionDirectionSchema,
-	type PromotionDirection,
-} from '@n8n/api-types';
+import { promotionDirectionSchema, type PromotionDirection } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -17,15 +13,14 @@ import {
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSettingsRow,
+	N8nSettingsRowConfigure,
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
-import { useMessage } from '@n8n/design-system/legacy';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
-import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -36,19 +31,21 @@ import { useRouter } from 'vue-router';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue';
 import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
+import PromotionReviewsSection from '../components/PromotionReviewsSection.vue';
 import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
+import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
+import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
 import {
 	ENVIRONMENTS_DOCS_URL,
 	ENVIRONMENTS_PLAN_DOCS_URL,
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
 	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE,
 } from '../promotions.constants';
 import {
-	deletePromotionEnvironment,
-	deleteProviderIfUnused,
 	fetchPromotionEnvironment,
 	fetchPromotionEnvironments,
 	type PromotionEnvironment,
@@ -57,22 +54,19 @@ import { promotionDirectionIcon } from '../promotionsSettings.utils';
 
 const i18n = useI18n();
 const toast = useToast();
-const message = useMessage();
 const router = useRouter();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const rbacStore = useRBACStore();
+const canManageSettings = rbacStore.hasScope('promotions:manageEnvironments');
 const showProjectAccess =
-	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 &&
-	rbacStore.hasScope('promotions:manageEnvironments');
-const showProjectEnvironments = computed(
-	() =>
-		settingsStore.moduleSettings.promotions?.projectEnvironmentsAvailable === true &&
-		rbacStore.hasScope('promotions:manageEnvironments'),
-);
+	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 && canManageSettings;
+const showProjectEnvironments = computed(isProjectEnvironmentsAvailable);
+const projectEnvironmentsEnabled = ref(false);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const { next: nextLoad } = useLatestFetch();
 const { connectErrors, canConnect, connect } = usePromotionCheckout();
+const { removeEnvironment } = usePromotionEnvironmentRemoval();
 const {
 	busy: switchBusy,
 	canSwitchBack,
@@ -131,39 +125,10 @@ async function testConnection(environment: PromotionEnvironment) {
 }
 
 async function remove(environment: PromotionEnvironment) {
-	// Only a Promote environment on a Git host has promotion reviews to close.
-	const hasReviews =
-		environment.direction === 'promote' && isPromotionGitHostType(environment.provider.type);
-	const messageKey = hasReviews
-		? 'settings.promotions.environment.remove.confirm.message.gitHost'
-		: 'settings.promotions.environment.remove.confirm.message';
-	const confirmed = await message.confirm(
-		i18n.baseText(messageKey, { interpolate: { name: environment.name } }),
-		i18n.baseText('settings.promotions.environment.remove.confirm.title'),
-		{
-			confirmButtonText: i18n.baseText('settings.promotions.environment.remove.confirm.button'),
-			cancelButtonText: i18n.baseText('generic.cancel'),
-			customClass: 'el-message-box--destructive',
-			showClose: true,
-		},
-	);
-	if (confirmed !== 'confirm') return;
-
-	const context = rootStore.publicApiContext;
-	busy.set(environment.id, 'remove');
-	try {
-		await deletePromotionEnvironment(context, environment.id);
-	} catch (error) {
-		if (!(error instanceof ResponseError && error.httpStatusCode === 404)) {
-			busy.delete(environment.id);
-			toast.showError(error, i18n.baseText('settings.promotions.environment.toast.error.remove'));
-			return;
-		}
-	}
-	try {
-		await deleteProviderIfUnused(context, environment.provider.id);
-	} catch (error) {
-		toast.showError(error, i18n.baseText('settings.promotions.provider.toast.error.delete'));
+	const removed = await removeEnvironment(environment, () => busy.set(environment.id, 'remove'));
+	if (!removed) {
+		busy.delete(environment.id);
+		return;
 	}
 	connectErrors.delete(environment.id);
 	await load();
@@ -289,8 +254,34 @@ async function remove(environment: PromotionEnvironment) {
 						/>
 					</template>
 				</N8nSettingsRow>
-				<PromotionProjectEnvironmentsRow v-if="showProjectEnvironments" />
+				<template v-if="showProjectEnvironments">
+					<PromotionProjectEnvironmentsRow v-model:enabled="projectEnvironmentsEnabled" />
+					<N8nSettingsRow
+						v-if="projectEnvironmentsEnabled"
+						clickable
+						:title="i18n.baseText('settings.promotions.projectEnvironments.title')"
+						:description="
+							i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')
+						"
+						data-test-id="promotion-project-environments-row"
+						data-attr="promotion-project-environments-row"
+						@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
+					>
+						<template #action>
+							<N8nSettingsRowConfigure
+								:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"
+							/>
+						</template>
+					</N8nSettingsRow>
+				</template>
 			</N8nSettingsRowGroup>
+		</N8nSettingsSection>
+		<N8nSettingsSection
+			v-if="canManageSettings"
+			:title="i18n.baseText('settings.promotions.reviews.title')"
+			data-test-id="promotion-reviews-section"
+		>
+			<PromotionReviewsSection />
 		</N8nSettingsSection>
 		<N8nSettingsSection
 			v-if="showProjectAccess"

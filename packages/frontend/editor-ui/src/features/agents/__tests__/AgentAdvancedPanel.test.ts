@@ -40,6 +40,7 @@ const settingsStoreState = vi.hoisted(() => ({
 vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
 		catalog: modelCatalog,
+		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
 	}),
 }));
@@ -145,7 +146,7 @@ const globalStubs = {
 		props: ['value', 'label'],
 		template: '<option :value="value">{{ label }}</option>',
 	},
-	N8nSwitch2: {
+	N8nSwitch: {
 		props: ['modelValue', 'disabled'],
 		emits: ['update:modelValue'],
 		template:
@@ -1032,6 +1033,126 @@ describe('AgentAdvancedPanel', () => {
 			expect(findStubComponent(wrapper, 'agent-sandbox-egress-toggle').props('disabled')).toBe(
 				true,
 			);
+		});
+	});
+
+	describe('responses API', () => {
+		it('hides the switch for an Anthropic model', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig(), projectId: 'project-1' },
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(false);
+		});
+
+		it('shows the switch for a Foundry OpenAI deployment', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'azure-openai/gpt-6-luna' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(true);
+		});
+
+		it('hides the switch for a Claude deployment on Foundry', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'azure-openai/anthropic/my-claude' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(false);
+		});
+
+		it('stores responsesApiEnabled when the switch turns on', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25 },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { maxIterations: 25, responsesApiEnabled: true } }],
+			]);
+		});
+
+		it('removes responsesApiEnabled when the switch turns off', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+		});
+
+		it.each(['openai/gpt-4.1', 'azure-openai/anthropic/my-claude'])(
+			'clears responsesApiEnabled when the model changes to %s',
+			async (model) => {
+				const wrapper = mount(AgentAdvancedPanel, {
+					props: {
+						config: makeConfig({
+							model: 'azure-openai/gpt-6-luna',
+							config: { maxIterations: 25, responsesApiEnabled: true },
+						}),
+						projectId: 'project-1',
+					},
+					global: { stubs: globalStubs },
+				});
+
+				await wrapper.setProps({
+					config: makeConfig({
+						model,
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+				});
+				await nextTick();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+			},
+		);
+
+		it('keeps responsesApiEnabled when the model stays a Foundry OpenAI deployment', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.setProps({
+				config: makeConfig({
+					model: 'azure-openai/gpt-4o',
+					config: { maxIterations: 25, responsesApiEnabled: true },
+				}),
+			});
+			await nextTick();
+
+			expect(wrapper.emitted('update:config')).toBeUndefined();
 		});
 	});
 });

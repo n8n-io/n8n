@@ -354,6 +354,38 @@ describe('AgentJsonConfigSchema — config.promptCaching', () => {
 	});
 });
 
+describe('AgentJsonConfigSchema — config.responsesApiEnabled', () => {
+	it.each([true, false])('accepts boolean responsesApiEnabled=%s', (responsesApiEnabled) => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { responsesApiEnabled },
+		});
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.config?.responsesApiEnabled).toBe(responsesApiEnabled);
+		}
+	});
+
+	it('rejects a non-boolean responsesApiEnabled', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { responsesApiEnabled: 'yes' },
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('omits responsesApiEnabled when the key is absent', () => {
+		const result = AgentJsonConfigSchema.safeParse(minimalConfig);
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.config?.responsesApiEnabled).toBeUndefined();
+		}
+	});
+});
+
 describe('AgentJsonConfigSchema — config.sandboxEgress', () => {
 	it.each([true, false])('accepts boolean sandboxEgress=%s', (sandboxEgress) => {
 		const result = AgentJsonConfigSchema.safeParse({
@@ -995,6 +1027,19 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 			keywords: ['a'],
 		};
 		expect(parseGuardrails([bare]).success).toBe(true);
+	});
+
+	it.each([
+		{ kind: 'keywords', keywords: ['a'] },
+		{ kind: 'pii', type: 'all' },
+		{ kind: 'secretKeys', permissiveness: 'balanced' },
+		{ kind: 'urls' },
+		{ kind: 'jailbreak' },
+		{ kind: 'nsfw' },
+		{ kind: 'topicalAlignment' },
+		{ kind: 'workflow', workflowId: 'wf-1' },
+	])('accepts a %s guardrail with no stage, response, or tools', (guardrail) => {
+		expect(parseGuardrails([{ id: 'guardrail_1', ...guardrail }]).success).toBe(true);
 	});
 
 	it('rejects an empty tools array', () => {

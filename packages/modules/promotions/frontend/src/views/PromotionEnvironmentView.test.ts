@@ -12,6 +12,9 @@ import { usePromotionCheckout } from '../composables/usePromotionCheckout';
 import {
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
 	PROMOTIONS_SETTINGS_VIEW,
 } from '../promotions.constants';
 import type * as PromotionsSettings from '../promotions.api';
@@ -104,6 +107,23 @@ const renderAt = async (path: string) => {
 				component: PromotionEnvironmentView,
 				props: true,
 			},
+			{
+				path: '/project-environments',
+				name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+				component: { render: () => null },
+			},
+			{
+				path: '/project-environments/add/:direction',
+				name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+				component: PromotionEnvironmentView,
+				props: (route) => ({ direction: route.params.direction, scope: 'projects' }),
+			},
+			{
+				path: '/project-environments/edit/:environmentId',
+				name: PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
+				component: PromotionEnvironmentView,
+				props: (route) => ({ environmentId: route.params.environmentId, scope: 'projects' }),
+			},
 		],
 	});
 	await router.push(path);
@@ -135,6 +155,7 @@ describe('PromotionEnvironmentView', () => {
 			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
 		});
@@ -356,11 +377,61 @@ describe('PromotionEnvironmentView', () => {
 		);
 		expect(mockConfirm).not.toHaveBeenCalled();
 	});
-	it("shows the review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
+	it("shows the GitLab review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
 		getPromotionSettings.mockResolvedValue({
 			whoCanPromote: 'instanceAdmins',
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
+			requireApproval: 'alwaysRequired',
+			projectEnvironments: false,
+		});
+		api.fetchPromotionEnvironment.mockResolvedValue(
+			applyEnvironment({
+				direction: 'promote',
+				provider: { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const },
+				remote: {
+					schemaVersion: 1,
+					remoteUrl: repository.remoteUrl,
+					repositoryPath: repository.fullPath,
+				},
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+			}),
+		);
+		api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+		api.fetchPromotionBranches.mockResolvedValue({ data: [], nextCursor: null });
+		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
+		await renderAt('/edit/environment-apply');
+
+		const review = await screen.findByRole('checkbox', { name: /Open a merge request in GitLab/ });
+		await waitFor(() => expect(review).toBeChecked());
+		expect(review).toBeDisabled();
+		expect(
+			screen.getByText(/Require approval is set to Always required in Promotion reviews/),
+		).toBeVisible();
+
+		await fillInput('promotion-environment-name-input', 'Staging');
+		await userEvent.click(screen.getByTestId('promotion-environment-save'));
+
+		// The stored value, so the environment uses it again when the policy goes back.
+		await waitFor(() =>
+			expect(api.updatePromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				'environment-apply',
+				expect.objectContaining({
+					name: 'Staging',
+					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+				}),
+			),
+		);
+	});
+
+	it('leaves the Generic Git review setting unlocked while approval is always required', async () => {
+		getPromotionSettings.mockResolvedValue({
+			whoCanPromote: 'instanceAdmins',
+			whoCanApprove: 'instanceAdmins',
+			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
 		});
@@ -370,26 +441,34 @@ describe('PromotionEnvironmentView', () => {
 				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 			}),
 		);
-		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
 		await renderAt('/edit/environment-apply');
 
 		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
-		await waitFor(() => expect(review).toBeChecked());
-		expect(review).toBeDisabled();
-		expect(screen.getByText(/Require approval is set to Always required/)).toBeVisible();
+		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
+		expect(review).not.toBeChecked();
+		expect(review).toBeEnabled();
+	});
 
-		await fillInput('promotion-environment-branch-input', 'release');
-		await userEvent.click(screen.getByTestId('promotion-environment-save'));
+	it('hides the review setting while promotion reviews are off', async () => {
+		getPromotionSettings.mockResolvedValue({
+			whoCanPromote: 'instanceAdmins',
+			whoCanApprove: 'instanceAdmins',
+			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: false,
+			requireApproval: 'alwaysRequired',
+			projectEnvironments: false,
+		});
+		api.fetchPromotionEnvironment.mockResolvedValue(
+			applyEnvironment({
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+			}),
+		);
+		await renderAt('/edit/environment-apply');
 
-		// The stored value, so the environment uses it again when the policy goes back.
+		await screen.findByTestId('promotion-environment-branch-input');
 		await waitFor(() =>
-			expect(api.updatePromotionEnvironment).toHaveBeenCalledWith(
-				expect.anything(),
-				'environment-apply',
-				expect.objectContaining({
-					settings: { schemaVersion: 1, baseBranchName: 'release', createBranchOnPromotion: false },
-				}),
-			),
+			expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull(),
 		);
 	});
 
@@ -407,5 +486,192 @@ describe('PromotionEnvironmentView', () => {
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).toBeEnabled();
 		expect(screen.queryByText(/Require approval is set to Always required/)).toBeNull();
+	});
+
+	describe('provider picker (LIGO-1663)', () => {
+		it('lists supported providers followed by upcoming providers in order and opens the dialog for supported ones', async () => {
+			await renderAt('/add/apply');
+
+			const genericGit = await screen.findByRole('button', { name: 'Generic Git' });
+			const gitlab = screen.getByRole('button', { name: 'GitLab' });
+			const providerGroup = screen.getByTestId('settings-row-group');
+			const providerNames = within(providerGroup)
+				.getAllByRole('button')
+				.map((button) => button.getAttribute('aria-label'));
+			expect(providerNames).toEqual(['Generic Git', 'GitLab', 'Bitbucket', 'GitHub', 'n8n']);
+
+			expect(genericGit).toBeVisible();
+			expect(genericGit).not.toHaveAttribute('aria-disabled');
+			expect(genericGit.querySelector('svg[data-icon="git-branch"]')).toBeTruthy();
+			expect(genericGit.querySelector('svg[data-icon="chevron-right"]')).toBeTruthy();
+			expect(gitlab).toBeVisible();
+			expect(gitlab).not.toHaveAttribute('aria-disabled');
+			expect(gitlab.querySelector('svg[data-icon="gitlab"]')).toBeTruthy();
+			expect(gitlab.querySelector('svg[data-icon="chevron-right"]')).toBeTruthy();
+
+			await userEvent.click(gitlab);
+			expect(await screen.findByRole('dialog')).toBeVisible();
+		});
+
+		it.each([
+			{
+				provider: 'Bitbucket',
+				icon: 'git-branch',
+				description: 'Connect a Bitbucket repository.',
+			},
+			{
+				provider: 'GitHub',
+				icon: 'git-branch',
+				description: 'Connect a GitHub repository.',
+			},
+			{
+				provider: 'n8n',
+				icon: 'n8n',
+				description: 'Connect to another n8n instance directly.',
+			},
+		])(
+			'shows upcoming provider $provider as a disabled option that cannot be selected',
+			async ({ provider, icon, description }) => {
+				await renderAt('/add/apply');
+
+				await screen.findByRole('button', { name: 'Generic Git' });
+
+				const option = screen.getByRole('button', { name: provider });
+				expect(option).toBeVisible();
+				expect(option).toHaveAttribute('aria-disabled', 'true');
+				expect(option).not.toHaveAttribute('tabindex');
+				expect(within(option).getByText(description)).toBeVisible();
+				expect(within(option).getByText('Coming soon')).toBeVisible();
+				expect(option.querySelector(`svg[data-icon="${icon}"]`)).toBeTruthy();
+				expect(option.querySelector('svg[data-icon="chevron-right"]')).toBeNull();
+
+				await userEvent.click(option);
+				expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+				expect(screen.queryByTestId('promotion-environment-name-input')).not.toBeInTheDocument();
+				expect(screen.getByRole('button', { name: 'Generic Git' })).toBeVisible();
+			},
+		);
+
+		it.each(['/add/promote', '/project-environments/add/apply'])(
+			'shows upcoming disabled providers on %s',
+			async (path) => {
+				await renderAt(path);
+
+				await screen.findByRole('button', { name: 'Generic Git' });
+
+				for (const provider of ['Bitbucket', 'GitHub', 'n8n']) {
+					expect(screen.getByRole('button', { name: provider })).toHaveAttribute(
+						'aria-disabled',
+						'true',
+					);
+				}
+			},
+		);
+	});
+
+	describe('project environment', () => {
+		const projectEnvironment = (overrides: Partial<PromotionEnvironment> = {}) =>
+			applyEnvironment({ id: 'environment-project', scope: 'projects', ...overrides });
+
+		it('adds a project environment and returns to the project environments page', async () => {
+			// The default Apply environment exists. A project environment of that direction can still be added.
+			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment()]);
+			api.createPromotionEnvironment.mockResolvedValue(projectEnvironment());
+			const router = await renderAt('/project-environments/add/apply');
+
+			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
+			await fillInput('promotion-environment-name-input', 'Billing');
+			await userEvent.click(screen.getByTestId('promotion-environment-save'));
+
+			await waitFor(() =>
+				expect(router.currentRoute.value.name).toBe(PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW),
+			);
+			expect(api.createPromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ name: 'Billing', scope: 'projects', direction: 'apply' }),
+			);
+		});
+
+		it('offers the new branch option on a project Promote environment', async () => {
+			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment()]);
+			api.createPromotionEnvironment.mockResolvedValue(projectEnvironment());
+			await renderAt('/project-environments/add/promote');
+
+			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
+			await fillInput('promotion-environment-name-input', 'Billing');
+			await userEvent.click(screen.getByRole('checkbox', { name: /Push to a new branch/ }));
+			await userEvent.click(screen.getByTestId('promotion-environment-save'));
+
+			await waitFor(() =>
+				expect(api.createPromotionEnvironment).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({
+						scope: 'projects',
+						direction: 'promote',
+						settings: expect.objectContaining({ createBranchOnPromotion: true }),
+					}),
+				),
+			);
+		});
+
+		it.each([
+			{ path: '/project-environments/add/apply', button: 'Cancel' },
+			{ path: '/project-environments/add/apply', button: 'Back to Project environments' },
+			{ path: '/project-environments/edit/environment-project', button: 'Save' },
+			{ path: '/project-environments/edit/environment-project', button: 'Cancel' },
+			{
+				path: '/project-environments/edit/environment-project',
+				button: 'Back to Project environments',
+			},
+		])('returns to the project environments page: $button on $path', async ({ path, button }) => {
+			api.fetchPromotionEnvironment.mockResolvedValue(projectEnvironment());
+			api.updatePromotionEnvironment.mockResolvedValue(projectEnvironment());
+			const router = await renderAt(path);
+
+			await userEvent.click(await screen.findByRole('button', { name: button }));
+
+			await waitFor(() =>
+				expect(router.currentRoute.value.name).toBe(PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW),
+			);
+		});
+
+		it('leads to the Environments page when the default edit page gets a project environment', async () => {
+			api.fetchPromotionEnvironment.mockResolvedValue(projectEnvironment());
+			const router = await renderAt('/edit/environment-project');
+
+			await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
+		});
+
+		it('leads to the project environments page when the project edit page gets an instance environment', async () => {
+			api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment());
+			const router = await renderAt('/project-environments/edit/environment-apply');
+
+			await waitFor(() =>
+				expect(router.currentRoute.value.name).toBe(PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW),
+			);
+		});
+
+		it('tells the admin when the connection test fails after a save', async () => {
+			allowConnect();
+			api.fetchPromotionEnvironment.mockResolvedValue(projectEnvironment());
+			api.updatePromotionEnvironment.mockResolvedValue(
+				projectEnvironment({ checkout: { hasCheckout: true, matchesEnvironment: false } }),
+			);
+			api.connectPromotionCheckout.mockRejectedValue(new Error('Permission denied (publickey)'));
+			const router = await renderAt('/project-environments/edit/environment-project');
+
+			await userEvent.click(await screen.findByTestId('promotion-environment-save'));
+
+			await waitFor(() =>
+				expect(router.currentRoute.value.name).toBe(PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW),
+			);
+			expect(mockShowMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					type: 'error',
+					message: 'Permission denied (publickey)',
+					duration: 0,
+				}),
+			);
+		});
 	});
 });

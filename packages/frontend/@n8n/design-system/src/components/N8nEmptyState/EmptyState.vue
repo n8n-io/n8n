@@ -4,18 +4,18 @@ import { computed } from 'vue';
 import EmptyStateIconCards from './EmptyStateIconCards.vue';
 import type { EmptyStateIconCards as EmptyStateIconCardsIcon, EmptyStateSize } from './types';
 import type { ButtonVariant } from '../../types/button';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 import N8nButton from '../N8nButton';
 import N8nCallout, { type CalloutTheme } from '../N8nCallout';
-import N8nHeading from '../N8nHeading';
 import N8nIcon from '../N8nIcon';
 import { type IconName } from '../N8nIcon/icons';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
 import N8nText from '../N8nText';
 import N8nTooltip from '../N8nTooltip/Tooltip.vue';
 
 interface EmptyStateProps {
 	icon?: IconOrEmoji | EmptyStateIconCardsIcon;
 	heading?: string;
+	hideBorder?: boolean;
 	buttonText?: string;
 	buttonVariant?: ButtonVariant;
 	buttonDisabled?: boolean;
@@ -47,7 +47,11 @@ const resolvedButtonVariant = computed(
 
 <template>
 	<div
-		:class="['n8n-empty-state', $style.container, { [$style.small]: isSmall }]"
+		:class="[
+			'n8n-empty-state',
+			$style.container,
+			{ [$style.small]: isSmall, [$style.hideBorder]: hideBorder },
+		]"
 		data-test-id="empty-state"
 	>
 		<div v-if="icon" :class="$style.icon">
@@ -68,9 +72,9 @@ const resolvedButtonVariant = computed(
 		</div>
 		<div v-if="heading || $slots.heading || description" :class="$style.text">
 			<div v-if="heading || $slots.heading" :class="$style.heading">
-				<N8nHeading :size="isSmall ? 'medium' : 'xlarge'" align="center">
+				<N8nText :step="isSmall ? 'md' : 'xl'" align="center">
 					<slot name="heading">{{ heading }}</slot>
-				</N8nHeading>
+				</N8nText>
 			</div>
 			<div
 				v-if="description"
@@ -116,13 +120,17 @@ const resolvedButtonVariant = computed(
 
 <style lang="scss" module>
 .container {
-	border: 2px dashed var(--color--foreground);
+	border: 2px dashed var(--border-color);
 	border-radius: var(--radius--lg);
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	gap: var(--spacing--md);
 	padding: var(--spacing--3xl) var(--spacing--xl);
+
+	&.hideBorder {
+		border-color: transparent;
+	}
 }
 
 .icon {

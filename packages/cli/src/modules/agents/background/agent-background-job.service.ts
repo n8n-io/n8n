@@ -11,7 +11,7 @@ import { isTerminalExecutionStatus, WorkflowOperationError } from 'n8n-workflow'
 import { createHash } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
-import { Publisher } from '@n8n/backend-services';
+import { EventService, Publisher } from '@n8n/backend-services';
 import {
 	collectResultData,
 	collectResultItems,
@@ -151,6 +151,7 @@ export class AgentBackgroundJobService {
 		private readonly messageRepository: AgentMessageRepository,
 		private readonly plans: AgentPlanRepository,
 		private readonly fileBridge: AgentFileBridge,
+		private readonly eventService: EventService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -789,6 +790,9 @@ export class AgentBackgroundJobService {
 		} catch (error) {
 			// Reconciliation retries while the terminal job retains a checkpoint.
 			this.logger.warn('Failed to clear background child checkpoints', { jobId: job.id, error });
+		} finally {
+			// The job ended, so the run of its child thread cannot continue.
+			this.eventService.emit('agent-run-ended', { threadId: job.childThreadId });
 		}
 	}
 
@@ -1584,11 +1588,12 @@ export class AgentBackgroundJobService {
 
 		const statuses = await this.executionRepository.findLatestStatusesByThreadIds(
 			orphans.map(({ childThreadId }) => childThreadId),
+			{ includeTimeline: false },
 		);
 		let settledAny = false;
 		for (const { job, childThreadId } of orphans) {
 			if (signal?.aborted) break;
-			const childStatus = statuses.get(childThreadId);
+			const childStatus = statuses.get(childThreadId)?.status;
 			if (childStatus !== 'running' && (await this.suspend(job.id))) {
 				settledAny = true;
 				continue;

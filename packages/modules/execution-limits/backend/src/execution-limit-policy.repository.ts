@@ -2,8 +2,27 @@ import { BaseRepository, chunkIds, TransactionRunner, type OperationContext } fr
 import { Service } from '@n8n/di';
 import { DataSource, In, Not, IsNull } from '@n8n/typeorm';
 
+import { ExecutionLimitPolicyAssignment } from './execution-limit-policy-assignment.entity';
+import { ExecutionLimitPolicyScopeAssignment } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import type { SharedPolicy, SharedPolicyInput } from './execution-limits.types';
+import type {
+	Page,
+	PageRequest,
+	SharedPolicy,
+	SharedPolicyInput,
+	SharedPolicyWithProjectCount,
+} from './execution-limits.types';
+
+// Postgres returns COUNT as a string.
+type PolicyWithProjectCountRow = SharedPolicy & { projectCount: number | string };
+
+const toPolicyWithProjectCount = ({
+	projectCount,
+	...policy
+}: PolicyWithProjectCountRow): SharedPolicyWithProjectCount => ({
+	...policy,
+	projectCount: Number(projectCount),
+});
 
 class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -12,8 +31,9 @@ class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
 }
 
 /**
- * Reads and writes the shared policies. A policy with no name holds the limits of one
- * project, so these reads ignore it. `ExecutionLimitAssignmentRepository` owns those rows.
+ * Reads and writes the shared policies. A policy with no name holds the limits of one project
+ * or the instance limit, so these reads ignore it. `ExecutionLimitAssignmentRepository` owns
+ * those rows.
  */
 @Service()
 export class ExecutionLimitPolicyRepository {
@@ -58,5 +78,62 @@ export class ExecutionLimitPolicyRepository {
 		for (const batch of chunkIds(ids)) {
 			await manager.delete(ExecutionLimitPolicy, { id: In(batch), name: Not(IsNull()) });
 		}
+	}
+
+	async countPolicyUses(
+		id: string,
+		ctx: OperationContext,
+	): Promise<{ projects: number; scopes: number }> {
+		const manager = this.table.managerFor(ctx);
+		const projects = await manager.countBy(ExecutionLimitPolicyAssignment, { policyId: id });
+		const scopes = await manager.countBy(ExecutionLimitPolicyScopeAssignment, { policyId: id });
+
+		return { projects, scopes };
+	}
+
+	async findSharedPoliciesWithProjectCount(
+		{ offset, limit }: PageRequest,
+		ctx: OperationContext,
+	): Promise<Page<SharedPolicyWithProjectCount>> {
+		const [rows, count] = await Promise.all([
+			this.queryWithProjectCount(ctx)
+				.orderBy('policy.name', 'ASC')
+				.offset(offset)
+				.limit(limit)
+				.getRawMany<PolicyWithProjectCountRow>(),
+			this.table.managerFor(ctx).countBy(ExecutionLimitPolicy, { name: Not(IsNull()) }),
+		]);
+
+		return { items: rows.map(toPolicyWithProjectCount), count };
+	}
+
+	async findSharedPolicyWithProjectCount(
+		id: string,
+		ctx: OperationContext,
+	): Promise<SharedPolicyWithProjectCount | null> {
+		const row = await this.queryWithProjectCount(ctx)
+			.andWhere('policy.id = :id', { id })
+			.getRawOne<PolicyWithProjectCountRow>();
+
+		return row ? toPolicyWithProjectCount(row) : null;
+	}
+
+	private queryWithProjectCount(ctx: OperationContext) {
+		return this.table
+			.managerFor(ctx)
+			.createQueryBuilder(ExecutionLimitPolicy, 'policy')
+			.select('policy.id', 'id')
+			.addSelect('policy.name', 'name')
+			.addSelect('policy.periodUnit', 'periodUnit')
+			.addSelect('policy.maxExecutions', 'maxExecutions')
+			.addSelect(
+				(count) =>
+					count
+						.select('COUNT(*)')
+						.from(ExecutionLimitPolicyAssignment, 'assignment')
+						.where('assignment.policyId = policy.id'),
+				'projectCount',
+			)
+			.where('policy.name IS NOT NULL');
 	}
 }

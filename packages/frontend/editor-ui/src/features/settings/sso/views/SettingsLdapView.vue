@@ -21,13 +21,7 @@ import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHe
 import { useSSOStore } from '../sso.store';
 
 import { ElTable, ElTableColumn } from 'element-plus';
-import {
-	N8nEmptyState,
-	N8nButton,
-	N8nFormInputs,
-	N8nHeading,
-	N8nInfoTip,
-} from '@n8n/design-system';
+import { N8nEmptyState, N8nButton, N8nFormInputs, N8nText, N8nInfoTip } from '@n8n/design-system';
 import AuthenticationBackLink from '../components/AuthenticationBackLink.vue';
 type TableRow = {
 	status: string;
@@ -644,9 +638,9 @@ onMounted(async () => {
 	<div v-if="!isLDAPFeatureEnabled">
 		<AuthenticationBackLink />
 		<div :class="[$style.header, 'mb-2xl']">
-			<N8nHeading size="2xlarge">
+			<N8nText step="2xl">
 				{{ i18n.baseText('settings.ldap') }}
-			</N8nHeading>
+			</N8nText>
 		</div>
 
 		<N8nInfoTip type="note" theme="info" tooltip-placement="right" class="mb-l">
@@ -666,9 +660,9 @@ onMounted(async () => {
 		<AuthenticationBackLink />
 		<div :class="$style.container">
 			<div :class="$style.header">
-				<N8nHeading size="2xlarge">
+				<N8nText step="2xl">
 					{{ i18n.baseText('settings.ldap') }}
-				</N8nHeading>
+				</N8nText>
 			</div>
 			<div :class="$style.docsInfoTip">
 				<N8nInfoTip theme="info" type="note">
@@ -711,9 +705,9 @@ onMounted(async () => {
 			</div>
 		</div>
 		<div v-if="loginEnabled">
-			<N8nHeading tag="h1" class="mb-xl mt-3xl" size="medium">{{
+			<N8nText tag="h1" class="mb-xl mt-3xl" step="md">{{
 				i18n.baseText('settings.ldap.section.synchronization.title')
-			}}</N8nHeading>
+			}}</N8nText>
 			<div :class="$style.syncTable">
 				<ElTable
 					:key="tableKey"

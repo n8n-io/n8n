@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-log-streaming",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.vite.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -47,12 +47,10 @@
     "@n8n/playwright-janitor": "workspace:*",
     "@n8n/stylelint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
-    "@n8n/vitest-config": "workspace:*",
-    "@pinia/testing": "^0.1.6",
+    "@pinia/testing": "catalog:frontend",
     "@testing-library/jest-dom": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
     "@types/lodash": "catalog:",
-    "@vitejs/plugin-vue": "catalog:frontend",
     "@vue/test-utils": "catalog:frontend",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

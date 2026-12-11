@@ -1,33 +1,19 @@
-import {
-	executionLimitSettingsSchema,
-	type ExecutionLimitPeriodUnit,
-	type ExecutionLimitSettings,
-} from '@n8n/api-types';
+import type { ExecutionLimitPeriodUnit, ResolvedProjectLimit } from '@n8n/api-types';
 
-import type { PolicyAssignmentRow } from './execution-limit-assignment.repository';
+import type { PolicyAssignmentRow, PolicyLimitsRow } from './execution-limit-assignment.repository';
+import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 import type {
-	ExecutionLimitChange,
+	ExecutionLimitAuditAction,
+	ExecutionLimitAuditEntry,
+	ExecutionLimitPolicyValues,
 	ExecutionLimits,
-	ProjectLimit,
-	SharedPolicyInput,
 } from './execution-limits.types';
 
-/** A default limit for new projects equal to the instance limit is allowed. */
-export function isDefaultProjectLimitAboveInstanceLimit({
-	instanceMaxExecutions,
-	defaultProjectMaxExecutions,
-}: ExecutionLimitSettings): boolean {
-	return (
-		instanceMaxExecutions !== null &&
-		defaultProjectMaxExecutions !== null &&
-		defaultProjectMaxExecutions > instanceMaxExecutions
-	);
-}
-
-/** The instance limit will move out of the settings, so read it from the settings only here. */
-export function instanceLimitsFrom(settings: ExecutionLimitSettings): ExecutionLimits {
-	return { periodUnit: settings.periodUnit, maxExecutions: settings.instanceMaxExecutions };
-}
+/** What an instance has until an admin saves an instance limit for the first time. */
+export const DEFAULT_INSTANCE_LIMITS: ExecutionLimits = {
+	periodUnit: 'month',
+	maxExecutions: null,
+};
 
 /**
  * True when the maximum is above the instance limit and each policy period fits in one
@@ -48,54 +34,180 @@ export function isAboveInstanceLimit(
 	);
 }
 
-export function diffLimitSettings(
-	before: ExecutionLimitSettings,
-	after: ExecutionLimitSettings,
-): ExecutionLimitChange[] {
-	return executionLimitSettingsSchema
-		.keyof()
-		.options.filter((field) => before[field] !== after[field])
-		.map((field) => ({
-			projectId: null,
-			field,
-			oldValue: before[field],
-			newValue: after[field],
-		}));
-}
-
-export function diffProjectLimits(
-	before: ProjectLimit[],
-	after: ProjectLimit[],
-): ExecutionLimitChange[] {
-	const oldValues = new Map(
-		before.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-	const newValues = new Map(
-		after.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-
-	return [...new Set([...newValues.keys(), ...oldValues.keys()])]
-		.map(
-			(projectId): ExecutionLimitChange => ({
-				projectId,
-				field: 'projectMaxExecutions',
-				oldValue: oldValues.get(projectId) ?? null,
-				newValue: newValues.get(projectId) ?? null,
-			}),
-		)
-		.filter(({ oldValue, newValue }) => oldValue !== newValue);
-}
-
 /** True when the name, the period and the maximum stay the same. */
-export function isSamePolicy(a: SharedPolicyInput, b: SharedPolicyInput): boolean {
+export function isSamePolicy(
+	a: ExecutionLimitPolicyValues,
+	b: ExecutionLimitPolicyValues,
+): boolean {
 	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
 }
+
+/** The values that the audit keeps. A row also has ids that must not reach the audit JSON. */
+export function toPolicyValues({
+	name,
+	periodUnit,
+	maxExecutions,
+}: ExecutionLimitPolicyValues): ExecutionLimitPolicyValues {
+	return { name, periodUnit, maxExecutions };
+}
+
+type AuditTarget = Pick<ExecutionLimitAuditEntry, 'projectId' | 'scope'>;
+
+/** A policy that its target owns: created, changed or deleted with the target. */
+function diffOwnedPolicy(
+	target: AuditTarget,
+	policyId: string,
+	before: ExecutionLimitPolicyValues | null,
+	after: ExecutionLimitPolicyValues | null,
+): ExecutionLimitAuditEntry[] {
+	if (before && after) {
+		if (isSamePolicy(before, after)) return [];
+
+		return [
+			{
+				action: 'updated',
+				policyId,
+				...target,
+				before: toPolicyValues(before),
+				after: toPolicyValues(after),
+			},
+		];
+	}
+	if (after) {
+		return [{ action: 'created', policyId, ...target, before: null, after: toPolicyValues(after) }];
+	}
+	if (before) {
+		return [
+			{ action: 'deleted', policyId, ...target, before: toPolicyValues(before), after: null },
+		];
+	}
+
+	return [];
+}
+
+/** A policy that a project or a scope has, but does not own: assigned or unassigned. */
+function diffNamedPolicy(
+	target: AuditTarget,
+	policyId: string,
+	before: ExecutionLimitPolicyValues | null,
+	after: ExecutionLimitPolicyValues | null,
+): ExecutionLimitAuditEntry[] {
+	if (!before && after) {
+		return [
+			{ action: 'assigned', policyId, ...target, before: null, after: toPolicyValues(after) },
+		];
+	}
+	if (before && !after) {
+		return [
+			{ action: 'unassigned', policyId, ...target, before: toPolicyValues(before), after: null },
+		];
+	}
+
+	return [];
+}
+
+const AUDIT_ACTION_ORDER: ExecutionLimitAuditAction[] = [
+	'deleted',
+	'unassigned',
+	'updated',
+	'created',
+	'assigned',
+];
+
+function compareIds(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// The order depends on the action and the id, so it does not change with the row order of a read.
+function compareEntries(a: ExecutionLimitAuditEntry, b: ExecutionLimitAuditEntry): number {
+	return (
+		AUDIT_ACTION_ORDER.indexOf(a.action) - AUDIT_ACTION_ORDER.indexOf(b.action) ||
+		compareIds(a.policyId, b.policyId)
+	);
+}
+
+type PolicyOfTarget = ExecutionLimitPolicyValues & { policyId: string };
+
+function diffPoliciesOfTarget(
+	target: AuditTarget,
+	before: PolicyOfTarget[],
+	after: PolicyOfTarget[],
+): ExecutionLimitAuditEntry[] {
+	const beforeById = new Map(before.map((policy) => [policy.policyId, policy]));
+	const afterById = new Map(after.map((policy) => [policy.policyId, policy]));
+	const policyIds = new Set([...beforeById.keys(), ...afterById.keys()]);
+
+	return [...policyIds]
+		.flatMap((policyId) => {
+			const was = beforeById.get(policyId) ?? null;
+			const now = afterById.get(policyId) ?? null;
+			const diff = (was ?? now)?.name === null ? diffOwnedPolicy : diffNamedPolicy;
+
+			return diff(target, policyId, was, now);
+		})
+		.sort(compareEntries);
+}
+
+function groupByProject(rows: PolicyAssignmentRow[]): Map<string, PolicyAssignmentRow[]> {
+	const byProject = new Map<string, PolicyAssignmentRow[]>();
+	for (const row of rows) {
+		byProject.set(row.projectId, [...(byProject.get(row.projectId) ?? []), row]);
+	}
+
+	return byProject;
+}
+
+export function diffProjectAssignments(
+	before: PolicyAssignmentRow[],
+	after: PolicyAssignmentRow[],
+): ExecutionLimitAuditEntry[] {
+	const beforeByProject = groupByProject(before);
+	const afterByProject = groupByProject(after);
+	const projectIds = [...new Set([...beforeByProject.keys(), ...afterByProject.keys()])].sort(
+		compareIds,
+	);
+
+	return projectIds.flatMap((projectId) =>
+		diffPoliciesOfTarget(
+			{ projectId, scope: null },
+			beforeByProject.get(projectId) ?? [],
+			afterByProject.get(projectId) ?? [],
+		),
+	);
+}
+
+export function diffScopeAssignment(
+	scope: ExecutionLimitPolicyScope,
+	before: PolicyLimitsRow | null,
+	after: PolicyLimitsRow | null,
+): ExecutionLimitAuditEntry[] {
+	return diffPoliciesOfTarget(
+		{ projectId: null, scope },
+		before ? [before] : [],
+		after ? [after] : [],
+	);
+}
+
+export function diffSharedPolicy(
+	policyId: string,
+	before: ExecutionLimitPolicyValues | null,
+	after: ExecutionLimitPolicyValues | null,
+): ExecutionLimitAuditEntry[] {
+	return diffOwnedPolicy({ projectId: null, scope: null }, policyId, before, after);
+}
+
+type RankedPolicy = Pick<PolicyAssignmentRow, 'policyId' | 'periodUnit' | 'maxExecutions'>;
 
 const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
 	day: 1,
 	week: 7,
 	month: 30,
 };
+
+export function toProjectLimits(row: PolicyLimitsRow): ResolvedProjectLimit {
+	const { policyId, name, periodUnit, maxExecutions } = row;
+	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
+}
 
 /**
  * The policy that applies to each project: the lowest daily rate when a project has several.
@@ -122,10 +234,7 @@ export function resolveProjectPolicies(rows: PolicyAssignmentRow[]): {
  * A `null` maximum is no limit, so any number is lower. Between two equal rates, the shorter
  * period wins, then the lowest policy id.
  */
-export function isStricterPolicy(
-	a: { policyId: string; periodUnit: ExecutionLimitPeriodUnit; maxExecutions: number | null },
-	b: { policyId: string; periodUnit: ExecutionLimitPeriodUnit; maxExecutions: number | null },
-): boolean {
+export function isStricterPolicy(a: RankedPolicy, b: RankedPolicy): boolean {
 	if (a.maxExecutions === null && b.maxExecutions === null) return a.policyId < b.policyId;
 	if (a.maxExecutions === null) return false;
 	if (b.maxExecutions === null) return true;

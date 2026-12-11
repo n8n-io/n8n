@@ -16,6 +16,10 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ pushRef: 'session-xyz' }),
 }));
+const enabledFlags = vi.hoisted(() => new Set<string>());
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({ isFeatureEnabled: (flag: string) => enabledFlags.has(flag) }),
+}));
 
 vi.mock('../composables/useAgentSessionLangSmithExport', () => ({
 	useAgentSessionLangSmithExport: () => ({
@@ -199,13 +203,16 @@ describe('AgentTestDock', () => {
 		expect(wrapper.emitted('close')).toEqual([[]]);
 	});
 
-	it('renders the sub-header between the header and the chat', () => {
+	it('renders header actions inside the header, with no band under it', () => {
 		const wrapper = mountDock({}, undefined, {
+			'header-actions': '<span data-testid="dock-header-status">2 sent</span>',
+			// The dock has no sub-header slot any more. A caller that still fills it gets no band.
 			'sub-header': '<div data-testid="dock-sub-header">Test chat</div>',
 		});
-		const html = wrapper.html();
-		expect(wrapper.get('[data-testid="dock-sub-header"]').text()).toBe('Test chat');
-		expect(html.indexOf('agent-preview-dock-header')).toBeLessThan(html.indexOf('dock-sub-header'));
+		const header = wrapper.get('[data-testid="agent-preview-dock-header"]');
+		expect(header.get('[data-testid="dock-header-status"]').text()).toBe('2 sent');
+		expect(wrapper.find('[data-testid="dock-sub-header"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-test-chat-sub-header"]').exists()).toBe(false);
 	});
 
 	it('keeps inline test chat in the shared column regardless of the saved dock layout', () => {
@@ -686,6 +693,18 @@ describe('AgentTestChatPage', () => {
 		const wrapper = mountChatPage(beforeSend);
 
 		expect(wrapper.findComponent({ name: 'AgentChatPanel' }).props('beforeSend')).toBe(beforeSend);
+	});
+
+	it('shows session files only when the sandbox files flag of project agents is on', () => {
+		const sessionFiles = () =>
+			mountChatPage().getComponent({ name: 'AgentChatPanel' }).props('sessionFilesEnabled');
+		enabledFlags.clear();
+		enabledFlags.add('170_assistant_sandbox_files');
+		expect(sessionFiles()).toBe(false);
+
+		enabledFlags.add('137_agent_sandbox_files');
+		expect(sessionFiles()).toBe(true);
+		enabledFlags.clear();
 	});
 
 	it('forwards the budget increase handler to the chat panel', () => {
