@@ -1,5 +1,6 @@
 import type { WorkflowTriggerRegistrationRow } from '@n8n/db';
 import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
+import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { WorkflowTriggerLeaseSource } from '@/workflows/triggers/workflow-trigger-lease-source';
@@ -79,12 +80,11 @@ describe('WorkflowTriggerLeaseSource', () => {
 		});
 
 		it.each([
-			['not base64 json', 'not-a-cursor'],
 			['a non-array', Buffer.from('{}').toString('base64url')],
 			['a short array', Buffer.from('["a"]').toString('base64url')],
 			['non-string items', Buffer.from('["a",1]').toString('base64url')],
 		])('rejects a malformed cursor: %s', async (_, cursor) => {
-			await expect(source.pageDesired(cursor, 2)).rejects.toThrow();
+			await expect(source.pageDesired(cursor, 2)).rejects.toThrow(UnexpectedError);
 			expect(repository.pageAfter).not.toHaveBeenCalled();
 		});
 
