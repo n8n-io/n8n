@@ -156,7 +156,22 @@ export class RigEnv {
 				`All slots from 0 to ${MAX_SLOT} are in use. Destroy an environment that you do not need with \`${RIG} destroy <name>\`.`,
 			);
 		}
-		registerInstance(new EnvPaths(this.paths.root), this.instance);
+		const registered = registerInstance(
+			new EnvPaths(this.paths.root),
+			this.definition,
+			this.instance,
+			() => lowestFreeSlot(),
+		);
+		if (
+			registered.id !== this.instance.id ||
+			registered.primary !== this.instance.primary ||
+			registered.slot !== this.instance.slot
+		) {
+			throw new RigError(
+				`Another checkout registered an instance of ${this.name} at the same time.`,
+				'Run the command again.',
+			);
+		}
 	}
 
 	/** This environment in each of its instances, with the checkout of each instance. */

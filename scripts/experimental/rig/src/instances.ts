@@ -1,10 +1,22 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import {
+	closeSync,
+	existsSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
+import { basename, join } from 'node:path';
 import { z } from 'zod';
 
 import type { Topology } from './config/env-yaml';
-import { type EnvPaths, expandHome } from './config/paths';
+import { dataDir, displayPath, type EnvPaths, expandHome } from './config/paths';
+import { RigError } from './errors';
 
 const registrySchema = z.record(
 	z.string(),
@@ -142,14 +154,74 @@ export function resolveInstance(
 	};
 }
 
-/** Saves a new instance in the registry of its environment. */
-export function registerInstance(paths: EnvPaths, instance: Instance): void {
-	if (instance.registered || !instance.id || !instance.checkout) return;
-	mkdirSync(instance.paths.instanceRoot, { recursive: true });
-	const registry = readInstances(paths);
-	if (Object.values(registry).some((entry) => entry.checkout === instance.checkout)) return;
-	registry[instance.id] = instance.primary
-		? { checkout: instance.checkout }
-		: { checkout: instance.checkout, slot: instance.slot };
-	writeFileSync(paths.instancesFile, `${JSON.stringify(registry, null, '\t')}\n`);
+const LOCK_WAIT_MS = 10_000;
+const LOCK_STALE_MS = 30_000;
+
+function sleepSync(ms: number): void {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Runs `fn` while no other rig process can register an instance of any environment. */
+function withInstancesLock<T>(fn: () => T): T {
+	mkdirSync(dataDir(), { recursive: true });
+	const lock = join(dataDir(), 'instances.lock');
+	const deadline = Date.now() + LOCK_WAIT_MS;
+	for (;;) {
+		try {
+			closeSync(openSync(lock, 'wx'));
+			break;
+		} catch (error) {
+			if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+			// A process that crashed while it held the lock leaves it behind.
+			const age = Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+			if (age > LOCK_STALE_MS) {
+				rmSync(lock, { force: true });
+				continue;
+			}
+			if (Date.now() > deadline) {
+				throw new RigError(
+					'Another rig process is registering an instance.',
+					`Try again. If no other rig process runs, delete ${displayPath(lock)}.`,
+				);
+			}
+			sleepSync(50);
+		}
+	}
+	try {
+		return fn();
+	} finally {
+		rmSync(lock, { force: true });
+	}
+}
+
+function writeInstances(paths: EnvPaths, registry: InstanceRegistry): void {
+	const temp = `${paths.instancesFile}.${process.pid}.tmp`;
+	writeFileSync(temp, `${JSON.stringify(registry, null, '\t')}\n`);
+	renameSync(temp, paths.instancesFile);
+}
+
+/**
+ * Saves a new instance in the registry of its environment. Under a lock, it
+ * resolves the instance again from the registry as it is now, and returns it:
+ * another checkout may have taken the first instance or the slot meanwhile.
+ */
+export function registerInstance(
+	paths: EnvPaths,
+	topology: Topology,
+	instance: Instance,
+	freeSlot: () => number | undefined,
+): Instance {
+	if (instance.registered || !instance.id || !instance.checkout) return instance;
+	return withInstancesLock(() => {
+		const fresh = resolveInstance(paths, topology, instance.checkout, freeSlot);
+		if (fresh.registered || !fresh.id || !fresh.checkout) return fresh;
+		if (!fresh.primary && fresh.slot === undefined) return fresh;
+		mkdirSync(fresh.paths.instanceRoot, { recursive: true });
+		const registry = readInstances(paths);
+		registry[fresh.id] = fresh.primary
+			? { checkout: fresh.checkout }
+			: { checkout: fresh.checkout, slot: fresh.slot };
+		writeInstances(paths, registry);
+		return { ...fresh, registered: true };
+	});
 }

@@ -113,6 +113,42 @@ describe('instance resolution', () => {
 		expect(() => loadIn(checkout('b'))).toThrow('Invalid instance id "../escape"');
 	});
 
+	it('should register against the registry as another checkout left it', () => {
+		saveEnv('web');
+		const a = checkout('a');
+		const b = checkout('b');
+		const c = checkout('c');
+		const first = loadIn(a);
+		const second = loadIn(b);
+		first.registerInstance();
+
+		expect(second.instance.primary).toBe(true);
+		expect(() => second.registerInstance()).toThrow(
+			'Another checkout registered an instance of web',
+		);
+		const third = loadIn(c);
+		third.registerInstance();
+
+		expect(readInstances(envPaths('web'))).toEqual({
+			a: { checkout: a },
+			b: { checkout: b, slot: 1 },
+			c: { checkout: c, slot: 2 },
+		});
+	});
+
+	it('should give a slot that another checkout took meanwhile to nobody else', () => {
+		saveEnv('web');
+		loadIn(checkout('a')).registerInstance();
+		const b = loadIn(checkout('b'));
+		const c = loadIn(checkout('c'));
+		b.registerInstance();
+
+		expect(c.instance.slot).toBe(1);
+		expect(() => c.registerInstance()).toThrow('Another checkout registered an instance of web');
+		expect(readInstances(envPaths('web')).c).toEqual({ checkout: join(root, 'c'), slot: 2 });
+		expect(loadIn(join(root, 'c')).topology.slot).toBe(2);
+	});
+
 	it('should match a checkout by its real path', () => {
 		saveEnv('web');
 		const a = checkout('a');
