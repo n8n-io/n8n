@@ -337,6 +337,42 @@ describe('useExecutionPushRepair', () => {
 		expect(fetchCount()).toBe(2);
 	});
 
+	it('waits the shortest delay again after a fetch that changed the canvas', async () => {
+		trackRun();
+		repair.start();
+		startNode('Fast', 1);
+
+		// While a node runs, the silent fetch waits the longest delay, and a fetch
+		// that changes nothing keeps it there.
+		await vi.advanceTimersByTimeAsync(
+			EXECUTION_PUSH_SILENCE_REPAIR_DELAY + EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY,
+		);
+		expect(fetchCount()).toBe(1);
+
+		serverHas('running', { Fast: [task('success', 7)] });
+		await repair.repair('sequence_gap');
+		expect(executionState().executingNode.isNodeExecuting('Fast')).toBe(false);
+
+		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(fetchCount()).toBe(3);
+	});
+
+	it('runs a repair that was asked for during a fetch, once the fetch ends', async () => {
+		trackRun();
+		startNode('Fast', 1);
+		const answer = holdServerAnswer();
+
+		void repair.repair('reconnect');
+		void repair.repair('sequence_gap');
+		expect(fetchCount()).toBe(1);
+
+		serverHas('running', { Fast: [task('success', 7)] });
+		await answer('running');
+
+		expect(fetchCount()).toBe(2);
+		expect(executionState().executingNode.isNodeExecuting('Fast')).toBe(false);
+	});
+
 	it('does not fetch a silent run while the tab is hidden, and fetches it when the tab is visible again', async () => {
 		trackRun();
 		repair.start();

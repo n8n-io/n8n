@@ -261,6 +261,46 @@ describe('executionData.store', () => {
 			it('appends the run on engine v1', () => {
 				expect(receiveWaitingMessage('42')).toHaveLength(2);
 			});
+
+			it('replaces only the run with the same executionIndex on engine v2', () => {
+				const store = useExecutionDataStore(createExecutionDataId(v2ExecutionId));
+				store.setExecution(
+					createTestExecution({
+						id: v2ExecutionId,
+						data: {
+							resultData: {
+								runData: {
+									Wait: [
+										{ executionIndex: 1, executionStatus: 'success', source: [] } as never,
+										{ executionIndex: 2, executionStatus: 'waiting', source: [] } as never,
+									],
+								},
+							},
+						} as never,
+					}),
+				);
+
+				store.updateNodeExecutionStatus({
+					executionId: v2ExecutionId,
+					nodeName: 'Wait',
+					data: {
+						executionStatus: 'waiting',
+						executionIndex: 2,
+						executionTime: 5,
+						startTime: 1,
+						source: [],
+						hints: [],
+					},
+					itemCountByConnectionType: {},
+				} as never);
+
+				const runs = store.execution?.data?.resultData.runData.Wait;
+				expect(runs?.map((run) => [run.executionIndex, run.executionStatus])).toEqual([
+					[1, 'success'],
+					[2, 'waiting'],
+				]);
+				expect(runs?.[1].startTime).toBe(1);
+			});
 		});
 
 		it('synthesizes redactionInfo from item-level markers', () => {
