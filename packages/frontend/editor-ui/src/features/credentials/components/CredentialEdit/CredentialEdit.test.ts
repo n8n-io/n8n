@@ -2412,11 +2412,14 @@ describe('CredentialEdit', () => {
 				styleEl = null;
 			});
 
-			const renderHeaderAuthWithDestination = async () => {
+			const renderHeaderAuthWithDestination = async (
+				extraOptions: Partial<NewCredentialsModal> = {},
+			) => {
 				const { pinia } = setupNewCredential(headerAuthType, {
 					initialName: 'Roadmap tool API key (Supabase)',
 					hideAskAssistant: true,
 					destination: { kind: 'resolved', project: destinationProject },
+					...extraOptions,
 				});
 				const view = renderComponent({
 					props: {
@@ -2440,12 +2443,43 @@ describe('CredentialEdit', () => {
 				expect(getVerticalSpacingPx(helpBanner, firstField)).toBe(24);
 			});
 
-			// Reproduces IAM-2061: the destination label sits flush against the help banner.
+			// Regression test for IAM-2061: spacing above the help banner matches the rest of the dialog.
 			test('adds vertical spacing between the destination project label and the help banner', async () => {
 				const { getByText, helpBanner } = await renderHeaderAuthWithDestination();
 				const destinationLabel = getByText('MCP Roadmap Tool');
 
-				expect(getVerticalSpacingPx(destinationLabel, helpBanner)).toBeGreaterThanOrEqual(8);
+				expect(getVerticalSpacingPx(destinationLabel, helpBanner)).toBe(24);
+			});
+
+			test('spaces the destination label, notice callout, and help banner evenly', async () => {
+				const { getByText, helpBanner } = await renderHeaderAuthWithDestination({
+					destination: {
+						kind: 'pending',
+						id: 'pending-project',
+						name: 'Pending Project',
+						permissions: { create: true },
+					},
+					notice: () => 'Saving creates Pending Project.',
+				});
+				const destinationLabel = getByText('Pending Project');
+				const noticeBanner = getByText('Saving creates Pending Project.').closest('[role="alert"]');
+				if (!noticeBanner) throw new Error('Notice banner alert container not found');
+
+				expect(getVerticalSpacingPx(destinationLabel, noticeBanner)).toBe(24);
+				expect(getVerticalSpacingPx(noticeBanner, helpBanner)).toBe(24);
+			});
+
+			test('omits the destination paragraph when the destination project has no name', async () => {
+				const { helpBanner } = await renderHeaderAuthWithDestination({
+					destination: {
+						kind: 'resolved',
+						project: { ...destinationProject, name: null },
+					},
+				});
+				const mainContent = helpBanner.closest('[class*="mainContent"]');
+				if (!mainContent) throw new Error('Main content container not found');
+
+				expect(mainContent.querySelector(':scope > p')).toBeNull();
 			});
 		});
 
