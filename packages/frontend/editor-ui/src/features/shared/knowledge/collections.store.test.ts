@@ -16,6 +16,7 @@ const listCollectionAgents = vi.fn();
 const fetchCollections = vi.fn();
 const updateCollection = vi.fn();
 const deleteCollection = vi.fn();
+const transferCollection = vi.fn();
 
 vi.mock('./collections.api', () => ({
 	createCollection: async (...args: unknown[]) => await createCollection(...args),
@@ -28,6 +29,7 @@ vi.mock('./collections.api', () => ({
 	fetchCollections: async (...args: unknown[]) => await fetchCollections(...args),
 	updateCollection: async (...args: unknown[]) => await updateCollection(...args),
 	deleteCollection: async (...args: unknown[]) => await deleteCollection(...args),
+	transferCollection: async (...args: unknown[]) => await transferCollection(...args),
 }));
 
 function collection(id: string): KnowledgeCollectionDto {
@@ -212,5 +214,40 @@ describe('useCollectionsStore', () => {
 		const store = useCollectionsStore();
 
 		await expect(store.deleteCollection('proj-1', 'c1')).rejects.toBe(error);
+	});
+
+	it('puts a moved collection in the list in place, so its row shows the new project', async () => {
+		fetchCollections.mockResolvedValue({ count: 2, data: [collection('c2'), collection('c1')] });
+		const moved = {
+			...collection('c1'),
+			homeProject: { id: 'proj-2', name: 'Ops', type: 'team' as const },
+		};
+		transferCollection.mockResolvedValue(moved);
+		const store = useCollectionsStore();
+		await store.fetchCollections();
+
+		await expect(store.moveCollection('proj-1', 'c1', 'proj-2')).resolves.toEqual(moved);
+
+		expect(transferCollection).toHaveBeenCalledWith(
+			useRootStore().restApiContext,
+			'proj-1',
+			'c1',
+			'proj-2',
+		);
+		expect(store.collections.map(({ id, homeProject }) => [id, homeProject.id])).toEqual([
+			['c2', 'proj-1'],
+			['c1', 'proj-2'],
+		]);
+	});
+
+	it('keeps the list when a move fails', async () => {
+		fetchCollections.mockResolvedValue({ count: 1, data: [collection('c1')] });
+		const error = new Error('Conflict');
+		transferCollection.mockRejectedValue(error);
+		const store = useCollectionsStore();
+		await store.fetchCollections();
+
+		await expect(store.moveCollection('proj-1', 'c1', 'proj-2')).rejects.toBe(error);
+		expect(store.collections[0].homeProject.id).toBe('proj-1');
 	});
 });

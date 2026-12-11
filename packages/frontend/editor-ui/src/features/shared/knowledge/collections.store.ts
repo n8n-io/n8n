@@ -4,6 +4,7 @@ import type {
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
+	KnowledgeCollectionTransferPreviewDto,
 	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
@@ -66,6 +67,38 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 
 	async function deleteCollection(projectId: string, collectionId: string): Promise<void> {
 		await api.deleteCollection(rootStore.restApiContext, projectId, collectionId);
+	}
+
+	async function getMovePreview(
+		projectId: string,
+		collectionId: string,
+		destinationProjectId: string,
+	): Promise<KnowledgeCollectionTransferPreviewDto> {
+		return await api.getCollectionTransferPreview(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			destinationProjectId,
+		);
+	}
+
+	/** Puts the moved collection in the list in place, so its row shows the new project. */
+	async function moveCollection(
+		projectId: string,
+		collectionId: string,
+		destinationProjectId: string,
+	): Promise<KnowledgeCollectionDto> {
+		const moved = await api.transferCollection(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			destinationProjectId,
+		);
+		collections.value = collections.value.map((collection) =>
+			collection.id === moved.id ? moved : collection,
+		);
+
+		return moved;
 	}
 
 	async function getCollection(
@@ -131,6 +164,8 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		createCollection,
 		updateCollection,
 		deleteCollection,
+		getMovePreview,
+		moveCollection,
 		getCollection,
 		listCollectionFiles,
 		uploadCollectionFiles,

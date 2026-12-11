@@ -1,5 +1,5 @@
 import { createComponentRenderer } from '@/__tests__/render';
-import { type MockedStore, mockedStore } from '@/__tests__/utils';
+import { getDropdownItems, type MockedStore, mockedStore } from '@/__tests__/utils';
 import type {
 	FrontendModuleSettings,
 	KnowledgeCollectionAgentDto,
@@ -170,7 +170,7 @@ async function openMenu() {
 	await userEvent.click(moreActionsButton());
 }
 
-async function pickAction(name: 'Rename' | 'Edit description' | 'Delete') {
+async function pickAction(name: 'Rename' | 'Edit description' | 'Move' | 'Delete') {
 	await openMenu();
 	await userEvent.click(await screen.findByRole('menuitem', { name }));
 }
@@ -559,13 +559,13 @@ describe('CollectionView', () => {
 	});
 
 	describe('actions menu', () => {
-		it('offers Rename, Edit description and Delete to a user who can change the collection', async () => {
+		it('offers Rename, Edit description, Move and Delete to a user who can change the collection', async () => {
 			await setup();
 
 			await openMenu();
 
 			await screen.findByRole('menuitem', { name: 'Rename' });
-			expect(menuLabels()).toEqual(['Rename', 'Edit description', 'Delete']);
+			expect(menuLabels()).toEqual(['Rename', 'Edit description', 'Move', 'Delete']);
 		});
 
 		it('starts the rename in the breadcrumb from Rename in the menu', async () => {
@@ -900,6 +900,40 @@ describe('CollectionView', () => {
 				'1 agent uses this collection and will stop answering from it: Support agent.',
 			);
 			expect(collectionsStore.listCollectionAgents).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('move', () => {
+		it('opens the page again under the new project after the move', async () => {
+			await setup();
+			mockedStore(useProjectsStore).myProjects = [
+				{ ...createProjectListItem('team'), id: 'p1', name: 'Darwin', scopes: ['agent:update'] },
+				{ ...createProjectListItem('team'), id: 'p2', name: 'Ops', scopes: ['agent:update'] },
+			];
+			collectionsStore.getMovePreview.mockResolvedValue({ agents: [], nameInUse: false });
+			collectionsStore.moveCollection.mockResolvedValue(
+				collectionDto({ homeProject: { id: 'p2', name: 'Ops', type: 'team' } }),
+			);
+
+			await pickAction('Move');
+			await screen.findByTestId('collection-move-dialog');
+			const options = await waitFor(async () => {
+				const items = await getDropdownItems(screen.getByTestId('project-sharing-select'));
+				expect(items).toHaveLength(1);
+				return items;
+			});
+			await userEvent.click(options[0]);
+			await waitFor(() => expect(screen.getByTestId('collection-move-confirm')).toBeEnabled());
+			await userEvent.click(screen.getByTestId('collection-move-confirm'));
+
+			expect(collectionsStore.moveCollection).toHaveBeenCalledWith('p1', 'c1', 'p2');
+			await waitFor(() =>
+				expect(replaceMock).toHaveBeenCalledWith({
+					name: VIEWS.KNOWLEDGE_COLLECTION,
+					params: { projectId: 'p2', collectionId: 'c1' },
+				}),
+			);
+			expect(screen.queryByTestId('collection-move-dialog')).toBeNull();
 		});
 	});
 

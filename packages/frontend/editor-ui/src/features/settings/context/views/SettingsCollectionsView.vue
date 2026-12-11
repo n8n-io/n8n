@@ -13,6 +13,7 @@ import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import CollectionsSandboxCallout from '@/features/settings/context/components/CollectionsSandboxCallout.vue';
 import CollectionsTable from '@/features/settings/context/components/CollectionsTable.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
+import MoveCollectionDialog from '@/features/settings/context/components/MoveCollectionDialog.vue';
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
@@ -29,6 +30,7 @@ const modalOpen = ref(false);
 /** The collection the dialog edits. None means the dialog creates one. */
 const editingCollection = ref<KnowledgeCollectionDto | null>(null);
 const deletingCollection = ref<KnowledgeCollectionDto | null>(null);
+const movingCollection = ref<KnowledgeCollectionDto | null>(null);
 const loadFailed = ref(false);
 const { next: nextLoad } = useLatestFetch();
 
@@ -91,6 +93,14 @@ async function onDeleted() {
 	await load();
 }
 
+function openMoveDialog(collection: KnowledgeCollectionDto) {
+	movingCollection.value = collection;
+}
+
+function closeMoveDialog() {
+	movingCollection.value = null;
+}
+
 async function goBack() {
 	await router.push({ name: VIEWS.SETTINGS_CONTEXT });
 }
@@ -132,6 +142,7 @@ onMounted(async () => {
 			:show-empty="showEmptyState"
 			@open="openCollection"
 			@edit="openEditModal"
+			@move="openMoveDialog"
 			@delete="openDeleteDialog"
 		>
 			<template #empty>
@@ -163,6 +174,13 @@ onMounted(async () => {
 			:collection="deletingCollection"
 			@close="closeDeleteDialog"
 			@deleted="onDeleted"
+		/>
+		<!-- The store puts the moved collection in the list, so the page needs no reload. -->
+		<MoveCollectionDialog
+			v-if="movingCollection"
+			:collection="movingCollection"
+			@close="closeMoveDialog"
+			@moved="closeMoveDialog"
 		/>
 	</N8nSettingsLayout>
 </template>

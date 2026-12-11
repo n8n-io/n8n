@@ -73,11 +73,26 @@ const DeleteCollectionDialogStub = {
 	`,
 };
 
+/** The stub shows the collection it moves and plays its `moved` event back. */
+const MoveCollectionDialogStub = {
+	props: ['collection'],
+	emits: ['moved', 'close'],
+	template: `
+		<div data-test-id="collection-move-dialog-stub" :data-collection="collection.id">
+			<button
+				data-test-id="collection-move-dialog-stub-moved"
+				@click="$emit('moved', collection)"
+			/>
+		</div>
+	`,
+};
+
 const renderView = createComponentRenderer(SettingsCollectionsView, {
 	global: {
 		stubs: {
 			CollectionModal: CollectionModalStub,
 			DeleteCollectionDialog: DeleteCollectionDialogStub,
+			MoveCollectionDialog: MoveCollectionDialogStub,
 		},
 	},
 });
@@ -128,7 +143,10 @@ async function renderWithEditableRow() {
 	return { ...rendered, collectionsStore };
 }
 
-async function pickRowAction(getByTestId: (id: string) => HTMLElement, action: 'edit' | 'delete') {
+async function pickRowAction(
+	getByTestId: (id: string) => HTMLElement,
+	action: 'edit' | 'move' | 'delete',
+) {
 	await userEvent.click(getByTestId('collection-row-actions').querySelector('button')!);
 	await waitFor(() =>
 		expect(document.querySelector(`[data-test-id="action-${action}"]`)).toBeInTheDocument(),
@@ -379,6 +397,18 @@ describe('SettingsCollectionsView', () => {
 
 		expect(getByTestId('collection-delete-dialog-stub')).toHaveAttribute('data-collection', 'c1');
 		expect(push).not.toHaveBeenCalled();
+	});
+
+	it('opens the move dialog for the row, and closes it after the move without a reload', async () => {
+		const { getByTestId, queryByTestId, collectionsStore } = await renderWithEditableRow();
+
+		await pickRowAction(getByTestId, 'move');
+		expect(getByTestId('collection-move-dialog-stub')).toHaveAttribute('data-collection', 'c1');
+
+		await userEvent.click(getByTestId('collection-move-dialog-stub-moved'));
+
+		expect(queryByTestId('collection-move-dialog-stub')).toBeNull();
+		expect(collectionsStore.fetchCollections).toHaveBeenCalledTimes(1);
 	});
 
 	it('closes the delete dialog and reloads the list after a delete', async () => {
