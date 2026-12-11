@@ -800,32 +800,6 @@ describe('AppWorkflowAdapter', () => {
 			});
 		});
 
-		it('describes an empty non-passthrough workflow with closed input', async () => {
-			const { adapter, loader, executions } = setup();
-			loader.loadWorkflow.mockResolvedValue(
-				workflow({
-					nodes: [
-						{
-							name: 'Start',
-							type: 'n8n-nodes-base.executeWorkflowTrigger',
-							typeVersion: 1.1,
-							position: [0, 0],
-							parameters: { inputSource: 'workflowInputs', workflowInputs: { values: [] } },
-						},
-					],
-				}),
-			);
-			executions.findMultipleExecutions.mockResolvedValue([]);
-
-			expect(await adapter.describe('project-1', binding)).toEqual({
-				...binding,
-				name: 'Flow',
-				published: true,
-				input: { type: 'object', properties: {}, additionalProperties: false },
-				output: { type: 'array', items: { type: 'object', additionalProperties: true } },
-			});
-		});
-
 		it('infers the output from the last successful run', async () => {
 			const { adapter, loader, executions } = setup();
 			loader.loadWorkflow.mockResolvedValue(workflow());

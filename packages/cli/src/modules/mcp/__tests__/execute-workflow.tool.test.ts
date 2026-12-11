@@ -830,14 +830,13 @@ describe('execute-workflow MCP tool', () => {
 				]);
 			});
 
-			test('rejects an input key the trigger does not declare', async () => {
-				await expect(
-					runSubWorkflow({
-						nodes: [triggerWith({ inputSource: 'workflowInputs' })],
-						inputs: { workflowInputs: { extra: 'x' } },
-					}),
-				).rejects.toThrow('inputs do not match its declared fields');
-				expect(workflowRunner.run).not.toHaveBeenCalled();
+			test('pins an empty item when the trigger declares no fields', async () => {
+				const runCall = await runSubWorkflow({
+					nodes: [triggerWith({ inputSource: 'workflowInputs' })],
+					inputs: { workflowInputs: { extra: 'x' } },
+				});
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([{ json: {} }]);
 			});
 
 			test('pins every input when the trigger accepts all data', async () => {

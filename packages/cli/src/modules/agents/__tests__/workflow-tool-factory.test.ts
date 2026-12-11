@@ -443,20 +443,45 @@ describe('resolveWorkflowTool() — metadata attachment', () => {
 		expect(run).not.toHaveBeenCalled();
 	});
 
-	it('rejects arbitrary keys for an empty non-passthrough trigger', async () => {
+	it('drops a stale fixed input whose field is not declared, without throwing', async () => {
+		// A configured fixed input can outlive the workflow's trigger declaration
+		// after the fields are removed. The merge parses through the original,
+		// non-strict schema, so the stale value is stripped instead of throwing.
 		const trigger = makeExecuteWorkflowTriggerNode({
-			parameters: { inputSource: 'workflowInputs', workflowInputs: { values: [] } },
+			parameters: {
+				inputSource: 'jsonExample',
+				jsonExample: JSON.stringify({ sides: 6 }),
+			},
 		});
 		const context = makeContext(makeWorkflow({}, trigger));
-		const run = vi.fn();
+		const run = vi.fn().mockResolvedValue('exec-1');
 		context.workflowRunner.run = run;
+		context.activeExecutions.has = vi.fn().mockReturnValue(false);
+		Container.set(ExecutionPersistence, {
+			findSingleExecution: vi.fn().mockResolvedValue({
+				status: 'success',
+				data: { resultData: { runData: {} } },
+			}),
+		} as unknown as ExecutionPersistence);
 		const tool = await resolveWorkflowTool(
-			{ type: 'workflow', workflow: 'My Test Workflow' },
+			{
+				type: 'workflow',
+				workflow: 'My Test Workflow',
+				inputs: { stale: { mode: 'fixed', value: 'x' } },
+			},
 			context,
 		);
 
-		await expect(tool.handler?.({ sides: 6 }, {})).rejects.toThrow(/Invalid input for tool/);
-		expect(run).not.toHaveBeenCalled();
+		await expect(tool.handler?.({ sides: 6 }, {})).resolves.toBeDefined();
+		expect(run).toHaveBeenCalledWith(
+			expect.objectContaining({
+				pinData: { [TRIGGER_NAME]: [{ json: { sides: 6 } }] },
+			}),
+			undefined,
+			undefined,
+			undefined,
+			expect.anything(),
+		);
 	});
 });
 
