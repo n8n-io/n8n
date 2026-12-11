@@ -681,6 +681,50 @@ describe('LeaseClaimer', () => {
 			);
 		});
 
+		it.each([
+			['returns', async () => {}],
+			[
+				'throws',
+				async () => {
+					throw new Error('arming failed');
+				},
+			],
+		])('aborts nothing after the holder %s before the timeout', async (_label, outcome) => {
+			hold.mockImplementation(outcome);
+			await startAndPoll();
+			const [lease] = heldLeases();
+
+			await vi.advanceTimersByTimeAsync(START_TIMEOUT_SECONDS * 1000 * 2);
+
+			expect(lease.signal.aborted).toBe(false);
+			expect(lease.endReason).toBeUndefined();
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps the first end reason when the start timeout passes after the lease was lost', async () => {
+			let returnHolder: () => void = () => {};
+			hold.mockImplementation(async (lease) => {
+				heldAtMs = Date.now();
+				await untilAborted(lease);
+				await new Promise<void>((resolve) => (returnHolder = resolve));
+			});
+			await startAndPoll();
+			const [lease] = heldLeases();
+			claimer.onSessionLost('session-1');
+
+			await vi.advanceTimersByTimeAsync(START_TIMEOUT_SECONDS * 1000 * 2);
+
+			expect(lease.endReason).toBe('lost');
+			expect(lease.signal.reason).toMatchObject({ reason: 'lost' });
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Lease holder did not return after its lease ended',
+				expect.objectContaining({ reason: 'lost' }),
+			);
+			returnHolder();
+			await vi.advanceTimersByTimeAsync(0);
+		});
+
 		it('does not abort a holder that is ready before the timeout', async () => {
 			leases.markReadyIfStillHeld.mockResolvedValue(true);
 			await startAndPoll();
@@ -795,6 +839,32 @@ describe('LeaseClaimer', () => {
 			await startAndPoll();
 
 			await advanceToStartTimeout();
+			await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
+
+			expect(graceWarnings()).toHaveLength(0);
+		});
+
+		it('warns when the holder aborts the lease before its first await and never returns', async () => {
+			hold.mockImplementation(async (lease) => {
+				lease.abort('lost');
+				await new Promise<void>((resolve) => (returnHolder = resolve));
+			});
+			await startAndPoll();
+
+			await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 2);
+
+			expect(graceWarnings()).toHaveLength(1);
+			expect(graceWarnings()[0][1]).toMatchObject({ reason: 'lost' });
+		});
+
+		it('logs no warning when a holder throws within the grace after its lease ended', async () => {
+			hold.mockImplementation(async (lease) => {
+				await untilAborted(lease);
+				throw new Error('crashed');
+			});
+			await startAndPoll();
+
+			claimer.onSessionLost('session-1');
 			await vi.advanceTimersByTimeAsync(DISARM_GRACE_SECONDS * 1000 * 3);
 
 			expect(graceWarnings()).toHaveLength(0);
