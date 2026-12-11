@@ -30,6 +30,10 @@ describe('AgentKnowledgeUsageTracker', () => {
 			vector_store_content_chars: 0,
 			file_failed_count: 0,
 			vector_store_failed_count: 0,
+			collection_file_find_count: 0,
+			collection_file_search_count: 0,
+			collection_file_read_count: 0,
+			collection_file_failed_count: 0,
 		});
 	});
 
@@ -62,6 +66,123 @@ describe('AgentKnowledgeUsageTracker', () => {
 			vector_store_content_chars: 0,
 			file_failed_count: 1,
 			vector_store_failed_count: 1,
+		});
+	});
+
+	describe('collection files', () => {
+		it.each([
+			['file_find', 'collection_file_find_count'],
+			['file_search', 'collection_file_search_count'],
+			['file_read', 'collection_file_read_count'],
+		] as const)('counts a %s call that hit a collection file', (call, key) => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+			tracker.startToolCall(
+				'run-1',
+				call,
+			)({ failed: false, contentChars: 10, collectionHit: true });
+			tracker.startToolCall(
+				'run-1',
+				call,
+			)({ failed: false, contentChars: 10, collectionHit: false });
+			tracker.startToolCall('run-1', call)({ failed: false, contentChars: 10 });
+
+			expect(tracker.takeRunUsage('run-1')).toMatchObject({ [key]: 1 });
+		});
+
+		it('never counts a vector store search as a collection hit', () => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+			tracker.startToolCall(
+				'run-1',
+				'vector_store_search',
+			)({
+				failed: false,
+				contentChars: 10,
+				collectionHit: true,
+			});
+
+			expect(tracker.takeRunUsage('run-1')).toMatchObject({
+				collection_file_find_count: 0,
+				collection_file_search_count: 0,
+				collection_file_read_count: 0,
+			});
+		});
+
+		it('keeps the existing counts when a call hits a collection file', () => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+			tracker.startToolCall(
+				'run-1',
+				'file_read',
+			)({
+				failed: false,
+				contentChars: 40,
+				collectionHit: true,
+			});
+
+			expect(tracker.takeRunUsage('run-1')).toMatchObject({
+				file_read_count: 1,
+				file_content_chars: 40,
+				file_failed_count: 0,
+				collection_file_read_count: 1,
+			});
+		});
+
+		it.each(['file_find', 'file_search', 'file_read'] as const)(
+			'counts a failed %s call that named only collection paths',
+			(call) => {
+				const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+				tracker.startToolCall('run-1', call)({ failed: true, collectionScoped: true });
+
+				expect(tracker.takeRunUsage('run-1')).toMatchObject({
+					file_failed_count: 1,
+					collection_file_failed_count: 1,
+				});
+			},
+		);
+
+		it('does not count a failed call that is not scoped to collections', () => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+			tracker.startToolCall('run-1', 'file_read')({ failed: true });
+			tracker.startToolCall('run-1', 'file_read')({ failed: true, collectionScoped: false });
+
+			expect(tracker.takeRunUsage('run-1')).toMatchObject({
+				file_failed_count: 2,
+				collection_file_failed_count: 0,
+			});
+		});
+
+		it('drops a collection hit that arrives after its run ended', () => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+			const finish = tracker.startToolCall('run-1', 'file_read');
+			tracker.takeRunUsage('run-1');
+
+			finish({ failed: false, contentChars: 10, collectionHit: true });
+
+			expect(tracker.takeRunUsage('run-1')).toBeUndefined();
+		});
+
+		it('sends the collection counts in the event', () => {
+			const telemetry = mock<TelemetryProxy>();
+			const tracker = new AgentKnowledgeUsageTracker(telemetry);
+			tracker.startToolCall(
+				'run-1',
+				'file_find',
+			)({
+				failed: false,
+				contentChars: 10,
+				collectionHit: true,
+			});
+
+			tracker.sendRunUsage('run-1', { agentId: 'agent-1', runType: 'production' });
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_RUN_USED_KNOWLEDGE,
+				expect.objectContaining({ collection_file_find_count: 1 }),
+			);
 		});
 	});
 
@@ -458,6 +579,10 @@ describe('AgentKnowledgeUsageTracker', () => {
 					vector_store_content_chars: 900,
 					file_failed_count: 0,
 					vector_store_failed_count: 0,
+					collection_file_find_count: 0,
+					collection_file_search_count: 0,
+					collection_file_read_count: 0,
+					collection_file_failed_count: 0,
 				},
 			);
 			expect(tracker.takeRunUsage('run-1')).toBeUndefined();

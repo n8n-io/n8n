@@ -179,6 +179,7 @@ describe('createKnowledgeRetrievalTools', () => {
 		expect(finishToolCall).toHaveBeenCalledWith({
 			failed: false,
 			contentChars,
+			collectionHit: false,
 			readFile: { fileId: 'file-1', uploadedAt: '2026-10-01T00:00:00.000Z' },
 		});
 	});
@@ -194,6 +195,7 @@ describe('createKnowledgeRetrievalTools', () => {
 		expect(startToolCall).toHaveBeenCalledWith('run-1', 'file_search');
 		expect(finishToolCall).toHaveBeenCalledWith({
 			failed: true,
+			collectionScoped: false,
 			searchDurationMs: expect.any(Number),
 			errorType: 'Error',
 		});
@@ -284,7 +286,190 @@ describe('createKnowledgeRetrievalTools', () => {
 
 		await getToolHandler(tool)({ file: 'notes.txt' }, { runId: 'run-1' });
 
-		expect(finishToolCall).toHaveBeenCalledWith({ failed: true });
+		expect(finishToolCall).toHaveBeenCalledWith({ failed: true, collectionScoped: false });
+	});
+
+	describe('collection files', () => {
+		const fileRef = (file: string) => ({
+			file,
+			fileId: `id-${file}`,
+			displayName: file,
+			storedAt: 'fs' as const,
+			storageKey: `key-${file}`,
+			mimeType: 'text/plain',
+			fileSizeBytes: 1,
+			createdAt: '2026-10-01T00:00:00.000Z',
+		});
+		const identity = (file: string) => ({ file, fileId: `id-${file}`, displayName: file });
+		const searchEnvelope = { limit: 10, hasMore: false, truncated: false };
+
+		async function runFind(files: string[], input = { pattern: '*' }) {
+			const { startToolCall, finishToolCall } = mockToolCallTracking();
+			const retriever = mock<KnowledgeRetriever>();
+			retriever.findFiles.mockResolvedValue({
+				files: files.map(fileRef),
+				limit: 20,
+				offset: 0,
+				hasMore: false,
+				collections: [{ dir: 'handbook', name: 'Handbook', description: null, fileCount: 1 }],
+			});
+			await getToolHandler(buildTool(retriever, 'find_file', startToolCall))(input, {
+				runId: 'run-1',
+			});
+			return finishToolCall;
+		}
+
+		it('marks a find_file call that listed a collection file as a hit', async () => {
+			const finish = await runFind(['notes.txt', 'handbook/refunds.md']);
+
+			expect(finish).toHaveBeenCalledWith(expect.objectContaining({ collectionHit: true }));
+		});
+
+		it('does not mark a find_file call with own files only, even if collections are listed', async () => {
+			const finish = await runFind(['notes.txt']);
+
+			expect(finish).toHaveBeenCalledWith(expect.objectContaining({ collectionHit: false }));
+		});
+
+		it.each([
+			[
+				'content',
+				{
+					outputMode: 'content',
+					matches: [
+						{ ...identity('handbook/a.md'), lineNumber: 1, text: 'x', textTruncated: false },
+					],
+				},
+			],
+			[
+				'files_with_matches',
+				{ outputMode: 'files_with_matches', files: [fileRef('handbook/a.md')] },
+			],
+			['count', { outputMode: 'count', counts: [{ ...identity('handbook/a.md'), count: 2 }] }],
+		] as const)('marks a search_text call in %s mode as a hit', async (_mode, result) => {
+			const { startToolCall, finishToolCall } = mockToolCallTracking();
+			const retriever = mock<KnowledgeRetriever>();
+			retriever.searchText.mockResolvedValue({ ...result, ...searchEnvelope } as never);
+
+			await getToolHandler(buildTool(retriever, 'search_text', startToolCall))(
+				{ pattern: 'refund' },
+				{ runId: 'run-1' },
+			);
+
+			expect(finishToolCall).toHaveBeenCalledWith(expect.objectContaining({ collectionHit: true }));
+		});
+
+		it.each([
+			[
+				'count mode with a zero count on a collection file',
+				{ outputMode: 'count', counts: [{ ...identity('handbook/a.md'), count: 0 }] },
+			],
+			[
+				'own files only',
+				{
+					outputMode: 'content',
+					matches: [{ ...identity('notes.txt'), lineNumber: 1, text: 'x', textTruncated: false }],
+				},
+			],
+		] as const)('does not mark a search_text call as a hit for %s', async (_name, result) => {
+			const { startToolCall, finishToolCall } = mockToolCallTracking();
+			const retriever = mock<KnowledgeRetriever>();
+			retriever.searchText.mockResolvedValue({ ...result, ...searchEnvelope } as never);
+
+			await getToolHandler(buildTool(retriever, 'search_text', startToolCall))(
+				{ pattern: 'refund' },
+				{ runId: 'run-1' },
+			);
+
+			expect(finishToolCall).toHaveBeenCalledWith(
+				expect.objectContaining({ collectionHit: false }),
+			);
+		});
+
+		it('bases a search_text hit on what the model gets, not on the full result', async () => {
+			const { startToolCall, finishToolCall } = mockToolCallTracking();
+			const retriever = mock<KnowledgeRetriever>();
+			const ownMatches = Array.from({ length: 8 }, (_, index) => ({
+				...identity('notes.txt'),
+				lineNumber: index + 1,
+				text: 'x',
+				textTruncated: false,
+			}));
+			retriever.searchText.mockResolvedValue({
+				outputMode: 'content',
+				matches: [
+					...ownMatches,
+					{ ...identity('handbook/a.md'), lineNumber: 1, text: 'x', textTruncated: false },
+				],
+				...searchEnvelope,
+			});
+
+			await getToolHandler(buildTool(retriever, 'search_text', startToolCall))(
+				{ pattern: 'refund' },
+				{ runId: 'run-1' },
+			);
+
+			expect(finishToolCall).toHaveBeenCalledWith(
+				expect.objectContaining({ collectionHit: false }),
+			);
+		});
+
+		it.each([
+			['a collection file', 'handbook/a.md', true],
+			['an own file', 'notes.txt', false],
+		] as const)('marks a read_file call of %s', async (_name, file, collectionHit) => {
+			const { startToolCall, finishToolCall } = mockToolCallTracking();
+			const retriever = mock<KnowledgeRetriever>();
+			retriever.readFile.mockResolvedValue({
+				...identity(file),
+				createdAt: '2026-10-01T00:00:00.000Z',
+				ranges: [],
+				truncated: false,
+			});
+
+			await getToolHandler(buildTool(retriever, 'read_file', startToolCall))(
+				{ file },
+				{ runId: 'run-1' },
+			);
+
+			expect(finishToolCall).toHaveBeenCalledWith(expect.objectContaining({ collectionHit }));
+		});
+
+		async function runFailing(
+			toolName: 'find_file' | 'search_text' | 'read_file',
+			input: Record<string, unknown>,
+		) {
+			const { startToolCall, finishToolCall } = mockToolCallTracking();
+			const retriever = mock<KnowledgeRetriever>();
+			retriever.findFiles.mockRejectedValue(new Error('failed'));
+			retriever.searchText.mockRejectedValue(new Error('failed'));
+			retriever.readFile.mockRejectedValue(new Error('failed'));
+			await getToolHandler(buildTool(retriever, toolName, startToolCall))(input, {
+				runId: 'run-1',
+			});
+			return finishToolCall;
+		}
+
+		it.each([
+			['find_file', { pattern: 'handbook/*' }, true],
+			['find_file', { pattern: '*.pdf' }, false],
+			['search_text', { pattern: 'a', path: ['handbook/a.md', 'handbook/b.md'] }, true],
+			['search_text', { pattern: 'a', path: ['handbook/a.md', 'notes.txt'] }, false],
+			['search_text', { pattern: 'a', path: ['handbook'] }, false],
+			['search_text', { pattern: 'a' }, false],
+			['read_file', { file: 'handbook/a.md' }, true],
+			['read_file', { file: 'notes.txt' }, false],
+			['read_file', { fileId: 'file-1' }, false],
+		] as const)(
+			'on a failed %s call with %j, sets collectionScoped to %s',
+			async (tool, input, scoped) => {
+				const finish = await runFailing(tool, input);
+
+				expect(finish).toHaveBeenCalledWith(
+					expect.objectContaining({ failed: true, collectionScoped: scoped }),
+				);
+			},
+		);
 	});
 
 	describe('waiting times to prepare the sandbox and the mirror', () => {
@@ -347,7 +532,11 @@ describe('createKnowledgeRetrievalTools', () => {
 
 			await getToolHandler(tool)({ file: 'notes.txt' }, { runId: 'run-1' });
 
-			expect(finishToolCall).toHaveBeenCalledWith({ failed: true, preparationWait: wait });
+			expect(finishToolCall).toHaveBeenCalledWith({
+				failed: true,
+				collectionScoped: false,
+				preparationWait: wait,
+			});
 		});
 
 		it('passes no wait when the call ends before the sandbox step', async () => {
@@ -358,7 +547,7 @@ describe('createKnowledgeRetrievalTools', () => {
 
 			await getToolHandler(tool)({ file: 'missing.txt' }, { runId: 'run-1' });
 
-			expect(finishToolCall).toHaveBeenCalledWith({ failed: true });
+			expect(finishToolCall).toHaveBeenCalledWith({ failed: true, collectionScoped: false });
 		});
 	});
 

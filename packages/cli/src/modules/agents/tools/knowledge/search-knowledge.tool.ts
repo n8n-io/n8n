@@ -1,6 +1,7 @@
 import { Tool } from '@n8n/agents/tool';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { getKnowledgeMirrorPathDir } from '@/modules/knowledge/files/storage-naming';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import type {
 	KnowledgePreparationWait,
@@ -85,13 +86,53 @@ async function runKnowledgeTool<T>(
 function toKnowledgeToolCallResult(
 	output: unknown,
 	toModelOutput: (output: unknown) => unknown,
+	collection: {
+		isHit: (modelOutput: unknown) => boolean;
+		isScoped: boolean;
+	},
 ): KnowledgeToolCallResult {
 	if (isKnowledgeToolErrorOutput(output)) {
-		return { failed: true };
+		return { failed: true, collectionScoped: collection.isScoped };
 	}
 
-	const json: string | undefined = JSON.stringify(toModelOutput(output));
-	return { failed: false, contentChars: json?.length ?? 0 };
+	const modelOutput = toModelOutput(output);
+	const json: string | undefined = JSON.stringify(modelOutput);
+	return {
+		failed: false,
+		contentChars: json?.length ?? 0,
+		collectionHit: collection.isHit(modelOutput),
+	};
+}
+
+function isCollectionFile(file: string): boolean {
+	return getKnowledgeMirrorPathDir(file) !== undefined;
+}
+
+/** Whether the model got a collection file from a find_file call. */
+function findShowedCollectionFile(modelOutput: unknown): boolean {
+	return (
+		isFindKnowledgeFilesResult(modelOutput) &&
+		modelOutput.files.some((f) => isCollectionFile(f.file))
+	);
+}
+
+/** Whether the model got a match in a collection file from a search_text call. */
+function searchShowedCollectionFile(modelOutput: unknown): boolean {
+	if (!isSearchKnowledgeTextResult(modelOutput)) return false;
+
+	switch (modelOutput.outputMode) {
+		case 'content':
+			return modelOutput.matches.some((match) => isCollectionFile(match.file));
+		case 'files_with_matches':
+			return modelOutput.files.some((file) => isCollectionFile(file.file));
+		case 'count':
+			return modelOutput.counts.some((entry) => entry.count > 0 && isCollectionFile(entry.file));
+	}
+}
+
+/** A search limited by a bare directory looks like an own file name, so it is not scoped. */
+function searchPathsAreCollectionPaths(path: string[] | undefined): boolean {
+	return path !== undefined && path.length > 0 && path.every((value) => value.includes('/'));
 }
 
 /** A search that worked and found nothing, in the output mode that the agent chose. */
@@ -381,7 +422,10 @@ export function createKnowledgeRetrievalTools({
 		.handler(async (input, ctx) => {
 			const finishToolCall = startToolCall(ctx.runId, 'file_find');
 			const output = await runKnowledgeTool(async () => await retriever.findFiles(scope, input));
-			const result = toKnowledgeToolCallResult(output, toFindKnowledgeFilesModelOutput);
+			const result = toKnowledgeToolCallResult(output, toFindKnowledgeFilesModelOutput, {
+				isHit: findShowedCollectionFile,
+				isScoped: input.pattern.includes('/'),
+			});
 			finishToolCall(result);
 			return output;
 		})
@@ -404,7 +448,10 @@ export function createKnowledgeRetrievalTools({
 				async () => await retriever.searchText(scope, input, preparation.observer),
 			);
 			const durationMs = Date.now() - startedAt;
-			const result = toKnowledgeToolCallResult(output, toSearchKnowledgeTextModelOutput);
+			const result = toKnowledgeToolCallResult(output, toSearchKnowledgeTextModelOutput, {
+				isHit: searchShowedCollectionFile,
+				isScoped: searchPathsAreCollectionPaths(input.path),
+			});
 			const resultWithStats = withSearchStats(result, output, durationMs);
 			finishToolCall(withPreparationWait(resultWithStats, preparation.observed.wait));
 			return output;
@@ -426,7 +473,11 @@ export function createKnowledgeRetrievalTools({
 			const output = await runKnowledgeTool(
 				async () => await retriever.readFile(scope, input, preparation.observer),
 			);
-			const result = toKnowledgeToolCallResult(output, toReadKnowledgeFileModelOutput);
+			const result = toKnowledgeToolCallResult(output, toReadKnowledgeFileModelOutput, {
+				isHit: (modelOutput) =>
+					isReadKnowledgeFileResult(modelOutput) && isCollectionFile(modelOutput.file),
+				isScoped: input.file?.includes('/') ?? false,
+			});
 			const resultWithFile = withFileUploadedAt(result, output);
 			finishToolCall(withPreparationWait(resultWithFile, preparation.observed.wait));
 			return output;
