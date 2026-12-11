@@ -84,7 +84,10 @@ export class LangChainUsageTracker {
 				inputTokens: usage.input_tokens,
 				// Some integrations (Gemini) leave reasoning tokens out of the output, but not out of
 				// the total. They are billed as output.
-				outputTokens: Math.max(usage.output_tokens, usage.total_tokens - usage.input_tokens),
+				outputTokens: Math.max(
+					usage.output_tokens,
+					(asCount(usage.total_tokens) ?? 0) - usage.input_tokens,
+				),
 				reasoningTokens: usage.output_token_details?.reasoning,
 				cacheReadTokens: usage.input_token_details?.cache_read,
 				cacheWriteTokens: usage.input_token_details?.cache_creation,

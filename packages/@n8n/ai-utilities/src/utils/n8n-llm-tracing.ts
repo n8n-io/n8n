@@ -272,6 +272,14 @@ export class N8nLlmTracing extends BaseCallbackHandler {
 		}
 	}
 
+	private hasModelUsageSink(): boolean {
+		try {
+			return this.executionFunctions.getModelUsageSink?.() !== undefined;
+		} catch {
+			return false;
+		}
+	}
+
 	async handleLLMEnd(output: LLMResult, runId: string) {
 		// Read model usage before the generations are reduced to their run-data shape below.
 		const usageTarget = this.modelUsageTarget();
@@ -373,7 +381,7 @@ export class N8nLlmTracing extends BaseCallbackHandler {
 		_tags?: string[],
 		metadata?: Record<string, unknown>,
 	) {
-		if (this.modelUsageTarget()) this.usageTracker.start(runId, metadata);
+		if (this.hasModelUsageSink()) this.usageTracker.start(runId, metadata);
 		const estimatedTokens = await this.estimateTokensFromStringList(prompts);
 		const sourceNodeRunIndex =
 			this.#parentRunIndex !== undefined
