@@ -1066,6 +1066,51 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 		expect(response.status).toBe(404);
 		expect(response.body).toEqual({ error: 'not_found' });
 	});
+
+	// The two reads build their steps in two queries. A new kind of step must
+	// reach both, or the editor shows other runs than the full read.
+	it('reports the same steps and sub-executions as the full read', async () => {
+		const executionId = await createExecution();
+		const loop = await createStep({ executionId, nodeId: 'loop', status: 'completed' });
+		await createStep({ executionId, nodeId: 'loop', iteration: 1, status: 'failed' });
+		for (const status of ['running', 'waiting', 'queued', 'skipped', 'cancelled'] as const) {
+			await createStep({ executionId, nodeId: status, status });
+		}
+		await createStep({
+			executionId,
+			nodeId: 'loop',
+			kind: 'spawned',
+			declaringStepId: loop,
+			round: 0,
+			position: 0,
+			status: 'completed',
+		});
+		await startSubExecution({ executionId, stepId: loop, awaited: true });
+
+		const progress = await getProgress(executionId).expect(200);
+		const full = await request(url)
+			.get(`/api/workflow-executions/${executionId}`)
+			.query({ includeSteps: 'true' })
+			.set(authHeader())
+			.expect(200);
+
+		type Body = { steps: Array<Record<string, unknown>>; subExecutions: unknown[] };
+		const { steps: fullSteps, subExecutions } = full.body as Body;
+		const progressBody = progress.body as Body;
+		// The graph steps only: neither read reports the spawned step yet (CET-1296).
+		expect(progressBody.steps).toHaveLength(7);
+		expect(progressBody.steps).toEqual(
+			fullSteps.map(({ id, nodeId, iteration, status, createdAt, updatedAt }) => ({
+				id,
+				nodeId,
+				iteration,
+				status,
+				createdAt,
+				updatedAt,
+			})),
+		);
+		expect(progressBody.subExecutions).toEqual(subExecutions);
+	});
 });
 
 describe('POST /api/workflow-executions/:id/cancel (integration)', () => {
