@@ -64,7 +64,7 @@ export const createValidateWorkflowCodeTool = (
 	name: CODE_BUILDER_VALIDATE_TOOL.toolName,
 	config: {
 		description:
-			'Validate n8n Workflow SDK code without saving it. create_workflow_from_code validates the same way before it saves, so do not call this before it. If you have not already read get_workflow_sdk_reference, call that first; guessing SDK syntax commonly creates invalid workflows.',
+			'Validate n8n Workflow SDK code without saving it. create_workflow_from_code runs the same code checks before it saves, so do not call this before it. One difference: this tool reports invalid node groups as errors, and create_workflow_from_code skips them and lists them in skippedGroups. If you have not already read get_workflow_sdk_reference, call that first; guessing SDK syntax commonly creates invalid workflows.',
 		inputSchema: buildInputSchema(maxWorkflowCodeLength),
 		outputSchema,
 		annotations: {
