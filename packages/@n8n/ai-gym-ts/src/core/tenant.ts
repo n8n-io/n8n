@@ -73,8 +73,8 @@ function isTenantSnapshot(value: unknown): value is TenantSnapshot {
 		typeof field(value, 'id') === 'string' &&
 		typeof key === 'string' &&
 		/^[0-9a-f]{14}$/.test(key) &&
-		typeof field(value, 'seq') === 'number' &&
-		typeof field(value, 'eventSeq') === 'number' &&
+		isCounter(field(value, 'seq')) &&
+		isCounter(field(value, 'eventSeq')) &&
 		Array.isArray(providers) &&
 		providers.every(isProviderSnapshot) &&
 		new Set(providers.map((provider) => provider.id)).size === providers.length
@@ -82,6 +82,9 @@ function isTenantSnapshot(value: unknown): value is TenantSnapshot {
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string';
+
+const isCounter = (value: unknown): value is number =>
+	Number.isSafeInteger(value) && typeof value === 'number' && value >= 0;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);

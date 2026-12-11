@@ -244,6 +244,17 @@ describe('Tenant export and import', () => {
 		}
 	});
 
+	it.each([
+		['seq', 1e400],
+		['seq', 1.5],
+		['eventSeq', -1],
+		['eventSeq', Number.NaN],
+	])('fails with SnapshotFormatError on %s %s', async (name, bad) => {
+		const snapshot = { ...(await original.export()), [name]: bad };
+
+		await expect(gymB.importTenant(snapshot)).rejects.toThrow(SnapshotFormatError);
+	});
+
 	it('fails with SnapshotFormatError on JSON text that does not parse', async () => {
 		const { json } = await original.exportJson();
 
