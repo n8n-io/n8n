@@ -128,6 +128,9 @@ describe('jsonBytes', () => {
 			{},
 			[1, 'two', { three: [3] }],
 			{ a: 1, b: { c: 'd' }, e: [null, true] },
+			'line\nbreak "quoted" \\ \u0001\u001f',
+			{ 'ключ "q"': 'значение', '\n': ['\t'] },
+			'emoji 😀 and a lone \ud800 surrogate',
 		]) {
 			expect(jsonBytes(value)).toBe(Buffer.byteLength(JSON.stringify(value)));
 		}

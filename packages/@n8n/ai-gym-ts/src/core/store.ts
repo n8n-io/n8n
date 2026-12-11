@@ -223,15 +223,28 @@ export class TenantStore {
 	}
 }
 
+/** `true` when JSON escapes a character of the text: a quote, a back slash, a control character or a surrogate. */
+function needsEscape(text: string): boolean {
+	for (let at = 0; at < text.length; at++) {
+		const code = text.charCodeAt(at);
+		if (code < 0x20 || code === 0x22 || code === 0x5c || (code >= 0xd800 && code <= 0xdfff)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
- * The UTF-8 length of the JSON form of a value, without building the JSON. The escapes of a
- * string (for example `\n`) are not counted, and a key counts one byte for each UTF-16 unit.
- * A value that JSON leaves out (a function, `undefined`) counts as nothing.
+ * The UTF-8 length of the JSON form of a value. Only a string with a character that JSON
+ * escapes builds its JSON. A value that JSON leaves out (a function, `undefined`) counts as
+ * nothing.
  */
 export function jsonBytes(value: unknown): number {
 	switch (typeof value) {
 		case 'string':
-			return Buffer.byteLength(value, 'utf8') + 2;
+			return needsEscape(value)
+				? Buffer.byteLength(JSON.stringify(value), 'utf8')
+				: Buffer.byteLength(value, 'utf8') + 2;
 		case 'number':
 			return Number.isFinite(value) ? String(value).length : 4;
 		case 'boolean':
@@ -245,7 +258,8 @@ export function jsonBytes(value: unknown): number {
 			}
 			let bytes = 1;
 			for (const [key, item] of Object.entries(value)) {
-				if (!isOmitted(item)) bytes += key.length + 4 + jsonBytes(item);
+				// The key in quotes, a colon and a comma (or the closing brace).
+				if (!isOmitted(item)) bytes += jsonBytes(key) + 2 + jsonBytes(item);
 			}
 			return bytes > 1 ? bytes : 2;
 		}
