@@ -1,7 +1,9 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
 	symlinkSync,
@@ -15,6 +17,7 @@ import { MAX_SLOT, parseTopology, saveTopology, servicePort } from '../src/confi
 import { envsDir } from '../src/config/paths';
 import { envPaths, RigEnv } from '../src/environment';
 import { instanceId, readInstances } from '../src/instances';
+import { type ComponentState, writeState } from '../src/runtime/state';
 import { buildCompose, writeCompose } from '../src/services/compose';
 import { freeSlot, slotsInUse } from '../src/topology/slots';
 
@@ -46,6 +49,30 @@ function saveEnv(name: string, input: Record<string, unknown> = {}) {
 function loadIn(dir: string, name = 'web'): RigEnv {
 	vi.stubEnv('INIT_CWD', dir);
 	return new RigEnv(name, envPaths(name));
+}
+
+function goneInstance(): RigEnv {
+	saveEnv('web', { db: 'postgres' });
+	loadIn(checkout('a')).registerInstance();
+	const gone = loadIn(checkout('b'));
+	gone.registerInstance();
+	rmSync(join(root, 'b'), { recursive: true });
+	return gone;
+}
+
+function fakeDocker(running: boolean, containers: string): string {
+	const bin = join(root, 'bin');
+	mkdirSync(bin, { recursive: true });
+	const log = join(bin, 'calls.log');
+	const file = join(bin, 'docker');
+	writeFileSync(
+		file,
+		`#!/bin/sh\necho "$@" >> "${log}"\ncase "$1" in\n  --version) echo docker;;\n  info) ${running ? 'echo 9.9' : 'exit 1'};;\n  ps) echo "${containers}";;\nesac\n`,
+	);
+	chmodSync(file, 0o755);
+	vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+	vi.stubEnv('RIG_CONTAINER_RUNTIME', 'docker');
+	return log;
 }
 
 describe('instance ids', () => {
@@ -251,6 +278,53 @@ describe('instance slots', () => {
 		expect(again.instance).toMatchObject({ id: 'b', slot: 2, registered: false });
 		expect(again.paths.instanceRoot).toBe(gone.paths.instanceRoot);
 		expect(loadIn(join(root, 'b')).instance).toMatchObject({ id: 'b', slot: 2, registered: true });
+	});
+
+	it('should keep the slot of an instance whose checkout is gone while a process of it runs', () => {
+		const gone = goneInstance();
+		const running: ComponentState = {
+			component: 'main-1',
+			pid: process.pid,
+			ownerPid: null,
+			ownerTty: null,
+			startedAt: new Date().toISOString(),
+			envHash: 'hash',
+			ports: [],
+			processStart: '',
+			source: null,
+		};
+		writeState(gone.paths, running);
+
+		const env = loadIn(checkout('c'));
+		env.registerInstance();
+
+		expect(env.topology.slot).toBe(2);
+		expect(readInstances(envPaths('web')).b).toEqual({ checkout: join(root, 'b'), slot: 1 });
+	});
+
+	it('should keep the slot of an instance whose checkout is gone while a container of it runs', () => {
+		const gone = goneInstance();
+		writeCompose(gone.instanceKey, gone.topology, gone.paths);
+		const log = fakeDocker(true, 'f00d');
+
+		const env = loadIn(checkout('c'));
+		env.registerInstance();
+
+		expect(env.topology.slot).toBe(2);
+		expect(readInstances(envPaths('web')).b).toBeDefined();
+		expect(readFileSync(log, 'utf8')).toContain('label=com.docker.compose.project=rig-web_b');
+	});
+
+	it('should keep the slot of an instance whose checkout is gone when no container runtime runs', () => {
+		const gone = goneInstance();
+		writeCompose(gone.instanceKey, gone.topology, gone.paths);
+		fakeDocker(false, '');
+
+		const env = loadIn(checkout('c'));
+		env.registerInstance();
+
+		expect(env.topology.slot).toBe(2);
+		expect(readInstances(envPaths('web')).b).toBeDefined();
 	});
 
 	it('should fail to start a new instance when no slot is free', () => {

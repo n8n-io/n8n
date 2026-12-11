@@ -359,6 +359,20 @@ export async function servicesDown(
 	clearTunnelUrl(paths);
 }
 
+/** Whether a container of the project runs. Undefined when no container runtime runs to ask. */
+export function projectRunning(envName: string, paths: EnvPaths): boolean | undefined {
+	if (!existsSync(paths.compose)) return false;
+	const runtime = runningRuntime();
+	if (!runtime) return undefined;
+	const result = spawnSync(
+		runtime,
+		['ps', '-q', '--filter', `label=com.docker.compose.project=${projectName(envName)}`],
+		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+	);
+	if (result.status !== 0) return undefined;
+	return result.stdout.trim().length > 0;
+}
+
 export function servicesStatus(envName: string, topology: Topology): ServiceStatus[] {
 	const runtime = runningRuntime();
 	if (!runtime) return [];

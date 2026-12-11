@@ -32,7 +32,8 @@ export function slotsInUse(exclude?: string): Map<number, string[]> {
 	const slots = new Map<number, string[]>();
 	for (const { env, instance } of allInstances()) {
 		const label = instanceLabel(env, instance);
-		if (label === exclude || instance.slot === undefined || isStaleInstance(instance)) continue;
+		if (label === exclude || instance.slot === undefined || isStaleInstance(env, instance))
+			continue;
 		slots.set(instance.slot, [...(slots.get(instance.slot) ?? []), label]);
 	}
 	return slots;
