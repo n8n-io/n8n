@@ -230,7 +230,9 @@ export class HttpRequestV3 implements INodeType {
 					} else {
 						throw new NodeOperationError(
 							this.getNode(),
-							`Unsupported generic auth type "${genericCredentialType}"`,
+							genericCredentialType
+								? `Unsupported generic auth type "${genericCredentialType}"`
+								: 'Generic Auth Type is required when Authentication is Generic Credential Type',
 						);
 					}
 				} else if (authentication === 'predefinedCredentialType') {

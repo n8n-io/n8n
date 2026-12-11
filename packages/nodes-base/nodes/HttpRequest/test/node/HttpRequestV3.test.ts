@@ -668,7 +668,9 @@ describe('HttpRequestV3', () => {
 				});
 
 				await expect(node.execute.call(executeFunctions)).rejects.toThrow(
-					`Unsupported generic auth type "${genericAuthType}"`,
+					genericAuthType
+						? `Unsupported generic auth type "${genericAuthType}"`
+						: 'Generic Auth Type is required when Authentication is Generic Credential Type',
 				);
 				expect(executeFunctions.getCredentials).not.toHaveBeenCalled();
 				expect(executeFunctions.helpers.request).not.toHaveBeenCalled();
