@@ -1,10 +1,12 @@
 import type { DatabaseConfig } from '@n8n/config';
 import { QueryFailedError } from '@n8n/typeorm';
 import type { DataSource, EntityManager } from '@n8n/typeorm';
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import { DbLockUnavailableError } from '../db-lock-unavailable.error';
 import { DbLockService } from '../db-lock.service';
+import { Transaction } from '../transaction';
 import { TypeOrmTransaction } from '../typeorm-transaction';
 
 describe('DbLockService', () => {
@@ -207,6 +209,104 @@ describe('DbLockService', () => {
 		});
 	});
 
+	describe('lockInTransaction', () => {
+		class OtherTransaction extends Transaction {}
+
+		it('locks on the caller transaction on Postgres and opens no transaction of its own', async () => {
+			databaseConfig.type = 'postgresdb';
+
+			await service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) });
+
+			expect(mockTx.query).toHaveBeenCalledWith('SELECT pg_advisory_xact_lock($1)', [1001]);
+			expect(transactionMock).not.toHaveBeenCalled();
+		});
+
+		it('turns a Postgres lock timeout into an OperationalError with no wait time in the message, and keeps the cause', async () => {
+			databaseConfig.type = 'postgresdb';
+			const timeoutError = new QueryFailedError(
+				'SELECT pg_advisory_xact_lock($1)',
+				[1001],
+				new Error('canceling statement due to lock timeout'),
+			);
+			mockTx.query.mockRejectedValueOnce(timeoutError);
+
+			const locking = service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) });
+
+			await expect(locking).rejects.toBeInstanceOf(OperationalError);
+			await expect(locking).rejects.toThrow(/^Timed out waiting for DbLock 1001$/);
+			await expect(locking).rejects.toHaveProperty('cause', timeoutError);
+		});
+
+		it('rethrows a Postgres error that is not a lock timeout unchanged', async () => {
+			databaseConfig.type = 'postgresdb';
+			const otherError = new QueryFailedError(
+				'SELECT pg_advisory_xact_lock($1)',
+				[1001],
+				new Error('deadlock detected'),
+			);
+			mockTx.query.mockRejectedValueOnce(otherError);
+
+			await expect(
+				service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) }),
+			).rejects.toBe(otherError);
+		});
+
+		it('runs no query and opens no transaction on SQLite', async () => {
+			databaseConfig.type = 'sqlite';
+
+			await service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) });
+
+			expect(mockTx.query).not.toHaveBeenCalled();
+			expect(transactionMock).not.toHaveBeenCalled();
+		});
+
+		describe.each(['postgresdb', 'sqlite'] as const)('on %s', (type) => {
+			beforeEach(() => {
+				databaseConfig.type = type;
+			});
+
+			it.each([
+				[
+					'a context with no transaction',
+					{},
+					'DbLockService.lockInTransaction requires an active transaction',
+				],
+				[
+					'a read-only transaction',
+					{ trx: new TypeOrmTransaction(mockTx, undefined, true) },
+					'Cannot acquire a lock inside a read-only transaction',
+				],
+				[
+					'a transaction that the TypeORM runner did not create',
+					{ trx: new OtherTransaction() },
+					'Transaction was not created by the TypeORM runner',
+				],
+			])('rejects %s and runs no query', async (_, ctx, message) => {
+				const locking = service.lockInTransaction(1001, ctx);
+
+				await expect(locking).rejects.toBeInstanceOf(UnexpectedError);
+				await expect(locking).rejects.toThrow(message);
+				expect(mockTx.query).not.toHaveBeenCalled();
+			});
+		});
+	});
+
+	describe('tryWithLockContext', () => {
+		it('passes the active transaction in an operation context', async () => {
+			databaseConfig.type = 'postgresdb';
+			mockTx.query.mockResolvedValueOnce([{ pg_try_advisory_xact_lock: true }]);
+			const run = vi.fn(async () => 'result');
+
+			await expect(service.tryWithLockContext(1001, run, { subKey: 7 })).resolves.toBe('result');
+
+			expect(run).toHaveBeenCalledWith({ trx: expect.any(TypeOrmTransaction) });
+			expect(mockTx.query).toHaveBeenCalledWith(
+				'SELECT pg_try_advisory_xact_lock($1, $2)',
+				[1001, 7],
+			);
+		});
+	});
+
 	describe('tryWithLock', () => {
 		it('should execute fn when lock is acquired', async () => {
 			databaseConfig.type = 'postgresdb';
@@ -220,12 +320,13 @@ describe('DbLockService', () => {
 			expect(fn).toHaveBeenCalledWith(mockTx);
 		});
 
-		it('should throw OperationalError when lock is already held', async () => {
+		it('should throw DbLockUnavailableError when lock is already held', async () => {
 			databaseConfig.type = 'postgresdb';
 			const fn = vi.fn();
 			mockTx.query.mockResolvedValueOnce([{ pg_try_advisory_xact_lock: false }]);
 
 			const error = await service.tryWithLock(1001, fn).catch((e: unknown) => e);
+			expect(error).toBeInstanceOf(DbLockUnavailableError);
 			expect(error).toBeInstanceOf(OperationalError);
 			expect((error as OperationalError).message).toMatch(
 				/DbLock 1001 is already held by another process/,
@@ -266,6 +367,36 @@ describe('DbLockService', () => {
 
 			await expect(service.tryWithLock(1006, fn, { subKey: -999 })).rejects.toThrow(
 				/DbLock 1006:-999 is already held/,
+			);
+			expect(fn).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('tryWithLockContext', () => {
+		it('provides an opaque context for the locked transaction', async () => {
+			databaseConfig.type = 'postgresdb';
+			mockTx.query.mockResolvedValueOnce([{ pg_try_advisory_xact_lock: true }]);
+			const fn = vi.fn().mockResolvedValue('result');
+
+			const result = await service.tryWithLockContext(1001, fn, { subKey: 7 });
+
+			expect(result).toBe('result');
+			expect(mockTx.query).toHaveBeenCalledWith(
+				'SELECT pg_try_advisory_xact_lock($1, $2)',
+				[1001, 7],
+			);
+			expect(fn).toHaveBeenCalledWith({
+				trx: expect.any(TypeOrmTransaction) as TypeOrmTransaction,
+			});
+		});
+
+		it('throws DbLockUnavailableError without running fn when the lock is held', async () => {
+			databaseConfig.type = 'postgresdb';
+			mockTx.query.mockResolvedValueOnce([{ pg_try_advisory_xact_lock: false }]);
+			const fn = vi.fn();
+
+			await expect(service.tryWithLockContext(1001, fn)).rejects.toBeInstanceOf(
+				DbLockUnavailableError,
 			);
 			expect(fn).not.toHaveBeenCalled();
 		});
@@ -439,9 +570,9 @@ describe('DbLockService', () => {
 			// Wait for fn1 to start (lock is held)
 			await new Promise((r) => setImmediate(r));
 
-			await expect(service.tryWithLock(1001, fn2)).rejects.toThrow(
-				/DbLock 1001 is already held by another process/,
-			);
+			const error = await service.tryWithLock(1001, fn2).catch((e: unknown) => e);
+			expect(error).toBeInstanceOf(DbLockUnavailableError);
+			expect((error as Error).message).toMatch(/DbLock 1001 is already held by another process/);
 			expect(fn2).not.toHaveBeenCalled();
 
 			resolveFirst();

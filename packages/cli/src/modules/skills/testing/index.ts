@@ -11,7 +11,9 @@ import type { SkillContent } from '../utils/skill-content-hash';
 export { skillContentHash, type SkillContent } from '../utils/skill-content-hash';
 export { toSkillContent } from '../utils/skill-content';
 export { FakeSkillUsage } from './skill-usage.fake';
+export { SkillSourceRequestError } from '../errors/skill-source-request.error';
 export { SkillSyncedError } from '../errors/skill-synced.error';
+export { linkSkill } from '../__tests__/test-utils/skill-source-fixtures';
 export {
 	describeSkillUsageContract,
 	type SeededSkillUsageWorld,
@@ -22,7 +24,6 @@ export {
 export type SkillFixture = {
 	id?: string;
 	projectId?: string | null;
-	agentId?: string | null;
 	source?: SkillSource;
 	createdById?: string | null;
 	content?: Partial<SkillContent>;
@@ -45,7 +46,7 @@ export async function createSkill(
 	const versionId = await Container.get(SkillRepository).createSkill(
 		{
 			id,
-			target: { projectId: fixture.projectId ?? null, agentId: fixture.agentId ?? null },
+			target: { projectId: fixture.projectId ?? null },
 			source: fixture.source ?? 'ui',
 			createdById: fixture.createdById ?? null,
 		},
@@ -74,8 +75,8 @@ export async function createSkillVersion(
 export async function findSkill(id: string) {
 	const [skill] = await Container.get(SkillRepository).findByIds([id]);
 	if (!skill) return null;
-	const { projectId, agentId, source, availableToAssistant, createdById } = skill;
-	return { id, projectId, agentId, source, availableToAssistant, createdById };
+	const { projectId, source, availableToAssistant, createdById } = skill;
+	return { id, projectId, source, availableToAssistant, createdById };
 }
 
 export async function findSkillIds(filter: { source?: SkillSource } = {}): Promise<string[]> {
@@ -85,9 +86,9 @@ export async function findSkillIds(filter: { source?: SkillSource } = {}): Promi
 export async function findLatestSkillVersion(skillId: string) {
 	const row = (await Container.get(SkillRepository).findLatestSaved([skillId])).get(skillId);
 	if (!row) return null;
-	const { id, version, name, description, instructions, frontmatter } = row.version;
+	const { id, version, name, description, instructions, frontmatter, sourceRevision } = row.version;
 	const files = row.files.map(({ path, content }) => ({ path, content }));
-	return { id, version, name, description, instructions, frontmatter, files };
+	return { id, version, name, description, instructions, frontmatter, sourceRevision, files };
 }
 
 /** Every row of the skill tables, in a fixed order, to compare before and after a run. */
@@ -98,6 +99,11 @@ export async function readSkillTables(): Promise<unknown[]> {
 /** Deletes one skill. Its versions, files, agent refs and pins go by cascade. */
 export async function deleteSkill(id: string): Promise<void> {
 	await Container.get(SkillRepository).deleteSkill(id);
+}
+
+/** Moves one skill to another project, or to the instance with `null`. */
+export async function moveSkill(id: string, projectId: string | null): Promise<void> {
+	await Container.get(SkillRepository).updateTarget(id, { projectId });
 }
 
 export async function deleteAllSkills(): Promise<void> {

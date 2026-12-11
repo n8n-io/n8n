@@ -8,7 +8,9 @@ import {
 } from '@n8n/backend-test-utils';
 import { TransactionRunner, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 
+import { MigrationFindingSync } from '../database/entities/migration-finding-sync.entity';
 import { MigrationFindingSyncRepository } from '../database/repositories/migration-finding-sync.repository';
 import {
 	MigrationFindingRepository,
@@ -22,6 +24,7 @@ const ctx = {};
 
 let findingRepository: MigrationFindingRepository;
 let syncRepository: MigrationFindingSyncRepository;
+let syncTable: Repository<MigrationFindingSync>;
 
 const finding = (
 	workflowId: string,
@@ -50,11 +53,12 @@ beforeAll(async () => {
 	await testDb.init();
 	findingRepository = Container.get(MigrationFindingRepository);
 	syncRepository = Container.get(MigrationFindingSyncRepository);
+	syncTable = Container.get(DataSource).getRepository(MigrationFindingSync);
 });
 
 beforeEach(async () => {
 	await findingRepository.delete({});
-	await syncRepository.delete({});
+	await syncTable.delete({});
 	await testDb.truncate(['WorkflowEntity']);
 });
 
@@ -85,6 +89,18 @@ describe('MigrationFindingRepository', () => {
 				expect(row.statusChangedAt).toBeInstanceOf(Date);
 				expect(row.id).toEqual(expect.any(Number));
 			}
+		});
+
+		test('inserts a finding with the status it is given', async () => {
+			const workflow = await createWorkflow();
+			await findingRepository.insertMany(
+				[{ ...finding(workflow.id), status: 'fixed_unpublished' }],
+				ctx,
+			);
+
+			const [row] = await findingRepository.listForWorkflows('v3', [workflow.id], ctx);
+
+			expect(row.status).toBe('fixed_unpublished');
 		});
 
 		test('lists only findings for the requested target version', async () => {
@@ -331,6 +347,59 @@ describe('MigrationFindingRepository', () => {
 			]);
 		});
 
+		test('does not count the findings of archived workflows', async () => {
+			const [kept, archived] = await Promise.all([
+				createWorkflow(),
+				createWorkflow({ isArchived: true }),
+			]);
+			await findingRepository.insertMany(
+				[
+					finding(kept.id, 'rule-a'),
+					finding(archived.id, 'rule-a'),
+					finding(archived.id, 'rule-b'),
+				],
+				ctx,
+			);
+			const [wontFix] = await findingRepository.listForWorkflows('v3', [archived.id], ctx);
+			await findingRepository.updateStatusForIds([wontFix.id], 'wont_fix', undefined, ctx);
+
+			expect(await findingRepository.countUnresolvedByRule('v3', undefined, ctx)).toEqual([
+				{ ruleId: 'rule-a', count: 1 },
+			]);
+			expect(await findingRepository.countWontFixByRule('v3', undefined, ctx)).toEqual([]);
+			expect(await findingRepository.countDistinctUnresolvedWorkflows('v3', undefined, ctx)).toBe(
+				1,
+			);
+			const listed = await findingRepository.listTriageableForRule('v3', 'rule-a', undefined, ctx);
+			expect(listed.map(({ workflow }) => workflow.isArchived)).toEqual([false, true]);
+		});
+
+		test('counts a fixed_unpublished finding as unresolved', async () => {
+			const [fixedUnpublished, fixed] = await Promise.all([createWorkflow(), createWorkflow()]);
+			await findingRepository.insertMany(
+				[
+					{ ...finding(fixedUnpublished.id, 'rule-a'), status: 'fixed_unpublished' },
+					finding(fixed.id, 'rule-a'),
+				],
+				ctx,
+			);
+			await setStatus(fixed.id, 'rule-a', 'fixed');
+
+			expect(await findingRepository.countUnresolvedByRule('v3', undefined, ctx)).toEqual([
+				{ ruleId: 'rule-a', count: 1 },
+			]);
+			expect(await findingRepository.countDistinctUnresolvedWorkflows('v3', undefined, ctx)).toBe(
+				1,
+			);
+			expect(
+				await findingRepository.listWorkflowIdsWithUnresolvedFindings(
+					'v3',
+					[fixedUnpublished.id, fixed.id],
+					ctx,
+				),
+			).toEqual([fixedUnpublished.id]);
+		});
+
 		test('returns an empty list when the version has no open findings', async () => {
 			const workflow = await createWorkflow();
 			await findingRepository.insertMany([finding(workflow.id, 'rule-a', 'v2')], ctx);
@@ -444,7 +513,7 @@ describe('MigrationFindingRepository', () => {
 	});
 
 	describe('listTriageableForRule', () => {
-		test('returns each open, notified and wont_fix finding of the rule with its status, workflow name, published state and last update', async () => {
+		test('returns each open, notified, fixed_unpublished and wont_fix finding of the rule with its status, workflow name, published state and last update', async () => {
 			const published = await createWorkflowWithHistory({ name: 'Published flow' });
 			await setActiveVersion(published.id, published.versionId);
 			const [dismissed, fixed, notified, fixedUnpublished, otherRule] = await Promise.all([
@@ -475,7 +544,10 @@ describe('MigrationFindingRepository', () => {
 			const listed = await findingRepository.listTriageableForRule('v3', 'rule-a', undefined, ctx);
 
 			expect(listed.map((f) => f.workflowId).sort()).toEqual(
-				[published.id, dismissed.id, notified.id].sort(),
+				[published.id, dismissed.id, notified.id, fixedUnpublished.id].sort(),
+			);
+			expect(listed.find((f) => f.workflowId === fixedUnpublished.id)?.status).toBe(
+				'fixed_unpublished',
 			);
 			for (const row of listed) {
 				expect(row.ruleId).toBe('rule-a');
@@ -581,6 +653,29 @@ describe('MigrationFindingRepository', () => {
 			expect(after.status).toBe('open');
 			expect(after.notifiedAt).toBeNull();
 		});
+
+		test.each(['wont_fix', 'open'] as const)(
+			'sets %s on a fixed_unpublished finding',
+			async (status) => {
+				const workflow = await createWorkflow();
+				await findingRepository.insertMany(
+					[{ ...finding(workflow.id, RULE_ID), status: 'fixed_unpublished' }],
+					ctx,
+				);
+
+				const updated = await findingRepository.setTriageStatus(
+					'v3',
+					RULE_ID,
+					workflow.id,
+					status,
+					ctx,
+				);
+
+				expect(updated).toBe(true);
+				const [after] = await findingRepository.listForWorkflows('v3', [workflow.id], ctx);
+				expect(after.status).toBe(status);
+			},
+		);
 
 		test('sets wont_fix on a notified finding and keeps notifiedAt', async () => {
 			const workflow = await createWorkflow();
@@ -869,7 +964,7 @@ describe('MigrationFindingSyncRepository', () => {
 		const updated = await syncRepository.getForVersion('v3', ctx);
 		expect(updated?.syncedAt.getTime()).toBe(secondSync.getTime());
 		expect(updated?.ruleSetFingerprint).toBe('fp-2');
-		expect(await syncRepository.count()).toBe(1);
+		expect(await syncTable.count()).toBe(1);
 	});
 
 	test('keeps the records of different target versions apart', async () => {
@@ -906,6 +1001,32 @@ describe('MigrationFindingSyncRepository', () => {
 
 	test('deleteForVersion is a no-op when the version has no record', async () => {
 		await expect(syncRepository.deleteForVersion('v3', ctx)).resolves.toBeUndefined();
-		expect(await syncRepository.count()).toBe(0);
+		expect(await syncTable.count()).toBe(0);
+	});
+
+	test('reads and writes inside an active transaction and rolls back on failure', async () => {
+		const syncedAt = new Date('2026-01-01T00:00:00.000Z');
+		await syncRepository.upsertForVersion(
+			{ targetVersion: 'v2', syncedAt, ruleSetFingerprint: 'fp-v2' },
+			ctx,
+		);
+
+		await expect(
+			Container.get(TransactionRunner).run(ctx, async (trxCtx) => {
+				await syncRepository.upsertForVersion(
+					{ targetVersion: 'v3', syncedAt, ruleSetFingerprint: 'fp-v3' },
+					trxCtx,
+				);
+				expect((await syncRepository.getForVersion('v3', trxCtx))?.ruleSetFingerprint).toBe(
+					'fp-v3',
+				);
+				await syncRepository.deleteForVersion('v2', trxCtx);
+				expect(await syncRepository.getForVersion('v2', trxCtx)).toBeNull();
+				throw new Error('abort');
+			}),
+		).rejects.toThrow('abort');
+
+		expect(await syncRepository.getForVersion('v3', ctx)).toBeNull();
+		expect((await syncRepository.getForVersion('v2', ctx))?.ruleSetFingerprint).toBe('fp-v2');
 	});
 });

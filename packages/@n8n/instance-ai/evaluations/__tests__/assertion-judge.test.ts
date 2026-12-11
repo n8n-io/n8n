@@ -14,7 +14,9 @@ import { expectationResultSchema, judgeExpectations } from '../build-expectation
 const mockCreateEvalAgent = createEvalAgent as MockedFunction<typeof createEvalAgent>;
 
 type JudgeResponse = {
-	structuredOutput?: { results: Array<{ index: number; pass: boolean; reason: string }> };
+	structuredOutput?: {
+		results: Array<{ index: number; pass: boolean; reason: string; applicable?: boolean }>;
+	};
 };
 type GenerateFn = (messages: unknown, opts: unknown) => Promise<JudgeResponse>;
 type GenerateMock = Mock<GenerateFn>;
@@ -42,6 +44,7 @@ describe('judgeExpectations', () => {
 			'index',
 			'reason',
 			'pass',
+			'applicable',
 		]);
 	});
 
@@ -85,6 +88,44 @@ describe('judgeExpectations', () => {
 			{ expectation: 'first', pass: true, reason: 'ok' },
 			{ expectation: 'second', pass: false, reason: 'no verdict returned', incomplete: true },
 		]);
+	});
+
+	it('marks an expectation whose condition never occurred as not tested, whatever its pass value', async () => {
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: {
+				results: [
+					{ index: 0, pass: true, reason: 'asked first' },
+					{ index: 1, pass: true, applicable: false, reason: 'the agent never suspended' },
+					{ index: 2, pass: false, applicable: true, reason: 'not edited' },
+				],
+			},
+		});
+		mockJudge(generate);
+
+		const results = await judgeExpectations(MESSAGES, ['asks', 'on suspend, explains', 'edits']);
+
+		expect(results).toEqual([
+			{ expectation: 'asks', pass: true, reason: 'asked first' },
+			{
+				expectation: 'on suspend, explains',
+				pass: false,
+				reason: 'not tested: the agent never suspended',
+				incomplete: true,
+				notTested: true,
+			},
+			{ expectation: 'edits', pass: false, reason: 'not edited' },
+		]);
+	});
+
+	it('keeps a missing verdict apart from a not-tested one', async () => {
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+		});
+		mockJudge(generate);
+
+		const [, missing] = await judgeExpectations(MESSAGES, ['first', 'second']);
+
+		expect(missing.notTested).toBeUndefined();
 	});
 
 	it('rejects a fractional index and retries instead of accepting it as a verdict', async () => {

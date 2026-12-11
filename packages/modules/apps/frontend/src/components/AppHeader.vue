@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AppResponse } from '@n8n/api-types';
+import type { AppResponse, AppVersionResponse } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import {
 	isIconOrEmoji,
@@ -8,6 +8,7 @@ import {
 	N8nDropdownMenu,
 	N8nIcon,
 	N8nSegmentControl,
+	N8nTooltip,
 	type DropdownMenuItemProps,
 	type IconOrEmoji,
 	type PathItem,
@@ -21,6 +22,8 @@ import { useRouter } from 'vue-router';
 import { listApps } from '../apps.api';
 import { APP_DETAIL_VIEW, PROJECT_APPS, type AppViewTab } from '../apps.constants';
 import AppActions from './AppActions.vue';
+import AppPublishButton from './AppPublishButton.vue';
+import AppSharePopover from './publish/AppSharePopover.vue';
 
 const PERSONAL_PROJECT_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 const DEFAULT_PROJECT_ICON: IconOrEmoji = { type: 'icon', value: 'layers' };
@@ -31,9 +34,19 @@ function projectIcon(project: Project | null): IconOrEmoji {
 	return isIconOrEmoji(project?.icon) ? project.icon : DEFAULT_PROJECT_ICON;
 }
 
-const props = defineProps<{ projectId: string; app: AppResponse | null }>();
+const props = defineProps<{
+	projectId: string;
+	app: AppResponse | null;
+	publishableVersion: AppVersionResponse | null;
+	/** How many connections have a warning. Configure shows a dot while it is above zero. */
+	attentionCount: number;
+}>();
 
-const emit = defineEmits<{ deleted: [appId: string] }>();
+const emit = defineEmits<{
+	updated: [app: AppResponse];
+	deleted: [appId: string];
+	showVersions: [];
+}>();
 
 const tab = defineModel<AppViewTab>('tab', { required: true });
 
@@ -46,9 +59,25 @@ const latestAppsFetch = useLatestFetch();
 const project = ref<Project | null>(null);
 const projectApps = ref<AppResponse[]>([]);
 
+const attentionText = computed(() =>
+	props.attentionCount > 0
+		? i18n.baseText('apps.detail.tabs.configureAttention', {
+				adjustToNumber: props.attentionCount,
+				interpolate: { count: String(props.attentionCount) },
+			})
+		: undefined,
+);
+
 const tabOptions = computed(() => [
 	{ value: 'preview' as const, label: i18n.baseText('apps.detail.tabs.preview') },
-	{ value: 'configure' as const, label: i18n.baseText('apps.detail.tabs.configure') },
+	{
+		value: 'configure' as const,
+		// The label is also the accessible name, so it includes the warning.
+		label: attentionText.value
+			? `${i18n.baseText('apps.detail.tabs.configure')}, ${attentionText.value}`
+			: i18n.baseText('apps.detail.tabs.configure'),
+		data: { text: i18n.baseText('apps.detail.tabs.configure') },
+	},
 ]);
 
 const appsRoute = computed(() => ({ name: PROJECT_APPS, params: { projectId: props.projectId } }));
@@ -120,6 +149,7 @@ watch(
 	<header :class="$style.header" data-test-id="app-header">
 		<div :class="$style.left">
 			<N8nBreadcrumbs
+				:class="$style.breadcrumbs"
 				:items="breadcrumbItems"
 				theme="medium"
 				@item-selected="router.push(appsRoute)"
@@ -156,11 +186,30 @@ watch(
 			:options="tabOptions"
 			:class="$style.center"
 			data-test-id="app-header-tabs"
-		/>
+		>
+			<template #option="option">
+				<N8nTooltip
+					v-if="option.value === 'configure' && attentionText"
+					:content="attentionText"
+					placement="bottom"
+				>
+					<span>
+						{{ option.data?.text }}
+						<span :class="$style.attentionDot" data-test-id="app-header-configure-attention" />
+					</span>
+				</N8nTooltip>
+				<template v-else>{{ option.data?.text ?? option.label }}</template>
+			</template>
+		</N8nSegmentControl>
 		<div :class="$style.right">
-			<N8nButton variant="outline" disabled data-test-id="app-header-publish">
-				{{ i18n.baseText('apps.detail.publish') }}
-			</N8nButton>
+			<AppSharePopover v-if="app?.publishedUrl" :app="app" :url="app.publishedUrl" />
+			<AppPublishButton
+				v-if="app"
+				:app="app"
+				:version="publishableVersion"
+				@updated="emit('updated', $event)"
+				@show-versions="emit('showVersions')"
+			/>
 		</div>
 	</header>
 </template>
@@ -171,11 +220,26 @@ watch(
 	grid-template-columns: 1fr auto 1fr;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	padding: var(--spacing--xs) var(--spacing--md);
+	padding: var(--spacing--xs) var(--spacing--md) var(--spacing--xs) var(--spacing--xs);
 	background-color: var(--background--surface);
 	border-bottom: var(--border);
 	flex-shrink: 0;
 	height: var(--height--4xl);
+	container-type: inline-size;
+	container-name: app-header;
+}
+
+@container app-header (max-width: 560px) {
+	.header [class*='itemLabel'] {
+		display: none;
+	}
+}
+
+@container app-header (max-width: 440px) {
+	.header [class*='itemContent'],
+	.separator {
+		display: none;
+	}
 }
 
 .left,
@@ -188,6 +252,11 @@ watch(
 
 .left {
 	grid-column: 1;
+	overflow: hidden;
+}
+
+.breadcrumbs {
+	min-width: 0;
 }
 
 .center {
@@ -209,13 +278,27 @@ watch(
 .switcherButton {
 	font-size: var(--font-size--sm);
 	gap: var(--spacing--4xs);
-	flex-shrink: 0;
+	min-width: 0;
+	overflow: hidden;
 }
 
 .appName {
+	min-width: 0;
 	font-size: var(--font-size--sm);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+/* An 8px warning dot on the top right corner of the control. It is positioned against the
+   segment item, so the padding offset lines its right edge up with the edge of the control. */
+.attentionDot {
+	position: absolute;
+	top: calc(-1 * var(--spacing--4xs));
+	right: calc(-1 * var(--n8n-segment-control--padding));
+	width: var(--spacing--2xs);
+	height: var(--spacing--2xs);
+	border-radius: var(--radius--full);
+	background-color: var(--color--warning);
 }
 </style>

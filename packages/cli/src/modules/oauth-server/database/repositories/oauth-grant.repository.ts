@@ -24,8 +24,9 @@ export class OAuthGrantRepository extends BaseRepository<User> {
 					select: ['id'],
 					order: { id: 'ASC' },
 					take: batchSize,
+					// Name the table: Postgres cannot lock the outer join to `ServiceAccount.details`.
 					...(manager.connection.options.type === 'postgres'
-						? { lock: { mode: 'pessimistic_write' as const } }
+						? { lock: { mode: 'pessimistic_write' as const, tables: ['user'] } }
 						: {}),
 				});
 				const userIds = users.map(({ id }) => id);
@@ -41,6 +42,11 @@ export class OAuthGrantRepository extends BaseRepository<User> {
 		}
 	}
 
+	/** Reads without a lock. A grant must rely on `lockUserForGrant` in its transaction. */
+	async isActiveUser(userId: string, ctx: OperationContext): Promise<boolean> {
+		return await this.managerFor(ctx).existsBy(User, { id: userId, disabled: false });
+	}
+
 	async lockUserForGrant(userId: string, ctx: OperationContext): Promise<User | null> {
 		return await this.findLockedUser(this.managerFor(ctx), userId);
 	}
@@ -48,10 +54,11 @@ export class OAuthGrantRepository extends BaseRepository<User> {
 	private async findLockedUser(manager: EntityManager, userId: string): Promise<User | null> {
 		// Updates to this row serialize with grant issuance on PostgreSQL.
 		// SQLite serializes writes and rejects a conflicting read-to-write upgrade.
+		// Name the table: Postgres cannot lock the outer join to `ServiceAccount.details`.
 		return await manager.findOne(User, {
 			where: { id: userId },
 			...(manager.connection.options.type === 'postgres'
-				? { lock: { mode: 'pessimistic_write' as const } }
+				? { lock: { mode: 'pessimistic_write' as const, tables: ['user'] } }
 				: {}),
 		});
 	}

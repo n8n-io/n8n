@@ -41,6 +41,7 @@ export interface LeanNodeTypeDescription {
 	displayName: string;
 	description: string;
 	version: number | number[];
+	defaultVersion?: number;
 	group: INodeTypeDescription['group'];
 	inputs: INodeTypeDescription['inputs'];
 	outputs: INodeTypeDescription['outputs'];
@@ -96,6 +97,10 @@ export function toLeanNodeType(node: INodeTypeDescription): LeanNodeTypeDescript
 		outputs: node.outputs,
 		discriminatorsByVersion: buildVersionDiscriminators(node),
 	};
+
+	if (node.defaultVersion !== undefined) {
+		lean.defaultVersion = node.defaultVersion;
+	}
 
 	if (node.codex?.alias) {
 		lean.codex = { alias: node.codex.alias };

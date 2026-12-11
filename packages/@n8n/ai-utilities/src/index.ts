@@ -14,7 +14,12 @@ export { getMetadataFiltersValues, hasLongSequentialRepeat } from './utils/helpe
 export { N8nBinaryLoader } from './utils/n8n-binary-loader';
 export { N8nJsonLoader } from './utils/n8n-json-loader';
 export { N8nPdfLoader } from './utils/loaders/n8n-pdf-loader';
-export { N8nLlmTracing, anthropicTokensUsageParser } from './utils/n8n-llm-tracing';
+export {
+	N8nLlmTracing,
+	anthropicTokensUsageParser,
+	openAiTokensUsageParser,
+	usageMetadataTokensUsageParser,
+} from './utils/n8n-llm-tracing';
 export { extractRespondingModel, toRunDataGeneration } from './utils/extract-responding-model';
 export { redactHeaderValues } from './utils/redact-headers';
 export {
@@ -55,6 +60,7 @@ export { makeN8nLlmFailedAttemptHandler } from './utils/failed-attempt-handler/n
 export {
 	getProxyAgent,
 	aiClientFetch,
+	limitAiResponseBody,
 	getNodeProxyAgent,
 	proxyFetch,
 	type AgentTimeoutOptions,
@@ -128,6 +134,7 @@ export type { JSONArray, JSONObject, JSONValue } from './types/json';
 
 // Chat model classes
 export { LangchainChatModelAdapter } from './adapters/langchain-chat-model';
+export { AiSdkLanguageModelAdapter } from './adapters/ai-sdk-language-model';
 export { BaseChatModel } from './chat-model/base';
 
 // Memory base classes
@@ -139,4 +146,11 @@ export { WindowedChatMemory, type WindowedChatMemoryConfig } from './memory/wind
 
 // Suppliers
 export { supplyMemory, type SupplyMemoryOptions } from './suppliers/supplyMemory';
-export { supplyModel, type SupplyModelOptions, type OpenAiModel } from './suppliers/supplyModel';
+export {
+	supplyModel,
+	getSuppliedModelOptions,
+	type SuppliedModel,
+	isOpenAiModel,
+	type SupplyModelOptions,
+	type OpenAiModel,
+} from './suppliers/supplyModel';

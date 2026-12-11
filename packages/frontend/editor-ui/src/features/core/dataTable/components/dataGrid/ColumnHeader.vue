@@ -284,6 +284,27 @@ onUnmounted(() => {
 	&.sortable {
 		cursor: pointer;
 	}
+
+	.sort-indicator {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		flex-shrink: 0;
+
+		.sort-icon-active {
+			font-size: var(--font-size--2xs);
+			line-height: 1;
+			color: var(--color--text);
+			font-weight: var(--font-weight--medium);
+		}
+	}
+
+	.filter-highlighted {
+		color: var(--color--primary);
+		&:hover {
+			color: var(--color--primary);
+		}
+	}
 }
 
 .data-table-column-header-action-item {
@@ -320,27 +341,6 @@ onUnmounted(() => {
 	&.n8n-inline-text-edit--active,
 	&:focus-within {
 		overflow: visible;
-	}
-}
-
-.sort-indicator {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	flex-shrink: 0;
-
-	.sort-icon-active {
-		font-size: var(--font-size--2xs);
-		line-height: 1;
-		color: var(--color--text);
-		font-weight: var(--font-weight--medium);
-	}
-}
-
-.filter-highlighted {
-	color: var(--color--primary);
-	&:hover {
-		color: var(--color--primary);
 	}
 }
 </style>

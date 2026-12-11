@@ -1,6 +1,11 @@
-import type { PullWorkFolderRequestDto, PushWorkFolderRequestDto } from '@n8n/api-types';
+import {
+	SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON,
+	type PullWorkFolderRequestDto,
+	type PushWorkFolderRequestDto,
+} from '@n8n/api-types';
 import type { EventService } from '@n8n/backend-services';
 import type { AuthenticatedRequest, Project, User } from '@n8n/db';
+import { Person } from '@n8n/db';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import * as permissions from '@n8n/permissions';
@@ -10,6 +15,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { ForbiddenError } from '@n8n/errors';
 
+import { SourceControlRemoteAheadError } from '../source-control-remote-ahead.error';
 import type { SourceControlContextFactory } from '../source-control-context.factory';
 import type { SourceControlPreferencesService } from '../source-control-preferences.service.ee';
 import type { SourceControlScopedService } from '../source-control-scoped.service';
@@ -67,7 +73,11 @@ describe('SourceControlController', () => {
 	describe('pushWorkfolder', () => {
 		it('should push workfolder with expected parameters', async () => {
 			const req = mock<AuthenticatedRequest>({
-				user: { firstName: 'John', lastName: 'Doe', email: 'john.doe@example.com' },
+				user: Object.assign(new Person(), {
+					firstName: 'John',
+					lastName: 'Doe',
+					email: 'john.doe@example.com',
+				}),
 			});
 			const res = mock<Response>();
 			const payload = { force: true } as PushWorkFolderRequestDto;
@@ -78,7 +88,11 @@ describe('SourceControlController', () => {
 
 		it('should return commit info when push result includes commit hash', async () => {
 			const req = mock<AuthenticatedRequest>({
-				user: { firstName: 'John', lastName: 'Doe', email: 'john.doe@example.com' },
+				user: Object.assign(new Person(), {
+					firstName: 'John',
+					lastName: 'Doe',
+					email: 'john.doe@example.com',
+				}),
 			});
 			const res = mock<Response>();
 			const payload = { force: true, commitMessage: 'Test commit' } as PushWorkFolderRequestDto;
@@ -108,7 +122,11 @@ describe('SourceControlController', () => {
 
 		it('should return null commit info when push result has no commit hash', async () => {
 			const req = mock<AuthenticatedRequest>({
-				user: { firstName: 'John', lastName: 'Doe', email: 'john.doe@example.com' },
+				user: Object.assign(new Person(), {
+					firstName: 'John',
+					lastName: 'Doe',
+					email: 'john.doe@example.com',
+				}),
 			});
 			const res = mock<Response>();
 			const payload = { force: true } as PushWorkFolderRequestDto;
@@ -129,7 +147,11 @@ describe('SourceControlController', () => {
 
 		it('should throw BadRequestError when push fails', async () => {
 			const req = mock<AuthenticatedRequest>({
-				user: { firstName: 'John', lastName: 'Doe', email: 'john.doe@example.com' },
+				user: Object.assign(new Person(), {
+					firstName: 'John',
+					lastName: 'Doe',
+					email: 'john.doe@example.com',
+				}),
 			});
 			const res = mock<Response>();
 			const payload = { force: true } as PushWorkFolderRequestDto;
@@ -140,12 +162,29 @@ describe('SourceControlController', () => {
 
 			await expect(controller.pushWorkfolder(req, res, payload)).rejects.toThrow('Git push failed');
 		});
+
+		it('rethrows the remote-ahead error unchanged so the client gets a 409 with its reason', async () => {
+			const req = mock<AuthenticatedRequest>({ user: mock<User>() });
+			const res = mock<Response>();
+			const payload = { acceptConflicts: true } as PushWorkFolderRequestDto;
+			const error = new SourceControlRemoteAheadError();
+
+			(sourceControlService.pushWorkfolder as Mock).mockRejectedValueOnce(error);
+
+			await expect(controller.pushWorkfolder(req, res, payload)).rejects.toBe(error);
+			expect(error.httpStatusCode).toBe(409);
+			expect(error.meta).toEqual({ reason: SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON });
+		});
 	});
 
 	describe('pullWorkfolder', () => {
 		it('should pull workfolder with expected parameters', async () => {
 			const req = mock<AuthenticatedRequest>({
-				user: { firstName: 'John', lastName: 'Doe', email: 'john.doe@example.com' },
+				user: Object.assign(new Person(), {
+					firstName: 'John',
+					lastName: 'Doe',
+					email: 'john.doe@example.com',
+				}),
 			});
 			const res = mock<Response>();
 			const payload = { force: true, autoPublish: 'all' } as PullWorkFolderRequestDto;
@@ -157,7 +196,11 @@ describe('SourceControlController', () => {
 
 	describe('getStatus', () => {
 		it('should authorize before calling getStatus with expected parameters', async () => {
-			const user = { firstName: 'John', lastName: 'Doe', email: 'john.doe@example.com' };
+			const person = Object.assign(new Person(), {
+				firstName: 'John',
+				lastName: 'Doe',
+				email: 'john.doe@example.com',
+			});
 			const query = {
 				direction: 'pull',
 				preferLocalVersion: true,
@@ -167,12 +210,12 @@ describe('SourceControlController', () => {
 			// vitest-mock-extended doesn't populate `user` from the partial here, so set it
 			// explicitly. The controller passes `new SourceControlGetStatus(req.query)`, so
 			// match the query fields with `objectContaining` rather than the raw object.
-			req.user = user as (typeof req)['user'];
+			req.user = person;
 
 			await controller.getStatus(req);
 			expect(sourceControlScopedService.ensureIsAllowedToGetStatus).toHaveBeenCalledWith(req);
 			expect(sourceControlService.getStatus).toHaveBeenCalledWith(
-				user,
+				person,
 				expect.objectContaining({ direction: 'pull', preferLocalVersion: true, verbose: false }),
 			);
 		});
@@ -198,19 +241,23 @@ describe('SourceControlController', () => {
 
 	describe('status', () => {
 		it('should authorize before calling getStatus with expected parameters', async () => {
-			const user = { firstName: 'John', lastName: 'Doe', email: 'john.doe@example.com' };
+			const person = Object.assign(new Person(), {
+				firstName: 'John',
+				lastName: 'Doe',
+				email: 'john.doe@example.com',
+			});
 			const query = {
 				direction: 'pull',
 				preferLocalVersion: true,
 				verbose: false,
 			} as SourceControlGetStatus;
 			const req = mock<SourceControlRequest.GetStatus>({ query });
-			req.user = user as (typeof req)['user'];
+			req.user = person;
 
 			await controller.status(req);
 			expect(sourceControlScopedService.ensureIsAllowedToGetStatus).toHaveBeenCalledWith(req);
 			expect(sourceControlService.getStatus).toHaveBeenCalledWith(
-				user,
+				person,
 				expect.objectContaining({ direction: 'pull', preferLocalVersion: true, verbose: false }),
 			);
 		});

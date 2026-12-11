@@ -1,6 +1,6 @@
 import { createHmac } from 'crypto';
 import type { IHttpRequestOptions, IWebhookFunctions } from 'n8n-workflow';
-import { NodeOperationError, isDomainAllowed } from 'n8n-workflow';
+import { NodeOperationError, isDomainAllowed, requestPath } from 'n8n-workflow';
 
 import { slackApiRequest } from './V2/GenericFunctions';
 import { verifySignature as verifySignatureGeneric } from '../../utils/webhook-signature-verification';
@@ -9,7 +9,7 @@ export async function getUserInfo(this: IWebhookFunctions, userId: string): Prom
 	const user = await slackApiRequest.call(
 		this,
 		'GET',
-		'/users.info',
+		requestPath`/users.info`,
 		{},
 		{
 			user: userId,
@@ -23,7 +23,7 @@ export async function getChannelInfo(this: IWebhookFunctions, channelId: string)
 	const channel = await slackApiRequest.call(
 		this,
 		'GET',
-		'/conversations.info',
+		requestPath`/conversations.info`,
 		{},
 		{
 			channel: channelId,
@@ -33,13 +33,15 @@ export async function getChannelInfo(this: IWebhookFunctions, channelId: string)
 	return channel.channel.name;
 }
 
-// Slack serves file downloads only from these hosts.
-const SLACK_FILE_DOMAINS = '*.slack.com, *.slack-gov.com';
+const SLACK_FILE_DOMAINS = 'files.slack.com, files.slack-gov.com';
+const SLACK_FILE_PATH_PREFIX = '/files-pri/';
 
 function isSlackFileUrl(url: string): boolean {
 	try {
+		const { protocol, pathname } = new URL(url);
 		return (
-			new URL(url).protocol === 'https:' &&
+			protocol === 'https:' &&
+			pathname.startsWith(SLACK_FILE_PATH_PREFIX) &&
 			isDomainAllowed({ url, allowedDomains: SLACK_FILE_DOMAINS })
 		);
 	} catch {
@@ -113,11 +115,17 @@ export async function verifySignature(
 		return false;
 	}
 
+	// The signature secret is a required credential field. A credential saved before it became
+	// required can still lack it; reject the request instead of skipping verification.
 	const signatureSecret = credential.signatureSecret;
+	if (typeof signatureSecret !== 'string' || signatureSecret === '') {
+		return false;
+	}
+
 	try {
 		const isValid = verifySignatureGeneric({
 			getExpectedSignature: () => {
-				if (!signatureSecret || typeof signatureSecret !== 'string' || !req.rawBody) {
+				if (!req.rawBody) {
 					return null;
 				}
 
@@ -135,7 +143,6 @@ export async function verifySignature(
 				const computedSignature = `v0=${hmac.digest('hex')}`;
 				return computedSignature;
 			},
-			skipIfNoExpectedSignature: !signatureSecret || typeof signatureSecret !== 'string',
 			getActualSignature: () => {
 				const actualSignature = req.header('x-slack-signature');
 				return typeof actualSignature === 'string' ? actualSignature : null;

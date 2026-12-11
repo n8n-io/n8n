@@ -1,11 +1,11 @@
 import type { Locator } from '@playwright/test';
 
 import { BasePage } from './BasePage';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 import { MessageBox } from './components/messageBoxLocators';
 
 export class SettingsLogStreamingPage extends BasePage {
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 
 	async goto(): Promise<void> {
 		await this.page.goto('/settings/log-streaming');
@@ -64,7 +64,7 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	getDropdownMenuItem(index: number): Locator {
-		return this.actionToggle.getMenuItem(index);
+		return this.actionDropdown.getMenuItem(index);
 	}
 
 	getConfirmationDialog(): Locator {
@@ -136,7 +136,7 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	async clickDestinationCardDropdown(index: number): Promise<void> {
-		await this.actionToggle.open(this.getDestinationCards().nth(index));
+		await this.actionDropdown.open(this.getDestinationCards().nth(index));
 	}
 
 	async clickDropdownMenuItem(index: number): Promise<void> {
@@ -144,9 +144,10 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	async closeModalByClickingOverlay(): Promise<void> {
+		// The shared dialog uses its own overlay, not an Element Plus overlay.
 		await this.page
-			.locator('.el-overlay')
-			.filter({ has: this.getDestinationModal() })
+			.locator('[data-dialog-overlay]')
+			.filter({ visible: true })
 			.click({ position: { x: 1, y: 1 } });
 	}
 
@@ -281,7 +282,7 @@ export class SettingsLogStreamingPage extends BasePage {
 	async toggleSendHeaders(): Promise<void> {
 		await this.getDestinationModal()
 			.getByTestId('parameter-input-sendHeaders')
-			.locator('.el-switch')
+			.locator('[role="switch"]')
 			.click();
 	}
 

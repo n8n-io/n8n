@@ -10,6 +10,18 @@ import { expect, it, vi } from 'vitest';
 import { computed, nextTick } from 'vue';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import type { ExecutionSummary } from 'n8n-workflow';
+import type { IWorkflowDb } from '@/Interface';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
+
+const { getExecutionSelfHealingStatuses } = vi.hoisted(() => ({
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses,
+}));
 
 const observe = vi.fn();
 const disconnect = vi.fn();
@@ -42,6 +54,7 @@ const renderComponent = createComponentRenderer(WorkflowExecutionsSidebar, {
 		provide: {
 			[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
 		},
+		stubs: { WorkflowExecutionsSelfHealingPrompt: true },
 	},
 	pinia: createTestingPinia({
 		initialState: {
@@ -106,6 +119,61 @@ describe('WorkflowExecutionsSidebar', () => {
 		});
 
 		expect(getByTestId('concurrent-executions-header')).toBeVisible();
+	});
+
+	describe('self-healing', () => {
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability();
+			getExecutionSelfHealingStatuses.mockReset().mockResolvedValue({});
+		});
+
+		afterEach(() => {
+			setSelfHealingAvailability({ setting: false });
+		});
+
+		const execution = (id: string, status: ExecutionSummary['status']) =>
+			({ ...buildExecutions(1)[0], id, status }) as ExecutionSummary;
+
+		it('shows the setup prompt and requests fixes only for failed executions', async () => {
+			const { container } = renderComponent({
+				props: {
+					workflow: { id: 'test-workflow-id' } as IWorkflowDb,
+					loading: false,
+					loadingMore: false,
+					hasMore: false,
+					executions: [execution('exec-ok', 'success'), execution('exec-error', 'error')],
+					temporaryExecution: execution('exec-crashed', 'crashed'),
+				},
+			});
+			await nextTick();
+
+			expect(
+				container.querySelector('workflow-executions-self-healing-prompt-stub'),
+			).toBeInTheDocument();
+			expect(getExecutionSelfHealingStatuses).toHaveBeenCalledWith(expect.anything(), [
+				'exec-crashed',
+				'exec-error',
+			]);
+		});
+
+		it('hides the setup prompt when no execution failed', async () => {
+			const { container } = renderComponent({
+				props: {
+					workflow: { id: 'test-workflow-id' } as IWorkflowDb,
+					loading: false,
+					loadingMore: false,
+					hasMore: false,
+					executions: [execution('exec-ok', 'success')],
+				},
+			});
+			await nextTick();
+
+			expect(
+				container.querySelector('workflow-executions-self-healing-prompt-stub'),
+			).not.toBeInTheDocument();
+			expect(getExecutionSelfHealingStatuses).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('infinite scroll sentinel', () => {

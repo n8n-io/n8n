@@ -1,4 +1,4 @@
-import type { AppResponse } from '@n8n/api-types';
+import type { AppResponse, AppVersionResponse } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { getProject, type Project } from '@n8n/rest-api-client/api/projects';
 import userEvent from '@testing-library/user-event';
@@ -20,7 +20,6 @@ const app: AppResponse = {
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	draftVersionId: null,
 	publishedVersionId: null,
 	publishedUrl: null,
@@ -28,10 +27,28 @@ const app: AppResponse = {
 	updatedAt: '2026-10-02T10:00:00.000Z',
 };
 
+const version: AppVersionResponse = {
+	id: 'v1',
+	appId: 'app-1',
+	label: null,
+	description: null,
+	sourceArtifactId: 1,
+	bundleArtifactId: 2,
+	buildStatus: 'succeeded',
+	createdAt: '2026-10-01T10:00:00.000Z',
+	updatedAt: '2026-10-01T10:00:00.000Z',
+};
+
 const project = (overrides: Partial<Project>) => ({ id: 'project-1', ...overrides }) as Project;
 
 const renderComponent = createComponentRenderer(AppHeader, {
-	props: { projectId: 'project-1', app, tab: 'preview' },
+	props: {
+		projectId: 'project-1',
+		app,
+		publishableVersion: version,
+		tab: 'preview',
+		attentionCount: 0,
+	},
 	global: {
 		stubs: {
 			N8nBreadcrumbs: {
@@ -52,6 +69,16 @@ const renderComponent = createComponentRenderer(AppHeader, {
 						@click="$emit('select', item.id)"
 					>{{ item.label }}</button>
 				</div>`,
+			},
+			AppPublishButton: {
+				props: ['app', 'version'],
+				emits: ['updated'],
+				template:
+					'<button data-test-id="app-publish" @click="$emit(\'updated\', { ...app, publishedVersionId: version.id })">Publish</button>',
+			},
+			AppSharePopover: {
+				props: ['app', 'url'],
+				template: '<div data-test-id="app-share">{{ url }}</div>',
 			},
 			AppActions: {
 				props: ['app'],
@@ -97,11 +124,28 @@ describe('AppHeader', () => {
 		expect(getByTestId('breadcrumb')).toHaveTextContent('Project');
 	});
 
-	it('shows a disabled publish button', () => {
+	it('publishes the publishable version and passes the updated app on', async () => {
 		vi.mocked(getProject).mockResolvedValue(project({ type: 'team', name: 'Marketing' }));
-		const { getByTestId } = renderComponent();
+		const { getByTestId, emitted } = renderComponent();
 
-		expect(getByTestId('app-header-publish')).toBeDisabled();
+		await userEvent.click(getByTestId('app-publish'));
+
+		expect(emitted('updated')).toEqual([[{ ...app, publishedVersionId: 'v1' }]]);
+	});
+
+	it('shows the share button only for a published app', async () => {
+		vi.mocked(getProject).mockResolvedValue(project({ type: 'team', name: 'Marketing' }));
+		const published = {
+			...app,
+			publishedVersionId: 'v1',
+			publishedUrl: 'https://expenses.example.com',
+		};
+		const { queryByTestId, getByTestId, rerender } = renderComponent();
+		expect(queryByTestId('app-share')).not.toBeInTheDocument();
+
+		await rerender({ app: published });
+
+		expect(getByTestId('app-share')).toHaveTextContent('https://expenses.example.com');
 	});
 
 	it('switches to the configure view', async () => {
@@ -147,5 +191,24 @@ describe('AppHeader', () => {
 		await userEvent.click(getByTestId('app-actions'));
 
 		expect(emitted('deleted')).toEqual([['app-1']]);
+	});
+
+	it('shows no attention dot while no connection has a warning', () => {
+		vi.mocked(getProject).mockResolvedValue(project({ type: 'team', name: 'Marketing' }));
+		const { getByRole, queryByTestId } = renderComponent();
+
+		expect(queryByTestId('app-header-configure-attention')).not.toBeInTheDocument();
+		expect(getByRole('radio', { name: 'Configure' })).toBeInTheDocument();
+	});
+
+	it.each([
+		[1, 'Configure, 1 connection needs your attention'],
+		[3, 'Configure, 3 connections need your attention'],
+	])('shows an attention dot on Configure for %i warnings', (attentionCount, name) => {
+		vi.mocked(getProject).mockResolvedValue(project({ type: 'team', name: 'Marketing' }));
+		const { getByRole, getByTestId } = renderComponent({ props: { attentionCount } });
+
+		expect(getByTestId('app-header-configure-attention')).toBeInTheDocument();
+		expect(getByRole('radio', { name })).toHaveTextContent('Configure');
 	});
 });

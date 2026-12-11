@@ -253,6 +253,35 @@ const crmNode = createNodeType({
 	],
 });
 
+// A node with a newer opt-in version: the default version is not the latest one.
+// A versioned node has one description for each group of versions.
+const optInNode = createNodeType({
+	name: 'test.optIn',
+	displayName: 'Opt In',
+	description: 'Ships a newer opt-in version',
+	version: [3, 3.1],
+	defaultVersion: 3.1,
+	builderHint: { searchHint: 'Hint of the default version.' },
+	properties: [modeProperty([{ name: 'Classic', value: 'classic' }])],
+});
+
+const optInNodeLatest = createNodeType({
+	name: 'test.optIn',
+	displayName: 'Opt In',
+	description: 'Ships a newer opt-in version',
+	version: 4,
+	defaultVersion: 3.1,
+	builderHint: { searchHint: 'Hint of the opt-in version.' },
+	properties: [modeProperty([{ name: 'Review', value: 'review' }])],
+});
+
+const OPT_IN_DEFAULT_BLOCK = [
+	'- test.optIn — Opt In v3.1: Ships a newer opt-in version',
+	'  @builderHint Hint of the default version.',
+	'  Discriminators:',
+	'  mode classic: "Classic"',
+];
+
 function search(nodes: INodeTypeDescription[], queries: string[]): string {
 	return searchCodeBuilderNodes(new NodeTypeParser(nodes), queries).results;
 }
@@ -284,6 +313,20 @@ describe('searchCodeBuilderNodes', () => {
 			const result = search([gmailNode], ['gmail']);
 
 			expect(result).toContain('- n8n-nodes-base.gmail — Gmail v2.2: Consume the Gmail API');
+		});
+
+		it('prints the default version and its details when a newer version is opt-in', () => {
+			const result = search([optInNode, optInNodeLatest], ['opt in']);
+
+			expect(result).toBe(
+				[
+					'## "opt in"',
+					'Found 1 nodes:',
+					...OPT_IN_DEFAULT_BLOCK,
+					'',
+					`${EXAMPLE_PREFIX}{ nodeId: "test.optIn", mode: "classic" }`,
+				].join('\n'),
+			);
 		});
 
 		it('does not print the old multi-line fields', () => {
@@ -595,6 +638,32 @@ describe('searchCodeBuilderNodes', () => {
 			);
 		});
 
+		it('expands a related node with its default version when a newer version is opt-in', () => {
+			const source = createNodeType({
+				name: 'test.source',
+				displayName: 'Source',
+				description: 'First node',
+				builderHint: { relatedNodes: [{ nodeType: 'test.beta', relationHint: 'Next step' }] },
+			});
+			const hidden = createNodeType({
+				...beta,
+				builderHint: { relatedNodes: [{ nodeType: 'test.optIn', relationHint: 'Last step' }] },
+			});
+			const parser = new NodeTypeParser([source, hidden, optInNodeLatest, optInNode]);
+
+			const { results } = searchCodeBuilderNodes(parser, ['source'], { nodeFilter });
+
+			expect(results).toContain(
+				[
+					'- test.optIn [RELATED] — Opt In v3.1: Ships a newer opt-in version',
+					'  @builderHint Hint of the default version.',
+					'  Discriminators:',
+					'  mode classic: "Classic"',
+				].join('\n'),
+			);
+			expect(results).not.toContain('v4');
+		});
+
 		it('does not expand the related nodes of a header-only result', () => {
 			const bestMatch = createNodeType({
 				name: 'test.alp',
@@ -671,6 +740,53 @@ describe('formatNodeResult', () => {
 				'  Discriminators: none',
 			].join('\n'),
 		);
+	});
+
+	it('uses the default version, not the latest, when no version is requested', () => {
+		const parser = new NodeTypeParser([optInNodeLatest, optInNode]);
+
+		expect(formatNodeResult(parser, 'test.optIn')).toBe(OPT_IN_DEFAULT_BLOCK.join('\n'));
+	});
+
+	it('uses a requested version that is newer than the default version', () => {
+		const parser = new NodeTypeParser([optInNode, optInNodeLatest]);
+
+		expect(formatNodeResult(parser, 'test.optIn', 4)).toBe(
+			[
+				'- test.optIn — Opt In v4: Ships a newer opt-in version',
+				'  @builderHint Hint of the opt-in version.',
+				'  Discriminators:',
+				'  mode review: "Review"',
+			].join('\n'),
+		);
+	});
+
+	it('uses the default version of a single description with several versions', () => {
+		const parser = new NodeTypeParser([
+			createNodeType({
+				name: 'test.single',
+				displayName: 'Single',
+				description: 'One description',
+				version: [2, 3, 3.1, 4],
+				defaultVersion: 3.1,
+			}),
+		]);
+
+		expect(formatNodeResult(parser, 'test.single')).toContain('Single v3.1:');
+	});
+
+	it('uses the latest version when no description serves the default version', () => {
+		const parser = new NodeTypeParser([
+			createNodeType({
+				name: 'test.stale',
+				displayName: 'Stale',
+				description: 'One description',
+				version: [1, 2],
+				defaultVersion: 5,
+			}),
+		]);
+
+		expect(formatNodeResult(parser, 'test.stale')).toContain('Stale v2:');
 	});
 
 	it('returns undefined for an unknown node', () => {

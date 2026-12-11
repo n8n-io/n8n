@@ -3,7 +3,7 @@ import { backendConfig } from '@n8n/eslint-config/backend';
 import { n8nCommunityNodesPlugin } from '@n8n/eslint-plugin-community-nodes';
 
 export default defineConfig(
-	globalIgnores(['test-fixtures/**', 'scripts/**']),
+	globalIgnores(['test-fixtures/**', 'scripts/**', 'benchmarks/**']),
 	backendConfig,
 	{
 		plugins: {

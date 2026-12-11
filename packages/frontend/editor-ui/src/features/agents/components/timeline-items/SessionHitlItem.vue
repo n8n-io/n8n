@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { formatTimelineTime } from '../../utils/timeline-time';
 import {
 	N8nAiActivityStepButton,
@@ -6,12 +7,15 @@ import {
 	N8nAiActivityStepResultSection,
 	N8nAnimatedCollapsibleContent,
 	N8nBadge,
-	N8nCodeBlock,
+	N8nButton,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import { computed } from 'vue';
+import { useRouter } from 'vue-router';
+import ToolDataBlock from '@/features/ai/shared/components/ToolDataBlock/ToolDataBlock.vue';
+import { formatToolData } from '@/features/ai/shared/components/ToolDataBlock/toolData.utils';
 import { useTimelineItemExpansion } from '../../composables/useTimelineItemExpansion';
 import type { TimelineItem } from '../../session-timeline.types';
 import {
@@ -28,6 +32,15 @@ const props = defineProps<{
 }>();
 
 const i18n = useI18n();
+const router = useRouter();
+const approvalExecutionHref = computed(() => {
+	const { approvalWorkflowId, approvalWorkflowExecutionId } = props.item;
+	if (!approvalWorkflowId || !approvalWorkflowExecutionId) return '';
+	return router.resolve({
+		name: VIEWS.EXECUTION_PREVIEW,
+		params: { workflowId: approvalWorkflowId, executionId: approvalWorkflowExecutionId },
+	}).href;
+});
 
 const label = computed(function getLabel() {
 	return hitlTimelineName(props.item, i18n);
@@ -69,9 +82,7 @@ const content = computed(function getContent() {
 });
 
 const contentCode = computed(function getContentCode() {
-	return typeof content.value === 'string'
-		? content.value
-		: (JSON.stringify(content.value, null, 2) ?? String(content.value));
+	return formatToolData(content.value).text;
 });
 
 const canExpand = computed(function getCanExpand() {
@@ -138,7 +149,18 @@ const { isOpen } = useTimelineItemExpansion({
 							)
 						}}
 					</N8nText>
-					<N8nCodeBlock :code="contentCode" language="json" :class="$style.code" />
+					<ToolDataBlock :value="content" />
+					<div v-if="approvalExecutionHref">
+						<N8nButton
+							variant="outline"
+							size="small"
+							:label="i18n.baseText('agentSessions.workflowLog.openFull')"
+							:href="approvalExecutionHref"
+							target="_blank"
+							rel="noopener noreferrer"
+							data-test-id="open-approval-execution"
+						/>
+					</div>
 				</N8nAiActivityStepResultSection>
 			</N8nAnimatedCollapsibleContent>
 		</CollapsibleRoot>
@@ -147,14 +169,14 @@ const { isOpen } = useTimelineItemExpansion({
 
 <style module lang="scss">
 .step .activityButton {
-	--ai-activity-step--padding: var(--spacing--2xs);
+	--n8n-ai-activity-step--padding: var(--spacing--2xs);
 	--button--color--background-hover: var(--background--hover);
 	--button--color--background-active: var(--background--active);
 }
 
 .step {
 	margin-inline: var(--spacing--2xs);
-	--ai-activity-step--color: var(--text-color--subtle);
+	--n8n-ai-activity-step--color: var(--text-color--subtle);
 }
 
 .header {
@@ -214,9 +236,5 @@ const { isOpen } = useTimelineItemExpansion({
 
 .title {
 	margin-top: var(--spacing--xs);
-}
-
-.code {
-	background-color: var(--background--surface);
 }
 </style>

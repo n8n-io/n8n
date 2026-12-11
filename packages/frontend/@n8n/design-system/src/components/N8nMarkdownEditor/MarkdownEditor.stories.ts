@@ -201,8 +201,11 @@ export const Readonly: Story = {
 export const Expanded: Story = {
 	args: {
 		...Default.args,
+		modelValue: 'Answer questions about our help center.',
 		allowExpandedView: true,
-		maxHeight: '320px',
+		showToolbar: 'floating',
+		expandedViewToolbarMode: 'always',
+		expandedViewMinHeight: 'min(60dvh, calc(var(--height--5xl) * 5))',
 	},
 	parameters: {
 		docs: {

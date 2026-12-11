@@ -12,4 +12,9 @@ export interface LicenseProvider {
 
 	/** Returns the value of a feature in the user's license plan, typically a boolean or integer. */
 	getValue<T extends keyof FeatureReturnType>(feature: T): FeatureReturnType[T];
+
+	isEnterprisePlan(): boolean;
+
+	/** Registers a handler that runs when the license certificate changes. Returns an unsubscribe function. */
+	onCertRefresh?(refreshCallback: (cert: string) => void): () => void;
 }

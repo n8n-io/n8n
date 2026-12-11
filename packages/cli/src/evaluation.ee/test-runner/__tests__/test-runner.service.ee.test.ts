@@ -30,7 +30,7 @@ import type { ConcurrencyControlService } from '@/concurrency/concurrency-contro
 import { TestRunError } from '@/evaluation.ee/test-runner/errors.ee';
 import type { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
-import type { Publisher } from '@/scaling/pubsub/publisher.service';
+import type { Publisher } from '@n8n/backend-services';
 import type { OwnershipService } from '@/services/ownership.service';
 import type { Telemetry } from '@/telemetry';
 import type { WorkflowRunner } from '@/workflow-runner';
@@ -160,6 +160,43 @@ describe('TestRunnerService', () => {
 			});
 
 			expect(readOutputs(execution, 'End')).toEqual({});
+		});
+	});
+
+	describe('resolveCaseOutputs (per-case output capture)', () => {
+		const resolveOutputs = (execution: IRun, workflow: IWorkflowBase) =>
+			(
+				testRunnerService as unknown as {
+					resolveCaseOutputs(
+						execution: IRun,
+						workflow: IWorkflowBase,
+						endNodeName: string | undefined,
+					): Record<string, unknown>;
+				}
+			).resolveCaseOutputs(execution, workflow, undefined);
+
+		// The editor does not store `operation` when it is the node default (`setOutputs`).
+		test.each([
+			{ stored: 'no operation', parameters: {} },
+			{ stored: 'the setOutputs operation', parameters: { operation: 'setOutputs' } },
+		])('reads the Set Outputs node data when the node stores $stored', ({ parameters }) => {
+			// A plain object, because `mock()` returns a function for a missing `operation`.
+			const workflow = {
+				nodes: [{ name: 'Set Outputs', type: EVALUATION_NODE_TYPE, parameters }],
+			} as unknown as IWorkflowBase;
+			const execution = mock<IRun>({
+				data: {
+					resultData: {
+						runData: {
+							'Set Outputs': [
+								{ data: { main: [[{ json: {}, evaluationData: { echo: 'echo: hi' } }]] } },
+							],
+						},
+					},
+				},
+			});
+
+			expect(resolveOutputs(execution, workflow)).toEqual({ echo: 'echo: hi' });
 		});
 	});
 
@@ -581,7 +618,7 @@ describe('TestRunnerService', () => {
 			expect(runCallArg).toHaveProperty('forceFullExecutionData', true);
 		});
 
-		test('should call workflowRunner.run with correct data in queue execution mode and manual offload', async () => {
+		test('should call workflowRunner.run with correct data in queue execution mode', async () => {
 			const queueModeConfig = mockInstance(ExecutionsConfig, { mode: 'queue' });
 			const testRunnerService = new TestRunnerService(
 				logger,
@@ -605,7 +642,6 @@ describe('TestRunnerService', () => {
 				ownershipService,
 				txRunner,
 			);
-			process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
 
 			// Create workflow with a trigger node
 			const triggerNodeName = 'Dataset Trigger';
@@ -652,7 +688,7 @@ describe('TestRunnerService', () => {
 			expect(runCallArg).toHaveProperty('workflowData.settings.saveExecutionProgress', false);
 			expect(runCallArg).toHaveProperty('userId', metadata.userId);
 
-			// In queue mode with offloading, executionData.executionData should not exist
+			// In queue mode, executionData.executionData should not exist
 			expect(runCallArg).not.toHaveProperty('executionData.executionData');
 			expect(runCallArg).not.toHaveProperty('executionData.executionData.nodeExecutionStack');
 
@@ -674,9 +710,6 @@ describe('TestRunnerService', () => {
 				operation: 'getRows',
 			});
 			expect(runCallArg).toHaveProperty('forceFullExecutionData', true);
-
-			// after reset
-			delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
 		});
 
 		test('should wait for execution to finish and return result', async () => {
@@ -2687,6 +2720,7 @@ describe('TestRunnerService', () => {
 				expect(evaluationCollectionRepository.updateInsightsCache).toHaveBeenCalledWith(
 					'col-x',
 					null,
+					{},
 				);
 			});
 
@@ -2732,6 +2766,7 @@ describe('TestRunnerService', () => {
 				expect(evaluationCollectionRepository.updateInsightsCache).toHaveBeenCalledWith(
 					'col-y',
 					null,
+					{},
 				);
 			});
 		});

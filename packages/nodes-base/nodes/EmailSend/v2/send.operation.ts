@@ -206,7 +206,11 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 			const bccEmail = toMailAddressString(options.bccEmail);
 			const replyTo = toMailAddressString(options.replyTo);
 
-			const transporter = configureTransport(credentials, options);
+			const transporter = configureTransport(
+				credentials,
+				options,
+				this.helpers.getSecureEgressFilter(),
+			);
 
 			const mailOptions: IDataObject = {
 				from: fromEmail,

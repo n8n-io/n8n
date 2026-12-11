@@ -11,6 +11,7 @@ import { join, relative } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 import { matchesGlobalTrigger } from './global-triggers.js';
+import { LOCKFILE } from './read-lockfile-impact.js';
 import { findWorkspaceRoot, toPosix } from './path-utils.js';
 
 function parseJsonFile<T>(path: string): T {
@@ -109,6 +110,9 @@ export interface AnalyzeOptions {
 	rootDir?: string;
 	/** Repo-root-relative, forward slashes. `null` = no signal → all packages. */
 	changedFiles: string[] | null;
+	/** Packages whose resolved dependencies changed in pnpm-lock.yaml. With it, a
+	 *  lockfile change affects only these packages; without it, every package. */
+	lockfileImpactedPackages?: string[] | null;
 }
 
 function loadWorkspacePackages(rootDir: string): WorkspacePackage[] {
@@ -210,28 +214,28 @@ function loadTurboExtraInputs(rootDir: string, packages: WorkspacePackage[]): Tu
 	return bindings;
 }
 
-export function affectedPackages(options: AnalyzeOptions): string[] {
-	const rootDir = options.rootDir ?? findWorkspaceRoot(process.cwd());
-	const packages = loadWorkspacePackages(rootDir);
-	const allNames = packages.map((p) => p.name).sort();
-
-	// No signal (local dev, missing env) → safest default: everything.
-	if (options.changedFiles === null) return allNames;
-
-	if (options.changedFiles.some(matchesGlobalTrigger)) return allNames;
-
-	const direct = new Set<string>();
-	for (const file of options.changedFiles) {
+/** Packages that own a changed file, directly or through a turbo extra input. */
+function changedPackages(
+	rootDir: string,
+	packages: WorkspacePackage[],
+	changedFiles: string[],
+): { owners: Set<string>; extraInputConsumers: Set<string> } {
+	const owners = new Set<string>();
+	for (const file of changedFiles) {
 		const owner = packages.find((p) => file === p.dir || file.startsWith(`${p.dir}/`));
-		if (owner) direct.add(owner.name);
+		if (owner) owners.add(owner.name);
 	}
 
+	const extraInputConsumers = new Set<string>();
 	for (const { packageName, pathPrefix } of loadTurboExtraInputs(rootDir, packages)) {
-		if (options.changedFiles.some((f) => f === pathPrefix || f.startsWith(`${pathPrefix}/`))) {
-			direct.add(packageName);
+		if (changedFiles.some((f) => f === pathPrefix || f.startsWith(`${pathPrefix}/`))) {
+			extraInputConsumers.add(packageName);
 		}
 	}
+	return { owners, extraInputConsumers };
+}
 
+function mapDependents(packages: WorkspacePackage[]): Map<string, string[]> {
 	const dependents = new Map<string, string[]>();
 	for (const pkg of packages) {
 		for (const dep of pkg.workspaceDeps) {
@@ -240,14 +244,59 @@ export function affectedPackages(options: AnalyzeOptions): string[] {
 			dependents.set(dep, list);
 		}
 	}
+	return dependents;
+}
 
-	const affected = new Set<string>();
-	const queue = [...direct];
+/** The seeds plus everything transitively downstream of them. */
+function withDependents(seeds: Iterable<string>, dependents: Map<string, string[]>): Set<string> {
+	const reached = new Set<string>();
+	const queue = [...seeds];
 	while (queue.length > 0) {
 		const name = queue.shift()!;
-		if (affected.has(name)) continue;
-		affected.add(name);
+		if (reached.has(name)) continue;
+		reached.add(name);
 		queue.push(...(dependents.get(name) ?? []));
 	}
+	return reached;
+}
+
+export function affectedPackages(options: AnalyzeOptions): string[] {
+	const rootDir = options.rootDir ?? findWorkspaceRoot(process.cwd());
+	const packages = loadWorkspacePackages(rootDir);
+	const allNames = packages.map((p) => p.name).sort();
+
+	// No signal (local dev, missing env) → safest default: everything.
+	if (options.changedFiles === null) return allNames;
+
+	const lockfileImpact = options.lockfileImpactedPackages;
+	const globalTrigger = options.changedFiles.some(
+		(file) => matchesGlobalTrigger(file) && !(file === LOCKFILE && lockfileImpact),
+	);
+	if (globalTrigger) return allNames;
+
+	const { owners, extraInputConsumers } = changedPackages(rootDir, packages, options.changedFiles);
+	const affected = withDependents([...owners, ...extraInputConsumers], mapDependents(packages));
+	// The lockfile impact already follows workspace links, so its packages need
+	// no dependents walk: a devDependency change does not reach a dependent.
+	if (lockfileImpact && options.changedFiles.includes(LOCKFILE)) {
+		for (const name of lockfileImpact) if (allNames.includes(name)) affected.add(name);
+	}
 	return [...affected].sort();
+}
+
+/**
+ * Packages that a changed file outside the package affects: through a
+ * workspace dependency or a turbo extra input. `vitest related` only follows
+ * the package's own files, so it cannot see these changes.
+ */
+export function dependencyAffectedPackages(options: {
+	rootDir?: string;
+	changedFiles: string[];
+}): string[] {
+	const rootDir = options.rootDir ?? findWorkspaceRoot(process.cwd());
+	const packages = loadWorkspacePackages(rootDir);
+	const dependents = mapDependents(packages);
+	const { owners, extraInputConsumers } = changedPackages(rootDir, packages, options.changedFiles);
+	const seeds = [...owners].flatMap((name) => dependents.get(name) ?? []);
+	return [...withDependents([...seeds, ...extraInputConsumers], dependents)].sort();
 }

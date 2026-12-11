@@ -1,4 +1,5 @@
 import type { IExecuteFunctions, INode } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
 import { mock, mockDeep } from 'vitest-mock-extended';
 
@@ -37,7 +38,7 @@ describe('Audio Transcribe Operation', () => {
 		mockNode = mock<INode>({
 			id: 'test-node',
 			name: 'OpenAI Audio Transcribe',
-			type: 'n8n-nodes-base.openAi',
+			type: '@n8n/n8n-nodes-langchain.openAi',
 			typeVersion: 2,
 			position: [0, 0],
 			parameters: {},
@@ -110,7 +111,7 @@ describe('Audio Transcribe Operation', () => {
 		const mockFormDataInstance = lastFormDataInstance.current;
 
 		expect(mockFormDataAppend).toHaveBeenCalledWith('model', 'whisper-1');
-		expect(apiRequestSpy).toHaveBeenCalledWith('POST', '/audio/transcriptions', {
+		expect(apiRequestSpy).toHaveBeenCalledWith('POST', requestPath`/audio/transcriptions`, {
 			option: { formData: mockFormDataInstance },
 			headers: { 'content-type': 'multipart/form-data' },
 		});

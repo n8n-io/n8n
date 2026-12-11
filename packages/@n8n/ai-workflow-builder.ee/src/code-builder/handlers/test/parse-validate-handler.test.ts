@@ -411,9 +411,9 @@ describe('ParseValidateHandler', () => {
 		});
 
 		describe('node without a version that the SDK does not know', () => {
-			const unknownVersionError = (nodeType: string) =>
+			const unknownVersionError = (nodeType: string, wording = 'default') =>
 				new Error(
-					`node(): cannot find the latest version of node type '${nodeType}'. Check that the node type is correct, or pass the version: node('${nodeType}', name, parameters, { version: 1 })`,
+					`node(): cannot find the ${wording} version of node type '${nodeType}'. Check that the node type is correct, or pass the version: node('${nodeType}', name, parameters, { version: 1 })`,
 				);
 			const mockBuilder = {
 				regenerateNodeIds: vi.fn(),
@@ -421,11 +421,16 @@ describe('ParseValidateHandler', () => {
 				generatePinData: vi.fn(),
 				toJSON: vi.fn().mockReturnValue({ id: 'test', name: 'Test', nodes: [], connections: {} }),
 			};
-			const providerWith = (versions: Record<string, number | number[]>) =>
+			const providerWith = (
+				versions: Record<string, number | number[]>,
+				defaultVersions: Record<string, number> = {},
+			) =>
 				({
 					getByNameAndVersion: vi.fn((name: string) => {
 						if (!(name in versions)) throw new Error(`Unrecognized node type: ${name}`);
-						return { description: { version: versions[name] } };
+						return {
+							description: { version: versions[name], defaultVersion: defaultVersions[name] },
+						};
 					}),
 				}) as unknown as INodeTypes;
 
@@ -439,7 +444,7 @@ describe('ParseValidateHandler', () => {
 				mockParseWorkflowCodeToBuilder.mockReset();
 			});
 
-			it('registers the latest version from the provider and parses the code again', async () => {
+			it('registers the default version from the provider and parses the code again', async () => {
 				mockParseWorkflowCodeToBuilder
 					.mockImplementationOnce(() => {
 						throw unknownVersionError('n8n-nodes-community.first');
@@ -462,6 +467,43 @@ describe('ParseValidateHandler', () => {
 				expect(mockParseWorkflowCodeToBuilder).toHaveBeenCalledTimes(3);
 			});
 
+			it('registers the default version when a newer version is opt-in', async () => {
+				mockParseWorkflowCodeToBuilder
+					.mockImplementationOnce(() => {
+						throw unknownVersionError('n8n-nodes-community.optIn');
+					})
+					.mockImplementationOnce(() => {
+						throw unknownVersionError('n8n-nodes-community.stale');
+					})
+					.mockReturnValue(mockBuilder);
+				const nodeTypesProvider = providerWith(
+					{ 'n8n-nodes-community.optIn': [2, 3, 3.1, 4], 'n8n-nodes-community.stale': [1, 2] },
+					// The description of `stale` does not serve its default version.
+					{ 'n8n-nodes-community.optIn': 3.1, 'n8n-nodes-community.stale': 5 },
+				);
+
+				await new ParseValidateHandler({ nodeTypesProvider }).parseAndValidate('code');
+
+				expect(mockRegisterNodeVersions.mock.calls).toEqual([
+					[{ 'n8n-nodes-community.optIn': 3.1 }],
+					[{ 'n8n-nodes-community.stale': 2 }],
+				]);
+			});
+
+			it('reads the node type from an older SDK error that says "latest version"', async () => {
+				mockParseWorkflowCodeToBuilder
+					.mockImplementationOnce(() => {
+						throw unknownVersionError('n8n-nodes-community.first', 'latest');
+					})
+					.mockReturnValue(mockBuilder);
+				const nodeTypesProvider = providerWith({ 'n8n-nodes-community.first': 2 });
+
+				await new ParseValidateHandler({ nodeTypesProvider }).parseAndValidate('code');
+
+				expect(mockRegisterNodeVersions.mock.calls).toEqual([[{ 'n8n-nodes-community.first': 2 }]]);
+				expect(mockParseWorkflowCodeToBuilder).toHaveBeenCalledTimes(2);
+			});
+
 			it('stops when the node type fails again after its registration', async () => {
 				mockParseWorkflowCodeToBuilder.mockImplementation(() => {
 					throw unknownVersionError('n8n-nodes-community.first');
@@ -471,7 +513,7 @@ describe('ParseValidateHandler', () => {
 				await expect(
 					new ParseValidateHandler({ nodeTypesProvider }).parseAndValidate('code'),
 				).rejects.toThrow(
-					"cannot find the latest version of node type 'n8n-nodes-community.first'",
+					"cannot find the default version of node type 'n8n-nodes-community.first'",
 				);
 				expect(mockRegisterNodeVersions).toHaveBeenCalledTimes(1);
 				expect(mockParseWorkflowCodeToBuilder).toHaveBeenCalledTimes(2);
@@ -486,7 +528,7 @@ describe('ParseValidateHandler', () => {
 					await expect(
 						new ParseValidateHandler({ nodeTypesProvider }).parseAndValidate('code'),
 					).rejects.toThrow(
-						"cannot find the latest version of node type 'n8n-nodes-community.first'",
+						"cannot find the default version of node type 'n8n-nodes-community.first'",
 					);
 				}
 				expect(mockRegisterNodeVersions).not.toHaveBeenCalled();

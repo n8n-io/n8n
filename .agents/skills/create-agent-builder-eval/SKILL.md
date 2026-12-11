@@ -5,14 +5,32 @@ description: >-
   Agents through Agent Builder. Use when a change under
   packages/cli/src/modules/agents affects build-agent routing, Agent setup,
   model or credential selection, tools, MCP servers, integrations, skills,
-  tasks, testing, or user-facing build responses. Requires LangTracer access
-  before authoring so each finished case can be published.
+  tasks, testing, or user-facing build responses. Grades the build only. Not
+  for runtime evals that run an existing Agent against a simulated user: use
+  create-agent-runtime-eval for those. If a request does not say whether
+  it grades building or running the Agent, ask before you start. Requires
+  LangTracer access before authoring so each finished case can be published.
 ---
 
 # Create an Agent Builder eval
 
 Use the shared Instance AI eval harness. Agent cases use an Agent-specific
 authoring directory, dataset, and LangTracer suite.
+
+This skill grades the builder: a user asks the assistant to build or change an
+Agent. It does not run the Agent against a simulated user. Pick the skill from
+the question the case answers:
+
+| Question | Skill |
+|---|---|
+| Does the Agent behave right when a user talks to it? | [create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md) |
+| Does the builder build or change the right Agent? | [create-agent-builder-eval](../create-agent-builder-eval/SKILL.md) |
+| Does the assistant build a working workflow? | [create-instance-ai-eval](../create-instance-ai-eval/SKILL.md) |
+
+If the request does not say whether it grades building the Agent or running
+it (for example, "add an agent eval" or "write an eval for this Agent"), ask
+the user before you do anything else.
+Do not guess from the skill name.
 
 ## Required LangTracer preflight
 
@@ -121,7 +139,13 @@ mode too, in the same message as the autonomy question.
 For Agent cases, recommend
 [Instance AI capabilities — agents](https://lang-tracer.n8n-maintenance.workers.dev/suites/10)
 (slug `agents`). Offer `baseline` as well: the Instance AI (INS) team monitors
-it and it runs nightly. Get the full list from `list_suites`. Use the suite the
+it and it runs nightly. Always list
+[Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135)
+as an option too. Say that it is for runtime cases and that the Agents team
+owns it. If the driver picks
+it, stop and follow
+[create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md): this skill
+does not write runtime cases. Get the full list from `list_suites`. Use the suite the
 driver picks in every push command, in place of `agents` in the examples below.
 Keep the `agents` dataset and the `data/agents/` directory. They do not depend
 on the suite.
@@ -222,8 +246,7 @@ Follow "A red is signal" in the general skill. For Agent cases, add this:
      "Not reproduced in the eval. Based on trace analysis."
 4. **Check the builder's own guidance for the gap.** Read the files that steer
    Agent Builder:
-   `packages/cli/src/modules/agents/builder/agents-builder-prompts.ts`,
-   `packages/cli/src/modules/agents/builder/prompts/`, and
+   `packages/cli/src/modules/agents/builder/prompts/` and
    `packages/cli/src/modules/agents/builder/skills/`. Also read the Instance AI
    orchestrator prompt in `packages/@n8n/instance-ai/src/agent/system-prompt.ts`.
    If none of them covers the failing situation, add that to the ticket as a

@@ -7,7 +7,14 @@ import {
 	handleCycles,
 	rewireGraph,
 } from 'n8n-core';
-import type { IConnections, INode, IRunData, ITaskData, NodeConnectionType } from 'n8n-workflow';
+import type {
+	IConnections,
+	INode,
+	IPinData,
+	IRunData,
+	ITaskData,
+	NodeConnectionType,
+} from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 
 import {
@@ -106,7 +113,7 @@ describe('buildMockedStepRunData', () => {
 			nodes,
 			connections,
 			targetName: 'Target',
-			mockItems: toExecutionItems([{ id: 7 }]),
+			mockItems: toExecutionItems([{ json: { id: 7 } }]),
 		});
 
 		expect(itemsOn(runData, 'Transform')).toEqual([{ json: { id: 7 } }]);
@@ -127,7 +134,7 @@ describe('buildMockedStepRunData', () => {
 			nodes,
 			connections,
 			targetName: 'Target',
-			mockItems: toExecutionItems([{ ok: true }]),
+			mockItems: toExecutionItems([{ json: { ok: true } }]),
 		});
 
 		expect(itemsOn(runData, 'IF', 0)).toEqual([]);
@@ -142,7 +149,7 @@ describe('buildMockedStepRunData', () => {
 			nodes,
 			connections,
 			targetName: 'Target',
-			mockItems: toExecutionItems([{ a: 1 }]),
+			mockItems: toExecutionItems([{ json: { a: 1 } }]),
 		});
 
 		// The disabled node is removed from the engine's graph, so writing run
@@ -167,7 +174,7 @@ describe('buildMockedStepRunData', () => {
 			nodes,
 			connections,
 			targetName: 'Merge',
-			mockItems: toExecutionItems([{ v: 1 }]),
+			mockItems: toExecutionItems([{ json: { v: 1 } }]),
 		});
 
 		expect(itemsOn(runData, 'A')).toEqual([{ json: { v: 1 } }]);
@@ -182,7 +189,7 @@ describe('buildMockedStepRunData', () => {
 			nodes,
 			connections,
 			targetName: 'Work',
-			mockItems: toExecutionItems([{}]),
+			mockItems: toExecutionItems([{ json: {} }]),
 		});
 
 		expect(mockedNodeNames).toEqual(['Loop']);
@@ -193,11 +200,36 @@ describe('buildMockedStepRunData', () => {
 			nodes: [node('Alone')],
 			connections: {},
 			targetName: 'Alone',
-			mockItems: toExecutionItems([{ a: 1 }]),
+			mockItems: toExecutionItems([{ json: { a: 1 } }]),
 		});
 
 		expect(runData).toEqual({});
 		expect(mockedNodeNames).toEqual([]);
+	});
+});
+
+describe('toExecutionItems', () => {
+	it('keeps the binary data of an item', () => {
+		const binary = {
+			data: { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' },
+		};
+
+		expect(toExecutionItems([{ json: { n: 1 } }, { json: { n: 2 }, binary }])).toEqual([
+			{ json: { n: 1 } },
+			{ json: { n: 2 }, binary },
+		]);
+	});
+
+	it('puts the files into `json._files` in combined binary mode', () => {
+		const png = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+		const pdf = { id: 'filesystem-v2:b', data: 'filesystem-v2', mimeType: 'application/pdf' };
+
+		expect(
+			toExecutionItems(
+				[{ json: { n: 1 } }, { json: { n: 2, _files: { doc: pdf } }, binary: { data: png } }],
+				'combined',
+			),
+		).toEqual([{ json: { n: 1 } }, { json: { n: 2, _files: { doc: pdf, data: png } } }]);
 	});
 });
 
@@ -236,7 +268,7 @@ describe('planStepRun', () => {
 			nodes,
 			connections,
 			targetName: 'Target',
-			mockItems: toExecutionItems([{ id: 1 }]),
+			mockItems: toExecutionItems([{ json: { id: 1 } }]),
 		});
 
 		expect(plan.inputMode).toBe('mocked');
@@ -249,7 +281,7 @@ describe('planStepRun', () => {
 			nodes: [node('Alone')],
 			connections: {},
 			targetName: 'Alone',
-			mockItems: toExecutionItems([{ id: 1 }]),
+			mockItems: toExecutionItems([{ json: { id: 1 } }]),
 		});
 
 		expect(plan.inputMode).toBe('chain');
@@ -376,7 +408,7 @@ describe('planStepRun', () => {
 				connections,
 				targetName: 'Target',
 				priorRunData,
-				pinnedNodeNames: ['Trigger'],
+				pinData: { Trigger: [{ json: {} }] },
 			});
 
 			expect(plan.inputMode).toBe('reused-execution');
@@ -390,6 +422,7 @@ describe('planStepRun', () => {
 			graphNodes: INode[],
 			graphConnections: IConnections,
 			runData: IRunData,
+			pinData: IPinData = {},
 		) {
 			const graph = DirectedGraph.fromNodesAndConnections(graphNodes, graphConnections);
 			const byName = graph.getNodes();
@@ -403,7 +436,7 @@ describe('planStepRun', () => {
 				trigger,
 				destination,
 				runData: cleaned,
-				pinData: {},
+				pinData,
 			});
 			return [...handleCycles(subgraph, startNodes, trigger)].map((startNode) => startNode.name);
 		}
@@ -437,10 +470,53 @@ describe('planStepRun', () => {
 				connections,
 				targetName: 'Target',
 				priorRunData,
-				pinnedNodeNames: ['Fetch'],
+				pinData: { Fetch: [{ json: {} }] },
 			});
 
 			expect(plan.unhonoredInput?.upstreamNodeNames).toEqual(['Fetch']);
+		});
+
+		it('follows only the first output of a pinned node, because the engine sends pinned data only there', () => {
+			const branching = [node('Trigger'), node('IF'), node('Side'), node('Target')];
+			const branchConnections = connect(
+				['Trigger', 'IF'],
+				['IF:0', 'Target'],
+				['IF:1', 'Side'],
+				['Side', 'Target'],
+			);
+			const priorRunData: IRunData = { Trigger: [taskData([{ json: {} }])] };
+
+			const plan = planStepRun({
+				nodes: branching,
+				connections: branchConnections,
+				targetName: 'Target',
+				priorRunData,
+				pinData: { IF: [{ json: {} }] },
+			});
+
+			expect(plan.inputMode).toBe('reused-execution');
+			expect(
+				engineStartNodes(branching, branchConnections, priorRunData, { IF: [{ json: {} }] }),
+			).toEqual(['Target']);
+		});
+
+		it('does not follow a node pinned with no items, because the engine sends nothing on', () => {
+			const chain = [node('Trigger'), node('Empty'), node('Next'), node('Target')];
+			const chainConnections = connect(['Trigger', 'Empty'], ['Empty', 'Next'], ['Next', 'Target']);
+			const priorRunData: IRunData = { Trigger: [taskData([{ json: {} }])] };
+			const pinData: IPinData = { Empty: [] };
+
+			const plan = planStepRun({
+				nodes: chain,
+				connections: chainConnections,
+				targetName: 'Target',
+				priorRunData,
+				pinData,
+			});
+
+			expect(plan.inputMode).toBe('reused-execution');
+			expect(plan.unhonoredInput).toBeUndefined();
+			expect(engineStartNodes(chain, chainConnections, priorRunData, pinData)).toEqual([]);
 		});
 
 		describe('a Loop Over Items node above the target', () => {
@@ -459,7 +535,7 @@ describe('planStepRun', () => {
 			});
 			const plan = (connections: IConnections, input: Partial<Parameters<typeof planStepRun>[0]>) =>
 				planStepRun({ nodes: loopNodes, connections, targetName: 'Target', ...input });
-			const mockItems = toExecutionItems([{ id: 1 }]);
+			const mockItems = toExecutionItems([{ json: { id: 1 } }]);
 
 			it('refuses a replay that starts at an unfinished loop with no input', () => {
 				// Loop "loop" -> Target, and nothing feeds the Loop node. With no
@@ -611,7 +687,7 @@ describe('planStepRun', () => {
 			nodes,
 			connections,
 			targetName: 'Target',
-			mockItems: toExecutionItems([{ id: 2 }]),
+			mockItems: toExecutionItems([{ json: { id: 2 } }]),
 			priorRunData,
 		});
 
@@ -646,7 +722,7 @@ describe('a mocked request without a loop never goes unhonoured', () => {
 			nodes,
 			connections,
 			targetName: 'Target',
-			mockItems: toExecutionItems([{ id: 1 }]),
+			mockItems: toExecutionItems([{ json: { id: 1 } }]),
 		});
 
 		expect(plan.unhonoredInput).toBeUndefined();
@@ -747,7 +823,7 @@ describe('sub-node targets', () => {
 			nodes,
 			connections,
 			targetName: 'Calculator',
-			mockItems: toExecutionItems([{ id: 1 }]),
+			mockItems: toExecutionItems([{ json: { id: 1 } }]),
 		});
 
 		// Without this the plan finds no main parent of the tool, degrades to a
@@ -829,7 +905,7 @@ describe('sub-node targets', () => {
 			nodes: orphan,
 			connections: {},
 			targetName: 'Calculator',
-			mockItems: toExecutionItems([{ id: 1 }]),
+			mockItems: toExecutionItems([{ json: { id: 1 } }]),
 		});
 
 		// Nothing above it to keep from running, so the plan has nothing to say.
@@ -886,7 +962,7 @@ describe('the plan against the engine rules', () => {
 			nodes,
 			connections,
 			targetName: 'Calculator',
-			mockItems: toExecutionItems([{ id: 1 }]),
+			mockItems: toExecutionItems([{ json: { id: 1 } }]),
 		});
 
 		expect(startNodesFor(plan.runData!)).toEqual([TOOL_EXECUTOR_NODE_NAME]);
@@ -936,7 +1012,7 @@ describe('the plan against the engine rules', () => {
 			nodes: withDownstream,
 			connections: connectionsWithDownstream,
 			targetName: 'Calculator',
-			mockItems: toExecutionItems([{ id: 1 }]),
+			mockItems: toExecutionItems([{ json: { id: 1 } }]),
 		});
 
 		const graph = new DirectedGraph()
@@ -998,7 +1074,7 @@ describe('the plan against the engine rules', () => {
 				nodes: stacked,
 				connections: stackedConnections,
 				targetName: 'Calculator',
-				mockItems: toExecutionItems([{ id: 1 }]),
+				mockItems: toExecutionItems([{ json: { id: 1 } }]),
 			});
 
 			const graph = new DirectedGraph()

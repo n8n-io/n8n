@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue';
-import type { UserAction } from '@n8n/design-system';
+import type { ActionDropdownItem, UserAction } from '@n8n/design-system';
 import type {
 	WorkflowHistory,
 	WorkflowVersionId,
@@ -9,7 +9,7 @@ import type {
 import { useI18n } from '@n8n/i18n';
 import type { IUser } from 'n8n-workflow';
 
-import { N8nActionToggle, N8nIconButton, N8nTooltip, N8nText } from '@n8n/design-system';
+import { N8nActionDropdown, N8nIconButton, N8nTooltip, N8nText } from '@n8n/design-system';
 import {
 	getLastPublishedVersion,
 	formatTimestamp,
@@ -22,6 +22,7 @@ import type {
 } from '@/features/workflows/workflowHistory/types';
 import WorkflowVersionStatusIndicator from './WorkflowVersionStatusIndicator.vue';
 import WorkflowHistoryPublishedTooltip from './WorkflowHistoryPublishedTooltip.vue';
+import WorkflowVersionEngineBadge from './WorkflowVersionEngineBadge.vue';
 
 const props = withDefaults(
 	defineProps<{
@@ -32,6 +33,7 @@ const props = withDefaults(
 		isSelected?: boolean;
 		isPublished?: boolean;
 		isGrouped?: boolean;
+		isPending?: boolean;
 		isWorkflowDiffsEnabled?: boolean;
 	}>(),
 	{
@@ -39,6 +41,7 @@ const props = withDefaults(
 		isSelected: false,
 		isPublished: false,
 		isGrouped: false,
+		isPending: false,
 		isWorkflowDiffsEnabled: false,
 	},
 );
@@ -134,6 +137,17 @@ const compareTooltipLines = computed(() => {
 	};
 });
 
+const dropdownItems = computed<Array<ActionDropdownItem<string>>>(() =>
+	props.actions.map((action) => ({
+		id: action.value,
+		label: action.label,
+		disabled: action.disabled,
+		divided: action.divided,
+		tooltip: action.tooltip,
+		trailingIcon: action.type === 'external-link' ? 'external-link' : undefined,
+	})),
+);
+
 const onAction = (value: string) => {
 	const action = value as WorkflowHistoryActionTypes[number];
 	emit('action', {
@@ -190,10 +204,7 @@ onMounted(() => {
 		>
 			<!-- Timeline column -->
 			<span :class="$style.timelineColumn">
-				<template v-if="!props.isGrouped">
-					<WorkflowVersionStatusIndicator :status="versionStatus" />
-				</template>
-				<span v-else :class="$style.timelineLine" />
+				<WorkflowVersionStatusIndicator v-if="!props.isGrouped" :status="versionStatus" />
 			</span>
 
 			<div :class="$style.wrapper">
@@ -205,6 +216,7 @@ onMounted(() => {
 								({{ i18n.baseText('workflowHistory.item.active') }})
 							</template>
 						</N8nText>
+						<WorkflowVersionEngineBadge :settings="props.item.settings" />
 					</div>
 					<div :class="$style.metaRow">
 						<N8nText size="small" color="text-base" :class="$style.metaAuthor">
@@ -236,14 +248,35 @@ onMounted(() => {
 						@click.stop="onCompareClick"
 					/>
 				</N8nTooltip>
-				<N8nActionToggle
+				<!-- Replaces the menu while an action on this version runs, so the row shows progress. -->
+				<span v-if="props.isPending" :class="$style.actions" @click.stop>
+					<N8nIconButton
+						variant="ghost"
+						icon="ellipsis-12"
+						size="small"
+						icon-size="small"
+						loading
+						:aria-label="i18n.baseText('workflowHistory.content.actions')"
+						data-test-id="workflow-history-list-item-pending"
+					/>
+				</span>
+				<span
+					v-else
 					:class="$style.actions"
-					:actions="props.actions"
-					placement="bottom-end"
-					@action="onAction"
+					data-test-id="workflow-history-list-item-actions"
 					@click.stop
-					@visible-change="onVisibleChange"
-				/>
+				>
+					<N8nActionDropdown
+						:items="dropdownItems"
+						activator-icon="ellipsis-12"
+						activator-size="small"
+						activator-icon-size="small"
+						placement="bottom-end"
+						:modal="false"
+						@select="onAction"
+						@visible-change="onVisibleChange"
+					/>
+				</span>
 			</div>
 		</li>
 	</component>
@@ -270,20 +303,17 @@ $hoverBackground: var(--color--background--light-1);
 		}
 	}
 
-	margin-top: var(--spacing--lg);
+	// The gap above the item. The timeline line spans it.
+	--timeline-gap: var(--spacing--lg);
+	margin-top: var(--timeline-gap);
 
 	&.firstItem {
 		margin-top: 0;
 	}
 
-	// Line segment in the gap above this item (not for first item)
-	&:not(.firstItem):not(.grouped)::before {
-		@include timeline-gap-line;
-	}
-
-	// Grouped items have smaller gap with line going through
+	// Grouped items have a smaller gap
 	&.grouped {
-		margin-top: var(--spacing--xs);
+		--timeline-gap: var(--spacing--xs);
 
 		.wrapper {
 			border-radius: var(--radius);
@@ -312,13 +342,18 @@ $hoverBackground: var(--color--background--light-1);
 	min-width: var(--spacing--lg);
 	position: relative;
 	align-self: stretch;
-}
 
-.timelineLine {
-	@include timeline-line-style;
-	position: absolute;
-	top: calc(-1 * var(--spacing--xs));
-	bottom: 0;
+	@include timeline-line;
+
+	// Grouped items have no dot, so the line runs through.
+	.item:not(.grouped) & {
+		--timeline-hole: var(--spacing--2xs);
+	}
+
+	// Nothing is above the first item, so no line runs above its dot.
+	.firstItem &::before {
+		display: none;
+	}
 }
 
 .content {
@@ -336,6 +371,9 @@ $hoverBackground: var(--color--background--light-1);
 }
 
 .mainLine {
+	// Fill the row so the engine badge sits at the right edge.
+	flex: 1 1 auto;
+	min-width: 0;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

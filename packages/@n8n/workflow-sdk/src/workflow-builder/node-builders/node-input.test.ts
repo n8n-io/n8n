@@ -187,7 +187,7 @@ describe('node factory input', () => {
 				// A tool variant has no definitions of its own. It follows the base node.
 				expect(resolveNodeInput('tool', ['gmailTool', 'Mail Tool']).version).toBe(2.1);
 				expect(() => resolveNodeInput('node', ['slack', 'Chat'])).toThrow(
-					"cannot find the latest version of node type 'n8n-nodes-base.slack'",
+					"cannot find the default version of node type 'n8n-nodes-base.slack'",
 				);
 			} finally {
 				fs.rmSync(dir, { recursive: true, force: true });
@@ -227,7 +227,7 @@ describe('node factory input', () => {
 			const call = () => resolveNodeInput('node', ['notARealNode', 'A', { a: 1 }]);
 
 			expect(call).toThrow(
-				"node(): cannot find the latest version of node type 'n8n-nodes-base.notARealNode'",
+				"node(): cannot find the default version of node type 'n8n-nodes-base.notARealNode'",
 			);
 			expect(call).toThrow('{ version: 1 }');
 		});
@@ -421,7 +421,7 @@ describe('node factory input', () => {
 				"Example: ifElse('Node Name', { /* parameters */ })",
 			);
 			expect(() => resolveNodeInput('ifElse', ['Name'], IF)).toThrow(
-				"ifElse(): cannot find the latest version of node type 'n8n-nodes-base.if'. Check that the node type is correct, or pass the version: ifElse(name, parameters, { version: 1 })",
+				"ifElse(): cannot find the default version of node type 'n8n-nodes-base.if'. Check that the node type is correct, or pass the version: ifElse(name, parameters, { version: 1 })",
 			);
 			expect(() => resolveNodeInput('node', ['if', 'Name'])).toThrow(
 				"pass the version: node('n8n-nodes-base.if', name, parameters, { version: 1 })",
@@ -680,7 +680,7 @@ describe('node factory input', () => {
 
 		it('throw a clear error for an unknown type without a version', () => {
 			expect(() => tool('notARealTool', 'Tool')).toThrow(
-				"tool(): cannot find the latest version of node type 'n8n-nodes-base.notARealTool'",
+				"tool(): cannot find the default version of node type 'n8n-nodes-base.notARealTool'",
 			);
 		});
 
@@ -833,7 +833,7 @@ describe('node factory input', () => {
 
 		it('throw a clear error when the latest version is unknown', () => {
 			expect(() => ifElse('Check')).toThrow(
-				"ifElse(): cannot find the latest version of node type 'n8n-nodes-base.if'",
+				"ifElse(): cannot find the default version of node type 'n8n-nodes-base.if'",
 			);
 		});
 	});

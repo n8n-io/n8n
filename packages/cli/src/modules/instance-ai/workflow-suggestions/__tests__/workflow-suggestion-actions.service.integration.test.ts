@@ -1,4 +1,7 @@
-import type { WorkflowSuggestionAction } from '@n8n/api-types';
+import type {
+	WorkflowSuggestionAppliedVersion,
+	WorkflowSuggestionProposalDetail,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import {
 	createTeamProject,
@@ -39,9 +42,11 @@ import {
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
 } from '@n8n/backend-services';
+import { hasColumn, runMigration } from '@test-integration/db/schema';
 import { createAdmin, createUser } from '@test-integration/db/users';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
+import { createResult } from '../../self-healing/__tests__/support/result';
 import { WorkflowSuggestionActivity } from '../database/workflow-suggestion-activity.entity';
 import { WorkflowSuggestion } from '../database/workflow-suggestion.entity';
 import { WorkflowSuggestionRepository } from '../database/workflow-suggestion.repository';
@@ -120,16 +125,26 @@ async function prepareFixture(resultKind: 'fix_ready' | 'needs_you' = 'fix_ready
 
 async function fixture(resultKind: 'fix_ready' | 'needs_you' = 'fix_ready') {
 	const { user, workflow, original, project, graph, prepared } = await prepareFixture(resultKind);
-	const suggestion = await suggestionService.createSuggestion(prepared);
-	const act = async (action: WorkflowSuggestionAction, actor = user) => {
-		switch (action) {
-			case 'apply':
-				return await actions.apply(actor, project.id, workflow.id, suggestion.id);
-			case 'approve-and-publish':
-				return await actions.approveAndPublish(actor, project.id, workflow.id, suggestion.id);
-			case 'discard':
-				return await actions.discard(actor, project.id, workflow.id, suggestion.id);
-		}
+	const { id: resultId } = await createResult(prepared.baseline, resultKind);
+	const suggestion = await suggestionService.createSuggestion(prepared, resultId);
+	const act = async (
+		action: WorkflowSuggestionAppliedVersion['action'] | 'discard',
+		actor = user,
+	): Promise<
+		WorkflowSuggestionProposalDetail &
+			Awaited<ReturnType<WorkflowSuggestionActionsService['apply']>>
+	> => {
+		const publication =
+			action === 'discard'
+				? await actions.discardPending(actor, project.id, [suggestion]).then(() => ({}))
+				: await actions.apply(actor, project.id, [suggestion], action);
+		const proposal = await suggestionService.getProposal(
+			actor,
+			project.id,
+			workflow.id,
+			suggestion.id,
+		);
+		return { ...proposal, ...publication };
 	};
 	return { user, workflow, original, project, graph, suggestion, act };
 }
@@ -341,14 +356,14 @@ it('rolls back discard when its activity cannot be saved', async () => {
 });
 
 it('keeps a moved proposal outdated when discard rejects the old project', async () => {
-	const { user, original, project, suggestion, act } = await fixture();
+	const { user, original, project, suggestion } = await fixture();
 	const destination = await createTeamProject(undefined, user);
 	await Container.get(SharedWorkflowRepository).update(
 		{ workflowId: original.id, projectId: project.id },
 		{ projectId: destination.id },
 	);
 
-	await expect(act('discard')).rejects.toThrow('Suggestion not found.');
+	expect(await actions.discardPending(user, project.id, [suggestion])).toBe('unavailable');
 
 	expect(await suggestions.findOneByOrFail({ id: suggestion.id })).toMatchObject({
 		state: 'closed',
@@ -744,6 +759,7 @@ it('keeps the fix applied when the normal publication guard rejects it', async (
 		closedReason: 'applied',
 		publishError: 'An open review blocks publication.',
 	});
+	expect(detail).not.toHaveProperty('restorationError');
 	expect(saved.versionId).toBe(detail.appliedVersion?.versionId);
 	expect(saved.activeVersionId).toBe(original.activeVersionId);
 	expect(notify).toHaveBeenCalledExactlyOnceWith(original.id, user.id);
@@ -819,7 +835,7 @@ it('reverts and reapplies the review schema before suggestions are created', asy
 		({ constructor }) => constructor.name === 'AddWorkflowSuggestionReviewState1791374893870',
 	);
 	if (!migration) throw new Error('The workflow suggestion review migration is not registered.');
-	const runner = db.createQueryRunner();
+	const table = suggestions.metadata.tablePath;
 	const columns = [
 		'resultKind',
 		'appliedVersionId',
@@ -827,22 +843,18 @@ it('reverts and reapplies the review schema before suggestions are created', asy
 		'appliedAction',
 		'appliedActorId',
 	];
+	await runMigration(migration, 'down');
 	try {
-		await migration.down(runner);
-		try {
-			for (const column of columns) {
-				expect(await runner.hasColumn(suggestions.metadata.tablePath, column)).toBe(false);
-			}
-		} finally {
-			await migration.up(runner);
-		}
 		for (const column of columns) {
-			expect(await runner.hasColumn(suggestions.metadata.tablePath, column)).toBe(true);
+			expect(await hasColumn(table, column)).toBe(false);
 		}
-		expect(await runner.hasColumn(suggestions.metadata.tablePath, 'appliedVersion')).toBe(false);
 	} finally {
-		await runner.release();
+		await runMigration(migration, 'up');
 	}
+	for (const column of columns) {
+		expect(await hasColumn(table, column)).toBe(true);
+	}
+	expect(await hasColumn(table, 'appliedVersion')).toBe(false);
 
 	const { suggestion } = await fixture();
 	expect(await suggestions.findOneByOrFail({ id: suggestion.id })).toMatchObject({

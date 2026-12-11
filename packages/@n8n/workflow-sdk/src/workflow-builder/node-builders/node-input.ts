@@ -7,7 +7,7 @@
  *
  * The compact form is what builder agents write: it carries the same information
  * in about half the tokens. A short node type is expanded and a missing version
- * becomes the latest version that the host knows.
+ * becomes the default version that the host knows.
  */
 import { expandParameterShorthands } from './parameter-shorthands';
 import { resolveLatestNodeVersion, resolveNodeType } from '../../node-versions';
@@ -17,7 +17,7 @@ import { isPlainObject } from '../../utils/safe-access';
 
 /** Node settings of the compact form: everything in `NodeConfig` except the name and parameters. */
 export type NodeOptions = Omit<NodeConfig, 'name' | 'parameters'> & {
-	/** Node version. Defaults to the latest version. */
+	/** Node version. Defaults to the default version of the node type. */
 	version?: number;
 };
 
@@ -110,7 +110,7 @@ function resolveVersion(
 	if (latest === undefined) {
 		const typeArgument = fixedType ? '' : `'${type}', `;
 		throw new Error(
-			`${fnName}(): cannot find the latest version of node type '${type}'. ` +
+			`${fnName}(): cannot find the default version of node type '${type}'. ` +
 				'Check that the node type is correct, or pass the version: ' +
 				`${fnName}(${typeArgument}name, parameters, { version: 1 })`,
 		);
@@ -194,7 +194,7 @@ export function resolveNodeInput(
 	// node('x', 'Name', { parameters: {...}, credentials: {...} })
 	if (parameters && rawOptions === undefined && looksLikeNodeConfig(parameters)) {
 		const { parameters: nested, ...config } = parameters;
-		options = config as NodeOptions;
+		options = config;
 		parameters = nested as IDataObject | undefined;
 	}
 

@@ -35,7 +35,7 @@ node(type, name, parameters, options)   // trigger(type, name, parameters, optio
 - \`type\`: copy it from the first lines of the type definition. \`'httpRequest'\` is \`n8n-nodes-base.httpRequest\`, \`'langchain.agent'\` is \`@n8n/n8n-nodes-langchain.agent\`. Nodes of other packages use the full id.
 - \`name\`: unique and descriptive ("Fetch Weather Data", not "HTTP Request").
 - \`parameters\`: the exact names and nesting of the type definition. Write \`resource\`, \`operation\` and \`mode\` as plain strings. Leave out a parameter that keeps its default.
-- \`options\` (optional): \`credentials\`, \`subnodes\`, \`onError\`, \`executeOnce\`, \`alwaysOutputData\`, \`retryOnFail\`, \`maxTries\`, \`waitBetweenTries\`, \`version\`. Leave \`version\` out to get the latest version.
+- \`options\` (optional): \`credentials\`, \`subnodes\`, \`onError\`, \`executeOnce\`, \`alwaysOutputData\`, \`retryOnFail\`, \`maxTries\`, \`waitBetweenTries\`, \`version\`. Leave \`version\` out to get the default version, the one the type definition describes.
 - Credentials: \`{ credentials: { slackApi: newCredential('Slack Bot') } }\`. The key is a credential type from the type definition. Never put API keys, tokens or invented credential ids in parameters.
 - \`ifElse(name, parameters, options)\`, \`switchCase(...)\`, \`merge(...)\` and \`splitInBatches(...)\` are \`node()\` without the type.
 - Do not set node positions. Do not add \`sticky()\` notes unless the user asks for them.
@@ -58,6 +58,8 @@ export default workflow('Large Order Alerts')
 const WIRING_SECTION = `## Wiring
 
 Declare each node as a \`const\`, then wire them in one \`export default workflow('Name')\` chain. Statements after the \`export default\` are ignored. No imports are needed.
+
+Workflow settings go in the second argument: \`workflow('Daily Report', { settings: { timezone: 'Europe/Berlin' } })\`. The Schedule Trigger has no timezone parameter. It fires in the workflow timezone, so set the IANA zone there when the user gives a local time. Other keys of \`settings\`: \`errorWorkflow\`, \`executionTimeout\`, \`executionOrder\`, \`saveDataErrorExecution\`, \`saveDataSuccessExecution\`, \`saveManualExecutions\`, \`saveExecutionProgress\`, \`callerPolicy\`, \`callerIds\`.
 
 - Sequence: \`.add(a).to(b).to(c)\`. A sub-chain is \`a.to(b)\`. Fan-out to parallel branches: \`.to([b, c])\`.
 - IF: \`ifNode.onTrue(x.to(y)).onFalse(z)\`. Each branch is a complete chain. An unwired branch drops its items.
@@ -126,11 +128,12 @@ Workflow code only describes the graph. It is parsed, never run.
 - Allowed: \`const\` declarations, object and array literals, template literals for static strings, spread, ternaries, \`+\` on literals, and these methods: ${PUBLIC_METHODS}, ${SAFE_METHODS}.
 - Not allowed: \`let\`, \`var\`, reassignment, destructuring, functions, arrow functions, classes, loops, \`try\`, \`new\`, \`await\`, imports, named exports, \`obj[expr]\`, TypeScript-only syntax such as \`as const\` and type annotations, and globals such as \`Object\`, \`Array\`, \`Math\`, \`Date\`, \`JSON.parse\`, \`console\`. Array and string methods such as \`.map()\`, \`.filter()\`, \`.join()\` and \`.split()\` are not allowed in workflow code. They are allowed inside an expression.
 - Anything that must happen when the workflow runs belongs in a node. Use the native node first: Edit Fields (Set) with expressions to shape fields, Filter, IF or Switch, Sort, Remove Duplicates, Aggregate or Summarize, Split Out, Limit, Merge.
-- Use a Code node only for a multi-pass algorithm, state kept with \`$getWorkflowStaticData\`, parsing model output, or a step that needs three or more native nodes. Write it in JavaScript unless the user asks for Python.`;
+- Use a Code node only for a multi-pass algorithm, parsing model output, or a step that needs three or more native nodes. Write it in JavaScript unless the user asks for Python.
+- Keep state between runs in a Data Table, or use Remove Duplicates with previous executions to skip items already handled. Use \`$getWorkflowStaticData\` only when the user asks for it: manual runs do not save it.`;
 
 const RULES_SECTION = `## Rules
 
-1. Zero items end a branch: the nodes after it do not run. That is correct for "nothing to do this time". Do not add \`alwaysOutputData: true\` or an IF that checks for items before a loop or filter. Use \`alwaysOutputData: true\` only when an effect must still happen on an empty result (a digest that must send, a "no matches" message). Set it on each node that can emit zero items before that effect. It delivers one item with empty json, so the next node must treat empty json as no rows.
+1. Zero items end a branch: the nodes after it do not run. That is correct for "nothing to do this time". Do not add \`alwaysOutputData: true\` or an IF that checks for items before a loop or filter. Use \`alwaysOutputData: true\` only when an effect must still happen on an empty result (a digest that must send, a "no matches" message). Set it on each node that can emit zero items before that effect. It delivers one item with empty json, so the next node must treat empty json as no rows. Never set it on a node that also has \`onError: 'continueErrorOutput'\`: a failed item then continues on both outputs.
 2. A node runs once for each incoming item. Set \`executeOnce: true\` on a node that must run once: a summary message, a report, a lookup that does not depend on the item. For two independent sources, use \`executeOnce: true\` on the second one or run them as parallel branches into a Merge. Chaining them multiplies items.
 3. Pick the control flow that fits: \`splitInBatches\` with \`batchSize: 1\` and \`nextBatch\` for a per-item loop with side effects; Filter to drop items; IF for two paths that both do work; Switch for many paths. A Filter or IF only selects items. When the user wants matching items archived, sent or updated, wire that action on the matching path.
 4. A node receives only the output of its immediate predecessor. A node that writes, creates or sends returns the response of its API, not the data it received. To add such a step without losing the data: wire it as a parallel branch, place it before the node that produces the data, or read the producer with \`nodeJson()\`.

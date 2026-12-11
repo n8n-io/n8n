@@ -2,10 +2,14 @@
 import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nText } from '@n8n/design-system';
-import { formatTimelineTime } from '../../utils/timeline-time';
-import { executionErrorLabel, executionErrorMessage } from '../../session-timeline.utils';
+import { formatTimelineTime } from '@/features/agents/utils/timeline-time';
+import {
+	executionErrorLabel,
+	executionErrorMessage,
+} from '@/features/agents/session-timeline.utils';
 
-import type { TimelineItem } from '../../session-timeline.types';
+import type { TimelineItem } from '@/features/agents/session-timeline.types';
+import SessionFixWithAssistantButton from './SessionFixWithAssistantButton.vue';
 
 const props = defineProps<{
 	item: TimelineItem;
@@ -21,9 +25,17 @@ const time = computed(() => formatTimelineTime(props.item.timestamp));
 		<span :class="$style.iconContainer">
 			<N8nIcon icon="circle-alert" color="danger" size="medium" />
 		</span>
-		<N8nText step="xs" bold color="danger">
-			{{ executionErrorLabel(item, i18n) }}: {{ executionErrorMessage(item, i18n) }}
-		</N8nText>
+		<div :class="$style.body">
+			<N8nText step="xs" bold color="danger">
+				{{ executionErrorLabel(item, i18n) }}: {{ executionErrorMessage(item, i18n) }}
+			</N8nText>
+			<SessionFixWithAssistantButton
+				v-if="item.executionStatus !== 'interrupted' && !item.guardrailCode"
+				:class="$style.fixButton"
+				data-test-id="timeline-execution-error-fix"
+				data-attr="timeline-execution-error-fix"
+			/>
+		</div>
 		<N8nText step="xs" color="text-light" bold :class="$style.timestamp">{{ time }}</N8nText>
 	</div>
 </template>
@@ -37,6 +49,16 @@ const time = computed(() => formatTimelineTime(props.item.timestamp));
 	margin-inline: var(--spacing--2xs);
 	padding-inline: var(--spacing--2xs);
 	padding-inline-end: var(--spacing--2xs);
+}
+.body {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+}
+.row:has(.fixButton) {
+	align-items: flex-start;
 }
 .iconContainer {
 	display: inline-flex;

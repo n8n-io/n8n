@@ -7,12 +7,15 @@ const ruleTester = new RuleTester();
 function createTriggerNode(options: {
 	group?: string;
 	hasWebhooks?: boolean;
+	webhooks?: string;
 	webhookMethods?: string | null;
 }): string {
-	const { group = 'trigger', hasWebhooks = true, webhookMethods } = options;
-	const webhooksProp = hasWebhooks
-		? "webhooks: [{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook' }],"
-		: '';
+	const { group = 'trigger', hasWebhooks = true, webhooks, webhookMethods } = options;
+	const webhooksProp = webhooks
+		? `webhooks: ${webhooks},`
+		: hasWebhooks
+			? "webhooks: [{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook' }],"
+			: '';
 	const methodsProp = webhookMethods === null ? '' : `\n\twebhookMethods = ${webhookMethods};`;
 
 	return `
@@ -41,6 +44,11 @@ const completeWebhookMethods = `{
 		async delete(this: IHookFunctions): Promise<boolean> { return true; },
 	},
 }`;
+
+const restartWebhook =
+	"{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: '={{ $nodeId }}', restartWebhook: true }";
+const regularWebhook =
+	"{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook' }";
 
 ruleTester.run('webhook-lifecycle-complete', WebhookLifecycleCompleteRule, {
 	valid: [
@@ -124,8 +132,94 @@ export class RegularClass {
 				}`,
 			}),
 		},
+		{
+			name: 'lifecycle methods returned by calls',
+			code: createTriggerNode({
+				webhookMethods:
+					'{ default: { checkExists: makeCheckExists(), create, delete: removeWebhook.bind(this) } }',
+			}),
+		},
+		// A method handed over as a reference is just as implemented as one
+		// written inline.
+		{
+			name: 'lifecycle methods provided as shorthand references',
+			code: createTriggerNode({
+				webhookMethods: '{ default: { checkExists, create, delete: removeWebhook } }',
+			}),
+		},
+		{
+			name: 'lifecycle methods provided as member references',
+			code: createTriggerNode({
+				webhookMethods:
+					'{ default: { checkExists: hooks.checkExists, create: hooks.create, delete: hooks.delete } }',
+			}),
+		},
+		{
+			name: 'lifecycle group composed by spreading another object',
+			code: createTriggerNode({ webhookMethods: '{ default: { ...sharedLifecycle } }' }),
+		},
+		{
+			name: 'lifecycle group spreading another object and overriding one method',
+			code: createTriggerNode({
+				webhookMethods: '{ default: { ...sharedLifecycle, delete: removeWebhook } }',
+			}),
+		},
+		{
+			name: 'lifecycle key superseded by a later spread',
+			code: createTriggerNode({
+				webhookMethods: '{ default: { delete: undefined, ...sharedLifecycle } }',
+			}),
+		},
+		{
+			name: 'send-and-wait style node whose only webhooks are restart webhooks',
+			code: createTriggerNode({
+				group: 'output',
+				webhooks: `[${restartWebhook}, ${restartWebhook.replace('POST', 'GET')}]`,
+				webhookMethods: null,
+			}),
+		},
+		{
+			name: 'restart webhook flag written with a type annotation',
+			code: createTriggerNode({
+				group: 'output',
+				webhooks: `[${restartWebhook.replace('restartWebhook: true', 'restartWebhook: true as const')}]`,
+				webhookMethods: null,
+			}),
+		},
 	],
 	invalid: [
+		{
+			name: 'node with a restart webhook and a regular webhook, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${restartWebhook}, ${regularWebhook}]`,
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'webhook with restartWebhook set to false, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${restartWebhook.replace('restartWebhook: true', 'restartWebhook: false')}]`,
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'restart webhook that a later spread could override, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: '[{ restartWebhook: true, ...sharedWebhook }]',
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'webhooks array built by spreading a variable, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: '[...sharedWebhooks]',
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
 		{
 			name: 'trigger node missing webhookMethods entirely',
 			code: createTriggerNode({ webhookMethods: null }),
@@ -252,6 +346,89 @@ export class RegularClass {
 				{
 					messageId: 'missingLifecycleMethod',
 					data: { group: 'setup', missing: '`checkExists`' },
+				},
+			],
+		},
+		// A key that is present but supplies nothing is still not an implementation.
+		{
+			name: 'lifecycle method set to void zero',
+			code: createTriggerNode({
+				webhookMethods: '{ default: { checkExists, create, delete: void 0 } }',
+			}),
+			errors: [
+				{ messageId: 'missingLifecycleMethod', data: { group: 'default', missing: '`delete`' } },
+			],
+		},
+		{
+			name: 'lifecycle method set to a nullish placeholder',
+			code: createTriggerNode({
+				webhookMethods: `{
+					default: {
+						checkExists,
+						create,
+						delete: null,
+					},
+				}`,
+			}),
+			errors: [
+				{
+					messageId: 'missingLifecycleMethod',
+					data: { group: 'default', missing: '`delete`' },
+				},
+			],
+		},
+
+		{
+			name: 'webhookMethods behind an as-expression, delete missing',
+			code: createTriggerNode({
+				webhookMethods: '{ default: { checkExists, create } } as IWebhookMethods',
+			}),
+			errors: [
+				{
+					messageId: 'missingLifecycleMethod',
+					data: { group: 'default', missing: '`delete`' },
+				},
+			],
+		},
+		{
+			name: 'lifecycle group behind an as-expression, delete missing',
+			code: createTriggerNode({
+				webhookMethods: '{ default: { checkExists, create } as IWebhookMethods }',
+			}),
+			errors: [
+				{
+					messageId: 'missingLifecycleMethod',
+					data: { group: 'default', missing: '`delete`' },
+				},
+			],
+		},
+		{
+			name: 'lifecycle method overridden with undefined after a spread',
+			code: createTriggerNode({
+				webhookMethods: '{ default: { ...sharedLifecycle, delete: undefined } }',
+			}),
+			errors: [
+				{
+					messageId: 'missingLifecycleMethod',
+					data: { group: 'default', missing: '`delete`' },
+				},
+			],
+		},
+		{
+			name: 'lifecycle method set to undefined',
+			code: createTriggerNode({
+				webhookMethods: `{
+					default: {
+						checkExists,
+						create,
+						delete: undefined,
+					},
+				}`,
+			}),
+			errors: [
+				{
+					messageId: 'missingLifecycleMethod',
+					data: { group: 'default', missing: '`delete`' },
 				},
 			],
 		},

@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { OutboundHttp } from '@n8n/backend-network';
 import { Memoized } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { ICredentialTestFunctions, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
@@ -24,6 +25,8 @@ export class CredentialTestContext implements ICredentialTestFunctions {
 					options,
 				);
 			},
+			getSecureEgressFilter: (useDefaultSsrfPolicy) =>
+				Container.get(OutboundHttp).egressFilter(useDefaultSsrfPolicy),
 		};
 	}
 

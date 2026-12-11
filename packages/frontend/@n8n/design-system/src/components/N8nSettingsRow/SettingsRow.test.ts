@@ -134,6 +134,19 @@ describe('N8nSettingsRow', () => {
 		expect(container.querySelector('[data-test-id="settings-row-divider"]')).toBeInTheDocument();
 	});
 
+	it.each([
+		['clickable', { clickable: true }, true],
+		['hoverable', { hoverable: true }, true],
+		['plain', {}, false],
+	])(
+		'marks a %s row for the group to hide the dividers next to its hover state',
+		(_kind, props, marked) => {
+			const { container } = render(N8nSettingsRow, { props: { title: 'Title', ...props } });
+
+			expect(container.firstElementChild?.hasAttribute('data-hoverable')).toBe(marked);
+		},
+	);
+
 	it('does not render the divider when show-divider is false', () => {
 		const { container } = render(N8nSettingsRow, {
 			props: { title: 'Title', showDivider: false },
@@ -269,6 +282,52 @@ describe('N8nSettingsRow', () => {
 			await fireEvent.click(row);
 
 			expect(emitted().click).toBeUndefined();
+		});
+	});
+
+	describe('disabled', () => {
+		it('marks a disabled clickable row with aria-disabled and blocks pointer and keyboard activation', async () => {
+			const { emitted } = render(N8nSettingsRow, {
+				props: { title: 'GitHub', clickable: true, disabled: true },
+			});
+
+			const row = screen.getByRole('button', { name: 'GitHub' });
+			expect(row).toHaveAttribute('aria-disabled', 'true');
+			expect(row).toHaveAttribute('data-disabled', '');
+			expect(row).not.toHaveAttribute('tabindex');
+			expect(row).not.toHaveAttribute('data-hoverable');
+
+			await fireEvent.click(row);
+			await fireEvent.keyDown(row, { key: 'Enter' });
+			await fireEvent.keyDown(row, { key: ' ' });
+
+			expect(emitted().click).toBeUndefined();
+		});
+
+		it('omits button and aria-disabled attributes on a non-clickable disabled row', () => {
+			const { container } = render(N8nSettingsRow, {
+				props: { title: 'Passkey', hoverable: true, disabled: true },
+			});
+
+			const row = container.querySelector('[data-layout]') as HTMLElement;
+			expect(row).toHaveAttribute('data-disabled', '');
+			expect(row).not.toHaveAttribute('role');
+			expect(row).not.toHaveAttribute('aria-disabled');
+			expect(row).not.toHaveAttribute('data-hoverable');
+		});
+
+		it('disables the built-in disclosure trigger on an expandable disabled row', async () => {
+			const { emitted } = render(N8nSettingsRow, {
+				props: { title: 'Advanced', expandable: true, disabled: true },
+			});
+
+			const trigger = screen.getByRole('button', { name: 'Toggle Advanced' });
+			expect(trigger).toBeDisabled();
+
+			await fireEvent.click(trigger);
+
+			expect(emitted()['update:modelValue']).toBeUndefined();
+			expect(screen.getByRole('region')).toHaveAttribute('data-expanded', 'false');
 		});
 	});
 

@@ -8,12 +8,20 @@ import type { AgentChatAttachmentService } from '../../agent-chat-attachment.ser
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import { AgentChatRelayService } from '../../agent-chat-relay.service';
 import type { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
+import type { AgentExecutionService } from '../../agent-execution.service';
+import type { AgentMemoryTraceService } from '../../agent-memory-trace.service';
 import type { AgentMessageQueueService } from '../../agent-message-queue.service';
 import type { FlushableResponse } from '../../agent-sse-stream';
+import type { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import type { CloudBrowserSessionManager } from '../../cloud-browser/cloud-browser-session-manager';
+import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import { AgentTurnAlreadyRunningError } from '../../agent-turn-already-running.error';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
+import type { AgentExecution } from '../../entities/agent-execution.entity';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
+import type { N8nMemory } from '../../integrations/n8n-memory';
+import { SYSTEM_CHAT_SOURCE } from '../../utils/agent-thread-access';
 import { SystemAgentChatController } from '../system-agent-chat.controller';
 import type { SystemAgentExecutionService } from '../system-agent-execution.service';
 
@@ -33,6 +41,13 @@ function setup() {
 	const orchestrator = mock<AgentExecutionOrchestratorService>();
 	const attachments = mock<AgentChatAttachmentService>();
 	const checkpointStorage = mock<N8NCheckpointStorage>();
+	const memory = mock<N8nMemory>();
+	memory.getThreadsMetadata.mockResolvedValue(new Map());
+	const executionService = mock<AgentExecutionService>();
+	executionService.findFirstMessagePreviews.mockResolvedValue(new Map());
+	const memoryTrace = mock<AgentMemoryTraceService>();
+	const backgroundJobService = mock<AgentBackgroundJobService>();
+	const cloudBrowserSessions = mock<CloudBrowserSessionManager>();
 	systemAgents.getUsableThread.mockResolvedValue(thread);
 	systemAgents.findUsableThread.mockResolvedValue(thread);
 	systemAgents.resourceIdFor.mockImplementation(({ id }) => `system-chat:${id}`);
@@ -45,6 +60,11 @@ function setup() {
 		orchestrator,
 		checkpointStorage,
 		attachments,
+		memory,
+		executionService,
+		memoryTrace,
+		backgroundJobService,
+		cloudBrowserSessions,
 	);
 	return {
 		controller,
@@ -55,6 +75,11 @@ function setup() {
 		orchestrator,
 		checkpointStorage,
 		attachments,
+		memory,
+		executionService,
+		memoryTrace,
+		backgroundJobService,
+		cloudBrowserSessions,
 	};
 }
 
@@ -234,6 +259,40 @@ describe('SystemAgentChatController', () => {
 		);
 	});
 
+	it('reports a stop of a running turn to the provider', async () => {
+		const { controller, systemAgents, chatExecutionService } = setup();
+		chatExecutionService.requestCancel.mockResolvedValue(true);
+
+		await controller.cancelChatExecution(
+			request({}),
+			mock<Response>(),
+			AGENT_ID,
+			'thread-1',
+			'exec-1',
+		);
+
+		expect(systemAgents.reportUserStoppedTurn).toHaveBeenCalledWith({
+			agentId: AGENT_ID,
+			threadId: 'thread-1',
+			userId: 'user-1',
+		});
+	});
+
+	it('does not report a stop when no turn was running', async () => {
+		const { controller, systemAgents, chatExecutionService } = setup();
+		chatExecutionService.requestCancel.mockResolvedValue(false);
+
+		await controller.cancelChatExecution(
+			request({}),
+			mock<Response>(),
+			AGENT_ID,
+			'thread-1',
+			'exec-1',
+		);
+
+		expect(systemAgents.reportUserStoppedTurn).not.toHaveBeenCalled();
+	});
+
 	describe('listThreads', () => {
 		const listed = (id: string, updatedAt: string) =>
 			({
@@ -244,21 +303,38 @@ describe('SystemAgentChatController', () => {
 			}) as AgentExecutionThread;
 
 		it('lists a page of the threads of the user with the agent as summaries', async () => {
-			const { controller, systemAgents } = setup();
+			const { controller, systemAgents, memory, executionService } = setup();
 			systemAgents.listThreads.mockResolvedValue({
-				threads: [listed('thread-1', '2026-10-19T10:00:00.000Z')],
+				threads: [
+					listed('thread-1', '2026-10-19T10:00:00.000Z'),
+					listed('thread-2', '2026-10-19T09:00:00.000Z'),
+				],
 				hasMore: false,
 			});
+			memory.getThreadsMetadata.mockResolvedValue(new Map([['thread-1', { emoji: '🤖' }]]));
+			executionService.findFirstMessagePreviews.mockResolvedValue(
+				new Map([['thread-2', 'Build a rain alert']]),
+			);
 
 			const result = await listThreads(controller, AGENT_ID, { limit: '5' });
 
 			expect(systemAgents.listThreads).toHaveBeenCalledWith(AGENT_ID, user, { limit: 5 });
+			expect(memory.getThreadsMetadata).toHaveBeenCalledWith(['thread-1', 'thread-2']);
 			expect(result).toEqual({
 				data: [
 					{
 						id: 'thread-1',
 						title: 'Chat thread-1',
+						firstMessage: null,
 						updatedAt: '2026-10-19T10:00:00.000Z',
+						projectId: 'project-1',
+						metadata: { emoji: '🤖' },
+					},
+					{
+						id: 'thread-2',
+						title: 'Chat thread-2',
+						firstMessage: 'Build a rain alert',
+						updatedAt: '2026-10-19T09:00:00.000Z',
 						projectId: 'project-1',
 					},
 				],
@@ -317,7 +393,8 @@ describe('SystemAgentChatController', () => {
 
 	describe('getThread', () => {
 		it('returns a usable thread of the user as a summary', async () => {
-			const { controller, systemAgents } = setup();
+			const { controller, systemAgents, memory } = setup();
+			memory.getThreadsMetadata.mockResolvedValue(new Map([['thread-1', { emoji: '🤖' }]]));
 			systemAgents.getUsableThread.mockResolvedValue({
 				...thread,
 				title: 'First chat',
@@ -332,8 +409,10 @@ describe('SystemAgentChatController', () => {
 			expect(result).toEqual({
 				id: 'thread-1',
 				title: 'First chat',
+				firstMessage: null,
 				updatedAt: '2026-10-19T10:00:00.000Z',
 				projectId: 'project-1',
+				metadata: { emoji: '🤖' },
 			});
 		});
 
@@ -343,6 +422,108 @@ describe('SystemAgentChatController', () => {
 
 			await expect(
 				controller.getThread(request({ agentId: AGENT_ID, threadId: 'other' })),
+			).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	describe('getThreadDetail', () => {
+		const ownedThread = {
+			...thread,
+			agentId: AGENT_ID,
+			ownerId: 'user-1',
+			accessScope: 'user',
+			owner: null,
+		} as unknown as AgentExecutionThread;
+		const executions = [
+			{ id: 'execution-1', source: null },
+			{ id: 'execution-2', source: SYSTEM_CHAT_SOURCE },
+		] as AgentExecution[];
+		const threadMemory = { recalls: {}, flags: {} };
+
+		it('returns the timeline of a usable thread in its working project', async () => {
+			const { controller, systemAgents, executionService, memoryTrace } = setup();
+			systemAgents.getUsableThread.mockResolvedValue(ownedThread);
+			executionService.getThreadDetail.mockResolvedValue({ thread: ownedThread, executions });
+			memoryTrace.getThreadMemory.mockResolvedValue(threadMemory);
+
+			const result = await controller.getThreadDetail(
+				request({ agentId: AGENT_ID, threadId: 'thread-1' }),
+			);
+
+			expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(executionService.getThreadDetail).toHaveBeenCalledWith(
+				'thread-1',
+				'project-1',
+				AGENT_ID,
+				'user-1',
+			);
+			expect(memoryTrace.getThreadMemory).toHaveBeenCalledWith({
+				agentId: AGENT_ID,
+				projectId: 'project-1',
+				userId: 'user-1',
+				threadId: 'thread-1',
+				executions,
+			});
+			expect(result).toEqual({
+				thread: {
+					id: 'thread-1',
+					projectId: 'project-1',
+					agentId: AGENT_ID,
+					source: SYSTEM_CHAT_SOURCE,
+					canContinueInPreview: false,
+				},
+				executions,
+				memory: threadMemory,
+			});
+		});
+
+		it('refuses a thread that the user cannot use', async () => {
+			const { controller, systemAgents, executionService } = setup();
+			systemAgents.getUsableThread.mockRejectedValue(new NotFoundError('Session not found'));
+
+			await expect(
+				controller.getThreadDetail(request({ agentId: AGENT_ID, threadId: 'other' })),
+			).rejects.toThrow(NotFoundError);
+			expect(executionService.getThreadDetail).not.toHaveBeenCalled();
+		});
+
+		it('refuses a thread without detail', async () => {
+			const { controller, systemAgents, executionService } = setup();
+			systemAgents.getUsableThread.mockResolvedValue(ownedThread);
+			executionService.getThreadDetail.mockResolvedValue(null);
+
+			await expect(
+				controller.getThreadDetail(request({ agentId: AGENT_ID, threadId: 'thread-1' })),
+			).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	describe('renameThread', () => {
+		it('renames an owned thread through the execution service', async () => {
+			const { controller, systemAgents } = setup();
+
+			const result = await controller.renameThread(
+				request({}),
+				mock<Response>(),
+				AGENT_ID,
+				'thread-1',
+				{ title: 'Weekly digest' },
+			);
+
+			expect(systemAgents.updateThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1', {
+				title: 'Weekly digest',
+			});
+			expect(result).toEqual({ success: true });
+		});
+
+		it('refuses to rename a thread the user does not own', async () => {
+			const { controller, systemAgents } = setup();
+			systemAgents.updateThread.mockRejectedValue(new NotFoundError('Session not found'));
+
+			await expect(
+				controller.renameThread(request({}), mock<Response>(), AGENT_ID, 'thread-2', {
+					title: 'Weekly digest',
+				}),
 			).rejects.toThrow(NotFoundError);
 		});
 	});
@@ -371,7 +552,7 @@ describe('SystemAgentChatController', () => {
 	});
 
 	describe('attachments', () => {
-		it('looks up the attachment in the memory resource of the user and the system chat source', async () => {
+		it('looks up the file in the memory resource of the user, from the system chat sources', async () => {
 			const { controller, attachments } = setup();
 			attachments.getForSystemAgent.mockResolvedValue(mock<AgentChatAttachment>());
 
@@ -383,7 +564,8 @@ describe('SystemAgentChatController', () => {
 			expect(attachments.getForSystemAgent).toHaveBeenCalledWith('att-1', {
 				agentId: AGENT_ID,
 				resourceId: 'system-chat:user-1',
-				source: 'system_chat',
+				// Uploads, and the files that the sandbox stored for the chat.
+				sources: ['system_chat', 'sandbox', 'tool'],
 			});
 		});
 
@@ -417,6 +599,221 @@ describe('SystemAgentChatController', () => {
 
 			expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
 			expect(chatRelay.streamAttachment).toHaveBeenCalledWith(attachment, expect.anything());
+		});
+	});
+
+	describe('background jobs', () => {
+		const params = { agentId: AGENT_ID, threadId: 'thread-1' };
+
+		it('lists the background jobs of the thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			const createdAt = new Date('2026-12-08T10:00:00.000Z');
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([
+				{ id: 'job-1', title: 'Find the price', kind: 'subagent', status: 'running', createdAt },
+			] as Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>);
+
+			await expect(controller.getBackgroundJobs(request(params))).resolves.toEqual({
+				pendingTaskIds: [],
+				tasks: [
+					{
+						id: 'job-1',
+						title: 'Find the price',
+						kind: 'subagent',
+						status: 'running',
+						startedAt: createdAt.toISOString(),
+					},
+				],
+			});
+			expect(systemAgents.findUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(backgroundJobService.listCurrentGroupForThread).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+			);
+		});
+
+		it('cancels one job and returns the jobs of the thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			backgroundJobService.cancelForUser.mockResolvedValue('cancelled');
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
+
+			await expect(
+				controller.cancelBackgroundJob(request({ ...params, jobId: 'job-1' })),
+			).resolves.toEqual({ pendingTaskIds: [], tasks: [] });
+			expect(systemAgents.getThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(backgroundJobService.cancelForUser).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+				'job-1',
+			);
+		});
+
+		it('refuses a job that is not a job of the thread', async () => {
+			const { controller, backgroundJobService } = setup();
+			backgroundJobService.cancelForUser.mockResolvedValue('not-found');
+
+			const call = controller.cancelBackgroundJob(request({ ...params, jobId: 'job-1' }));
+
+			await expect(call).rejects.toThrow(NotFoundError);
+			await expect(call).rejects.toThrow('Background job not found');
+		});
+
+		describe('approval of a job', () => {
+			const answer = {
+				runId: 'background-job-job-1',
+				toolCallId: 'token-1',
+				resumeData: { approved: true },
+			};
+			const job = mock<AgentBackgroundJob>({ id: 'job-1' });
+
+			it('answers the approval that a job of the thread waits for', async () => {
+				const { controller, systemAgents, backgroundJobService } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(job);
+
+				await expect(
+					controller.resumeBackgroundJob(request(params), mock<Response>(), answer),
+				).resolves.toEqual({ resumed: true });
+				// Answering continues the work, so the user must still be able to use the thread.
+				expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(
+					AGENT_ID,
+					'thread-1',
+					'job-1',
+				);
+				expect(systemAgents.resumeBackgroundJob).toHaveBeenCalledWith({
+					user,
+					thread,
+					job,
+					toolCallId: 'token-1',
+					resumeData: { approved: true },
+				});
+			});
+
+			it.each([
+				['a job that is not a job of the thread', 'background-job-job-1', undefined],
+				// Even when a job happens to have the id that follows the prefix.
+				['a run that is not a background job', 'run-1', job],
+			])('refuses %s', async (_, runId, jobOfThread) => {
+				const { controller, systemAgents, backgroundJobService } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobOfThread);
+
+				await expect(
+					controller.resumeBackgroundJob(request(params), mock<Response>(), { ...answer, runId }),
+				).rejects.toThrow('This background approval is no longer available');
+				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('cloud browser live view of a job', () => {
+			const jobParams = { ...params, jobId: 'job-1' };
+
+			it("gives the owner the live view of the browser of the job's own thread", async () => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: 'child-thread-1' }),
+				);
+				cloudBrowserSessions.getLiveView.mockResolvedValue({
+					status: 'live',
+					liveViewUrl: 'https://live.example/view',
+				});
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLiveView(request(jobParams)),
+				).resolves.toEqual({
+					status: 'live',
+					liveViewUrl: 'https://live.example/view',
+				});
+				expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(
+					AGENT_ID,
+					'thread-1',
+					'job-1',
+				);
+				expect(cloudBrowserSessions.getLiveView).toHaveBeenCalledWith('child-thread-1', 'user-1');
+			});
+
+			it('refuses a job that is not a job of the thread', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(undefined);
+
+				const call = controller.getBackgroundJobCloudBrowserLiveView(request(jobParams));
+
+				await expect(call).rejects.toThrow(NotFoundError);
+				await expect(call).rejects.toThrow('Background job not found');
+				expect(cloudBrowserSessions.getLiveView).not.toHaveBeenCalled();
+			});
+
+			it('gives no session for a job that has no thread yet', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: null }),
+				);
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLiveView(request(jobParams)),
+				).resolves.toEqual({
+					status: 'no-session',
+				});
+				expect(cloudBrowserSessions.getLiveView).not.toHaveBeenCalled();
+			});
+		});
+
+		it('lists no jobs for a session that has no thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			systemAgents.findUsableThread.mockResolvedValue(null);
+
+			await expect(controller.getBackgroundJobs(request(params))).resolves.toEqual({ tasks: [] });
+			expect(backgroundJobService.listCurrentGroupForThread).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('session files', () => {
+		it('lists the files of a usable thread in the scope of the download route', async () => {
+			const { controller, attachments, systemAgents } = setup();
+			const files = [
+				{
+					fileId: 'file-1',
+					fileName: 'report.csv',
+					mimeType: 'text/csv',
+					sizeBytes: 3,
+					source: 'sandbox',
+					createdAt: '2026-11-18T10:00:00.000Z',
+				},
+			];
+			attachments.listForSystemAgentThread.mockResolvedValue(files);
+
+			const result = await controller.getSessionFiles(
+				request({ agentId: AGENT_ID, threadId: 'thread-1' }),
+			);
+
+			expect(result).toEqual({ files });
+			expect(systemAgents.findUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(attachments.listForSystemAgentThread).toHaveBeenCalledWith('thread-1', {
+				agentId: AGENT_ID,
+				resourceId: 'system-chat:user-1',
+				sources: ['system_chat', 'sandbox', 'tool'],
+			});
+		});
+
+		it('gives no files for a new session that has no thread yet', async () => {
+			const { controller, attachments, systemAgents } = setup();
+			systemAgents.findUsableThread.mockResolvedValue(null);
+
+			const result = await controller.getSessionFiles(
+				request({ agentId: AGENT_ID, threadId: 'new-thread' }),
+			);
+
+			expect(result).toEqual({ files: [] });
+			expect(attachments.listForSystemAgentThread).not.toHaveBeenCalled();
+		});
+
+		it('refuses a thread that the user cannot use', async () => {
+			const { controller, attachments, systemAgents } = setup();
+			systemAgents.findUsableThread.mockRejectedValue(new NotFoundError('Session not found'));
+
+			await expect(
+				controller.getSessionFiles(request({ agentId: AGENT_ID, threadId: 'thread-1' })),
+			).rejects.toThrow(NotFoundError);
+			expect(attachments.listForSystemAgentThread).not.toHaveBeenCalled();
 		});
 	});
 	it('resumes a run through the execution service and closes the stream', async () => {
@@ -495,9 +892,61 @@ describe('SystemAgentChatController', () => {
 		systemAgents.getUsableThread.mockRejectedValue(new NotFoundError('Session not found'));
 
 		await expect(
-			controller.getChatMessages(request({ agentId: AGENT_ID, threadId: 'thread-1' })),
+			controller.getChatMessages(
+				request({ agentId: AGENT_ID, threadId: 'thread-1' }),
+				mock<Response>(),
+			),
 		).rejects.toThrow(NotFoundError);
 		expect(orchestrator.getConversationHistory).not.toHaveBeenCalled();
+	});
+
+	it('reads one page of older turns without the open suspensions', async () => {
+		const { controller, orchestrator, checkpointStorage } = setup();
+		orchestrator.getConversationHistory.mockResolvedValue({
+			messages: [],
+			activeExecutionId: null,
+			nextCursor: null,
+		});
+		checkpointStorage.findSuspendedForThread.mockResolvedValue({
+			persistence: { threadId: thread.id, resourceId: 'system-chat:user-1' },
+			pendingToolCalls: { 'tc-1': { toolCallId: 'tc-1', runId: 'run-1', suspended: true } },
+			messageList: { messages: [] },
+		} as never);
+
+		const result = await controller.getChatMessages(
+			request({ agentId: AGENT_ID, threadId: 'thread-1' }),
+			mock<Response>(),
+			{ limit: 20, cursor: '2026-05-07T10:00:00.000Z|execution-1' },
+		);
+
+		expect(orchestrator.getConversationHistory).toHaveBeenCalledWith(
+			expect.objectContaining({
+				page: {
+					limit: 20,
+					before: { createdAt: new Date('2026-05-07T10:00:00.000Z'), id: 'execution-1' },
+				},
+			}),
+		);
+		expect(checkpointStorage.findSuspendedForThread).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			messages: [],
+			openSuspensions: [],
+			activeExecutionId: null,
+			nextCursor: null,
+		});
+	});
+
+	it('rejects an invalid history cursor before it reads the thread', async () => {
+		const { controller, systemAgents } = setup();
+
+		await expect(
+			controller.getChatMessages(
+				request({ agentId: AGENT_ID, threadId: 'thread-1' }),
+				mock<Response>(),
+				{ limit: 20, cursor: 'invalid' },
+			),
+		).rejects.toThrow(BadRequestError);
+		expect(systemAgents.getUsableThread).not.toHaveBeenCalled();
 	});
 
 	it('returns the usage of a usable thread', async () => {
@@ -561,5 +1010,47 @@ describe('SystemAgentChatController', () => {
 			resourceId: 'system-chat:user-1',
 			cancelBackgroundJobs: false,
 		});
+	});
+
+	it('reports a cancelled suspended run with the thread of its checkpoint', async () => {
+		const { controller, systemAgents, orchestrator } = setup();
+		systemAgents.findThreadIdOfRun.mockResolvedValue('thread-1');
+		orchestrator.cancelChatRun.mockResolvedValue(true);
+
+		await controller.cancelChatRun(request({}), mock<Response>(), AGENT_ID, 'run-1');
+
+		expect(systemAgents.findThreadIdOfRun).toHaveBeenCalledWith(AGENT_ID, user, 'run-1');
+		expect(systemAgents.reportUserStoppedTurn).toHaveBeenCalledWith({
+			agentId: AGENT_ID,
+			threadId: 'thread-1',
+			userId: 'user-1',
+		});
+	});
+
+	it('reports the host metadata of the suspended run that a stop cancelled', async () => {
+		const { controller, systemAgents, orchestrator } = setup();
+		const suspendedHostMetadata = { assistantTurn: { runId: 'run-a' } };
+		systemAgents.findThreadIdOfRun.mockResolvedValue('thread-1');
+		systemAgents.findSuspendedHostMetadata.mockResolvedValue(suspendedHostMetadata);
+		orchestrator.cancelChatRun.mockResolvedValue(true);
+
+		await controller.cancelChatRun(request({}), mock<Response>(), AGENT_ID, 'run-1');
+
+		expect(systemAgents.reportUserStoppedTurn).toHaveBeenCalledWith({
+			agentId: AGENT_ID,
+			threadId: 'thread-1',
+			userId: 'user-1',
+			suspendedHostMetadata,
+		});
+	});
+
+	it('does not report a suspended run that was not cancelled', async () => {
+		const { controller, systemAgents, orchestrator } = setup();
+		systemAgents.findThreadIdOfRun.mockResolvedValue('thread-1');
+		orchestrator.cancelChatRun.mockResolvedValue(false);
+
+		await controller.cancelChatRun(request({}), mock<Response>(), AGENT_ID, 'run-1');
+
+		expect(systemAgents.reportUserStoppedTurn).not.toHaveBeenCalled();
 	});
 });

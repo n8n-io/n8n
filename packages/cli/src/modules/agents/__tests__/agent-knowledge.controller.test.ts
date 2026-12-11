@@ -1,4 +1,5 @@
 import type { AgentFileDto } from '@n8n/api-types';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { Response } from 'express';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -7,17 +8,19 @@ import multer from 'multer';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
-import type { Telemetry } from '@/telemetry';
-
 import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 
 import {
-	AgentKnowledgeUploadError,
-	type AgentKnowledgeUploadFailureReason,
-} from '../agent-knowledge-upload.error';
+	KnowledgeUploadError,
+	type KnowledgeUploadFailureReason,
+} from '@/modules/knowledge/files/knowledge-upload.error';
+
 import { AgentKnowledgeController } from '../agent-knowledge.controller';
-import type { AgentKnowledgeService } from '../agent-knowledge.service';
+import type {
+	AgentKnowledgeCollectionLinkResult,
+	AgentKnowledgeService,
+} from '../agent-knowledge.service';
 import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import {
 	expectProjectScopedAgentRoutes,
@@ -28,12 +31,12 @@ function makeController({
 	agentKnowledgeService = mock<AgentKnowledgeService>(),
 	knowledgeAvailabilityService = makeKnowledgeAvailabilityService(),
 	runtimeCacheService = mock<AgentRuntimeCacheService>(),
-	telemetry = mock<Telemetry>(),
+	telemetry = mock<TelemetryProxy>(),
 }: {
 	agentKnowledgeService?: Mocked<AgentKnowledgeService>;
 	knowledgeAvailabilityService?: KnowledgeAvailabilityService;
 	runtimeCacheService?: Mocked<AgentRuntimeCacheService>;
-	telemetry?: Mocked<Telemetry>;
+	telemetry?: Mocked<TelemetryProxy>;
 } = {}) {
 	return {
 		controller: new AgentKnowledgeController(
@@ -56,6 +59,7 @@ describe('AgentKnowledgeController route access scopes', () => {
 	it.each([
 		['listFiles', 'agent:read'],
 		['uploadFiles', 'agent:update'],
+		['getFileContent', 'agent:read'],
 		['deleteFile', 'agent:update'],
 	])('%s uses %s', (handlerName, scope) => {
 		expect(routes.get(handlerName)?.accessScope?.scope).toBe(scope);
@@ -229,9 +233,9 @@ describe('AgentKnowledgeController upload telemetry', () => {
 
 	describe('failed uploads', () => {
 		function expectFailureEvent(
-			telemetry: Mocked<Telemetry>,
+			telemetry: Mocked<TelemetryProxy>,
 			fileCount: number,
-			reason: AgentKnowledgeUploadFailureReason | 'unknown',
+			reason: KnowledgeUploadFailureReason | 'unknown',
 		) {
 			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -269,7 +273,7 @@ describe('AgentKnowledgeController upload telemetry', () => {
 
 		it('reports a rejected file type with its reason', async () => {
 			const { controller, telemetry } = makeController();
-			const fileUploadError = new AgentKnowledgeUploadError('Only CSV…', 'file_type');
+			const fileUploadError = new KnowledgeUploadError('Only CSV…', 'file_type');
 
 			await expect(
 				controller.uploadFiles(
@@ -301,7 +305,7 @@ describe('AgentKnowledgeController upload telemetry', () => {
 		it.each([
 			[
 				'a check of the service',
-				new AgentKnowledgeUploadError('exists', 'duplicate_name'),
+				new KnowledgeUploadError('exists', 'duplicate_name'),
 				'duplicate_name',
 			],
 			['an unexpected error', new Error('disk full'), 'unknown'],
@@ -427,6 +431,15 @@ describe('AgentKnowledgeController knowledge base gating', () => {
 			),
 		).rejects.toThrow(NotFoundError);
 		await expect(
+			controller.getFileContent(
+				{ params: { projectId: 'project-1' } } as never,
+				undefined as never,
+				'project-1',
+				'agent-1',
+				'file-1',
+			),
+		).rejects.toThrow(NotFoundError);
+		await expect(
 			controller.deleteFile(
 				{ params: { projectId: 'project-1' } } as never,
 				undefined as never,
@@ -437,6 +450,119 @@ describe('AgentKnowledgeController knowledge base gating', () => {
 		).rejects.toThrow(NotFoundError);
 		expect(agentKnowledgeService.listFiles).not.toHaveBeenCalled();
 		expect(agentKnowledgeService.uploadFiles).not.toHaveBeenCalled();
+		expect(agentKnowledgeService.readFileContent).not.toHaveBeenCalled();
 		expect(agentKnowledgeService.deleteFile).not.toHaveBeenCalled();
+	});
+});
+
+describe('AgentKnowledgeController collections', () => {
+	const req = { params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never;
+	const linkResult: AgentKnowledgeCollectionLinkResult = {
+		changed: true,
+		agentPublished: true,
+		counts: { collectionAgentCount: 2, agentCollectionCount: 3, collectionFileCount: 4 },
+	};
+	const linkProperties = {
+		agent_id: 'agent-1',
+		collection_id: 'collection-1',
+		project_id: 'project-1',
+		user_id: 'user-1',
+		agent_published: true,
+		collection_agent_count: 2,
+		agent_collection_count: 3,
+		collection_file_count: 4,
+	};
+
+	it('adds the collection, clears runtime cache and tracks the add', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.addCollection.mockResolvedValue(linkResult);
+
+		await expect(
+			controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
+		).resolves.toEqual({ success: true });
+
+		expect(agentKnowledgeService.addCollection).toHaveBeenCalledWith(
+			{ id: 'user-1' },
+			'agent-1',
+			'project-1',
+			'collection-1',
+		);
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('agent-1');
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT,
+			linkProperties,
+		);
+	});
+
+	it('removes the collection, clears runtime cache and tracks the remove', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.removeCollection.mockResolvedValue({
+			...linkResult,
+			agentPublished: false,
+		});
+
+		await expect(
+			controller.removeCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
+		).resolves.toEqual({ success: true });
+
+		expect(agentKnowledgeService.removeCollection).toHaveBeenCalledWith(
+			{ id: 'user-1' },
+			'agent-1',
+			'project-1',
+			'collection-1',
+		);
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('agent-1');
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT,
+			{ ...linkProperties, agent_published: false },
+		);
+	});
+
+	it('tracks nothing when the add or the remove changed no link', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.addCollection.mockResolvedValue({ ...linkResult, changed: false });
+		agentKnowledgeService.removeCollection.mockResolvedValue({ ...linkResult, changed: false });
+
+		await controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1');
+		await controller.removeCollection(
+			req,
+			undefined as never,
+			'project-1',
+			'agent-1',
+			'collection-1',
+		);
+
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('tracks nothing when the link counts could not be read', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.addCollection.mockResolvedValue({ ...linkResult, counts: undefined });
+		agentKnowledgeService.removeCollection.mockResolvedValue({ ...linkResult, counts: undefined });
+
+		await controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1');
+		await controller.removeCollection(
+			req,
+			undefined as never,
+			'project-1',
+			'agent-1',
+			'collection-1',
+		);
+
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('keeps the runtime cache and tracks nothing when the write fails', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		agentKnowledgeService.addCollection.mockRejectedValue(new NotFoundError('Agent not found'));
+
+		await expect(
+			controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
+		).rejects.toThrow(NotFoundError);
+
+		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 });

@@ -1,20 +1,22 @@
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { ProjectRepository, User, WorkflowEntity } from '@n8n/db';
+import { type OperationContext, ProjectRepository, User, WorkflowEntity } from '@n8n/db';
+import type { SecurityContext } from '@n8n/permissions';
 import { NodeConnectionTypes, type INode } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import { McpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
-import { createCreateWorkflowFromCodeTool } from '../tools/workflow-builder/create-workflow-from-code.tool';
+import {
+	createCreateWorkflowFromCodeTool,
+	type CreateWorkflowFromCodeToolOptions,
+} from '../tools/workflow-builder/create-workflow-from-code.tool';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { NotFoundError } from '@n8n/errors';
-import { NodeTypes } from '@/node-types';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
-import { UrlService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
+import { UrlService, NodeTypesProxy, TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -100,8 +102,8 @@ describe('create-workflow-from-code MCP tool', () => {
 	let workflowCreationService: WorkflowCreationService;
 	let createWorkflowMock: Mock;
 	let urlService: UrlService;
-	let telemetry: Telemetry;
-	let nodeTypes: ReturnType<typeof mockInstance<NodeTypes>>;
+	let telemetry: TelemetryProxy;
+	let nodeTypes: ReturnType<typeof mockInstance<NodeTypesProxy>>;
 	let dataTableOps: DataTableOpsMock;
 
 	beforeEach(() => {
@@ -118,10 +120,10 @@ describe('create-workflow-from-code MCP tool', () => {
 		urlService = mockInstance(UrlService, {
 			getInstanceBaseUrl: vi.fn().mockReturnValue('https://n8n.example.com'),
 		});
-		telemetry = mockInstance(Telemetry, {
+		telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
-		nodeTypes = mockInstance(NodeTypes);
+		nodeTypes = mockInstance(NodeTypesProxy);
 		nodeTypes.getByNameAndVersion.mockImplementation(((type: string) => {
 			if (type === '@n8n/n8n-nodes-langchain.agent') {
 				return { description: { group: ['transform'], outputs: [NodeConnectionTypes.Main] } };
@@ -176,7 +178,7 @@ describe('create-workflow-from-code MCP tool', () => {
 		incrementPostSaveFailure: vi.fn(),
 	});
 
-	const createTool = () =>
+	const createTool = (ctx?: OperationContext, options: CreateWorkflowFromCodeToolOptions = {}) =>
 		createCreateWorkflowFromCodeTool(
 			user,
 			workflowCreationService,
@@ -188,9 +190,10 @@ describe('create-workflow-from-code MCP tool', () => {
 			projectRepository,
 			dataTableOps as never,
 			aiGatewayService,
-			{},
+			options,
 			logger,
 			postSaveMetrics,
+			ctx,
 		);
 
 	// Helper to call handler with proper typing (optional fields default to undefined)
@@ -262,6 +265,26 @@ describe('create-workflow-from-code MCP tool', () => {
 		});
 	});
 
+	describe('inputSchema', () => {
+		test('uses the default 300_000-character limit in validation and description', () => {
+			const tool = createTool();
+			const codeSchema = tool.config.inputSchema!.code;
+
+			expect(codeSchema.description).toContain('Max 300000 characters.');
+			expect(codeSchema.safeParse('a'.repeat(300_000)).success).toBe(true);
+			expect(codeSchema.safeParse('a'.repeat(300_001)).success).toBe(false);
+		});
+
+		test('applies a custom maxWorkflowCodeLength to validation and description', () => {
+			const tool = createTool(undefined, { maxWorkflowCodeLength: 500_000 });
+			const codeSchema = tool.config.inputSchema!.code;
+
+			expect(codeSchema.description).toContain('Max 500000 characters.');
+			expect(codeSchema.safeParse('a'.repeat(500_000)).success).toBe(true);
+			expect(codeSchema.safeParse('a'.repeat(500_001)).success).toBe(false);
+		});
+	});
+
 	describe('validation', () => {
 		test('returns error when folderId is provided without projectId', async () => {
 			const result = await callHandler({ code: 'const wf = ...', folderId: 'folder-1' });
@@ -291,6 +314,7 @@ describe('create-workflow-from-code MCP tool', () => {
 				user,
 				expect.anything(),
 				expect.objectContaining({ projectId: 'custom-project-id', parentFolderId: 'folder-1' }),
+				{},
 			);
 			const response = parseResult(result);
 			expect(response.targetFolder).toEqual({ id: 'folder-1', name: 'Marketing Campaigns' });
@@ -358,6 +382,23 @@ describe('create-workflow-from-code MCP tool', () => {
 			);
 		});
 
+		test('saves config.pinData with every item wrapped in json', async () => {
+			mockParseAndValidate.mockResolvedValue({
+				warnings: [],
+				workflow: {
+					...mockWorkflowJson,
+					pinData: { Set: [{ id: 'fx-17' }, { json: { id: 'fx-18' } }] },
+				},
+			});
+
+			await callHandler({ code: 'const wf = ...' });
+
+			const passedWorkflow = createWorkflowMock.mock.calls[0][1] as WorkflowEntity;
+			expect(passedWorkflow.pinData).toEqual({
+				Set: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }],
+			});
+		});
+
 		test('uses provided name over code name', async () => {
 			await callHandler({ code: 'const wf = ...', name: 'My Custom Name' });
 
@@ -400,7 +441,18 @@ describe('create-workflow-from-code MCP tool', () => {
 				user,
 				expect.any(WorkflowEntity),
 				expect.objectContaining({ projectId: 'personal-project-1', source: 'n8n-mcp' }),
+				{},
 			);
+		});
+
+		test('passes the operation context to the creation service', async () => {
+			const ctx: OperationContext = {
+				security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+			};
+
+			await callHandler({ code: 'const wf = ...' }, createTool(ctx));
+
+			expect(createWorkflowMock.mock.calls[0][3]).toBe(ctx);
 		});
 
 		test('passes provided projectId to service', async () => {
@@ -410,6 +462,7 @@ describe('create-workflow-from-code MCP tool', () => {
 				user,
 				expect.any(WorkflowEntity),
 				expect.objectContaining({ projectId: 'custom-project-id', source: 'n8n-mcp' }),
+				{},
 			);
 		});
 
@@ -427,6 +480,7 @@ describe('create-workflow-from-code MCP tool', () => {
 					versionName: 'Initial Slack notification workflow',
 					versionDescription: 'Posts to #ops when the webhook fires',
 				}),
+				{},
 			);
 		});
 
@@ -440,6 +494,7 @@ describe('create-workflow-from-code MCP tool', () => {
 					versionName: 'Initial version',
 					versionDescription: 'Created with 2 nodes: Webhook, Set',
 				}),
+				{},
 			);
 		});
 

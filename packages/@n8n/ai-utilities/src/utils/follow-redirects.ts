@@ -1,4 +1,4 @@
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 
 const DEFAULT_MAX_REDIRECTS = 20;
 
@@ -52,12 +52,12 @@ export async function fetchFollowingRedirects(
 			return response;
 		}
 
+		await response.body?.cancel().catch(() => {});
+
 		hops += 1;
 		if (hops > maxRedirects) {
 			throw new OperationalError(`Too many redirects (max ${maxRedirects})`);
 		}
-
-		await response.body?.cancel().catch(() => {});
 
 		currentInput = new URL(location, currentUrlString);
 

@@ -1,0 +1,1078 @@
+import { Tool } from '@n8n/agents';
+import {
+	MCP_SERVER_DESCRIPTION_MAX_LENGTH,
+	MCP_SERVER_HTTP_REQUEST_NODE_TYPES,
+	MCP_SERVER_SKILLS_MAX_COUNT,
+	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
+	mcpServerNameSchema,
+	mcpServerNodeToolSchema,
+	mcpServerSlugFromName,
+	mcpServerSlugSchema,
+	mcpServerToolNameSchema,
+	type McpServerAgentToolCandidate,
+	type McpServerNodeTool,
+	type McpServerResponse,
+	type McpServerToolResponse,
+} from '@n8n/api-types';
+import { nanoid } from 'nanoid';
+import { z } from 'zod';
+
+import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
+import type {
+	CustomMcpServerRef,
+	InstanceAiContext,
+	InstanceAiCustomMcpServerService,
+} from '../types';
+import {
+	confirmationResumeSchema,
+	confirmationSuspendSchema,
+	type ConfirmationSuspendPayload,
+	type ConfirmationToolContext,
+} from './data-tables/confirmation';
+import { createParameterResolver, resourceOperationLabel } from './nodes/operation-label';
+import { DOMAIN_TOOL_IDS } from './tool-ids';
+
+// The provider schema needs one description for each field name that several actions share.
+const projectIdField = z
+	.string()
+	.optional()
+	.describe(
+		'A project ID. For list, only the servers of this project, and without it the servers of every project that the user can see. For other actions, the project of the server from the list action, and without it the project of this conversation or else the personal project',
+	);
+const serverIdField = z.string().describe('The server ID from the list action');
+const toolIdField = z.string().describe('The tool ID from the get action');
+// One field for both texts. The adapter applies the exact limit of each with its REST DTO.
+const descriptionField = z
+	.string()
+	.trim()
+	.max(Math.max(MCP_SERVER_DESCRIPTION_MAX_LENGTH, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH))
+	.optional()
+	.describe(
+		'For a server: what the server is for. AI clients get it as the server instructions. For a tool: when an AI client should call the tool, and what it returns',
+	);
+
+const queryField = z
+	.string()
+	.max(128)
+	.optional()
+	.describe(
+		'Only workflows (tool-candidates) or skills (skill-candidates) whose name or description contains this text, in any case',
+	);
+
+const serverRefShape = { serverId: serverIdField, projectId: projectIdField };
+
+const listAction = z.object({
+	action: z.literal('list').describe('List the custom MCP servers'),
+	projectId: projectIdField,
+});
+
+const getAction = z.object({
+	action: z
+		.literal('get')
+		.describe('Read one server with its tools. Each tool has its kind and its broken reason'),
+	...serverRefShape,
+});
+
+const createAction = z.object({
+	action: z.literal('create').describe('Create a server with no tools'),
+	projectId: projectIdField,
+	name: mcpServerNameSchema,
+	slug: mcpServerSlugSchema
+		.optional()
+		.describe(
+			'The last part of the server URL. Default: made from the name. Pass it only when the user asks for one',
+		),
+	description: descriptionField,
+});
+
+const updateAction = z.object({
+	action: z
+		.literal('update')
+		.describe('Change the name or the description of a server. The URL does not change'),
+	...serverRefShape,
+	name: mcpServerNameSchema.optional(),
+	description: descriptionField,
+});
+
+const deleteAction = z.object({
+	action: z
+		.literal('delete')
+		.describe(
+			'Delete a server. AI clients lose access at once, and the URL is never used again. Only when the user asks for it',
+		),
+	...serverRefShape,
+});
+
+const CANDIDATE_LIMIT_DEFAULT = 50;
+const CANDIDATE_LIMIT_MAX = 100;
+
+const toolCandidatesAction = z.object({
+	action: z
+		.literal('tool-candidates')
+		.describe(
+			'List the workflows of the project of the server that can be a tool, in name order. The result counts the workflows that it left out',
+		),
+	...serverRefShape,
+	query: queryField,
+	limit: z
+		.number()
+		.int()
+		.positive()
+		.max(CANDIDATE_LIMIT_MAX)
+		.optional()
+		.describe(`The most workflows to return. Default: ${CANDIDATE_LIMIT_DEFAULT}`),
+	includeUnusable: z
+		.boolean()
+		.optional()
+		.describe(
+			'Also list the workflows that cannot be a tool. Their reason says why. Use it to tell the user why a workflow is not on the server',
+		),
+});
+
+const addToolsAction = z.object({
+	action: z
+		.literal('add-tools')
+		.describe(
+			'Add workflows as tools. Each tool gets the workflow name and description. Then improve the text with generate or update-tool',
+		),
+	...serverRefShape,
+	workflowIds: z
+		.array(z.string().min(1))
+		.min(1)
+		.max(100)
+		.describe('Workflow IDs from tool-candidates whose reason is null'),
+});
+
+const agentCandidatesAction = z.object({
+	action: z
+		.literal('agent-candidates')
+		.describe(
+			'List the agents of the project of the server. Reason "already_added": the server has the agent. Reason "not_published" or "needs_approval": you can add the agent, but tell the user the reason first. Calls fail until the user publishes the agent. A call fails when the agent uses a tool that requires approval, until the user turns off "Require approval" for that tool',
+		),
+	...serverRefShape,
+});
+
+const addAgentToolAction = z.object({
+	action: z
+		.literal('add-agent-tool')
+		.describe(
+			'Add an agent as a tool. The tool gets the agent name and description. Then improve the text with generate or update-tool',
+		),
+	...serverRefShape,
+	agentId: z
+		.string()
+		.min(1)
+		.describe('An agent ID from agent-candidates whose reason is not "already_added"'),
+});
+
+const nodeToolInputSchema = mcpServerNodeToolSchema.extend({
+	credentials: z
+		.record(
+			z.object({
+				id: z.string().optional(),
+				name: z.string(),
+				__aiGatewayManaged: z.literal(true).optional(),
+			}),
+		)
+		.optional(),
+});
+
+const nodeField = nodeToolInputSchema.describe(
+	'The node. Find nodeType and nodeTypeVersion with search_nodes (scope "agent_tool"), and read the parameters with get_node_types. ' +
+		'name: the node name. The tool name comes from it. ' +
+		'The tool description also comes from the node: set nodeParameters.descriptionType to "manual" and nodeParameters.toolDescription to when an AI client should call the tool. Without them, n8n writes the description from the node. ' +
+		"nodeParameters: fixed values, and `={{ $fromAI('key', 'what the AI client gives', 'string') }}` for each value that the AI client gives in the call. " +
+		'The URL of an HTTP Request tool must be a fixed URL that the user gave. If the user gave no URL, ask for it. ' +
+		'credentials: one entry for each credential slot of the node, with { id, name } of a credential from the credential tools, or { name: "Gateway credits", __aiGatewayManaged: true } when the node can run on Gateway credits. ' +
+		'Do not add a node without a credential that it needs. Ask the user first',
+);
+
+const addNodeToolAction = z.object({
+	action: z
+		.literal('add-node-tool')
+		.describe(
+			'Add one n8n node as a tool, as a node tool of an n8n agent. The tool name and description come from the node',
+		),
+	...serverRefShape,
+	node: nodeField,
+});
+
+const getNodeToolAction = z.object({
+	action: z
+		.literal('get-node-tool')
+		.describe('Read the node of a node tool, in the form that update-node-tool takes'),
+	...serverRefShape,
+	toolId: toolIdField,
+});
+
+const updateNodeToolAction = z.object({
+	action: z
+		.literal('update-node-tool')
+		.describe(
+			'Change the node of a node tool. Read the node with get-node-tool first, change it, and pass the full node. A new node name gives a new tool name',
+		),
+	...serverRefShape,
+	toolId: toolIdField,
+	node: nodeField,
+});
+
+const updateToolAction = z.object({
+	action: z
+		.literal('update-tool')
+		.describe(
+			'Change the name or the description of a workflow or agent tool, with your own text. Not for a node tool',
+		),
+	...serverRefShape,
+	toolId: toolIdField,
+	toolName: mcpServerToolNameSchema
+		.optional()
+		.describe('The name that AI clients call. Lowercase letters, numbers, and underscores'),
+	description: descriptionField,
+});
+
+const generateAction = z.object({
+	action: z
+		.literal('generate')
+		.describe(
+			'Write the tool name and description of a workflow or agent tool again with AI, as the "Generate" button does. Use it after add-tools or add-agent-tool, when the tool has no broken reason. Otherwise write the text with update-tool',
+		),
+	...serverRefShape,
+	toolId: toolIdField,
+	field: z
+		.enum(['toolName', 'description'])
+		.optional()
+		.describe('Only this field. Default: both fields'),
+});
+
+const skillCandidatesAction = z.object({
+	action: z
+		.literal('skill-candidates')
+		.describe(
+			'List the skills that can go on the server: the skills of its project and the instance skills, in name order. A skill that the server has has the reason "already_added"',
+		),
+	...serverRefShape,
+	query: queryField,
+});
+
+const addSkillsAction = z.object({
+	action: z
+		.literal('add-skills')
+		.describe(
+			'Add skills to a server. A skill keeps its own name and description. AI clients that support MCP skills, such as Claude and VS Code, get them. Remove a skill with remove-tool',
+		),
+	...serverRefShape,
+	skillIds: z
+		.array(z.string().min(1))
+		.min(1)
+		.max(MCP_SERVER_SKILLS_MAX_COUNT)
+		.describe('Skill IDs from skill-candidates whose reason is null'),
+});
+
+const removeToolAction = z.object({
+	action: z
+		.literal('remove-tool')
+		.describe(
+			'Remove a tool or a skill from a server. The workflow, agent, or skill stays as it is',
+		),
+	...serverRefShape,
+	toolId: toolIdField,
+});
+
+const inputSchema = z.discriminatedUnion('action', [
+	listAction,
+	getAction,
+	createAction,
+	updateAction,
+	deleteAction,
+	toolCandidatesAction,
+	addToolsAction,
+	agentCandidatesAction,
+	addAgentToolAction,
+	addNodeToolAction,
+	getNodeToolAction,
+	updateNodeToolAction,
+	updateToolAction,
+	generateAction,
+	removeToolAction,
+	skillCandidatesAction,
+	addSkillsAction,
+]);
+
+type Input = z.infer<typeof inputSchema>;
+export type CustomMcpServersToolAction = Input['action'];
+type ActionInput<A extends Input['action']> = Extract<Input, { action: A }>;
+
+const DESCRIPTION =
+	'Build the custom MCP servers of a project: a builder puts workflows, agents, and n8n nodes on a server as tools, and the people of the project connect AI clients, such as Claude or Cursor, to it. ' +
+	'Not `mcp-servers`, which connects third-party MCP servers to this conversation. ' +
+	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
+	'For agents, use agent-candidates and add-agent-tool. For a node, use add-node-tool. To change a node tool, use get-node-tool and update-node-tool. ' +
+	'A server can also hold skills: read skill-candidates, then add-skills. ' +
+	'A workflow that is not published, or has no supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), cannot be a tool. Fix it with the workflow tools first. ' +
+	'n8n checks each node tool. When n8n refuses a node, tell the user the error. Do not try again with values that you guess. ' +
+	'When a tool has a broken reason, tell it to the user.';
+
+type WriteAction = Exclude<
+	Input['action'],
+	'list' | 'get' | 'tool-candidates' | 'agent-candidates' | 'get-node-tool' | 'skill-candidates'
+>;
+
+/**
+ * "Allow for this chat" covers one action, as in the skills tool. The key matches the
+ * fallback key of the UI, `<tool>:<action>`. A removal, a delete, and adding or changing a node
+ * tool always ask, because each node tool can expose a different URL or credential.
+ */
+const SESSION_GRANT_ACTIONS: ReadonlySet<WriteAction> = new Set([
+	'create',
+	'update',
+	'add-tools',
+	'add-agent-tool',
+	'update-tool',
+	'generate',
+	'add-skills',
+]);
+
+/** The project scope of each change, as on the REST routes: `mcpServer:<change>`. */
+const WRITE_SCOPE: Record<WriteAction, 'create' | 'update' | 'delete'> = {
+	create: 'create',
+	update: 'update',
+	delete: 'delete',
+	'add-tools': 'update',
+	'add-agent-tool': 'update',
+	'add-node-tool': 'update',
+	'update-node-tool': 'update',
+	'update-tool': 'update',
+	generate: 'update',
+	'remove-tool': 'update',
+	'add-skills': 'update',
+};
+
+function sessionGrantKey(action: WriteAction): string {
+	return `${DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS}:${action}`;
+}
+
+const BLOCKED_RESULT = { success: false, denied: true, reason: 'Action blocked by admin' };
+
+type Refusal = { success: false; refused: true; reason: string };
+type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'>;
+
+/**
+ * Every write asks first, unless the user allowed this action for the conversation. `delete`
+ * has its own admin permission. `delete`, `remove-tool`, `add-node-tool`, and
+ * `update-node-tool` never take a session grant.
+ */
+async function withApproval<T extends object>(
+	context: InstanceAiContext,
+	ctx: ConfirmationToolContext,
+	action: WriteAction,
+	/** The project of the change. Without it, the project of this conversation or the personal one. */
+	projectId: string | undefined,
+	request: () => Promise<ApprovalCard | Refusal>,
+	run: () => Promise<T>,
+) {
+	const permission = action === 'delete' ? context.permissions?.deleteMcpServer : undefined;
+	if (permission === 'blocked') return BLOCKED_RESULT;
+
+	const { resumeData } = ctx;
+	const grantable = SESSION_GRANT_ACTIONS.has(action);
+	const granted =
+		permission === 'always_allow' ||
+		(grantable && context.sessionApprovedToolKeys?.has(sessionGrantKey(action)) === true);
+	if (!granted && !resumeData) {
+		// No card for a change that the user cannot make: the write would only fail after the approval.
+		await requireService(context).assertCanWrite(projectId, WRITE_SCOPE[action]);
+		const card = await request();
+		if ('refused' in card) return card;
+		return await ctx.suspend({ requestId: nanoid(), ...card });
+	}
+	if (resumeData && !resumeData.approved) {
+		return { success: false, denied: true, reason: 'User denied the action' };
+	}
+	if (grantable && resumeData?.approved && resumeData.scope === 'session') {
+		await context.grantSessionToolApproval?.(sessionGrantKey(action));
+	}
+	const result = await run();
+	// The editor reloads an open server page on this stamp. A new server is on no open page.
+	return action === 'create'
+		? { success: true, ...result }
+		: { success: true, serverMutated: true, ...result };
+}
+
+function requireService(context: InstanceAiContext): InstanceAiCustomMcpServerService {
+	const service = context.customMcpServerService;
+	if (!service) throw new Error('Custom MCP servers are not available on this instance.');
+	return service;
+}
+
+function summary(server: McpServerResponse) {
+	return {
+		id: server.id,
+		projectId: server.projectId,
+		projectName: server.project.name,
+		name: server.name,
+		slug: server.slug,
+		description: server.description,
+	};
+}
+
+function toolSummary(tool: McpServerToolResponse) {
+	return {
+		id: tool.id,
+		kind: tool.kind,
+		...(tool.kind === 'workflow' && { workflowId: tool.targetId }),
+		...(tool.kind === 'agent' && { agentId: tool.targetId }),
+		...(tool.kind === 'node' && { nodeName: tool.nodeName, nodeType: tool.nodeType }),
+		...(tool.kind === 'skill' && { skillId: tool.targetId }),
+		toolName: tool.toolName,
+		description: tool.description,
+		brokenReason: tool.brokenReason,
+	};
+}
+
+function toRef(input: { serverId: string; projectId?: string }): CustomMcpServerRef {
+	return { serverId: input.serverId, projectId: input.projectId };
+}
+
+function changesMessage(
+	changes: { name?: string; description?: string },
+	nameChange: (name: string) => string,
+	descriptionChange: string,
+): string {
+	return [
+		changes.name !== undefined ? nameChange(changes.name) : undefined,
+		changes.description !== undefined ? descriptionChange : undefined,
+	]
+		.filter((part) => part !== undefined)
+		.join(' ');
+}
+
+function countWorkflows(count: number): string {
+	return count === 1 ? '1 workflow' : `${count} workflows`;
+}
+
+function countSkills(count: number): string {
+	return count === 1 ? '1 skill' : `${count} skills`;
+}
+
+async function reportServerArtifact(
+	context: InstanceAiContext,
+	server: { id: string; name?: string; projectId?: string },
+) {
+	await context.onArtifactChanged?.({
+		type: 'mcp-server',
+		id: server.id,
+		...(server.name ? { name: server.name } : {}),
+		...(server.projectId ? { projectId: server.projectId } : {}),
+	});
+}
+
+async function handleUpdate(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'update'>,
+	ctx: ConfirmationToolContext,
+) {
+	const changes = { name: input.name, description: input.description };
+	if (changes.name === undefined && changes.description === undefined) {
+		return { success: false, refused: true, reason: 'Pass a name or a description to change.' };
+	}
+	return await withApproval(
+		context,
+		ctx,
+		'update',
+		input.projectId,
+		async () => ({
+			message: changesMessage(
+				changes,
+				(name) => `Rename the server to "${name}".`,
+				'Change the description of the server. AI clients get it as the server instructions.',
+			),
+			resourceName: (await service.getServer(toRef(input))).name,
+			severity: 'info',
+		}),
+		async () => {
+			const server = await service.update(toRef(input), changes);
+			await reportServerArtifact(context, server);
+			return { server: summary(server) };
+		},
+	);
+}
+
+async function handleToolCandidates(
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'tool-candidates'>,
+) {
+	const page = await service.listToolCandidates(toRef(input), {
+		query: input.query,
+		limit: input.limit ?? CANDIDATE_LIMIT_DEFAULT,
+		includeUnusable: input.includeUnusable === true,
+	});
+	const notes = [
+		page.more ? 'More workflows fit. Pass a query, or a higher limit, to see them.' : undefined,
+		page.unusable > 0
+			? `${countWorkflows(page.unusable)} that cannot be a tool are left out. Pass includeUnusable to see why.`
+			: undefined,
+	].filter((note) => note !== undefined);
+	return {
+		candidates: page.candidates,
+		more: page.more,
+		unusableLeftOut: page.unusable,
+		...(notes.length > 0 ? { note: notes.join(' ') } : {}),
+	};
+}
+
+async function handleAddTools(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'add-tools'>,
+	ctx: ConfirmationToolContext,
+) {
+	return await withApproval(
+		context,
+		ctx,
+		'add-tools',
+		input.projectId,
+		async () => {
+			const [server, workflowNames] = await Promise.all([
+				service.getServer(toRef(input)),
+				service.workflowNames(toRef(input), input.workflowIds),
+			]);
+			const names = new Map(workflowNames.map(({ workflowId, name }) => [workflowId, name]));
+			const workflows = input.workflowIds.map((id) => names.get(id) ?? id).join(', ');
+			return {
+				message: `Add ${countWorkflows(input.workflowIds.length)} as tools: ${workflows}.`,
+				resourceName: server.name,
+				severity: 'info',
+			};
+		},
+		async () => {
+			const tools = (await service.addTools(toRef(input), input.workflowIds)).map(toolSummary);
+			const server = await service.getServer(toRef(input));
+			await reportServerArtifact(context, server);
+			return { server: summary(server), tools };
+		},
+	);
+}
+
+const AGENT_REASON_WARNINGS: Record<
+	Exclude<NonNullable<McpServerAgentToolCandidate['reason']>, 'already_added'>,
+	string
+> = {
+	not_published: 'The agent is not published, so calls fail until you publish it.',
+	needs_approval:
+		'A tool of the agent requires approval, so a call fails when the agent uses that tool.',
+};
+
+async function handleAddAgentTool(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'add-agent-tool'>,
+	ctx: ConfirmationToolContext,
+) {
+	return await withApproval(
+		context,
+		ctx,
+		'add-agent-tool',
+		input.projectId,
+		async () => {
+			const [server, agents] = await Promise.all([
+				service.getServer(toRef(input)),
+				service.listAgentCandidates(toRef(input)),
+			]);
+			const agent = agents.find(({ agentId }) => agentId === input.agentId);
+			if (!agent) {
+				return {
+					success: false,
+					refused: true,
+					reason: `The project has no agent "${input.agentId}".`,
+				};
+			}
+			if (agent.reason === 'already_added') {
+				return {
+					success: false,
+					refused: true,
+					reason: `The server already has the agent "${agent.name}" as a tool.`,
+				};
+			}
+			const warning = agent.reason ? AGENT_REASON_WARNINGS[agent.reason] : undefined;
+			return {
+				message: [`Add the agent "${agent.name}" as a tool.`, warning]
+					.filter((part) => part !== undefined)
+					.join(' '),
+				resourceName: server.name,
+				severity: 'info',
+			};
+		},
+		async () => {
+			const tool = toolSummary(await service.addAgentTool(toRef(input), input.agentId));
+			const server = await service.getServer(toRef(input));
+			await reportServerArtifact(context, server);
+			return { server: summary(server), tool };
+		},
+	);
+}
+
+async function handleAddSkills(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'add-skills'>,
+	ctx: ConfirmationToolContext,
+) {
+	return await withApproval(
+		context,
+		ctx,
+		'add-skills',
+		input.projectId,
+		async () => {
+			const [server, skillNames] = await Promise.all([
+				service.getServer(toRef(input)),
+				service.skillNames(toRef(input), input.skillIds),
+			]);
+			const names = new Map(skillNames.map(({ skillId, name }) => [skillId, name]));
+			const skills = input.skillIds.map((id) => names.get(id) ?? id).join(', ');
+			return {
+				message: `Add ${countSkills(input.skillIds.length)}: ${skills}. People who connect get them, also when they cannot open the skill in n8n.`,
+				resourceName: server.name,
+				severity: 'info',
+			};
+		},
+		async () => {
+			const skills = (await service.addSkills(toRef(input), input.skillIds)).map(toolSummary);
+			const server = await service.getServer(toRef(input));
+			await reportServerArtifact(context, server);
+			return { server: summary(server), skills };
+		},
+	);
+}
+
+type NodeToolInput = z.infer<typeof nodeToolInputSchema>;
+
+function toNodeTool({ credentials, ...node }: NodeToolInput): McpServerNodeTool | string {
+	if (!credentials) return node;
+	const entries: Array<[string, NonNullable<McpServerNodeTool['credentials']>[string]]> = [];
+	for (const [slot, { id, name, __aiGatewayManaged }] of Object.entries(credentials)) {
+		if (__aiGatewayManaged)
+			entries.push([slot, { id: null, name: 'Gateway credits', __aiGatewayManaged }]);
+		else if (id) entries.push([slot, { id, name }]);
+		else
+			return `The credential "${slot}" needs the id of a credential from the credential tools, or Gateway credits.`;
+	}
+	return { ...node, credentials: Object.fromEntries(entries) };
+}
+
+async function withStoredCredentialNames(
+	context: InstanceAiContext,
+	node: McpServerNodeTool,
+): Promise<McpServerNodeTool> {
+	if (!node.credentials) return node;
+	const entries = await Promise.all(
+		Object.entries(node.credentials).map(
+			async ([slot, credential]): Promise<
+				[string, NonNullable<McpServerNodeTool['credentials']>[string]]
+			> =>
+				credential.id === null
+					? [slot, { ...credential, name: 'Gateway credits' }]
+					: [
+							slot,
+							{ ...credential, name: (await context.credentialService.get(credential.id)).name },
+						],
+		),
+	);
+	return { ...node, credentials: Object.fromEntries(entries) };
+}
+
+function toNodeToolInput({ credentials, ...node }: McpServerNodeTool): NodeToolInput {
+	if (!credentials) return node;
+	return {
+		...node,
+		credentials: Object.fromEntries(
+			Object.entries(credentials).map(([slot, credential]) => [
+				slot,
+				credential.id === null
+					? { name: credential.name, __aiGatewayManaged: true }
+					: { id: credential.id, name: credential.name },
+			]),
+		),
+	};
+}
+
+async function nodeOperationLabel(
+	context: InstanceAiContext,
+	node: McpServerNodeTool,
+): Promise<string | undefined> {
+	const description = await context.nodeService
+		.getDescription(node.nodeType, node.nodeTypeVersion)
+		.catch(() => undefined);
+	// A stored null names no operation: the node keeps it, and AI clients see no default.
+	const label = resourceOperationLabel(
+		createParameterResolver(description?.properties ?? [], node.nodeParameters, {
+			nullIsSet: true,
+		}),
+	);
+	return label || undefined;
+}
+
+async function nodeToolCardMessage(
+	context: InstanceAiContext,
+	change: string,
+	node: McpServerNodeTool,
+): Promise<string> {
+	const url = MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(node.nodeType)
+		? node.nodeParameters.url
+		: undefined;
+	const [operation, named] = await Promise.all([
+		nodeOperationLabel(context, node),
+		withStoredCredentialNames(context, node),
+	]);
+	const names = Object.values(named.credentials ?? {}).map(({ name }) => name);
+	return [
+		change,
+		operation ? `Operation: ${operation}.` : undefined,
+		typeof url === 'string' ? `It sends requests to ${url}.` : undefined,
+		names.length > 0 ? `AI clients of the server can use it with: ${names.join(', ')}.` : undefined,
+	]
+		.filter((part) => part !== undefined)
+		.join(' ');
+}
+
+async function handleAddNodeTool(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'add-node-tool'>,
+	ctx: ConfirmationToolContext,
+) {
+	const node = toNodeTool(input.node);
+	if (typeof node === 'string') return { success: false, refused: true, reason: node };
+	return await withApproval(
+		context,
+		ctx,
+		'add-node-tool',
+		input.projectId,
+		async () => {
+			const [server] = await Promise.all([
+				service.getServer(toRef(input)),
+				service.checkNodeTool(toRef(input), node),
+			]);
+			return {
+				message: await nodeToolCardMessage(
+					context,
+					`Add the node "${node.name}" (${node.nodeType}) as a tool.`,
+					node,
+				),
+				resourceName: server.name,
+				severity: 'info',
+			};
+		},
+		async () => {
+			const tool = toolSummary(
+				await service.addNodeTool(toRef(input), await withStoredCredentialNames(context, node)),
+			);
+			const server = await service.getServer(toRef(input));
+			await reportServerArtifact(context, server);
+			return { server: summary(server), tool };
+		},
+	);
+}
+
+const NOT_A_NODE_TOOL =
+	'Only a node tool has a node. For a workflow or agent tool, use update-tool.';
+
+async function handleGetNodeTool(
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'get-node-tool'>,
+) {
+	const tool = await service.getToolDetail(toRef(input), input.toolId);
+	if (tool.kind !== 'node') return { success: false, refused: true, reason: NOT_A_NODE_TOOL };
+	if (!tool.node) {
+		return {
+			success: false,
+			refused: true,
+			reason: 'n8n cannot read the node of this tool. Remove the tool and add the node again.',
+		};
+	}
+	return { tool: toolSummary(tool), node: toNodeToolInput(tool.node) };
+}
+
+async function handleUpdateNodeTool(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'update-node-tool'>,
+	ctx: ConfirmationToolContext,
+) {
+	const node = toNodeTool(input.node);
+	if (typeof node === 'string') return { success: false, refused: true, reason: node };
+	const { server, tool } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind !== 'node') return { success: false, refused: true, reason: NOT_A_NODE_TOOL };
+	return await withApproval(
+		context,
+		ctx,
+		'update-node-tool',
+		input.projectId,
+		async () => {
+			await service.checkNodeTool(toRef(input), node);
+			// A new node name gives the tool a new name, and calls by the old name stop working.
+			const rename =
+				tool.nodeName !== undefined && tool.nodeName !== node.name
+					? ` The tool gets a new name from the node name, so AI clients cannot call "${tool.toolName}" anymore.`
+					: '';
+			return {
+				message: `${await nodeToolCardMessage(
+					context,
+					`Change the tool to the node "${node.name}" (${node.nodeType}).`,
+					node,
+				)}${rename} AI clients see the change at once.`,
+				resourceName: tool.toolName,
+				severity: 'info',
+			};
+		},
+		async () => {
+			const updated = await service.updateNodeTool(
+				toRef(input),
+				input.toolId,
+				await withStoredCredentialNames(context, node),
+			);
+			await reportServerArtifact(context, server);
+			return { server: summary(server), tool: toolSummary(updated) };
+		},
+	);
+}
+
+const NODE_TOOL_TEXT =
+	'n8n takes the name and the description of a node tool from its node. To change them, change the node with get-node-tool and update-node-tool.';
+
+/** A skill keeps its own name and description, so the backend refuses both actions. */
+const SKILL_TEXT_REFUSAL = {
+	success: false,
+	refused: true,
+	reason: 'A skill keeps its own name and description. Edit the skill instead.',
+} as const;
+
+async function handleUpdateTool(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'update-tool'>,
+	ctx: ConfirmationToolContext,
+) {
+	const changes = { toolName: input.toolName, description: input.description };
+	if (changes.toolName === undefined && changes.description === undefined) {
+		return {
+			success: false,
+			refused: true,
+			reason: 'Pass a toolName or a description to change.',
+		};
+	}
+	const { server, tool } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind === 'node') return { success: false, refused: true, reason: NODE_TOOL_TEXT };
+	if (tool.kind === 'skill') return SKILL_TEXT_REFUSAL;
+	return await withApproval(
+		context,
+		ctx,
+		'update-tool',
+		input.projectId,
+		async () => ({
+			message: `${changesMessage(
+				{ name: changes.toolName, description: changes.description },
+				(name) => `Change the tool name to "${name}".`,
+				'Change the tool description.',
+			)} AI clients see the change at once.`,
+			resourceName: tool.toolName,
+			severity: 'info',
+		}),
+		async () => {
+			const updated = await service.updateTool(toRef(input), input.toolId, changes);
+			await reportServerArtifact(context, server);
+			return { server: summary(server), tool: toolSummary(updated) };
+		},
+	);
+}
+
+const DRAFTS_NOT_AVAILABLE =
+	'AI drafts are not available for this user. Write the text with update-tool.';
+
+async function handleGenerate(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'generate'>,
+	ctx: ConfirmationToolContext,
+) {
+	const { server, tool, toolDraftsAvailable } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind === 'node') return { success: false, refused: true, reason: NODE_TOOL_TEXT };
+	if (tool.kind === 'skill') return SKILL_TEXT_REFUSAL;
+	if (!toolDraftsAvailable) {
+		return { success: false, refused: true, reason: DRAFTS_NOT_AVAILABLE };
+	}
+	const fields = {
+		toolName: 'the tool name',
+		description: 'the tool description',
+	} as const;
+	const target = input.field ? fields[input.field] : `${fields.toolName} and ${fields.description}`;
+	return await withApproval(
+		context,
+		ctx,
+		'generate',
+		input.projectId,
+		async () => ({
+			message: `Write ${target} again with AI.`,
+			resourceName: tool.toolName,
+			severity: 'info',
+		}),
+		async () => {
+			const result = await service.generateTool(toRef(input), input.toolId, input.field);
+			// The Assistant can turn off between the card and the approval.
+			if (result.status === 'not_available') {
+				return { success: false, refused: true, reason: DRAFTS_NOT_AVAILABLE };
+			}
+			await reportServerArtifact(context, server);
+			return { server: summary(server), tool: toolSummary(result.tool) };
+		},
+	);
+}
+
+async function handleRemoveTool(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'remove-tool'>,
+	ctx: ConfirmationToolContext,
+) {
+	const { server, tool } = await service.getTool(toRef(input), input.toolId);
+	return await withApproval(
+		context,
+		ctx,
+		'remove-tool',
+		input.projectId,
+		async () => ({
+			message:
+				tool.kind === 'skill'
+					? `Remove the skill from ${server.name}. AI clients do not get it after this.`
+					: `Remove the tool from ${server.name}. AI clients cannot call it after this.`,
+			resourceName: tool.toolName,
+			severity: 'warning',
+		}),
+		async () => {
+			await service.removeTool(toRef(input), input.toolId);
+			await reportServerArtifact(context, server);
+			return { server: summary(server), toolId: input.toolId };
+		},
+	);
+}
+
+async function handleDelete(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'delete'>,
+	ctx: ConfirmationToolContext,
+) {
+	return await withApproval(
+		context,
+		ctx,
+		'delete',
+		input.projectId,
+		async () => {
+			const server = await service.getServer(toRef(input));
+			return {
+				message: `Delete the server. AI clients lose access to its tools now. Its URL /mcp-servers/${server.slug} stays reserved. You cannot undo this.`,
+				resourceName: server.name,
+				severity: 'destructive',
+			};
+		},
+		async () => {
+			await service.delete(toRef(input));
+			return { serverId: input.serverId };
+		},
+	);
+}
+
+export function createCustomMcpServersTool(context: InstanceAiContext) {
+	return (
+		new Tool(DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS)
+			.description(DESCRIPTION)
+			.input(sanitizeInputSchema(inputSchema))
+			// Project members write the server, tool, and workflow text that this tool returns.
+			.untrustedOutput()
+			.suspend(confirmationSuspendSchema)
+			.resume(confirmationResumeSchema)
+			.handler(async (rawInput: Input, ctx: ConfirmationToolContext) => {
+				// The provider schema drops some bounds, such as the size of workflowIds, so the
+				// handler checks the input again before it shows a card.
+				const parsed = inputSchema.safeParse(rawInput);
+				if (!parsed.success) {
+					const issues = parsed.error.issues.map(
+						({ path, message }) => `${path.join('.') || 'input'}: ${message}`,
+					);
+					throw new Error(`Invalid input. ${issues.join('; ')}`);
+				}
+				const input = parsed.data;
+				const service = requireService(context);
+				switch (input.action) {
+					case 'list':
+						return { servers: (await service.list(input.projectId)).map(summary) };
+					case 'get': {
+						const { tools, toolDraftsAvailable, ...server } = await service.get(toRef(input));
+						return {
+							server: summary(server),
+							tools: tools.map(toolSummary),
+							generateAvailable: toolDraftsAvailable,
+						};
+					}
+					case 'create': {
+						const { action: _action, ...create } = input;
+						// The slug is part of the card, so a name that gives no slug fails before it.
+						const slug = create.slug ?? mcpServerSlugFromName(create.name);
+						if (!slug) {
+							return {
+								success: false,
+								refused: true,
+								reason:
+									'The name has no letters or digits that a URL can use. Pass a slug, for example "sales-tools".',
+							};
+						}
+						return await withApproval(
+							context,
+							ctx,
+							'create',
+							input.projectId,
+							async () => ({
+								message: `Create a custom MCP server at the URL /mcp-servers/${slug}. AI clients can connect to it after you add tools.`,
+								resourceName: input.name,
+								severity: 'info',
+							}),
+							async () => {
+								const server = await service.create({ ...create, slug });
+								await reportServerArtifact(context, server);
+								return { server: summary(server) };
+							},
+						);
+					}
+					case 'update':
+						return await handleUpdate(context, service, input, ctx);
+					case 'delete':
+						return await handleDelete(context, service, input, ctx);
+					case 'tool-candidates':
+						return await handleToolCandidates(service, input);
+					case 'add-tools':
+						return await handleAddTools(context, service, input, ctx);
+					case 'agent-candidates':
+						return { candidates: await service.listAgentCandidates(toRef(input)) };
+					case 'add-agent-tool':
+						return await handleAddAgentTool(context, service, input, ctx);
+					case 'add-node-tool':
+						return await handleAddNodeTool(context, service, input, ctx);
+					case 'get-node-tool':
+						return await handleGetNodeTool(service, input);
+					case 'update-node-tool':
+						return await handleUpdateNodeTool(context, service, input, ctx);
+					case 'update-tool':
+						return await handleUpdateTool(context, service, input, ctx);
+					case 'generate':
+						return await handleGenerate(context, service, input, ctx);
+					case 'remove-tool':
+						return await handleRemoveTool(context, service, input, ctx);
+					case 'skill-candidates':
+						return await service.listSkillCandidates(toRef(input), { query: input.query });
+					case 'add-skills':
+						return await handleAddSkills(context, service, input, ctx);
+				}
+			})
+			.build()
+	);
+}

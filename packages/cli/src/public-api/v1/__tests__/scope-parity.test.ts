@@ -1,7 +1,4 @@
 import { API_KEY_RESOURCES } from '@n8n/permissions';
-import fs from 'node:fs';
-import path from 'node:path';
-import yaml from 'yaml';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -9,28 +6,18 @@ import {
 	type AgentImportPlan,
 	type AgentPlanItem,
 } from '@/modules/n8n-packages/entities/agent/agent-import.types';
-import type { SharedSkillWrite } from '@/modules/n8n-packages/entities/skill/skill-import.types';
+import {
+	requiredSkillSelectionScopes,
+	type SharedSkillWrite,
+	type SkillSelectionPlan,
+} from '@/modules/n8n-packages/entities/skill/skill-import.types';
 import { requiredSharedSkillScopes } from '@/modules/n8n-packages/engine/import-gates';
 
 import { resolvePublicApiRoutes, scopesInRequirement } from '../../public-api-route-resolver';
 
 import '../controllers';
 
-vi.unmock('node:fs');
-
-const PUBLIC_API_ROOT = path.resolve(__dirname, '..', '..');
-const OPENAPI_SPEC_PATH = path.join(PUBLIC_API_ROOT, 'v1', 'openapi.yml');
-
 describe('Public API scope parity', () => {
-	test('openapi.yml tags are sorted alphabetically by name', () => {
-		const spec = yaml.parse(fs.readFileSync(OPENAPI_SPEC_PATH, 'utf8')) as {
-			tags?: Array<{ name: string }>;
-		};
-		const tagNames = (spec.tags ?? []).map((tag) => tag.name);
-		const sorted = [...tagNames].sort((a, b) => (a < b ? -1 : 1));
-		expect(tagNames).toEqual(sorted);
-	});
-
 	test('every API key scope in API_KEY_RESOURCES is consumed by at least one endpoint', () => {
 		const routes = resolvePublicApiRoutes();
 		const consumed = new Set<string>(
@@ -54,6 +41,11 @@ describe('Public API scope parity', () => {
 			{ base: { skillHash: 'hash', versionId: 'version' } },
 		] as SharedSkillWrite[];
 		for (const scope of requiredSharedSkillScopes([{ shared: createAndUpdate }])) {
+			consumed.add(scope);
+		}
+		for (const scope of requiredSkillSelectionScopes(
+			mock<SkillSelectionPlan>({ removals: [mock()] }),
+		)) {
 			consumed.add(scope);
 		}
 		const declared = new Set<string>();

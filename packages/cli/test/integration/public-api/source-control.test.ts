@@ -6,6 +6,7 @@ import { Container } from '@n8n/di';
 
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
+import { SourceControlRemoteAheadError } from '@/modules/source-control.ee/source-control-remote-ahead.error';
 import { SourceControlService } from '@/modules/source-control.ee/source-control.service.ee';
 import { Telemetry } from '@/telemetry';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '@test-integration/db/users';
@@ -116,7 +117,11 @@ describe('Source Control (Public API)', () => {
 
 			expect(response.status).toBe(200);
 			expect(response.body).toEqual(statusResult);
-			expect(pullSpy).toHaveBeenCalled();
+			expect(pullSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ id: owner.id }),
+				expect.anything(),
+				'other',
+			);
 			expect(emitSpy).toHaveBeenCalledWith(
 				'source-control-user-pulled-api',
 				expect.objectContaining({ forced: false }),
@@ -340,7 +345,7 @@ describe('Source Control (Public API)', () => {
 					direction: 'push',
 					preferLocalVersion: true,
 					verbose: false,
-					origin: 'publicApi',
+					publicApi: 'other',
 				}),
 			);
 		});
@@ -372,7 +377,7 @@ describe('Source Control (Public API)', () => {
 					// Pull previews the incoming side, matching what `pullWorkfolder` applies.
 					preferLocalVersion: false,
 					verbose: false,
-					origin: 'publicApi',
+					publicApi: 'other',
 				}),
 			);
 		});
@@ -529,7 +534,7 @@ describe('Source Control (Public API)', () => {
 					fileNames: [{ id: 'wf-1', type: 'workflow' }],
 					force: undefined,
 				},
-				'publicApi',
+				'other',
 			);
 		});
 
@@ -593,8 +598,24 @@ describe('Source Control (Public API)', () => {
 			expect(pushSpy).toHaveBeenCalledWith(
 				expect.objectContaining({ id: owner.id }),
 				expect.objectContaining({ force: true }),
-				'publicApi',
+				'other',
 			);
+		});
+
+		it('should return 409 with a pull-first message when the remote has unpulled commits', async () => {
+			testServer.license.enable('feat:sourceControl');
+			mockConnected();
+
+			vi.spyOn(Container.get(SourceControlService), 'pushWorkfolder').mockRejectedValue(
+				new SourceControlRemoteAheadError(),
+			);
+
+			const response = await testServer.publicApiAgentFor(owner).post(pushUrl).send(validBody);
+
+			expect(response.status).toBe(409);
+			expect(response.body).toEqual({
+				message: expect.stringContaining('Pull the changes first'),
+			});
 		});
 
 		it('should return 400 when pushing onto a read-only branch', async () => {

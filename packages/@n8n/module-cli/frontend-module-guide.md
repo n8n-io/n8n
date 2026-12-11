@@ -96,7 +96,7 @@ The backend half is a built workspace package at `packages/modules/<name>/backen
 its runtime dependency and lazy registration to `packages/cli`. It also adds the module id to the
 validated list in `@n8n/backend-common`.
 
-Read `scripts/backend-module/backend-module-guide.md` before you add backend behavior.
+Read `docs/backend/how-to/build-a-backend-module.md` before you add backend behavior.
 
 ## File structure
 
@@ -104,8 +104,10 @@ Read `scripts/backend-module/backend-module-guide.md` before you add backend beh
 packages/modules/my-feature/frontend/
 ├── package.json               # source-only; deps are L0-L2 only
 ├── tsconfig.json              # extends the shared module base
+├── tsconfig.vite.json         # type-checks vite.config.ts in a program of its own
 ├── vite.config.ts             # vitest config + the shared source aliases
-├── eslint.config.mjs
+├── oxlint.config.mts          # lints the TypeScript and the SFC scripts
+├── vize-lint.config.mjs       # lints the Vue templates
 ├── biome.jsonc
 ├── README.md
 └── src/
@@ -176,21 +178,23 @@ shell imports.
 
 ## The descriptor contract
 
-`FrontendModuleDescription` (`@n8n/frontend-module-sdk/src/types/descriptor.ts`) declares twelve
+`FrontendModuleDescription` (`@n8n/frontend-module-sdk/src/types/descriptor.ts`) declares the
 extension surfaces. The shell connects them at three different levels. Read the difference before
 you use a surface.
 
 ### Live — the shell registers these, and a reader shows them
 
-| Field                   | Register function              | Reader                                   |
-| ----------------------- | ------------------------------ | ---------------------------------------- |
-| `routes`                | `registerModuleRoutes`         | vue-router                               |
-| `projectTabs`           | `registerModuleProjectTabs`    | `ProjectHeader`                          |
-| `resources`             | `registerModuleResources`      | `ResourcesListLayout`                    |
-| `modals`                | `registerModuleModals`         | `DynamicModalLoader`                     |
-| `adHocModalKeyPrefixes` | `registerModuleModals`         | `modalRegistry` (keys minted at runtime) |
-| `settingsPages`         | `registerModuleSettingsPages`  | `SettingsSidebar`                        |
-| `pushHandlers`          | `registerModulePushHandlers`   | `useModulePushDispatcher`, in `App.vue`  |
+| Field                   | Register function                   | Reader                                   |
+| ----------------------- | ----------------------------------- | ---------------------------------------- |
+| `routes`                | `registerModuleRoutes`              | vue-router                               |
+| `projectTabs`           | `registerModuleProjectTabs`         | `ProjectHeader`                          |
+| `resources`             | `registerModuleResources`           | `ResourcesListLayout`                    |
+| `modals`                | `registerModuleModals`              | `DynamicModalLoader`                     |
+| `adHocModalKeyPrefixes` | `registerModuleModals`              | `modalRegistry` (keys minted at runtime) |
+| `settingsPages`         | `registerModuleSettingsPages`       | `SettingsSidebar`                        |
+| `pushHandlers`          | `registerModulePushHandlers`        | `useModulePushDispatcher`, in `App.vue`  |
+| `parameterInputs`       | `registerModuleParameterInputs`     | `ParameterInput`, `ParameterInputFull`   |
+| `runDataDisplayModes`   | `registerModuleRunDataDisplayModes` | `RunData` and its display mode select    |
 
 ### Position of a settings link
 
@@ -206,8 +210,9 @@ its section. Two links with the same `order` keep their registration order. A li
 `section` is listed before the first heading. Neither field is part of `IMenuItem`.
 
 All the register functions are in `editor-ui/src/app/moduleInitializer/moduleInitializer.ts`.
-`main.ts` registers `routes` before the mount. `app/init/index.ts` registers the other surfaces
-after the login.
+`main.ts` registers `routes` before the mount. `app/init/index.ts` registers
+`runDataDisplayModes` before the login check, so a visitor in preview mode sees run data. It
+registers the other surfaces after the login.
 
 `pushHandlers` has one more rule. Only an **active** module registers its handlers. A module
 handler also stops the built-in handler of the shell for that push type. A handler from an
@@ -231,6 +236,39 @@ The descriptor that the CLI writes repeats this split in a comment, so you see i
 
 **Note:** this is the most common cause of lost time for a new module author. The type accepts
 your `commands` array, and no component draws it.
+
+### Run data display modes
+
+A display mode is a view of run data in the NDV input and output panes and in the Logs panel, next
+to Table, JSON and Schema. A module adds one with `runDataDisplayModes`:
+
+```ts
+runDataDisplayModes: [
+	{
+		id: 'chart',
+		label: () => i18n.baseText('chart.displayMode'),
+		icon: 'chart-column-decreasing',
+		component: async () => await import('./ChartView.vue'),
+		canRender: ({ data, pane }) => pane === 'output' && data.length > 0,
+	},
+],
+```
+
+- `id` must be lowercase kebab-case, such as `chart` or `geo-map`. It is also the saved display
+  mode and the telemetry `view` value. Do not change it after a release. The ids in
+  `BUILT_IN_DISPLAY_MODES` are reserved.
+- `canRender` decides if the select offers the mode. It gets all items of the selected run, not
+  filtered by search. It must be synchronous and cheap, because it runs on every data change. When
+  it returns false for the saved mode, the pane shows its default view and keeps the saved mode.
+- `autoSelect: true` makes the output pane select the mode when the node opens or finishes a run,
+  if `canRender` is true. When the node opens, it wins over the automatic switch to Binary or
+  Rendered (AI).
+- `supports.search: true` shows the search field. Without it, the search field is hidden and
+  `search` is always `''`.
+
+The component gets `RunDataDisplayModeProps`: `data`, `node`, `pane`, `runIndex`, `outputIndex`,
+`search` and `compact`. `data` is never paginated, so a component that can get many items must
+handle that itself. The shell's too-much-data check measures only the current page. Pinned data needs no code: `data` holds the pinned items when the node has them.
 
 ### Route names are yours, and a check guards them
 
@@ -392,9 +430,11 @@ base says the same:
 > `paths` lists the L0-L2 packages a module consumes from source. Module packages are absent
 > from it on purpose, which stops an *accidental* cross-module import — but it is not a
 > boundary: `paths` is additive, so once a module declares another module as a dependency,
-> pnpm symlinks it and the import typechecks clean. Boundary enforcement is the ESLint rule.
+> pnpm symlinks it and the import typechecks clean. No lint rule enforces the boundary yet.
 >
 > — `packages/@n8n/typescript-config/tsconfig.frontend-module.json`
+
+The section below tells you about the missing rule.
 
 **`pnpm boundaries:check` does not close the gap either.** It runs `turbo boundaries` against a
 baseline in the repository (`.boundaries-baseline.json`). The count of issues can only decrease.
@@ -402,8 +442,8 @@ baseline in the repository (`.boundaries-baseline.json`). The count of issues ca
 dependency by design.
 
 The alias split changes an accidental import from a silent success into two clear failures. It
-does not stop a person who wants that import. An ESLint `no-restricted-imports` rule would stop
-it, and that rule **is not in the repository yet**. **CAT-3692** tracks it.
+does not stop a person who wants that import. A `no-restricted-imports` rule in the Oxlint config
+would stop it, and that rule **is not in the repository yet**. **CAT-3692** tracks it.
 
 Until that rule lands, the boundary is the responsibility of the reviewer. Reviewers, look for a
 new `@n8n/frontend-module-*` entry in the `dependencies` of a module. That entry is the only
@@ -572,38 +612,77 @@ disagree.
 
 ## Typecheck
 
-Each module runs its own `vue-tsc --noEmit` with
-`@n8n/typescript-config/tsconfig.frontend-module.json`. Learn three facts about that base file
-first.
+The `typecheck` script of each module runs two programs:
 
-### A module inherits `paths`, but not `rootDirs`, `types` or `include`
+1. `vue-tsc --noEmit` checks `src` with `tsconfig.json`, which extends
+   `@n8n/typescript-config/tsconfig.frontend-module.json`.
+2. `tsc --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
+   `@n8n/typescript-config/tsconfig.frontend-module-vite.json`, which extends the first base.
 
-A relative entry in `rootDirs`, `types` or `include` resolves against the config file that
-**consumes** it. A copy of those three in the base file would point at the directory of the base
-file.
+Learn these facts about the two base files first.
 
-`paths` is the exception, because it anchors to the file that *declares* it. For this reason one
-shared base can serve a module at any depth. That difference explains the shape of the module
-tsconfig template.
+### A module inherits the base, and adds only `include`
 
-### Each module keeps its own ambient `.d.ts` shims, for the same reason
+A relative path in the base resolves against the directory of the base file. `paths`, `files` and
+the design-system entry of `rootDirs` use such paths. For this reason one shared base can serve a
+module at any depth.
+
+`${configDir}` is the exception. TypeScript replaces it with the directory of the config file that
+consumes the base, also when the base declares it. The base uses it in `include` and in the first
+`rootDirs` entry. `tsconfig.frontend-module-vite.json` uses it in its `include` entry,
+`${configDir}/vite.config.ts`. So the `tsconfig.vite.json` of each module only extends that base.
+
+The `tsconfig.json` of a module also declares `include`, with relative paths:
 
 ```jsonc
-"types": [
-	"vite/client",
-	"vitest/globals",
-	"unplugin-icons/types/vue",
-	"../../../frontend/@n8n/design-system/src/shims-modules.d.ts",  // ~icons/*, markdown-it-task-lists
-	"../../../frontend/@n8n/stores/src/shims.d.ts"                  // window.BASE_PATH
+{
+	"extends": "@n8n/typescript-config/tsconfig.frontend-module.json",
+	"include": ["src/**/*.ts", "src/**/*.vue"]
+}
+```
+
+`vize check` (0.715) does not expand `${configDir}`. With only the `include` of the base, it checks
+the two shim files and reports no errors. Keep this `include` until Vize expands `${configDir}`.
+
+### The base adds the ambient `.d.ts` shims
+
+```jsonc
+"files": [
+	"../../frontend/@n8n/design-system/src/shims-modules.d.ts",  // ~icons/*, markdown-it-task-lists
+	"../../frontend/@n8n/stores/src/shims.d.ts"                  // window.BASE_PATH
 ]
 ```
 
-Your module never imports these ambient declarations. No file adds them to the program. They are
-here because your module reads `@n8n/design-system` and `@n8n/stores` **from source**. A built
-`dist` carries its own declarations. Source does not, so the consumer must add them. The
-resolution rule above stops a move of these entries into the shared base.
+Your module never imports these ambient declarations, so no import adds them to the program. The
+base adds them because your module reads `@n8n/design-system` and `@n8n/stores` **from source**.
+A built `dist` carries its own declarations. Source does not, so the consumer must add them.
 
-Keep them. If a module removes the `@n8n/design-system` dependency, remove the related shim also.
+The shims are in `files`, not in `types`. `vize check` cannot resolve a relative path in `types`.
+It reports TS2688 and then no other error.
+
+### The base sets `types`
+
+The base sets `types` to `vite/client`, `vitest/globals`, `unplugin-icons/types/vue`,
+`@testing-library/jest-dom/vitest` and `vite-svg-loader`. TypeScript resolves each entry from the
+directory of your module. So your module must declare `vite`, `vitest`, `unplugin-icons`,
+`@testing-library/jest-dom` and `vite-svg-loader` as dependencies. The template does this.
+
+`vite-svg-loader` gives the declarations of `.svg?component` imports. Without `vite.config.ts` in
+the program, no other file adds them.
+
+Do not set `compilerOptions.types` in your module. Your list replaces the list of the base. It does
+not add to it.
+
+### `vite.config.ts` has a program of its own
+
+The types of `vite.config.ts` load `@vitest/browser`. Its `toHaveTextContent` conflicts with the
+one from `@testing-library/jest-dom` that your tests use. The type checker keeps the declaration
+that it reads first, and `vize check` and `vue-tsc` read them in a different order. So
+`tsconfig.json` does not include `vite.config.ts`. `tsconfig.vite.json` checks it instead, and the
+`typecheck` script runs both. Do not add `vite.config.ts` to the `include` of `tsconfig.json`.
+
+`tsconfig.frontend-module-vite.json` empties `rootDirs`, `types` and `files`. So this program does
+not get the `@testing-library/jest-dom` types of the main program.
 
 ### `useUnknownInCatchVariables: false`
 
@@ -626,27 +705,23 @@ Narrow the type of each error by hand.
 ## Lint
 
 ```sh
-pnpm turbo lint --filter=@n8n/frontend-module-my-feature      # eslint src --quiet
-pnpm --filter @n8n/frontend-module-my-feature lint:fix        # no build needed to autofix
+pnpm turbo lint --filter=@n8n/frontend-module-my-feature      # oxlint, then vize lint
+pnpm --filter @n8n/frontend-module-my-feature lint:fix        # oxlint --fix, then vize lint
 ```
 
-**Note:** lint is stricter in a module than in the shell. `editor-ui/eslint.config.mjs` sets
-`'import-x/order': 'off'`. The shared frontend config keeps that rule on. Code that passed in
-editor-ui then fails in a module:
+A module does not use ESLint. Two tools lint it:
 
-```
-  2:1  error  `@n8n/stores/settings.store` import should occur before import of `vue`  import-x/order
+- **Oxlint** lints the TypeScript files and the `<script>` blocks of the SFCs.
+  `oxlint.config.mts` extends `@n8n/oxlint-config/frontend`. Its type-aware rules run on
+  `.ts` files only, not on SFC scripts.
+- **Vize** (`vize lint`) lints the Vue templates and the SFC structure. `vize-lint.config.mjs`
+  exports the shared config from `@n8n/oxlint-config/vize`. Do not rename this file to
+  `vize.config.*`: Vize does not read that name as a `-c` file.
 
-✖ 1 problem (1 error, 0 warnings)
-  1 error and 0 warnings potentially fixable with the `--fix` option.
-```
+`lint:fix` does not pass `--fix` to `vize lint`, because nobody has tested the Vize fixes yet.
+Correct the Vue template findings by hand.
 
-`pnpm lint:fix` corrects this error. Every extraction PR gets these import-order changes, and they
-change no behaviour.
-
-Put those changes in one commit, so a reviewer can skip them. Then say so in the PR body. A new
-module author can read this error as a defect, and can then search for a problem that does not
-exist.
+The `eslint-disable` comments for `vue/*` rules work unchanged: Vize reads them.
 
 ## Tests
 
@@ -708,13 +783,37 @@ points at packages that nobody published.
 
 Keep `"license": "LicenseRef-n8n-sustainable-use"`. Do not add `private`.
 
+### Enterprise (`.ee`) modules
+
+`LICENSE.md` puts a file under the n8n Enterprise License when its directory name contains `.ee`
+or its file name contains `.ee.`. Put an enterprise module in `packages/modules/<id>.ee/`, so that
+every file of the module has the marker.
+
+The CLI refuses `.ee` in a module name. Do these steps instead:
+
+1. Scaffold the module with its id: `pnpm n8n-module-sdk create <id> --stack=frontend`.
+2. Move the directory: `git mv packages/modules/<id> packages/modules/<id>.ee`.
+3. In `@n8n/frontend-vite-config/index.ts`, change the `dir` of the module to
+   `modules/<id>.ee/frontend`.
+4. In `editor-ui/tsconfig.json`, change the two `paths` entries of the module to
+   `../../modules/<id>.ee/frontend/src/...`.
+5. Run `pnpm install`, and commit the `pnpm-lock.yaml` change. The lockfile keys each package by
+   its path.
+
+Keep the package name, the descriptor `id` and the `license` field. Only the directory name
+changes. Because the directory name and the module id are now different, the CLI does not find
+the module again: `pnpm n8n-module-sdk create <id> --stack=backend` writes
+`packages/modules/<id>/backend`. Put a backend half under `packages/modules/<id>.ee/` by hand.
+`packages/modules/log-streaming.ee` is an example of a `.ee` module directory. It has only a
+frontend half.
+
 ## Future work
 
 1. **Five descriptor surfaces do not work yet.** `commands` goes into `commandRegistry`, but no
    command-bar host reads that registry. `locales`, `shortcuts`, `banners` and `setup` are types,
    and no file reads them (**CAT-3685**). Until that work lands, cross-feature code stays in the
    shell.
-2. **No tool stops a deliberate cross-module import.** The ESLint `no-restricted-imports` rule is
+2. **No tool stops a deliberate cross-module import.** The Oxlint `no-restricted-imports` rule is
    **CAT-3692**. The alias split stops an accident in a test run. The tsconfig base stops one at
    typecheck. `turbo boundaries` reports only an *undeclared* dependency. A declared dependency
    clears all three. This rule must land before the second extraction.
@@ -747,7 +846,7 @@ Keep `"license": "LicenseRef-n8n-sustainable-use"`. Do not add `private`.
 - **Do I need a backend module also?** Only if your feature needs a gate on the backend. If a
   backend twin exists, the two ids **must** be the same, because `isModuleActive` and
   `/rest/module-settings` use the same string. See
-  `scripts/backend-module/backend-module-guide.md`.
+  `docs/backend/how-to/build-a-backend-module.md`.
 - **Must every new feature be a module?** Yes, after the wave-1 pilots prove the pattern. Each new
   feature then starts as a package. The editor core — canvas, NDV and the node creator — stays in
   the shell for now. See the modularization roadmap on CAT-3680.

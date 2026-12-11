@@ -4,9 +4,13 @@ import { within } from '@testing-library/vue';
 import type { UserAction } from '@n8n/design-system';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowHistoryListItem from './WorkflowHistoryListItem.vue';
-import type { WorkflowHistoryActionTypes } from '@n8n/rest-api-client/api/workflowHistory';
+import type {
+	WorkflowHistory,
+	WorkflowHistoryActionTypes,
+} from '@n8n/rest-api-client/api/workflowHistory';
 import { workflowHistoryDataFactory } from '../__tests__/utils';
 import { type IUser } from 'n8n-workflow';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 
 const actionTypes: WorkflowHistoryActionTypes = ['restore', 'clone', 'open', 'download'];
 const actions: Array<UserAction<IUser>> = actionTypes.map((value) => ({
@@ -27,7 +31,7 @@ describe('WorkflowHistoryListItem', () => {
 
 	test.each(actionTypes)('should emit %s event', async (action) => {
 		const item = workflowHistoryDataFactory();
-		const { queryByText, getByTestId, emitted } = renderComponent({
+		const { queryByText, getByRole, getByTestId, emitted } = renderComponent({
 			pinia,
 			props: {
 				item,
@@ -37,9 +41,9 @@ describe('WorkflowHistoryListItem', () => {
 			},
 		});
 
-		const actionToggle = getByTestId('action-toggle');
+		const actionToggle = getByTestId('workflow-history-list-item-actions');
 		await userEvent.click(within(actionToggle).getByRole('button'));
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		await userEvent.click(getByTestId(`action-${action}`));
 		expect(emitted().action).toEqual([
@@ -58,6 +62,19 @@ describe('WorkflowHistoryListItem', () => {
 
 		expect(queryByText(/Latest saved/)).not.toBeInTheDocument();
 		expect(emitted().mounted).toEqual([[{ index: 2, isSelected: true, offsetTop: 0 }]]);
+	});
+
+	it('should show the engine of the version with the engine-v2 module', () => {
+		const settingsStore = useSettingsStore();
+		settingsStore.settings.activeModules = ['engine-v2'];
+		const item: WorkflowHistory = {
+			...workflowHistoryDataFactory(),
+			settings: { engineType: 'v2' },
+		};
+
+		const { getByTestId } = renderComponent({ pinia, props: { item, index: 0, actions } });
+
+		expect(getByTestId('workflow-history-engine-badge')).toHaveTextContent('Engine v2');
 	});
 
 	it('should emit compare event when compare button is clicked', async () => {

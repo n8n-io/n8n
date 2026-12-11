@@ -125,7 +125,7 @@
 						{
 							"type": "tool_result",
 							"tool_use_id": "toolu_0168LdTqs3mVQpzaziUU2EfM",
-							"content": "Error: Invalid tool input: data/age must be >= 18",
+							"content": "Error: Invalid input for tool find_user: data/age must be >= 18. Allowed keys: `age`. Use only the keys in the find_user schema, with their exact names, and call the tool again.",
 							"is_error": true
 						}
 					]
@@ -233,7 +233,7 @@
 						{
 							"type": "tool_result",
 							"tool_use_id": "toolu_0168LdTqs3mVQpzaziUU2EfM",
-							"content": "Error: Invalid tool input: data/age must be >= 18",
+							"content": "Error: Invalid input for tool find_user: data/age must be >= 18. Allowed keys: `age`. Use only the keys in the find_user schema, with their exact names, and call the tool again.",
 							"is_error": true
 						}
 					]

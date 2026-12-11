@@ -34,7 +34,6 @@ import { copyInputItems } from './utils/copy-input-items';
 import { getDataTableHelperFunctions } from './utils/data-table-helper-functions';
 import { getDeduplicationHelperFunctions } from './utils/deduplication-helper-functions';
 import { getFileSystemHelperFunctions } from './utils/file-system-helper-functions';
-// eslint-disable-next-line import-x/no-cycle
 import { getInputConnectionData } from './utils/get-input-connection-data';
 import { normalizeItems } from './utils/normalize-items';
 import { getRequestHelperFunctions } from './utils/request-helper-functions';
@@ -103,7 +102,7 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 			),
 			...getSSHTunnelFunctions(),
 			...getFileSystemHelperFunctions(node),
-			...getBinaryHelperFunctions(additionalData, workflow.id),
+			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 			...getDataTableHelperFunctions(additionalData, workflow, node),
 			...getDeduplicationHelperFunctions(workflow, node),
 			assertBinaryData: (itemIndex, propertyName) =>
@@ -115,6 +114,9 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 					propertyName,
 					0,
 					workflow.settings.binaryMode,
+					additionalData,
+					workflow.id,
+					runExecutionData,
 				),
 			detectBinaryEncoding: (buffer: Buffer) => detectBinaryEncoding(buffer),
 
@@ -140,27 +142,32 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 
 	cloneWith(replacements: {
 		runIndex: number;
-		inputData: INodeExecutionData[][];
+		inputData?: INodeExecutionData[][];
 	}): SupplyDataContext {
+		const { runIndex, inputData } = replacements;
+		const recordedInput =
+			this.runExecutionData.resultData.runData[this.node.name]?.[runIndex]?.inputOverride;
 		const context = new SupplyDataContext(
 			this.workflow,
 			this.node,
 			this.additionalData,
 			this.mode,
 			this.runExecutionData,
-			replacements.runIndex,
+			runIndex,
 			this.connectionInputData,
-			{},
+			inputData ? {} : { ...this.inputData, ...recordedInput },
 			this.connectionType,
 			this.executeData,
 			this.closeFunctions,
 			this.abortSignal,
 			this.parentNode,
 		);
+		if (!inputData) return context;
+
 		void context
 			.addExecutionDataFunctions(
 				'input',
-				replacements.inputData,
+				inputData,
 				NodeConnectionTypes.AiTool,
 				context.node.name,
 				context.getNextRunIndex(),
@@ -179,6 +186,7 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 	): Promise<unknown> {
 		return await getInputConnectionData.call(
 			this,
+			SupplyDataContext,
 			this.workflow,
 			this.runExecutionData,
 			this.runIndex,
@@ -195,7 +203,7 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 	}
 
 	getInputData(inputIndex = 0, connectionType = this.connectionType) {
-		if (!this.inputData.hasOwnProperty(connectionType)) {
+		if (!Object.hasOwn(this.inputData, connectionType)) {
 			// Return empty array because else it would throw error when nothing is connected to input
 			return [];
 		}
@@ -354,7 +362,7 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 				};
 			}
 
-			if (!runExecutionData.resultData.runData.hasOwnProperty(nodeName)) {
+			if (!Object.hasOwn(runExecutionData.resultData.runData, nodeName)) {
 				runExecutionData.resultData.runData[nodeName] = [];
 			}
 

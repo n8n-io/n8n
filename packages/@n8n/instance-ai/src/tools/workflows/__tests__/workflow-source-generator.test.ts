@@ -4,6 +4,7 @@ import { generateWorkflowSource } from '../workflow-source-generator';
 import { indexSourceNodes } from '../workflow-source-materializer';
 
 const WORKFLOW: WorkflowJSON = {
+	id: 'wf-order-sync',
 	name: 'Order sync',
 	nodes: [
 		{
@@ -69,7 +70,7 @@ describe('generateWorkflowSource', () => {
 		expect(source).toContain("node('langchain.agent', 'Agent'");
 		// A community node has no short type.
 		expect(source).toContain("node('n8n-nodes-community.thing', 'Custom'");
-		expect(source).toContain("export default workflow('Order sync')");
+		expect(source).toContain("export default workflow('wf-order-sync', 'Order sync')");
 		expect(source).not.toContain('config:');
 	});
 
@@ -97,17 +98,24 @@ describe('generateWorkflowSource', () => {
 		}
 	});
 
-	it('has no SDK import line', async () => {
+	it('starts with an import of the SDK functions that the source uses', async () => {
 		const source = await generateWorkflowSource(WORKFLOW);
 
-		expect(source).not.toContain('import ');
-		expect(source).not.toContain('@n8n/workflow-sdk');
+		const [, names] = /^import \{ ([^}]+) \} from '@n8n\/workflow-sdk';\n/.exec(source) ?? [];
+		expect(names?.split(', ').sort()).toEqual([
+			'languageModel',
+			'newCredential',
+			'node',
+			'trigger',
+			'workflow',
+		]);
 	});
 
 	it('round-trips to the same node types, versions and ids', async () => {
 		const source = await generateWorkflowSource(WORKFLOW);
 
-		const parsed = parseWorkflowCode(source);
+		// The sandbox compiles the import line. The SDK parser rejects it.
+		const parsed = parseWorkflowCode(source.replace(/^import\s[^\n]*\n+/gm, ''));
 
 		const identity = (node: WorkflowJSON['nodes'][number]) => [
 			node.id,

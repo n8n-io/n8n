@@ -2,6 +2,38 @@ import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
 import { BATCH_MODE, SINGLE } from '../helpers/interfaces';
 
+// Update and Upsert take their columns and the column to match on here from version 2.7
+export const columnsResourceMapper = (mode: 'update' | 'upsert'): INodeProperties => ({
+	displayName: 'Columns',
+	name: 'columns',
+	type: 'resourceMapper',
+	noDataExpression: true,
+	default: {
+		mappingMode: 'defineBelow',
+		value: null,
+	},
+	required: true,
+	typeOptions: {
+		loadOptionsDependsOn: ['database.value', 'table.value', 'operation'],
+		resourceMapper: {
+			resourceMapperMethod: 'getMappingColumns',
+			mode,
+			fieldWords: {
+				singular: 'column',
+				plural: 'columns',
+			},
+			addAllFields: true,
+			multiKeyMatch: false,
+			allowEmptyValues: true,
+		},
+	},
+	displayOptions: {
+		show: {
+			'@version': [{ _cnd: { gte: 2.7 } }],
+		},
+	},
+});
+
 export const operatorOptions: INodePropertyOptions[] = [
 	{
 		name: 'Equal',
@@ -48,6 +80,9 @@ export const tableRLC: INodeProperties = {
 	default: { mode: 'list', value: '' },
 	required: true,
 	description: 'The table you want to work on',
+	typeOptions: {
+		loadOptionsDependsOn: ['database.value'],
+	},
 	modes: [
 		{
 			displayName: 'From List',
@@ -68,6 +103,33 @@ export const tableRLC: INodeProperties = {
 	],
 };
 
+export const databaseRLC: INodeProperties = {
+	displayName: 'Database',
+	name: 'database',
+	type: 'resourceLocator',
+	default: { mode: 'list', value: '' },
+	description:
+		'The database that contains the table. Leave empty to use the database of the credential.',
+	modes: [
+		{
+			displayName: 'From List',
+			name: 'list',
+			type: 'list',
+			placeholder: 'Leave empty to use the credential database',
+			typeOptions: {
+				searchListMethod: 'searchDatabases',
+				searchable: true,
+			},
+		},
+		{
+			displayName: 'Name',
+			name: 'name',
+			type: 'string',
+			placeholder: 'database_name',
+		},
+	],
+};
+
 export const optionsCollection: INodeProperties = {
 	displayName: 'Options',
 	name: 'options',
@@ -77,10 +139,11 @@ export const optionsCollection: INodeProperties = {
 	options: [
 		{
 			displayName: 'Connection Timeout',
-			name: 'connectionTimeoutMillis',
+			name: 'connectionTimeout',
 			type: 'number',
 			default: 30,
-			description: 'Number of milliseconds reserved for connecting to the database',
+			description:
+				'Number of seconds reserved for connecting to the database. Overrides the Connect Timeout of the credential.',
 			typeOptions: {
 				minValue: 1,
 			},
@@ -97,11 +160,30 @@ export const optionsCollection: INodeProperties = {
 				'Maximum amount of connections to the database, setting high value can lead to performance issues and potential database crashes',
 		},
 		{
+			displayName: 'Load Rows With LOAD DATA',
+			name: 'useLoadData',
+			type: 'boolean',
+			default: false,
+			description:
+				'Whether to send all rows in one LOAD DATA LOCAL statement, which is faster for many rows. The server must have local_infile set to ON. With Skip on Conflict off, a skipped row or a server warning stops the load, and InnoDB tables then keep none of the rows. The output is one item with the number of inserted rows and the server warnings, without notes.',
+			displayOptions: {
+				show: {
+					'@version': [{ _cnd: { gte: 2.5 } }],
+					'/operation': ['insert'],
+				},
+			},
+		},
+		{
 			displayName: 'Query Batching',
 			name: 'queryBatching',
 			type: 'options',
 			noDataExpression: true,
 			description: 'The way queries should be sent to the database',
+			displayOptions: {
+				hide: {
+					useLoadData: [true],
+				},
+			},
 			options: [
 				{
 					name: 'Single Query',
@@ -145,7 +227,7 @@ export const optionsCollection: INodeProperties = {
 				'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/" target="_blank">expression</a>',
 			typeOptions: {
 				loadOptionsMethod: 'getColumnsMultiOptions',
-				loadOptionsDependsOn: ['table.value'],
+				loadOptionsDependsOn: ['database.value', 'table.value'],
 			},
 			default: [],
 			displayOptions: {
@@ -190,7 +272,7 @@ export const optionsCollection: INodeProperties = {
 			type: 'options',
 			options: [
 				{
-					name: 'Low Prioirity',
+					name: 'Low Priority',
 					value: 'LOW_PRIORITY',
 					description:
 						'Delays execution of the INSERT until no other clients are reading from the table',
@@ -203,10 +285,14 @@ export const optionsCollection: INodeProperties = {
 				},
 			],
 			default: 'LOW_PRIORITY',
-			description: 'Ignore any ignorable errors that occur while executing the INSERT statement',
+			description:
+				'The priority to give the INSERT statement. MySQL applies it only to storage engines with table-level locking, such as MyISAM, and not to InnoDB.',
 			displayOptions: {
 				show: {
 					'/operation': ['insert'],
+				},
+				hide: {
+					useLoadData: [true],
 				},
 			},
 		},
@@ -242,6 +328,11 @@ export const optionsCollection: INodeProperties = {
 			default: false,
 			description:
 				'Whether to show in output details of the ofexecuted query for each statement, or just confirmation of success',
+			displayOptions: {
+				hide: {
+					useLoadData: [true],
+				},
+			},
 		},
 		{
 			displayName: 'Skip on Conflict',
@@ -286,7 +377,7 @@ export const selectRowsFixedCollection: INodeProperties = {
 					placeholder: 'e.g. ID',
 					typeOptions: {
 						loadOptionsMethod: 'getColumns',
-						loadOptionsDependsOn: ['schema.value', 'table.value'],
+						loadOptionsDependsOn: ['database.value', 'table.value'],
 					},
 				},
 				{
@@ -340,7 +431,7 @@ export const sortFixedCollection: INodeProperties = {
 					default: '',
 					typeOptions: {
 						loadOptionsMethod: 'getColumns',
-						loadOptionsDependsOn: ['schema.value', 'table.value'],
+						loadOptionsDependsOn: ['database.value', 'table.value'],
 					},
 				},
 				{
@@ -358,6 +449,52 @@ export const sortFixedCollection: INodeProperties = {
 						},
 					],
 					default: 'ASC',
+				},
+			],
+		},
+	],
+};
+
+export const startAfterFixedCollection: INodeProperties = {
+	displayName: 'Start After',
+	name: 'startAfter',
+	type: 'fixedCollection',
+	placeholder: 'Add Start After',
+	default: {},
+	description:
+		'Get the table one page at a time. Each page has the rows after the last value of the page before. Limit sets the page size. To get the biggest values first, sort this column DESC.',
+	displayOptions: {
+		show: {
+			returnAll: [false],
+		},
+	},
+	options: [
+		{
+			displayName: 'Values',
+			name: 'values',
+			values: [
+				{
+					// eslint-disable-next-line n8n-nodes-base/node-param-display-name-wrong-for-dynamic-options
+					displayName: 'Column',
+					name: 'column',
+					type: 'options',
+					// eslint-disable-next-line n8n-nodes-base/node-param-description-wrong-for-dynamic-options
+					description:
+						'A unique column that is never null, for example the primary key. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/" target="_blank">expression</a>.',
+					default: '',
+					typeOptions: {
+						loadOptionsMethod: 'getColumns',
+						loadOptionsDependsOn: ['database.value', 'table.value'],
+					},
+				},
+				{
+					displayName: 'Value',
+					name: 'value',
+					type: 'string',
+					default: '',
+					description:
+						'The value of the column in the last row of the page before. Leave empty to get the first page.',
+					hint: 'The node runs once for each input item. In a loop, give it only the last row of the page before, for example with a Limit node that keeps the last item, and use {{ $json.id }}.',
 				},
 			],
 		},

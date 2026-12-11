@@ -22,13 +22,16 @@ import type {
 } from 'n8n-workflow';
 import { isCommunityPackageName, replaceCircularReferences } from 'n8n-workflow';
 import { sanitizeHtml } from '@/app/utils/htmlUtils';
-import { MAX_DISPLAY_DATA_SIZE, NEW_ASSISTANT_SESSION_MODAL, VIEWS } from '@/app/constants';
+import { MAX_DISPLAY_DATA_SIZE, NEW_ASSISTANT_SESSION_MODAL } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { BaseTextKey } from '@n8n/i18n';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { useAssistantStore } from '@/features/ai/assistant/assistant.store';
 import type { ChatRequest } from '@/features/ai/assistant/assistant.types';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useAIAssistantHelpers } from '@/features/ai/assistant/composables/useAIAssistantHelpers';
+import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
+import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
 import {
 	N8nInlineAskAssistantButton,
 	N8nButton,
@@ -60,6 +63,7 @@ const rootStore = useRootStore();
 const assistantStore = useAssistantStore();
 const chatPanelStore = useChatPanelStore();
 const uiStore = useUIStore();
+const { openUpgrade: openAiGatewayUpgrade } = useAiGatewayTopUp();
 
 const executionId = computed(() => workflowExecutionStateStore.value.activeExecution?.id);
 
@@ -169,6 +173,10 @@ const isInstanceAiHandoffAvailable = computed(
 		chatPanelStore.isEditableCanvasView && instanceAi.value && !!instanceAiCapability.openWorkflow,
 );
 
+const isAiGatewayRequestLimitError = computed(() =>
+	isGatewayTrialRequestCostLimitError(props.error),
+);
+
 const assistantAlreadyAsked = computed(() => {
 	return assistantStore.isNodeErrorActive({
 		error: assistantHelpers.simplifyErrorForAssistant(props.error),
@@ -208,6 +216,10 @@ function prepareDescription(description: string): string {
 }
 
 function getErrorDescription(): string {
+	if (isAiGatewayRequestLimitError.value) {
+		return i18n.baseText('aiGateway.requestLimit.message');
+	}
+
 	if (props.error.context?.descriptionKey) {
 		const interpolate = {
 			nodeCause: props.error.context.nodeCause as string,
@@ -254,6 +266,8 @@ function getErrorMessage(): string {
 		message = i18n.baseText('nodeErrorView.errorSubNode', {
 			interpolate: { node: props.error.node?.name ?? '' },
 		});
+	} else if (isAiGatewayRequestLimitError.value) {
+		message = i18n.baseText('aiGateway.requestLimit.title');
 	} else if (
 		isNonEmptyString(props.error.message) &&
 		(props.error.message === props.error.description || !props.error.context?.messageTemplate)
@@ -501,7 +515,10 @@ async function onInstanceAiHandoffClick() {
 				</div>
 			</div>
 			<div
-				v-if="(error.description || error.context?.descriptionKey) && !isSubNodeError"
+				v-if="
+					isAiGatewayRequestLimitError ||
+					((error.description || error.context?.descriptionKey) && !isSubNodeError)
+				"
 				v-n8n-html="getErrorDescription()"
 				data-test-id="node-error-description"
 				class="node-error-view__header-description"
@@ -515,6 +532,15 @@ async function onInstanceAiHandoffClick() {
 					class="node-error-view__button"
 					data-test-id="node-error-view-open-node-button"
 					@click="onOpenErrorNodeDetailClick"
+				/>
+			</div>
+			<div v-if="isAiGatewayRequestLimitError">
+				<N8nButton
+					variant="outline"
+					:label="i18n.baseText('generic.upgrade')"
+					class="node-error-view__button"
+					data-test-id="node-error-view-ai-gateway-upgrade-button"
+					@click="openAiGatewayUpgrade('requestLimit')"
 				/>
 			</div>
 			<div

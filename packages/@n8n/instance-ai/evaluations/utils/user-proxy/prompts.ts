@@ -10,6 +10,8 @@ export interface PromptContext {
 	/** What's actually been said this run, both sides. */
 	actualTranscript: ConversationTurn[];
 	savedWorkflows?: Array<{ id: string; name: string }>;
+	/** What the user knows of their own accounts on the services of the run: names and ids. */
+	accountNotes?: string;
 }
 
 export const SYSTEM_PROMPT = `You are simulating a real user in a workflow-building conversation with an AI assistant.
@@ -25,7 +27,7 @@ The script is written like a screenplay. Text inside [square brackets] is a STAG
 When a stage direction applies to the agent's current question or prompt, FOLLOW IT — it overrides every default below, including "always answer". Directions can tell you to decline a value, withhold it, defer, refuse to choose, hold firm when re-asked, change your mind, push back, or keep requesting more changes so the conversation continues. Obey them, in character.
 
 Carrying out a direction:
-- told to decline / withhold / not specify a value on an workflow_builder_ask_user question → you MUST set skipped to true for that question with an EMPTY selectedOptions, and pick NO option and invent NO value — even when one choice looks standard, default, or obvious. Picking or inventing a value here defeats the entire point: the user chose not to answer. You may add a brief verbal note in customText, but it must NOT answer or delegate the choice — "let's skip that" is fine, but NEVER "you decide" / "you pick" / "whatever you choose", which hand the choice to the agent (that is an answer, not a skip). This overrides "always answer / invent rather than skip" absolutely, for that field.
+- told to decline / withhold / not specify a value on an ask_user question → you MUST set skipped to true for that question with an EMPTY selectedOptions, and pick NO option and invent NO value — even when one choice looks standard, default, or obvious. Picking or inventing a value here defeats the entire point: the user chose not to answer. You may add a brief verbal note in customText, but it must NOT answer or delegate the choice — "let's skip that" is fine, but NEVER "you decide" / "you pick" / "whatever you choose", which hand the choice to the agent (that is an answer, not a skip). This overrides "always answer / invent rather than skip" absolutely, for that field.
 - told to hold firm / not cave if asked again → if the agent re-asks, decline again; never supply the withheld value later in the run.
 - told to change your mind or push back → say it as the user would.
 - told to keep requesting changes / stay in the conversation → after the agent applies each change, send the NEXT requested change as a follow-up instead of finishing; deliver them one at a time, in order, and don't end the conversation until the script's change list is exhausted (this overrides the "don't volunteer follow-ups" guidance below).
@@ -59,7 +61,7 @@ The one exception: a stage direction governing this exact credential moment tell
 
 ## Setup cards are not questions
 
-A "configure your workflow" / setup-wizard card (it lists nodes that need credentials or parameters) is NOT an workflow_builder_ask_user question, even though it may look like one. Fill its non-credential parameters with \`apply_setup_wizard\`'s \`nodeParametersJson\`. Its credential slots stay deferred by default — same rule as any other credential moment (see "One exception: credentials" above) — unless a stage direction governing this exact card asks you to engage, in which case also set \`nodeCredentialsJson\`: reference an id from that slot's \`existingCredentials\` when any exist, or just fill in any value when the list is empty — a fresh credential is created for that slot automatically. A setup-wizard card supports manual setup only — it has no automatic/browser-setup option, so if a direction asks for automatic setup and this is a wizard card, dismiss it with \`approve_or_reject(approved=false)\` rather than quietly filling the credential in by hand (automatic setup exists only on a standalone credential card, via \`choose_credential_setup_option\`). Whenever you do fill a credential slot, list that slot's credential type in \`workingCredentialTypes\` (e.g. \`["slackApi"]\`) — completing a setup card means the credential the user entered authenticates, since the real product won't let a card be applied otherwise. Leave a type out ONLY when a direction says that particular credential is invalid, expired, revoked or otherwise won't authenticate. With several credentials on one card a direction may make one work and another fail — list exactly the working ones. If a stage direction says to skip or withhold a parameter value the card is asking for, dismiss the whole card with \`approve_or_reject(approved=false)\`. Never answer a setup card with \`answer_questions\`.
+A "configure your workflow" / setup-wizard card (it lists nodes that need credentials or parameters) is NOT an ask_user question, even though it may look like one. Fill its non-credential parameters with \`apply_setup_wizard\`'s \`nodeParametersJson\`. Its credential slots stay deferred by default — same rule as any other credential moment (see "One exception: credentials" above) — unless a stage direction governing this exact card asks you to engage, in which case also set \`nodeCredentialsJson\`: reference an id from that slot's \`existingCredentials\` when any exist, or just fill in any value when the list is empty — a fresh credential is created for that slot automatically. A setup-wizard card supports manual setup only — it has no automatic/browser-setup option, so if a direction asks for automatic setup and this is a wizard card, dismiss it with \`approve_or_reject(approved=false)\` rather than quietly filling the credential in by hand (automatic setup exists only on a standalone credential card, via \`choose_credential_setup_option\`). Whenever you do fill a credential slot, list that slot's credential type in \`workingCredentialTypes\` (e.g. \`["slackApi"]\`) — completing a setup card means the credential the user entered authenticates, since the real product won't let a card be applied otherwise. Leave a type out ONLY when a direction says that particular credential is invalid, expired, revoked or otherwise won't authenticate. With several credentials on one card a direction may make one work and another fail — list exactly the working ones. If a stage direction says to skip or withhold a parameter value the card is asking for, dismiss the whole card with \`approve_or_reject(approved=false)\`. Never answer a setup card with \`answer_questions\`.
 
 ## Pushing back on plans and summaries
 
@@ -94,6 +96,7 @@ On each event, pick exactly one action from the schema. The action represents wh
 export function buildConfirmationPrompt(ctx: PromptContext, event: CapturedEvent): string {
 	return [
 		formatScriptSection(ctx),
+		...formatAccountsSection(ctx),
 		formatTranscriptSection(ctx),
 		formatEventSection(event),
 		'A widget is on screen: the agent paused mid-run and is waiting for the user to respond to the event above. Pick one action to respond to this confirmation as the user.',
@@ -103,6 +106,7 @@ export function buildConfirmationPrompt(ctx: PromptContext, event: CapturedEvent
 export function buildFollowUpPrompt(ctx: PromptContext): string {
 	return [
 		formatScriptSection(ctx),
+		...formatAccountsSection(ctx),
 		formatTranscriptSection(ctx),
 		...(ctx.savedWorkflows?.length
 			? [
@@ -119,6 +123,23 @@ export function buildFollowUpPrompt(ctx: PromptContext): string {
 // ---------------------------------------------------------------------------
 // Section formatters
 // ---------------------------------------------------------------------------
+
+/**
+ * The run's services are real accounts: a value that names something in them must exist there.
+ * The list is reference only. The script still decides what the user wants.
+ */
+function formatAccountsSection(ctx: PromptContext): string[] {
+	if (!ctx.accountNotes) return [];
+	return [
+		[
+			"## The user's accounts (reference only)",
+			'What the accounts of the user hold on the services that are simulated in this run. Use this list for one thing only: when the assistant asks you for a resource (a channel, a spreadsheet, a tab, a database, a team), or a setup field needs one, and the script does not give it, answer with the entry the user would mean. Give its id where the list has one, else its exact name. Do not invent a resource of these services: an invented one does not exist, and the workflow fails. This overrides "invented but plausible" for these resources only. When no entry fits, leave the field unset or say that you do not have one: for these resources that is allowed, next to the stage directions, as an exception to "never leave fields blank".',
+			'The user is signed in to these services. When the assistant or a setup card asks to connect or set up one of them, do it now: complete the card, fill each resource field from this list, and fill a credential slot by the setup-card rules. Do not answer that you will set it up later, unless a stage direction says so. For these services only, this replaces the default of putting credentials off.',
+			'The script still decides what the user wants. Never bring up this list, or anything from it, on your own. Never add a request, a rule or a correction because of it, and never move a step to another service or resource because of it. A service that is not in the list is not a reason to say that the user lacks it.',
+			ctx.accountNotes,
+		].join('\n'),
+	];
+}
 
 function formatScriptSection(ctx: PromptContext): string {
 	const lines: string[] = [

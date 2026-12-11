@@ -5,6 +5,8 @@ import {
 	serializedDataTableSchema,
 	type SerializedFolder,
 	serializedFolderSchema,
+	type SerializedPreference,
+	serializedPreferenceSchema,
 	type SerializedProject,
 	serializedProjectSchema,
 	type SerializedVariable,
@@ -16,16 +18,19 @@ import {
 import { Logger } from '@n8n/backend-common';
 import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { jsonParse, UserError } from 'n8n-workflow';
+import { isRecord } from '@n8n/utils/is-record';
+import { jsonParse } from 'n8n-workflow';
 import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
 
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, UserError } from '@n8n/errors';
+import { CredentialTypes } from '@/credential-types';
 import { NodeTypes } from '@/node-types';
 import * as WorkflowHelpers from '@/workflow-helpers';
 
 import { deriveParentFolderId, foldersInScope, workflowsInScope } from './package-layout';
 import { toImportBlockedError } from './import-blocked.error';
 import { agentBodyIssues } from '../entities/agent/agent-body-issues';
+import { dropUnshareableCredentialData } from '../entities/credential/credential-shareable-values';
 import type { PreparedAgent } from '../entities/agent/agent-import.types';
 import type { PreparedFolder } from '../entities/folder/folder-import.types';
 import type { PreparedProject } from '../entities/project/project-import.types';
@@ -39,6 +44,7 @@ import {
 	workflowMetadataFilePath,
 } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
+import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from '../spec/constants';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import { packageManifestSchema } from '../spec/manifest.schema';
 import {
@@ -60,11 +66,24 @@ export class N8nPackageParser {
 		private readonly logger: Logger,
 		private readonly nodeTypes: NodeTypes,
 		private readonly workflowSerializer: WorkflowSerializer,
+		private readonly credentialTypes: CredentialTypes,
 	) {}
 
 	async getManifest(reader: PackageReader): Promise<PackageManifest> {
 		try {
-			return packageManifestSchema.parse(await reader.readManifest());
+			const raw = await reader.readManifest();
+			const version = isRecord(raw) ? raw.packageFormatVersion : undefined;
+			if (
+				typeof version === 'string' &&
+				/^[1-9][0-9]{0,5}$/.test(version) &&
+				version !== FORMAT_VERSION &&
+				version !== EXTENDED_FORMAT_VERSION
+			) {
+				throw new BadRequestError(
+					`Package format ${version} is not supported. Update the destination n8n instance to a version that supports this package format.`,
+				);
+			}
+			return packageManifestSchema.parse(raw);
 		} catch (error) {
 			if (error instanceof BadRequestError) throw error;
 			if (error instanceof ZodError)
@@ -87,12 +106,65 @@ export class N8nPackageParser {
 
 	async getAgents(reader: PackageReader, basePrefix = ''): Promise<PreparedAgent[]> {
 		const manifest = await this.getManifest(reader);
+		const folderTargetToId = new Map(
+			(manifest.folders ?? []).map((folder) => [folder.target, folder.id]),
+		);
+		let folders: PreparedFolder[] | undefined;
 		const agents: PreparedAgent[] = [];
 		for (const entry of manifest.agents ?? []) {
-			if (!entry.target.startsWith(`${basePrefix}agents/`)) continue;
-			agents.push(await this.readAgent(reader, entry));
+			if (
+				!entry.target.startsWith(`${basePrefix}agents/`) &&
+				!entry.target.startsWith(`${basePrefix}folders/`)
+			)
+				continue;
+			const parentFolderId = deriveParentFolderId(entry.target, folderTargetToId, 'agents');
+			if (parentFolderId) {
+				folders ??= await this.getFolders(reader, basePrefix);
+			}
+
+			const parent = folders?.find((folder) => folder.sourceFolderId === parentFolderId);
+
+			if (parentFolderId && parent?.resourceType !== 'agent') {
+				throw new UserError('An Agent must be in an Agent folder');
+			}
+
+			agents.push({ ...(await this.readAgent(reader, entry)), parentFolderId });
 		}
 		return agents;
+	}
+
+	/** Read portable Preferences and derive their source projects from the package layout. */
+	async getPreferences(
+		reader: PackageReader,
+	): Promise<Array<SerializedPreference & { sourceProjectId?: string }>> {
+		const manifest = await this.getManifest(reader);
+		const preferences: Array<SerializedPreference & { sourceProjectId?: string }> = [];
+		for (const entry of manifest.preferences ?? []) {
+			const preference = await this.readEntityFile(
+				reader,
+				entityFilePath('preferences', entry.target),
+				'Preference',
+				serializedPreferenceSchema,
+			);
+			if (preference.id !== entry.id)
+				throw new BadRequestError('Preference ID does not match its manifest entry.');
+			const project = manifest.projects?.find(
+				(project) =>
+					entry.target.startsWith(`${project.target}/preferences/`) &&
+					entry.target.slice(project.target.length + 1).split('/').length === 2,
+			);
+			const topLevel =
+				entry.target.startsWith('preferences/') && entry.target.split('/').length === 2;
+			if (
+				(!project && !topLevel) ||
+				(preference.scope !== 'project' && !topLevel) ||
+				(preference.scope === 'project' && manifest.projects?.length && !project)
+			) {
+				throw new BadRequestError('Preference scope does not match the package layout.');
+			}
+			preferences.push({ ...preference, ...(project ? { sourceProjectId: project.id } : {}) });
+		}
+		return preferences;
 	}
 
 	/** Reads every skill of the package. Agents in any scope can reference an instance skill. */
@@ -211,6 +283,7 @@ export class N8nPackageParser {
 			name: agent.name,
 			config: agent.config,
 			availableInMCP: agent.availableInMCP,
+			isArchived: agent.isArchived ?? false,
 			metadata,
 			tools: agent.tools,
 			tasks: agent.tasks,
@@ -246,7 +319,7 @@ export class N8nPackageParser {
 	private async readEntityFile<T>(
 		reader: PackageReader,
 		path: string,
-		label: 'Agent' | 'skill',
+		label: 'Agent' | 'skill' | 'Preference',
 		schema: ZodType<T, ZodTypeDef, unknown>,
 	): Promise<T> {
 		const wire = await this.readJson(reader, path, label);
@@ -359,6 +432,7 @@ export class N8nPackageParser {
 
 		return {
 			sourceFolderId: folder.id,
+			resourceType: folder.resourceType,
 			name: folder.name,
 			parentFolderId: folder.parentFolderId,
 		};
@@ -498,7 +572,20 @@ export class N8nPackageParser {
 			);
 		}
 
-		return credential;
+		return this.dropUnshareableValues(credential, path);
+	}
+
+	private dropUnshareableValues(
+		credential: SerializedCredential,
+		path: string,
+	): SerializedCredential {
+		const result = dropUnshareableCredentialData(credential, this.credentialTypes);
+		if (result.omitted.length > 0) {
+			this.logger.warn(
+				`Package credential file at ${path}: dropped values of ${result.omitted.join(', ')}. Only expressions and settings can travel in a package.`,
+			);
+		}
+		return result.credential;
 	}
 
 	private async readJson<T = unknown>(

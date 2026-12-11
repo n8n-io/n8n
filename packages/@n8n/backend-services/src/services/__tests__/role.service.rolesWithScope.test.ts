@@ -1,10 +1,11 @@
 import type { LicenseState } from '@n8n/backend-common';
 import { Logger } from '@n8n/backend-common';
+import { CredentialConnectionCleanupProxy } from '../../credentials/credential-connection-cleanup-proxy.service';
 import { EventService } from '../../events/event.service';
 import { RoleCacheService } from '../role-cache.service';
 import { RoleDeletionCheckProxy } from '../role-deletion-check-proxy.service';
 import { RoleService } from '../role.service';
-import { RoleRepository, ScopeRepository } from '@n8n/db';
+import { RoleRepository, ScopeRepository, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 describe('RoleService.rolesWithScope', () => {
@@ -15,6 +16,8 @@ describe('RoleService.rolesWithScope', () => {
 	const logger = mock<Logger>();
 	const roleDeletionCheckProxy = mock<RoleDeletionCheckProxy>();
 	const eventService = mock<EventService>();
+	const transactionRunner = mock<TransactionRunner>();
+	const credentialConnectionCleanupProxy = mock<CredentialConnectionCleanupProxy>();
 
 	const roleService = new RoleService(
 		licenseState,
@@ -24,6 +27,8 @@ describe('RoleService.rolesWithScope', () => {
 		logger,
 		roleDeletionCheckProxy,
 		eventService,
+		transactionRunner,
+		credentialConnectionCleanupProxy,
 	);
 
 	beforeEach(() => {
@@ -51,6 +56,27 @@ describe('RoleService.rolesWithScope', () => {
 			const result = await roleService.rolesWithScope('project', inputScopes);
 
 			expect(roleCacheService.getRolesWithAllScopes).toHaveBeenCalledWith('project', inputScopes);
+			expect(result).toEqual(mockRoles);
+		});
+
+		it('should pass any-of scopes through to the cache service', async () => {
+			const mockRoles = ['project:admin'];
+			const anyOf = ['credential:connect' as const, 'credential:share' as const];
+			roleCacheService.getRolesWithAllScopes.mockResolvedValue(mockRoles);
+
+			const result = await roleService.rolesWithScope(
+				'project',
+				'credential:read',
+				undefined,
+				anyOf,
+			);
+
+			expect(roleCacheService.getRolesWithAllScopes).toHaveBeenCalledWith(
+				'project',
+				['credential:read'],
+				undefined,
+				anyOf,
+			);
 			expect(result).toEqual(mockRoles);
 		});
 

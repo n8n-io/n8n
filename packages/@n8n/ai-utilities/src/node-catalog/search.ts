@@ -12,7 +12,9 @@
 
 import { isTriggerNodeType, type IParameterBuilderHint, type IRelatedNode } from 'n8n-workflow';
 
+import { getDefaultNodeVersion } from './default-version';
 import type { ModeInfo } from './discriminator-utils';
+import type { LeanNodeTypeDescription } from './lean-node-type';
 import type { NodeTypeParser, ParsedNodeType } from './node-type-parser';
 import type { ResourceInfo, OperationInfo } from './resource-operation-extractor';
 
@@ -45,6 +47,29 @@ type DiscriminatorInfo =
 	| { type: 'operation'; operations: DiscriminatorOperationInfo[] }
 	| { type: 'mode'; modes: ModeInfo[] }
 	| { type: 'none' };
+
+/**
+ * Get the default version of a node and the description that serves it. This is the
+ * version that the search engine prints, so each part of a result agrees.
+ *
+ * Without a version, the parser returns the description with the latest version.
+ * A newer version can be opt-in, so that is not always the default description.
+ */
+function getDefaultLeanNodeType(
+	nodeTypeParser: NodeTypeParser,
+	nodeId: string,
+): { nodeType: LeanNodeTypeDescription; version: number } | undefined {
+	const latest = nodeTypeParser.getLeanNodeType(nodeId);
+	if (!latest) return undefined;
+
+	// All descriptions of a versioned node have the same `defaultVersion`.
+	const withDefault =
+		latest.defaultVersion !== undefined
+			? nodeTypeParser.getLeanNodeType(nodeId, latest.defaultVersion)
+			: null;
+	const nodeType = withDefault ?? latest;
+	return { nodeType, version: getDefaultNodeVersion(nodeType) };
+}
 
 /**
  * Format builder hint for a node by reading from its node type definition
@@ -140,12 +165,9 @@ function collectAllRelatedNodeIds(
 			allRelated.add(relatedId);
 
 			// Get the related node's version and add to queue for recursive processing
-			const relatedNodeType = nodeTypeParser.getLeanNodeType(relatedId);
-			if (relatedNodeType) {
-				const relatedVersion = Array.isArray(relatedNodeType.version)
-					? relatedNodeType.version[relatedNodeType.version.length - 1]
-					: relatedNodeType.version;
-				queue.push({ id: relatedId, version: relatedVersion });
+			const related = getDefaultLeanNodeType(nodeTypeParser, relatedId);
+			if (related) {
+				queue.push({ id: relatedId, version: related.version });
 			}
 		}
 	}
@@ -504,11 +526,13 @@ export function formatNodeResult(
 	nodeId: string,
 	version?: number,
 ): string | undefined {
-	const nodeType = nodeTypeParser.getLeanNodeType(nodeId, version);
-	if (!nodeType) return undefined;
+	const resolved =
+		version === undefined
+			? getDefaultLeanNodeType(nodeTypeParser, nodeId)
+			: { nodeType: nodeTypeParser.getLeanNodeType(nodeId, version), version };
+	if (!resolved?.nodeType) return undefined;
 
-	const resolvedVersion =
-		version ?? (Array.isArray(nodeType.version) ? Math.max(...nodeType.version) : nodeType.version);
+	const { nodeType, version: resolvedVersion } = resolved;
 
 	const header: NodeHeader = {
 		id: nodeId,
@@ -572,12 +596,10 @@ function formatLegacyRelatedNodes(
 	for (const relatedId of relatedNodeIds) {
 		if (nodeFilter && !nodeFilter(relatedId)) continue;
 
-		const nodeType = nodeTypeParser.getLeanNodeType(relatedId);
-		if (!nodeType) continue;
+		const related = getDefaultLeanNodeType(nodeTypeParser, relatedId);
+		if (!related) continue;
 
-		const version = Array.isArray(nodeType.version)
-			? nodeType.version[nodeType.version.length - 1]
-			: nodeType.version;
+		const { nodeType, version } = related;
 
 		formatted.push(
 			formatFullNode(nodeTypeParser, {

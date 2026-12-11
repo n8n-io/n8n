@@ -4,12 +4,13 @@ import type {
 	IDataObject,
 	ILoadOptionsFunctions,
 	INodeExecutionData,
+	INodeListSearchResult,
 	INodePropertyOptions,
 	INodeType,
 	INodeTypeDescription,
 	JsonObject,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeApiError, NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { campaignContactFields, campaignContactOperations } from './CampaignContactDescription';
 import { companyContactFields, companyContactOperations } from './CompanyContactDescription';
@@ -18,6 +19,31 @@ import { contactFields, contactOperations } from './ContactDescription';
 import { contactSegmentFields, contactSegmentOperations } from './ContactSegmentDescription';
 import { mauticApiRequest, mauticApiRequestAllItems, validateJSON } from './GenericFunctions';
 import { segmentEmailFields, segmentEmailOperations } from './SegmentEmailDescription';
+
+const COMPANY_SEARCH_PAGE_SIZE = 50;
+
+/** One company as returned by Mautic's `GET /api/companies`. */
+interface MauticCompany {
+	fields?: { all?: { companyname?: unknown } };
+}
+
+/**
+ * Response of Mautic's `GET /api/companies`. `companies` is an object keyed by company id,
+ * or an empty array when nothing matches; `total` is the number of matches as a string.
+ */
+interface MauticCompanyListResponse {
+	total?: string | number;
+	companies?: Record<string, MauticCompany> | MauticCompany[];
+}
+
+/**
+ * Value of the Primary Company parameter as sent to Mautic, which matches the company by
+ * name. Strings and numbers (for example from an expression) pass through unchanged, as
+ * they did before the parameter became a resourceLocator.
+ */
+function toCompanyValue(value: unknown): string | number {
+	return typeof value === 'string' || typeof value === 'number' ? value : '';
+}
 
 export class Mautic implements INodeType {
 	description: INodeTypeDescription = {
@@ -126,30 +152,61 @@ export class Mautic implements INodeType {
 	};
 
 	methods = {
-		loadOptions: {
-			// Get all the available companies to display them to user so that they can
-			// select them easily
-			async getCompanies(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-				const returnData: INodePropertyOptions[] = [];
-				const companies = await mauticApiRequestAllItems.call(
-					this,
-					'companies',
-					'GET',
-					'/companies',
-				);
-				for (const company of companies) {
-					returnData.push({
-						name: company.fields.all.companyname,
-						value: company.fields.all.companyname,
-					});
+		listSearch: {
+			// Server-side typeahead for the Primary Company selector. Fetches a single page per
+			// call; the pagination token is the Mautic `start` offset of the next page.
+			async searchCompanies(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+				paginationToken?: string,
+			): Promise<INodeListSearchResult> {
+				const start = Math.max(0, paginationToken ? parseInt(paginationToken, 10) || 0 : 0);
+				const qs: IDataObject = {
+					start,
+					limit: COMPANY_SEARCH_PAGE_SIZE,
+					orderBy: 'companyname',
+					orderByDir: 'ASC',
+				};
+				// Quote the term so Mautic's search syntax treats it as one phrase, even when it
+				// contains spaces or a colon (which would otherwise start a search command).
+				// Double quotes cannot be escaped in that syntax and are dropped; a company whose
+				// name contains them can still be set with the "By Name" mode.
+				const term = filter?.replace(/"/g, '').trim();
+				if (term) {
+					qs.search = `"${term}"`;
 				}
-				return returnData;
+				const response: MauticCompanyListResponse = await mauticApiRequest.call(
+					this,
+					'GET',
+					requestPath`/companies`,
+					{},
+					qs,
+				);
+				const companies = Object.values(response.companies ?? {});
+				const results = companies
+					.map((company) => company.fields?.all?.companyname)
+					.filter((name): name is string => typeof name === 'string' && name !== '')
+					.map((name) => ({ name, value: name }))
+					// Mautic sorts each page by name, but the response keys are numeric ids and
+					// JSON.parse re-orders those, so restore the order within the page.
+					.sort((a, b) => a.name.localeCompare(b.name));
+				const total = Number(response.total);
+				const next = start + companies.length;
+				return {
+					results,
+					paginationToken:
+						companies.length > 0 && Number.isFinite(total) && next < total
+							? String(next)
+							: undefined,
+				};
 			},
+		},
+		loadOptions: {
 			// Get all the available tags to display them to user so that they can
 			// select them easily
 			async getTags(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				const returnData: INodePropertyOptions[] = [];
-				const tags = await mauticApiRequestAllItems.call(this, 'tags', 'GET', '/tags');
+				const tags = await mauticApiRequestAllItems.call(this, 'tags', 'GET', requestPath`/tags`);
 				for (const tag of tags) {
 					returnData.push({
 						name: tag.tag,
@@ -162,7 +219,12 @@ export class Mautic implements INodeType {
 			// select them easily
 			async getStages(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				const returnData: INodePropertyOptions[] = [];
-				const stages = await mauticApiRequestAllItems.call(this, 'stages', 'GET', '/stages');
+				const stages = await mauticApiRequestAllItems.call(
+					this,
+					'stages',
+					'GET',
+					requestPath`/stages`,
+				);
 				for (const stage of stages) {
 					returnData.push({
 						name: stage.name,
@@ -179,7 +241,7 @@ export class Mautic implements INodeType {
 					this,
 					'fields',
 					'GET',
-					'/fields/company',
+					requestPath`/fields/company`,
 				);
 				for (const field of fields) {
 					returnData.push({
@@ -195,7 +257,7 @@ export class Mautic implements INodeType {
 					this,
 					'fields',
 					'GET',
-					'/fields/company',
+					requestPath`/fields/company`,
 				);
 				for (const field of fields) {
 					if (field.alias === 'companyindustry') {
@@ -217,7 +279,7 @@ export class Mautic implements INodeType {
 					this,
 					'fields',
 					'GET',
-					'/fields/contact',
+					requestPath`/fields/contact`,
 				);
 				for (const field of fields) {
 					returnData.push({
@@ -231,7 +293,12 @@ export class Mautic implements INodeType {
 			// select them easily
 			async getSegments(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				const returnData: INodePropertyOptions[] = [];
-				const segments = await mauticApiRequestAllItems.call(this, 'lists', 'GET', '/segments');
+				const segments = await mauticApiRequestAllItems.call(
+					this,
+					'lists',
+					'GET',
+					requestPath`/segments`,
+				);
 				for (const segment of segments) {
 					returnData.push({
 						name: segment.name,
@@ -248,7 +315,7 @@ export class Mautic implements INodeType {
 					this,
 					'campaigns',
 					'GET',
-					'/campaigns',
+					requestPath`/campaigns`,
 				);
 				for (const campaign of campaings) {
 					returnData.push({
@@ -262,7 +329,12 @@ export class Mautic implements INodeType {
 			// select them easily
 			async getEmails(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				const returnData: INodePropertyOptions[] = [];
-				const emails = await mauticApiRequestAllItems.call(this, 'emails', 'GET', '/emails');
+				const emails = await mauticApiRequestAllItems.call(
+					this,
+					'emails',
+					'GET',
+					requestPath`/emails`,
+				);
 				for (const email of emails) {
 					returnData.push({
 						name: email.name,
@@ -275,7 +347,12 @@ export class Mautic implements INodeType {
 			// select them easily
 			async getSegmentEmails(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				const returnData: INodePropertyOptions[] = [];
-				const emails = await mauticApiRequestAllItems.call(this, 'emails', 'GET', '/emails');
+				const emails = await mauticApiRequestAllItems.call(
+					this,
+					'emails',
+					'GET',
+					requestPath`/emails`,
+				);
 				for (const email of emails) {
 					if (email.emailType === 'list') {
 						returnData.push({
@@ -290,7 +367,12 @@ export class Mautic implements INodeType {
 			// select them easily
 			async getCampaignEmails(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				const returnData: INodePropertyOptions[] = [];
-				const emails = await mauticApiRequestAllItems.call(this, 'emails', 'GET', '/emails');
+				const emails = await mauticApiRequestAllItems.call(
+					this,
+					'emails',
+					'GET',
+					requestPath`/emails`,
+				);
 				for (const email of emails) {
 					if (email.emailType === 'template') {
 						returnData.push({
@@ -414,7 +496,12 @@ export class Mautic implements INodeType {
 						}
 
 						Object.assign(body, rest);
-						responseData = await mauticApiRequest.call(this, 'POST', '/companies/new', body);
+						responseData = await mauticApiRequest.call(
+							this,
+							'POST',
+							requestPath`/companies/new`,
+							body,
+						);
 						responseData = responseData.company;
 						if (simple) {
 							responseData = responseData.fields.all;
@@ -524,7 +611,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'PATCH',
-							`/companies/${companyId}/edit`,
+							requestPath`/companies/${companyId}/edit`,
 							body,
 						);
 						responseData = responseData.company;
@@ -536,7 +623,11 @@ export class Mautic implements INodeType {
 					if (operation === 'get') {
 						const companyId = this.getNodeParameter('companyId', i) as string;
 						const simple = this.getNodeParameter('simple', i) as boolean;
-						responseData = await mauticApiRequest.call(this, 'GET', `/companies/${companyId}`);
+						responseData = await mauticApiRequest.call(
+							this,
+							'GET',
+							requestPath`/companies/${companyId}`,
+						);
 						responseData = responseData.company;
 						if (simple) {
 							responseData = responseData.fields.all;
@@ -553,14 +644,20 @@ export class Mautic implements INodeType {
 								this,
 								'companies',
 								'GET',
-								'/companies',
+								requestPath`/companies`,
 								{},
 								qs,
 							);
 						} else {
 							qs.limit = this.getNodeParameter('limit', i);
 							qs.start = 0;
-							responseData = await mauticApiRequest.call(this, 'GET', '/companies', {}, qs);
+							responseData = await mauticApiRequest.call(
+								this,
+								'GET',
+								requestPath`/companies`,
+								{},
+								qs,
+							);
 							if (responseData.errors) {
 								throw new NodeApiError(this.getNode(), responseData as JsonObject);
 							}
@@ -579,7 +676,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'DELETE',
-							`/companies/${companyId}/delete`,
+							requestPath`/companies/${companyId}/delete`,
 						);
 						responseData = responseData.company;
 						if (simple) {
@@ -599,7 +696,11 @@ export class Mautic implements INodeType {
 							body.email = this.getNodeParameter('email', i) as string;
 							body.firstname = this.getNodeParameter('firstName', i) as string;
 							body.lastname = this.getNodeParameter('lastName', i) as string;
-							body.company = this.getNodeParameter('company', i) as string;
+							// Primary Company is a resourceLocator; extractValue resolves it to the company
+							// name and passes through legacy raw-string values from older workflows.
+							body.company = toCompanyValue(
+								this.getNodeParameter('company', i, '', { extractValue: true }),
+							);
 							body.position = this.getNodeParameter('position', i) as string;
 							body.title = this.getNodeParameter('title', i) as string;
 						} else {
@@ -687,7 +788,12 @@ export class Mautic implements INodeType {
 						if (additionalFields.website) {
 							body.website = additionalFields.website as string;
 						}
-						responseData = await mauticApiRequest.call(this, 'POST', '/contacts/new', body);
+						responseData = await mauticApiRequest.call(
+							this,
+							'POST',
+							requestPath`/contacts/new`,
+							body,
+						);
 						responseData = [responseData.contact];
 						if (options.rawData === false) {
 							responseData = responseData.map((item) => item.fields.all);
@@ -709,7 +815,12 @@ export class Mautic implements INodeType {
 							body.lastname = updateFields.lastName as string;
 						}
 						if (updateFields.company) {
-							body.company = updateFields.company as string;
+							const company = toCompanyValue(
+								this.getNodeParameter('updateFields.company', i, '', { extractValue: true }),
+							);
+							if (company !== '') {
+								body.company = company;
+							}
 						}
 						if (updateFields.position) {
 							body.position = updateFields.position as string;
@@ -805,7 +916,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'PATCH',
-							`/contacts/${contactId}/edit`,
+							requestPath`/contacts/${contactId}/edit`,
 							body,
 						);
 						responseData = [responseData.contact];
@@ -817,7 +928,11 @@ export class Mautic implements INodeType {
 					if (operation === 'get') {
 						const options = this.getNodeParameter('options', i);
 						const contactId = this.getNodeParameter('contactId', i) as string;
-						responseData = await mauticApiRequest.call(this, 'GET', `/contacts/${contactId}`);
+						responseData = await mauticApiRequest.call(
+							this,
+							'GET',
+							requestPath`/contacts/${contactId}`,
+						);
 						responseData = [responseData.contact];
 						if (options.rawData === false) {
 							responseData = responseData.map((item) => item.fields.all);
@@ -840,14 +955,20 @@ export class Mautic implements INodeType {
 								this,
 								'contacts',
 								'GET',
-								'/contacts',
+								requestPath`/contacts`,
 								{},
 								qs,
 							);
 						} else {
 							qs.limit = this.getNodeParameter('limit', i);
 							qs.start = 0;
-							responseData = await mauticApiRequest.call(this, 'GET', '/contacts', {}, qs);
+							responseData = await mauticApiRequest.call(
+								this,
+								'GET',
+								requestPath`/contacts`,
+								{},
+								qs,
+							);
 							if (responseData.errors) {
 								throw new NodeApiError(this.getNode(), responseData as JsonObject);
 							}
@@ -866,7 +987,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'DELETE',
-							`/contacts/${contactId}/delete`,
+							requestPath`/contacts/${contactId}/delete`,
 						);
 						responseData = [responseData.contact];
 						if (options.rawData === false) {
@@ -880,7 +1001,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/emails/${campaignEmailId}/contact/${contactId}/send`,
+							requestPath`/emails/${campaignEmailId}/contact/${contactId}/send`,
 						);
 					}
 					//https://developer.mautic.org/#add-do-not-contact
@@ -897,7 +1018,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/contacts/${contactId}/dnc/${channel}/${action}`,
+							requestPath`/contacts/${contactId}/dnc/${channel}/${action}`,
 							body,
 						);
 						responseData = responseData.contact;
@@ -913,7 +1034,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/contacts/${contactId}/points/${path}/${points}`,
+							requestPath`/contacts/${contactId}/points/${path}/${points}`,
 						);
 					}
 				}
@@ -926,7 +1047,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/segments/${segmentId}/contact/${contactId}/add`,
+							requestPath`/segments/${segmentId}/contact/${contactId}/add`,
 						);
 					}
 					//https://developer.mautic.org/#remove-contact-from-a-segment
@@ -936,7 +1057,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/segments/${segmentId}/contact/${contactId}/remove`,
+							requestPath`/segments/${segmentId}/contact/${contactId}/remove`,
 						);
 					}
 				}
@@ -949,7 +1070,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/campaigns/${campaignId}/contact/${contactId}/add`,
+							requestPath`/campaigns/${campaignId}/contact/${contactId}/add`,
 						);
 					}
 					//https://developer.mautic.org/#remove-contact-from-a-campaign
@@ -959,7 +1080,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/campaigns/${campaignId}/contact/${contactId}/remove`,
+							requestPath`/campaigns/${campaignId}/contact/${contactId}/remove`,
 						);
 					}
 				}
@@ -971,7 +1092,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/emails/${segmentEmailId}/send`,
+							requestPath`/emails/${segmentEmailId}/send`,
 						);
 					}
 				}
@@ -984,7 +1105,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/companies/${companyId}/contact/${contactId}/add`,
+							requestPath`/companies/${companyId}/contact/${contactId}/add`,
 							{},
 						);
 						// responseData = responseData.company;
@@ -999,7 +1120,7 @@ export class Mautic implements INodeType {
 						responseData = await mauticApiRequest.call(
 							this,
 							'POST',
-							`/companies/${companyId}/contact/${contactId}/remove`,
+							requestPath`/companies/${companyId}/contact/${contactId}/remove`,
 							{},
 						);
 						// responseData = responseData.company;

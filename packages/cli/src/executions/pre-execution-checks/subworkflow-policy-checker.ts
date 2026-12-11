@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import type { Project } from '@n8n/db';
+import { accountFullName } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { type INode, type IWorkflowBase, type WorkflowSettings } from 'n8n-workflow';
 
@@ -94,17 +95,12 @@ export class SubworkflowPolicyChecker {
 		parentProjectId: string,
 		userId?: string,
 	) {
+		const denial = await this.findProjectDenial(subworkflow, parentProjectId);
+
+		if (!denial) return;
+
+		const { policy, subworkflowProject } = denial;
 		const { id: subworkflowId } = subworkflow;
-
-		if (!subworkflowId) return;
-
-		const policy = this.findPolicy(subworkflow);
-
-		if (policy === 'any') return;
-
-		const subworkflowProject = await this.ownershipService.getWorkflowProjectCached(subworkflowId);
-
-		if (policy === 'workflowsFromSameOwner' && parentProjectId === subworkflowProject.id) return;
 
 		this.logDenial({ parentProjectId, subworkflowId, policy });
 
@@ -118,6 +114,32 @@ export class SubworkflowPolicyChecker {
 		});
 	}
 
+	/**
+	 * Same decision as `checkForProject`, but returned instead of thrown and not logged, for
+	 * callers that only preview a call, such as a list of the workflows that can be a tool.
+	 */
+	async isCallableByProject(subworkflow: WorkflowWithCallerPolicy, parentProjectId: string) {
+		return (await this.findProjectDenial(subworkflow, parentProjectId)) === null;
+	}
+
+	private async findProjectDenial(
+		subworkflow: WorkflowWithCallerPolicy,
+		parentProjectId: string,
+	): Promise<{ policy: DenialPolicy; subworkflowProject: Project } | null> {
+		if (!subworkflow.id) return null;
+
+		const policy = this.findPolicy(subworkflow);
+
+		if (policy === 'any') return null;
+
+		const subworkflowProject = await this.ownershipService.getWorkflowProjectCached(subworkflow.id);
+
+		if (policy === 'workflowsFromSameOwner' && parentProjectId === subworkflowProject.id)
+			return null;
+
+		return { policy, subworkflowProject };
+	}
+
 	private async errorDetails(subworkflowProject: Project, subworkflowId: string, userId?: string) {
 		const hasReadAccess = userId
 			? await this.accessService.hasReadAccess(userId, subworkflowId)
@@ -129,7 +151,7 @@ export class SubworkflowPolicyChecker {
 
 		return {
 			hasReadAccess,
-			ownerName: owner ? owner.firstName + ' ' + owner.lastName : 'No owner (team project)',
+			ownerName: owner ? accountFullName(owner) : 'No owner (team project)',
 		};
 	}
 

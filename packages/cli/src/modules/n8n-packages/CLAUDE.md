@@ -36,13 +36,16 @@ flowchart LR
   `FolderService.createFolder(dto, projectId, id?)` / `FolderService.getFoldersByIds(ids)`.
 - `N8nPackagesService.importPackage` is a thin **dispatcher**: it builds the reader, reads the manifest,
   and delegates to a per-package-shape importer. Shapes mirror export's mutual exclusivity — a **project
-  package** (projects defined by the package) → `ProjectPackageImporter`, or a **workflow package** (loose
-  workflows + their folder shells + credential deps into a target project) → `WorkflowPackageImporter`.
+  package** (projects defined by the package) → `ProjectPackageImporter`, or a **loose package**
+  (workflows, Agents, or selected Skills) → `WorkflowPackageImporter`.
 - `WorkflowPackageImporter` resolves the target scope from the request, then delegates the plan/gate/apply
   work to `ImportOrchestrator` (brings folders + workflows + credential deps into one project scope).
   `ProjectPackageImporter` creates the project shells, then reuses `ImportOrchestrator` per project to
   bring each one's own folders + workflows + credential deps into scope. Don't split folder vs workflow:
   they share target resolution, credential resolution, and publishing.
+- A loose package that contains only selected Skills requires the `skill:import` API-key scope
+  and the scopes for its planned actions. Instance Skills
+  need no target project. Project Skills use the requested project or the caller's personal project.
 
 ### Plan and write are separate steps
 - `ProjectPackageImporter.import` is `planImport` + throw on issues + `applyPlan`. `planImport`
@@ -55,8 +58,18 @@ flowchart LR
   data table becomes an issue too. `mode: 'enforce'` keeps the import's errors as they are.
 - A refused project (project permission, an id of a personal project) is an issue in both
   modes, so Apply returns it as a blocker. `import` throws the same error for it as before.
-- A new gate returns issues. Throw only for API-key scopes and malformed packages. Two older
-  checks still throw in both modes: the folder license and `assertCanPublish`.
+- A new gate returns issues. Throw only for API-key scopes and malformed packages. Older
+  checks still throw in both modes: the licence checks and `assertCanPublish`.
+- Project, folder, data table and removal gates read the plan, not the package. A project,
+  folder or data table that the import keeps as it is needs no scope, and an `overwrite` that
+  removes nothing needs no delete scope. `WorkflowPackageImporter.findImportLocation` still
+  checks the user's project role for the folder scopes before the plan (see LIGO-1439).
+- The folder and workflow plans check the project role for each create and update
+  (`folder-write-forbidden`, `workflow-write-forbidden`). `WorkflowCreationService` checks
+  `workflow:create` and `WorkflowService` checks `workflow:update` again only when they write,
+  after the earlier writes ran. `FolderService` takes no user and does not check them, so keep
+  the folder plan check. A project that the import creates needs no check,
+  because its creator becomes project admin.
 
 ### Adding an IMPORT property
 

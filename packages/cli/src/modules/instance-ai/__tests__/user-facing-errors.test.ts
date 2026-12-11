@@ -1,3 +1,5 @@
+import { OutputLimitReachedError } from '@n8n/agents';
+
 import { QuotaExhaustedStreamError } from '../turn-setup/assistant-credits';
 import { getUserFacingErrorMessage, isMaskedStreamFailure } from '../user-facing-errors';
 
@@ -18,6 +20,15 @@ describe('getUserFacingErrorMessage', () => {
 	it('falls back to a generic retryable message for unknown errors', () => {
 		expect(getUserFacingErrorMessage(new Error('kaboom'))).toBe(
 			'Something went wrong before I could finish that response. Please try again.',
+		);
+	});
+
+	it('names the limit and the variable when the model reaches a limit that the Assistant set', () => {
+		expect(getUserFacingErrorMessage(new OutputLimitReachedError('limit reached', 32_000))).toBe(
+			'The model reached its output token limit before it returned an answer. n8n set the limit to 32000 tokens, and the N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS environment variable changes it. Reduce the request scope or use another model.',
+		);
+		expect(getUserFacingErrorMessage(new OutputLimitReachedError('limit reached'))).toContain(
+			'Something went wrong',
 		);
 	});
 
@@ -45,7 +56,9 @@ describe('getUserFacingErrorMessage', () => {
 			errorCode: 'quota_exhausted',
 		});
 		const message = getUserFacingErrorMessage(error);
-		expect(message.toLowerCase()).toContain('credits');
+		expect(message).toBe(
+			"You've run out of Assistant credits. Upgrade your plan to continue using the n8n Assistant.",
+		);
 		expect(message).not.toContain('Something went wrong');
 	});
 

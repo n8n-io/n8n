@@ -2493,13 +2493,21 @@ describe('generate-types', () => {
 			);
 		});
 
-		it('should name the version in the call when the node has a later version', () => {
-			const older = { ...mockGmailNode, version: [2], defaultVersion: 2.1 };
-			const [title, usage] = generateTypes.generateNodeTypeFile(older).split('\n');
-			expect(title).toBe('// Gmail v2 — Send and receive emails using Gmail');
-			expect(usage).toBe(
-				"// node('gmail', name, params, { version: 2, credentials: { gmailOAuth2 } })",
-			);
+		it('should describe the default version when the node has a later opt-in version', () => {
+			const node = { ...mockGmailNode, version: [2, 2.1, 3], defaultVersion: 2.1 };
+			const [title, usage] = generateTypes.generateNodeTypeFile(node).split('\n');
+			expect(title).toBe('// Gmail v2.1 — Send and receive emails using Gmail');
+			expect(usage).toBe("// node('gmail', name, params, { credentials: { gmailOAuth2 } })");
+		});
+
+		it('should name the version in the call of an entry without the default version', () => {
+			const older = { ...mockGmailNode, version: [1], defaultVersion: 2.1 };
+			const result = generateTypes.generateNodeTypeFile([older, mockGmailNode]);
+			const usages = result.split('\n').filter((line) => line.startsWith("// node('gmail'"));
+			expect(usages).toEqual([
+				"// node('gmail', name, params, { credentials: { gmailOAuth2 } })",
+				"// node('gmail', name, params, { version: 1, credentials: { gmailOAuth2 } })",
+			]);
 		});
 
 		it('should keep the full node type of a package that has no short form', () => {
@@ -2999,6 +3007,84 @@ describe('generate-types', () => {
 
 		it('should handle decimal versions', () => {
 			expect(generateTypes.getHighestVersion([4, 4.1, 4.2, 4.3])).toBe(4.3);
+		});
+	});
+
+	describe('getDefaultVersion', () => {
+		const entry = (version: number | number[], defaultVersion?: number): NodeTypeDescription => ({
+			...mockGmailNode,
+			version,
+			defaultVersion,
+		});
+
+		it('should return defaultVersion when the node has that version', () => {
+			expect(generateTypes.getDefaultVersion(entry([3, 3.1, 4], 3.1))).toBe(3.1);
+		});
+
+		it('should return the highest version when there is no defaultVersion', () => {
+			expect(generateTypes.getDefaultVersion(entry([1, 2, 2.1]))).toBe(2.1);
+			expect(generateTypes.getDefaultVersion(entry(1))).toBe(1);
+		});
+
+		it('should return the highest version when the node does not have defaultVersion', () => {
+			expect(generateTypes.getDefaultVersion(entry([1, 2], 3))).toBe(2);
+		});
+
+		it('should use the description that has its own defaultVersion', () => {
+			const entries = [entry(1, 2.1), entry([2, 2.1, 3], 2.1)];
+			expect(generateTypes.getDefaultVersion(entries)).toBe(2.1);
+		});
+
+		it('should return the highest version of all descriptions when none has its defaultVersion', () => {
+			expect(generateTypes.getDefaultVersion([entry([1, 1.1]), entry(2)])).toBe(2);
+		});
+	});
+
+	describe('generateVersionIndexFile', () => {
+		it('should re-export every version and name the default version in the header', () => {
+			const node = { ...mockGmailNode, version: [2, 2.1, 3], defaultVersion: 2.1 };
+			const content = generateTypes.generateVersionIndexFile(node, [2, 2.1, 3]);
+
+			expect(content).toContain("export * from './v21';");
+			expect(content).toContain("export * from './v3';");
+			expect(content).toContain(' * Default version: 2.1\n');
+		});
+
+		it('should name the highest version when the node has no default version', () => {
+			const content = generateTypes.generateVersionIndexFile(mockHttpRequestNode, [1, 4.2, 3]);
+
+			expect(content).toContain(' * Default version: 4.2\n');
+		});
+
+		it('should use the default version that the caller gives', () => {
+			const content = generateTypes.generateVersionIndexFile(
+				mockGmailNode,
+				[1, 2, 2.1],
+				new Set(),
+				2,
+			);
+
+			expect(content).toContain(' * Default version: 2\n');
+		});
+	});
+
+	describe('generateIndexFile', () => {
+		it('should generate re-exports for all nodes', () => {
+			const nodes = [mockHttpRequestNode, mockGmailNode];
+			const result = generateTypes.generateIndexFile(nodes);
+
+			// Should re-export all nodes
+			expect(result).toContain("export * from './nodes/n8n-nodes-base/httpRequest'");
+			expect(result).toContain("export * from './nodes/n8n-nodes-base/gmail'");
+
+			// Should have header
+			expect(result).toContain('Generated Node Types');
+			expect(result).toContain('Do not edit manually');
+
+			// Should have AllNodeTypes union
+			expect(result).toContain('AllNodeTypes');
+			expect(result).toContain('HttpRequestNode');
+			expect(result).toContain('GmailNode');
 		});
 	});
 
@@ -4737,7 +4823,7 @@ describe('generate-types', () => {
 				);
 			});
 
-			it('should name the version in the call for an older version only', () => {
+			it('should name the version in the call for every version but the default version', () => {
 				const combo = { mode: 'runOnceForAllItems' };
 				const node = { ...mockCodeNode, version: [1, 2] };
 
@@ -4750,9 +4836,21 @@ describe('generate-types', () => {
 				// The caller knows the versions of the other descriptions of the node.
 				expect(
 					generateTypes
-						.generateDiscriminatorFile(node, 2, combo, [], undefined, { latestVersion: 3 })
+						.generateDiscriminatorFile(node, 2, combo, [], undefined, { defaultVersion: 3 })
 						.split('\n')[1],
 				).toBe("// node('code', name, params, { version: 2 })");
+			});
+
+			it('should name a version that is later than the default version', () => {
+				const combo = { mode: 'runOnceForAllItems' };
+				const node = { ...mockCodeNode, version: [1, 2, 3], defaultVersion: 2 };
+
+				expect(generateTypes.generateDiscriminatorFile(node, 2, combo, []).split('\n')[1]).toBe(
+					"// node('code', name, params)",
+				);
+				expect(generateTypes.generateDiscriminatorFile(node, 3, combo, []).split('\n')[1]).toBe(
+					"// node('code', name, params, { version: 3 })",
+				);
 			});
 
 			it('should include output type when schema is provided', () => {
@@ -4897,6 +4995,55 @@ describe('generate-types', () => {
 					);
 
 					expect(outputTypesOf(content)).toEqual(['type OutputItem = ']);
+				});
+
+				describe('parameters inside a collection', () => {
+					const nodeWithCollection = (optionName: string): NodeTypeDescription => ({
+						...mockFreshserviceNode,
+						properties: [
+							...mockFreshserviceNode.properties,
+							{
+								displayName: 'Options',
+								name: 'options',
+								type: 'collection',
+								default: {},
+								options: [
+									{
+										displayName: 'Simplify Output',
+										name: optionName,
+										type: 'boolean',
+										default: true,
+									},
+								],
+								displayOptions: { show: { resource: ['ticket'], operation: ['get'] } },
+							},
+						],
+					});
+					const nestedVariant = { ...rawVariant, variant: 'options.simplifyOutput-false' };
+
+					it('emits an output type for the variant of a collection option', () => {
+						const content = generate([nestedVariant], nodeWithCollection('simplifyOutput'));
+
+						expect(content).toContain(
+							'type OutputItemOptionsSimplifyOutputFalse = { text?: string }',
+						);
+					});
+
+					it('names the path of the collection option above each output type', () => {
+						const content = generate([nestedVariant], nodeWithCollection('simplifyOutput'));
+
+						expect(outputTypesOf(content)).toEqual([
+							'// when options.simplifyOutput=true (default)\ntype OutputItem = ',
+							'// when options.simplifyOutput=false\ntype OutputItemOptionsSimplifyOutputFalse = ',
+						]);
+					});
+
+					it('ignores a variant whose collection does not have the option', () => {
+						const content = generate([nestedVariant], nodeWithCollection('somethingElse'));
+
+						expect(outputTypesOf(content)).toEqual(['type OutputItem = ']);
+						expect(content).not.toContain('SimplifyOutputFalse');
+					});
 				});
 
 				describe('options parameters', () => {
@@ -5274,16 +5421,79 @@ describe('generate-types', () => {
 			});
 		});
 
+		describe('generateResourceIndexFile', () => {
+			it('should generate index for a resource directory', () => {
+				const content = generateTypes.generateResourceIndexFile(mockFreshserviceNode, 1, 'ticket', [
+					'get',
+					'create',
+					'delete',
+				]);
+
+				// Should re-export operations
+				expect(content).toContain("export * from './operation_get'");
+				expect(content).toContain("export * from './operation_create'");
+				expect(content).toContain("export * from './operation_delete'");
+
+				// Should import node types for union
+				expect(content).toContain('FreshserviceV1TicketGetNode');
+				expect(content).toContain('FreshserviceV1TicketCreateNode');
+				expect(content).toContain('FreshserviceV1TicketDeleteNode');
+
+				// Should have combined resource node type
+				expect(content).toContain('FreshserviceV1TicketNode');
+			});
+		});
+
+		describe('generateSplitVersionIndexFile', () => {
+			it('should generate version index for resource/operation pattern without _shared re-export', () => {
+				const combinations = generateTypes.extractDiscriminatorCombinations(mockFreshserviceNode);
+				const tree = generateTypes.buildDiscriminatorTree(combinations);
+				const content = generateTypes.generateSplitVersionIndexFile(mockFreshserviceNode, 1, tree);
+
+				// Should NOT re-export from _shared (removed)
+				expect(content).not.toContain("export * from './_shared'");
+
+				// Should re-export resource directories
+				expect(content).toContain("export * from './resource_ticket'");
+				expect(content).toContain("export * from './resource_agent'");
+
+				// Should have combined node type
+				expect(content).toContain('FreshserviceV1Node');
+				expect(content).toContain('FreshserviceV1TicketNode');
+				expect(content).toContain('FreshserviceV1AgentNode');
+			});
+
+			it('should generate version index for single discriminator pattern without _shared re-export', () => {
+				const combinations = generateTypes.extractDiscriminatorCombinations(mockCodeNode);
+				const tree = generateTypes.buildDiscriminatorTree(combinations);
+				const content = generateTypes.generateSplitVersionIndexFile(mockCodeNode, 2, tree);
+
+				// Should NOT re-export from _shared (removed)
+				expect(content).not.toContain("export * from './_shared'");
+
+				// Should re-export mode files
+				expect(content).toContain("export * from './mode_run_once_for_all_items'");
+				expect(content).toContain("export * from './mode_run_once_for_each_item'");
+
+				// Should have combined node type
+				expect(content).toContain('CodeV2Node');
+			});
+		});
+
 		describe('planSplitVersionFiles', () => {
-			it('should plan correct file structure for resource/operation node without index files', () => {
+			it('should plan correct file structure for resource/operation node without _shared.ts', () => {
 				const plan = generateTypes.planSplitVersionFiles(mockFreshserviceNode, 1);
 
 				// Should NOT have _shared.ts (removed)
 				expect(plan.has('_shared.ts')).toBe(false);
 
-				// Should NOT have index.ts files: the node lookup lists the
-				// directories and reads the definition files by name
-				expect([...plan.keys()].filter((file) => file.endsWith('index.ts'))).toEqual([]);
+				// Should have version index without _shared re-export
+				expect(plan.has('index.ts')).toBe(true);
+				expect(plan.get('index.ts')).not.toContain("export * from './_shared'");
+
+				// Should have resource directories with index files
+				expect(plan.has('resource_ticket/index.ts')).toBe(true);
+				expect(plan.has('resource_agent/index.ts')).toBe(true);
 
 				// Should have operation files
 				expect(plan.has('resource_ticket/operation_get.ts')).toBe(true);
@@ -5304,14 +5514,15 @@ describe('generate-types', () => {
 				);
 			});
 
-			it('should plan correct file structure for single discriminator node (mode) without index files', () => {
+			it('should plan correct file structure for single discriminator node (mode) without _shared.ts', () => {
 				const plan = generateTypes.planSplitVersionFiles(mockCodeNode, 2);
 
 				// Should NOT have _shared.ts (removed)
 				expect(plan.has('_shared.ts')).toBe(false);
 
-				// Should NOT have index.ts files
-				expect([...plan.keys()].filter((file) => file.endsWith('index.ts'))).toEqual([]);
+				// Should have version index without _shared re-export
+				expect(plan.has('index.ts')).toBe(true);
+				expect(plan.get('index.ts')).not.toContain("export * from './_shared'");
 
 				// Should have mode files (flat, not nested)
 				expect(plan.has('mode_run_once_for_all_items.ts')).toBe(true);
@@ -5341,14 +5552,14 @@ describe('generate-types', () => {
 				expect(modeContent).not.toContain("from './_shared'");
 			});
 
-			it('should name the version in the call of every file of an older version', () => {
+			it('should name the version in the call of every definition file of another version', () => {
 				const latest = generateTypes.planSplitVersionFiles(mockFreshserviceNode, 1);
 				const older = generateTypes.planSplitVersionFiles(mockFreshserviceNode, 1, {
-					latestVersion: 2,
+					defaultVersion: 2,
 				});
 				const usageOf = (plan: Map<string, string>) =>
 					[...plan]
-						.filter(([file]) => file.endsWith('.ts'))
+						.filter(([file]) => file.endsWith('.ts') && !file.endsWith('index.ts'))
 						.map(([, content]) => content.split('\n')[1]);
 
 				expect(new Set(usageOf(latest))).toEqual(
@@ -6050,14 +6261,44 @@ describe('generate-types', () => {
 			);
 		});
 
-		it('does not add an index signature for additionalProperties: true', () => {
+		it('adds an unknown index signature for additionalProperties: true', () => {
 			const result = generateTypes.jsonSchemaToTypeScript({
 				type: 'object',
 				properties: { id: { type: 'string' } },
 				additionalProperties: true,
 			});
 
-			expect(result).not.toContain('[key: string]');
+			expect(result).toBe('{ id?: string; [key: string]: unknown }');
+		});
+
+		it('adds an unknown index signature to nested open objects', () => {
+			const result = generateTypes.jsonSchemaToTypeScript({
+				type: 'object',
+				properties: {
+					fields: {
+						type: 'object',
+						properties: { Name: { type: 'string' } },
+						additionalProperties: true,
+					},
+				},
+			});
+
+			expect(result).toBe('{ fields?: { Name?: string; [key: string]: unknown } }');
+		});
+
+		it('does not add an index signature for additionalProperties: false or absent', () => {
+			const closed = generateTypes.jsonSchemaToTypeScript({
+				type: 'object',
+				properties: { id: { type: 'string' } },
+				additionalProperties: false,
+			});
+			const absent = generateTypes.jsonSchemaToTypeScript({
+				type: 'object',
+				properties: { id: { type: 'string' } },
+			});
+
+			expect(closed).not.toContain('[key: string]');
+			expect(absent).not.toContain('[key: string]');
 		});
 
 		it('still emits a Record when an object has only additionalProperties', () => {
@@ -6457,6 +6698,167 @@ describe('generate-types', () => {
 				cleanupTestDir(nodeName);
 			}
 		});
+
+		it('keeps user-defined keys open when the output schema allows additional properties', () => {
+			const nodeName = '__TestOpenOutputTrigger__';
+			const mockSchema = {
+				type: 'object',
+				properties: { submittedAt: { type: 'string' } },
+				additionalProperties: true,
+			};
+			const mockTriggerNode: NodeTypeDescription = {
+				name: `n8n-nodes-base.${nodeName}`,
+				displayName: 'Test Open Output Trigger',
+				description: 'Test trigger with open output',
+				group: ['trigger'],
+				version: 1,
+				inputs: [],
+				outputs: ['main'],
+				schemaPath: nodeName,
+				properties: [],
+			};
+
+			try {
+				createTestSchemaDir(nodeName, 'v1.0.0', {
+					'output.json': JSON.stringify(mockSchema),
+				});
+
+				const content = generateTypes.generateSingleVersionTypeFile(mockTriggerNode, 1);
+
+				expect(content).toContain(
+					'type OutputItem = { submittedAt?: string; [key: string]: unknown }',
+				);
+			} finally {
+				cleanupTestDir(nodeName);
+			}
+		});
+
+		describe('parameter variants of a node without an operation', () => {
+			const nodeName = '__TestTriggerVariants__';
+			const triggerNode: NodeTypeDescription = {
+				name: `n8n-nodes-base.${nodeName}`,
+				displayName: 'Test Trigger Variants',
+				description: 'Test trigger with a simplify option',
+				group: ['trigger'],
+				version: 1,
+				inputs: [],
+				outputs: ['main'],
+				schemaPath: nodeName,
+				properties: [{ displayName: 'Simplify', name: 'simple', type: 'boolean', default: true }],
+			};
+			const files = {
+				'output.json': JSON.stringify({
+					type: 'object',
+					properties: { Subject: { type: 'string' } },
+				}),
+				'output.simple-false.json': JSON.stringify({
+					type: 'object',
+					properties: { headers: { type: 'object' } },
+				}),
+			};
+
+			it('emits an output type for the variant and keeps the plain one for the default', () => {
+				try {
+					createTestSchemaDir(nodeName, 'v1.0.0', files);
+
+					const content = generateTypes.generateSingleVersionTypeFile(triggerNode, 1);
+
+					expect(content).toContain('type OutputItem = { Subject?: string }');
+					expect(content).toContain(
+						'type OutputItemSimpleFalse = { headers?: Record<string, unknown> }',
+					);
+				} finally {
+					cleanupTestDir(nodeName);
+				}
+			});
+
+			it('names the parameter value of each output type in the comment above it', () => {
+				try {
+					createTestSchemaDir(nodeName, 'v1.0.0', files);
+
+					const content = generateTypes.generateSingleVersionTypeFile(triggerNode, 1);
+
+					expect(content).toContain('// when simple=true (default)\ntype OutputItem = ');
+					expect(content).toContain('// when simple=false\ntype OutputItemSimpleFalse = ');
+				} finally {
+					cleanupTestDir(nodeName);
+				}
+			});
+
+			it('keeps a layout variant such as with-parser out of the parameter variants', () => {
+				try {
+					createTestSchemaDir(nodeName, 'v1.0.0', {
+						'output.json': files['output.json'],
+						'output.with-parser.json': JSON.stringify({
+							type: 'object',
+							properties: { parsed: { type: 'object' } },
+						}),
+					});
+
+					const content = generateTypes.generateSingleVersionTypeFile(triggerNode, 1);
+
+					expect(content).toContain('Subject?:');
+					expect(content).not.toContain('parsed?:');
+					expect(content).not.toContain('WithParser');
+				} finally {
+					cleanupTestDir(nodeName);
+				}
+			});
+
+			it('still types the parameter variants when a layout variant is next to them', () => {
+				try {
+					createTestSchemaDir(nodeName, 'v1.0.0', {
+						...files,
+						'output.with-parser.json': JSON.stringify({
+							type: 'object',
+							properties: { parsed: { type: 'object' } },
+						}),
+					});
+
+					const content = generateTypes.generateSingleVersionTypeFile(triggerNode, 1);
+
+					expect(content).toContain('// when simple=false\ntype OutputItemSimpleFalse = {');
+					expect(content).not.toContain('parsed?:');
+				} finally {
+					cleanupTestDir(nodeName);
+				}
+			});
+		});
+
+		it('prefers output.json over a sibling action file in a shared schema folder', () => {
+			const nodeName = '__TestSharedFolderTrigger__';
+			const triggerNode: NodeTypeDescription = {
+				name: `n8n-nodes-base.${nodeName}`,
+				displayName: 'Test Shared Trigger',
+				description: 'Test trigger that shares its schema folder with an action node',
+				group: ['trigger'],
+				version: 1,
+				inputs: [],
+				outputs: ['main'],
+				schemaPath: nodeName,
+				properties: [{ displayName: 'Event', name: 'event', type: 'string', default: '' }],
+			};
+
+			try {
+				createTestSchemaDir(nodeName, 'v1.0.0', {
+					'aSendLegacy.json': JSON.stringify({
+						type: 'object',
+						properties: { actionField: { type: 'string' } },
+					}),
+					'output.json': JSON.stringify({
+						type: 'object',
+						properties: { triggerField: { type: 'string' } },
+					}),
+				});
+
+				const content = generateTypes.generateSingleVersionTypeFile(triggerNode, 1);
+
+				expect(content).toContain('triggerField');
+				expect(content).not.toContain('actionField');
+			} finally {
+				cleanupTestDir(nodeName);
+			}
+		});
 	});
 });
 
@@ -6510,9 +6912,10 @@ describe('orchestrateGeneration', () => {
 		const schemaFile = path.join(outputDir, 'nodes', 'n8n-nodes-base', 'testNode', 'v1.schema.js');
 		expect(fs.existsSync(schemaFile)).toBe(true);
 
-		// Verify that no index.ts is generated: nothing reads it
+		// Verify index.ts generated, with the default version in its header
 		const indexFile = path.join(outputDir, 'nodes', 'n8n-nodes-base', 'testNode', 'index.ts');
-		expect(fs.existsSync(indexFile)).toBe(false);
+		expect(fs.existsSync(indexFile)).toBe(true);
+		expect(fs.readFileSync(indexFile, 'utf-8')).toContain(' * Default version: 1\n');
 	});
 
 	it('should skip hidden nodes', async () => {
@@ -6535,40 +6938,54 @@ describe('orchestrateGeneration', () => {
 		expect(result.nodeCount).toBe(0);
 	});
 
-	it('should name the version in the definitions of the older versions only', async () => {
-		const versionOutputDir = path.join(outputDir, 'version-test');
-		const entry = (version: number | number[]): NodeTypeDescription => ({
+	describe('version in the call of each definition', () => {
+		const entry = (version: number | number[], defaultVersion?: number): NodeTypeDescription => ({
 			name: 'n8n-nodes-base.nodeB',
 			displayName: 'Node B',
 			group: ['output'],
 			version,
+			defaultVersion,
 			properties: [] as NodeProperty[],
 			inputs: ['main'],
 			outputs: ['main'],
 		});
+		const readNodeFile = (dir: string, file: string) =>
+			fs.readFileSync(path.join(dir, 'nodes', 'n8n-nodes-base', 'nodeB', file), 'utf-8');
 
-		// The latest version comes from all the descriptions of the node together.
-		await mod.orchestrateGeneration({
-			nodes: [entry([1, 1.1]), entry(2)],
-			outputDir: versionOutputDir,
+		it('should name every version but the highest when no description has a default version', async () => {
+			const versionOutputDir = path.join(outputDir, 'version-test');
+
+			// The default version comes from all the descriptions of the node together.
+			await mod.orchestrateGeneration({
+				nodes: [entry([1, 1.1]), entry(2)],
+				outputDir: versionOutputDir,
+			});
+
+			const usageOf = (file: string) => readNodeFile(versionOutputDir, file).split('\n')[1];
+			expect(usageOf('v1.ts')).toBe("// node('nodeB', name, params, { version: 1 })");
+			expect(usageOf('v11.ts')).toBe("// node('nodeB', name, params, { version: 1.1 })");
+			expect(usageOf('v2.ts')).toBe("// node('nodeB', name, params)");
+			expect(readNodeFile(versionOutputDir, 'index.ts')).toContain(' * Default version: 2\n');
 		});
 
-		const usageOf = (file: string) =>
-			fs
-				.readFileSync(
-					path.join(versionOutputDir, 'nodes', 'n8n-nodes-base', 'nodeB', file),
-					'utf-8',
-				)
-				.split('\n')[1];
-		expect(usageOf('v1.ts')).toBe("// node('nodeB', name, params, { version: 1 })");
-		expect(usageOf('v11.ts')).toBe("// node('nodeB', name, params, { version: 1.1 })");
-		expect(usageOf('v2.ts')).toBe("// node('nodeB', name, params)");
+		it('should name a later opt-in version and leave out the default version', async () => {
+			const versionOutputDir = path.join(outputDir, 'default-version-test');
+
+			await mod.orchestrateGeneration({
+				nodes: [entry(1, 1.1), entry([1.1, 2], 1.1)],
+				outputDir: versionOutputDir,
+			});
+
+			const usageOf = (file: string) => readNodeFile(versionOutputDir, file).split('\n')[1];
+			expect(usageOf('v1.ts')).toBe("// node('nodeB', name, params, { version: 1 })");
+			expect(usageOf('v11.ts')).toBe("// node('nodeB', name, params)");
+			expect(usageOf('v2.ts')).toBe("// node('nodeB', name, params, { version: 2 })");
+			expect(readNodeFile(versionOutputDir, 'index.ts')).toContain(' * Default version: 1.1\n');
+		});
 	});
 
-	it('should write no index.ts files and remove a root index.ts of an earlier run', async () => {
+	it('should generate root index.ts with all node exports', async () => {
 		const indexOutputDir = path.join(outputDir, 'index-test');
-		await fs.promises.mkdir(indexOutputDir, { recursive: true });
-		await fs.promises.writeFile(path.join(indexOutputDir, 'index.ts'), 'export {};');
 
 		const nodes: NodeTypeDescription[] = [
 			{
@@ -6593,15 +7010,11 @@ describe('orchestrateGeneration', () => {
 
 		await mod.orchestrateGeneration({ nodes, outputDir: indexOutputDir });
 
-		const files = await fs.promises.readdir(indexOutputDir, { recursive: true });
-		expect(files.filter((file) => path.basename(file) === 'index.ts')).toEqual([]);
-		// The definition files and the schema index files are still there.
-		expect(files.map((file) => file.split(path.sep).join('/'))).toEqual(
-			expect.arrayContaining([
-				'nodes/n8n-nodes-base/nodeA/v1.ts',
-				'nodes/n8n-nodes-base/nodeB/v2.ts',
-				'nodes/n8n-nodes-base/nodeB/v2.schema.js',
-			]),
-		);
+		const indexFile = path.join(indexOutputDir, 'index.ts');
+		expect(fs.existsSync(indexFile)).toBe(true);
+
+		const content = fs.readFileSync(indexFile, 'utf-8');
+		expect(content).toContain('nodeA');
+		expect(content).toContain('nodeB');
 	});
 });

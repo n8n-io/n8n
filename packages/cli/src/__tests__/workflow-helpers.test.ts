@@ -5,6 +5,7 @@ import { CredentialsRepository } from '@n8n/db';
 import { GROUP_DESCRIPTION_MAX_LENGTH, STICKY_NODE_TYPE } from 'n8n-workflow';
 import type {
 	DynamicCredentialsUsage,
+	IExecutionContext,
 	ExecutionError,
 	INodeCredentialsDetails,
 	IRun,
@@ -298,6 +299,41 @@ describe('replaceInvalidCredentials', () => {
 		expect(workflow.nodes[0].credentials!.httpHeaderAuth).toEqual({
 			id: 'cred-new',
 			name: 'My Cred',
+		});
+	});
+
+	it('should keep a reference that a package import leaves unresolved, without a name lookup', async () => {
+		credentialsRepository.findOneBy.mockResolvedValue(null);
+		credentialsRepository.findByNameAndTypeInProject.mockResolvedValue([
+			{ id: 'cred-same-name', name: 'My Cred' } as CredentialsEntity,
+		]);
+		const authored = { id: 'cred-unresolved', name: 'My Cred' };
+		const cache = new Map<string, INodeCredentialsDetails>();
+		const unresolvedIds = new Set(['cred-unresolved']);
+
+		const first = makeWorkflow({ httpHeaderAuth: { ...authored } });
+		const second = makeWorkflow({ httpHeaderAuth: { ...authored } });
+		await replaceInvalidCredentials(first, 'project-1', cache, unresolvedIds);
+		await replaceInvalidCredentials(second, 'project-1', cache, unresolvedIds);
+
+		expect(first.nodes[0].credentials!.httpHeaderAuth).toEqual(authored);
+		expect(second.nodes[0].credentials!.httpHeaderAuth).toEqual(authored);
+		expect(credentialsRepository.findByNameAndTypeInProject).not.toHaveBeenCalled();
+		expect(credentialsRepository.findOneBy).toHaveBeenCalledTimes(1);
+	});
+
+	it('should take the stored name of an unresolved id when a credential has the id', async () => {
+		credentialsRepository.findOneBy.mockResolvedValue({
+			id: 'cred-1',
+			name: 'Stored name',
+		} as CredentialsEntity);
+
+		const workflow = makeWorkflow({ httpHeaderAuth: { id: 'cred-1', name: 'My Cred' } });
+		await replaceInvalidCredentials(workflow, 'project-1', new Map(), new Set(['cred-1']));
+
+		expect(workflow.nodes[0].credentials!.httpHeaderAuth).toEqual({
+			id: 'cred-1',
+			name: 'Stored name',
 		});
 	});
 
@@ -1038,6 +1074,88 @@ describe('updateParentExecutionWithChildResults', () => {
 				...(executedByUserId ? { executionData: { runtimeData: { executedByUserId } } } : {}),
 			},
 		}) as unknown as IRun;
+
+	it('waits for all children and preserves input when the node must execute again', async () => {
+		const persistence = mockInstance(ExecutionPersistence);
+		const parent = waitingParent();
+		const stack = parent.data.executionData!.nodeExecutionStack[0];
+		stack.metadata = {
+			resumeMode: 'reexecute',
+			waitingChildExecutionIds: ['a', 'b'],
+		};
+		const input = structuredClone(stack.data);
+		const child = childRun('success', 'Decision', {
+			data: { main: [[{ json: { approved: true } }]] },
+		});
+		persistence.findSingleExecution.mockResolvedValue(parent);
+		persistence.findStatusesByIds.mockResolvedValue([
+			{ id: 'a', status: 'success' },
+			{ id: 'b', status: 'waiting' },
+		]);
+		expect(
+			await updateParentExecutionWithChildResults(PARENT_ID, child, {
+				executionId: 'a',
+				workflowId: 'review',
+			}),
+		).toBe(false);
+		expect(persistence.updateExistingExecution).not.toHaveBeenCalled();
+		persistence.findStatusesByIds.mockResolvedValue([
+			{ id: 'a', status: 'success' },
+			{ id: 'b', status: 'error' },
+		]);
+		persistence.findSingleExecution.mockResolvedValueOnce(parent).mockResolvedValueOnce({
+			data: {
+				resultData: { runData: {} },
+				executionData: {
+					runtimeData: { redaction: { version: 2, production: true, manual: true } },
+				},
+			},
+			workflowData: { settings: { redactCallerExecutions: true }, nodes: [] },
+		} as unknown as IExecutionResponse);
+		parent.data.executionData!.runtimeData = {} as IExecutionContext;
+		expect(
+			await updateParentExecutionWithChildResults(PARENT_ID, child, {
+				executionId: 'a',
+				workflowId: 'review',
+			}),
+		).toBe(true);
+		expect(stack.data).toEqual(input);
+		expect(stack.metadata.resumeError).toBeUndefined();
+		expect(parent.data.executionData!.runtimeData.subWorkflowRedaction).toEqual({
+			production: true,
+			manual: true,
+		});
+	});
+
+	it('skips the full parent load for a child without a result when the parent is not waiting', async () => {
+		const persistence = mockInstance(ExecutionPersistence);
+		persistence.findStatusesByIds.mockResolvedValue([{ id: PARENT_ID, status: 'running' }]);
+
+		const patched = await updateParentExecutionWithChildResults(
+			PARENT_ID,
+			childRun('success', 'Done', {}),
+		);
+
+		expect(patched).toBe(false);
+		expect(persistence.findStatusesByIds).toHaveBeenCalledWith([PARENT_ID]);
+		expect(persistence.findSingleExecution).not.toHaveBeenCalled();
+	});
+
+	it('resumes a waiting parent in re-execute mode for a child without a result', async () => {
+		const persistence = mockInstance(ExecutionPersistence);
+		const parent = waitingParent();
+		parent.data.executionData!.nodeExecutionStack[0].metadata = { resumeMode: 'reexecute' };
+		persistence.findStatusesByIds.mockResolvedValue([{ id: PARENT_ID, status: 'waiting' }]);
+		persistence.findSingleExecution.mockResolvedValue(parent);
+
+		const patched = await updateParentExecutionWithChildResults(
+			PARENT_ID,
+			childRun('success', 'Done', {}),
+		);
+
+		expect(patched).toBe(true);
+		expect(persistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+	});
 
 	type StackEntry = {
 		data?: unknown;

@@ -920,7 +920,7 @@ describe('Node Builder', () => {
 		it('node() should throw a clear error when the version is left out and the latest version is unknown', () => {
 			const fn = () => node('n8n-nodes-base.notARealNode', { url: 'https://example.com' });
 			expect(fn).toThrow(
-				"node(): cannot find the latest version of node type 'n8n-nodes-base.notARealNode'",
+				"node(): cannot find the default version of node type 'n8n-nodes-base.notARealNode'",
 			);
 			// The message shows how to pass the version.
 			expect(fn).toThrow('{ version: 1 }');
@@ -929,7 +929,7 @@ describe('Node Builder', () => {
 		it('trigger() should throw a clear error when the version is left out and the latest version is unknown', () => {
 			const fn = () => trigger('n8n-nodes-base.notARealTrigger');
 			expect(fn).toThrow(
-				"trigger(): cannot find the latest version of node type 'n8n-nodes-base.notARealTrigger'",
+				"trigger(): cannot find the default version of node type 'n8n-nodes-base.notARealTrigger'",
 			);
 			expect(fn).toThrow('{ version: 1 }');
 		});

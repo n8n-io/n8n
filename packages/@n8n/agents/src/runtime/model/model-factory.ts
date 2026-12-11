@@ -1,12 +1,19 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 /* eslint-disable @typescript-eslint/no-require-imports */
-import { AZURE_FOUNDRY_ANTHROPIC_PREFIX, splitModelId } from '@n8n/ai-utilities/agent-config';
+import { createHash } from 'node:crypto';
+
+import {
+	AZURE_FOUNDRY_ANTHROPIC_PREFIX,
+	isAzureFoundryAnthropicModel,
+	splitModelId,
+} from '@n8n/ai-utilities/agent-config';
 import {
 	AZURE_AI_FOUNDRY_AUDIENCE,
 	ensureUrlPathSuffix,
 	getAzureFoundryOrigin,
 	isOpenAiCustomEndpoint,
 } from '@n8n/ai-utilities/model-discovery';
+import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import { isRecord } from '@n8n/utils/is-record';
 import type * as AiSdk from 'ai';
@@ -34,7 +41,8 @@ import {
 import type { BuiltTelemetry } from '../../types/telemetry';
 import { traceModelRequests } from '../telemetry/model-request-tracing';
 import type { ModelConfig } from '../../types/sdk/agent';
-import { getModelIdString } from '../../utils/model';
+import { getCatalogModelId, getModelIdString } from '../../utils/model';
+import { resolveDefaultMaxOutputTokens } from './provider-quirks';
 
 /**
  * A `fetch`-compatible function. Callers may inject a proxy-aware `fetch` so
@@ -49,6 +57,16 @@ export type EmbeddingProviderOptions = {
 type CreateEmbeddingProviderFn = (opts?: EmbeddingProviderOptions) => {
 	embeddingModel(model: string): EmbeddingModel;
 };
+
+/**
+ * A model config can carry one as `wrapFetch`. The host uses it to sign each request in the
+ * transport, for a login that a fixed key or header cannot express, such as a token that expires.
+ */
+type FetchWrapper = (fetch: FetchFn) => FetchFn;
+
+function isFetchWrapper(value: unknown): value is FetchWrapper {
+	return typeof value === 'function';
+}
 
 function isLanguageModel(config: unknown): config is LanguageModel {
 	return typeof config === 'object' && config !== null && 'doGenerate' in config;
@@ -104,6 +122,9 @@ type OpenAiCompatibleCreds = {
 	headers?: Record<string, string>;
 };
 
+/** A model the AI SDK's `wrapLanguageModel` accepts. */
+type UnwrappedLanguageModel = Parameters<typeof AiSdk.wrapLanguageModel>[0]['model'];
+
 /**
  * Azure OpenAI scope for Entra Bearer auth. Mirrors the LangChain Azure node's
  * `AZURE_OPENAI_SCOPE` and the `resource` claim the reference impl sends in the
@@ -111,12 +132,29 @@ type OpenAiCompatibleCreds = {
  */
 const AZURE_OPENAI_ENTRA_RESOURCE = 'https://cognitiveservices.azure.com/';
 
+/** A token this close to its expiry is renewed, so a request does not carry one that expires on the way. */
+const ENTRA_TOKEN_RENEWAL_MARGIN_MS = 2 * 60_000;
+
+/**
+ * The Entra ID tokens of this process, by a hash of the token request. Each agent run builds a
+ * new model, and a token is valid for much longer than a run, so the models share the tokens.
+ */
+const entraTokens = new Map<string, { accessToken: string; renewAt: number }>();
+
+/** The open token requests. Model requests that start together share one. */
+const entraTokenRequests = new Map<string, Promise<string>>();
+
+/** Gives a token, and drops a kept token that an endpoint rejected. */
+type EntraTokenProvider = (() => Promise<string>) & { drop: (accessToken: string) => void };
+
 /**
  * Builds a `() => Promise<string>` bearer-token provider for an Azure Entra
  * OAuth2 credential. Ports `N8nOAuth2TokenCredential.getToken` from the
- * LangChain Azure node: mints a fresh token on every call via
- * `@n8n/client-oauth2`'s client-credentials flow, gated on a stored
- * `oauthTokenData.access_token` (proof the credential was connected).
+ * LangChain Azure node: mints a token via `@n8n/client-oauth2`'s
+ * client-credentials flow. No stored token is needed.
+ *
+ * A model calls the provider on every request, so the provider uses a token
+ * until shortly before it expires.
  *
  * `@ai-sdk/azure`'s `createAzure` accepts this shape directly as `tokenProvider`;
  * it must not be paired with `apiKey`.
@@ -131,19 +169,27 @@ function createEntraTokenProvider(
 		oauthTokenData?: { access_token: string } & Record<string, unknown>;
 	},
 	options: { resource?: string; ssrfBridge?: ClientOAuth2Options['ssrfBridge'] } = {},
-): () => Promise<string> {
-	const {
-		oauthClientId,
-		oauthClientSecret,
-		oauthAccessTokenUrl,
-		oauthScope,
-		oauthAuthentication,
-		oauthTokenData,
-	} = creds;
-	return async () => {
-		if (!oauthTokenData?.access_token) {
-			throw new Error('Azure Entra OAuth2 credential is not connected');
-		}
+): EntraTokenProvider {
+	const { oauthClientId, oauthClientSecret, oauthAccessTokenUrl, oauthScope, oauthAuthentication } =
+		creds;
+	const resource = options.resource ?? AZURE_OPENAI_ENTRA_RESOURCE;
+	// The key has all that changes the token or the checks of its request. Two credentials do
+	// not share a token, and a caller with an outbound policy does not get one from a caller without.
+	const key = createHash('sha256')
+		.update(
+			JSON.stringify([
+				oauthAccessTokenUrl,
+				oauthClientId,
+				oauthClientSecret,
+				oauthScope,
+				oauthAuthentication,
+				resource,
+				options.ssrfBridge !== undefined,
+			]),
+		)
+		.digest('hex');
+
+	const mintToken = async () => {
 		if (!oauthClientId || !oauthAccessTokenUrl) {
 			throw new Error('Azure Entra OAuth2 credential is missing clientId or accessTokenUrl');
 		}
@@ -154,12 +200,39 @@ function createEntraTokenProvider(
 			accessTokenUri: oauthAccessTokenUrl,
 			scopes: oauthScope?.split(' '),
 			authentication: oauthAuthentication,
-			additionalBodyProperties: { resource: options.resource ?? AZURE_OPENAI_ENTRA_RESOURCE },
+			additionalBodyProperties: { resource },
 			ssrfBridge: options.ssrfBridge,
 		});
-		const token = await client.credentials.getToken();
-		return (token.data as { access_token: string }).access_token;
+		const { access_token: accessToken, expires_in: expiresIn } = (
+			await client.credentials.getToken()
+		).data;
+
+		const now = Date.now();
+		for (const [otherKey, other] of entraTokens) {
+			if (now >= other.renewAt) entraTokens.delete(otherKey);
+		}
+		// A token without a lifetime is not kept
+		const renewAt = now + Number(expiresIn) * 1000 - ENTRA_TOKEN_RENEWAL_MARGIN_MS;
+		if (now < renewAt) entraTokens.set(key, { accessToken, renewAt });
+		return accessToken;
 	};
+
+	const getToken = async () => {
+		const token = entraTokens.get(key);
+		if (token && Date.now() < token.renewAt) return token.accessToken;
+
+		let request = entraTokenRequests.get(key);
+		if (!request) {
+			request = mintToken().finally(() => entraTokenRequests.delete(key));
+			entraTokenRequests.set(key, request);
+		}
+		return await request;
+	};
+	// A newer token stays: a request that started before the renewal can still be rejected
+	const drop = (accessToken: string) => {
+		if (entraTokens.get(key)?.accessToken === accessToken) entraTokens.delete(key);
+	};
+	return Object.assign(getToken, { drop });
 }
 
 /**
@@ -194,23 +267,47 @@ function withBearerAuth(fetch: FetchFn | undefined, tokenProvider: () => Promise
 }
 
 /**
+ * Wraps a `fetch` so a 401 drops the Entra ID token of the request. The next request then
+ * gets a new token and does not wait for the kept one to expire.
+ */
+function withEntraTokenDrop(
+	fetch: FetchFn | undefined,
+	tokenProvider: EntraTokenProvider,
+): FetchFn {
+	const base = fetch ?? globalFetch;
+	return async (input, init) => {
+		const response = await base(input, init);
+		if (response.status === 401) {
+			const authorization = new Headers(init?.headers).get('authorization');
+			if (authorization) tokenProvider.drop(authorization.replace(/^Bearer /, ''));
+		}
+		return response;
+	};
+}
+
+/**
  * Shared builder for OpenAI-compatible HTTP providers. Prefer this over
  * `@ai-sdk/<provider>` packages that pull optional NAPI binaries or v4-only types.
  */
-function buildOpenAiCompatible(
+export function buildOpenAiCompatible(
 	name: string,
 	defaultBaseURL: string | undefined,
 	creds: OpenAiCompatibleCreds,
 	model: string,
 	fetch: FetchFn | undefined,
-	options?: { includeUsage?: boolean; supportsStructuredOutputs?: boolean },
-): LanguageModel {
+	options?: {
+		includeUsage?: boolean;
+		supportsStructuredOutputs?: boolean;
+		supportedUrls?: Record<string, RegExp[]>;
+	},
+): UnwrappedLanguageModel {
 	const { createOpenAICompatible } =
 		require('@ai-sdk/openai-compatible') as typeof import('@ai-sdk/openai-compatible');
 	const baseURL = creds.baseURL ?? defaultBaseURL;
 	if (!baseURL) {
 		throw new Error(`baseURL is required for OpenAI-compatible provider "${name}"`);
 	}
+	const supportedUrls = options?.supportedUrls;
 	return createOpenAICompatible({
 		name,
 		baseURL,
@@ -219,16 +316,72 @@ function buildOpenAiCompatible(
 		fetch,
 		includeUsage: options?.includeUsage,
 		supportsStructuredOutputs: options?.supportsStructuredOutputs,
+		...(supportedUrls && { supportedUrls: () => supportedUrls }),
 	})(model);
 }
 
+/** The `openai` call options that the OpenAI-compatible chat adapter reads. */
+const OPENAI_COMPATIBLE_CHAT_OPTIONS = new Set([
+	'reasoningEffort',
+	'strictJsonSchema',
+	'textVerbosity',
+	'user',
+]);
+
 /**
- * Defaults a custom endpoint's Responses calls to `store: false`. The runtime
- * replays the whole history each turn, but with the SDK default (`store: true`)
- * earlier output goes out as `item_reference` items. Proxies such as LiteLLM
- * serve /responses without storing them, so every turn after the first fails.
+ * The chat route of an `openai/` model on a custom base URL. A server there
+ * speaks chat completions but is not OpenAI, so it gets the OpenAI-compatible
+ * adapter. That adapter accepts streams that leave out fields OpenAI always
+ * sends, and it sends back the metadata a server attaches to a tool call. The
+ * options keep what the OpenAI chat adapter sent: usage on streams, JSON Schema
+ * response formats, and image URLs.
  */
-function statelessResponses(
+function buildOpenAiCompatibleChat(
+	creds: OpenAiCompatibleCreds,
+	model: string,
+	fetch: FetchFn,
+): ReturnType<typeof AiSdk.wrapLanguageModel> {
+	// Without a key, `createOpenAI` falls back to OPENAI_API_KEY. This adapter has
+	// no fallback, so it gets the same key, or the chat route sends no auth.
+	const apiKey = creds.apiKey ?? process.env.OPENAI_API_KEY;
+	const chat = buildOpenAiCompatible('openai', undefined, { ...creds, apiKey }, model, fetch, {
+		includeUsage: true,
+		supportsStructuredOutputs: true,
+		supportedUrls: { 'image/*': [/^https?:\/\/.*$/] },
+	});
+	// The adapter sends each `openai` option it does not know as a raw body
+	// field, so the OpenAI-only options (such as the prompt cache key) are dropped.
+	return loadAi().wrapLanguageModel({
+		model: chat,
+		middleware: {
+			transformParams: async ({ params }) => {
+				const openai = params.providerOptions?.openai;
+				if (!openai) return params;
+				return {
+					...params,
+					providerOptions: {
+						...params.providerOptions,
+						openai: Object.fromEntries(
+							Object.entries(openai).filter(([key]) => OPENAI_COMPATIBLE_CHAT_OPTIONS.has(key)),
+						),
+					},
+				};
+			},
+		},
+	});
+}
+
+/**
+ * Defaults Responses calls to `store: false`. The runtime replays the whole
+ * history each turn, but with the SDK default (`store: true`) earlier output
+ * goes out as `item_reference` items. Only the server and the OpenAI org that
+ * stored them can resolve these. Proxies such as LiteLLM do not store them, and
+ * a new API key (for example after a switch away from Gateway credits) belongs
+ * to a different org. In both cases every later turn fails. With `store: false`
+ * the SDK sends full items, asks for encrypted reasoning, and drops replayed
+ * reasoning that has no encrypted content, so broken sessions recover.
+ */
+export function statelessResponses(
 	model: Parameters<typeof AiSdk.wrapLanguageModel>[0]['model'],
 ): ReturnType<typeof AiSdk.wrapLanguageModel> {
 	const { wrapLanguageModel, defaultSettingsMiddleware } = loadAi();
@@ -240,28 +393,98 @@ function statelessResponses(
 	});
 }
 
+/**
+ * Sends a requested reasoning level to a custom endpoint whatever the model id.
+ * The OpenAI SDK sends reasoning only for model ids it knows as OpenAI reasoning
+ * models and drops it for all others without an error. A custom endpoint names
+ * its own models (for example Claude behind an OpenAI-compatible proxy), so the
+ * SDK cannot tell from the id.
+ */
+function sendRequestedReasoning(
+	model: Parameters<typeof AiSdk.wrapLanguageModel>[0]['model'],
+): ReturnType<typeof AiSdk.wrapLanguageModel> {
+	return loadAi().wrapLanguageModel({
+		model,
+		middleware: {
+			transformParams: async ({ params }) => {
+				const openai = params.providerOptions?.openai;
+				const requested =
+					(params.reasoning !== undefined &&
+						params.reasoning !== 'provider-default' &&
+						params.reasoning !== 'none') ||
+					openai?.reasoningEffort !== undefined;
+				if (!requested || openai?.forceReasoning !== undefined) return params;
+				return {
+					...params,
+					providerOptions: {
+						...params.providerOptions,
+						openai: { ...openai, forceReasoning: true },
+					},
+				};
+			},
+		},
+	});
+}
+
 type OpenAiCompatibleProviderId = 'nvidia';
 
 export function isOfficialOpenAiBaseUrl(baseURL: string | undefined): boolean {
 	return baseURL?.replace(/\/+$/, '') === 'https://api.openai.com/v1';
 }
 
+/**
+ * The custom base URL of a model config. Reads `baseURL`, then the `url` alias,
+ * the same way `createModel` does. An empty value means the provider default.
+ */
+function getConfigBaseUrl(model: unknown): string | undefined {
+	if (!isRecord(model) || isLanguageModel(model)) return undefined;
+	const baseURL = model.baseURL ?? model.url;
+	return typeof baseURL === 'string' && baseURL !== '' ? baseURL : undefined;
+}
+
+/**
+ * Whether the model calls Anthropic's own API. A pre-built model hides its base
+ * URL, and n8n builds one only for a proxy, so it counts as not official.
+ */
+export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
+	if (isLanguageModel(model)) return false;
+	const baseURL = getConfigBaseUrl(model);
+	if (baseURL === undefined) return true;
+	return URL.canParse(baseURL) && new URL(baseURL).origin === 'https://api.anthropic.com';
+}
+
+/**
+ * Whether a model on the `anthropic` provider has a name that is not a Claude
+ * model id, for example a gateway alias, and no default limit in the runtime.
+ * The Anthropic SDK gives such a name an output limit of 4096 tokens. It reads
+ * a name with `claude-` in it (case-sensitive) as a Claude model, and uses the
+ * limit of that model family. Claude on Bedrock counts too: the Bedrock SDK
+ * sends a fixed thinking budget plus 4096 tokens, or no limit. A Claude
+ * deployment on Foundry counts when the SDK gets neither its served model nor
+ * a deployment name with `claude-` in it.
+ */
+export function usesAnthropicSdkOutputLimit(model: ModelConfig): boolean {
+	const modelId = getModelIdString(model);
+	return (
+		isAwsBedrockAnthropicModel(modelId) ||
+		(isAzureFoundryAnthropicModel(modelId) && !getCatalogModelId(model).includes('claude-')) ||
+		(modelId.startsWith('anthropic/') &&
+			!modelId.includes('claude-') &&
+			resolveDefaultMaxOutputTokens(modelId) === undefined)
+	);
+}
+
 /** Whether a model accepts the stable and volatile prompt sections as separate system messages. */
 export function supportsSplitSystemMessages(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
-	if (isAnthropicMessagesProvider(modelId)) return true;
+	// Bedrock joins leading system messages into one system list, with the cache point between them.
+	if (isAnthropicMessagesProvider(modelId) || isAwsBedrockAnthropicModel(modelId)) return true;
 	switch (modelId.split('/')[0]) {
 		case 'openrouter':
 			return true;
 		case 'openai': {
-			if (typeof model === 'string') return true;
-			const baseURL =
-				'baseURL' in model && typeof model.baseURL === 'string'
-					? model.baseURL
-					: 'url' in model && typeof model.url === 'string'
-						? model.url
-						: undefined;
-			return !baseURL || isOfficialOpenAiBaseUrl(baseURL);
+			const baseURL = getConfigBaseUrl(model);
+			return baseURL === undefined || isOfficialOpenAiBaseUrl(baseURL);
 		}
 		default:
 			return false;
@@ -285,8 +508,11 @@ function buildAzureFoundryModel(
 	// Neither SDK takes a token provider, so Entra ID wraps the transport to
 	// send a fresh `Authorization: Bearer <token>` on every request.
 	const isEntra = isAzureEntraCredential(creds);
-	const transport = isEntra
-		? withBearerAuth(fetch, createEntraTokenProvider(creds, { ssrfBridge: creds.ssrfBridge }))
+	const tokenProvider = isEntra
+		? createEntraTokenProvider(creds, { ssrfBridge: creds.ssrfBridge })
+		: undefined;
+	const transport = tokenProvider
+		? withBearerAuth(withEntraTokenDrop(fetch, tokenProvider), tokenProvider)
 		: fetch;
 
 	if (model.startsWith(AZURE_FOUNDRY_ANTHROPIC_PREFIX)) {
@@ -295,6 +521,11 @@ function buildAzureFoundryModel(
 			servedModel: catalogModelId ? splitModelId(catalogModelId).model : undefined,
 		});
 	}
+	// Azure does not say which API a deployment serves. The agent flag selects
+	// Responses. An unset style stays on Chat Completions.
+	if (creds.apiStyle === 'responses') {
+		return buildAzureFoundryResponsesModel(creds, model, transport, isEntra);
+	}
 	return buildOpenAiCompatible(
 		'azure-openai',
 		undefined,
@@ -302,6 +533,27 @@ function buildAzureFoundryModel(
 		model,
 		transport,
 	);
+}
+
+/**
+ * Calls a Foundry deployment on `{baseURL}/responses`. The deployment name is not
+ * an OpenAI model id, so reasoning must be forced when the agent requested it.
+ * `store: false` sends full items on later turns. A placeholder key keeps Entra
+ * off `OPENAI_API_KEY`; the bearer transport replaces that header.
+ */
+function buildAzureFoundryResponsesModel(
+	creds: ProviderCredentials<'azure-openai'>,
+	model: string,
+	transport: FetchFn | undefined,
+	isEntra: boolean,
+): LanguageModel {
+	const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
+	const provider = createOpenAI({
+		apiKey: isEntra ? 'entra-id' : creds.apiKey,
+		baseURL: creds.baseURL,
+		fetch: transport,
+	});
+	return statelessResponses(sendRequestedReasoning(provider(model)));
 }
 
 /**
@@ -360,7 +612,7 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 		toolDeferral: openAiToolDeferral,
 		build: (creds, model, fetch) => {
 			const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
-			const { apiStyle, ...providerCreds } = creds;
+			const { apiStyle, statelessResponses: isStateless, ...providerCreds } = creds;
 			const { baseURL } = providerCreds;
 			// The official API serves /responses, which the provider's default model
 			// targets. OpenAI credentials also carry that base URL. `isOpenAiCustomEndpoint`
@@ -368,27 +620,28 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			// dropdown also stops this endpoint from being probed.
 			if (baseURL === undefined || !isOpenAiCustomEndpoint(baseURL)) {
 				const provider = createOpenAI({ ...providerCreds, fetch });
-				return apiStyle === 'chat' ? provider.chat(model) : provider(model);
+				return apiStyle === 'chat' ? provider.chat(model) : statelessResponses(provider(model));
 			}
 			// A custom baseURL can sit behind a reverse proxy whose catch-all answers
 			// 200 with an HTML page, which the SDK stream parser accepts as an empty
 			// stream. Every route through such an endpoint runs on the guarded
 			// transport, whichever API the user pinned.
-			const guarded = createOpenAI({
-				...providerCreds,
-				fetch: guardOpenAiRoutes(fetch ?? globalFetch),
-			});
+			const guardedFetch = guardOpenAiRoutes(fetch ?? globalFetch);
+			const guarded = createOpenAI({ ...providerCreds, fetch: guardedFetch });
 			// `apiStyle` is the explicit override and wins over the automatic choice:
 			// it pins the route, so a refusal on it surfaces instead of falling back.
-			if (apiStyle === 'chat') return guarded.chat(model);
-			if (apiStyle === 'responses') return guarded(model);
+			if (apiStyle === 'chat') return buildOpenAiCompatibleChat(providerCreds, model, guardedFetch);
+			if (apiStyle === 'responses') {
+				const pinned = sendRequestedReasoning(guarded(model));
+				return isStateless ? statelessResponses(pinned) : pinned;
+			}
 			// Without it, only the endpoint knows whether it is a proxy for real
 			// OpenAI or an OpenAI-COMPATIBLE server, so both adapters share the
 			// transport and the first answer decides.
 			return withChatCompletionsFallback(
 				(headers) => endpointRouteKey(baseURL, providerCreds, headers),
-				statelessResponses(guarded(model)),
-				guarded.chat(model),
+				statelessResponses(sendRequestedReasoning(guarded(model))),
+				buildOpenAiCompatibleChat(providerCreds, model, guardedFetch),
 			);
 		},
 	},
@@ -397,6 +650,20 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			buildOpenAiCompatible('custom', undefined, creds, model, fetch, {
 				supportsStructuredOutputs: creds.supportsStructuredOutputs,
 			}),
+	},
+	ollama: {
+		build: (creds, model, fetch) =>
+			buildOpenAiCompatible(
+				'ollama',
+				undefined,
+				{
+					...creds,
+					baseURL: ensureUrlPathSuffix(creds.baseURL ?? 'http://localhost:11434', '/v1'),
+				},
+				model,
+				fetch,
+				{ includeUsage: true, supportsStructuredOutputs: true },
+			),
 	},
 	anthropic: {
 		toolDeferral: anthropicToolDeferral,
@@ -558,15 +825,17 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			// `@ai-sdk/azure` rejects `apiKey + tokenProvider` together, so pass
 			// exactly one. Entra mints a Bearer via the token provider; apiKey
 			// drives the `api-key` header path.
-			const auth = isEntra
-				? { tokenProvider: createEntraTokenProvider(creds, { ssrfBridge: creds.ssrfBridge }) }
-				: { apiKey };
+			const tokenProvider = isEntra
+				? createEntraTokenProvider(creds, { ssrfBridge: creds.ssrfBridge })
+				: undefined;
+			const auth = tokenProvider
+				? { tokenProvider, fetch: withEntraTokenDrop(fetch, tokenProvider) }
+				: { apiKey, fetch };
 			return createAzure({
 				resourceName,
 				baseURL: normalizedBaseURL,
 				apiVersion,
 				useDeploymentBasedUrls: true,
-				fetch,
 				...auth,
 			}).chat(model);
 		},
@@ -576,12 +845,12 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			const { createAmazonBedrock } =
 				require('@ai-sdk/amazon-bedrock') as typeof import('@ai-sdk/amazon-bedrock');
 			return createAmazonBedrock({
+				...creds,
 				// An empty key stops the SDK from reading AWS_BEARER_TOKEN_BEDROCK from the process env.
 				apiKey: '',
-				region: creds.region,
-				accessKeyId: creds.accessKeyId,
-				secretAccessKey: creds.secretAccessKey,
-				sessionToken: creds.sessionToken,
+				// With an empty base URL, the SDK reads `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` and
+				// `AWS_ENDPOINT_URL` from the process env, then builds the regional endpoint.
+				baseURL: creds.baseURL || undefined,
 				fetch,
 			})(model);
 		},
@@ -658,7 +927,11 @@ export function createModel(
 	}
 
 	// Caller-injected transport wins; fall back to the ambient env-proxy resolver.
-	const transport = fetch ?? getProxyFetch();
+	const baseTransport = fetch ?? getProxyFetch();
+	// The tracing below wraps this, so a trace never holds what the wrapper adds.
+	const transport = isFetchWrapper(credFields.wrapFetch)
+		? credFields.wrapFetch(baseTransport ?? globalFetch)
+		: baseTransport;
 	const resolvedFetch = telemetry?.traceModelRequests
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;
@@ -673,14 +946,33 @@ export function createModel(
  *
  * To add a new provider, install its @ai-sdk/* package and add an entry here.
  */
+const BEDROCK_SDK = '@ai-sdk/amazon-bedrock';
+
 const EMBEDDING_PROVIDERS = {
 	openai: { pkg: '@ai-sdk/openai', factory: 'createOpenAI' },
 	google: { pkg: '@ai-sdk/google', factory: 'createGoogle' },
 	mistral: { pkg: '@ai-sdk/mistral', factory: 'createMistral' },
 	cohere: { pkg: '@ai-sdk/cohere', factory: 'createCohere' },
-	amazon: { pkg: '@ai-sdk/amazon-bedrock', factory: 'createAmazonBedrock' },
-	bedrock: { pkg: '@ai-sdk/amazon-bedrock', factory: 'createAmazonBedrock' },
+	amazon: { pkg: BEDROCK_SDK, factory: 'createAmazonBedrock' },
+	bedrock: { pkg: BEDROCK_SDK, factory: 'createAmazonBedrock' },
 } as const;
+
+/**
+ * The Bedrock SDK reads any key material left undefined from the process environment.
+ * Giving each of those fields a value keeps the resolved credential the only one that can
+ * sign the request. An empty `apiKey` leaves the provider on SigV4, which is the scheme
+ * the chat models use; `sessionToken` needs no default, because the SDK only looks it up
+ * when one of the two keys is absent. `region` is not key material and a caller may leave
+ * it to the environment, so it stays as it arrived.
+ */
+function withPinnedBedrockAuth(options: EmbeddingProviderOptions): EmbeddingProviderOptions {
+	return {
+		...options,
+		apiKey: options.apiKey ?? '',
+		accessKeyId: options.accessKeyId ?? '',
+		secretAccessKey: options.secretAccessKey ?? '',
+	};
+}
 
 type EmbeddingProvider = keyof typeof EMBEDDING_PROVIDERS;
 type EmbeddingModelId = `${EmbeddingProvider}/${string}`;
@@ -706,5 +998,12 @@ export function createEmbeddingModel(
 	const mod = require(entry.pkg) as Record<string, CreateEmbeddingProviderFn>;
 	const factory = mod[entry.factory];
 	const providerOptions = typeof options === 'string' ? { apiKey: options } : options;
-	return factory(providerOptions).embeddingModel(modelName);
+	// Only when the caller named a credential. n8n always does, because the credential
+	// resolver returns an object; a caller of this package that passes nothing has no
+	// credential to protect and keeps the SDK's own lookup.
+	const resolved =
+		entry.pkg === BEDROCK_SDK && providerOptions !== undefined
+			? withPinnedBedrockAuth(providerOptions)
+			: providerOptions;
+	return factory(resolved).embeddingModel(modelName);
 }

@@ -1,19 +1,34 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
-
-import type { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { UserCalledMCPToolEventPayload } from '../mcp.types';
 
+/**
+ * Tracks a failed tool call and returns its error result.
+ *
+ * Clients built on the MCP TypeScript SDK validate `structuredContent` against the
+ * tool's output schema also when `isError` is set. So pass `formatOutput` only when
+ * its shape conforms to that schema. Without it, the result carries the plain error
+ * message as text only. The `mcp-tool-called` audit event then reads that text as
+ * the error message.
+ */
 export function trackAndReturnToolError(
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	telemetryPayload: UserCalledMCPToolEventPayload,
 	error: unknown,
-	formatOutput: (message: string) => Record<string, unknown> = (message) => ({ error: message }),
+	formatOutput?: (message: string) => Record<string, unknown>,
 ) {
 	const errorMessage = getErrorMessage(error);
 	telemetryPayload.results = { success: false, error: errorMessage };
 	telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
+
+	if (!formatOutput) {
+		return {
+			content: [{ type: 'text' as const, text: errorMessage }],
+			isError: true,
+		};
+	}
 
 	const output = formatOutput(errorMessage);
 	return {
@@ -24,7 +39,7 @@ export function trackAndReturnToolError(
 }
 
 export function trackAndRethrowToolError(
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	telemetryPayload: UserCalledMCPToolEventPayload,
 	error: unknown,
 ): never {

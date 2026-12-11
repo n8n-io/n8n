@@ -1,7 +1,7 @@
 import { createRefreshingAuthFetch } from '@n8n/ai-utilities';
 import type { CustomFetch } from '@n8n/backend-network';
-import { assertUrlAllowed, UserError } from 'n8n-workflow';
-import type { DomainRestrictionMode, ICredentialDataDecryptedObject } from 'n8n-workflow';
+import { assertUrlAllowed } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 export type AuthFetchDomainPolicy = { mode: 'domains'; domains: string } | { mode: 'none' };
 
@@ -43,9 +43,9 @@ interface CreateAuthFetchOptions {
 }
 
 export function resolveAllowedDomains(
-	credentialData: ICredentialDataDecryptedObject,
+	credentialData: Record<string, unknown>,
 ): AuthFetchDomainPolicy | undefined {
-	const mode = credentialData.allowedHttpRequestDomains as DomainRestrictionMode | undefined;
+	const mode = credentialData.allowedHttpRequestDomains;
 
 	if (mode === 'none') return { mode: 'none' };
 

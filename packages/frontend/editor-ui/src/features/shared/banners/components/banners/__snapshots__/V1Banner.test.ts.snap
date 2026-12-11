@@ -16,11 +16,10 @@ exports[`V1 Banner > should render banner 1`] = `
         <n8n-icon-stub
           icon="info"
           size="medium"
-          spin="false"
         />
       </div>
       <span
-        class="n8n-text size-small regular"
+        class="n8n-text size-small regular text text"
       >
         
         
@@ -59,7 +58,6 @@ exports[`V1 Banner > should render banner 1`] = `
         data-test-id="banner-V1-close"
         icon="x"
         size="small"
-        spin="false"
         title="Dismiss"
       />
     </div>
@@ -84,11 +82,10 @@ exports[`V1 Banner > should render banner with dismiss call if user is owner 1`]
         <n8n-icon-stub
           icon="info"
           size="medium"
-          spin="false"
         />
       </div>
       <span
-        class="n8n-text size-small regular"
+        class="n8n-text size-small regular text text"
       >
         
         
@@ -134,7 +131,6 @@ exports[`V1 Banner > should render banner with dismiss call if user is owner 1`]
         data-test-id="banner-V1-close"
         icon="x"
         size="small"
-        spin="false"
         title="Dismiss"
       />
     </div>

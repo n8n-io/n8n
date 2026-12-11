@@ -1,13 +1,15 @@
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { ExecutionRepository } from '@n8n/db';
+import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { ClaimedTask, DispatchDecision, DispatchReporter, TaskHandler } from '@n8n/scheduler';
 import { ErrorReporter } from 'n8n-core';
-import { CRON_NODE_TYPE, UnexpectedError } from 'n8n-workflow';
+import { CRON_NODE_TYPE } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
@@ -44,22 +46,28 @@ export class ScheduleTriggerTaskHandler implements TaskHandler {
 		private readonly workflowExecutionService: WorkflowExecutionService,
 		private readonly ownershipService: OwnershipService,
 		private readonly workflowPublisherService: WorkflowPublisherService,
+		private readonly workflowRepository: WorkflowRepository,
 	) {
 		this.logger = this.logger.scoped('scheduler');
 	}
 
 	async execute(task: ClaimedTask, report: DispatchReporter): Promise<DispatchDecision> {
 		const { workflowId, nodeId } = this.parsePayload(task);
-		const workflowData =
-			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		// The published-version mapping outlives an unpublish until the leader applies it.
+		const workflowData = (await this.workflowRepository.isActive(workflowId))
+			? await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId)
+			: null;
 
 		if (workflowData === null) {
-			this.logger.debug('Workflow has no published version. Skipping the occurrence', {
-				taskId: task.id,
-				jobId: task.jobId,
-				workflowId,
-				nodeId,
-			});
+			this.logger.debug(
+				'Workflow is unpublished or has no published version. Skipping the occurrence',
+				{
+					taskId: task.id,
+					jobId: task.jobId,
+					workflowId,
+					nodeId,
+				},
+			);
 			return report.notDispatched();
 		}
 		const node = resolveTaskTriggerNode(
@@ -136,13 +144,23 @@ export class ScheduleTriggerTaskHandler implements TaskHandler {
 
 			return decision;
 		} catch (error) {
-			if (!(error instanceof DuplicateExecutionError)) {
-				throw error;
+			if (error instanceof PolicyViolationError) {
+				// A retry gets the same refusal, so the occurrence is skipped.
+				this.logger.debug('A policy refused the scheduled occurrence. Skipping the occurrence', {
+					taskId: task.id,
+					jobId: task.jobId,
+					workflowId,
+					nodeId,
+				});
+				return report.notDispatched();
 			}
-			// The effect already exists from a prior delivery; this occurrence hands off
-			// nothing new, so it reports no dispatch and the executor writes no marker.
-			await this.recordExistingHandoff(task, error);
-			return report.notDispatched();
+			if (error instanceof DuplicateExecutionError) {
+				// The effect already exists from a prior delivery; this occurrence hands off
+				// nothing new, so it reports no dispatch and the executor writes no marker.
+				await this.recordExistingHandoff(task, error);
+				return report.notDispatched();
+			}
+			throw error;
 		}
 	}
 

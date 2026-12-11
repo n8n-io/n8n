@@ -4,13 +4,24 @@ import { isSensitiveKey } from './sensitive-key';
 
 export const DEFAULT_PLACEHOLDER = '[REDACTED]';
 
+/**
+ * Names the category in the placeholder (`[REDACTED:date]`), so a redacted
+ * value still tells the reader what was there. Pass it as `placeholder`.
+ */
+export function categorizedPlaceholder(category: RedactionCategory): string {
+	return `[REDACTED:${category}]`;
+}
+
 export interface RedactionOptions {
 	/** Scan for credential/secret patterns. Defaults to `true`. */
 	secrets?: boolean;
 	/** PII categories to scan for. Defaults to none. */
 	detect?: readonly PiiDetectionType[];
-	/** Replacement text for a match. Defaults to `[REDACTED]`. */
-	placeholder?: string;
+	/**
+	 * Replacement text for a match, or a function that makes it from the match's
+	 * category (see {@link categorizedPlaceholder}). Defaults to `[REDACTED]`.
+	 */
+	placeholder?: string | ((category: RedactionCategory) => string);
 	/** For `url` matches, keep origin + path + query names and redact the
 	 *  value-bearing parts: query values, token-like path segments (webhook
 	 *  secrets), userinfo, fragment. Off by default so guardrail behavior is
@@ -33,12 +44,23 @@ export interface RedactionResult {
 	matches: Array<{ category: RedactionCategory }>;
 }
 
+function placeholderFor(opts: RedactionOptions, category: RedactionCategory): string {
+	const { placeholder = DEFAULT_PLACEHOLDER } = opts;
+	return typeof placeholder === 'function' ? placeholder(category) : placeholder;
+}
+
 /**
  * Redact secret/PII patterns from a complete string. Pure and idempotent —
  * already-redacted placeholders are left untouched by the underlying patterns.
  */
 export function redactText(input: string, opts: RedactionOptions = {}): RedactionResult {
-	const placeholder = opts.placeholder ?? DEFAULT_PLACEHOLDER;
+	// Inside a kept URL only a bare, URL-safe placeholder is written, so the
+	// link still works. The category adds nothing there.
+	const urlPartPlaceholder =
+		(typeof opts.placeholder === 'string' ? opts.placeholder : DEFAULT_PLACEHOLDER).replace(
+			/[^A-Za-z0-9_.~-]/g,
+			'',
+		) || 'REDACTED';
 	const patterns = resolvePatterns(
 		{
 			secrets: opts.secrets ?? true,
@@ -46,10 +68,9 @@ export function redactText(input: string, opts: RedactionOptions = {}): Redactio
 		},
 		opts.piiPatterns,
 	);
-	// The url pass runs FIRST: it rewrites URLs (whole, or with a URL-safe
-	// placeholder in preserve mode) before other patterns can plant one
-	// containing `]` mid-URL — `]` stops the url regex, which would hide the
-	// URL's tail (and any secrets in it) from this pass entirely.
+	// The url pass runs FIRST, so every URL is still whole when it is scanned.
+	// The url regex reads a `[REDACTED…]` placeholder that another pattern left
+	// inside a URL as part of it, so the URL's tail is still scanned.
 	const ordered = [
 		...patterns.filter((pattern) => pattern.category === 'url'),
 		...patterns.filter((pattern) => pattern.category !== 'url'),
@@ -64,12 +85,16 @@ export function redactText(input: string, opts: RedactionOptions = {}): Redactio
 		text = text.replace(pattern.regex, (match) => {
 			if (pattern.validate && !pattern.validate(match)) return match;
 			if (opts.preserveUrlStructure && pattern.category === 'url') {
-				const rebuilt = stripUrlSensitiveParts(match, placeholder);
+				const rebuilt = stripUrlSensitiveParts(
+					match,
+					urlPartPlaceholder,
+					placeholderFor(opts, pattern.category),
+				);
 				if (rebuilt !== match) matches.push({ category: pattern.category });
 				return rebuilt;
 			}
 			matches.push({ category: pattern.category });
-			return placeholder;
+			return placeholderFor(opts, pattern.category);
 		});
 	}
 
@@ -89,25 +114,26 @@ function isTokenLikeSegment(segment: string): boolean {
 }
 
 /** Keep origin + path (token-like segments redacted) + query names; redact
- *  query values, drop userinfo and fragment. The replacement is URL-safe (no
- *  `]`, which the url regex stops at) so re-scrubbing is stable. Unparseable ⇒
- *  fully redacted. */
-function stripUrlSensitiveParts(match: string, placeholder: string): string {
-	const urlPlaceholder = placeholder.replace(/[^A-Za-z0-9_.~-]/g, '') || 'REDACTED';
+ *  query values, drop userinfo and fragment. Unparseable ⇒ fully redacted. */
+function stripUrlSensitiveParts(
+	match: string,
+	placeholder: string,
+	wholeUrlPlaceholder: string,
+): string {
 	try {
 		const url = new URL(match);
 		const pathname = url.pathname
 			.split('/')
-			.map((segment) => (isTokenLikeSegment(segment) ? urlPlaceholder : segment))
+			.map((segment) => (isTokenLikeSegment(segment) ? placeholder : segment))
 			.join('/');
 		const names = [...url.searchParams.keys()];
 		const query =
 			names.length > 0
-				? `?${names.map((name) => `${encodeURIComponent(name)}=${urlPlaceholder}`).join('&')}`
+				? `?${names.map((name) => `${encodeURIComponent(name)}=${placeholder}`).join('&')}`
 				: '';
 		return `${url.origin}${pathname}${query}`;
 	} catch {
-		return placeholder;
+		return wholeUrlPlaceholder;
 	}
 }
 
@@ -175,7 +201,7 @@ function redactDeepValue(
 	key?: string,
 ): DeepRedactionResult {
 	if (opts.redactSensitiveKeys && key && isSensitiveKey(key)) {
-		return { value: opts.placeholder ?? DEFAULT_PLACEHOLDER, matches: [{ category: 'secret' }] };
+		return { value: placeholderFor(opts, 'secret'), matches: [{ category: 'secret' }] };
 	}
 
 	if (typeof value === 'string') {
@@ -188,7 +214,7 @@ function redactDeepValue(
 	// so the only things reaching here are pathological or cyclic.
 	if (depth >= MAX_DEEP_DEPTH) {
 		if (value !== null && typeof value === 'object') {
-			return { value: opts.placeholder ?? DEFAULT_PLACEHOLDER, matches: [{ category: 'secret' }] };
+			return { value: placeholderFor(opts, 'secret'), matches: [{ category: 'secret' }] };
 		}
 		return { value, matches: [] };
 	}
@@ -205,12 +231,13 @@ function redactDeepValue(
 
 	if (value !== null && typeof value === 'object') {
 		const matches: Array<{ category: RedactionCategory }> = [];
-		const next: Record<string, unknown> = {};
-		for (const [key, item] of Object.entries(value)) {
-			const result = redactDeepValue(item, opts, depth + 1, key);
-			matches.push(...result.matches);
-			next[key] = result.value;
-		}
+		const next = Object.fromEntries(
+			Object.entries(value).map(([key, item]) => {
+				const result = redactDeepValue(item, opts, depth + 1, key);
+				matches.push(...result.matches);
+				return [key, result.value];
+			}),
+		);
 		return { value: next, matches };
 	}
 

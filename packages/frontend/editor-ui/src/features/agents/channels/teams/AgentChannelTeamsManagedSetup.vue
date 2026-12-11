@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { AgentTeamsIntegrationSettings, TeamsManagedSetupState } from '@n8n/api-types';
+import {
+	TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+	type AgentTeamsIntegrationSettings,
+	type TeamsManagedSetupState,
+} from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import {
 	N8nActionDropdown,
 	N8nButton,
@@ -8,11 +13,10 @@ import {
 	N8nIconButton,
 	N8nInputLabel,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nStepper,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { useI18n } from '@n8n/i18n';
@@ -86,6 +90,11 @@ const errorMessage = ref('');
 
 const describeError = (error: unknown) =>
 	getErrorMessage(error ?? i18n.baseText('generic.unknownError'));
+
+const isAdminApprovalRequired = (error: unknown) =>
+	error instanceof ResponseError && error.errorCode === TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE;
+
+const adminApprovalNeeded = ref(false);
 
 /** Which step each action belongs to, so a failure is reported where it happened. */
 const STEP_OF_ACTION: Record<string, string> = {
@@ -421,6 +430,13 @@ watch(
 			// known one -- so leaving it here does not just flicker, it sticks.
 			props.runtime.catalogState.value = null;
 			hasPublished.value = false;
+			errorMessage.value = '';
+			errorStepId.value = '';
+			adminApprovalNeeded.value = false;
+			// A sign-in that did not finish returns before it changes the selection,
+			// so this never clears a failure that belongs to the new account.
+			connectFailed.value = false;
+			requestCopied.value = false;
 		}
 		if (isConnected && !subscriptionsChecked.value) void checkSubscriptions();
 	},
@@ -447,6 +463,7 @@ async function run(name: string, action: () => Promise<void>) {
 	} catch (error) {
 		errorMessage.value = describeError(error);
 		errorStepId.value = STEP_OF_ACTION[name] ?? '';
+		adminApprovalNeeded.value = isAdminApprovalRequired(error);
 	} finally {
 		busy.value = null;
 	}
@@ -501,6 +518,7 @@ async function checkSubscriptions() {
 		if (!errorMessage.value) {
 			errorMessage.value = describeError(error);
 			errorStepId.value = STEP_OF_ACTION['create-bot'];
+			adminApprovalNeeded.value = isAdminApprovalRequired(error);
 		}
 	} finally {
 		subscriptionsChecking.value = false;
@@ -703,10 +721,6 @@ const downloadPackage = async () =>
 					>
 						{{ i18n.baseText('agents.channels.teams.managed.connect.button') }}
 					</N8nButton>
-					<!--
-						The one prompt that covers Graph and Azure together. A sign-in cannot:
-						a code is redeemed for one resource at a time.
-					-->
 					<N8nText v-if="setup.adminConsentUrl && !connectFailed" size="small" color="text-light">
 						{{ i18n.baseText('agents.channels.teams.managed.connect.adminConsent') }}
 						<N8nLink
@@ -1144,6 +1158,16 @@ const downloadPackage = async () =>
 						@click="useOwnMicrosoftApp"
 					>
 						{{ i18n.baseText('agents.channels.teams.managed.useOwnApp') }}
+					</N8nLink>
+					<N8nLink
+						v-if="adminApprovalNeeded && setup.adminConsentUrl"
+						theme="danger"
+						size="small"
+						underline
+						data-testid="teams-step-admin-consent"
+						@click="copyAdminConsentLink"
+					>
+						{{ i18n.baseText('agents.channels.teams.managed.connect.adminConsentLink') }}
 					</N8nLink>
 				</N8nText>
 			</template>

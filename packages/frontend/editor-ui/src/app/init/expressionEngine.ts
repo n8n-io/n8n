@@ -11,20 +11,37 @@ import { Expression } from 'n8n-workflow';
  * native module — so anything other than `quickjs` leaves the legacy evaluator
  * in place.
  *
- * A failure to load the engine leaves `Expression` without an evaluator, which
- * falls back to the legacy path rather than breaking the editor. Under a policy
- * that denies `'wasm-unsafe-eval'` the WASM module cannot instantiate, and this
- * is the path that keeps the editor usable.
+ * A failure to load the engine leaves `Expression` with `quickjs` selected and
+ * no evaluator. Native evaluation still resolves simple previews, and
+ * non-native expressions throw `ExpressionEngineError` (`not_started`) instead
+ * of falling back to the legacy evaluator.
  */
 export async function initializeExpressionEngine(
 	engine: FrontendSettings['expressionEngine'] | undefined,
 ): Promise<void> {
 	if (engine !== 'quickjs') return;
 
-	// Called once when the app boots and again from the login hook, because an
-	// unauthenticated boot cannot see the engine yet. Loading the bundle twice
-	// would be wasted work.
+	// Called once when the app boots and again from the login hook, because a
+	// boot that could not read the settings cannot see the engine. Loading the
+	// bundle twice would be wasted work.
 	if (Expression.getActiveImplementation() === 'quickjs') return;
+
+	// The login hook can call this while the start from the boot still runs.
+	quickJsEngineStart ??= startQuickJsEngine().finally(() => {
+		quickJsEngineStart = undefined;
+	});
+	await quickJsEngineStart;
+}
+
+let quickJsEngineStart: Promise<void> | undefined;
+
+async function startQuickJsEngine(): Promise<void> {
+	// Record the selected engine before the bundle loads so a failed import does
+	// not leave the legacy evaluator in place for non-native expressions.
+	Expression.setExpressionEngine('quickjs');
+	// Native evaluation needs no engine. Turn it on before the bundle loads so
+	// simple previews still work when the import or WASM start fails.
+	Expression.setNativeEvaluation(true);
 
 	// The bridge needs the runtime bundle as a string: the browser has no
 	// node:fs to read it from disk. Imported here rather than at module scope so
@@ -50,5 +67,6 @@ export async function initializeExpressionEngine(
 		// first expression. This only lets the synchronous evaluate() path build
 		// one itself if the pool is empty by then.
 		lazyAcquire: true,
+		nativeEvaluation: true,
 	});
 }

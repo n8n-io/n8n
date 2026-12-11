@@ -1,5 +1,6 @@
 import type * as AiImport from 'ai';
 import type { LanguageModel } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 
 import type { BuiltTelemetry } from '../../types';
 import {
@@ -11,6 +12,7 @@ type GenerateTextCall = {
 	instructions?: string;
 	messages: Array<{ role: string; content: string }>;
 	telemetry?: Record<string, unknown>;
+	providerOptions?: Record<string, Record<string, unknown>>;
 };
 
 type GenerateTextResult = { text: string; usage?: { totalTokens?: number } };
@@ -228,6 +230,27 @@ Here's the conversation:
 <conversation>
 Build a daily Berlin rain alert workflow
 </conversation>`,
+		});
+	});
+
+	it('passes low effort providerOptions for Claude 5+ LanguageModels', async () => {
+		mockGenerateText.mockResolvedValue({ text: '{"title":"Berlin rain alert","emoji":"rain"}' });
+		const anthropicModel = new MockLanguageModelV3({
+			provider: 'anthropic.messages',
+			modelId: 'claude-haiku-5-5',
+		});
+
+		await generateTitleFromMessage(anthropicModel, 'Build a daily Berlin rain alert workflow');
+		await generateTitleAndEmojiFromMessage(
+			anthropicModel,
+			'Build a daily Berlin rain alert workflow',
+		);
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: { effort: 'low' },
+		});
+		expect(mockGenerateText.mock.calls[1][0].providerOptions).toEqual({
+			anthropic: { effort: 'low' },
 		});
 	});
 });

@@ -9,7 +9,7 @@ import type { AgentsConfig, DeploymentConfig, InstanceAiConfig } from '@n8n/conf
 import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { OperationalError, type ICredentialDataDecryptedObject } from 'n8n-workflow';
+import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 
 import {
@@ -17,7 +17,7 @@ import {
 	type InstanceCredentialUse,
 	type ResolvedInstanceCredential,
 } from '@/credentials/instance-credential-broker';
-import { UnprocessableRequestError } from '@n8n/errors';
+import { UnprocessableRequestError, OperationalError } from '@n8n/errors';
 
 import { AiService } from './ai.service';
 import { callAiServiceWithRetry } from '@/utils/ai-service-retry';
@@ -110,6 +110,25 @@ export class SandboxSettingsService {
 
 	isAgentSandboxEnabled(): boolean {
 		return this.agentsConfig.sandboxEnabled || this.config.sandboxEnabled;
+	}
+
+	/**
+	 * Whether an Agent sandbox can start: the switch is on and the selected provider has a
+	 * connection. The switch can be on while no connection is set.
+	 */
+	async isAgentSandboxConfigured(): Promise<boolean> {
+		if (!this.isAgentSandboxEnabled()) return false;
+
+		// The knowledge module asks during its init, before the modules that register the uses.
+		this.registerCredentialUses();
+
+		if (this.getProvider() === 'daytona') {
+			if (this.aiService.isProxyEnabled()) return true;
+			return Boolean((await this.resolveDaytonaConfig()).apiKey);
+		}
+
+		// n8n Sandbox accepts keyless clients, so the service URL completes the connection.
+		return Boolean((await this.resolveN8nSandboxConfig()).serviceUrl);
 	}
 
 	getProvider(): InstanceAiSandboxProvider {

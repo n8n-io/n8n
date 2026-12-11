@@ -1,4 +1,5 @@
 import type {
+	AppBlueprint,
 	InstanceAiConfirmRequest,
 	InstanceAiCredentialDestinationDecision,
 } from '@n8n/api-types';
@@ -31,11 +32,10 @@ export interface ConfirmationData {
 	nodeCredentials?: Record<string, Record<string, string>>;
 	userInput?: string;
 	domainAccessAction?: string;
-	action?: 'apply' | 'test-trigger';
+	action?: 'apply';
 	nodeParameters?: Record<string, Record<string, unknown>>;
 	/** Workflow-setup cards the user actively skipped, by node name. */
 	skippedNodes?: string[];
-	testTriggerNode?: string;
 	answers?: Array<{
 		questionId: string;
 		selectedOptions: string[];
@@ -50,6 +50,7 @@ export interface ConfirmationData {
 	autoSetup?: { credentialType: string; attemptId?: string };
 	credentialDestination?: InstanceAiCredentialDestinationDecision;
 	connectedSlugs?: string[];
+	blueprint?: AppBlueprint;
 }
 
 /** Collapse the frontend's typed confirmation union into the flat payload
@@ -85,6 +86,11 @@ export function toConfirmationData(request: InstanceAiConfirmRequest): Confirmat
 			return { approved: true, resourceDecision: request.resourceDecision };
 		case 'mcpConnect':
 			return { approved: request.approved, connectedSlugs: request.connectedSlugs };
+		case 'appBlueprint':
+			return {
+				approved: request.approved,
+				blueprint: request.blueprint,
+			};
 		case 'setupWorkflowApply':
 			return {
 				approved: true,
@@ -92,14 +98,6 @@ export function toConfirmationData(request: InstanceAiConfirmRequest): Confirmat
 				nodeCredentials: request.nodeCredentials,
 				nodeParameters: request.nodeParameters,
 				skippedNodes: request.skippedNodes,
-			};
-		case 'setupWorkflowTestTrigger':
-			return {
-				approved: true,
-				action: 'test-trigger',
-				testTriggerNode: request.testTriggerNode,
-				nodeCredentials: request.nodeCredentials,
-				nodeParameters: request.nodeParameters,
 			};
 	}
 }
@@ -120,12 +118,12 @@ export function buildResumeData(data: ConfirmationData): Record<string, unknown>
 		...(data.action ? { action: data.action } : {}),
 		...(data.nodeParameters ? { nodeParameters: data.nodeParameters } : {}),
 		...(data.skippedNodes ? { skippedNodes: data.skippedNodes } : {}),
-		...(data.testTriggerNode ? { testTriggerNode: data.testTriggerNode } : {}),
 		...(data.answers ? { answers: data.answers } : {}),
 		...(data.resourceDecision ? { resourceDecision: data.resourceDecision } : {}),
 		...(data.scope ? { scope: data.scope } : {}),
 		...(data.autoSetup ? { autoSetup: data.autoSetup } : {}),
 		...(data.credentialDestination ? { credentialDestination: data.credentialDestination } : {}),
 		...(data.connectedSlugs ? { connectedSlugs: data.connectedSlugs } : {}),
+		...(data.blueprint ? { blueprint: data.blueprint } : {}),
 	};
 }

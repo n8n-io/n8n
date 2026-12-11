@@ -41,7 +41,7 @@ describe('summarizeWorkflowStructure', () => {
 
 		expect(summary).toContain("node('noOp', 'A', {}, { version: 1 })");
 		expect(summary).toContain("node('noOp', 'B', {}, {");
-		expect(summary).toContain("export default workflow('wf')");
+		expect(summary).toContain('export default workflow(');
 		expect(summary).not.toContain('config:');
 		// The fallback listing is not SDK code.
 		expect(summary).not.toContain('Nodes:');

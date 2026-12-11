@@ -1,7 +1,9 @@
 import { OutputParserException } from '@langchain/core/output_parsers';
+import { BaseError, type ErrorLevel } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 import type { INode } from 'n8n-workflow';
-import { BaseError, NodeOperationError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 
 export const MODEL_OUTPUT_PARSER_ERROR_MESSAGE = "Model output doesn't fit required format";
 export const MODEL_OUTPUT_PARSER_ERROR_DESCRIPTION =
@@ -12,6 +14,9 @@ const LANGCHAIN_PARSER_ERROR_MESSAGES = ['Failed to parse. Text:', 'Unable to pa
 const AGENT_FAILURE_FALLBACK_MESSAGE = 'Agent execution failed';
 
 const MAX_CAUSE_DETAIL_LENGTH = 500;
+
+// Treat upstream 429 and 503 responses as warnings so provider outages do not flood Sentry.
+const PROVIDER_OVERLOAD_STATUS_CODES = new Set([429, 503]);
 
 function getErrorProperty(error: unknown, property: 'message' | 'name' | 'description') {
 	if (typeof error !== 'object' || error === null || !(property in error)) return undefined;
@@ -90,6 +95,21 @@ function describeOriginalError(error: unknown, className: string | undefined) {
 	return original ? `${original}. ${cause}` : cause;
 }
 
+function hasProviderOverloadStatus(error: unknown): boolean {
+	if (!isRecord(error)) return false;
+	const { status, statusCode } = error;
+	return (
+		(typeof status === 'number' && PROVIDER_OVERLOAD_STATUS_CODES.has(status)) ||
+		(typeof statusCode === 'number' && PROVIDER_OVERLOAD_STATUS_CODES.has(statusCode))
+	);
+}
+
+function isProviderOverloadError(error: unknown): boolean {
+	if (hasProviderOverloadStatus(error)) return true;
+	const root = getRootCause(error);
+	return root !== error && hasProviderOverloadStatus(root);
+}
+
 function wrapAsNodeOperationError(
 	error: unknown,
 	node: INode,
@@ -102,11 +122,12 @@ function wrapAsNodeOperationError(
 	const message = isUselessMessage(candidateMessage, className)
 		? fallbackMessage
 		: (candidateMessage as string);
+	const level: ErrorLevel = isProviderOverloadError(error) ? 'warning' : 'error';
 
 	const options = {
 		message,
 		description: getErrorProperty(error, 'description') ?? describeOriginalError(error, className),
-		level: 'error' as const,
+		level,
 		...(itemIndex !== undefined ? { itemIndex } : {}),
 	};
 

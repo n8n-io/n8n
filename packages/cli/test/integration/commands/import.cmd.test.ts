@@ -5,6 +5,7 @@ import {
 	getAllSharedWorkflows,
 	getAllWorkflows,
 } from '@n8n/backend-test-utils';
+import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { WorkflowPublishHistoryRepository, WorkflowHistoryRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -72,6 +73,31 @@ test('import:workflow should import active workflow and deactivate it', async ()
 			}),
 		],
 	});
+});
+
+test('import:workflow reports the acting user and the time saved setup of each workflow', async () => {
+	await createOwner();
+	const member = await createMember();
+	const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+	await command.run([
+		'--separate',
+		'--input=./test/integration/commands/import-workflows/separate',
+		`--userId=${member.id}`,
+	]);
+
+	const noTimeSaved = { mode: 'fixed', nodeModes: { once: 0, perItem: 0 } };
+	expect(emit).toHaveBeenCalledWith(
+		'server-cli-import',
+		expect.objectContaining({
+			userId: member.id,
+			workflows: expect.arrayContaining([
+				{ workflowId: '998', timeSaved: noTimeSaved },
+				{ workflowId: '999', timeSaved: noTimeSaved },
+			]),
+		}),
+	);
+	emit.mockRestore();
 });
 
 test('import:workflow should import active workflow from combined file and deactivate it', async () => {
@@ -604,7 +630,7 @@ describe('--activeState flag', () => {
 
 	describe('fromJson', () => {
 		it('should activate a workflow that is marked as active in the imported json', async () => {
-			await createOwner();
+			const owner = await createOwner();
 
 			await command.run([
 				'--separate',
@@ -624,6 +650,7 @@ describe('--activeState flag', () => {
 			const activeWorkflowManager = Container.get(ActiveWorkflowManager);
 			expect(activeWorkflowManager.add).toHaveBeenCalledWith('998', 'activate', undefined, {
 				actor: expect.objectContaining({ kind: 'user' }),
+				publisherId: owner.id,
 			});
 			expect(activeWorkflowManager.add).not.toHaveBeenCalledWith('999', expect.anything());
 		});
@@ -659,6 +686,7 @@ describe('--activeState flag', () => {
 			expect(activeWorkflowManager.remove).toHaveBeenCalledWith('998');
 			expect(activeWorkflowManager.add).toHaveBeenLastCalledWith('998', 'activate', undefined, {
 				actor: expect.objectContaining({ kind: 'user' }),
+				publisherId: owner.id,
 			});
 
 			const publishHistoryRepo = Container.get(WorkflowPublishHistoryRepository);

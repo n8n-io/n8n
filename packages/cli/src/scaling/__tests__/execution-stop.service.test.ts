@@ -4,9 +4,10 @@ import type { InstanceSettings } from 'n8n-core';
 import { ManualExecutionCancelledError } from 'n8n-workflow';
 
 import type { ActiveExecutions } from '@/active-executions';
+import type { IExecutingWorkflowData } from '@/interfaces';
 import { ExecutionStopService } from '@/scaling/execution-stop.service';
 import type { JobProcessor } from '@/scaling/job-processor';
-import type { Publisher } from '@/scaling/pubsub/publisher.service';
+import type { Publisher } from '@n8n/backend-services';
 
 describe('ExecutionStopService', () => {
 	const publisher = mock<Publisher>();
@@ -78,6 +79,44 @@ describe('ExecutionStopService', () => {
 			activeExecutions.has.mockReturnValue(false);
 
 			service.handleStopExecution({ executionId: 'exec-1' });
+
+			expect(activeExecutions.stopExecution).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('handleStopExecutionOnMain', () => {
+		it('should cancel a run that this main runs in process', () => {
+			const service = createService('main');
+			activeExecutions.has.mockReturnValue(true);
+			activeExecutions.getExecutionOrFail.mockReturnValue(
+				mock<IExecutingWorkflowData>({ isQueueJob: undefined }),
+			);
+
+			service.handleStopExecutionOnMain({ executionId: 'exec-1' });
+
+			expect(activeExecutions.stopExecution).toHaveBeenCalledWith(
+				'exec-1',
+				expect.any(ManualExecutionCancelledError),
+			);
+		});
+
+		it('should leave an enqueued run to its worker', () => {
+			const service = createService('main');
+			activeExecutions.has.mockReturnValue(true);
+			activeExecutions.getExecutionOrFail.mockReturnValue(
+				mock<IExecutingWorkflowData>({ isQueueJob: true }),
+			);
+
+			service.handleStopExecutionOnMain({ executionId: 'exec-1' });
+
+			expect(activeExecutions.stopExecution).not.toHaveBeenCalled();
+		});
+
+		it('should do nothing when this main is not running the execution', () => {
+			const service = createService('main');
+			activeExecutions.has.mockReturnValue(false);
+
+			service.handleStopExecutionOnMain({ executionId: 'exec-1' });
 
 			expect(activeExecutions.stopExecution).not.toHaveBeenCalled();
 		});

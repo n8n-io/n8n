@@ -14,6 +14,12 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import { getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import type { OpenAICompatibleCredential } from '../../../types/types';
@@ -275,11 +281,12 @@ export class LmChatXAiGrok implements INodeType {
 
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
-			baseURL: credentials.url,
-			fetch: aiClientFetch,
+			baseURL: credentials.url || 'https://api.x.ai/v1',
+			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
-					credentials.url,
+					credentials.url || 'https://api.x.ai/v1',
 					{
 						headersTimeout: timeout,
 						bodyTimeout: timeout,
@@ -294,7 +301,7 @@ export class LmChatXAiGrok implements INodeType {
 		const { reasoning, priority, ...restOptions } = options;
 
 		const model = new ChatOpenAI({
-			apiKey: credentials.apiKey,
+			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			model: modelName,
 			...restOptions,
 			timeout,

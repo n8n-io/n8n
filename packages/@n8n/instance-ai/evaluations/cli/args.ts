@@ -7,14 +7,15 @@
 
 import { z } from 'zod';
 
-import { DEFAULT_MCP_BUILD_TIMEOUT_MS } from './mcp-builder';
+import { DEFAULT_MCP_BUILD_TIMEOUT_MS, isolatedClaudeAuthError } from './mcp-builder';
+import { ASSISTANT_RUNTIMES, type AssistantRuntime } from '../clients/assistant-agents-api';
 import { BASELINE_EXPERIMENT_PREFIX } from '../comparison/fetch-baseline';
 
 /** Default LangSmith dataset — the shared Instance AI cohort. */
 export const DEFAULT_DATASET = 'instance-ai-workflow-evals';
 
 /** Default Anthropic model for `claude -p` MCP builds when ANTHROPIC_MODEL is unset. */
-export const DEFAULT_MCP_BUILD_MODEL = 'claude-opus-4-8';
+export const DEFAULT_MCP_BUILD_MODEL = 'claude-opus-5-5';
 
 /** Resolve the MCP build model from the environment. `claude` natively reads
  *  ANTHROPIC_MODEL, so operators/CI set that env var (matching how the AI
@@ -122,6 +123,17 @@ export interface CliArgs {
 	 *  (`--build-via-mcp`). On expiry the process is killed so a hung build can't
 	 *  hold its lane. 0 disables. Distinct from `buildMcpTimeoutMs` (per MCP call). */
 	buildTimeoutMs: number;
+	/** Which Assistant runtime the builds drive: `instance-ai` (default) or `agents`, the
+	 *  Assistant agent on the Agents runtime. See clients/assistant-agents-api.ts. */
+	assistantRuntime: AssistantRuntime;
+	/** How execution scenarios answer vendor calls: `llm` (the LLM mock, default) or `sim`
+	 *  (simulated services: the AI Gym in the eval instance answers the vendor requests
+	 *  of each scenario). See sim/README.md. */
+	mocking: 'llm' | 'sim';
+	/** Directory that keeps each case's data for the simulated services (`--mocking sim`). */
+	simData?: string;
+	/** Folder of example worlds for services the AI Gym serves no example for (`--mocking sim`). */
+	simExamples?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -161,11 +173,15 @@ const cliArgsSchema = z.object({
 	suite: z.string().min(1).optional(),
 	buildViaMcp: z.boolean().default(false),
 	mcpServerName: z.string().min(1).default('n8n-local'),
-	buildModel: z.string().min(1).default('claude-opus-4-8'),
+	buildModel: z.string().min(1).default('claude-opus-5-5'),
 	buildCwd: z.string().min(1).optional(),
 	buildMaxAttempts: z.number().int().positive().default(3),
 	buildMcpTimeoutMs: z.number().int().positive().default(120_000),
 	buildTimeoutMs: z.number().int().nonnegative().default(DEFAULT_MCP_BUILD_TIMEOUT_MS),
+	assistantRuntime: z.enum(ASSISTANT_RUNTIMES).default('instance-ai'),
+	mocking: z.enum(['llm', 'sim']).default('llm'),
+	simData: z.string().min(1).optional(),
+	simExamples: z.string().min(1).optional(),
 });
 
 // ---------------------------------------------------------------------------
@@ -197,11 +213,25 @@ export function parseCliArgs(argv: string[]): CliArgs {
 			'--build-via-mcp requires LangSmith experiment tracking — set LANGSMITH_API_KEY. The no-LangSmith direct loop does not support MCP builds.',
 		);
 	}
+	const authError = validated.buildViaMcp ? isolatedClaudeAuthError(validated.buildCwd) : undefined;
+	if (authError) throw new Error(authError);
 	// Build knobs without --build-via-mcp would parse fine and then be silently
 	// ignored — the run would look like it honored them. Fail loudly instead.
 	if (!validated.buildViaMcp && raw.buildOnlyFlags.length > 0) {
 		throw new Error(
 			`${[...new Set(raw.buildOnlyFlags)].join(', ')} only take${raw.buildOnlyFlags.length === 1 ? 's' : ''} effect with --build-via-mcp — pass it, or drop the flag(s).`,
+		);
+	}
+	// MCP builds never talk to the Assistant, so the runtime would be silently ignored.
+	if (validated.buildViaMcp && validated.assistantRuntime !== 'instance-ai') {
+		throw new Error(
+			'--assistant-runtime applies to Assistant builds. --build-via-mcp builds through the MCP server instead.',
+		);
+	}
+	// Prebuilt runs only fetch existing workflows, so the runtime would be silently ignored.
+	if (validated.prebuiltWorkflows && validated.assistantRuntime !== 'instance-ai') {
+		throw new Error(
+			'--assistant-runtime applies to Assistant builds. --prebuilt-workflows grades existing workflows instead.',
 		);
 	}
 	if (validated.deletePrebuiltWorkflows && !validated.prebuiltWorkflows) {
@@ -212,6 +242,9 @@ export function parseCliArgs(argv: string[]): CliArgs {
 	}
 	if (validated.source === 'langtracer' && !validated.suite) {
 		throw new Error('--source langtracer requires --suite <slug>');
+	}
+	if (validated.mocking !== 'sim' && (validated.simData ?? validated.simExamples)) {
+		throw new Error('--sim-data and --sim-examples only apply with --mocking sim');
 	}
 
 	// In langtracer mode, default the dataset + baseline to a suite-scoped, eval-tagged
@@ -260,6 +293,10 @@ export function parseCliArgs(argv: string[]): CliArgs {
 		buildMaxAttempts: validated.buildMaxAttempts,
 		buildMcpTimeoutMs: validated.buildMcpTimeoutMs,
 		buildTimeoutMs: validated.buildTimeoutMs,
+		assistantRuntime: validated.assistantRuntime,
+		mocking: validated.mocking,
+		simData: validated.simData,
+		simExamples: validated.simExamples,
 	};
 }
 
@@ -320,6 +357,10 @@ interface RawArgs {
 	buildMaxAttempts: number;
 	buildMcpTimeoutMs: number;
 	buildTimeoutMs: number;
+	assistantRuntime: string;
+	mocking: string;
+	simData?: string;
+	simExamples?: string;
 	/** Whether --dataset / --baseline-prefix were explicitly passed (langtracer mode
 	 *  derives suite-scoped defaults otherwise). */
 	datasetProvided: boolean;
@@ -350,6 +391,8 @@ function parseRawArgs(argv: string[]): RawArgs {
 		buildMaxAttempts: 3,
 		buildMcpTimeoutMs: 120_000,
 		buildTimeoutMs: DEFAULT_MCP_BUILD_TIMEOUT_MS,
+		assistantRuntime: 'instance-ai',
+		mocking: 'llm',
 		datasetProvided: false,
 		baselineProvided: false,
 		buildOnlyFlags: [],
@@ -405,6 +448,21 @@ function parseRawArgs(argv: string[]): RawArgs {
 
 			case '--keep-workflows':
 				result.keepWorkflows = true;
+				break;
+
+			case '--mocking':
+				result.mocking = nextArg(argv, i, '--mocking');
+				i++;
+				break;
+
+			case '--sim-examples':
+				result.simExamples = nextArg(argv, i, '--sim-examples');
+				i++;
+				break;
+
+			case '--sim-data':
+				result.simData = nextArg(argv, i, '--sim-data');
+				i++;
 				break;
 
 			case '--delete-prebuilt-workflows':
@@ -499,6 +557,11 @@ function parseRawArgs(argv: string[]): RawArgs {
 			case '--build-timeout-ms':
 				result.buildTimeoutMs = parseIntArg(argv, i, '--build-timeout-ms');
 				result.buildOnlyFlags.push(arg);
+				i++;
+				break;
+
+			case '--assistant-runtime':
+				result.assistantRuntime = nextArg(argv, i, '--assistant-runtime');
 				i++;
 				break;
 

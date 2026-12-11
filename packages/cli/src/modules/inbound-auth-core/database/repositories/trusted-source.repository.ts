@@ -1,13 +1,15 @@
 import { DatabaseConfig } from '@n8n/config';
 import {
 	BaseRepository,
-	dbNowLiteral,
-	dbNowPlusMsLiteral,
+	dbClockNowLiteral,
+	dbClockNowPlusMsLiteral,
+	dbTxNowLiteral,
+	dbTxNowPlusMsLiteral,
 	OperationContext,
 	TransactionRunner,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, LessThan } from '@n8n/typeorm';
 
 import { TrustedSourceEntity } from '../entities/trusted-source.entity';
 
@@ -87,6 +89,40 @@ export class TrustedSourceRepository {
 		return await this.table.managerFor(ctx).find(TrustedSourceEntity, { order: { name: 'ASC' } });
 	}
 
+	async findWithConfigVersionBelow(version: number, ctx: OperationContext) {
+		return await this.table
+			.managerFor(ctx)
+			.findBy(TrustedSourceEntity, { configVersion: LessThan(version) });
+	}
+
+	/**
+	 * Replaces the config only while the row still holds `fromVersion`, so a concurrent upgrade or
+	 * admin write wins. `false` when the row has moved on.
+	 */
+	async upgradeConfig(
+		id: string,
+		fromVersion: number,
+		changes: Required<Pick<TrustedSourceRowChanges, 'config' | 'configVersion'>>,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.update(TrustedSourceEntity, { id, configVersion: fromVersion }, changes);
+		return result.affected === 1;
+	}
+
+	/** Stamps the first authentication from the database clock; `false` when the row already carries one. */
+	async markFirstAuthenticated(id: string, ctx: OperationContext): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(TrustedSourceEntity)
+			.set({ firstAuthenticatedAt: () => dbTxNowLiteral(this.isPostgres) })
+			.where('id = :id AND "firstAuthenticatedAt" IS NULL', { id })
+			.execute();
+		return result.affected === 1;
+	}
+
 	/**
 	 * Sources whose last check is missing or older than the interval for their status. Unchecked
 	 * sources come first, then those never checked, then the oldest check. The lease is not
@@ -96,8 +132,8 @@ export class TrustedSourceRepository {
 		{ errorRetrySeconds, healthyRefreshSeconds, limit }: DueQuery,
 		ctx: OperationContext,
 	): Promise<TrustedSourceEntity[]> {
-		const errorCutoff = dbNowPlusMsLiteral(this.isPostgres, -errorRetrySeconds * 1000);
-		const healthyCutoff = dbNowPlusMsLiteral(this.isPostgres, -healthyRefreshSeconds * 1000);
+		const errorCutoff = dbTxNowPlusMsLiteral(this.isPostgres, -errorRetrySeconds * 1000);
+		const healthyCutoff = dbTxNowPlusMsLiteral(this.isPostgres, -healthyRefreshSeconds * 1000);
 		return await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(TrustedSourceEntity, 'source')
@@ -153,14 +189,16 @@ export class TrustedSourceRepository {
 		leaseSeconds: number,
 		ctx: OperationContext,
 	): Promise<boolean> {
-		const staleBefore = dbNowPlusMsLiteral(this.isPostgres, -leaseSeconds * 1000);
+		// Clock time, so the stale check is judged after any row-lock wait.
+		const staleBefore = dbClockNowPlusMsLiteral(this.isPostgres, -leaseSeconds * 1000);
 		const result = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder()
 			.update(TrustedSourceEntity)
 			.set({
 				discoveryClaimToken: token,
-				discoveryClaimedAt: () => dbNowLiteral(this.isPostgres),
+				// Clock time, so a takeover after a lock wait gets its full lease.
+				discoveryClaimedAt: () => dbClockNowLiteral(this.isPostgres),
 			})
 			.where(
 				`id = :id AND ("discoveryClaimedAt" IS NULL OR "discoveryClaimedAt" < ${staleBefore})`,
@@ -183,7 +221,7 @@ export class TrustedSourceRepository {
 			.update(TrustedSourceEntity)
 			.set({
 				...changes,
-				lastCheckedAt: () => dbNowLiteral(this.isPostgres),
+				lastCheckedAt: () => dbTxNowLiteral(this.isPostgres),
 				discoveryClaimToken: null,
 				discoveryClaimedAt: null,
 			})

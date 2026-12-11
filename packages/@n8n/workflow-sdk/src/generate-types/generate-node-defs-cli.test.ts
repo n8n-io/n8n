@@ -238,11 +238,15 @@ describe('generate-node-defs-cli', () => {
 
 			await generateNodeDefinitions({ nodesJsonPath, outputDir });
 
-			// Each node should have v1.ts and v1.schema.js (2 files per node).
-			// There are no index.ts files: nothing reads them.
+			// Each node should have v1.ts, v1.schema.js, and index.ts (3 files per node)
+			// Plus a root index.ts
 			for (let i = 0; i < 5; i++) {
 				const nodeDir = path.join(outputDir, 'nodes', 'n8n-nodes-base', `parallelNode${i}`);
-				expect((await fs.promises.readdir(nodeDir)).sort()).toEqual(['v1.schema.js', 'v1.ts']);
+				expect((await fs.promises.readdir(nodeDir)).sort()).toEqual([
+					'index.ts',
+					'v1.schema.js',
+					'v1.ts',
+				]);
 
 				// Verify the content is the definition of this node
 				const tsContent = await fs.promises.readFile(path.join(nodeDir, 'v1.ts'), 'utf-8');
@@ -252,7 +256,8 @@ describe('generate-node-defs-cli', () => {
 				]);
 			}
 
-			expect(fs.existsSync(path.join(outputDir, 'index.ts'))).toBe(false);
+			// Root index should exist
+			expect(fs.existsSync(path.join(outputDir, 'index.ts'))).toBe(true);
 		});
 	});
 });

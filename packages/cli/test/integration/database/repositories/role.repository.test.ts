@@ -8,7 +8,7 @@ import {
 	createCustomRoleWithScopes,
 	createTestScopes,
 } from '../../shared/db/roles';
-import { createUser } from '../../shared/db/users';
+import { createServiceAccountWithProject, createUser } from '../../shared/db/users';
 
 describe('RoleRepository', () => {
 	let roleRepository: RoleRepository;
@@ -256,7 +256,7 @@ describe('RoleRepository', () => {
 			expect(foundRole).toBeNull();
 
 			// Verify scopes still exist (should not cascade delete)
-			const foundScopes = await scopeRepository.findByList([readScope.slug, writeScope.slug]);
+			const foundScopes = await scopeRepository.findByList([readScope.slug, writeScope.slug], {});
 			expect(foundScopes).toHaveLength(2);
 		});
 	});
@@ -642,10 +642,42 @@ describe('RoleRepository', () => {
 							lastName: u.lastName,
 							email: u.email,
 							role: globalRole.slug,
+							kind: 'person',
 						}),
 					),
 				),
 			);
+		});
+
+		it('returns a service account with its name and kind', async () => {
+			//
+			// ARRANGE
+			//
+			const globalRole = await createRole({
+				slug: 'global-service-members-role',
+				displayName: 'Global Service Members Role',
+				roleType: 'global',
+			});
+			const serviceAccount = await createServiceAccountWithProject(globalRole);
+
+			//
+			// ACT
+			//
+			const members = await roleRepository.findUsersWithGlobalRole(globalRole.slug);
+
+			//
+			// ASSERT
+			//
+			expect(members).toEqual([
+				{
+					userId: serviceAccount.id,
+					firstName: 'Deploy bot',
+					lastName: null,
+					email: '',
+					role: globalRole.slug,
+					kind: 'service',
+				},
+			]);
 		});
 
 		it('returns an empty array when no users hold the global role', async () => {
@@ -844,6 +876,73 @@ describe('RoleRepository', () => {
 				//
 				expect(count).toBe(0);
 			});
+		});
+	});
+
+	describe('findUserIdsWithRole()', () => {
+		beforeEach(async () => {
+			await Container.get(AuthRolesService).init();
+		});
+
+		it('returns user IDs holding a global role', async () => {
+			const globalRole = await createRole({
+				slug: 'global:find-user-ids-role',
+				displayName: 'Global Find User IDs Role',
+				roleType: 'global',
+			});
+			const otherRole = await createRole({
+				slug: 'global:other-find-user-ids-role',
+				displayName: 'Other Global Role',
+				roleType: 'global',
+			});
+
+			const user1 = await createUser({ role: globalRole });
+			const user2 = await createUser({ role: globalRole });
+			await createUser({ role: otherRole });
+
+			const userIds = await roleRepository.findUserIdsWithRole(globalRole);
+
+			expect(userIds).toHaveLength(2);
+			expect(userIds).toEqual(expect.arrayContaining([user1.id, user2.id]));
+		});
+
+		it('returns distinct user IDs holding a project role across multiple projects', async () => {
+			const projectRole = await createRole({
+				slug: 'project:find-user-ids-role',
+				displayName: 'Project Find User IDs Role',
+				roleType: 'project',
+			});
+			const otherRole = await createRole({
+				slug: 'project:other-find-user-ids-role',
+				displayName: 'Other Project Role',
+				roleType: 'project',
+			});
+
+			const user1 = await createUser();
+			const user2 = await createUser();
+			const user3 = await createUser();
+			const project1 = await createTeamProject('Project 1');
+			const project2 = await createTeamProject('Project 2');
+
+			await linkUserToProject(user1, project1, projectRole.slug as any);
+			await linkUserToProject(user1, project2, projectRole.slug as any);
+			await linkUserToProject(user2, project2, projectRole.slug as any);
+			await linkUserToProject(user3, project1, otherRole.slug as any);
+
+			const userIds = await roleRepository.findUserIdsWithRole(projectRole);
+
+			expect(userIds).toHaveLength(2);
+			expect(userIds).toEqual(expect.arrayContaining([user1.id, user2.id]));
+		});
+
+		it('returns an empty array when no users hold the role', async () => {
+			const projectRole = await createRole({
+				slug: 'project:empty-find-user-ids-role',
+				displayName: 'Empty Project Role',
+				roleType: 'project',
+			});
+
+			expect(await roleRepository.findUserIdsWithRole(projectRole)).toEqual([]);
 		});
 	});
 });

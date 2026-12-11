@@ -2,6 +2,7 @@ import type { Mocked } from 'vitest';
 import type { Logger } from '@n8n/backend-common';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import type { ProjectRepository, User } from '@n8n/db';
+import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 import type { INodeTypeDescription } from 'n8n-workflow';
 
@@ -90,9 +91,13 @@ describe('NodeResourceExplorerService', () => {
 	test('rejects when the credential type does not match the requested type', async () => {
 		mockCredentialOwned({ type: 'someOtherApi' });
 
-		await expect(service.exploreResources(user, baseParams)).rejects.toThrow(
-			'Credential cred-1 not found or not accessible',
+		const lookup = service.exploreResources(user, baseParams);
+		await expect(lookup).rejects.toThrow(
+			'Credential cred-1 has type "someOtherApi", not "slackApi"',
 		);
+		await expect(lookup).rejects.toBeInstanceOf(UserError);
+		expect(dynamicNodeParametersService.getResourceLocatorResults).not.toHaveBeenCalled();
+		expect(dynamicNodeParametersService.getOptionsViaMethodName).not.toHaveBeenCalled();
 	});
 
 	test("does not mutate the caller's currentNodeParameters when auto-filling authentication", async () => {
@@ -158,6 +163,25 @@ describe('NodeResourceExplorerService', () => {
 			results: [{ name: 'general', value: 'C1', url: 'https://x' }],
 			paginationToken: 'next',
 		});
+	});
+
+	test('resolves the credential for use rather than for viewing', async () => {
+		mockCredentialOwned();
+		nodeTypes.getByNameAndVersion.mockImplementation(() => {
+			throw new Error('not loaded');
+		});
+		dynamicNodeParametersService.getResourceLocatorResults.mockResolvedValue({
+			results: [],
+		} as never);
+
+		await service.exploreResources(user, baseParams);
+
+		expect(credentialsFinderService.findCredentialForUser).toHaveBeenCalledWith(
+			'cred-1',
+			user,
+			['credential:read'],
+			{ excludeSeeOnlyRoles: true },
+		);
 	});
 
 	test('accepts the n8n Connect managed tag and passes a gateway-managed credential', async () => {
@@ -418,6 +442,57 @@ describe('NodeResourceExplorerService', () => {
 			});
 
 			expect(result).toEqual([{ name: 'model', displayName: 'Model', currentValue: 'gpt-5.4' }]);
+		});
+
+		describe('with a Google Gemini credential', () => {
+			const geminiParams = {
+				nodeType: '@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
+				version: 1,
+				credentialType: 'googlePalmApi',
+				credentialId: 'cred-1',
+			};
+
+			beforeEach(() => {
+				mockCredentialOwned({ type: 'googlePalmApi', name: 'Gemini account' });
+				mockAiNode([modelLocator]);
+			});
+
+			test.each([
+				['a bare id against a prefixed list', 'gemini-2.5-flash', 'models/gemini-2.5-flash'],
+				['a prefixed id against a bare list', 'models/gemini-2.5-flash', 'gemini-2.5-flash'],
+			])('matches %s, as the Gemini model list returns', async (_case, current, listed) => {
+				mockAvailableModels([listed, 'models/gemini-3.5-flash']);
+
+				const result = await service.findUnavailableResourceLocatorValues(user, {
+					...geminiParams,
+					parameters: { model: current },
+				});
+
+				expect(result).toEqual([]);
+			});
+
+			test('reports a model id that the prefixed list does not contain', async () => {
+				mockAvailableModels(['models/gemini-3.5-flash']);
+
+				const result = await service.findUnavailableResourceLocatorValues(user, {
+					...geminiParams,
+					parameters: { model: 'gemini-2.5-flash' },
+				});
+
+				expect(result).toHaveLength(1);
+			});
+		});
+
+		test('compares values exactly for a credential that is not Google', async () => {
+			mockAiNode([modelLocator]);
+			mockAvailableModels(['models/custom-model']);
+
+			const result = await service.findUnavailableResourceLocatorValues(user, {
+				...openAiParams,
+				parameters: { model: 'custom-model' },
+			});
+
+			expect(result).toHaveLength(1);
 		});
 
 		test('reports nothing when the current model is reachable', async () => {
@@ -897,9 +972,12 @@ describe('NodeResourceExplorerService', () => {
 
 			await service.resolveParameterOptions(user, resolveParams);
 
-			expect(credentialsFinderService.findCredentialForUser).toHaveBeenCalledWith('cred-1', user, [
-				'credential:read',
-			]);
+			expect(credentialsFinderService.findCredentialForUser).toHaveBeenCalledWith(
+				'cred-1',
+				user,
+				['credential:read'],
+				{ excludeSeeOnlyRoles: true },
+			);
 			expect(dynamicNodeParametersService.getResourceLocatorResults.mock.calls[0]?.[5]).toEqual({
 				slackApi: { id: 'cred-1', name: 'Stored Slack' },
 			});

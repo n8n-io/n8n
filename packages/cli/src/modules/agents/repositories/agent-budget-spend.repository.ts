@@ -1,11 +1,17 @@
-import { BaseRepository, dbNowLiteral, TransactionRunner } from '@n8n/db';
+import { BaseRepository, dbTxNowLiteral, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, type EntityManager } from '@n8n/typeorm';
 import { isRecord } from '@n8n/utils/is-record';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import { AgentBudgetAppliedCall } from '../entities/agent-budget-applied-call.entity';
 import { AgentBudgetSpend } from '../entities/agent-budget-spend.entity';
+
+class AgentBudgetSpendTable extends BaseRepository<AgentBudgetSpend> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(AgentBudgetSpend, dataSource.manager, transactionRunner);
+	}
+}
 
 /** One ledger key and the USD amount to add. */
 export interface AgentBudgetSpendEntry {
@@ -35,14 +41,16 @@ export function previousTotalUsd(totalUsd: number, usd: number): number {
  * `applySpend` inserts the call id and increments the totals in one transaction.
  */
 @Service()
-export class AgentBudgetSpendRepository extends BaseRepository<AgentBudgetSpend> {
+export class AgentBudgetSpendRepository {
+	private readonly table: AgentBudgetSpendTable;
+
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
-		super(AgentBudgetSpend, dataSource.manager, transactionRunner);
+		this.table = new AgentBudgetSpendTable(dataSource, transactionRunner);
 	}
 
 	/** Returns the stored total for a ledger key. A missing key is 0. */
-	async readTotal(key: string): Promise<number> {
-		const totals = await this.readTotalsWith(this.managerFor({}), [key]);
+	async readTotal(key: string, ctx: OperationContext): Promise<number> {
+		const totals = await this.readTotalsWith(this.table.managerFor(ctx), [key]);
 		return totals.get(key) ?? 0;
 	}
 
@@ -54,8 +62,9 @@ export class AgentBudgetSpendRepository extends BaseRepository<AgentBudgetSpend>
 	async applySpend(
 		callId: string,
 		entries: AgentBudgetSpendEntry[],
+		ctx: OperationContext,
 	): Promise<AgentBudgetSpendTotal[]> {
-		return await this.runInTransaction({}, async (manager) => {
+		return await this.table.runInTransaction(ctx, async (manager) => {
 			const inserted = await this.insertAppliedCall(manager, callId);
 			if (inserted) await this.incrementKeys(manager, entries);
 			const stored = await this.readTotalsWith(
@@ -92,7 +101,7 @@ export class AgentBudgetSpendRepository extends BaseRepository<AgentBudgetSpend>
 		const table = this.quote(manager, this.tableName(manager, AgentBudgetAppliedCall));
 		const callIdColumn = this.quote(manager, 'callId');
 		const createdAtColumn = this.quote(manager, 'createdAt');
-		const now = dbNowLiteral(this.isPostgres(manager));
+		const now = dbTxNowLiteral(this.isPostgres(manager));
 		const sql =
 			`INSERT INTO ${table} (${callIdColumn}, ${createdAtColumn}) VALUES (:callId, ${now}) ` +
 			`ON CONFLICT (${callIdColumn}) DO NOTHING`;
@@ -116,7 +125,7 @@ export class AgentBudgetSpendRepository extends BaseRepository<AgentBudgetSpend>
 		const totalColumn = this.quote(manager, 'totalUsd');
 		const createdAtColumn = this.quote(manager, 'createdAt');
 		const updatedAtColumn = this.quote(manager, 'updatedAt');
-		const now = dbNowLiteral(this.isPostgres(manager));
+		const now = dbTxNowLiteral(this.isPostgres(manager));
 		// Coalesce repeated keys: Postgres rejects two rows with the same conflict
 		// target in one statement. Sort so concurrent writers lock rows in one order.
 		const byKey = new Map<string, number>();

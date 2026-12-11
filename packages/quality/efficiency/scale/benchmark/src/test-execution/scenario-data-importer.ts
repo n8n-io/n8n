@@ -1,10 +1,17 @@
 import type { AuthenticatedN8nApiClient } from '@/n8n-api-client/authenticated-n8n-api-client';
 import { CredentialApiClient } from '@/n8n-api-client/credentials-api-client';
 import { DataTableApiClient } from '@/n8n-api-client/data-table-api-client';
-import type { Workflow, Credential, DataTable } from '@/n8n-api-client/n8n-api-client.types';
+import type {
+	Workflow,
+	Credential,
+	DataTable,
+	WorkflowEngineType,
+} from '@/n8n-api-client/n8n-api-client.types';
 import { ProjectApiClient } from '@/n8n-api-client/project-api-client';
 import { WorkflowApiClient } from '@/n8n-api-client/workflows-api-client';
 import type { LoadableScenarioData } from '@/scenario/scenario-data-loader';
+
+const BENCHMARK_NAME_PREFIX = '[BENCHMARK]';
 
 /**
  * Imports scenario data into an n8n instance
@@ -15,7 +22,11 @@ export class ScenarioDataImporter {
 	private readonly dataTableApiClient: DataTableApiClient;
 	private readonly projectApiClient: ProjectApiClient;
 
-	constructor(n8nApiClient: AuthenticatedN8nApiClient) {
+	constructor(
+		n8nApiClient: AuthenticatedN8nApiClient,
+		/** When set, every imported workflow runs on this execution engine */
+		private readonly engineType?: WorkflowEngineType,
+	) {
 		this.workflowApiClient = new WorkflowApiClient(n8nApiClient);
 		this.credentialApiClient = new CredentialApiClient(n8nApiClient);
 		this.dataTableApiClient = new DataTableApiClient(n8nApiClient);
@@ -51,8 +62,16 @@ export class ScenarioDataImporter {
 			}
 		}
 
-		for (const workflow of data.workflows) {
-			await this.importWorkflow({ existingWorkflows, workflow });
+		for (let i = 0; i < data.workflows.length; i++) {
+			const workflow = data.workflows[i];
+			const createdWorkflow = await this.importWorkflow({ existingWorkflows, workflow });
+
+			if (workflow.id) {
+				// Update references to the file id in workflows imported after this one (e.g. sub-workflows)
+				for (const remainingWorkflow of data.workflows.slice(i + 1)) {
+					this.replaceValuesInObject(remainingWorkflow, workflow.id, createdWorkflow.id);
+				}
+			}
 		}
 
 		let dataTableId: string | undefined;
@@ -110,13 +129,17 @@ export class ScenarioDataImporter {
 	}
 
 	/**
-	 * Imports a single workflow into n8n removing any existing workflows with the same name
+	 * Imports a single workflow into n8n after deleting any existing benchmark workflows with the same name.
+	 * Lets n8n generate a new id for the created workflow.
 	 */
 	private async importWorkflow(opts: { existingWorkflows: Workflow[]; workflow: Workflow }) {
 		const existingWorkflows = this.findExistingWorkflows(opts.existingWorkflows, opts.workflow);
 		if (existingWorkflows.length > 0) {
 			for (const toDelete of existingWorkflows) {
-				await this.workflowApiClient.archiveWorkflow(toDelete.id);
+				// The workflow is already archived when an earlier run failed to delete it
+				if (!toDelete.isArchived) {
+					await this.workflowApiClient.archiveWorkflow(toDelete.id);
+				}
 				await this.workflowApiClient.deleteWorkflow(toDelete.id);
 			}
 		}
@@ -124,6 +147,9 @@ export class ScenarioDataImporter {
 		const createdWorkflow = await this.workflowApiClient.createWorkflow({
 			...opts.workflow,
 			name: this.getBenchmarkWorkflowName(opts.workflow),
+			...(this.engineType
+				? { settings: { ...opts.workflow.settings, engineType: this.engineType } }
+				: {}),
 		});
 
 		return await this.workflowApiClient.activateWorkflow(createdWorkflow);
@@ -152,14 +178,14 @@ export class ScenarioDataImporter {
 	}
 
 	private getBenchmarkCredentialName(credential: Credential) {
-		return `[BENCHMARK] ${credential.name}`;
+		return `${BENCHMARK_NAME_PREFIX} ${credential.name}`;
 	}
 
 	private getBenchmarkWorkflowName(workflow: Workflow) {
-		return `[BENCHMARK] ${workflow.name}`;
+		return `${BENCHMARK_NAME_PREFIX} ${workflow.name}`;
 	}
 
 	private getBenchmarkDataTableName(dataTable: DataTable) {
-		return `[BENCHMARK] ${dataTable.name}`;
+		return `${BENCHMARK_NAME_PREFIX} ${dataTable.name}`;
 	}
 }

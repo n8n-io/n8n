@@ -4,6 +4,7 @@ import { RoleRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { staticRolesWithScope, type Scope } from '@n8n/permissions';
 
+import { PROJECT_OWNER_CACHE_KEY } from './cache/cache.constants';
 import { CacheService } from './cache/cache.service';
 
 type RoleInfo = {
@@ -70,6 +71,7 @@ export class RoleCacheService {
 		namespace: 'global' | 'project' | 'credential' | 'workflow' | 'secretsProviderConnection',
 		requiredScopes: Scope[],
 		loadRoles?: RoleLoader,
+		anyOf?: Scope[],
 	): Promise<string[]> {
 		if (requiredScopes.length === 0) return [];
 
@@ -83,7 +85,9 @@ export class RoleCacheService {
 			// TODO: actively report this case to sentry or similar system
 			this.logger.error('Role scope map is undefined, falling back to static roles');
 			// Fallback to static roles if dynamic data is not available
-			return staticRolesWithScope(namespace, requiredScopes);
+			return anyOf
+				? staticRolesWithScope(namespace, requiredScopes, anyOf)
+				: staticRolesWithScope(namespace, requiredScopes);
 		}
 
 		// Filter roles by namespace and scopes
@@ -92,7 +96,9 @@ export class RoleCacheService {
 		for (const [roleSlug, roleInfo] of Object.entries(roleScopeMap[namespace] ?? {})) {
 			// Check if role has ALL required scopes
 			const hasAllScopes = requiredScopes.every((scope) => roleInfo.scopes.includes(scope));
-			if (hasAllScopes) {
+			const hasAnyExtra =
+				anyOf === undefined || anyOf.some((scope) => roleInfo.scopes.includes(scope));
+			if (hasAllScopes && hasAnyExtra) {
 				matchingRoles.push(roleSlug);
 			}
 		}
@@ -105,6 +111,13 @@ export class RoleCacheService {
 	 */
 	async invalidateCache(): Promise<void> {
 		await this.cacheService.delete(RoleCacheService.CACHE_KEY);
+	}
+
+	/**
+	 * Invalidate the project-owner cache so subsequent lookups load updated global role scopes.
+	 */
+	async invalidateProjectOwnerCache(): Promise<void> {
+		await this.cacheService.delete(PROJECT_OWNER_CACHE_KEY);
 	}
 
 	/**

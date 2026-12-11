@@ -1,8 +1,9 @@
 import type { Mock } from 'vitest';
 import type { StreamChunk } from '@n8n/agents';
 import { MAX_AGENT_CHAT_ATTACHMENT_FILENAME_LENGTH } from '@n8n/api-types';
-import type { HttpRequestClient } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
+import { buildHitlCallbackReference } from 'n8n-core';
+import { AgentChannelHitlService } from '../../approval/agent-channel-hitl.service';
 import type { Author } from 'chat';
 import type { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
 import { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
@@ -11,7 +12,8 @@ import type { AgentMessageQueue } from '../../entities/agent-message-queue.entit
 import { AgentMessageRepository } from '../../repositories/agent-message.repository';
 import type { QueuedIntegrationMessage } from '../../types/agent-queued-message';
 import { mock } from 'vitest-mock-extended';
-import { deepCopy, UserError, type Logger } from 'n8n-workflow';
+import { deepCopy, type Logger } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import {
 	AgentResourceRepository,
@@ -28,6 +30,7 @@ import {
 import type { ComponentMapper } from '../component-mapper';
 import * as esmLoader from '../esm-loader';
 import { IntegrationMessageContextService } from '../integration-message-context.service';
+import type { SessionReplyScope } from '../integration-tool-types';
 import { SlackIntegration } from '../platforms/slack/slack-integration';
 import type { AgentIntegrationConfig } from '@n8n/api-types';
 import type { RichCardComponentType } from '@n8n/api-types';
@@ -41,18 +44,8 @@ const drainQueuedMessages = new WeakMap<object, () => Promise<void>>();
 
 /** Exercise capture and delivery separately. Database ownership has real-DB coverage. */
 function makeQueuedBridge(...args: ConstructorParameters<typeof AgentChatBridge>) {
-	const [
-		bot,
-		agentId,
-		executor,
-		mapper,
-		logger,
-		projectId,
-		integration,
-		contexts,
-		attachments,
-		http,
-	] = args;
+	const [bot, agentId, executor, mapper, logger, projectId, integration, contexts, attachments] =
+		args;
 	const pending: Array<{ payload: QueuedIntegrationMessage; threadId: string }> = [];
 	const queue = mock<AgentMessageQueueService>();
 	queue.enqueue.mockImplementation(async ({ payload, threadId }) => {
@@ -73,7 +66,6 @@ function makeQueuedBridge(...args: ConstructorParameters<typeof AgentChatBridge>
 		integration,
 		contexts,
 		attachments,
-		http,
 		queue,
 	);
 	drainQueuedMessages.set(bot, async () => {
@@ -113,6 +105,7 @@ function makeBot() {
 		newMessagePattern?: RegExp;
 		action?: (event: unknown) => Promise<void>;
 		slashCommand?: (event: unknown) => Promise<void>;
+		updated?: (thread: unknown, message: unknown) => Promise<void>;
 	} = {};
 	const threads = new Map<string, unknown>();
 	const bot = {
@@ -143,6 +136,9 @@ function makeBot() {
 		},
 		onSlashCommand: (_commands: unknown, h: typeof handlers.slashCommand) => {
 			handlers.slashCommand = h;
+		},
+		onMessageUpdated: (h: typeof handlers.updated) => {
+			handlers.updated = h;
 		},
 		getAdapter: vi.fn().mockReturnValue(undefined),
 		thread: vi.fn((id: string) => threads.get(id)),
@@ -329,6 +325,13 @@ class RestrictedTestIntegration extends AgentChatIntegration {
 
 // TODO: use real Telegram integration for testing
 
+function scopeFor(
+	binding: { threadId: string; resourceId: string },
+	overrides: Partial<SessionReplyScope> = {},
+): SessionReplyScope {
+	return { binding, sharedWithOtherRecipients: false, outboundMessages: [], ...overrides };
+}
+
 describe('AgentChatBridge — consumeStream', () => {
 	let registry: ChatIntegrationRegistry;
 	const componentMapper = mock<ComponentMapper>();
@@ -399,7 +402,7 @@ describe('AgentChatBridge — consumeStream', () => {
 		registry.register(new StreamingTestIntegration());
 		registry.register(new FormattedBufferedTestIntegration());
 		registry.register(new RestrictedTestIntegration());
-		registry.register(new SlackIntegration(mock<AgentRepository>()));
+		registry.register(new SlackIntegration(mock<AgentRepository>(), mock()));
 		Container.set(ChatIntegrationRegistry, registry);
 		mockSessionGenerations();
 	});
@@ -446,6 +449,24 @@ describe('AgentChatBridge — consumeStream', () => {
 			]);
 
 			expect(thread.post).not.toHaveBeenCalled();
+		});
+
+		it('honors the generic silence tool for Slack', async () => {
+			const thread = await runMention({ type: 'slack', credentialId: 'cred-1' }, [
+				{ ...silentToolResult, toolName: 'do_not_respond' },
+				{ type: 'text-delta', id: 'text', delta: 'Not replying.' },
+				{ type: 'finish', finishReason: 'stop' },
+			]);
+			expect(thread.post).not.toHaveBeenCalled();
+		});
+
+		it('does not trust a generic silence result when the channel does not support it', async () => {
+			const thread = await runMention(streamingIntegration, [
+				{ ...silentToolResult, toolName: 'do_not_respond' },
+				{ type: 'text-delta', id: 'text', delta: 'A reply is expected.' },
+				{ type: 'finish', finishReason: 'stop' },
+			]);
+			expect(thread.post).toHaveBeenCalled();
 		});
 
 		it('drops text when the silent result is nested in a batched action call', async () => {
@@ -578,6 +599,65 @@ describe('AgentChatBridge — consumeStream', () => {
 			expect(thread.post).toHaveBeenNthCalledWith(2, { card: { kind: 'card' } });
 			expect(thread.post).toHaveBeenNthCalledWith(3, { markdown: 'After resume.' });
 		});
+
+		it.each([true, false])(
+			'posts the approval card when background checkpoint lookup succeeds=%s',
+			async (lookupSucceeded) => {
+				const { bot, handlers } = makeBot();
+				const thread = makeThread();
+				componentMapper.toCard.mockResolvedValue({ kind: 'card' } as never);
+				const suspendPayload = {
+					type: 'workflow_wait',
+					backgroundApproval: true,
+					title: 'Waiting for approval',
+					components: [{ type: 'section', text: 'The Agent will continue after approval.' }],
+				};
+				const agentExecutor = {
+					...makeAgentExecutor([
+						{
+							type: 'tool-call-suspended',
+							runId: 'run-1',
+							toolCallId: 'tool-1',
+							toolName: 'send',
+							suspendPayload,
+						},
+					]),
+					getSuspendedRun: lookupSucceeded
+						? vi.fn().mockResolvedValue({ backgroundApproval: true })
+						: vi.fn().mockRejectedValue(new Error('Checkpoint unavailable')),
+				};
+
+				makeQueuedBridge(
+					bot as unknown as ChatBotLike,
+					'agent-1',
+					agentExecutor as never,
+					componentMapper,
+					logger,
+					'project-1',
+					bufferedIntegration,
+				);
+
+				await handlers.mention!(thread, {
+					text: 'hi',
+					author: { userId: 'u1', userName: 'user1' },
+				});
+				expect(agentExecutor.getSuspendedRun).toHaveBeenCalledWith({
+					agentId: 'agent-1',
+					runId: 'run-1',
+				});
+				expect(componentMapper.toCard.mock.calls[0][0]).toEqual(
+					lookupSucceeded
+						? {
+								...suspendPayload,
+								components: [
+									{ type: 'section', text: expect.stringContaining('You can keep chatting') },
+								],
+							}
+						: suspendPayload,
+				);
+				expect(thread.post).toHaveBeenCalledExactlyOnceWith({ card: { kind: 'card' } });
+			},
+		);
 
 		it('posts tool approval cards without raw JSON input', async () => {
 			const { bot, handlers } = makeBot();
@@ -1327,7 +1407,6 @@ describe('AgentChatBridge — consumeStream', () => {
 				integrationWithIdleTimeout(30),
 				undefined,
 				undefined,
-				undefined,
 				queue,
 			);
 
@@ -1352,7 +1431,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			const { bot, handlers } = makeBot();
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(null);
 			const agentExecutor = makeAgentExecutor([finishChunk]);
 			makeQueuedBridge(
 				bot as unknown as ChatBotLike,
@@ -1373,7 +1452,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			// The binding (if any) was written by an outbound send keyed on the
 			// base id, which has no notion of session rotation — so the lookup
 			// must use that same base id, not whatever generation (#2) is active.
-			expect(messageContextStore.resolveSession).toHaveBeenCalledWith('agent-1:thread-1');
+			expect(messageContextStore.resolveSessionReplyScope).toHaveBeenCalledWith('agent-1:thread-1');
 		});
 
 		it('/new clears a bound task session so the next message actually starts fresh', async () => {
@@ -1381,10 +1460,12 @@ describe('AgentChatBridge — consumeStream', () => {
 			const { bot, handlers } = makeBot();
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue({
-				threadId: 'task-1-uuid',
-				resourceId: 'task:task-1',
-			});
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(
+				scopeFor({
+					threadId: 'task-1-uuid',
+					resourceId: 'task:task-1',
+				}),
+			);
 			const agentExecutor = makeAgentExecutor([finishChunk]);
 			makeQueuedBridge(
 				bot as unknown as ChatBotLike,
@@ -1414,7 +1495,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			const { bot, handlers } = makeBot();
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(null);
 			messageContextStore.unbindSession.mockRejectedValue(new Error('db unavailable'));
 			const agentExecutor = makeAgentExecutor([finishChunk]);
 			makeQueuedBridge(
@@ -1456,8 +1537,8 @@ describe('AgentChatBridge — consumeStream', () => {
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
 			let bound = true;
-			messageContextStore.resolveSession.mockImplementation(async () =>
-				bound ? { threadId: 'task-1-uuid', resourceId: 'task:task-1' } : null,
+			messageContextStore.resolveSessionReplyScope.mockImplementation(async () =>
+				bound ? scopeFor({ threadId: 'task-1-uuid', resourceId: 'task:task-1' }) : null,
 			);
 			messageContextStore.unbindSession.mockImplementation(async () => {
 				bound = false;
@@ -1508,8 +1589,8 @@ describe('AgentChatBridge — consumeStream', () => {
 			// Models the real store: bound until unbindSession's write actually
 			// lands, exactly as `IntegrationMessageContextService` would behave.
 			let bound = true;
-			messageContextStore.resolveSession.mockImplementation(async () =>
-				bound ? { threadId: 'task-1-uuid', resourceId: 'task:task-1' } : null,
+			messageContextStore.resolveSessionReplyScope.mockImplementation(async () =>
+				bound ? scopeFor({ threadId: 'task-1-uuid', resourceId: 'task:task-1' }) : null,
 			);
 			// Holds the reset inside its critical section (unbind is called first,
 			// see resetSession) until the test releases it, so the concurrent
@@ -1833,7 +1914,6 @@ describe('AgentChatBridge — consumeStream', () => {
 			agentExecutor: ReturnType<typeof makeAgentExecutor>,
 			attachmentService: ReturnType<typeof makeAttachmentService>,
 			integration: AgentIntegrationConfig = streamingIntegration,
-			discordHttpClient?: HttpRequestClient,
 		) {
 			const { bot, handlers } = makeBot();
 			makeQueuedBridge(
@@ -1846,7 +1926,6 @@ describe('AgentChatBridge — consumeStream', () => {
 				integration,
 				undefined,
 				attachmentService as never,
-				discordHttpClient,
 			);
 			return handlers;
 		}
@@ -1869,7 +1948,6 @@ describe('AgentChatBridge — consumeStream', () => {
 				{ type: 'test-restricted', credentialId: 'cred-1' } as unknown as AgentIntegrationConfig,
 				undefined,
 				attachmentService as never,
-				undefined,
 				queue,
 			);
 			const thread = makeThread();
@@ -1941,64 +2019,6 @@ describe('AgentChatBridge — consumeStream', () => {
 			expect(agentExecutor.executeForChatPublished).toHaveBeenCalledWith(
 				expect.objectContaining({
 					message: 'look at this',
-					attachments: [
-						{ id: 'att-1', fileName: 'photo.png', mimeType: 'image/png', sizeBytes: 33 },
-					],
-				}),
-			);
-		});
-
-		it('downloads Discord CDN attachments without fetching untrusted URLs', async () => {
-			const agentExecutor = makeAgentExecutor([finishChunk]);
-			const attachmentService = makeAttachmentService();
-			const request = vi.fn().mockResolvedValue({
-				body: pngBytes,
-				headers: {},
-				statusCode: 200,
-			});
-			const httpClient = { request } as unknown as HttpRequestClient;
-			const handlers = makeBridge(
-				agentExecutor,
-				attachmentService,
-				{
-					type: 'discord',
-					credentialId: 'cred-discord',
-				} as unknown as AgentIntegrationConfig,
-				httpClient,
-			);
-			const attachmentUrl = 'https://cdn.discordapp.com/attachments/123/456/photo.png?ex=signed';
-
-			await handlers.mention!(makeThread(), {
-				text: 'what is this?',
-				author: { userId: 'u1', userName: 'user1' },
-				attachments: [
-					{
-						type: 'image',
-						url: attachmentUrl,
-						name: 'photo.png',
-						mimeType: 'image/png',
-					},
-					{
-						type: 'image',
-						url: 'http://127.0.0.1/internal.png',
-						name: 'internal.png',
-						mimeType: 'image/png',
-					},
-				],
-			});
-
-			expect(request).toHaveBeenCalledOnce();
-			expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: attachmentUrl }));
-			expect(attachmentService.storeInbound).toHaveBeenCalledWith(
-				expect.objectContaining({
-					source: 'discord',
-					fileName: 'photo.png',
-					mimeType: 'image/png',
-				}),
-			);
-			expect(agentExecutor.executeForChatPublished).toHaveBeenCalledWith(
-				expect.objectContaining({
-					message: 'what is this?\n[Attachment "internal.png" could not be processed]',
 					attachments: [
 						{ id: 'att-1', fileName: 'photo.png', mimeType: 'image/png', sizeBytes: 33 },
 					],
@@ -2933,6 +2953,103 @@ describe('AgentChatBridge — consumeStream', () => {
 			expect(setAssistantStatus).toHaveBeenLastCalledWith('D123', '1779466577.518139', '');
 		});
 
+		it.each([true, false, 'unavailable'] as const)(
+			'routes a native channel decision without resuming the approval conversation: %s',
+			async (decision) => {
+				const { bot, handlers } = makeBot();
+				const thread = makeThread();
+				const editMessage = vi.fn().mockResolvedValue(undefined);
+				const deleteMessage = vi.fn();
+				const agentExecutor = makeAgentExecutor([]);
+				const channelApprovals = mock<AgentChannelHitlService>();
+				channelApprovals.respond.mockResolvedValue(decision);
+				Container.set(AgentChannelHitlService, channelApprovals);
+				makeQueuedBridge(
+					bot as unknown as ChatBotLike,
+					'agent-1',
+					agentExecutor as never,
+					componentMapper,
+					logger,
+					'project-1',
+					slackIntegration,
+				);
+				const event = {
+					actionId: buildHitlCallbackReference('123', 'approval-wait', 'a', 'test-secret'),
+					messageId: 'card-message',
+					thread,
+					threadId: 'thread-1',
+					user: { userId: 'u2', userName: 'user2' },
+					adapter: { editMessage, deleteMessage },
+				};
+				await handlers.action!(event);
+				expect(channelApprovals.respond).toHaveBeenCalledWith(
+					'agent-1',
+					'project-1',
+					slackIntegration,
+					event,
+				);
+				expect(agentExecutor.resumeForChat).not.toHaveBeenCalled();
+				expect(deleteMessage).not.toHaveBeenCalled();
+				if (decision === 'unavailable') {
+					expect(editMessage).not.toHaveBeenCalled();
+					expect(thread.post).toHaveBeenCalledWith(
+						'This approval request is no longer available or has already been handled',
+					);
+				} else
+					expect(editMessage).toHaveBeenCalledWith(
+						'thread-1',
+						'card-message',
+						`${decision ? 'Approved' : 'Denied'} by user2`,
+					);
+			},
+		);
+
+		it('routes a review decision from a user outside the platform allowlist', async () => {
+			const { bot, handlers } = makeBot();
+			const thread = makeThread();
+			const agentExecutor = makeAgentExecutor([]);
+			const channelApprovals = mock<AgentChannelHitlService>();
+			channelApprovals.respond.mockResolvedValue('unavailable');
+			Container.set(AgentChannelHitlService, channelApprovals);
+			const integration = {
+				type: 'test-restricted',
+				credentialId: 'cred-1',
+			} as unknown as AgentIntegrationConfig;
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				agentExecutor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				integration,
+			);
+			const user = { userId: 'reviewer', userName: 'reviewer' };
+
+			const event = {
+				actionId: buildHitlCallbackReference('123', 'approval-wait', 'a', 'test-secret'),
+				thread,
+				threadId: 'thread-1',
+				user,
+			};
+			await handlers.action!(event);
+			await handlers.action!({
+				actionId: 'resume:run-1:tool-1:0',
+				value: '{"approved":true}',
+				thread,
+				threadId: 'thread-1',
+				user,
+			});
+
+			expect(channelApprovals.respond).toHaveBeenCalledWith(
+				'agent-1',
+				'project-1',
+				integration,
+				event,
+			);
+			expect(agentExecutor.resumeForChat).not.toHaveBeenCalled();
+		});
+
 		it('sets a thinking status and streams the response when resuming a Slack action', async () => {
 			const { bot, handlers } = makeBot();
 			const thread = makeThread();
@@ -3211,15 +3328,176 @@ describe('AgentChatBridge — consumeStream', () => {
 	});
 
 	describe('session binding on inbound', () => {
+		it('runs a reply in its own session when the task messaged other recipients', async () => {
+			const { bot, handlers } = makeBot();
+			const thread = makeThread('slack:D123:1001');
+			const messageContextStore = mock<IntegrationMessageContextService>();
+			messageContextStore.getLatest.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(
+				scopeFor(
+					{ threadId: 'task-1-uuid', resourceId: 'task:task-1' },
+					{ sharedWithOtherRecipients: true, outboundMessages: ['Alice, your order ships Friday'] },
+				),
+			);
+			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				agentExecutor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				{ type: 'slack', credentialId: 'cred-1' } as unknown as AgentIntegrationConfig,
+				messageContextStore,
+			);
+
+			await handlers.subscribed!(thread, {
+				id: '1002',
+				text: 'When will it arrive?',
+				author: { userId: 'u1', userName: 'user1' },
+			});
+
+			const call = agentExecutor.executeForChatPublished.mock.calls[0][0] as unknown as {
+				memory: { threadId: { id: string }; resourceId: string };
+				modelMessage: string;
+			};
+			expect(call.memory.threadId.id).not.toBe('task-1-uuid');
+			expect(call.memory.resourceId).toBe('integration:slack:u1');
+			expect(call.modelMessage).toContain('Alice, your order ships Friday');
+		});
+
+		it('carries the task message into an existing session and clears it afterwards', async () => {
+			const { bot, handlers } = makeBot();
+			const thread = makeThread('slack:D123:1001');
+			const messageContextStore = mock<IntegrationMessageContextService>();
+			messageContextStore.getLatest.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(
+				scopeFor(
+					{ threadId: 'task-1-uuid', resourceId: 'task:task-1' },
+					{ sharedWithOtherRecipients: true, outboundMessages: ['Alice, your order ships Friday'] },
+				),
+			);
+			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+			Object.assign(agentExecutor, { getSessionMode: vi.fn().mockResolvedValue('existing') });
+
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				agentExecutor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				{ type: 'slack', credentialId: 'cred-1' } as unknown as AgentIntegrationConfig,
+				messageContextStore,
+			);
+
+			await handlers.subscribed!(thread, {
+				id: '1003',
+				text: 'Thanks!',
+				author: { userId: 'u1', userName: 'user1' },
+			});
+
+			const call = agentExecutor.executeForChatPublished.mock.calls[0][0] as unknown as {
+				memory: { threadId: { id: string } };
+				modelMessage: string;
+			};
+			expect(call.memory.threadId.id).not.toBe('task-1-uuid');
+			expect(call.modelMessage).toContain('Alice, your order ships Friday');
+			expect(messageContextStore.consumeOutboundMessages).toHaveBeenCalledWith(
+				'agent-1:slack:D123:1001',
+				['Alice, your order ships Friday'],
+			);
+		});
+
+		it('carries the task message into the bound task session too', async () => {
+			const { bot, handlers } = makeBot();
+			const thread = makeThread('slack:D123:1001');
+			const messageContextStore = mock<IntegrationMessageContextService>();
+			messageContextStore.getLatest.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(
+				scopeFor(
+					{ threadId: 'task-1-uuid', resourceId: 'task:task-1' },
+					{ sharedWithOtherRecipients: false, outboundMessages: ['From another task'] },
+				),
+			);
+			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				agentExecutor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				{ type: 'slack', credentialId: 'cred-1' } as unknown as AgentIntegrationConfig,
+				messageContextStore,
+			);
+
+			await handlers.subscribed!(thread, {
+				id: '1004',
+				text: 'Thanks!',
+				author: { userId: 'u1', userName: 'user1' },
+			});
+
+			const call = agentExecutor.executeForChatPublished.mock.calls[0][0] as unknown as {
+				memory: { threadId: { id: string } };
+				modelMessage: string;
+			};
+			expect(call.memory.threadId.id).toBe('task-1-uuid');
+			expect(call.modelMessage).toContain('From another task');
+			expect(messageContextStore.consumeOutboundMessages).toHaveBeenCalledWith(
+				'agent-1:slack:D123:1001',
+				['From another task'],
+			);
+		});
+
+		it('runs a normal session when the binding lookup fails', async () => {
+			const { bot, handlers } = makeBot();
+			const thread = makeThread('slack:D123:1001');
+			const messageContextStore = mock<IntegrationMessageContextService>();
+			messageContextStore.getLatest.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockRejectedValue(new Error('db unavailable'));
+			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				agentExecutor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				{ type: 'slack', credentialId: 'cred-1' } as unknown as AgentIntegrationConfig,
+				messageContextStore,
+			);
+
+			await handlers.subscribed!(thread, {
+				id: '1002',
+				text: 'hello',
+				author: { userId: 'u1', userName: 'user1' },
+			});
+
+			expect(agentExecutor.executeForChatPublished).toHaveBeenCalledWith(
+				expect.objectContaining({
+					memory: {
+						threadId: expect.objectContaining({ id: 'agent-1:slack:D123:1001' }),
+						resourceId: 'integration:slack:u1',
+					},
+				}),
+			);
+		});
+
 		it('continues the bound task session when a reply arrives in a bound thread', async () => {
 			const { bot, handlers } = makeBot();
 			const thread = makeThread('slack:D123:1001');
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue({
-				threadId: 'task-1-uuid',
-				resourceId: 'task:task-1',
-			});
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(
+				scopeFor({
+					threadId: 'task-1-uuid',
+					resourceId: 'task:task-1',
+				}),
+			);
 			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
 
 			makeQueuedBridge(
@@ -3242,7 +3520,9 @@ describe('AgentChatBridge — consumeStream', () => {
 				author: { userId: 'u1', userName: 'user1' },
 			});
 
-			expect(messageContextStore.resolveSession).toHaveBeenCalledWith('agent-1:slack:D123:1001');
+			expect(messageContextStore.resolveSessionReplyScope).toHaveBeenCalledWith(
+				'agent-1:slack:D123:1001',
+			);
 			expect(agentExecutor.executeForChatPublished).toHaveBeenCalledWith(
 				expect.objectContaining({
 					memory: expect.objectContaining({
@@ -3269,10 +3549,12 @@ describe('AgentChatBridge — consumeStream', () => {
 			const thread = makeThread('slack:D123:1001');
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue({
-				threadId: 'task-1-uuid',
-				resourceId: 'task:task-1',
-			});
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(
+				scopeFor({
+					threadId: 'task-1-uuid',
+					resourceId: 'task:task-1',
+				}),
+			);
 			const attachmentService = {
 				storeInbound: vi.fn(
 					async (params: { fileName: string; mimeType: string; data: Buffer }) => ({
@@ -3335,7 +3617,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			const thread = makeThread('slack:D123:1001');
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(null);
 			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
 
 			makeQueuedBridge(
@@ -3373,7 +3655,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			const thread = makeThread('slack:D123:');
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(null);
 			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
 
 			makeQueuedBridge(
@@ -3414,7 +3696,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			bot.thread = vi.fn().mockReturnValue(anchored);
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(null);
 			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
 
 			makeQueuedBridge(
@@ -3453,7 +3735,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			const thread = makeThread('slack:G123:');
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(null);
 			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
 
 			makeQueuedBridge(
@@ -3494,7 +3776,7 @@ describe('AgentChatBridge — consumeStream', () => {
 			bot.thread = vi.fn().mockReturnValue(anchored);
 			const messageContextStore = mock<IntegrationMessageContextService>();
 			messageContextStore.getLatest.mockResolvedValue(null);
-			messageContextStore.resolveSession.mockResolvedValue(null);
+			messageContextStore.resolveSessionReplyScope.mockResolvedValue(null);
 			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
 
 			makeQueuedBridge(
@@ -3544,7 +3826,6 @@ describe('AgentChatBridge — consumeStream', () => {
 				logger,
 				'project-1',
 				streamingIntegration,
-				undefined,
 				undefined,
 				undefined,
 				queue,
@@ -3604,7 +3885,6 @@ describe('AgentChatBridge — consumeStream', () => {
 					logger,
 					'project-1',
 					{ type: 'slack', credentialId: 'cred-1' } as unknown as AgentIntegrationConfig,
-					undefined,
 					undefined,
 					undefined,
 					queue,
@@ -3680,7 +3960,6 @@ describe('AgentChatBridge — consumeStream', () => {
 				logger,
 				'project-1',
 				streamingIntegration,
-				undefined,
 				undefined,
 				undefined,
 				queue,
@@ -3844,7 +4123,7 @@ describe('AgentChatBridge — Slack thread history', () => {
 
 	beforeEach(() => {
 		const registry = new ChatIntegrationRegistry();
-		registry.register(new SlackIntegration(mock<AgentRepository>()));
+		registry.register(new SlackIntegration(mock<AgentRepository>(), mock()));
 		Container.set(ChatIntegrationRegistry, registry);
 		mockSessionGenerations();
 	});
@@ -3854,7 +4133,19 @@ describe('AgentChatBridge — Slack thread history', () => {
 		vi.clearAllMocks();
 	});
 
-	it('prepends prior thread messages as context on a new mention inside a real thread', async () => {
+	it('prepends prior thread messages as context on a new mention inside a real thread', async ({
+		onTestFinished,
+	}) => {
+		const chatSdk = await import('chat');
+		const loadChatSdkSpy = vi.spyOn(esmLoader, 'loadChatSdk').mockResolvedValue(chatSdk);
+		onTestFinished(() => {
+			loadChatSdkSpy.mockRestore();
+		});
+		// AGENT-1680: The Slack SDK projects labelled links to plain text.
+		const { SlackFormatConverter } = await import('@chat-adapter/slack');
+		const formatted = new SlackFormatConverter().toAst(
+			'See <https://example.com/folder?view=1|folder>, <http://example.com|example.com> and <https://example.com/video|video>.',
+		);
 		const { bot, handlers } = makeBot();
 		bot.getAdapter.mockReturnValue({ botUserId: 'U_BOT' });
 		// thread.messages yields newest-first; trigger first, then bob, then alice.
@@ -3862,7 +4153,12 @@ describe('AgentChatBridge — Slack thread history', () => {
 			[Symbol.asyncIterator]: () => {
 				return (async function* () {
 					yield { id: 'trigger', text: '@U_BOT help', author: { userId: 'u1', userName: 'alice' } };
-					yield { id: 'm2', text: 'let me check', author: { userId: 'u2', userName: 'bob' } };
+					yield {
+						id: 'm2',
+						text: chatSdk.toPlainText(formatted),
+						formatted,
+						author: { userId: 'u2', userName: 'bob' },
+					};
 					yield {
 						id: 'm1',
 						text: 'what should we do?',
@@ -3898,10 +4194,12 @@ describe('AgentChatBridge — Slack thread history', () => {
 		const call = agentExecutor.captured[0];
 		expect(call.modelMessage).toContain('<slack_thread_history>');
 		expect(call.modelMessage).toContain('[alice]: what should we do?');
-		expect(call.modelMessage).toContain('[bob]: let me check');
+		expect(call.modelMessage).toContain(
+			'[bob]: See [folder](https://example.com/folder?view=1), [example.com](http://example.com) and [video](https://example.com/video).',
+		);
 		// Chronological order: alice's message (older) appears before bob's.
 		expect(call.modelMessage.indexOf('[alice]: what should we do?')).toBeLessThan(
-			call.modelMessage.indexOf('[bob]: let me check'),
+			call.modelMessage.indexOf('[bob]: See [folder]'),
 		);
 		// Triggering message is excluded, and the mention text is appended after.
 		expect(call.modelMessage).not.toContain('@U_BOT help');
@@ -4089,6 +4387,191 @@ describe('AgentChatBridge — Slack thread history', () => {
 			expect(agentExecutor.captured[0].message).toBe('When is the deadline?');
 		},
 	);
+
+	// AGENT-1833: another agent streams its reply by posting the first chunk and
+	// editing it. Answering the post alone answers only its first word.
+	describe('messages from another bot that is still streaming', () => {
+		const otherAgent = { userId: 'U_OTHER_AGENT', userName: 'markey', isBot: true, isMe: false };
+		const raw = { channel: 'C123', channel_type: 'channel', thread_ts: '1779466577.518139' };
+		const fullReply = 'Pulled the Q3 campaign numbers: CTR is up 12%.';
+
+		beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+		afterEach(() => vi.useRealTimers());
+
+		function setup() {
+			const { bot, handlers } = makeBot();
+			bot.getAdapter.mockReturnValue({ botUserId: 'U_BOT' });
+			const thread = makeThread('thread-1');
+			const agentExecutor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+			const bridge = makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				agentExecutor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				slackIntegration,
+			);
+			return { bridge, handlers, thread, agentExecutor };
+		}
+
+		const botMessage = (text: string) => ({
+			id: '1779466600.000100',
+			threadId: 'slack:C123:1779466577.518139',
+			text,
+			author: otherAgent,
+			raw: { ...raw, ts: '1779466600.000100', bot_id: 'B_OTHER' },
+		});
+
+		it('answers the finished reply once the edits stop', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			const turn = handlers.subscribed!(thread, botMessage('Pulled'));
+			await vi.advanceTimersByTimeAsync(1_500);
+			await handlers.updated!(thread, botMessage('Pulled the Q3 campaign'));
+			await vi.advanceTimersByTimeAsync(1_500);
+			await handlers.updated!(thread, botMessage(fullReply));
+			await vi.advanceTimersByTimeAsync(3_999);
+			expect(agentExecutor.captured).toHaveLength(0);
+
+			await vi.advanceTimersByTimeAsync(1);
+			await turn;
+
+			expect(agentExecutor.captured).toHaveLength(1);
+			expect(agentExecutor.captured[0].modelMessage).toContain(fullReply);
+		});
+
+		it('keeps the origin of the first post, which the edit event lacks', async () => {
+			const { bot, handlers } = makeBot();
+			const queue = mock<AgentMessageQueueService>();
+			queue.enqueue.mockResolvedValue({
+				status: 'accepted',
+				item: mock<AgentMessageQueue>({ messageId: 'message-1' }),
+			});
+			Container.set(AgentMessageRepository, mock<AgentMessageRepository>());
+			new AgentChatBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]) as never,
+				componentMapper,
+				logger,
+				'project-1',
+				slackIntegration,
+				undefined,
+				undefined,
+				queue,
+			);
+			const thread = {
+				...makeThread('slack:C123:1779466577.518139', {
+					decodeThreadId: vi
+						.fn()
+						.mockReturnValue({ channel: 'C123', threadTs: '1779466577.518139' }),
+				} as unknown as FakeThread['adapter']),
+				isDM: false,
+				channel: { fetchMetadata: vi.fn().mockResolvedValue({ name: 'marketing' }) },
+			};
+			const firstPost = {
+				...botMessage('Pulled'),
+				raw: { ...botMessage('Pulled').raw, n8nWorkspaceId: 'T1' },
+			};
+
+			const turn = handlers.subscribed!(thread, firstPost);
+			// Slack's edit event has no workspace id: the source adapter adds it to the
+			// top-level event only.
+			await handlers.updated!(thread, botMessage(fullReply));
+			await vi.advanceTimersByTimeAsync(4_000);
+			await turn;
+
+			expect(queue.enqueue).toHaveBeenCalledOnce();
+			expect(queue.enqueue).toHaveBeenCalledWith(
+				expect.objectContaining({
+					payload: expect.objectContaining({
+						message: expect.stringContaining(fullReply),
+						integrationOrigin: {
+							type: 'slack',
+							workspaceId: 'T1',
+							conversationKind: 'channel',
+							channelId: 'C123',
+						},
+					}),
+				}),
+			);
+		});
+
+		it('keeps a mention detected on the first post', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			const turn = handlers.subscribed!(thread, {
+				...botMessage('<@U_BOT> Pulled'),
+				isMention: true,
+			});
+			await handlers.updated!(thread, botMessage(`<@U_BOT> ${fullReply}`));
+			await vi.advanceTimersByTimeAsync(4_000);
+			await turn;
+
+			expect(agentExecutor.captured).toHaveLength(1);
+			expect(agentExecutor.captured[0].message).toBe(fullReply);
+		});
+
+		it('does not start a turn for an edit on its own', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			await handlers.updated!(thread, botMessage(fullReply));
+			await vi.advanceTimersByTimeAsync(4_000);
+
+			expect(agentExecutor.captured).toHaveLength(0);
+		});
+
+		it('answers a bot that keeps editing once the hold limit is reached', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			const turn = handlers.subscribed!(thread, botMessage('tick 0'));
+			for (let i = 1; i <= 39; i++) {
+				await vi.advanceTimersByTimeAsync(1_500);
+				await handlers.updated!(thread, botMessage(`tick ${i}`));
+			}
+			await vi.advanceTimersByTimeAsync(1_500);
+			await turn;
+
+			expect(agentExecutor.captured).toHaveLength(1);
+			expect(agentExecutor.captured[0].modelMessage).toContain('tick 39');
+		});
+
+		it('never holds a message from its own bot', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			await handlers.subscribed!(thread, {
+				...botMessage('My own note'),
+				author: { userId: 'U_BOT', userName: 'agent-bot', isBot: true, isMe: true },
+			});
+
+			expect(agentExecutor.captured).toHaveLength(1);
+		});
+
+		it('drops a held message when the connection closes', async () => {
+			const { bridge, handlers, thread, agentExecutor } = setup();
+
+			const turn = handlers.subscribed!(thread, botMessage('Pulled'));
+			bridge.dispose();
+			await turn;
+			await vi.advanceTimersByTimeAsync(4_000);
+
+			expect(agentExecutor.captured).toHaveLength(0);
+		});
+
+		it('answers people at once', async () => {
+			const { handlers, thread, agentExecutor } = setup();
+
+			await handlers.subscribed!(thread, {
+				id: '1779466600.000200',
+				text: 'thanks',
+				author: { userId: 'u1', userName: 'alice' },
+				raw: { ...raw, ts: '1779466600.000200' },
+			});
+
+			expect(agentExecutor.captured).toHaveLength(1);
+		});
+	});
 
 	it('logs a warning and runs the agent with the plain message when history fetch throws', async () => {
 		const { bot, handlers } = makeBot();
@@ -4467,7 +4950,6 @@ describe('AgentChatBridge — un-mentioned messages', () => {
 			logger,
 			'project-1',
 			{ type, credentialId: 'cred-1' } as unknown as AgentIntegrationConfig,
-			undefined,
 			undefined,
 			undefined,
 			queue,

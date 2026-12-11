@@ -11,10 +11,15 @@ vi.mock('../harness/stub-services', () => ({
 
 import { parseSeedWorkflowCode } from '../harness/parse-seed-workflow';
 
-// Compact seed code: no import line, short node types, no node versions.
-const COMPACT_SEED = `const start = trigger('manualTrigger', 'Start');
+// Compact seed code: short node types, no node versions.
+const COMPACT_SEED = `import { workflow, node, trigger } from '@n8n/workflow-sdk';
+const start = trigger('manualTrigger', 'Start');
 const fetchData = node('httpRequest', 'Fetch Data', { url: 'https://example.com' });
-export default workflow('Seed').add(start).to(fetchData);`;
+export default workflow('seed', 'Seed').add(start).to(fetchData);`;
+
+// The SDK owns the wording. It names the default version or the latest version.
+const UNKNOWN_VERSION_ERROR =
+	/cannot find the \w+ version of node type 'n8n-nodes-base\.manualTrigger'/;
 
 describe('parseSeedWorkflowCode', () => {
 	let definitionsDir: string;
@@ -36,7 +41,7 @@ describe('parseSeedWorkflowCode', () => {
 		await rm(definitionsDir, { recursive: true, force: true });
 	});
 
-	it('reads the latest node versions from the built node definitions', () => {
+	it('reads the node versions from the built node definitions', () => {
 		const { workflow } = parseSeedWorkflowCode(COMPACT_SEED);
 
 		expect(workflow.nodes.map((node) => [node.name, node.type, node.typeVersion])).toEqual([
@@ -56,9 +61,7 @@ describe('parseSeedWorkflowCode', () => {
 		setSchemaBaseDirs([emptyDir]);
 
 		// The eval dirs are not used, so the SDK cannot find a version.
-		expect(() => parseSeedWorkflowCode(COMPACT_SEED)).toThrow(
-			"cannot find the latest version of node type 'n8n-nodes-base.manualTrigger'",
-		);
+		expect(() => parseSeedWorkflowCode(COMPACT_SEED)).toThrow(UNKNOWN_VERSION_ERROR);
 		expect(getSchemaBaseDirs()).toEqual([emptyDir]);
 	});
 
@@ -75,8 +78,6 @@ export default workflow('seed-id', 'Seed').add(start);`);
 	it('fails with the node type when the builds are missing and the code gives no version', () => {
 		evalDirs.value = [];
 
-		expect(() => parseSeedWorkflowCode(COMPACT_SEED)).toThrow(
-			"cannot find the latest version of node type 'n8n-nodes-base.manualTrigger'",
-		);
+		expect(() => parseSeedWorkflowCode(COMPACT_SEED)).toThrow(UNKNOWN_VERSION_ERROR);
 	});
 });

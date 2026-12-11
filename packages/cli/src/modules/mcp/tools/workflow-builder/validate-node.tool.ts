@@ -1,11 +1,15 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import z from 'zod';
 
-import type { Telemetry } from '@/telemetry';
+import type { NodeCatalogService } from '@/node-catalog';
 
 import { CODE_BUILDER_VALIDATE_NODE_TOOL } from './constants';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
+
+/** The version to check when the catalog does not know the node type. */
+const FALLBACK_TYPE_VERSION = 1;
 
 const nodeInputSchema = z.object({
 	name: z
@@ -14,8 +18,16 @@ const nodeInputSchema = z.object({
 		.describe('Optional node name. Echoed back in the result so callers can correlate.'),
 	type: z
 		.string()
-		.describe('Full node type, e.g. "n8n-nodes-base.set" or "@n8n/n8n-nodes-langchain.agent".'),
-	typeVersion: z.number().positive().default(1).describe('Node type version. Defaults to 1.'),
+		.describe(
+			'Node type: short ("set", "langchain.agent") or full ("n8n-nodes-base.set", "@n8n/n8n-nodes-langchain.agent").',
+		),
+	typeVersion: z
+		.number()
+		.positive()
+		.optional()
+		.describe(
+			"Node type version. Defaults to the node's default version, the one get_node_types returns.",
+		),
 	parameters: z
 		.record(z.unknown())
 		.default({})
@@ -79,7 +91,8 @@ const outputSchema = {
  */
 export const createValidateNodeTool = (
 	user: User,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
+	nodeCatalogService: Pick<NodeCatalogService, 'getDefaultNodeVersion'>,
 ): ToolDefinition<typeof inputSchema> => ({
 	name: CODE_BUILDER_VALIDATE_NODE_TOOL.toolName,
 	config: {
@@ -103,12 +116,18 @@ export const createValidateNodeTool = (
 		};
 
 		try {
-			const { validateNodeConfig } = await import('@n8n/workflow-sdk');
+			const { resolveNodeType, validateNodeConfig } = await import('@n8n/workflow-sdk');
 
 			const results = nodes.map((node, index) => {
+				// Workflow code can use a short node type and omit the version, so accept both here.
+				const nodeType = resolveNodeType(node.type);
+				const typeVersion =
+					node.typeVersion ??
+					nodeCatalogService.getDefaultNodeVersion(nodeType) ??
+					FALLBACK_TYPE_VERSION;
 				const result = validateNodeConfig(
-					node.type,
-					node.typeVersion,
+					nodeType,
+					typeVersion,
 					{ parameters: node.parameters, subnodes: node.subnodes },
 					{ isToolNode: node.isToolNode },
 				);

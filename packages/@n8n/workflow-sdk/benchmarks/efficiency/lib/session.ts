@@ -140,8 +140,9 @@ export function instanceAiSession(
 		// `get_node_types` adds the model-selection reference when a node needs a chat model.
 		call('get_node_types', 0, inputs.nodeTypes + (usesChatModel ? texts.modelSelection : 0)),
 		call('workspace_write_file', inputs.code, 20),
-		// The first build that passes adds the post-build flow to the context.
-		call('workflow_builder_build_workflow', 40, 250 + texts.postBuildFlow),
+		// The first build that passes tells the agent to load the post-build flow.
+		call('workflow_builder_build_workflow', 40, 250),
+		call('load_skill post-build-flow', 0, texts.postBuildFlow),
 		{ label: 'final answer', output: FINAL_ANSWER_TOKENS, result: 0 },
 	];
 	// The system prompt and the tool list of Instance AI do not come from the SDK

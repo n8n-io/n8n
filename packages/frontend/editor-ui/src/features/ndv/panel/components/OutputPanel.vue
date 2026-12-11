@@ -118,14 +118,8 @@ const node = computed(() => {
 
 const { hasNodeRun, workflowExecution, workflowRunData, nodeRunData } = useExecutionData({ node });
 
-const {
-	canReveal,
-	isDynamicCredentials,
-	isSubWorkflowRedaction,
-	revealData,
-	credentialToShare,
-	openCredentialSharing,
-} = useExecutionRedaction();
+const { canReveal, reason, revealData, credentialToShare, openCredentialSharing } =
+	useExecutionRedaction();
 
 const isTriggerNode = computed(() => {
 	return !!node.value && nodeTypesStore.isTriggerNode(node.value.type);
@@ -313,6 +307,9 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 		:data-output-type="outputMode"
 		:callout-message="allToolsWereUnusedNotice"
 		:display-mode="displayMode"
+		:disable-edit="isReadOnly"
+		:disable-pin="isReadOnly"
+		:disable-unpin="isReadOnly"
 		:disable-ai-content="true"
 		:collapsing-table-column-name="collapsingColumnName"
 		data-test-id="ndv-output-panel"
@@ -470,8 +467,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 		<template #data-redacted>
 			<RedactedDataState
 				:title="i18n.baseText('ndv.output.redacted.title')"
-				:is-dynamic-credentials="isDynamicCredentials"
-				:is-sub-workflow-redaction="isSubWorkflowRedaction"
+				:reason="reason"
 				:can-reveal="canReveal"
 				:credential-to-share="credentialToShare"
 				@share-credential="openCredentialSharing"
@@ -483,8 +479,7 @@ function handleChangeCollapsingColumn(columnName: string | null) {
 		<template #redacted-error>
 			<RedactedDataState
 				:title="i18n.baseText('ndv.output.redacted.title')"
-				:is-dynamic-credentials="isDynamicCredentials"
-				:is-sub-workflow-redaction="isSubWorkflowRedaction"
+				:reason="reason"
 				:can-reveal="canReveal"
 				:credential-to-share="credentialToShare"
 				@share-credential="openCredentialSharing"

@@ -1,40 +1,77 @@
 import type { INodeTypeDescription } from 'n8n-workflow';
 
-import { createNodeVersionResolver, indexLatestNodeVersions } from '../node-version-resolver';
+import { createNodeVersionResolver, indexDefaultNodeVersions } from '../node-version-resolver';
 
-const description = (name: string, version: unknown) => ({ name, version }) as INodeTypeDescription;
+const description = (name: string, version: unknown, defaultVersion?: number) =>
+	({ name, version, defaultVersion }) as INodeTypeDescription;
 
-describe('indexLatestNodeVersions', () => {
-	test('uses the highest version of a description', () => {
-		const latest = indexLatestNodeVersions([
+describe('indexDefaultNodeVersions', () => {
+	test('uses the highest version of a description that has no default version', () => {
+		const defaults = indexDefaultNodeVersions([
 			description('n8n-nodes-base.httpRequest', [4.2, 4, 4.3, 4.1]),
 			description('n8n-nodes-base.noOp', 1),
 		]);
 
-		expect(Object.fromEntries(latest)).toEqual({
+		expect(Object.fromEntries(defaults)).toEqual({
 			'n8n-nodes-base.httpRequest': 4.3,
 			'n8n-nodes-base.noOp': 1,
 		});
 	});
 
 	test('uses the highest version of all descriptions of a versioned node', () => {
-		const latest = indexLatestNodeVersions([
+		const defaults = indexDefaultNodeVersions([
 			description('n8n-nodes-base.set', [3, 3.4]),
 			description('n8n-nodes-base.set', [1, 2]),
 		]);
 
-		expect(latest.get('n8n-nodes-base.set')).toBe(3.4);
+		expect(defaults.get('n8n-nodes-base.set')).toBe(3.4);
+	});
+
+	test('uses the default version when a newer version is opt-in', () => {
+		const defaults = indexDefaultNodeVersions([
+			description('@n8n/n8n-nodes-langchain.agent', [3, 3.1, 4], 3.1),
+		]);
+
+		expect(defaults.get('@n8n/n8n-nodes-langchain.agent')).toBe(3.1);
+	});
+
+	test('uses the default version from the description that serves it', () => {
+		const defaults = indexDefaultNodeVersions([
+			description('n8n-nodes-base.messageAnAgent', 1, 3.1),
+			description('n8n-nodes-base.messageAnAgent', 4, 3.1),
+			description('n8n-nodes-base.messageAnAgent', [2, 3, 3.1], 3.1),
+		]);
+
+		expect(defaults.get('n8n-nodes-base.messageAnAgent')).toBe(3.1);
+	});
+
+	test('uses the highest version when no description serves the default version', () => {
+		const defaults = indexDefaultNodeVersions([
+			description('n8n-nodes-base.stale', [1, 2], 5),
+			description('n8n-nodes-base.stale', [3, 3.2], 5),
+		]);
+
+		expect(defaults.get('n8n-nodes-base.stale')).toBe(3.2);
 	});
 
 	test('skips a description that has no valid version', () => {
-		const latest = indexLatestNodeVersions([
+		const defaults = indexDefaultNodeVersions([
 			description('n8n-nodes-base.empty', []),
 			description('n8n-nodes-base.missing', undefined),
 			description('n8n-nodes-base.text', '2'),
 			description('n8n-nodes-base.nan', Number.NaN),
 		]);
 
-		expect(latest.size).toBe(0);
+		expect(defaults.size).toBe(0);
+	});
+
+	test('reads the valid descriptions of a node that also has a description without a version', () => {
+		const defaults = indexDefaultNodeVersions([
+			description('n8n-nodes-community.thing', undefined),
+			description('n8n-nodes-community.thing', [1, 2]),
+		]);
+
+		expect(defaults.get('n8n-nodes-community.thing')).toBe(2);
 	});
 });
 
@@ -49,7 +86,7 @@ describe('createNodeVersionResolver', () => {
 		]),
 	);
 
-	test('returns the latest version of a known node type', () => {
+	test('returns the default version of a known node type', () => {
 		expect(resolve('n8n-nodes-base.gmail')).toBe(2.1);
 		expect(resolve('n8n-nodes-community.thing')).toBe(7);
 		// A node whose own name ends in `Tool` or starts with `tool`.

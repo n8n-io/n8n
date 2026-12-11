@@ -1,8 +1,13 @@
+import type { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
+import type { User } from '@n8n/db';
+import { formatRedactedError } from '@n8n/instance-ai/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { UnexpectedError, TimeoutExecutionCancelledError, type IRun } from 'n8n-workflow';
+import { TimeoutExecutionCancelledError, type IRun } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import type { ActiveExecutions } from '@/active-executions';
+import { loadExecutionForViewer } from '@/executions/execution-viewer-reader';
 import type { McpService } from '@/modules/mcp/mcp.service';
 
 import { McpExecutionTimeoutError } from '../mcp.errors';
@@ -28,6 +33,7 @@ export const waitForExecutionResult = async (
 	activeExecutions: ActiveExecutions,
 	mcpService: McpService,
 	timeoutMs: number = WORKFLOW_EXECUTION_TIMEOUT_MS,
+	{ stopOnTimeout = true }: { stopOnTimeout?: boolean } = {},
 ): Promise<IRun> => {
 	let timeoutId: NodeJS.Timeout | undefined;
 	const timeoutPromise = new Promise<never>((_, reject) => {
@@ -56,7 +62,7 @@ export const waitForExecutionResult = async (
 			mcpService.removePendingResponse(executionId);
 		}
 
-		if (error instanceof McpExecutionTimeoutError) {
+		if (error instanceof McpExecutionTimeoutError && stopOnTimeout) {
 			// Known limitation: In queue mode, activeExecutions.stopExecution() only affects
 			// local executions. Remote worker executions require cancellation via
 			// ScalingService.stopJob() with a Bull Job reference, which is not available here.
@@ -73,3 +79,25 @@ export const waitForExecutionResult = async (
 		throw error;
 	}
 };
+
+export const REDACTION_CHECK_FAILED_MESSAGE =
+	'Error details hidden because the execution data redaction check failed';
+
+export async function getRunErrorForViewer(
+	executionId: string,
+	user: User,
+	logger: Logger,
+): Promise<string> {
+	const execution = await loadExecutionForViewer(executionId, user).catch((error: unknown) => {
+		logger.error('MCP test_workflow could not apply execution data redaction', {
+			executionId,
+			error: ensureError(error),
+		});
+		return undefined;
+	});
+	if (!execution) return REDACTION_CHECK_FAILED_MESSAGE;
+
+	const resultData = execution.data?.resultData;
+	if (resultData?.redactedError) return formatRedactedError(resultData.redactedError);
+	return resultData?.error?.message ?? 'Execution completed with errors';
+}

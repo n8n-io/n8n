@@ -13,8 +13,7 @@ import { createValidateWorkflowCodeTool } from '../tools/workflow-builder/valida
 import { CredentialsService } from '@/credentials/credentials.service';
 import { NodeTypes } from '@/node-types';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
-import { UrlService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
+import { TelemetryProxy, UrlService } from '@n8n/backend-services';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -114,7 +113,11 @@ const NODE_TYPES: Record<string, INodeType> = {
 		outputs: ['main', 'main'],
 	}),
 	// Not in the registered versions: only the node types provider knows it.
-	'n8n-nodes-base.filter': nodeType('n8n-nodes-base.filter', { version: [2, 2.1, 2.2] }),
+	// Version 3 is opt-in, so the default version is not the latest one.
+	'n8n-nodes-base.filter': nodeType('n8n-nodes-base.filter', {
+		version: [2, 2.1, 2.2, 3],
+		defaultVersion: 2.2,
+	}),
 };
 
 const PROVIDER_VERSION_CODE = `
@@ -134,7 +137,7 @@ const parseResult = (result: { content: { type: string; text?: string }[] }) =>
 
 describe('compact workflow code through the MCP tools', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
-	let telemetry: Telemetry;
+	let telemetry: TelemetryProxy;
 	let nodeTypes: ReturnType<typeof mockInstance<NodeTypes>>;
 
 	beforeAll(() => {
@@ -151,7 +154,7 @@ describe('compact workflow code through the MCP tools', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 
-		telemetry = mockInstance(Telemetry, { track: vi.fn() });
+		telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
 		nodeTypes = mockInstance(NodeTypes);
 		nodeTypes.getByNameAndVersion.mockImplementation((type: string) => NODE_TYPES[type]);
 	});
@@ -188,7 +191,7 @@ describe('compact workflow code through the MCP tools', () => {
 			expect(parseResult(result)).toEqual({ valid: true, nodeCount: 2 });
 		});
 
-		test('takes the latest version of an unregistered node type from the node types', async () => {
+		test('takes the default version of an unregistered node type from the node types', async () => {
 			const result = await validate(PROVIDER_VERSION_CODE);
 
 			expect(result.isError).toBeUndefined();
@@ -205,8 +208,9 @@ describe('compact workflow code through the MCP tools', () => {
 			expect(result.isError).toBe(true);
 			const response = parseResult(result);
 			expect(response.valid).toBe(false);
-			expect((response.errors as string[])[0]).toContain(
-				"cannot find the latest version of node type 'n8n-nodes-custom.notRegistered'",
+			// The SDK message can say "latest version" or "default version".
+			expect((response.errors as string[])[0]).toMatch(
+				/cannot find the (latest|default) version of node type 'n8n-nodes-custom\.notRegistered'/,
 			);
 		});
 	});
@@ -298,7 +302,7 @@ describe('compact workflow code through the MCP tools', () => {
 			});
 		});
 
-		test('saves the latest version that the node types have for an unregistered node type', async () => {
+		test('saves the default version that the node types have for an unregistered node type', async () => {
 			const result = await create(PROVIDER_VERSION_CODE);
 
 			expect(result.isError).toBeUndefined();
@@ -324,8 +328,8 @@ describe('compact workflow code through the MCP tools', () => {
 			`);
 
 			expect(result.isError).toBe(true);
-			expect(parseResult(result).error).toContain(
-				"cannot find the latest version of node type 'n8n-nodes-custom.notRegistered'",
+			expect(parseResult(result).error).toMatch(
+				/cannot find the (latest|default) version of node type 'n8n-nodes-custom\.notRegistered'/,
 			);
 			expect(createWorkflowMock).not.toHaveBeenCalled();
 		});

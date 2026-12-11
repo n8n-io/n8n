@@ -1,4 +1,5 @@
-import { NodeApiError, NodeOperationError, UnexpectedError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import type {
 	Workflow,
 	INode,
@@ -50,6 +51,31 @@ describe('TriggersAndPollers', () => {
 
 		it('should throw error if node type does not have trigger function', async () => {
 			await expect(runTriggerHelper()).rejects.toThrow(UnexpectedError);
+		});
+
+		it('passes the registration check to the trigger context', async () => {
+			nodeType.trigger = triggerFn;
+			triggerFn.mockResolvedValue({ test: true });
+			const isCurrentRegistration = () => true;
+
+			await triggersAndPollers.runTriggerFunction(
+				workflow,
+				node,
+				getTriggerFunctions,
+				additionalData,
+				'trigger',
+				'init',
+				isCurrentRegistration,
+			);
+
+			expect(getTriggerFunctions).toHaveBeenCalledWith(
+				workflow,
+				node,
+				additionalData,
+				'trigger',
+				'init',
+				isCurrentRegistration,
+			);
 		});
 
 		it('should call trigger function in regular mode', async () => {

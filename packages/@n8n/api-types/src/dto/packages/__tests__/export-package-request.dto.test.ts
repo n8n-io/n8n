@@ -1,7 +1,7 @@
 import { ExportPackageRequestDto } from '../export-package-request.dto';
 
 describe('ExportPackageRequestDto', () => {
-	describe.each(['workflowIds', 'agentIds'] as const)('%s', (field) => {
+	describe.each(['workflowIds', 'agentIds', 'skillIds'] as const)('%s', (field) => {
 		it('accepts and trims up to 300 IDs', () => {
 			const ids = Array.from({ length: 300 }, (_, index) => `id-${index}`);
 			const parsed = ExportPackageRequestDto.parse({ [field]: ids.map((id) => ` ${id} `) });
@@ -170,14 +170,17 @@ describe('ExportPackageRequestDto', () => {
 	});
 
 	describe('credentialExportPolicy', () => {
-		it.each(['expression-values-only', 'no-values'])('accepts %s', (credentialExportPolicy) => {
-			const result = ExportPackageRequestDto.safeParse({
-				workflowIds: ['wf-1'],
-				credentialExportPolicy,
-			});
+		it.each(['expression-values-only', 'expressions-and-settings', 'no-values'])(
+			'accepts %s',
+			(credentialExportPolicy) => {
+				const result = ExportPackageRequestDto.safeParse({
+					workflowIds: ['wf-1'],
+					credentialExportPolicy,
+				});
 
-			expect(result.success).toBe(true);
-		});
+				expect(result.success).toBe(true);
+			},
+		);
 
 		it('defaults to expression-values-only', () => {
 			const result = ExportPackageRequestDto.safeParse({ workflowIds: ['wf-1'] });
@@ -188,10 +191,10 @@ describe('ExportPackageRequestDto', () => {
 			}
 		});
 
-		it('rejects unknown values', () => {
+		it.each(['all-values'])('rejects %s', (credentialExportPolicy) => {
 			const result = ExportPackageRequestDto.safeParse({
 				workflowIds: ['wf-1'],
-				credentialExportPolicy: 'all-values',
+				credentialExportPolicy,
 			});
 
 			expect(result.success).toBe(false);
@@ -205,27 +208,28 @@ describe('ExportPackageRequestDto', () => {
 		});
 	});
 
-	describe('includeArchivedWorkflows', () => {
-		it.each([true, false])('accepts %s', (includeArchivedWorkflows) => {
+	describe('includeArchived', () => {
+		it.each([true, false])('accepts %s', (includeArchived) => {
 			const result = ExportPackageRequestDto.safeParse({
 				workflowIds: ['wf-1'],
-				includeArchivedWorkflows,
+				includeArchived,
 			});
 
 			expect(result.success).toBe(true);
+			if (result.success) expect(result.data.includeArchived).toBe(includeArchived);
 		});
 
 		it('defaults to false', () => {
 			const result = ExportPackageRequestDto.safeParse({ workflowIds: ['wf-1'] });
 
 			expect(result.success).toBe(true);
-			if (result.success) expect(result.data.includeArchivedWorkflows).toBe(false);
+			if (result.success) expect(result.data.includeArchived).toBe(false);
 		});
 
 		it('rejects non-boolean values', () => {
 			const result = ExportPackageRequestDto.safeParse({
 				workflowIds: ['wf-1'],
-				includeArchivedWorkflows: 'yes',
+				includeArchived: 'yes',
 			});
 
 			expect(result.success).toBe(false);

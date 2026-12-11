@@ -983,7 +983,7 @@ function fixedTypeNode<TType extends string, TOutput>(
  * Config for ifElse() factory function
  */
 export interface IfElseFactoryConfig {
-	/** Node version. Defaults to the latest version. */
+	/** Node version. Defaults to the default version of the node type. */
 	version?: number;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;
@@ -1013,7 +1013,7 @@ export function ifElse<TOutput = unknown>(
  * Config for merge() factory function
  */
 export interface MergeFactoryConfig {
-	/** Node version. Defaults to the latest version. */
+	/** Node version. Defaults to the default version of the node type. */
 	version?: number;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;
@@ -1048,7 +1048,7 @@ export function merge<TOutput = unknown>(
  * Config for switchCase() factory function
  */
 export interface SwitchCaseFactoryConfig {
-	/** Node version. Defaults to the latest version. */
+	/** Node version. Defaults to the default version of the node type. */
 	version?: number;
 	/** Node configuration (name, parameters, etc.) */
 	config?: NodeConfig;

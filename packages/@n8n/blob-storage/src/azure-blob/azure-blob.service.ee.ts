@@ -4,12 +4,18 @@ import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-bl
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { UnexpectedError, UserError } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { PassThrough, Readable, pipeline } from 'node:stream';
 
 import { AzureBlobConfig } from './azure-blob.config';
 import { createFixedSizeChunker } from '../stream-utils';
 import type { BlobMetadata, PreWriteBlobMetadata } from '../types';
+
+const STALL_TIMEOUT_MS = 10_000;
+
+const MIN_UPLOAD_BYTES_PER_MS = 1024;
+
+class StalledRequestError extends Error {}
 
 @Service()
 export class AzureBlobService {
@@ -79,12 +85,16 @@ export class AzureBlobService {
 	}
 
 	async put(blobName: string, body: Buffer, metadata: PreWriteBlobMetadata = {}) {
+		const deadlineMs = STALL_TIMEOUT_MS + Math.ceil(body.length / MIN_UPLOAD_BYTES_PER_MS);
 		try {
-			await this.containerClient.getBlockBlobClient(blobName).uploadData(body, {
-				blobHTTPHeaders: { blobContentType: metadata.mimeType ?? 'application/octet-stream' },
-				metadata: metadata.fileName
-					? { filename: encodeURIComponent(metadata.fileName) }
-					: undefined,
+			await this.retryOnceIfStalled('upload', blobName, deadlineMs, async (abortSignal) => {
+				await this.containerClient.getBlockBlobClient(blobName).uploadData(body, {
+					blobHTTPHeaders: { blobContentType: metadata.mimeType ?? 'application/octet-stream' },
+					metadata: metadata.fileName
+						? { filename: encodeURIComponent(metadata.fileName) }
+						: undefined,
+					abortSignal,
+				});
 			});
 		} catch (e) {
 			this.handleError(e);
@@ -139,7 +149,13 @@ export class AzureBlobService {
 				return wrapper;
 			}
 
-			return await blockBlobClient.downloadToBuffer();
+			return await this.retryOnceIfStalled(
+				'download',
+				blobName,
+				STALL_TIMEOUT_MS,
+				async (abortSignal, onProgress) =>
+					await blockBlobClient.downloadToBuffer(0, undefined, { abortSignal, onProgress }),
+			);
 		} catch (e) {
 			if (e instanceof UnexpectedError) throw e;
 			this.handleError(e);
@@ -168,6 +184,44 @@ export class AzureBlobService {
 			await this.containerClient.getBlockBlobClient(blobName).deleteIfExists();
 		} catch (e) {
 			this.handleError(e);
+		}
+	}
+
+	private async retryOnceIfStalled<T>(
+		operation: 'upload' | 'download',
+		blobName: string,
+		timeoutMs: number,
+		request: (abortSignal: AbortSignal, onProgress: () => void) => Promise<T>,
+	): Promise<T> {
+		try {
+			return await this.abortIfStalled(timeoutMs, request);
+		} catch (error) {
+			if (!(error instanceof StalledRequestError)) throw error;
+			this.logger.warn('Azure Blob request stalled, retrying once', {
+				operation,
+				blobName,
+				timeoutMs,
+			});
+			return await this.abortIfStalled(timeoutMs, request);
+		}
+	}
+
+	private async abortIfStalled<T>(
+		timeoutMs: number,
+		request: (abortSignal: AbortSignal, onProgress: () => void) => Promise<T>,
+	): Promise<T> {
+		const abortController = new AbortController();
+		const timer = setTimeout(() => abortController.abort(), timeoutMs);
+
+		try {
+			return await request(abortController.signal, () => timer.refresh());
+		} catch (error) {
+			if (abortController.signal.aborted) {
+				throw new StalledRequestError(`No progress for ${timeoutMs} ms`, { cause: error });
+			}
+			throw error;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 

@@ -5,34 +5,31 @@ import type {
 	ILoadOptionsFunctions,
 	IRequestOptions,
 	JsonObject,
+	RequestPath,
 } from 'n8n-workflow';
-import { BINARY_ENCODING, NodeApiError } from 'n8n-workflow';
+import { BINARY_ENCODING, NodeApiError, requestUrl } from 'n8n-workflow';
 
 export async function freshdeskApiRequest(
 	this: IExecuteFunctions | ILoadOptionsFunctions,
 	method: IHttpRequestMethods,
-	resource: string,
+	resource: RequestPath,
 
 	body: any = {},
 	query: IDataObject = {},
 	uri?: string,
-	option: IDataObject = {},
+	option: Pick<IRequestOptions, 'resolveWithFullResponse'> = {},
 ) {
-	const credentials = await this.getCredentials('freshdeskApi');
+	const authentication = this.getNodeParameter('authentication', 0);
+	const credentialType = authentication === 'oAuth2' ? 'freshdeskOAuth2Api' : 'freshdeskApi';
+	const credentials = await this.getCredentials(credentialType);
 
-	const apiKey = `${credentials.apiKey}:X`;
-
-	const endpoint = 'freshdesk.com/api/v2';
-
-	let options: IRequestOptions = {
+	let options: Omit<IRequestOptions, 'uri' | 'url' | 'baseURL'> = {
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `${Buffer.from(apiKey).toString(BINARY_ENCODING)}`,
 		},
 		method,
 		body,
 		qs: query,
-		uri: uri || `https://${credentials.domain}.${endpoint}${resource}`,
 		json: true,
 	};
 	if (!Object.keys(body as IDataObject).length) {
@@ -42,8 +39,29 @@ export async function freshdeskApiRequest(
 		delete options.qs;
 	}
 	options = Object.assign({}, options, option);
+	const requestOptions = uri
+		? { ...options, uri }
+		: {
+				...options,
+				uri: requestUrl`https://${credentials.domain}.freshdesk.com/api/v2${resource}`,
+			};
 	try {
-		return await this.helpers.request(options);
+		if (credentialType === 'freshdeskOAuth2Api') {
+			// Adds the Bearer token and refreshes it when it expires
+			return await this.helpers.requestWithAuthentication.call(
+				this,
+				credentialType,
+				requestOptions,
+			);
+		}
+
+		// Keep the existing API key header so current workflows send the same request
+		const apiKey = `${credentials.apiKey}:X`;
+		requestOptions.headers = {
+			...requestOptions.headers,
+			Authorization: Buffer.from(apiKey).toString(BINARY_ENCODING),
+		};
+		return await this.helpers.request(requestOptions);
 	} catch (error) {
 		throw new NodeApiError(this.getNode(), error as JsonObject);
 	}
@@ -52,7 +70,7 @@ export async function freshdeskApiRequest(
 export async function freshdeskApiRequestAllItems(
 	this: IExecuteFunctions | ILoadOptionsFunctions,
 	method: IHttpRequestMethods,
-	endpoint: string,
+	endpoint: RequestPath,
 
 	body: any = {},
 	query: IDataObject = {},

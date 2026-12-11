@@ -474,7 +474,7 @@ describe('parseWorkflowCodeToBuilder', () => {
 			const code = "export default workflow('W').add(node('notARealNode', 'Oops'));";
 
 			expect(() => parseWorkflowCode(code)).toThrow(
-				"cannot find the latest version of node type 'n8n-nodes-base.notARealNode'",
+				"cannot find the default version of node type 'n8n-nodes-base.notARealNode'",
 			);
 		});
 

@@ -120,7 +120,6 @@ const N8nFormInputStub = defineComponent({
 // Modal + Select/Option use filename-inferred names (no N8n prefix).
 const stubs = {
 	AgentModal: AgentModalTestStub,
-	N8nHeading: { template: '<h2><slot /></h2>' },
 	N8nText: { template: '<span v-bind="$attrs"><slot /></span>' },
 	N8nTooltip: { template: '<span><slot /></span>' },
 	N8nIcon: { template: '<span />' },
@@ -130,7 +129,7 @@ const stubs = {
 		template:
 			'<button v-bind="$attrs" :disabled="disabled" @click="$emit(\'click\')"><slot name="icon" /><slot /></button>',
 	},
-	N8nSwitch2: {
+	N8nSwitch: {
 		props: ['modelValue'],
 		emits: ['update:modelValue'],
 		template:

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	affectedPackages,
+	dependencyAffectedPackages,
 	findWorkspaceRoot,
 	parseJsoncFile,
 	stripJsonComments,
@@ -161,22 +162,20 @@ describe('affectedPackages', () => {
 		);
 	});
 
-	it('expands all packages when a universal sink (workflow/core) changes', () => {
+	it('limits a sink package change (workflow/core) to its dependents', () => {
 		const rootDir = makeFixture({
 			patterns: ['packages/*'],
 			packages: {
 				'packages/workflow': { name: 'n8n-workflow' },
-				'packages/core': { name: 'n8n-core' },
+				'packages/core': { name: 'n8n-core', deps: ['n8n-workflow'] },
 				'packages/unrelated': { name: 'unrelated' },
 			},
 		});
 		expect(
 			affectedPackages({ rootDir, changedFiles: ['packages/workflow/src/Workflow.ts'] }),
-		).toEqual(['n8n-core', 'n8n-workflow', 'unrelated']);
+		).toEqual(['n8n-core', 'n8n-workflow']);
 		expect(affectedPackages({ rootDir, changedFiles: ['packages/core/src/x.ts'] })).toEqual([
 			'n8n-core',
-			'n8n-workflow',
-			'unrelated',
 		]);
 	});
 
@@ -188,6 +187,28 @@ describe('affectedPackages', () => {
 		expect(affectedPackages({ rootDir, changedFiles: ['pnpm-lock.yaml'] })).toEqual(['a', 'b']);
 	});
 
+	it('limits a lockfile change to the packages whose dependencies it changed', () => {
+		const rootDir = makeFixture({
+			patterns: ['packages/*'],
+			packages: {
+				'packages/a': { name: 'a' },
+				'packages/b': { name: 'b', deps: ['a'] },
+				'packages/c': { name: 'c' },
+			},
+		});
+		// No dependents walk: the impact already follows workspace links.
+		expect(
+			affectedPackages({
+				rootDir,
+				changedFiles: ['pnpm-lock.yaml'],
+				lockfileImpactedPackages: ['a'],
+			}),
+		).toEqual(['a']);
+		expect(
+			affectedPackages({ rootDir, changedFiles: ['pnpm-lock.yaml'], lockfileImpactedPackages: [] }),
+		).toEqual([]);
+	});
+
 	it('expands all packages when root package.json changes', () => {
 		const rootDir = makeFixture({
 			patterns: ['packages/*'],
@@ -196,12 +217,12 @@ describe('affectedPackages', () => {
 		expect(affectedPackages({ rootDir, changedFiles: ['package.json'] })).toEqual(['a', 'b']);
 	});
 
-	it('expands all packages when packages/@n8n/db/** changes (runtime-coupled schema)', () => {
+	it('limits a packages/@n8n/db/** change to its dependents', () => {
 		const rootDir = makeFixture({
 			patterns: ['packages/*', 'packages/@n8n/*'],
 			packages: {
 				'packages/@n8n/db': { name: '@n8n/db' },
-				'packages/cli': { name: 'n8n' },
+				'packages/cli': { name: 'n8n', deps: ['@n8n/db'] },
 				'packages/unrelated': { name: 'unrelated' },
 			},
 		});
@@ -210,7 +231,7 @@ describe('affectedPackages', () => {
 				rootDir,
 				changedFiles: ['packages/@n8n/db/src/entities/user.entity.ts'],
 			}),
-		).toEqual(['@n8n/db', 'n8n', 'unrelated']);
+		).toEqual(['@n8n/db', 'n8n']);
 	});
 
 	it('handles turbo extra-inputs pointing at another package', () => {
@@ -270,6 +291,100 @@ describe('affectedPackages', () => {
 		expect(
 			affectedPackages({ rootDir, changedFiles: ['packages/frontend/@n8n/stores/src/auth.ts'] }),
 		).toEqual(['stores']);
+	});
+});
+
+describe('dependencyAffectedPackages', () => {
+	const chain = {
+		patterns: ['packages/*'],
+		packages: {
+			'packages/i18n': { name: 'i18n' },
+			'packages/ui': { name: 'ui', deps: ['i18n'] },
+			'packages/app': { name: 'app', deps: ['ui'] },
+			'packages/other': { name: 'other' },
+		},
+	};
+
+	it('lists the transitive dependents of a changed package, not the package itself', () => {
+		const rootDir = makeFixture(chain);
+		expect(
+			dependencyAffectedPackages({ rootDir, changedFiles: ['packages/i18n/src/en.json'] }),
+		).toEqual(['app', 'ui']);
+	});
+
+	it('lists a changed package when one of its dependencies also changed', () => {
+		const rootDir = makeFixture(chain);
+		expect(
+			dependencyAffectedPackages({
+				rootDir,
+				changedFiles: ['packages/i18n/src/en.json', 'packages/ui/src/a.test.ts'],
+			}),
+		).toEqual(['app', 'ui']);
+	});
+
+	it('lists editor-ui when design-system and editor-ui changed together', () => {
+		const rootDir = makeFixture({
+			patterns: ['packages/frontend/**'],
+			packages: {
+				'packages/frontend/@n8n/design-system': { name: '@n8n/design-system' },
+				'packages/frontend/editor-ui': { name: 'n8n-editor-ui', deps: ['@n8n/design-system'] },
+			},
+		});
+		expect(
+			dependencyAffectedPackages({
+				rootDir,
+				changedFiles: [
+					'packages/frontend/@n8n/design-system/src/components/N8nScrollArea/N8nScrollArea.vue',
+					'packages/frontend/editor-ui/src/a.ts',
+				],
+			}),
+		).toEqual(['n8n-editor-ui']);
+	});
+
+	it('returns empty when only packages without changed dependencies changed', () => {
+		const rootDir = makeFixture(chain);
+		expect(
+			dependencyAffectedPackages({
+				rootDir,
+				changedFiles: ['packages/app/src/a.ts', 'packages/other/src/b.ts'],
+			}),
+		).toEqual([]);
+	});
+
+	it('does not follow an ignored dependency', () => {
+		const rootDir = makeFixture({
+			patterns: ['packages/*'],
+			packages: {
+				'packages/ui': { name: 'ui' },
+				'packages/server': { name: 'server', deps: ['ui'], ignoreDeps: ['ui'] },
+			},
+		});
+		expect(dependencyAffectedPackages({ rootDir, changedFiles: ['packages/ui/src/x.ts'] })).toEqual(
+			[],
+		);
+	});
+
+	it('lists the consumer of a changed turbo extra input and its dependents', () => {
+		const rootDir = makeFixture({
+			patterns: ['packages/*'],
+			packages: {
+				'packages/cli': { name: 'n8n' },
+				'packages/nodes-base': { name: 'n8n-nodes-base' },
+				'packages/nodes-consumer': { name: 'consumer', deps: ['n8n-nodes-base'] },
+			},
+			turboTasks: [
+				{ taskId: 'n8n-nodes-base#test', inputs: ['../cli/src/public-api/v1/**/*.yml'] },
+			],
+		});
+		expect(
+			dependencyAffectedPackages({
+				rootDir,
+				changedFiles: [
+					'packages/cli/src/public-api/v1/openapi.yml',
+					'packages/nodes-base/nodes/A.node.ts',
+				],
+			}),
+		).toEqual(['consumer', 'n8n-nodes-base']);
 	});
 });
 

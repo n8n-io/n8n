@@ -8,14 +8,8 @@
  * `resolve` event that the consumer translates into its own confirm/resolve
  * transport call.
  */
-import {
-	N8nButton,
-	N8nIcon,
-	N8nLoading,
-	N8nText,
-	updatedIconSet,
-	type IconName,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText, updatedIconSet, type IconName } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { N8N_CHAT_INTEGRATION_TYPE, type ChatIntegrationDescriptor } from '@n8n/api-types';
@@ -31,6 +25,7 @@ import {
 } from '@/features/agents/channels/registry';
 import { provideAgentPersonalisation } from '@/features/agents/channels/agentPersonalisation';
 import { useN8nChatChannel } from '@/features/agents/channels/n8nChat/useN8nChatChannel';
+import { n8nChatConnectLabelKey } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import type {
 	AgentChannelRestart,
 	AgentChannelRuntime,
@@ -89,7 +84,7 @@ const submitted = ref(false);
 const connectionInFlight = ref(false);
 const agent = ref<AgentResource | null>(null);
 // This card is not under the builder, so it provides the agent's look itself.
-provideAgentPersonalisation(() => agent.value?.schema?.personalisation);
+provideAgentPersonalisation(() => agent.value?.config?.personalisation);
 const catalogLoading = ref(false);
 const catalogLoadFailed = ref(false);
 const isN8nChat = computed(() => props.integrationType === N8N_CHAT_INTEGRATION_TYPE);
@@ -259,7 +254,8 @@ function restartSetup(restart: AgentChannelRestart) {
 async function writeChannelConfig(): Promise<boolean> {
 	if (isBlocked() || channelActionInFlight.value) return false;
 	const credentialId = currentChannelCredentialId.value;
-	if (!credentialId || channelViewRef.value?.validationError) return false;
+	const credentialRequired = channelViewRef.value?.credentialRequired !== false;
+	if ((credentialRequired && !credentialId) || channelViewRef.value?.validationError) return false;
 
 	connectionInFlight.value = true;
 	try {
@@ -492,7 +488,7 @@ watch(
 				data-testid="channel-setup-card-n8n-chat-save"
 				@click="saveN8nChat"
 			>
-				{{ i18n.baseText('agents.channels.n8nChat.makeAvailable') }}
+				{{ i18n.baseText(n8nChatConnectLabelKey()) }}
 			</N8nButton>
 		</footer>
 	</div>

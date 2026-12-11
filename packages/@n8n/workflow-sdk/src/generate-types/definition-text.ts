@@ -13,7 +13,7 @@ export const TAB = '\t';
  * Increase this number when the text of the generated definitions changes.
  * It is part of the generation hash, so existing output is generated again.
  */
-export const DEFINITION_FORMAT_VERSION = 2;
+export const DEFINITION_FORMAT_VERSION = 3;
 
 const NAMED_ENTITIES: Record<string, string> = {
 	lt: '<',

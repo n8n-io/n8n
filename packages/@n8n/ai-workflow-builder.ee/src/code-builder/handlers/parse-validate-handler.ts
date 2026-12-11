@@ -6,6 +6,7 @@
  * places in the code builder agent.
  */
 
+import { getDefaultNodeVersion } from '@n8n/ai-utilities/node-catalog';
 import type { Logger } from '@n8n/backend-common';
 import {
 	connectRequiredSubnodeInputs,
@@ -25,8 +26,10 @@ import { stripImportStatements } from '../utils/extract-code';
 /**
  * The SDK error for a node that has no version, when the SDK does not know the node type.
  * The SDK has no typed error for this case, so the node type is read from the message.
+ * The message can say "latest version" or "default version".
  */
-const UNKNOWN_LATEST_VERSION_ERROR = /cannot find the latest version of node type '([^']+)'/;
+const UNKNOWN_NODE_VERSION_ERROR =
+	/cannot find the (?:latest|default) version of node type '([^']+)'/;
 
 /**
  * Error thrown when workflow code parsing fails.
@@ -91,16 +94,17 @@ export class ParseValidateHandler {
 		return connectRequiredSubnodeInputs(json, this.nodeTypesProvider);
 	}
 
-	/** Latest version of a node type that the provider knows. */
-	private latestVersionFromProvider(nodeType: string): number | undefined {
+	/**
+	 * Default version of a node type that the provider knows. This is the version that a
+	 * new node gets. It is not always the latest version: a newer version can be opt-in.
+	 */
+	private defaultVersionFromProvider(nodeType: string): number | undefined {
 		if (!this.nodeTypesProvider) return undefined;
 		try {
-			// Without a version, the provider returns the default version of the node.
-			const { version } = this.nodeTypesProvider.getByNameAndVersion(nodeType).description;
-			const versions = (Array.isArray(version) ? version : [version]).filter(
-				(candidate) => typeof candidate === 'number' && Number.isFinite(candidate),
-			);
-			return versions.length > 0 ? Math.max(...versions) : undefined;
+			// Without a version, the provider returns the description that serves the default version.
+			const { description } = this.nodeTypesProvider.getByNameAndVersion(nodeType);
+			const version = getDefaultNodeVersion(description);
+			return Number.isFinite(version) ? version : undefined;
 		} catch {
 			return undefined;
 		}
@@ -109,7 +113,7 @@ export class ParseValidateHandler {
 	/**
 	 * Parse workflow code to a builder.
 	 *
-	 * Code in the compact form can omit a node version. The SDK then needs the latest
+	 * Code in the compact form can omit a node version. The SDK then needs the default
 	 * version, which the host gives with a resolver or with node definition dirs. When
 	 * the SDK does not know a node type, the handler takes the version from its provider,
 	 * registers it, and parses the code again.
@@ -121,10 +125,10 @@ export class ParseValidateHandler {
 				return parseWorkflowCodeToBuilder(code);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : '';
-				const nodeType = UNKNOWN_LATEST_VERSION_ERROR.exec(message)?.[1];
+				const nodeType = UNKNOWN_NODE_VERSION_ERROR.exec(message)?.[1];
 				// A node type that fails again after its registration would loop forever.
 				if (nodeType === undefined || registered.has(nodeType)) throw error;
-				const version = this.latestVersionFromProvider(nodeType);
+				const version = this.defaultVersionFromProvider(nodeType);
 				if (version === undefined) throw error;
 				registerNodeVersions({ [nodeType]: version });
 				registered.add(nodeType);

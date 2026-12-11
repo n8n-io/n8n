@@ -56,7 +56,12 @@ const sessionIdleTimeoutMinutes = z.number().int().positive().nullable().optiona
 
 export const AgentTelegramSettingsSchema = z
 	.object({
-		accessMode: z.enum(AGENT_TELEGRAM_ACCESS_MODES),
+		// Builders read this description in the config schema reference.
+		accessMode: z
+			.enum(AGENT_TELEGRAM_ACCESS_MODES)
+			.describe(
+				'The channel setup asks the user for this and allowedUsers. Omit settings when you add the channel',
+			),
 		allowedUsers: z
 			.array(
 				z
@@ -75,7 +80,7 @@ export const AgentTelegramSettingsSchema = z
 	.superRefine((settings, ctx) => {
 		if (settings.accessMode === 'private' && settings.allowedUsers.length === 0) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['allowedUsers'],
 				message: 'Add at least one Telegram user ID or username',
 			});
@@ -189,20 +194,49 @@ export const AgentTeamsSettingsSchema = z
 		// nothing, and would read to the user as if it were in effect.
 		if (value.readAllChannelMessages && !value.teamChannels) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['readAllChannelMessages'],
 				message: 'Turn on team channels before reading all channel messages',
 			});
 		}
 		if (value.readAllGroupMessages && !value.groupChats) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['readAllGroupMessages'],
 				message: 'Turn on group and meeting chats before reading all group messages',
 			});
 		}
 	});
 export type AgentTeamsIntegrationSettings = z.infer<typeof AgentTeamsSettingsSchema>;
+
+export const WEBHOOK_INTEGRATION_TYPE = 'webhook' as const;
+
+export const AGENT_WEBHOOK_AUTHENTICATIONS = ['none', 'headerAuth', 'jwtAuth'] as const;
+export type AgentWebhookAuthentication = (typeof AGENT_WEBHOOK_AUTHENTICATIONS)[number];
+
+export const AgentWebhookSettingsSchema = z
+	.object({ authentication: z.enum(AGENT_WEBHOOK_AUTHENTICATIONS) })
+	.strict();
+export type AgentWebhookIntegrationSettings = z.infer<typeof AgentWebhookSettingsSchema>;
+
+/** The credential type that each webhook authentication checks against. */
+const WEBHOOK_CREDENTIAL_TYPES = {
+	none: undefined,
+	headerAuth: 'httpHeaderAuth',
+	jwtAuth: 'jwtAuth',
+} as const satisfies Record<AgentWebhookAuthentication, string | undefined>;
+
+export function webhookCredentialType(settings: AgentWebhookIntegrationSettings | undefined) {
+	return settings ? WEBHOOK_CREDENTIAL_TYPES[settings.authentication] : undefined;
+}
+
+/** The authentication of a webhook entry. `undefined` while the entry has no settings. */
+export function webhookAuthentication(integration: {
+	settings?: unknown;
+}): AgentWebhookAuthentication | undefined {
+	const settings = AgentWebhookSettingsSchema.safeParse(integration.settings);
+	return settings.success ? settings.data.authentication : undefined;
+}
 
 export const AgentIntegrationSettingsSchema = z.union([
 	AgentTelegramSettingsSchema,
@@ -213,6 +247,7 @@ export const AgentIntegrationSettingsSchema = z.union([
 	// Teams was left out while it aliased the shared shape, when the entry was a
 	// no-op. Its settings now differ, so leaving it out would reject them.
 	AgentTeamsSettingsSchema,
+	AgentWebhookSettingsSchema,
 	z.undefined(),
 ]);
 export type AgentIntegrationSettings = z.infer<typeof AgentIntegrationSettingsSchema>;
@@ -268,15 +303,29 @@ const n8nChatIntegration = z
 	})
 	.strict();
 
+/**
+ * The authentication decides whether the webhook holds a credential. A copy of
+ * an agent drops the settings, so the copy is a draft until its setup is done.
+ */
+const webhookIntegration = z.object({
+	type: z.literal(WEBHOOK_INTEGRATION_TYPE),
+	credentialId: z.string(),
+	settings: AgentWebhookSettingsSchema.optional(),
+	approval,
+});
+
 export const AgentIntegrationSchema = z.discriminatedUnion('type', credentialIntegrations);
 
 /** Draft config variant that allows cleared stale credential IDs. */
 export const AgentIntegrationConfigSchema = z.discriminatedUnion('type', [
 	...draftCredentialIntegrations,
 	n8nChatIntegration,
+	webhookIntegration,
 ]);
 
 export type AgentIntegrationConfig = z.infer<typeof AgentIntegrationConfigSchema>;
+
+export type AgentWebhookIntegrationConfig = z.infer<typeof webhookIntegration>;
 
 export type CredentialAgentIntegrationConfig = Exclude<
 	AgentIntegrationConfig,

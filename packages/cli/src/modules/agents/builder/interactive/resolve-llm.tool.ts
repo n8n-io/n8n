@@ -177,7 +177,7 @@ function nextStepFor(result: Record<string, unknown>): string | undefined {
 			}
 			return result.availableModelsTruncated === true
 				? 'availableModels is only a sample of totalAvailableModels. Ask the user with ' +
-						'agent_builder_ask_questions instead of treating it as the full list. Never retry the id that failed.'
+						'ask_user instead of treating it as the full list. Never retry the id that failed.'
 				: 'Retry with a model from availableModels. Never retry the id that failed.';
 		case 'ambiguous_credential':
 			return `${DEFER_OR_ASK} When the user picks a credential, pass its credentialId.`;
@@ -225,9 +225,10 @@ async function listCallableModels(
 		const models = await modelLookup.list(credential.id, credential.type, provider);
 		return {
 			ok: true,
-			models: models.map(({ name, value, servedModel }) => ({
+			models: models.map(({ name, value, metadata, servedModel }) => ({
 				name: normalizeProviderModelId(provider, name),
 				value: normalizeProviderModelId(provider, value),
+				...(metadata ? { metadata } : {}),
 				...(servedModel ? { servedModel } : {}),
 			})),
 		};
@@ -320,8 +321,8 @@ async function resolveDefaultModelForCredential(
 }
 
 /**
- * A provider without a default model has user-named models (Microsoft Foundry
- * deployments). A single listed model is used; otherwise the user picks one.
+ * Use the credential's live list when the provider has no default model.
+ * Select a single Foundry deployment. Let the user select an Ollama model.
  */
 async function resolveWithoutDefaultModel(
 	credential: CredentialListItem,
@@ -330,7 +331,7 @@ async function resolveWithoutDefaultModel(
 ) {
 	const lookup = await listCallableModels(credential, provider, modelLookup);
 	if (!lookup.ok) return modelLookupFailed(provider, undefined, lookup.error);
-	if (lookup.models.length === 1) {
+	if (provider === 'azure-openai' && lookup.models.length === 1) {
 		return toLlmResolution(credential, provider, lookup.models[0].value);
 	}
 	return unknownModel(provider, undefined, lookup.models);

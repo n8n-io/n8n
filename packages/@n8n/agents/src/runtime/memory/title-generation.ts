@@ -6,6 +6,7 @@ import type {
 	ModelConfig,
 	PromptCachingConfig,
 	SideCallUsageReport,
+	ThreadTitleUpdate,
 	TokenUsage,
 } from '../../types/sdk/agent';
 import type { AgentDbMessage } from '../../types/sdk/message';
@@ -15,7 +16,9 @@ import { incrementTokenCountFromUsage } from '../loop/execution-counter';
 import { computeSideCallCost } from '../loop/side-call-cost';
 import { loadAi } from '../model/lazy-ai';
 import { createModel, type FetchFn } from '../model/model-factory';
+import { resolveBackgroundCallProviderOptions } from '../model/provider-quirks';
 import { toTokenUsage } from '../streaming/stream';
+import { buildFunctionIdHeaders } from '../telemetry/function-id';
 import { buildAiSdkTelemetry } from '../telemetry/telemetry-options';
 
 const logger = createFilteredLogger();
@@ -63,6 +66,8 @@ interface GenerateTitleFromMessageOptions {
 	instructions?: string;
 	telemetry?: BuiltTelemetry;
 	executionCounter?: AgentExecutionCounter;
+	/** Sent verbatim as the `x-n8n-function-id` header. */
+	functionId?: string;
 }
 
 /**
@@ -126,6 +131,7 @@ export async function generateTitleFromMessage(
 		return null;
 	}
 
+	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	const result = await loadAi().generateText({
 		model,
 		instructions: opts?.instructions ?? DEFAULT_TITLE_INSTRUCTIONS,
@@ -135,6 +141,8 @@ export async function generateTitleFromMessage(
 				content: `Generate a title for the following first message of a conversation. Do not answer the message — only produce the title.\n\n<message>\n${trimmed}\n</message>`,
 			},
 		],
+		...(providerOptions ? { providerOptions } : {}),
+		...buildFunctionIdHeaders(opts?.functionId),
 		...buildAiSdkTelemetry(opts?.telemetry, { fallbackFunctionId: 'title-generation' }),
 	});
 	incrementTokenCountFromUsage(opts?.executionCounter, result.usage);
@@ -176,10 +184,13 @@ Here's the conversation:
 ${trimmed}
 </conversation>`;
 
+	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	const result = await loadAi().generateText({
 		model,
 		instructions: opts?.instructions ?? DEFAULT_TITLE_AND_EMOJI_INSTRUCTIONS,
 		messages: [{ role: 'user', content: wrappedMessage }],
+		...(providerOptions ? { providerOptions } : {}),
+		...buildFunctionIdHeaders(opts?.functionId),
 		...buildAiSdkTelemetry(opts?.telemetry, { fallbackFunctionId: 'title-generation' }),
 	});
 	incrementTokenCountFromUsage(opts?.executionCounter, result.usage);
@@ -228,7 +239,7 @@ function firstUserText(turnDelta: AgentDbMessage[]): string | undefined {
 /**
  * Generate a title and emoji for a thread if it doesn't already have one.
  *
- * Designed to run fire-and-forget after the agent response is complete.
+ * Designed to run in the background, beside the agent loop of the run.
  * All errors are caught and logged — title generation failures never
  * block or break the agent response.
  */
@@ -241,6 +252,8 @@ export async function generateThreadTitle(opts: {
 	agentModel: ModelConfig;
 	/** Proxy/SSRF-aware `fetch` for the title model call (see {@link AgentRuntimeConfig.modelFetch}). */
 	modelFetch?: FetchFn;
+	/** The owning runtime's `functionId`; the title call sends `<functionId>.title`. */
+	functionId?: string;
 	telemetry?: BuiltTelemetry;
 	/** Messages from the current turn, used to find the first user message. */
 	turnDelta: AgentDbMessage[];
@@ -252,9 +265,12 @@ export async function generateThreadTitle(opts: {
 	 * add the USD cost to the execution and thread totals. Best-effort.
 	 */
 	onSideCallUsage?: (report: SideCallUsageReport) => void | Promise<void>;
+	/** Host callback that receives the title once it is stored. Best-effort. */
+	onThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>;
 	/** Agent prompt-caching config, used to resolve Anthropic cache-write pricing for the title model. */
 	promptCaching?: PromptCachingConfig;
 }): Promise<void> {
+	let stored: ThreadTitleUpdate | undefined;
 	try {
 		const thread = await opts.memory.getThread(opts.threadId);
 		if (thread?.title) return;
@@ -268,6 +284,7 @@ export async function generateThreadTitle(opts: {
 			instructions: opts.titleConfig.instructions,
 			telemetry: opts.telemetry,
 			executionCounter: opts.executionCounter,
+			...(opts.functionId ? { functionId: `${opts.functionId}.title` } : {}),
 		});
 		if (!generated) return;
 
@@ -308,8 +325,15 @@ export async function generateThreadTitle(opts: {
 			title,
 			...(metadata ? { metadata } : {}),
 		});
+		stored = { threadId: opts.threadId, title, ...(emoji ? { emoji } : {}) };
 	} catch (error) {
 		logger.warn('Failed to generate thread title', { error });
+	}
+	if (!stored || !opts.onThreadTitle) return;
+	try {
+		await opts.onThreadTitle(stored);
+	} catch (error) {
+		logger.warn('Failed to report the thread title to the host', { error });
 	}
 }
 

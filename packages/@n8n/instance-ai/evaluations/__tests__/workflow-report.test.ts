@@ -55,7 +55,7 @@ describe('intercepted request rendering', () => {
 										// (broken routing); the report must tolerate it.
 										url: undefined as unknown as string,
 										method: 'GET',
-										nodeType: 'n8n-nodes-base.openAi',
+										nodeType: '@n8n/n8n-nodes-langchain.openAi',
 									},
 								],
 							},
@@ -131,6 +131,31 @@ describe('build expectations in the workflow report', () => {
 		expect(html).not.toContain('&#10007;'); // no genuine-fail icon
 	});
 
+	it('shows a not-tested verdict apart from a missing verdict', () => {
+		const html = generateWorkflowReport([
+			resultWith([
+				{ expectation: 'posts to Slack', pass: true, reason: 'has Slack node' },
+				{
+					expectation: 'on suspend, explains the credential',
+					pass: false,
+					reason: 'not tested: the agent never suspended',
+					incomplete: true,
+					notTested: true,
+				},
+				{
+					expectation: 'asked before building',
+					pass: false,
+					reason: 'no verdict returned',
+					incomplete: true,
+				},
+			]),
+		]);
+
+		expect(html).toContain('1/1 · 1 not tested · 1 no verdict');
+		expect(html).toContain('expectation not-tested');
+		expect(html).not.toContain('&#10007;');
+	});
+
 	it('omits the section entirely when there are no expectation results', () => {
 		const html = generateWorkflowReport([resultWith(undefined)]);
 		expect(html).not.toContain('Build expectations');
@@ -185,7 +210,7 @@ describe('transcript rendering', () => {
 		expect(html).toContain('<span class="transcript-inline-arg">workflow-builder</span>');
 	});
 
-	it('surfaces a skipped workflow_builder_ask_user answer so it is not mistaken for unanswered', () => {
+	it('surfaces a skipped ask_user answer so it is not mistaken for unanswered', () => {
 		const result: WorkflowTestCaseResult = {
 			testCase: TEST_CASE,
 			workflowBuildSuccess: true,
@@ -212,7 +237,7 @@ describe('transcript rendering', () => {
 		};
 		const html = generateWorkflowReport([result]);
 		expect(html).toContain('👤 (skipped)');
-		expect(html).toContain('workflow_builder_ask_user (with answers)');
+		expect(html).toContain('ask_user (with answers)');
 		expect(html).toContain('<code>single</code>');
 	});
 });

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nSpinner, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
 
 import type { INodeUi } from '@/Interface';
 import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants/nodeTypes';
@@ -25,6 +25,7 @@ const props = withDefaults(
 		isTestingCredential?: boolean;
 		highlightNodeIds?: string[];
 		telemetryPayload?: Record<string, unknown>;
+		pinHeaderExtra?: boolean;
 	}>(),
 	{
 		loading: false,
@@ -34,6 +35,7 @@ const props = withDefaults(
 		isTestingCredential: false,
 		highlightNodeIds: () => [],
 		telemetryPayload: () => ({}),
+		pinHeaderExtra: false,
 	},
 );
 
@@ -130,11 +132,10 @@ defineExpose({ markInteracted });
 		@mouseleave="onCardMouseLeave"
 	>
 		<header :data-test-id="`${cardTestId}-header`" :class="$style.header" @click="onHeaderClick">
-			<N8nIcon
+			<N8nSpinner
 				v-if="!expanded && loading && !isComplete"
+				type="dots"
 				:data-test-id="`${cardTestId}-loading-icon`"
-				icon="spinner"
-				:spin="true"
 				:class="$style['loading-icon']"
 				size="medium"
 			/>
@@ -149,7 +150,7 @@ defineExpose({ markInteracted });
 			<N8nText :class="$style['card-title']" size="medium" color="text-dark">
 				{{ title }}
 			</N8nText>
-			<div :class="$style['header-extra']">
+			<div :class="[$style['header-extra'], { [$style.pinned]: pinHeaderExtra }]">
 				<slot name="header-extra" />
 			</div>
 			<N8nIcon
@@ -239,7 +240,7 @@ defineExpose({ markInteracted });
 			display: block;
 		}
 
-		.header-extra {
+		.header-extra:not(.pinned) {
 			display: none;
 		}
 	}

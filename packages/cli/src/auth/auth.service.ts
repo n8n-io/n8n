@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import type { AuthenticatedRequest, Person, User } from '@n8n/db';
+import type { AuthenticatedRequest, Person } from '@n8n/db';
 import { GLOBAL_OWNER_ROLE, InvalidAuthTokenRepository, PersonRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -13,6 +13,9 @@ import type { StringValue as TimeUnitValue } from 'ms';
 
 import { AUTH_COOKIE_NAME, RESPONSE_ERROR_MESSAGES } from '@/constants';
 import { AuthError, ForbiddenError } from '@n8n/errors';
+import type { AuthRequestRejectionReason } from '@/events/maps/relay.event-map';
+import type { UserLike } from '@/types/user-like.types';
+import { getRoutePattern } from '@/utils/route-pattern';
 import { License } from '@/license';
 import { MfaService } from '@/mfa/mfa.service';
 import {
@@ -91,6 +94,19 @@ interface EmailChangeToken {
 	hash: string;
 }
 
+/** Thrown inside the auth middleware so its catch can tell an MFA rejection from an invalid session. */
+class MfaNotUsedError extends AuthError {
+	constructor() {
+		super('MFA not used during authentication');
+	}
+}
+
+function rejectionReasonOf(error: Error): AuthRequestRejectionReason {
+	if (error instanceof TokenExpiredError) return 'session_expired';
+	if (error instanceof MfaNotUsedError) return 'mfa';
+	return 'session_invalid';
+}
+
 @Service()
 export class AuthService {
 	/**
@@ -102,9 +118,7 @@ export class AuthService {
 	private skipBrowserIdCheckEndpoints: Array<string | RegExp>;
 
 	constructor(
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		private readonly eventService: EventService,
-		// EOF Experiment cleanup
 		private readonly globalConfig: GlobalConfig,
 		private readonly logger: Logger,
 		private readonly license: License,
@@ -177,7 +191,7 @@ export class AuthService {
 						// If MFA is enforced, we need to check if the user has MFA enabled and used it during authentication
 						if (user.mfaEnabled) {
 							// If the user has MFA enforced, but did not use it during authentication, we need to throw an error
-							throw new AuthError('MFA not used during authentication');
+							throw new MfaNotUsedError();
 						} else {
 							// User doesn't have MFA enabled, but MFA is enforced
 							// They need to set up MFA before accessing most endpoints
@@ -193,6 +207,7 @@ export class AuthService {
 							}
 
 							// In this case we don't want to clear the cookie, to allow for MFA setup
+							this.reportRejectedRequest(req, 'mfa', { id: user.id });
 							res.status(401).json({ status: 'error', message: 'Unauthorized', mfaRequired: true });
 							return;
 						}
@@ -205,6 +220,7 @@ export class AuthService {
 				} catch (error) {
 					if (error instanceof JsonWebTokenError || error instanceof AuthError) {
 						this.clearCookie(res);
+						this.reportRejectedRequest(req, rejectionReasonOf(error), this.subjectOf(token, error));
 					} else {
 						throw error;
 					}
@@ -218,6 +234,38 @@ export class AuthService {
 			else if (shouldSkipAuth) next();
 			else res.status(401).json({ status: 'error', message: 'Unauthorized' });
 		};
+	}
+
+	/**
+	 * Records a session cookie that a gate refused. The event is the only place an expired
+	 * session gets counted: a session has no server-side moment of expiry of its own.
+	 */
+	private reportRejectedRequest(
+		req: Request,
+		reason: AuthRequestRejectionReason,
+		user: UserLike | undefined,
+	) {
+		this.eventService.emit('auth-request-rejected', {
+			...(user && { user }),
+			method: req.method,
+			endpoint: getRoutePattern(req),
+			reason,
+			statusCode: 401,
+		});
+	}
+
+	/**
+	 * The user id a refused cookie names, read without verifying the signature again. It is
+	 * trusted only when the signature was already checked: an expired token, or a token the
+	 * service refused after verifying it (revoked, stale hash, unknown user, MFA not used). A
+	 * token with a bad signature or format names nobody.
+	 */
+	private subjectOf(token: string, error: Error): UserLike | undefined {
+		if (error instanceof JsonWebTokenError && !(error instanceof TokenExpiredError)) return;
+
+		const payload: unknown = this.jwtService.decodeUnverified(token);
+		const id = isRecord(payload) && typeof payload.id === 'string' ? payload.id : undefined;
+		return id === undefined ? undefined : { id };
 	}
 
 	/**
@@ -310,21 +358,21 @@ export class AuthService {
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	issueCookie(
 		res: Response,
-		user: User,
+		person: Person,
 		usedMfa: boolean,
 		browserId?: string,
 		isEmbed?: boolean,
 		cookieOverrides?: { sameSite?: 'strict' | 'lax' | 'none'; secure?: boolean },
 	) {
-		this.setAuthCookie(res, user, usedMfa, browserId, isEmbed, cookieOverrides);
-		this.eventService.emit('experiment-user-first-login', { userId: user.id, at: Date.now() });
+		this.setAuthCookie(res, person, usedMfa, browserId, isEmbed, cookieOverrides);
+		this.eventService.emit('experiment-user-first-login', { userId: person.id, at: Date.now() });
 	}
 	// EOF Experiment cleanup
 
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users): rename setAuthCookie to public issueCookie; keep the method body.
 	private setAuthCookie(
 		res: Response,
-		user: User,
+		person: Person,
 		usedMfa: boolean,
 		browserId?: string,
 		isEmbed?: boolean,
@@ -334,11 +382,11 @@ export class AuthService {
 		// If the instance has exceeded its user quota, prevent non-owners from logging in
 		// oxlint-disable-next-line typescript/no-deprecated
 		const isWithinUsersLimit = this.license.isWithinUsersLimit();
-		if (user.role.slug !== GLOBAL_OWNER_ROLE.slug && !isWithinUsersLimit) {
+		if (person.role.slug !== GLOBAL_OWNER_ROLE.slug && !isWithinUsersLimit) {
 			throw new ForbiddenError(RESPONSE_ERROR_MESSAGES.USERS_QUOTA_REACHED);
 		}
 
-		const token = this.issueJWT(user, usedMfa, browserId, isEmbed);
+		const token = this.issueJWT(person, usedMfa, browserId, isEmbed);
 		const { samesite, secure } = this.globalConfig.auth.cookie;
 		res.cookie(AUTH_COOKIE_NAME, token, {
 			maxAge: this.jwtExpiration * Time.seconds.toMilliseconds,
@@ -348,10 +396,10 @@ export class AuthService {
 		});
 	}
 
-	issueJWT(user: User, usedMfa: boolean = false, browserId?: string, isEmbed?: boolean) {
+	issueJWT(person: Person, usedMfa: boolean = false, browserId?: string, isEmbed?: boolean) {
 		const payload: AuthJwtPayload = {
-			id: user.id,
-			hash: this.createJWTHash(user),
+			id: person.id,
+			hash: this.createJWTHash(person),
 			browserId: browserId && this.hash(browserId),
 			usedMfa,
 			...(isEmbed && { isEmbed }),
@@ -585,10 +633,15 @@ export class AuthService {
 		return person;
 	}
 
-	createJWTHash({ email, password, mfaEnabled, mfaSecret }: User) {
+	createJWTHash({ email, password, mfaEnabled, mfaSecret, sessionGeneration }: Person) {
 		const payload = [email, password];
 		if (mfaEnabled && mfaSecret) {
 			payload.push(mfaSecret);
+		}
+		// Undefined counts as 0, the column default. Keep the column `int`:
+		// Postgres returns `bigint` as a string, which this check would skip.
+		if (typeof sessionGeneration === 'number' && sessionGeneration > 0) {
+			payload.push(`gen:${sessionGeneration}`);
 		}
 		return this.hash(payload.join(':')).substring(0, 10);
 	}

@@ -1,5 +1,5 @@
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-import { EventService } from '@n8n/backend-services';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 // EOF Experiment cleanup
 import type { AgentActor, AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
 import type { User } from '@n8n/db';
@@ -8,9 +8,8 @@ import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import isEqual from 'lodash/isEqual';
 import { InstanceSettings } from 'n8n-core';
 
-import { Telemetry } from '@/telemetry';
-
 import { buildVectorStoreFingerprints } from './agent-knowledge-telemetry';
+import type { AgentDraftSkillPinState } from './agent-skill-version-telemetry.service';
 import { buildAgentCapabilityTelemetryProperties } from './agent-telemetry';
 import { builderTelemetrySessionProperties } from './builder/builder-telemetry-session';
 import type { Agent } from './entities/agent.entity';
@@ -157,6 +156,8 @@ export interface AgentModificationEvent {
 	by: AgentActor;
 	changedParts: AgentConfigPart[];
 	changedSettings?: AgentConfigSetting[];
+	/** Aggregate draft skill pin counts. Resolved asynchronously when pinned refs exist. */
+	draftSkillPinState?: AgentDraftSkillPinState;
 }
 
 export type AgentCreationEvent = Omit<AgentModificationEvent, 'changedParts' | 'changedSettings'>;
@@ -187,6 +188,7 @@ function modificationProperties({
 	projectId,
 	user,
 	changedParts,
+	draftSkillPinState,
 }: AgentModificationEvent) {
 	return {
 		agent_id: agent.id,
@@ -194,6 +196,7 @@ function modificationProperties({
 		user_id: user.id,
 		changed_parts: changedParts,
 		...buildAgentCapabilityTelemetryProperties(config, agent.integrations),
+		...draftSkillPinState,
 		has_published_version: Boolean(agent.activeVersionId),
 	} as const;
 }
@@ -202,7 +205,7 @@ function modificationProperties({
 @Service()
 export class AgentModificationTelemetryService {
 	constructor(
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly instanceSettings: InstanceSettings,
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		private readonly eventService: EventService,

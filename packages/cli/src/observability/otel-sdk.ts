@@ -24,7 +24,7 @@ import {
 } from '@opentelemetry/resources';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import type { BasicTracerProvider } from '@opentelemetry/sdk-trace-base';
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 
 import { createAgent365TracerProvider } from './agent-365-provider';
 import { SampledParentSampler, SampledSpanProcessor } from './customer-sampling';
@@ -201,14 +201,26 @@ export class OtelSdk {
 
 	private diagnosticsLogger(): DiagLogger {
 		return {
-			error: (...args: unknown[]) => this.logger.error('OpenTelemetry diagnostics error', { args }),
-			warn: (...args: unknown[]) => this.logger.warn('OpenTelemetry diagnostics warning', { args }),
+			error: (...args: unknown[]) => {
+				if (isSamplerEnvDiagnostic(args)) return;
+				this.logger.error('OpenTelemetry diagnostics error', { args });
+			},
+			warn: (...args: unknown[]) => {
+				if (isSamplerEnvDiagnostic(args)) return;
+				this.logger.warn('OpenTelemetry diagnostics warning', { args });
+			},
 			info: (...args: unknown[]) => this.logger.info('OpenTelemetry diagnostics info', { args }),
 			debug: (...args: unknown[]) => this.logger.debug('OpenTelemetry diagnostics debug', { args }),
 			verbose: (...args: unknown[]) =>
 				this.logger.debug('OpenTelemetry diagnostics verbose', { args }),
 		};
 	}
+}
+
+// n8n reads OTEL_TRACES_SAMPLER itself, so these SDK fallbacks apply only to the @n8n/agents providers.
+function isSamplerEnvDiagnostic(args: unknown[]): boolean {
+	const [message] = args;
+	return typeof message === 'string' && message.includes('OTEL_TRACES_SAMPLER');
 }
 
 function resourceDetectors(): ResourceDetector[] {

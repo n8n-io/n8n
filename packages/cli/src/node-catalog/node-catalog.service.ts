@@ -15,11 +15,7 @@ import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { synthesizeNodeTypeDef } from '@/modules/mcp-registry/synthesize-type-def';
 
 import { getModuleDisabledNodeTypes } from './module-gated-node-types';
-import {
-	createNodeVersionResolver,
-	indexLatestNodeVersions,
-	type LatestNodeVersionResolver,
-} from './node-version-resolver';
+import type { DefaultNodeVersionResolver } from './node-version-resolver';
 import { findRegistryMatches, type RegistryCandidate } from './registry-lookup';
 
 export type NodeFilter = (nodeId: string) => boolean;
@@ -174,7 +170,7 @@ export class NodeCatalogService {
 	private descriptionsById = new Map<string, INodeTypeDescription[]>();
 
 	/** Answers from the current descriptions. Replaced each time the descriptions are indexed. */
-	private nodeVersionResolver: LatestNodeVersionResolver = () => undefined;
+	private nodeVersionResolver: DefaultNodeVersionResolver = () => undefined;
 
 	private initPromise: Promise<void> | undefined;
 
@@ -252,10 +248,11 @@ export class NodeCatalogService {
 	}
 
 	/**
-	 * Latest version of an installed node type, which includes community and custom nodes.
+	 * Default version of an installed node type, which includes community and custom nodes.
+	 * This is the version that {@link getNodeTypes} describes when the request gives no version.
 	 * Returns undefined for an unknown type, and for each type before {@link initialize}.
 	 */
-	getLatestNodeVersion(nodeType: string): number | undefined {
+	getDefaultNodeVersion(nodeType: string): number | undefined {
 		return this.nodeVersionResolver(nodeType);
 	}
 
@@ -562,7 +559,10 @@ export class NodeCatalogService {
 
 		if (onDiskIds.length > 0) {
 			const { getNodeTypes } = await import('@n8n/ai-utilities/node-catalog');
-			parts.push(getNodeTypes(onDiskIds, { nodeDefinitionDirs: this.nodeDefinitionDirs }));
+			const pinnedIds = await Promise.all(
+				onDiskIds.map(async (id) => await this.pinDefaultVersion(id)),
+			);
+			parts.push(getNodeTypes(pinnedIds, { nodeDefinitionDirs: this.nodeDefinitionDirs }));
 		}
 
 		if (errors.length > 0) {
@@ -587,6 +587,7 @@ export class NodeCatalogService {
 		const includeUninstalled = Boolean(options.includeUninstalled);
 		if (includeUninstalled) this.expireStaleUninstalledTier();
 
+		request = await this.withDefaultVersion(request);
 		const cacheKey = JSON.stringify([includeUninstalled, request]);
 		const cached = this.getDefinitionCache.get(cacheKey);
 		if (cached) return cached;
@@ -697,7 +698,7 @@ export class NodeCatalogService {
 		const { nodes: nodeTypeDescriptions } = await this.loadNodesAndCredentials.collectTypes();
 
 		this.nodeTypeParser = new NodeTypeParserClass(nodeTypeDescriptions);
-		this.indexDescriptions(nodeTypeDescriptions);
+		await this.indexDescriptions(nodeTypeDescriptions);
 		this.nodeDefinitionDirs = await this.resolveBuiltinNodeDefinitionDirs();
 
 		setSchemaBaseDirs(this.nodeDefinitionDirs);
@@ -716,7 +717,7 @@ export class NodeCatalogService {
 		const { NodeTypeParser: NodeTypeParserClass } = await import('@n8n/ai-utilities/node-catalog');
 		const { nodes: nodeTypeDescriptions } = await this.loadNodesAndCredentials.collectTypes();
 		this.nodeTypeParser = new NodeTypeParserClass(nodeTypeDescriptions);
-		this.indexDescriptions(nodeTypeDescriptions);
+		await this.indexDescriptions(nodeTypeDescriptions);
 		const { setNodeVersionResolver } = await import('@n8n/workflow-sdk');
 		setNodeVersionResolver(this.nodeVersionResolver);
 
@@ -735,7 +736,7 @@ export class NodeCatalogService {
 		});
 	}
 
-	private indexDescriptions(descriptions: INodeTypeDescription[]): void {
+	private async indexDescriptions(descriptions: INodeTypeDescription[]): Promise<void> {
 		this.descriptionsById.clear();
 		for (const description of descriptions) {
 			const existing = this.descriptionsById.get(description.name);
@@ -745,7 +746,42 @@ export class NodeCatalogService {
 				this.descriptionsById.set(description.name, [description]);
 			}
 		}
-		this.nodeVersionResolver = createNodeVersionResolver(indexLatestNodeVersions(descriptions));
+
+		// Loaded here because it imports the node catalog helpers, which this service loads lazily.
+		const { createNodeVersionResolver, indexDefaultNodeVersions } = await import(
+			'./node-version-resolver.js'
+		);
+		this.nodeVersionResolver = createNodeVersionResolver(indexDefaultNodeVersions(descriptions));
+	}
+
+	/**
+	 * Pin a request without a version to the node's default version when that
+	 * is not its latest. A newer version can be opt-in, so do not offer it by
+	 * default.
+	 */
+	private async withDefaultVersion(
+		request: NodeTypeDefinitionRequest,
+	): Promise<NodeTypeDefinitionRequest> {
+		if (request.version !== undefined) return request;
+		const candidates = this.descriptionsById.get(request.nodeId);
+		if (!candidates?.length) return request;
+
+		const { getDefaultNodeVersion, selectDefaultNodeDescription } = await import(
+			'@n8n/ai-utilities/node-catalog'
+		);
+		const description = selectDefaultNodeDescription(candidates);
+		if (!description) return request;
+		const defaultVersion = getDefaultNodeVersion(description);
+		const latestVersion = Math.max(...candidates.map(maxNodeVersion));
+		return defaultVersion < latestVersion
+			? { ...request, version: String(defaultVersion) }
+			: request;
+	}
+
+	private async pinDefaultVersion(id: NodeRequest): Promise<NodeRequest> {
+		const request = this.toDefinitionRequest(id);
+		const pinned = await this.withDefaultVersion(request);
+		return pinned === request ? id : pinned;
 	}
 
 	/**

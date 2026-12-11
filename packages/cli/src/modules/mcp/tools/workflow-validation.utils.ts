@@ -28,9 +28,11 @@ export function getSdkReferenceHint(
 		(error.name === 'WorkflowCodeParseError' || error instanceof SyntaxError);
 	if (!isParseError) return undefined;
 
+	// The default is for the validate tool. It does not make validation a step before
+	// a create: create_workflow_from_code validates the code itself.
 	const afterReference =
 		options.afterReference ??
-		`Rewrite the code using the documented patterns, then call ${CODE_BUILDER_VALIDATE_TOOL.toolName} again before creating or updating a workflow.`;
+		`Rewrite the code using the documented patterns, then call ${CODE_BUILDER_VALIDATE_TOOL.toolName} again.`;
 
 	return `The code failed to parse as n8n Workflow SDK code. If you have not read the Workflow SDK reference in this conversation, call ${MCP_GET_SDK_REFERENCE_TOOL.toolName} first. Use workflow(), trigger()/node(), .add()/.to(), expr(), and newCredential() exactly as documented. ${afterReference}`;
 }
@@ -60,7 +62,7 @@ function getWorkflowSettingsUrl(workflowId: string): string {
  */
 export function validateMcpWorkflow<
 	T extends Pick<FoundWorkflow, 'id' | 'isArchived' | 'settings'>,
->(workflow: T | null | undefined): T {
+>(workflow: T | null | undefined, { allowArchived = false } = {}): T {
 	if (!workflow) {
 		throw new WorkflowAccessError(
 			"Workflow not found or you don't have permission to access it.",
@@ -68,7 +70,7 @@ export function validateMcpWorkflow<
 		);
 	}
 
-	if (workflow.isArchived) {
+	if (workflow.isArchived && !allowArchived) {
 		throw new WorkflowAccessError(
 			`Workflow '${workflow.id}' is archived and cannot be accessed.`,
 			'workflow_archived',

@@ -15,6 +15,8 @@ export {
 	type VersionGroup,
 	type OutputSchema,
 	type JsonSchema,
+	type ConfigTypeInfo,
+	type DiscriminatedUnionResult,
 	type DefinitionOptions,
 	type DefinitionSection,
 	type PropertyCommentOptions,
@@ -27,6 +29,8 @@ export {
 	generateDiscriminatedUnion,
 	buildDiscriminatorTree,
 	generatePropertyComment,
+	generatePropertyJSDoc,
+	generateNodeJSDoc,
 	generatePropertyLine,
 	groupVersionsByProperties,
 	getHighestVersion,
@@ -36,7 +40,9 @@ export {
 	versionToFileName,
 	// File generation
 	generateSingleVersionTypeFile,
+	generateVersionIndexFile,
 	generateNodeTypeFile,
+	generateIndexFile,
 	// Split version generation (for nodes with discriminators)
 	hasDiscriminatorPattern,
 	planSplitVersionFiles,

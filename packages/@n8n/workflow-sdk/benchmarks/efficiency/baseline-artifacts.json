@@ -1,428 +1,420 @@
 {
-	"commit": "d42c701731e",
-	"tokenizer": "o200k_base",
+	"commit": "550a8a623dd",
 	"texts": {
-		"mcp.instructions": 1656,
-		"mcp.reference": 13976,
+		"mcp.instructions": 1756,
+		"mcp.reference": 14299,
 		"mcp.bestPracticesList": 1318,
-		"instanceAi.skill": 11992,
-		"instanceAi.postBuildFlow": 7449,
-		"instanceAi.modelSelection": 992
+		"instanceAi.skill": 3813,
+		"instanceAi.postBuildFlow": 1947,
+		"instanceAi.modelSelection": 987
 	},
 	"bestPractices": {
-		"scheduling": 1158,
 		"chatbot": 1310,
 		"form_input": 1435,
-		"scraping_and_research": 1337,
-		"triage": 1257,
+		"scheduling": 1168,
 		"content_generation": 903,
-		"document_processing": 3276,
-		"data_extraction": 1088,
-		"data_transformation": 1097,
-		"data_persistence": 1249,
-		"notification": 1123,
-		"web_app": 2719
+		"data_transformation": 1097
 	},
 	"workflows": {
 		"1951": {
-			"nodeTypes": 11444,
-			"search": 6278
+			"nodeTypes": 11553,
+			"search": 7857
 		},
 		"2006": {
-			"nodeTypes": 13414,
-			"search": 4972
+			"nodeTypes": 13368,
+			"search": 5135
 		},
 		"2384": {
-			"nodeTypes": 3567,
-			"search": 1917
+			"nodeTypes": 3616,
+			"search": 1922
 		},
 		"2405": {
-			"nodeTypes": 10786,
-			"search": 4870
+			"nodeTypes": 11001,
+			"search": 4114
 		},
 		"2436": {
-			"nodeTypes": 4541,
-			"search": 2944
+			"nodeTypes": 4201,
+			"search": 2553
 		},
 		"2473": {
-			"nodeTypes": 5371,
-			"search": 4595
+			"nodeTypes": 4864,
+			"search": 4566
 		},
 		"2508": {
-			"nodeTypes": 14522,
-			"search": 9850
+			"nodeTypes": 12556,
+			"search": 10039
 		},
 		"2537": {
 			"nodeTypes": 5977,
-			"search": 2697
+			"search": 2701
 		},
 		"2612": {
-			"nodeTypes": 6012,
-			"search": 3387
+			"nodeTypes": 5936,
+			"search": 3465
 		},
 		"2642": {
-			"nodeTypes": 2820,
-			"search": 1981
+			"nodeTypes": 3243,
+			"search": 1517
 		},
 		"2705": {
-			"nodeTypes": 14544,
-			"search": 6292
+			"nodeTypes": 14601,
+			"search": 8446
 		},
 		"2718": {
-			"nodeTypes": 6235,
-			"search": 3972
+			"nodeTypes": 5895,
+			"search": 3623
 		},
 		"2729": {
-			"nodeTypes": 4997,
-			"search": 2242
+			"nodeTypes": 5046,
+			"search": 2249
 		},
 		"2736": {
-			"nodeTypes": 8295,
-			"search": 3652
+			"nodeTypes": 8718,
+			"search": 3666
 		},
 		"2747": {
-			"nodeTypes": 13695,
-			"search": 6543
+			"nodeTypes": 13277,
+			"search": 6071
 		},
 		"2768": {
-			"nodeTypes": 9016,
-			"search": 3466
+			"nodeTypes": 9448,
+			"search": 3486
 		},
 		"2777": {
-			"nodeTypes": 10511,
-			"search": 4452
+			"nodeTypes": 10430,
+			"search": 4499
 		},
 		"2824": {
-			"nodeTypes": 5885,
-			"search": 1433
+			"nodeTypes": 6095,
+			"search": 1391
 		},
 		"2859": {
-			"nodeTypes": 6300,
-			"search": 3705
+			"nodeTypes": 6224,
+			"search": 3823
 		},
 		"2866": {
-			"nodeTypes": 7235,
-			"search": 2567
+			"nodeTypes": 7171,
+			"search": 2673
 		},
 		"2883": {
-			"nodeTypes": 11258,
-			"search": 4854
+			"nodeTypes": 11018,
+			"search": 4740
 		},
 		"2896": {
-			"nodeTypes": 6093,
-			"search": 4176
+			"nodeTypes": 6114,
+			"search": 4213
 		},
 		"2907": {
-			"nodeTypes": 13691,
-			"search": 4682
+			"nodeTypes": 13351,
+			"search": 5546
 		},
 		"2956": {
-			"nodeTypes": 16529,
-			"search": 7175
+			"nodeTypes": 16635,
+			"search": 7203
 		},
 		"2975": {
-			"nodeTypes": 10165,
-			"search": 3964
+			"nodeTypes": 9862,
+			"search": 3911
 		},
 		"2985": {
-			"nodeTypes": 6042,
-			"search": 2902
+			"nodeTypes": 5994,
+			"search": 2946
 		},
 		"3054": {
-			"nodeTypes": 9639,
-			"search": 2981
+			"nodeTypes": 9849,
+			"search": 2943
 		},
 		"3068": {
-			"nodeTypes": 7189,
-			"search": 1819
+			"nodeTypes": 7462,
+			"search": 1785
 		},
 		"3090": {
-			"nodeTypes": 15219,
-			"search": 6243
+			"nodeTypes": 15353,
+			"search": 6470
 		},
 		"3100": {
-			"nodeTypes": 8637,
-			"search": 2579
+			"nodeTypes": 8547,
+			"search": 2581
 		},
 		"3139": {
-			"nodeTypes": 4589,
-			"search": 2379
+			"nodeTypes": 4125,
+			"search": 2408
 		},
 		"3150": {
-			"nodeTypes": 9111,
-			"search": 3770
+			"nodeTypes": 9061,
+			"search": 3502
 		},
 		"3167": {
-			"nodeTypes": 10145,
-			"search": 4450
+			"nodeTypes": 9727,
+			"search": 4556
 		},
 		"3188": {
-			"nodeTypes": 8467,
-			"search": 2844
+			"nodeTypes": 8684,
+			"search": 2812
 		},
 		"3205": {
-			"nodeTypes": 13737,
-			"search": 6533
+			"nodeTypes": 11856,
+			"search": 6733
 		},
 		"3392": {
-			"nodeTypes": 7928,
-			"search": 2247
+			"nodeTypes": 8138,
+			"search": 1768
 		},
 		"3411": {
-			"nodeTypes": 10270,
-			"search": 3092
+			"nodeTypes": 10480,
+			"search": 3054
 		},
 		"3450": {
-			"nodeTypes": 11213,
-			"search": 4304
+			"nodeTypes": 11075,
+			"search": 4593
 		},
 		"3473": {
-			"nodeTypes": 7985,
-			"search": 4959
+			"nodeTypes": 7570,
+			"search": 4886
 		},
 		"3498": {
-			"nodeTypes": 12795,
-			"search": 5926
+			"nodeTypes": 12749,
+			"search": 6107
 		},
 		"3524": {
-			"nodeTypes": 7607,
-			"search": 2316
+			"nodeTypes": 7831,
+			"search": 2282
 		},
 		"3577": {
-			"nodeTypes": 9196,
-			"search": 4924
+			"nodeTypes": 8772,
+			"search": 6494
 		},
 		"3626": {
-			"nodeTypes": 9426,
-			"search": 3002
+			"nodeTypes": 9650,
+			"search": 2972
 		},
 		"3627": {
-			"nodeTypes": 12941,
-			"search": 3823
+			"nodeTypes": 13165,
+			"search": 3795
 		},
 		"3630": {
 			"nodeTypes": 3341,
-			"search": 1968
+			"search": 2127
 		},
 		"3631": {
-			"nodeTypes": 7001,
-			"search": 2874
+			"nodeTypes": 7431,
+			"search": 3097
 		},
 		"3637": {
-			"nodeTypes": 9512,
-			"search": 2491
+			"nodeTypes": 9722,
+			"search": 2445
 		},
 		"3669": {
-			"nodeTypes": 11996,
-			"search": 2514
+			"nodeTypes": 10742,
+			"search": 2472
 		},
 		"3670": {
-			"nodeTypes": 8478,
-			"search": 4726
+			"nodeTypes": 8360,
+			"search": 5350
 		},
 		"3681": {
-			"nodeTypes": 7308,
-			"search": 2294
+			"nodeTypes": 7523,
+			"search": 2256
 		},
 		"3696": {
-			"nodeTypes": 6634,
-			"search": 1653
+			"nodeTypes": 5038,
+			"search": 1542
 		},
 		"3705": {
-			"nodeTypes": 8595,
-			"search": 2828
+			"nodeTypes": 6999,
+			"search": 2860
 		},
 		"3713": {
-			"nodeTypes": 11053,
-			"search": 4181
+			"nodeTypes": 10785,
+			"search": 3691
 		},
 		"3769": {
-			"nodeTypes": 10491,
-			"search": 3791
+			"nodeTypes": 10291,
+			"search": 3627
 		},
 		"3809": {
-			"nodeTypes": 13289,
-			"search": 5108
+			"nodeTypes": 12245,
+			"search": 4899
 		},
 		"3903": {
-			"nodeTypes": 12077,
-			"search": 5981
+			"nodeTypes": 12093,
+			"search": 6254
 		},
 		"4036": {
-			"nodeTypes": 8876,
-			"search": 3251
+			"nodeTypes": 8663,
+			"search": 3257
 		},
 		"4056": {
-			"nodeTypes": 9212,
-			"search": 1813
+			"nodeTypes": 9422,
+			"search": 1773
 		},
 		"4093": {
-			"nodeTypes": 3226,
-			"search": 2306
+			"nodeTypes": 2748,
+			"search": 2405
 		},
 		"4094": {
-			"nodeTypes": 3635,
-			"search": 2808
+			"nodeTypes": 3330,
+			"search": 3053
 		},
 		"4108": {
-			"nodeTypes": 11608,
-			"search": 4639
+			"nodeTypes": 11991,
+			"search": 4428
 		},
 		"4151": {
-			"nodeTypes": 8818,
-			"search": 3487
+			"nodeTypes": 9264,
+			"search": 3515
 		},
 		"4211": {
 			"nodeTypes": 2369,
-			"search": 1126
+			"search": 1128
 		},
 		"4213": {
-			"nodeTypes": 4870,
-			"search": 1696
+			"nodeTypes": 5207,
+			"search": 1652
 		},
 		"4217": {
-			"nodeTypes": 11002,
-			"search": 4743
+			"nodeTypes": 11434,
+			"search": 4161
 		},
 		"4218": {
-			"nodeTypes": 11520,
-			"search": 5333
+			"nodeTypes": 11481,
+			"search": 4908
 		},
 		"4237": {
-			"nodeTypes": 6063,
-			"search": 3941
+			"nodeTypes": 5807,
+			"search": 3987
 		},
 		"4261": {
-			"nodeTypes": 5343,
-			"search": 1875
+			"nodeTypes": 5383,
+			"search": 1864
 		},
 		"4336": {
-			"nodeTypes": 8769,
-			"search": 6350
+			"nodeTypes": 8078,
+			"search": 5935
 		},
 		"4337": {
-			"nodeTypes": 9995,
-			"search": 3169
+			"nodeTypes": 8072,
+			"search": 3165
 		},
 		"4399": {
-			"nodeTypes": 9589,
-			"search": 3797
+			"nodeTypes": 9376,
+			"search": 3803
 		},
 		"4402": {
-			"nodeTypes": 8577,
-			"search": 3211
+			"nodeTypes": 8531,
+			"search": 3253
 		},
 		"4431": {
-			"nodeTypes": 11559,
-			"search": 4242
+			"nodeTypes": 11870,
+			"search": 4254
 		},
 		"4471": {
-			"nodeTypes": 4205,
-			"search": 4216
+			"nodeTypes": 3877,
+			"search": 4283
 		},
 		"4475": {
-			"nodeTypes": 6045,
-			"search": 4073
+			"nodeTypes": 5749,
+			"search": 4320
 		},
 		"4478": {
-			"nodeTypes": 7393,
-			"search": 2519
+			"nodeTypes": 7298,
+			"search": 2521
 		},
 		"4484": {
-			"nodeTypes": 9953,
-			"search": 4357
+			"nodeTypes": 9863,
+			"search": 3966
 		},
 		"4506": {
-			"nodeTypes": 13111,
-			"search": 6280
+			"nodeTypes": 13335,
+			"search": 6565
 		},
 		"4596": {
-			"nodeTypes": 6482,
-			"search": 1537
+			"nodeTypes": 6692,
+			"search": 1056
 		},
 		"4599": {
-			"nodeTypes": 6482,
-			"search": 1537
+			"nodeTypes": 6692,
+			"search": 1056
 		},
 		"4622": {
-			"nodeTypes": 9081,
-			"search": 1494
+			"nodeTypes": 9291,
+			"search": 1454
 		},
 		"4645": {
-			"nodeTypes": 7402,
-			"search": 1798
+			"nodeTypes": 7661,
+			"search": 1756
 		},
 		"4651": {
-			"nodeTypes": 7402,
-			"search": 1798
+			"nodeTypes": 7661,
+			"search": 1756
 		},
 		"4671": {
-			"nodeTypes": 6698,
-			"search": 3546
+			"nodeTypes": 4803,
+			"search": 3583
 		},
 		"4693": {
-			"nodeTypes": 11519,
-			"search": 3996
+			"nodeTypes": 11792,
+			"search": 3790
 		},
 		"4704": {
-			"nodeTypes": 3403,
-			"search": 1863
+			"nodeTypes": 3417,
+			"search": 1436
 		},
 		"4717": {
-			"nodeTypes": 5162,
-			"search": 3590
+			"nodeTypes": 4857,
+			"search": 3616
 		},
 		"4741": {
-			"nodeTypes": 3123,
-			"search": 2808
+			"nodeTypes": 3296,
+			"search": 3053
 		},
 		"4743": {
-			"nodeTypes": 7449,
-			"search": 2847
+			"nodeTypes": 7354,
+			"search": 2878
 		},
 		"4744": {
-			"nodeTypes": 7449,
-			"search": 2847
+			"nodeTypes": 7354,
+			"search": 2878
 		},
 		"4745": {
-			"nodeTypes": 7449,
-			"search": 2847
+			"nodeTypes": 7354,
+			"search": 2878
 		},
 		"4746": {
-			"nodeTypes": 7449,
-			"search": 2847
+			"nodeTypes": 7354,
+			"search": 2878
 		},
 		"4764": {
-			"nodeTypes": 9639,
-			"search": 2981
+			"nodeTypes": 9849,
+			"search": 2943
 		},
 		"4808": {
-			"nodeTypes": 7041,
-			"search": 4267
+			"nodeTypes": 6466,
+			"search": 4479
 		},
 		"4851": {
-			"nodeTypes": 12022,
-			"search": 5028
+			"nodeTypes": 11831,
+			"search": 5025
 		},
 		"4856": {
-			"nodeTypes": 5695,
-			"search": 1429
+			"nodeTypes": 4231,
+			"search": 1431
 		},
 		"4861": {
-			"nodeTypes": 12397,
-			"search": 5324
+			"nodeTypes": 10403,
+			"search": 5284
 		},
 		"4869": {
-			"nodeTypes": 6576,
-			"search": 3799
+			"nodeTypes": 4108,
+			"search": 3950
 		},
 		"4890": {
-			"nodeTypes": 7028,
-			"search": 1719
+			"nodeTypes": 7238,
+			"search": 1503
 		},
 		"4891": {
-			"nodeTypes": 9067,
-			"search": 4504
+			"nodeTypes": 8762,
+			"search": 4418
 		}
 	}
 }

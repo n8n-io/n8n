@@ -286,6 +286,7 @@ exports[`CodeDiff > renders code diff correctly 1`] = `
         class=""
         data-test-id="replace-code-button"
         disabled="false"
+        focusablewhendisabled="false"
         icon="refresh-cw"
         icononly="false"
         loading="false"
@@ -567,7 +568,6 @@ exports[`CodeDiff > renders error state correctly 1`] = `
           class="mr-5xs"
           color="danger"
           icon="triangle-alert"
-          spin="false"
         />
         <span
           class="infoText"
@@ -850,6 +850,7 @@ exports[`CodeDiff > renders replaced code diff correctly 1`] = `
           class=""
           data-test-id="undo-replace-button"
           disabled="false"
+          focusablewhendisabled="false"
           icon="undo-2"
           icononly="false"
           loading="false"
@@ -860,7 +861,6 @@ exports[`CodeDiff > renders replaced code diff correctly 1`] = `
           class="ml-xs"
           color="success"
           icon="check"
-          spin="false"
         />
         <span
           class="infoText"
@@ -1143,6 +1143,7 @@ exports[`CodeDiff > renders replacing code diff correctly 1`] = `
         class=""
         data-test-id="replace-code-button"
         disabled="false"
+        focusablewhendisabled="false"
         icon="refresh-cw"
         icononly="false"
         loading="true"

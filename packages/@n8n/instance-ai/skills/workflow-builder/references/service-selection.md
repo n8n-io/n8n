@@ -6,11 +6,9 @@ description: >-
   the user has no usable credential for a capability, when the user asks what
   Gateway credits support, or when a build result says Gateway credits are
   depleted.
-recommended_tools:
-  - search_nodes
-  - get_node_types
-  - list_credentials
-  - search_credential_types
+recommended_tool_groups:
+  - nodes
+  - credentials
 ---
 
 # Service Selection
@@ -32,19 +30,20 @@ for a comparable tool.
 The `categories` list and search *rank* don't prioritize Gateway credits coverage
 (individual search results still flag it). When the user asks for a capability
 they have no usable credential for, search that
-capability — or run `search_nodes(gatewayCreditsOnly=true)` — before
+capability — or run `search_nodes` through `call_tool` with `gatewayCreditsOnly: true` — before
 committing, and prefer a covered result.
 
 Respect the constraints it reports:
-  - Use a node version `>= aiGateway.minVersion` when present. A new node
-    without `version` in its `options` uses the latest version.
+  - Set `version` when the node's default version is below
+    `aiGateway.minVersion`.
   - Constrain `resource` / `operation` to entries in `aiGateway.operations` —
     a `Record<resource, operation[]>` map; nodes without a resource dimension
     use the marker key `__operation_only__`.
   - Do not set parameters listed in `aiGateway.hiddenProperties`.
 
 **Enumeration (answering "what does Gateway credits support?"):**
-  - All supported nodes: `search_nodes(gatewayCreditsOnly=true)` — each
+  - All supported nodes: run `search_nodes` through `call_tool` with
+    `gatewayCreditsOnly: true` — each
     result carries the full `aiGateway` field (minVersion, operations,
     hiddenProperties).
   - All supported credential types:

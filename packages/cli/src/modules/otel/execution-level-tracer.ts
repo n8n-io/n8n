@@ -1,15 +1,25 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import type { Attributes, Context, Exception, Span, TimeInput } from '@opentelemetry/api';
+import type {
+	Attributes,
+	Baggage,
+	BaggageEntry,
+	Context,
+	Exception,
+	Span,
+	TimeInput,
+} from '@opentelemetry/api';
 import {
 	context,
 	defaultTextMapGetter,
 	defaultTextMapSetter,
+	propagation,
 	ROOT_CONTEXT,
 	SpanStatusCode,
 	trace,
 } from '@opentelemetry/api';
 import { isTimeInputHrTime, W3CTraceContextPropagator } from '@opentelemetry/core';
+import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import type { ExecutionStatus } from 'n8n-workflow';
 
 import { WorkflowCrashedError } from '@/errors/workflow-crashed.error';
@@ -30,9 +40,15 @@ import {
 	type EndNodeParams,
 	isEndNodeError,
 } from './execution-level-tracer.types';
-import { OtelSettingsService } from './otel-settings.service';
 import { type CustomAttributePrefixes, OtelCustomAttributesConfig } from './otel.config';
-import { ATTR, BUILT_IN_ATTRIBUTE_KEYS } from './otel.constants';
+import { toBaggageHeader, toCallerBaggage } from './caller-baggage';
+import {
+	ATTR,
+	BUILT_IN_ATTRIBUTE_KEYS,
+	NODE_TERMINATION_REASON,
+	type NodeTerminationReason,
+} from './otel.constants';
+import { OtelConfigureHook } from './otel-configure-hook';
 import type { TracingContext } from './tracing-context';
 
 const propagator = new W3CTraceContextPropagator();
@@ -46,18 +62,20 @@ function isError(status: ExecutionStatus): boolean {
 type TrackedSpan = { span: Span };
 type TrackedWorkflowSpan = TrackedSpan & {
 	context: Context;
-	projectCustomAttributes: Record<string, string>;
+	customAttributes: CustomAttributes;
+	baggage?: Baggage;
 };
 
 @Service()
 export class ExecutionLevelTracer {
 	private readonly activeWorkflowSpans = new Map<string, TrackedWorkflowSpan>();
 	private readonly activeNodeSpansByExecutionId = new Map<string, Map<string, TrackedSpan>>();
+	private readonly warnedDroppedKeys = new Set<string>();
 
 	constructor(
-		private readonly otelSettingsService: OtelSettingsService,
 		private readonly logger: Logger,
 		private readonly customAttributesConfig: OtelCustomAttributesConfig,
+		private readonly configureHook: OtelConfigureHook,
 	) {}
 
 	private get tracer() {
@@ -72,14 +90,13 @@ export class ExecutionLevelTracer {
 				identity,
 			);
 			const links = this.buildContinuationLinks(params.linkTo);
-			const projectCustomAttributes = this.buildCustomAttributes(
-				'project',
-				params.project?.customAttributes,
-			);
+			const customAttributes = {
+				...this.buildCustomAttributes('project', params.project?.customAttributes),
+				...this.buildCustomAttributes('workflow', params.workflow?.customAttributes),
+			};
 
 			const attributes = {
-				...projectCustomAttributes,
-				...this.buildCustomAttributes('workflow', params.workflow?.customAttributes),
+				...customAttributes,
 				[ATTR.WORKFLOW_NAME]: params.workflow.name,
 				[ATTR.WORKFLOW_VERSION_ID]: params.workflow.versionId ?? '',
 				[ATTR.WORKFLOW_NODE_COUNT]: params.workflow.nodeCount,
@@ -89,11 +106,13 @@ export class ExecutionLevelTracer {
 
 			const span = this.tracer.startSpan('workflow.execute', { attributes, links }, parentCtx);
 			const workflowContext = trace.setSpan(parentCtx, span);
+			const baggage = toCallerBaggage(params.tracingContext?.baggage);
 
 			this.activeWorkflowSpans.set(params.executionId, {
 				span,
 				context: workflowContext,
-				projectCustomAttributes,
+				customAttributes,
+				baggage,
 			});
 
 			if (params.emitStartSpan) {
@@ -105,7 +124,7 @@ export class ExecutionLevelTracer {
 				);
 			}
 
-			return toTracingParentContext(span, identity);
+			return toTracingParentContext(span, identity, baggage);
 		} catch (error) {
 			this.logger.warn('Failed to start workflow span', {
 				executionId: params.executionId,
@@ -166,7 +185,7 @@ export class ExecutionLevelTracer {
 			});
 			span.setStatus({ code: SpanStatusCode.ERROR });
 			span.recordException(new WorkflowCrashedError());
-			this.endDanglingNodeSpans(params.executionId, 'workflow_crashed');
+			this.endDanglingNodeSpans(params.executionId, NODE_TERMINATION_REASON.workflowCrashed);
 			span.end(params.stoppedAt);
 		} catch (error) {
 			this.logger.warn('Failed to end crashed workflow span', {
@@ -216,10 +235,14 @@ export class ExecutionLevelTracer {
 				[ATTR.NODE_NAME]: params.node.name,
 				[ATTR.NODE_TYPE]: params.node.type,
 				[ATTR.NODE_TYPE_VERSION]: params.node.typeVersion,
-				...tracked.projectCustomAttributes,
+				...tracked.customAttributes,
 			};
 
-			const span = this.tracer.startSpan('node.execute', { attributes }, tracked.context);
+			const parentContext = trace.setSpan(
+				tracked.context,
+				this.findMostSpecificSpan(params.executionId, params.callerNodeName) ?? tracked.span,
+			);
+			const span = this.tracer.startSpan('node.execute', { attributes }, parentContext);
 
 			if (params.emitStartSpan) {
 				this.emitStartMarker(
@@ -235,6 +258,15 @@ export class ExecutionLevelTracer {
 			if (!executionNodes) {
 				executionNodes = new Map();
 				this.activeNodeSpansByExecutionId.set(params.executionId, executionNodes);
+			}
+
+			const replaced = executionNodes.get(params.node.name);
+			if (replaced) {
+				replaced.span.setAttribute(
+					ATTR.NODE_TERMINATION_REASON,
+					NODE_TERMINATION_REASON.replacedByConcurrentRun,
+				);
+				replaced.span.end();
 			}
 
 			// Keyed by node name — names are unique within a workflow and this is what
@@ -305,12 +337,19 @@ export class ExecutionLevelTracer {
 		headers: Record<string, string>,
 	): void {
 		try {
-			if (!this.otelSettingsService.getSettings().injectOutbound) return;
-
 			const span = this.findMostSpecificSpan(executionId, nodeName);
 			if (!span) return;
 
-			propagator.inject(trace.setSpan(ROOT_CONTEXT, span), headers, defaultTextMapSetter);
+			const callerBaggage = this.activeWorkflowSpans.get(executionId)?.baggage;
+			const hookEntries = this.configureHook.buildOutboundBaggage(
+				hasAttributes(span) ? span.attributes : {},
+			);
+
+			propagation.inject(
+				spanContext(span, withHookEntries(callerBaggage, hookEntries)),
+				headers,
+				defaultTextMapSetter,
+			);
 		} catch (error) {
 			this.logger.warn('Failed to inject trace headers', {
 				executionId,
@@ -363,7 +402,10 @@ export class ExecutionLevelTracer {
 		);
 	}
 
-	private endDanglingNodeSpans(executionId: string, reason = 'workflow_cancelled'): void {
+	private endDanglingNodeSpans(
+		executionId: string,
+		reason: NodeTerminationReason = NODE_TERMINATION_REASON.workflowCancelled,
+	): void {
 		const executionNodes = this.activeNodeSpansByExecutionId.get(executionId);
 		if (!executionNodes) return;
 
@@ -382,7 +424,21 @@ export class ExecutionLevelTracer {
 		return Object.fromEntries(
 			Object.entries(attributes)
 				.map(([key, value]): [string, string] => [`${prefix}${key}`, value])
-				.filter(([key]) => !BUILT_IN_ATTRIBUTE_KEYS.has(key)),
+				.filter(([key]) => {
+					if (!BUILT_IN_ATTRIBUTE_KEYS.has(key)) return true;
+					this.warnDroppedKeyOnce(level, key);
+					return false;
+				}),
+		);
+	}
+
+	private warnDroppedKeyOnce(level: keyof CustomAttributePrefixes, key: string): void {
+		const levelAndKey = `${level}:${key}`;
+		if (this.warnedDroppedKeys.has(levelAndKey)) return;
+		this.warnedDroppedKeys.add(levelAndKey);
+		this.logger.warn(
+			`Dropped the ${level} custom telemetry tag "${key}" because the key matches a built-in attribute key. n8n keeps the built-in value.`,
+			{ level, key },
 		);
 	}
 }
@@ -410,10 +466,47 @@ function resolveCrashedWorkflowIdentity(params: EndCrashedWorkflowParams): Execu
 	);
 }
 
-function toTracingParentContext(span: Span, identity: ExecutionIdentity): TracingContext {
+function spanContext(span: Span, baggage: Baggage | undefined): Context {
+	const ctx = trace.setSpan(ROOT_CONTEXT, span);
+	return baggage ? propagation.setBaggage(ctx, baggage) : ctx;
+}
+
+function toTracingParentContext(
+	span: Span,
+	identity: ExecutionIdentity,
+	baggage: Baggage | undefined,
+): TracingContext {
 	const carrier: Record<string, string> = {};
 	propagator.inject(trace.setSpan(ROOT_CONTEXT, span), carrier, defaultTextMapSetter);
-	return { traceparent: carrier.traceparent, tracestate: carrier.tracestate, identity };
+	const baggageHeader = baggage && toBaggageHeader(baggage);
+	return {
+		traceparent: carrier.traceparent,
+		tracestate: carrier.tracestate,
+		identity,
+		...(baggageHeader && { baggage: baggageHeader }),
+	};
+}
+
+/**
+ * The `otel.configure` entries first, then the caller baggage where the hook
+ * did not set the key. The hook is operator configuration, so it wins on a
+ * shared key, and it survives when the propagator cuts the header at its limit.
+ */
+function withHookEntries(
+	baggage: Baggage | undefined,
+	entries: Record<string, string>,
+): Baggage | undefined {
+	const hookEntries = Object.entries(entries);
+	if (hookEntries.length === 0) return baggage;
+
+	const merged: Record<string, BaggageEntry> = {};
+	for (const [key, value] of hookEntries) merged[key] = { value };
+	for (const [key, entry] of baggage?.getAllEntries() ?? []) merged[key] ??= entry;
+	return propagation.createBaggage(merged);
+}
+
+function hasAttributes(span: Span): span is Span & Pick<ReadableSpan, 'attributes'> {
+	return 'attributes' in span && typeof span.attributes === 'object' && span.attributes !== null;
 }
 
 // Only a recorded SDK span has a start time. The API span type does not expose it.
@@ -422,7 +515,7 @@ function getStartTime(span: Span | undefined): TimeInput {
 	return isTimeInputHrTime(startTime) ? startTime : new Date();
 }
 
-function terminateSpan(span: Span, reason: string): void {
+function terminateSpan(span: Span, reason: NodeTerminationReason): void {
 	span.setAttribute(ATTR.NODE_TERMINATION_REASON, reason);
 	span.setStatus({ code: SpanStatusCode.ERROR });
 	span.end();

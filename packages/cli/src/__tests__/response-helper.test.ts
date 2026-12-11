@@ -3,10 +3,21 @@ import { SecurityConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import express, { type Request, type Response } from 'express';
 import { ErrorReporter } from 'n8n-core';
-import { UserError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { ConflictError, ForbiddenError, InternalServerError, NotFoundError } from '@n8n/errors';
+import {
+	ConflictError,
+	ContentTooLargeError,
+	ForbiddenError,
+	InternalServerError,
+	LockedError,
+	NotFoundError,
+	NotImplementedError,
+	TooManyRequestsError,
+	UnprocessableRequestError,
+	UnsupportedMediaTypeError,
+	UserError,
+} from '@n8n/errors';
 import { LicenseEulaRequiredError } from '@/errors/response-errors/license-eula-required.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import {
@@ -106,6 +117,41 @@ describe('sendErrorResponse', () => {
 				message: 'Regular error',
 			}),
 		);
+	});
+
+	describe('policy refusals', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('sends 429 with Retry-After when the refusal resets', () => {
+			vi.useFakeTimers({ now: new Date('2026-12-01T00:00:00.000Z') });
+
+			sendErrorResponse(
+				mockResponse,
+				new PolicyViolationError([
+					{
+						kind: 'execution-limit',
+						checkId: 'check',
+						message: 'limit reached',
+						resetsAt: '2026-12-01T01:00:00.000Z',
+					},
+				]),
+			);
+
+			expect(mockResponse.status).toHaveBeenCalledWith(429);
+			expect(mockResponse.setHeader).toHaveBeenCalledWith('Retry-After', '3600');
+		});
+
+		it('sends 403 without Retry-After when the refusal does not reset', () => {
+			sendErrorResponse(
+				mockResponse,
+				new PolicyViolationError([{ kind: 'blocked', checkId: 'check', message: 'blocked' }]),
+			);
+
+			expect(mockResponse.status).toHaveBeenCalledWith(403);
+			expect(mockResponse.setHeader).not.toHaveBeenCalledWith('Retry-After', expect.anything());
+		});
 	});
 
 	describe('form pages', () => {
@@ -325,6 +371,19 @@ describe('reportError', () => {
 		expect(errorReporter.error).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		['409 ConflictError', new ConflictError('Conflict')],
+		['413 ContentTooLargeError', new ContentTooLargeError('Payload too large')],
+		['415 UnsupportedMediaTypeError', new UnsupportedMediaTypeError('Unsupported media type')],
+		['422 UnprocessableRequestError', new UnprocessableRequestError('Unprocessable entity')],
+		['423 LockedError', new LockedError('Locked')],
+		['429 TooManyRequestsError', new TooManyRequestsError('Too many requests')],
+	])('skips %s without calling ErrorReporter', (_label, error) => {
+		reportError(error);
+
+		expect(errorReporter.error).not.toHaveBeenCalled();
+	});
+
 	it('skips a client error that only duck-types ResponseError', () => {
 		reportError(
 			new PolicyViolationError([
@@ -335,8 +394,37 @@ describe('reportError', () => {
 		expect(errorReporter.error).not.toHaveBeenCalled();
 	});
 
-	it('reports a server error', () => {
+	it('skips a policy refusal that answers 429', () => {
+		const error = new PolicyViolationError([
+			{
+				kind: 'execution-limit',
+				checkId: 'check',
+				message: 'limit reached',
+				resetsAt: '2099-01-01T00:00:00.000Z',
+			},
+		]);
+
+		reportError(error);
+
+		expect(errorReporter.error).not.toHaveBeenCalled();
+	});
+
+	it('skips a flattened policy refusal that carries only the marker', () => {
+		reportError(Object.assign(new Error('Blocked by policy'), { isPolicyRefusal: true }));
+
+		expect(errorReporter.error).not.toHaveBeenCalled();
+	});
+
+	it('reports a 500 InternalServerError', () => {
 		const error = new InternalServerError('Broken');
+
+		reportError(error);
+
+		expect(errorReporter.error).toHaveBeenCalledWith(error, undefined);
+	});
+
+	it('reports a 501 NotImplementedError', () => {
+		const error = new NotImplementedError('Not implemented');
 
 		reportError(error);
 

@@ -64,12 +64,13 @@ function createContext(): InstanceAiContext {
 }
 
 /**
- * Rebuild the way the sandbox does: run the source, then serialize. The code from
- * get-as-code has no import line: the sandbox build sets the SDK functions as
- * globals, and the SDK parser used here has them in scope.
+ * Rebuild the way the sandbox does: run the source, then serialize. The sandbox
+ * compiles real TypeScript, so the import line get-as-code emits is fine there;
+ * the SDK parser used here rejects imports, so strip it first.
  */
 function rebuild(code: string): WorkflowJSON {
-	return parseWorkflowCodeToBuilder(code).toJSON();
+	const body = code.replace(/^import\s[^\n]*\n+/gm, '');
+	return parseWorkflowCodeToBuilder(body).toJSON();
 }
 
 async function getAsCode(): Promise<string> {
@@ -98,7 +99,7 @@ describe('get-as-code node identity', () => {
 	it('should emit the compact call form with the saved version of every node', async () => {
 		const code = await getAsCode();
 
-		expect(code).not.toContain('import ');
+		expect(code).toMatch(/^import \{[^}]+\} from '@n8n\/workflow-sdk';\n/);
 		expect(code).toContain(
 			"trigger('manualTrigger', 'Manual Trigger', {}, { version: 1, id: 'saved-trigger' })",
 		);

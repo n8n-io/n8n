@@ -4,6 +4,7 @@
  *   pnpm bench:efficiency capture --arm legacy   # the baseline commit, from frozen measurements
  *   pnpm bench:efficiency capture --arm compact  # the current tree
  *   pnpm bench:efficiency compare legacy compact
+ *   pnpm bench:efficiency freeze                 # in a checkout of the baseline commit
  *
  * See README.md for the metric and its limits.
  */
@@ -80,13 +81,13 @@ function techniqueFor(workflow: WorkflowJSON): string {
 	return 'data_transformation';
 }
 
-function generateCode(workflow: WorkflowJSON, arm: Arm): string {
+function generateCode(workflow: WorkflowJSON, arm: Arm, importLine: boolean): string {
 	const body = generateWorkflowCode({
 		workflow,
 		includePositions: false,
 		...arm.codegenOptions,
 	});
-	return arm.importLine ? `${buildImports(body)}\n\n${body}` : body;
+	return importLine ? `${buildImports(body)}\n\n${body}` : body;
 }
 
 function nodeConfigsJson(workflow: WorkflowJSON): string {
@@ -150,7 +151,8 @@ function capture(arm: Arm, artifacts: Artifacts): RunResult {
 	const workflows: WorkflowResult[] = [];
 
 	for (const { id, workflow } of loadCorpus()) {
-		const code = generateCode(workflow, arm);
+		const code = generateCode(workflow, arm, arm.importLine.mcp);
+		const instanceAiCode = generateCode(workflow, arm, arm.importLine.instanceAi);
 		// A syntax that does not parse back would make the numbers meaningless.
 		const parsed = parseWorkflowCode(code.replace(/^import .*$/m, ''));
 		if (parsed.nodes.length !== workflow.nodes.length) {
@@ -181,7 +183,7 @@ function capture(arm: Arm, artifacts: Artifacts): RunResult {
 				postBuildFlow: texts['instanceAi.postBuildFlow'],
 				modelSelection: texts['instanceAi.modelSelection'],
 			},
-			inputs,
+			{ ...inputs, code: countTokens(instanceAiCode) },
 			workflow.nodes.some((node) => node.type.startsWith(CHAT_MODEL_PREFIX)),
 		);
 
@@ -197,6 +199,36 @@ function capture(arm: Arm, artifacts: Artifacts): RunResult {
 	}
 
 	return { arm: arm.name, texts, workflows };
+}
+
+const TECHNIQUES = [
+	'chatbot',
+	'form_input',
+	'scheduling',
+	'content_generation',
+	'data_transformation',
+];
+
+/** Measure the current tree and write the file that the `legacy` arm reads. */
+function freeze(surfaces: Surfaces, commit: string): void {
+	const artifacts = treeArtifacts(surfaces);
+	const workflows: BaselineArtifacts['workflows'] = {};
+	for (const { id, workflow } of loadCorpus()) {
+		workflows[id] = {
+			nodeTypes: artifacts.nodeTypes(id, workflow),
+			search: artifacts.search(id, workflow),
+		};
+	}
+	const baseline = {
+		commit,
+		texts: artifacts.texts,
+		bestPractices: Object.fromEntries(
+			TECHNIQUES.map((technique) => [technique, artifacts.bestPractices(technique)]),
+		),
+		workflows,
+	};
+	fs.writeFileSync(BASELINE_FILE, JSON.stringify(baseline, null, '\t') + '\n');
+	console.log(`Wrote ${path.relative(process.cwd(), BASELINE_FILE)} for commit ${commit}`);
 }
 
 function ensureCorpus(surfaces: Surfaces): void {
@@ -296,12 +328,24 @@ async function main(): Promise<void> {
 		return;
 	}
 
+	if (command === 'freeze') {
+		const commit = rest[rest.indexOf('--commit') + 1];
+		if (!commit || rest.indexOf('--commit') === -1) {
+			throw new Error('Usage: run.ts freeze --commit <sha of this checkout>');
+		}
+		setSchemaBaseDirs(NODE_DEFINITION_DIRS);
+		freeze(await loadSurfaces(), commit);
+		return;
+	}
+
 	if (command === 'compare' && rest.length === 2) {
 		compare(rest[0], rest[1]);
 		return;
 	}
 
-	console.error('Usage: run.ts capture --arm <name> | compare <before> <after>');
+	console.error(
+		'Usage: run.ts capture --arm <name> | compare <before> <after> | freeze --commit <sha>',
+	);
 	process.exit(1);
 }
 

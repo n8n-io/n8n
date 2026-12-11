@@ -1,3 +1,4 @@
+import type * as NodeCatalog from '@n8n/ai-utilities/node-catalog';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
@@ -25,7 +26,10 @@ const mockGetSuggestedNodes = vi.fn().mockReturnValue('suggest-result');
 const mockGenerateNodeTypeFile = vi.fn().mockReturnValue('synth-result');
 const mockFormatNodeResult = vi.fn((_parser: unknown, nodeId: string) => `block:${nodeId}`);
 
-vi.mock('@n8n/ai-utilities/node-catalog', () => ({
+vi.mock('@n8n/ai-utilities/node-catalog', async (importOriginal) => ({
+	getDefaultNodeVersion: (await importOriginal<typeof NodeCatalog>()).getDefaultNodeVersion,
+	selectDefaultNodeDescription: (await importOriginal<typeof NodeCatalog>())
+		.selectDefaultNodeDescription,
 	NodeTypeParser: MockNodeTypeParser,
 	searchCodeBuilderNodes: (...args: unknown[]) => mockSearchCodeBuilderNodes(...args),
 	getNodeTypes: (...args: unknown[]) => mockGetNodeTypes(...args),
@@ -85,7 +89,7 @@ describe('NodeCatalogService', () => {
 		MockNodeTypeParser.mockClear();
 
 		activeModules = ['data-table', 'agents'];
-		moduleSettings = new Map();
+		moduleSettings = new Map([['agents', { modules: ['approval'] }]]);
 		// A plain stub: a deep mock would proxy the settings Map and break `Map#get`.
 		const moduleRegistry = {
 			isActive: (moduleName: string) => activeModules.includes(moduleName),
@@ -169,7 +173,7 @@ describe('NodeCatalogService', () => {
 		});
 
 		test('knows no version before initialize', () => {
-			expect(service.getLatestNodeVersion('n8n-nodes-base.set')).toBeUndefined();
+			expect(service.getDefaultNodeVersion('n8n-nodes-base.set')).toBeUndefined();
 			expect(mockSetNodeVersionResolver).not.toHaveBeenCalled();
 		});
 
@@ -183,7 +187,7 @@ describe('NodeCatalogService', () => {
 			// A community node has no generated definition, so only the resolver knows it.
 			expect(resolve('n8n-nodes-community.thing')).toBe(7);
 			expect(resolve('n8n-nodes-base.unknown')).toBeUndefined();
-			expect(service.getLatestNodeVersion('n8n-nodes-base.set')).toBe(3.4);
+			expect(service.getDefaultNodeVersion('n8n-nodes-base.set')).toBe(3.4);
 		});
 
 		test('gives a tool variant the version of its base node when it has no entry', async () => {
@@ -195,6 +199,27 @@ describe('NodeCatalogService', () => {
 			// The tool variant has an entry, so the base node is not used.
 			expect(resolve('n8n-nodes-base.slackTool')).toBe(2.3);
 			expect(resolve('n8n-nodes-base.unknownTool')).toBeUndefined();
+		});
+
+		test('resolves the version that getNodeTypes describes when a newer version is opt-in', async () => {
+			loadNodesAndCredentials.collectTypes.mockResolvedValue({
+				nodes: [
+					{ name: 'n8n-nodes-base.messageAnAgent', version: 1, defaultVersion: 3.1 },
+					{ name: 'n8n-nodes-base.messageAnAgent', version: [2, 3, 3.1, 4], defaultVersion: 3.1 },
+				],
+			} as never);
+			await service.initialize();
+
+			await service.getNodeTypes(['n8n-nodes-base.messageAnAgent']);
+
+			const resolve = registeredResolver();
+			expect(resolve('n8n-nodes-base.messageAnAgent')).toBe(3.1);
+			expect(resolve('n8n-nodes-base.messageAnAgentTool')).toBe(3.1);
+			expect(service.getDefaultNodeVersion('n8n-nodes-base.messageAnAgent')).toBe(3.1);
+			expect(mockGetNodeTypes).toHaveBeenCalledWith(
+				[{ nodeId: 'n8n-nodes-base.messageAnAgent', version: '3.1' }],
+				expect.any(Object),
+			);
 		});
 
 		test('registers a new resolver when node types are refreshed', async () => {
@@ -215,7 +240,7 @@ describe('NodeCatalogService', () => {
 			expect(after('n8n-nodes-community.added')).toBe(1);
 			// The package was removed.
 			expect(after('n8n-nodes-community.thing')).toBeUndefined();
-			expect(service.getLatestNodeVersion('n8n-nodes-community.added')).toBe(1);
+			expect(service.getDefaultNodeVersion('n8n-nodes-community.added')).toBe(1);
 			// The resolver from before the refresh is a snapshot.
 			expect(before('n8n-nodes-base.set')).toBe(3.4);
 		});
@@ -362,6 +387,15 @@ describe('NodeCatalogService', () => {
 				await service.searchNodes(['agent']);
 
 				expect(mockSearchCodeBuilderNodes).toHaveBeenCalledWith(expect.anything(), ['agent']);
+			});
+
+			test('only offers decision nodes when human review is enabled', async () => {
+				moduleSettings.set('agents', { modules: [] });
+				await service.initialize();
+				await service.searchNodes(['decision']);
+				expect(searchFilter()('n8n-nodes-base.agentDecisionTrigger')).toBe(false);
+				expect(searchFilter()('n8n-nodes-base.agentDecisionResponse')).toBe(false);
+				expect(searchFilter()('n8n-nodes-base.messageAnAgent')).toBe(true);
 			});
 
 			test('leaves out the Data table nodes while the data-table module is inactive', async () => {
@@ -903,6 +937,30 @@ describe('NodeCatalogService', () => {
 	});
 
 	describe('getNodeTypes', () => {
+		test('uses the default version when no version is requested', async () => {
+			loadNodesAndCredentials.collectTypes.mockResolvedValue({
+				nodes: [
+					{
+						name: 'n8n-nodes-base.messageAnAgent',
+						version: [2, 3, 3.1, 4],
+						defaultVersion: 3.1,
+						group: ['transform'],
+						properties: [],
+						inputs: ['main'],
+						outputs: ['main'],
+					},
+				],
+			} as never);
+			await service.initialize();
+
+			await service.getNodeTypes(['n8n-nodes-base.messageAnAgent']);
+
+			expect(mockGetNodeTypes).toHaveBeenCalledWith(
+				[{ nodeId: 'n8n-nodes-base.messageAnAgent', version: '3.1' }],
+				expect.any(Object),
+			);
+		});
+
 		test('returns cached result on repeated calls with same nodeIds', async () => {
 			await service.initialize();
 
@@ -1131,6 +1189,32 @@ describe('NodeCatalogService', () => {
 	});
 
 	describe('getNodeTypeDefinition', () => {
+		test('uses the default version when no version is requested', async () => {
+			loadNodesAndCredentials.collectTypes.mockResolvedValue({
+				nodes: [
+					{
+						name: 'n8n-nodes-base.messageAnAgent',
+						version: [2, 3, 3.1, 4],
+						defaultVersion: 3.1,
+						group: ['transform'],
+						properties: [],
+						inputs: ['main'],
+						outputs: ['main'],
+					},
+				],
+			} as never);
+			await service.initialize();
+
+			await service.getNodeTypeDefinition({ nodeId: 'n8n-nodes-base.messageAnAgent' });
+
+			expect(mockGetNodeTypeDefinition).toHaveBeenCalledWith(
+				'n8n-nodes-base.messageAnAgent',
+				'3.1',
+				expect.any(Array),
+				expect.any(Object),
+			);
+		});
+
 		test('returns raw built-in type definition content', async () => {
 			await service.initialize();
 

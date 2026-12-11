@@ -1,4 +1,4 @@
-import type { SystemAgentThreadSummary } from '@n8n/api-types';
+import type { PushPayload, SystemAgentThreadSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { i18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -9,13 +9,24 @@ import {
 	deleteSystemAgentThread,
 	getSystemAgentThread,
 	listSystemAgentThreads,
+	renameSystemAgentThread,
 } from '@/features/agents/composables/useAgentApi';
 
+import { fetchAssistantAgentThreadCredits } from './assistantAgentTabs.api';
 import {
 	ASSISTANT_AGENT_ID,
 	forgetAssistantAgentThread,
 	rememberAssistantAgentThread,
 } from './assistantAgentThreads';
+
+/** The thread with its title from a rename in this session, if any. */
+export function withRenamedTitle(
+	thread: SystemAgentThreadSummary,
+	renamedTitles: ReadonlyMap<string, string>,
+): SystemAgentThreadSummary {
+	const title = renamedTitles.get(thread.id);
+	return title === undefined ? thread : { ...thread, title };
+}
 
 /** How many Assistant agent threads the sidebar's recent chats load. */
 export const ASSISTANT_AGENT_RECENT_THREADS_LIMIT = 10;
@@ -39,12 +50,19 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 	const openedThreads = ref<SystemAgentThreadSummary[]>([]);
 	/** Ids deleted in this session, so every mounted list filters the row out. */
 	const deletedThreadIds = ref<Set<string>>(new Set());
+	/**
+	 * Titles renamed in this session, so every mounted list shows the new title. A
+	 * response that a rename overtook can still hold the old title.
+	 */
+	const renamedTitles = ref<Map<string, string>>(new Map());
+	/** The credit total of each thread, from its load and the credit pushes. */
+	const creditsUsed = ref<Map<string, number>>(new Map());
 	const threadsById = computed(
 		() =>
 			new Map(
 				[...openedThreads.value, ...recentThreads.value]
 					.filter((thread) => !deletedThreadIds.value.has(thread.id))
-					.map((thread) => [thread.id, thread]),
+					.map((thread) => [thread.id, withRenamedTitle(thread, renamedTitles.value)]),
 			),
 	);
 	/** Every known thread, newest `updatedAt` first. */
@@ -87,13 +105,20 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		openedThreads.value.push(thread);
 	}
 
-	/** Loads and adds a thread that the store does not hold yet. */
-	async function loadThread(threadId: string): Promise<void> {
+	/**
+	 * Loads and adds a thread that the store does not hold yet. A new thread can load
+	 * while its first message is still queued, before the server has its preview. Pass
+	 * the sent text as `firstMessage` so that the lists show it until the title arrives.
+	 */
+	async function loadThread(threadId: string, firstMessage?: string): Promise<void> {
 		if (threadsById.value.has(threadId)) return;
 		try {
-			addOpenedThread(
-				await getSystemAgentThread(rootStore.restApiContext, ASSISTANT_AGENT_ID, threadId),
+			const thread = await getSystemAgentThread(
+				rootStore.restApiContext,
+				ASSISTANT_AGENT_ID,
+				threadId,
 			);
+			addOpenedThread({ ...thread, firstMessage: thread.firstMessage ?? firstMessage ?? null });
 		} catch (error) {
 			console.error('Failed to load Assistant agent thread', error);
 		}
@@ -109,8 +134,84 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		recentThreads.value = recentThreads.value.filter((t) => t.id !== thread.id);
 		openedThreads.value = openedThreads.value.filter((t) => t.id !== thread.id);
 		deletedThreadIds.value.add(thread.id);
+		creditsUsed.value.delete(thread.id);
 		forgetAssistantAgentThread(thread.id);
 		return true;
+	}
+
+	// The latest rename of each thread. Only it can restore the old title.
+	const renameVersions = new Map<string, number>();
+
+	/** Shows the new title at once, and restores the old one when the request fails. */
+	async function renameThread(threadId: string, title: string): Promise<void> {
+		const previous = renamedTitles.value.get(threadId);
+		const version = (renameVersions.get(threadId) ?? 0) + 1;
+		renameVersions.set(threadId, version);
+		renamedTitles.value.set(threadId, title);
+		try {
+			await renameSystemAgentThread(rootStore.restApiContext, ASSISTANT_AGENT_ID, threadId, title);
+		} catch (error) {
+			if (renameVersions.get(threadId) === version) {
+				if (previous === undefined) renamedTitles.value.delete(threadId);
+				else renamedTitles.value.set(threadId, previous);
+			}
+			throw error;
+		}
+	}
+
+	/**
+	 * Shows a title that title generation stored, from its push. The title can come
+	 * while the first turn still runs, so the lists do not wait for the turn to end.
+	 * A rename in this session still wins, through `renamedTitles`.
+	 */
+	function applyGeneratedTitle({
+		agentId,
+		threadId,
+		title,
+	}: PushPayload<'agentThreadTitleUpdated'>): void {
+		if (agentId !== ASSISTANT_AGENT_ID || deletedThreadIds.value.has(threadId)) return;
+		if (!threadsById.value.has(threadId)) {
+			// The lists do not hold the thread yet. Its load returns the stored title.
+			void loadThread(threadId);
+			return;
+		}
+		const retitle = (threads: SystemAgentThreadSummary[]) =>
+			threads.map((thread) => (thread.id === threadId ? { ...thread, title } : thread));
+		recentThreads.value = retitle(recentThreads.value);
+		openedThreads.value = retitle(openedThreads.value);
+	}
+
+	/** The credit total of a thread, or `undefined` before its first claim. */
+	function threadCreditsUsed(threadId: string): number | undefined {
+		return creditsUsed.value.get(threadId);
+	}
+
+	/**
+	 * Keeps the larger total. A total only grows, so a load that a push overtook
+	 * cannot show an older total.
+	 */
+	function setThreadCreditsUsed(threadId: string, total: number): void {
+		const current = creditsUsed.value.get(threadId);
+		if (current === undefined || total > current) creditsUsed.value.set(threadId, total);
+	}
+
+	/**
+	 * Loads the stored credit total of a thread, so the total shows after a reload.
+	 * Returns `false` when the load failed, so the caller does not read a missing total as zero.
+	 */
+	async function loadThreadCredits(threadId: string): Promise<boolean> {
+		try {
+			const { creditsUsed: total } = await fetchAssistantAgentThreadCredits(
+				rootStore.restApiContext,
+				threadId,
+			);
+			if (total !== null) setThreadCreditsUsed(threadId, total);
+			return true;
+		} catch (error) {
+			// Best effort: the header shows no thread total.
+			console.error('Failed to load Assistant agent thread credits', error);
+			return false;
+		}
 	}
 
 	return {
@@ -119,10 +220,16 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		threadsById,
 		knownThreads,
 		deletedThreadIds,
+		renamedTitles,
 		remember,
 		fetchRecent,
 		addOpenedThread,
 		loadThread,
 		deleteThread,
+		renameThread,
+		applyGeneratedTitle,
+		threadCreditsUsed,
+		setThreadCreditsUsed,
+		loadThreadCredits,
 	};
 });

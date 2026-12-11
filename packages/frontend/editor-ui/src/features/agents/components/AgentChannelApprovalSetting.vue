@@ -8,7 +8,7 @@
  * there to narrow or widen that.
  */
 import { computed, ref, watch } from 'vue';
-import { N8nSwitch2 } from '@n8n/design-system';
+import { N8nSwitch } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { AgentApproval, ChatIntegrationApprovableAction } from '@n8n/api-types';
 
@@ -27,6 +27,7 @@ const ACTION_LABEL_KEYS = {
 	create_issue: 'agents.channels.approval.action.create_issue',
 	update_issue: 'agents.channels.approval.action.update_issue',
 	create_comment: 'agents.channels.approval.action.create_comment',
+	send_template: 'agents.channels.approval.action.send_template',
 } as const satisfies Record<string, BaseTextKey>;
 
 const props = defineProps<{
@@ -98,7 +99,7 @@ function handleToggle(value: boolean) {
 			:title="i18n.baseText('agents.channels.approval.label')"
 			:description="i18n.baseText('agents.channels.approval.hint')"
 		>
-			<N8nSwitch2
+			<N8nSwitch
 				:id="toggleId"
 				:model-value="enabled"
 				:aria-label="i18n.baseText('agents.channels.approval.label')"

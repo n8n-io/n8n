@@ -1,23 +1,33 @@
-import { ASSISTANT_SKILLS_FLAG } from '@n8n/api-types';
+import {
+	type SkillVersionNote,
+	WORKFLOWS_IN_SKILLS_ENABLED_VARIANT,
+	WORKFLOWS_IN_SKILLS_FLAG,
+} from '@n8n/api-types';
+import { PostHogClient } from '@n8n/backend-services';
 import {
 	createTeamProject,
+	createWorkflow,
 	linkUserToProject,
 	mockInstance,
+	shareWorkflowWithProjects,
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
-import type { Project, User } from '@n8n/db';
+import type { Person, Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
+import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
+import { SkillVersion } from '../../database/entities/skill-version.entity';
 import { SkillRepository } from '../../database/repositories/skill.repository';
 import { SkillService } from '../../services/skill.service';
-import { createSkill } from '../../testing';
-import { PostHogClient } from '@/posthog';
+import { createSkill, createSkillVersion } from '../../testing';
+import { linkSkill } from '../test-utils/skill-source-fixtures';
 
+import { createAgent } from '@test-integration/db/agents';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner, createUser } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
@@ -32,7 +42,7 @@ beforeAll(async () => {
 describe('SkillsController', () => {
 	const server = setupTestServer({ endpointGroups: ['ai'] });
 	const postHog = mockInstance(PostHogClient);
-	let ownerUser: User;
+	let ownerPerson: Person;
 	let memberUser: User;
 	let editorUser: User;
 	let owner: SuperAgentTest;
@@ -43,11 +53,11 @@ describe('SkillsController', () => {
 	let project: Project;
 
 	beforeAll(async () => {
-		ownerUser = await createOwner();
+		ownerPerson = await createOwner();
 		memberUser = await createMember();
 		editorUser = await createMember();
 		const viewerUser = await createMember();
-		owner = server.authAgentFor(ownerUser);
+		owner = server.authAgentFor(ownerPerson);
 		member = server.authAgentFor(memberUser);
 		editor = server.authAgentFor(editorUser);
 		viewer = server.authAgentFor(viewerUser);
@@ -55,12 +65,6 @@ describe('SkillsController', () => {
 		project = await createTeamProject('Team');
 		await linkUserToProject(editorUser, project, 'project:editor');
 		await linkUserToProject(viewerUser, project, 'project:viewer');
-	});
-
-	beforeEach(async () => {
-		postHog.getFeatureFlagForInstance.mockImplementation(
-			async (flag) => flag === ASSISTANT_SKILLS_FLAG,
-		);
 	});
 
 	it('keeps new skills unavailable and lets an owner toggle without a new content version', async () => {
@@ -93,21 +97,6 @@ describe('SkillsController', () => {
 		} = await owner.get(`/skills/${created.id}`).expect(200);
 		expect(disabled.availableToAssistant).toBe(false);
 		expect(disabled.latestVersion).toBe(created.latestVersion);
-	});
-
-	it('blocks Assistant updates while ordinary skill edits remain available', async () => {
-		const {
-			body: { data: created },
-		} = await owner.post('/skills').send({ scope: 'instance', skill: body }).expect(200);
-		postHog.getFeatureFlagForInstance.mockResolvedValue(false);
-		await owner
-			.patch(`/skills/${created.id}`)
-			.send({ baseSkillHash: created.skillHash, availableToAssistant: true })
-			.expect(404);
-		await owner
-			.patch(`/skills/${created.id}`)
-			.send({ baseSkillHash: created.skillHash, description: 'Updated description' })
-			.expect(200);
 	});
 
 	it('uses the project edit permission for the Assistant toggle', async () => {
@@ -145,38 +134,6 @@ describe('SkillsController', () => {
 		expect(detail.availableToAssistant).toBe(false);
 	});
 
-	it('requires moving an agent-scoped skill before enabling it for the Assistant', async () => {
-		const agent = await newAgent('Assistant toggle test', project.id);
-		const {
-			body: { data: created },
-		} = await owner
-			.post('/skills')
-			.send({ scope: 'agent', agentId: agent.id, skill: body })
-			.expect(200);
-		await owner
-			.patch(`/skills/${created.id}`)
-			.send({ baseSkillHash: created.skillHash, availableToAssistant: true })
-			.expect(400);
-		const {
-			body: { data: detail },
-		} = await owner.get(`/skills/${created.id}`).expect(200);
-		expect(detail.availableToAssistant).toBe(false);
-		await editor
-			.patch(`/skills/${created.id}`)
-			.send({
-				baseSkillHash: created.skillHash,
-				scope: 'project',
-				projectId: project.id,
-				availableToAssistant: true,
-			})
-			.expect(200);
-		const {
-			body: { data: moved },
-		} = await owner.get(`/skills/${created.id}`).expect(200);
-		expect(moved.scope).toBe('project');
-		expect(moved.availableToAssistant).toBe(true);
-	});
-
 	it('creates a skill that the Assistant can use', async () => {
 		const {
 			body: { data: created },
@@ -188,41 +145,21 @@ describe('SkillsController', () => {
 		expect(created.latestVersion).toBe(1);
 	});
 
-	it('creates nothing when the Assistant cannot use the new skill', async () => {
-		const agent = await newAgent('Assistant create test', project.id);
-		await owner
-			.post('/skills')
-			.send({ scope: 'agent', agentId: agent.id, skill: body, availableToAssistant: true })
-			.expect(400);
-		postHog.getFeatureFlagForInstance.mockResolvedValue(false);
-		await owner
-			.post('/skills')
-			.send({ scope: 'instance', skill: body, availableToAssistant: true })
-			.expect(400);
-		const {
-			body: { data: list },
-		} = await owner.get('/skills').expect(200);
-		expect(list.count).toBe(0);
-	});
-
 	afterEach(async () => {
 		await Container.get(AgentRepository).delete({});
 		await Container.get(SkillRepository).deleteAll();
 	});
 
 	async function newAgent(name: string, projectId: string) {
-		const agents = Container.get(AgentRepository);
-		return await agents.save(
-			agents.create({
-				id: randomUUID(),
-				name,
-				projectId,
-				integrations: [],
-				tools: {},
-				skills: {},
-				versionId: randomUUID(),
-			}),
-		);
+		return await createAgent({
+			id: randomUUID(),
+			name,
+			projectId,
+			integrations: [],
+			tools: {},
+			skills: {},
+			versionId: randomUUID(),
+		});
 	}
 
 	async function attachToNewAgent(
@@ -233,19 +170,17 @@ describe('SkillsController', () => {
 	) {
 		const agents = Container.get(AgentRepository);
 		const versionId = randomUUID();
-		const agent = await agents.save(
-			agents.create({
-				id: randomUUID(),
-				name,
-				projectId,
-				integrations: [],
-				tools: {},
-				versionId,
-			}),
-		);
+		const agent = await createAgent({
+			id: randomUUID(),
+			name,
+			projectId,
+			integrations: [],
+			tools: {},
+			versionId,
+		});
 		if (options.published) {
 			// Published and in sync: the draft is the published version.
-			const histories = Container.get(AgentHistoryRepository);
+			const histories = Container.get(DataSource).getRepository(AgentHistory);
 			await histories.save(histories.create({ versionId, agentId: agent.id, author: 'Test' }));
 			await agents.update({ id: agent.id }, { activeVersionId: versionId });
 		}
@@ -262,41 +197,6 @@ describe('SkillsController', () => {
 		const response = await agent.post('/skills').send(payload).expect(status);
 		return response.body.data as { id: string; skillHash: string };
 	}
-
-	describe('agent skills', () => {
-		it('lets a project editor create one for an agent and checks the project of the agent', async () => {
-			const agent = await newAgent('Support bot', project.id);
-			const { id } = await create(editor, { scope: 'agent', agentId: agent.id, skill: body });
-
-			const read = await editor.get(`/skills/${id}`).expect(200);
-			expect(read.body.data).toMatchObject({
-				id,
-				scope: 'agent',
-				agentId: agent.id,
-				agentName: 'Support bot',
-				projectId: project.id,
-				projectName: 'Team',
-				projectType: 'team',
-				latestVersion: 1,
-				canEdit: true,
-				canDelete: true,
-			});
-			await outsider.get(`/skills/${id}`).expect(404);
-			await outsider
-				.patch(`/skills/${id}`)
-				.send({ instructions: 'x', baseSkillHash: 'x' })
-				.expect(404);
-			await owner.get(`/skills/${id}`).expect(200);
-		});
-
-		it('refuses an agent skill to a user outside the project, and for an unknown agent', async () => {
-			const agent = await newAgent('Support bot', project.id);
-
-			await create(outsider, { scope: 'agent', agentId: agent.id, skill: body }, 403);
-			await create(editor, { scope: 'agent', skill: body }, 400);
-			await create(owner, { scope: 'agent', agentId: 'agent-gone', skill: body }, 404);
-		});
-	});
 
 	describe('instance skills', () => {
 		it('lets only owners and admins create and edit them, and everyone read them', async () => {
@@ -385,14 +285,12 @@ describe('SkillsController', () => {
 			const response = await owner.get('/skills').expect(200);
 
 			expect(response.body.data.data[0].createdBy).toMatchObject({
-				id: ownerUser.id,
-				email: ownerUser.email,
+				id: ownerPerson.id,
+				email: ownerPerson.email,
 			});
 		});
 
 		it('lists what the user may see, searched and paged on the server', async () => {
-			const agent = await newAgent('Support bot', project.id);
-			await create(editor, { scope: 'agent', agentId: agent.id, skill: { ...body, name: 'Mine' } });
 			await create(owner, { scope: 'instance', skill: { ...body, name: 'Shared rules' } });
 			await create(editor, {
 				scope: 'project',
@@ -406,7 +304,6 @@ describe('SkillsController', () => {
 			const ownerView = await owner.get('/skills').query({ scope: 'project' }).expect(200);
 
 			expect(all.body.data.data.map((s: { name: string }) => s.name).sort()).toEqual([
-				'Mine',
 				'Shared rules',
 				'Team rules',
 			]);
@@ -418,17 +315,12 @@ describe('SkillsController', () => {
 			]);
 		});
 
-		it('lists the skills one agent may attach, never those of another agent', async () => {
+		it('lists the skills one agent may attach, never those of another project', async () => {
 			const support = await newAgent('Support bot', project.id);
-			const sales = await newAgent('Sales bot', project.id);
-			await create(editor, {
-				scope: 'agent',
-				agentId: support.id,
-				skill: { ...body, name: 'Mine' },
-			});
-			await create(editor, {
-				scope: 'agent',
-				agentId: sales.id,
+			const elsewhere = await createTeamProject('Elsewhere', ownerPerson);
+			await create(owner, {
+				scope: 'project',
+				projectId: elsewhere.id,
 				skill: { ...body, name: 'Theirs' },
 			});
 			await create(owner, { scope: 'instance', skill: { ...body, name: 'Shared rules' } });
@@ -438,17 +330,14 @@ describe('SkillsController', () => {
 				skill: { ...body, name: 'Team rules' },
 			});
 
-			const attachable = await editor
-				.get('/skills')
-				.query({ attachableTo: support.id })
-				.expect(200);
+			// The owner sees every project, so only the attachableTo filter keeps "Theirs" out.
+			const attachable = await owner.get('/skills').query({ attachableTo: support.id }).expect(200);
 
 			expect(attachable.body.data.data.map((s: { name: string }) => s.name).sort()).toEqual([
-				'Mine',
 				'Shared rules',
 				'Team rules',
 			]);
-			await editor.get('/skills').query({ attachableTo: support.id, scope: 'agent' }).expect(400);
+			await editor.get('/skills').query({ attachableTo: support.id, scope: 'project' }).expect(400);
 		});
 
 		it('filters by project, agent and creator, and sorts by name', async () => {
@@ -469,7 +358,7 @@ describe('SkillsController', () => {
 			const hiddenAgent = await member.get('/skills').query({ agentId: support.id });
 			const byCreator = await owner
 				.get('/skills')
-				.query({ createdById: ownerUser.id, sortBy: 'name:asc' })
+				.query({ createdById: ownerPerson.id, sortBy: 'name:asc' })
 				.expect(200);
 			const byName = await owner.get('/skills').query({ sortBy: 'name:desc' }).expect(200);
 
@@ -521,7 +410,7 @@ describe('SkillsController', () => {
 
 			expect(forEditor.body.data).toHaveLength(2);
 			expect(forOutsider.body.data).toEqual([
-				expect.objectContaining({ id: ownerUser.id, email: ownerUser.email }),
+				expect.objectContaining({ id: ownerPerson.id, email: ownerPerson.email }),
 			]);
 		});
 	});
@@ -546,6 +435,7 @@ describe('SkillsController', () => {
 				version: 2,
 				createdBy: expect.objectContaining({ id: editorUser.id }),
 				createdAt: expect.any(String),
+				versionNote: null,
 				isLatest: true,
 			});
 			expect(list.data[1].isLatest).toBe(false);
@@ -564,10 +454,67 @@ describe('SkillsController', () => {
 
 			const { body: first } = await viewer.get(`/skills/${id}/versions/1`).expect(200);
 
-			expect(first.data).toMatchObject({ version: 1, skill: { instructions: 'Be brief.' } });
+			expect(first.data).toMatchObject({
+				version: 1,
+				versionNote: null,
+				skill: { instructions: 'Be brief.' },
+			});
 			await viewer.get(`/skills/${id}/versions/3`).expect(404);
 			await viewer.get(`/skills/${id}/versions/0`).expect(400);
 			await viewer.get(`/skills/${id}/versions/latest`).expect(400);
+		});
+
+		it.each<{ kind: string; note: SkillVersionNote }>([
+			{ kind: 'imported', note: { system: { type: 'imported' } } },
+			{
+				kind: 'preservation',
+				note: { system: { type: 'import-kept-current', previousVersion: 1 } },
+			},
+			{ kind: 'user-only', note: { user: 'Adjusted the tone.' } },
+			{
+				kind: 'automatic and user',
+				note: { user: 'Reviewed the import.', system: { type: 'imported' } },
+			},
+		])('returns $kind notes separately from version content', async ({ note }) => {
+			const { id, versionId: firstVersionId } = await createSkill({
+				projectId: project.id,
+				content: body,
+			});
+			const { versionId } = await createSkillVersion(id, body);
+			const versions = Container.get(DataSource).getRepository(SkillVersion);
+			await versions.update(versionId, { versionNote: note });
+			const stored = await versions.findOneByOrFail({ id: versionId });
+
+			const { body: list } = await viewer.get(`/skills/${id}/versions`).expect(200);
+			const { body: detail } = await viewer.get(`/skills/${id}/versions/2`).expect(200);
+
+			expect(list.data).toEqual([
+				{
+					id: versionId,
+					version: 2,
+					createdBy: null,
+					createdAt: expect.any(String),
+					versionNote: note,
+					isLatest: true,
+				},
+				{
+					id: firstVersionId,
+					version: 1,
+					createdBy: null,
+					createdAt: expect.any(String),
+					versionNote: null,
+					isLatest: false,
+				},
+			]);
+			expect(detail.data).toEqual({
+				id: versionId,
+				version: 2,
+				createdBy: null,
+				createdAt: expect.any(String),
+				versionNote: note,
+				skill: body,
+			});
+			expect(await versions.findOneByOrFail({ id: versionId })).toEqual(stored);
 		});
 
 		it('hides the versions of a skill the user cannot see', async () => {
@@ -630,6 +577,36 @@ describe('SkillsController', () => {
 			});
 		});
 
+		it('returns the hash of the stored version when references arrive out of path order', async () => {
+			const { id, skillHash } = await create(editor, {
+				scope: 'project',
+				projectId: project.id,
+				skill: body,
+			});
+
+			const saved = await editor
+				.patch(`/skills/${id}`)
+				.send({
+					references: [
+						{ path: 'references/zeta.md', content: 'Zeta.' },
+						{ path: 'references/alpha.md', content: 'Alpha.' },
+					],
+					baseSkillHash: skillHash,
+				})
+				.expect(200);
+			const read = await editor.get(`/skills/${id}`).expect(200);
+
+			expect(saved.body.data.skill.references.map((file: { path: string }) => file.path)).toEqual([
+				'references/alpha.md',
+				'references/zeta.md',
+			]);
+			expect(saved.body.data.skillHash).toBe(read.body.data.skillHash);
+			await editor
+				.patch(`/skills/${id}`)
+				.send({ instructions: 'Be very brief.', baseSkillHash: saved.body.data.skillHash })
+				.expect(200);
+		});
+
 		it('refuses a save based on a stale hash', async () => {
 			const { id, skillHash } = await create(editor, {
 				scope: 'project',
@@ -648,6 +625,7 @@ describe('SkillsController', () => {
 
 		it('refuses a content change to a synced skill', async () => {
 			const { id } = await createSkill({ projectId: project.id, source: 'github' });
+			await linkSkill(id, { projectId: project.id, createdById: ownerPerson.id });
 			const { skillHash } = (await editor.get(`/skills/${id}`).expect(200)).body.data;
 
 			const refused = await editor
@@ -662,7 +640,25 @@ describe('SkillsController', () => {
 			expect(read.body.data).toMatchObject({ source: 'github', latestVersion: 1 });
 		});
 
-		it('moves a synced skill, because a move does not change its content', async () => {
+		it('refuses to move a synced skill on its own, as it moves only with its source', async () => {
+			const { id } = await createSkill({ projectId: project.id, source: 'github' });
+			await linkSkill(id, { projectId: project.id, createdById: ownerPerson.id });
+			const { skillHash } = (await owner.get(`/skills/${id}`).expect(200)).body.data;
+
+			const refused = await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'instance', baseSkillHash: skillHash })
+				.expect(400);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(refused.body.message).toBe(
+				'"Brand voice" is synced from GitHub, so it moves only with its source. Stop syncing it to move it on its own.',
+			);
+			expect(read.body.data).toMatchObject({ scope: 'project', projectId: project.id });
+		});
+
+		it('moves a skill that stopped syncing, as its source no longer holds it', async () => {
+			// `source` keeps `github` after Stop syncing. Without a link the skill is not synced.
 			const { id } = await createSkill({ projectId: project.id, source: 'github' });
 			const { skillHash } = (await owner.get(`/skills/${id}`).expect(200)).body.data;
 
@@ -690,7 +686,7 @@ describe('SkillsController', () => {
 			);
 		});
 
-		it('marks a following agent that was in sync as changed, and leaves a pinned agent alone', async () => {
+		it('keeps the draft version of following and pinned agents when a skill is saved', async () => {
 			const { id, skillHash } = await create(editor, {
 				scope: 'project',
 				projectId: project.id,
@@ -709,7 +705,7 @@ describe('SkillsController', () => {
 				.expect(200);
 
 			expect(saved.body.data).toMatchObject({ version: 2, created: true });
-			expect(await draftVersionOf(following.id)).not.toBe(following.versionId);
+			expect(await draftVersionOf(following.id)).toBe(following.versionId);
 			expect(await draftVersionOf(pinned.id)).toBe(pinned.versionId);
 		});
 	});
@@ -733,6 +729,49 @@ describe('SkillsController', () => {
 
 			expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
 			expect(read.body.data.latestVersion).toBe(2);
+		});
+	});
+
+	describe('MCP availability', () => {
+		it('is off by default and stores the value sent on create', async () => {
+			const off = await create(editor, { scope: 'project', projectId: project.id, skill: body });
+			const on = await create(editor, {
+				scope: 'project',
+				projectId: project.id,
+				skill: { ...body, name: 'Tone' },
+				availableToMCP: true,
+			});
+
+			const list = await editor.get(`/skills?projectId=${project.id}`).expect(200);
+			const read = await editor.get(`/skills/${on.id}`).expect(200);
+
+			const items = list.body.data.data as Array<{ id: string; availableToMCP: boolean }>;
+			expect(Object.fromEntries(items.map((item) => [item.id, item.availableToMCP]))).toEqual({
+				[off.id]: false,
+				[on.id]: true,
+			});
+			expect(read.body.data.availableToMCP).toBe(true);
+		});
+
+		it('changes without a new version, and only for users who may edit the skill', async () => {
+			const { id, skillHash } = await create(editor, {
+				scope: 'project',
+				projectId: project.id,
+				skill: body,
+			});
+
+			await viewer
+				.patch(`/skills/${id}`)
+				.send({ availableToMCP: true, baseSkillHash: skillHash })
+				.expect(403);
+			const saved = await editor
+				.patch(`/skills/${id}`)
+				.send({ availableToMCP: true, baseSkillHash: skillHash })
+				.expect(200);
+			const read = await editor.get(`/skills/${id}`).expect(200);
+
+			expect(saved.body.data).toMatchObject({ version: 1, created: false });
+			expect(read.body.data).toMatchObject({ availableToMCP: true, latestVersion: 1 });
 		});
 	});
 
@@ -788,10 +827,10 @@ describe('SkillsController', () => {
 			// The data migration can leave two skills with one name key in a scope.
 			const { id, skillHash } = await create(owner, { scope: 'instance', skill: body });
 			await Container.get(SkillService).createTrusted({
-				target: { projectId: null, agentId: null },
+				target: { projectId: null },
 				skill: { ...body, name: 'brand voice' },
 				source: 'ui',
-				createdById: ownerUser.id,
+				createdById: ownerPerson.id,
 			});
 
 			await owner
@@ -910,11 +949,8 @@ describe('SkillsController', () => {
 			await newName(member, { scope: 'instance', name: 'New skill' }, 403);
 		});
 
-		it('refuses a user outside the project, for a project and for an agent', async () => {
-			const agent = await newAgent('Support bot', project.id);
-
+		it('refuses a user outside the project', async () => {
 			await newName(outsider, { scope: 'project', projectId: project.id, name: 'New skill' }, 403);
-			await newName(outsider, { scope: 'agent', agentId: agent.id, name: 'New skill' }, 403);
 		});
 	});
 
@@ -1074,6 +1110,188 @@ describe('SkillsController', () => {
 				.patch(`/skills/${id}`)
 				.send({ scope: 'agent', baseSkillHash: skillHash })
 				.expect(400);
+		});
+	});
+
+	describe('workflow mentions', () => {
+		it('refuses a mention of a workflow that the author cannot read, and accepts it after a share', async () => {
+			postHog.getFeatureFlagForInstance.mockImplementation(async (flag) =>
+				flag === WORKFLOWS_IN_SKILLS_FLAG ? WORKFLOWS_IN_SKILLS_ENABLED_VARIANT : false,
+			);
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+			const skill = {
+				...body,
+				name: 'Mentions owner report',
+				instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+			};
+
+			const { body: refused } = await editor
+				.post('/skills')
+				.send({ scope: 'project', projectId: project.id, skill })
+				.expect(400);
+			expect(refused.message).toContain(`Workflow "${workflow.id}"`);
+
+			await shareWorkflowWithProjects(workflow, [{ project }]);
+			await editor
+				.post('/skills')
+				.send({ scope: 'project', projectId: project.id, skill })
+				.expect(200);
+		});
+
+		it('refuses an owner mention of a workflow that does not exist', async () => {
+			postHog.getFeatureFlagForInstance.mockImplementation(async (flag) =>
+				flag === WORKFLOWS_IN_SKILLS_FLAG ? WORKFLOWS_IN_SKILLS_ENABLED_VARIANT : false,
+			);
+			const skill = {
+				...body,
+				name: 'Mentions missing workflow',
+				instructions: 'Run [Gone](n8n://workflow/missingWorkflow1).',
+			};
+
+			const { body: refused } = await owner
+				.post('/skills')
+				.send({ scope: 'instance', skill })
+				.expect(400);
+			expect(refused.message).toContain('Workflow "missingWorkflow1"');
+		});
+	});
+
+	describe('workflows only in project skills', () => {
+		beforeEach(() => {
+			postHog.getFeatureFlagForInstance.mockImplementation(async (flag) =>
+				flag === WORKFLOWS_IN_SKILLS_FLAG ? WORKFLOWS_IN_SKILLS_ENABLED_VARIANT : false,
+			);
+		});
+
+		it('refuses a workflow mention in a new instance skill', async () => {
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+
+			const { body: refused } = await owner
+				.post('/skills')
+				.send({
+					scope: 'instance',
+					skill: {
+						...body,
+						name: 'Global with workflow',
+						instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+					},
+				})
+				.expect(400);
+
+			expect(refused.message).toBe(
+				'Workflows can be added only to project scoped skills. Remove the workflows from this skill, or save it in a project.',
+			);
+		});
+
+		it('refuses with 409 to make a project skill with workflows global, and keeps its scope', async () => {
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: {
+					...body,
+					name: 'Project with workflow',
+					instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+				},
+			});
+
+			const { body: refused } = await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'instance', baseSkillHash: skillHash })
+				.expect(409);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(refused.message).toBe('Remove the workflows from this skill to make it global.');
+			expect(read.body.data).toMatchObject({ scope: 'project', projectId: project.id });
+		});
+
+		it('refuses with 409 to move a project skill with workflows to another project', async () => {
+			const other = await createTeamProject('Other team');
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: {
+					...body,
+					name: 'Project with workflow',
+					instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+				},
+			});
+
+			const { body: refused } = await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'project', projectId: other.id, baseSkillHash: skillHash })
+				.expect(409);
+
+			expect(refused.message).toBe(
+				'Remove the workflows from this skill to move it to another project.',
+			);
+		});
+
+		it('moves a skill to another project when the same save adds a workflow of that project', async () => {
+			const other = await createTeamProject('Destination team');
+			const workflow = await createWorkflow({ name: 'Destination report' }, other);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: { ...body, name: 'Moves with destination workflow' },
+			});
+
+			await owner
+				.patch(`/skills/${id}`)
+				.send({
+					scope: 'project',
+					projectId: other.id,
+					instructions: `Run [Destination report](n8n://workflow/${workflow.id}).`,
+					baseSkillHash: skillHash,
+				})
+				.expect(200);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(read.body.data).toMatchObject({ scope: 'project', projectId: other.id });
+		});
+
+		it('moves a skill with workflows to the project that owns all of them', async () => {
+			const other = await createTeamProject('Owning team');
+			const workflow = await createWorkflow({ name: 'Moved report' }, other);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: {
+					...body,
+					name: 'Follows its workflow',
+					instructions: `Run [Moved report](n8n://workflow/${workflow.id}).`,
+				},
+			});
+
+			await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'project', projectId: other.id, baseSkillHash: skillHash })
+				.expect(200);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(read.body.data).toMatchObject({ scope: 'project', projectId: other.id });
+		});
+
+		it('makes a skill global when the same save removes its workflows', async () => {
+			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: {
+					...body,
+					name: 'Project with workflow',
+					instructions: `Run [Owner report](n8n://workflow/${workflow.id}).`,
+				},
+			});
+
+			await owner
+				.patch(`/skills/${id}`)
+				.send({ scope: 'instance', instructions: 'Be brief.', baseSkillHash: skillHash })
+				.expect(200);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(read.body.data).toMatchObject({ scope: 'instance', projectId: null });
 		});
 	});
 

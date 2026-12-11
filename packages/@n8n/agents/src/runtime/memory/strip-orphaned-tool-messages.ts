@@ -1,4 +1,5 @@
 import { isLlmMessage } from '../../sdk/message';
+import type { BuiltMemory } from '../../types/sdk/memory';
 import type { AgentMessage, ContentToolCall, MessageContent } from '../../types/sdk/message';
 
 /**
@@ -18,24 +19,77 @@ import type { AgentMessage, ContentToolCall, MessageContent } from '../../types/
  * `stripOrphanedToolMessages`: there a pending block is the *current* turn's
  * live suspension, which receives its real result on resume.
  */
-export function settleOrphanedToolMessages<T extends AgentMessage>(messages: T[]): T[] {
-	return messages.map((msg) => {
-		if (!isLlmMessage(msg)) return msg;
-		if (!msg.content.some((block) => block.type === 'tool-call' && block.state === 'pending')) {
-			return msg;
-		}
+export function settleOrphanedToolMessages<T extends AgentMessage>(
+	messages: T[],
+	backgroundToolCallIds?: ReadonlySet<string>,
+): T[] {
+	return messages.map((message) => settlePendingToolCalls(message, backgroundToolCallIds, true));
+}
 
-		const content = msg.content.map((block: MessageContent) => {
-			if (block.type !== 'tool-call' || block.state !== 'pending') return block;
-			const { suspension, ...rest } = block;
-			return {
-				...rest,
-				state: 'rejected' as const,
-				error: buildAbandonedSuspensionError(block),
-			};
-		});
-		return { ...msg, content };
+function settlePendingToolCalls<T extends AgentMessage>(
+	message: T,
+	backgroundToolCallIds: ReadonlySet<string> | undefined,
+	showBackgroundStatus: boolean,
+): T {
+	if (!isLlmMessage(message)) return message;
+	let changed = false;
+	const content = message.content.map((block: MessageContent) => {
+		if (block.type !== 'tool-call' || block.state !== 'pending') return block;
+		const isBackground = backgroundToolCallIds?.has(block.toolCallId);
+		if (isBackground && !showBackgroundStatus) return block;
+		changed = true;
+		const { suspension, ...rest } = block;
+		return {
+			...rest,
+			...(isBackground
+				? {
+						state: 'resolved' as const,
+						output: {
+							status: 'pending_background_action',
+							message:
+								'The background action is pending or its outcome has not been recorded. Do not repeat the call.',
+						},
+					}
+				: { state: 'rejected' as const, error: buildAbandonedSuspensionError(block) }),
+		};
 	});
+	return changed ? { ...message, content } : message;
+}
+
+/**
+ * Persist the settled form of every pending tool-call block in a thread.
+ *
+ * `settleOrphanedToolMessages` settles only the in-memory copy at load time, so the
+ * stored block stays `pending`. The Observer never observes past a stored pending
+ * call, so compaction would stop for the thread. Call this only when no suspension
+ * in the thread can resume, e.g. after the host cancels the thread's suspended run.
+ *
+ * Returns the number of messages rewritten.
+ */
+export async function settleAbandonedToolCallsInMemory(
+	memory: Pick<BuiltMemory, 'getMessages' | 'saveMessages'>,
+	args: { threadId: string; resourceId: string },
+): Promise<number> {
+	const messages = await memory.getMessages(args.threadId, { resourceId: args.resourceId });
+	const { changed } = settleOrphanedToolMessagesWithChanges(messages);
+	if (changed.length === 0) return 0;
+
+	await memory.saveMessages({ ...args, messages: changed });
+	return changed.length;
+}
+
+/** `settleOrphanedToolMessages`, plus the messages that it changed. */
+export function settleOrphanedToolMessagesWithChanges<T extends AgentMessage>(
+	messages: T[],
+	backgroundToolCallIds?: ReadonlySet<string>,
+): { settled: T[]; changed: T[] } {
+	const settled = settleOrphanedToolMessages(messages, backgroundToolCallIds);
+	// Persist abandoned calls without replacing pending background calls in the same message.
+	const persisted = backgroundToolCallIds?.size
+		? messages.map((message) => settlePendingToolCalls(message, backgroundToolCallIds, false))
+		: settled;
+	const changed = persisted.filter((message, index) => message !== messages[index]);
+	return { settled, changed };
 }
 
 function buildAbandonedSuspensionError(

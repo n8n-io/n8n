@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nIcon, N8nIconButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import { getAgentBudgetSpend } from '../composables/useAgentApi';
+import { useBudgetCoverageCalloutDismissal } from '../composables/useBudgetCoverageCalloutDismissal';
 import { useAgentExecutionUpdates } from '../composables/useAgentExecutionUpdates';
 import type { AgentJsonConfig } from '../types';
 import { formatBudgetUsd, parseBudgetAmount } from '../utils/budget-config';
 import AgentBudgetMonthlyModal from './AgentBudgetMonthlyModal.vue';
 import AgentBudgetSessionModal from './AgentBudgetSessionModal.vue';
 import AgentPanel from './AgentPanel.vue';
+import AgentPanelDisclosure from './AgentPanelDisclosure.vue';
 import shared from '../styles/agent-panel.module.scss';
 
 const props = withDefaults(
@@ -20,14 +22,18 @@ const props = withDefaults(
 		projectId: string;
 		agentId: string;
 		disabled?: boolean;
+		/** Render the body and modals only, without the panel wrapper. */
+		embedded?: boolean;
 	}>(),
-	{ disabled: false },
+	{ disabled: false, embedded: false },
 );
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
 
 const i18n = useI18n();
 const rootStore = useRootStore();
+const { dismissed: coverageCaptionDismissed, dismiss: dismissCoverageCaption } =
+	useBudgetCoverageCalloutDismissal();
 const monthlyOpen = ref(false);
 const sessionOpen = ref(false);
 const spentUsd = ref<number | undefined>();
@@ -103,6 +109,12 @@ const monthlyValue = computed(() => {
 	});
 });
 
+const usageDescription = computed(() => {
+	if (monthlyBudget.value === undefined) return i18n.baseText('agents.builder.budget.usage.none');
+	if (spendState.value === 'error') return i18n.baseText('agents.builder.budget.usage.unavailable');
+	return monthlyValue.value;
+});
+
 const sessionValue = computed(() => {
 	const amount = sessionCap.value;
 	if (amount === undefined) return i18n.baseText('agents.builder.budget.notSet');
@@ -111,14 +123,30 @@ const sessionValue = computed(() => {
 </script>
 
 <template>
-	<AgentPanel
-		:header="i18n.baseText('agents.builder.budget.title')"
-		header-visibility="visually-hidden"
+	<component
+		:is="embedded ? AgentPanelDisclosure : AgentPanel"
+		v-bind="
+			embedded
+				? {
+						title: i18n.baseText('agents.builder.budget.usage.label'),
+						description: usageDescription,
+						defaultOpen: monthlyBudget !== undefined || sessionCap !== undefined,
+					}
+				: {
+						header: i18n.baseText('agents.builder.budget.title'),
+						headerVisibility: 'visually-hidden',
+					}
+		"
+		:class="embedded ? $style.embedded : undefined"
 		data-testid="agent-budget-panel"
 	>
 		<div :class="[disabled && shared.disabled, $style.body]">
-			<div data-testid="agent-budget-usage" :class="$style.usageSection">
-				<div :class="$style.usageHeader">
+			<div
+				v-if="!embedded || (monthlyBudget !== undefined && spendState === 'ready')"
+				data-testid="agent-budget-usage"
+				:class="$style.usageSection"
+			>
+				<div v-if="!embedded" :class="$style.usageHeader">
 					<N8nText step="sm" bold :class="shared.dataEntryLabel">
 						{{ i18n.baseText('agents.builder.budget.usage.label') }}
 					</N8nText>
@@ -228,6 +256,25 @@ const sessionValue = computed(() => {
 					<N8nIcon icon="chevron-right" />
 				</span>
 			</button>
+
+			<N8nCallout
+				v-if="!coverageCaptionDismissed"
+				theme="info"
+				slim
+				data-testid="agent-budget-coverage-callout"
+			>
+				{{ i18n.baseText('agents.builder.budget.coverage.caption') }}
+				<template #trailingContent>
+					<N8nIconButton
+						icon="x"
+						variant="ghost"
+						size="xsmall"
+						:aria-label="i18n.baseText('generic.dismiss')"
+						data-testid="agent-budget-coverage-dismiss"
+						@click="dismissCoverageCaption"
+					/>
+				</template>
+			</N8nCallout>
 		</div>
 
 		<AgentBudgetMonthlyModal
@@ -244,10 +291,21 @@ const sessionValue = computed(() => {
 			@update:open="sessionOpen = $event"
 			@save="emit('update:config', $event)"
 		/>
-	</AgentPanel>
+	</component>
 </template>
-
 <style lang="scss" module>
+.embedded .row {
+	align-items: center;
+}
+
+.embedded .row:not(:last-child) {
+	width: auto;
+	margin-inline: calc(-1 * var(--agent-panel-padding-inline, var(--spacing--sm)));
+	padding-inline: var(--agent-panel-padding-inline, var(--spacing--sm));
+	border-block-end: var(--border-width) var(--border-style) var(--border-color--subtle);
+	padding-block-end: var(--spacing--sm);
+}
+
 .body {
 	display: flex;
 	flex-direction: column;

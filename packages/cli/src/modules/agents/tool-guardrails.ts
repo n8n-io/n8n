@@ -1,0 +1,273 @@
+import type { GuardrailResult } from '@n8n/ai-utilities/guardrails';
+import {
+	type BudgetGuardrailOptions,
+	type ExecutionOptions,
+	type GuardrailDecision,
+	type GuardrailNotice,
+	type GuardrailToolCallContext,
+	type ModelGuardrail,
+	type RunOptions,
+} from '@n8n/agents';
+import {
+	TOOL_GUARDRAIL_STAGE_SCOPE,
+	isGuardrailRouteFailureReason,
+	type AgentGuardrailReviewNotice,
+	type AgentToolGuardrailConfig,
+} from '@n8n/api-types';
+import { Container } from '@n8n/di';
+import type { LanguageModel } from 'ai';
+import { nodeNameToToolName } from 'n8n-workflow';
+
+import { attachGuardrails } from './budget-guardrail';
+import type { ToolGuardrailApprovalContext } from './guardrail-approval';
+import { ToolGuardrailApprovalService } from './guardrail-approval';
+import {
+	createGuardrailRunner,
+	isModelKind,
+	orderByCost,
+	responseOf,
+	type GuardrailSpend,
+	type ResponseContext,
+} from './guardrail-checks';
+import { createWorkflowGuardrailCheck } from './tools/workflow-guardrail-check';
+import type { WorkflowToolContext } from './tools/workflow-tool-factory';
+import type { ToolRegistry } from './tool-registry';
+
+/**
+ * Pattern-, model-, and workflow-based tool guardrails for saved agents. Each
+ * configured entry becomes one hook that runs at the stages its kind supports:
+ * absent `stage` means the kind's scope, absent `tools` means every tool. The
+ * check runs on the tool input (before) and the tool result (after). Workflow
+ * checks use the structured tool input and run before the call.
+ */
+
+/** Resolves an entry's typed refs to runtime tool names. */
+function resolveToolNames(
+	refs: NonNullable<AgentToolGuardrailConfig['tools']>,
+	registry: ToolRegistry,
+): Set<string> {
+	const names = new Set<string>();
+	for (const ref of refs) {
+		if (ref.type === 'node') {
+			// A node tool registers under the sanitized form of its config
+			// name (the config `name` is a human-readable label, e.g.
+			// "Google Drive"), so a ref resolves either way.
+			if (registry.has(ref.name)) names.add(ref.name);
+			const sanitized = nodeNameToToolName(ref.name);
+			if (sanitized !== ref.name && registry.has(sanitized)) names.add(sanitized);
+			continue;
+		}
+		// A workflow tool matches by id, so renaming it at runtime still finds it.
+		for (const [toolName, entry] of registry) {
+			if (entry.kind === 'workflow' && entry.workflowId === ref.workflowId) {
+				names.add(toolName);
+			}
+		}
+	}
+	return names;
+}
+
+/**
+ * Sends the flagged content to the approval destination, then reports whether
+ * it reached a reviewer. The call itself continues either way.
+ */
+async function routeApproval(
+	approval: {
+		service: ToolGuardrailApprovalService;
+		context: ToolGuardrailApprovalContext | undefined;
+	},
+	notice: ((notice: GuardrailNotice) => void) | undefined,
+	code: string,
+	guardrail: AgentToolGuardrailConfig,
+	ctx: GuardrailToolCallContext,
+	stage: 'before' | 'after',
+	value: unknown,
+	result: GuardrailResult,
+): Promise<void> {
+	const routed = await approval.service.route(approval.context, guardrail, ctx, {
+		stage,
+		value,
+		matchDetails: result.info,
+	});
+	notice?.(
+		routed.routed
+			? { code, outcome: 'approval' }
+			: { code, outcome: 'approval-failed', reason: routed.reason },
+	);
+}
+
+/**
+ * Narrows a tool guardrail notice to a failed review request, for the chat
+ * stream. Other outcomes have no chat surface and are dropped.
+ */
+export function toReviewFailureSink(
+	onFailure: ((notice: AgentGuardrailReviewNotice) => void) | undefined,
+): ((notice: GuardrailNotice) => void) | undefined {
+	if (!onFailure) return undefined;
+	return (notice) => {
+		if (notice.outcome !== 'approval-failed' || !isGuardrailRouteFailureReason(notice.reason)) {
+			return;
+		}
+		onFailure({ code: notice.code, reason: notice.reason });
+	};
+}
+
+function guardrailCallId(
+	toolCallId: string,
+	guardrail: AgentToolGuardrailConfig,
+	stage: 'before' | 'after',
+): string {
+	return `${toolCallId}:guardrail:${guardrail.kind}:${guardrail.id}:${stage}`;
+}
+
+function buildHook(
+	guardrail: AgentToolGuardrailConfig,
+	registry: ToolRegistry,
+	guardrailModel: LanguageModel | undefined,
+	spend: Omit<GuardrailSpend, 'callId'> | undefined,
+	guardrailWorkflowContext: WorkflowToolContext | undefined,
+	approval:
+		| { service: ToolGuardrailApprovalService; context: ToolGuardrailApprovalContext | undefined }
+		| undefined,
+	notice: ((notice: GuardrailNotice) => void) | undefined,
+): ModelGuardrail | undefined {
+	const stages =
+		guardrail.stage === undefined
+			? new Set(TOOL_GUARDRAIL_STAGE_SCOPE[guardrail.kind])
+			: new Set([guardrail.stage]);
+	const toolNames =
+		guardrail.tools === undefined ? undefined : resolveToolNames(guardrail.tools, registry);
+	const covers = (toolName: string) => toolNames === undefined || toolNames.has(toolName);
+	const code = `guardrail.${guardrail.kind}.${guardrail.id}`;
+	const response = responseOf(guardrail);
+
+	if (guardrail.kind === 'workflow') {
+		// A missing callable context is a construction gap, not a user
+		// misconfig, so the hook is skipped — like a model kind without a
+		// model. A missing check workflow itself fails closed at run time.
+		if (guardrailWorkflowContext === undefined) return undefined;
+		const check = createWorkflowGuardrailCheck(guardrail, guardrailWorkflowContext);
+		const hook: ModelGuardrail = {};
+		if (stages.has('before')) {
+			hook.beforeTool = async (ctx) => {
+				if (!covers(ctx.toolName)) return undefined;
+				const result = await check(ctx.toolName, ctx.input);
+				if (result.executionFailed) return { action: 'stop', code };
+				if (!result.tripwireTriggered) return undefined;
+				if (response === 'approval') {
+					if (approval) {
+						await routeApproval(
+							approval,
+							notice,
+							code,
+							guardrail,
+							ctx,
+							'before',
+							ctx.input,
+							result,
+						);
+					}
+					return undefined;
+				}
+				return { action: 'stop', code };
+			};
+		}
+		return hook;
+	}
+
+	const run = createGuardrailRunner(guardrail, { model: guardrailModel, spend });
+	if (!run) return undefined;
+
+	const contextFor = (
+		stage: 'before' | 'after',
+		ctx: GuardrailToolCallContext,
+	): ResponseContext => ({
+		code,
+		response,
+		modelKind: isModelKind(guardrail),
+		...(approval
+			? {
+					routeApproval: async (value, result) => {
+						await routeApproval(approval, notice, code, guardrail, ctx, stage, value, result);
+					},
+				}
+			: {}),
+	});
+
+	const hook: ModelGuardrail = {};
+	if (stages.has('before')) {
+		hook.beforeTool = async (ctx) => {
+			if (!covers(ctx.toolName)) return undefined;
+			const decision = await run(
+				guardrailCallId(ctx.toolCallId, guardrail, 'before'),
+				ctx.input,
+				contextFor('before', ctx),
+			);
+			if (decision?.action === 'redact') notice?.({ code, outcome: 'redact' });
+			return decision;
+		};
+	}
+	if (stages.has('after')) {
+		hook.afterTool = async (ctx, result): Promise<GuardrailDecision> => {
+			if (!covers(ctx.toolName)) return { action: 'allow' };
+			const decision = await run(
+				guardrailCallId(ctx.toolCallId, guardrail, 'after'),
+				result,
+				contextFor('after', ctx),
+			);
+			if (decision?.action === 'redact') notice?.({ code, outcome: 'redact' });
+			return decision ?? { action: 'allow' };
+		};
+	}
+	return hook;
+}
+
+export function withToolGuardrails<T extends RunOptions & ExecutionOptions>(
+	options: T,
+	input: {
+		toolGuardrails?: AgentToolGuardrailConfig[];
+		toolRegistry: ToolRegistry;
+		guardrailModel?: LanguageModel;
+		/** Catalog id of `guardrailModel`. Pricing misses the catalog without it. */
+		guardrailModelId?: string;
+		/** Set only when a session cap or a monthly budget is on. */
+		budget?: BudgetGuardrailOptions;
+		/** Callable-workflow machinery for `workflow`-kind guardrail checks. */
+		guardrailWorkflowContext?: WorkflowToolContext;
+		/** Approval identity for `approval`-response guardrails. */
+		guardrailApproval?: ToolGuardrailApprovalContext;
+		/**
+		 * Receives the notices of the tool guardrails. Falls back to the run's
+		 * guardrail notice sink, which forwards only budget notices.
+		 */
+		onNotice?: (notice: GuardrailNotice) => void;
+	},
+): T {
+	const guardrails = input.toolGuardrails ?? [];
+	if (guardrails.length === 0) return options;
+
+	const spend =
+		input.budget && input.guardrailModelId
+			? { modelId: input.guardrailModelId, budget: input.budget }
+			: undefined;
+	const approval = guardrails.some((guardrail) => responseOf(guardrail) === 'approval')
+		? { service: Container.get(ToolGuardrailApprovalService), context: input.guardrailApproval }
+		: undefined;
+
+	const hooks: ModelGuardrail[] = [];
+	for (const guardrail of orderByCost(guardrails)) {
+		const hook = buildHook(
+			guardrail,
+			input.toolRegistry,
+			input.guardrailModel,
+			spend,
+			input.guardrailWorkflowContext,
+			approval,
+			input.onNotice ?? options.guardrails?.onNotice,
+		);
+		if (hook) hooks.push(hook);
+	}
+	if (hooks.length === 0) return options;
+
+	return attachGuardrails(options, hooks, options.guardrails?.onNotice);
+}

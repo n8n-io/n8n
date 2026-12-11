@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 
 import { getThread, patchThread } from '../../storage/thread-patch';
 import type { InstanceAiContext } from '../../types';
@@ -33,6 +33,8 @@ const workflowSourceFileBindingSchema = z.object({
 			preferNewCredentialTypes: z.array(z.string()),
 		})
 		.optional(),
+	/** Auth parameters the source set on each node the last build switched to managed OAuth or Gateway credits. */
+	managedAuthSwitches: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 
 const workflowSourceFileBindingsSchema = z.record(z.string(), workflowSourceFileBindingSchema);
@@ -47,11 +49,12 @@ export function hashWorkflowSource(source: string): string {
 
 export function normalizeWorkflowSourceFilePath(
 	filePath: string,
-	options: { workspaceRoot?: string } = {},
+	options: { workspaceRoot?: string; fallbackWorkspaceRoot?: string } = {},
 ): string {
 	return normalizeWorkspaceRelativePath(filePath, {
 		resourceLabel: 'Workflow source file',
 		workspaceRoot: options.workspaceRoot,
+		fallbackWorkspaceRoot: options.fallbackWorkspaceRoot,
 	});
 }
 

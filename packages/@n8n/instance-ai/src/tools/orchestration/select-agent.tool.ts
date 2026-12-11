@@ -73,10 +73,7 @@ const selectAgentOutputSchema = z.object({
 	agentName: z.string().optional().describe('Display name of the selected agent, when known.'),
 	projectId: z.string().optional(),
 	agentChange: agentChangeSchema.optional(),
-	sessionContext: z
-		.string()
-		.optional()
-		.describe('Preview link and model recommendations for the selected agent.'),
+	sessionContext: z.string().optional().describe('Preview link for the selected agent.'),
 });
 
 type SelectAgentOutput = z.infer<typeof selectAgentOutputSchema>;
@@ -365,6 +362,7 @@ export function createSelectAgentTool(context: OrchestrationContext) {
 					id: target.agentId,
 					projectId: target.projectId,
 					...(target.name ? { name: target.name } : {}),
+					change: 'created',
 				});
 			} else {
 				// Repair-shaped eval cases seed from the state the build opened on.

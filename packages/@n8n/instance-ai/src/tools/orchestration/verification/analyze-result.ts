@@ -302,6 +302,7 @@ function creditsCoverFailingNode(
 function classifyVerificationFailure(
 	error: string | undefined,
 	status: string | undefined,
+	cancelled: boolean | undefined,
 	buildOutcome: WorkflowBuildOutcome,
 	nodeErrors: ExecutionNodeError[],
 	lastNodeExecuted: string | undefined,
@@ -333,7 +334,7 @@ function classifyVerificationFailure(
 			shouldEdit: false,
 			reason: 'mocked_credentials_or_placeholders',
 			guidance:
-				'Workflow verification reached an unresolved setup value. Stop code edits and route to setup_workflow.',
+				'Workflow verification reached an unresolved setup value. Stop code edits and run setup_workflow through call_tool.',
 		});
 	}
 
@@ -356,8 +357,8 @@ function classifyVerificationFailure(
 				? 'mocked_credentials_or_placeholders'
 				: 'credential_or_setup_failure',
 			guidance: hasMockedCredentialContext
-				? 'Workflow submitted successfully, but verification is blocked by mocked credentials. Stop code edits and route to setup_workflow.'
-				: `Workflow submitted successfully, but verification requires credential or account setup. Stop code edits and route to setup_workflow.${quotaGuidance}`,
+				? 'Workflow submitted successfully, but verification is blocked by mocked credentials. Stop code edits and run setup_workflow through call_tool.'
+				: `Workflow submitted successfully, but verification requires credential or account setup. Stop code edits and run setup_workflow through call_tool.${quotaGuidance}`,
 		});
 	}
 
@@ -368,6 +369,16 @@ function classifyVerificationFailure(
 			reason: 'external_service_or_timeout',
 			guidance:
 				'Workflow submitted successfully, but verification is blocked by an external service or timeout. Stop code edits and explain the blocker to the user.',
+		});
+	}
+
+	if (cancelled) {
+		return createRemediation({
+			category: 'blocked',
+			shouldEdit: false,
+			reason: 'execution_cancelled',
+			guidance:
+				'Workflow submitted successfully, but the verification run was cancelled before it finished. Stop code edits and tell the user that the run was cancelled.',
 		});
 	}
 
@@ -426,6 +437,24 @@ export function buildSimulationNote(
 		);
 	}
 	return undefined;
+}
+
+/** Tell the agent which waits ran without their delay, so it does not claim the timing was tested. */
+export function buildSkippedWaitNote(
+	skippedWaitNodeNames: string[] | undefined,
+	reachedNames: Set<string>,
+): string | undefined {
+	const reached = [...new Set(skippedWaitNodeNames ?? [])].filter((name) => reachedNames.has(name));
+	if (reached.length === 0) return undefined;
+	return (
+		`Ran ${reached.length} time-based Wait node(s) without their delay: ${reached.join(', ')}. ` +
+		'The data flow through them is verified, but the wait duration is not.'
+	);
+}
+
+export function joinNotes(...notes: Array<string | undefined>): string | undefined {
+	const present = notes.filter((note): note is string => note !== undefined);
+	return present.length > 0 ? present.join(' ') : undefined;
 }
 
 function buildCoverageNote(
@@ -640,6 +669,7 @@ export function analyzeVerificationResult(args: {
 				errorMessage,
 				// Only escalate a clean status; 'waiting' must keep its needs_setup routing.
 				nodeErrors.length > 0 && result.status === 'success' ? 'error' : result.status,
+				result.cancelled,
 				buildOutcome,
 				nodeErrors,
 				result.lastNodeExecuted,
@@ -661,7 +691,10 @@ export function analyzeVerificationResult(args: {
 		nodesNotReached,
 		remediation,
 		nodesExecuted: namesOrDataKeys(reachedNames, result.data),
-		simulationNote: buildSimulationNote(reachedSimulatedNodes, false),
+		simulationNote: joinNotes(
+			buildSimulationNote(reachedSimulatedNodes, false),
+			buildSkippedWaitNote(result.skippedWaitNodeNames, reachedNames),
+		),
 		coverageNote: buildCoverageNote(
 			nodesNotReached,
 			result,

@@ -2,10 +2,11 @@
  * Node type shorthands and default node versions.
  *
  * Builder code may write a short node type (`'httpRequest'`, `'langchain.agent'`)
- * and leave out the node version. The SDK expands the type and uses the latest
- * version that the host knows.
+ * and leave out the node version. The SDK expands the type and uses the default
+ * version of the node: the version that a new node gets in the editor. A node
+ * can have a later version that is opt-in, so this is not always the highest.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 
 import { getSchemaBaseDirs } from './validation/node-parameter-schema/schema-validator';
@@ -14,7 +15,7 @@ const BASE_PACKAGE = 'n8n-nodes-base';
 const LANGCHAIN_PACKAGE = '@n8n/n8n-nodes-langchain';
 const LANGCHAIN_ALIAS = 'langchain.';
 
-/** Returns the latest version of a node type, or undefined when the type is unknown. */
+/** Returns the default version of a node type, or undefined when the type is unknown. */
 export type NodeVersionResolver = (nodeType: string) => number | undefined;
 
 let customResolver: NodeVersionResolver | undefined;
@@ -48,12 +49,12 @@ export function shortenNodeType(type: string): string {
 	return type;
 }
 
-/** Let the host answer "what is the latest version of this node type". */
+/** Let the host answer "what is the default version of this node type". */
 export function setNodeVersionResolver(resolver: NodeVersionResolver | undefined): void {
 	customResolver = resolver;
 }
 
-/** Register latest versions by full node id. Later calls add to earlier ones. */
+/** Register default versions by full node id. Later calls add to earlier ones. */
 export function registerNodeVersions(versions: Record<string, number>): void {
 	for (const [type, version] of Object.entries(versions)) {
 		if (typeof version === 'number' && Number.isFinite(version)) {
@@ -86,6 +87,37 @@ function toolBaseName(name: string): string {
 	return name.replace(/(?:HitlTool|Tool)$/, '');
 }
 
+/** The header line that the definition generator writes into the `index.ts` of a node. */
+const DEFAULT_VERSION_HEADER = /^ \* Default version: (\d+(?:\.\d+)?)$/m;
+
+/** The default version in the header of the generated `index.ts` of a node, or undefined. */
+function readDefaultVersion(nodeDir: string): number | undefined {
+	try {
+		const content = readFileSync(path.join(nodeDir, 'index.ts'), 'utf-8');
+		const match = DEFAULT_VERSION_HEADER.exec(content);
+		return match ? Number(match[1]) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The highest version that has a `v*` file or directory in the definitions of a node. */
+function readHighestVersion(nodeDir: string): number | undefined {
+	let highest: number | undefined;
+	for (const entry of readdirSync(nodeDir)) {
+		const version = versionFromSegment(entry.replace(/\.ts$/, ''));
+		if (version !== undefined && (highest === undefined || version > highest)) {
+			highest = version;
+		}
+	}
+	return highest;
+}
+
+/**
+ * The default version of a node type from its generated definitions: the version
+ * that the `index.ts` header names. Definitions without that line give the
+ * highest version.
+ */
 function scanDefinitionDirs(nodeType: string): number | undefined {
 	const dirs = getSchemaBaseDirs();
 	const dirsKey = dirs.join('\n');
@@ -97,7 +129,7 @@ function scanDefinitionDirs(nodeType: string): number | undefined {
 
 	const [pkg, ...rest] = nodeType.replace(/^@n8n\//, '').split('.');
 	const nodeName = rest.join('.');
-	let latest: number | undefined;
+	let found: number | undefined;
 	if (pkg && nodeName && !/[\\/\0]/.test(pkg + nodeName) && !nodeName.startsWith('.')) {
 		const baseName = toolBaseName(nodeName);
 		const candidates = dirs.flatMap((dir) =>
@@ -105,23 +137,21 @@ function scanDefinitionDirs(nodeType: string): number | undefined {
 		);
 		for (const nodeDir of candidates) {
 			if (!existsSync(nodeDir)) continue;
-			for (const entry of readdirSync(nodeDir)) {
-				const version = versionFromSegment(entry.replace(/\.ts$/, ''));
-				if (version !== undefined && (latest === undefined || version > latest)) {
-					latest = version;
-				}
-			}
-			if (latest !== undefined) break;
+			found = readDefaultVersion(nodeDir) ?? readHighestVersion(nodeDir);
+			if (found !== undefined) break;
 		}
 	}
-	scannedVersions.set(nodeType, latest);
-	return latest;
+	scannedVersions.set(nodeType, found);
+	return found;
 }
 
 /**
- * Latest known version of a node type: from the host resolver, then from the
+ * Default version of a node type: from the host resolver, then from the
  * registered versions, then from the generated node definitions on disk.
  * A tool variant without a version of its own gets the version of its base node.
+ *
+ * The function keeps its name for its callers. The result is the default
+ * version, which can be lower than the highest version.
  */
 export function resolveLatestNodeVersion(nodeType: string): number | undefined {
 	const fullType = resolveNodeType(nodeType);

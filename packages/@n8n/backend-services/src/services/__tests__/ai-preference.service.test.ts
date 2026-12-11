@@ -2,18 +2,18 @@ import type {
 	AiPreference,
 	AiPreferenceRepository,
 	Project,
-	ProjectRelation,
 	ProjectRelationRepository,
+	RoleRepository,
 	ProjectRepository,
 	User,
 	UserRepository,
 } from '@n8n/db';
 import { AI_PREFERENCE_MAX_PER_SCOPE } from '@n8n/api-types';
-import { GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE } from '@n8n/db';
+import { GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, Person } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { AiPreferenceScopeFullError } from '../../errors/response-errors/ai-preference-scope-full.error';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import {
 	AI_PREFERENCES_CLEARED_BLOCK,
 	AI_PREFERENCES_REPLACES_EARLIER,
@@ -24,6 +24,10 @@ import {
 	renderAiPreferences,
 	renderAiPreferencesBlock,
 } from '../ai-preference.service';
+import { InstanceWriteAccessService } from '../instance-write-access.service';
+import { ProjectScopeService } from '../project-scope.service';
+import type { SharedPreferencePlan } from '../ai-preference-changes';
+import type { RoleService } from '../role.service';
 
 /**
  * A saved preference now carries its id. Rendering ignores the id, so these fixtures derive one
@@ -47,59 +51,201 @@ const projects = [
 	{ id: 'p-2', name: 'Sales' },
 ];
 
+/** A real `Person`, since the DTO reads the caller's email and name through `accountSummary`. */
+const makePerson = (fields: Partial<Person>) => Object.assign(new Person(), fields);
+
 describe('AiPreferenceService', () => {
 	const aiPreferenceRepository = mock<AiPreferenceRepository>();
 	const projectRepository = mock<ProjectRepository>();
 	const projectRelationRepository = mock<ProjectRelationRepository>();
+	const roleService = mock<RoleService>();
 	const userRepository = mock<UserRepository>();
 	const service = new AiPreferenceService(
 		aiPreferenceRepository,
 		projectRepository,
-		projectRelationRepository,
+		new ProjectScopeService(roleService, projectRelationRepository, mock<RoleRepository>()),
 		userRepository,
+		new InstanceWriteAccessService(),
 	);
+
+	type Membership = { projectId: string; scopes: string[] };
+
+	function grantMemberships(memberships: Membership[]) {
+		const roleOf = (membership: Membership) => `role-${membership.projectId}`;
+		roleService.rolesWithScope.mockImplementation(async (_namespace, scopes) => {
+			const required = [scopes].flat();
+			return memberships
+				.filter((membership) => required.every((scope) => membership.scopes.includes(scope)))
+				.map(roleOf);
+		});
+		projectRelationRepository.getAccessibleProjectsByRoles.mockImplementation(
+			async (_userId, roles) =>
+				memberships
+					.filter((membership) => roles.includes(roleOf(membership)))
+					.map((membership) => membership.projectId),
+		);
+	}
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		aiPreferenceRepository.updateIfUnchanged.mockImplementation(async (previous, changes) => ({
+			...previous,
+			...changes,
+			createdAt: previous.createdAt ?? new Date(),
+			updatedAt: new Date(),
+		}));
 	});
 
-	describe('getApplicable', () => {
-		it('queries the given projects and groups the rows', async () => {
-			aiPreferenceRepository.findApplicable.mockResolvedValue([
-				row({ content: 'Global', userId: null, projectId: null }),
-				row({ content: 'Mine', userId: 'user-1' }),
-				row({ content: 'Marketing rule', projectId: 'p-1' }),
+	describe('checkSharedChanges', () => {
+		it('shares access checks across a batch and refreshes them for the next check', async () => {
+			const user = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([
+				{ projectId: 'team-1', scopes: ['projectAiPreference:create'] },
+				{ projectId: 'team-2', scopes: ['projectAiPreference:create'] },
+			]);
+			projectRepository.findById.mockImplementation(async (id) =>
+				mock<Project>({ id, type: 'team' }),
+			);
+			aiPreferenceRepository.findForTarget.mockResolvedValue([]);
+			aiPreferenceRepository.findForChange.mockResolvedValue(null);
+			const ctx = {};
+			const plan: SharedPreferencePlan = {
+				items: ['team-1', 'team-1', 'team-2'].map((projectId, index) => ({
+					id: `preference-${index}`,
+					scope: 'project',
+					projectId,
+					content: `Rule ${index}`,
+					action: 'create',
+					previous: null,
+				})),
+				issues: [],
+				newProjectIds: [],
+			};
+
+			await service.checkSharedChanges(user, plan, ctx);
+
+			expect(roleService.rolesWithScope).toHaveBeenCalledOnce();
+			expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledOnce();
+			expect(projectRepository.findById.mock.calls).toEqual([
+				['team-1', ctx],
+				['team-2', ctx],
 			]);
 
-			const result = await service.getApplicable('user-1', projects);
+			grantMemberships([]);
+			await expect(service.checkSharedChanges(user, plan, ctx)).rejects.toThrow(
+				'You are not allowed to set preferences for this project',
+			);
+			expect(roleService.rolesWithScope).toHaveBeenCalledTimes(2);
+		});
 
-			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
-				userId: 'user-1',
-				projectIds: ['p-1', 'p-2'],
-			});
-			expect(result).toEqual({
-				instance: saved('Global'),
-				user: saved('Mine'),
-				projects: [{ id: 'p-1', name: 'Marketing', items: saved('Marketing rule') }],
-			});
+		it('checks saved snapshots without loading each skipped row again', async () => {
+			const user = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([{ projectId: 'team-1', scopes: ['projectAiPreference:read'] }]);
+			const previous = row({ id: 'preference-1', projectId: 'team-1' });
+			aiPreferenceRepository.findForTarget.mockResolvedValue([previous]);
+			const ctx = {};
+
+			await service.checkSharedChanges(
+				user,
+				{
+					items: [
+						{ id: previous.id, scope: 'project', projectId: 'team-1', action: 'skip', previous },
+					],
+					issues: [],
+					newProjectIds: [],
+				},
+				ctx,
+			);
+
+			expect(aiPreferenceRepository.findByIdWithRelations).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.checkUnchanged).toHaveBeenCalledWith(previous, ctx);
 		});
 	});
 
 	describe('getApplicable', () => {
-		it('queries a single project, as the assistant does for its bound project', async () => {
+		const marketing = { id: 'team-1', name: 'Marketing', type: 'team' as const };
+		const sales = { id: 'team-2', name: 'Sales', type: 'team' as const };
+		const ownPersonal = { id: 'personal-1', name: 'Me <me@n8n.io>', type: 'personal' as const };
+		const othersPersonal = {
+			id: 'personal-2',
+			name: 'Them <them@n8n.io>',
+			type: 'personal' as const,
+		};
+
+		const relation = (projectId: string, scopes: string[]): Membership => ({ projectId, scopes });
+		const reader = (projectId: string) => relation(projectId, ['projectAiPreference:read']);
+
+		it('queries the readable projects and groups the rows', async () => {
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([reader('team-1'), reader('team-2')]);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([
-				row({ content: 'Marketing rule', projectId: 'p-1' }),
+				row({ content: 'Global', userId: null, projectId: null }),
+				row({ content: 'Mine', userId: 'user-1' }),
+				row({ content: 'Marketing rule', projectId: 'team-1' }),
 			]);
 
-			const result = await service.getApplicable('user-1', [projects[0]]);
+			const result = await service.getApplicable(person, [marketing, sales]);
 
 			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
 				userId: 'user-1',
-				projectIds: ['p-1'],
+				projectIds: ['team-1', 'team-2'],
 			});
-			expect(result.projects).toEqual([
-				{ id: 'p-1', name: 'Marketing', items: saved('Marketing rule') },
-			]);
+			expect(result).toEqual({
+				instance: saved('Global'),
+				user: saved('Mine'),
+				projects: [{ ...marketing, items: saved('Marketing rule') }],
+			});
+		});
+
+		it('leaves out a project whose role carries project:read but no projectAiPreference:read', async () => {
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([relation('team-1', ['project:read'])]);
+			aiPreferenceRepository.findApplicable.mockResolvedValue([]);
+
+			await service.getApplicable(person, [marketing]);
+
+			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
+				userId: 'user-1',
+				projectIds: [],
+			});
+		});
+
+		it("keeps the caller's own personal project", async () => {
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([reader('personal-1')]);
+			aiPreferenceRepository.findApplicable.mockResolvedValue([]);
+
+			await service.getApplicable(person, [ownPersonal]);
+
+			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
+				userId: 'user-1',
+				projectIds: ['personal-1'],
+			});
+		});
+
+		it('keeps every team project for an owner', async () => {
+			const owner = makePerson({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			aiPreferenceRepository.findApplicable.mockResolvedValue([]);
+
+			await service.getApplicable(owner, [marketing, sales]);
+
+			expect(projectRelationRepository.getAccessibleProjectsByRoles).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
+				userId: 'owner-1',
+				projectIds: ['team-1', 'team-2'],
+			});
+		});
+
+		it("keeps another user's personal project for an owner", async () => {
+			const owner = makePerson({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			aiPreferenceRepository.findApplicable.mockResolvedValue([]);
+
+			await service.getApplicable(owner, [othersPersonal]);
+
+			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
+				userId: 'owner-1',
+				projectIds: ['personal-2'],
+			});
 		});
 	});
 
@@ -113,25 +259,18 @@ describe('AiPreferenceService', () => {
 		const otherTeam = mock<Project>({ id: 'team-2', name: 'Marketing', type: 'team' });
 
 		/** A membership whose role carries the given scopes. */
-		const relation = (projectId: string, scopes: string[]) =>
-			({
-				projectId,
-				role: { scopes: scopes.map((slug) => ({ slug })) },
-			}) as unknown as ProjectRelation;
+		const relation = (projectId: string, scopes: string[]): Membership => ({ projectId, scopes });
 		const reader = (projectId: string) => relation(projectId, ['projectAiPreference:read']);
 
 		it('gives a member their personal project and the team projects they belong to', async () => {
-			const user = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 			projectRepository.getAccessibleProjects.mockResolvedValue([ownPersonal, joinedTeam]);
-			projectRelationRepository.findAllByUser.mockResolvedValue([
-				reader('personal-1'),
-				reader('team-1'),
-			]);
+			grantMemberships([reader('personal-1'), reader('team-1')]);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([
 				row({ content: 'Sales rule', projectId: 'team-1' }),
 			]);
 
-			const result = await service.getApplicableAcrossProjects(user);
+			const result = await service.getApplicableAcrossProjects(person);
 
 			expect(projectRepository.getAccessibleProjects).toHaveBeenCalledWith('user-1');
 			expect(projectRepository.findTeamProjects).not.toHaveBeenCalled();
@@ -145,18 +284,15 @@ describe('AiPreferenceService', () => {
 		});
 
 		it("keeps the caller's personal project typed, so the renderer can fold it into theirs", async () => {
-			const user = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 			projectRepository.getAccessibleProjects.mockResolvedValue([ownPersonal, joinedTeam]);
-			projectRelationRepository.findAllByUser.mockResolvedValue([
-				reader('personal-1'),
-				reader('team-1'),
-			]);
+			grantMemberships([reader('personal-1'), reader('team-1')]);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([
 				row({ content: 'Mine', projectId: 'personal-1' }),
 				row({ content: 'Sales rule', projectId: 'team-1' }),
 			]);
 
-			const result = await service.getApplicableAcrossProjects(user);
+			const result = await service.getApplicableAcrossProjects(person);
 
 			expect(result.projects).toEqual([
 				{ id: 'personal-1', name: 'Me <me@n8n.io>', type: 'personal', items: saved('Mine') },
@@ -167,15 +303,15 @@ describe('AiPreferenceService', () => {
 		// The REST read answers 404 for a project the caller may only chat in; this read must
 		// not hand the same rows out through the MCP tool.
 		it('leaves out a project whose membership carries no projectAiPreference:read', async () => {
-			const user = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 			projectRepository.getAccessibleProjects.mockResolvedValue([ownPersonal, joinedTeam]);
-			projectRelationRepository.findAllByUser.mockResolvedValue([
+			grantMemberships([
 				reader('personal-1'),
 				relation('team-1', ['agent:execute', 'workflow:execute-chat']),
 			]);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([]);
 
-			await service.getApplicableAcrossProjects(user);
+			await service.getApplicableAcrossProjects(person);
 
 			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
 				userId: 'user-1',
@@ -184,7 +320,7 @@ describe('AiPreferenceService', () => {
 		});
 
 		it("adds every team project for an owner, without other users' personal projects", async () => {
-			const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			const owner = makePerson({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
 			projectRepository.getAccessibleProjects.mockResolvedValue([ownPersonal, joinedTeam]);
 			projectRepository.findTeamProjects.mockResolvedValue([joinedTeam, otherTeam]);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([]);
@@ -197,7 +333,7 @@ describe('AiPreferenceService', () => {
 		});
 
 		it('orders the team projects by name, so the block does not depend on database order', async () => {
-			const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			const owner = makePerson({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
 			projectRepository.getAccessibleProjects.mockResolvedValue([joinedTeam, ownPersonal]);
 			projectRepository.findTeamProjects.mockResolvedValue([otherTeam, joinedTeam]);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([
@@ -217,12 +353,12 @@ describe('AiPreferenceService', () => {
 		});
 
 		it('queries only the instance and personal rows when the user has no projects', async () => {
-			const user = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 			projectRepository.getAccessibleProjects.mockResolvedValue([]);
-			projectRelationRepository.findAllByUser.mockResolvedValue([]);
+			grantMemberships([]);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([]);
 
-			const result = await service.getApplicableAcrossProjects(user);
+			const result = await service.getApplicableAcrossProjects(person);
 
 			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
 				userId: 'user-1',
@@ -240,32 +376,28 @@ describe('AiPreferenceService', () => {
 		});
 		const joinedTeam = mock<Project>({ id: 'team-1', name: 'Sales', type: 'team' });
 
-		const relation = (projectId: string, scopes: string[]) =>
-			({
-				projectId,
-				role: { scopes: scopes.map((slug) => ({ slug })) },
-			}) as unknown as ProjectRelation;
+		const relation = (projectId: string, scopes: string[]): Membership => ({ projectId, scopes });
 		const reader = (projectId: string) => relation(projectId, ['projectAiPreference:read']);
 
 		it('rejects a project the caller may not read, instead of answering empty', async () => {
-			const user = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-			projectRelationRepository.findAllByUser.mockResolvedValue([
-				relation('team-1', ['agent:execute', 'workflow:execute-chat']),
-			]);
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([relation('team-1', ['agent:execute', 'workflow:execute-chat'])]);
 
-			await expect(service.getApplicableForProject(user, 'team-1')).rejects.toThrow(NotFoundError);
+			await expect(service.getApplicableForProject(person, 'team-1')).rejects.toThrow(
+				NotFoundError,
+			);
 			expect(aiPreferenceRepository.findApplicable).not.toHaveBeenCalled();
 		});
 
 		it('rejects a project that does not exist, even for an owner', async () => {
-			const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			const owner = makePerson({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
 			projectRepository.findOneBy.mockResolvedValue(null);
 
 			await expect(service.getApplicableForProject(owner, 'gone')).rejects.toThrow(NotFoundError);
 		});
 
 		it("rejects another user's personal project, even for an owner", async () => {
-			const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			const owner = makePerson({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
 			const othersPersonal = mock<Project>({
 				id: 'personal-2',
 				name: 'Them <them@n8n.io>',
@@ -281,15 +413,15 @@ describe('AiPreferenceService', () => {
 		});
 
 		it("serves the caller's own personal project, typed so it folds into their personal rows", async () => {
-			const user = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-			projectRelationRepository.findAllByUser.mockResolvedValue([reader('personal-1')]);
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([reader('personal-1')]);
 			projectRepository.findOneBy.mockResolvedValue(ownPersonal);
 			projectRepository.getPersonalProjectForUser.mockResolvedValue(ownPersonal);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([
 				row({ content: 'Mine', projectId: 'personal-1' }),
 			]);
 
-			const result = await service.getApplicableForProject(user, 'personal-1');
+			const result = await service.getApplicableForProject(person, 'personal-1');
 
 			expect(result.projects).toEqual([
 				{ id: 'personal-1', name: 'Me <me@n8n.io>', type: 'personal', items: saved('Mine') },
@@ -297,14 +429,14 @@ describe('AiPreferenceService', () => {
 		});
 
 		it('queries the one project only, for a member whose role reads it', async () => {
-			const user = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-			projectRelationRepository.findAllByUser.mockResolvedValue([reader('team-1')]);
+			const person = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			grantMemberships([reader('team-1')]);
 			projectRepository.findOneBy.mockResolvedValue(joinedTeam);
 			aiPreferenceRepository.findApplicable.mockResolvedValue([
 				row({ content: 'Sales rule', projectId: 'team-1' }),
 			]);
 
-			const result = await service.getApplicableForProject(user, 'team-1');
+			const result = await service.getApplicableForProject(person, 'team-1');
 
 			expect(projectRepository.findOneBy).toHaveBeenCalledWith({ id: 'team-1' });
 			expect(aiPreferenceRepository.findApplicable).toHaveBeenCalledWith({
@@ -318,18 +450,13 @@ describe('AiPreferenceService', () => {
 	});
 
 	describe('the scopes a write reports back', () => {
-		const member = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+		const member = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 		const teamProject = mock<Project>({ id: 'p-1', name: 'Marketing', type: 'team' });
 
 		/** Gives the member one role in the project that grants the named scopes only. */
 		function allowProjectOperations(...allowed: string[]) {
-			projectRelationRepository.findAllByUser.mockResolvedValue([
-				{
-					projectId: 'p-1',
-					role: { slug: 'project:custom', scopes: allowed.map((slug) => ({ slug })) },
-				} as unknown as ProjectRelation,
-			]);
-			projectRepository.findOneBy.mockResolvedValue(teamProject);
+			grantMemberships([{ projectId: 'p-1', scopes: allowed }]);
+			projectRepository.findById.mockResolvedValue(teamProject);
 		}
 
 		it('reports only what a create-only project role holds, not the whole set', async () => {
@@ -337,7 +464,7 @@ describe('AiPreferenceService', () => {
 			// the full set would have the client offer buttons the service then refuses.
 			allowProjectOperations('projectAiPreference:create');
 			aiPreferenceRepository.create.mockImplementation((row) => row as AiPreference);
-			aiPreferenceRepository.save.mockImplementation(
+			aiPreferenceRepository.createPreference.mockImplementation(
 				async (row) => ({ ...row, createdAt: new Date(), updatedAt: new Date() }) as AiPreference,
 			);
 
@@ -350,21 +477,21 @@ describe('AiPreferenceService', () => {
 			expect(created.scopes).toEqual(['aiPreference:read']);
 		});
 
-		it("reads the caller's project relations once per request", async () => {
+		it('resolves each project operation once per request', async () => {
 			allowProjectOperations(
 				'projectAiPreference:create',
 				'projectAiPreference:update',
 				'projectAiPreference:delete',
 			);
 			aiPreferenceRepository.create.mockImplementation((row) => row as AiPreference);
-			aiPreferenceRepository.save.mockImplementation(
+			aiPreferenceRepository.createPreference.mockImplementation(
 				async (row) => ({ ...row, createdAt: new Date(), updatedAt: new Date() }) as AiPreference,
 			);
 
 			await service.create(member, { content: 'Rule.', scope: 'project', projectId: 'p-1' }, 'ui');
 
 			// Three operations were checked: create, then update and delete for the scopes.
-			expect(projectRelationRepository.findAllByUser).toHaveBeenCalledTimes(1);
+			expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledTimes(3);
 		});
 
 		it('reports update and delete when the project role grants them', async () => {
@@ -374,7 +501,7 @@ describe('AiPreferenceService', () => {
 				'projectAiPreference:delete',
 			);
 			aiPreferenceRepository.create.mockImplementation((row) => row as AiPreference);
-			aiPreferenceRepository.save.mockImplementation(
+			aiPreferenceRepository.createPreference.mockImplementation(
 				async (row) => ({ ...row, createdAt: new Date(), updatedAt: new Date() }) as AiPreference,
 			);
 
@@ -398,12 +525,12 @@ describe('AiPreferenceService', () => {
 	 * settings area behave the same way.
 	 */
 	describe('provenance and the per-scope cap', () => {
-		const member = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-		const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+		const member = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+		const owner = makePerson({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
 
 		beforeEach(() => {
 			aiPreferenceRepository.create.mockImplementation((row) => row as AiPreference);
-			aiPreferenceRepository.save.mockImplementation(
+			aiPreferenceRepository.createPreference.mockImplementation(
 				async (row) => ({ ...row, createdAt: new Date(), updatedAt: new Date() }) as AiPreference,
 			);
 			aiPreferenceRepository.countForTarget.mockResolvedValue(0);
@@ -420,7 +547,7 @@ describe('AiPreferenceService', () => {
 		});
 
 		it('names the caller as the author of a new row', async () => {
-			const author = mock<User>({
+			const author = makePerson({
 				id: 'user-1',
 				role: GLOBAL_MEMBER_ROLE,
 				email: 'jane@acme.com',
@@ -464,7 +591,7 @@ describe('AiPreferenceService', () => {
 			await expect(
 				service.create(member, { content: 'Rule.', scope: 'user' }, 'ui'),
 			).rejects.toThrow(`A user cannot hold more than ${AI_PREFERENCE_MAX_PER_SCOPE} preferences`);
-			expect(aiPreferenceRepository.save).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.createPreference).not.toHaveBeenCalled();
 		});
 
 		it('names the limit and the saved count on the cap error, so a caller can relay the numbers', async () => {
@@ -486,7 +613,7 @@ describe('AiPreferenceService', () => {
 			// The cap belongs to the scope. Counting the caller would let an admin with no
 			// preferences of their own push another user past the cap, and would stop a full
 			// admin from writing for anybody.
-			userRepository.findOneBy.mockResolvedValue(mock<User>({ id: 'user-2' }));
+			userRepository.findOneBy.mockResolvedValue(makePerson({ id: 'user-2' }));
 
 			await service.create(owner, { content: 'Rule.', scope: 'user', userId: 'user-2' }, 'ui');
 
@@ -497,19 +624,19 @@ describe('AiPreferenceService', () => {
 		});
 
 		it("refuses an admin's write when the target user's scope is full", async () => {
-			userRepository.findOneBy.mockResolvedValue(mock<User>({ id: 'user-2' }));
+			userRepository.findOneBy.mockResolvedValue(makePerson({ id: 'user-2' }));
 			aiPreferenceRepository.countForTarget.mockResolvedValue(AI_PREFERENCE_MAX_PER_SCOPE);
 
 			await expect(
 				service.create(owner, { content: 'Rule.', scope: 'user', userId: 'user-2' }, 'ui'),
 			).rejects.toThrow(`A user cannot hold more than ${AI_PREFERENCE_MAX_PER_SCOPE} preferences`);
-			expect(aiPreferenceRepository.save).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.createPreference).not.toHaveBeenCalled();
 		});
 
-		it('keeps the source the create wrote when an edit saves the row again', async () => {
+		it.each(['ui', 'import'] as const)('keeps the %s creation source on edit', async (source) => {
 			// An assistant edit of a row a person wrote must not relabel it as assistant-written.
 			aiPreferenceRepository.findByIdWithRelations.mockResolvedValue(
-				row({ id: 'pref-1', content: 'Rule.', userId: 'owner-1', source: 'ui' }),
+				row({ id: 'pref-1', content: 'Rule.', userId: 'owner-1', source }),
 			);
 
 			const updated = await service.update(owner, 'pref-1', {
@@ -518,9 +645,10 @@ describe('AiPreferenceService', () => {
 				userId: 'owner-1',
 			});
 
-			expect(updated.source).toBe('ui');
-			expect(aiPreferenceRepository.save).toHaveBeenCalledWith(
-				expect.objectContaining({ content: 'A better rule.', source: 'ui' }),
+			expect(updated.source).toBe(source);
+			expect(aiPreferenceRepository.updateIfUnchanged).toHaveBeenCalledWith(
+				expect.any(Object),
+				expect.objectContaining({ content: 'A better rule.' }),
 			);
 		});
 
@@ -532,7 +660,7 @@ describe('AiPreferenceService', () => {
 			await expect(
 				service.update(owner, 'pref-1', { content: 'A better rule.', scope: 'user' }),
 			).rejects.toThrow('An edit of a user preference must name the user');
-			expect(aiPreferenceRepository.save).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.updateIfUnchanged).not.toHaveBeenCalled();
 		});
 
 		it('checks the scope a move lands in, not the one it leaves', async () => {
@@ -552,11 +680,12 @@ describe('AiPreferenceService', () => {
 			aiPreferenceRepository.findByIdWithRelations.mockResolvedValue(
 				row({ id: 'pref-1', content: 'Rule.', userId: null, projectId: 'project-1' }),
 			);
-			projectRepository.findOneBy.mockResolvedValue(mock<Project>({ id: 'project-1' }));
+			projectRepository.findById.mockResolvedValue(mock<Project>({ id: 'project-1' }));
 
 			await service.update(owner, 'pref-1', { content: 'A better rule.' });
 
-			expect(aiPreferenceRepository.save).toHaveBeenCalledWith(
+			expect(aiPreferenceRepository.updateIfUnchanged).toHaveBeenCalledWith(
+				expect.any(Object),
 				expect.objectContaining({
 					content: 'A better rule.',
 					userId: null,
@@ -574,7 +703,8 @@ describe('AiPreferenceService', () => {
 
 			await service.update(owner, 'pref-1', { content: 'A better rule.' });
 
-			expect(aiPreferenceRepository.save).toHaveBeenCalledWith(
+			expect(aiPreferenceRepository.updateIfUnchanged).toHaveBeenCalledWith(
+				expect.any(Object),
 				expect.objectContaining({
 					content: 'A better rule.',
 					userId: 'owner-1',
@@ -590,7 +720,8 @@ describe('AiPreferenceService', () => {
 
 			await service.update(owner, 'pref-1', { content: 'A better rule.' });
 
-			expect(aiPreferenceRepository.save).toHaveBeenCalledWith(
+			expect(aiPreferenceRepository.updateIfUnchanged).toHaveBeenCalledWith(
+				expect.any(Object),
 				expect.objectContaining({ content: 'A better rule.', userId: null, projectId: null }),
 			);
 		});
@@ -615,7 +746,7 @@ describe('AiPreferenceService', () => {
 			await expect(
 				service.create(member, { content: 'Keep replies short.', scope: 'user' }, 'aia'),
 			).rejects.toThrow('This user already has a preference with the same text');
-			expect(aiPreferenceRepository.save).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.createPreference).not.toHaveBeenCalled();
 			expect(aiPreferenceRepository.existsForTargetWithContent).toHaveBeenCalledWith(
 				{ scope: 'user', userId: 'user-1' },
 				'Keep replies short.',
@@ -628,7 +759,7 @@ describe('AiPreferenceService', () => {
 
 			await service.create(member, { content: 'Use British English.', scope: 'user' }, 'aia');
 
-			expect(aiPreferenceRepository.save).toHaveBeenCalledTimes(1);
+			expect(aiPreferenceRepository.createPreference).toHaveBeenCalledTimes(1);
 		});
 
 		it('runs the cap check before the duplicate check, so a full scope reports the cap', async () => {
@@ -673,11 +804,34 @@ describe('AiPreferenceService', () => {
 	});
 
 	/** For callers that hold an id and no scope, such as an MCP client. */
+	it.each(['update', 'updateContent'] as const)(
+		'refuses a changed row in %s without saving it',
+		async (method) => {
+			const user = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const previous = row({ id: 'pref-1', content: 'Original', userId: user.id });
+			const conflict = new ConflictError('The Preference changed. Reload it and try again.');
+			aiPreferenceRepository.findByIdWithRelations.mockResolvedValue(previous);
+			aiPreferenceRepository.updateIfUnchanged.mockRejectedValue(conflict);
+
+			const update =
+				method === 'update'
+					? service.update(user, previous.id, { content: 'Changed' })
+					: service.updateContent(user, previous.id, 'Changed');
+
+			await expect(update).rejects.toBe(conflict);
+			expect(aiPreferenceRepository.updateIfUnchanged).toHaveBeenCalledWith(
+				previous,
+				expect.objectContaining({ content: 'Changed', userId: user.id }),
+			);
+			expect(previous.content).toBe('Original');
+		},
+	);
+
 	describe('updateContent', () => {
-		const member = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+		const member = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
 		beforeEach(() => {
-			aiPreferenceRepository.save.mockImplementation(
+			aiPreferenceRepository.createPreference.mockImplementation(
 				async (row) => ({ ...row, createdAt: new Date(), updatedAt: new Date() }) as AiPreference,
 			);
 			aiPreferenceRepository.existsForTargetWithContent.mockResolvedValue(false);
@@ -691,8 +845,9 @@ describe('AiPreferenceService', () => {
 			const updated = await service.updateContent(member, 'pref-1', 'A better rule.');
 
 			expect(updated).toMatchObject({ content: 'A better rule.', userId: 'user-1', source: 'ui' });
-			expect(aiPreferenceRepository.save).toHaveBeenCalledWith(
-				expect.objectContaining({ content: 'A better rule.', userId: 'user-1', source: 'ui' }),
+			expect(aiPreferenceRepository.updateIfUnchanged).toHaveBeenCalledWith(
+				expect.any(Object),
+				expect.objectContaining({ content: 'A better rule.', userId: 'user-1' }),
 			);
 			// An edit in place never moves the row, so the cap is not the edit's business.
 			expect(aiPreferenceRepository.countForTarget).not.toHaveBeenCalled();
@@ -706,7 +861,7 @@ describe('AiPreferenceService', () => {
 			await expect(service.updateContent(member, 'pref-1', 'Mine now.')).rejects.toBeInstanceOf(
 				NotFoundError,
 			);
-			expect(aiPreferenceRepository.save).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.updateIfUnchanged).not.toHaveBeenCalled();
 		});
 
 		it('refuses a row the caller may see but not edit, such as an instance rule for a member', async () => {
@@ -717,7 +872,7 @@ describe('AiPreferenceService', () => {
 			await expect(service.updateContent(member, 'pref-1', 'Mine now.')).rejects.toBeInstanceOf(
 				NotFoundError,
 			);
-			expect(aiPreferenceRepository.save).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.updateIfUnchanged).not.toHaveBeenCalled();
 		});
 
 		// The owner may edit all three in settings. Over this path they are shared rules or somebody
@@ -727,7 +882,7 @@ describe('AiPreferenceService', () => {
 			['a team project rule', { userId: null, projectId: 'p-1' }],
 			["another user's personal rule", { userId: 'user-2', projectId: null }],
 		])('refuses %s even for an owner', async (_label, overrides) => {
-			const owner = mock<User>({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
+			const owner = makePerson({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
 			aiPreferenceRepository.findByIdWithRelations.mockResolvedValue(
 				row({ id: 'pref-1', content: 'Rule.', ...overrides }),
 			);
@@ -735,7 +890,7 @@ describe('AiPreferenceService', () => {
 			await expect(service.updateContent(owner, 'pref-1', 'Mine now.')).rejects.toBeInstanceOf(
 				NotFoundError,
 			);
-			expect(aiPreferenceRepository.save).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.updateIfUnchanged).not.toHaveBeenCalled();
 		});
 
 		it('refuses a text another row in the scope already holds, through the shared rule', async () => {
@@ -770,7 +925,7 @@ describe('AiPreferenceService', () => {
 	 * saved, and nothing the person wrote by hand.
 	 */
 	describe('undoWrite', () => {
-		const member = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+		const member = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
 		it('removes a row the named surface created for the caller', async () => {
 			aiPreferenceRepository.findByIdWithRelations.mockResolvedValue(
@@ -787,12 +942,15 @@ describe('AiPreferenceService', () => {
 
 			const removed = await service.undoWrite(member, 'pref-1', 'mcp');
 
-			expect(aiPreferenceRepository.delete).toHaveBeenCalledWith({ id: 'pref-1' });
+			expect(aiPreferenceRepository.deleteIfUnchanged).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'pref-1' }),
+			);
 			expect(removed).toMatchObject({ id: 'pref-1', content: 'Rule.', source: 'mcp' });
 		});
 
 		it.each([
 			['a row the person wrote in settings', { source: 'ui' as const, createdById: 'user-1' }],
+			['an imported row', { source: 'import' as const, createdById: 'user-1' }],
 			['a row another surface wrote', { source: 'aia' as const, createdById: 'user-1' }],
 			[
 				'a row the same surface wrote for somebody else',
@@ -806,17 +964,17 @@ describe('AiPreferenceService', () => {
 			await expect(service.undoWrite(member, 'pref-1', 'mcp')).rejects.toBeInstanceOf(
 				NotFoundError,
 			);
-			expect(aiPreferenceRepository.delete).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.deleteIfUnchanged).not.toHaveBeenCalled();
 		});
 
 		it('refuses a row the person has since moved to the instance, even for an owner', async () => {
-			const owner = mock<User>({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
+			const owner = makePerson({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
 			aiPreferenceRepository.findByIdWithRelations.mockResolvedValue(
 				row({ id: 'pref-1', content: 'Rule.', userId: null, source: 'mcp', createdById: 'user-1' }),
 			);
 
 			await expect(service.undoWrite(owner, 'pref-1', 'mcp')).rejects.toBeInstanceOf(NotFoundError);
-			expect(aiPreferenceRepository.delete).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.deleteIfUnchanged).not.toHaveBeenCalled();
 		});
 
 		it('refuses a row the caller cannot see, before it reads the source', async () => {
@@ -833,15 +991,15 @@ describe('AiPreferenceService', () => {
 			await expect(service.undoWrite(member, 'pref-1', 'mcp')).rejects.toBeInstanceOf(
 				NotFoundError,
 			);
-			expect(aiPreferenceRepository.delete).not.toHaveBeenCalled();
+			expect(aiPreferenceRepository.deleteIfUnchanged).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('getById', () => {
-		const member = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+		const member = makePerson({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
 		beforeEach(() => {
-			projectRelationRepository.findAllByUser.mockResolvedValue([]);
+			grantMemberships([]);
 		});
 
 		it('returns a visible row as a dto with its scopes', async () => {
@@ -867,7 +1025,7 @@ describe('AiPreferenceService', () => {
 		});
 
 		it('returns the author of the row, and no author once that user is deleted', async () => {
-			const author = mock<User>({
+			const author = makePerson({
 				id: 'user-2',
 				email: 'jane@acme.com',
 				firstName: 'Jane',

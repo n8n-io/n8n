@@ -6,7 +6,7 @@ import {
 	type InstanceAiWebSearchSource,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { InstanceAiConfig, DeploymentConfig } from '@n8n/config';
 import { SettingsRepository } from '@n8n/db';
@@ -16,7 +16,6 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import type { InstanceCredentialUse } from '@/credentials/instance-credential-broker';
-import { Telemetry } from '@/telemetry';
 
 import {
 	CREDENTIAL_TO_MODEL_PROVIDER,
@@ -46,7 +45,7 @@ function extractModelName(model: string): string {
 /**
  * Reports the n8n Assistant setup funnel: which components an admin configured
  * through the UI, and the once-per-instance setup completion. Listens to
- * `instance-ai-settings-updated` so the settings service stays free of
+ * `assistant-settings-updated` so the settings service stays free of
  * telemetry concerns; saves that carry no credential selections (e.g.
  * multi-main reloads) are ignored. Never throws into its callers: telemetry
  * must not fail a settings save or module init.
@@ -64,7 +63,7 @@ export class InstanceAiSetupTelemetryService {
 		private readonly logger: Logger,
 		globalConfig: GlobalConfig,
 		eventService: EventService,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly settingsRepository: SettingsRepository,
 		private readonly instanceCredentialBroker: InstanceCredentialBroker,
 		private readonly settingsService: InstanceAiSettingsService,
@@ -73,7 +72,7 @@ export class InstanceAiSetupTelemetryService {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
 
-		eventService.on('instance-ai-settings-updated', ({ credentialSelections }) => {
+		eventService.on('assistant-settings-updated', ({ credentialSelections }) => {
 			if (!credentialSelections) return;
 			void this.reportSetupChanges(
 				credentialSelections.previous,

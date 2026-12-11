@@ -34,6 +34,22 @@ describe('node-versions', () => {
 		return dir;
 	}
 
+	/** Write the `index.ts` of a node as the definition generator writes its header. */
+	function writeNodeIndex(dir: string, nodePath: string, headerLine: string): void {
+		fs.writeFileSync(
+			path.join(dir, 'nodes', nodePath, 'index.ts'),
+			[
+				'/**',
+				' * Test Node Types',
+				' *',
+				' * Re-exports all version-specific types and provides combined union type.',
+				headerLine,
+				' */',
+				'',
+			].join('\n'),
+		);
+	}
+
 	beforeEach(() => {
 		originalSchemaDirs = getSchemaBaseDirs();
 		setSchemaBaseDirs([]);
@@ -165,7 +181,51 @@ describe('node-versions', () => {
 			expect(resolveLatestNodeVersion('set')).toBeUndefined();
 		});
 
-		it('scans the node definition dirs for the highest version', () => {
+		it('uses the default version that the index file of a node names', () => {
+			const dir = createDefinitionsDir({
+				// A later version that is opt-in: the default is not the highest.
+				'n8n-nodes-langchain/agent': ['v3.ts', 'v31.ts', 'v4.ts'],
+				'n8n-nodes-base/set': ['v2.ts', 'v3/', 'v34/'],
+			});
+			writeNodeIndex(dir, 'n8n-nodes-langchain/agent', ' * Default version: 3.1');
+			writeNodeIndex(dir, 'n8n-nodes-base/set', ' * Default version: 3');
+			setSchemaBaseDirs([dir]);
+
+			expect(resolveLatestNodeVersion('langchain.agent')).toBe(3.1);
+			expect(resolveLatestNodeVersion('set')).toBe(3);
+		});
+
+		it('uses the highest version when the index file has no valid default version', () => {
+			const dir = createDefinitionsDir({
+				'n8n-nodes-base/set': ['v2.ts', 'v33/', 'v34/'],
+				'n8n-nodes-base/if': ['v2.ts', 'v23.ts'],
+			});
+			writeNodeIndex(dir, 'n8n-nodes-base/set', ' * Default version: latest');
+			writeNodeIndex(dir, 'n8n-nodes-base/if', ' * Default operation: 2');
+			setSchemaBaseDirs([dir]);
+
+			expect(resolveLatestNodeVersion('set')).toBe(3.4);
+			expect(resolveLatestNodeVersion('if')).toBe(2.3);
+		});
+
+		it('gives a tool variant the default version of its base node', () => {
+			const dir = createDefinitionsDir({ 'n8n-nodes-base/airtop': ['v1.ts', 'v11.ts'] });
+			writeNodeIndex(dir, 'n8n-nodes-base/airtop', ' * Default version: 1');
+			setSchemaBaseDirs([dir]);
+
+			expect(resolveLatestNodeVersion('airtopTool')).toBe(1);
+		});
+
+		it('prefers registered versions over the default version of the index file', () => {
+			const dir = createDefinitionsDir({ 'n8n-nodes-base/set': ['v33.ts', 'v34.ts'] });
+			writeNodeIndex(dir, 'n8n-nodes-base/set', ' * Default version: 3.3');
+			setSchemaBaseDirs([dir]);
+			registerNodeVersions({ 'n8n-nodes-base.set': 3.4 });
+
+			expect(resolveLatestNodeVersion('set')).toBe(3.4);
+		});
+
+		it('scans the node definition dirs for the highest version when no index file names a default', () => {
 			const dir = createDefinitionsDir({
 				// Flat layout: one file for each version.
 				'n8n-nodes-base/httpRequest': ['index.ts', 'v1.ts', 'v3.ts', 'v42.ts', 'v43.ts', 'v4.ts'],

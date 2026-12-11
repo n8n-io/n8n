@@ -5,5 +5,6 @@ export * from './get-executable-nodes';
 export * from './get-node-by-name';
 export * from './get-parent-nodes';
 export * from './get-runnable-nodes';
+export * from './get-strongly-connected-components';
 export * from './map-connections-by-destination';
 export * from './resolve-variables';

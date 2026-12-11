@@ -1,13 +1,15 @@
+import { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
-
-import { Telemetry } from '@/telemetry';
+import type * as WorkflowSdk from '@n8n/workflow-sdk';
 
 import { createValidateNodeTool } from '../tools/workflow-builder/validate-node.tool';
 
 const mockValidateNodeConfig = vi.fn();
+const mockGetDefaultNodeVersion = vi.fn<(nodeType: string) => number | undefined>();
 
-vi.mock('@n8n/workflow-sdk', () => ({
+vi.mock('@n8n/workflow-sdk', async (importOriginal) => ({
+	resolveNodeType: (await importOriginal<typeof WorkflowSdk>()).resolveNodeType,
 	validateNodeConfig: (...args: unknown[]) => mockValidateNodeConfig(...args),
 }));
 
@@ -24,14 +26,15 @@ const parseResult = (result: { content: Array<{ type: string; text?: string }> }
 
 describe('validate-node MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
-	let telemetry: Telemetry;
+	let telemetry: TelemetryProxy;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		telemetry = mockInstance(Telemetry, { track: vi.fn() });
+		telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
 	});
 
-	const createTool = () => createValidateNodeTool(user, telemetry);
+	const createTool = () =>
+		createValidateNodeTool(user, telemetry, { getDefaultNodeVersion: mockGetDefaultNodeVersion });
 
 	describe('smoke tests', () => {
 		test('creates tool with correct name and read-only annotations', () => {
@@ -60,6 +63,19 @@ describe('validate-node MCP tool', () => {
 			expect(description).toContain('set isToolNode: true');
 			expect(description).toContain('Schema-level only');
 			expect(description).toContain('use validate_workflow');
+		});
+
+		test('accepts a short node type without a version', () => {
+			const nodes = createTool().config.inputSchema?.nodes;
+			if (!nodes) throw new Error('The tool has no input schema');
+
+			const [node] = nodes.parse([{ type: 'set' }]);
+
+			expect(node).toEqual({ type: 'set', parameters: {} });
+			expect(nodes.element.shape.type.description).toContain('short ("set", "langchain.agent")');
+			expect(nodes.element.shape.typeVersion.description).toContain(
+				"Defaults to the node's default version",
+			);
 		});
 	});
 
@@ -163,9 +179,10 @@ describe('validate-node MCP tool', () => {
 
 		test('forwards typeVersion and parameters as received from Zod-parsed input', async () => {
 			// At runtime the MCP framework Zod-parses input before calling the handler,
-			// so `.default(1)` for typeVersion and `.default({})` for parameters are
-			// already applied. This test verifies the handler forwards them unchanged.
+			// so `.default({})` for parameters is already applied. This test verifies
+			// the handler forwards a given typeVersion and the parameters unchanged.
 			mockValidateNodeConfig.mockReturnValue({ valid: true, errors: [] });
+			mockGetDefaultNodeVersion.mockReturnValue(9);
 
 			const tool = createTool();
 			await tool.handler(
@@ -177,6 +194,79 @@ describe('validate-node MCP tool', () => {
 
 			expect(mockValidateNodeConfig).toHaveBeenCalledWith(
 				'n8n-nodes-base.noOp',
+				1,
+				{ parameters: {}, subnodes: undefined },
+				{ isToolNode: undefined },
+			);
+		});
+
+		test('expands a short node type to its full id', async () => {
+			mockValidateNodeConfig.mockReturnValue({ valid: true, errors: [] });
+
+			const tool = createTool();
+			const result = await tool.handler(
+				{
+					nodes: [
+						{ name: 'Set', type: 'set', typeVersion: 3.4, parameters: {} },
+						{ name: 'Agent', type: 'langchain.agent', typeVersion: 3.1, parameters: {} },
+						{ name: 'Custom', type: 'n8n-nodes-custom.thing', typeVersion: 2, parameters: {} },
+					],
+				},
+				{} as never,
+			);
+
+			expect(mockValidateNodeConfig.mock.calls.map(([type, version]) => [type, version])).toEqual([
+				['n8n-nodes-base.set', 3.4],
+				['@n8n/n8n-nodes-langchain.agent', 3.1],
+				['n8n-nodes-custom.thing', 2],
+			]);
+			// The result echoes the type as the caller wrote it.
+			const results = parseResult(result).results as Array<{ type: string }>;
+			expect(results.map(({ type }) => type)).toEqual([
+				'set',
+				'langchain.agent',
+				'n8n-nodes-custom.thing',
+			]);
+		});
+
+		test('uses the default version of the node when typeVersion is omitted', async () => {
+			mockValidateNodeConfig.mockReturnValue({ valid: true, errors: [] });
+			// The default version is not always the latest: a newer version can be opt-in.
+			mockGetDefaultNodeVersion.mockImplementation((nodeType) =>
+				nodeType === '@n8n/n8n-nodes-langchain.agent' ? 3.1 : undefined,
+			);
+
+			const tool = createTool();
+			await tool.handler(
+				{
+					nodes: [
+						{ type: 'langchain.agent', parameters: {} },
+						{ type: '@n8n/n8n-nodes-langchain.agent', typeVersion: 4, parameters: {} },
+					],
+				},
+				{} as never,
+			);
+
+			expect(mockGetDefaultNodeVersion).toHaveBeenCalledTimes(1);
+			expect(mockGetDefaultNodeVersion).toHaveBeenCalledWith('@n8n/n8n-nodes-langchain.agent');
+			expect(mockValidateNodeConfig.mock.calls.map(([type, version]) => [type, version])).toEqual([
+				['@n8n/n8n-nodes-langchain.agent', 3.1],
+				['@n8n/n8n-nodes-langchain.agent', 4],
+			]);
+		});
+
+		test('uses version 1 when typeVersion is omitted and the catalog does not know the node', async () => {
+			mockValidateNodeConfig.mockReturnValue({ valid: true, errors: [] });
+			mockGetDefaultNodeVersion.mockReturnValue(undefined);
+
+			const tool = createTool();
+			await tool.handler(
+				{ nodes: [{ type: 'n8n-nodes-custom.unknown', parameters: {} }] },
+				{} as never,
+			);
+
+			expect(mockValidateNodeConfig).toHaveBeenCalledWith(
+				'n8n-nodes-custom.unknown',
 				1,
 				{ parameters: {}, subnodes: undefined },
 				{ isToolNode: undefined },
