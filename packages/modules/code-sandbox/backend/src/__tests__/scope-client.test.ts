@@ -305,6 +305,23 @@ describe('ScopeClient', () => {
 				await createdGroup(executionScope),
 			);
 		});
+
+		it('closes, on an instance that created no sandbox, the group that another instance sent for a globally unique execution id', async () => {
+			const instanceWithNoSandbox = new ScopeClient(
+				mock<CodeSandboxClient>(),
+				mock<InstanceSettings>({ instanceId: 'instance-2' }),
+				logger,
+				groupDrainBatch,
+			);
+
+			instanceWithNoSandbox.closeGloballyUniqueExecutionGroup(
+				'019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12',
+			);
+
+			expect(groupDrainBatch.add).toHaveBeenCalledExactlyOnceWith(
+				await createdGroup(globallyUniqueScopeKey, 'instance-1'),
+			);
+		});
 	});
 
 	it('tries the next shard when a sandbox is full, and starts there for the next task', async () => {
