@@ -119,6 +119,7 @@ import {
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
+import type { AgentTestSimulationBackend } from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
@@ -302,8 +303,11 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
-	/** Replaces the default empty state. */
-	'empty-state'?: () => unknown;
+	/**
+	 * Replaces the default empty state. `simulationBackend` is the simulator of a
+	 * safe test chat, or `undefined` while the server does not report it.
+	 */
+	'empty-state'?: (props: { simulationBackend: AgentTestSimulationBackend | undefined }) => unknown;
 	/** Content between the transcript and the composer, for example offers. */
 	'inline-offers'?: () => unknown;
 	/** Content docked above the composer, for example a checklist. */
@@ -1889,7 +1893,11 @@ const testRunConfigKey = computed(() => {
 		webSearch: props.agentConfig.config?.webSearch?.enabled ?? false,
 	});
 });
-const { tools: testRunTools, refresh: refreshTestRunTools } = useAgentTestRunTools({
+const {
+	tools: testRunTools,
+	backend: testRunBackend,
+	refresh: refreshTestRunTools,
+} = useAgentTestRunTools({
 	projectId: toRef(props, 'projectId'),
 	agentId: toRef(props, 'agentId'),
 	enabled: isSafeTestingEnabled,
@@ -2421,7 +2429,7 @@ onBeforeUnmount(() => {
 		</div>
 
 		<template v-if="isCenteredEmpty">
-			<slot name="empty-state">
+			<slot name="empty-state" :simulation-backend="testRunBackend">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
 			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
@@ -2448,7 +2456,7 @@ onBeforeUnmount(() => {
 				"
 			>
 				<div :class="isSafeTestingEnabled ? $style.testRunEmpty : $style.emptyPassthrough">
-					<slot name="empty-state">
+					<slot name="empty-state" :simulation-backend="testRunBackend">
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
 					<div

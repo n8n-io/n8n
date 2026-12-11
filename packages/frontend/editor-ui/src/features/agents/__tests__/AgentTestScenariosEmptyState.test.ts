@@ -1,3 +1,4 @@
+import type { GenerateAgentTestScenariosResponse } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -11,6 +12,10 @@ function createDeferred<T>() {
 		resolve = res;
 	});
 	return { promise, resolve };
+}
+
+function scenarioResponse(...prompts: string[]): GenerateAgentTestScenariosResponse {
+	return { scenarios: prompts.map((prompt) => ({ prompt, source: { type: 'chat' } })) };
 }
 
 const { generateAgentTestScenariosMock } = vi.hoisted(() => ({
@@ -80,7 +85,7 @@ describe('AgentTestScenariosEmptyState', () => {
 	});
 
 	it('transitions from initial state through loading to selectable scenarios', async () => {
-		const deferred = createDeferred<{ scenarios: string[] }>();
+		const deferred = createDeferred<GenerateAgentTestScenariosResponse>();
 		generateAgentTestScenariosMock.mockReturnValueOnce(deferred.promise);
 		const beforeGenerate = vi.fn().mockResolvedValue(undefined);
 
@@ -95,14 +100,14 @@ describe('AgentTestScenariosEmptyState', () => {
 		expect(wrapper.text()).toContain('agents.chat.testScenarios.generating');
 		expect(wrapper.find('[data-testid="agent-test-scenarios-write-btn"]').exists()).toBe(false);
 
-		deferred.resolve({
-			scenarios: [
+		deferred.resolve(
+			scenarioResponse(
 				'Summarise the tickets that came in this morning',
 				'What are people complaining about most this week?',
 				'Post today’s ticket summary to #customer-support',
 				'Which tickets has nobody replied to yet?',
-			],
-		});
+			),
+		);
 		await flushPromises();
 
 		expect(wrapper.text()).toContain('agents.chat.testScenarios.selectPrompt');
@@ -118,8 +123,8 @@ describe('AgentTestScenariosEmptyState', () => {
 
 	it('requests different scenarios passing previously generated ones', async () => {
 		generateAgentTestScenariosMock
-			.mockResolvedValueOnce({ scenarios: ['Scenario 1', 'Scenario 2'] })
-			.mockResolvedValueOnce({ scenarios: ['Scenario 3', 'Scenario 4'] });
+			.mockResolvedValueOnce(scenarioResponse('Scenario 1', 'Scenario 2'))
+			.mockResolvedValueOnce(scenarioResponse('Scenario 3', 'Scenario 4'));
 
 		const wrapper = mountEmptyState();
 
@@ -144,7 +149,7 @@ describe('AgentTestScenariosEmptyState', () => {
 	it('shows an error message and allows retrying when generation fails', async () => {
 		generateAgentTestScenariosMock
 			.mockRejectedValueOnce(new ResponseError('Server failure', { httpStatusCode: 500 }))
-			.mockResolvedValueOnce({ scenarios: ['Recovered scenario'] });
+			.mockResolvedValueOnce(scenarioResponse('Recovered scenario'));
 
 		const wrapper = mountEmptyState();
 
@@ -170,7 +175,7 @@ describe('AgentTestScenariosEmptyState', () => {
 					httpStatusCode: 400,
 				}),
 			)
-			.mockResolvedValueOnce({ scenarios: ['Recovered scenario'] });
+			.mockResolvedValueOnce(scenarioResponse('Recovered scenario'));
 
 		const wrapper = mountEmptyState();
 
@@ -190,9 +195,9 @@ describe('AgentTestScenariosEmptyState', () => {
 
 	it('caps accumulated previousScenarios to the latest 20 across repeated regenerations', async () => {
 		for (let batch = 0; batch < 7; batch++) {
-			generateAgentTestScenariosMock.mockResolvedValueOnce({
-				scenarios: [`S-${batch}-1`, `S-${batch}-2`, `S-${batch}-3`, `S-${batch}-4`],
-			});
+			generateAgentTestScenariosMock.mockResolvedValueOnce(
+				scenarioResponse(`S-${batch}-1`, `S-${batch}-2`, `S-${batch}-3`, `S-${batch}-4`),
+			);
 		}
 
 		const wrapper = mountEmptyState();
@@ -213,7 +218,7 @@ describe('AgentTestScenariosEmptyState', () => {
 	});
 
 	it('ignores stale responses if the agent changes while generating', async () => {
-		const deferred = createDeferred<{ scenarios: string[] }>();
+		const deferred = createDeferred<GenerateAgentTestScenariosResponse>();
 		generateAgentTestScenariosMock.mockReturnValueOnce(deferred.promise);
 
 		const wrapper = mountEmptyState();
@@ -221,7 +226,7 @@ describe('AgentTestScenariosEmptyState', () => {
 		await wrapper.get('[data-testid="agent-test-scenarios-write-btn"]').trigger('click');
 		await wrapper.setProps({ agentId: 'agent-2' });
 
-		deferred.resolve({ scenarios: ['Stale scenario'] });
+		deferred.resolve(scenarioResponse('Stale scenario'));
 		await flushPromises();
 
 		expect(wrapper.find('[data-testid="agent-test-scenarios-write-btn"]').exists()).toBe(true);

@@ -514,13 +514,14 @@ describe('useAgentApi', () => {
 
 	describe('generateAgentTestScenarios', () => {
 		it('posts to the test-scenarios endpoint with encoded identifiers and optional previousScenarios', async () => {
-			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ scenarios: ['Scenario 1'] });
+			const response = { scenarios: [{ prompt: 'Scenario 1', source: { type: 'chat' } }] };
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(response);
 
 			const result = await generateAgentTestScenarios(restApiContext, 'project/1', 'agent/1', {
 				previousScenarios: ['Old scenario'],
 			});
 
-			expect(result).toEqual({ scenarios: ['Scenario 1'] });
+			expect(result).toEqual(response);
 			expect(makeRestApiRequest).toHaveBeenCalledWith(
 				restApiContext,
 				'POST',

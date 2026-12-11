@@ -666,6 +666,25 @@ for this reply. Composer Stop controls only the current response, including
 the acknowledgement. Discard older queued input when Stop starts. Process later
 messages after the acknowledgement. Restart completion is best effort.
 
+## Safe testing empty state
+
+Use `AgentTestRunEmptyState` in the Preview dock and the standalone Preview
+page when safe testing is on. Keep the free space above and put the content by
+the composer. Do not show a centred hero: users read centred text as a
+description of the Agent.
+
+Show a small `Test your agent safely` box first. Its text depends on the
+simulation backend that the test-run tools route reports: the Gym uses a test
+copy of the apps, the LLM mock makes up the replies, and with no simulator the
+app calls are blocked. When the server does not report a backend, do not name
+one. Below the box, show `Try a scenario or write your own` and up to
+four scenario cards. Generate the scenarios when the empty state opens. Cache
+them for each saved Agent version. A click on a card sends its prompt through
+the host send, so the composer draft stays. Focus moves to the composer. Show
+a channel scenario's source, for example `#support`, as a small tag above the
+prompt. Show the generic starter chips only when the Agent cannot generate
+scenarios or generation fails.
+
 ## Extend this document
 
 Add a section when an Agent-specific pattern applies to two or more Agent

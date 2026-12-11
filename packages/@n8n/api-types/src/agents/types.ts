@@ -755,9 +755,24 @@ export interface AgentChatMessagesResponse {
 	nextCursor?: string | null;
 }
 
+/**
+ * Where a test scenario starts. `chat` is a message that the user types in the
+ * test chat. `channel` is a message that arrives in a channel, for example
+ * `#support`, and `label` is the text of the tag.
+ */
+export type AgentTestScenarioSource = { type: 'chat' } | { type: 'channel'; label: string };
+
+/** One suggested test scenario for the test chat. */
+export interface AgentTestScenario {
+	/** The first message of the test chat. */
+	prompt: string;
+	/** An omitted source means `chat`. */
+	source?: AgentTestScenarioSource;
+}
+
 /** Suggested starter prompts returned by the test-chat scenario generator. */
 export interface GenerateAgentTestScenariosResponse {
-	scenarios: string[];
+	scenarios: AgentTestScenario[];
 }
 
 /**
