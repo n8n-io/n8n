@@ -11,6 +11,11 @@ import {
 	InstanceAiEditorCapabilityKey,
 	type InstanceAiEditorCapability,
 } from '@/app/composables/useInstanceAiEditorCapability';
+import {
+	HTTP_REQUEST_NODE_TYPE,
+	HTTP_REQUEST_TOOL_NODE_TYPE,
+	SET_NODE_TYPE,
+} from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
@@ -187,6 +192,20 @@ const AUTHENTICATION_HEADLINE = 'Updated to version 2. Set the authentication ag
 const GREEN_HEADLINE = 'Updated to version 2. All parameters are set.';
 const CLOSING_LINE = 'This version can also change how the node behaves.';
 
+const NOTES_LINK = 'node-version-change-notes-link';
+
+const describeDocumented = (name: string, version: number, slug: string): INodeTypeDescription => ({
+	...describeVersion(version, []),
+	name,
+	codex: {
+		resources: {
+			primaryDocumentation: [
+				{ url: `https://docs.n8n.io/integrations/builtin/core-nodes/${slug}/` },
+			],
+		},
+	},
+});
+
 const main = (node: string, index = 0) => ({ node, type: NodeConnectionTypes.Main, index });
 
 const basicAuth = { httpBasicAuth: { id: '1', name: 'My Basic Auth' } };
@@ -202,7 +221,9 @@ const renderBanner = (
 		capability = {},
 		dataSharing = true,
 		setupCompleted = true,
+		nodeType = typeV2,
 	}: {
+		nodeType?: INodeTypeDescription;
 		capability?: InstanceAiEditorCapability;
 		dataSharing?: boolean;
 		setupCompleted?: boolean;
@@ -225,7 +246,7 @@ const renderBanner = (
 				parameters: { token: 'set' },
 				...nodeOverrides,
 			}),
-			nodeType: typeV2,
+			nodeType,
 			change: {
 				setAside: [],
 				changedDefaults: [],
@@ -503,6 +524,66 @@ describe('NodeVersionChangeBanner', () => {
 
 		expect(getByTestId('node-version-change-banner')).toHaveTextContent(RED_HEADLINE);
 		expect(getByTestId('node-version-change-unused-credential')).toHaveTextContent(CREDENTIAL_HINT);
+	});
+
+	describe('version notes link', () => {
+		it('links to the version on the notes subpage', () => {
+			const { getByTestId } = renderBanner(
+				{},
+				{ type: HTTP_REQUEST_NODE_TYPE, typeVersion: 4.5 },
+				{
+					nodeType: describeDocumented(HTTP_REQUEST_NODE_TYPE, 4.5, 'n8n-nodes-base.httprequest'),
+				},
+			);
+
+			const link = getByTestId(NOTES_LINK);
+			expect(link).toHaveTextContent('Read what changed');
+			expect(link).toHaveAttribute('target', '_blank');
+
+			const url = new URL(link.getAttribute('href') ?? '');
+			expect(url.origin).toBe('https://docs.n8n.io');
+			expect(url.pathname).toBe(
+				'/integrations/builtin/core-nodes/n8n-nodes-base.httprequest/version-history',
+			);
+			expect(url.hash).toBe('#node-version-4.5');
+			expect(url.searchParams.get('utm_source')).toBe('n8n_app');
+			expect(url.searchParams.get('utm_medium')).toBe('node_version_change_banner');
+		});
+
+		it('links to the version on the node page', () => {
+			const { getByTestId } = renderBanner(
+				{},
+				{ type: SET_NODE_TYPE, typeVersion: 3.4 },
+				{ nodeType: describeDocumented(SET_NODE_TYPE, 3.4, 'n8n-nodes-base.set') },
+			);
+
+			const url = new URL(getByTestId(NOTES_LINK).getAttribute('href') ?? '');
+			expect(url.pathname).toBe('/integrations/builtin/core-nodes/n8n-nodes-base.set/');
+			expect(url.hash).toBe('#node-version-3.4');
+		});
+
+		it('shows no link for a node without version notes', () => {
+			const { getByTestId, queryByTestId } = renderBanner();
+
+			expect(getByTestId('node-version-change-banner')).toHaveTextContent(CLOSING_LINE);
+			expect(queryByTestId(NOTES_LINK)).not.toBeInTheDocument();
+		});
+
+		it('shows no link for a documented node that is not in the list', () => {
+			const { queryByTestId } = renderBanner(
+				{},
+				{ type: HTTP_REQUEST_TOOL_NODE_TYPE, typeVersion: 4.5 },
+				{
+					nodeType: describeDocumented(
+						HTTP_REQUEST_TOOL_NODE_TYPE,
+						4.5,
+						'n8n-nodes-base.httprequest',
+					),
+				},
+			);
+
+			expect(queryByTestId(NOTES_LINK)).not.toBeInTheDocument();
+		});
 	});
 
 	describe('undo', () => {

@@ -3562,6 +3562,7 @@
 	"nodeSettings.versionChange.removedConnections.summary": "{count} connection removed | {count} connections removed",
 	"nodeSettings.versionChange.unusedCredential": "The credential {name} is no longer used by this node.",
 	"nodeSettings.versionChange.behavior": "This version can also change how the node behaves.",
+	"nodeSettings.versionChange.readWhatChanged": "Read what changed",
 	"nodeSettings.versionChange.on": "On",
 	"nodeSettings.versionChange.off": "Off",
 	"nodeSettings.versionChange.undo": "Undo",

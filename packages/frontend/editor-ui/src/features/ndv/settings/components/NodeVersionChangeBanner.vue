@@ -8,13 +8,32 @@ import {
 	type INodeTypeDescription,
 	type NodeParameterValueType,
 } from 'n8n-workflow';
-import { N8nButton, N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nIcon,
+	N8nInlineAskAssistantButton,
+	N8nLink,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
+import {
+	CODE_NODE_TYPE,
+	HTTP_REQUEST_NODE_TYPE,
+	IF_NODE_TYPE,
+	MERGE_NODE_TYPE,
+	RESPOND_TO_WEBHOOK_NODE_TYPE,
+	SCHEDULE_TRIGGER_NODE_TYPE,
+	SET_NODE_TYPE,
+	SWITCH_NODE_TYPE,
+	WAIT_NODE_TYPE,
+	WEBHOOK_NODE_TYPE,
+} from '@/app/constants';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
+import { useNodeDocsUrl } from '@/app/composables/useNodeDocsUrl';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
 import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
@@ -24,6 +43,21 @@ import {
 	collectPasswordNames,
 	formatVersionChangeValue,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
+
+// Node types with version notes in the docs, mapped to the notes subpage ('' = on the node page).
+// Hardcoded until node definition files carry version data.
+const VERSION_NOTES_PATH: Record<string, string> = {
+	[HTTP_REQUEST_NODE_TYPE]: 'version-history',
+	[CODE_NODE_TYPE]: '',
+	[IF_NODE_TYPE]: '',
+	[MERGE_NODE_TYPE]: '',
+	[RESPOND_TO_WEBHOOK_NODE_TYPE]: '',
+	[SCHEDULE_TRIGGER_NODE_TYPE]: '',
+	[SET_NODE_TYPE]: '',
+	[SWITCH_NODE_TYPE]: '',
+	[WAIT_NODE_TYPE]: '',
+	[WEBHOOK_NODE_TYPE]: '',
+};
 
 const props = defineProps<{
 	node: INodeUi;
@@ -40,6 +74,18 @@ const settingsStore = useSettingsStore();
 const { instanceAi } = useEditorContext();
 const instanceAiCapability = useInstanceAiEditorCapability();
 const instanceAiReady = useInstanceAiReady();
+const { docsUrl } = useNodeDocsUrl({ nodeType: () => props.nodeType });
+
+const versionNotesUrl = computed(() => {
+	const path = VERSION_NOTES_PATH[props.node.type];
+	if (path === undefined || !docsUrl.value) return undefined;
+
+	const url = new URL(docsUrl.value);
+	url.pathname += path;
+	url.searchParams.set('utm_medium', 'node_version_change_banner');
+	url.hash = `node-version-${props.node.typeVersion}`;
+	return url.toString();
+});
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
 const issues = computed(() =>
@@ -323,7 +369,19 @@ const headlineKey = computed(() => {
 					</I18nT>
 				</div>
 
-				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
+				<div :class="$style.hint">
+					{{ i18n.baseText('nodeSettings.versionChange.behavior') }}
+					<N8nLink
+						v-if="versionNotesUrl"
+						:to="versionNotesUrl"
+						theme="secondary"
+						size="small"
+						new-window
+						data-test-id="node-version-change-notes-link"
+					>
+						{{ i18n.baseText('nodeSettings.versionChange.readWhatChanged') }}
+					</N8nLink>
+				</div>
 			</div>
 		</div>
 	</N8nCallout>
