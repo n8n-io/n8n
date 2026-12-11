@@ -1010,10 +1010,5 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 // The tooltip trigger must fill the box, or the select shrinks inside it.
 .permissionSelect {
 	flex: 0 0 11rem;
-
-	> :global(*) {
-		display: block;
-		width: 100%;
-	}
 }
 </style>
