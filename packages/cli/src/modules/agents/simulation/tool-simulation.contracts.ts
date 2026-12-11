@@ -1,11 +1,21 @@
-import type { ToolCallEvidence, ToolTestCapability, ToolTestKind } from '@n8n/api-types';
+import type {
+	ToolCallEvidence,
+	ToolCallFallbackReason,
+	ToolTestCapability,
+	ToolTestKind,
+} from '@n8n/api-types';
+import { OperationalError } from '@n8n/errors';
 
 import type { ToolActionMode } from './tool-action-classifier';
 
 /**
  * Contract between n8n and a simulation backend. Each test chat gets one world; every request a
- * tool would send goes to it instead. A backend never sends anything real. When it cannot answer,
- * n8n blocks the call and never falls back to the real service.
+ * tool would send goes to it instead. A backend never sends anything real.
+ *
+ * A backend that cannot answer from its own state can answer with a `made_up` reply that carries
+ * a `fallbackReason`, for example the AI Gym when the LLM mock answers in its place. n8n blocks the
+ * call only when the reply is `unsupported` or `unavailable`. It never falls back to the real
+ * service.
  */
 export interface SimulationBackend {
 	readonly id: SimulationBackendId;
@@ -13,7 +23,10 @@ export interface SimulationBackend {
 	/** Which of the agent's tools this backend can serve. Called before a run. */
 	describeTools(agent: SimulatedAgent, scope?: SimulatorScope): Promise<ToolTestCapability[]>;
 
-	/** A test chat gets a new world after a restart or an expired cache. */
+	/**
+	 * A test chat gets a new world after a restart or an expired cache. Throw
+	 * `SimulatorUnavailableError` to tell the user why no world can open.
+	 */
 	openWorld(input: OpenWorldInput): Promise<SimulationWorld>;
 
 	/**
@@ -39,10 +52,16 @@ export interface SimulationBackend {
 	saveWorld?(worldId: string): Promise<string | undefined>;
 
 	/**
+	 * Whether a world that this backend opens now keeps state, so that a chat can lose it.
+	 * Optional: a backend with `saveWorld` and without this method always keeps state.
+	 */
+	worldsKeepState?(): Promise<boolean>;
+
+	/**
 	 * Opens a world from the parsed value of `saveWorld`, under the same world ID. The world then answers
 	 * as the saved world did. Optional, and only useful together with `saveWorld`.
 	 */
-	restoreWorld?(worldId: string, saved: unknown, scope?: SimulatorScope): Promise<SimulationWorld>;
+	restoreWorld?(worldId: string, saved: unknown, input: OpenWorldInput): Promise<SimulationWorld>;
 }
 
 export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';
@@ -60,7 +79,17 @@ export interface OpenWorldInput extends SimulatorScope {
 	agent: SimulatedAgent;
 	/** Can seed the world. */
 	firstMessage: string;
+	/** Set when this world replaces a world of earlier turns that the chat lost. */
+	lostWorld?: WorldLostReason;
 }
+
+/**
+ * Why a test chat lost the world of its earlier turns, so that it runs on a new, empty world.
+ * - `world_store_unavailable`: the store of saved worlds did not answer, for example Redis is down.
+ * - `world_missing`: the world expired, the store evicted it, or the instance restarted.
+ * - `world_restore_failed`: the saved world was found, but this main could not open it again.
+ */
+export type WorldLostReason = 'world_store_unavailable' | 'world_missing' | 'world_restore_failed';
 
 export interface SimulationWorld {
 	readonly worldId: string;
@@ -78,6 +107,12 @@ export interface SimulationWorld {
 		call?: { signal?: AbortSignal },
 	): Promise<Record<string, string> | undefined>;
 }
+
+/**
+ * The backend cannot open a world on this instance. The test chat shows the message to the user
+ * as the detail of each blocked call.
+ */
+export class SimulatorUnavailableError extends OperationalError {}
 
 /** What a tool would have sent. Auth headers and secret-like values are removed. */
 export type OutboundRequest =
@@ -120,21 +155,30 @@ export interface ToolCallContext {
 }
 
 export type SimulatedReply =
-	| {
-			outcome: 'served';
-			/** `world_state`: from seeded or earlier state. `made_up`: invented by an LLM. */
-			source: 'world_state' | 'made_up';
-			/** What this request did. Optional: a backend that cannot tell leaves it out. */
-			evidence?: ToolCallEvidence[];
-			status: number;
-			/** A list keeps each value apart, for example one `set-cookie` value for each cookie. */
-			headers?: Record<string, string | string[]>;
-			body: unknown;
-	  }
+	| (ServedReply &
+			(
+				| { /** From seeded or earlier state. */ source: 'world_state'; fallbackReason?: never }
+				| {
+						/** Invented by an LLM. */
+						source: 'made_up';
+						/** Set when the LLM mock answered in place of the AI Gym. */
+						fallbackReason?: ToolCallFallbackReason;
+				  }
+			))
 	/** For example a 501. Shown as a simulator gap, not an agent failure. */
 	| { outcome: 'unsupported'; detail?: string }
 	/** Down, timed out or failed. */
 	| { outcome: 'unavailable'; detail?: string };
+
+interface ServedReply {
+	outcome: 'served';
+	/** What this request did. Optional: a backend that cannot tell leaves it out. */
+	evidence?: ToolCallEvidence[];
+	status: number;
+	/** A list keeps each value apart, for example one `set-cookie` value for each cookie. */
+	headers?: Record<string, string | string[]>;
+	body: unknown;
+}
 
 /** No credentials. */
 export interface SimulatedAgent {

@@ -70,6 +70,22 @@ export const toolCallEvidenceSchema = z.enum([
 ]);
 export type ToolCallEvidence = z.infer<typeof toolCallEvidenceSchema>;
 
+/**
+ * Why the LLM mock made up the reply of a call in place of the AI Gym. Set only on the route
+ * `simulated_made_up`. A call never falls back to the real service.
+ */
+export const toolCallFallbackReasonSchema = z.enum([
+	// The Gym does not have the tool, its kind (MCP, web search) or the route of the request.
+	'gym_unsupported_tool',
+	// The Gym does not have the host of the request.
+	'gym_unknown_host',
+	// The Gym has the service but does not accept the auth that n8n sent.
+	'gym_auth_unsupported',
+	// The Gym did not load on this instance, so the LLM mock answers each call.
+	'gym_not_loaded',
+]);
+export type ToolCallFallbackReason = z.infer<typeof toolCallFallbackReasonSchema>;
+
 /** The reasons that fit each route, so a payload cannot claim a blocked call was served. */
 const REASONS_BY_ROUTE: Record<ToolCallRoute, readonly ToolCallReason[]> = {
 	simulated: ['served_from_world'],
@@ -98,6 +114,8 @@ export const toolCallSimulationSchema = z
 				{ message: 'Evidence holds each value at most once, in the order of the enum' },
 			)
 			.optional(),
+		/** Set when the LLM mock answered in place of the AI Gym. */
+		fallbackReason: toolCallFallbackReasonSchema.optional(),
 	})
 	.refine(({ route, reason }) => REASONS_BY_ROUTE[route].includes(reason), {
 		message: 'The reason does not fit the route',
@@ -106,7 +124,11 @@ export const toolCallSimulationSchema = z
 	.refine(({ route, evidence }) => route !== 'blocked' || evidence === undefined, {
 		message: 'A blocked call has no evidence',
 		path: ['evidence'],
-	});
+	})
+	.refine(
+		({ route, fallbackReason }) => fallbackReason === undefined || route === 'simulated_made_up',
+		{ message: 'Only a made-up reply has a fallback reason', path: ['fallbackReason'] },
+	);
 export type ToolCallSimulation = z.infer<typeof toolCallSimulationSchema>;
 
 export const toolTestKindSchema = z.enum([

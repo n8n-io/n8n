@@ -16,7 +16,7 @@ import type {
 } from 'n8n-workflow';
 
 import { InstrumentedRunUnsupportedError } from '../../tools/instrumented-run-guard';
-import { SimulationBlockedError, SimulationSession } from '../simulation-session';
+import { FALLBACK_DETAIL, SimulationBlockedError, SimulationSession } from '../simulation-session';
 import type { SimulatedReply, SimulationWorld } from '../tool-simulation.contracts';
 
 function makeWorld(
@@ -137,6 +137,57 @@ describe('SimulationSession', () => {
 		});
 	});
 
+	it('records the fallback reason of a call that the LLM mock answered in place of the Gym', async () => {
+		const world = makeWorld({
+			outcome: 'served',
+			source: 'made_up',
+			fallbackReason: 'gym_unknown_host',
+			status: 200,
+			body: { ok: true },
+		});
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
+
+		await runTool(session, slackTool(session).tool);
+
+		const decision = session.takeDecision('tc-1');
+		expect(decision).toEqual({
+			route: 'simulated_made_up',
+			reason: 'invented_by_llm',
+			fallbackReason: 'gym_unknown_host',
+			detail: FALLBACK_DETAIL,
+		});
+		expect(toolCallSimulationSchema.safeParse(decision).success).toBe(true);
+	});
+
+	it.each([
+		{ name: 'a world state reply', source: 'world_state', fallbackReason: 'gym_unknown_host' },
+		{ name: 'an unknown reason', source: 'made_up', fallbackReason: 'real_call' },
+	] as const)('records no fallback reason for $name', async ({ source, fallbackReason }) => {
+		// A broken backend can send what the contract does not allow.
+		const world = makeWorld({
+			outcome: 'served',
+			source,
+			fallbackReason,
+			status: 200,
+			body: {},
+		} as unknown as SimulatedReply);
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
+
+		await runTool(session, slackTool(session).tool);
+
+		const decision = session.takeDecision('tc-1');
+		expect(decision).not.toHaveProperty('fallbackReason');
+		expect(decision).not.toHaveProperty('detail');
+	});
+
 	it('marks a call served from world state as simulated', async () => {
 		const world = makeWorld({ outcome: 'served', source: 'world_state', status: 200, body: {} });
 		const session = new SimulationSession({
@@ -209,6 +260,24 @@ describe('SimulationSession', () => {
 			reason: 'simulator_unavailable',
 			detail: 'No simulator is set up on this instance.',
 		});
+	});
+
+	it('puts the lost world first in the detail of the first call only', async () => {
+		const session = new SimulationSession({
+			testChatId: 't',
+			unavailableDetail: 'No simulator is set up on this instance.',
+			lostWorldDetail: 'The world is gone.',
+			capabilities: [slackCapability],
+		});
+		const { tool } = slackTool(session);
+
+		await expect(runTool(session, tool, 'tc-1')).rejects.toThrow(SimulationBlockedError);
+		await expect(runTool(session, tool, 'tc-2')).rejects.toThrow(SimulationBlockedError);
+
+		expect(session.takeDecision('tc-1')?.detail).toBe(
+			'The world is gone. No simulator is set up on this instance.',
+		);
+		expect(session.takeDecision('tc-2')?.detail).toBe('No simulator is set up on this instance.');
 	});
 
 	it.each([

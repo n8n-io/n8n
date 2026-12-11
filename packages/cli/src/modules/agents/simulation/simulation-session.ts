@@ -10,7 +10,9 @@ import {
 import {
 	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
 	toolCallEvidenceSchema,
+	toolCallFallbackReasonSchema,
 	type ToolCallEvidence,
+	type ToolCallFallbackReason,
 	type ToolCallReason,
 	type ToolCallSimulation,
 	type ToolTestCapability,
@@ -131,6 +133,8 @@ interface ActiveToolCall {
 	sources: ReplySource[];
 	/** Only known values, so nothing large a backend sends is kept until the call ends. */
 	evidence: Set<ToolCallEvidence>;
+	/** The reason of the first request that the LLM mock answered in place of the AI Gym. */
+	fallbackReason?: ToolCallFallbackReason;
 	actionMode: ToolActionMode;
 	blocked?: ToolCallSimulation;
 	readThrough?: boolean;
@@ -164,6 +168,8 @@ export interface SimulationSessionInit {
 	heldActions?: HeldActionDescriptor[];
 	/** Saves the world and the held actions for the other mains. Never throws. */
 	saveWorld?: () => Promise<void>;
+	/** Set when the chat lost the world of its earlier turns. The first tool call shows it. */
+	lostWorldDetail?: string;
 }
 
 /** Guards every tool call of one test chat and records each call's route. Fails closed. */
@@ -185,6 +191,8 @@ export class SimulationSession {
 	private readonly markTestChatFn: SimulationSessionInit['markTestChat'];
 
 	private readonly saveWorldFn: SimulationSessionInit['saveWorld'];
+
+	private lostWorldDetail: string | undefined;
 
 	// A cached runtime keeps this session's hooks, so a replacement session needs its own runtime.
 	private readonly instanceId = randomUUID();
@@ -210,6 +218,7 @@ export class SimulationSession {
 		this.capabilities = new Map(init.capabilities.map((tool) => [tool.toolName, tool]));
 		this.markTestChatFn = init.markTestChat;
 		this.saveWorldFn = init.saveWorld;
+		this.lostWorldDetail = init.lostWorldDetail;
 		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
 	}
 
@@ -237,11 +246,19 @@ export class SimulationSession {
 
 	private recordDecision(toolCallId: string, decision: ToolCallSimulation): void {
 		this.decisions.delete(toolCallId);
-		this.decisions.set(toolCallId, decision);
+		this.decisions.set(toolCallId, this.withLostWorldDetail(decision));
 		if (this.decisions.size > MAX_PENDING_DECISIONS) {
 			const oldest = this.decisions.keys().next().value;
 			if (oldest !== undefined) this.decisions.delete(oldest);
 		}
+	}
+
+	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
+	private withLostWorldDetail(decision: ToolCallSimulation): ToolCallSimulation {
+		const lost = this.lostWorldDetail;
+		if (!lost) return decision;
+		this.lostWorldDetail = undefined;
+		return { ...decision, detail: decision.detail ? `${lost} ${decision.detail}` : lost };
 	}
 
 	peekDecision(toolCallId: string): ToolCallSimulation | undefined {
@@ -373,7 +390,7 @@ export class SimulationSession {
 			}
 			// A failed call has no held action to run later, so it must not show as held.
 			active.evidence.delete('world_write');
-			const decision = foldSources(active.sources, active.evidence);
+			const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 			if (decision) this.recordDecision(toolCallId, decision);
 			throw error;
 		}
@@ -382,7 +399,7 @@ export class SimulationSession {
 			this.recordDecision(toolCallId, active.blocked);
 			throw new SimulationBlockedError(active.blocked);
 		}
-		const decision = foldSources(active.sources, active.evidence);
+		const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 		if (decision) this.recordDecision(toolCallId, decision);
 		if (actionMode === 'write_hold') {
 			this.recordHeldAction({
@@ -471,6 +488,15 @@ export class SimulationSession {
 		}
 		if (reply.outcome === 'served') {
 			active?.sources.push(reply.source);
+			// Only a made-up reply can be a fallback. A known value only, so no backend text is kept.
+			if (
+				active &&
+				active.fallbackReason === undefined &&
+				reply.source === 'made_up' &&
+				isToolCallFallbackReason(reply.fallbackReason)
+			) {
+				active.fallbackReason = reply.fallbackReason;
+			}
 			if (Array.isArray(reply.evidence)) {
 				// A valid list holds each value at most once, so a longer one is cut before parsing.
 				const items = reply.evidence.slice(0, toolCallEvidenceSchema.options.length);
@@ -602,17 +628,28 @@ function isToolCallEvidence(value: unknown): value is ToolCallEvidence {
 	return toolCallEvidenceSchema.safeParse(value).success;
 }
 
+function isToolCallFallbackReason(value: unknown): value is ToolCallFallbackReason {
+	return toolCallFallbackReasonSchema.safeParse(value).success;
+}
+
+/** Shown on a call that the LLM mock answered in place of the AI Gym. */
+export const FALLBACK_DETAIL =
+	'The test world cannot answer this call, so an LLM made up the reply. A later read in this chat may not show what this call wrote.';
+
 export function foldSources(
 	sources: ReplySource[],
 	reported: ReadonlySet<unknown> = new Set(),
+	fallbackReason?: ToolCallFallbackReason,
 ): ToolCallSimulation | undefined {
 	if (sources.length === 0) return undefined;
 	// Only known values pass, in the order of the enum, so the list is stable for one tool call.
 	const evidence = toolCallEvidenceSchema.options.filter((item) => reported.has(item));
+	const madeUp = sources.includes('made_up');
 	return {
-		...(sources.includes('made_up')
+		...(madeUp
 			? { route: 'simulated_made_up', reason: 'invented_by_llm' }
 			: { route: 'simulated', reason: 'served_from_world' }),
+		...(madeUp && fallbackReason ? { detail: FALLBACK_DETAIL, fallbackReason } : {}),
 		...(evidence.length > 0 ? { evidence } : {}),
 	};
 }
