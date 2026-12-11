@@ -207,7 +207,12 @@ describe('OAuthTokenService', () => {
 	});
 
 	describe('saveTokenPair', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
 		it('should save both tokens in a transaction', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-11T12:00:00.000Z') });
 			const accessToken = 'jwt-access-token';
 			const refreshToken = 'opaque-refresh-token';
 			const clientId = 'client-123';
@@ -230,7 +235,8 @@ describe('OAuthTokenService', () => {
 					clientId,
 					userId,
 					resource: TEST_RESOURCE_URL,
-					expiresAt: expect.any(Number),
+					// One hour after the fixed clock, in milliseconds.
+					expiresAt: Date.parse('2026-12-11T13:00:00.000Z'),
 				},
 				expect.anything(),
 			);
@@ -262,6 +268,10 @@ describe('OAuthTokenService', () => {
 	});
 
 	describe('validateAndRotateRefreshToken', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
 		it.each([null, mock<User>({ disabled: true })])(
 			'requires an active token owner (%#)',
 			async (user) => {
@@ -279,6 +289,7 @@ describe('OAuthTokenService', () => {
 		);
 
 		it('should rotate refresh token and return new token pair in a transaction', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-11T12:00:00.000Z') });
 			const refreshToken = 'old-refresh-token';
 			const clientId = 'client-123';
 			const refreshTokenRecord = mock<RefreshToken>({
@@ -314,7 +325,8 @@ describe('OAuthTokenService', () => {
 					clientId,
 					userId: 'user-456',
 					resource: TEST_RESOURCE_URL,
-					expiresAt: expect.any(Number),
+					// One hour after the fixed clock, in milliseconds.
+					expiresAt: Date.parse('2026-12-11T13:00:00.000Z'),
 				},
 				expect.anything(),
 			);

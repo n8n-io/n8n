@@ -75,15 +75,16 @@ describe('ExpiredTokenCleanupTask', () => {
 	});
 
 	it('reports the number of removed tokens of each kind', async () => {
-		accessTokens.deleteExpiredBatch.mockResolvedValueOnce(1000).mockResolvedValueOnce(7);
-		refreshTokens.deleteExpiredBatch.mockResolvedValueOnce(3);
+		// More refresh tokens than access tokens: the report must not depend on which kind is larger.
+		accessTokens.deleteExpiredBatch.mockResolvedValueOnce(7);
+		refreshTokens.deleteExpiredBatch.mockResolvedValueOnce(1000).mockResolvedValueOnce(3);
 
 		await task.run(signal);
 
 		expect(logger.info).toHaveBeenCalledTimes(1);
 		expect(logger.info).toHaveBeenCalledWith(expect.any(String), {
-			accessTokens: 1007,
-			refreshTokens: 3,
+			accessTokens: 7,
+			refreshTokens: 1003,
 		});
 	});
 
