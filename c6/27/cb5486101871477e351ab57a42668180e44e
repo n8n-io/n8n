@@ -1,0 +1,38 @@
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowGroup/SettingsRowGroup.vue
+  h_f8b427917eda26 8
+packages/frontend/editor-ui/src/app/components/AboutModal.vue
+  h_f8b427917eda26 18-19,89-92,96,98,101,103,113,115-116,122,124,128,134,136,140,151,153,157,167-168,172-177
+packages/frontend/editor-ui/src/experiments/unpublishedWorkflowsReminder/components/UnpublishedWorkflowsReminderModal.vue
+  h_f8b427917eda26 12-13,88-89,92,95-101,103-107,120,133-134,146,152,162-169,175
+packages/frontend/editor-ui/src/features/agents/components/AgentApprovalRouteSelect.vue
+  h_f8b427917eda26 4,42,188-189
+packages/frontend/editor-ui/src/features/agents/components/AgentHitlConfigurationModal.vue
+  h_f8b427917eda26 9,118,180-181,204,233-234
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigForm.vue
+  h_f8b427917eda26 4,555-559,561,586-587
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingIntro.test.ts
+  h_f8b427917eda26 67,77
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingIntro.vue
+  h_f8b427917eda26 5-6,63-64,88-97,100-101
+packages/frontend/editor-ui/src/features/shared/toolsConnection/PermissionDropdown.vue
+  h_f8b427917eda26 5,7,69-72
+packages/modules/mcp-servers/frontend/src/components/McpServerClientSetup.vue
+  h_f8b427917eda26 8-9,193-194,198,232,235-237,246,255-258,262,272-275,280,289,293,295,299,317-320,323,326,335-336,338-339,343,353,369
+packages/modules/mcp-servers/frontend/src/components/McpServerConnectModal.vue
+  h_f8b427917eda26 62,68-71
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.vue
+  h_f8b427917eda26 15-16,209-210,214,262,267-269,273,282-285,289,297-300,304,313,318,320,324,340-343,347,356,361,363,367,382-385,389,398-401,405,412,415,417-418,421,424,427,431,436,459-460,470-473
+packages/modules/promotions/frontend/src/components/PromotionEnvironmentCard.vue
+  h_f8b427917eda26 7,88-90,96,101,121-123,133-134,152,162,171-174,204,225-230,264-266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c627cb5486101871477e351ab57a42668180e44e",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
