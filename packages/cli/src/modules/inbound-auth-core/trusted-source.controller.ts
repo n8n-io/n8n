@@ -59,11 +59,6 @@ export function redact(source: TrustedSource): TrustedSource {
 				},
 			};
 		}
-	} else if (authentication.signingPrivateKey !== undefined) {
-		config = {
-			...config,
-			authentication: { ...authentication, signingPrivateKey: CREDENTIAL_BLANKING_VALUE },
-		};
 	}
 	const ssoLogin = config['sso-login'];
 	if (ssoLogin?.oidc) {
@@ -72,6 +67,16 @@ export function redact(source: TrustedSource): TrustedSource {
 			'sso-login': {
 				...ssoLogin,
 				oidc: { ...ssoLogin.oidc, clientSecret: CREDENTIAL_BLANKING_VALUE },
+			},
+		};
+	}
+	const saml = config['sso-login']?.saml;
+	if (saml?.signingPrivateKey !== undefined) {
+		config = {
+			...config,
+			'sso-login': {
+				...config['sso-login'],
+				saml: { ...saml, signingPrivateKey: CREDENTIAL_BLANKING_VALUE },
 			},
 		};
 	}
@@ -86,7 +91,7 @@ function restoreSecret(
 	config: TrustedSourceConfigInput,
 	current: TrustedSourceConfigLatest,
 ): TrustedSourceConfigInput {
-	// The API refuses a SAML config, and the store refuses to update a SAML source.
+	// The API refuses a config of the SAML type, and the store refuses to update such a source.
 	if (config.authentication.type !== 'oauth2' || current.authentication.type !== 'oauth2') {
 		return config;
 	}

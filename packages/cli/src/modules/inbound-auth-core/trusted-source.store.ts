@@ -75,7 +75,10 @@ export class SsoTrustedSourceModificationError extends UserError {
 	}
 }
 
-/** Only the SAML settings save writes a SAML source, so the API can only read it. */
+/**
+ * A source of the SAML type holds only the SAML login, which the SAML settings save writes, so the
+ * API can only read it.
+ */
 export class SamlTrustedSourceModificationError extends UserError {
 	constructor(action: 'update' | 'delete') {
 		super(`Cannot ${action} a SAML trusted source. Change the SAML settings instead.`);
@@ -95,6 +98,8 @@ const ALL_KEY = '{trusted-source}:all';
 const CACHE_TTL = 5 * Time.minutes.toMilliseconds;
 // A run that dies mid-discovery leaves its lease behind; the next run takes it over after this.
 const DISCOVERY_LEASE_SECONDS = 60;
+// The numbers a source name can take when another source has the name the SSO save gives.
+const LAST_NAME_NUMBER = 20;
 /** A failed source is retried soon; a healthy one is refreshed on a slow cadence. */
 export const ERROR_RETRY_SECONDS = 5 * Time.minutes.toSeconds;
 // ponytail: 1 h staleness ceiling after key rotation.
@@ -327,8 +332,8 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 
 	/**
 	 * A source whose config cannot be read can still be deleted. A source that holds an enabled SSO
-	 * login cannot: users would lose their sign-in. A SAML source cannot either: the SAML settings
-	 * own it. Returns the id and issuer of the deleted row.
+	 * login cannot: users would lose their sign-in. A source of the SAML type cannot either: the
+	 * SAML settings own all of it. Returns the id and issuer of the deleted row.
 	 */
 	async delete(id: string): Promise<Pick<TrustedSource, 'id' | 'issuer'>> {
 		const row = await this.loadAdminRow(id, 'delete');
@@ -415,8 +420,9 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 * for another issuer loses that part, and is deleted when it has no surface left. Discovery data
 	 * is kept: the login settings do not change which keys verify.
 	 *
-	 * A SAML source exists only for the SAML login, so the SAML save also replaces its
-	 * authentication. The save does not merge into a source of another type.
+	 * A source that the SAML save created has the `saml` authentication, which verifies no token.
+	 * The save of another protocol for the same issuer gives the source its own authentication, and
+	 * discovery starts for it.
 	 *
 	 * Runs in the caller's transaction and does not touch the cache: call `invalidateAfterSsoWrite`
 	 * after the commit, or another reader can cache the old rows again.
@@ -441,13 +447,9 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		// Before the insert, so a deleted holder frees the name a new source may take.
 		written.push(...(await this.removeSsoLoginFromHolders(protocol, target?.id, ctx)));
 
+		let name = input.name;
 		try {
 			if (target) {
-				if (target.type !== config.authentication.type) {
-					throw new SsoTrustedSourceConflictError(
-						`Cannot store the SSO settings: the trusted source for this issuer has the type "${target.type}".`,
-					);
-				}
 				const current = await this.readConfig(target);
 				if (!current) {
 					throw new SsoTrustedSourceConflictError(
@@ -455,28 +457,49 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 					);
 				}
 				let merged = withSsoLoginPartOf(current, config, protocol);
-				if (config.authentication.type === 'saml') {
+				const changes: TrustedSourceRowChanges = {};
+				if (current.authentication.type === 'saml' && config.authentication.type !== 'saml') {
 					merged = { ...merged, authentication: config.authentication };
+					changes.type = config.authentication.type;
+					// As after an API update of the config: the source is due for its first discovery.
+					changes.metadata = null;
+					changes.status = 'unchecked';
+					changes.lastError = null;
+					changes.discoveryClaimToken = null;
+					changes.discoveryClaimedAt = null;
 				}
-				await this.trustedSourceRepository.updateById(
-					target.id,
-					{ configVersion: merged.version, config: await this.cipher.encryptV2(merged) },
-					ctx,
-				);
+				changes.configVersion = merged.version;
+				changes.config = await this.cipher.encryptV2(merged);
+				await this.trustedSourceRepository.updateById(target.id, changes, ctx);
 				written.push(target);
 			} else {
-				written.push(await this.insertAdminRow(input, config, ctx));
+				name = await this.freeNameFor(input.name, ctx);
+				written.push(await this.insertAdminRow({ name, issuer: input.issuer }, config, ctx));
 			}
 		} catch (error) {
 			// A concurrent SSO save can take the issuer first, so the clash is not always the name.
 			if (isUniqueConstraintError(error)) {
 				throw new SsoTrustedSourceConflictError(
-					`Cannot store the SSO settings: another trusted source already has the name "${input.name}" or this issuer.`,
+					`Cannot store the SSO settings: another trusted source already has the name "${name}" or this issuer.`,
 				);
 			}
 			throw error;
 		}
 		return { rows: written };
+	}
+
+	/**
+	 * `name`, or `name` with the first free number. A source that held the login before can keep
+	 * the name: it stays when it has other surfaces or the login of another protocol.
+	 */
+	private async freeNameFor(name: string, ctx: OperationContext): Promise<string> {
+		if (!(await this.trustedSourceRepository.existsByName(name, ctx))) return name;
+		for (let suffix = 2; suffix <= LAST_NAME_NUMBER; suffix++) {
+			const numbered = `${name} ${suffix}`;
+			if (!(await this.trustedSourceRepository.existsByName(numbered, ctx))) return numbered;
+		}
+		// No free number: the insert fails on the name, and the caller reports the clash.
+		return name;
 	}
 
 	/**

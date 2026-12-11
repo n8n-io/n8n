@@ -100,7 +100,8 @@ describe('redact', () => {
 			}),
 		);
 
-		expect(redacted.config.authentication.client).toEqual({
+		const { authentication } = redacted.config;
+		expect(authentication.type === 'oauth2' && authentication.client).toEqual({
 			kind: 'registered',
 			clientId: 'trigger-client',
 			clientSecret: CREDENTIAL_BLANKING_VALUE,
@@ -127,9 +128,43 @@ describe('redact', () => {
 		});
 	});
 
+	it('blanks the client secret and the signing key of a source that holds both logins', () => {
+		const redacted = redact(
+			source({
+				'sso-login': {
+					oidc: {
+						enabled: true,
+						discoveryEndpoint: 'https://idp.example.com/.well-known/openid-configuration',
+						clientId: 'sso-client',
+						clientSecret: 'sso-secret',
+					},
+					saml: {
+						metadata: '<md:EntityDescriptor/>',
+						signingCertificate: 'saml-cert',
+						signingPrivateKey: 'encrypted-signing-key',
+					},
+				},
+			}),
+		);
+
+		expect(redacted.config['sso-login']?.oidc).toMatchObject({
+			clientId: 'sso-client',
+			clientSecret: CREDENTIAL_BLANKING_VALUE,
+		});
+		expect(redacted.config['sso-login']?.saml).toMatchObject({
+			metadata: '<md:EntityDescriptor/>',
+			signingCertificate: 'saml-cert',
+			signingPrivateKey: CREDENTIAL_BLANKING_VALUE,
+		});
+	});
+
 	it('returns a source without secrets unchanged', () => {
 		const plain = source({});
+		const samlWithoutKey = source({
+			'sso-login': { saml: { metadata: '<md:EntityDescriptor/>' } },
+		});
 
 		expect(redact(plain)).toBe(plain);
+		expect(redact(samlWithoutKey)).toBe(samlWithoutKey);
 	});
 });

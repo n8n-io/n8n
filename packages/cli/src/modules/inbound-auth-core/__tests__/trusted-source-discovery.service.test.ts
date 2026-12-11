@@ -79,6 +79,23 @@ function source(overrides: SourceOverrides = {}): TrustedSource {
 	};
 }
 
+/** A source that the SAML settings save created: it verifies no token. */
+function samlSource(): TrustedSource {
+	return {
+		...source(),
+		type: 'saml',
+		config: migrateToLatest(
+			trustedSourceConfigSchemaFor('admin').parse({
+				version: 3,
+				authentication: { type: 'saml' },
+				surfaces: { 'sso-login': {} },
+				'sso-login': { saml: { enabled: true, metadata: '<md:EntityDescriptor/>' } },
+			}),
+			{ managedBy: 'admin' },
+		),
+	};
+}
+
 /** The third argument of the single `recordDiscovery` call. */
 function recorded() {
 	expect(store.recordDiscovery).toHaveBeenCalledTimes(1);
@@ -147,27 +164,8 @@ describe('TrustedSourceDiscoveryService', () => {
 			});
 		});
 
-		it('marks a SAML source healthy without a request, because its metadata is in the config', async () => {
-			const oauth2 = source();
-			const src: TrustedSource = {
-				...oauth2,
-				type: 'saml',
-				config: {
-					...oauth2.config,
-					authentication: {
-						type: 'saml',
-						metadata: '<md:EntityDescriptor/>',
-						ignoreSSL: false,
-						loginBinding: 'redirect',
-						acsBinding: 'post',
-						authnRequestsSigned: false,
-						wantAssertionsSigned: true,
-						wantMessageSigned: true,
-					},
-				},
-			};
-
-			await refresh(src);
+		it('marks a source of the SAML type healthy without a request, because it has nothing to discover', async () => {
+			await refresh(samlSource());
 
 			expect(client.fetchOpenIdConfiguration).not.toHaveBeenCalled();
 			expect(client.fetchOAuth2ServerMetadata).not.toHaveBeenCalled();
@@ -411,6 +409,11 @@ describe('TrustedSourceDiscoveryService', () => {
 					store.recordDiscovery.mockResolvedValue(false);
 					return source();
 				},
+			},
+			{
+				when: 'the source is of the SAML type',
+				recorded: 'healthy',
+				arrange: samlSource,
 			},
 			{
 				when: 'the source is system-managed',

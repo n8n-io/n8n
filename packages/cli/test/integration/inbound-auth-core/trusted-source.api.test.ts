@@ -104,7 +104,7 @@ async function createSsoSource(): Promise<{ id: string }> {
 
 const SAML_ISSUER = 'https://idp.example.com/saml';
 
-/** A SAML source as the SAML settings save writes it. The API cannot create one. */
+/** A source of the SAML type as the SAML settings save writes it. The API cannot create one. */
 async function createSamlSource(enabled = false): Promise<{ id: string }> {
 	const write = await Container.get(TransactionRunner).run(
 		{},
@@ -116,16 +116,16 @@ async function createSamlSource(enabled = false): Promise<{ id: string }> {
 					protocol: 'saml',
 					config: {
 						version: 3,
-						authentication: {
-							type: 'saml',
-							metadata: `<md:EntityDescriptor entityID="${SAML_ISSUER}"/>`,
-							signingCertificate: 'saml-cert',
-							signingPrivateKey: 'saml-signing-key',
+						authentication: { type: 'saml' },
+						surfaces: { 'sso-login': {} },
+						'sso-login': {
+							saml: {
+								enabled,
+								metadata: `<md:EntityDescriptor entityID="${SAML_ISSUER}"/>`,
+								signingCertificate: 'saml-cert',
+								signingPrivateKey: 'saml-signing-key',
+							},
 						},
-						surfaces: {
-							'sso-login': { audiences: ['https://n8n.example.com/rest/sso/saml/metadata'] },
-						},
-						'sso-login': { saml: { enabled } },
 					},
 				},
 				ctx,
@@ -150,8 +150,8 @@ async function bind(sourceId: string, subject: string) {
 
 async function storedClient(id: string) {
 	await cacheService.reset();
-	const source = await store.getById(id);
-	return source?.config.authentication.client;
+	const authentication = (await store.getById(id))?.config.authentication;
+	return authentication?.type === 'oauth2' ? authentication.client : undefined;
 }
 
 beforeAll(async () => {
@@ -332,16 +332,10 @@ describe('POST /trusted-sources', () => {
 		},
 	);
 
-	it('refuses a SAML source and writes nothing', async () => {
-		const response = await ownerAgent.post('/trusted-sources').send(
-			body({
-				config: {
-					version: 3,
-					authentication: { type: 'saml', metadata: '<md:EntityDescriptor/>' },
-					surfaces: {},
-				},
-			}),
-		);
+	it('refuses a source of the SAML type and writes nothing', async () => {
+		const response = await ownerAgent
+			.post('/trusted-sources')
+			.send(body({ config: { version: 3, authentication: { type: 'saml' }, surfaces: {} } }));
 
 		expect(response.statusCode).toBe(400);
 		expect(response.body.message).toMatch(/SAML source is set from the SAML settings/);
@@ -524,15 +518,16 @@ describe('GET /trusted-sources/:id', () => {
 		expect(JSON.stringify(response.body)).not.toContain('sso-s3cret');
 	});
 
-	it('returns a SAML source with the signing key blanked', async () => {
+	it('returns the SAML login of a source with the signing key blanked', async () => {
 		const { id } = await createSamlSource();
 
 		const response = await ownerAgent.get(`/trusted-sources/${id}`);
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data).toMatchObject({ type: 'saml', issuer: SAML_ISSUER });
-		expect(response.body.data.config.authentication).toMatchObject({
-			type: 'saml',
+		expect(response.body.data.config.authentication).toEqual({ type: 'saml' });
+		expect(response.body.data.config['sso-login'].saml).toMatchObject({
+			metadata: `<md:EntityDescriptor entityID="${SAML_ISSUER}"/>`,
 			signingCertificate: 'saml-cert',
 			signingPrivateKey: CREDENTIAL_BLANKING_VALUE,
 		});
@@ -713,7 +708,7 @@ describe('PATCH /trusted-sources/:id', () => {
 		expect(response.statusCode).toBe(409);
 	});
 
-	it('refuses a SAML source without touching the row', async () => {
+	it('refuses a source of the SAML type without touching the row', async () => {
 		const { id } = await createSamlSource();
 
 		const response = await ownerAgent.patch(`/trusted-sources/${id}`).send({ name: 'x' });
@@ -822,7 +817,7 @@ describe('DELETE /trusted-sources/:id', () => {
 		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
 	});
 
-	it('refuses a SAML source, also while the SAML login is off', async () => {
+	it('refuses a source of the SAML type, also while the SAML login is off', async () => {
 		const { id } = await createSamlSource(false);
 
 		const response = await ownerAgent.delete(`/trusted-sources/${id}`);

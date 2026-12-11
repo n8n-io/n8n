@@ -340,24 +340,12 @@ describe('Oauth2BearerDriver', () => {
 			});
 		});
 
-		it('rejects a SAML source with the same issuer as unusable', async () => {
+		it('rejects a source of the SAML type with the same issuer as unusable', async () => {
 			const oauth2 = source();
 			const saml: TrustedSource = {
 				...oauth2,
 				type: 'saml',
-				config: {
-					...oauth2.config,
-					authentication: {
-						type: 'saml',
-						metadata: '<md:EntityDescriptor/>',
-						ignoreSSL: false,
-						loginBinding: 'redirect',
-						acsBinding: 'post',
-						authnRequestsSigned: false,
-						wantAssertionsSigned: true,
-						wantMessageSigned: true,
-					},
-				},
+				config: { ...oauth2.config, authentication: { type: 'saml' } },
 			};
 
 			expect(await verify(await sign(), saml)).toEqual({

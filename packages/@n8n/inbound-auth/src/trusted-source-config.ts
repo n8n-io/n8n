@@ -97,37 +97,12 @@ export const Oauth2AuthenticationSchema = z.object({
 });
 export type Oauth2Authentication = z.infer<typeof Oauth2AuthenticationSchema>;
 
-export const SamlBindingSchema = z.enum(['redirect', 'post']);
-
 /**
- * SAML is not OAuth2: it has no client, no token endpoint and no key URL. The source holds the
- * identity provider metadata and the binding and signing settings. The SAML library reads the XML.
+ * The authentication of a source that the SAML settings save creates, when no source has the
+ * issuer of the identity provider. It verifies no token, so it holds no data: the SAML settings
+ * are in the `sso-login` block. An OIDC save for the same issuer replaces it with `oauth2`.
  */
-export const SamlAuthenticationSchema = z.object({
-	type: z.literal('saml'),
-	// The metadata as n8n validated it. With a metadata URL, the document that n8n fetched from it.
-	metadata: z.string().min(1),
-	// As the admin entered it. Not `HttpsUrl`: the SSO page accepts an internal http IdP.
-	metadataUrl: z.string().url().optional(),
-	ignoreSSL: z.boolean().default(false),
-	loginBinding: SamlBindingSchema.default('redirect'),
-	acsBinding: SamlBindingSchema.default('post'),
-	authnRequestsSigned: z.boolean().default(false),
-	wantAssertionsSigned: z.boolean().default(true),
-	wantMessageSigned: z.boolean().default(true),
-	signatureConfig: z
-		.object({
-			prefix: z.string(),
-			location: z.object({
-				reference: z.string(),
-				action: z.enum(['before', 'after', 'prepend', 'append']),
-			}),
-		})
-		.optional(),
-	signingCertificate: z.string().min(1).optional(),
-	// Plain PEM: the whole config document is encrypted at rest.
-	signingPrivateKey: z.string().min(1).optional(),
-});
+export const SamlAuthenticationSchema = z.object({ type: z.literal('saml') });
 export type SamlAuthentication = z.infer<typeof SamlAuthenticationSchema>;
 
 /** Discriminated on `type`. A new authentication method is a new member here, not a new config version. */
@@ -218,9 +193,12 @@ export const SamlAttributeMappingSchema = z.object({
 });
 export type SamlAttributeMapping = z.infer<typeof SamlAttributeMappingSchema>;
 
+export const SamlBindingSchema = z.enum(['redirect', 'post']);
+
 /**
- * The SAML sign-in of the n8n SSO login: its switch and what only the login reads. The provider
- * metadata and the signing settings are in the `saml` authentication of the source.
+ * The SAML sign-in of the n8n SSO login: its switch, the identity provider metadata and its
+ * settings. They are all here and not in `authentication`, because the source of an issuer can
+ * also verify tokens, and then its `authentication` is `oauth2`. The SAML library reads the XML.
  */
 export const SamlSsoLoginSchema = z.object({
 	enabled: z.boolean().default(false),
@@ -228,6 +206,31 @@ export const SamlSsoLoginSchema = z.object({
 	emailVerifiedRequired: z.boolean().optional(),
 	relayState: z.string().default(''),
 	mapping: SamlAttributeMappingSchema.optional(),
+	// The metadata as n8n validated it. With a metadata URL, the document that n8n fetched from it.
+	metadata: z.string().min(1),
+	// As the admin entered it. Not `HttpsUrl`: the SSO page accepts an internal http IdP.
+	metadataUrl: z.string().url().optional(),
+	ignoreSSL: z.boolean().default(false),
+	loginBinding: SamlBindingSchema.default('redirect'),
+	acsBinding: SamlBindingSchema.default('post'),
+	authnRequestsSigned: z.boolean().default(false),
+	wantAssertionsSigned: z.boolean().default(true),
+	wantMessageSigned: z.boolean().default(true),
+	signatureConfig: z
+		.object({
+			prefix: z.string(),
+			location: z.object({
+				reference: z.string(),
+				action: z.enum(['before', 'after', 'prepend', 'append']),
+			}),
+		})
+		.default({
+			prefix: 'ds',
+			location: { reference: '/samlp:Response/saml:Issuer', action: 'after' },
+		}),
+	signingCertificate: z.string().min(1).optional(),
+	// As the SAML settings hold it: encrypted. The plain key is never in the document.
+	signingPrivateKey: z.string().min(1).optional(),
 });
 export type SamlSsoLogin = z.infer<typeof SamlSsoLoginSchema>;
 
@@ -308,7 +311,7 @@ export const TrustedSourceConfigSchema = z
 				path: ['authentication', 'discovery'],
 			});
 		}
-		// A SAML source verifies only SAML responses, so no token surface can offer it.
+		// The `saml` authentication verifies no token, so no token surface can offer the source.
 		if (authentication.type === 'saml') {
 			for (const surface of Object.keys(config.surfaces)) {
 				if (surface === 'sso-login') continue;

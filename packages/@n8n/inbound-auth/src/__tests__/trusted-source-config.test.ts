@@ -338,33 +338,63 @@ describe('SSO login fields', () => {
 	});
 });
 
-describe('SAML sources', () => {
+describe('SAML login', () => {
 	const samlDocument = {
 		version: 3,
-		authentication: { type: 'saml', metadata: '<md:EntityDescriptor/>' },
+		authentication: { type: 'saml' },
 		surfaces: { 'sso-login': {} },
-		'sso-login': { saml: { enabled: true } },
+		'sso-login': { saml: { enabled: true, metadata: '<md:EntityDescriptor/>' } },
 	};
 
-	test('a stored admin row keeps a SAML source with its defaults', () => {
+	test('a stored admin row keeps the SAML login with its defaults', () => {
 		const parsed = trustedSourceConfigSchemaFor('admin').parse(samlDocument);
 
-		expect(parsed.authentication).toEqual({
-			type: 'saml',
-			metadata: '<md:EntityDescriptor/>',
-			ignoreSSL: false,
-			loginBinding: 'redirect',
-			acsBinding: 'post',
-			authnRequestsSigned: false,
-			wantAssertionsSigned: true,
-			wantMessageSigned: true,
-		});
+		expect(parsed.authentication).toEqual({ type: 'saml' });
 		expect(parsed.version === 3 && parsed['sso-login']).toEqual({
-			saml: { enabled: true, loginLabel: 'SAML', relayState: '' },
+			saml: {
+				enabled: true,
+				loginLabel: 'SAML',
+				relayState: '',
+				metadata: '<md:EntityDescriptor/>',
+				ignoreSSL: false,
+				loginBinding: 'redirect',
+				acsBinding: 'post',
+				authnRequestsSigned: false,
+				wantAssertionsSigned: true,
+				wantMessageSigned: true,
+				signatureConfig: {
+					prefix: 'ds',
+					location: { reference: '/samlp:Response/saml:Issuer', action: 'after' },
+				},
+			},
 		});
 	});
 
-	test('a SAML source cannot serve a surface other than the SSO login', () => {
+	test('the SAML login needs the identity provider metadata', () => {
+		const result = TrustedSourceConfigSchema.safeParse({
+			...samlDocument,
+			'sso-login': { saml: { enabled: true } },
+		});
+
+		expect(issuesOf(result)).toEqual([
+			expect.objectContaining({ path: ['sso-login', 'saml', 'metadata'] }),
+		]);
+	});
+
+	test('an OAuth2 source holds the SAML login next to a token surface', () => {
+		const parsed = trustedSourceConfigSchemaFor('admin').parse({
+			...samlDocument,
+			authentication: { type: 'oauth2' },
+			surfaces: { 'sso-login': { audiences: ['sso-client'] }, trigger: {} },
+		});
+
+		expect(parsed.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] }, trigger: {} });
+		expect(parsed.version === 3 && parsed['sso-login']?.saml?.metadata).toBe(
+			'<md:EntityDescriptor/>',
+		);
+	});
+
+	test('a source of the SAML type cannot serve a surface other than the SSO login', () => {
 		const result = TrustedSourceConfigSchema.safeParse({
 			...samlDocument,
 			surfaces: { 'sso-login': {}, trigger: {} },
