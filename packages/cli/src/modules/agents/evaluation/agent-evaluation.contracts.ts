@@ -1,8 +1,10 @@
 import type {
 	Agent,
+	ExecutionOptions,
 	FetchFn,
 	McpToolCallSettledEvent,
 	MemoryClock,
+	RunOptions,
 	ToolCallInterceptor,
 } from '@n8n/agents';
 import type { IWorkflowExecuteAdditionalData } from 'n8n-workflow';
@@ -22,6 +24,19 @@ export interface AgentEvaluationToolSummary {
 	nodeType?: string;
 }
 
+/** An eval runtime plus the guardrails reconstruction already built for it. */
+export interface AgentEvaluationRuntime {
+	agent: Agent;
+	/**
+	 * Attaches the reconstructed tool and budget guardrails to one turn, the
+	 * same way a production run does. `sessionId` is the eval thread.
+	 */
+	runOptions<T extends RunOptions & ExecutionOptions>(
+		options: T,
+		scope: { sessionId?: string; agentId: string },
+	): T;
+}
+
 export interface AgentEvaluationPreparation {
 	config: AgentJsonConfig;
 	tools: AgentEvaluationToolSummary[];
@@ -29,7 +44,7 @@ export interface AgentEvaluationPreparation {
 	buildRuntime(
 		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
 		abortSignal?: AbortSignal,
-	): Promise<Agent>;
+	): Promise<AgentEvaluationRuntime>;
 }
 
 export type AgentEvaluationPreparationResult =

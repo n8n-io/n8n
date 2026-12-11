@@ -63,10 +63,10 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'RETRY_ON_FAIL' },
 	},
 	{
-		name: 'a node has Execute Once on',
-		workflow: fromTrigger('Node', [{ ...noOp('Node'), executeOnce: true }]),
-		engineError: 'Execute Once',
-		check: { code: 'EXECUTE_ONCE' },
+		name: 'a Split In Batches node has Execute Once on',
+		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), executeOnce: true }]),
+		engineError: 'Split In Batches node with Execute Once',
+		check: { code: 'SPLIT_IN_BATCHES_EXECUTE_ONCE' },
 	},
 	{
 		name: 'a Merge node uses mode chooseBranch',

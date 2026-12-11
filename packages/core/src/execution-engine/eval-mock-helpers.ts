@@ -48,16 +48,19 @@ const CONFIG_NAME_PATTERNS =
  *
  * Classification order:
  * 1. `typeOptions.password` — explicit secret marker by credential authors
- * 2. Secret name patterns — catches unmarked keys/tokens/passwords
- * 3. Non-string types (boolean, number, options) — always config
+ * 2. Non-string types (boolean, number, options) — always config. Nodes branch on
+ *    these values (`keyType`, `authentication`), so a placeholder sends the node down
+ *    a path that the default never takes. The default comes from the schema, not
+ *    from a user, so keeping it leaks nothing.
+ * 3. Secret name patterns — catches unmarked keys/tokens/passwords
  * 4. Config name patterns — URLs, regions, hosts, etc.
  * 5. Fallback — treat as secret (safe default: never leak to LLM)
  */
 export function isSecretCredentialProperty(prop: INodeProperties): boolean {
 	if (prop.typeOptions?.password === true) return true;
-	if (SECRET_NAME_PATTERNS.test(prop.name)) return true;
-
 	if (prop.type === 'boolean' || prop.type === 'number' || prop.type === 'options') return false;
+
+	if (SECRET_NAME_PATTERNS.test(prop.name)) return true;
 	if (CONFIG_NAME_PATTERNS.test(prop.name)) return false;
 
 	return true;

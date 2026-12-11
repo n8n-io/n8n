@@ -5351,6 +5351,7 @@ describe('POST /workflows/:workflowId/run', () => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution,
+				getExecutionProgress: vi.fn(),
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),
@@ -5589,6 +5590,7 @@ describe('POST /workflows/:workflowId/run', () => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution: vi.fn(),
+				getExecutionProgress: vi.fn(),
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),
