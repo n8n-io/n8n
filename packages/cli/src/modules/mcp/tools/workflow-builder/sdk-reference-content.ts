@@ -108,8 +108,7 @@ export function getSdkReferenceContent(section?: SdkReferenceSection): string {
 		'',
 		SECTIONS.patterns,
 		'',
-		SECTIONS.patterns_detailed,
-		'',
+		// SECTIONS.patterns_detailed is opt-in only. SECTIONS.patterns covers the canonical patterns.
 		SECTIONS.expressions,
 		'',
 		SECTIONS.functions,

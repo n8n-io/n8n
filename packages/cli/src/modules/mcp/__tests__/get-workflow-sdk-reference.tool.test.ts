@@ -8,7 +8,10 @@ import {
 } from '@n8n/workflow-sdk/prompts/sdk-reference';
 
 import { createGetWorkflowSdkReferenceTool } from '../tools/workflow-builder/get-workflow-sdk-reference.tool';
-import { getSdkReferenceContent } from '../tools/workflow-builder/sdk-reference-content';
+import {
+	getSdkReferenceContent,
+	type SdkReferenceSection,
+} from '../tools/workflow-builder/sdk-reference-content';
 
 // v2 SDK types structuredContent as an arbitrary JSON value; narrow for assertions.
 const structuredOf = (result: { structuredContent?: unknown }) =>
@@ -46,14 +49,17 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 		expect(content).toContain('output: [{}]');
 	});
 
-	test('includes both workflow pattern sections in the full reference', () => {
-		const content = getSdkReferenceContent('all');
+	test.each<[SdkReferenceSection | undefined]>([['all'], [undefined]])(
+		'includes canonical workflow patterns and omits detailed patterns in full reference (section=%s)',
+		(section) => {
+			const content = getSdkReferenceContent(section);
 
-		expect(content).toContain('## Workflow Patterns');
-		expect(content).toContain('<zero_item_safety>');
-		expect(content).toContain('## Workflow Patterns Detailed');
-		expect(content).toContain('output: [{}]');
-	});
+			expect(content).toContain('## Workflow Patterns');
+			expect(content).toContain('<zero_item_safety>');
+			expect(content).not.toContain('## Workflow Patterns Detailed');
+			expect(content).not.toContain(WORKFLOW_PATTERNS_DETAILED);
+		},
+	);
 
 	describe('SDK language rules in the full reference', () => {
 		test('includes the language reference', () => {
@@ -83,9 +89,8 @@ describe('get-workflow-sdk-reference MCP tool', () => {
 
 		const result = await tool.handler({ section: 'patterns_detailed' }, {} as never);
 
-		expect(result.structuredContent).toEqual({
-			reference: getSdkReferenceContent('patterns_detailed'),
-		});
+		expect(structuredOf(result)?.reference).toContain('## Workflow Patterns Detailed');
+		expect(structuredOf(result)?.reference).toContain(WORKFLOW_PATTERNS_DETAILED);
 	});
 
 	describe('node groups', () => {
