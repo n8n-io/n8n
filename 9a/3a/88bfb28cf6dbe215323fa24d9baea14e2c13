@@ -1,0 +1,31 @@
+docs/properties-design/read-write-paths.excalidraw
+  s_55c4dad400fcea::t_6057481e5074a8 415-876
+docs/properties-design/promotion-identity.excalidraw
+  s_55c4dad400fcea::t_6057481e5074a8 11-1203
+docs/properties-design/read-write-paths.svg
+  s_55c4dad400fcea::t_6057481e5074a8 43-49
+docs/properties-design/where-it-sits.svg
+  s_55c4dad400fcea::t_6057481e5074a8 1-45
+docs/properties-design/where-it-sits.excalidraw
+  s_55c4dad400fcea::t_6057481e5074a8 526-1350
+docs/properties-design/promotion-identity.svg
+  s_55c4dad400fcea::t_6057481e5074a8 1-37
+docs/properties-design.md
+  s_55c4dad400fcea::t_915810d5249d66 216,219,221,226-233,286-373,704-707,826-829
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9a3a88bfb28cf6dbe215323fa24d9baea14e2c13",
+  "prompts": {},
+  "sessions": {
+    "s_55c4dad400fcea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b9e0691d-8a7e-4b68-84d2-de5f599e7a1e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}
