@@ -1,7 +1,6 @@
-import type { AgentIntegrationConfig } from '@n8n/api-types';
+import type { AgentChatAccessEntry } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
-import { isIntegrationOfType } from '../../../utils/agent-channel';
 import { matchesChatAllowlist, type ChatAccessConversation } from '../../channel-chat-access';
 
 export function getSlackChatAccessConversationId(
@@ -17,12 +16,9 @@ export function getSlackChatAccessConversationId(
 }
 
 export function canSubscribeToSlackThread(
-	integration: AgentIntegrationConfig | undefined,
+	allowlist: readonly AgentChatAccessEntry[] | undefined,
 	conversation: ChatAccessConversation & { isOneToOneDm?: boolean },
 ): boolean {
-	const allowlist = isIntegrationOfType(integration, 'slack')
-		? integration.settings?.chatAllowlist
-		: undefined;
 	if (allowlist === undefined) return true;
 	if (conversation.isOneToOneDm ?? conversation.threadId.startsWith('slack:D')) return true;
 

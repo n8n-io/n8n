@@ -1,7 +1,6 @@
 import { slackHitl } from './slack-hitl';
 import type { ResolvedEpisodicScope } from '@n8n/agents';
 import type {
-	AgentIntegrationConfig,
 	AgentIntegrationDisconnectWarning,
 	AgentMessageIntegrationOrigin,
 	RichCardComponentType,
@@ -11,24 +10,26 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { Author, Thread } from 'chat';
 
 import { AgentRepository } from '../../../repositories/agent.repository';
-import { isIntegrationOfType } from '../../../utils/agent-channel';
-import {
-	AgentChatIntegration,
-	type AgentChannelPreconditionContext,
-	type AgentChatIntegrationContext,
-	type AgentIntegrationRemovalContext,
-	type BridgeExecutionContext,
-	type BridgeMessageContextParams,
-	type BridgeResumeExecutionContext,
-	type EpisodicScopeContext,
-	type PlatformAgentContext,
-	type PlatformContextQueryParams,
-	type UnauthenticatedWebhookContext,
-	type UnauthenticatedWebhookResponse,
-	type VerifiedSender,
+import type {
+	AgentChannelPreconditionContext,
+	AgentChatIntegrationContext,
+	AgentIntegrationRemovalContext,
+	BridgeExecutionContext,
+	BridgeMessageContextParams,
+	BridgeResumeExecutionContext,
+	EpisodicScopeContext,
+	PlatformAgentContext,
+	PlatformContextQueryParams,
+	UnauthenticatedWebhookContext,
+	UnauthenticatedWebhookResponse,
+	VerifiedSender,
 } from '../../agent-chat-integration';
 import { matchesChatAllowlist, type ChatAccessConversation } from '../../channel-chat-access';
 import type { ChatInstance } from '../../chat-integration.service';
+import {
+	ConfiguredAgentChatIntegration,
+	type IntegrationConfigFor,
+} from '../../configured-agent-chat-integration';
 import { assertCredentialNotClaimed } from '../../credential-claim';
 import { connectionUnavailable } from '../../integration-helpers';
 import {
@@ -53,13 +54,15 @@ import { executeSlackContextQuery, subscribeSlackThread } from './slack-operatio
 import { buildSlackOriginDraft, fetchSlackOriginNames } from './slack-origin';
 import type { DecodedThread, OriginInput } from '../../integration-origin-support';
 
+type SlackConfig = IntegrationConfigFor<'slack'>;
+
 /**
  * Slack platform integration.
  *
  * Slack callback_data has no small limit, so callback shortening is not required.
  */
 @Service()
-export class SlackIntegration extends AgentChatIntegration {
+export class SlackIntegration extends ConfiguredAgentChatIntegration<'slack'> {
 	readonly hitl = slackHitl;
 
 	constructor(
@@ -166,14 +169,15 @@ export class SlackIntegration extends AgentChatIntegration {
 		return await Container.get(SlackManagedSetupService).deleteAppForCredential(ctx);
 	}
 
-	async prepareSentThread(
+	protected async prepareSentThreadForConfig(
 		thread: Thread<unknown, unknown>,
-		integration: AgentIntegrationConfig,
+		integration: SlackConfig,
 	): Promise<void> {
 		if (this.usesAgentMessagingExperience(integration) && this.isConversationScopedDm(thread.id)) {
 			return;
 		}
-		if (!canSubscribeToSlackThread(integration, { threadId: thread.id })) return;
+		if (!canSubscribeToSlackThread(integration.settings?.chatAllowlist, { threadId: thread.id }))
+			return;
 		await subscribeSlackThread(thread);
 	}
 
@@ -213,45 +217,43 @@ export class SlackIntegration extends AgentChatIntegration {
 		isOneToOneThread: (threadId: string) => threadId.startsWith('slack:D'),
 	};
 
-	isUserAllowed(
+	protected isUserAllowedForConfig(
 		author: Author,
-		integration: AgentIntegrationConfig | undefined,
+		integration: SlackConfig,
 		_sender?: VerifiedSender,
 		conversation?: ChatAccessConversation,
 	): boolean {
-		if (!isIntegrationOfType(integration, this.type)) return false;
 		return matchesChatAllowlist(integration.settings?.chatAllowlist, {
 			conversation: getSlackChatAccessConversationId(conversation),
 			identity: author.isBot ? undefined : author.userId,
 		});
 	}
 
-	shouldSubscribeToNewMention({
+	protected shouldSubscribeToNewMentionForConfig({
 		thread,
 		message,
 		integration,
 	}: {
 		thread: Thread<unknown, unknown>;
 		message: BridgeMessageContextParams['message'];
-		integration?: AgentIntegrationConfig;
+		integration: SlackConfig;
 	}): boolean {
-		return canSubscribeToSlackThread(integration, {
+		return canSubscribeToSlackThread(integration.settings?.chatAllowlist, {
 			threadId: thread.id,
 			raw: message.raw,
 			isOneToOneDm: isSlackDirectMessage(message.raw),
 		});
 	}
 
-	shouldHandleInboundMessage({
+	protected shouldHandleInboundMessageForConfig({
 		message,
 		integration,
 	}: {
 		message: BridgeMessageContextParams['message'];
-		integration: AgentIntegrationConfig;
+		integration: SlackConfig;
 	}): boolean {
 		// The SDK can route DMs through the mention handler. Check the message itself.
 		return (
-			integration.type !== 'slack' ||
 			integration.settings?.onlyRespondWhenMentioned !== true ||
 			message.isMention === true ||
 			isSlackDirectMessage(message.raw)
@@ -266,8 +268,8 @@ export class SlackIntegration extends AgentChatIntegration {
 		return getSlackReplyExpectation(params);
 	}
 
-	async createBridgeExecutionContext(
-		params: BridgeMessageContextParams,
+	protected async createBridgeExecutionContextForConfig(
+		params: BridgeMessageContextParams<SlackConfig>,
 	): Promise<BridgeExecutionContext> {
 		return await createSlackBridgeExecutionContext(params);
 	}
@@ -342,7 +344,9 @@ export class SlackIntegration extends AgentChatIntegration {
 		return { writeScopeId: scopeId, readScopeIds: [scopeId] };
 	}
 
-	async createAdapter(ctx: AgentChatIntegrationContext): Promise<unknown> {
+	protected async createAdapterForConfig(
+		ctx: AgentChatIntegrationContext<SlackConfig>,
+	): Promise<unknown> {
 		const botToken = this.extractBotToken(ctx.credential);
 		const signingSecret = this.extractSigningSecret(ctx.credential);
 		return await createSlackSourceAdapter({
@@ -411,8 +415,8 @@ export class SlackIntegration extends AgentChatIntegration {
 		);
 	}
 
-	private usesAgentMessagingExperience(integration: AgentIntegrationConfig): boolean {
-		return integration.type === 'slack' && integration.settings?.messagingExperience === 'agent';
+	private usesAgentMessagingExperience(integration: SlackConfig): boolean {
+		return integration.settings?.messagingExperience === 'agent';
 	}
 
 	private isConversationScopedDm(threadId: string): boolean {

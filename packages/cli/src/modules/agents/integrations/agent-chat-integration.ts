@@ -79,8 +79,10 @@ export interface EpisodicScopeContext {
 }
 
 /** Per-connection context handed to AgentChatIntegration hooks. */
-export interface AgentChatIntegrationContext extends AgentChannelPreconditionContext {
-	integration: AgentIntegrationConfig;
+export interface AgentChatIntegrationContext<
+	Config extends AgentIntegrationConfig = AgentIntegrationConfig,
+> extends AgentChannelPreconditionContext {
+	integration: Config;
 	credential: Record<string, unknown>;
 	/** Whether this connection may receive events from the external platform. */
 	ingressEnabled: boolean;
@@ -239,13 +241,15 @@ export type BridgeResumeExecutionContext = Pick<
 	'forceBuffered' | 'statusHandle'
 >;
 
-export interface BridgeMessageContextParams {
+export interface BridgeMessageContextParams<
+	Config extends AgentIntegrationConfig = AgentIntegrationConfig,
+> {
 	/** Capture durable input without showing processing status while it waits. */
 	startStatus?: boolean;
 	chat: ChatInstance;
 	thread: Thread<unknown, unknown>;
 	message: Message<unknown>;
-	integration: AgentIntegrationConfig;
+	integration: Config;
 	logger: Logger;
 	agentId: string;
 	statusRetry?: AbortController;
