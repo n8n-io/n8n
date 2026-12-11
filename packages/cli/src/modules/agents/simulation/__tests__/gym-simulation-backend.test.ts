@@ -581,6 +581,43 @@ describe('GymSimulationBackend', () => {
 			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
 		});
 
+		it('asks the tenant for no secret when the run already stopped', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+			const run = new AbortController();
+			run.abort();
+
+			await expect(
+				world.credentialValues?.('slackApi', { signal: run.signal }),
+			).resolves.toBeUndefined();
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('stops waiting for the secret when the run stops', async () => {
+			vi.useFakeTimers();
+			try {
+				const { backend, tenants } = setup();
+				const world = await backend.openWorld(openInput);
+				vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(new Promise(() => {}));
+				const run = new AbortController();
+				let settled = false;
+
+				const values = world.credentialValues?.('slackApi', { signal: run.signal });
+				void values?.finally(() => {
+					settled = true;
+				});
+				run.abort();
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(settled).toBe(true);
+				await expect(values).resolves.toBeUndefined();
+				expect(vi.getTimerCount()).toBe(0);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('stops waiting at the deadline when the tenant never answers', async () => {
 			vi.useFakeTimers();
 			try {

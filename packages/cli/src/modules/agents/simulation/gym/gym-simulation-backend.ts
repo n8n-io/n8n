@@ -105,27 +105,30 @@ export class GymSimulationBackend implements SimulationBackend {
 			worldId: tenant.id,
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, tenant, request, call),
-			credentialValues: async (credentialType) =>
-				await this.credentialValues(tenant, credentialType),
+			credentialValues: async (credentialType, call) =>
+				await this.credentialValues(tenant, credentialType, call?.signal),
 		};
 	}
 
 	/**
 	 * A tool waits for these values before it sends a request. So a Gym that fails or never
 	 * settles gives no value: the credential keeps its placeholder and the tool call goes on.
+	 * A stopped run neither starts nor waits for the lookup.
 	 */
 	private async credentialValues(
 		tenant: AgentSimulationGymTenant,
 		credentialType: string,
+		signal: AbortSignal | undefined,
 	): Promise<Record<string, string> | undefined> {
 		const signing = SIGNING_SECRET_FIELDS[credentialType];
-		if (!signing || !this.isOpen(tenant)) return undefined;
+		if (!signing || signal?.aborted || !this.isOpen(tenant)) return undefined;
 		try {
-			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor));
+			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor), signal);
 			// closeWorld can run while the tenant looks up the secret.
 			if (!secret || !this.isOpen(tenant)) return undefined;
 			return { [signing.field]: secret };
 		} catch (error) {
+			if (signal?.aborted) return undefined;
 			this.logger.warn('The test world gave no credential value', {
 				credentialType,
 				error: error instanceof Error ? error.message : String(error),
@@ -282,12 +285,12 @@ function stoppedError() {
 	return new OperationalError('The test run was stopped.');
 }
 
-/** Waits for the Gym for the time of one call at most. */
-async function beforeDeadline<T>(work: Promise<T>): Promise<T> {
+/** Waits for the Gym for the time of one call at most, and not after the run stops. */
+async function beforeDeadline<T>(work: Promise<T>, run?: AbortSignal): Promise<T> {
 	const deadline = new AbortController();
 	const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
 	try {
-		return await untilSettled(work, undefined, deadline.signal);
+		return await untilSettled(work, run, deadline.signal);
 	} finally {
 		clearTimeout(timer);
 	}
