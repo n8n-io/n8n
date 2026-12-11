@@ -1,5 +1,5 @@
 import type { FrontendSettings } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { isContainedWithin, Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { parseLocaleFolderName, toLocaleCode } from './locale-folder-name';
 import { NodeTranslationsService } from './node-translations.service';
-import { isSameOrInside, readLocaleFile } from './read-locale-file';
+import { readLocaleFile } from './read-locale-file';
 
 /** Folder in the static cache folder that holds the copies, and the URL path that serves them. */
 export const LOCALE_CATALOGS_PATH = 'locales';
@@ -164,7 +164,7 @@ export class LocalesService {
 		const source = await toRealPath(localesDir);
 		const output = await toRealPath(this.catalogsDir);
 
-		return isSameOrInside(source, output) || isSameOrInside(output, source);
+		return isContainedWithin(output, source) || isContainedWithin(source, output);
 	}
 
 	/** Returns `false` if the folder of the copies cannot be emptied. */

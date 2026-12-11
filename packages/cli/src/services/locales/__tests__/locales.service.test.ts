@@ -255,7 +255,7 @@ describe('LocalesService', () => {
 				writeFileSync(outsideFile, '{"generic.save":"Speichern"}');
 				symlinkSync(outsideFile, file);
 			},
-			'it is outside the locales folder',
+			'its real path is outside its folder',
 		],
 		['a folder', (file: string) => mkdirSync(file), 'it is not a file'],
 		[

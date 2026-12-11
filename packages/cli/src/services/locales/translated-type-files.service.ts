@@ -9,6 +9,7 @@ import { writeJsonArrayFile } from '@/utils/write-json-array-file';
 
 import { LocalesService } from './locales.service';
 import { NodeTranslationsService } from './node-translations.service';
+import { getPackageTranslationSources } from './package-translation-sources';
 
 /** Folder in the static cache folder that holds the type files, and the URL path that serves them. */
 export const TYPE_FILES_PATH = 'types';
@@ -44,6 +45,7 @@ export class TranslatedTypeFilesService {
 			.filter((code) => code !== 'en');
 
 		await this.removeStaleFiles(codes);
+		if (codes.length > 0) await this.loadPackageFiles();
 
 		for (const code of codes) {
 			const translator = this.nodeTranslationsService.createTranslator(code);
@@ -51,7 +53,7 @@ export class TranslatedTypeFilesService {
 
 			try {
 				await writeJsonArrayFile(this.filePath('nodes', code), nodes, (node) =>
-					// A tool variant of a node has no file of its own on disk, and stays English.
+					// A tool variant of a node has no translation of its own, and stays English.
 					this.loadNodesAndCredentials.recognizesNode(node.name)
 						? translator.translateNode(node)
 						: node,
@@ -72,6 +74,20 @@ export class TranslatedTypeFilesService {
 			this.logger.info(
 				`Applied the node translations of the locale "${code}". Files that match no installed node or credential type: ${unmatchedFiles.length}${files}. Keys that match no parameter: ${unmatchedKeys}. English texts that match no parameter: ${unmatchedEnglishTexts}.`,
 			);
+		}
+	}
+
+	/**
+	 * The installed packages can change before each call of `write`, so their files are read
+	 * again each time.
+	 */
+	private async loadPackageFiles(): Promise<void> {
+		try {
+			await this.nodeTranslationsService.loadPackageFiles(
+				getPackageTranslationSources(this.loadNodesAndCredentials.loaders),
+			);
+		} catch (error) {
+			this.logger.warn('Could not read the translation files of the node packages.', { error });
 		}
 	}
 

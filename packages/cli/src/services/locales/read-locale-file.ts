@@ -1,6 +1,6 @@
+import { isContainedWithin } from '@n8n/backend-common';
 import { isRecord } from '@n8n/utils/is-record';
 import { readFile, realpath, stat } from 'node:fs/promises';
-import path from 'node:path';
 
 export type LocaleFileResult =
 	| { status: 'ok'; content: Record<string, unknown> }
@@ -10,26 +10,23 @@ export type LocaleFileResult =
 export const isFileNotFoundError = (error: unknown) =>
 	error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
-export const isSameOrInside = (target: string, folder: string) =>
-	target === folder || target.startsWith(folder + path.sep);
-
 /**
- * Reads a JSON object from a file of the operator. The result names the reason for a file that
+ * Reads a JSON object from a translation file. The result names the reason for a file that
  * n8n must not use, so that the caller can log it.
  *
- * @param realLocalesDir The locales folder with its symlinks resolved.
+ * @param realRootDir The folder that must contain the file, with its symlinks resolved.
  */
 export async function readLocaleFile(
 	file: string,
-	realLocalesDir: string,
+	realRootDir: string,
 	maxSizeMb: number,
 ): Promise<LocaleFileResult> {
 	let parsed: unknown;
 	try {
-		// A link in the locales folder must not make n8n serve a file from a different place.
+		// A link in the folder must not make n8n serve a file from a different place.
 		const realFile = await realpath(file);
-		if (!isSameOrInside(realFile, realLocalesDir)) {
-			return { status: 'skipped', reason: 'it is outside the locales folder' };
+		if (!isContainedWithin(realRootDir, realFile)) {
+			return { status: 'skipped', reason: 'its real path is outside its folder' };
 		}
 
 		const stats = await stat(realFile);

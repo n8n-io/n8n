@@ -73,8 +73,8 @@ export class NodeTypesController {
 	private async getDescription(name: string, version: number): Promise<INodeTypeDescription> {
 		const locale = this.localesService.getDefaultLocale();
 
-		// A language of the locales folder gets its text from the files of the operator. Each
-		// other language uses the translation files of the node package.
+		// A language of the locales folder gets its text from the files of the operator and of
+		// the node packages. Each other language uses the old translation files of the nodes.
 		const translator = this.nodeTranslationsService.createTranslator(locale);
 		if (!translator) {
 			return await this.nodeTypes.getDescriptionWithTranslation(name, version, locale);
