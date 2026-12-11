@@ -42,6 +42,7 @@ const links: SidebarFile[] = [
 const meta = {
 	title: 'Core/Sidebar',
 	component: N8nSidebar,
+	tags: ['visual'],
 	parameters: {
 		docs: {
 			description: {

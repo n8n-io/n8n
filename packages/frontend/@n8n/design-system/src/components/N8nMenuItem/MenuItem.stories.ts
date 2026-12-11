@@ -7,6 +7,7 @@ import type { IMenuItem } from '../../types';
 const meta = {
 	title: 'Core/MenuItem',
 	component: N8nMenuItem,
+	tags: ['visual'],
 	argTypes: {
 		active: { control: 'boolean' },
 		compact: { control: 'boolean' },

@@ -13,6 +13,7 @@ const playgroundItemCounts = [2, 3, 4, 5, 6] as const;
 export default {
 	title: 'Core/SegmentControl',
 	component: N8nSegmentControl,
+	tags: ['visual'],
 	argTypes: {
 		size: {
 			control: 'select',

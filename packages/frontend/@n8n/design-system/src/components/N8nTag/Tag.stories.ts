@@ -6,6 +6,7 @@ import N8nTags from '../N8nTags/Tags.vue';
 const meta = {
 	title: 'Core/Tag',
 	component: N8nTag,
+	tags: ['visual'],
 	argTypes: {
 		text: {
 			control: 'text',

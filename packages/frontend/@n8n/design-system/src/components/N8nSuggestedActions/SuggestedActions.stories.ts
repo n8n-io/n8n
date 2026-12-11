@@ -7,6 +7,7 @@ import N8nSuggestedActions from './SuggestedActions.vue';
 export default {
 	title: 'Core/SuggestedActions',
 	component: N8nSuggestedActions,
+	tags: ['visual'],
 	argTypes: {
 		open: {
 			control: 'boolean',

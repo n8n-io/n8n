@@ -16,6 +16,7 @@ interface StoryArgs {
 export default {
 	title: 'Core/TableHeaderControlsButton',
 	component: TableHeaderControlsButton,
+	tags: ['visual'],
 };
 
 const Template: StoryFn<StoryArgs> = (args) => ({

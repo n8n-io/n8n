@@ -7,6 +7,7 @@ import Slider from './Slider.vue';
 const meta = {
 	title: 'Core/Slider',
 	component: Slider,
+	tags: ['visual'],
 	argTypes: {
 		size: {
 			control: 'select',

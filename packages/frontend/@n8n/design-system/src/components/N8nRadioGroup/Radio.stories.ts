@@ -14,6 +14,7 @@ type RadioArgs = {
 const meta = {
 	title: 'Core/Radio',
 	component: RadioGroupItem,
+	tags: ['visual'],
 	parameters: {
 		docs: {
 			description: {

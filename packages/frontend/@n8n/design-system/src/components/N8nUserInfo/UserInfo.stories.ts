@@ -5,6 +5,7 @@ import N8nUserInfo from './UserInfo.vue';
 export default {
 	title: 'Core/UserInfo',
 	component: N8nUserInfo,
+	tags: ['visual'],
 	parameters: {
 		docs: {
 			description: {

@@ -7,7 +7,7 @@ import Pagination from './Pagination.vue';
 export default {
 	title: 'Core/Pagination',
 	component: Pagination,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	parameters: {
 		docs: {
 			description: {

@@ -20,6 +20,7 @@ const ALIGNS_FOR_ALIGNMENT_VARIANTS = ['start', 'center', 'end'] as const;
 export default {
 	title: 'Core/Popover',
 	component: N8nPopover,
+	tags: ['visual'],
 	argTypes: {
 		enableScrolling: {
 			control: 'boolean',

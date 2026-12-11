@@ -7,6 +7,7 @@ import N8nButton from '../N8nButton/Button.vue';
 const meta = {
 	title: 'Core/TooltipProvider',
 	component: TooltipProvider,
+	tags: ['visual'],
 } satisfies Meta<typeof TooltipProvider>;
 export default meta;
 

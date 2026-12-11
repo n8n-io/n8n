@@ -12,6 +12,7 @@ const playgroundItemCounts = [3, 4, 5, 6] as const;
 const meta = {
 	title: 'Core/ToggleGroup',
 	component: N8nToggleGroup,
+	tags: ['visual'],
 	argTypes: {
 		type: {
 			control: 'select',

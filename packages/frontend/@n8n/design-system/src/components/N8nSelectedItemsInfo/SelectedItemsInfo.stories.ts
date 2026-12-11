@@ -7,6 +7,7 @@ import N8nButton from '../N8nButton';
 const meta = {
 	title: 'Core/SelectedItemsInfo',
 	component: N8nSelectedItemsInfo,
+	tags: ['visual'],
 	argTypes: {
 		selectedCount: { control: 'number' },
 	},

@@ -10,6 +10,7 @@ import N8nTabs from './Tabs.vue';
 export default {
 	title: 'Core/Tabs',
 	component: N8nTabs,
+	tags: ['visual'],
 	argTypes: {
 		variant: {
 			control: 'select',

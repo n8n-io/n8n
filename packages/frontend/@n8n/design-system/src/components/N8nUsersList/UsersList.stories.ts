@@ -7,6 +7,7 @@ import type { IUser } from '../../types';
 export default {
 	title: 'Core/UsersList',
 	component: N8nUsersList,
+	tags: ['visual'],
 	argTypes: {},
 	parameters: {
 		docs: {

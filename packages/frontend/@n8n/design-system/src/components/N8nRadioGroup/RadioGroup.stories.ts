@@ -12,6 +12,7 @@ import RadioGroupItem from './RadioGroupItem.vue';
 const meta = {
 	title: 'Core/RadioGroup',
 	component: RadioGroup,
+	tags: ['visual'],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },

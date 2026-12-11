@@ -6,6 +6,7 @@ import PreviewBadge from './PreviewBadge.vue';
 const meta = {
 	title: 'Core/PreviewBadge',
 	component: PreviewBadge,
+	tags: ['visual'],
 	argTypes: {
 		size: {
 			control: 'select',

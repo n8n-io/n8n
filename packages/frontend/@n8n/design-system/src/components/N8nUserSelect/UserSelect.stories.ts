@@ -6,6 +6,7 @@ import N8nUserSelect from './UserSelect.vue';
 export default {
 	title: 'Core/UserSelect',
 	component: N8nUserSelect,
+	tags: ['visual'],
 	argTypes: {},
 	parameters: {
 		docs: {

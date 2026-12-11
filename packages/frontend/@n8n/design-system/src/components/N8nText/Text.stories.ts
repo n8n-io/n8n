@@ -5,6 +5,7 @@ import N8nText from './Text.vue';
 const meta = {
 	title: 'Core/Text',
 	component: N8nText,
+	tags: ['visual'],
 	argTypes: {
 		step: {
 			control: 'select',

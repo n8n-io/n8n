@@ -38,6 +38,7 @@ Refer to the table below before you suggest a node.
 const meta: Meta<typeof N8nMarkdownEditor> = {
 	title: 'Core/MarkdownEditor',
 	component: N8nMarkdownEditor,
+	tags: ['visual'],
 	argTypes: {
 		variant: {
 			control: 'select',

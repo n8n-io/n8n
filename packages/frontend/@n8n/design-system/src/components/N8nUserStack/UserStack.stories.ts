@@ -6,6 +6,7 @@ import N8nUserStack from './UserStack.vue';
 export default {
 	title: 'Core/UserStack',
 	component: N8nUserStack,
+	tags: ['visual'],
 
 	parameters: {
 		docs: {

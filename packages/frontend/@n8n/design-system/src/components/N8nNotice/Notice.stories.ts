@@ -5,6 +5,7 @@ import N8nNotice from './Notice.vue';
 const meta = {
 	title: 'Core/Notice',
 	component: N8nNotice,
+	tags: ['visual'],
 	argTypes: {
 		theme: {
 			control: 'select',

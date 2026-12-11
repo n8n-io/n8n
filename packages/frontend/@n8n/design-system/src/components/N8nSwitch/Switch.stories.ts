@@ -7,6 +7,7 @@ import Switch from './Switch.vue';
 const meta = {
 	title: 'Core/Switch',
 	component: Switch,
+	tags: ['visual'],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },

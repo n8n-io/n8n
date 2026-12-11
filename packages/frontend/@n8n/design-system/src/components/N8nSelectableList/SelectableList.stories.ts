@@ -7,6 +7,7 @@ import N8nSelectableList from './SelectableList.vue';
 export default {
 	title: 'Core/SelectableList',
 	component: N8nSelectableList,
+	tags: ['visual'],
 	argTypes: {},
 	parameters: {
 		docs: {

@@ -5,6 +5,7 @@ import N8nSendStopButton from './N8nSendStopButton.vue';
 const meta = {
 	title: 'Core/SendStopButton',
 	component: N8nSendStopButton,
+	tags: ['visual'],
 	argTypes: {
 		streaming: { control: 'boolean' },
 		disabled: { control: 'boolean' },

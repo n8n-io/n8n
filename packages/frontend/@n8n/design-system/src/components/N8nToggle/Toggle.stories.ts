@@ -6,6 +6,7 @@ import N8nToggle from './Toggle.vue';
 const meta = {
 	title: 'Core/Toggle',
 	component: N8nToggle,
+	tags: ['visual'],
 	argTypes: {
 		variant: {
 			control: 'select',
