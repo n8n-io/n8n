@@ -27,7 +27,7 @@ describe.each([
 		const result = Dto.safeParse({ ...validPayload, [field]: 'string' });
 
 		expect(result.success).toBe(false);
-		expect(result.error?.errors[0]).toEqual(
+		expect(result.error?.issues[0]).toEqual(
 			expect.objectContaining({ path: [field], message: 'is read-only' }),
 		);
 	});

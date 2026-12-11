@@ -236,7 +236,7 @@ describe('SettingsCollectionsView', () => {
 
 		expect(page).toHaveTextContent('Collections');
 		expect(page).toHaveTextContent(
-			'Reusable sets of knowledge any agent can use. Set it up once, change it in one place.',
+			'Reusable sets of knowledge for the agents in a project. Set it up once, change it in one place.',
 		);
 		expect(getByTestId('collections-create-button')).toHaveTextContent('Create collection');
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'false');

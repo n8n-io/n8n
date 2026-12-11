@@ -32,6 +32,12 @@ import {
  */
 const MAX_FILE_SIZE_BYTES = MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES;
 
+/** A stored collection file with the telemetry hash of its original bytes. */
+export interface KnowledgeCollectionFileUploadResult {
+	file: KnowledgeCollectionFileDto;
+	contentHash?: string;
+}
+
 /** Upload, listing, reading and deletion of the files of a knowledge collection. */
 @Service()
 export class KnowledgeCollectionFileService {
@@ -72,7 +78,7 @@ export class KnowledgeCollectionFileService {
 	}: KnowledgeCollectionRef & {
 		user: User;
 		files: Express.Multer.File[];
-	}): Promise<KnowledgeCollectionFileDto[]> {
+	}): Promise<KnowledgeCollectionFileUploadResult[]> {
 		try {
 			await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
 			this.knowledgeFileService.validateUploadMetadata(files);
@@ -80,16 +86,20 @@ export class KnowledgeCollectionFileService {
 			await this.validateUploadBatch({ collectionId, files });
 
 			const uploadedFiles: KnowledgeFile[] = [];
+			const results: KnowledgeCollectionFileUploadResult[] = [];
 			try {
 				for (const file of files) {
-					uploadedFiles.push(await this.storeFile({ user, projectId, collectionId, file }));
+					const contentHash = await this.knowledgeFileService.hashUploadedFileForTelemetry(file);
+					const stored = await this.storeFile({ user, projectId, collectionId, file });
+					uploadedFiles.push(stored);
+					results.push({ file: toKnowledgeCollectionFileDto(stored), contentHash });
 				}
 			} catch (error) {
 				await this.cleanupFailedUploadBatch(uploadedFiles);
 				throw error;
 			}
 
-			return uploadedFiles.map(toKnowledgeCollectionFileDto);
+			return results;
 		} finally {
 			await cleanupUploadedTempFiles(files);
 		}

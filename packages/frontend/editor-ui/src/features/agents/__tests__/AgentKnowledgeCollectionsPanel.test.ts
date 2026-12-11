@@ -103,6 +103,10 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 	},
 }));
 
+vi.mock('@/features/shared/knowledge/CollectionsSandboxCallout.vue', () => ({
+	default: { template: '<div data-testid="collections-sandbox-callout" />' },
+}));
+
 vi.mock('@/features/shared/knowledge/CollectionModal.vue', () => ({
 	default: {
 		props: ['open', 'projectId', 'projectHint', 'telemetrySource'],
@@ -248,7 +252,16 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(removeAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'a');
 	});
 
-	it('gives the picker rows no reason while a sandbox is configured', async () => {
+	it('shows the sandbox callout at the top of the picker while no sandbox is configured', async () => {
+		sandbox.configured = false;
+		const result = await render();
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		const notice = await result.findByTestId('agent-modal-header-notice');
+		expect(within(notice).getByTestId('collections-sandbox-callout')).toBeInTheDocument();
+	});
+
+	it('gives the picker rows no reason and no sandbox callout while a sandbox is configured', async () => {
 		const result = await render();
 		await userEvent.click(result.getByTestId('agent-collections-add'));
 
@@ -256,6 +269,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		for (const row of result.getAllByTestId('picker-row')) {
 			expect(row).not.toHaveAttribute('data-add-disabled-reason');
 		}
+		expect(result.queryByTestId('collections-sandbox-callout')).not.toBeInTheDocument();
 	});
 
 	it('opens a new collection without adding it, and says why, while no sandbox is configured', async () => {
