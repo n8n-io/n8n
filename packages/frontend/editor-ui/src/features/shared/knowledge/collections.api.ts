@@ -6,6 +6,7 @@ import type {
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
 	KnowledgeCollectionListResponse,
+	KnowledgeCollectionTransferPreviewDto,
 	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
@@ -72,6 +73,34 @@ export async function deleteCollection(
 		context,
 		'DELETE',
 		`/projects/${projectId}/knowledge/collections/${collectionId}`,
+	);
+}
+
+export async function getCollectionTransferPreview(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	destinationProjectId: string,
+): Promise<KnowledgeCollectionTransferPreviewDto> {
+	return await makeRestApiRequest<KnowledgeCollectionTransferPreviewDto>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/transfer-preview`,
+		{ destinationProjectId },
+	);
+}
+
+export async function transferCollection(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	destinationProjectId: string,
+): Promise<KnowledgeCollectionDto> {
+	return await makeRestApiRequest<KnowledgeCollectionDto>(
+		context,
+		'PUT',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/transfer`,
+		{ destinationProjectId },
 	);
 }
 
