@@ -358,7 +358,7 @@ export async function searchFiles(
 	return (await readMultistatus(response)).map(toWebDavItem);
 }
 
-/** Reads one file or folder. The path starts at the credential URL. */
+/** The path starts at the credential URL. */
 export async function readItem(this: NextCloudContext, path: string): Promise<IDataObject> {
 	const [response] = await readMultistatus(
 		await nextCloudApiRequest.call(this, 'PROPFIND', webDavPath(path), ITEM_PROPFIND_BODY, {
@@ -369,10 +369,7 @@ export async function readItem(this: NextCloudContext, path: string): Promise<ID
 	return toWebDavItem(response);
 }
 
-/**
- * The file that a File resource locator points to, or undefined when no file has that path or ID.
- * The errors for an ID that is not a number and for a folder get `errorOptions`.
- */
+/** The file that a File resource locator points to, or undefined when no file has that path or ID. */
 export async function findFile(
 	this: NextCloudContext,
 	file: INodeParameterResourceLocator,
@@ -408,7 +405,6 @@ export async function findFile(
 	return item;
 }
 
-/** The message for a File resource locator that points to no file. */
 export function missingFileMessage(file: INodeParameterResourceLocator): string {
 	const value = String(file.value ?? '');
 	return file.mode === 'id'
