@@ -839,6 +839,41 @@ describe('registerSubAgentJob', () => {
 		);
 	});
 
+	it.each([
+		['the user stops all jobs', true],
+		['the session ends', false],
+	])(
+		'tells the parent about a job that registers after a cancel only when %s',
+		async (_, byUser) => {
+			const { service, jobRepository } = setup();
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+			const inserted = createDeferredPromise<boolean>();
+			jobRepository.insertSubAgentJobIfCapacity.mockReturnValue(inserted.promise);
+			const registration = service.registerSubAgentJob(registerParams);
+
+			if (byUser) await service.cancelForSessionByUser('agent-1', 'thread-1');
+			else await service.cancelForSession('agent-1', 'thread-1');
+			jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
+			jobRepository.settleIfActive.mockResolvedValue(true);
+			inserted.resolve(true);
+			await registration;
+
+			expect(jobRepository.settleIfActive).toHaveBeenCalledWith(
+				'job-1',
+				{ status: 'cancelled' },
+				undefined,
+			);
+			if (byUser) {
+				expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+				expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			} else {
+				expect(wakeService.requestWake).not.toHaveBeenCalled();
+				expect(jobRepository.markMailConsumed).toHaveBeenCalled();
+			}
+		},
+	);
+
 	it.each([false, true])(
 		'handles a delayed registration after foreground Stop (cancel all: %s)',
 		async (cancelAll) => {
@@ -1384,6 +1419,41 @@ describe('cancel', () => {
 
 			expect(await service.cancelForUser('agent-1', 'thread-1', 'job-1')).toBe('not-found');
 			expect(jobRepository.settleIfActive).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['the user stops all jobs', true],
+			['the session ends', false],
+		])('cancels the active jobs of the agent when %s', async (_, byUser) => {
+			const { service, jobRepository } = setup();
+			const jobs = [
+				makeJob({ id: 'running' }),
+				makeJob({ id: 'suspended', status: 'suspended' }),
+				makeJob({ id: 'done', status: 'completed' }),
+				makeJob({ id: 'other-agent', parentAgentId: 'other-agent' }),
+			];
+			jobRepository.findByParentThread.mockImplementation(async (_threadId, ids) =>
+				ids ? jobs.filter(({ id }) => ids.includes(id)) : jobs,
+			);
+			jobRepository.settleIfActive.mockResolvedValue(true);
+			const wakeService = mock<AgentWakeService>();
+			Container.set(AgentWakeService, wakeService);
+
+			if (byUser) await service.cancelForSessionByUser('agent-1', 'thread-1');
+			else await service.cancelForSession('agent-1', 'thread-1');
+
+			expect(jobRepository.settleIfActive.mock.calls.map(([id]) => id)).toEqual([
+				'running',
+				'suspended',
+			]);
+			// A stop by the user keeps the results, so the wake tells the parent agent.
+			if (byUser) {
+				expect(wakeService.requestWake).toHaveBeenCalledWith('thread-1');
+				expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
+			} else {
+				expect(wakeService.requestWake).not.toHaveBeenCalled();
+				expect(jobRepository.markMailConsumed).toHaveBeenCalled();
+			}
 		});
 
 		it('requests no wake for a job that already ended', async () => {

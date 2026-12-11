@@ -8,6 +8,8 @@ export interface AgentBackgroundJobDto {
 	title: string;
 	/** Source of the background job. */
 	kind: 'subagent' | 'workflow' | 'approval';
+	/** The sub-agent that runs the job. Only a `subagent` job has one. */
+	subAgentId?: string;
 	status: 'running' | 'suspended' | 'paused' | 'completed' | 'failed' | 'cancelled';
 	/** The task belongs to a user stop request. */
 	pauseRequested?: boolean;

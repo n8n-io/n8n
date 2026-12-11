@@ -145,6 +145,25 @@ describe('InstanceAiCloudBrowsersCard', () => {
 		expect(thread.cancelBackgroundTask).toHaveBeenCalledWith('task-1');
 	});
 
+	it('stops a task through the handler of the view when the view provides one', async () => {
+		const stopCloudBrowserTask = vi.fn();
+		const { getByTestId } = renderComponent({
+			global: {
+				provide: {
+					[CloudBrowserTasksKey as symbol]: computed(() => [makeTask()]),
+					stopCloudBrowserTask,
+				},
+			},
+		});
+
+		await fireEvent.click(getByTestId('instance-ai-cloud-browser-stop'));
+
+		expect(stopCloudBrowserTask).toHaveBeenCalledWith('task-1');
+		// The Assistant agent view has no v1 thread to read.
+		expect(useThread).not.toHaveBeenCalled();
+		expect(thread.cancelBackgroundTask).not.toHaveBeenCalled();
+	});
+
 	it('says the task needs the user while it waits for them', () => {
 		const { getByTestId } = render(makeTask({ userAction: { reason: 'Log in, please' } }), {
 			status: 'live',

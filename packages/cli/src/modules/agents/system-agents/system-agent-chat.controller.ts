@@ -396,6 +396,22 @@ export class SystemAgentChatController {
 		return toBackgroundJobsResponse(jobs);
 	}
 
+	/**
+	 * Cancel every running background job of the session. A system agent cannot continue a
+	 * paused job, so the stop cancels the jobs, and the agent is told, like a Stop on one job.
+	 */
+	@Post('/:agentId/chat/:threadId/background-tasks/stop')
+	async stopBackgroundJobs(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		await this.backgroundJobService.cancelForSessionByUser(agentId, thread.id);
+		return toBackgroundJobsResponse(
+			await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+		);
+	}
+
 	/** Answer the approval that a background job of the session waits for. */
 	@Post('/:agentId/chat/:threadId/background-tasks/resume')
 	async resumeBackgroundJob(
