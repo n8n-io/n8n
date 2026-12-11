@@ -40,6 +40,7 @@ import { useCollectionsStore } from '@/features/shared/knowledge/collections.sto
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 
 const COLLECTIONS_CRUMB = 'collections';
@@ -60,6 +61,7 @@ const { checkUpload } = useKnowledgeUploadChecks();
 const documentTitle = useDocumentTitle();
 const { canChange } = useCollectionPermissions();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 
 const files = ref<KnowledgeCollectionFileDto[]>([]);
 const viewedFile = ref<KnowledgeCollectionFileDto | null>(null);
@@ -68,6 +70,10 @@ const deletingFileId = ref<string | null>(null);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
+// Agents search collection files in the sandbox, so an upload without one would never be searched.
+const uploadDisabledReason = computed(() =>
+	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
+);
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
 // The name edits get the saved name, so a refused name stays in their text and the user can send it again.
@@ -499,6 +505,7 @@ watch(files, (current) => {
 						:item-count="files.length"
 						:add-label="i18n.baseText('agents.builder.files.upload')"
 						:disabled="uploading"
+						:add-disabled-reason="uploadDisabledReason"
 						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>

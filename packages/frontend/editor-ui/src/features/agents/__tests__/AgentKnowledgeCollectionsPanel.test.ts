@@ -8,6 +8,7 @@ import type { AgentKnowledgeCollectionDto } from '@n8n/api-types';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import AgentKnowledgeCollectionsPanel from '@/features/agents/components/AgentKnowledgeCollectionsPanel.vue';
 
 configure({ testIdAttribute: 'data-testid' });
@@ -15,6 +16,11 @@ configure({ testIdAttribute: 'data-testid' });
 const listAgentKnowledgeCollections = vi.fn();
 const addAgentKnowledgeCollection = vi.fn();
 const removeAgentKnowledgeCollection = vi.fn();
+const sandbox = vi.hoisted(() => ({ configured: true }));
+vi.mock('@/features/shared/knowledge/useIsKnowledgeSandboxConfigured', async () => {
+	const { computed } = await import('vue');
+	return { useIsKnowledgeSandboxConfigured: () => computed(() => sandbox.configured) };
+});
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	listAgentKnowledgeCollections: async (...args: unknown[]) =>
 		await listAgentKnowledgeCollections(...args),
@@ -23,12 +29,19 @@ vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	removeAgentKnowledgeCollection: async (...args: unknown[]) =>
 		await removeAgentKnowledgeCollection(...args),
 }));
+const fetchProjectCollections = vi.fn();
+vi.mock('@/features/shared/knowledge/collections.api', () => ({
+	fetchProjectCollections: async (...args: unknown[]) => await fetchProjectCollections(...args),
+}));
 vi.mock('@/features/agents/composables/useAgentProjectBreadcrumb', () => ({
 	useAgentProjectBreadcrumb: () => ({ projectName: computed(() => 'Darwin') }),
 }));
 
 const showError = vi.fn();
-vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
+const showMessage = vi.fn();
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError, showMessage }) }));
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
@@ -73,7 +86,12 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 				<span data-testid="picker-categories">{{ categories.join(',') }}</span>
 				<slot v-if="items.length === 0" name="empty" />
 				<p data-testid="picker-no-results">{{ noResultsMessage }}</p>
-				<div v-for="item in items" :key="item.id" data-testid="picker-row">
+				<div
+					v-for="item in items"
+					:key="item.id"
+					data-testid="picker-row"
+					:data-add-disabled-reason="item.addDisabledReason"
+				>
 					<span>{{ item.title }}</span>
 					<span>{{ item.description }}</span>
 					<span>{{ item.summary }}</span>
@@ -87,7 +105,7 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 
 vi.mock('@/features/shared/knowledge/CollectionModal.vue', () => ({
 	default: {
-		props: ['open', 'projectId', 'projectHint'],
+		props: ['open', 'projectId', 'projectHint', 'telemetrySource'],
 		emits: ['update:open', 'created'],
 		template: `
 			<div
@@ -95,6 +113,7 @@ vi.mock('@/features/shared/knowledge/CollectionModal.vue', () => ({
 				data-testid="collection-modal"
 				:data-project-id="projectId"
 				:data-project-hint="projectHint"
+				:data-telemetry-source="JSON.stringify(telemetrySource)"
 			>
 				<button
 					data-testid="collection-modal-emit-created"
@@ -161,6 +180,7 @@ function chipNames(result: Awaited<ReturnType<typeof render>>) {
 describe('AgentKnowledgeCollectionsPanel', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		sandbox.configured = true;
 		// The panel reads the list again after a change, so the mocks keep the server state.
 		let server = [collection('a', true), collection('b')];
 		const setOnServer = (id: string, usedByAgent: boolean) => {
@@ -208,6 +228,67 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 
 		expect(addAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'b');
 		expect(chipNames(result)).toEqual(['Collection a', 'Collection b']);
+	});
+
+	it('gives every picker row the sandbox reason while no sandbox is configured, and keeps remove working', async () => {
+		sandbox.configured = false;
+		const result = await render();
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		await waitFor(() => expect(result.getAllByTestId('picker-row')).toHaveLength(2));
+		for (const row of result.getAllByTestId('picker-row')) {
+			expect(row).toHaveAttribute(
+				'data-add-disabled-reason',
+				'settings.context.collections.needsSandbox',
+			);
+		}
+
+		await userEvent.click(result.getByTestId('picker-remove-a'));
+
+		expect(removeAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'a');
+	});
+
+	it('gives the picker rows no reason while a sandbox is configured', async () => {
+		const result = await render();
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		await waitFor(() => expect(result.getAllByTestId('picker-row')).toHaveLength(2));
+		for (const row of result.getAllByTestId('picker-row')) {
+			expect(row).not.toHaveAttribute('data-add-disabled-reason');
+		}
+	});
+
+	it('opens a new collection without adding it, and says why, while no sandbox is configured', async () => {
+		sandbox.configured = false;
+		let server = [collection('a', true), collection('b')];
+		listAgentKnowledgeCollections.mockImplementation(async () => server);
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		const result = await render({}, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+		await userEvent.click(await result.findByTestId('agent-collections-picker-create'));
+
+		server = [...server, collection('new')];
+		await userEvent.click(result.getByTestId('collection-modal-emit-created'));
+
+		await waitFor(() =>
+			expect(open).toHaveBeenCalledWith(
+				'/projects/project-1/collections/new',
+				'_blank',
+				'noopener',
+			),
+		);
+		expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+		await waitFor(() =>
+			expect(result.getAllByTestId('picker-row').map((row) => row.textContent)).toContain(
+				'Collection newAbout newsettings.context.collections.fileCount 3',
+			),
+		);
+		expect(showMessage).toHaveBeenCalledWith({
+			type: 'info',
+			title: 'agents.builder.collections.createdNotAdded.title',
+			message: 'agents.builder.collections.createdNotAdded.message',
+		});
+		open.mockRestore();
 	});
 
 	it('removes a collection from the picker', async () => {
@@ -302,6 +383,86 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
 		expect(showError).not.toHaveBeenCalled();
 		expect(chipNames(result)).toEqual([]);
+	});
+
+	describe('agent that is not saved yet', () => {
+		async function renderUnsaved(ensureAgentPersisted: () => Promise<void> = async () => {}) {
+			const result = renderPanel({
+				props: { agentUnsaved: true, ensureAgentPersisted },
+				pinia: createTestingPinia({ initialState: projectsState(['agent:update']) }),
+			});
+			await waitFor(() => expect(fetchProjectCollections).toHaveBeenCalledWith({}, 'project-1'));
+			await userEvent.click(result.getByTestId('agent-collections-add'));
+			await waitFor(() => expect(result.getAllByTestId('picker-row')).toHaveLength(2));
+			return result;
+		}
+
+		beforeEach(() => {
+			fetchProjectCollections.mockResolvedValue([
+				{ ...collection('b'), name: 'Billing' },
+				{ ...collection('z'), name: 'Zebra' },
+			]);
+		});
+
+		it('lists the collections of the agent project, none of them added, without the agent route', async () => {
+			const result = await renderUnsaved();
+
+			expect(result.getAllByTestId('picker-row').map((row) => row.textContent?.trim())).toEqual([
+				'BillingAbout bsettings.context.collections.fileCount 3',
+				'ZebraAbout zsettings.context.collections.fileCount 3',
+			]);
+			expect(chipNames(result)).toEqual([]);
+			expect(listAgentKnowledgeCollections).not.toHaveBeenCalled();
+		});
+
+		it('saves the agent before it adds the first collection, then reads the agent list', async () => {
+			const save = deferred();
+			const result = await renderUnsaved(async () => {
+				await save.promise;
+			});
+			// The saved agent uses no collection until the add reaches the server.
+			let addedOnServer = false;
+			listAgentKnowledgeCollections.mockImplementation(async () => [
+				collection('b', addedOnServer),
+			]);
+			addAgentKnowledgeCollection.mockImplementation(async () => {
+				addedOnServer = true;
+				return { success: true };
+			});
+
+			await userEvent.click(result.getByTestId('picker-add-b'));
+
+			expect(chipNames(result)).toEqual(['Billing']);
+			expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+
+			// The builder marks the agent saved before the save promise settles.
+			await result.rerender({ agentUnsaved: false });
+			save.resolve(undefined);
+
+			await waitFor(() =>
+				expect(addAgentKnowledgeCollection).toHaveBeenCalledWith({}, 'project-1', 'agent-1', 'b'),
+			);
+			await waitFor(() => expect(chipNames(result)).toEqual(['Collection b']));
+			expect(listAgentKnowledgeCollections).toHaveBeenCalledWith({}, 'project-1', 'agent-1');
+			expect(showError).not.toHaveBeenCalled();
+		});
+
+		it('removes the pill and reports the error when the agent cannot be saved', async () => {
+			const result = await renderUnsaved(async () => {
+				throw new Error('nope');
+			});
+
+			await userEvent.click(result.getByTestId('picker-add-b'));
+
+			await waitFor(() =>
+				expect(showError).toHaveBeenCalledWith(
+					expect.any(Error),
+					'agents.builder.collections.addError',
+				),
+			);
+			expect(chipNames(result)).toEqual([]);
+			expect(addAgentKnowledgeCollection).not.toHaveBeenCalled();
+		});
 	});
 
 	it('opens a pill in a new tab', async () => {
@@ -412,6 +573,10 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 			'data-project-hint',
 			'agents.builder.collections.create.projectHint Support bot',
 		);
+		expect(result.getByTestId('collection-modal')).toHaveAttribute(
+			'data-telemetry-source',
+			JSON.stringify({ source: 'agent', agentId: 'agent-1' }),
+		);
 
 		await userEvent.click(result.getByTestId('collection-modal-emit-created'));
 
@@ -428,7 +593,21 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(result.queryByTestId('collection-modal')).not.toBeInTheDocument();
 		expect(result.getByTestId('agent-collections-picker')).toBeInTheDocument();
 		expect(showError).not.toHaveBeenCalled();
+		expect(showMessage).not.toHaveBeenCalled();
 		open.mockRestore();
+	});
+
+	it('tracks the start of a create when the user picks create', async () => {
+		const result = await render({}, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+		track.mockClear();
+
+		await userEvent.click(await result.findByTestId('agent-collections-picker-create'));
+
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION,
+			{ source: 'agent', agent_id: 'agent-1', push_ref: undefined },
+		);
 	});
 
 	it('returns to the open picker when the user cancels the create dialog', async () => {

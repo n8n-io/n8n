@@ -36,6 +36,8 @@ import type {
 	WorkflowListEventMap,
 } from '@/features/core/folders/folders.types';
 import { useDependencies } from '@/app/composables/useDependencies';
+import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects.utils';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { useFolders } from '@/features/core/folders/composables/useFolders';
 import { useMessage } from '@/app/composables/useMessage';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
@@ -204,6 +206,7 @@ const { callDebounced } = useDebounce();
 const projectPages = useProjectPages();
 const { next: nextFetch } = useLatestFetch();
 const { fetchDependencyCounts } = useDependencies();
+const { fetchWorkflowStatuses } = useSelfHealingStatus();
 const { readOnlyEnv, projectPermissions } = useWorkflowsEmptyState();
 const { hasKnownInstanceContent } = useEmptyStateDetection();
 const emptinessResolved = ref(false);
@@ -729,6 +732,22 @@ const hasActiveCallouts = computed(() => {
 /**
  * WATCHERS, STORE SUBSCRIPTIONS AND EVENT BUS HANDLERS
  */
+
+const visibleWorkflowIds = computed(() =>
+	workflowsAndFolders.value
+		.filter((r) => r.resource === 'workflow' || r.resource === undefined)
+		.map((r) => r.id),
+);
+
+watch(
+	[() => isSelfHealingEnabled(), visibleWorkflowIds],
+	([enabled, workflowIds]) => {
+		if (enabled && workflowIds.length > 0) {
+			void fetchWorkflowStatuses(workflowIds);
+		}
+	},
+	{ immediate: true },
+);
 
 watch([() => route.params?.projectId, () => route.name], async () => {
 	loading.value = true;

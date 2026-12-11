@@ -428,6 +428,27 @@ describe('SubAgentRunner', () => {
 		);
 	});
 
+	it('stores the generated title of the child thread while the run is live', async () => {
+		const result = await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+		});
+
+		const options = childAgent.stream.mock.calls[0][1];
+		await options?.onThreadTitle?.({ threadId: result.threadId, title: 'Research' });
+		expect(agentExecutionService.applyGeneratedTitle).toHaveBeenCalledWith(
+			expect.objectContaining({
+				projectId,
+				agentId: runtimeSource.source.sourceId,
+				threadId: result.threadId,
+			}),
+			'Research',
+			null,
+		);
+	});
+
 	it('uses the captured job pause signal without an ancestor lookup', async () => {
 		const shouldPause = vi.fn().mockResolvedValue(true);
 		await runner.run(spawnRequest, {
@@ -937,6 +958,30 @@ describe('SubAgentRunner', () => {
 			);
 		});
 
+		it('runs the sub-agent for its user when the caller passes no ctx, as a background job does', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, context());
+
+			const requester = expect.objectContaining({ id: 'user-1' });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ctx: { requester } }),
+			);
+			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
+		});
+
+		it('runs the sub-agent for its user when the ctx of the caller has no user', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), ctx: {} });
+
+			const requester = expect.objectContaining({ id: 'user-1' });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ctx: { requester } }),
+			);
+			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
+		});
+
 		it('sends no usage telemetry of project agents for the run', async () => {
 			registerSystemAgent();
 
@@ -1021,6 +1066,7 @@ describe('SubAgentRunner', () => {
 
 			expect(sourceResolver.resolveInstanceAgentForRuntime).not.toHaveBeenCalled();
 			expect(resolveSubAgentModel).not.toHaveBeenCalled();
+			expect(childAgent.stream.mock.calls[0][1]).not.toHaveProperty('hostContext');
 			expect(
 				reconstructionService.reconstructFromResolvedSource.mock.calls[0][0],
 			).not.toHaveProperty('model');

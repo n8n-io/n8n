@@ -2138,7 +2138,7 @@ describe('AgentChatMessageList', () => {
 	describe('timestamp dividers', () => {
 		const T0 = Date.parse('2026-04-26T10:00:00Z');
 
-		it('renders a divider above the first user message', () => {
+		it('does not render a divider above the first user message', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
 					messages: [
@@ -2148,10 +2148,10 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(0);
 		});
 
-		it('renders a divider again only once the gap exceeds the window', () => {
+		it('renders a divider only when the gap since the previous user message exceeds the window', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
 					messages: [
@@ -2175,7 +2175,9 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(2);
+			const dividers = wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
+			expect(dividers).toHaveLength(1);
+			expect(dividers[0].element.nextElementSibling?.textContent).toContain('Later');
 		});
 
 		it('renders a divider across midnight even inside the window', () => {
@@ -2198,7 +2200,9 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(2);
+			const dividers = wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
+			expect(dividers).toHaveLength(1);
+			expect(dividers[0].element.nextElementSibling?.textContent).toContain('Again');
 		});
 
 		it('renders no divider at all when createdAt is absent', () => {

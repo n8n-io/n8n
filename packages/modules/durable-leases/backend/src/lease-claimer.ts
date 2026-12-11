@@ -13,6 +13,7 @@ import type { Lease } from '@n8n/leases';
 
 import { backoffSeconds } from './claim-backoff';
 import type { LeaseTransaction } from './durable-lease.service';
+import type { FenceBound } from './fence-bound';
 import { HeldLease } from './held-lease';
 import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
 import { track } from './promises';
@@ -37,7 +38,11 @@ export interface LeaseClaimerDeps {
 	kinds: LeaseKindRepository;
 	sessions: LeaseSessionRepository;
 	txRunner: TransactionRunner;
-	session: { readonly currentSessionId: string | undefined };
+	session: {
+		readonly currentSessionId: string | undefined;
+		readonly remainingMs: number | undefined;
+	};
+	fenceBound: FenceBound;
 	clock: SessionClock;
 	hold: (lease: Lease<LeaseTransaction>) => Promise<void>;
 	logger: Logger;
@@ -279,6 +284,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leaseSessionId,
 			createdAtMs: this.deps.clock.monotonicMs(),
 			leases: this.deps.leases,
+			// Undefined once the manager's session is not this lease's session.
+			remainingMs: () => {
+				const { session } = this.deps;
+				return session.currentSessionId === leaseSessionId ? session.remainingMs : undefined;
+			},
+			fenceBound: this.deps.fenceBound,
 		});
 		this.heldLeasesByKey.set(lease.key, lease);
 		this.keysWithUnfinishedHolders.add(lease.key);

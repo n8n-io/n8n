@@ -5,6 +5,7 @@ const { expressionMock } = vi.hoisted(() => ({
 	expressionMock: {
 		initExpressionEngine: vi.fn(),
 		getActiveImplementation: vi.fn(() => 'legacy'),
+		setExpressionEngine: vi.fn(),
 		setNativeEvaluation: vi.fn(),
 	},
 }));
@@ -20,6 +21,7 @@ vi.mock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => ({
 describe('initializeExpressionEngine', () => {
 	beforeEach(() => {
 		vi.mocked(Expression.initExpressionEngine).mockClear();
+		vi.mocked(Expression.setExpressionEngine).mockClear();
 		vi.mocked(Expression.setNativeEvaluation).mockClear();
 		vi.mocked(Expression.getActiveImplementation).mockReturnValue('legacy');
 	});
@@ -27,6 +29,7 @@ describe('initializeExpressionEngine', () => {
 	it('starts the quickjs engine with the runtime bundle when the setting selects it', async () => {
 		await initializeExpressionEngine('quickjs');
 
+		expect(Expression.setExpressionEngine).toHaveBeenCalledWith('quickjs');
 		expect(Expression.initExpressionEngine).toHaveBeenCalledWith(
 			expect.objectContaining({
 				engine: 'quickjs',
@@ -42,6 +45,7 @@ describe('initializeExpressionEngine', () => {
 		await initializeExpressionEngine('legacy');
 
 		expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
+		expect(Expression.setExpressionEngine).not.toHaveBeenCalled();
 		expect(Expression.setNativeEvaluation).not.toHaveBeenCalled();
 	});
 
@@ -86,10 +90,11 @@ describe('initializeExpressionEngine', () => {
 		await initializeExpressionEngine(undefined);
 
 		expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
+		expect(Expression.setExpressionEngine).not.toHaveBeenCalled();
 		expect(Expression.setNativeEvaluation).not.toHaveBeenCalled();
 	});
 
-	it('turns on native evaluation even when the runtime bundle import fails', async () => {
+	it('records quickjs and turns on native evaluation even when the runtime bundle import fails', async () => {
 		vi.resetModules();
 		vi.doMock('@n8n/expression-runtime/runtime-bundle.iife.js?raw', () => {
 			throw new Error('bundle failed to load');
@@ -101,6 +106,7 @@ describe('initializeExpressionEngine', () => {
 			);
 			await expect(freshInitialize('quickjs')).rejects.toThrow();
 
+			expect(Expression.setExpressionEngine).toHaveBeenCalledWith('quickjs');
 			expect(Expression.setNativeEvaluation).toHaveBeenCalledWith(true);
 			expect(Expression.initExpressionEngine).not.toHaveBeenCalled();
 		} finally {

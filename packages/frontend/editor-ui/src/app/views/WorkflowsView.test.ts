@@ -11,6 +11,7 @@ import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { foldersEventBus } from '@/features/core/folders/folders.eventBus';
@@ -29,6 +30,14 @@ import { useEmptyStateDetection } from '@/features/workflows/readyToRun/composab
 import { useAgentListStore } from '@/features/agents/agentList.store';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
 
 // The project header asks the navigation for the page name in its title path.
 const navigation = vi.hoisted(() => ({
@@ -104,7 +113,8 @@ const router = createRouter({
 			component: { template: '<div></div>' },
 		},
 		{
-			path: '/:projectId/folders/:folderId',
+			path: '/:projectId?/folders/:folderId',
+			name: VIEWS.PROJECTS_FOLDERS,
 			component: { template: '<div></div>' },
 		},
 		{
@@ -740,24 +750,27 @@ describe('Folders', () => {
 	};
 
 	it('should render workflow and folder cards', async () => {
-		// mock router resolve:
-		router.resolve = vi.fn().mockResolvedValue({
+		const resolveSpy = vi.spyOn(router, 'resolve').mockReturnValue({
 			href: '/projects/1/folders/1',
-		});
-		foldersStore.totalWorkflowCount = 2;
-		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
-			TEST_WORKFLOW_RESOURCE,
-			TEST_FOLDER_RESOURCE,
-		]);
-		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
-		const { getByTestId } = renderComponent({
-			pinia,
-		});
-		await waitAllPromises();
-		expect(getByTestId('resources-list-wrapper')).toBeInTheDocument();
-		expect(getByTestId('resources-list-wrapper').querySelectorAll('.listItem')).toHaveLength(2);
-		expect(getByTestId('workflow-card-name')).toHaveTextContent(TEST_WORKFLOW_RESOURCE.name);
-		expect(getByTestId('folder-card-name')).toHaveTextContent(TEST_FOLDER_RESOURCE.name);
+		} as ReturnType<typeof router.resolve>);
+		try {
+			foldersStore.totalWorkflowCount = 2;
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+				TEST_WORKFLOW_RESOURCE,
+				TEST_FOLDER_RESOURCE,
+			]);
+			workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
+			const { getByTestId } = renderComponent({
+				pinia,
+			});
+			await waitAllPromises();
+			expect(getByTestId('resources-list-wrapper')).toBeInTheDocument();
+			expect(getByTestId('resources-list-wrapper').querySelectorAll('.listItem')).toHaveLength(2);
+			expect(getByTestId('workflow-card-name')).toHaveTextContent(TEST_WORKFLOW_RESOURCE.name);
+			expect(getByTestId('folder-card-name')).toHaveTextContent(TEST_FOLDER_RESOURCE.name);
+		} finally {
+			resolveSpy.mockRestore();
+		}
 	});
 
 	it('should append the next batch when the list asks for more rows', async () => {
@@ -1041,6 +1054,93 @@ describe('Folders', () => {
 				searchEl instanceof HTMLInputElement ? searchEl : searchEl.querySelector('input');
 			expect(searchInput).toHaveValue('');
 			unmount();
+		});
+	});
+
+	describe('self-healing batch status loading', () => {
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			vi.mocked(getWorkflowSelfHealingStatuses).mockReset().mockResolvedValue({});
+		});
+
+		afterEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability({ setting: false });
+		});
+
+		it('fetches self-healing status in a single batch call for workflows only and renders card indicators', async () => {
+			setSelfHealingAvailability();
+			const secondWorkflow: WorkflowListResource = {
+				...TEST_WORKFLOW_RESOURCE,
+				id: '3',
+				name: 'Workflow 3',
+			};
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+				TEST_WORKFLOW_RESOURCE,
+				TEST_FOLDER_RESOURCE,
+				secondWorkflow,
+			]);
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({
+				'1': { covered: true, configurationId: 4, openFixCount: 0, latestOpenFix: null },
+				'3': {
+					covered: true,
+					configurationId: 4,
+					openFixCount: 2,
+					latestOpenFix: { resultId: 'res-3', projectId: 'project-1', workflowId: '3' },
+				},
+			});
+
+			const { getByTestId } = renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getWorkflowSelfHealingStatuses).toHaveBeenCalledTimes(1);
+			expect(getWorkflowSelfHealingStatuses).toHaveBeenCalledWith(expect.anything(), ['1', '3']);
+			expect(getByTestId('workflow-card-self-healing-shield')).toBeVisible();
+			const fixLink = getByTestId('workflow-card-self-healing-fixes');
+			expect(fixLink.tagName).toBe('A');
+			expect(fixLink).toHaveTextContent('2 fixes to review');
+		});
+
+		it('fetches self-healing status when the Cloud PostHog flag turns on after workflows load', async () => {
+			const posthogStore = mockedStore(usePostHog);
+			posthogStore.isFeatureEnabled.mockImplementation(
+				(flag) => posthogStore.overrides[flag]?.value === true,
+			);
+			setSelfHealingAvailability({ cloudManaged: true, flag: false });
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({
+				'1': { covered: true, configurationId: 4, openFixCount: 0, latestOpenFix: null },
+			});
+
+			const { getByTestId, queryByTestId } = renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getWorkflowSelfHealingStatuses).not.toHaveBeenCalled();
+			expect(queryByTestId('workflow-card-self-healing-shield')).not.toBeInTheDocument();
+
+			setSelfHealingAvailability({ cloudManaged: true, flag: true });
+			await nextTick();
+			await waitAllPromises();
+
+			expect(getWorkflowSelfHealingStatuses).toHaveBeenCalledTimes(1);
+			expect(getWorkflowSelfHealingStatuses).toHaveBeenCalledWith(expect.anything(), ['1']);
+			expect(getByTestId('workflow-card-self-healing-shield')).toBeVisible();
+		});
+
+		it.each([
+			['self-healing setting is off', () => setSelfHealingAvailability({ setting: false })],
+			[
+				'the instance is self-hosted Enterprise',
+				() => setSelfHealingAvailability({ cloudManaged: false, plan: 'Enterprise' }),
+			],
+		])('does not fetch self-healing status when %s', async (_, setup) => {
+			setup();
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
+
+			renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getWorkflowSelfHealingStatuses).not.toHaveBeenCalled();
 		});
 	});
 });

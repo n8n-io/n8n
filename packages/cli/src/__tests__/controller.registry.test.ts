@@ -638,6 +638,41 @@ describe('ControllerRegistry', () => {
 		});
 	});
 
+	describe('Root paths', () => {
+		@RootLevelController('/root-paths')
+		// @ts-expect-error tsc complains about unused class
+		class RootPathsController {
+			static routers: StaticRouterMetadata[] = [
+				{ path: '/static', router: express.Router(), skipAuth: true },
+			];
+
+			@Get('/:id', { skipAuth: true })
+			read() {
+				return { ok: true };
+			}
+		}
+
+		it('returns the paths of the root-level controllers on the surface', () => {
+			const rootPaths = new ControllerRegistry(
+				license,
+				authService,
+				globalConfig,
+				metadata,
+				lastActiveAtService,
+				new RateLimitService(),
+				eventService,
+			).activate(mock<express.Application>());
+
+			expect(rootPaths.filter((path) => path.startsWith('/root-paths'))).toEqual([
+				'/root-paths/static',
+				'/root-paths/:id',
+			]);
+			expect(rootPaths).toEqual(expect.arrayContaining(['/public/info', '/ping']));
+			// Every entry is a root path, so REST and apps controllers are left out.
+			expect(rootPaths.filter((path) => /^\/(rest|apps-only)\b|^[^/]/.test(path))).toEqual([]);
+		});
+	});
+
 	describe('internal API invocation event', () => {
 		@RestController('/test')
 		// @ts-expect-error tsc complains about unused class
