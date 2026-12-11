@@ -26,6 +26,8 @@ const FULL_SYNC_MIN_PAUSE_MS = 100;
 
 const FULL_SYNC_MAX_PAUSE_MS = 300;
 
+class LeaseSyncStoppedError extends OperationalError {}
+
 export interface LeaseKindSyncDeps {
 	kind: string;
 	source: LeaseSource;
@@ -124,7 +126,7 @@ export class LeaseKindSync {
 	}
 
 	private stoppedError(): OperationalError {
-		return new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
+		return new LeaseSyncStoppedError(`Lease sync of kind "${this.deps.kind}" has stopped`);
 	}
 
 	/** Rejects at once when the sync stops, so a stop does not wait for a source read that hangs. */
@@ -219,7 +221,7 @@ export class LeaseKindSync {
 			metrics.recordSyncRound(kind, 'ok');
 			return result;
 		} catch (error) {
-			metrics.recordSyncRound(kind, 'failed');
+			if (!(error instanceof LeaseSyncStoppedError)) metrics.recordSyncRound(kind, 'failed');
 			await this.lock.release(roundId).catch((releaseError: unknown) => {
 				this.deps.logger.warn('Failed to release lease sync lock', {
 					kind: this.deps.kind,

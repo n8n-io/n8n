@@ -898,6 +898,7 @@ describe('LeaseKindSync', () => {
 
 			expect(await running).toBe('rejected');
 			expect(txRunner.run).not.toHaveBeenCalled();
+			expect(metrics.recordSyncRound).not.toHaveBeenCalled();
 		});
 
 		it('rejects a full sync after stop', async () => {
@@ -922,6 +923,7 @@ describe('LeaseKindSync', () => {
 
 		expect(await running).toBe('rejected');
 		expect(txRunner.run).not.toHaveBeenCalled();
+		expect(metrics.recordSyncRound).not.toHaveBeenCalled();
 	});
 
 	it('does not read the source when stopped while the lock is taken', async () => {
