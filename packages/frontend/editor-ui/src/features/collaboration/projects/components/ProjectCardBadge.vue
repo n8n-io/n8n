@@ -10,9 +10,16 @@ import { type IconOrEmoji, isIconOrEmoji } from '@n8n/design-system';
 import ProjectIcon from './ProjectIcon.vue';
 import { N8nBadge, N8nTooltip } from '@n8n/design-system';
 import type { DataTableResource } from '@/features/core/dataTable/types';
+import type { AgentListRowResource, AgentResource } from '@/features/agents/types';
 
 type Props = {
-	resource: WorkflowResource | CredentialsResource | FolderResource | DataTableResource;
+	resource:
+		| WorkflowResource
+		| CredentialsResource
+		| FolderResource
+		| DataTableResource
+		| AgentResource
+		| AgentListRowResource;
 	resourceType: ResourceType;
 	resourceTypeLabel: string;
 	personalProject: Project | null;
@@ -35,7 +42,7 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const homeProject = computed(() => {
-	if (props.resource.resourceType === 'dataTable') {
+	if (props.resource.resourceType === 'dataTable' || props.resource.resourceType === 'agent') {
 		return props.resource.project;
 	}
 	return props.resource.homeProject;
@@ -95,8 +102,10 @@ const badgeIcon = computed<IconOrEmoji>(() => {
 			return { type: 'icon', value: 'user' };
 		case ProjectState.Team:
 		case ProjectState.SharedTeam:
-			return isIconOrEmoji(homeProject.value?.icon)
-				? homeProject.value?.icon
+			return homeProject.value &&
+				'icon' in homeProject.value &&
+				isIconOrEmoji(homeProject.value.icon)
+				? homeProject.value.icon
 				: { type: 'icon', value: 'layers' };
 		default:
 			return { type: 'icon', value: 'layers' };

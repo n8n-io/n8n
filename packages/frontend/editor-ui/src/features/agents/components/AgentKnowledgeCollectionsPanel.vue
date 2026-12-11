@@ -11,6 +11,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
+import CollectionsSandboxCallout from '@/features/shared/knowledge/CollectionsSandboxCallout.vue';
 import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
@@ -24,6 +25,7 @@ import {
 	listAgentKnowledgeCollections,
 	removeAgentKnowledgeCollection,
 } from '@/features/agents/composables/useAgentApi';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentChipRow from './AgentChipRow.vue';
@@ -46,6 +48,7 @@ const router = useRouter();
 const rootStore = useRootStore();
 const { showError, showMessage } = useToast();
 const projectsStore = useProjectsStore();
+const agentTelemetry = useAgentTelemetry();
 const { canCreateIn } = useCollectionPermissions();
 const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 const { projectName } = useAgentProjectBreadcrumb(computed(() => props.projectId));
@@ -238,6 +241,10 @@ function openCollection(collectionId: string) {
 }
 
 function onPickerCreate() {
+	agentTelemetry.trackStartedCreatingKnowledgeCollection({
+		source: 'agent',
+		agentId: props.agentId,
+	});
 	createOpen.value = true;
 }
 
@@ -307,6 +314,11 @@ function openManageCollections() {
 			data-testid="agent-collections-picker"
 			@update:open="pickerOpen = $event"
 		>
+			<template v-if="!sandboxConfigured" #headerNotice>
+				<div :class="$style.sandboxNotice">
+					<CollectionsSandboxCallout />
+				</div>
+			</template>
 			<div :class="$style.picker">
 				<ToolsConnectionModal
 					:open="pickerOpen"
@@ -364,6 +376,7 @@ function openManageCollections() {
 			v-model:open="createOpen"
 			:project-id="props.projectId"
 			:project-hint="projectHint"
+			:telemetry-source="{ source: 'agent', agentId: props.agentId }"
 			stacked
 			@created="onCollectionCreated"
 		/>
@@ -380,6 +393,10 @@ function openManageCollections() {
 	> .chip {
 		width: 100%;
 	}
+}
+
+.sandboxNotice {
+	contain: inline-size;
 }
 
 .picker {

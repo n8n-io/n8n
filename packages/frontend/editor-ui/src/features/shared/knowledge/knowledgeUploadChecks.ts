@@ -66,3 +66,25 @@ export function checkKnowledgeUpload(
 
 	return result;
 }
+
+export interface KnowledgeUploadRejectionReport {
+	reason: NonNullable<KnowledgeUploadCheck['rejection']> | 'file_type' | 'file_size';
+	fileCount: number;
+}
+
+/** The client rejections to report for one selection. A rejected selection reports only its own reason. */
+export function uploadRejectionReports(
+	check: KnowledgeUploadCheck,
+): KnowledgeUploadRejectionReport[] {
+	if (check.rejection) {
+		return [{ reason: check.rejection, fileCount: check.accepted.length }];
+	}
+	const reports: KnowledgeUploadRejectionReport[] = [];
+	if (check.wrongType.length > 0) {
+		reports.push({ reason: 'file_type', fileCount: check.wrongType.length });
+	}
+	if (check.tooLarge.length > 0) {
+		reports.push({ reason: 'file_size', fileCount: check.tooLarge.length });
+	}
+	return reports;
+}

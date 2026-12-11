@@ -112,7 +112,11 @@ describe('Vertex thinking options', () => {
 			thinking: { budgetTokens: 4096 },
 			expected: {
 				anthropic: {
-					thinking: { type: 'adaptive', display: 'summarized' },
+					thinking: {
+						type: 'adaptive',
+						display: 'summarized',
+						blockBinding: { prefixMismatchBehavior: 'drop_block' },
+					},
 					effort: 'medium',
 				},
 			},

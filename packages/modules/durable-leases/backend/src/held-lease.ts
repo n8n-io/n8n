@@ -48,6 +48,8 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private readyMarked = false;
 
+	private lastReadyCall: Promise<void> | undefined;
+
 	constructor(args: HeldLeaseArgs) {
 		this.kind = args.kind;
 		this.key = args.key;
@@ -77,6 +79,10 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		return this.readyMarked;
 	}
 
+	getEndReason(): LeaseEndReason | undefined {
+		return this.endReason;
+	}
+
 	abort(reason: LeaseEndReason): boolean {
 		if (this.endReason !== undefined) return false;
 		this.endReason = reason;
@@ -85,6 +91,20 @@ export class HeldLease implements Lease<LeaseTransaction> {
 	}
 
 	async ready(): Promise<void> {
+		const call = this.markReady();
+		this.lastReadyCall = call;
+		return await call;
+	}
+
+	/** Settles once the last `ready()` call settles, so the release sees whether its mark committed. */
+	async readyCallSettled(): Promise<void> {
+		await this.lastReadyCall?.then(
+			() => {},
+			() => {},
+		);
+	}
+
+	private async markReady(): Promise<void> {
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (this.readyMarked) return;
 		const marked = await this.leases.markReadyIfStillHeld(this.fence, {});

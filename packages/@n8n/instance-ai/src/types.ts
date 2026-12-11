@@ -2112,6 +2112,12 @@ export interface InstanceAiContext {
 	 * and rows carry `folder`. Absent or false keeps the pre-feature shape.
 	 */
 	folderExplorationEnabled?: boolean;
+	/**
+	 * Per-run gate of the node version change list, resolved by the host from the node version
+	 * picker flag. When true, a save that changes a node version returns the list. Absent or
+	 * false keeps the save result without it.
+	 */
+	nodeVersionChangesEnabled?: boolean;
 	/** True while the thread runs the host-seeded onboarding flow. Presence gates `leave-onboarding`. */
 	onboardingThread?: boolean;
 	/**

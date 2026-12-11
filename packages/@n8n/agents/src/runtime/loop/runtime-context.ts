@@ -36,7 +36,6 @@ import {
 	createModel,
 	resolveNativeToolDeferral,
 	supportsSplitSystemMessages,
-	usesOfficialAnthropicApi,
 } from '../model/model-factory';
 import { applyNativeToolDeferral, type NativeToolDeferral } from '../model/native-tool-deferral';
 import { applyOpenRouterPromptCache } from '../model/openrouter-prompt-cache';
@@ -530,11 +529,8 @@ export class RuntimeContextBuilder {
 	private buildThinkingProviderOptions(): Record<string, Record<string, unknown>> | undefined {
 		if (!this.config.thinking) return undefined;
 
-		const modelConfig = this.config.model;
-		const quirks = getModelProviderQuirks(modelConfig);
-		return quirks.thinkingToProviderOptions?.(this.config.thinking, this.modelId, {
-			isOfficialApi: usesOfficialAnthropicApi(modelConfig),
-		});
+		const quirks = getModelProviderQuirks(this.config.model);
+		return quirks.thinkingToProviderOptions?.(this.config.thinking, this.modelId);
 	}
 
 	/**
