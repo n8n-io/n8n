@@ -9,6 +9,7 @@ import type {
 	INodeExecutionData,
 	IRequestOptions,
 	IWorkflowSettings,
+	ModelUsageNodeSink,
 	OauthJweProxyProvider,
 	TrustedSourceDirectory,
 } from 'n8n-workflow';
@@ -91,6 +92,7 @@ declare module 'n8n-workflow' {
 		'dynamic-credentials'?: { credentialCheckProxy: DynamicCredentialCheckProxyProvider };
 		'oauth-jwe'?: { oauthJweProxyProvider: OauthJweProxyProvider };
 		'inbound-auth-core'?: { trustedSourceDirectory: TrustedSourceDirectory };
+		'model-usage'?: { sink: ModelUsageNodeSink };
 		// Project ID is currently only added on the additionalData if the user
 		// has data table listing permission for that project. We should consider
 		// that only data tables belonging to their respective projects are shown.

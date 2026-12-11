@@ -1563,6 +1563,45 @@ export interface ModelUsageNodeContext {
 	userId?: string;
 }
 
+/**
+ * One model call, ready to store. Mirrors `ModelUsageRecord` of `@n8n/ai-utilities/model-usage`,
+ * which documents each field. A type test in that package keeps the two the same.
+ */
+export interface ModelUsageNodeRecord {
+	id: string;
+	provider: string;
+	model: string;
+	providerResponseId?: string;
+	inputTokens: number;
+	outputTokens: number;
+	reasoningTokens?: number;
+	cacheReadTokens?: number;
+	cacheWriteTokens?: number;
+	units?: Partial<Record<'webSearchCall' | 'fileSearchCall' | 'codeExecutionCall', number>>;
+	startedAt?: Date;
+	finishedAt: Date;
+	capturedBy?: 'langchain' | 'ai-sdk' | 'http';
+	credential?: { id: string } | { managedBy: 'aiGateway' | 'assistant' };
+	context: {
+		callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
+		workflowId?: string;
+		executionId?: string;
+		executionMode?: string;
+		nodeName?: string;
+		nodeType?: string;
+		agentId?: string;
+		threadId?: string;
+		projectId?: string;
+		userId?: string;
+		credential?: { id: string } | { managedBy: 'aiGateway' | 'assistant' };
+	};
+}
+
+/** Receives the model calls that nodes report. Must not block and must not throw. */
+export interface ModelUsageNodeSink {
+	write(record: ModelUsageNodeRecord): void;
+}
+
 export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 	FunctionsBaseWithRequiredKeys<'getMode'> &
 	Pick<
@@ -1596,6 +1635,8 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 		}): ISupplyDataFunctions;
 		/** Who runs this node, for the records of its model calls. */
 		getModelUsageContext?(): ModelUsageNodeContext;
+		/** Where this node reports its model calls. `undefined` while model usage capture is off. */
+		getModelUsageSink?(): ModelUsageNodeSink | undefined;
 	};
 
 export interface IExecutePaginationFunctions extends IExecuteSingleFunctions {

@@ -15,6 +15,7 @@ import type {
 	ITaskMetadata,
 	IWorkflowExecuteAdditionalData,
 	ModelUsageNodeContext,
+	ModelUsageNodeSink,
 	Workflow,
 	WorkflowExecuteMode,
 	NodeConnectionType,
@@ -223,6 +224,10 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 			runExecutionData: this.runExecutionData,
 			mode: this.mode,
 		});
+	}
+
+	getModelUsageSink(): ModelUsageNodeSink | undefined {
+		return this.additionalData['model-usage']?.sink;
 	}
 
 	/** Returns true if the node is being executed as an AI Agent tool */

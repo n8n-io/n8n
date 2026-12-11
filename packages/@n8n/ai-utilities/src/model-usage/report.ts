@@ -66,6 +66,8 @@ export function createModelUsageRecord(
 			providerResponseId,
 			inputTokens: tokenCount(usage.inputTokens),
 			outputTokens: tokenCount(usage.outputTokens),
+			reasoningTokens:
+				usage.reasoningTokens === undefined ? undefined : tokenCount(usage.reasoningTokens),
 			cacheReadTokens:
 				usage.cacheReadTokens === undefined ? undefined : tokenCount(usage.cacheReadTokens),
 			cacheWriteTokens:
