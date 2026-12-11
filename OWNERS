@@ -357,7 +357,10 @@ packages/cli/src/modules/agents/integrations/           @n8n-io/nodes
 packages/@n8n/api-types/src/schemas/mcp-registry.schema.ts @n8n-io/nodes required
 packages/cli/templates/send-and-wait-no-action-required.handlebars @n8n-io/nodes required
 
-# Relay (AI gateway & credits)
+# Relay (AI gateway, credits & model usage)
+packages/@n8n/ai-utilities/src/model-usage/             @n8n-io/relay
+packages/core/src/execution-engine/model-usage-context.ts @n8n-io/relay
+packages/core/src/execution-engine/__tests__/model-usage-context.test.ts @n8n-io/relay
 packages/cli/src/services/ai-gateway.service.ts         @n8n-io/relay required
 packages/cli/src/services/ai-gateway-eligibility.ts     @n8n-io/relay required
 packages/cli/src/services/free-ai-credits.service.ts    @n8n-io/relay required

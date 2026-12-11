@@ -14,6 +14,7 @@ import type {
 	ITaskDataConnections,
 	ITaskMetadata,
 	IWorkflowExecuteAdditionalData,
+	ModelUsageNodeContext,
 	Workflow,
 	WorkflowExecuteMode,
 	NodeConnectionType,
@@ -21,6 +22,8 @@ import type {
 	NodeExecutionHint,
 } from 'n8n-workflow';
 import { jsonParse, NodeConnectionTypes } from 'n8n-workflow';
+
+import { buildModelUsageNodeContext } from '../model-usage-context';
 
 import { BaseExecuteContext } from './base-execute-context';
 import {
@@ -213,6 +216,13 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 	getNextRunIndex(): number {
 		const nodeName = this.node.name;
 		return this.runExecutionData.resultData.runData[nodeName]?.length ?? 0;
+	}
+
+	getModelUsageContext(): ModelUsageNodeContext {
+		return buildModelUsageNodeContext(this.workflow, this.node, this.additionalData, {
+			runExecutionData: this.runExecutionData,
+			mode: this.mode,
+		});
 	}
 
 	/** Returns true if the node is being executed as an AI Agent tool */
