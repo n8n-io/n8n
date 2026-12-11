@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { PromotionPromoteCheck, PromotionProviderType } from '@n8n/api-types';
+import {
+	supportsPromotionReviews,
+	type PromotionPromoteCheck,
+	type PromotionProviderType,
+} from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -18,7 +22,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import isEqual from 'lodash/isEqual';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
-import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
+import { usePromotionReviewPolicy } from '../composables/usePromotionReviewPolicy';
 import { usePromotionUnresolvedSummary } from '../composables/usePromotionUnresolvedSummary';
 import { httpUrl, notIncludedNote, warningSegments } from '../promotionResult';
 import { fetchPromoteCheck, promotePackage } from '../promotionsSettings.api';
@@ -43,7 +47,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
-const { isAlwaysRequired } = usePromotionRequireApproval();
+const { isAlwaysRequired, isReviewsOff } = usePromotionReviewPolicy();
 
 const commitMessage = ref('');
 const isSubmitting = ref(false);
@@ -105,11 +109,17 @@ const dialogTitle = computed(() =>
 			}),
 );
 
-// The server pushes a new branch when "Require approval" is "Always required", whatever the
-// environment setting is. Undefined while that setting is unknown.
-const createsBranch = computed(() =>
-	props.createBranchOnPromotion ? true : isAlwaysRequired.value,
-);
+// The server overrides the environment setting: no branch while reviews are off, and a new
+// branch for a provider with reviews when "Require approval" is "Always required". Undefined
+// while the policy is unknown and could change the result.
+const createsBranch = computed(() => {
+	if (isReviewsOff.value === true) return false;
+	if (!props.createBranchOnPromotion && !supportsPromotionReviews(props.providerType)) {
+		return false;
+	}
+	if (isReviewsOff.value === undefined) return undefined;
+	return props.createBranchOnPromotion || isAlwaysRequired.value;
+});
 
 const bodyText = computed(() => {
 	if (createsBranch.value === undefined) {

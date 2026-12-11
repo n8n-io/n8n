@@ -210,10 +210,15 @@ describe('PromoteSelectionDialog', () => {
 
 		const field = await findByTestId('promote-commit-message');
 		expect(field).toHaveAttribute('maxlength', '1000');
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
 
 		await userEvent.type(field, 'Route leads');
 
 		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('11/1000');
+
+		await userEvent.clear(field);
+
+		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
 	});
 
 	it('closes without confirming on cancel', async () => {

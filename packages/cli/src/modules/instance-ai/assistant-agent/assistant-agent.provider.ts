@@ -8,6 +8,7 @@ import {
 import {
 	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	InstanceAiConfirmRequestDto,
 	type AiPreferencesAppliedPayload,
 	type InstanceAiAgentAttachment,
@@ -57,7 +58,7 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import { EventService, TelemetryProxy } from '@n8n/backend-services';
+import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { toUserLike } from '@/utils/to-user-like';
@@ -213,6 +214,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly turnEvents: SystemAgentTurnEventsService,
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
+		private readonly postHogClient: PostHogClient,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -222,6 +224,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	/** The OTel spans of a turn record inputs and outputs only when the operator opts in. */
 	recordsTraceContent(): boolean {
 		return this.agentsConfig.tracingRecordAssistant;
+	}
+
+	/** The sandbox files have their own rollout flag for the Assistant. Off by default. */
+	async usesSandboxFiles(): Promise<boolean> {
+		return (
+			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_SANDBOX_FILES_FLAG)) === true
+		);
 	}
 
 	/**

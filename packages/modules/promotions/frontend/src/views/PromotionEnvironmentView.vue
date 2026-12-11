@@ -2,6 +2,7 @@
 import {
 	isPromotionGitHostType,
 	promotionProviderTypeSchema,
+	supportsPromotionReviews,
 	type PromotionDirection,
 	type PromotionEnvironmentScope,
 	type PromotionProviderType,
@@ -10,6 +11,7 @@ import {
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nFormInput,
@@ -21,6 +23,7 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nText,
+	type IconName,
 } from '@n8n/design-system';
 import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
@@ -33,7 +36,7 @@ import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import PromotionGitHostSelect from '../components/PromotionGitHostSelect.vue';
 import PromotionProviderDialog from '../components/PromotionProviderDialog.vue';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
-import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
+import { usePromotionReviewPolicy } from '../composables/usePromotionReviewPolicy';
 import {
 	ENVIRONMENTS_PLAN_DOCS_URL,
 	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
@@ -74,12 +77,17 @@ const documentTitle = useDocumentTitle({
 });
 const { canConnect, connect, connectErrors } = usePromotionCheckout();
 // The form still saves the environment's own setting, so it applies again when the lock goes.
-const { isAlwaysRequired: isReviewLocked } = usePromotionRequireApproval();
+const { isAlwaysRequired, isReviewsOff } = usePromotionReviewPolicy();
 
 const isProjectEnvironment = props.scope === 'projects';
 const overview = {
 	name: isProjectEnvironment ? PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW : PROMOTIONS_SETTINGS_VIEW,
 };
+const upcomingProviders = [
+	{ id: 'bitbucket', icon: 'git-branch' },
+	{ id: 'github', icon: 'git-branch' },
+	{ id: 'n8n', icon: 'n8n' },
+] as const satisfies ReadonlyArray<{ id: 'bitbucket' | 'github' | 'n8n'; icon: IconName }>;
 
 const isLoading = ref(true);
 const step = ref<'provider' | 'settings'>(props.environmentId ? 'settings' : 'provider');
@@ -117,6 +125,12 @@ const pageTitle = computed(() =>
 watch(pageTitle, (title) => documentTitle.set(title), { immediate: true });
 const providerId = computed(() => sharedProvider.value?.id ?? createdProviderId.value);
 const providerType = computed(() => sharedProvider.value?.type ?? pickedType.value);
+// "Always required" applies only to providers that can enforce a review.
+const isReviewLocked = computed(() =>
+	providerType.value && supportsPromotionReviews(providerType.value)
+		? isAlwaysRequired.value
+		: false,
+);
 const hasHostApi = computed(
 	() => !!providerType.value && isPromotionGitHostType(providerType.value),
 );
@@ -386,6 +400,26 @@ onBeforeRouteLeave(() => {
 						<N8nIcon icon="chevron-right" color="text-light" size="small" />
 					</template>
 				</N8nSettingsRow>
+				<N8nSettingsRow
+					v-for="provider in upcomingProviders"
+					:key="provider.id"
+					clickable
+					disabled
+					:title="i18n.baseText(`settings.promotions.providers.type.${provider.id}`)"
+					:description="
+						i18n.baseText(`settings.promotions.environment.provider.${provider.id}.description`)
+					"
+					:data-test-id="`promotion-provider-type-${provider.id}`"
+				>
+					<template #visual>
+						<N8nIcon :icon="provider.icon" size="xlarge" />
+					</template>
+					<template #action>
+						<N8nBadge variant="subtle" size="small">
+							{{ i18n.baseText('settings.promotions.environment.provider.comingSoon') }}
+						</N8nBadge>
+					</template>
+				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 			<div :class="$style.footer">
 				<N8nButton variant="outline" @click="router.push(overview)">
@@ -525,7 +559,7 @@ onBeforeRouteLeave(() => {
 							/>
 
 							<N8nCheckbox
-								v-if="direction === 'promote'"
+								v-if="direction === 'promote' && !isReviewsOff"
 								:model-value="isReviewLocked === true || form.createBranchOnPromotion"
 								:disabled="isSaving || isReviewLocked === true"
 								data-test-id="promotion-environment-create-branch"
