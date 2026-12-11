@@ -19,6 +19,7 @@ import { sleep } from '@n8n/utils/sleep';
 import type { EvalMockHttpResponse, FixtureSizeHint } from 'n8n-core';
 import type { IHttpRequestOptions, INode } from 'n8n-workflow';
 import { buildPdfWithText, synthesizeBinaryFixture } from 'n8n-core';
+import { parseAwsUrl } from 'n8n-nodes-base/aws-credentials';
 import { HTTP_REQUEST_AS_TOOL_NODE_TYPE, HTTP_REQUEST_NODE_TYPE } from 'n8n-workflow';
 import { z } from 'zod';
 
@@ -1292,7 +1293,6 @@ function applyEndpointNormalizers(
 
 // Virtual-hosted (`<bucket>.s3.<region>`) and path-style (`s3.<region>`, for bucket names with a dot).
 const S3_HOST = /(?:^|\.)s3[.-]/;
-const S3_REGION_HOST = /(?:^|\.)s3[.-]([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com$/;
 
 /**
  * The S3 node looks up the bucket region with `GET /?location=` before it lists the
@@ -1318,7 +1318,8 @@ function normalizeS3BucketLocation(
 		url.searchParams.has('location');
 	if (!hasLocation) return;
 
-	const region = S3_REGION_HOST.exec(url.hostname)?.[1] ?? 'us-east-1';
+	// Also reads dual-stack, FIPS and dash-region hosts that a custom S3 endpoint can use.
+	const region = parseAwsUrl(url).region ?? 'us-east-1';
 	spec.type = 'text';
 	spec.contentType = 'application/xml';
 	spec.textBody = `<?xml version="1.0" encoding="UTF-8"?>\n<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${region}</LocationConstraint>`;

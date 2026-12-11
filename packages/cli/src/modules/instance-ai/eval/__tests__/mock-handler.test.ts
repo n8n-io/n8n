@@ -1773,6 +1773,31 @@ describe('S3 bucket location lookup', () => {
 			request: { url: 'https://s3.amazonaws.com/my.leads?location=', method: 'GET' },
 			region: 'us-east-1',
 		},
+		{
+			label: 'dual-stack host',
+			request: { url: 'https://leads.s3.dualstack.eu-west-1.amazonaws.com/?location=' },
+			region: 'eu-west-1',
+		},
+		{
+			label: 'FIPS host',
+			request: { url: 'https://leads.s3-fips.us-east-2.amazonaws.com/?location=' },
+			region: 'us-east-2',
+		},
+		{
+			label: 'FIPS dual-stack path-style host',
+			request: { url: 'https://s3-fips.dualstack.us-gov-west-1.amazonaws.com/my.leads?location=' },
+			region: 'us-gov-west-1',
+		},
+		{
+			label: 'legacy dash-region host',
+			request: { url: 'https://leads.s3-ap-southeast-2.amazonaws.com/?location=' },
+			region: 'ap-southeast-2',
+		},
+		{
+			label: 'bucket name shaped like a region, host without a region',
+			request: { url: 'https://eu-west-1.s3.amazonaws.com/?location=' },
+			region: 'us-east-1',
+		},
 	])(
 		'answers the region lookup with a LocationConstraint document ($label)',
 		async ({ request, region }) => {
