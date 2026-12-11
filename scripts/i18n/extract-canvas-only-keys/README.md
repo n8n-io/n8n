@@ -68,8 +68,7 @@ When a change to the editor hides a component in canvas-only mode, add the compo
 
 ## Warnings
 
-The warnings are for n8n developers who maintain the script. They show where the script
-cannot follow the code. To print them on stderr, add `--warnings`:
+With `--warnings`, the script also prints on stderr the places where it cannot follow the code:
 
 ```bash
 node scripts/i18n/extract-canvas-only-keys/extract-canvas-only-keys.mjs --warnings \
