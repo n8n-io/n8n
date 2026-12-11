@@ -49,7 +49,11 @@ import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, validateFieldType } from 'n8n-workfl
 import { DataTableColumn } from './data-table-column.entity';
 import { DataTableColumnRepository } from './data-table-column.repository';
 import { DataTableCsvImportService } from './data-table-csv-import.service';
-import { DataTableRowsRepository, type CsvExportSnapshot } from './data-table-rows.repository';
+import {
+	DATA_TABLE_TIMESTAMP_COLUMNS,
+	DataTableRowsRepository,
+	type CsvExportSnapshot,
+} from './data-table-rows.repository';
 import { DataTableSizeValidator } from './data-table-size-validator.service';
 import type { DataTable } from './data-table.entity';
 import { DataTableRepository } from './data-table.repository';
@@ -570,6 +574,44 @@ export class DataTableService {
 		await this.dataTableRepository.touchUpdatedAt(dataTableId);
 
 		return result;
+	}
+
+	/**
+	 * Inserts rows that carry their own `createdAt` and `updatedAt`. Use it only to
+	 * rebuild a past state of a table, such as the starting data of an eval run.
+	 * A row that gives one of the two times gets the same time for the other one.
+	 */
+	async insertRowsWithTimestamps(dataTableId: string, projectId: string, rows: DataTableRows) {
+		await this.validateDataTableSize();
+		await this.validateDataTableExists(dataTableId, projectId);
+
+		const timestampColumns = DATA_TABLE_TIMESTAMP_COLUMNS.map((name) => ({
+			name,
+			type: DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP[name],
+		}));
+
+		await this.transactionRunner.run({}, async (ctx) => {
+			const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
+			const transformedRows = this.validateAndTransformRows(rows, [
+				...columns,
+				...timestampColumns,
+			]).map((row) => {
+				const createdAt = row.createdAt ?? row.updatedAt ?? null;
+				if (createdAt === null) return row;
+				return { ...row, createdAt, updatedAt: row.updatedAt ?? createdAt };
+			});
+
+			await this.dataTableRowsRepository.insertRowsWithTimestamps(
+				dataTableId,
+				transformedRows,
+				columns,
+				ctx,
+			);
+		});
+
+		this.dataTableSizeValidator.reset();
+
+		await this.dataTableRepository.touchUpdatedAt(dataTableId);
 	}
 
 	async upsertRow(
