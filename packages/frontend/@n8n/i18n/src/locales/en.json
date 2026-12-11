@@ -10809,6 +10809,7 @@
 	"instanceAi.mentions.buttonLabelWithAgents": "Mention a workflow, node, group, or agent",
 	"instanceAi.mentions.artifactsSection": "Artifacts",
 	"instanceAi.mentions.workflowsSection": "Workflows",
+	"instanceAi.mentions.gatewayActions": "Gateway credits actions",
 	"instanceAi.mentions.searchPlaceholder": "Search workflows, nodes, and groups",
 	"instanceAi.mentions.searchPlaceholderWithAgents": "Search workflows, nodes, groups, and agents",
 	"instanceAi.mentions.loadingWorkflowContents": "Loading workflow contents…",

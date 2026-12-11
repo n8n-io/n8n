@@ -1,5 +1,9 @@
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useRecentWorkflowsStore } from '@/app/stores/recentWorkflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { listAgentsPage } from '@/features/agents/composables/useAgentApi';
@@ -19,6 +23,7 @@ import {
 	buildWorkflowMentionItem,
 	MAX_MENTION_RESULTS,
 } from '../utils/buildMentionItems';
+import { buildGatewayActionItems } from '../utils/buildGatewayActionItems';
 import { searchMentionItems } from '../utils/searchMentionItems';
 import type { useArtifactMentionIndex } from './useArtifactMentionIndex';
 
@@ -198,6 +203,36 @@ export function createAgentMentionSourceProvider(options: {
 	};
 }
 
+/**
+ * The node actions that Gateway credits cover. Browse lists all of them, so the
+ * picker can show them in one sub-menu. Without Gateway credits, or when its
+ * config fails to load, there are none.
+ */
+export function createGatewayActionMentionSourceProvider(): MentionSourceProvider {
+	const settingsStore = useSettingsStore();
+	const aiGatewayStore = useAiGatewayStore();
+	const nodeTypesStore = useNodeTypesStore();
+
+	async function listActions(): Promise<AssistantMentionItem[]> {
+		if (!settingsStore.isAiGatewayEnabled) return [];
+		await Promise.all([aiGatewayStore.fetchConfig(), useNodeTypesLoad().whenLoaded()]);
+		return buildGatewayActionItems(aiGatewayStore.config, (nodeType) =>
+			nodeTypesStore.getNodeType(nodeType),
+		);
+	}
+
+	return {
+		id: 'gatewayActions',
+		browseLimit: Number.POSITIVE_INFINITY,
+		async browse() {
+			return await listActions();
+		},
+		async search(query) {
+			return searchMentionItems(await listActions(), query, MAX_MENTION_RESULTS);
+		},
+	};
+}
+
 export function useAssistantMentionSources(
 	providers: readonly MentionSourceProvider[],
 	options: { excludedKeys?: MaybeRefOrGetter<ReadonlySet<string>> } = {},
@@ -221,7 +256,7 @@ export function useAssistantMentionSources(
 			id: provider.id,
 			items: (browseItemsByProvider.get(provider.id) ?? [])
 				.filter((item) => !excludedKeys?.has(item.key) || item.hasChildren)
-				.slice(0, MAX_MENTION_RESULTS),
+				.slice(0, provider.browseLimit ?? MAX_MENTION_RESULTS),
 		}));
 	}
 

@@ -223,7 +223,7 @@ export function useAssistantAgentMentions(options: {
 
 		picked.set(token.href, { item, attachment });
 		const existingArtifact =
-			item.kind === 'agent'
+			item.kind === 'agent' || item.kind === 'gatewayAction'
 				? undefined
 				: options.artifacts().find((artifact) => artifact.id === item.workflowId);
 		telemetry.trackMentionSelected(selection, existingArtifact);

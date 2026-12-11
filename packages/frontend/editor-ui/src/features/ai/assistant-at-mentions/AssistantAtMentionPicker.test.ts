@@ -8,7 +8,9 @@ import { defineComponent, h, ref } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { sleep } from '@n8n/utils/sleep';
 
 import AssistantAtMentionPicker from './AssistantAtMentionPicker.vue';
@@ -431,6 +433,86 @@ describe('AssistantAtMentionPicker', () => {
 		await rerender({ modelValue: false });
 		await rerender({ modelValue: true });
 		expect(readOpenMetrics?.()).toMatchObject({ submenuOpenCount: 0 });
+	});
+
+	describe('Gateway credits actions', () => {
+		const firecrawlType = 'firecrawl.firecrawl';
+
+		function enableGatewayActions() {
+			useSettingsStore().settings.aiGateway = { enabled: true } as never;
+			useAiGatewayStore().config = {
+				nodes: [firecrawlType],
+				credentialTypes: ['firecrawlApi'],
+				providerConfig: {},
+				supportedActions: { [firecrawlType]: { default: ['scrape'] } },
+			};
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			nodeTypesStore.getNodeType = vi.fn().mockReturnValue({
+				displayName: 'Firecrawl',
+				name: firecrawlType,
+				version: 1,
+				icon: 'fa:fire',
+				outputs: ['main'],
+				properties: [
+					{
+						displayName: 'Operation',
+						name: 'operation',
+						type: 'options',
+						default: 'scrape',
+						displayOptions: { show: { resource: ['default'] } },
+						options: [{ name: 'Scrape', value: 'scrape', action: 'Scrape a URL' }],
+					},
+				],
+			} as never);
+		}
+
+		it('lists the actions in a sub-menu with the provider logo and emits the action', async () => {
+			enableGatewayActions();
+			const { findByRole, findByText, emitted } = renderComponent({
+				props: { modelValue: true, query: '' },
+			});
+
+			const folder = await findByRole('menuitem', { name: /Gateway credits actions/ });
+			expect(folder.querySelector('[data-icon="wallet"]')).toBeVisible();
+			await userEvent.click(folder);
+			const action = (await findByText('Scrape a URL')).closest('[role="menuitem"]');
+			expect(action?.querySelector('.n8n-node-icon')).toBeVisible();
+			await userEvent.click(action as HTMLElement);
+
+			const selection = (emitted().select as unknown[][] | undefined)?.[0]?.[0] as
+				| AssistantMentionSelection
+				| undefined;
+			expect(selection).toMatchObject({
+				item: { kind: 'gatewayAction', source: 'gatewayActions', label: 'Scrape a URL' },
+				attachment: {
+					type: 'gatewayAction',
+					nodeType: firecrawlType,
+					resource: 'default',
+					operation: 'scrape',
+					name: 'Scrape a URL',
+					serviceName: 'Firecrawl',
+				},
+			});
+		});
+
+		it('finds an action by the name of its service', async () => {
+			enableGatewayActions();
+			const { findByTitle } = renderComponent({ props: { modelValue: true, query: 'firecr' } });
+
+			const result = (await findByTitle('Firecrawl > Scrape a URL')).closest('[role="menuitem"]');
+			expect(result?.querySelector('.n8n-node-icon')).toBeVisible();
+		});
+
+		it('hides the actions when Gateway credits are off', async () => {
+			enableGatewayActions();
+			useSettingsStore().settings.aiGateway = { enabled: false } as never;
+			const { findByText, queryByText } = renderComponent({
+				props: { modelValue: true, query: '', artifacts: [{ id: 'w1', name: 'Orders' }] },
+			});
+
+			await findByText('Orders');
+			expect(queryByText('Gateway credits actions')).not.toBeInTheDocument();
+		});
 	});
 
 	it('shows a retry action when workflow browse fails', async () => {

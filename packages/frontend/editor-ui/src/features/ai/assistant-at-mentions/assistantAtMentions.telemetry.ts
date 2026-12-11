@@ -96,6 +96,7 @@ export function useAssistantAtMentionsTelemetry(options: {
 			kind: selection.item.kind,
 			mode: selection.telemetry.mode,
 			source: selection.item.source,
+			gateway_node_type: selection.item.kind === 'gatewayAction' ? selection.item.nodeType : null,
 			result_position: selection.telemetry.resultPosition,
 			query_length: selection.telemetry.queryLength,
 			already_artifact: existingArtifact !== undefined,

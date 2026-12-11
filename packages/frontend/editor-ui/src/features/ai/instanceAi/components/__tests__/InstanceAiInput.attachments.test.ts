@@ -603,6 +603,7 @@ describe('InstanceAiInput — mention attachments', () => {
 				kind: 'workflow',
 				mode: 'browse',
 				source: 'workflows',
+				gateway_node_type: null,
 				result_position: 1,
 				query_length: 0,
 				already_artifact: true,
@@ -646,6 +647,7 @@ describe('InstanceAiInput — mention attachments', () => {
 			node: 0,
 			group: 0,
 			agent: 0,
+			gatewayAction: 0,
 		});
 		expect(firstSubmit[6]).toEqual(['w1']);
 
@@ -690,6 +692,7 @@ describe('InstanceAiInput — mention attachments', () => {
 				kind: 'node',
 				mode: 'search',
 				source: 'artifacts',
+				gateway_node_type: null,
 				result_position: 2,
 				query_length: 3,
 				already_artifact: false,

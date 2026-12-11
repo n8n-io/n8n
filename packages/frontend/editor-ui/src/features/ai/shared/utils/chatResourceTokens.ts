@@ -7,6 +7,7 @@ const CHAT_TOKEN_ICONS: Record<string, IconName> = {
 	agent: 'robot',
 	node: 'box',
 	group: 'group',
+	gatewayAction: 'wallet',
 };
 
 /** The icon of an inline chat token, from the resource kind in its target. */

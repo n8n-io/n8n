@@ -85,7 +85,7 @@ const draftWorkflowPreviewProps = {
 	runtime: assistantRuntime.optional(),
 };
 const taxonomyInspirationVariant = z.enum(['control', 'variant']);
-const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent']);
+const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent', 'gatewayAction']);
 const assistantMentionTriggerSource = z.enum(['typed', 'button']);
 /** Cap on the query text the empty-search event carries; the emitter cuts to it after redaction. */
 export const ASSISTANT_MENTION_QUERY_TEXT_MAX_LENGTH = 100;
@@ -106,6 +106,7 @@ const assistantMentionCounts = z
 		node: mentionCount,
 		group: mentionCount,
 		agent: mentionCount,
+		gatewayAction: mentionCount.describe('Node actions that Gateway credits cover'),
 	})
 	.describe('Picker mentions attached to the message, by kind');
 // Shared by the send and response events so context cuts use the same columns.
@@ -952,12 +953,19 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	USER_SELECTED_AI_ASSISTANT_MENTION: {
 		name: 'User selected AI Assistant mention',
 		description:
-			'The user selected a workflow, node, canvas group, or agent from the n8n Assistant mention picker. A pick of a mention that is already staged also counts, so every open ends in this event or in "User dismissed AI Assistant mention picker". The event contains interaction metadata but no resource names or IDs.',
+			'The user selected a workflow, node, canvas group, agent, or Gateway credits action from the n8n Assistant mention picker. A pick of a mention that is already staged also counts, so every open ends in this event or in "User dismissed AI Assistant mention picker". The event contains interaction metadata but no resource names or IDs.',
 		properties: z.object({
 			thread_id: assistantMentionThreadId,
 			kind: assistantMentionKind,
 			mode: z.enum(['browse', 'search']),
-			source: z.enum(['artifacts', 'workflows', 'agents']),
+			source: z.enum(['artifacts', 'workflows', 'agents', 'gatewayActions']),
+			gateway_node_type: z
+				.string()
+				.nullable()
+				.optional()
+				.describe(
+					'Node type of the picked Gateway credits action, for example "@mendable/n8n-nodes-firecrawl.firecrawl". Null for other kinds',
+				),
 			result_position: z
 				.number()
 				.int()

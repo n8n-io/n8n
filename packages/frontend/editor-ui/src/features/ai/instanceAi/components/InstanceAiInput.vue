@@ -34,6 +34,7 @@ import {
 	buildAgentMentionKey,
 	buildMentionKey,
 } from '@/features/ai/assistant-at-mentions/utils/buildMentionItems';
+import { buildGatewayActionMentionKey } from '@/features/ai/assistant-at-mentions/utils/buildGatewayActionItems';
 import { INSTANCE_AI_EMPTY_STATE_SUGGESTIONS_VERSION } from '../emptyStateSuggestions';
 import { useInstanceAiPromptSuggestionsTelemetry } from '../instanceAiPromptSuggestions.telemetry';
 import { instanceAiResponseNow } from '../instanceAi.responseTiming';
@@ -346,6 +347,16 @@ const excludedMentionContext = computed(() => {
 			keys.add(buildAgentMentionKey(attachment.id));
 			continue;
 		}
+		if (attachment.type === 'gatewayAction') {
+			keys.add(
+				buildGatewayActionMentionKey(
+					attachment.nodeType,
+					attachment.resource,
+					attachment.operation,
+				),
+			);
+			continue;
+		}
 		if (attachment.type !== 'nodes') continue;
 
 		for (const set of attachment.sets) {
@@ -428,7 +439,7 @@ const mentionAttachments = useAssistantMentionAttachments({
 async function selectStagedMention(selection: AssistantMentionSelection): Promise<void> {
 	const { item } = selection;
 	const existingArtifact =
-		item.kind === 'agent'
+		item.kind === 'agent' || item.kind === 'gatewayAction'
 			? undefined
 			: props.mentionArtifacts.find((artifact) => artifact.id === item.workflowId);
 	const result = mentionAttachments.select(selection);

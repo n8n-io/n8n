@@ -18,6 +18,21 @@ export function buildMentionAttachment(
 		};
 	}
 
+	if (item.kind === 'gatewayAction') {
+		return {
+			item,
+			attachment: {
+				type: 'gatewayAction',
+				nodeType: item.nodeType,
+				...(item.resource !== undefined ? { resource: item.resource } : {}),
+				operation: item.operation,
+				name: item.label,
+				serviceName: item.serviceName,
+			},
+			truncated: false,
+		};
+	}
+
 	if (item.kind === 'workflow') {
 		return {
 			item,

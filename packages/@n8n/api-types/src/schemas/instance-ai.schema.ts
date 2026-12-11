@@ -1883,12 +1883,33 @@ export const instanceAiElementAttachmentSchema = appPreviewElementSchema.extend(
 });
 export type InstanceAiElementAttachment = z.infer<typeof instanceAiElementAttachmentSchema>;
 
+/**
+ * A node action that Gateway credits cover, picked from the @ menu. Carries no
+ * bytes: the agent looks up the node and adds the action with the managed
+ * Gateway credits credential, so the user needs no API key.
+ */
+export const instanceAiGatewayActionAttachmentSchema = z.object({
+	type: z.literal('gatewayAction'),
+	nodeType: z.string().min(1).max(255),
+	/** Absent for a node that has operations but no resources. */
+	resource: z.string().min(1).max(255).optional(),
+	operation: z.string().min(1).max(255),
+	/** The action label that the user picked, for example "Scrape a URL". */
+	name: z.string().max(255),
+	/** The display name of the node, for example "Firecrawl". */
+	serviceName: z.string().max(255),
+});
+export type InstanceAiGatewayActionAttachment = z.infer<
+	typeof instanceAiGatewayActionAttachmentSchema
+>;
+
 /** A resource reference attachable to a message (as opposed to a binary file). */
 export const instanceAiResourceAttachmentSchema = z.discriminatedUnion('type', [
 	instanceAiWorkflowAttachmentSchema,
 	instanceAiAgentAttachmentSchema,
 	instanceAiNodesAttachmentSchema,
 	instanceAiElementAttachmentSchema,
+	instanceAiGatewayActionAttachmentSchema,
 ]);
 export type InstanceAiResourceAttachment = z.infer<typeof instanceAiResourceAttachmentSchema>;
 

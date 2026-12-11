@@ -3296,7 +3296,14 @@ describe('AssistantAgentThreadView', () => {
 			expect(telemetryTrack).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
 				expect.objectContaining({
-					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1 },
+					mention_counts: {
+						total: 2,
+						workflow: 1,
+						node: 0,
+						group: 0,
+						agent: 1,
+						gatewayAction: 0,
+					},
 				}),
 			);
 			expect(getByTestId('workflow-preview-stub')).toBeInTheDocument();

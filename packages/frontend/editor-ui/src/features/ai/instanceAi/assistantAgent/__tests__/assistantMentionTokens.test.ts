@@ -174,4 +174,55 @@ describe('assistantMentionTokens', () => {
 			otherAgent,
 		]);
 	});
+
+	describe('Gateway credits actions', () => {
+		const gatewayActionItem: AssistantMentionItem = {
+			key: 'gatewayAction:@acme/n8n-nodes-firecrawl.firecrawl:default:scrape',
+			kind: 'gatewayAction',
+			source: 'gatewayActions',
+			label: 'Scrape a URL',
+			breadcrumbs: ['Firecrawl', 'Scrape a URL'],
+			entityId: 'gatewayAction:@acme/n8n-nodes-firecrawl.firecrawl:default:scrape',
+			nodeType: '@acme/n8n-nodes-firecrawl.firecrawl',
+			nodeTypeVersion: 1,
+			resource: 'default',
+			operation: 'scrape',
+			serviceName: 'Firecrawl',
+		};
+		const attachment = {
+			type: 'gatewayAction' as const,
+			nodeType: '@acme/n8n-nodes-firecrawl.firecrawl',
+			resource: 'default',
+			operation: 'scrape',
+			name: 'Scrape a URL',
+			serviceName: 'Firecrawl',
+		};
+
+		it('points a token at the node type, resource and operation', () => {
+			expect(mentionHref(gatewayActionItem)).toBe(
+				'n8n-resource://gatewayAction/%40acme%2Fn8n-nodes-firecrawl.firecrawl/default/scrape',
+			);
+			expect(mentionHref({ ...gatewayActionItem, resource: undefined })).toBe(
+				'n8n-resource://gatewayAction/%40acme%2Fn8n-nodes-firecrawl.firecrawl/scrape',
+			);
+		});
+
+		it('sends the action of a token and tells that the text shows it inline', () => {
+			const href = mentionHref(gatewayActionItem);
+			const text = `Give it [@Scrape a URL](${href})`;
+			const picked = new Map<string, PickedMention>([
+				[href, { item: gatewayActionItem, attachment }],
+			]);
+
+			expect(mentionAttachmentsOf(text, picked)).toEqual([attachment]);
+			expect(isMentionedInline(attachment, text)).toBe(true);
+			expect(isMentionedInline({ ...attachment, operation: 'crawl' }, text)).toBe(false);
+		});
+
+		it('drops an action that is already attached', () => {
+			const other = { ...attachment, operation: 'crawl' };
+
+			expect(withoutAttachedResources([attachment, other], [attachment])).toEqual([other]);
+		});
+	});
 });

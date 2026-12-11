@@ -40,6 +40,7 @@ import { useArtifactMentionIndex } from './composables/useArtifactMentionIndex';
 import {
 	createAgentMentionSourceProvider,
 	createArtifactMentionSourceProvider,
+	createGatewayActionMentionSourceProvider,
 	createWorkflowMentionSourceProvider,
 	useAssistantMentionSources,
 } from './composables/useAssistantMentionSources';
@@ -54,6 +55,8 @@ const RETRY_ITEM_PREFIX = 'retry:';
 const RETRY_SOURCES_ITEM_ID = 'retry-sources';
 const ERROR_ITEM_PREFIX = 'error:';
 const LOADING_ITEM_PREFIX = 'loading:';
+/** The browse row that opens the sub-menu of Gateway credits actions. */
+const GATEWAY_ACTIONS_ITEM_ID = 'gateway-actions';
 
 type MentionMenuItem = DropdownMenuItemProps<string, MentionMenuData>;
 
@@ -146,6 +149,8 @@ const workflowProvider = createWorkflowMentionSourceProvider({
 });
 const sources = useAssistantMentionSources(
 	[
+		// First, so the Gateway credits actions lead the browse list.
+		createGatewayActionMentionSourceProvider(),
 		artifactProvider,
 		workflowProvider,
 		...(includesAgents
@@ -159,7 +164,17 @@ let highlightedForCurrentOpen = false;
 let submenuOpenCount = 0;
 
 function nodeCountOf(item: AssistantMentionItem): number | undefined {
-	return item.kind === 'agent' ? undefined : item.nodeCount;
+	return item.kind === 'agent' || item.kind === 'gatewayAction' ? undefined : item.nodeCount;
+}
+
+function nodeTypeOf(item: AssistantMentionItem): INodeTypeDescription | null | undefined {
+	if (item.kind === 'gatewayAction') {
+		return nodeTypesStore.getNodeType(item.nodeType, item.nodeTypeVersion);
+	}
+	if (item.kind === 'node' && item.nodeTypeName) {
+		return nodeTypesStore.getNodeType(item.nodeTypeName, item.nodeTypeVersion);
+	}
+	return undefined;
 }
 
 function isMenuItem(item: MentionMenuItem | undefined): item is MentionMenuItem {
@@ -171,7 +186,7 @@ function toMenuItem(item: AssistantMentionItem, searchMode: boolean): MentionMen
 	let children = item.children?.map((child) => toMenuItem(child, false)).filter(isMenuItem);
 	if (isExcluded && children?.length === 0) return undefined;
 	if (isExcluded && !item.hasChildren) return undefined;
-	if (item.hasChildren && !children && item.kind !== 'agent') {
+	if (item.hasChildren && !children && item.kind !== 'agent' && item.kind !== 'gatewayAction') {
 		const indexEntry = artifactIndex.getEntry(item.workflowId);
 		children =
 			indexEntry?.status === 'error'
@@ -200,10 +215,8 @@ function toMenuItem(item: AssistantMentionItem, searchMode: boolean): MentionMen
 		label: searchMode ? item.breadcrumbs.join(' > ') : item.label,
 		data: {
 			item,
-			...(item.kind === 'node' && item.nodeTypeName
-				? {
-						nodeType: nodeTypesStore.getNodeType(item.nodeTypeName, item.nodeTypeVersion),
-					}
+			...(item.kind === 'node' || item.kind === 'gatewayAction'
+				? { nodeType: nodeTypeOf(item) }
 				: {}),
 		},
 		selectable: item.hasChildren && !isExcluded ? true : undefined,
@@ -242,6 +255,15 @@ const menuItems = computed<MentionMenuItem[]>(() => {
 					id: RETRY_SOURCES_ITEM_ID,
 					label: i18n.baseText('generic.retry'),
 					keepOpen: true,
+				},
+			];
+		}
+		if (section.id === 'gatewayActions') {
+			return [
+				{
+					id: GATEWAY_ACTIONS_ITEM_ID,
+					label: i18n.baseText('instanceAi.mentions.gatewayActions'),
+					children: section.items,
 				},
 			];
 		}
@@ -433,7 +455,9 @@ function handleSelect(itemId: string): void {
 	if (!item) return;
 	const selection = buildMentionAttachment(
 		item,
-		item.kind === 'agent' ? undefined : artifactIndex.getIndex(item.workflowId),
+		item.kind === 'agent' || item.kind === 'gatewayAction'
+			? undefined
+			: artifactIndex.getIndex(item.workflowId),
 	);
 	if (selection) {
 		const resultPosition = getResultPosition(itemId);
@@ -568,9 +592,15 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 				:class="ui.class"
 			/>
 			<NodeIcon
-				v-else-if="item.data?.item.kind === 'node'"
+				v-else-if="item.data?.item.kind === 'node' || item.data?.item.kind === 'gatewayAction'"
 				:node-type="item.data.nodeType"
 				:size="16"
+				:class="ui.class"
+			/>
+			<N8nIcon
+				v-else-if="item.id === GATEWAY_ACTIONS_ITEM_ID"
+				icon="wallet"
+				size="large"
 				:class="ui.class"
 			/>
 		</template>

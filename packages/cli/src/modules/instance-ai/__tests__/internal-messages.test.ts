@@ -1220,6 +1220,54 @@ describe('buildThreadArtifactsBlock', () => {
 			]);
 		});
 	});
+
+	describe('Gateway credits action attachment', () => {
+		const gatewayActionAttachment = {
+			type: 'gatewayAction' as const,
+			nodeType: '@mendable/n8n-nodes-firecrawl.firecrawl',
+			resource: 'default',
+			operation: 'scrape',
+			name: 'Scrape a URL',
+			serviceName: 'Firecrawl',
+		};
+
+		it('lists the action with its node type, resource and operation', () => {
+			const block = buildThreadArtifactsBlock(undefined, [gatewayActionAttachment]);
+
+			expect(proseOf(block)).toContain(
+				'The user picked these actions, which run on Gateway credits',
+			);
+			expect(proseOf(block)).toContain(
+				'"Scrape a URL" of the Firecrawl node (node type `@mendable/n8n-nodes-firecrawl.firecrawl`, resource `default`, operation `scrape`).',
+			);
+			expect(proseOf(block)).not.toContain('opened this conversation from the editor');
+		});
+
+		it('omits the resource for an operation-only node', () => {
+			const block = buildThreadArtifactsBlock(undefined, [
+				{ ...gatewayActionAttachment, resource: undefined },
+			]);
+
+			expect(proseOf(block)).toContain('`, operation `scrape`).');
+			expect(proseOf(block)).not.toContain('resource `');
+		});
+
+		it('keeps the attachment in the durable line for reload', () => {
+			const block = buildThreadArtifactsBlock(undefined, [gatewayActionAttachment]);
+
+			expect(block).toContain('"type":"gatewayAction"');
+		});
+
+		it('lists the action once when the message also mentions it inline', () => {
+			const block = buildThreadArtifactsBlock(
+				undefined,
+				[gatewayActionAttachment],
+				'Use [@Scrape a URL](n8n-resource://gatewayAction/firecrawl/default/scrape)',
+			);
+
+			expect(proseOf(block).match(/"Scrape a URL" of the Firecrawl node/g)).toHaveLength(1);
+		});
+	});
 });
 
 describe('buildThreadContextBlock', () => {

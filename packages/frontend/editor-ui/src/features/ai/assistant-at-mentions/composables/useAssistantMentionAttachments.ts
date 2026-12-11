@@ -15,6 +15,18 @@ import { mergeNodeSets } from '@/features/ai/instanceAi/utils/buildNodesAttachme
 
 type NodesAttachment = Extract<InstanceAiResourceAttachment, { type: 'nodes' }>;
 
+function isGatewayAction(
+	attachment: InstanceAiResourceAttachment,
+	action: { nodeType: string; resource?: string; operation: string },
+): boolean {
+	return (
+		attachment.type === 'gatewayAction' &&
+		attachment.nodeType === action.nodeType &&
+		attachment.resource === action.resource &&
+		attachment.operation === action.operation
+	);
+}
+
 interface SelectedMentionRecord {
 	item: AssistantMentionItem;
 	recordId: string;
@@ -67,6 +79,9 @@ export function useAssistantMentionAttachments(options: {
 	}
 
 	function attachmentContainsMention(item: AssistantMentionItem): boolean {
+		if (item.kind === 'gatewayAction') {
+			return options.resources.value.some((attachment) => isGatewayAction(attachment, item));
+		}
 		if (item.kind === 'agent') {
 			return options.resources.value.some(
 				(attachment) => attachment.type === 'agent' && attachment.id === item.entityId,
@@ -110,11 +125,18 @@ export function useAssistantMentionAttachments(options: {
 				(current) => current.type === 'agent' && current.id === attachment.id,
 			);
 		}
+		if (attachment.type === 'gatewayAction') {
+			return !options.resources.value.some((current) => isGatewayAction(current, attachment));
+		}
 		return true;
 	}
 
 	function addAttachment(attachment: InstanceAiResourceAttachment): void {
-		if (attachment.type === 'workflow' || attachment.type === 'agent') {
+		if (
+			attachment.type === 'workflow' ||
+			attachment.type === 'agent' ||
+			attachment.type === 'gatewayAction'
+		) {
 			if (!attachmentAddsResource(attachment)) return;
 			options.resources.value = [...options.resources.value, attachment];
 			return;
@@ -231,7 +253,7 @@ export function useAssistantMentionAttachments(options: {
 		return [
 			...new Set(
 				[...selectedRecords.values()].flatMap(({ item }) =>
-					item.kind === 'agent' ? [] : [item.workflowId],
+					item.kind === 'agent' || item.kind === 'gatewayAction' ? [] : [item.workflowId],
 				),
 			),
 		];

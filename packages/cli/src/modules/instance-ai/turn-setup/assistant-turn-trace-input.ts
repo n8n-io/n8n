@@ -23,6 +23,9 @@ function traceResourceAttachment(
 	if (attachment.type === 'element') {
 		return { type: attachment.type, id: attachment.appId };
 	}
+	if (attachment.type === 'gatewayAction') {
+		return { type: attachment.type, id: attachment.nodeType };
+	}
 
 	const resource: TracedResourceAttachment = { type: attachment.type, id: attachment.id };
 	if (attachment.type === 'agent') {

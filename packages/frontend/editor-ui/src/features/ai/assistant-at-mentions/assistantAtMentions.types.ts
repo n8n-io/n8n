@@ -3,9 +3,9 @@ import type { InstanceAiResourceAttachment } from '@n8n/api-types';
 
 import type { ArtifactOrigin } from '@/features/ai/instanceAi/useResourceRegistry';
 
-export type AssistantMentionKind = 'workflow' | 'node' | 'group' | 'agent';
+export type AssistantMentionKind = 'workflow' | 'node' | 'group' | 'agent' | 'gatewayAction';
 
-export type AssistantMentionSourceId = 'artifacts' | 'workflows' | 'agents';
+export type AssistantMentionSourceId = 'artifacts' | 'workflows' | 'agents' | 'gatewayActions';
 
 export type AssistantMentionTriggerSource = 'typed' | 'button';
 
@@ -65,7 +65,25 @@ export interface AssistantAgentMentionItem extends AssistantMentionItemBase {
 	projectId: string;
 }
 
-export type AssistantMentionItem = AssistantWorkflowMentionItem | AssistantAgentMentionItem;
+/**
+ * A node action that Gateway credits cover, such as "Scrape a URL" of Firecrawl.
+ * `entityId` is the mention key. The picker shows the node icon, which is the
+ * logo of the provider.
+ */
+export interface AssistantGatewayActionMentionItem extends AssistantMentionItemBase {
+	kind: 'gatewayAction';
+	nodeType: string;
+	nodeTypeVersion: number;
+	resource?: string;
+	operation: string;
+	/** The display name of the node, for example "Firecrawl". */
+	serviceName: string;
+}
+
+export type AssistantMentionItem =
+	| AssistantWorkflowMentionItem
+	| AssistantAgentMentionItem
+	| AssistantGatewayActionMentionItem;
 
 export interface AssistantMentionBrowseSection {
 	id: AssistantMentionSourceId;
@@ -75,6 +93,8 @@ export interface AssistantMentionBrowseSection {
 export interface MentionSourceProvider {
 	id: AssistantMentionSourceId;
 	revision?: Readonly<Ref<number>>;
+	/** The most items that browse shows. The default is `MAX_MENTION_RESULTS`. */
+	browseLimit?: number;
 	browse(): Promise<AssistantMentionItem[]>;
 	search(query: string): Promise<AssistantMentionItem[]>;
 }
@@ -142,4 +162,5 @@ export const EMPTY_ASSISTANT_MENTION_COUNTS: AssistantMentionCounts = {
 	node: 0,
 	group: 0,
 	agent: 0,
+	gatewayAction: 0,
 };

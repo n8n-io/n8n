@@ -25,7 +25,7 @@ const { previewUrl } = useAttachmentPreviews(() => (props.file ? [props.file] : 
 const nodesAttachment = computed(() =>
 	props.attachment?.type === 'nodes' ? props.attachment : undefined,
 );
-/** Workflows, agents and page elements show as attachments, with an icon in place of a preview. */
+/** Workflows, agents, Gateway credits actions and page elements show as attachments, with an icon in place of a preview. */
 const resourceCard = computed((): { name: string; icon: IconName; testId: string } | undefined => {
 	const attachment = props.attachment;
 	switch (attachment?.type) {
@@ -40,6 +40,12 @@ const resourceCard = computed((): { name: string; icon: IconName; testId: string
 				name: attachment.name ?? 'Agent',
 				icon: 'robot',
 				testId: 'attachment-preview-resource',
+			};
+		case 'gatewayAction':
+			return {
+				name: `${attachment.serviceName}: ${attachment.name}`,
+				icon: 'wallet',
+				testId: 'attachment-preview-gateway-action',
 			};
 		case 'element':
 			return {

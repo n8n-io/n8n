@@ -27,8 +27,21 @@ export interface PickedMention {
 	attachment: InstanceAiResourceAttachment;
 }
 
+function gatewayActionIds(action: {
+	nodeType: string;
+	resource?: string;
+	operation: string;
+}): string[] {
+	return action.resource === undefined
+		? [action.nodeType, action.operation]
+		: [action.nodeType, action.resource, action.operation];
+}
+
 /** The token target of a picked item. */
 export function mentionHref(item: AssistantMentionItem): string {
+	if (item.kind === 'gatewayAction') {
+		return formatChatResourceHref('gatewayAction', ...gatewayActionIds(item));
+	}
 	if (item.kind === 'agent') return formatChatResourceHref('agent', item.entityId);
 	if (item.kind === 'workflow') return formatChatResourceHref('workflow', item.workflowId);
 	return formatChatResourceHref(item.kind, item.workflowId, item.entityId);
@@ -91,6 +104,9 @@ function resourceKey(attachment: InstanceAiAttachment): string | undefined {
 		return `${attachment.type}:${attachment.id}`;
 	}
 	// Only the same nodes are the same resource: other nodes of the workflow still go.
+	if (attachment.type === 'gatewayAction') {
+		return `gatewayAction:${gatewayActionIds(attachment).join('/')}`;
+	}
 	if (attachment.type === 'nodes') {
 		const sets = attachment.sets.map(
 			(set) => set.canvasGroupId ?? set.nodes.map((node) => node.id).join(','),
@@ -125,6 +141,9 @@ export function isMentionedInline(attachment: InstanceAiResourceAttachment, text
 	}
 	if (attachment.type === 'workflow' || attachment.type === 'agent') {
 		return targets.has(`${attachment.type}:${attachment.id}`);
+	}
+	if (attachment.type === 'gatewayAction') {
+		return targets.has(`gatewayAction:${gatewayActionIds(attachment).join('/')}`);
 	}
 	if (attachment.type !== 'nodes') return false;
 	const { workflowId } = attachment;
