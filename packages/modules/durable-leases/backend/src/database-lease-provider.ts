@@ -140,6 +140,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			clock: this.deps.clock,
 			hold,
 			logger: this.deps.logger,
+			metrics: this.deps.metrics,
 		});
 		const source = this.sources.get(kind);
 		const sync =
