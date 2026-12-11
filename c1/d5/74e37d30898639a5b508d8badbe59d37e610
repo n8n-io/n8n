@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantNodeVersionChanges.vue
+  s_f4cdc848910d14::t_2388f2e307ee4c 166-171
+  s_f4cdc848910d14::t_84c118a1b3638b 85,90
+  s_f4cdc848910d14::t_fccc4dacde336e 172-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1d574e37d30898639a5b508d8badbe59d37e610",
+  "prompts": {},
+  "sessions": {
+    "s_f4cdc848910d14": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a6e79ee-1e5a-4baf-a18c-ebb85400fc19",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

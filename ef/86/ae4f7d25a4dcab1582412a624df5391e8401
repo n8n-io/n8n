@@ -1,0 +1,117 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleSecuritySettings.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 7,29,46
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoUsage.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 11,248
+packages/frontend/@n8n/design-system-docs/src/lib/design-tokens.ts
+  s_6821b9c6af9509::t_4c579600f388a2 297
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateExampleSecretsVault.vue
+  s_3f1f350a70c0a9::t_5f5014062450cd 1-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemoAdditionalContent.vue
+  s_3f1f350a70c0a9::t_7be9ca6e45a33d 1-18
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemo.vue
+  s_3f1f350a70c0a9::t_b9c94b62f0b015 7
+  s_3f1f350a70c0a9::t_709e66bee3c71a 1-6,8-14
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExampleDataTable.vue
+  s_6821b9c6af9509::t_72f0fb9e1aaeb9 15
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoImmediateEffect.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,19
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoSizes.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,11-12
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateExampleCommunityNodes.vue
+  s_3f1f350a70c0a9::t_679d61d98baa8e 1-13
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoOnOff.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,11,16
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemoLabel.vue
+  s_6821b9c6af9509::t_02b2777ed63973 9,13
+packages/frontend/@n8n/design-system-docs/src/pages/components/icon-button.mdx
+  s_6821b9c6af9509::t_80828cf368a62b 73
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExamplePlanMode.vue
+  s_6821b9c6af9509::t_83e4ecef5fad94 36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoLong.vue
+  s_91845adf0d0fd4::t_8fac1822c2e9f1 3-10,26-58,70,75-76
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemoSearchable.vue
+  s_6821b9c6af9509::t_518fac1ce83e89 35
+packages/frontend/@n8n/design-system-docs/src/components/demos/Combobox/ComboboxDemo.vue
+  s_6821b9c6af9509::t_19bd1a8daf360c 17
+packages/frontend/@n8n/design-system-docs/src/components/docs/Search.vue
+  s_6821b9c6af9509::t_125c63a9c78e44 168-171
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoCustomLabel.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,9,16
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoDisabled.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 2,7
+packages/frontend/@n8n/design-system-docs/src/pages/components/spinner.mdx
+  s_6821b9c6af9509::t_adf015b6179b53 79
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoDialog.vue
+  s_91845adf0d0fd4::t_062602cd1dc38c 2,8,29,53,97-106
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextExampleSetupPanel.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,11
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemoSmall.vue
+  s_3f1f350a70c0a9::t_50cb88ff8ae0af 1-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoControls.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,61
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleDataRedaction.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,51
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemo.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,9
+packages/frontend/@n8n/design-system-docs/src/layouts/DocsLayout.astro
+  s_6821b9c6af9509::t_0456ec2133f54c 9,16
+  s_91845adf0d0fd4::t_601fa0a91a0ab0 21-23
+packages/frontend/@n8n/design-system-docs/src/components/demos/TagsInput/TagsInputDemo.vue
+  s_6821b9c6af9509::t_91480057d3ca0c 9
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemoIcon.vue
+  s_3f1f350a70c0a9::t_db0fe289e120ea 1-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoSettingsRow.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,15
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleEula.vue
+  s_6821b9c6af9509::t_044c3825369733 27
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateExampleUpgrade.vue
+  s_3f1f350a70c0a9::t_2b05ca5d2820af 1-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleNodeParameters.vue
+  s_91845adf0d0fd4::t_509243c007c3f1 3,14
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoSettings.vue
+  s_91845adf0d0fd4::t_43d3ece11a0daf 10-16,19-24,27-29,33
+  s_91845adf0d0fd4::t_a1d0ab7c7e150c 3,18,26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoValidation.vue
+  s_91845adf0d0fd4::t_b6dcbff52c1f7b 2-3,8-9,21-26,37-48
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemoCards.vue
+  s_3f1f350a70c0a9::t_914fe0bf01c03a 1-17
+packages/frontend/@n8n/design-system-docs/src/components/docs/PackageManagerTabs.vue
+  s_6821b9c6af9509::t_60570c90e51202 117
+  s_6821b9c6af9509::t_93206b2d2ae125 89-93
+packages/frontend/@n8n/design-system-docs/src/pages/components/switch.mdx
+  s_91845adf0d0fd4::t_21c1ede5c8123f 26,101
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/search-and-filter.mdx
+  s_91845adf0d0fd4::t_d240605b0973bf 86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef86ae4f7d25a4dcab1582412a624df5391e8401",
+  "prompts": {},
+  "sessions": {
+    "s_3f1f350a70c0a9": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25b96-64b6-711e-a590-1296b17a7432",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    },
+    "s_6821b9c6af9509": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25b7d-2a95-711e-a590-1291540056df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    },
+    "s_91845adf0d0fd4": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a25b88-8acb-711e-a590-12946a0efd26",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

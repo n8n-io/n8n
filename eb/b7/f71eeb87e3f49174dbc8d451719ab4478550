@@ -1,0 +1,27 @@
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_417d88152478c3::t_3cd32497b31437 349
+packages/@n8n/cli/src/commands/promotion-environment/missing-dependencies.ts
+  ai_agent 3
+packages/@n8n/cli/src/__tests__/promotion-confirm-missing-dependencies.test.ts
+  ai_agent 773,777,781-783,786
+packages/@n8n/cli/docs/commands/promotions.md
+  s_417d88152478c3::t_5e96cd4a69d2d4 592
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionApplyWarning.generated.yml
+  ai_agent 64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ebb7f71eeb87e3f49174dbc8d451719ab4478550",
+  "prompts": {},
+  "sessions": {
+    "s_417d88152478c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e14d8f29-5eee-4a05-b612-3d12fc976c93",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+packages/quality/testing/playwright/pages/settings-promotions-page.ts
+  s_e2382b62ce0213::t_67c4ae0722f58c 56-59
+packages/modules/promotions/frontend/src/components/PromotionEnvironmentRemoveDialog.vue
+  s_e2382b62ce0213::t_7af7a4bfceb080 1-144
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  s_e2382b62ce0213::t_ee5b930d1f2a2b 177-189
+packages/modules/promotions/frontend/src/components/PromotionOpenInboxButton.vue
+  s_e2382b62ce0213::t_7af7a4bfceb080 1-23
+packages/modules/promotions/frontend/src/promotionErrors.ts
+  s_e2382b62ce0213::t_ee5b930d1f2a2b 1,14-17
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_e2382b62ce0213::t_529901d66037f1 34-37,136-155,224,230-237
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_e2382b62ce0213::t_529901d66037f1 27,30,56-60,142-150,172-198,321,323,366-381
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_e2382b62ce0213::t_7bf92d9992ac4f 5933,5936-5944,5999-6000
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_e2382b62ce0213::t_e97c90515175f8 1-3,6,27-28,105-109,144-156,165-169,183-192,196-197
+  s_e2382b62ce0213::t_e1d023c1a97437 303-304,306-307,310,312,331,334-337,346-349,355-500,508,586-604,606-608,610-615
+packages/modules/promotions/frontend/src/promotionsSettings.api.test.ts
+  ai_agent 9,91-99
+packages/modules/promotions/frontend/src/components/PromotionProjectUnlinkDialog.vue
+  s_e2382b62ce0213::t_7af7a4bfceb080 1-98,105-124
+  s_e2382b62ce0213::t_fd91c0e6455159 99-104
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_e2382b62ce0213::t_3bc1571e90a52c 206-207,212-215,217,261-264
+packages/modules/promotions/frontend/src/components/PromotionProjectLinkDialog.vue
+  s_e2382b62ce0213::t_d9a9537983b824 20,22,55,142,231-233
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.vue
+  ai_agent 33,85,127-131,205,316-323
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6ca4fad66498d0a67fc27d4927c022b418a095db",
+  "prompts": {},
+  "sessions": {
+    "s_e2382b62ce0213": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f47c2102-21f8-4a04-a54c-39c700886ec1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

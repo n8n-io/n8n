@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionPreviewDocument.ts
+  s_4c6e263f185b3e::t_e63ae500c0214f 195,199
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionPreviewDocument.test.ts
+  s_4c6e263f185b3e::t_aadc49d9378cf1 36-41,44,46,49,51,296-312,315-316,324-327,329,335,341,343-356,358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d06fa2694c7640a831aac56824900f227cc920d6",
+  "prompts": {},
+  "sessions": {
+    "s_4c6e263f185b3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "29341317-4224-4246-9737-e3998e3521d5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

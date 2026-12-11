@@ -1,0 +1,21 @@
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_417d88152478c3::t_cbdc6045bc1a72 1326-1329
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_417d88152478c3::t_51ca8bc2779585 1702-1705,1713-1714
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "402db841775770557b264bf0ddf4293e88594395",
+  "prompts": {},
+  "sessions": {
+    "s_417d88152478c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e14d8f29-5eee-4a05-b612-3d12fc976c93",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

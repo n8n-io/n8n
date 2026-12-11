@@ -1,0 +1,29 @@
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_e2382b62ce0213::t_5e7e190295bed8 588
+packages/@n8n/cli/src/commands/promotion-environment/remove-project.ts
+  s_e2382b62ce0213::t_5e7e190295bed8 7
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/removeProjectFromPromotionEnvironment.generated.yml
+  ai_agent 8
+packages/@n8n/cli/docs/commands/promotions.md
+  s_e2382b62ce0213::t_5e7e190295bed8 299-300,1249-1250
+packages/@n8n/cli/src/commands/promotion-environment/delete.ts
+  s_e2382b62ce0213::t_5e7e190295bed8 7
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_e2382b62ce0213::t_5e7e190295bed8 371-372
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8ee44098c0cebcd466564d1596eda073ccf218c4",
+  "prompts": {},
+  "sessions": {
+    "s_e2382b62ce0213": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f47c2102-21f8-4a04-a54c-39c700886ec1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
