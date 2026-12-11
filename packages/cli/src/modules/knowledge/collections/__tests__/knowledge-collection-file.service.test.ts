@@ -186,7 +186,36 @@ describe('KnowledgeCollectionFileService', () => {
 				{},
 			);
 			expect(uploaded).toEqual([
-				expect.objectContaining({ id: ref.fileId, collectionId, fileName: 'report.pdf' }),
+				{
+					file: expect.objectContaining({ id: ref.fileId, collectionId, fileName: 'report.pdf' }),
+					contentHash: undefined,
+				},
+			]);
+		});
+
+		it('returns the telemetry hash of each file with the stored file', async () => {
+			const { service, knowledgeFileService } = makeService();
+			knowledgeFileService.hashUploadedFileForTelemetry
+				.mockResolvedValueOnce('hash-1')
+				.mockResolvedValueOnce(undefined);
+			const files = [
+				makeMulterFile({ originalname: 'a.txt' }),
+				makeMulterFile({ originalname: 'b.txt' }),
+			];
+
+			const uploaded = await service.uploadFiles({ user, projectId, collectionId, files });
+
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				1,
+				files[0],
+			);
+			expect(knowledgeFileService.hashUploadedFileForTelemetry).toHaveBeenNthCalledWith(
+				2,
+				files[1],
+			);
+			expect(uploaded.map(({ file, contentHash }) => [file.fileName, contentHash])).toEqual([
+				['a.txt', 'hash-1'],
+				['b.txt', undefined],
 			]);
 		});
 

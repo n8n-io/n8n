@@ -20,6 +20,9 @@ import ResourceListRow from '@/app/components/layouts/ResourceListRow.vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
+import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { deleteAgent } from '../composables/useAgentApi';
 import { useAgentArchive } from '../composables/useAgentArchive';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
@@ -31,9 +34,6 @@ import type { AgentListItem } from '../agent.types';
 import type { AgentResource } from '../types';
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
-import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 
 const props = defineProps<{
 	agent: AgentListItem;
@@ -319,7 +319,7 @@ async function toggleMCPAccess(enabled: boolean) {
 				</span>
 			</template>
 			<template #location>
-				<span v-if="showOwnershipBadge" :class="$style.cellContent" @click.stop>
+				<span v-if="showOwnershipBadge && agent.project" :class="$style.cellContent" @click.stop>
 					<ProjectCardBadge
 						:resource="projectBadgeResource"
 						:resource-type="ResourceType.Agent"

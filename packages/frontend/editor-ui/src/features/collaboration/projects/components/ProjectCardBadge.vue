@@ -10,8 +10,9 @@ import { type IconOrEmoji, isIconOrEmoji } from '@n8n/design-system';
 import ProjectIcon from './ProjectIcon.vue';
 import { N8nBadge, N8nTooltip } from '@n8n/design-system';
 import type { DataTableResource } from '@/features/core/dataTable/types';
+import type { AgentListRowResource, AgentResource } from '@/features/agents/types';
 
-/** An agent row names its project, like a data table, without sharing data. */
+/** An agent row can pass only its project, like a data table, without sharing data. */
 type AgentBadgeResource = {
 	resourceType: 'agent';
 	project: { id: string; name: string | null; type: string; icon?: Project['icon'] } | null;
@@ -23,6 +24,8 @@ type Props = {
 		| CredentialsResource
 		| FolderResource
 		| DataTableResource
+		| AgentResource
+		| AgentListRowResource
 		| AgentBadgeResource;
 	resourceType: ResourceType;
 	resourceTypeLabel: string;
@@ -106,8 +109,10 @@ const badgeIcon = computed<IconOrEmoji>(() => {
 			return { type: 'icon', value: 'user' };
 		case ProjectState.Team:
 		case ProjectState.SharedTeam:
-			return isIconOrEmoji(homeProject.value?.icon)
-				? homeProject.value?.icon
+			return homeProject.value &&
+				'icon' in homeProject.value &&
+				isIconOrEmoji(homeProject.value.icon)
+				? homeProject.value.icon
 				: { type: 'icon', value: 'layers' };
 		default:
 			return { type: 'icon', value: 'layers' };
