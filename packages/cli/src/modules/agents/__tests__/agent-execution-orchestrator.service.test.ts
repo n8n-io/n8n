@@ -617,7 +617,11 @@ describe('background approvals', () => {
 		Container.set(CredentialsService, mock<CredentialsService>());
 		if (published) {
 			agentRepository.findByIdAndProjectId.mockResolvedValue(
-				mock({ activeVersion: mock({ publishedById: 'publisher-1' }) }),
+				mock<ProjectAgent>({
+					activeVersion: mock<NonNullable<ProjectAgent['activeVersion']>>({
+						publishedById: 'publisher-1',
+					}),
+				}),
 			);
 		}
 		const principalHash = published ? integrationPrincipalHash : userPrincipalHash;
