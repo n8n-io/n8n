@@ -12,6 +12,7 @@ import {
 	N8nDialogFooter,
 	N8nDialogHeader,
 	N8nDialogTitle,
+	N8nIcon,
 	N8nLink,
 	N8nText,
 	N8nUserSelect,
@@ -336,6 +337,11 @@ async function submit() {
 							</td>
 							<td>
 								<div :class="$style.project">
+									<N8nText v-if="project.icon?.type === 'emoji'" color="text-dark">
+										{{ project.icon.value }}
+									</N8nText>
+									<!-- A project without an icon shows the default team project icon. -->
+									<N8nIcon v-else :icon="project.icon?.value ?? 'layers'" color="text-dark" />
 									<N8nLink
 										v-if="hasProject(project.id)"
 										:to="{ name: VIEWS.PROJECTS_WORKFLOWS, params: { projectId: project.id } }"
