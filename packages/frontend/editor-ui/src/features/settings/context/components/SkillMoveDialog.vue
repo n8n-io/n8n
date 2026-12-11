@@ -55,20 +55,22 @@ const destination = computed(() => selected.value?.id ?? '');
 
 /**
  * The picker lists projects, as the workflow move modal does. Each scope becomes a list
- * item with the scope value as its id. A project scope shows the project's own data, so
- * the personal project shows the user's name and email.
+ * item with the scope value as its id. A project scope shows the project's own icon.
+ * The user's own personal project is named as such, not by the user's name and email.
  */
 const destinationItems = computed<ProjectListItem[]>(() =>
 	props.scopeOptions.map((option) => {
 		const projectId = option.target?.projectId;
-		const project =
-			projectId === projectsStore.personalProject?.id
-				? projectsStore.personalProject
-				: projectsStore.myProjects.find(({ id }) => id === projectId);
+		const isOwnPersonal = !!projectId && projectId === projectsStore.personalProject?.id;
+		const project = isOwnPersonal
+			? projectsStore.personalProject
+			: projectsStore.myProjects.find(({ id }) => id === projectId);
 		const now = `${Date.now()}`;
 		return {
 			id: option.value,
-			name: project?.name ?? option.label,
+			name: isOwnPersonal
+				? i18n.baseText('settings.context.skills.moveSkill.personalProject')
+				: (project?.name ?? option.label),
 			type: project?.type ?? (projectId ? 'team' : 'public'),
 			icon: project?.icon ?? { type: 'icon', value: option.icon },
 			role: 'member',

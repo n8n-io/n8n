@@ -1762,7 +1762,9 @@ describe('SettingsSkillsView', () => {
 		async function pickPersonalProject(view: Awaited<ReturnType<typeof openMove>>) {
 			const picker = view.getByTestId('project-sharing-select');
 			const items = await getDropdownItems(picker);
-			const item = [...items].find((el) => el.querySelector('p')?.textContent?.trim() === 'Me');
+			const item = [...items].find(
+				(el) => el.querySelector('p')?.textContent?.trim() === 'Your personal project',
+			);
 			expect(item).toBeDefined();
 			await clickDropdownItem(item as Element);
 		}
