@@ -17,6 +17,10 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ pushRef: 'session-xyz' }),
 }));
+const enabledFlags = vi.hoisted(() => new Set<string>());
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({ isFeatureEnabled: (flag: string) => enabledFlags.has(flag) }),
+}));
 
 vi.mock('../composables/useAgentSessionLangSmithExport', () => ({
 	useAgentSessionLangSmithExport: () => ({
@@ -691,6 +695,18 @@ describe('AgentTestChatPage', () => {
 		const wrapper = mountChatPage(beforeSend);
 
 		expect(wrapper.findComponent({ name: 'AgentChatPanel' }).props('beforeSend')).toBe(beforeSend);
+	});
+
+	it('shows session files only when the sandbox files flag of project agents is on', () => {
+		const sessionFiles = () =>
+			mountChatPage().getComponent({ name: 'AgentChatPanel' }).props('sessionFilesEnabled');
+		enabledFlags.clear();
+		enabledFlags.add('170_assistant_sandbox_files');
+		expect(sessionFiles()).toBe(false);
+
+		enabledFlags.add('137_agent_sandbox_files');
+		expect(sessionFiles()).toBe(true);
+		enabledFlags.clear();
 	});
 
 	it('forwards the budget increase handler to the chat panel', () => {

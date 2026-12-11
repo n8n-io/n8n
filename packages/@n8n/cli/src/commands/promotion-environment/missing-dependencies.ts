@@ -1,10 +1,6 @@
 import { Flags } from '@oclif/core';
 
-import type {
-	PromotionApplyWarning,
-	PromotionDependencyWarning,
-	PromotionMissingDependency,
-} from '../../client';
+import type { PromotionDependencyWarning, PromotionMissingDependency } from '../../client';
 
 type Operation = 'Promote' | 'Apply';
 
@@ -125,13 +121,9 @@ export function promoteDependencyLines(
 	return sectionLines('Promote', missingDependencies, groups, warningsSection(warnings), options);
 }
 
-/**
- * The lists of an Apply, with the groups and the titles of the UI. Empty when nothing is missing.
- * Of the Apply warnings, only `missing-on-source` is about a dependency, so the others are left out.
- */
+/** The lists of an Apply, with the groups and the titles of the UI. Empty when nothing is missing. */
 export function applyDependencyLines(
 	missingDependencies: PromotionMissingDependency[] = [],
-	warnings: PromotionApplyWarning[] = [],
 	options: ListOptions = {},
 ): string[] {
 	const groups: Section[] = [
@@ -146,13 +138,7 @@ export function applyDependencyLines(
 			'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
 		),
 	];
-	return sectionLines(
-		'Apply',
-		missingDependencies,
-		groups,
-		warningsSection(warnings.filter((warning) => warning.code === 'missing-on-source')),
-		options,
-	);
+	return sectionLines('Apply', missingDependencies, groups, undefined, options);
 }
 
 /** How many entries stop the Apply, of those that only someone with more access can resolve. */
@@ -202,12 +188,12 @@ function sectionLines(
 	operation: Operation,
 	missingDependencies: PromotionMissingDependency[],
 	groups: Section[],
-	warnings: Section,
+	warnings: Section | undefined,
 	{ descriptions = true }: ListOptions,
 ): string[] {
 	const sections = [
 		...(descriptions ? groups : groups.map((group) => ({ ...group, description: undefined }))),
-		warnings,
+		...(warnings ? [warnings] : []),
 	];
 	const listed = new Set(sections.flatMap(({ entries }) => entries));
 	const other = missingDependencies.filter((dependency) => !listed.has(dependency));

@@ -3823,25 +3823,6 @@ describe('Missing dependencies of an Apply', () => {
 	const landed = async ({ id }: { id: string }) =>
 		await Container.get(WorkflowRepository).findOneByOrFail({ id });
 
-	/** Sets the reason on requirement rows of the branch, as Promote does. */
-	async function markRowsOnBranch(
-		reason: 'missing-on-source' | 'confirmed-missing',
-		ids: string[],
-	) {
-		const manifestPath = path.join(remote.workingDir, 'n8n', 'manifest.json');
-		const manifest = jsonParse<{
-			requirements?: Record<'credentials' | 'workflows', Array<{ id: string; reason?: string }>>;
-		}>(await readFile(manifestPath, 'utf-8'));
-		const rows = [
-			...(manifest.requirements?.credentials ?? []),
-			...(manifest.requirements?.workflows ?? []),
-		].filter(({ id }) => ids.includes(id));
-		expect(rows.map(({ id }) => id).sort()).toEqual([...ids].sort());
-		for (const row of rows) row.reason = reason;
-		await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
-		await commitAndPushRemote(remote, 'Mark requirement rows');
-	}
-
 	it.each([
 		{
 			title: 'of a project that the user cannot access',
@@ -4129,7 +4110,7 @@ describe('Missing dependencies of an Apply', () => {
 		expect(applied.missingDependencies).toEqual(current.check.missingDependencies);
 	});
 
-	it('applies without a confirmation when Promote marked the references as broken on the source instance, and returns them as warnings', async () => {
+	it('lists a reference that the source does not hold, and needs the confirmation', async () => {
 		licenseMocker.enable('feat:sharing');
 		const credential = await savePersonalCredential('My key');
 		const helper = await createWorkflow({ name: 'Helper', nodes: [], connections: {} }, beta);
@@ -4142,51 +4123,42 @@ describe('Missing dependencies of an Apply', () => {
 			alpha,
 		);
 		await exportPackageToRemote(remote);
-		await markRowsOnBranch('missing-on-source', [credential.id, helper.id]);
 		await Container.get(CredentialsRepository).delete(credential.id);
 		await Container.get(WorkflowRepository).delete(helper.id);
 		await Container.get(WorkflowRepository).update(workflow.id, { nodes: [] });
 		const rows = await credentialRows();
-		const preview = await loadApplyPreview(alpha.id);
 
-		const applied = await service.applyProjectSelection(alpha.id, owner, {
+		const check = await expectBlocked(owner, workflow);
+		expect(check.warnings).toEqual([]);
+		expect(
+			check.missingDependencies.map(({ kind, id, blocking }) => ({ kind, id, blocking })),
+		).toEqual(
+			expect.arrayContaining([
+				{ kind: 'credential', id: credential.id, blocking: false },
+				{ kind: 'workflow', id: helper.id, blocking: false },
+			]),
+		);
+
+		const preview = await loadApplyPreview(alpha.id);
+		const applied = await service.continueApplyProjectSelection(alpha.id, owner, {
 			workflowIds: [workflow.id],
 			...applyOf(preview),
+			confirmMissingDependencies: true,
 		});
 
 		assert(applied.status === 'applied', JSON.stringify(applied));
-		expect(applied.missingDependencies).toEqual([]);
-		expect(preview.check.missingDependencies).toEqual([]);
-		expect(applied.warnings).toEqual(preview.check.warnings);
-		const byKind = (a: { kind: string }, b: { kind: string }) => (a.kind < b.kind ? -1 : 1);
-		expect([...applied.warnings].sort(byKind)).toEqual([
-			{
-				kind: 'credential',
-				code: 'missing-on-source',
-				id: credential.id,
-				name: 'My key',
-				consumers: usedBy(workflow),
-			},
-			{
-				kind: 'workflow',
-				code: 'missing-on-source',
-				id: helper.id,
-				name: 'Helper',
-				consumers: usedBy(workflow),
-			},
-		]);
+		expect(applied.warnings).toEqual([]);
 		expect((await landed(workflow)).nodes).toEqual(workflow.nodes);
 		expect(await credentialRows()).toEqual(rows);
 	});
 
-	it('keeps a reference that Promote marked as confirmed in the list that needs the confirmation', async () => {
+	it('lists a credential that this instance does not hold in the list that needs the confirmation', async () => {
 		const credential = await savePersonalCredential('My key');
 		const workflow = await createWorkflow(
 			{ name: 'Sync', nodes: [headerAuthNode(credential)], connections: {} },
 			alpha,
 		);
 		await exportPackageToRemote(remote);
-		await markRowsOnBranch('confirmed-missing', [credential.id]);
 		await Container.get(CredentialsRepository).delete(credential.id);
 
 		const check = await expectBlocked(owner, workflow);

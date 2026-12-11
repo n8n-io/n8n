@@ -1,0 +1,53 @@
+import type { AiGatewayRequestAttribution } from '@/services/ai-gateway.service';
+
+/**
+ * Who the requests of a session are for. The AI gateway bills and attributes them by this.
+ */
+export type CloudBrowserRequestAttribution = AiGatewayRequestAttribution;
+
+/** The user, the agent and the thread that a session is for. The thread owns the session. */
+export interface CloudBrowserSessionScope {
+	userId: string;
+	agentId: string;
+	threadId: string;
+	attribution: CloudBrowserRequestAttribution;
+}
+
+/** A new session runs where it is asked to. */
+export interface CloudBrowserSessionOptions {
+	/** Browse through a residential proxy in this country, for example "DE". */
+	proxyCountry?: string;
+}
+
+export interface CloudBrowserSession {
+	id: string;
+	/** The provider's id of the region the browser runs in, for example "eu-central-1". */
+	regionId: string;
+	/**
+	 * The country of the region, as a two-letter code such as "DE". Sites see the browser
+	 * there unless it uses a proxy. Absent when unknown.
+	 */
+	regionCountry?: string;
+	/** The country of the residential proxy that the browser uses, when it uses one. */
+	proxyCountry?: string;
+}
+
+/**
+ * Where cloud browser sessions come from. The session manager never knows how a
+ * session was created or paid for.
+ */
+export interface CloudBrowserSessionProvider {
+	/** Whether the provider can open a session now. It can change while the instance runs. */
+	isAvailable(): boolean;
+
+	createSession(
+		scope: CloudBrowserSessionScope,
+		options?: CloudBrowserSessionOptions,
+	): Promise<{
+		session: CloudBrowserSession;
+		/** The CDP endpoint of the browser. It carries a signing key, so it must never be logged or stored. */
+		connectUrl: string;
+	}>;
+
+	releaseSession(scope: CloudBrowserSessionScope, sessionId: string): Promise<void>;
+}
