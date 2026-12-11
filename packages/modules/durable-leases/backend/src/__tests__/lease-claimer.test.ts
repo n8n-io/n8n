@@ -595,6 +595,24 @@ describe('LeaseClaimer', () => {
 			expectEnding({ type: 'released' });
 		});
 
+		it('waits for a ready mark the holder did not await before releasing the lease', async () => {
+			let commitMark: (marked: boolean) => void = () => {};
+			leases.markReadyIfStillHeld.mockReturnValue(
+				new Promise<boolean>((resolve) => (commitMark = resolve)),
+			);
+			hold.mockImplementation(async (lease) => {
+				void lease.ready();
+			});
+
+			await startAndPoll();
+			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
+
+			commitMark(true);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expectEnding({ type: 'released' });
+		});
+
 		it.each(endTriggers)(
 			'releases the lease when the lease ends with $reason after ready, even when the holder throws',
 			async ({ trigger }) => {

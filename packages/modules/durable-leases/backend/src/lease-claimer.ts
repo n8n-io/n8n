@@ -369,6 +369,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		lease.signal.removeEventListener('abort', onAbort);
 		clearTimeout(startTimer);
 		clearTimeout(graceTimer);
+		await lease.readyCallSettled();
 		try {
 			await leases.releaseIfStillHeld(lease.fence, this.endingOf(lease, threw, message), {});
 		} catch (error) {
