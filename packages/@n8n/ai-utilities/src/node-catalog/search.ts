@@ -5,11 +5,16 @@
  * includes discriminator information (resource/operation, mode) for split
  * type files. Pure function — no LangChain dependency. The LangChain `tool()`
  * wrapper lives in `@n8n/ai-workflow-builder` and re-uses this implementation.
+ *
+ * LLM agents read this text on every workflow build, so the format is compact:
+ * one header line for each node and one line for each resource.
  */
 
 import { isTriggerNodeType, type IParameterBuilderHint, type IRelatedNode } from 'n8n-workflow';
 
+import { getDefaultNodeVersion } from './default-version';
 import type { ModeInfo } from './discriminator-utils';
+import type { LeanNodeTypeDescription } from './lean-node-type';
 import type { NodeTypeParser, ParsedNodeType } from './node-type-parser';
 import type { ResourceInfo, OperationInfo } from './resource-operation-extractor';
 
@@ -18,6 +23,7 @@ import type { ResourceInfo, OperationInfo } from './resource-operation-extractor
  */
 interface DiscriminatorOperationInfo {
 	value: string;
+	displayName?: string;
 	description?: string;
 	builderHint?: IParameterBuilderHint;
 }
@@ -27,6 +33,7 @@ interface DiscriminatorOperationInfo {
  */
 interface DiscriminatorResourceInfo {
 	value: string;
+	displayName?: string;
 	description?: string;
 	builderHint?: IParameterBuilderHint;
 	operations: DiscriminatorOperationInfo[];
@@ -35,11 +42,33 @@ interface DiscriminatorResourceInfo {
 /**
  * Discriminator info structure for search results
  */
-interface DiscriminatorInfo {
-	type: 'resource_operation' | 'operation' | 'mode' | 'none';
-	resources?: DiscriminatorResourceInfo[];
-	operations?: DiscriminatorOperationInfo[];
-	modes?: ModeInfo[];
+type DiscriminatorInfo =
+	| { type: 'resource_operation'; resources: DiscriminatorResourceInfo[] }
+	| { type: 'operation'; operations: DiscriminatorOperationInfo[] }
+	| { type: 'mode'; modes: ModeInfo[] }
+	| { type: 'none' };
+
+/**
+ * Get the default version of a node and the description that serves it. This is the
+ * version that the search engine prints, so each part of a result agrees.
+ *
+ * Without a version, the parser returns the description with the latest version.
+ * A newer version can be opt-in, so that is not always the default description.
+ */
+function getDefaultLeanNodeType(
+	nodeTypeParser: NodeTypeParser,
+	nodeId: string,
+): { nodeType: LeanNodeTypeDescription; version: number } | undefined {
+	const latest = nodeTypeParser.getLeanNodeType(nodeId);
+	if (!latest) return undefined;
+
+	// All descriptions of a versioned node have the same `defaultVersion`.
+	const withDefault =
+		latest.defaultVersion !== undefined
+			? nodeTypeParser.getLeanNodeType(nodeId, latest.defaultVersion)
+			: null;
+	const nodeType = withDefault ?? latest;
+	return { nodeType, version: getDefaultNodeVersion(nodeType) };
 }
 
 /**
@@ -136,12 +165,9 @@ function collectAllRelatedNodeIds(
 			allRelated.add(relatedId);
 
 			// Get the related node's version and add to queue for recursive processing
-			const relatedNodeType = nodeTypeParser.getLeanNodeType(relatedId);
-			if (relatedNodeType) {
-				const relatedVersion = Array.isArray(relatedNodeType.version)
-					? relatedNodeType.version[relatedNodeType.version.length - 1]
-					: relatedNodeType.version;
-				queue.push({ id: relatedId, version: relatedVersion });
+			const related = getDefaultLeanNodeType(nodeTypeParser, relatedId);
+			if (related) {
+				queue.push({ id: relatedId, version: related.version });
 			}
 		}
 	}
@@ -176,19 +202,145 @@ const MODE_DISPLAY_NAME_OVERRIDES: Record<string, Record<string, string>> = {
 };
 
 /**
- * Format a mode for display, including SDK function mapping only if showSdkMapping is true
+ * Consumers outside this package match on this label. Prompts also name the
+ * resource, operation and mode values "discriminators".
  */
-function formatModeForDisplay(mode: ModeInfo, showSdkMapping: boolean): string {
-	const lines: string[] = [];
+const DISCRIMINATORS_LABEL = '  Discriminators:';
 
+/** A description with this many words or fewer does not say more than the name. */
+const MAX_TRIVIAL_DESCRIPTION_WORDS = 4;
+
+/** Words that add no information to an operation or resource description. */
+const FILLER_WORDS = new Set([
+	'a',
+	'an',
+	'the',
+	'of',
+	'to',
+	'in',
+	'on',
+	'for',
+	'from',
+	'by',
+	'with',
+	'about',
+	'all',
+	'many',
+	'one',
+	'or',
+	'and',
+	'new',
+	'list',
+	'information',
+	'info',
+	'data',
+	'details',
+]);
+
+function toWords(text: string): string[] {
+	return text
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter((word) => word.length > 0);
+}
+
+function splitCamelCase(text: string): string {
+	return text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+}
+
+/** Crude stem, so that "Archives" equals "archive" and "companies" equals "company". */
+function stem(word: string): string {
+	return word
+		.replace(/ies$/, 'y')
+		.replace(/(ing|ed|es|s)$/, '')
+		.replace(/e$/, '');
+}
+
+/**
+ * Return true when a description says more than the names it belongs to.
+ * "Create a contact" on `contact` / `create` adds nothing.
+ */
+function addsInformation(description: string, names: Array<string | undefined>): boolean {
+	if (description.trim().split(/\s+/).length <= MAX_TRIVIAL_DESCRIPTION_WORDS) return false;
+
+	const known = new Set(
+		names.flatMap((name) => (name ? toWords(splitCamelCase(name)) : [])).map(stem),
+	);
+	return toWords(description).some(
+		(word) => word.length > 1 && !FILLER_WORDS.has(word) && !known.has(stem(word)),
+	);
+}
+
+/** Format `value` or `value (description)`. The description stays on the same line. */
+function formatValueWithDescription(
+	value: string,
+	description: string | undefined,
+	names: Array<string | undefined>,
+): string {
+	if (!description || !addsInformation(description, names)) return value;
+	return `${value} (${description.replace(/\s+/g, ' ').trim()})`;
+}
+
+/**
+ * Format the operations of one resource (or of an operation-only node) on one line.
+ * Operation builder hints follow, one line each, with the operation name as prefix.
+ */
+function formatOperations(
+	operations: DiscriminatorOperationInfo[],
+	resource: DiscriminatorResourceInfo | undefined,
+	hintIndent: string,
+): { inline: string; hintLines: string[] } {
+	const inline = operations
+		.map((op) =>
+			formatValueWithDescription(op.value, op.description, [
+				op.value,
+				op.displayName,
+				resource?.value,
+				resource?.displayName,
+			]),
+		)
+		.join(', ');
+
+	const hintLines = operations.flatMap((op) =>
+		op.builderHint ? [`${hintIndent}@builderHint ${op.value}: ${op.builderHint.propertyHint}`] : [],
+	);
+
+	return { inline, hintLines };
+}
+
+function formatResourceOperationLines(resources: DiscriminatorResourceInfo[]): string[] {
+	const lines: string[] = ['  resource → operations:'];
+	for (const resource of resources) {
+		const label = formatValueWithDescription(resource.value, resource.description, [
+			resource.value,
+			resource.displayName,
+		]);
+		const { inline, hintLines } = formatOperations(resource.operations, resource, '      ');
+
+		lines.push(`    ${label}: ${inline}`.trimEnd());
+		if (resource.builderHint) {
+			lines.push(`      @builderHint ${resource.builderHint.propertyHint}`);
+		}
+		lines.push(...hintLines);
+	}
+	return lines;
+}
+
+function formatOperationLines(operations: DiscriminatorOperationInfo[]): string[] {
+	const { inline, hintLines } = formatOperations(operations, undefined, '    ');
+	return [`  operations: ${inline}`, ...hintLines];
+}
+
+/**
+ * Format one mode on one line. The SDK function mapping is included only if showSdkMapping is true.
+ */
+function formatModeLines(mode: ModeInfo, showSdkMapping: boolean): string[] {
 	// Apply display name override if available (to remove confusing text)
 	const displayName =
 		MODE_DISPLAY_NAME_OVERRIDES[mode.value]?.[mode.displayName] ?? mode.displayName;
 
-	// First line: value and display name
-	let firstLine = `      - ${mode.value}: "${displayName}"`;
+	let line = `  mode ${mode.value}: "${displayName}"`;
 
-	// Add SDK mapping if applicable
 	if (showSdkMapping) {
 		const sdkMapping = mode.outputConnectionType
 			? CONNECTION_TYPE_TO_SDK[mode.outputConnectionType]
@@ -197,25 +349,21 @@ function formatModeForDisplay(mode: ModeInfo, showSdkMapping: boolean): string {
 		if (sdkMapping) {
 			// Include mode parameter in the SDK function call for clarity
 			const fnWithMode = sdkMapping.fn.replace('()', `({ mode: '${mode.value}' })`);
-			firstLine += ` → use ${fnWithMode} for ${sdkMapping.subnodeField}`;
+			line += ` → use ${fnWithMode} for ${sdkMapping.subnodeField}`;
 		} else {
-			firstLine += ' → use node()';
+			line += ' → use node()';
 		}
 	}
 
-	lines.push(firstLine);
-
-	// Add description if available
 	if (mode.description) {
-		lines.push(`        ${mode.description}`);
+		line += ` — ${mode.description.replace(/\s+/g, ' ').trim()}`;
 	}
 
-	// Add builder hint if available
+	const lines = [line];
 	if (mode.builderHint) {
-		lines.push(`        @builderHint ${mode.builderHint.propertyHint}`);
+		lines.push(`    @builderHint ${mode.builderHint.propertyHint}`);
 	}
-
-	return lines.join('\n');
+	return lines;
 }
 
 /**
@@ -241,12 +389,14 @@ function getDiscriminatorInfo(
 			.filter((r: ResourceInfo) => r.value !== '__CUSTOM_API_CALL__')
 			.map((r: ResourceInfo) => ({
 				value: r.value,
+				displayName: r.displayName,
 				description: r.description,
 				builderHint: r.builderHint,
 				operations: r.operations
 					.filter((op: OperationInfo) => op.value !== '__CUSTOM_API_CALL__')
 					.map((op: OperationInfo) => ({
 						value: op.value,
+						displayName: op.displayName,
 						description: op.description,
 						builderHint: op.builderHint,
 					})),
@@ -262,6 +412,7 @@ function getDiscriminatorInfo(
 			.filter((op) => op.value !== '__CUSTOM_API_CALL__')
 			.map((op) => ({
 				value: op.value,
+				displayName: op.displayName,
 				description: op.description,
 				builderHint: op.builderHint,
 			}));
@@ -278,101 +429,95 @@ function getDiscriminatorInfo(
 	return { type: 'none' };
 }
 
-function formatResourceOperationLines(
-	resources: DiscriminatorResourceInfo[],
-	nodeId: string,
-): string[] {
-	const lines: string[] = ['    resource:'];
-	for (const resource of resources) {
-		lines.push(`      - ${resource.value}:`);
-		if (resource.description) {
-			lines.push(`          ${resource.description}`);
-		}
-		if (resource.builderHint) {
-			lines.push(`          @builderHint ${resource.builderHint.propertyHint}`);
-		}
-
-		lines.push('          operations:');
-		for (const op of resource.operations) {
-			lines.push(`            - ${op.value}`);
-			if (op.description) {
-				lines.push(`              ${op.description}`);
-			}
-			if (op.builderHint) {
-				lines.push(`              @builderHint ${op.builderHint.propertyHint}`);
-			}
-		}
-	}
-
-	const firstResource = resources[0];
-	const firstOp = firstResource?.operations[0]?.value || 'get';
-	lines.push('');
-	lines.push('  Use get_node_types with discriminators:');
-	lines.push(
-		`    get_node_types({ nodeIds: [{ nodeId: "${nodeId}", resource: "${firstResource?.value}", operation: "${firstOp}" }] })`,
-	);
-	return lines;
-}
-
-function formatOperationLines(operations: DiscriminatorOperationInfo[], nodeId: string): string[] {
-	const lines: string[] = ['    operation:'];
-	for (const op of operations) {
-		lines.push(`      - ${op.value}`);
-		if (op.description) {
-			lines.push(`        ${op.description}`);
-		}
-		if (op.builderHint) {
-			lines.push(`        @builderHint ${op.builderHint.propertyHint}`);
-		}
-	}
-
-	const firstOp = operations[0]?.value ?? 'default';
-	lines.push('');
-	lines.push('  Use get_node_types with discriminators:');
-	lines.push(`    get_node_types({ nodeIds: [{ nodeId: "${nodeId}", operation: "${firstOp}" }] })`);
-	return lines;
-}
-
-function formatModeLines(modes: ModeInfo[], nodeId: string): string[] {
-	const lines: string[] = ['    mode:'];
-	const hasSubnodeModes = modes.some((m) => m.outputConnectionType);
-	for (const mode of modes) {
-		lines.push(formatModeForDisplay(mode, hasSubnodeModes));
-	}
-
-	const firstMode = modes[0];
-	lines.push('');
-	lines.push('  Use get_node_types with discriminators:');
-	lines.push(
-		`    get_node_types({ nodeIds: [{ nodeId: "${nodeId}", mode: "${firstMode.value}" }] })`,
-	);
-	return lines;
-}
-
 /**
  * Format discriminator info for display in search results
  */
-function formatDiscriminatorInfo(info: DiscriminatorInfo, nodeId: string): string {
-	if (info.type === 'none') {
-		return '  Discriminators: none (use node directly without resource/operation/mode)';
-	}
+function formatDiscriminatorInfo(info: DiscriminatorInfo): string {
+	if (info.type === 'none') return `${DISCRIMINATORS_LABEL} none`;
 
-	const lines: string[] = ['  Discriminators:'];
+	const lines: string[] = [DISCRIMINATORS_LABEL];
 
-	if (info.type === 'resource_operation' && info.resources) {
-		lines.push(...formatResourceOperationLines(info.resources, nodeId));
-	} else if (info.type === 'operation' && info.operations) {
-		lines.push(...formatOperationLines(info.operations, nodeId));
-	} else if (info.type === 'mode' && info.modes) {
-		lines.push(...formatModeLines(info.modes, nodeId));
+	if (info.type === 'resource_operation') {
+		lines.push(...formatResourceOperationLines(info.resources));
+	} else if (info.type === 'operation') {
+		lines.push(...formatOperationLines(info.operations));
+	} else {
+		const hasSubnodeModes = info.modes.some((m) => m.outputConnectionType);
+		lines.push(...info.modes.flatMap((mode) => formatModeLines(mode, hasSubnodeModes)));
 	}
 
 	return lines.join('\n');
 }
 
 /**
+ * Build the `get_node_types` request example for a node with discriminators.
+ * Returns `undefined` if the node has no discriminators.
+ */
+function formatGetNodeTypesExample(nodeId: string, info: DiscriminatorInfo): string | undefined {
+	if (info.type === 'none') return undefined;
+
+	let discriminators: string;
+	if (info.type === 'resource_operation') {
+		const resource = info.resources.find((r) => r.operations.length > 0) ?? info.resources[0];
+		const operation = resource.operations[0];
+		discriminators = `resource: "${resource.value}"`;
+		if (operation) discriminators += `, operation: "${operation.value}"`;
+	} else if (info.type === 'operation') {
+		discriminators = `operation: "${info.operations[0].value}"`;
+	} else {
+		discriminators = `mode: "${info.modes[0].value}"`;
+	}
+
+	return `Pass the resource and operation (or mode) to get_node_types, e.g. { nodeId: "${nodeId}", ${discriminators} }`;
+}
+
+interface NodeHeader {
+	id: string;
+	displayName: string;
+	description: string;
+	version: number;
+	isTrigger: boolean;
+	/** Extra tag after the node ID, e.g. ` [RELATED]`. */
+	tag?: string;
+}
+
+function formatHeaderLine(node: NodeHeader): string {
+	const triggerTag = node.isTrigger ? ' [TRIGGER]' : '';
+	return `- ${node.id}${triggerTag}${node.tag ?? ''} — ${node.displayName} v${node.version}: ${node.description}`;
+}
+
+interface FormattedNode {
+	text: string;
+	/** `get_node_types` example. Set only if the node has discriminators. */
+	example?: string;
+}
+
+/**
+ * Format a node in full: header line, builder hint, related nodes and discriminators.
+ */
+function formatFullNode(
+	nodeTypeParser: NodeTypeParser,
+	node: NodeHeader,
+	relatedNodes?: IRelatedNode[],
+): FormattedNode {
+	const parts = [formatHeaderLine(node)];
+
+	const builderHint = formatBuilderHint(nodeTypeParser, node.id, node.version);
+	if (builderHint) parts.push(builderHint);
+
+	if (relatedNodes && relatedNodes.length > 0) {
+		parts.push(formatRelatedNodesWithHints(relatedNodes));
+	}
+
+	const discInfo = getDiscriminatorInfo(nodeTypeParser, node.id, node.version);
+	parts.push(formatDiscriminatorInfo(discInfo));
+
+	return { text: parts.join('\n'), example: formatGetNodeTypesExample(node.id, discInfo) };
+}
+
+/**
  * Format a single node result with basic info, builder hint, related nodes, and discriminators.
- * Produces the same text block that the search tool generates for each node.
+ * Produces the same text block that the search tool generates for a node that it prints in full.
  *
  * Returns `undefined` if the node is not found in the parser.
  */
@@ -381,32 +526,24 @@ export function formatNodeResult(
 	nodeId: string,
 	version?: number,
 ): string | undefined {
-	const nodeType = nodeTypeParser.getLeanNodeType(nodeId, version);
-	if (!nodeType) return undefined;
+	const resolved =
+		version === undefined
+			? getDefaultLeanNodeType(nodeTypeParser, nodeId)
+			: { nodeType: nodeTypeParser.getLeanNodeType(nodeId, version), version };
+	if (!resolved?.nodeType) return undefined;
 
-	const resolvedVersion =
-		version ?? (Array.isArray(nodeType.version) ? Math.max(...nodeType.version) : nodeType.version);
+	const { nodeType, version: resolvedVersion } = resolved;
 
-	const triggerTag = isTriggerNodeType(nodeId) ? ' [TRIGGER]' : '';
-	const basicInfo = `- ${nodeId}${triggerTag}\n  Display Name: ${nodeType.displayName}\n  Version: ${resolvedVersion}\n  Description: ${nodeType.description}`;
+	const header: NodeHeader = {
+		id: nodeId,
+		displayName: nodeType.displayName,
+		description: nodeType.description,
+		version: resolvedVersion,
+		isTrigger: isTriggerNodeType(nodeId),
+	};
+	const relatedNodes = getRelatedNodesWithHints(nodeTypeParser, nodeId, resolvedVersion);
 
-	const builderHint = formatBuilderHint(nodeTypeParser, nodeId, resolvedVersion);
-
-	const relatedNodesWithHints = getRelatedNodesWithHints(nodeTypeParser, nodeId, resolvedVersion);
-
-	const discInfo = getDiscriminatorInfo(nodeTypeParser, nodeId, resolvedVersion);
-	const discStr = formatDiscriminatorInfo(discInfo, nodeId);
-
-	const parts = [basicInfo];
-	if (builderHint) parts.push(builderHint);
-
-	if (relatedNodesWithHints && relatedNodesWithHints.length > 0) {
-		const relatedNodesStr = formatRelatedNodesWithHints(relatedNodesWithHints);
-		if (relatedNodesStr) parts.push(relatedNodesStr);
-	}
-
-	if (discStr) parts.push(discStr);
-	return parts.join('\n');
+	return formatFullNode(nodeTypeParser, header, relatedNodes).text;
 }
 
 export interface CodeBuilderSearchToolOptions {
@@ -422,6 +559,61 @@ export interface CodeBuilderSearchResult {
 interface SearchForQueryResult {
 	result: string;
 	hasResults: boolean;
+	/** `get_node_types` example from the first node printed with discriminators. */
+	example?: string;
+}
+
+/**
+ * Return true when every word of the query is a whole word of the node's
+ * display name or of the last segment of its ID. A fuzzy match that fails this
+ * test is usually noise (`if` finds `Drift`), so it gets a header line only.
+ */
+function queryNamesNode(queryWords: string[], node: ParsedNodeType): boolean {
+	if (queryWords.length === 0) return false;
+
+	const idSegment = node.id.slice(node.id.lastIndexOf('.') + 1);
+	const nameWords = new Set([...toWords(node.displayName), ...toWords(splitCamelCase(idSegment))]);
+	return queryWords.every((word) => nameWords.has(word));
+}
+
+/**
+ * Legacy format: expand the related nodes of a node as full `[RELATED]` entries.
+ * Marks each expanded node as shown to prevent duplicates.
+ */
+function formatLegacyRelatedNodes(
+	nodeTypeParser: NodeTypeParser,
+	node: ParsedNodeType,
+	shownNodeIds: Set<string>,
+	nodeFilter?: (nodeId: string) => boolean,
+): FormattedNode[] {
+	const relatedNodeIds = collectAllRelatedNodeIds(
+		nodeTypeParser,
+		[{ id: node.id, version: node.version }],
+		shownNodeIds,
+	);
+
+	const formatted: FormattedNode[] = [];
+	for (const relatedId of relatedNodeIds) {
+		if (nodeFilter && !nodeFilter(relatedId)) continue;
+
+		const related = getDefaultLeanNodeType(nodeTypeParser, relatedId);
+		if (!related) continue;
+
+		const { nodeType, version } = related;
+
+		formatted.push(
+			formatFullNode(nodeTypeParser, {
+				id: relatedId,
+				displayName: nodeType.displayName,
+				description: nodeType.description,
+				version,
+				isTrigger: isTriggerNodeType(relatedId),
+				tag: ' [RELATED]',
+			}),
+		);
+		shownNodeIds.add(relatedId);
+	}
+	return formatted;
 }
 
 /**
@@ -444,19 +636,21 @@ function searchForQuery(
 
 	// Track which node IDs have been shown to avoid duplicates
 	const shownNodeIds = new Set<string>(results.map((node: ParsedNodeType) => node.id));
+	const queryWords = toWords(query);
 
+	const fullNodes: FormattedNode[] = [];
 	const allNodeLines: string[] = [];
 	let totalRelatedCount = 0;
+	let hasHeaderOnlyResults = false;
 
-	for (const node of results) {
-		// Format the search result node
-		const triggerTag = node.isTrigger ? ' [TRIGGER]' : '';
-		const basicInfo = `- ${node.id}${triggerTag}\n  Display Name: ${node.displayName}\n  Version: ${node.version}\n  Description: ${node.description}`;
+	for (const [index, node] of results.entries()) {
+		// Print a result in full only if it is the best match or the query names it.
+		if (index > 0 && !queryNamesNode(queryWords, node)) {
+			allNodeLines.push(formatHeaderLine(node));
+			hasHeaderOnlyResults = true;
+			continue;
+		}
 
-		// Get builder hint
-		const builderHint = formatBuilderHint(nodeTypeParser, node.id, node.version);
-
-		// Check for new relatedNodes format with hints
 		const relatedNodesWithHints = getRelatedNodesWithHints(
 			nodeTypeParser,
 			node.id,
@@ -464,69 +658,28 @@ function searchForQuery(
 			nodeFilter,
 		);
 
-		// Get discriminator info
-		const discInfo = getDiscriminatorInfo(nodeTypeParser, node.id, node.version);
-		const discStr = formatDiscriminatorInfo(discInfo, node.id);
+		const formatted = [formatFullNode(nodeTypeParser, node, relatedNodesWithHints)];
 
-		const parts = [basicInfo];
-		if (builderHint) parts.push(builderHint);
-
-		// If using new format with hints, display @relatedNodes section instead of expanding
-		if (relatedNodesWithHints && relatedNodesWithHints.length > 0) {
-			const relatedNodesStr = formatRelatedNodesWithHints(relatedNodesWithHints);
-			if (relatedNodesStr) parts.push(relatedNodesStr);
-		} else {
-			// Legacy format: expand related nodes as [RELATED] entries
-			const relatedNodeIds = collectAllRelatedNodeIds(
-				nodeTypeParser,
-				[{ id: node.id, version: node.version }],
-				shownNodeIds,
-			);
-
-			// Add discriminator info to current node, then push it
-			if (discStr) parts.push(discStr);
-			allNodeLines.push(parts.join('\n'));
-
-			for (const relatedId of relatedNodeIds) {
-				if (nodeFilter && !nodeFilter(relatedId)) continue;
-
-				const nodeType = nodeTypeParser.getLeanNodeType(relatedId);
-				if (nodeType) {
-					const version = Array.isArray(nodeType.version)
-						? nodeType.version[nodeType.version.length - 1]
-						: nodeType.version;
-					const relatedTriggerTag = isTriggerNodeType(relatedId) ? ' [TRIGGER]' : '';
-					const relatedBasicInfo = `- ${relatedId}${relatedTriggerTag} [RELATED]\n  Display Name: ${nodeType.displayName}\n  Version: ${version}\n  Description: ${nodeType.description}`;
-
-					// Get builder hint for related node too
-					const relatedBuilderHint = formatBuilderHint(nodeTypeParser, relatedId, version);
-
-					// Get discriminator info for related node
-					const relatedDiscInfo = getDiscriminatorInfo(nodeTypeParser, relatedId, version);
-					const relatedDiscStr = formatDiscriminatorInfo(relatedDiscInfo, relatedId);
-
-					const relatedParts = [relatedBasicInfo];
-					if (relatedBuilderHint) relatedParts.push(relatedBuilderHint);
-					if (relatedDiscStr) relatedParts.push(relatedDiscStr);
-
-					allNodeLines.push(relatedParts.join('\n'));
-
-					// Mark as shown to prevent duplicates
-					shownNodeIds.add(relatedId);
-					totalRelatedCount++;
-				}
-			}
-			continue; // Skip the common push below since we handled it in the legacy branch
+		// A node with relation hints shows them in its @relatedNodes section instead.
+		if (!relatedNodesWithHints || relatedNodesWithHints.length === 0) {
+			const related = formatLegacyRelatedNodes(nodeTypeParser, node, shownNodeIds, nodeFilter);
+			formatted.push(...related);
+			totalRelatedCount += related.length;
 		}
 
-		if (discStr) parts.push(discStr);
-		allNodeLines.push(parts.join('\n'));
+		fullNodes.push(...formatted);
+		allNodeLines.push(...formatted.map(({ text }) => text));
+	}
+
+	if (hasHeaderOnlyResults) {
+		allNodeLines.push('  (search the exact node name for details)');
 	}
 
 	const countSuffix = totalRelatedCount > 0 ? ` (+ ${totalRelatedCount} related)` : '';
 	return {
-		result: `## "${query}"\nFound ${results.length} nodes${countSuffix}:\n\n${allNodeLines.join('\n\n')}`,
+		result: `## "${query}"\nFound ${results.length} nodes${countSuffix}:\n${allNodeLines.join('\n')}`,
 		hasResults: true,
+		example: fullNodes.find(({ example }) => example !== undefined)?.example,
 	};
 }
 
@@ -541,8 +694,14 @@ export function searchCodeBuilderNodes(
 		...searchForQuery(nodeTypeParser, query, nodeFilter),
 	}));
 
+	let results = searchResults.map(({ result }) => result).join('\n\n---\n\n');
+
+	// One example for the whole response replaces one example for each node.
+	const example = searchResults.find((result) => result.example !== undefined)?.example;
+	if (example) results += `\n\n${example}`;
+
 	return {
-		results: searchResults.map(({ result }) => result).join('\n\n---\n\n'),
+		results,
 		queriesWithNoResults: searchResults
 			.filter(({ hasResults }) => !hasResults)
 			.map(({ query }) => query),

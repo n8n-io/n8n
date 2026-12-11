@@ -25,7 +25,7 @@ const inputSchema = {
 		.enum(VALID_SECTIONS as [string, ...string[]])
 		.optional()
 		.describe(
-			'Optional section to retrieve. Omit this for the full reference, or use a section for targeted lookup.',
+			'Optional section to retrieve. Omit this for the full reference, which is what a workflow build needs. Use a section only to read one part again.',
 		),
 } satisfies z.ZodRawShape;
 
@@ -44,7 +44,7 @@ export const createGetWorkflowSdkReferenceTool = (
 	name: MCP_GET_SDK_REFERENCE_TOOL.toolName,
 	config: {
 		description:
-			'Required reference when building a workflow, and only then. Call this BEFORE writing workflow code to learn workflow(), trigger()/node(), .add()/.to(), expr(), and credential patterns.',
+			'Required reference when building a workflow, and only then. Call this once, with no section, BEFORE writing workflow code to learn workflow(), trigger()/node(), .add()/.to(), expr(), and credential patterns.',
 		inputSchema,
 		outputSchema,
 		annotations: {
