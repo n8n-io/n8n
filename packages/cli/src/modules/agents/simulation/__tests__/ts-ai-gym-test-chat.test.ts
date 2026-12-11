@@ -385,17 +385,22 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		const linearMcp = nock('https://mcp.linear.app').persist().post(/.*/).reply(200, {});
 		const session = await openTestChat(main(), 'chat-linear-mcp');
 
-		const teams = await callMcpTool(session, 'linear', 'list_teams');
-		const team = await callMcpTool(session, 'linear', 'get_team', { query: 'ENG' });
-
-		expect(teams.output).toMatchObject({
-			teams: [expect.objectContaining({ key: 'ENG', name: 'Engineering' })],
+		const created = await callMcpTool(session, 'linear', 'save_issue', {
+			team: 'ENG',
+			title: 'Release 2.0',
 		});
-		expect(session.takeDecision(teams.toolCallId)).toMatchObject({
+		const read = await callMcpTool(session, 'linear', 'get_issue', { id: 'ENG-1' });
+
+		expect(created.output).toMatchObject({ id: 'ENG-1', title: 'Release 2.0' });
+		expect(session.takeDecision(created.toolCallId)).toMatchObject({
 			route: 'simulated',
 			reason: 'served_from_world',
 		});
-		expect(team.output).toMatchObject({ key: 'ENG', name: 'Engineering' });
+		expect(read.output).toMatchObject({ id: 'ENG-1', title: 'Release 2.0', team: 'Engineering' });
+		expect(session.takeDecision(read.toolCallId)).toMatchObject({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
 		expect(linearMcp.isDone()).toBe(false);
 	});
 
@@ -404,7 +409,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		const session = await openTestChat(main(), 'chat-linear-mcp-gap');
 
 		await expect(
-			callMcpTool(session, 'linear', 'save_issue', { title: 'Release 2.0', team: 'ENG' }),
+			callMcpTool(session, 'linear', 'save_comment', { issueId: 'ENG-1', body: 'Shipped' }),
 		).rejects.toThrow();
 
 		expect(session.takeDecision(`tc-${toolCalls}`)).toMatchObject({
