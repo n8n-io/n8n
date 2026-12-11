@@ -41,10 +41,16 @@ describe('workflow builder cue retrieval', () => {
 		const ids = await cueIdsForEdit('Rename the HTTP Request node', []);
 
 		expect(ids).toContain('cue:workflow-builder:keep-node-ids-and-layout');
+		expect(ids).not.toContain('cue:workflow-builder:version-change-reply');
 	});
 
-	it('gives the reply rule after a save that the user asked to change a node version for', async () => {
-		const ids = await cueIdsForEdit('Upgrade the Kafka node to version 2', [
+	it.each([
+		'Upgrade the Kafka node to version 2',
+		'Update the Slack node to the newest version',
+		'Migrate the IF node to v2',
+		'Downgrade the HTTP Request node to an older version',
+	])('gives the reply rule after a save for "%s"', async (request) => {
+		const ids = await cueIdsForEdit(request, [
 			called(DOMAIN_TOOL_IDS.BUILD_WORKFLOW, { code: '', workflowId: '1' }),
 		]);
 
