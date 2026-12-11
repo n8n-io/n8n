@@ -576,6 +576,7 @@ describe('CloudBrowserSessionManager', () => {
 			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
 				status: 'live',
 				liveViewUrl: 'https://live.test/sess-1',
+				userInControl: false,
 			});
 			// One window: the link of the whole session shows it.
 			expect(provider.getLiveViewUrl).toHaveBeenCalledWith(scope, 'sess-1', undefined);
@@ -638,6 +639,7 @@ describe('CloudBrowserSessionManager', () => {
 			expect(await manager.getLiveView('thread-1', 'user-1')).toEqual({
 				status: 'live',
 				liveViewUrl: 'https://live.test/sess-1',
+				userInControl: false,
 			});
 		});
 

@@ -456,6 +456,43 @@ export class SystemAgentChatController {
 		return await this.cloudBrowserSessions.getLiveView(job.childThreadId, req.user.id);
 	}
 
+	/**
+	 * Give the user control of the cloud browser of a background job, for example to sign in.
+	 * While the user has control, the agent cannot use the browser.
+	 */
+	@Post('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser/take-control')
+	async takeBackgroundJobCloudBrowserControl(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	) {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
+		if (!job) throw new NotFoundError('Background job not found');
+		if (
+			!job.childThreadId ||
+			!this.cloudBrowserSessions.takeControl(job.childThreadId, req.user.id)
+		) {
+			throw new NotFoundError('This background task has no open browser');
+		}
+		return { userInControl: true };
+	}
+
+	/**
+	 * Give control of the cloud browser of a background job back to the agent. When the job
+	 * waits for the user, answer it with the resume route instead, so the agent continues.
+	 */
+	@Post('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser/return-control')
+	async returnBackgroundJobCloudBrowserControl(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	) {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
+		if (!job) throw new NotFoundError('Background job not found');
+		if (job.childThreadId) this.cloudBrowserSessions.returnControlToAgent(job.childThreadId);
+		return { userInControl: false };
+	}
+
 	@Get('/:agentId/chat/:threadId/usage')
 	async getUsage(
 		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,

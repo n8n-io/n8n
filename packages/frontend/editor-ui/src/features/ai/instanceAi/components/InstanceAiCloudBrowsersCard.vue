@@ -35,6 +35,7 @@ const stateIcons: Record<CloudBrowserTask['state'], { icon: IconName; className:
 	done: { icon: 'circle-check', className: 'doneIcon' },
 	failed: { icon: 'circle-x', className: 'failedIcon' },
 };
+const waitingIcon = { icon: 'circle-pause' as IconName, className: 'runningIcon' };
 
 // A running task the instance no longer runs (for example after a restart) is not shown.
 const rows = computed(() =>
@@ -46,7 +47,10 @@ const rows = computed(() =>
 			const view = liveViews?.get(task.taskId);
 			return {
 				task,
-				stateIcon: stateIcons[task.state],
+				stateIcon:
+					task.state === 'running' && (task.userAction || task.waitsForApproval)
+						? waitingIcon
+						: stateIcons[task.state],
 				subtitle: subtitleOf(task),
 				liveViewUrl:
 					task.state === 'running' && view?.status === 'live'
@@ -97,7 +101,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 				<div :class="$style.header">
 					<span :class="$style.titleLine" aria-hidden="true">
 						<N8nSpinner
-							v-if="task.state === 'running'"
+							v-if="task.state === 'running' && !task.userAction && !task.waitsForApproval"
 							type="dots"
 							:class="$style[stateIcon.className]"
 							size="small"
@@ -151,7 +155,13 @@ function subtitleOf(task: CloudBrowserTask): string {
 						@click="openCloudBrowserTab?.(task.taskId)"
 					>
 						<span :class="$style.openButton">
-							{{ i18n.baseText('instanceAi.cloudBrowser.openBrowser') }}
+							{{
+								i18n.baseText(
+									task.userAction?.reason
+										? 'instanceAi.cloudBrowser.takeOver'
+										: 'instanceAi.cloudBrowser.openBrowser',
+								)
+							}}
 						</span>
 					</button>
 				</div>

@@ -729,6 +729,7 @@ describe('SystemAgentChatController', () => {
 				cloudBrowserSessions.getLiveView.mockResolvedValue({
 					status: 'live',
 					liveViewUrl: 'https://live.example/view',
+					userInControl: false,
 				});
 
 				await expect(
@@ -736,6 +737,7 @@ describe('SystemAgentChatController', () => {
 				).resolves.toEqual({
 					status: 'live',
 					liveViewUrl: 'https://live.example/view',
+					userInControl: false,
 				});
 				expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
 				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(

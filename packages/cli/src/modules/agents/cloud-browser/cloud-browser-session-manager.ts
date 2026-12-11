@@ -144,6 +144,20 @@ export class CloudBrowserSessionManager {
 		return true;
 	}
 
+	/**
+	 * Gives the user control of the thread's session when they ask for it. Only the user who
+	 * started the session gets control. Returns false otherwise, or when the thread has no session.
+	 */
+	takeControl(threadId: string, userId: string): boolean {
+		if (this.sessions.get(threadId)?.scope.userId !== userId) return false;
+		return this.giveControlToUser(threadId);
+	}
+
+	/** Whether the user has control of the thread's session. */
+	isUserInControl(threadId: string): boolean {
+		return this.sessions.get(threadId)?.userInControl === true;
+	}
+
 	/** Gives control of the thread's session back to the agent. Does nothing without a session. */
 	returnControlToAgent(threadId: string) {
 		const connected = this.sessions.get(threadId);
@@ -211,7 +225,7 @@ export class CloudBrowserSessionManager {
 		if (!connected.toolkit.connection.isConnected) {
 			return { status: 'closed', reason: 'connectionLost' };
 		}
-		return { status: 'live', liveViewUrl };
+		return { status: 'live', liveViewUrl, userInControl: connected.userInControl };
 	}
 
 	/** Why the session of the thread closed, unless the agent or its run closed it. */

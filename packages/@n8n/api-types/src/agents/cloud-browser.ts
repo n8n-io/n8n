@@ -11,7 +11,8 @@ export type CloudBrowserSessionClosedReason =
  * anyone who has it control the browser, so it is only returned, never logged or stored.
  */
 export type CloudBrowserLiveView =
-	| { status: 'live'; liveViewUrl: string }
+	/** `userInControl`: the user has control of the browser, so the agent cannot use it. */
+	| { status: 'live'; liveViewUrl: string; userInControl: boolean }
 	/** The session opens, closes or changed: ask again. */
 	| { status: 'starting' }
 	| { status: 'no-session' }

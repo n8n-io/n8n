@@ -81,6 +81,7 @@ const SYSTEM_INSTRUCTION = `## Cloud browser
 - Use browser_content to read a page. Use browser_snapshot only to find an element to click or type into.
 - Do only what the task asks. Do not submit forms, buy, send, delete or change settings unless the task asks for it.
 - Never type passwords, codes or other secrets yourself. When a page needs a sign-in, a two-factor code, a CAPTCHA or a choice that only the user can make, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME}.
+- If a result says that the user has control of the browser, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME} to wait for them.
 - If a result says that no browser session is open, or that the session was closed, start a new session.`;
 
 const URL_ERROR = `${CLOUD_BROWSER_START_SESSION_TOOL_NAME} needs a URL.`;
@@ -93,6 +94,7 @@ const SESSION_CLOSED_MESSAGES: Record<CloudBrowserSessionClosedReason, string> =
 	connectionLost: `The browser session closed unexpectedly. Its pages, sign-ins and cookies are gone. ${START_SESSION_HINT}`,
 	userControlTimeout: `The browser session was closed because the user did not give control back within ${CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS / 60_000} minutes. Its pages, sign-ins and cookies are gone. Report the task as blocked.`,
 };
+const USER_IN_CONTROL_MESSAGE = `The user has control of the browser. Do not use the browser until they give it back. To wait for them, call ${CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME}, for example with the reason "Tell me when you are done in the browser."`;
 const UNSUPPORTED_RESOURCE_MESSAGE = 'The cloud browser does not support this action.';
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
 const TOOL_NOT_AVAILABLE_MESSAGE = 'This browser tool is not available.';
@@ -299,6 +301,7 @@ export async function createCloudBrowserTools({
 			if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
 			if (decision.scope !== 'session') sessions.allowHostname(threadId, decision.hostname);
 		}
+		if (sessions.isUserInControl(threadId)) return errorResult(USER_IN_CONTROL_MESSAGE);
 		// The gate runs again after an answer: the page can be on another hostname by now.
 		return await runOnSession(ctx, threadId, name, args);
 	};
@@ -334,6 +337,9 @@ export async function createCloudBrowserTools({
 			]);
 			if (stop) return stop;
 		}
+
+		// A new session would close the browser that the user works in.
+		if (sessions.isUserInControl(threadId)) return errorResult(USER_IN_CONTROL_MESSAGE);
 
 		let session: CloudBrowserSession;
 		try {

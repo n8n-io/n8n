@@ -661,7 +661,11 @@ const backgroundTitle = computed(() => {
 		});
 	}
 
-	if (backgroundJobs.value.some((job) => job.status === 'suspended')) {
+	const suspended = backgroundJobs.value.filter((job) => job.status === 'suspended');
+	if (suspended.some((job) => job.userAction)) {
+		return locale.baseText('agents.chat.backgroundTasks.status.waitingForYou');
+	}
+	if (suspended.length > 0) {
 		return locale.baseText('agents.chat.backgroundTasks.status.suspended');
 	}
 
@@ -709,6 +713,10 @@ const backgroundJobStatuses = computed(() => ({
 	suspended: {
 		icon: 'circle-pause',
 		label: locale.baseText('agents.chat.backgroundTasks.status.suspended'),
+	},
+	waitingForYou: {
+		icon: 'circle-pause',
+		label: locale.baseText('agents.chat.backgroundTasks.status.waitingForYou'),
 	},
 }));
 
@@ -799,6 +807,8 @@ const backgroundJobRows = computed(() =>
 		else if (stopped) indicator = backgroundJobStatuses.value.paused;
 		else if (job.kind === 'workflow' && job.status === 'running')
 			indicator = backgroundJobStatuses.value.waiting;
+		else if (job.status === 'suspended' && job.userAction)
+			indicator = backgroundJobStatuses.value.waitingForYou;
 		return {
 			...job,
 			stopping,

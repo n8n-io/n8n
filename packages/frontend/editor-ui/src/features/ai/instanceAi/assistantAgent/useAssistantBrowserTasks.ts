@@ -1,10 +1,15 @@
-import type { AgentBackgroundJobDto } from '@n8n/api-types';
+import { agentUserActionSuspendSchema, type AgentBackgroundJobDto } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed } from 'vue';
 
-import { cancelSystemAgentBackgroundJob } from '@/features/agents/composables/useAgentApi';
+import {
+	cancelSystemAgentBackgroundJob,
+	resumeAgentBackgroundJob,
+	returnSystemAgentBackgroundJobBrowserControl,
+	takeSystemAgentBackgroundJobBrowserControl,
+} from '@/features/agents/composables/useAgentApi';
 
 import type { CloudBrowserTask } from '../composables/useCloudBrowserTasks';
 import { ASSISTANT_AGENT_ID, ASSISTANT_BROWSER_AGENT_ID } from './assistantAgentThreads';
@@ -35,8 +40,8 @@ export function useAssistantBrowserTasks(
 			title: job.title,
 			state: 'running',
 			sessionKey: job.id,
-			// Shows "Needs you". The card in the chat says what the job asks for.
-			...(job.status === 'suspended' ? { waitsForApproval: true } : {}),
+			// Shows "Needs you". For an approval, the card in the chat says what the job asks for.
+			...waitingOf(job),
 		})),
 	);
 
@@ -54,5 +59,52 @@ export function useAssistantBrowserTasks(
 		}
 	}
 
-	return { activeJobs, tasks, stop };
+	/** Gives the user control of the job's browser. */
+	async function takeControl(jobId: string) {
+		await takeSystemAgentBackgroundJobBrowserControl(
+			rootStore.restApiContext,
+			ASSISTANT_AGENT_ID,
+			threadId(),
+			jobId,
+		);
+	}
+
+	/**
+	 * Gives control of the job's browser back to the agent. When the job waits for the user,
+	 * this answers it, with the user's note, so the agent continues.
+	 */
+	async function returnControl(jobId: string, note?: string) {
+		const userAction = jobs().find((job) => job.id === jobId)?.userAction;
+		if (!userAction) {
+			await returnSystemAgentBackgroundJobBrowserControl(
+				rootStore.restApiContext,
+				ASSISTANT_AGENT_ID,
+				threadId(),
+				jobId,
+			);
+			return;
+		}
+		await resumeAgentBackgroundJob(
+			rootStore.restApiContext,
+			'',
+			ASSISTANT_AGENT_ID,
+			threadId(),
+			{
+				runId: userAction.runId,
+				toolCallId: userAction.toolCallId,
+				resumeData: { returned: true, ...(note && { note }) },
+			},
+			'system',
+		);
+	}
+
+	return { activeJobs, tasks, stop, takeControl, returnControl };
+}
+
+/** What a suspended job waits for: the user to do a step in the browser, or an answer in the chat. */
+function waitingOf(job: AgentBackgroundJobDto): Partial<CloudBrowserTask> {
+	if (job.status !== 'suspended') return {};
+	const reason = agentUserActionSuspendSchema.safeParse(job.userAction?.suspendPayload).data
+		?.reason;
+	return reason ? { userAction: { reason } } : { waitsForApproval: true };
 }
