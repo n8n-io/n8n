@@ -177,12 +177,14 @@ export function filterNestedEq(
 	inner: string,
 	max: number,
 ): string | undefined {
-	const leaf = filterLeaf(doc, outer, inner);
+	const leaf = filterNode(doc, inner ? [outer, inner] : [outer]);
 	if (!leaf) return undefined;
-	if (leaf.value !== undefined) {
+	if ('value' in leaf) {
+		if (!isRecord(leaf.value)) return undefined;
 		const eq = leaf.value.eq ?? leaf.value.eqIgnoreCase;
 		return typeof eq === 'string' ? fitting(eq, max) : undefined;
 	}
+	if (!leaf.raw.startsWith('{')) return undefined;
 	const eq =
 		findRawArg(leaf.raw.slice(1, -1), 'eq') ?? findRawArg(leaf.raw.slice(1, -1), 'eqIgnoreCase');
 	return eq === undefined ? undefined : strValue(eq, doc.vars, max);
@@ -193,46 +195,43 @@ export function filterNestedEq(
  * from a literal. `undefined` when there is no object there.
  */
 export function filterFields(doc: Doc, ...path: string[]): string[] | undefined {
-	const filter = filterRaw(doc);
-	if (filter === undefined) return undefined;
-	if (filter.startsWith('$')) {
-		let value = doc.vars[filter.slice(1)];
-		for (const key of path) value = isRecord(value) ? value[key] : undefined;
-		return isRecord(value) ? Object.keys(value) : undefined;
-	}
-	let raw: string | undefined = filter;
-	for (const key of path) {
+	const node = filterNode(doc, path);
+	if (!node) return undefined;
+	if ('raw' in node) return node.raw.startsWith('{') ? argNames(node.raw.slice(1, -1)) : undefined;
+	return isRecord(node.value) ? Object.keys(node.value) : undefined;
+}
+
+/** `true` when the value at `path` in the `filter` argument is `null`, or a variable not given. */
+export function filterIsNull(doc: Doc, ...path: string[]): boolean {
+	const node = filterNode(doc, path);
+	if (!node) return false;
+	return 'raw' in node ? node.raw === 'null' : node.value === null || node.value === undefined;
+}
+
+/**
+ * The value at `path` in the `filter` argument: a literal, or a variable value. A literal can
+ * hold a variable at any depth, so the walk goes on inside the value of that variable.
+ */
+function filterNode(doc: Doc, path: string[]): { raw: string } | { value: unknown } | undefined {
+	let raw = filterRaw(doc);
+	if (raw === undefined) return undefined;
+	for (const [at, key] of path.entries()) {
+		if (raw.startsWith('$')) return valueAt(doc.vars[raw.slice(1)], path.slice(at));
 		if (!raw.startsWith('{')) return undefined;
 		raw = findRawArg(raw.slice(1, -1), key);
 		if (raw === undefined) return undefined;
 	}
-	if (raw.startsWith('$')) {
-		const value = doc.vars[raw.slice(1)];
-		return isRecord(value) ? Object.keys(value) : undefined;
-	}
-	return raw.startsWith('{') ? argNames(raw.slice(1, -1)) : undefined;
+	return raw.startsWith('$') ? { value: doc.vars[raw.slice(1)] } : { raw };
 }
 
-/** `filter.outer.inner` (or `filter.outer`), from a variable or from a literal. */
-function filterLeaf(
-	doc: Doc,
-	outer: string,
-	inner: string,
-): { value: Record<string, unknown>; raw: string } | { value: undefined; raw: string } | undefined {
-	const filter = filterRaw(doc);
-	if (filter === undefined) return undefined;
-	if (filter.startsWith('$')) {
-		const value = doc.vars[filter.slice(1)];
-		if (!isRecord(value) || !isRecord(value[outer])) return undefined;
-		const leaf = inner ? value[outer][inner] : value[outer];
-		return isRecord(leaf) ? { value: leaf, raw: '' } : undefined;
+/** The value at `path` in a variable value. `undefined` when a key on the path is missing. */
+function valueAt(value: unknown, path: string[]): { value: unknown } | undefined {
+	let current = value;
+	for (const key of path) {
+		if (!isRecord(current) || !(key in current)) return undefined;
+		current = current[key];
 	}
-	if (!filter.startsWith('{')) return undefined;
-	const outerRaw = findRawArg(filter.slice(1, -1), outer);
-	if (outerRaw === undefined || !outerRaw.startsWith('{')) return undefined;
-	const leafRaw = inner ? findRawArg(outerRaw.slice(1, -1), inner) : outerRaw;
-	if (leafRaw === undefined || !leafRaw.startsWith('{')) return undefined;
-	return { value: undefined, raw: leafRaw };
+	return { value: current };
 }
 
 function strValue(raw: string, vars: Record<string, unknown>, max: number): string | undefined {

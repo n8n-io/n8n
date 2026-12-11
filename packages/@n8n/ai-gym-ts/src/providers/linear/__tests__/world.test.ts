@@ -118,6 +118,7 @@ describe('the Linear world', () => {
 		expect(first.stateId).toBe(backlog.id);
 		expect(await run({ op: 'find', ref: 'eng-2' })).toEqual(second);
 		expect(await run({ op: 'find', ref: str(first.id) })).toEqual(first);
+		expect(await run({ op: 'find', ref: str(first.id).toUpperCase() })).toEqual(first);
 		expect(await run({ op: 'find', ref: 'ENG-3' })).toBeNull();
 		expect((await tenant.state('linear')).teams).toEqual([
 			expect.objectContaining({ issueCount: 2 }),
