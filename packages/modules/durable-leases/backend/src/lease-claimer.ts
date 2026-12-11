@@ -341,6 +341,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
+		await lease.readyCallSettled();
 		try {
 			await leases.releaseIfStillHeld(lease.fence, this.endingOf(lease, threw, message), {});
 		} catch (error) {
