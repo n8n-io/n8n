@@ -5,12 +5,23 @@ import {
 	SandboxClient,
 	SandboxServiceError,
 	type CodeSandbox,
+	type CodeTaskDoneEvent,
 	type CodeTaskEvent,
 	type CreateCodeSandboxOptions,
 } from '@n8n/sandbox-client';
 
-import { CodeTaskOutcomeUnknownError, readTaskOutcome, type CodeTaskOutcome } from './task-outcome';
-import { MAX_INLINE_RESULT_BYTES } from './task-result';
+import {
+	CodeTaskOutcomeUnknownError,
+	readTaskOutcome,
+	type CodeTaskDone,
+	type CodeTaskOutcome,
+} from './task-outcome';
+import { MAX_INLINE_RESULT_BYTES, readTaskResult } from './task-result';
+
+/** Returns the finished task with the valid content of its result file. */
+function collectResult(done: CodeTaskDoneEvent): CodeTaskDone {
+	return { type: 'done', result: readTaskResult(done) };
+}
 
 @Service()
 export class CodeSandboxClient {
@@ -37,6 +48,13 @@ export class CodeSandboxClient {
 		await this.client.deleteCodeSandboxByName(name);
 	}
 
+	/**
+	 * Runs the task and returns its outcome. A finished task has the valid content of its result file.
+	 *
+	 * @throws {CodeTaskOutcomeUnknownError} when the sandbox may have run the task, but sent no outcome
+	 * @throws {CodeTaskResultTooLargeError} when the result file exceeds the inline limit
+	 * @throws {InvalidCodeTaskFileError} when the result file is missing or not valid
+	 */
 	async runTask(
 		sandboxId: string,
 		taskId: string,
@@ -62,6 +80,7 @@ export class CodeSandboxClient {
 			throw error;
 		}
 
-		return await readTaskOutcome(events, signal);
+		const event = await readTaskOutcome(events, signal);
+		return event.type === 'done' ? collectResult(event) : event;
 	}
 }
