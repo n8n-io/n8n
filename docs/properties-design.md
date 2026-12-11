@@ -1,19 +1,26 @@
 # Tags evolve into properties: technical design
 
-Status: draft for review. Scope: RFC option E.
+Status: draft for review. Scope: RFC option E. Decisions from 2026-12-11
+applied.
 
-## Summary: four decisions
+## Summary: six decisions
 
 1. **Tags stay where they are.** The built-in `Tags` property reads the
-   current `tag_entity` table and its join tables. v1 copies no data.
-2. **"Migration" means promotion.** An admin turns a `key:value` tag family,
-   such as `tier:1`, into a custom property. A dry-run report comes first.
-3. **Custom properties use three normalised tables.** Values hold option ids,
-   user ids or text in typed columns. Filters use indexed columns, and no
-   filter reads JSON.
-4. **One type registry in code.** A type supplies its value column, its Zod
+   current `tag_entity` table and its join tables. v1 copies no data. The
+   move into the property tables is phase 3.
+2. **v1 types: single-select, multi-select, user.** Free text is the first
+   type after v1. Number and date follow.
+3. **Options grow at the time of add.** A user who can edit a workflow or an
+   Agent can create a new option in the picker, the same as tags today.
+4. **Custom properties use three normalised tables.** Values hold option ids
+   or user ids in typed columns. Filters use indexed columns, and no filter
+   reads JSON.
+5. **One type registry in code.** A type supplies its value column, its Zod
    schema, its filter operators and its autocomplete source. A new type is a
    registry entry, a nullable column and a picker.
+6. **Properties travel with environment promotion.** Definitions and values
+   move with source control and with `.n8np` packages. User values travel as
+   email addresses.
 
 ```text
 Property definition ─► Tags (built-in)  ─► tag_entity + workflows_tags / agents_tags
@@ -21,7 +28,8 @@ Property definition ─► Tags (built-in)  ─► tag_entity + workflows_tags /
 ```
 
 Plain words: tags keep their data and their ids. New properties get their own
-small set of tables. Each type plugs in at one place.
+small set of tables. Each type plugs in at one place. Properties move between
+instances with the work.
 
 ## Terms
 
@@ -29,22 +37,28 @@ small set of tables. Each type plugs in at one place.
 | --- | --- |
 | Property | A key with a type, allowed values, a required flag and `appliesTo`. |
 | Definition | The instance-level record of one property. Admins own it. |
-| Option | One allowed value of a select property. It has a stable id. |
+| Option | One allowed value of a select property. It has a local id. Users create options at the time of add. |
 | Value | The value of one property on one workflow or one Agent. |
 | Resource | A workflow or an Agent. |
-| Promotion | The admin flow that turns a tag family into a custom property. |
+| Promotion | Environment promotion: work moves between instances through source control or `.n8np` packages (`packages/cli/src/modules/n8n-packages`). |
+| Natural key | A value that names a record the same way on every instance: a definition `key`, an option label, a user email. |
 
-## Product scope (fixed by the RFC)
+## Product scope
 
 - Definitions are instance-level only. The limit is 50 custom properties.
 - Only admins create, edit and archive definitions.
-- v1 types: single-select, multi-select, user (one member), free text with a
-  length limit. Later types: number, date.
+- v1 types: single-select, multi-select, user (one member). Later types:
+  free text first, then number and date.
+- A property can be required. The required rule runs only when a request
+  includes `properties`.
+- Options are open: any user with `workflow:update` or `agent:update` on the
+  resource adds an option at the time of add.
 - `Tags` is the first built-in property. Its vocabulary is open: any user with
   `tag:create` adds values.
+- Owner is an optional custom property of type user.
 - The API comes first. The UI uses the same endpoints.
 
-## 1. How we migrate current tags
+## 1. How we handle current tags
 
 ### Decision: the Tags property is a view over the current tables
 
@@ -60,11 +74,8 @@ on them:
 | Public API v1 | `tags: [{ id }]`, `GET/PUT /workflows/:id/tags` | `packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts:927` |
 | Workflow list filter (UI and public API) | `?tags=a,b`, names, exact, case-sensitive, AND | `workflows.public.controller.ts:128`, shared filter `packages/@n8n/db/src/repositories/workflow.repository.ts:1963` |
 | CLI import, canvas paste, templates | Resolve by name, create missing tags | Old exports carry `tags: [{ id, name, createdAt, updatedAt }]` |
-| `.n8np` packages, MCP, Instance AI | Tag ids and names | n8n packages module, MCP `update_workflow` |
+| `.n8np` packages, MCP, Instance AI | Tag ids and names | `n8n-packages/entities/tag/`, MCP `update_workflow` |
 | n8n API node | Public API tag endpoints | `packages/nodes-base` |
-
-A copy gives users nothing new. It breaks every row in the table above, or it
-needs an id map for each one.
 
 Facts about tags today:
 
@@ -82,62 +93,28 @@ Facts about tags today:
 filters already use the same subquery shape
 (`packages/cli/src/modules/agents/repositories/agent.repository.ts:548`).
 
-**Later (phase 3).** The tags API becomes an alias of the properties API. We
-keep the old tag endpoints and the old response shape.
+### Later (phase 3): tags move into the property tables
 
-Plain words: tags do not move. The Tags property is a new face on the old
-tables, so every id that exists today stays valid.
+Phase 3 makes the tags API an alias of the properties API and moves the tag
+rows. The cost is known now:
 
-### Promotion: from a tag family to a custom property
+- **About 45 production call sites** read or write tags directly.
+- **A silent loss of writes.** A workflow create sets `newWorkflow.tags`
+  (`workflow-creation.service.ts:259`). The `save` call writes the
+  `workflows_tags` rows through the ManyToMany cascade
+  (`workflow.repository.ts:516`). If the relation goes, the save still
+  passes, but no tag row is written.
+- **Case twins.** Tag names are case-sensitive. Option labels are unique
+  without case. `Prod` and `prod` must merge, and someone picks the label.
+- **Folder tags.** `folder_tag` has no property equivalent.
+- **One transaction on Postgres.** Postgres runs all pending migrations in
+  one transaction under an advisory lock (`db-connection.ts:208-252`). A large
+  data copy inside a schema migration holds that transaction open. The copy
+  must run outside the schema migration.
 
-Many teams encode properties in tag names: `tier:1`, `Tier 1`, `env-prod`.
-Promotion moves these into a real property. v1 is a scripted API flow with a
-dry-run report. A built-in UI action comes later.
-
-```text
-1. Admin picks tags   ─► 2. Dry run            ─► 3. Admin confirms  ─► 4. Apply
-   (pattern or list)      report: mapping,         merge list,          create definition,
-                          conflicts, counts        conflict choices     options, values;
-                                                                        remove old tags (optional)
-```
-
-Steps:
-
-1. The admin selects source tags by a pattern (`tier:*`) or by a list of
-   tag ids.
-2. The admin gives the target key, label and type.
-3. The server maps each tag name to an option. It removes the key prefix
-   of the pattern: `tier:1` becomes the label `1`. The match is
-   case-insensitive and ignores spaces and separators. The admin can edit
-   each proposed label.
-4. The server returns a dry-run report. The report lists the proposed
-   options, the merge groups, the resource count for each option and each
-   conflict. It also returns a hash of the source tags and their mappings.
-5. The admin confirms the merge list and a choice for each conflict.
-6. The apply request sends the hash back. The server computes it again and
-   rejects the request with HTTP 409 if the tags changed after the dry run.
-7. The server applies all writes in one transaction.
-8. Optional: the server removes the old tags from the promoted resources.
-
-Option labels have a maximum of 64 characters. Tag names have a maximum of
-24 characters, so a promoted label always fits.
-
-Conflict cases:
-
-| Case | Example | Default in the report | Admin choice |
-| --- | --- | --- | --- |
-| Two values on a single-select | A workflow has `tier:1` and `tier:2` | Skip the resource, list it | Pick one value, or change the type to multi-select |
-| Case twins | `Prod` and `prod` | One merge group, one option | Split the group, or pick the label |
-| Name longer than the limit | Free-text limit is shorter than the tag (rare: tags are at most 24 characters) | Flag it | Edit the value, or skip it |
-| Existing value | The resource already has a value for the key | Keep the existing value | Overwrite |
-| Resource out of scope | Tag is on a folder | Ignore, list it | None in v1 |
-
-The flow must be idempotent. A second run with the same input writes no new
-rows.
-
-Plain words: an admin turns "tag names that look like `key:value`" into a
-proper property. They see a report first, they confirm the merges, and only
-then does the server write.
+Plain words: tags do not move in v1. The Tags property is a new face on the
+old tables, so every id that exists today stays valid. Moving them later is
+real work, and the list above is the bill.
 
 ## 2. How we store custom properties
 
@@ -165,6 +142,7 @@ erDiagram
     string id PK
     string definitionId FK
     string label
+    string labelKey "lower case, unique per definition"
     int position
     datetime archivedAt
   }
@@ -175,32 +153,33 @@ erDiagram
     string resourceId
     string optionId FK "nullable"
     string userId FK "nullable"
-    string textValue "nullable"
   }
 ```
 
 Column notes:
 
-- `key` is unique, lower case and stable. The label can change. An archived
-  key blocks a new definition with that key. Unarchive is the only path to
-  reuse it.
+- `key` is unique, lower case and fixed after create. The label can change.
+  An archived key blocks a new definition with that key. Unarchive is the
+  only path to reuse it.
 - `appliesTo` is `workflow`, `agent` or `both`.
 - `resourceType` is `workflow` or `agent`. `resourceId` has no database FK,
   because it points at two tables. All reads join to live workflows and
   Agents, so a value whose resource is gone (an orphan) is invisible. A
   periodic sweep deletes orphans.
-- A multi-select value is one row for each selected option.
+- Each value is one row. A multi-select value is one row for each selected
+  option. A user value is one row for each member. v1 allows one member, and
+  the service enforces it.
 - Exactly one typed column is set on each row. A check constraint enforces
   it where the database supports it.
 - `definitionId` references `property_definition` with `ON DELETE RESTRICT`.
   `optionId` references `property_option` with `ON DELETE RESTRICT`.
   Definitions and options are archived, never deleted. This applies to the
   API and to a source control pull.
-- Option labels are unique for each definition, case-insensitive. The
-  service checks this on create and on rename. Only admins write options,
-  so a race is unlikely.
-- `userId` references `user` with `ON DELETE SET NULL`. See the open question
-  on member deletion.
+- `labelKey` is the lower-case label. A unique index on
+  `(definitionId, labelKey)` makes option labels unique without case. Many
+  users create options at the same time, so the database holds this rule,
+  not the service.
+- `userId` references `user`. Open decision 3 covers member deletion.
 
 Indexes:
 
@@ -208,25 +187,16 @@ Indexes:
 | --- | --- |
 | `(definitionId, optionId, resourceType, resourceId)` | Filter by a select value (covering) |
 | `(definitionId, userId, resourceType, resourceId)` | Filter by a user value (covering) |
-| `(definitionId, textValue)` | Free-text `eq` filter and distinct values |
 | `(resourceType, resourceId)` | Load all values of one resource |
 | Unique `(definitionId, resourceType, resourceId, optionId)` | No duplicate multi-select rows |
-| Partial unique `(definitionId, resourceType, resourceId) WHERE optionId IS NULL` | One user or text row for each resource |
+| Unique `(definitionId, labelKey)` on `property_option` | One option for each label, without case |
 
-Two rules need care:
-
-- **NULLs in unique indexes.** SQLite and Postgres before 15 treat NULLs as
-  distinct. The first unique index therefore permits duplicate user and text
-  rows. The partial unique index closes this gap. Both databases support
-  partial indexes.
-- **One option on a single-select.** Single-select and multi-select share the
-  table, so no index can express "one option". The service deletes the old
-  row and writes the new row in one transaction. It first locks the workflow
-  or Agent row (`SELECT ... FOR UPDATE`), because two writes on Postgres READ
-  COMMITTED can otherwise leave two rows.
-
-Free-text `contains` reads all rows of one definition. This is acceptable for
-v1, but it does not scale to large instances.
+**Single-value replace.** Single-select and user values hold one row in v1,
+but the schema permits many. No index can express "one row". The service
+replaces the value in one transaction: it locks the workflow or Agent row
+(`SELECT ... FOR UPDATE`), deletes the old row and writes the new row.
+Without the lock, two writes on Postgres READ COMMITTED can leave two rows.
+The lock applies to every single-value replace, single-select and user.
 
 We store option ids, not labels. A rename changes one `property_option` row
 and no value rows.
@@ -257,7 +227,7 @@ The code splits over two packages, because the list filter runs inside
 | Package | Contents |
 | --- | --- |
 | `@n8n/db` | The three entities, the migrations, and `buildPropertyValueSubquery()` for the list filters |
-| `packages/cli/src/modules/asset-properties` | Repositories, services, controllers, the type registry, the promotion flow, the sweep |
+| `packages/cli/src/modules/asset-properties` | Repositories, services, controllers, the type registry, the sweep |
 
 The new repositories follow the composition rule in `AGENTS.md`. Each one is
 a plain `@Service()` with a file-private table class. The worked example is
@@ -324,43 +294,52 @@ Each type is one registry entry:
 
 ```ts
 type PropertyTypeSpec = {
-  valueColumn: 'optionId' | 'userId' | 'textValue' | 'numberValue' | 'dateValue';
+  valueColumn: 'optionId' | 'userId';
   multiple: boolean;
   valueSchema: (definition: Definition) => z.ZodType;
-  filterOperators: Array<'eq' | 'in' | 'gt' | 'lt' | 'between' | 'contains'>;
-  autocomplete: 'definitionOptions' | 'memberSearch' | 'distinctValues' | 'none';
+  filterOperators: Array<'eq' | 'in' | 'all'>;
+  autocomplete: 'definitionOptions' | 'memberSearch';
 };
 ```
 
 | Type | Value column | Multiple | Validation | Filter operators | Autocomplete |
 | --- | --- | --- | --- | --- | --- |
-| single-select | `optionId` | no | Option id is in the definition and not archived | `in` | Options from the definition |
-| multi-select | `optionId` | yes | Each id is valid, no duplicates | `in` (any), all | Options from the definition |
-| user | `userId` | no | User is an existing member | `eq`, `in` | Server member search |
-| free text | `textValue` | no | Length limit, trimmed | `eq`, `contains` | Distinct values endpoint |
+| single-select | `optionId` | no | Option id is in the definition and not archived, or a new label | `in` | Options from the definition |
+| multi-select | `optionId` | yes | Each id is valid or a new label, no duplicates | `in` (any), `all` | Options from the definition |
+| user | `userId` | no in v1 (rows ready for many) | User is an existing member | `eq`, `in` | Server member search |
 | Tags (built-in) | `tag_entity` | yes | Name ≤ 24 characters | AND by name (today) | `GET /rest/tags` |
 
 The same registry serves the API validation, the list filter and the
 frontend picker. The frontend imports the shared parts from
 `@n8n/api-types`.
 
-### Worked example: add number and date
+**Worked example: owner.** An admin creates a definition with key `owner`
+and type user. It is optional. A member sets it on a workflow, and the list
+filters by it with `?properties[owner]=<userId>`. Owner has no special
+storage and no product rules in v1.
+
+### Worked example: add a type after v1
 
 ```text
 Registry entry ─► Migration: nullable column + index ─► Picker component ─► Done
 ```
 
-1. Add `number` and `date` entries to the registry.
+Free text is the first type after v1. Number and date use the same recipe.
+
+1. Add the entry to the registry.
+   - free text: `valueColumn: 'textValue'`, a length limit, trimmed,
+     operators `eq` and `contains`, autocomplete from a new distinct-values
+     endpoint, `GET /properties/:id/values?search=`. The endpoint returns
+     only values from resources that the user can read.
    - number: `valueColumn: 'numberValue'`, `z.number()` with optional
      min and max on the definition, operators `eq`, `gt`, `lt`, `between`.
    - date: `valueColumn: 'dateValue'`, ISO date string in the API,
      operators `eq`, `gt`, `lt`, `between`.
-2. Add a migration. It adds `numberValue` (decimal) and `dateValue` (date)
-   as nullable columns. It adds the indexes `(definitionId, numberValue)` and
-   `(definitionId, dateValue)`.
-3. Extend the check constraint to the new columns.
-4. Add a picker: a number input and a date picker from the design system.
-5. Set `autocomplete: 'none'`.
+2. Add a migration. It adds the nullable column and an index
+   `(definitionId, <column>)`.
+3. Extend the check constraint to the new column.
+4. Add a picker: a text input, a number input or a date picker from the
+   design system.
 
 No existing row changes. No existing type changes.
 
@@ -377,18 +356,21 @@ source changes by type:
 
 | Type | Source | Where it filters | Limit |
 | --- | --- | --- | --- |
-| single-select, multi-select | Options in the definition response | Client | Small list, at most a few hundred options |
+| single-select, multi-select | Options in the definition response, plus "Create" | Client | Small list, at most a few hundred options |
 | user | Existing member search (`GET /rest/users`) with paging | Server | Page size of the endpoint |
-| free text | New `GET /properties/:id/values?search=` | Server | 20 results |
 | Tags | `GET /rest/tags`, as today | Client | No limit today |
 
 Notes:
 
-- **Free text.** The endpoint returns distinct values for one key. It
-  returns only values from resources that the user can read.
+- **Create at the time of add.** The select picker searches the options.
+  When no option matches, it shows "Create <label>". The new label goes into
+  the resource `PATCH` as `{ "label": "..." }`. The server finds or creates
+  the option in the same transaction as the value. A label that matches an
+  existing option without case returns that option. An abandoned picker
+  therefore leaves no unused option.
 - **Tags.** v1 keeps the current behaviour. `GET /rest/tags` returns all
   tags with no limit. This becomes slow at a few thousand tags. Move to a
-  server search when we make the tags API an alias.
+  server search in phase 3.
 - **Counts.** Any count must only include resources that the user can
   access. Tag usage counts today are instance-wide
   (`tag.repository.ts:48`). This shows tag names from projects that the user
@@ -407,14 +389,16 @@ Notes:
 4. The chip writes the filter into the URL as
    `?properties[department]=<optionId>`.
 
+The filter bar offers no "Create": a filter reads options only.
+
 The current tag URL holds ids, `?tags=<id>`, but the public API tag filter
 uses names. The new property URL uses ids only. The frontend tag store is one
 factory for tags and annotation tags
 (`packages/frontend/editor-ui/src/features/shared/tags/tags.store.ts:34`).
 The property store is a new store. It does not extend this factory.
 
-Plain words: one picker everywhere. Small lists load at once. Big lists
-(users, free text) ask the server as the user types.
+Plain words: one picker everywhere. Options load at once, and a user can add
+a missing one in place. Members load from the server as the user types.
 
 ## API shape
 
@@ -430,7 +414,6 @@ only.
 | `POST /properties` | Create a definition | `property:create` |
 | `PATCH /properties/:id` | Change label, options, required flag | `property:update` |
 | `DELETE /properties/:id` | Archive the definition | `property:delete` |
-| `GET /properties/:id/values?search=` | Distinct free-text values | `property:read` |
 
 ### Values on resources
 
@@ -440,30 +423,50 @@ Workflow and Agent `GET` responses add `properties`:
 {
   "properties": {
     "department": { "type": "single-select", "value": { "id": "opt_1", "label": "Finance" } },
-    "owner": { "type": "user", "value": { "id": "usr_9", "name": "Ada" } },
-    "summary": { "type": "text", "value": "Monthly invoice sync" }
+    "owner": { "type": "user", "value": { "id": "usr_9", "name": "Ada", "email": "ada@acme.com" } }
   }
 }
 ```
 
 Workflow and Agent `PATCH` accept `properties` as a partial map. A key set
-to `null` clears the value.
+to `null` clears the value. A select value is an option id or
+`{ "label": "..." }` for a new option.
+
+### Option creation: one method, one check
+
+Every new option goes through one service method,
+`PropertyOptionService.findOrCreate(definitionId, label, actor, resource)`.
+The resource `PATCH` and the package import call it. Admins also edit options
+through `PATCH /properties/:id`.
+
+1. The method checks one rule: the actor holds `workflow:update` or
+   `agent:update` on the resource.
+2. It inserts the option with `ON CONFLICT (definitionId, labelKey) DO
+   NOTHING`. SQLite and Postgres both support this.
+3. It reads the option by `labelKey` and returns it.
+
+James expects a later permission that limits who can create a value. That
+permission changes step 1 only.
+
+### Validation
 
 Validation returns HTTP 400 when:
 
 - the key is unknown or archived,
 - the key does not apply to this resource type,
-- a select value is outside the option list,
+- a select value is an unknown or archived option id,
 - a user value is not an existing member,
+- a user value holds more than one member,
 - the request includes `properties` and a required property has no value
   after the write.
 
 The required rule runs only when the request includes `properties`. Every
-other save passes, including a create without `properties`. Such creates come
-from the canvas, templates, CLI import, canvas paste and source control pull. When an admin marks a property
-required, existing resources with no value show a "missing required" signal
-in the list and in the API response. This follows the AGENTS.md principle of
-no friction for the common case.
+other save passes, including a create without `properties`. Such creates
+come from the canvas, templates, CLI import, canvas paste, source control
+pull and package import. When an admin marks a property required, existing
+resources with no value show a "missing required" signal in the list and in
+the API response. This follows the AGENTS.md principle of no friction for
+the common case.
 
 List filter: `?properties[department]=finance`. The API accepts an option id
 or the option label. The label match is case-insensitive.
@@ -471,7 +474,8 @@ or the option label. The label match is case-insensitive.
 Existing tag endpoints keep their current behaviour.
 
 Plain words: definitions have their own CRUD. Values ride along on the
-workflow and Agent objects, so one `PATCH` saves everything.
+workflow and Agent objects, so one `PATCH` saves everything, new options
+included.
 
 ## Permissions and scopes
 
@@ -480,10 +484,11 @@ workflow and Agent objects, so one `PATCH` saves everything.
 | `property:create`, `property:update`, `property:delete` | yes | no | yes | no |
 | `property:read` | yes | yes | yes | yes |
 | Write a value | Needs `workflow:update` or `agent:update` on the resource | same | same | same |
+| Create an option at the time of add | Needs `workflow:update` or `agent:update` on the resource | same | same | same |
 
-Facts today: `tag:*` is global. Members have no `tag:delete`
-(`packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts:236`). API
-keys use `tag:*`, `workflowTags:*` and `executionTags:*`
+Facts today: `tag:*` is global. Members have `tag:create` but no
+`tag:delete` (`packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts:236`).
+API keys use `tag:*`, `workflowTags:*` and `executionTags:*`
 (`packages/@n8n/permissions/src/public-api-permissions.ee.ts:72`).
 
 Work items:
@@ -497,41 +502,162 @@ Work items:
    Admin keys get all four `property:*` scopes. Member keys get
    `property:read` only, the same split as the member role.
 
-A value write needs no new scope. It uses the update scope of the resource,
-because a value is part of the resource.
+A value write and an option create need no new scope. They use the update
+scope of the resource, because a value is part of the resource.
 
-Plain words: only admins shape the properties. Anyone who can edit a
-workflow or an Agent can set its values.
+Plain words: only admins shape the definitions. Anyone who can edit a
+workflow or an Agent can set its values and add a missing option.
 
-## Source control
+## Environment promotion: source control and packages
 
-| Item | In source control | How |
+Properties travel with the work. Both paths carry definitions, options and
+values.
+
+| Item | Source control | `.n8np` packages |
 | --- | --- | --- |
-| Definitions and options | Yes | New `properties.json`, keyed by definition id, options keyed by option id |
-| Tags | Yes, as today | `tags.json` |
-| Values | Open question | See below |
+| Definitions and options | New `properties.json` | New property requirements in the package, next to tags |
+| Values | In the workflow and Agent files | In the workflow and Agent files |
+| Tags | `tags.json`, as today | Tag id and name, as today (`n8n-packages/entities/tag/`) |
+| User values | Email address | Email address |
 
-Pull rules for definitions differ from the tag rules in one point. Today a
-pull deletes local-only tags (`source-control-import.service.ee.ts:2127`)
-and stops on a name clash (`:1463`). For definitions:
+The file format of definitions and values depends on open decision 1, how a
+property is identified across instances. The next section compares the two
+options.
 
-1. A pull archives local-only definitions and options. It never deletes
-   them, because values reference them with `ON DELETE RESTRICT`. Values
-   stay readable.
-2. A key clash with a different id stops the pull with a clear message, the
-   same as tags.
-3. The import applies `properties.json` before the workflow and Agent files,
-   so that values always find their definitions and options.
+Rules that hold for both options:
 
-`properties.json` needs a new `SourceControlledFile` type, `'properties'`,
-next to `'tags'` in
+1. The import applies definitions and options before the workflow and Agent
+   files, so that values always find their definitions.
+2. A source control pull archives local-only definitions and options. It
+   never deletes them, because values reference them with
+   `ON DELETE RESTRICT`. An archived definition stays in the file with
+   `archivedAt` set.
+3. User values travel as email addresses. Source control already maps owners
+   by email (`personalEmail`,
+   `source-control.ee/types/source-control-context.ts:52`). The import maps each
+   email to a member on the target. When no member matches, the value
+   clears, and the import result lists it. A cleared required value shows
+   "missing required" and never stops the import.
+4. Values are part of the resource. A Git diff shows a value change, and a
+   pull overwrites a value that someone changed on the target.
+
+**Packages.** The packages module has an exporter, a requirements
+extractor and an importer for each entity
+(`n8n-packages/entities/tag/`). Properties need the same three parts.
+Import options and the result shape follow the tag pattern: decisions on
+missing and clashing items, and a list of skipped items in the result.
+
+**Source control.** `properties.json` needs a new `SourceControlledFile`
+type, `'properties'`, next to `'tags'` in
 `packages/@n8n/api-types/src/schemas/source-controlled-file.schema.ts`.
 Status, push and pull must handle it.
 
-An archived definition stays in the file with `archivedAt` set.
+Plain words: a workflow that leaves dev with `department: Finance` and
+`owner: ada@acme.com` arrives on prod with the same values. Ada must be a
+member on prod, or the owner value clears.
 
-Plain words: definitions travel between instances, the same as tags do
-today.
+## How a property is identified across instances
+
+This is open decision 1. James decides.
+
+The question: when a workflow moves from dev to prod, how does prod know
+which definition, option and user a value points at?
+
+### Option A: ids travel (the tag pattern)
+
+Packages carry tags by id and name today
+(`n8n-packages/entities/tag/tag-import-decision.ts`). A missing tag is
+created with its source id (`TagMissingMode.Create`). A clash follows
+`TagConflictPolicy`: `skip`, `fail` or `rename`. Source control keys
+`tags.json` by id. Properties copy this.
+
+```json
+// properties.json
+{
+  "4b1f0c2e-…": {
+    "key": "department", "label": "Department", "type": "single-select",
+    "options": { "9a7d31e0-…": "Finance", "c02e5b17-…": "Legal" }
+  }
+}
+// workflow file
+"properties": { "4b1f0c2e-…": ["9a7d31e0-…"], "71d0a9f3-…": ["ada@acme.com"] }
+```
+
+- **For:** the code pattern exists. An option rename on the source reaches
+  the target.
+- **Against:** with create at the time of add, both instances grow options
+  on their own, so their ids never line up. Two instances that each create
+  `department` clash on every import. Three conflict policies must be
+  carried for definitions and again for options. Workflow files hold uuids,
+  so a Git diff is hard to read.
+
+### Option B: natural keys
+
+A definition matches by `key`, which is fixed after create. An option
+matches by label without case. A user matches by email. Ids stay local. The
+import finds or creates.
+
+```json
+// properties.json
+{
+  "department": { "label": "Department", "type": "single-select", "options": ["Finance", "Legal"] }
+}
+// workflow file
+"properties": { "department": ["Finance"], "owner": ["ada@acme.com"] }
+```
+
+- **For:** there is no conflict case. It works with options that grow on
+  both sides. A Git diff reads as plain words. One lookup rule serves
+  source control and packages. A missing option uses
+  `PropertyOptionService.findOrCreate`, the same method as the picker.
+- **Against:** an option renamed on the source arrives as a new option. The
+  old option stays on the target with its values. A missing definition must
+  be created on import.
+
+### Comparison
+
+| Question | A: ids travel | B: natural keys |
+| --- | --- | --- |
+| Options created on both sides | Ids diverge, clash on import | Same label, same option |
+| Same key created on both sides | Clash every time | Match |
+| Option rename on source | Reaches target | New option on target, old one stays |
+| Conflict policies to build | Three, for definitions and options | None |
+| Git diff of a workflow file | Uuids | Keys and labels |
+| Existing code to copy | Tag import decision | Option `findOrCreate` |
+| `properties.json` keyed by | Definition id | Definition key |
+
+### Who can create a missing definition
+
+Both options create a missing definition on import. That needs
+`property:create`, which only admins hold. What runs the import today:
+
+- **Source control pull** needs `sourceControl:pull`. Only the owner and
+  admin roles hold it (`global-scopes.ee.ts:78`). A pull can always create a
+  definition.
+- **Package import** runs as the caller, with a check for each entity it
+  writes (`n8n-packages/engine/import-gates.ts:205` for tags). Members can
+  import (`workflow:import` API key scope), and members hold `tag:create`, so
+  tags pass today. A member's import that needs a new definition fails the
+  `property:create` check.
+
+Recommendation for that case: the import drops the values of a missing
+definition and lists them in the result, the same as
+`TagMissingMode.DoNothing`. Options pass for members, because option create
+needs the resource update scope only.
+
+### Recommendation: B
+
+Create at the time of add makes ids diverge by design. Option A then turns
+every import into a conflict case. Option B matches what a user means
+("Finance" on dev is "Finance" on prod) and keeps the files readable. The
+rename cost is small: a rename is rare, and an admin can merge the old
+option on the target. James decides.
+
+This choice also sets the source control format: `properties.json` keyed by
+id (A) or by key (B).
+
+Plain words: ids are local, names travel. Options grow on every instance, so
+their names are the only thing that lines up.
 
 ## Versioning
 
@@ -547,66 +673,22 @@ the `@n8n/telemetry` registry.
 
 ## Out of scope for v1
 
+- Free text, number and date types.
 - Folder tags (`folder_tag`).
 - Execution annotation tags (`annotation_tag_entity`).
 - Project-level definitions.
-- Number and date types.
-- A built-in promotion action in the UI.
-- Tags API as an alias of the properties API (phase 3).
-- A data copy of tags into `property_value`.
+- Built-in product rules for owner.
+- Tags API as an alias of the properties API, and a data copy of tags into
+  `property_value` (phase 3).
+
+**Later: convert a tag family.** Many teams encode properties in tag names:
+`tier:1`, `Tier 1`, `env-prod`. A conversion turns such a family into a
+custom property with a dry-run report first. Open decision 2 covers whether
+it is in v1.
 
 ## Open questions
 
-### Q1. What happens to a user value when the member is deleted?
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. Clear and flag (`ON DELETE SET NULL`) | Simple. No dangling ids. The UI shows "missing required" where it matters | The old value is lost |
-| B. Move the value to the transferee | Fits the transfer step at user deletion | The transferee may be the wrong owner for the property |
-| C. Block deletion while values exist | No silent change | Friction for admins, against the design principles |
-
-**Recommendation: A, with B as an option.** The FK clears the value. If the
-admin picks a transferee at deletion (`users.controller.ts:197`,
-`transferId`), the delete step first moves user values to the transferee,
-then deletes the user. A required property with no value shows a "missing
-required" signal in the list and in the API.
-
-### Q2. Do values travel with source control?
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. Yes, in the workflow and Agent files | Same values on every instance. Promotion runs once | Value changes create Git diffs. Prod edits fight with pulls |
-| B. No, values stay local | Each instance owns its values. No diff noise | Values set on dev do not reach prod |
-
-**Recommendation: A for workflows and Agents.** Tags already travel with the
-workflow file. Properties that do not travel feel broken next to tags.
-
-User ids are different on each instance, so user values need their own rule:
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. Map by email | Values reach prod. Source control already maps owners by email (`personalEmail`, `source-control-context.ts:52`) | A missing or changed email clears the value. Emails go into Git |
-| B. User values stay local | No wrong matches. Each instance sets its own people | Values set on dev do not reach prod |
-
-**Recommendation: A.** User values travel as email addresses. The pull maps
-each email to the member on the target. If no member matches, the pull clears
-the value. A cleared required value shows "missing required" and never blocks
-the pull.
-
-### Q3. Owner: built-in property or custom property?
-
-An owner field (`ownerUserId`) is in progress on branches that are not
-merged. Treat it as context only.
-
-| Option | For | Against |
-| --- | --- | --- |
-| A. Built-in property backed by `ownerUserId` | One concept in the UI. Owner has product rules (notifications, transfer) | Two storage paths for user values |
-| B. Custom user property | One storage path | Admins must create it. Product rules cannot rely on it |
-
-**Recommendation: A.** Owner becomes the second built-in property, the same
-pattern as Tags: a property view over a column that already exists.
-
-### Q4. Do Tags keep AND-by-name filters, or move to ids?
+### Q1. Do Tags keep AND-by-name filters, or move to ids?
 
 | Option | For | Against |
 | --- | --- | --- |
@@ -616,23 +698,45 @@ pattern as Tags: a property view over a column that already exists.
 **Recommendation: A.** The public API and the n8n API node use names. We
 change nothing there in v1.
 
-### Q5. Is the limit of 50 custom properties per instance enough?
+### Q2. Is the limit of 50 custom properties per instance enough?
 
 **Recommendation: keep 50.** The limit keeps the filter bar and the
 definition response small. We raise it when a customer asks, with data.
 
-### Q6. How do MCP and Instance AI write properties?
-
-Today MCP `update_workflow` and Instance AI handle tag case in different
-ways. Instance AI replaces all tags on a write.
-
-**Recommendation:** both use the `PATCH` partial map. A tool never replaces
-all values. Tag writes through these tools match names case-insensitively
-before they create a new tag. This is a separate change.
-
 ## Open decisions
 
-1. Q1: clear and flag, plus move to the transferee.
-2. Q2: values travel with source control, user values as email addresses.
-3. Q3: owner as a built-in property.
-4. Q6: align MCP and Instance AI tag writes as a separate change.
+1. **Identity across instances: A or B.** See the section above.
+   Recommendation: B, natural keys. James decides.
+2. **Tag-family conversion (`tier:1` tags to a property).** "Promotion"
+   meant environment promotion, so this conversion is no longer a v1 item.
+   Recommendation: leave it out of v1. A script against the public API can
+   do it.
+3. **Recommendations not yet confirmed.** The body above does not apply
+   them yet.
+   - **No flag that locks an option list in v1.** Create at the time of add
+     is the v1 behaviour. A lock is the later permission on option create.
+   - **Tags stay outside the properties API.** No Tags view in the
+     `properties` map. Tags already have their own API, and a view adds a
+     second write path.
+   - **One value table for each resource.** `workflow_property_value` and
+     `agent_property_value`, each with a real FK and `ON DELETE CASCADE`. A
+     deleted resource deletes its values, so no orphan sweep runs.
+   - **A delete removes definitions and options, like tags.** No archive and
+     no `archivedAt`. One rule is simpler, and tags already work this way.
+   - **No `appliesTo`.** A definition applies to workflows and Agents. One
+     less field to validate and to filter on.
+   - **Member deletion moves or clears a user value.** User deletion takes
+     `transferId`, which is a project id (`users.controller.ts:197`). A
+     module handler receives `deleteAllForUser(userId, { transferId, ctx })`
+     on both paths, before the account row goes
+     (`ownership-transfer.service.ts:131`). The Agents module uses this hook
+     (`modules/agents/register-user-deletion-handler.ts`). When the transfer
+     project is a personal project, the value moves to its owner. A team
+     project has no single member, so the value clears, the same as no
+     transfer.
+4. **MCP and Instance AI tag case handling.** Today MCP `update_workflow`
+   and Instance AI handle tag case in different ways. Instance AI replaces
+   all tags on a write. Recommendation: both use the `PATCH` partial map, and
+   a tool never replaces all values. Tag writes through these tools match
+   names case-insensitively before they create a new tag. This is a separate
+   change.
