@@ -2,6 +2,7 @@ import type { WorkflowJSON } from '@n8n/workflow-sdk';
 
 import {
 	computeChangedNodeNames,
+	counterpartFinder,
 	downgradeUnchangedNodeBlockers,
 	findChangedNodeSettings,
 } from '../workflow-node-diff';
@@ -39,6 +40,17 @@ function makeNode(overrides: Partial<NodeJSON> = {}): NodeJSON {
 		...overrides,
 	};
 }
+
+describe('counterpartFinder', () => {
+	it.each([
+		['the saved node of the same name', 'Second', 'Second'],
+		['the first saved node when no name matches', 'Renamed', 'First'],
+	])('pairs a built node whose id two saved nodes share with %s', (_, builtName, expected) => {
+		const saved = makeWorkflow([makeNode({ name: 'First' }), makeNode({ name: 'Second' })]);
+
+		expect(counterpartFinder(saved)(makeNode({ name: builtName }))?.name).toBe(expected);
+	});
+});
 
 describe('computeChangedNodeNames', () => {
 	it('returns an empty list when every node matches the saved workflow', () => {
