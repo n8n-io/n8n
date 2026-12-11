@@ -534,11 +534,40 @@ describe('Custom Telemetry Tags', () => {
 		expect(nodeSpan.attributes['n8n.workflow.custom.workflowName']).toBe('Custom Tags Workflow');
 	});
 
+	it('should attach instance custom telemetry tags to the workflow span and node spans', async () => {
+		const customAttributesConfig = Container.get(OtelCustomAttributesConfig);
+		customAttributesConfig.instanceAttributes = { region: 'eu-west-1' };
+		onTestFinished(() => {
+			customAttributesConfig.instanceAttributes = {};
+		});
+
+		const project = await createTeamProject();
+		const workflow = await createWorkflow(createWorkflowWithCustomTagsFixture(), project);
+		const executionId = await executeWorkflow(workflowRunner, workflow, project.id);
+		await waitForExecution(executionRepository, executionId);
+
+		const spans = otel.getFinishedSpans();
+		const workflowSpan = spans.find((s) => s.name === 'workflow.execute')!;
+		const triggerSpan = spans.find(
+			(s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === 'Trigger',
+		)!;
+		const debugHelperSpan = spans.find(
+			(s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === 'DebugHelper',
+		)!;
+
+		expect(workflowSpan.attributes['n8n.instance.custom.region']).toBe('eu-west-1');
+		expect(triggerSpan.attributes['n8n.instance.custom.region']).toBe('eu-west-1');
+		expect(debugHelperSpan.attributes['n8n.instance.custom.region']).toBe('eu-west-1');
+		expect(debugHelperSpan.attributes['n8n.node.custom.environment']).toBe('production');
+	});
+
 	it('should send tags under their own keys when the prefixes are empty', async () => {
 		const customAttributesConfig = Container.get(OtelCustomAttributesConfig);
 		customAttributesConfig.prefixes = { project: '', workflow: '', node: '', instance: '' };
+		customAttributesConfig.instanceAttributes = { environment: 'instance', region: 'eu-west-1' };
 		onTestFinished(() => {
 			customAttributesConfig.prefixes = DEFAULT_CUSTOM_ATTRIBUTE_PREFIXES;
+			customAttributesConfig.instanceAttributes = {};
 		});
 
 		const project = await createTeamProject();
@@ -567,9 +596,11 @@ describe('Custom Telemetry Tags', () => {
 
 		expect(workflowSpan.attributes['gen_ai.system']).toBe('openai');
 		expect(workflowSpan.attributes.environment).toBe('workflow');
+		expect(workflowSpan.attributes.region).toBe('eu-west-1');
 		expect(workflowSpan.attributes['n8n.execution.id']).toBe(executionId);
 		expect(nodeSpan.attributes['gen_ai.system']).toBe('openai');
 		expect(nodeSpan.attributes.environment).toBe('production');
+		expect(nodeSpan.attributes.region).toBe('eu-west-1');
 		expect(nodeSpan.attributes['n8n.execution.id']).toBe(executionId);
 	});
 });
