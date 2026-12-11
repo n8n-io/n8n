@@ -377,6 +377,27 @@ describe('useExecutionCommands', () => {
 
 			expect(mockToastShowError).toHaveBeenCalled();
 		});
+
+		it('should not show the running toast when retrying an execution is refused', async () => {
+			// GOV-567: When the execution limit refuses a retry, no execution starts,
+			// so only the "Problem with retry" error toast should appear.
+			const limitError = new Error(
+				'The execution limit of this project is reached (10 of 10). It resets on Jan 1, 2027, 00:00 UTC.',
+			);
+			mockExecutionsStore.retryExecution = vi.fn().mockRejectedValue(limitError);
+			mockExecutionsStore.activeExecution = createMockExecution('exec-1', 'error');
+
+			const { commands } = useExecutionCommands();
+
+			const retryCurrentCommand = commands.value.find((cmd) => cmd.id === 'retry-current-workflow');
+			await retryCurrentCommand?.handler?.();
+
+			expect(mockToastShowError).toHaveBeenCalledWith(
+				limitError,
+				'executionsList.showError.retryExecution.title',
+			);
+			expect(mockToastShowMessage).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('stop execution command', () => {
