@@ -102,12 +102,17 @@ function repoInstance(paths: EnvPaths, topology: Topology): Instance {
 	};
 }
 
-/** Every instance of an environment. The first instance comes first, even before a checkout runs it. */
+/**
+ * Every instance of an environment. The first instance comes first, even before
+ * a checkout runs it. Later instances stay after a change to `repo:<path>`.
+ */
 export function envInstances(paths: EnvPaths, topology: Topology): Instance[] {
-	if (topology.source !== 'auto') return [repoInstance(paths, topology)];
 	const instances = Object.entries(readInstances(paths)).map(([id, entry]) =>
 		fromEntry(paths, topology, id, entry),
 	);
+	if (topology.source !== 'auto') {
+		return [repoInstance(paths, topology), ...instances.filter((instance) => !instance.primary)];
+	}
 	const primary = instances.find((instance) => instance.primary) ?? {
 		id: undefined,
 		checkout: undefined,

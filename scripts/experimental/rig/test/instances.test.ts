@@ -299,6 +299,21 @@ describe('existing environments', () => {
 		expect(readInstances(paths)).toEqual({ a: { checkout: join(root, 'a') } });
 	});
 
+	it('should keep the later instances when the source changes to repo:<path>', () => {
+		saveEnv('web');
+		const a = checkout('a');
+		loadIn(a).registerInstance();
+		loadIn(checkout('b')).registerInstance();
+		saveEnv('web', { source: `repo:${a}` });
+
+		expect(
+			loadIn(a)
+				.instances()
+				.map((env) => env.instance.id),
+		).toEqual(['a', 'b']);
+		expect(slotsInUse().get(1)).toEqual(['web (b)']);
+	});
+
 	it('should keep one instance in the environment directory for repo:<path>', () => {
 		const a = checkout('a');
 		saveEnv('web', { source: `repo:${a}` });
