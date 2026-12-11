@@ -145,7 +145,7 @@ export async function run({ octokit, owner, repo, event, sleep = wait }) {
 				COMMENT_MARKER,
 				`The \`${APPROVAL_LABEL}\` label was removed. ${approval.reason}`,
 				'',
-				'Someone with write access who is not the PR author approves the visual changes. They add the label after the last push, and `Visual tests` then runs again.',
+				'Someone with write access approves the visual changes. They add the label after the last push, and `Visual tests` then runs again.',
 			].join('\n'),
 			COMMENT_MARKER,
 		);

@@ -233,11 +233,11 @@ To read the result:
 If the summary says "Base render failed", run the job again before you approve. If it warns
 that the PR changes the visual test tooling, review those files with care.
 
-To approve the changed and new screenshots, a person with write access who is not the PR
-author adds the `visual:approved` label. The `Visual tests / Visual tests` job then runs again
-in a few seconds and passes, and its summary names the approver. If the CI run is still going,
-the re-run starts when the run ends. If someone else adds the label, it is removed, and a PR
-comment gives the reason. The label approves only the current commit: a new push removes it,
+To approve the changed and new screenshots, a person with write access adds the
+`visual:approved` label. This can be the PR author. The `Visual tests / Visual tests` job then
+runs again in a few seconds and passes, and its summary names the approver. If the CI run is
+still going, the re-run starts when the run ends. If a person without write access adds the
+label, it is removed, and a PR comment gives the reason. The label approves only the current commit: a new push removes it,
 and the check fails again until someone adds it again. On a PR from a fork, a push does not
 remove the label. Remove it and add it again after each push. A maintainer must also run the
 failed `Visual tests / Visual tests` job again from the Checks tab.

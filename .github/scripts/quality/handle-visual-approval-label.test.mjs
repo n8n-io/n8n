@@ -24,12 +24,13 @@ const HEAD_SHA = 'abc123';
 const CHECK_RUN = { id: 7, name: 'Visual tests / Visual tests', status: 'completed' };
 
 /**
- * @param {{ labeledBy?: string, checkRun?: object | null, runStatuses?: string[],
+ * @param {{ labeledBy?: string, authorPermission?: string, checkRun?: object | null, runStatuses?: string[],
  *           headShaAfterWait?: string }} [options]
  *   `runStatuses` are the CI run's statuses, one for each poll.
  */
 function fakeOctokit({
 	labeledBy = 'reviewer',
+	authorPermission = 'read',
 	checkRun = CHECK_RUN,
 	runStatuses = ['completed'],
 	headShaAfterWait = HEAD_SHA,
@@ -73,7 +74,7 @@ function fakeOctokit({
 			},
 			repos: {
 				getCollaboratorPermissionLevel: async ({ username }) => ({
-					data: { permission: username === 'reviewer' ? 'write' : 'read' },
+					data: { permission: { reviewer: 'write', author: authorPermission }[username] ?? 'read' },
 				}),
 			},
 			actions: {
@@ -184,15 +185,23 @@ describe('handle-visual-approval-label', () => {
 		);
 	});
 
+	it('re-requests Visual tests when the PR author adds the label', async () => {
+		const octokit = fakeOctokit({ labeledBy: 'author', authorPermission: 'write' });
+		await handle(octokit, pullRequestEvent('labeled'));
+
+		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 1);
+		assert.equal(removeLabel.mock.callCount(), 0);
+	});
+
 	it('removes an invalid label, explains it in one PR comment, and ends green', async () => {
-		const octokit = fakeOctokit({ labeledBy: 'author' });
+		const octokit = fakeOctokit({ labeledBy: 'triager' });
 		await handle(octokit, pullRequestEvent('labeled'));
 
 		assert.deepEqual(removeLabel.mock.calls[0].arguments, [42, 'visual:approved']);
 		const [prNumber, body, marker] = postOrUpdateComment.mock.calls[0].arguments;
 		assert.equal(prNumber, 42);
 		assert.ok(body.startsWith(marker));
-		assert.match(body, /is the PR author/);
+		assert.match(body, /@triager has `read` access/);
 		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 0);
 	});
 

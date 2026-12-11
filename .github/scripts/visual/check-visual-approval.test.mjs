@@ -21,7 +21,6 @@ const evaluate = (overrides) =>
 	evaluateVisualApproval({
 		labels: [APPROVAL_LABEL],
 		events: [labelEvent('labeled', 'reviewer', '2026-12-03T11:00:00Z')],
-		prAuthor: 'author',
 		headPushedAt: PUSHED_AT,
 		getPermission: async (login) => permissions[login],
 		...overrides,
@@ -49,12 +48,11 @@ describe('evaluateVisualApproval', () => {
 		assert.match(result.reason, /no `visual:approved` label/);
 	});
 
-	it('rejects a label from the PR author', async () => {
+	it('approves a label from the PR author with write access', async () => {
 		const result = await evaluate({
-			events: [labelEvent('labeled', 'Author', '2026-12-03T11:00:00Z')],
+			events: [labelEvent('labeled', 'author', '2026-12-03T11:00:00Z')],
 		});
-		assert.equal(result.approved, false);
-		assert.match(result.reason, /is the PR author/);
+		assert.deepEqual(result, { approved: true, login: 'author', at: '2026-12-03T11:00:00Z' });
 	});
 
 	it('rejects a label from a triage-only user', async () => {
@@ -87,18 +85,18 @@ describe('evaluateVisualApproval', () => {
 	it('reads the latest label event, not the first one', async () => {
 		const result = await evaluate({
 			events: [
-				labelEvent('labeled', 'author', '2026-12-03T12:00:00Z'),
+				labelEvent('labeled', 'triager', '2026-12-03T12:00:00Z'),
 				labelEvent('labeled', 'reviewer', '2026-12-03T11:00:00Z'),
 			],
 		});
-		assert.match(result.reason, /is the PR author/);
+		assert.match(result.reason, /@triager has `read` access/);
 	});
 
 	it('ignores events of other labels', async () => {
 		const result = await evaluate({
 			events: [
 				labelEvent('labeled', 'reviewer', '2026-12-03T11:00:00Z'),
-				{ ...labelEvent('labeled', 'author', '2026-12-03T12:00:00Z'), label: { name: 'other' } },
+				{ ...labelEvent('labeled', 'triager', '2026-12-03T12:00:00Z'), label: { name: 'other' } },
 			],
 		});
 		assert.equal(result.approved, true);

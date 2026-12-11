@@ -1,9 +1,9 @@
 name: 'Test: Visual'
 
 # Compares the design-system screenshots of a PR with its base. A changed or
-# new screenshot fails `Visual tests` until someone with write access who is
-# not the PR author adds the `visual:approved` label. The design-system README,
-# "Visual tests", tells how to read the result and approve it.
+# new screenshot fails `Visual tests` until someone with write access adds the
+# `visual:approved` label. The design-system README, "Visual tests", tells how
+# to read the result and approve it.
 
 on:
   workflow_call:

@@ -536,10 +536,9 @@ runs. It is not in `Required Checks` yet.
    label approves the head commit (`check-visual-approval.mjs`). This job runs
    no package or story code.
 
-The label approves the head commit when all of these are true:
+The label approves the head commit when both of these are true:
 
-- The person who added it has write access or more.
-- That person is not the PR author.
+- The person who added it has write access or more. The PR author can approve.
 - That person added it after the head commit was pushed to the PR branch.
 
 `handle-visual-approval-label` in `ci-pr-quality.yml` runs on the label events
@@ -550,8 +549,8 @@ The label approves the head commit when all of these are true:
   GitHub re-runs a job only after its whole CI run has ended, so the handler
   waits for the run to end (up to 40 minutes). If the PR gets a newer commit
   meanwhile, it does nothing.
-- When someone else adds the label, it removes the label and posts the reason
-  as one PR comment.
+- When someone without write access adds the label, it removes the label and
+  posts the reason as one PR comment.
 - When someone removes the label, it re-runs `Visual tests`.
 - On a same-repo PR, a new push removes the label.
 

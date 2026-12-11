@@ -2,7 +2,7 @@
  * Checks the `visual:approved` label of a PR for the `Visual tests` job.
  *
  * The label approves the changed and new screenshots of the head commit when
- * someone with write access who is not the PR author added it after that
+ * someone with write access, the PR author included, added it after that
  * commit was pushed. The job runs this only when it found visual changes.
  *
  * Env: VISUAL_CHANGED and VISUAL_NEW, the numbers of changed and new screenshots.
@@ -28,17 +28,11 @@ const APPROVER_PERMISSIONS = ['admin', 'write'];
 /**
  * Says whether the `visual:approved` label approves the PR's current head commit.
  *
- * @param {{ labels: string[], events: IssueEvent[], prAuthor: string, headPushedAt: string,
+ * @param {{ labels: string[], events: IssueEvent[], headPushedAt: string,
  *           getPermission: (login: string) => Promise<string> }} input
  * @returns {Promise<Approval>}
  */
-export async function evaluateVisualApproval({
-	labels,
-	events,
-	prAuthor,
-	headPushedAt,
-	getPermission,
-}) {
+export async function evaluateVisualApproval({ labels, events, headPushedAt, getPermission }) {
 	if (!labels.includes(APPROVAL_LABEL)) {
 		return { approved: false, reason: `The PR has no \`${APPROVAL_LABEL}\` label.` };
 	}
@@ -53,12 +47,6 @@ export async function evaluateVisualApproval({
 		};
 	}
 	const { login } = labeled.actor;
-	if (login.toLowerCase() === prAuthor.toLowerCase()) {
-		return {
-			approved: false,
-			reason: `@${login} added the label, but is the PR author. Someone else with write access must add it.`,
-		};
-	}
 	if (Date.parse(labeled.created_at) <= Date.parse(headPushedAt)) {
 		return {
 			approved: false,
@@ -117,7 +105,6 @@ export async function checkVisualApproval({ octokit, owner, repo, prNumber, head
 	return await evaluateVisualApproval({
 		labels: pr.labels.map((label) => label.name),
 		events,
-		prAuthor: pr.user.login,
 		headPushedAt,
 		getPermission: async (username) =>
 			(await octokit.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username })).data
@@ -145,6 +132,6 @@ export async function main() {
 	}
 	appendStepSummary(`**Not approved:** ${approval.reason}`);
 	throw new Error(
-		`${changes} visual changes need the ${APPROVAL_LABEL} label from someone with write access who is not the author. ${approval.reason}`,
+		`${changes} visual changes need the ${APPROVAL_LABEL} label from someone with write access. ${approval.reason}`,
 	);
 }
