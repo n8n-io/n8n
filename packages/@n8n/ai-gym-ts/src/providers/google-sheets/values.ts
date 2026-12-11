@@ -2,7 +2,15 @@ import { isRecord, type ParsedRequest } from '../../core/http';
 import type { ServiceContext, ServiceReply } from '../../core/service';
 import { decodePath, formatRange, parseA1, quoteSheet, type Range } from './a1';
 import { clearCells, readRow, sheetBounds, writeRow } from './cells';
-import { type Cell, changed, type Doc, MAX_CELL, type SheetMeta, sortedSheets } from './model';
+import {
+	type Cell,
+	changed,
+	type Doc,
+	MAX_CELL,
+	type Row,
+	type SheetMeta,
+	sortedSheets,
+} from './model';
 import { cellTooLong, invalid, reply } from './replies';
 
 export interface Resolved {
@@ -11,7 +19,9 @@ export interface Resolved {
 }
 
 export function resolveRange(doc: Doc, raw: string): Resolved | ServiceReply {
-	const range = parseA1(decodePath(raw));
+	const decoded = decodePath(raw);
+	const range = parseA1(decoded);
+	if (!range.valid) return invalid(`Unable to parse range: ${decoded}`);
 	const sheets = sortedSheets(doc);
 	if (sheets.length === 0) return invalid('spreadsheet has no sheets');
 	if (!range.hasSheet || range.sheet === '') return { sheet: sheets[0], range };
@@ -54,12 +64,9 @@ export function valueRange(
 	const show = (cell: Cell | undefined) => cellJson(cell, unformatted);
 	const rows: unknown[][] = [];
 	if (byColumns) {
-		const cells = (row: number) => readRow(context, doc.id, sheet.sid, row);
-		for (let col = c1; col <= c2; col++) {
-			const column: unknown[] = [];
-			for (let row = r1; row <= r2; row++) column.push(show(cells(row)[col - 1]));
-			rows.push(column);
-		}
+		const read: Row[] = [];
+		for (let row = r1; row <= r2; row++) read.push(readRow(context, doc.id, sheet.sid, row));
+		for (let col = c1; col <= c2; col++) rows.push(read.map((cells) => show(cells[col - 1])));
 	} else {
 		for (let row = r1; row <= r2; row++) {
 			const cells = readRow(context, doc.id, sheet.sid, row);
@@ -96,7 +103,8 @@ export function checkMatrix(values: unknown): ServiceReply | undefined {
 	for (const row of values) {
 		if (!Array.isArray(row)) continue;
 		for (const cell of row) {
-			if (typeof cell === 'string' && Buffer.byteLength(cell) > MAX_CELL) return cellTooLong();
+			const stored = toCell(cell);
+			if (typeof stored === 'string' && Buffer.byteLength(stored) > MAX_CELL) return cellTooLong();
 			if (typeof cell === 'string' && LONE_SURROGATE.test(cell)) {
 				return invalid(
 					'A cell holds a string escape that the gym cannot decode, for example one half of a surrogate pair.',
@@ -144,6 +152,17 @@ function toCell(value: unknown): Cell | undefined {
 	return JSON.stringify(value);
 }
 
+/** The values of a write body as rows. `majorDimension: COLUMNS` gives each column as an array. */
+function bodyRows(fields: Record<string, unknown>): unknown {
+	const { values, majorDimension } = fields;
+	if (majorDimension !== 'COLUMNS' || !Array.isArray(values)) return values;
+	const columns = values.map((column) => (Array.isArray(column) ? column : []));
+	const height = Math.max(0, ...columns.map((column) => column.length));
+	return Array.from({ length: height }, (_, row) =>
+		columns.map((column) => (row < column.length ? column[row] : null)),
+	);
+}
+
 function hasBody(request: ParsedRequest): request is ParsedRequest & {
 	fields: Record<string, unknown>;
 } {
@@ -160,7 +179,8 @@ export function putValues(
 	if ('response' in resolved) return resolved;
 	if (!hasBody(request)) return invalid('Invalid JSON body');
 	if (!('values' in request.fields)) return invalid('values must not be empty');
-	const refused = checkMatrix(request.fields.values);
+	const values = bodyRows(request.fields);
+	const refused = checkMatrix(values);
 	if (refused) return refused;
 	const { sheet, range } = resolved;
 	const counts = writeMatrix(
@@ -169,7 +189,7 @@ export function putValues(
 		sheet.sid,
 		Math.max(range.rowStart, 1),
 		Math.max(range.colStart, 1),
-		request.fields.values,
+		values,
 		false,
 	);
 	if (counts.rows === 0) return invalid('values must not be empty');
@@ -193,7 +213,8 @@ export function appendValues(
 	const resolved = resolveRange(doc, raw);
 	if ('response' in resolved) return resolved;
 	if (!hasBody(request)) return invalid('Invalid JSON body');
-	const refused = checkMatrix(request.fields.values);
+	const values = bodyRows(request.fields);
+	const refused = checkMatrix(values);
 	if (refused) return refused;
 	const { sheet, range } = resolved;
 	const bounds = sheetBounds(context, doc.id, sheet.sid);
@@ -207,7 +228,7 @@ export function appendValues(
 		sheet.sid,
 		startRow,
 		Math.max(range.colStart, 1),
-		request.fields.values,
+		values,
 		true,
 	);
 	changed(context, doc);

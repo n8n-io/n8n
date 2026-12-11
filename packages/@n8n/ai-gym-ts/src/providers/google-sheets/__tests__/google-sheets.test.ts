@@ -144,6 +144,29 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		]);
 	});
 
+	it('writes values given by columns', async () => {
+		const id = await create();
+		const at = (path: string) => `${SHEETS}/${id}${path}`;
+
+		await api('PUT', at('/values/Sheet1!A1'), {
+			majorDimension: 'COLUMNS',
+			values: [
+				['name', 'Ann'],
+				['age', 31],
+			],
+		});
+		await api('POST', at('/values/Sheet1!A:B:append'), {
+			majorDimension: 'COLUMNS',
+			values: [['Bob'], [40]],
+		});
+
+		expect(bodyOf(await api('GET', at('/values/Sheet1'))).values).toEqual([
+			['name', 'age'],
+			['Ann', '31'],
+			['Bob', '40'],
+		]);
+	});
+
 	it('reads a quoted sheet name', async () => {
 		const id = await create();
 		await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent("'Other Tab'!B2")}`, {
@@ -168,8 +191,12 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		const refused = await api('PUT', `${SHEETS}/${id}/values/Sheet1!A1`, {
 			values: [['ok', 'x'.repeat(4081)]],
 		});
+		const refusedObject = await api('PUT', `${SHEETS}/${id}/values/Sheet1!A1`, {
+			values: [['ok', { k: 'x'.repeat(4080) }]],
+		});
 
 		expect(refused?.statusCode).toBe(400);
+		expect(refusedObject?.statusCode).toBe(400);
 		expect(bodyOf(await api('GET', `${SHEETS}/${id}/values/Sheet1`)).values).toBeUndefined();
 	});
 
@@ -197,6 +224,15 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect(made?.statusCode).toBe(404);
 	});
 
+	it('opens no stand-in for a route that it does not serve', async () => {
+		const real = '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms';
+
+		expect((await api('PUT', `${SHEETS}/${real}`, {}))?.statusCode).toBe(404);
+		expect((await api('POST', `${SHEETS}/${real}/values/A1:nope`, {}))?.statusCode).toBe(404);
+
+		expect(await tenant.state('google-sheets')).toMatchObject({ spreadsheets: [] });
+	});
+
 	it('keeps the bounds of a sheet when its last row and its widest row go', async () => {
 		const id = await create();
 		const at = (path: string) => `${SHEETS}/${id}${path}`;
@@ -219,6 +255,63 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect(bodyOf(await api('GET', at('/values/Sheet1'))).range).toBe('Sheet1');
 		expect(sheet[0].properties.gridProperties.columnCount).toBe(26);
 		expect((await append([['i', 'j']])).updatedRow).toBe(4);
+	});
+
+	it('refuses two sheets with one title in a new spreadsheet', async () => {
+		const sheet = { properties: { title: 'Data' } };
+
+		const refused = await api('POST', SHEETS, { sheets: [sheet, sheet] });
+
+		expect(refused?.statusCode).toBe(400);
+		expect(bodyOf(refused).error?.message).toContain('"Data" already exists');
+	});
+
+	it('reads a sheet whose title holds an exclamation mark', async () => {
+		const created = await api('POST', SHEETS, { sheets: [{ properties: { title: 'Hi!' } }] });
+		const at = `${SHEETS}/${bodyOf(created).spreadsheetId}/values/${encodeURIComponent("'Hi!'!A1")}`;
+
+		const written = await api('PUT', at, { values: [['x']] });
+
+		expect(bodyOf(written).updatedRange).toBe("'Hi!'!A1");
+		expect(bodyOf(await api('GET', at)).values).toEqual([['x']]);
+	});
+
+	it('reads a sheet whose title is longer than 64 characters', async () => {
+		const title = 'T'.repeat(90);
+		const created = await api('POST', SHEETS, { sheets: [{ properties: { title } }] });
+		const at = `${SHEETS}/${bodyOf(created).spreadsheetId}/values/${encodeURIComponent(`'${title}'!A1`)}`;
+
+		await api('PUT', at, { values: [['x']] });
+
+		expect(bodyOf(await api('GET', at)).values).toEqual([['x']]);
+	});
+
+	it('refuses a range that does not parse', async () => {
+		const id = await create();
+
+		for (const range of ['Sheet1!foo bar', 'Sheet1!A1:B2x', `Sheet1!${'A'.repeat(400)}1`]) {
+			const reply = await api('GET', `${SHEETS}/${id}/values/${encodeURIComponent(range)}`);
+			expect(reply?.statusCode).toBe(400);
+			expect(bodyOf(reply).error?.message).toBe(`Unable to parse range: ${range}`);
+		}
+	});
+
+	it('narrows the bounds of a sheet when its widest row gets shorter', async () => {
+		const id = await create();
+		const at = (path: string) => `${SHEETS}/${id}${path}`;
+		await api('PUT', at('/values/Sheet1!A1'), {
+			values: [
+				['a', 'b', 'c', 'd'],
+				['e', 'f'],
+			],
+		});
+
+		await api('PUT', at('/values/Sheet1!A1'), { values: [['a', '', '', '']] });
+
+		expect(bodyOf(await api('GET', at('/values/Sheet1?majorDimension=COLUMNS'))).values).toEqual([
+			['a', 'e'],
+			['', 'f'],
+		]);
 	});
 
 	it('answers a missing sheet, a missing spreadsheet and a bad token as the reference Gym does', async () => {
@@ -335,6 +428,28 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect(access).toMatch(/^ya29\./);
 		expect((await api('GET', DRIVE, undefined, `Bearer ${access}`))?.statusCode).toBe(200);
 		expect(bodyOf(await refresh('1//0nope'))).toMatchObject({ error: 'invalid_grant' });
+	});
+});
+
+describe('A full tenant', () => {
+	it('keeps no part of a spreadsheet that does not fit', async () => {
+		const gym = await createAiGym({
+			enabledProviders: ['google-sheets'],
+			limits: { maxRecordsPerTenant: 2 },
+		});
+		const tenant = await gym.createTenant({ id: 'full' });
+		const { token } = await tenant.mintCredential('google-sheets');
+
+		const reply = await tenant.requestHandler({ services: ['google-sheets'] })({
+			method: 'POST',
+			url: SHEETS,
+			headers: { authorization: `Bearer ${token}` },
+			body: { properties: { title: 'Big' } },
+		});
+
+		expect(reply?.statusCode).toBe(507);
+		expect(await tenant.state('google-sheets')).toMatchObject({ spreadsheets: [] });
+		gym.close();
 	});
 });
 

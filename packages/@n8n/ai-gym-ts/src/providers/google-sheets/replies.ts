@@ -6,13 +6,8 @@ const CONTENT_TYPE = 'application/json; charset=UTF-8';
 
 const STATUS_NAMES: Record<number, string> = {
 	400: 'INVALID_ARGUMENT',
-	401: 'UNAUTHENTICATED',
-	403: 'PERMISSION_DENIED',
 	404: 'NOT_FOUND',
-	409: 'ALREADY_EXISTS',
-	429: 'RESOURCE_EXHAUSTED',
 	501: 'UNIMPLEMENTED',
-	503: 'UNAVAILABLE',
 };
 
 export function reply(status: number, body: unknown, ok = status < 400): ServiceReply {
@@ -76,12 +71,7 @@ export function oauthError(status: number, code: string, description: string): S
 	return failure;
 }
 
-export function errorStatus(
-	status: number,
-	name: string,
-	reason: string,
-	message: string,
-): ServiceReply {
+function errorStatus(status: number, name: string, reason: string, message: string): ServiceReply {
 	return reply(status, {
 		error: {
 			code: status,

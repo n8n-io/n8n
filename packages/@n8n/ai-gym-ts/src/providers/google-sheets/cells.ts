@@ -44,15 +44,15 @@ function setWidth(index: SheetIndex, row: number, width: number) {
 		index.widths.set(row, width);
 		index.widthCounts.set(width, (index.widthCounts.get(width) ?? 0) + 1);
 		index.maxRow = Math.max(index.maxRow, row);
-		index.maxCol = Math.max(index.maxCol, width);
-		return;
+	} else {
+		index.widths.delete(row);
+		// Only the removal of the last row walks down, and only over the gap below it.
+		if (row === index.maxRow) {
+			while (index.maxRow > 0 && !index.widths.has(index.maxRow)) index.maxRow--;
+		}
 	}
-	index.widths.delete(row);
-	// Only the removal of the last row walks down, and only over the gap below it.
-	if (row === index.maxRow) {
-		while (index.maxRow > 0 && !index.widths.has(index.maxRow)) index.maxRow--;
-	}
-	if (before === index.maxCol && !index.widthCounts.has(before)) {
+	if (width > index.maxCol) index.maxCol = width;
+	else if (before === index.maxCol && !index.widthCounts.has(before)) {
 		index.maxCol = Math.max(0, ...index.widthCounts.keys());
 	}
 }

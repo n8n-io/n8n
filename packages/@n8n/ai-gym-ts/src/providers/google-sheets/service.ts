@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 
 import { isRecord, json, type ParsedRequest, type RequestTarget } from '../../core/http';
 import type { ServiceContext, ServiceDefinition, ServiceReply } from '../../core/service';
+import { CapacityExceededError } from '../../core/tenant';
 import type { GymResponse } from '../../core/types';
 import { sheetBounds } from './cells';
 import { drive } from './drive';
+import { googleSheetsProvider } from './index';
 import {
 	type Doc,
 	EMAIL,
@@ -18,15 +20,7 @@ import {
 	type SheetMeta,
 	sortedSheets,
 } from './model';
-import {
-	errorStatus,
-	invalid,
-	notFound,
-	notImplemented,
-	oauthError,
-	reply,
-	unauthorized,
-} from './replies';
+import { invalid, notFound, notImplemented, oauthError, reply, unauthorized } from './replies';
 import { batchUpdate } from './sheet-updates';
 import {
 	appendValues,
@@ -113,22 +107,12 @@ function definition(slug: 'google' | 'google-sheets', hosts: string[]): ServiceD
 	};
 }
 
-export const googleSheets = definition('google-sheets', [
-	'sheets.googleapis.com',
-	'docs.google.com',
-	'www.googleapis.com',
-	'oauth2.googleapis.com',
-	'accounts.google.com',
-]);
+const hostsOf = (slug: string) =>
+	googleSheetsProvider.services.find((service) => service.slug === slug)?.hosts ?? [];
 
-export const google = definition('google', [
-	'accounts.google.com',
-	'oauth2.googleapis.com',
-	'www.googleapis.com',
-	'gmail.googleapis.com',
-	'sheets.googleapis.com',
-	'docs.google.com',
-]);
+export const googleSheets = definition('google-sheets', hostsOf('google-sheets'));
+
+export const google = definition('google', hostsOf('google'));
 
 function route(context: ServiceContext, request: ParsedRequest, slug: string): ServiceReply {
 	const { method, path } = request;
@@ -214,6 +198,9 @@ function createSpreadsheet(
 		const sheetTitle = isRecord(item) && isRecord(item.properties) ? item.properties.title : '';
 		const name = fitting(sheetTitle, MAX_TITLE);
 		if (!name) continue;
+		if (sheets.some((sheet) => sheet.title === name)) {
+			return invalid(`A sheet with the name "${name}" already exists. Please enter another name.`);
+		}
 		sheets.push(newSheet(sheets.length, sheets.length, name));
 	}
 	if (sheets.length === 0) sheets.push(newSheet(0, 0, 'Sheet1'));
@@ -232,12 +219,11 @@ function createSpreadsheet(
 /** Saves a new spreadsheet with its Drive file, as the reference Gym does. */
 function saveNewDoc(context: ServiceContext, doc: Doc) {
 	put(context, KIND.doc, doc.id, doc);
-	put(context, KIND.file, doc.id, {
-		id: doc.id,
-		name: doc.title,
-		mimeType: MIME_SPREADSHEET,
-		owner: doc.owner,
-	});
+	const file = { id: doc.id, name: doc.title, mimeType: MIME_SPREADSHEET, owner: doc.owner };
+	if (!context.store.put(KIND.file, doc.id, file)) {
+		context.store.delete(KIND.doc, doc.id);
+		throw new CapacityExceededError();
+	}
 	context.recordChange('spreadsheet.created', { type: 'spreadsheet', id: doc.id });
 }
 
@@ -267,17 +253,11 @@ function spreadsheet(
 	const end = cut.length > 0 ? Math.min(...cut) : tail.length;
 	const id = tail.slice(0, end);
 	const rest = tail.slice(end);
-	const stored = id ? (context.store.get(KIND.doc, id) ?? standIn(context, id, caller)) : undefined;
+	const known = id ? context.store.get(KIND.doc, id) : undefined;
+	// A stand-in opens only for a route that this Gym serves, so a refused call leaves nothing behind.
+	const stored = known ?? (id && served(method, rest) ? standIn(context, id, caller) : undefined);
 	if (!stored) return notFound();
 	const doc = stored as Doc;
-	if (doc.owner.toLowerCase() !== caller.toLowerCase()) {
-		return errorStatus(
-			403,
-			'PERMISSION_DENIED',
-			'FORBIDDEN',
-			'The caller does not have permission',
-		);
-	}
 	if (method === 'GET' || method === 'HEAD') {
 		if (rest === '') return reply(200, spreadsheetJson(context, doc));
 		if (rest === '/values:batchGet') return batchGet(context, request, doc);
@@ -299,6 +279,19 @@ function spreadsheet(
 	}
 	if (/:(append|clear|batchUpdate)$/.test(range)) return notFound();
 	return putValues(context, request, doc, range);
+}
+
+/** `true` for a route of one spreadsheet that `spreadsheet()` answers with a handler. */
+function served(method: string, rest: string): boolean {
+	if (method === 'GET' || method === 'HEAD') {
+		return rest === '' || rest === '/values:batchGet' || rest.startsWith('/values/');
+	}
+	if (method === 'POST' && /^(:batchUpdate|\/values:(batchUpdate|batchClear))$/.test(rest)) {
+		return true;
+	}
+	if (!rest.startsWith('/values/')) return false;
+	if (method === 'POST') return /:(append|clear|batchUpdate)$/.test(rest);
+	return !/:(append|clear|batchUpdate)$/.test(rest);
 }
 
 /** The ID of a spreadsheet of Google: 44 letters, digits, `-` and `_`. This Gym makes 33. */

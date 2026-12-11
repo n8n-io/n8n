@@ -72,6 +72,11 @@ describe('Google Sheets at scale', () => {
 			const readWork = await storeCalls(
 				async () => await api('GET', `${SHEETS}/${id}/values/${range}`),
 			);
+			const columnsWork = await storeCalls(
+				async () => await api('GET', `${SHEETS}/${id}/values/${range}?majorDimension=COLUMNS`),
+			);
+			// A read by columns reads each row once, as a read by rows does.
+			expect(columnsWork).toBe(readWork);
 			work.push({ rows, append: appendWork, read: readWork });
 		}
 
