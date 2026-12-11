@@ -9,6 +9,7 @@
  */
 
 import { $, echo, fs, chalk, YAML } from 'zx';
+import { useGitBashPaths } from './zx-git-bash-paths.mjs';
 import { createRequire } from 'node:module';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
@@ -29,15 +30,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const isInScriptsDir = path.basename(scriptDir) === 'scripts';
 const rootDir = isInScriptsDir ? path.join(scriptDir, '..') : scriptDir;
 
-// On Windows, zx runs commands in Git Bash. Bash reads the backslashes of a Windows path as
-// escapes, and GNU tar reads `C:` as a remote host. So every interpolated Windows path takes the
-// Git Bash form `/c/...`, which Git Bash converts back when it starts a Windows program.
-if (process.platform === 'win32') {
-	const quote = $.quote;
-	const toBashPath = (arg) =>
-		arg.replaceAll('\\', '/').replace(/^([A-Za-z]):\//, (_, drive) => `/${drive.toLowerCase()}/`);
-	$.quote = (arg) => quote(typeof arg === 'string' ? toBashPath(arg) : arg);
-}
+useGitBashPaths();
 
 // #region ===== Configuration =====
 const config = {
