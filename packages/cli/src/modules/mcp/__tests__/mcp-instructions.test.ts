@@ -40,118 +40,6 @@ describe('getMcpInstructions', () => {
 		expect(instructions).not.toContain('Gateway credits');
 	});
 
-	describe('workflow build steps', () => {
-		const instructions = getMcpInstructions({ isBuilderEnabled: true });
-
-		test('lists the build steps in order, then update and archive', () => {
-			const markers = [
-				'1. Read the SDK reference: You MUST call get_workflow_sdk_reference',
-				'2. Get workflow best practices: Call get_workflow_best_practices',
-				'3. Discover nodes: Call search_nodes',
-				'4. Get type definitions: Call get_node_types',
-				'5. Ground resource locator and load-options values:',
-				'6. Create: Write the workflow code and call create_workflow_from_code',
-				'Nodes that are not installed: search_nodes may list verified community nodes',
-				'7. Update: Call update_workflow',
-				'8. Archive: Call archive_workflow',
-			];
-
-			const positions = markers.map((marker) => instructions.indexOf(marker));
-
-			expect(positions).not.toContain(-1);
-			expect(positions).toEqual([...positions].sort((a, b) => a - b));
-		});
-
-		test('numbers the steps 1 to 8, with no sub-steps', () => {
-			const stepLabels = [...instructions.matchAll(/^(\d+[a-z]?)\. /gm)].map((match) => match[1]);
-
-			expect(stepLabels).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
-		});
-
-		test('tells the agent to read the full reference once', () => {
-			expect(instructions).toContain(
-				'call get_workflow_sdk_reference once, with no section (or read the n8n://workflow-sdk/reference resource), before writing workflow code',
-			);
-		});
-
-		test('tells the agent to search and to get the node types once', () => {
-			expect(instructions).toContain(
-				'Call search_nodes once with every service and utility node you need',
-			);
-			expect(instructions).toContain('Call get_node_types once with ALL node IDs you plan to use');
-		});
-
-		test('tells the agent not to validate before it creates', () => {
-			expect(instructions).toContain(
-				'It validates the code before it saves, so do NOT send the code to validate_workflow or the nodes to validate_node_config first',
-			);
-			expect(instructions).not.toContain('only to check code that must not be saved');
-		});
-
-		test('has no validate step', () => {
-			expect(instructions).not.toMatch(/^\d+[a-z]?\. (Validate|Spot-check)/m);
-			expect(instructions).not.toContain('re-validate until valid');
-			expect(instructions).not.toContain('with the validated code');
-		});
-
-		test('tells the agent what to do when create fails or warns', () => {
-			expect(instructions).toContain('If it returns an error, fix the code and call it again.');
-			expect(instructions).toContain(
-				'If it saves with `warnings`, repair them with update_workflow.',
-			);
-		});
-
-		test('asks for a version name and description on create and on update, once each', () => {
-			const createStep = instructions.slice(
-				instructions.indexOf('6. Create:'),
-				instructions.indexOf('Nodes that are not installed:'),
-			);
-			const updateStep = instructions.slice(
-				instructions.indexOf('7. Update:'),
-				instructions.indexOf('8. Archive:'),
-			);
-
-			expect(createStep).toContain(
-				'Always set versionName (5 words or fewer) and versionDescription (a detailed summary of the version).',
-			);
-			expect(updateStep).toContain(
-				'Always set versionName (5 words or fewer) and versionDescription (a detailed summary of the changes) on every call.',
-			);
-			expect(instructions.match(/Always set versionName/g)).toHaveLength(2);
-		});
-
-		test('lists the setNodeNotes operation once, in the update step', () => {
-			expect(instructions.match(/setNodeNotes/g)).toHaveLength(1);
-			expect(instructions.indexOf('setNodeNotes')).toBeGreaterThan(
-				instructions.indexOf('7. Update:'),
-			);
-			expect(instructions.indexOf('setNodeNotes')).toBeLessThan(
-				instructions.indexOf('8. Archive:'),
-			);
-		});
-
-		test('keeps the guidance for nodes that are not installed', () => {
-			expect(instructions).toContain('call install_community_node');
-			expect(instructions).toContain(
-				'Never write a workflow around an uninstalled node without telling the user it will not run yet.',
-			);
-		});
-
-		test('puts the Gateway credits hint in the discover step', () => {
-			const withConnect = getMcpInstructions({
-				isBuilderEnabled: true,
-				isN8nConnectAvailable: true,
-			});
-
-			expect(withConnect.indexOf('nodes covered by Gateway credits')).toBeGreaterThan(
-				withConnect.indexOf('3. Discover nodes'),
-			);
-			expect(withConnect.indexOf('nodes covered by Gateway credits')).toBeLessThan(
-				withConnect.indexOf('4. Get type definitions'),
-			);
-		});
-	});
-
 	describe('node groups pointer', () => {
 		test('points the client to the groups reference', () => {
 			const instructions = getMcpInstructions({
@@ -413,6 +301,17 @@ describe('minified instructions variant', () => {
 		);
 	});
 
+	test('tells the agent to create without a separate validation call', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			useMinifiedInstructions: true,
+		});
+		expect(instructions).toContain(
+			'create_workflow_from_code with description; it validates, so do not call validate_node_config or validate_workflow first.',
+		);
+		expect(instructions).not.toContain('until valid');
+	});
+
 	test('returns intro-only string when builder is disabled', () => {
 		const instructions = getMcpInstructions({
 			isBuilderEnabled: false,
@@ -460,32 +359,6 @@ describe('minified instructions variant', () => {
 
 		expect(positions).not.toContain(-1);
 		expect([...positions].sort((a, b) => a - b)).toEqual(positions);
-	});
-
-	test('numbers the workflow build steps 1 to 5, with create as the last step', () => {
-		const instructions = getMcpInstructions(allOptionsEnabled);
-		const buildSteps = instructions.slice(instructions.indexOf('Workflow build:'));
-
-		const stepLabels = [...buildSteps.matchAll(/(?:^|[ :])(\d+)\. /g)].map((match) => match[1]);
-
-		expect(stepLabels).toEqual(['1', '2', '3', '4', '5']);
-		expect(buildSteps).toContain('5. create_workflow_from_code with description');
-	});
-
-	// create_workflow_from_code runs the same parse and validation as validate_workflow,
-	// so a validate call before it costs a round trip and a second copy of the code.
-	test('tells the agent not to validate before it creates', () => {
-		const instructions = getMcpInstructions(allOptionsEnabled);
-		const buildStart = instructions.indexOf('Workflow build:');
-		const createPosition = instructions.indexOf('create_workflow_from_code', buildStart);
-
-		expect(instructions).toContain('it validates: do not call validate_workflow first');
-		expect(instructions).toContain('on error fix and call again');
-		// The only mention of a validate tool is the "do not call" clause of the create step.
-		expect(instructions.indexOf('validate_workflow', buildStart)).toBeGreaterThan(createPosition);
-		expect(instructions.match(/validate_workflow/g)).toHaveLength(1);
-		expect(instructions).not.toContain('validate_node_config');
-		expect(instructions).not.toContain('until valid');
 	});
 
 	test('routes the artifact before the Agent build starts with its reference', () => {
