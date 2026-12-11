@@ -1,0 +1,170 @@
+import type { Logger } from '@n8n/backend-common';
+import { mock } from 'vitest-mock-extended';
+
+import {
+	AgentSimulationGymProvider,
+	type AgentSimulationGym,
+	type AgentSimulationGymTenant,
+} from '../gym/agent-simulation-gym';
+import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
+import { TsAiGym } from '../gym/ts-ai-gym';
+import type { OpenWorldInput, SimulationWorld } from '../tool-simulation.contracts';
+
+const GENERAL = 'C01GENERAL1';
+
+const openInput: OpenWorldInput = {
+	ownerId: 'user-1',
+	testChatId: 'chat-1',
+	agent: { agentId: 'agent-1', projectId: 'project-1', name: 'Bot', instructions: '', tools: [] },
+	firstMessage: 'Hi',
+};
+
+const call = { toolName: 'Slack', nodeType: 'n8n-nodes-base.slack' };
+
+async function post(world: SimulationWorld, text: string) {
+	return await world.handleRequest(
+		{
+			protocol: 'http',
+			method: 'POST',
+			url: 'https://slack.com/api/chat.postMessage',
+			headers: { 'content-type': 'application/json' },
+			body: { channel: GENERAL, text },
+		},
+		{ ...call, actionMode: 'write_hold' },
+	);
+}
+
+async function history(world: SimulationWorld) {
+	const reply = await world.handleRequest(
+		{
+			protocol: 'http',
+			method: 'GET',
+			url: `https://slack.com/api/conversations.history?channel=${GENERAL}`,
+		},
+		call,
+	);
+	if (reply.outcome !== 'served') throw new Error(`The read was ${reply.outcome}`);
+	return (reply.body as { messages: Array<{ text: string }> }).messages.map(({ text }) => text);
+}
+
+/** A Gym backend of one main, on its own TypeScript AI Gym. */
+function startMain() {
+	const logger = mock<Logger>();
+	logger.scoped.mockReturnValue(logger);
+	const gym = new TsAiGym(logger);
+	const provider = new AgentSimulationGymProvider();
+	provider.bind(gym);
+	return { gym, backend: new GymSimulationBackend(provider, logger) };
+}
+
+describe('saving and restoring a Gym world', () => {
+	const mains: Array<ReturnType<typeof startMain>> = [];
+	const main = () => {
+		const started = startMain();
+		mains.push(started);
+		return started;
+	};
+
+	afterAll(async () => {
+		for (const { gym } of mains) await gym.shutdown();
+	});
+
+	it('restores the world of one main on another main, under the same world ID', async () => {
+		const [mainA, mainB] = [main(), main()];
+		const world = await mainA.backend.openWorld(openInput);
+		await post(world, 'saved');
+		const saved = await mainA.backend.saveWorld(world.worldId);
+		expect(typeof saved).toBe('string');
+
+		const restored = await mainB.backend.restoreWorld(world.worldId, JSON.parse(saved!));
+
+		expect(restored.worldId).toBe(world.worldId);
+		expect(await history(restored)).toEqual(['saved']);
+		// The two copies are apart: a write on one main does not reach the other.
+		await post(restored, 'only on B');
+		expect(await history(world)).toEqual(['saved']);
+	});
+
+	it('restores a world on the main that held an older copy, once it closed that copy', async () => {
+		const [mainA, mainB] = [main(), main()];
+		const world = await mainA.backend.openWorld(openInput);
+		await post(world, 'first');
+		const onB = await mainB.backend.restoreWorld(
+			world.worldId,
+			JSON.parse((await mainA.backend.saveWorld(world.worldId))!),
+		);
+		await post(onB, 'second');
+		const newer = JSON.parse((await mainB.backend.saveWorld(world.worldId))!);
+
+		await mainA.backend.closeWorld(world.worldId);
+		const back = await mainA.backend.restoreWorld(world.worldId, newer);
+
+		expect(await history(back)).toEqual(['second', 'first']);
+	});
+
+	it('limits a restored world to the providers of the chat', async () => {
+		const [mainA, mainB] = [main(), main()];
+		const world = await mainA.backend.openWorld({ ...openInput, providers: ['slack'] });
+		const saved = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
+
+		const restored = await mainB.backend.restoreWorld(world.worldId, saved, {
+			providers: ['linear'],
+		});
+
+		await expect(post(restored, 'blocked')).resolves.toMatchObject({ outcome: 'unsupported' });
+	});
+
+	it('fails to save a world that is closed', async () => {
+		const { backend } = main();
+		const world = await backend.openWorld(openInput);
+		await backend.closeWorld(world.worldId);
+
+		await expect(backend.saveWorld(world.worldId)).rejects.toThrow('closed');
+	});
+
+	it('closes a tenant whose import finishes after the deadline', async () => {
+		vi.useFakeTimers();
+		try {
+			const tenant = mock<AgentSimulationGymTenant>({ id: 'late' });
+			let finishImport!: (tenant: AgentSimulationGymTenant) => void;
+			const gym = mock<AgentSimulationGym>({
+				importTenant: vi.fn(
+					async () =>
+						await new Promise<AgentSimulationGymTenant>((resolve) => (finishImport = resolve)),
+				),
+			});
+			const provider = new AgentSimulationGymProvider();
+			provider.bind(gym);
+			const logger = mock<Logger>();
+			logger.scoped.mockReturnValue(logger);
+			const backend = new GymSimulationBackend(provider, logger);
+
+			const restoring = backend.restoreWorld('late', {});
+			const failed = expect(restoring).rejects.toThrow('did not answer in time');
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+			await failed;
+			finishImport(tenant);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(tenant.close).toHaveBeenCalledTimes(1);
+			await expect(backend.saveWorld('late')).rejects.toThrow('closed');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('cannot save or restore with a Gym that has no export and import', async () => {
+		const tenant = mock<AgentSimulationGymTenant>({ id: 'tenant-1', export: undefined });
+		const gym = mock<AgentSimulationGym>({ importTenant: undefined });
+		gym.openTenant.mockResolvedValue(tenant);
+		const provider = new AgentSimulationGymProvider();
+		provider.bind(gym);
+		const logger = mock<Logger>();
+		logger.scoped.mockReturnValue(logger);
+		const backend = new GymSimulationBackend(provider, logger);
+		const world = await backend.openWorld(openInput);
+
+		await expect(backend.saveWorld(world.worldId)).resolves.toBeUndefined();
+		await expect(backend.restoreWorld('tenant-1', {})).rejects.toThrow('cannot restore');
+	});
+});
