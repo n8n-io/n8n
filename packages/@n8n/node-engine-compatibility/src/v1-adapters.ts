@@ -24,6 +24,7 @@ import type {
 	ExecuteWorkflowData,
 	IConnections,
 	IExecuteData,
+	INodeConnections,
 	IExecuteWorkflowInfo,
 	INode,
 	INodeExecutionData,
@@ -53,6 +54,7 @@ import type {
 	AdditionalDataContext,
 	CreateExecuteContextParams,
 	StepResumeMinters,
+	SubNode,
 	V1Execution,
 	V1NodeStepConfig,
 } from './types';
@@ -269,7 +271,10 @@ export function toAdditionalDataContext(context: StepExecutionContext): Addition
 	};
 }
 
-export function toV1Node(graphNode: GraphNode, config: V1NodeStepConfig): INode {
+export function toV1Node(
+	graphNode: Pick<GraphNode, 'id' | 'name'>,
+	config: V1NodeStepConfig,
+): INode {
 	const node: INode = {
 		id: graphNode.id,
 		name: graphNode.name,
@@ -284,13 +289,95 @@ export function toV1Node(graphNode: GraphNode, config: V1NodeStepConfig): INode 
 	return node;
 }
 
+// v1 orders the sub-nodes on one parent input by the key order of their sources in
+// `connections`. A sub-node of two parents has one key, so one key order must fit every
+// parent's list.
+export function withSubNodes(
+	execution: V1Execution,
+	parentName: string,
+	subNodes: SubNode[] = [],
+): V1Execution {
+	const nodes = [...execution.nodes];
+	const nodeNames = new Set(nodes.map((node) => node.name));
+	const expanded = new Set<string>();
+	const linksBySource = new Map<string, Array<{ parent: string; subNode: SubNode }>>();
+	const successors = new Map<string, Set<string>>();
+
+	const addTree = (parent: string, list: SubNode[]) => {
+		list.forEach((subNode, position) => {
+			const { name } = subNode;
+			let links = linksBySource.get(name);
+			if (!links) {
+				links = [];
+				linksBySource.set(name, links);
+			}
+			links.push({ parent, subNode });
+			const previous = list[position - 1]?.name;
+			if (previous !== undefined && previous !== name) {
+				successors.set(previous, (successors.get(previous) ?? new Set()).add(name));
+			}
+			if (!nodeNames.has(name)) {
+				nodeNames.add(name);
+				nodes.push(toV1Node(subNode, subNode.config));
+			}
+			if (!expanded.has(name)) {
+				expanded.add(name);
+				addTree(name, subNode.config.subNodes ?? []);
+			}
+		});
+	};
+	addTree(parentName, subNodes);
+
+	const subNodeConnections: IConnections = {};
+	for (const source of orderSources([...linksBySource.keys()], successors)) {
+		const byType: INodeConnections = { ...execution.connections[source] };
+		for (const { parent, subNode } of linksBySource.get(source) ?? []) {
+			const { connectionType: type, connectionIndex: index } = subNode;
+			const slot = byType[type]?.[0] ?? [];
+			slot.push({ node: parent, type, index });
+			byType[type] = [slot];
+		}
+		subNodeConnections[source] = byType;
+	}
+
+	return { ...execution, nodes, connections: { ...execution.connections, ...subNodeConnections } };
+}
+
+function orderSources(sources: string[], successors: Map<string, Set<string>>): string[] {
+	const predecessorCount = new Map(sources.map((source) => [source, 0]));
+	for (const next of successors.values()) {
+		for (const source of next) {
+			predecessorCount.set(source, (predecessorCount.get(source) ?? 0) + 1);
+		}
+	}
+
+	const remaining = [...sources];
+	const ordered: string[] = [];
+	while (remaining.length > 0) {
+		const index = remaining.findIndex((source) => predecessorCount.get(source) === 0);
+		if (index === -1) {
+			throw new UnexpectedError(
+				'The sub-node lists in the tree order the same sub-nodes in conflicting ways',
+				{ extra: { sources: remaining } },
+			);
+		}
+		const [source] = remaining.splice(index, 1);
+		ordered.push(source);
+		for (const next of successors.get(source) ?? []) {
+			predecessorCount.set(next, (predecessorCount.get(next) ?? 0) - 1);
+		}
+	}
+	return ordered;
+}
+
 /**
  * In v1, an uninstalled node type _fails the whole execution upfront_, at
  * `Workflow` construction. In v2, where each step builds its own `Workflow`,
  * preserving that failure would mean failing at every step of the execution.
  * Instead, for fault isolation, v2 maps this to `undefined`, which `Workflow`
  * tolerates by design (node kept, name and data visible to expressions, only
- * parameter defaults skipped), so only the missing node type step fails.
+ * parameter defaults skipped), so only the step whose node or sub-node tree has the
+ * missing type fails.
  */
 function tolerantNodeTypes(nodeTypes: INodeTypes): INodeTypes {
 	return {

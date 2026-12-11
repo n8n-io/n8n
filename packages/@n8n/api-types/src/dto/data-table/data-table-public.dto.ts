@@ -277,7 +277,7 @@ const publicRowFilterQueryValidator = z.string().transform((val, ctx) => {
 		parsed = jsonParse(val);
 	} catch {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			message: 'Invalid filter format',
 			path: ['filter'],
 		});
@@ -287,7 +287,7 @@ const publicRowFilterQueryValidator = z.string().transform((val, ctx) => {
 	const result = dataTableFilterSchema.safeParse(parsed);
 	if (!result.success) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			message: 'Invalid filter fields',
 			path: ['filter'],
 		});
@@ -296,7 +296,7 @@ const publicRowFilterQueryValidator = z.string().transform((val, ctx) => {
 
 	if (result.data.filters.length === 0) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			message: 'At least one filter condition is required for delete operations',
 			path: ['filter'],
 		});
