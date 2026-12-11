@@ -10,7 +10,6 @@ import type {
 } from '../dependencies';
 import {
 	compareByConcatenationOrder,
-	createNodeLabeler,
 	deriveLoops,
 	isBatchStepConfig,
 	type GraphEdge,
@@ -44,6 +43,7 @@ import { classifyEdge, sourceRow } from './iteration-mapping';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { InvalidParentLinkError, type StartExecutionService } from './start-execution.service';
 import { stepErrorDetails } from './step-error-details';
+import { StepInvariantError } from './step-invariant.error';
 import {
 	announceStepFailed,
 	refreshLiveStatusAndAnnounceWait,
@@ -226,13 +226,10 @@ export class StepReadyHandler {
 			(await this.stepStore.hasRounds(step.id))
 		) {
 			const declared = run.kind === 'wait' ? 'a wait' : 'a sub-execution';
-			const nodeLabel = createNodeLabeler(execution.graph)(node.id);
 			run = {
 				kind: 'error',
 				error: toStepError(
-					new UnexpectedError(
-						`step ${step.id} of node ${nodeLabel} declares ${declared} after it declared actions`,
-					),
+					new StepInvariantError(execution, step, `declares ${declared} after it declared actions`),
 				),
 			};
 		}
@@ -414,10 +411,7 @@ export class StepReadyHandler {
 		}
 		if (node.type === 'batch') {
 			if (step.kind === 'spawned') {
-				const nodeLabel = createNodeLabeler(execution.graph)(node.id);
-				throw new UnexpectedError(
-					`spawned step ${step.id} targets batch node ${nodeLabel}, which is not supported`,
-				);
+				throw new StepInvariantError(execution, step, 'runs a batch node, which is not supported');
 			}
 			return { kind: 'batch' };
 		}
@@ -441,10 +435,11 @@ export class StepReadyHandler {
 			this.stepStore.loadRounds(step.id),
 			this.stepStore.loadSpawnedStepOutcomes(step.id),
 		]);
-		const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
 		if (rounds.length !== round + 1) {
-			throw new UnexpectedError(
-				`step ${step.id} of node ${nodeLabel} continues after round ${round}, but has ${rounds.length} rounds`,
+			throw new StepInvariantError(
+				execution,
+				step,
+				`continues after round ${round}, but has ${rounds.length} rounds`,
 			);
 		}
 
@@ -456,15 +451,19 @@ export class StepReadyHandler {
 			actions: actions.map((stored, position) => {
 				const action = actionDeclaration(stored);
 				if (!action) {
-					throw new UnexpectedError(
-						`step ${step.id} of node ${nodeLabel} continues with action ${position} of round ${earlier}, which is of an unknown kind or shape`,
+					throw new StepInvariantError(
+						execution,
+						step,
+						`continues with action ${position} of round ${earlier}, which is of an unknown kind or shape`,
 					);
 				}
 				const spawned = spawnedByAction.get(`${earlier}:${position}`);
 				const outcome = spawned ? actionOutcome(spawned) : undefined;
 				if (!outcome) {
-					throw new UnexpectedError(
-						`step ${step.id} of node ${nodeLabel} continues with action ${position} of round ${earlier}, which ${missingOutcomeReason(spawned)}`,
+					throw new StepInvariantError(
+						execution,
+						step,
+						`continues with action ${position} of round ${earlier}, which ${missingOutcomeReason(spawned)}`,
 					);
 				}
 				return { ...action, outcome };
@@ -574,18 +573,21 @@ export class StepReadyHandler {
 		step: SpawnedStepRecord,
 		execution: ExecutionRecord,
 	): Promise<{ inputs: StepSlots; inputSources: StepInputSources }> {
-		const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
 		const action = await this.stepStore.loadAction(step.declaringStepId, step.round, step.position);
 		if (action === null) {
-			throw new UnexpectedError(
-				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, which does not exist`,
+			throw new StepInvariantError(
+				execution,
+				step,
+				`reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, which does not exist`,
 			);
 		}
 
 		const inputs = rawActionInputs(action);
 		if (!inputs) {
-			throw new UnexpectedError(
-				`spawned step ${step.id} of node ${nodeLabel} reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, whose inputs are of an unknown kind or shape`,
+			throw new StepInvariantError(
+				execution,
+				step,
+				`reads action ${step.position} of round ${step.round} of step ${step.declaringStepId}, whose inputs are of an unknown kind or shape`,
 			);
 		}
 

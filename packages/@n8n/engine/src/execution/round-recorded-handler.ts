@@ -1,13 +1,14 @@
 import { isRecord } from '@n8n/utils/is-record';
 
-import { UnexpectedError, type JsonValue } from '../common';
-import { createNodeLabeler } from '../graph';
+import type { JsonValue } from '../common';
+import { labelNode } from '../graph';
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
 import type { RoundRecordedEvent, StepMessage, WorkQueuePublisher } from '../queue';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import { isLiveExecutionStatus } from './execution.types';
 import { loadStepAndExecution } from './load-step-and-execution';
 import { refreshLiveStatusAndAnnounceWait } from './step-events';
+import { StepInvariantError } from './step-invariant.error';
 import type { StepRecord, StepStore } from './step-store';
 import { validateStepContext } from './validate-step-context';
 
@@ -118,11 +119,8 @@ function missingRoundError(
 	execution: ExecutionRecord,
 	step: StepRecord,
 	round: number,
-): UnexpectedError {
-	const nodeLabel = createNodeLabeler(execution.graph)(step.nodeId);
-	return new UnexpectedError(
-		`step ${step.id} of node ${nodeLabel} waits on round ${round}, which does not exist`,
-	);
+): StepInvariantError {
+	return new StepInvariantError(execution, step, `waits on round ${round}, which does not exist`);
 }
 
 /**
@@ -140,12 +138,13 @@ function actionTarget(
 	const nodeId = isRecord(action) && typeof action.nodeId === 'string' ? action.nodeId : '';
 	if (nodeId !== '' && graphNodeIds.has(nodeId)) return nodeId;
 
-	const labelNode = createNodeLabeler(execution.graph);
-	const declared = `step ${step.id} of node ${labelNode(step.nodeId)} declared action ${position} of round ${round}`;
+	const declared = `declared action ${position} of round ${round}`;
 	if (nodeId === '') {
-		throw new UnexpectedError(`${declared} without a target node`);
+		throw new StepInvariantError(execution, step, `${declared} without a target node`);
 	}
-	throw new UnexpectedError(
-		`${declared} with target node ${labelNode(nodeId)}, which is not in the graph`,
+	throw new StepInvariantError(
+		execution,
+		step,
+		`${declared} with target node ${labelNode(execution.graph, nodeId)}, which is not in the graph`,
 	);
 }
