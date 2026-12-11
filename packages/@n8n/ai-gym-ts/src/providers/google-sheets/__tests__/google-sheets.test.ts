@@ -220,6 +220,24 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect((await append([['i', 'j']])).updatedRow).toBe(4);
 	});
 
+	it('narrows the bounds of a sheet when its widest row gets shorter', async () => {
+		const id = await create();
+		const at = (path: string) => `${SHEETS}/${id}${path}`;
+		await api('PUT', at('/values/Sheet1!A1'), {
+			values: [
+				['a', 'b', 'c', 'd'],
+				['e', 'f'],
+			],
+		});
+
+		await api('PUT', at('/values/Sheet1!A1'), { values: [['a', '', '', '']] });
+
+		expect(bodyOf(await api('GET', at('/values/Sheet1?majorDimension=COLUMNS'))).values).toEqual([
+			['a', 'e'],
+			['', 'f'],
+		]);
+	});
+
 	it('answers a missing sheet, a missing spreadsheet and a bad token as the reference Gym does', async () => {
 		const id = await create();
 
