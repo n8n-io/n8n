@@ -492,7 +492,13 @@ export class InstanceAiSettingsService {
 		}
 		// Validate the trusted domains at startup, so a typo shows before the first run.
 		this.getTrustedDomains();
-		await this.keepEnabledIfInUse();
+		try {
+			await this.keepEnabledIfInUse();
+		} catch (error) {
+			logger.warn('Failed to keep n8n Assistant on at startup', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	/**
@@ -503,7 +509,7 @@ export class InstanceAiSettingsService {
 	private async keepEnabledIfInUse(): Promise<void> {
 		if (this.enabled !== undefined || this.config.enabled !== undefined) return;
 		if (!this.license.isEnterprisePlan() || !(await this.threadRepository.exists())) return;
-		await this.withPersistedAdminSettings(async (ctx, persisted) => {
+		this.enabled = await this.withPersistedAdminSettings(async (ctx, persisted) => {
 			if (persisted.enabled === undefined) {
 				persisted.enabled = true;
 				await this.settingsRepository.upsertByKey(
@@ -513,7 +519,7 @@ export class InstanceAiSettingsService {
 					ctx,
 				);
 			}
-			this.enabled = persisted.enabled;
+			return persisted.enabled;
 		});
 	}
 
