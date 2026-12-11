@@ -24,7 +24,9 @@ export const engineModeSchema = z.enum(['off', 'in-process', 'remote']);
 export type EngineMode = z.infer<typeof engineModeSchema>;
 
 export const TUNNEL_METRICS_PORT = 20241;
-export const MAX_SLOT = 9;
+export const MAX_SLOT = 49;
+/** More webhook ports would reach the n8n ports of the next slot from the second row of slots. */
+export const MAX_WEBHOOKS = 2;
 
 /**
  * A public HTTPS URL through a Cloudflare tunnel. `tunnel: cloudflare` is the
@@ -89,6 +91,8 @@ export const topologySchema = z
 		queue: z.boolean().default(false),
 		mains: z.number().int().min(1).max(10).default(1),
 		workers: z.number().int().min(0).max(10).default(0),
+		/** `n8n webhook` processes. They need queue mode. */
+		webhooks: z.number().int().min(0).max(MAX_WEBHOOKS).default(0),
 		runners: z
 			.object({
 				mode: z.enum(['internal', 'external']).default('external'),
@@ -104,8 +108,10 @@ export const topologySchema = z
 		tunnel: tunnelSchema,
 		mail: mailSchema,
 		/**
-		 * Port slot. Slot k adds 1000 * k to every n8n port and k to the service
-		 * ports, so environments with different slots can run at the same time.
+		 * Port slot, so environments with different slots can run at the same time.
+		 * Slots 0 to 24 move the n8n ports by 1000 * k, and slots 25 to 49 by
+		 * 1000 * (k - 25) + 772. The engine HTTP port moves by 10 * k, and the
+		 * service ports by k.
 		 */
 		slot: z.number().int().min(0).max(MAX_SLOT).default(0),
 		/** Profiles from ~/.config/rig/profiles, in layer order. A later profile wins. */
@@ -156,7 +162,9 @@ export function saveTopology(file: string, topology: Topology): void {
 	const header =
 		'# Topology of this rig environment. Run `rig status` after you change it.\n' +
 		'# Reference: scripts/experimental/rig/README.md in the n8n repository.\n';
-	writeFileSync(file, header + stringify(topology));
+	// Rig checkouts from before webhook processes reject the key, so leave out its default.
+	const { webhooks, ...rest } = topology;
+	writeFileSync(file, header + stringify(webhooks > 0 ? topology : rest));
 }
 
 export type ServiceName = 'postgres' | 'redis' | 'tunnel' | 'mailpit';
@@ -201,6 +209,9 @@ export function describeTopology(topology: Topology): string {
 	];
 	if (topology.workers > 0) {
 		parts.push(`${topology.workers} worker${topology.workers > 1 ? 's' : ''}`);
+	}
+	if (topology.webhooks > 0) {
+		parts.push(`${topology.webhooks} webhook${topology.webhooks > 1 ? 's' : ''}`);
 	}
 	parts.push(
 		topology.runners.mode === 'external'

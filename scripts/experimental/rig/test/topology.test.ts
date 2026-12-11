@@ -1,5 +1,13 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseTopology, requiredServices } from '../src/config/env-yaml';
+import {
+	loadTopology,
+	parseTopology,
+	requiredServices,
+	saveTopology,
+} from '../src/config/env-yaml';
 import { EnvPaths } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
@@ -28,6 +36,11 @@ describe('validateTopology', () => {
 			'Engine v2 in-process mode does not support queue mode',
 		],
 		[{ engine: 'in-process' }, 'Engine v2 needs Postgres'],
+		[{ webhooks: 1 }, 'Webhook processes need queue mode.'],
+		[
+			{ webhooks: 1, db: 'postgres', queue: true, engine: 'remote' },
+			'Engine v2 does not support webhook processes.',
+		],
 	])('should reject %j', (input, message) => {
 		const topology = parseTopology({ name: 'x', ...input });
 		expect(() => validateTopology(topology)).toThrow(RigError);
@@ -40,8 +53,29 @@ describe('parseTopology', () => {
 		expect(() => parseTopology({ name: 'x', mains: 0 })).toThrow('Invalid env.yaml at "mains"');
 	});
 
+	it('should reject more webhook processes than the slot ports fit', () => {
+		expect(() => parseTopology({ name: 'x', webhooks: 3 })).toThrow(
+			'Invalid env.yaml at "webhooks"',
+		);
+	});
+
 	it('should reject unknown keys', () => {
 		expect(() => parseTopology({ name: 'x', extra: true })).toThrow(RigError);
+	});
+});
+
+describe('saveTopology', () => {
+	it.each([0, 2])('should write webhooks only when set, round-tripping %i', (webhooks) => {
+		const dir = mkdtempSync(join(tmpdir(), 'rig-env-yaml-'));
+		try {
+			const file = join(dir, 'env.yaml');
+			const topology = parseTopology({ name: 'x', db: 'postgres', queue: true, webhooks });
+			saveTopology(file, topology);
+			expect(readFileSync(file, 'utf8').includes('webhooks:')).toBe(webhooks > 0);
+			expect(loadTopology(file)).toEqual(topology);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -84,6 +118,28 @@ describe('components', () => {
 			['main-1'],
 			['main-2', 'worker-1', 'worker-2'],
 			['launcher@worker-1', 'launcher@worker-2'],
+		]);
+	});
+
+	it('should start webhook processes after main-1, on their own ports, without launchers', () => {
+		const topology = parseTopology({
+			name: 'wh',
+			...PRESETS['queue-webhook'].topology,
+			webhooks: 2,
+		});
+		const processes = processComponents(topology);
+		expect(processes.map((p) => [p.name, p.ports.http])).toEqual([
+			['main-1', 5678],
+			['worker-1', 5778],
+			['webhook-1', 5888],
+			['webhook-2', 5898],
+		]);
+		expect(portsOf(processes[2], topology)).toEqual([5888]);
+		const components = [...processes, ...launcherComponents(topology, processes, () => false)];
+		expect(startStages(components).map((stage) => stage.map((c) => c.name))).toEqual([
+			['main-1'],
+			['worker-1', 'webhook-1', 'webhook-2', 'launcher@main-1'],
+			['launcher@worker-1'],
 		]);
 	});
 
