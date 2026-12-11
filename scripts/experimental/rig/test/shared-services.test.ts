@@ -14,7 +14,7 @@ import { TEST_CONTAINER_IMAGES } from 'n8n-containers/test-containers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCommand, destroyCommand, resetCommand } from '../src/commands/lifecycle';
-import { servicesCommand } from '../src/commands/running';
+import { servicesCommand, stopCommand } from '../src/commands/running';
 import { psqlCommand } from '../src/commands/tools';
 import {
 	dedicatedServices,
@@ -318,6 +318,19 @@ describe('services down --shared', () => {
 		);
 
 		await runCommand(servicesCommand, { rawArgs: ['down', '--shared', '--force'] });
+		expect(readFileSync(log, 'utf8')).toContain(
+			`compose -p rig-shared -f ${sharedComposeFile()} down --remove-orphans`,
+		);
+	});
+});
+
+describe('stop --all', () => {
+	it('should stop the shared services when no environment exists', async () => {
+		createdSharedStack();
+		const log = fakeDocker();
+
+		await runCommand(stopCommand, { rawArgs: ['--all'] });
+
 		expect(readFileSync(log, 'utf8')).toContain(
 			`compose -p rig-shared -f ${sharedComposeFile()} down --remove-orphans`,
 		);

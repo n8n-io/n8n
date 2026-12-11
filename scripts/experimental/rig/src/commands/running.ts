@@ -226,6 +226,7 @@ function sharedServiceUsers(): string[] {
 async function stopAllEnvironments(): Promise<void> {
 	const names = listEnvNames();
 	if (names.length === 0) {
+		if (await sharedServicesDown()) ui.success('Stopped the shared services. The data stays.');
 		ui.info('No environments.');
 		return;
 	}
