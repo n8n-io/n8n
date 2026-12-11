@@ -304,8 +304,17 @@ function throwIfTurnOutOfStep(
 function userTurnsOf(turns: AgentConversationTurn[]): AgentUserTurn[] {
 	return turns.flatMap(({ userMessage, result }): AgentUserTurn[] => [
 		{ role: 'user', text: userMessage },
-		...(result.finalText ? [{ role: 'assistant' as const, text: result.finalText }] : []),
+		...agentRepliesOf(result).map((text) => ({ role: 'assistant' as const, text })),
 	]);
+}
+
+/** Every reply the Agent sent for one user message: the first reply, then each wake's. */
+function agentRepliesOf(result: InstanceAiEvalAgentExecutionResult): string[] {
+	const background = result.backgroundWakes;
+	const replies = background
+		? [background.firstReplyText, ...background.wakes.map((wake) => wake.finalText)]
+		: [result.finalText];
+	return replies.filter((text) => text.length > 0);
 }
 
 function sumOptional(values: Array<number | undefined>): number | undefined {
@@ -438,6 +447,7 @@ function turnsOf(
 		offset += wake.toolCallCount;
 		return {
 			heading: wakeHeading(wake),
+			backgroundWake: true,
 			steps: [...toolStepsOf(calls), agentText(wake.finalText)],
 		};
 	});
