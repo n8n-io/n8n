@@ -146,4 +146,65 @@ describe('ModelUsageRepository', () => {
 
 		expect(await dataSource.getRepository(ModelUsageEntity).count()).toBe(0);
 	});
+
+	describe('deleteFinishedBefore', () => {
+		const cutoff = new Date('2026-12-01T00:00:00.000Z');
+		const finishedAt = (msFromCutoff: number) => new Date(cutoff.getTime() + msFromCutoff);
+
+		it('deletes the calls that finished before the cutoff and keeps the others', async () => {
+			await repository.insertIgnoringDuplicates(
+				[
+					row({ callId: 'old', finishedAt: finishedAt(-1) }),
+					row({ callId: 'at-cutoff', finishedAt: finishedAt(0) }),
+					row({ callId: 'new', finishedAt: finishedAt(1) }),
+				],
+				{},
+			);
+
+			const deleted = await repository.deleteFinishedBefore(cutoff, 100, {});
+
+			expect(deleted).toBe(1);
+			expect((await storedRows()).map((r) => r.callId)).toEqual(['at-cutoff', 'new']);
+		});
+
+		it('deletes at most the limit, oldest first', async () => {
+			await repository.insertIgnoringDuplicates(
+				[
+					row({ callId: 'c', finishedAt: finishedAt(-1_000) }),
+					row({ callId: 'a', finishedAt: finishedAt(-3_000) }),
+					row({ callId: 'b', finishedAt: finishedAt(-2_000) }),
+				],
+				{},
+			);
+
+			const deleted = await repository.deleteFinishedBefore(cutoff, 2, {});
+
+			expect(deleted).toBe(2);
+			expect((await storedRows()).map((r) => r.callId)).toEqual(['c']);
+		});
+
+		it('clears a backlog larger than the limit over several calls', async () => {
+			await repository.insertIgnoringDuplicates(
+				Array.from({ length: 25 }, (_, i) => row({ finishedAt: finishedAt(-(i + 1)) })),
+				{},
+			);
+
+			const deletedPerCall: number[] = [];
+			let deleted: number;
+			do {
+				deleted = await repository.deleteFinishedBefore(cutoff, 10, {});
+				deletedPerCall.push(deleted);
+			} while (deleted === 10);
+
+			expect(deletedPerCall).toEqual([10, 10, 5]);
+			expect(await dataSource.getRepository(ModelUsageEntity).count()).toBe(0);
+		});
+
+		it('returns 0 when no call is past the cutoff', async () => {
+			await repository.insertIgnoringDuplicates([row({ finishedAt: finishedAt(1) })], {});
+
+			expect(await repository.deleteFinishedBefore(cutoff, 10, {})).toBe(0);
+			expect(await dataSource.getRepository(ModelUsageEntity).count()).toBe(1);
+		});
+	});
 });
