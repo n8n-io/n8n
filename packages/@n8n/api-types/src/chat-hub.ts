@@ -340,6 +340,7 @@ export class ChatHubSendMessageRequest extends Z.class({
 	model: chatHubConversationModelSchema,
 	previousMessageId: z.string().uuid().nullable(),
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
@@ -369,6 +370,7 @@ export class ChatHubManualSendMessageRequest extends Z.class({
 export class ChatHubRegenerateMessageRequest extends Z.class({
 	model: chatHubConversationModelSchema,
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
@@ -389,6 +391,7 @@ export class ChatHubEditMessageRequest extends Z.class({
 	messageId: z.string().uuid(),
 	model: chatHubConversationModelSchema,
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
