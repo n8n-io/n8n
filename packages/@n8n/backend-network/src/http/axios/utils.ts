@@ -431,8 +431,10 @@ export function getUrlFromProxyConfig(
 		const url = new URL(`${safeProtocol}://${host}`);
 		if (port !== undefined) url.port = String(port);
 		if (auth?.username) {
-			url.username = auth.username;
-			url.password = auth.password ?? '';
+			// The URL setters leave `%` as it is, but proxy agents decode these parts,
+			// so a literal `%` would be read as an escape. Encode them fully instead.
+			url.username = encodeURIComponent(auth.username);
+			url.password = encodeURIComponent(auth.password ?? '');
 		}
 		return url.href;
 	} catch {
