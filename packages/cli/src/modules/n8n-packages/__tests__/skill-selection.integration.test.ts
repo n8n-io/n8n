@@ -206,7 +206,7 @@ it.each(['project', 'instance'] as const)(
 	},
 );
 
-it.each(['follower', 'selected', 'pins only'] as const)(
+it.each(['follower', 'selected', 'pins only', 'distinct pins'] as const)(
 	'round-trips only required versions with %s and retains their transfer identities',
 	async (mode) => {
 		const source = await createTeamProject('Versioned Skills', owner);
@@ -222,11 +222,23 @@ it.each(['follower', 'selected', 'pins only'] as const)(
 		const current = await createSkillVersion(id, { ...content, instructions: 'Version 5.' });
 		const refs = Container.get(AgentSkillRefsService);
 		const agents = [];
-		for (const name of ['Pinned', 'Shared pin', ...(mode === 'follower' ? ['Follower'] : [])]) {
+		for (const name of [
+			'Pinned',
+			mode === 'distinct pins' ? 'Other pin' : 'Shared pin',
+			...(mode === 'follower' ? ['Follower'] : []),
+		]) {
 			const agent = await createAgent({ projectId: source.id, name, schema: agentSchema });
 			await refs.replaceDraftRefs(
 				agent,
-				[{ type: 'skill', id, ...(name === 'Follower' ? {} : { versionId: pinned.versionId }) }],
+				[
+					{
+						type: 'skill',
+						id,
+						...(name === 'Follower'
+							? {}
+							: { versionId: name === 'Other pin' ? current.versionId : pinned.versionId }),
+					},
+				],
 				{},
 			);
 			agents.push(agent);
@@ -242,7 +254,9 @@ it.each(['follower', 'selected', 'pins only'] as const)(
 		);
 		expect(parsed.skills).toHaveLength(1);
 		const skill = parsed.skills[0];
-		expect(skill.currentVersionId).toBe(mode === 'pins only' ? undefined : current.versionId);
+		expect(skill.currentVersionId).toBe(
+			mode === 'pins only' || mode === 'distinct pins' ? undefined : current.versionId,
+		);
 		expect(skill.snapshots).toHaveLength(mode === 'pins only' ? 1 : 2);
 		expect(skill.snapshots.find(({ versionId }) => versionId === pinned.versionId)).toEqual({
 			versionId: pinned.versionId,
@@ -256,7 +270,13 @@ it.each(['follower', 'selected', 'pins only'] as const)(
 		});
 		expect(parsed.agents.map(({ config }) => config!.skills)).toEqual([
 			[{ type: 'skill', id, versionId: pinned.versionId }],
-			[{ type: 'skill', id, versionId: pinned.versionId }],
+			[
+				{
+					type: 'skill',
+					id,
+					versionId: mode === 'distinct pins' ? current.versionId : pinned.versionId,
+				},
+			],
 			...(mode === 'follower' ? [[{ type: 'skill', id }]] : []),
 		]);
 		await deleteAllSkills();
@@ -277,7 +297,9 @@ it.each(['follower', 'selected', 'pins only'] as const)(
 		const localPin = imported.agents[0].skillRefs![0].versionId;
 		expect(localPin).toBe(firstVersion.id);
 		expect(localPin).not.toBe(pinned.versionId);
-		expect(imported.agents[1].skillRefs).toEqual([{ type: 'skill', id, versionId: localPin }]);
+		const secondPin =
+			mode === 'distinct pins' ? (await skills.getVersion(owner, id, 2)).id : localPin;
+		expect(imported.agents[1].skillRefs).toEqual([{ type: 'skill', id, versionId: secondPin }]);
 		if (mode === 'follower') expect(imported.agents[2].skillRefs).toEqual([{ type: 'skill', id }]);
 		const transferred = await service.exportPackage({
 			user: owner,
