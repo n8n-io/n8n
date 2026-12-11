@@ -1,0 +1,13 @@
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_db46c628b45151::t_e7b71fdc2fa86c 1-15,20-28,31-98,100-183,187-248,250-315,317-338
+  s_db46c628b45151::t_7cf1d823e3b951 16-19
+  s_db46c628b45151::t_2a08cfd40f39f3 30,99,249
+  s_db46c628b45151::t_bbb28256c41fb2 184
+  s_db46c628b45151::t_393d120350f5fd 316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4b20c87c4d305e03da6e286da572b51bb9e78fa6",
+  "prompts": {}
+}
