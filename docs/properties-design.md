@@ -376,7 +376,12 @@ Notes:
 - **Create at the time of add.** When no option matches, the picker shows
   "Create <label>". The label goes into the resource `PATCH` as
   `{ "label": "..." }`, and the server finds or creates the option with the
-  value. An abandoned picker leaves no unused option.
+  value. A label that matches an existing option without case returns that
+  option. An abandoned picker leaves no unused option.
+- **Archived options.** The picker shows them as disabled, with the hint
+  that an admin must unarchive them with `PATCH /properties/:id`. A typed
+  label that matches one gets HTTP 400 with the same message (see "Option
+  creation"). No import unarchives anything.
 - **Tags.** `GET /rest/tags` returns all tags with no limit, as today. Move
   to a server search in phase 3.
 - **Counts.** Any count must only include resources that the user can
@@ -672,7 +677,8 @@ version.
    - Tags stay outside the properties API.
    - One value table for each resource with `ON DELETE CASCADE`, and no
      orphan sweep.
-   - A delete removes definitions and options, like tags. No archive.
+   - Real delete instead of archive: a delete removes definitions and
+     options, like tags. Until this is confirmed, the body uses archive.
    - No `appliesTo`.
    - Member deletion: move the value to the owner of a personal transfer
      project. `transferId` is a project id (`users.controller.ts:197`) and
