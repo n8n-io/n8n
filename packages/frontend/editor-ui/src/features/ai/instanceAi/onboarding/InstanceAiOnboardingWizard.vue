@@ -962,6 +962,7 @@ const stepLede = computed(() => {
 							id="assistant-existing-model-credential"
 							:model-value="existingCredentialValue"
 							:items="existingCredentialItems"
+							size="large"
 							:data-test-id="existingCredentialTestId"
 							@update:model-value="onExistingCredentialSelect"
 						/>
@@ -991,6 +992,7 @@ const stepLede = computed(() => {
 								id="assistant-model-provider"
 								:model-value="modelProvider"
 								:items="modelProviderItems"
+								size="large"
 								:data-test-id="
 									surface === 'settings'
 										? 'n8n-agent-model-provider-select'
@@ -1050,6 +1052,7 @@ const stepLede = computed(() => {
 								id="assistant-model-name"
 								:model-value="modelName"
 								:items="modelNameItems"
+								size="large"
 								:disabled="readOnly"
 								:data-test-id="
 									surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
@@ -1132,6 +1135,7 @@ const stepLede = computed(() => {
 							id="assistant-existing-sandbox-credential"
 							:model-value="existingCredentialValue"
 							:items="existingCredentialItems"
+							size="large"
 							:data-test-id="existingCredentialTestId"
 							@update:model-value="onExistingCredentialSelect"
 						/>
@@ -1286,6 +1290,7 @@ const stepLede = computed(() => {
 							id="assistant-existing-search-credential"
 							:model-value="existingCredentialValue"
 							:items="existingCredentialItems"
+							size="large"
 							:data-test-id="existingCredentialTestId"
 							@update:model-value="onExistingCredentialSelect"
 						/>
@@ -1540,9 +1545,7 @@ const stepLede = computed(() => {
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	min-width: 0;
-	max-height: calc(100dvh - var(--spacing--4xl));
-	overflow-x: hidden;
-	overflow-y: auto;
+	// The dialog body scrolls. Overflow here clips the focus outline.
 }
 
 .heading {
