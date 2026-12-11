@@ -44,7 +44,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private readonly controller = new AbortController();
 
-	private abortReason: LeaseEndReason | undefined;
+	private endReason: LeaseEndReason | undefined;
 
 	private readyMarked = false;
 
@@ -77,23 +77,23 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		return this.readyMarked;
 	}
 
-	get endReason(): LeaseEndReason | undefined {
-		return this.abortReason;
+	getEndReason(): LeaseEndReason | undefined {
+		return this.endReason;
 	}
 
 	abort(reason: LeaseEndReason): boolean {
-		if (this.abortReason !== undefined) return false;
-		this.abortReason = reason;
+		if (this.endReason !== undefined) return false;
+		this.endReason = reason;
 		this.controller.abort(new LeaseEndedError(reason));
 		return true;
 	}
 
 	async ready(): Promise<void> {
-		if (this.abortReason !== undefined) throw new LeaseEndedError(this.abortReason);
+		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (this.readyMarked) return;
 		const marked = await this.leases.markReadyIfStillHeld(this.fence, {});
 		// The lease can end while `markReadyIfStillHeld` runs.
-		if (this.abortReason !== undefined) throw new LeaseEndedError(this.abortReason);
+		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (!marked) {
 			this.abort('lost');
 			throw new LeaseEndedError('lost');

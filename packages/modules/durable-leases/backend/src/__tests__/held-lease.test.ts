@@ -115,11 +115,11 @@ describe('HeldLease', () => {
 
 		expect(lease.abort('shutdown')).toBe(false);
 		expect(lease.signal.reason).toMatchObject({ reason: 'lost' });
-		expect(lease.endReason).toBe('lost');
+		expect(lease.getEndReason()).toBe('lost');
 	});
 
 	it('has no end reason before an abort', () => {
-		expect(lease.endReason).toBeUndefined();
+		expect(lease.getEndReason()).toBeUndefined();
 	});
 
 	describe('isHeld', () => {
