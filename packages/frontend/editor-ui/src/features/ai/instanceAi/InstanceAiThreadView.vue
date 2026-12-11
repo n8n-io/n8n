@@ -29,6 +29,8 @@ import { COLLAPSED_MAIN_SIDEBAR_WIDTH, useSidebarLayout } from '@/app/composable
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useToast } from '@n8n/composables/useToast';
 import { provideThread, useInstanceAiStore } from './instanceAi.store';
+import { useAssistantCreditsStore } from './assistantCredits.store';
+import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 import {
 	getAgentBuilderTargetFromThreadMetadata,
 	getAppTargetsFromThreadMetadata,
@@ -109,6 +111,8 @@ const props = defineProps<{ threadId: string }>();
 
 const store = useInstanceAiStore();
 const appSettingsStore = useSettingsStore();
+const creditsStore = useAssistantCreditsStore();
+const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const thread = provideThread(props.threadId);
 useAssistantAwayTelemetry({
 	threadId: () => props.threadId,
@@ -173,7 +177,11 @@ const {
 } = usePostPublishOffer({
 	thread,
 	runtime: 'instance-ai',
-	isBusy: () => isChatInProgress.value,
+	// The message goes past the composer, so the card checks the composer's send limits.
+	canSend: () =>
+		!isChatInProgress.value &&
+		!creditsStore.isOutOfCredits &&
+		instanceAiSettingsStore.isWorkflowBuilderAvailable,
 	dismissedKeys: () => getDismissedContextKeys(store.getThreadMetadata(thread.id)),
 	dismiss: persistDismissedOfferKey,
 	composerHasDraft: () => conversationRef.value?.isDirty() ?? false,

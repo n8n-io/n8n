@@ -45,6 +45,7 @@ import { useRecentWorkflowsStore } from '@/app/stores/recentWorkflows.store';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useAssistantCreditsStore } from '@/features/ai/instanceAi/assistantCredits.store';
 import { createTestWorkflow } from '@/__tests__/mocks';
 import {
 	ProjectTypes,
@@ -4463,6 +4464,41 @@ describe('InstanceAiThreadView', () => {
 
 			expect(await findByTestId('instance-ai-post-publish-panel')).toBeVisible();
 			expect(store.updateThreadMetadata).not.toHaveBeenCalled();
+		});
+
+		it('hides the card while no credits are left, and offers it again once they come back', async () => {
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			const { findByTestId, getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1' },
+			});
+
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-stub')).toBeVisible();
+
+			creditsStore.creditsQuota = 200;
+			expect(await findByTestId('instance-ai-post-publish-panel')).toBeVisible();
+		});
+
+		it('hides the card while the workflow builder is not available', async () => {
+			const moduleSettings = { ...defaultModuleSettings, workflowSuggestionsEnabled: true };
+			useSettingsStore().moduleSettings = {
+				'instance-ai': { ...moduleSettings, workflowBuilderAvailable: false },
+			};
+			const { findByTestId, getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1' },
+			});
+
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-stub')).toBeVisible();
+
+			useSettingsStore().moduleSettings = {
+				'instance-ai': { ...moduleSettings, workflowBuilderAvailable: true },
+			};
+			expect(await findByTestId('instance-ai-post-publish-panel')).toBeVisible();
 		});
 
 		it('fetches the name of a workflow that the thread only published', async () => {

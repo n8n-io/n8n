@@ -2032,6 +2032,20 @@ describe('AssistantAgentThreadView', () => {
 			expect(useAssistantAgentThreadsStore().dismissContextKey).not.toHaveBeenCalled();
 		});
 
+		it('hides the card while no credits are left, and offers it again once they come back', async () => {
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			const { queryByTestId } = await renderPublished();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+
+			creditsStore.creditsQuota = 200;
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).toBeInTheDocument();
+		});
+
 		it('gives the composer back when Add to chat stages a chip', async () => {
 			// Mirrors the real panel: a staged chip makes the composer dirty.
 			isDirty.mockImplementation(() => composerAttachments.value.length > 0);

@@ -17,8 +17,11 @@ import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHeali
 interface UsePostPublishOfferOptions {
 	thread: ArtifactThread;
 	runtime: AssistantRuntime;
-	/** A run is active, so the composer cannot send. */
-	isBusy: () => boolean;
+	/**
+	 * The composer can send: no run is active, and no limit blocks a send, for
+	 * example when no credits are left. The error notifications row sends a message.
+	 */
+	canSend: () => boolean;
 	/** The `dismissedContextKeys` of the thread metadata. */
 	dismissedKeys: () => readonly string[];
 	/** Hides the offer at once, and keeps the key in the thread metadata. */
@@ -41,7 +44,7 @@ interface ErrorNotificationsMessage {
 export function usePostPublishOffer({
 	thread,
 	runtime,
-	isBusy,
+	canSend,
 	dismissedKeys,
 	dismiss,
 	composerHasDraft,
@@ -53,7 +56,7 @@ export function usePostPublishOffer({
 	const workflowsListStore = useWorkflowsListStore();
 
 	const candidate = computed(() => {
-		if (isBusy() || !selfHealing.canConfigure(thread.projectId)) return undefined;
+		if (!canSend() || !selfHealing.canConfigure(thread.projectId)) return undefined;
 		const workflowId = getWorkflowPublishedInCurrentTurn(thread.artifactTurns);
 		if (!workflowId) return undefined;
 		return dismissedKeys().includes(postPublishOfferKey(workflowId)) ? undefined : workflowId;

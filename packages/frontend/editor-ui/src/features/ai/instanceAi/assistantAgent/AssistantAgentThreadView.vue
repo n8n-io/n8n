@@ -848,7 +848,8 @@ const {
 } = usePostPublishOffer({
 	thread,
 	runtime: 'agents',
-	isBusy: () => panel.value?.isBusy ?? false,
+	// The card comes back once credits do, because the publish stays the latest turn.
+	canSend: () => !panel.value?.isBusy && !creditsStore.isOutOfCredits,
 	dismissedKeys: () =>
 		getDismissedContextKeys(threadsStore.threadsById.get(props.threadId)?.metadata),
 	dismiss: (key) => threadsStore.dismissContextKey(props.threadId, key),
