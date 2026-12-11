@@ -496,7 +496,6 @@ describe('SigninView', () => {
 			});
 		});
 
-		// Regression test for IAM-2090
 		it('should clear earlier error notifications instead of stacking them on repeated failed sign-in attempts', async () => {
 			usersStore.loginWithCreds
 				.mockRejectedValueOnce(new Error('Wrong username or password. Do you have caps lock on?'))
