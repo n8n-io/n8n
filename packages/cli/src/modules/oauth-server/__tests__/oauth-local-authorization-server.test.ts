@@ -55,6 +55,38 @@ describe('OAuthServerLocalAuthorizationServer', () => {
 			expect(AuthorizationServerMetadataSchema.parse(metadata)).toEqual(metadata);
 		});
 
+		describe('grant types', () => {
+			const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
+			const originalValue = process.env[FLAG];
+
+			beforeEach(() => {
+				delete process.env[FLAG];
+			});
+
+			afterEach(() => {
+				if (originalValue === undefined) delete process.env[FLAG];
+				else process.env[FLAG] = originalValue;
+			});
+
+			test('advertises the grants of the authorization-code flow when service accounts are off', async () => {
+				const metadata = await server.getMetadata();
+
+				expect(metadata.grant_types_supported).toEqual(['authorization_code', 'refresh_token']);
+			});
+
+			test('also advertises the client-credentials grant when service accounts are on', async () => {
+				process.env[FLAG] = 'true';
+
+				const metadata = await server.getMetadata();
+
+				expect(metadata.grant_types_supported).toEqual([
+					'authorization_code',
+					'refresh_token',
+					'client_credentials',
+				]);
+			});
+		});
+
 		test('omits scopes_supported when no resource advertises scopes', async () => {
 			const metadata = await server.getMetadata();
 

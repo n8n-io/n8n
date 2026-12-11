@@ -486,3 +486,55 @@ describe('AgentSessionTimelineHeader menu', () => {
 		expect(wrapper.emitted('delete-session')).toBeUndefined();
 	});
 });
+
+describe('AgentSessionTimelineHeader gold case', () => {
+	const GoldToggleStub = {
+		name: 'AgentGoldCaseToggle',
+		props: ['state', 'variant'],
+		emits: ['toggle'],
+		template:
+			'<button data-test-id="gold-toggle-stub" :data-state="state" :data-variant="variant" @click="$emit(\'toggle\')" />',
+	};
+
+	function mountWithToggle(
+		props: Partial<InstanceType<typeof AgentSessionTimelineHeader>['$props']> = {},
+	) {
+		return mount(AgentSessionTimelineHeader, {
+			props: {
+				breadcrumbItems: [],
+				projectIcon: { type: 'icon', value: 'user' },
+				sessionTitle: 'Review invoices',
+				sessionOptions: [],
+				showLangsmithExport: false,
+				langsmithExportLoading: false,
+				...props,
+			},
+			global: { stubs: { N8nIcon: iconStub, AgentGoldCaseToggle: GoldToggleStub } },
+		});
+	}
+
+	it('shows no toggle without a gold case state', () => {
+		const wrapper = mountWithToggle();
+
+		expect(wrapper.find('[data-test-id="gold-toggle-stub"]').exists()).toBe(false);
+	});
+
+	it.each(['gold', 'rejected', 'empty'] as const)(
+		'shows the pill toggle with the state %s',
+		(goldCaseState) => {
+			const wrapper = mountWithToggle({ goldCaseState });
+
+			const toggle = wrapper.get('[data-test-id="gold-toggle-stub"]');
+			expect(toggle.attributes('data-state')).toBe(goldCaseState);
+			expect(toggle.attributes('data-variant')).toBe('pill');
+		},
+	);
+
+	it('emits gold-case-toggle when the toggle is clicked', async () => {
+		const wrapper = mountWithToggle({ goldCaseState: 'empty' });
+
+		await wrapper.get('[data-test-id="gold-toggle-stub"]').trigger('click');
+
+		expect(wrapper.emitted('gold-case-toggle')).toHaveLength(1);
+	});
+});

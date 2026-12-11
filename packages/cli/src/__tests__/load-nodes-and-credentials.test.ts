@@ -157,6 +157,21 @@ describe('LoadNodesAndCredentials', () => {
 			expect(result).toBeUndefined();
 		});
 
+		it('keeps percent-encoded dot segments literal', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/%2e%2e/%2e%2e/icon.svg`);
+			expect(result).toBe(`${dir}/dist/%2e%2e/%2e%2e/icon.svg`);
+		});
+
+		it('resolves the path without the query string', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/x.svg?v=1`);
+			expect(result).toBe(`${dir}/dist/x.svg`);
+		});
+
+		it('resolves the path without the fragment', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/x.svg#v1`);
+			expect(result).toBe(`${dir}/dist/x.svg`);
+		});
+
 		describe('N8N_CUSTOM_EXTENSIONS', () => {
 			it('should return file path if url contains a relative custom file path', () => {
 				const result = instanceCustom.resolveIcon(
@@ -1218,6 +1233,33 @@ describe('LoadNodesAndCredentials', () => {
 			]);
 		});
 
+		it('lists the nodes of a custom extension as supported nodes of its credential', async () => {
+			const customLoader = mock<CustomDirectoryLoader>({
+				packageName: 'CUSTOM',
+				directory: '/custom',
+				known: {
+					nodes: { gatewayChatModel: { className: 'GatewayChatModel', sourcePath: 'a.node.js' } },
+					credentials: {
+						gatewayApi: {
+							className: 'GatewayApi',
+							sourcePath: 'a.credentials.js',
+							supportedNodes: ['gatewayChatModel'],
+						},
+					},
+				},
+				types: { nodes: [{ name: 'gatewayChatModel' }], credentials: [] },
+				ensureTypesLoaded: vi.fn().mockResolvedValue(undefined),
+			});
+			Object.setPrototypeOf(customLoader, CustomDirectoryLoader.prototype);
+			instance.loaders = { CUSTOM: customLoader };
+
+			await instance.postProcessLoaders();
+
+			expect(instance.knownCredentials.gatewayApi.supportedNodes).toEqual([
+				'CUSTOM.gatewayChatModel',
+			]);
+		});
+
 		describe('atomic registry swap (known, loaded, types)', () => {
 			const createLoader = () =>
 				mock<NodeLoader>({
@@ -1269,7 +1311,11 @@ describe('LoadNodesAndCredentials', () => {
 				known: {
 					nodes: {},
 					credentials: {
-						[credentialType.name]: { className: 'TestApi', sourcePath: 'TestApi.credentials.js' },
+						[credentialType.name]: {
+							className: 'TestApi',
+							sourcePath: 'TestApi.credentials.js',
+							supportedNodes: [],
+						},
 					},
 				},
 				types: { nodes: [], credentials: [] },

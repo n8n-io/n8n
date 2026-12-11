@@ -166,7 +166,8 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 			.post(POLICIES)
 			.send({ name: 'Too big', periodUnit: 'month', maxExecutions: 101 });
 		expect(created.statusCode).toBe(400);
-		expect(await policyTable().count()).toBe(0);
+		// The only policy is the instance policy that the instance limit write made.
+		expect(await policyTable().count()).toBe(1);
 
 		const id = await createPolicy({ maxExecutions: 100 });
 		expect((await agent().patch(`${POLICIES}/${id}`).send({ maxExecutions: 101 })).statusCode).toBe(

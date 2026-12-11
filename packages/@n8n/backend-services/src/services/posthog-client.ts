@@ -1,10 +1,12 @@
 import {
 	AGENT_EVALS_FLAG,
 	AGENTS_APPROVALS_FLAG,
+	AGENTS_MODEL_COMPARISON_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
 	CONFIG_EVALUATIONS_FLAG,
 	EVAL_COLLECTIONS_FLAG,
@@ -14,7 +16,7 @@ import {
 	SELF_HEALING_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
 } from '@n8n/api-types';
-import { getN8nVersion } from '@n8n/backend-common';
+import { getN8nVersion, inDevelopment } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import type { PublicUser } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -39,6 +41,7 @@ const EMPTY_INSTANCE_FLAGS_CACHE_TTL_MS = 60 * 1000;
 const EDITOR_INSTANCE_FLAGS = [
 	AGENT_SANDBOX_FILES_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	KNOWLEDGE_COLLECTIONS_FLAG,
 	SELF_HEALING_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
@@ -331,6 +334,11 @@ export class PostHogClient {
 
 		if (this.globalConfig.evaluation.agentEvalsEnabled) {
 			overrides[AGENT_EVALS_FLAG] = true;
+		}
+
+		// On by default in development. `N8N_FEATURE_FLAG_OVERRIDES` can still turn it off.
+		if (inDevelopment) {
+			overrides[AGENTS_MODEL_COMPARISON_FLAG] ??= true;
 		}
 
 		if (this.globalConfig.instanceAi.nodeUsageEnabled) {

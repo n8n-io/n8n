@@ -22,6 +22,7 @@ import { AgentApiHelper } from './agent-api-helper';
 import { CommunityPackagesApiHelper } from './community-packages-api-helper';
 import { DataTableApiHelper } from './data-table-api-helper';
 import { DynamicCredentialApiHelper } from './dynamic-credential-api-helper';
+import { ExecutionLimitsApiHelper } from './execution-limits-api-helper';
 import { ExternalSecretsApiHelper } from './external-secrets-api-helper';
 import { InstanceAiApiHelper } from './instance-ai-api-helper';
 import { McpApiHelper } from './mcp-api-helper';
@@ -99,6 +100,7 @@ export class ApiHelpers {
 	nodeParameters: NodeParameterApiHelper;
 	communityPackages: CommunityPackagesApiHelper;
 	promotions: PromotionsApiHelper;
+	executionLimits: ExecutionLimitsApiHelper;
 
 	publicApi: PublicApiHelper;
 
@@ -133,6 +135,7 @@ export class ApiHelpers {
 		this.nodeParameters = new NodeParameterApiHelper(this);
 		this.communityPackages = new CommunityPackagesApiHelper(this);
 		this.promotions = new PromotionsApiHelper(this);
+		this.executionLimits = new ExecutionLimitsApiHelper(this);
 
 		this.publicApi = new PublicApiHelper(this);
 	}

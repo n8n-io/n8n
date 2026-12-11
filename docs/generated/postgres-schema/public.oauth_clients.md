@@ -92,6 +92,7 @@ erDiagram
 }
 "public.oauth_access_tokens" {
   varchar clientId FK
+  uuid credentialId FK
   varchar resource
   varchar token
   uuid userId FK
