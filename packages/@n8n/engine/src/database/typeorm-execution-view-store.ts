@@ -185,6 +185,14 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return row;
 	}
 
+	/**
+	 * The status of the execution, and the status and the timing of each graph
+	 * step, oldest first, with the sub-executions that the steps started. The
+	 * query names its columns, so it reads no step payload, `graph` or
+	 * `workflow`.
+	 *
+	 * @throws {ExecutionNotFoundError} if absent.
+	 */
 	async loadExecutionProgressView(id: string): Promise<ExecutionProgressView> {
 		const executions = this.executions.metadata.tableName;
 

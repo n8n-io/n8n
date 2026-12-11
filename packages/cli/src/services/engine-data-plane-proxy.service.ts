@@ -86,9 +86,9 @@ export interface EngineDataPlaneProvider {
 	): Promise<ExecutionSnapshot | undefined>;
 
 	/**
-	 * Where the execution and its steps stand, without the graph, the workflow
-	 * or what the steps produced. `undefined` when the data plane holds no
-	 * execution under that id.
+	 * Fetches the status of the execution, and the status and the timing of
+	 * each step. It returns no graph, no workflow and no step output.
+	 * `undefined` when the data plane holds no execution under that id.
 	 */
 	getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined>;
 

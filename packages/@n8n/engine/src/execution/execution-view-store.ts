@@ -122,11 +122,7 @@ export interface ExecutionWithStepsView extends ExecutionView {
 	subExecutions: SubExecutionView[];
 }
 
-/**
- * Progress view of a step: what a caller needs to know where the step stands,
- * with none of what the step produced. A row of this view costs the same for
- * a step that produced nothing and a step that produced megabytes.
- */
+/** A light view of a step that only includes the status and the timing. */
 export interface StepProgressView {
 	id: string;
 	nodeId: string;
@@ -188,9 +184,11 @@ export interface ExecutionViewStore {
 	): Promise<ExecutionWithStepsView | undefined>;
 
 	/**
-	 * Progress view of one execution and its steps. One query, as for
-	 * `loadExecutionWithStepsView`. It reads no step payload, and neither `graph`
-	 * nor `workflow`. Throws `ExecutionNotFoundError` if absent.
+	 * A light read of one execution: its status, and the status and the timing
+	 * of each step. One query, as for `loadExecutionWithStepsView`. It reads no
+	 * step payload, and neither `graph` nor `workflow`.
+	 *
+	 * @throws {ExecutionNotFoundError} if absent.
 	 */
 	loadExecutionProgressView(id: string): Promise<ExecutionProgressView>;
 }
