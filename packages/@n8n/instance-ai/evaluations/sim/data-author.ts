@@ -370,6 +370,8 @@ export async function authorScenario(
 		caseIds: CaseId[];
 		userRequest: string;
 		scenario: ExecutionScenario;
+		/** Instructions that this call adds to the scenario instructions. */
+		also?: string;
 		check: (worlds: Record<string, unknown>, arrivals: SimArrival[]) => Promise<AnswerCheck>;
 	},
 ): Promise<AuthoredScenario> {
@@ -425,7 +427,10 @@ export async function authorScenario(
 		.build();
 	return await author({
 		name: 'eval-sim-scenario-author',
-		instructions: `${SCENARIO_INSTRUCTIONS}\n\n${PROCEDURE}\n${ACTIONS}`,
+		instructions: [
+			`${SCENARIO_INSTRUCTIONS}\n\n${PROCEDURE}\n${ACTIONS}`,
+			...(input.also ? [input.also] : []),
+		].join('\n\n'),
 		prompt: scenarioWriterPrompt(input),
 		tools: scratchTools(context, input.services, scratch, true),
 		submit,

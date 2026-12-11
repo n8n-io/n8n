@@ -1,6 +1,7 @@
 vi.mock('../setup-writers', () => ({
 	CASE_INSTRUCTIONS: 'case',
 	SCENARIO_INSTRUCTIONS: 'scenario',
+	CALLED_SERVICES_INSTRUCTIONS: 'called',
 	pickServices: vi.fn(),
 	writeCaseWorlds: vi.fn(),
 	writeScenarioChanges: vi.fn(),
@@ -16,7 +17,13 @@ import { mock } from 'vitest-mock-extended';
 import type { EvalLogger } from '../../harness/logger';
 import type { ExecutionScenario } from '../../types';
 import type { CaseSeed } from '../../harness/schema';
-import { scenarioDataFor, seededHistory, setupThatLoads, simSetupFor } from '../case-data';
+import {
+	calledServicesData,
+	scenarioDataFor,
+	seededHistory,
+	setupThatLoads,
+	simSetupFor,
+} from '../case-data';
 import { authorCase, authorScenario } from '../data-author';
 import { pickServices, writeCaseWorlds, writeScenarioChanges } from '../setup-writers';
 import type { SimAdminClient, SimService } from '../sim-admin-client';
@@ -269,8 +276,36 @@ describe('scenarioDataFor', () => {
 		const data = await scenarioDataFor(context(), caseInfo, scenario('a'), logger);
 
 		expect(data.services).toEqual(['google-sheets']);
+		expect(data.unseeded).toEqual(['jira']);
 		expect(writeCaseWorlds).toHaveBeenCalledTimes(3);
 		expect(vi.mocked(writeCaseWorlds).mock.calls[1][0].previous?.errors).toContain('bad world');
+	});
+});
+
+describe('calledServicesData', () => {
+	it('passes the gaps on in the notes', async () => {
+		const search = service('search');
+		vi.mocked(authorScenario).mockResolvedValue({
+			worlds: { search: { entities: [] } },
+			arrivals: [],
+			faults: [],
+			notes: 'two results',
+			gaps: ['search: the service sorts by date only'],
+		});
+
+		const data = await calledServicesData(
+			{ admin: mock<SimAdminClient>(), services: [search], dataDir: '', request: vi.fn() },
+			caseInfo,
+			scenario('a'),
+			[search],
+			[],
+			logger,
+		);
+
+		expect(data.notes).toContain('two results');
+		expect(data.notes).toContain(
+			'could not hold this part of the scenario: search: the service sorts by date only',
+		);
 	});
 });
 

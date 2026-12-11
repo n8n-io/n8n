@@ -92,7 +92,7 @@ describe('classifyNode', () => {
 		expect(coverage).toMatchObject({
 			kind: 'service',
 			credentialType: 'slackApi',
-			authValue: 'accessToken',
+			signIn: { authentication: 'accessToken' },
 		});
 	});
 
@@ -181,20 +181,110 @@ describe('classifyNode', () => {
 		});
 	});
 
-	it('names the service of a call it cannot sign in to, so the run leaves that service to the mock', () => {
-		const coverage = classifyNode(
-			{
-				name: 'HTTP',
-				type: 'n8n-nodes-base.httpRequest',
-				parameters: {
-					url: 'https://hooks.slack.com/services/x',
-					authentication: 'genericCredentialType',
-				},
-			},
-			nodeTypes,
-			catalog,
-		);
-		expect(coverage).toMatchObject({ kind: 'mocked', service: { slug: 'slack' } });
+	it('signs an HTTP Request with a computed URL in to the service that its credential type names', () => {
+		const http = (parameters: Record<string, unknown>) => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url: "={{ 'https://slack.com/api/' + $json.method }}", ...parameters },
+		});
+		expect(
+			classifyNode(
+				http({ authentication: 'predefinedCredentialType', nodeCredentialType: 'slackApi' }),
+				nodeTypes,
+				catalog,
+			),
+		).toMatchObject({ kind: 'service', service: { slug: 'slack' }, credentialType: 'slackApi' });
+		expect(classifyNode(http({}), nodeTypes, catalog)).toEqual({ kind: 'internal' });
+		expect(
+			classifyNode(
+				http({ authentication: 'predefinedCredentialType', nodeCredentialType: 'githubApi' }),
+				nodeTypes,
+				catalog,
+			),
+		).toEqual({ kind: 'internal' });
+	});
+
+	it('gives a host with no vendor service to the generic service, when the simulation has it', () => {
+		const generic = service('http', []);
+		const withGeneric = buildCatalog([service('slack', ['slack.com'], ['slackApi']), generic]);
+		const http = (url: string) => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url },
+		});
+		// The run simulates the node only when it has a route for the host.
+		expect(classifyNode(http('https://api.example.com/x'), nodeTypes, withGeneric)).toEqual({
+			kind: 'service',
+			service: generic,
+			withDataOnly: true,
+			host: 'api.example.com',
+		});
+		expect(
+			classifyNode(http('https://slack.com/api/chat.postMessage'), nodeTypes, withGeneric),
+		).toMatchObject({ kind: 'service', service: { slug: 'slack' } });
+	});
+
+	it('leaves a research task with result fields of the workflow to the LLM mock', () => {
+		const parallel = service('parallel', ['api.parallel.ai']);
+		const task = (body: string) => ({
+			name: 'Research',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url: 'https://api.parallel.ai/v1/tasks/runs', jsonBody: body },
+		});
+		const withParallel = buildCatalog([parallel]);
+		expect(
+			classifyNode(task('{"task_spec":{"output_schema":{}}}'), nodeTypes, withParallel),
+		).toEqual({
+			kind: 'mocked',
+			reason: 'the workflow defines the result fields of the research task',
+			service: parallel,
+		});
+		expect(classifyNode(task('{"input":"Acme"}'), nodeTypes, withParallel)).toEqual({
+			kind: 'service',
+			service: parallel,
+		});
+		expect(
+			classifyNode(task('{"input":"Explain what output_schema does"}'), nodeTypes, withParallel),
+		).toEqual({ kind: 'service', service: parallel });
+	});
+
+	describe('an HTTP Request with a generic credential on a simulated host', () => {
+		const http = (url: string, genericAuthType = 'httpHeaderAuth') => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url, authentication: 'genericCredentialType', genericAuthType },
+		});
+
+		it('signs in with the credential type of the service when n8n knows that type', () => {
+			expect(
+				classifyNode(http('https://slack.com/api/chat.postMessage'), nodeTypes, catalog),
+			).toMatchObject({
+				kind: 'service',
+				service: { slug: 'slack' },
+				credentialType: 'slackApi',
+				signIn: { authentication: 'predefinedCredentialType', nodeCredentialType: 'slackApi' },
+				withDataOnly: true,
+			});
+		});
+
+		it('takes a generic credential that the service issues before its own type', () => {
+			const mail = buildCatalog([
+				service('mail', ['api.mail.test'], ['mailApi', 'httpBearerAuth']),
+			]);
+			expect(classifyNode(http('https://api.mail.test/emails'), nodeTypes, mail)).toMatchObject({
+				kind: 'service',
+				credentialType: 'httpBearerAuth',
+				signIn: { genericAuthType: 'httpBearerAuth' },
+			});
+		});
+
+		it('names the service and stays with the LLM mock when n8n knows none of its types', () => {
+			const scraper = buildCatalog([service('scraper', ['api.scraper.test'], ['scraperApi'])]);
+			expect(classifyNode(http('https://api.scraper.test/run'), nodeTypes, scraper)).toMatchObject({
+				kind: 'mocked',
+				service: { slug: 'scraper' },
+			});
+		});
 	});
 
 	it('routes a GraphQL node by its static endpoint host', () => {
@@ -222,6 +312,129 @@ describe('classifyNode', () => {
 		expect(shared.serviceForHost('sheets.googleapis.com')?.slug).toBe('google-sheets');
 		expect(shared.serviceForHost('gmail.googleapis.com')?.slug).toBe('google');
 		expect(shared.credentialSource('googleSheetsOAuth2Api')?.service.slug).toBe('google-sheets');
+	});
+});
+
+describe('a credential type that several services issue', () => {
+	const aws = (slug: string, hosts: string[], nodeTypes: string[]): SimService => ({
+		...service(slug, hosts, ['aws']),
+		nodeTypes,
+	});
+	const shared = buildCatalog([
+		aws('aws-transcribe', ['transcribe.us-east-1.amazonaws.com'], ['n8n-nodes-base.awsTranscribe']),
+		aws(
+			's3',
+			['s3.us-east-1.amazonaws.com', '*.s3.us-east-1.amazonaws.com'],
+			['n8n-nodes-base.awsS3'],
+		),
+	]);
+
+	it('goes to the service that names the node, then to a preferred service, then to the first one', () => {
+		expect(shared.credentialSource('aws', { nodeType: 'n8n-nodes-base.awsS3' })?.service.slug).toBe(
+			's3',
+		);
+		expect(shared.credentialSource('aws', { services: ['s3'] })?.service.slug).toBe('s3');
+		expect(shared.credentialSource('aws')?.service.slug).toBe('aws-transcribe');
+	});
+
+	it('leaves an HTTP Request with a computed URL to the request guard unless the case has data for one of them', () => {
+		const http = {
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: {
+				url: '={{ $json.url }}',
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'aws',
+			},
+		};
+		expect(classifyNode(http, nodeTypes, shared)).toEqual({ kind: 'internal' });
+		expect(classifyNode(http, nodeTypes, shared, ['s3'])).toMatchObject({
+			kind: 'service',
+			service: { slug: 's3' },
+			credentialType: 'aws',
+		});
+	});
+
+	it('classifies the node on its own service', () => {
+		const types = indexNodeTypes([
+			{ name: 'n8n-nodes-base.awsS3', group: ['output'], credentials: [{ name: 'aws' }] },
+		]);
+		const coverage = classifyNode(
+			{ name: 'List Bucket Files', type: 'n8n-nodes-base.awsS3', typeVersion: 1, parameters: {} },
+			types,
+			shared,
+		);
+		expect(coverage).toMatchObject({ kind: 'service', service: { slug: 's3' } });
+	});
+});
+
+describe('a host that several services serve', () => {
+	const graph = buildCatalog([
+		service('whatsapp', ['graph.facebook.com'], ['whatsAppApi']),
+		service('facebook', ['graph.facebook.com', 'www.facebook.com'], ['facebookGraphApi']),
+	]);
+	const http = {
+		name: 'Get Ad Insights',
+		type: 'n8n-nodes-base.httpRequest',
+		parameters: { url: 'https://graph.facebook.com/v23.0/act_1/insights' },
+	};
+
+	it('goes to the service that the case has data for', () => {
+		expect(classifyNode(http, nodeTypes, graph, ['facebook'])).toMatchObject({
+			kind: 'service',
+			service: { slug: 'facebook' },
+		});
+	});
+
+	it('goes to a service that issues the credential type of the node', () => {
+		const predefined = {
+			...http,
+			parameters: {
+				...http.parameters,
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'facebookGraphApi',
+			},
+		};
+		expect(classifyNode(predefined, nodeTypes, graph, ['whatsapp'])).toMatchObject({
+			kind: 'service',
+			service: { slug: 'facebook' },
+		});
+		expect(
+			classifyNode(
+				{ ...predefined, parameters: { ...predefined.parameters, nodeCredentialType: 'slackApi' } },
+				nodeTypes,
+				buildCatalog([
+					service('whatsapp', ['graph.facebook.com'], ['whatsAppApi']),
+					service('slack', ['slack.com'], ['slackApi']),
+				]),
+			),
+		).toMatchObject({ kind: 'mocked', service: { slug: 'whatsapp' } });
+	});
+
+	it('leaves the node to the LLM mock when the service that issues its credential type is a model provider', () => {
+		const shared = buildCatalog([
+			service('whatsapp', ['graph.facebook.com'], ['whatsAppApi']),
+			{ ...service('model', ['graph.facebook.com', 'x.test'], ['modelApi']), modelProvider: true },
+		]);
+		const predefined = {
+			...http,
+			parameters: {
+				...http.parameters,
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'modelApi',
+			},
+		};
+		expect(classifyNode(predefined, nodeTypes, shared)).toMatchObject({
+			kind: 'mocked',
+			service: { slug: 'model' },
+		});
+	});
+
+	it('goes to the service with the fewest hosts when the case has data for none of them', () => {
+		expect(classifyNode(http, nodeTypes, graph)).toMatchObject({
+			kind: 'service',
+			service: { slug: 'whatsapp' },
+		});
 	});
 });
 
