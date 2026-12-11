@@ -228,11 +228,7 @@ export class RoutingNode {
 
 					const auth = getAuth(proxyParsed);
 					if (auth) {
-						const [username, password] = auth.split(':');
-						itemContext[itemIndex].requestData.options.proxy!.auth = {
-							username,
-							password,
-						};
+						itemContext[itemIndex].requestData.options.proxy!.auth = auth;
 					}
 				}
 
@@ -1283,8 +1279,11 @@ function getAuth(url: URL) {
 		return null;
 	}
 
-	const user = decodeURIComponent(url.username);
-	return url.password ? `${user}:${decodeURIComponent(url.password)}` : user;
+	// Keep the parts apart, because a password can contain a colon
+	return {
+		username: decodeURIComponent(url.username),
+		password: decodeURIComponent(url.password),
+	};
 }
 
 function getExplicitPort(value: string): number | null {
