@@ -12,6 +12,7 @@ import {
 	N8nLoading2,
 	N8nSelect2,
 	N8nText,
+	N8nTooltip,
 	type SelectOptionBase,
 	type SelectValue,
 } from '@n8n/design-system';
@@ -155,14 +156,23 @@ onMounted(loadUsage);
 					data-test-id="assistant-usage-period"
 					@update:model-value="onPeriodChange"
 				>
-					<!-- The same lock as the locked date ranges on the Workflows tab of Insights. -->
-					<template #item-trailing="{ item, ui }">
-						<N8nIcon
+					<!-- The same lock as the locked date ranges on the Workflows tab of Insights. The label holds
+					it, so the tooltip shows on all of the row. -->
+					<template #item-label="{ item }">
+						<N8nTooltip
 							v-if="item.disabled"
-							icon="lock"
-							v-bind="ui"
-							:data-test-id="`assistant-usage-period-locked-${item.value}`"
-						/>
+							:content="i18n.baseText('instanceAi.usage.period.locked')"
+							placement="right"
+						>
+							<span
+								:class="$style.lockedPeriod"
+								:data-test-id="`assistant-usage-period-locked-${item.value}`"
+							>
+								{{ item.label }}
+								<N8nIcon icon="lock" />
+							</span>
+						</N8nTooltip>
+						<template v-else>{{ item.label }}</template>
 					</template>
 				</N8nSelect2>
 			</div>
@@ -250,6 +260,13 @@ onMounted(loadUsage);
 	:global(.el-input--suffix .el-input__inner) {
 		padding-right: calc(var(--spacing--lg) + var(--spacing--5xs));
 	}
+}
+
+.lockedPeriod {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
 }
 
 .period {

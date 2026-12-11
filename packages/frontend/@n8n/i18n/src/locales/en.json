@@ -8013,6 +8013,7 @@
 	"instanceAi.usage.period.last30Days": "Last 30 days",
 	"instanceAi.usage.period.last90Days": "Last 90 days",
 	"instanceAi.usage.period.last12Months": "Last 12 months",
+	"instanceAi.usage.period.locked": "Upgrade your plan to see this period",
 	"instanceAi.usage.metric.conversations": "Conversations",
 	"instanceAi.usage.metric.messages": "Messages",
 	"instanceAi.usage.metric.activeUsers": "Active users",
