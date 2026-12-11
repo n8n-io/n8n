@@ -54,8 +54,8 @@ function findTool(subNodes: SubNode[], name: string): SubNode | undefined {
 }
 
 export function toEngineResponse(continuation: Continuation): EngineResponse | undefined {
-	// As in engine v1, the node gets only the last round. Its payload holds the
-	// history of all earlier rounds, so storage grows quadratically with the round count.
+	// As in engine v1, the node gets only the last round. The AI Agent keeps all
+	// earlier rounds in its payload, so storage grows quadratically.
 	// TODO(CET-1427): rebuild the history from the stored rounds instead.
 	const round = continuation.at(-1);
 	if (!round) return undefined;

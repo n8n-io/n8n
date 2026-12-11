@@ -596,10 +596,9 @@ class SubNodeTrees {
 	}
 
 	/**
-	 * These settings cannot be set through the UI on tool sub-nodes.
-	 * Their v1 behavior seems more accidental than intentional.
-	 * => For now we rather reject them explicitly.
-	 * TODO(CET-1298): fatal error handling is deferred until CET-1298.
+	 * The UI hides continueOnFail and onError on a tool sub-node.
+	 * Engine v2 does not copy their v1 behavior on a tool yet.
+	 * TODO(CET-1298): decide how a tool handles these settings.
 	 */
 	private assertSupportedToolNodeSettings(node: INode): void {
 		if (node.continueOnFail === true || node.onError !== undefined) {

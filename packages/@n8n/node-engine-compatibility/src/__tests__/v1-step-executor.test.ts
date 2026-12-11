@@ -1613,7 +1613,6 @@ describe('actions of a node with tools', () => {
 		data: { ai_tool: [[{ json }]] },
 	});
 
-	// Tool sits behind Approval, as a tool behind an approval step does.
 	const agentGraph = (agentType = 'test.returnsEngineRequest', toolType = 'test.alwaysFails') =>
 		converter.convert(
 			v1Workflow(
