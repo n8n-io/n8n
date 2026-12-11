@@ -71,6 +71,18 @@ describe('KnowledgeCollectionRepository agent links', () => {
 			expect(second).toBe(false);
 			expect(await dependencyTable.countBy({ knowledgeCollectionId: collectionId })).toBe(1);
 		});
+
+		it('opens its own transaction when the context has none', async () => {
+			const collectionId = await createCollection();
+			const agent = await createAgent({ projectId });
+
+			const first = await collectionRepo.addAgent(collectionId, agent.id, {});
+			const second = await collectionRepo.addAgent(collectionId, agent.id, {});
+
+			expect(first).toBe(true);
+			expect(second).toBe(false);
+			expect(await dependencyTable.countBy({ knowledgeCollectionId: collectionId })).toBe(1);
+		});
 	});
 
 	describe('removeAgent', () => {

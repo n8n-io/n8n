@@ -87,22 +87,22 @@ export class KnowledgeCollectionRepository {
 
 	/** Returns whether the call added the link. `affected` counts an ignored duplicate as 0 on Postgres and SQLite. */
 	async addAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<boolean> {
-		const manager = this.table.managerFor(ctx);
-		const { queryRunner } = manager;
-		if (queryRunner === undefined) {
-			throw new UnexpectedError('addAgent must run within a transaction');
-		}
-
 		try {
-			const query = manager
-				.createQueryBuilder()
-				.insert()
-				.into(AgentKnowledgeDependency)
-				.values({ agentId, knowledgeCollectionId: collectionId })
-				.orIgnore();
-			const [sql, parameters] = query.getQueryAndParameters();
-			const result = await queryRunner.query(sql, parameters, true);
-			return (result.affected ?? 0) > 0;
+			return await this.table.runInTransaction(ctx, async (manager) => {
+				const { queryRunner } = manager;
+				// Always set inside a transaction. The check only narrows the type.
+				if (queryRunner === undefined) throw new UnexpectedError('No query runner in transaction');
+
+				const [sql, parameters] = manager
+					.createQueryBuilder()
+					.insert()
+					.into(AgentKnowledgeDependency)
+					.values({ agentId, knowledgeCollectionId: collectionId })
+					.orIgnore()
+					.getQueryAndParameters();
+				const result = await queryRunner.query(sql, parameters, true);
+				return (result.affected ?? 0) > 0;
+			});
 		} catch (error) {
 			// The agent or the collection was deleted after the caller's checks.
 			if (isForeignKeyConstraintError(error)) {
