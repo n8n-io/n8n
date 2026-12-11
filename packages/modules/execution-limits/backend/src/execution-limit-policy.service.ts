@@ -145,7 +145,7 @@ export class ExecutionLimitPolicyService {
 		return policy;
 	}
 
-	// Each write holds the settings lock, so no other write can assign the policy after this.
+	// Each write holds the write lock, so no other write can assign the policy after this.
 	private async rejectUsedPolicy(policyId: string, ctx: OperationContext): Promise<void> {
 		const { projects, scopes } = await this.policyRepository.countPolicyUses(policyId, ctx);
 		if (projects === 0 && scopes === 0) return;
@@ -155,7 +155,7 @@ export class ExecutionLimitPolicyService {
 		);
 	}
 
-	// Each write holds the settings lock, so no other write can take the name after this.
+	// Each write holds the write lock, so no other write can take the name after this.
 	private async rejectUsedName(name: string, ctx: OperationContext): Promise<void> {
 		if (await this.policyRepository.isPolicyNameUsed(name, ctx)) {
 			throw new ConflictError(`An execution limit policy with the name "${name}" already exists`);

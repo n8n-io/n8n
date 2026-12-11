@@ -1,7 +1,7 @@
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 
-import { findEndpointPathConflicts } from '../endpoint-path-conflicts';
+import { findEndpointPathConflicts, findRootPathConflicts } from '../endpoint-path-conflicts';
 
 describe('findEndpointPathConflicts', () => {
 	const defaultConfig = () => {
@@ -140,5 +140,84 @@ describe('findEndpointPathConflicts', () => {
 		config.endpoints.webhookTest = 'a/test';
 
 		expect(findEndpointPathConflicts(config)).toEqual([]);
+	});
+});
+
+describe('findRootPathConflicts', () => {
+	const rootPaths = [
+		'/mcp-server/http',
+		'/mcp-servers/:slug',
+		'/scim/v2/Users',
+		'/scim/v2/Users/:id',
+		'/mcp-oauth/register',
+		'/agent-webhook/:agentId/responses',
+		'/:anything',
+	];
+	const defaultConfig = () => {
+		Container.reset();
+		return Container.get(GlobalConfig);
+	};
+
+	it('finds no conflicts in the default configuration', () => {
+		expect(findRootPathConflicts(defaultConfig(), rootPaths)).toEqual([]);
+	});
+
+	it('finds a webhook-style path that hides a controller route under it', () => {
+		const config = defaultConfig();
+		config.endpoints.mcp = 'mcp-server';
+
+		expect(findRootPathConflicts(config, rootPaths)).toEqual([
+			'N8N_ENDPOINT_MCP="mcp-server" overlaps the n8n path "/mcp-server/http"',
+		]);
+	});
+
+	it.each([
+		['form', 'N8N_ENDPOINT_FORM'],
+		['webhook', 'N8N_ENDPOINT_WEBHOOK'],
+		['formWaiting', 'N8N_ENDPOINT_FORM_WAIT'],
+		['webhookWaiting', 'N8N_ENDPOINT_WEBHOOK_WAIT'],
+		['mcp', 'N8N_ENDPOINT_MCP'],
+		['formTest', 'N8N_ENDPOINT_FORM_TEST'],
+		['webhookTest', 'N8N_ENDPOINT_WEBHOOK_TEST'],
+		['mcpTest', 'N8N_ENDPOINT_MCP_TEST'],
+	] as const)('names %s as %s', (key, envVar) => {
+		const config = defaultConfig();
+		config.endpoints[key] = 'mcp-server';
+
+		expect(findRootPathConflicts(config, rootPaths)).toEqual([
+			`${envVar}="mcp-server" overlaps the n8n path "/mcp-server/http"`,
+		]);
+	});
+
+	it('compares the path before the first parameter, and reports each path once', () => {
+		const config = defaultConfig();
+		config.endpoints.webhook = 'SCIM/v2/users';
+		config.endpoints.form = 'mcp-servers';
+
+		expect(findRootPathConflicts(config, rootPaths)).toEqual([
+			'N8N_ENDPOINT_FORM="mcp-servers" overlaps the n8n path "/mcp-servers"',
+			'N8N_ENDPOINT_WEBHOOK="SCIM/v2/users" overlaps the n8n path "/scim/v2/Users"',
+		]);
+	});
+
+	it('ignores a webhook-style path under a controller route, because no route is hidden', () => {
+		const config = defaultConfig();
+		config.endpoints.webhook = 'mcp-server/hooks';
+
+		expect(findRootPathConflicts(config, rootPaths)).toEqual([]);
+	});
+
+	it('ignores a controller route two segments under a waiting path, because waiting routes match at most two segments', () => {
+		const config = defaultConfig();
+		config.endpoints.webhookWaiting = 'scim';
+
+		expect(findRootPathConflicts(config, rootPaths)).toEqual([]);
+	});
+
+	it('ignores the routes under the agent webhook path, which findEndpointPathConflicts checks', () => {
+		const config = defaultConfig();
+		config.endpoints.webhook = 'agent-webhook';
+
+		expect(findRootPathConflicts(config, rootPaths)).toEqual([]);
 	});
 });

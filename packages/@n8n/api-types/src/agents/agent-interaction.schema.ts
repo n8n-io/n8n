@@ -114,7 +114,7 @@ export type CredentialSuspendPayload = z.infer<typeof credentialSuspendPayloadSc
  * (`{ approved: false }`), or a dismissal (`{ skipped: true }`).
  */
 export const credentialResumeSchema = z.union([
-	z.object({ credentials: z.record(z.string()) }),
+	z.object({ credentials: z.record(z.string(), z.string()) }),
 	z.object({ approved: z.literal(false) }),
 	z.object({ skipped: z.literal(true) }),
 ]);

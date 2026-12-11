@@ -393,6 +393,8 @@ describe('GlobalConfig', () => {
 			foundryClientId: '',
 			foundryClientSecret: '',
 			mcpServers: '',
+			mcpAccessEnabled: true,
+			permissions: '',
 			browserUseEnabled: true,
 			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,

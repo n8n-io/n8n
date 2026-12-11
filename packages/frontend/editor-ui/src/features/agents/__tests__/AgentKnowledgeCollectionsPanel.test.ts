@@ -8,6 +8,7 @@ import type { AgentKnowledgeCollectionDto } from '@n8n/api-types';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import AgentKnowledgeCollectionsPanel from '@/features/agents/components/AgentKnowledgeCollectionsPanel.vue';
 
 configure({ testIdAttribute: 'data-testid' });
@@ -39,6 +40,8 @@ vi.mock('@/features/agents/composables/useAgentProjectBreadcrumb', () => ({
 const showError = vi.fn();
 const showMessage = vi.fn();
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError, showMessage }) }));
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
@@ -102,7 +105,7 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 
 vi.mock('@/features/shared/knowledge/CollectionModal.vue', () => ({
 	default: {
-		props: ['open', 'projectId', 'projectHint'],
+		props: ['open', 'projectId', 'projectHint', 'telemetrySource'],
 		emits: ['update:open', 'created'],
 		template: `
 			<div
@@ -110,6 +113,7 @@ vi.mock('@/features/shared/knowledge/CollectionModal.vue', () => ({
 				data-testid="collection-modal"
 				:data-project-id="projectId"
 				:data-project-hint="projectHint"
+				:data-telemetry-source="JSON.stringify(telemetrySource)"
 			>
 				<button
 					data-testid="collection-modal-emit-created"
@@ -569,6 +573,10 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 			'data-project-hint',
 			'agents.builder.collections.create.projectHint Support bot',
 		);
+		expect(result.getByTestId('collection-modal')).toHaveAttribute(
+			'data-telemetry-source',
+			JSON.stringify({ source: 'agent', agentId: 'agent-1' }),
+		);
 
 		await userEvent.click(result.getByTestId('collection-modal-emit-created'));
 
@@ -587,6 +595,19 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(showError).not.toHaveBeenCalled();
 		expect(showMessage).not.toHaveBeenCalled();
 		open.mockRestore();
+	});
+
+	it('tracks the start of a create when the user picks create', async () => {
+		const result = await render({}, ['agent:update']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+		track.mockClear();
+
+		await userEvent.click(await result.findByTestId('agent-collections-picker-create'));
+
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_STARTED_CREATING_KNOWLEDGE_COLLECTION,
+			{ source: 'agent', agent_id: 'agent-1', push_ref: undefined },
+		);
 	});
 
 	it('returns to the open picker when the user cancels the create dialog', async () => {

@@ -148,6 +148,7 @@ async function connectEnvironment(
 				},
 	);
 	expect((await promotions.connect(environment.id)).hasCheckout).toBe(true);
+	return environment;
 }
 
 test.describe(
@@ -163,7 +164,7 @@ test.describe(
 			const { projectA, credential, subWorkflow, caller, independent } =
 				await seedCrossProjectUse(api);
 			const repository = await createRepository(promotions, services.gitea);
-			await connectEnvironment(promotions, repository, 'promote');
+			const environment = await connectEnvironment(promotions, repository, 'promote');
 			const preview = n8n.promotionPreview;
 			// The button counts the changes. It does not name the dependencies.
 			const promoteLabel = /^Promote \d+ changes$/;
@@ -206,8 +207,11 @@ test.describe(
 				const label = (await preview.getSubmitButton().innerText()).trim();
 				await preview.getSubmitButton().click();
 				const dialog = preview.getPromoteDialog();
-				// The title and the confirm button repeat the label of the button of the page.
-				await expect(preview.getPromoteDialogTitle()).toHaveText(`${label}?`);
+				// The title names the destination environment. The confirm button repeats the label of
+				// the button of the page.
+				await expect(preview.getPromoteDialogTitle()).toHaveText(
+					`${label} to ${environment.name}?`,
+				);
 				await expect(preview.getPromoteConfirmButton()).toHaveText(label);
 				await expect(preview.getUnresolvedLead(dialog)).toHaveText(
 					"1 workflow can't be published because its dependency can't be promoted.",
