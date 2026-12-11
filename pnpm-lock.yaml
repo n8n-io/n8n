@@ -10677,6 +10677,9 @@ importers:
       '@n8n/expression-runtime':
         specifier: workspace:*
         version: link:../../../@n8n/expression-runtime
+      '@n8n/tournament':
+        specifier: workspace:*
+        version: link:../../../@n8n/tournament
       n8n:
         specifier: workspace:*
         version: link:../../../cli
