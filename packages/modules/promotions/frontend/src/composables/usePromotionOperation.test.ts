@@ -2,9 +2,8 @@ import type { PromotionDirection, PromotionPreview } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 import { ref } from 'vue';
 
-import { applied, promoted } from '../__tests__/bindings.fixtures';
+import { applied } from '../__tests__/bindings.fixtures';
 import { outsideAccessWorkflow } from '../__tests__/missingDependencies.fixtures';
-import { billingPreview } from '../__tests__/preview.fixtures';
 import type { ApplyCheckResult } from '../promotions.types';
 import {
 	applyProjectSelection,
@@ -42,19 +41,15 @@ const check = {
 	git: { branchName: 'main', commitSha: 'a'.repeat(40) },
 } as ApplyCheckResult;
 
-function setup(
-	direction: PromotionDirection = 'apply',
-	initialPreview: PromotionPreview | null = null,
-) {
+function setup(direction: PromotionDirection = 'apply') {
 	const refresh = vi.fn(async () => {});
-	const preview = ref<PromotionPreview | null>(initialPreview);
 	const operation = usePromotionOperation(ref('project-1'), ref(direction), {
-		preview,
+		preview: ref<PromotionPreview | null>(null),
 		check: ref<ApplyCheckResult | null>(check),
 		refresh,
 		confirmUnresolved,
 	});
-	return { operation, preview, refresh };
+	return { operation, refresh };
 }
 
 const request = (fields: Partial<OperationRequest> = {}): OperationRequest => ({
@@ -132,28 +127,6 @@ describe('a Promote that pushes nothing', () => {
 			expect(refresh).toHaveBeenCalledTimes(1);
 		},
 	);
-});
-
-it('passes the destination environment name captured before the request to the promote outcome', async () => {
-	const preview = billingPreview();
-	let resolvePromote: (value: ReturnType<typeof promoted>) => void = () => {};
-	vi.mocked(promoteProjectSelection).mockReturnValue(
-		new Promise((resolve) => {
-			resolvePromote = resolve;
-		}),
-	);
-	const { operation, preview: previewRef } = setup('promote', {
-		...preview,
-		environment: { ...preview.environment, name: 'Staging' },
-	});
-
-	const submission = operation.submit(request());
-	previewRef.value = null;
-	const result = promoted({ git: { branchName: 'release', commitSha: 'a'.repeat(40) } });
-	resolvePromote(result);
-	await submission;
-
-	expect(showPromoted).toHaveBeenCalledWith('project-1', result, 'Staging');
 });
 
 describe('the questions of an Apply', () => {

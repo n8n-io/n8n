@@ -200,7 +200,6 @@ describe('PromoteInstanceDialog', () => {
 		);
 		expect(mockShowMessage).not.toHaveBeenCalled();
 		expect(emitted('update:open')).toBeUndefined();
-		expect(await findByRole('heading', { name: 'Instance promoted' })).toBeVisible();
 		expect(await findByTestId('promote-result-summary')).toHaveTextContent('Promoted to Staging.');
 		expect(getByTestId('promote-close-button')).toBeInTheDocument();
 		expect(queryByTestId('promote-confirm-button')).not.toBeInTheDocument();

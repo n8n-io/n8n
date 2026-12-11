@@ -944,7 +944,7 @@ describe('PromotionPreviewView', () => {
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
-	it('should show the destination environment instead of the branch in the promote toast', async () => {
+	it('names the destination environment when promoting', async () => {
 		const preview = billingPreview();
 		vi.mocked(api.getPromotionPreview).mockResolvedValue({
 			...preview,
