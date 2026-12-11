@@ -684,6 +684,45 @@ describe('httpRequest', () => {
 				expect(response.cookie).toBe('session=abc');
 			},
 		);
+
+		test.each([false, true])(
+			'should restore sanitized credentials when a redirect chain returns to the original origin with sendCredentialsOnCrossOriginRedirect=%s',
+			async (sendCredentialsOnCrossOriginRedirect) => {
+				let intermediateHeaders: Record<string, unknown> = {};
+				nock(baseUrl).get('/start').reply(302, '', { Location: 'https://otherdomain.com/mid' });
+				nock('https://otherdomain.com')
+					.get('/mid')
+					.reply(
+						302,
+						function () {
+							intermediateHeaders = this.req.headers;
+							return '';
+						},
+						{ Location: `${baseUrl}/final` },
+					);
+				nock(baseUrl)
+					.get('/final')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = (await httpRequest({
+					url: `${baseUrl}/start`,
+					headers: {
+						Authorization: 'Bearer secret\n',
+						Cookie: 'session=abc\n',
+					},
+					sendCredentialsOnCrossOriginRedirect,
+				})) as Record<string, string | undefined>;
+
+				expect(intermediateHeaders.authorization).toBe(
+					sendCredentialsOnCrossOriginRedirect ? 'Bearer secret' : undefined,
+				);
+				expect(intermediateHeaders.cookie).toBeUndefined();
+				expect(response.authorization).toBe('Bearer secret');
+				expect(response.cookie).toBe('session=abc');
+			},
+		);
 	});
 });
 

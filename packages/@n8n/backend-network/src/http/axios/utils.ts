@@ -131,6 +131,34 @@ export function resolveProxyOption(customProxyUrl: string | null): ProxyOption {
 	return 'env';
 }
 
+function trimHeaderOws(value: string): string {
+	let start = 0;
+	let end = value.length;
+	// Out-of-range charCodeAt returns NaN, which terminates both loops.
+	while (value.charCodeAt(start) === 0x09 || value.charCodeAt(start) === 0x20) {
+		start += 1;
+	}
+	while (value.charCodeAt(end - 1) === 0x09 || value.charCodeAt(end - 1) === 0x20) {
+		end -= 1;
+	}
+	return value.slice(start, end);
+}
+
+/**
+ * Strips characters outside HTTP ByteString header values (HTAB, 0x20-0x7E, 0x80-0xFF)
+ * and trims leading/trailing OWS (SP/HTAB), mirroring axios's `sanitizeByteStringHeaderValue`.
+ */
+function sanitizeSingleHeaderValue(value: unknown): string {
+	return trimHeaderOws(String(value).replace(/[^\t\x20-\x7e\x80-\xff]/g, ''));
+}
+
+function sanitizeHeaderValue(value: unknown): string | string[] {
+	if (Array.isArray(value)) {
+		return value.map(sanitizeSingleHeaderValue);
+	}
+	return sanitizeSingleHeaderValue(value);
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 
 /** Matches the names of headers that carry credentials, in any case. */
@@ -165,21 +193,18 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
 /**
  * Restores credential headers and `auth` onto a redirect request.
  * Axios strips `authorization` and `cookie` before `beforeRedirect` on any origin change,
- * including same-host `http:` to `https:` upgrades. Prefer `requestDetails.headers`, which
- * axios has already sanitized, and fall back to `axiosConfig.headers` when unavailable.
+ * including same-host `http:` to `https:` upgrades. Read from `axiosConfig.headers` so
+ * redirect chains that leave and return to the original origin still restore credentials,
+ * and sanitize values the same way axios does before sending them.
  * Only restore `cookie` on same-origin redirects and same-host `https:` upgrades.
  */
 function restoreCredentials(
 	redirectedRequest: Record<string, any>,
 	axiosConfig: AxiosRequestConfig,
 	includeCookie: boolean,
-	requestDetails?: Record<string, any>,
 ): void {
-	const sourceHeaders = isRecord(requestDetails?.headers)
-		? requestDetails.headers
-		: axiosConfig.headers;
-	if (sourceHeaders && redirectedRequest.headers) {
-		for (const [name, value] of Object.entries(sourceHeaders)) {
+	if (axiosConfig.headers && redirectedRequest.headers) {
+		for (const [name, value] of Object.entries(axiosConfig.headers)) {
 			const lowerName = name.toLowerCase();
 			const isRestorableHeader =
 				lowerName === 'authorization' || (includeCookie && lowerName === 'cookie');
@@ -191,7 +216,7 @@ function restoreCredentials(
 					delete redirectedRequest.headers[existingName];
 				}
 			}
-			redirectedRequest.headers[name] = value;
+			redirectedRequest.headers[name] = sanitizeHeaderValue(value);
 		}
 	}
 	if (axiosConfig.auth) {
@@ -209,11 +234,7 @@ export const getBeforeRedirectFn =
 		allowedDomains?: string,
 		ssrf: SsrfOption = 'disabled',
 	) =>
-	(
-		redirectedRequest: Record<string, any>,
-		_responseDetails?: Record<string, any>,
-		requestDetails?: Record<string, any>,
-	) => {
+	(redirectedRequest: Record<string, any>) => {
 		throwIfDomainNotAllowed(redirectedRequest.href, allowedDomains);
 		// SSRF: validate redirect target synchronously for direct-IP URIs.
 		// Hostname-based redirect targets are caught by secureLookup on the agent.
@@ -245,12 +266,7 @@ export const getBeforeRedirectFn =
 				isSameHostHttpsUpgrade(originalHref, targetUrl));
 		// Copy auth headers
 		if (isSameOriginOrHttpsUpgrade || sendCredentialsOnCrossOriginRedirect) {
-			restoreCredentials(
-				redirectedRequest,
-				axiosConfig,
-				isSameOriginOrHttpsUpgrade,
-				requestDetails,
-			);
+			restoreCredentials(redirectedRequest, axiosConfig, isSameOriginOrHttpsUpgrade);
 		} else {
 			// follow-redirects keeps credential headers on subdomain and http-to-https hops.
 			removeCredentials(redirectedRequest);

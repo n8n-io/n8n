@@ -290,12 +290,12 @@ describe('getBeforeRedirectFn', () => {
 		});
 	});
 
-	test('should restore sanitized credential headers from requestDetails instead of raw axiosConfig', () => {
+	test('should sanitize credential headers restored from axiosConfig', () => {
 		const rawConfig: AxiosRequestConfig = {
 			url: 'http://example.com/api',
 			headers: {
-				Authorization: 'Bearer secret\n',
-				Cookie: 'session=abc\n',
+				Authorization: ' \tBearer\tsecret\r\n\u2603 \t',
+				Cookie: ['session=abc\n', ' \ttheme=café\x7f\t '],
 			},
 		};
 		const beforeRedirect = getBeforeRedirectFn(agentOptions, rawConfig, undefined, false);
@@ -305,19 +305,46 @@ describe('getBeforeRedirectFn', () => {
 			headers: {} as Record<string, string>,
 			agents: {},
 		};
-		const requestDetails = {
-			url: 'http://example.com/api',
-			method: 'GET',
-			headers: {
-				Host: 'example.com',
-				Authorization: 'Bearer secret',
-				Cookie: 'session=abc',
-			},
-		};
 
-		beforeRedirect(redirectedRequest, {}, requestDetails);
+		beforeRedirect(redirectedRequest);
 
 		expect(redirectedRequest.headers).toEqual({
+			Authorization: 'Bearer\tsecret',
+			Cookie: ['session=abc', 'theme=café'],
+		});
+	});
+
+	test('should restore credentials from axiosConfig after a cross-origin hop returns to the original origin', () => {
+		const config: AxiosRequestConfig = {
+			url: 'https://example.com/start',
+			headers: {
+				Authorization: 'Bearer secret\n',
+				Cookie: 'session=abc\n',
+			},
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, config, undefined, false);
+		const crossOriginRequest: Record<string, unknown> = {
+			href: 'https://other.com/mid',
+			hostname: 'other.com',
+			headers: {
+				Authorization: 'Bearer secret',
+				Cookie: 'session=abc',
+			} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(crossOriginRequest);
+		expect(crossOriginRequest.headers).toEqual({});
+
+		const returnRequest: Record<string, unknown> = {
+			href: 'https://example.com/final',
+			hostname: 'example.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(returnRequest);
+		expect(returnRequest.headers).toEqual({
 			Authorization: 'Bearer secret',
 			Cookie: 'session=abc',
 		});
