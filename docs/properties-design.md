@@ -37,7 +37,7 @@ tables, and they move between instances with the work.
 | Option | One allowed value of a select property. It has a local id. Users create options at the time of add. |
 | Value | The value of one property on one workflow or one Agent. |
 | Resource | A workflow or an Agent. |
-| Promotion | Environment promotion: work moves between instances through source control or `.n8np` packages (`packages/cli/src/modules/n8n-packages`). |
+| Promotion | Environment promotion: work moves between instances through source control or `.n8np` packages. |
 | Natural key | A value that names a record the same way on every instance: a definition `key`, an option label, a user email. |
 
 ## Product scope
@@ -73,10 +73,8 @@ on them:
 Tag names are global, unique and case-sensitive, with a maximum of 24
 characters (`packages/@n8n/db/src/entities/tag-entity.ts:12`).
 
-**Agents.** Agents already have `agents_tags` in the backend (added in
-#43324), with no UI. The Tags property for Agents reads that table. Agent
-filters already use the same subquery shape
-(`packages/cli/src/modules/agents/repositories/agent.repository.ts:548`).
+**Agents.** The Tags property for Agents reads `agents_tags` (#43324, no UI
+yet). Agent filters use the same subquery shape (`agent.repository.ts:548`).
 
 Phase 3 moves the tag rows into the property tables. Its cost is in the
 appendix.
@@ -126,9 +124,8 @@ erDiagram
 
 Column notes:
 
-- `key` is unique, lower case and fixed after create. The label can change.
-  An archived key blocks a new definition with that key. Unarchive is the
-  only path to reuse it.
+- `key` is unique, lower case and fixed after create. An archived key
+  blocks a new definition with that key until an admin unarchives it.
 - `appliesTo` is `workflow`, `agent` or `both`.
 - `resourceType` is `workflow` or `agent`. `resourceId` has no FK, because
   it points at two tables. Reads join to live resources, and a periodic
@@ -142,10 +139,8 @@ Column notes:
   `optionId` references `property_option` with `ON DELETE RESTRICT`.
   Definitions and options are archived, never deleted. This applies to the
   API and to a source control pull.
-- `labelKey` is the lower-case label. A unique index on
-  `(definitionId, labelKey)` makes option labels unique without case. Many
-  users create options at the same time, so the database holds this rule,
-  not the service.
+- `labelKey` is the lower-case label. The unique index on
+  `(definitionId, labelKey)` holds the case rule under concurrent creates.
 - `userId` references `user` with `ON DELETE CASCADE`: the value clears,
   and a row delete has no conflict with the check constraint. The FK must
   handle `n8n user-management:reset` (`reset.ts:38`) and `n8n ldap:reset`
@@ -163,11 +158,10 @@ Indexes:
 | Unique `(definitionId, labelKey)` on `property_option` | One option for each label, without case |
 
 **Single-value replace.** Single-select and user values hold one row in v1,
-but the schema permits many. No index can express "one row". The service
-replaces the value in one transaction: it locks the workflow or Agent row
-(`SELECT ... FOR UPDATE`), deletes the old row and writes the new row.
-Without the lock, two writes on Postgres READ COMMITTED can leave two rows.
-The lock applies to every single-value replace, single-select and user.
+and no index can express that. The service locks the workflow or Agent row
+(`SELECT ... FOR UPDATE`), deletes the old row and writes the new one in one
+transaction. Without the lock, two writes on Postgres READ COMMITTED can
+leave two rows.
 
 We store option ids, not labels. A rename changes one `property_option` row
 and no value rows.
@@ -296,15 +290,12 @@ gives the implementation in `modules.manifest.ts`, as the apps and
 mcp-servers modules do (`modules.manifest.ts:14-55`). This is a design
 proposal, and the product lead can change it.
 
-**Transaction ownership (verified).** `WorkflowService.update` calls
-`savePreparedUpdate(prepared)` with no context, so a workflow `PATCH` opens
-no shared transaction today (`workflow.service.ts:616-626`).
-`savePreparedUpdate` accepts a context. Instance AI suggestions call it
-inside a transaction with row locks
-(`workflow-suggestion-actions.service.ts:182`). The Agent config update and
-its tag write are separate writes with no shared transaction
-(`agents-config.controller.ts:112-129`). So the property write needs a new
-`txRunner.run` in both callers, and the module locks the row inside it.
+**Transaction ownership (verified).** A workflow `PATCH` opens no shared
+transaction today: `WorkflowService.update` calls `savePreparedUpdate`
+without a context (`workflow.service.ts:616-626`). The Agent config and its
+tags are separate writes (`agents-config.controller.ts:112-129`). Both
+callers need a new `txRunner.run`, with the module row lock inside it, as
+Instance AI suggestions do (`workflow-suggestion-actions.service.ts:182`).
 
 **The frontend.** The settings page fits the `settingsPages` descriptor
 surface. No surface puts a component into the workflow page, the Agent page
@@ -424,9 +415,8 @@ a missing one in place. Members load from the server as the user types.
 
 ### Definitions
 
-The endpoints exist in the internal REST API (`/rest/properties`) and in the
-public API (`/api/v1/properties`). API key scopes apply to the public API
-only.
+The endpoints exist in the REST API (`/rest/properties`) and the public API
+(`/api/v1/properties`).
 
 | Method and path | Use | Scope |
 | --- | --- | --- |
@@ -475,10 +465,8 @@ import and the source control pull. Admins also edit options through
   (`workflow:import` or `agent:import`) for a package. Reason: the import
   creates definitions and options before any workflow exists on the target.
   This departs on purpose from the tag importer, which requires
-  instance-level `tag:create` (`tag-importer.ts:76`). Options follow the
-  picker, where any resource editor creates an option, so a project-level
-  `workflow:import` or `agent:import` can create options. Do not align this
-  with the tag importer.
+  instance-level `tag:create` (`tag-importer.ts:76`): options follow the
+  picker, where any resource editor creates one. Do not align the two.
 
 The method checks the rule for its `authority`. Then it inserts with
 `.orIgnore()`, the existing `@n8n/db` idiom (`settings.repository.ts`), and
@@ -567,10 +555,9 @@ The file format depends on open decision 1 (next section). Rules that hold
 for both options:
 
 1. The import applies definitions and options before the workflow and Agent
-   files, so that values always find their definitions.
-2. A source control pull archives local-only definitions. It never deletes
-   them, because values reference them with `ON DELETE RESTRICT`. An archived
-   definition stays in the file with `archivedAt` set.
+   files.
+2. A pull archives local-only definitions and never deletes them
+   (`ON DELETE RESTRICT`). The file keeps them with `archivedAt` set.
 3. A pull never archives an option. An import only adds options. Users
    create options on every instance at the time of add. If a pull archived
    them, validation would then reject values that exist on the target.
@@ -578,8 +565,7 @@ for both options:
    owners (`source-control.ee/types/source-control-context.ts:52`). When no
    member matches, the value clears and the import result lists it. A
    cleared required value never stops the import.
-5. Values are part of the resource. A Git diff shows a value change, and a
-   pull overwrites a value that someone changed on the target.
+5. A pull overwrites a value that someone changed on the target.
 
 **Packages.** Properties need an exporter, a requirements extractor and an
 importer, the same as tags (`n8n-packages/entities/tag/`).
@@ -597,16 +583,11 @@ member on prod, or the owner value clears.
 
 This is open decision 1. The product lead decides.
 
-The question: when a workflow moves from dev to prod, how does prod know
-which definition, option and user a value points at?
-
 ### Option A: ids travel (the tag pattern)
 
-Packages carry tags by id and name today
-(`n8n-packages/entities/tag/tag-import-decision.ts`). A missing tag is
-created with its source id (`TagMissingMode.Create`). A clash follows
-`TagConflictPolicy`: `skip`, `fail` or `rename`. Source control keys
-`tags.json` by id. Properties copy this.
+Properties copy the tag import (`tag-import-decision.ts`): a missing item is
+created with its source id (`TagMissingMode.Create`), and a clash follows
+`TagConflictPolicy` (`skip`, `fail`, `rename`).
 
 File shape: `properties.json` is keyed by definition id, and a workflow
 file holds `{ "4b1f…": ["9a7d…"] }`.
@@ -739,20 +720,15 @@ version.
    meant environment promotion, so this conversion is no longer a v1 item.
    Recommendation: leave it out of v1. A script against the public API can
    turn a family such as `tier:1`, `Tier 1` into a property.
-3. **Recommendations not yet confirmed.** The body above does not apply
-   them yet.
-   - **No flag that locks an option list in v1.** Create at the time of add
-     is the v1 behaviour. A lock is the later permission on option create.
-   - **Tags stay outside the properties API.** No Tags view in the
-     `properties` map. Tags already have their own API, and a view adds a
-     second write path.
-   - **One value table for each resource.** `workflow_property_value` and
-     `agent_property_value`, each with a real FK and `ON DELETE CASCADE`. A
-     deleted resource deletes its values, so no orphan sweep runs.
-   - **A delete removes definitions and options, like tags.** No archive and
-     no `archivedAt`. One rule is simpler, and tags already work this way.
-   - **No `appliesTo`.** A definition applies to workflows and Agents. One
-     less field to validate and to filter on.
+3. **Recommendations not yet confirmed.** The body does not apply them yet.
+   - **No option-list lock in v1.** A lock is the later permission on option
+     create.
+   - **Tags stay outside the properties API.** A Tags view adds a second
+     write path.
+   - **One value table for each resource**, with a real FK and
+     `ON DELETE CASCADE`, so no orphan sweep runs.
+   - **A delete removes definitions and options, like tags.** No archive.
+   - **No `appliesTo`.** One less field to validate and to filter on.
    - **Member deletion: move to the owner of a personal transfer project.**
      The clear is settled by `ON DELETE CASCADE`. `transferId` is a project
      id (`users.controller.ts:197`), and a module handler receives it in
