@@ -54,16 +54,27 @@ describe('InMemorySimulationWorldStore', () => {
 		]);
 
 		expect(claims.filter(Boolean)).toHaveLength(1);
-		await expect(store.claimAction('chat', 'tc-2', 100)).resolves.toBe(true);
-		await expect(store.claimAction('other-chat', 'tc-1', 100)).resolves.toBe(true);
+		await expect(store.claimAction('chat', 'tc-2', 100)).resolves.toEqual(expect.any(String));
+		await expect(store.claimAction('other-chat', 'tc-1', 100)).resolves.toEqual(expect.any(String));
 	});
 
 	it('gives a claim again after a release or when it expires', async () => {
-		await store.claimAction('chat', 'tc-1', 100);
-		await store.releaseAction('chat', 'tc-1');
-		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toBe(true);
+		const token = await store.claimAction('chat', 'tc-1', 100);
+		await store.releaseAction('chat', 'tc-1', token!);
+		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toEqual(expect.any(String));
 
 		now += 100;
-		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toBe(true);
+		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toEqual(expect.any(String));
+	});
+
+	it('keeps the claim of another main when an expired claim is released late', async () => {
+		const expired = await store.claimAction('chat', 'tc-1', 100);
+		now += 100;
+		const current = await store.claimAction('chat', 'tc-1', 100);
+
+		await store.releaseAction('chat', 'tc-1', expired!);
+
+		expect(current).toBeDefined();
+		await expect(store.claimAction('chat', 'tc-1', 100)).resolves.toBeUndefined();
 	});
 });
