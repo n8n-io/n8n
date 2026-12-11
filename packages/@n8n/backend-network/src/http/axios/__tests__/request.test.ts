@@ -723,6 +723,62 @@ describe('httpRequest', () => {
 				expect(response.cookie).toBe('session=abc');
 			},
 		);
+
+		test('should not forward lowercase authorization header on cross-origin redirect when sendCredentialsOnCrossOriginRedirect is true', async () => {
+			nock(baseUrl).get('/redirect').reply(301, '', { Location: 'https://otherdomain.com/test' });
+			nock('https://otherdomain.com')
+				.get('/test')
+				.reply(200, function () {
+					return this.req.headers;
+				});
+
+			const response = (await httpRequest({
+				url: `${baseUrl}/redirect`,
+				headers: {
+					authorization: 'Bearer secret',
+					'X-Other-Header': 'otherHeaderContent',
+				},
+				sendCredentialsOnCrossOriginRedirect: true,
+			})) as Record<string, string | undefined>;
+
+			expect(response.authorization).toBeUndefined();
+			expect(response['x-other-header']).toBe('otherHeaderContent');
+		});
+
+		test('should keep Basic auth instead of restoring authorization header on same-origin redirect when auth is set', async () => {
+			let firstHopAuth: unknown;
+			nock(baseUrl)
+				.get('/redirect')
+				.reply(
+					301,
+					function () {
+						firstHopAuth = this.req.headers.authorization;
+						return '';
+					},
+					{ Location: `${baseUrl}/test` },
+				);
+			nock(baseUrl)
+				.get('/test')
+				.reply(200, function () {
+					return this.req.headers;
+				});
+
+			const response = (await httpRequest({
+				url: `${baseUrl}/redirect`,
+				auth: {
+					username: 'testuser',
+					password: 'testpassword',
+				},
+				headers: {
+					authorization: 'Bearer user-token',
+					Cookie: 'session=secret',
+				},
+			})) as Record<string, string | undefined>;
+
+			expect(firstHopAuth).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
+			expect(response.authorization).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
+			expect(response.cookie).toBe('session=secret');
+		});
 	});
 });
 

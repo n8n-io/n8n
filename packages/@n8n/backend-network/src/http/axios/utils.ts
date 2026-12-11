@@ -191,24 +191,29 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
 }
 
 /**
- * Restores credential headers and `auth` onto a redirect request.
- * Axios strips `authorization` and `cookie` before `beforeRedirect` on any origin change,
- * including same-host `http:` to `https:` upgrades. Read from `axiosConfig.headers` so
- * redirect chains that leave and return to the original origin still restore credentials,
- * and sanitize values the same way axios does before sending them.
- * Only restore `cookie` on same-origin redirects and same-host `https:` upgrades.
+ * Restores credential headers and `auth` on a redirect request.
+ * Axios removes `authorization` and `cookie` before `beforeRedirect` on any origin change,
+ * including same-host `http:` to `https:` upgrades.
+ * Read from `axiosConfig.headers` so chains that leave and return to the original origin
+ * keep credentials, and sanitize each value the same way axios does.
+ * Restore `cookie` and case-insensitive `authorization` only on same-origin hops and
+ * same-host `https:` upgrades; cross-origin hops restore only exact-case `Authorization`.
+ * Skip `authorization` headers when `axiosConfig.auth` is set, matching axios's first-hop precedence.
  */
 function restoreCredentials(
 	redirectedRequest: Record<string, any>,
 	axiosConfig: AxiosRequestConfig,
-	includeCookie: boolean,
+	isSameOriginOrHttpsUpgrade: boolean,
 ): void {
 	if (axiosConfig.headers && redirectedRequest.headers) {
+		const includeAuthorization = !axiosConfig.auth;
 		for (const [name, value] of Object.entries(axiosConfig.headers)) {
 			const lowerName = name.toLowerCase();
-			const isRestorableHeader =
-				lowerName === 'authorization' || (includeCookie && lowerName === 'cookie');
-			if (!value || !isRestorableHeader) {
+			const isRestorableAuthorization =
+				includeAuthorization &&
+				(isSameOriginOrHttpsUpgrade ? lowerName === 'authorization' : name === 'Authorization');
+			const isRestorableCookie = isSameOriginOrHttpsUpgrade && lowerName === 'cookie';
+			if (!value || (!isRestorableAuthorization && !isRestorableCookie)) {
 				continue;
 			}
 			for (const existingName of Object.keys(redirectedRequest.headers)) {

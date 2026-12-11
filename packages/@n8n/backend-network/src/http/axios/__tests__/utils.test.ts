@@ -164,8 +164,12 @@ describe('getBeforeRedirectFn', () => {
 		auth: { username: 'user', password: 'pass' },
 	};
 
-	test('should copy auth headers on same-origin redirect', () => {
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, false);
+	test('should copy authorization header on same-origin redirect', () => {
+		const headerOnlyConfig: AxiosRequestConfig = {
+			url: 'https://example.com/api',
+			headers: { Authorization: 'Bearer token' },
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, headerOnlyConfig, undefined, false);
 		const redirectedRequest: Record<string, unknown> = {
 			href: 'https://example.com/other',
 			hostname: 'example.com',
@@ -175,9 +179,29 @@ describe('getBeforeRedirectFn', () => {
 
 		beforeRedirect(redirectedRequest);
 
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBe(
-			'Bearer token',
-		);
+		expect(redirectedRequest.headers).toEqual({ Authorization: 'Bearer token' });
+		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should restore auth and cookie but skip authorization header when axiosConfig.auth is set', () => {
+		const basicAuthConfig: AxiosRequestConfig = {
+			...axiosConfig,
+			headers: {
+				authorization: 'Bearer token',
+				Cookie: 'session=secret',
+			},
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, basicAuthConfig, undefined, false);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://example.com/other',
+			hostname: 'example.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest);
+
+		expect(redirectedRequest.headers).toEqual({ Cookie: 'session=secret' });
 		expect(redirectedRequest.auth).toBe('user:pass');
 	});
 
@@ -235,9 +259,9 @@ describe('getBeforeRedirectFn', () => {
 		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
 	});
 
-	test('should copy authorization and auth but not cookie on cross-origin redirect when enabled', () => {
+	test('should copy only exact-case Authorization on cross-origin redirect when enabled', () => {
 		const crossOriginConfig: AxiosRequestConfig = {
-			...axiosConfig,
+			url: 'https://example.com/api',
 			headers: {
 				Authorization: 'Bearer token',
 				Cookie: 'session=secret',
@@ -256,6 +280,50 @@ describe('getBeforeRedirectFn', () => {
 		expect(redirectedRequest.headers).toEqual({
 			Authorization: 'Bearer token',
 		});
+		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should not copy lowercase authorization on cross-origin redirect when enabled', () => {
+		const crossOriginConfig: AxiosRequestConfig = {
+			url: 'https://example.com/api',
+			headers: {
+				authorization: 'Bearer token',
+				Cookie: 'session=secret',
+			},
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, crossOriginConfig, undefined, true);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://other.com/api',
+			hostname: 'other.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest);
+
+		expect(redirectedRequest.headers).toEqual({});
+		expect(redirectedRequest.auth).toBeUndefined();
+	});
+
+	test('should copy auth without restoring Authorization or Cookie on cross-origin redirect when enabled', () => {
+		const crossOriginConfig: AxiosRequestConfig = {
+			...axiosConfig,
+			headers: {
+				Authorization: 'Bearer token',
+				Cookie: 'session=secret',
+			},
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, crossOriginConfig, undefined, true);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://other.com/api',
+			hostname: 'other.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+
+		beforeRedirect(redirectedRequest);
+
+		expect(redirectedRequest.headers).toEqual({});
 		expect(redirectedRequest.auth).toBe('user:pass');
 	});
 
