@@ -110,14 +110,15 @@ describe('Gym', () => {
 });
 
 describe('builtInProviders', () => {
-	it('has no providers yet', () => {
-		expect(builtInProviders()).toEqual([]);
+	it('lists the built-in providers, or the ones asked for', () => {
+		expect(builtInProviders().map((provider) => provider.id)).toContain('google-sheets');
+		expect(builtInProviders(['google-sheets']).map((provider) => provider.id)).toEqual([
+			'google-sheets',
+		]);
 		expect(builtInProviders([])).toEqual([]);
 	});
 
 	it('refuses a provider that does not exist', () => {
-		expect(() => builtInProviders(['nope'])).toThrow(
-			'The AI Gym has no provider nope. The providers are none.',
-		);
+		expect(() => builtInProviders(['nope'])).toThrow('The AI Gym has no provider nope.');
 	});
 });
