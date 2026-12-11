@@ -158,10 +158,10 @@ Indexes:
 | Unique `(definitionId, labelKey)` on `property_option` | One option for each label, without case |
 
 **Single-value replace.** Single-select and user values hold one row in v1,
-and no index can express that. On Postgres, the service locks the workflow
-or Agent row (`SELECT ... FOR UPDATE`), deletes the old row and writes the
-new one in one transaction. Without the lock, two writes under READ
-COMMITTED can leave two rows. SQLite has no row locks.
+and no index can express that. The service locks the workflow or Agent row
+(`SELECT ... FOR UPDATE`), deletes the old row and writes the new one in one
+transaction. Without the lock, two writes on Postgres READ COMMITTED can
+leave two rows.
 
 We store option ids, not labels. A rename changes one `property_option` row
 and no value rows.
@@ -171,14 +171,21 @@ key-value rows (`packages/@n8n/db/src/entities/execution-metadata.ts`).
 
 ### Naming
 
-Internal names use `assetProperty` (for example `AssetPropertyDefinition`),
-because `properties` clashes with `INodeProperties`. The API field and route
-stay `properties`.
+`properties` clashes with `INodeProperties` everywhere in the code base. The
+internal names use `assetProperty`:
+
+| Layer | Name |
+| --- | --- |
+| Entities | `AssetPropertyDefinition`, `AssetPropertyOption`, `AssetPropertyValue` |
+| Module | `packages/modules/asset-properties/backend` and `/frontend` (see "Where the code lives") |
+| API field and route | `properties`, `/properties` (public name) |
 
 ### Repositories
 
-The repositories follow the composition rule in `AGENTS.md`, like
-`trusted-source.repository.ts`, with one named method for each query.
+The package split is in "Where the code lives". The new repositories follow the composition rule in `AGENTS.md`. Each one is
+a plain `@Service()` with a file-private table class. The worked example is
+`packages/cli/src/modules/inbound-auth-core/database/repositories/trusted-source.repository.ts`.
+Every query is a named method, for example `findValuesForResources(type, ids)`.
 
 ### Read and write paths
 
@@ -222,6 +229,10 @@ The legacy `WorkflowRepository` and `AgentRepository` call
 `buildPropertyValueSubquery()` with plain parameters, because the filter is
 part of their query.
 
+Plain words: one row for each value, ids instead of labels, indexes for the
+two questions we ask ("which resources have X" and "what does this resource
+have"). The list filter is a subquery, like the tag filter today.
+
 ## Where the code lives
 
 ### Recommendation: a workspace module, with the table code in `@n8n/db`
@@ -233,11 +244,13 @@ The SVGs in this folder are hand-drawn, not Excalidraw exports. The
 `.excalidraw` file is the source. After an edit, export each SVG again from
 excalidraw.com.
 
-Option A is a cli module (`packages/cli/src/modules/asset-properties`).
-Option B is a workspace module (`packages/modules/asset-properties/backend`
-and `/frontend`, like data-table), which never imports `packages/cli` or
-`@/…`.
+Two options, A and B, plus a split C that applies to both:
 
+- **A: cli module.** `packages/cli/src/modules/asset-properties`.
+- **B: workspace module.** `packages/modules/asset-properties/backend` and
+  `/frontend`, like `packages/modules/data-table/backend`. A backend module
+  never imports `packages/cli`. A frontend module never imports `@/…`, the
+  editor-ui shell.
 - **C: a split.** The entities, migrations and `buildPropertyValueSubquery()`
   stay in `@n8n/db` and register there, because the list filter
   (`workflow.repository.ts:1764`) and the module repositories share their
@@ -376,16 +389,7 @@ Notes:
 - **Create at the time of add.** When no option matches, the picker shows
   "Create <label>". The label goes into the resource `PATCH` as
   `{ "label": "..." }`, and the server finds or creates the option with the
-  value. A label that matches an existing option without case returns that
-  option. An abandoned picker leaves no unused option.
-- **Archived options.** `findOrCreate` reports an archived match and never
-  unarchives. The resource write then returns HTTP 400 with a clear
-  message: an admin unarchives it with `PATCH /properties/:id`. The picker shows
-  archived options as disabled, with that hint (`N8nCombobox2` supports
-  disabled options, `Combobox.types.ts:14`). Reason: a resource editor must
-  not revive an option that an admin removed. No import unarchives
-  anything: a member import drops the values of an archived definition or
-  option and lists them.
+  value. An abandoned picker leaves no unused option.
 - **Tags.** `GET /rest/tags` returns all tags with no limit, as today. Move
   to a server search in phase 3.
 - **Counts.** Any count must only include resources that the user can
@@ -400,9 +404,9 @@ Notes:
 ```
 
 The chip writes the filter into the URL as
-`?properties[department]=<optionId>`. The filter bar offers no "Create".
-The property URL uses ids only. The property store is a new store, not an
-extension of the tag store factory (`tags.store.ts:34`).
+`?properties[department]=<optionId>`. The filter bar offers no "Create". The property URL uses ids only. The
+property store is a new store, not an extension of the tag store factory
+(`tags.store.ts:34`).
 
 Plain words: one picker everywhere. Options load at once, and a user can add
 a missing one in place. Members load from the server as the user types.
@@ -423,8 +427,16 @@ The endpoints exist in the REST API (`/rest/properties`) and the public API
 
 ### Values on resources
 
-Workflow and Agent `GET` responses add `properties`: a map from `key` to
-`{ type, value }`, where a value is `{ id, label }` or `{ id, name, email }`.
+Workflow and Agent `GET` responses add `properties`:
+
+```json
+{
+  "properties": {
+    "department": { "type": "single-select", "value": { "id": "opt_1", "label": "Finance" } },
+    "owner": { "type": "user", "value": { "id": "usr_9", "name": "Ada", "email": "ada@acme.com" } }
+  }
+}
+```
 
 Workflow and Agent `PATCH` accept `properties` as a partial map. A key set
 to `null` clears the value. A select value is an option id or
@@ -461,9 +473,12 @@ The method checks the rule for its `authority`. Then it inserts with
 reads the option by `labelKey`. The read throws when it finds no row,
 because SQLite `INSERT OR IGNORE` also ignores NOT NULL and CHECK failures.
 
-**Archived match.** `findOrCreate` reports an archived match and never
-unarchives. A resource write turns it into HTTP 400, and an import turns it
-into drop-and-list. The rule is in the picker note "Archived options".
+**Archived match.** `findOrCreate` never unarchives. It reports the
+archived match, and each caller gives its own result. A resource write
+returns HTTP 400 with the hint that an admin must unarchive the option with
+`PATCH /properties/:id`. An import drops and lists the values. Reason: a resource editor must not revive an option
+that an admin removed. The picker shows archived options as disabled, with
+the same hint, so that no user types a label and gets a bare error.
 
 The product lead expects a later permission that limits who can create a
 value. That permission changes the authority check only.
@@ -507,13 +522,19 @@ included.
 For comparison, members have `tag:create` but no `tag:delete`
 (`global-scopes.ee.ts:236`).
 
-The scopes go into `constants.ee.ts`, the global role lists,
-`custom-role-scopes.ee.ts` (copy the tag entry at `:198`) and
-`public-api-permissions.ee.ts`.
+Work items:
+
+1. Add the `property` resource to `packages/@n8n/permissions/src/constants.ee.ts`.
+2. Add the scopes to the global role lists.
+3. Add them to `custom-role-scopes.ee.ts` so custom roles can hold them.
+   Copy the tag entry (`custom-role-scopes.ee.ts:198`), which maps tag scopes
+   to View and Manage bundles.
+4. Add them to the API key scope lists in `public-api-permissions.ee.ts`.
+   Admin keys get all four `property:*` scopes. Member keys get
+   `property:read` only, the same split as the member role.
 
 A value write and an option create need no new scope. They use the update
-scope of the resource, or the import scope for an import (see "Option
-creation").
+scope of the resource, or the import scope for an import, because a value is part of the resource.
 
 Plain words: only admins shape the definitions. Anyone who can edit a
 workflow or an Agent can set its values and add a missing option.
@@ -523,12 +544,12 @@ workflow or an Agent can set its values and add a missing option.
 Properties travel with the work. Both paths carry definitions, options and
 values.
 
-Values travel in the workflow and Agent files, and user values travel as
-email addresses, on both paths. The paths differ only for definitions:
-
 | Item | Source control | `.n8np` packages |
 | --- | --- | --- |
-| Definitions and options | New `properties.json` | New property requirements, next to tags |
+| Definitions and options | New `properties.json` | New property requirements in the package, next to tags |
+| Values | In the workflow and Agent files | In the workflow and Agent files |
+| Tags | `tags.json`, as today | Tag id and name, as today (`n8n-packages/entities/tag/`) |
+| User values | Email address | Email address |
 
 The file format depends on open decision 1 (next section). Rules that hold
 for both options:
@@ -598,10 +619,9 @@ Option B conflict rules:
   drops the values of that property and lists them. The target keeps its
   own label and required flag.
 - **Archived match.** The key or the label matches an archived definition
-  or option on the target. `findOrCreate` reports an archived match and
-  never unarchives, and a member import cannot (`property:update` is
-  admin-only). An import turns the match into drop-and-list. A re-import
-  applies the values after an admin fixes the item.
+  or option on the target. No import unarchives, and a member import cannot
+  (`property:update` is admin-only). The import drops the values and lists
+  them. A re-import applies them after an admin fixes the item.
 
 ### Who can create a missing definition
 
@@ -666,39 +686,47 @@ No answer is decided yet. What the code does today:
   `isArchived`, `activeVersionId` and `nodeGroups`
   (`workflow-checksum.ts:29-40`). Properties are not in the list, so a
   properties-only write does not trip the check for another editor.
-  Whether the frontend sends `expectedChecksum` on a properties-only save is
-  not verified.
 
 So a separate `PUT /workflows/:id/properties` route is not needed for the
 version.
 
 ## Open decisions
 
-1. **Identity across instances.** Recommendation: B, natural keys.
-2. **Tag-family conversion (`tier:1` tags to a property).** Recommendation:
-   leave it out of v1; a script against the public API can do it.
-3. **Recommendations not yet confirmed** (the body does not apply them yet):
-   - No option-list lock in v1.
-   - Tags stay outside the properties API.
-   - One value table for each resource with `ON DELETE CASCADE`, and no
-     orphan sweep.
-   - Real delete instead of archive: a delete removes definitions and
-     options, like tags. Until this is confirmed, the body uses archive.
-   - No `appliesTo`. A definition applies to workflows and Agents.
-   - Member deletion: move the value to the owner of a personal transfer
-     project. `transferId` is a project id (`users.controller.ts:197`) and
-     reaches `deleteAllForUser` (`ownership-transfer.service.ts:131`). A team
-     project clears the value.
-4. **Where the code lives.** Recommendation: a workspace module, with the
-   table code in `@n8n/db`.
-5. **Tag filters.** Recommendation: keep names in the public API and ids in
-   the new API.
-6. **The limit of 50 custom properties.** Recommendation: keep 50.
-7. **MCP and Instance AI tag case handling.** Recommendation, as a separate
-   change: both use the `PATCH` partial map and match tag names without
-   case.
-
-The product lead decides each item.
+1. **Identity across instances: A or B.** See the section above.
+   Recommendation: B, natural keys. The product lead decides.
+2. **Tag-family conversion (`tier:1` tags to a property).** "Promotion"
+   meant environment promotion, so this conversion is no longer a v1 item.
+   Recommendation: leave it out of v1. A script against the public API can
+   turn a family such as `tier:1`, `Tier 1` into a property.
+3. **Recommendations not yet confirmed.** The body does not apply them yet.
+   - **No option-list lock in v1.** A lock is the later permission on option
+     create.
+   - **Tags stay outside the properties API.** A Tags view adds a second
+     write path.
+   - **One value table for each resource**, with a real FK and
+     `ON DELETE CASCADE`, so no orphan sweep runs.
+   - **A delete removes definitions and options, like tags.** No archive.
+   - **No `appliesTo`.** A definition applies to workflows and Agents. One
+     less field to validate and to filter on.
+   - **Member deletion: move to the owner of a personal transfer project.**
+     The clear is settled by `ON DELETE CASCADE`. `transferId` is a project
+     id (`users.controller.ts:197`), and a module handler receives it in
+     `deleteAllForUser` before the account row goes
+     (`ownership-transfer.service.ts:131`). A personal project has one owner
+     to move the value to. A team project has none, so the value clears.
+4. **Where the code lives.** Recommendation: a workspace module in
+   `packages/modules/asset-properties`, with the entities, migrations and
+   filter helper in `@n8n/db`. The product lead decides.
+5. **Tag filters keep names in the public API.** The public API and the n8n
+   API node filter tags by name. The new API uses ids. Recommendation: keep
+   both shapes in v1, because a change to names breaks callers.
+6. **The limit of 50 custom properties.** Recommendation: keep 50. It keeps
+   the filter bar and the definition response small. Raise it when a
+   customer asks, with data.
+7. **MCP and Instance AI tag case handling.** The two handle tag case in
+   different ways, and Instance AI replaces all tags on a write.
+   Recommendation, as a separate change: both use the `PATCH` partial map,
+   and tag writes match names without case before they create a tag.
 
 ## Appendix: the cost of phase 3
 
