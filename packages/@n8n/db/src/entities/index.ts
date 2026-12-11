@@ -80,6 +80,8 @@ import { Scope } from './scope';
 import { SecretsProviderConnection } from './secrets-provider-connection';
 import { Settings } from './settings';
 import { SharedCredentials } from './shared-credentials';
+import { DeletedCredential } from './deleted-credential';
+import { DeletedCredentialSharing } from './deleted-credential-sharing';
 import { SharedWorkflow } from './shared-workflow';
 import { TagEntity } from './tag-entity';
 import { TestCaseExecution } from './test-case-execution.ee';
@@ -129,6 +131,8 @@ import { WorkflowStatistics } from './workflow-statistics';
 import { WorkflowTagMapping } from './workflow-tag-mapping';
 
 export {
+	DeletedCredential,
+	DeletedCredentialSharing,
 	AgentExecutionStatistics,
 	Person,
 	ServiceAccount,
@@ -249,6 +253,8 @@ export {
 };
 
 export const entities = {
+	DeletedCredential,
+	DeletedCredentialSharing,
 	AgentExecutionStatistics,
 	ActivityEvent,
 	AgentEvalDataset,

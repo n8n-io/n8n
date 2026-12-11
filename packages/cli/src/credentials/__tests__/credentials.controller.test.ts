@@ -73,6 +73,7 @@ describe('CredentialsController', () => {
 		mock(), // policyEnforcementService
 		mock(), // credentialsPermissionChecker
 		mock(), // credentialRestrictions
+		mock(), // deletedCredentialAccessRepository
 	);
 
 	// Spy on methods that need to be mocked in tests

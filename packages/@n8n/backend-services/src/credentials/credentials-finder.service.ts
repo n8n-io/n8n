@@ -2,6 +2,7 @@ import {
 	type CredentialAccessRoles,
 	CredentialAccessRepository,
 	CredentialsEntity,
+	DeletedCredentialAccessRepository,
 	type OperationContext,
 	type Project,
 	type User,
@@ -53,6 +54,7 @@ export class CredentialsFinderService {
 	constructor(
 		private readonly credentialAccessRepository: CredentialAccessRepository,
 		private readonly roleService: RoleService,
+		private readonly deletedCredentialAccessRepository: DeletedCredentialAccessRepository,
 	) {}
 
 	/**
@@ -333,6 +335,58 @@ export class CredentialsFinderService {
 		);
 
 		return await this.describeCredentials(credentialIds.filter((id) => !usableIds.has(id)));
+	}
+
+	/**
+	 * For credentials that no longer exist: which ones n8n recorded when they were
+	 * deleted, and which of those `user` could use at the time, with the same rules as
+	 * {@link findUnusableCredentialsForUser} and the user's current project
+	 * memberships. Only execution redaction asks: a deleted credential stays unusable
+	 * for a run.
+	 */
+	async findDeletedCredentialAccessForUser(
+		user: User,
+		credentialIds: string[],
+		{ ignoreGlobalUseScope = false }: { ignoreGlobalUseScope?: boolean } = {},
+	): Promise<{ recorded: Set<string>; usable: Set<string> }> {
+		const usable = new Set<string>();
+		if (credentialIds.length === 0) return { recorded: new Set(), usable };
+
+		const recorded = await this.deletedCredentialAccessRepository.findRecordedIds(credentialIds);
+		if (recorded.size === 0) return { recorded, usable };
+		const recordedIds = [...recorded];
+
+		if (!ignoreGlobalUseScope && hasGlobalScope(user, 'credential:use')) {
+			return { recorded, usable: new Set(recordedIds) };
+		}
+
+		const access = await this.resolveAccessRoles(
+			user.id,
+			CREDENTIAL_USABILITY_SCOPES,
+			{},
+			// A see-only role can read a credential but not use it.
+			true,
+		);
+		const [shared, global] = await Promise.all([
+			this.deletedCredentialAccessRepository.findIdsSharedWithUser(recordedIds, access),
+			// Every user could use a global credential.
+			this.deletedCredentialAccessRepository.findGlobalIds(recordedIds),
+		]);
+		for (const id of [...shared, ...global]) usable.add(id);
+
+		// The instance owner and admins were members of every team project.
+		if (IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS.includes(user.role.slug)) {
+			const remainingIds = recordedIds.filter((id) => !usable.has(id));
+			if (remainingIds.length > 0) {
+				const teamIds = await this.deletedCredentialAccessRepository.findIdsSharedWithTeamProject(
+					remainingIds,
+					access.credentialRoles,
+				);
+				for (const id of teamIds) usable.add(id);
+			}
+		}
+
+		return { recorded, usable };
 	}
 
 	/**

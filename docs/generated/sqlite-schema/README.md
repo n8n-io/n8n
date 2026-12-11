@@ -78,6 +78,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [credentials_entity](credentials_entity.md) | 14 |  | table |
 | [data_table](data_table.md) | 5 |  | table |
 | [data_table_column](data_table_column.md) | 7 |  | table |
+| [deleted_credential](deleted_credential.md) | 3 |  | table |
+| [deleted_credential_sharing](deleted_credential_sharing.md) | 3 |  | table |
 | [deployment_key](deployment_key.md) | 7 |  | table |
 | [dynamic_credential_entry](dynamic_credential_entry.md) | 6 |  | table |
 | [dynamic_credential_resolver](dynamic_credential_resolver.md) | 6 |  | table |
@@ -363,6 +365,8 @@ erDiagram
 "credentials_entity" }o--o| "dynamic_credential_resolver" : "FOREIGN KEY (resolverId) REFERENCES dynamic_credential_resolver (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "data_table" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "data_table_column" }o--|| "data_table" : "FOREIGN KEY (dataTableId) REFERENCES data_table (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"deleted_credential_sharing" |o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"deleted_credential_sharing" |o--|| "deleted_credential" : "FOREIGN KEY (credentialId) REFERENCES deleted_credential (credentialId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "dynamic_credential_entry" |o--|| "dynamic_credential_resolver" : "FOREIGN KEY (resolver_id) REFERENCES dynamic_credential_resolver (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "dynamic_credential_entry" |o--|| "credentials_entity" : "FOREIGN KEY (credential_id) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "dynamic_credential_user_entry" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -1382,6 +1386,16 @@ erDiagram
   varchar_128_ name
   varchar_32_ type
   datetime_3_ updatedAt
+}
+"deleted_credential" {
+  varchar_36_ credentialId PK
+  datetime_3_ deletedAt
+  boolean isGlobal
+}
+"deleted_credential_sharing" {
+  varchar_36_ credentialId PK
+  varchar_36_ projectId PK
+  varchar_128_ role
 }
 "deployment_key" {
   varchar_20_ algorithm

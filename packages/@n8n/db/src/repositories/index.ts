@@ -24,6 +24,7 @@ export {
 	CredentialAccessRepository,
 	type CredentialAccessRoles,
 } from './credential-access.repository';
+export { DeletedCredentialAccessRepository } from './deleted-credential-access.repository';
 export {
 	CredentialsRepository,
 	CredentialIdConflictError,

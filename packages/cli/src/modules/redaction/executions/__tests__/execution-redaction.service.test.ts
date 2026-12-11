@@ -61,6 +61,11 @@ describe('ExecutionRedactionService', () => {
 		// Default: user lacks execution:reveal scope
 		workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
 		fullItemRedactionStrategy.apply.mockResolvedValue(undefined);
+		// Default: no deleted credential was recorded
+		credentialsPermissionChecker.findDeletedCredentialAccessForUser.mockResolvedValue({
+			recorded: new Set(),
+			usable: new Set(),
+		});
 		// Default: the workflow lives in a team project
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
 			mock<Project>({ id: 'team-project', type: 'team' }),
@@ -1947,6 +1952,128 @@ describe('ExecutionRedactionService', () => {
 			await service.processExecution(executionUsing('cred-1'), { user: member });
 
 			expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+		});
+
+		describe('with the access recorded at deletion', () => {
+			const recorded = (usable: boolean) =>
+				credentialsPermissionChecker.findDeletedCredentialAccessForUser.mockResolvedValue({
+					recorded: new Set(['cred-1']),
+					usable: new Set(usable ? ['cred-1'] : []),
+				});
+
+			it('does not redact it for a user who could use the credential', async () => {
+				deleted('cred-1');
+				recorded(true);
+
+				await service.processExecution(executionUsing('cred-1'), { user: member });
+
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
+			});
+
+			it('asks for the access of the deleted credentials only', async () => {
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+					inaccessible: ['cred-2'],
+					deleted: ['cred-1'],
+				});
+				recorded(true);
+				const execution = makeExecution({
+					policy: 'none',
+					mode: 'manual',
+					nodes: [
+						nodeWithCredential('cred-1', { id: 'node-1', name: 'DeletedNode' }),
+						nodeWithCredential('cred-2', { id: 'node-2', name: 'InaccessibleNode' }),
+					],
+				});
+
+				await service.processExecution(execution, { user: member });
+
+				expect(
+					credentialsPermissionChecker.findDeletedCredentialAccessForUser,
+				).toHaveBeenCalledWith(member, ['cred-1'], { ignoreGlobalUseScope: true });
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
+				expect(context.inaccessibleCredentialIds).toEqual(['cred-2']);
+			});
+
+			it('redacts it for a user who could not use the credential, who cannot reveal it', async () => {
+				deleted('cred-1');
+				recorded(false);
+
+				await service.processExecution(executionUsing('cred-1'), { user: member });
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceDeletedCredentialRedaction).toBe(true);
+				expect(context.userCanReveal).toBe(false);
+
+				await expect(
+					service.processExecution(executionUsing('cred-1'), {
+						user: member,
+						redactExecutionData: false,
+					}),
+				).rejects.toThrow(ForbiddenError);
+			});
+
+			it('shows it to a user with the credential:share scope when no redaction policy applies', async () => {
+				deleted('cred-1');
+				recorded(false);
+
+				await service.processExecution(executionUsing('cred-1'), { user: admin });
+
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
+			});
+
+			it('lets a user with the credential:share scope reveal it when a redaction policy applies', async () => {
+				deleted('cred-1');
+				recorded(false);
+				workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+					new Set(['workflow-123']),
+				);
+
+				await service.processExecution(
+					makeExecution({ policy: 'all', mode: 'trigger', nodes: [nodeWithCredential('cred-1')] }),
+					{ user: admin },
+				);
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceDeletedCredentialRedaction).toBe(true);
+				expect(context.userCanReveal).toBe(true);
+			});
+
+			it('does not exempt the owner of the personal project', async () => {
+				deleted('cred-1');
+				recorded(false);
+				ownershipService.getWorkflowProjectCached.mockResolvedValue(
+					mock<Project>({ id: 'personal-project', type: 'personal' }),
+				);
+				ownershipService.getPersonalProjectOwnerCached.mockResolvedValue(
+					mock<User>({ id: member.id }),
+				);
+
+				await service.processExecution(executionUsing('cred-1'), { user: member });
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceDeletedCredentialRedaction).toBe(true);
+				expect(context.userCanReveal).toBe(false);
+			});
+
+			it('does not exempt the user an end-user credential execution ran as', async () => {
+				deleted('cred-1');
+				recorded(false);
+				const execution = () =>
+					makeExecution({
+						policy: 'none',
+						mode: 'manual',
+						withDynamicCredentials: true,
+						executedByUserId: member.id,
+						nodes: [nodeWithCredential('cred-1')],
+					});
+
+				await service.processExecution(execution(), { user: member });
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceDeletedCredentialRedaction).toBe(true);
+				expect(context.userCanReveal).toBe(false);
+
+				await expect(
+					service.processExecution(execution(), { user: member, redactExecutionData: false }),
+				).rejects.toThrow(ForbiddenError);
+			});
 		});
 
 		describe('in an end-user credential execution', () => {

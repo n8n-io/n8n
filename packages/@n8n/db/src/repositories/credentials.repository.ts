@@ -173,6 +173,11 @@ export class CredentialsRepository extends BaseRepository<CredentialsEntity> {
 		return count > 0;
 	}
 
+	/** Deletes a credential row. Its sharing rows go with it through the foreign key. */
+	async deleteById(id: string, ctx: OperationContext = {}): Promise<void> {
+		await this.managerFor(ctx).delete(CredentialsEntity, { id });
+	}
+
 	async existsById(id: string, ctx: OperationContext = {}) {
 		return await this.managerFor(ctx).existsBy(CredentialsEntity, { id });
 	}

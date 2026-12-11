@@ -3,6 +3,7 @@ import { mock } from 'vitest-mock-extended';
 import {
 	type CredentialAccessRepository,
 	type CredentialsEntity,
+	type DeletedCredentialAccessRepository,
 	GLOBAL_ADMIN_ROLE,
 	GLOBAL_MEMBER_ROLE,
 	GLOBAL_OWNER_ROLE,
@@ -33,7 +34,12 @@ const makeCustomUser = (id: string, scopes: Scope[]) =>
 describe('CredentialsFinderService', () => {
 	const accessRepository = mock<CredentialAccessRepository>();
 	const roleService = mock<RoleService>();
-	const service = new CredentialsFinderService(accessRepository, roleService);
+	const deletedAccessRepository = mock<DeletedCredentialAccessRepository>();
+	const service = new CredentialsFinderService(
+		accessRepository,
+		roleService,
+		deletedAccessRepository,
+	);
 	const useRepositoryRoleLoader = () => {
 		accessRepository.findRolesForAccessCheck.mockResolvedValue([]);
 		roleService.rolesWithScope.mockImplementation(async (namespace, _scopes, loadRoles) => {
@@ -812,6 +818,61 @@ describe('CredentialsFinderService', () => {
 				['credential-1'],
 				null,
 			);
+		});
+	});
+
+	describe('findDeletedCredentialAccessForUser', () => {
+		beforeEach(() => {
+			vi.clearAllMocks();
+			useRepositoryRoleLoader();
+		});
+
+		it('looks nothing else up when no credential was recorded', async () => {
+			deletedAccessRepository.findRecordedIds.mockResolvedValue(new Set());
+
+			const result = await service.findDeletedCredentialAccessForUser(member, ['cred-1']);
+
+			expect(result).toEqual({ recorded: new Set(), usable: new Set() });
+			expect(deletedAccessRepository.findIdsSharedWithUser).not.toHaveBeenCalled();
+		});
+
+		it('treats every recorded credential as usable for an instance-wide credential:use', async () => {
+			deletedAccessRepository.findRecordedIds.mockResolvedValue(new Set(['cred-1']));
+
+			const result = await service.findDeletedCredentialAccessForUser(owner, ['cred-1', 'cred-2']);
+
+			expect(result).toEqual({ recorded: new Set(['cred-1']), usable: new Set(['cred-1']) });
+			expect(deletedAccessRepository.findIdsSharedWithUser).not.toHaveBeenCalled();
+		});
+
+		it('combines the shared and global credentials for the user’s own access', async () => {
+			deletedAccessRepository.findRecordedIds.mockResolvedValue(
+				new Set(['shared', 'global', 'other']),
+			);
+			deletedAccessRepository.findIdsSharedWithUser.mockResolvedValue(new Set(['shared']));
+			deletedAccessRepository.findGlobalIds.mockResolvedValue(new Set(['global']));
+
+			const result = await service.findDeletedCredentialAccessForUser(
+				member,
+				['shared', 'global', 'other'],
+				{ ignoreGlobalUseScope: true },
+			);
+
+			expect(result.usable).toEqual(new Set(['shared', 'global']));
+			expect(deletedAccessRepository.findIdsSharedWithTeamProject).not.toHaveBeenCalled();
+		});
+
+		it('counts team-project credentials for the owner, who is in every team project', async () => {
+			deletedAccessRepository.findRecordedIds.mockResolvedValue(new Set(['team', 'personal']));
+			deletedAccessRepository.findIdsSharedWithUser.mockResolvedValue(new Set());
+			deletedAccessRepository.findGlobalIds.mockResolvedValue(new Set());
+			deletedAccessRepository.findIdsSharedWithTeamProject.mockResolvedValue(new Set(['team']));
+
+			const result = await service.findDeletedCredentialAccessForUser(owner, ['team', 'personal'], {
+				ignoreGlobalUseScope: true,
+			});
+
+			expect(result.usable).toEqual(new Set(['team']));
 		});
 	});
 });

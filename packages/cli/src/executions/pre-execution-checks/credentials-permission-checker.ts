@@ -281,6 +281,23 @@ export class CredentialsPermissionChecker {
 	}
 
 	/**
+	 * For deleted credentials: which ones n8n recorded at deletion, and which of those
+	 * `user` could use at the time. A deleted credential stays unusable for a run; only
+	 * redaction asks this, to keep the access to the executions that used it.
+	 */
+	async findDeletedCredentialAccessForUser(
+		user: User,
+		credentialIds: string[],
+		options: { ignoreGlobalUseScope?: boolean } = {},
+	): Promise<{ recorded: Set<string>; usable: Set<string> }> {
+		return await this.credentialsFinderService.findDeletedCredentialAccessForUser(
+			user,
+			credentialIds,
+			options,
+		);
+	}
+
+	/**
 	 * The credentials that `user` can use through their own access: owned, shared
 	 * with them, in a project they belong to, or global. An instance-wide
 	 * `credential:use` does not count. Redaction asks the same question, so the

@@ -8,26 +8,34 @@ import {
 	shareWorkflowWithUsers,
 	testDb,
 } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
-import { CredentialsRepository, ProjectRepository } from '@n8n/db';
+import type { Project, User } from '@n8n/db';
+import {
+	CredentialsRepository,
+	DeletedCredentialAccessRepository,
+	ProjectRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
 import type { IRunData } from 'n8n-workflow';
 import { createRunExecutionData } from 'n8n-workflow';
 
+import { CredentialsService } from '@/credentials/credentials.service';
+import { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
 import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
-import { createCredentials } from '@test-integration/db/credentials';
+import { createCredentials, shareCredentialWithUsers } from '@test-integration/db/credentials';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner, createUser } from '@test-integration/db/users';
 
 import { ExecutionRedactionService } from '../execution-redaction.service';
 
 /**
- * Nobody can use a deleted credential, and n8n does not know who could use it
- * before. Its executions stay redacted. A user with the global
- * `credential:share` scope can reveal them, and sees them directly when no
- * redaction policy applies. The owner of the personal project that holds the
- * workflow saw the data before, so it stays visible to them.
+ * When n8n deletes a credential, it records who could use it. A user who could
+ * use the credential keeps seeing its executions. For a credential deleted
+ * before n8n recorded this, n8n does not know who could use it. Its executions
+ * stay redacted. A user with the global `credential:share` scope can reveal
+ * them, and sees them directly when no redaction policy applies. The owner of
+ * the personal project that holds the workflow saw the data before, so it stays
+ * visible to them.
  */
 describe('ExecutionRedactionService with deleted credentials (integration)', () => {
 	mockInstance(InstanceRedactionEnforcementService);
@@ -121,6 +129,8 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 			'WorkflowEntity',
 			'SharedCredentials',
 			'CredentialsEntity',
+			'DeletedCredentialSharing',
+			'DeletedCredential',
 		]);
 	});
 
@@ -225,6 +235,146 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 		});
 
 		expect(outputOf(execution)).toEqual(OUTPUT);
+	});
+
+	describe('with the access recorded at deletion', () => {
+		/** Deletes the credential the way a user does, which records its access. */
+		const deleteCredential = async (credentialId: string) => {
+			expect(await Container.get(CredentialsService).delete(owner, credentialId)).toBe(true);
+		};
+
+		const createCredentialIn = async (project: Project) =>
+			await createCredentials(
+				{ name: 'Action Network', type: 'actionNetworkApi', data: '' },
+				project,
+			);
+
+		const expectVisible = async (user: User, workflowId: string, credentialId: string) => {
+			const execution = await redaction.processExecution(executionUsing(workflowId, credentialId), {
+				user,
+			});
+			expect(execution.data.redactionInfo).toBeUndefined();
+			expect(outputOf(execution)).toEqual(OUTPUT);
+		};
+
+		const expectRedacted = async (
+			user: User,
+			workflowId: string,
+			credentialId: string,
+			canReveal: boolean,
+		) => {
+			const execution = await redaction.processExecution(executionUsing(workflowId, credentialId), {
+				user,
+			});
+			expect(execution.data.redactionInfo).toEqual({
+				isRedacted: true,
+				reason: 'credential_deleted',
+				canReveal,
+			});
+			expect(outputOf(execution)).toEqual({});
+		};
+
+		it('keeps showing the execution to the members who could use the credential', async () => {
+			const project = await createTeamProject('Team', owner);
+			await linkUserToProject(editor, project, 'project:editor');
+			const credential = await createCredentialIn(project);
+			const workflow = await createWorkflow({}, project);
+
+			await deleteCredential(credential.id);
+
+			await expectVisible(editor, workflow.id, credential.id);
+			await expectVisible(owner, workflow.id, credential.id);
+		});
+
+		it('redacts it for a project viewer, who could not use the credential', async () => {
+			const project = await createTeamProject('Team', owner);
+			const viewer = await createMember();
+			await linkUserToProject(viewer, project, 'project:viewer');
+			const credential = await createCredentialIn(project);
+			const workflow = await createWorkflow({}, project);
+
+			await deleteCredential(credential.id);
+
+			await expectRedacted(viewer, workflow.id, credential.id, false);
+			await expect(
+				redaction.processExecution(executionUsing(workflow.id, credential.id), {
+					user: viewer,
+					redactExecutionData: false,
+				}),
+			).rejects.toThrow(ForbiddenError);
+		});
+
+		it('keeps showing the execution to a user the personal credential was shared with', async () => {
+			const credentialOwner = await createMember();
+			const credential = await createCredentialIn(
+				await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(credentialOwner.id),
+			);
+			await shareCredentialWithUsers(credential, [editor]);
+			const workflow = await createTeamWorkflow();
+
+			await deleteCredential(credential.id);
+
+			await expectVisible(editor, workflow.id, credential.id);
+			await expectVisible(credentialOwner, workflow.id, credential.id);
+		});
+
+		it('redacts it for a member of another project, who cannot reveal it', async () => {
+			const project = await createTeamProject('Team', owner);
+			const credential = await createCredentialIn(project);
+			const workflow = await createTeamWorkflow();
+
+			await deleteCredential(credential.id);
+
+			await expectRedacted(editor, workflow.id, credential.id, false);
+			// The owner is an implicit member of every team project, so they could use it.
+			await expectVisible(owner, workflow.id, credential.id);
+		});
+
+		it('keeps showing the execution to all users when the credential was global', async () => {
+			const credential = await createCredentialIn(await createTeamProject('Team', owner));
+			await Container.get(CredentialsRepository).update(credential.id, { isGlobal: true });
+			const workflow = await createTeamWorkflow();
+
+			await deleteCredential(credential.id);
+
+			await expectVisible(editor, workflow.id, credential.id);
+		});
+
+		it('moves the access with the resources of a project to another project', async () => {
+			const projects = Container.get(ProjectRepository);
+			const formerMember = await createMember();
+			const successor = await createMember();
+			const formerProject = await projects.getPersonalProjectForUserOrFail(formerMember.id);
+			const successorProject = await projects.getPersonalProjectForUserOrFail(successor.id);
+			const credential = await createCredentialIn(formerProject);
+			const workflow = await createWorkflow({}, formerMember);
+			await deleteCredential(credential.id);
+			await expectRedacted(successor, workflow.id, credential.id, false);
+
+			await Container.get(OwnershipTransferService).transferAllResources(
+				[formerProject.id],
+				successorProject.id,
+			);
+
+			await expectVisible(successor, workflow.id, credential.id);
+			await expectRedacted(formerMember, workflow.id, credential.id, false);
+		});
+
+		it('removes the access of a project when n8n deletes the project', async () => {
+			const credentialProject = await createTeamProject('Credential home', owner);
+			await linkUserToProject(editor, credentialProject, 'project:editor');
+			const credential = await createCredentialIn(credentialProject);
+			const workflow = await createTeamWorkflow();
+			await deleteCredential(credential.id);
+			await expectVisible(editor, workflow.id, credential.id);
+
+			await Container.get(ProjectRepository).delete({ id: credentialProject.id });
+
+			await expectRedacted(editor, workflow.id, credential.id, false);
+			expect(
+				await Container.get(DeletedCredentialAccessRepository).findRecordedIds([credential.id]),
+			).toEqual(new Set([credential.id]));
+		});
 	});
 
 	it('keeps an existing credential the viewer cannot use as the reason', async () => {
