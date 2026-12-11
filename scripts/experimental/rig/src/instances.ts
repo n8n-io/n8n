@@ -22,10 +22,18 @@ import { projectRunning, removeProjectContainers } from './services/compose';
 
 const registrySchema = z.record(
 	z.string(),
-	z.object({ checkout: z.string(), slot: z.number().int().min(0).optional() }),
+	z.object({
+		checkout: z.string(),
+		slot: z.number().int().min(0).optional(),
+		retired: z.literal(true).optional(),
+	}),
 );
 
-/** Instance id to checkout. Only the first instance has no `slot`: it uses the slot in env.yaml. */
+/**
+ * Instance id to checkout. The first instance has no `slot`: it uses the slot in
+ * env.yaml. A retired instance has no slot either: its checkout is gone, and its
+ * id stays taken until the same checkout comes back.
+ */
 export type InstanceRegistry = z.infer<typeof registrySchema>;
 
 /**
@@ -80,7 +88,7 @@ function fromEntry(
 	id: string,
 	entry: InstanceRegistry[string],
 ): Instance {
-	const primary = entry.slot === undefined;
+	const primary = entry.slot === undefined && !entry.retired;
 	return {
 		id,
 		checkout: entry.checkout,
@@ -108,9 +116,9 @@ function repoInstance(paths: EnvPaths, topology: Topology): Instance {
  * a checkout runs it. Later instances stay after a change to `repo:<path>`.
  */
 export function envInstances(paths: EnvPaths, topology: Topology): Instance[] {
-	const instances = Object.entries(readInstances(paths)).map(([id, entry]) =>
-		fromEntry(paths, topology, id, entry),
-	);
+	const instances = Object.entries(readInstances(paths))
+		.filter(([, entry]) => !entry.retired)
+		.map(([id, entry]) => fromEntry(paths, topology, id, entry));
 	if (topology.source !== 'auto') {
 		return [repoInstance(paths, topology), ...instances.filter((instance) => !instance.primary)];
 	}
@@ -135,17 +143,18 @@ export function isStaleInstance(env: string, instance: Instance): boolean {
 	return projectRunning(`${env}_${instance.id}`, instance.paths) === false;
 }
 
-/** Drops stale later instances and removes their containers. Their directory and volumes stay. */
+/** Retires stale later instances and removes their containers. Their directory and volumes stay. */
 function pruneStaleInstances(env: string, paths: EnvPaths, topology: Topology): void {
 	const registry = readInstances(paths);
 	const stale = Object.entries(registry).filter(([id, entry]) => {
+		if (entry.retired) return false;
 		const instance = fromEntry(paths, topology, id, entry);
 		return (
 			isStaleInstance(env, instance) && removeProjectContainers(`${env}_${id}`, instance.paths)
 		);
 	});
 	if (stale.length === 0) return;
-	for (const [id] of stale) delete registry[id];
+	for (const [id, entry] of stale) registry[id] = { checkout: entry.checkout, retired: true };
 	writeInstances(paths, registry);
 }
 
@@ -170,11 +179,11 @@ export function resolveInstance(
 	const registry = readInstances(paths);
 	const real = checkout && realPath(checkout);
 	const known = Object.entries(registry).find(([, entry]) => entry.checkout === real);
-	if (known) return fromEntry(paths, topology, ...known);
+	if (known && !known[1].retired) return fromEntry(paths, topology, ...known);
 	const [primary] = envInstances(paths, topology);
 	if (!real) return primary;
-	const id = uniqueId(registry, real);
-	if (!primary.registered) return { ...primary, id, checkout: real };
+	const id = known ? known[0] : uniqueId(registry, real);
+	if (!primary.registered && !known) return { ...primary, id, checkout: real };
 	return {
 		id,
 		checkout: real,
@@ -244,13 +253,24 @@ export function registerInstance(
 	freeSlot: () => number | undefined,
 ): Instance {
 	if (instance.registered || !instance.id || !instance.checkout) return instance;
+	const { id: loadedId, checkout } = instance;
 	return withInstancesLock(() => {
 		pruneStaleInstances(env, paths, topology);
-		const fresh = resolveInstance(paths, topology, instance.checkout, freeSlot);
-		if (fresh.registered || !fresh.id || !fresh.checkout) return fresh;
-		if (!fresh.primary && fresh.slot === undefined) return fresh;
-		mkdirSync(fresh.paths.instanceRoot, { recursive: true });
+		const resolved = resolveInstance(paths, topology, checkout, freeSlot);
+		if (resolved.registered || !resolved.id || !resolved.checkout) return resolved;
+		if (!resolved.primary && resolved.slot === undefined) return resolved;
 		const registry = readInstances(paths);
+		const taken =
+			Object.hasOwn(registry, loadedId) && registry[loadedId].checkout !== resolved.checkout;
+		// Keep the id this process loaded with, unless another checkout holds it now.
+		const id = taken ? resolved.id : loadedId;
+		const fresh = {
+			...resolved,
+			id,
+			checkout: resolved.checkout,
+			paths: resolved.primary ? paths : paths.instance(id),
+		};
+		mkdirSync(fresh.paths.instanceRoot, { recursive: true });
 		registry[fresh.id] = fresh.primary
 			? { checkout: fresh.checkout }
 			: { checkout: fresh.checkout, slot: fresh.slot };

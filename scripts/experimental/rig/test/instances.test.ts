@@ -254,7 +254,7 @@ describe('instance slots', () => {
 		expect(loadIn(checkout('a')).topology.slot).toBe(5);
 	});
 
-	it('should give the slot of an instance whose checkout is gone to a new instance', () => {
+	it('should give the slot of an instance whose checkout is gone to a new instance and keep its id', () => {
 		saveEnv('web');
 		loadIn(checkout('a')).registerInstance();
 		const gone = loadIn(checkout('b'));
@@ -268,8 +268,15 @@ describe('instance slots', () => {
 		expect(env.topology.slot).toBe(1);
 		expect(readInstances(envPaths('web'))).toEqual({
 			a: { checkout: join(root, 'a') },
+			b: { checkout: join(root, 'b'), retired: true },
 			c: { checkout: join(root, 'c'), slot: 1 },
 		});
+		expect(slotsInUse().get(1)).toEqual(['web (c)']);
+		expect(
+			loadIn(join(root, 'c'))
+				.instances()
+				.map((instance) => instance.instance.id),
+		).toEqual(['a', 'c']);
 		expect(existsSync(gone.paths.dataRoot)).toBe(true);
 
 		const again = loadIn(checkout('b'));
@@ -278,6 +285,19 @@ describe('instance slots', () => {
 		expect(again.instance).toMatchObject({ id: 'b', slot: 2, registered: false });
 		expect(again.paths.instanceRoot).toBe(gone.paths.instanceRoot);
 		expect(loadIn(join(root, 'b')).instance).toMatchObject({ id: 'b', slot: 2, registered: true });
+	});
+
+	it('should give another checkout with the same directory name a new id', () => {
+		goneInstance();
+		const other = checkout('other/b');
+
+		const env = loadIn(other);
+		env.registerInstance();
+
+		expect(env.instance.id).toMatch(/^b-[0-9a-f]{6}$/);
+		expect(env.topology.slot).toBe(1);
+		expect(readInstances(envPaths('web')).b).toEqual({ checkout: join(root, 'b'), retired: true });
+		expect(loadIn(other).instance).toMatchObject({ id: env.instance.id, registered: true });
 	});
 
 	it('should keep the slot of an instance whose checkout is gone while a process of it runs', () => {
@@ -327,7 +347,7 @@ describe('instance slots', () => {
 
 		expect(existsSync(gone.paths.tunnelState)).toBe(false);
 		expect(env.topology.slot).toBe(1);
-		expect(readInstances(envPaths('web')).b).toBeUndefined();
+		expect(readInstances(envPaths('web')).b).toEqual({ checkout: join(root, 'b'), retired: true });
 		const calls = readFileSync(log, 'utf8');
 		expect(calls).toContain(`compose -p rig-web_b -f ${gone.paths.compose} down --remove-orphans`);
 		expect(calls).not.toContain('--volumes');
