@@ -389,9 +389,9 @@ describe('InstanceAiVerificationService', () => {
 
 	describe('verifySearch', () => {
 		it('verifies a Brave draft with restored credential data', async () => {
-			const connection = { type: 'braveSearchApi', data: { apiKey: '__redacted__' } };
+			const connection = { type: 'instanceAiBraveSearchApi', data: { apiKey: '__redacted__' } };
 			settingsService.resolveSearchConnectionForVerification.mockResolvedValue({
-				type: 'braveSearchApi',
+				type: 'instanceAiBraveSearchApi',
 				data: { apiKey: '  saved-key  ' },
 			});
 			braveSearchMock.mockResolvedValue({ results: [{}, {}] } as never);

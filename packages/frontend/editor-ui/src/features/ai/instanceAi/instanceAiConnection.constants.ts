@@ -1,7 +1,9 @@
-import type {
-	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
-	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
-	InstanceAiSandboxProvider,
+import {
+	BRAVE_SEARCH_CREDENTIAL_TYPE,
+	isBraveSearchCredentialType,
+	type INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
+	type INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
+	type InstanceAiSandboxProvider,
 } from '@n8n/api-types';
 import type { BaseTextKey } from '@n8n/i18n';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
@@ -201,9 +203,18 @@ export const INSTANCE_AI_SANDBOX_PROVIDERS = [
 
 export const INSTANCE_AI_SEARCH_PROVIDERS = [
 	{ id: 'searxng', credentialType: 'searXngApi', label: 'SearXNG' },
-	{ id: 'brave', credentialType: 'braveSearchApi', label: 'Brave Search' },
+	{ id: 'brave', credentialType: BRAVE_SEARCH_CREDENTIAL_TYPE, label: 'Brave Search' },
 ] as const satisfies ReadonlyArray<{
 	id: Exclude<InstanceAiSearchProvider, 'disabled'>;
 	credentialType: (typeof INSTANCE_AI_SEARCH_CREDENTIAL_TYPES)[number];
 	label: string;
 }>;
+
+/** Also accepts the credential type of the Brave Search package, which older credentials can have. */
+export function searchProviderForCredentialType(
+	credentialType: string | undefined,
+): Exclude<InstanceAiSearchProvider, 'disabled'> | undefined {
+	if (isBraveSearchCredentialType(credentialType)) return 'brave';
+	return INSTANCE_AI_SEARCH_PROVIDERS.find((provider) => provider.credentialType === credentialType)
+		?.id;
+}

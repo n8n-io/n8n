@@ -53,7 +53,8 @@ vi.mock('@/features/credentials/credentials.store', () => ({
 	useCredentialsStore: () => ({
 		getUsableCredentialByType: (type: string) =>
 			[
-				{ id: 'brave-1', name: 'Brave Key', type: 'braveSearchApi' },
+				{ id: 'brave-1', name: 'Brave Key', type: 'instanceAiBraveSearchApi' },
+				{ id: 'brave-package-1', name: 'Brave Package Key', type: 'braveSearchApi' },
 				{ id: 'searxng-1', name: 'SearXNG', type: 'searXngApi' },
 			].filter((credential) => credential.type === type),
 		getCredentialTypeByName: (type: string) => ({ displayName: type }),
@@ -447,7 +448,7 @@ describe('AgentWebSearchSection', () => {
 	});
 
 	it.each([
-		['brave', 'braveSearchApi'],
+		['brave', 'instanceAiBraveSearchApi'],
 		['searxng', 'searXngApi'],
 	] as const)(
 		"creating a credential from the fallback picker opens the credential modal for the provider's type in the panel's project and selects the created credential",
@@ -617,7 +618,7 @@ describe('AgentWebSearchSection', () => {
 			wrapper.findComponent(AgentCredentialSelect).vm.$emit('create');
 			if (expectedCreate) {
 				expect(openNewCredentialMock).toHaveBeenCalledWith(
-					'braveSearchApi',
+					'instanceAiBraveSearchApi',
 					false,
 					false,
 					projectId,
@@ -710,5 +711,18 @@ describe('AgentWebSearchSection', () => {
 		const last = events[events.length - 1][0] as Partial<AgentJsonConfig>;
 		expect(getWebSearchConfig(last)).toEqual({ enabled: true, provider: 'brave' });
 		expect(last.providerTools).toEqual({ 'openai.image_generation': {} });
+	});
+});
+
+describe('Brave credentials with the type of the Brave Search package', () => {
+	it('lists them in the fallback picker together with Agents credentials', () => {
+		const wrapper = mountWithFallbackPicker();
+
+		expect(
+			wrapper
+				.findComponent(AgentCredentialSelect)
+				.props('credentials')
+				.map(({ id }: { id: string }) => id),
+		).toEqual(['brave-1', 'brave-package-1']);
 	});
 });

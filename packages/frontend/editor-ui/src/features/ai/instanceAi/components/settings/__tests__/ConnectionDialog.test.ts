@@ -43,7 +43,7 @@ describe('ConnectionDialog', () => {
 			{ name: 'openRouterApi', displayName: 'OpenRouter', properties: [] },
 			{ name: 'daytonaApi', displayName: 'Daytona', properties: [] },
 			{ name: 'searXngApi', displayName: 'SearXNG', properties: [] },
-			{ name: 'braveSearchApi', displayName: 'Brave Search', properties: [] },
+			{ name: 'instanceAiBraveSearchApi', displayName: 'Brave Search', properties: [] },
 		] as never);
 		store.$patch({
 			settings: {

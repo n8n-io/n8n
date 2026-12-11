@@ -229,7 +229,9 @@ describe('InstanceAiOnboardingView', () => {
 			instanceModelCredentials: [
 				{ id: 'model-credential', name: 'Custom', type: 'customCredential' },
 			],
-			serviceCredentials: [{ id: 'search-credential', name: 'Brave', type: 'braveSearchApi' }],
+			serviceCredentials: [
+				{ id: 'search-credential', name: 'Brave', type: 'instanceAiBraveSearchApi' },
+			],
 		});
 		const { getByTestId } = renderView({ pinia });
 

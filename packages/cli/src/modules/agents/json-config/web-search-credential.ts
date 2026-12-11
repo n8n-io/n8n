@@ -4,7 +4,8 @@ import { UserError } from '@n8n/errors';
 /**
  * n8n credential type the AI Gateway serves each fallback web-search provider
  * under. Only providers the gateway can mint a managed credential for appear
- * here; SearXNG is self-hosted and has no managed path.
+ * here; SearXNG is self-hosted and has no managed path. Brave uses the credential
+ * type of the Brave Search community package, not the type of the Agents credential.
  */
 export const WEB_SEARCH_GATEWAY_CREDENTIAL_TYPES: Record<string, string> = {
 	brave: 'braveSearchApi',

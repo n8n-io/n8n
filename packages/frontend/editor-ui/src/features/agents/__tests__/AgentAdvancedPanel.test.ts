@@ -77,7 +77,7 @@ vi.mock('@/app/composables/useAiGateway', () => ({
 vi.mock('@/features/credentials/credentials.store', () => ({
 	useCredentialsStore: () => ({
 		allCredentials: [
-			{ id: 'brave-1', name: 'Brave Key', type: 'braveSearchApi' },
+			{ id: 'brave-1', name: 'Brave Key', type: 'instanceAiBraveSearchApi' },
 			{ id: 'searxng-1', name: 'SearXNG', type: 'searXngApi' },
 		],
 		getCredentialTypeByName: (type: string) => ({ displayName: type }),

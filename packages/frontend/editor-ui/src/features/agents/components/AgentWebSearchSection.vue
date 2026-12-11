@@ -13,7 +13,11 @@ import {
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import {
+	AI_GATEWAY_MANAGED_TAG,
+	BRAVE_SEARCH_CREDENTIAL_TYPE,
+	BRAVE_SEARCH_PACKAGE_CREDENTIAL_TYPE,
+} from '@n8n/api-types';
 
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
@@ -175,7 +179,19 @@ watch(
 );
 
 const fallbackCredentialType = computed(() =>
-	webSearchMethod.value === 'searxng' ? 'searXngApi' : 'braveSearchApi',
+	webSearchMethod.value === 'searxng' ? 'searXngApi' : BRAVE_SEARCH_CREDENTIAL_TYPE,
+);
+
+// Older Brave credentials keep the type of the Brave Search package on some instances.
+const usableFallbackCredentialTypes = computed(() =>
+	webSearchMethod.value === 'searxng'
+		? ['searXngApi']
+		: [BRAVE_SEARCH_CREDENTIAL_TYPE, BRAVE_SEARCH_PACKAGE_CREDENTIAL_TYPE],
+);
+
+// Gateway credits serve Brave Search under the credential type of the Brave Search package.
+const gatewayCredentialType = computed(() =>
+	webSearchMethod.value === 'searxng' ? 'searXngApi' : BRAVE_SEARCH_PACKAGE_CREDENTIAL_TYPE,
 );
 
 // Balance pill for the managed row, matching NodeCredentials.
@@ -187,7 +203,7 @@ const balancePill = computed(() => getAiGatewayBalancePill(aiGateway.balance.val
 const managedCredentialOption = computed<ManagedCredentialOption | null>(() => {
 	if (
 		!aiGateway.isEnabled.value ||
-		!aiGateway.canServeCredentialType(fallbackCredentialType.value)
+		!aiGateway.canServeCredentialType(gatewayCredentialType.value)
 	) {
 		return null;
 	}
@@ -199,12 +215,14 @@ const managedCredentialOption = computed<ManagedCredentialOption | null>(() => {
 });
 
 const fallbackCredentials = computed<AgentCredentialOption[]>(() =>
-	credentialsStore.getUsableCredentialByType(fallbackCredentialType.value).map((credential) => ({
-		id: credential.id,
-		name: credential.name,
-		typeDisplayName: credentialsStore.getCredentialTypeByName(credential.type)?.displayName,
-		homeProject: credential.homeProject,
-	})),
+	usableFallbackCredentialTypes.value
+		.flatMap((type) => credentialsStore.getUsableCredentialByType(type))
+		.map((credential) => ({
+			id: credential.id,
+			name: credential.name,
+			typeDisplayName: credentialsStore.getCredentialTypeByName(credential.type)?.displayName,
+			homeProject: credential.homeProject,
+		})),
 );
 
 const projectForPermissions = computed(() => {

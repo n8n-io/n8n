@@ -6,7 +6,7 @@ import { ref, watch } from 'vue';
 
 import {
 	modelProviderForCredentialType,
-	INSTANCE_AI_SEARCH_PROVIDERS,
+	searchProviderForCredentialType,
 } from './instanceAiConnection.constants';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 
@@ -39,9 +39,7 @@ export function buildSetupSnapshot(
 	)?.type;
 	const searchProvider =
 		state.webSearchSource === 'ui'
-			? (INSTANCE_AI_SEARCH_PROVIDERS.find(
-					(provider) => provider.credentialType === searchCredentialType,
-				)?.id ?? null)
+			? (searchProviderForCredentialType(searchCredentialType) ?? null)
 			: state.webSearchSource === 'env'
 				? settings.envManaged?.search.apiKey
 					? 'brave'

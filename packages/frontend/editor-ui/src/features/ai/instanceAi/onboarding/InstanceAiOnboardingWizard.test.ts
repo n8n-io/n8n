@@ -1144,7 +1144,7 @@ describe('InstanceAiOnboardingWizard', () => {
 
 	it.each([
 		['searxng', 'searXngApi', 'apiUrl', 'http://searxng:8080'],
-		['brave', 'braveSearchApi', 'apiKey', 'brave-key'],
+		['brave', 'instanceAiBraveSearchApi', 'apiKey', 'brave-key'],
 	] as const)('verifies and saves a %s search connection', async (provider, type, field, value) => {
 		const { pinia, store } = setupStore();
 		vi.mocked(store.verifySearch).mockResolvedValue({ ok: true, resultCount: 10 });
@@ -1171,7 +1171,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		});
 		store.$patch({
 			serviceCredentials: [
-				{ id: 'search-credential', name: 'Brave Search', type: 'braveSearchApi' },
+				{ id: 'search-credential', name: 'Brave Search', type: 'instanceAiBraveSearchApi' },
 			],
 		});
 		vi.mocked(credentialsStore.getCredentialData).mockResolvedValue({
@@ -1197,7 +1197,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		const { pinia, store } = setupStore();
 		store.$patch({
 			serviceCredentials: [
-				{ id: 'existing-brave', name: 'Existing Brave', type: 'braveSearchApi' },
+				{ id: 'existing-brave', name: 'Existing Brave', type: 'instanceAiBraveSearchApi' },
 				{ id: 'existing-searxng', name: 'Existing SearXNG', type: 'searXngApi' },
 			],
 		});
@@ -1208,7 +1208,7 @@ describe('InstanceAiOnboardingWizard', () => {
 
 		const existingCredential = await findByTestId('n8n-agent-search-existing-credential-select');
 		await fireEvent.click(inputFor(existingCredential));
-		await fireEvent.click(await findByText('Existing Brave · braveSearchApi'));
+		await fireEvent.click(await findByText('Existing Brave · instanceAiBraveSearchApi'));
 		await fireEvent.click(getByTestId('n8n-agent-search-dialog-save'));
 
 		await waitFor(() =>

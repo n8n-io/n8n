@@ -66,7 +66,7 @@ describe('InstanceAiSetupTelemetryService', () => {
 		instanceCredentialBroker.listForUse.mockResolvedValue([
 			{ id: 'model-cred', type: 'openAiApi', name: 'OpenAI key' },
 			{ id: 'previous-model-cred', type: 'anthropicApi', name: 'Anthropic key' },
-			{ id: 'search-cred', type: 'braveSearchApi', name: 'Brave key' },
+			{ id: 'search-cred', type: 'instanceAiBraveSearchApi', name: 'Brave key' },
 			{ id: 'previous-search-cred', type: 'searXngApi', name: 'SearXNG' },
 		] as never);
 		service = createService();

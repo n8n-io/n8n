@@ -2913,7 +2913,26 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'azureEntraCognitiveServicesOAuth2Api',
 ] as const;
 
-export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = ['braveSearchApi', 'searXngApi'] as const;
+/** Credential type of the Brave Search connection for n8n Assistant and Agents. */
+export const BRAVE_SEARCH_CREDENTIAL_TYPE = 'instanceAiBraveSearchApi';
+
+/**
+ * Credential type of the verified Brave Search community package. Gateway credits serve
+ * Brave Search under this type. Credentials of n8n Assistant and Agents also keep this
+ * type on instances where the rename migration could not tell them apart from the
+ * credentials of the package.
+ */
+export const BRAVE_SEARCH_PACKAGE_CREDENTIAL_TYPE = 'braveSearchApi';
+
+export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = [
+	BRAVE_SEARCH_CREDENTIAL_TYPE,
+	BRAVE_SEARCH_PACKAGE_CREDENTIAL_TYPE,
+	'searXngApi',
+] as const;
+
+export function isBraveSearchCredentialType(type: string | undefined): boolean {
+	return type === BRAVE_SEARCH_CREDENTIAL_TYPE || type === BRAVE_SEARCH_PACKAGE_CREDENTIAL_TYPE;
+}
 
 export const INSTANCE_AI_CATALOG_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
 export type InstanceAiCatalogProvider = (typeof INSTANCE_AI_CATALOG_PROVIDERS)[number];

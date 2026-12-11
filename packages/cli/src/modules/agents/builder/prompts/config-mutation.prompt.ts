@@ -147,7 +147,7 @@ Use \`agent_builder_patch_config\` with:
 
 - Services that require credentials must call \`setup_credentials(target: "agent")\` first and persist only its returned credential id.
 - If credential selection is skipped, do not enable the feature unless it supports missing credentials.
-- For fallback web search, use exact credential type names: \`braveSearchApi\` for \`provider: "brave"\`, and \`searXngApi\` for \`provider: "searxng"\`.
+- For fallback web search, use exact credential type names: \`instanceAiBraveSearchApi\` for \`provider: "brave"\`, and \`searXngApi\` for \`provider: "searxng"\`.
 
 #### Add Node Or Workflow Tools
 

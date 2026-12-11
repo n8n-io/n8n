@@ -7,7 +7,11 @@ import type {
 	InstanceAiVerificationFailure,
 	InstanceAiVerificationResponse,
 } from '@n8n/api-types';
-import { hasCustomModelDefaults } from '@n8n/api-types';
+import {
+	hasCustomModelDefaults,
+	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
+	isBraveSearchCredentialType,
+} from '@n8n/api-types';
 import {
 	N8nBadge,
 	N8nButton,
@@ -254,7 +258,7 @@ const allCompatibleCredentials = computed(() => {
 			? INSTANCE_AI_MODEL_PROVIDERS.flatMap(({ credentialTypes }) => credentialTypes)
 			: props.step === 'sandbox'
 				? ['daytonaApi', 'httpHeaderAuth']
-				: INSTANCE_AI_SEARCH_PROVIDERS.map(({ credentialType }) => credentialType),
+				: INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
 	);
 	return credentials.filter((credential) => allowedTypes.has(credential.type));
 });
@@ -411,7 +415,7 @@ function applyExistingCredential(credential: InstanceAiProviderConnection): void
 	} else if (props.step === 'sandbox') {
 		sandboxProvider.value = credential.type === 'daytonaApi' ? 'daytona' : 'n8n-sandbox';
 	} else if (props.step === 'search') {
-		searchProvider.value = credential.type === 'braveSearchApi' ? 'brave' : 'searxng';
+		searchProvider.value = isBraveSearchCredentialType(credential.type) ? 'brave' : 'searxng';
 	}
 }
 
@@ -534,8 +538,9 @@ async function hydrateSearch(generation: number): Promise<void> {
 	}
 	const data = await credentialData(assigned.id);
 	if (generation !== hydrationGeneration) return;
-	searchProvider.value = assigned.type === 'braveSearchApi' ? 'brave' : 'searxng';
-	searchInput.value = readString(data, assigned.type === 'braveSearchApi' ? 'apiKey' : 'apiUrl');
+	const isBrave = isBraveSearchCredentialType(assigned.type);
+	searchProvider.value = isBrave ? 'brave' : 'searxng';
+	searchInput.value = readString(data, isBrave ? 'apiKey' : 'apiUrl');
 }
 
 async function hydrate(): Promise<void> {

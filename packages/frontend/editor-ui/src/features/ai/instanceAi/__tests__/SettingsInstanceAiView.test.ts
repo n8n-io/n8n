@@ -193,7 +193,7 @@ describe('SettingsInstanceAiView', () => {
 				],
 			},
 			{
-				name: 'braveSearchApi',
+				name: 'instanceAiBraveSearchApi',
 				displayName: 'Brave Search',
 				properties: [
 					{

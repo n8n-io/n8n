@@ -5,8 +5,12 @@ import type {
 	INodeProperties,
 } from 'n8n-workflow';
 
-export class BraveSearchApi implements ICredentialType {
-	name = 'braveSearchApi';
+/**
+ * Brave Search connection for web search in n8n Assistant and Agents.
+ * The name is not `braveSearchApi`: the verified Brave Search community package owns that name.
+ */
+export class InstanceAiBraveSearchApi implements ICredentialType {
+	name = 'instanceAiBraveSearchApi';
 
 	displayName = 'Brave Search';
 

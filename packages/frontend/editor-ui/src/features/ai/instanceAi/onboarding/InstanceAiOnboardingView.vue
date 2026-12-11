@@ -11,6 +11,7 @@ import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfigur
 import {
 	modelProviderForCredentialType,
 	INSTANCE_AI_SEARCH_PROVIDERS,
+	searchProviderForCredentialType,
 } from '../instanceAiConnection.constants';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useSetupPageViewTelemetry } from '../instanceAiSetup.telemetry';
@@ -67,10 +68,10 @@ const searchValue = computed(() => {
 	if (configuration.searchState.value === 'env') {
 		return i18n.baseText('instanceAi.onboarding.foundOnServer');
 	}
-	const credentialType = configuration.searchCredential.value?.type;
+	const provider = searchProviderForCredentialType(configuration.searchCredential.value?.type);
 	return (
-		INSTANCE_AI_SEARCH_PROVIDERS.find(({ credentialType: type }) => type === credentialType)
-			?.label ?? i18n.baseText('instanceAi.onboarding.search.label')
+		INSTANCE_AI_SEARCH_PROVIDERS.find(({ id }) => id === provider)?.label ??
+		i18n.baseText('instanceAi.onboarding.search.label')
 	);
 });
 const composeFastPath = computed(

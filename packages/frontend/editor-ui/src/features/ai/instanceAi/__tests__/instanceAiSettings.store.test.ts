@@ -466,7 +466,7 @@ describe('useInstanceAiSettingsStore', () => {
 			const modelPayload = { modelName: 'gpt-5.6-sol' };
 			const sandboxPayload = { provider: 'n8n-sandbox' as const };
 			const searchPayload = {
-				connection: { type: 'braveSearchApi', data: { apiKey: 'key' } },
+				connection: { type: 'instanceAiBraveSearchApi', data: { apiKey: 'key' } },
 			};
 
 			await expect(store.verifyModel(modelPayload)).resolves.toEqual({ ok: true, latencyMs: 10 });

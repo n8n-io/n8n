@@ -267,7 +267,7 @@ describe('InstanceAiSettingsService', () => {
 			);
 			await expect(
 				service.updateAdminSettings({
-					searchConnection: { type: 'braveSearchApi', data: { apiKey: 'database-key' } },
+					searchConnection: { type: 'instanceAiBraveSearchApi', data: { apiKey: 'database-key' } },
 				}),
 			).rejects.toThrow('Cannot update environment-managed fields: searchConnection');
 		});
@@ -291,7 +291,7 @@ describe('InstanceAiSettingsService', () => {
 			await expect(
 				service.updateAdminSettings({
 					searchDisabled: true,
-					searchConnection: { type: 'braveSearchApi', data: { apiKey: 'key' } },
+					searchConnection: { type: 'instanceAiBraveSearchApi', data: { apiKey: 'key' } },
 				}),
 			).rejects.toThrow('Cannot disable web search while configuring a search connection');
 		});
@@ -1055,7 +1055,7 @@ describe('InstanceAiSettingsService', () => {
 							data: { apiUrl: 'https://daytona.example.com', apiKey: 'k' },
 						},
 					},
-					{ searchConnection: { type: 'braveSearchApi', data: { apiKey: 'k' } } },
+					{ searchConnection: { type: 'instanceAiBraveSearchApi', data: { apiKey: 'k' } } },
 				] as const) {
 					await expect(service.updateAdminSettings(update, adminUser)).rejects.toThrow(
 						UnprocessableRequestError,
@@ -1079,7 +1079,7 @@ describe('InstanceAiSettingsService', () => {
 							data: { apiUrl: 'https://daytona.example.com', apiKey: 'k' },
 						},
 					},
-					{ searchConnection: { type: 'braveSearchApi', data: { apiKey: 'k' } } },
+					{ searchConnection: { type: 'instanceAiBraveSearchApi', data: { apiKey: 'k' } } },
 				] as const) {
 					await expect(service.updateAdminSettings(update, adminUser)).rejects.toThrow(
 						UnprocessableRequestError,
@@ -1236,7 +1236,7 @@ describe('InstanceAiSettingsService', () => {
 			[
 				'search',
 				INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
-				{ type: 'braveSearchApi', data: {} },
+				{ type: 'instanceAiBraveSearchApi', data: {} },
 				/apiKey/,
 			],
 		] as const)(
@@ -2561,13 +2561,31 @@ describe('InstanceAiSettingsService', () => {
 	});
 
 	describe('search credential', () => {
+		it.each(['instanceAiBraveSearchApi', 'braveSearchApi'])(
+			'uses the api key of a stored %s credential',
+			async (type) => {
+				globalConfig.instanceAi.braveSearchApiKey = '';
+				globalConfig.instanceAi.searxngUrl = '';
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'search-credential',
+					name: 'Search',
+					type,
+					data: { apiKey: 'credential-key' },
+				});
+
+				await expect(service.resolveSearchConfig()).resolves.toEqual({
+					braveApiKey: 'credential-key',
+				});
+			},
+		);
+
 		it('uses environment search settings without resolving the stored credential', async () => {
 			globalConfig.instanceAi.braveSearchApiKey = 'env-key';
 			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';
 			instanceCredentialBroker.resolveForUse.mockResolvedValue({
 				id: 'search-credential',
 				name: 'Search',
-				type: 'braveSearchApi',
+				type: 'instanceAiBraveSearchApi',
 				data: { apiKey: 'credential-key' },
 			});
 
@@ -2598,7 +2616,7 @@ describe('InstanceAiSettingsService', () => {
 			instanceCredentialBroker.resolveForUse.mockResolvedValue({
 				id: 'search-credential',
 				name: 'Search',
-				type: 'braveSearchApi',
+				type: 'instanceAiBraveSearchApi',
 				data: {},
 			});
 
@@ -3029,7 +3047,7 @@ describe('InstanceAiSettingsService', () => {
 				return {
 					id: 'search-credential',
 					name: 'Search',
-					type: 'braveSearchApi',
+					type: 'instanceAiBraveSearchApi',
 					data: { apiKey: 'saved-search-key' },
 				} as never;
 			});
@@ -3053,10 +3071,13 @@ describe('InstanceAiSettingsService', () => {
 			});
 			await expect(
 				service.resolveSearchConnectionForVerification({
-					type: 'braveSearchApi',
+					type: 'instanceAiBraveSearchApi',
 					data: { apiKey: '__redacted__' },
 				}),
-			).resolves.toEqual({ type: 'braveSearchApi', data: { apiKey: 'saved-search-key' } });
+			).resolves.toEqual({
+				type: 'instanceAiBraveSearchApi',
+				data: { apiKey: 'saved-search-key' },
+			});
 		});
 
 		it('rejects a missing prepared connection', async () => {
@@ -3151,7 +3172,7 @@ describe('InstanceAiSettingsService', () => {
 
 			expect(() =>
 				service.buildModelConfigForConnection(
-					{ type: 'braveSearchApi', data: { apiKey: 'key' } },
+					{ type: 'instanceAiBraveSearchApi', data: { apiKey: 'key' } },
 					'gpt-5.4',
 				),
 			).toThrow('is not supported for the model');

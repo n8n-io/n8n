@@ -10,6 +10,7 @@ import {
 	deriveInstanceAiSetupState,
 	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
 	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
+	isBraveSearchCredentialType,
 	resolveInstanceAiPermissions,
 } from '@n8n/api-types';
 import type {
@@ -1405,7 +1406,7 @@ export class InstanceAiSettingsService {
 		);
 		if (!resolved) return envConfig;
 		const { type, data } = resolved;
-		if (type === 'braveSearchApi' && typeof data.apiKey === 'string' && data.apiKey) {
+		if (isBraveSearchCredentialType(type) && typeof data.apiKey === 'string' && data.apiKey) {
 			return { braveApiKey: data.apiKey };
 		}
 		if (type === 'searXngApi' && typeof data.apiUrl === 'string' && data.apiUrl) {

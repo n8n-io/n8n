@@ -33,6 +33,7 @@ type SetupSnapshot = InferTelemetryProps<
 >;
 
 const CREDENTIAL_TO_SEARCH_PROVIDER: Record<string, 'brave' | 'searxng'> = {
+	instanceAiBraveSearchApi: 'brave',
 	braveSearchApi: 'brave',
 	searXngApi: 'searxng',
 } satisfies Record<(typeof INSTANCE_AI_SEARCH_CREDENTIAL_TYPES)[number], 'brave' | 'searxng'>;
