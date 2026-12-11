@@ -585,14 +585,34 @@ describe('command line', () => {
 		};
 	}
 
-	it('prints the keys as JSON on stdout and a summary on stderr', () => {
-		const root = createFixture({
+	function fixtureWithWarning() {
+		return createFixture({
 			[APP]: vue({ script: "baseText('a.key');\nbaseText(dynamicKey);" }),
 			'en.json': JSON.stringify({ 'a.key': 'A', 'b.key': 'B' }),
 		});
+	}
+
+	it('prints the keys as JSON on stdout and only the key count on stderr', () => {
+		const root = fixtureWithWarning();
 		const io = capture();
 
 		const code = run({ argv: [join(root, 'en.json')], root, config: config(), ...io });
+
+		assert.equal(code, 0);
+		assert.deepEqual(JSON.parse(io.output.stdout), { 'a.key': 'A' });
+		assert.equal(io.output.stderr, 'Kept 1 of 2 keys.\n');
+	});
+
+	it('prints the warnings on stderr with --warnings', () => {
+		const root = fixtureWithWarning();
+		const io = capture();
+
+		const code = run({
+			argv: ['--warnings', join(root, 'en.json')],
+			root,
+			config: config(),
+			...io,
+		});
 
 		assert.equal(code, 0);
 		assert.deepEqual(JSON.parse(io.output.stdout), { 'a.key': 'A' });
@@ -600,6 +620,15 @@ describe('command line', () => {
 			io.output.stderr,
 			`Kept 1 of 2 keys.\n1 warning:\n  ${APP}:3: cannot resolve the key of baseText(dynamicKey)\n`,
 		);
+	});
+
+	it('fails with the usage for an unknown option', () => {
+		const io = capture();
+
+		const code = run({ argv: ['--verbose', 'en.json'], root: tmpdir(), config: config(), ...io });
+
+		assert.equal(code, 1);
+		assert.match(io.output.stderr, /Usage:/);
 	});
 
 	it('fails when the input is not a JSON object', () => {
@@ -621,7 +650,7 @@ describe('command line', () => {
 		assert.equal(code, 1);
 		assert.match(
 			io.output.stderr,
-			/Usage: node scripts\/i18n\/extract-canvas-only-keys\/extract-canvas-only-keys\.mjs <en\.json>/,
+			/Usage: node scripts\/i18n\/extract-canvas-only-keys\/extract-canvas-only-keys\.mjs \[--warnings\] <en\.json>/,
 		);
 	});
 });

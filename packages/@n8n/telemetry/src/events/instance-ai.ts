@@ -637,6 +637,15 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.describe('Deprecated: PostHog experiment exposure. No longer emitted.'),
 		}),
 	},
+	USER_CLICKED_REVIEW_WITH_ASSISTANT: {
+		name: 'User clicked review with Assistant',
+		description:
+			'The user clicked Review with Assistant. Fires on the click, before the editor saves the workflow and opens n8n Assistant with a review request. "Instance AI opened from editor" reports that the Assistant opened.',
+		properties: z.object({
+			source: z.enum(['workflow_menu']).describe('Surface where the user clicked'),
+			workflow_id: z.string(),
+		}),
+	},
 	USER_CLICKED_FIX_WITH_ASSISTANT: {
 		name: 'User clicked fix with Assistant',
 		description:
@@ -647,6 +656,31 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.describe('The surface where the user clicked'),
 			workflow_id: z.string(),
 			execution_id: z.string(),
+		}),
+	},
+	USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS: {
+		name: 'User viewed Assistant next steps after publish',
+		description:
+			'The "What do you want to do next?" card replaced the composer after n8n Assistant published a workflow. Fires each time the card shows, also after a reload.',
+		properties: z.object({
+			thread_id: z.string(),
+			workflow_id: z.string().describe('The published workflow'),
+			runtime: assistantRuntime,
+		}),
+	},
+	USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP: {
+		name: 'User selected Assistant next step after publish',
+		description:
+			'The user selected an option on the "What do you want to do next?" card after n8n Assistant published a workflow. Fires on the click, before the option runs.',
+		properties: z.object({
+			thread_id: z.string(),
+			workflow_id: z.string().describe('The published workflow'),
+			runtime: assistantRuntime,
+			option: z
+				.enum(['self_healing', 'error_notifications', 'continue_chatting'])
+				.describe(
+					"'self_healing' opens a new self-healing configuration. 'error_notifications' asks n8n Assistant for an error workflow. 'continue_chatting' gives the composer back",
+				),
 		}),
 	},
 	TOOLS_LIST_OPENED: {

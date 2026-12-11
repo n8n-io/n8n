@@ -47,6 +47,9 @@ describe('eval-mock-helpers', () => {
 				'credentials',
 				'authHeader',
 				'connectionString',
+				// Also match a config pattern: the secret pattern must win.
+				'databasePassword',
+				'projectApiKey',
 			];
 			for (const name of secretNames) {
 				expect(isSecretCredentialProperty(credProp({ name }))).toBe(true);
@@ -94,10 +97,24 @@ describe('eval-mock-helpers', () => {
 			expect(isSecretCredentialProperty(credProp({ name: 'customField' }))).toBe(true);
 		});
 
-		it('should treat secret name patterns as secret even when type is non-string', () => {
-			// Secret name patterns take priority over type-based classification
+		it.each([
+			credProp({ name: 'allowUnauthorizedCerts', type: 'boolean', default: false }),
+			credProp({ name: 'tokenExpiredStatusCode', type: 'number', default: 401 }),
+			credProp({
+				name: 'authentication',
+				type: 'options',
+				default: 'basicAuth',
+				options: [{ name: 'Basic Auth', value: 'basicAuth' }],
+			}),
+		])('should classify non-string $name as config despite a secret-like name', (prop) => {
+			expect(isSecretCredentialProperty(prop)).toBe(false);
+		});
+
+		it('should classify a non-string property marked as password as secret', () => {
 			expect(
-				isSecretCredentialProperty(credProp({ name: 'apiKey', type: 'number', default: 0 })),
+				isSecretCredentialProperty(
+					credProp({ name: 'pin', type: 'number', default: 0, typeOptions: { password: true } }),
+				),
 			).toBe(true);
 		});
 	});
@@ -163,6 +180,26 @@ describe('eval-mock-helpers', () => {
 			// Config
 			expect(result.region).toBe('us-east-1');
 			expect(result.customEndpoint).toBe('https://s3.amazonaws.com');
+		});
+
+		it('should keep the JWT key type default so the node signs with the passphrase', () => {
+			const result = buildEvalMockCredentials([
+				credProp({
+					name: 'keyType',
+					type: 'options',
+					default: 'passphrase',
+					options: [
+						{ name: 'Passphrase', value: 'passphrase' },
+						{ name: 'PEM Key', value: 'pemKey' },
+					],
+				}),
+				credProp({ name: 'secret', typeOptions: { password: true } }),
+				credProp({ name: 'algorithm', type: 'options', default: 'HS256' }),
+			]);
+
+			expect(result.keyType).toBe('passphrase');
+			expect(result.secret).toBe('<secret>');
+			expect(result.algorithm).toBe('HS256');
 		});
 
 		it('should always include oauthTokenData with access_token, token_type, and refresh_token', () => {

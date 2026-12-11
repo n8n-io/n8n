@@ -11,6 +11,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
+import CollectionsSandboxCallout from '@/features/shared/knowledge/CollectionsSandboxCallout.vue';
 import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
 import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
@@ -313,6 +314,11 @@ function openManageCollections() {
 			data-testid="agent-collections-picker"
 			@update:open="pickerOpen = $event"
 		>
+			<template v-if="!sandboxConfigured" #headerNotice>
+				<div :class="$style.sandboxNotice">
+					<CollectionsSandboxCallout />
+				</div>
+			</template>
 			<div :class="$style.picker">
 				<ToolsConnectionModal
 					:open="pickerOpen"
@@ -387,6 +393,10 @@ function openManageCollections() {
 	> .chip {
 		width: 100%;
 	}
+}
+
+.sandboxNotice {
+	contain: inline-size;
 }
 
 .picker {
