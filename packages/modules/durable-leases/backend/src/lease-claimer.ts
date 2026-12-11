@@ -350,6 +350,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				});
 			}, config.disarmGraceSeconds * 1000);
 		};
+		// Attached before `hold` so an abort in the holder's first tick still arms the warning.
 		lease.signal.addEventListener('abort', onAbort, { once: true });
 		try {
 			await hold(lease);
@@ -358,6 +359,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			message = messageOf(error);
 			logger.warn('Lease holder failed', { kind, key: lease.key, error });
 		}
+		// The lease stays registered during the release write, so a later abort must not arm a warning.
 		lease.signal.removeEventListener('abort', onAbort);
 		clearTimeout(startTimer);
 		clearTimeout(graceTimer);

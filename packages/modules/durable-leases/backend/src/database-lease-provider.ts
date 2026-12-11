@@ -36,6 +36,7 @@ export interface DatabaseLeaseProviderDeps {
 	logger: Logger;
 }
 
+// Largest number of seconds whose milliseconds fit in a `setTimeout` delay.
 const MAX_START_TIMEOUT_SECONDS = 2_147_483;
 
 type Holder = (lease: Lease<LeaseTransaction>) => Promise<void>;
