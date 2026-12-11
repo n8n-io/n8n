@@ -59,7 +59,10 @@ describe('ExecutionRedactionService', () => {
 		workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
 		fullItemRedactionStrategy.apply.mockResolvedValue(undefined);
 		// Default: viewer can use every credential
-		credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([]);
+		credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+			inaccessible: [],
+			deleted: [],
+		});
 		// Stand-in for the real extraction logic (covered by
 		// credentials-permission-checker.test.ts): the ids of enabled nodes'
 		// credentials, so fixtures built with `nodeWithCredential` behave as
@@ -661,9 +664,10 @@ describe('ExecutionRedactionService', () => {
 		});
 
 		it('passes the login id to execution-data-reveal-failure for an unusable credential', async () => {
-			credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-				'cred-1',
-			]);
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-1'],
+				deleted: [],
+			});
 			const execution = makeExecution({
 				policy: 'none',
 				mode: 'trigger',
@@ -1428,9 +1432,10 @@ describe('ExecutionRedactionService', () => {
 
 	describe('credential usability redaction', () => {
 		it('force-redacts when the viewer cannot use a credential the workflow references', async () => {
-			credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-				'cred-1',
-			]);
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-1'],
+				deleted: [],
+			});
 			const execution = makeExecution({
 				policy: 'none',
 				mode: 'manual',
@@ -1446,9 +1451,10 @@ describe('ExecutionRedactionService', () => {
 		});
 
 		it('passes on only the credentials of this execution that the viewer cannot use', async () => {
-			credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-				'cred-1',
-			]);
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-1'],
+				deleted: [],
+			});
 			const execution = makeExecution({
 				policy: 'none',
 				mode: 'manual',
@@ -1475,14 +1481,15 @@ describe('ExecutionRedactionService', () => {
 			};
 
 			it('force-redacts the parent when the viewer cannot use it', async () => {
-				credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-					'cred-1',
-				]);
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+					inaccessible: ['cred-1'],
+					deleted: [],
+				});
 
 				await service.processExecution(parentCallingSubWorkflow(), { user: mockUser });
 
 				expect(
-					credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser,
+					credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
 				).toHaveBeenCalledWith(mockUser, ['cred-1'], { ignoreGlobalUseScope: true });
 				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
 				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
@@ -1490,7 +1497,10 @@ describe('ExecutionRedactionService', () => {
 			});
 
 			it('does not redact the parent for a viewer who can use it', async () => {
-				credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([]);
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+					inaccessible: [],
+					deleted: [],
+				});
 
 				await service.processExecution(parentCallingSubWorkflow(), { user: mockUser });
 
@@ -1514,9 +1524,10 @@ describe('ExecutionRedactionService', () => {
 			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
 				new Set(['workflow-123']),
 			);
-			credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-				'cred-1',
-			]);
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-1'],
+				deleted: [],
+			});
 			const execution = makeExecution({
 				policy: 'none',
 				mode: 'manual',
@@ -1529,9 +1540,10 @@ describe('ExecutionRedactionService', () => {
 		});
 
 		it('emits execution-data-reveal-failure before the ForbiddenError on the reveal path', async () => {
-			credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-				'cred-1',
-			]);
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-1'],
+				deleted: [],
+			});
 			const execution = makeExecution({
 				policy: 'none',
 				mode: 'manual',
@@ -1564,7 +1576,7 @@ describe('ExecutionRedactionService', () => {
 			await service.processExecution(execution, { user: mockUser });
 
 			expect(
-				credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser,
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
 			).not.toHaveBeenCalled();
 		});
 
@@ -1589,7 +1601,7 @@ describe('ExecutionRedactionService', () => {
 			await service.processExecution(execution, { user: mockUser });
 
 			expect(
-				credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser,
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
 			).not.toHaveBeenCalled();
 			expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
 		});
@@ -1613,10 +1625,10 @@ describe('ExecutionRedactionService', () => {
 			await service.processExecutions(executions, { user: mockUser });
 
 			expect(
-				credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser,
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
 			).toHaveBeenCalledTimes(1);
 			const [, calledIds, options] =
-				credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mock.calls[0];
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mock.calls[0];
 			expect(new Set(calledIds)).toEqual(new Set(['cred-1', 'cred-2']));
 			expect(options).toEqual({ ignoreGlobalUseScope: true });
 		});
@@ -1626,9 +1638,10 @@ describe('ExecutionRedactionService', () => {
 			// `credential:use` scope. Redaction must still ask the real question — does
 			// this specific viewer have personal access to this specific credential —
 			// so an instance owner is redacted the same as anyone else without a grant.
-			credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-				'cred-1',
-			]);
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-1'],
+				deleted: [],
+			});
 			const execution = makeExecution({
 				policy: 'none',
 				mode: 'manual',
@@ -1638,15 +1651,16 @@ describe('ExecutionRedactionService', () => {
 			await service.processExecution(execution, { user: mockUser });
 
 			expect(
-				credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser,
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
 			).toHaveBeenCalledWith(mockUser, ['cred-1'], { ignoreGlobalUseScope: true });
 			expect(fullItemRedactionStrategy.apply).toHaveBeenCalledTimes(1);
 		});
 
 		it('only force-redacts the execution referencing the inaccessible credential', async () => {
-			credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-				'cred-1',
-			]);
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-1'],
+				deleted: [],
+			});
 			const executions = [
 				makeExecution({
 					policy: 'none',
@@ -1670,9 +1684,10 @@ describe('ExecutionRedactionService', () => {
 		});
 
 		it('force-redacts an execution referencing one usable and one unusable credential', async () => {
-			credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser.mockResolvedValue([
-				'cred-2',
-			]);
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-2'],
+				deleted: [],
+			});
 			const execution = makeExecution({
 				policy: 'none',
 				mode: 'manual',
@@ -1685,6 +1700,183 @@ describe('ExecutionRedactionService', () => {
 			await service.processExecution(execution, { user: mockUser });
 
 			expect(fullItemRedactionStrategy.apply).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('deleted credential redaction', () => {
+		const userWithScopes = (...scopes: string[]) =>
+			({
+				...mockUser,
+				id: 'scoped-user',
+				role: { slug: 'custom:role', scopes: scopes.map((slug) => ({ slug })) },
+			}) as unknown as User;
+		const admin = userWithScopes('credential:share');
+		const member = userWithScopes();
+
+		const deleted = (...ids: string[]) =>
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: [],
+				deleted: ids,
+			});
+
+		const executionUsing = (credentialId: string) =>
+			makeExecution({ policy: 'none', mode: 'manual', nodes: [nodeWithCredential(credentialId)] });
+
+		it('redacts by default, even without a redaction policy', async () => {
+			deleted('cred-1');
+
+			await service.processExecution(executionUsing('cred-1'), { user: admin });
+
+			expect(fullItemRedactionStrategy.apply).toHaveBeenCalledTimes(1);
+			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+			expect(context.enforceDeletedCredentialRedaction).toBe(true);
+			expect(context.enforceCredentialUsabilityRedaction).toBe(false);
+		});
+
+		it('lets a user with the credential:share scope reveal it', async () => {
+			deleted('cred-1');
+
+			await service.processExecution(executionUsing('cred-1'), { user: admin });
+
+			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+			expect(context.userCanReveal).toBe(true);
+
+			fullItemRedactionStrategy.apply.mockClear();
+			await service.processExecution(executionUsing('cred-1'), {
+				user: admin,
+				redactExecutionData: false,
+			});
+			expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'execution-data-revealed',
+				expect.objectContaining({ user: admin }),
+			);
+		});
+
+		it('does not let a user without the scope reveal it', async () => {
+			deleted('cred-1');
+			// The execution:reveal scope on the workflow is not enough on its own.
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+				new Set(['workflow-123']),
+			);
+
+			await service.processExecution(executionUsing('cred-1'), { user: member });
+			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+			expect(context.userCanReveal).toBe(false);
+
+			await expect(
+				service.processExecution(executionUsing('cred-1'), {
+					user: member,
+					redactExecutionData: false,
+				}),
+			).rejects.toThrow(ForbiddenError);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'execution-data-reveal-failure',
+				expect.objectContaining({
+					rejectionReason:
+						'User lacks credential:share scope for an execution that used a deleted credential',
+				}),
+			);
+		});
+
+		it('still requires execution:reveal when a redaction policy applies', async () => {
+			deleted('cred-1');
+			const execution = makeExecution({
+				policy: 'all',
+				mode: 'trigger',
+				nodes: [nodeWithCredential('cred-1')],
+			});
+
+			await service.processExecution(execution, { user: admin });
+
+			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+			expect(context.userCanReveal).toBe(false);
+		});
+
+		it('redacts a parent execution whose sub-workflow used a deleted credential', async () => {
+			deleted('cred-1');
+			const execution = makeExecution({ policy: 'none', mode: 'manual', nodes: [] });
+			execution.data.resultData.runData = {
+				'Execute Workflow': [
+					{ startTime: 0, executionTime: 0, usedCredentialIds: ['cred-1'] } as ITaskData,
+				],
+			};
+
+			await service.processExecution(execution, { user: admin });
+
+			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+			expect(context.enforceDeletedCredentialRedaction).toBe(true);
+			expect(context.userCanReveal).toBe(true);
+		});
+
+		it('keeps an existing credential the viewer cannot use as the reason', async () => {
+			credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+				inaccessible: ['cred-2'],
+				deleted: ['cred-1'],
+			});
+			const execution = makeExecution({
+				policy: 'none',
+				mode: 'manual',
+				nodes: [
+					nodeWithCredential('cred-1', { id: 'node-1', name: 'DeletedNode' }),
+					nodeWithCredential('cred-2', { id: 'node-2', name: 'InaccessibleNode' }),
+				],
+			});
+
+			await service.processExecution(execution, { user: admin });
+
+			const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+			expect(context.enforceCredentialUsabilityRedaction).toBe(true);
+			expect(context.enforceDeletedCredentialRedaction).toBe(false);
+			expect(context.inaccessibleCredentialIds).toEqual(['cred-2']);
+			expect(context.userCanReveal).toBe(false);
+		});
+
+		describe('in an end-user credential execution', () => {
+			const dynamicExecutionUsing = (credentialId: string, executedByUserId: string) =>
+				makeExecution({
+					policy: 'none',
+					mode: 'manual',
+					withDynamicCredentials: true,
+					executedByUserId,
+					nodes: [nodeWithCredential(credentialId)],
+				});
+
+			it('lets the user it ran as reveal it without the scope', async () => {
+				deleted('cred-1');
+
+				await service.processExecution(dynamicExecutionUsing('cred-1', member.id), {
+					user: member,
+				});
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceDeletedCredentialRedaction).toBe(true);
+				expect(context.userCanReveal).toBe(true);
+
+				await expect(
+					service.processExecution(dynamicExecutionUsing('cred-1', member.id), {
+						user: member,
+						redactExecutionData: false,
+					}),
+				).resolves.toBeDefined();
+			});
+
+			it('does not let another user reveal it, even with the scope', async () => {
+				deleted('cred-1');
+
+				await service.processExecution(dynamicExecutionUsing('cred-1', 'another-user-id'), {
+					user: admin,
+				});
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceDynCredRedaction).toBe(true);
+				expect(context.userCanReveal).toBe(false);
+
+				await expect(
+					service.processExecution(dynamicExecutionUsing('cred-1', 'another-user-id'), {
+						user: admin,
+						redactExecutionData: false,
+					}),
+				).rejects.toThrow(ForbiddenError);
+			});
 		});
 	});
 });
