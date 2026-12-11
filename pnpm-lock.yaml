@@ -5324,6 +5324,9 @@ importers:
       '@n8n/agents':
         specifier: workspace:*
         version: link:../@n8n/agents
+      '@n8n/ai-gym-ts':
+        specifier: workspace:*
+        version: link:../@n8n/ai-gym-ts
       '@n8n/ai-node-sdk':
         specifier: workspace:*
         version: link:../@n8n/ai-node-sdk
