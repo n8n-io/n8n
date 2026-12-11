@@ -291,7 +291,10 @@ function openManageCollections() {
 				<AgentRemovableChip
 					icon="book-open"
 					:name="collection.name"
-					:remove-label="i18n.baseText('agents.builder.collections.remove')"
+					:action-label="i18n.baseText('agents.builder.collections.remove')"
+					:action-aria-label="
+						i18n.baseText('agents.pillField.remove', { interpolate: { name: collection.name } })
+					"
 					:disabled="props.disabled"
 					:class="$style.chip"
 					test-id="agent-collections-chip"

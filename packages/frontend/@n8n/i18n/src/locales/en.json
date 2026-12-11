@@ -4884,6 +4884,7 @@
 	"settings.context.collections.files.empty": "No files yet",
 	"settings.context.collections.files.label": "Files",
 	"settings.context.collections.files.delete": "Delete file",
+	"settings.context.collections.files.deleteNamed": "Delete {name}",
 	"settings.context.collections.files.deleteModal.description": "Every agent that uses this collection stops finding {name}. This can’t be undone.",
 	"settings.context.collections.files.uploadError": "Could not upload {name}",
 	"settings.context.collections.files.uploadTotalTooLarge.title": "Collection limit reached",

@@ -98,7 +98,10 @@ const alreadyAttachedNotes = computed(() => {
 				<AgentRemovableChip
 					icon="book-open"
 					:name="skill.name || id"
-					:remove-label="i18n.baseText('agents.builder.skills.detach')"
+					:action-label="i18n.baseText('agents.builder.skills.detach')"
+					:action-aria-label="
+						i18n.baseText('agents.pillField.remove', { interpolate: { name: skill.name || id } })
+					"
 					:invalid="(skillIssueMessages.get(id) ?? []).length > 0"
 					:invalid-reasons="skillIssueMessages.get(id) ?? []"
 					:warning="outdatedSkillIds.has(id)"

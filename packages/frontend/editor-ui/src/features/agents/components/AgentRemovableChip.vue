@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
 import { computed, useAttrs } from 'vue';
 
 import AgentChipButton from './AgentChipButton.vue';
@@ -13,10 +12,14 @@ defineOptions({ inheritAttrs: false });
 const props = withDefaults(
 	defineProps<{
 		name: string;
-		/** Tooltip of the remove button. */
-		removeLabel: string;
+		/** Tooltip of the x button, such as "Remove from agent" or "Delete file". */
+		actionLabel: string;
+		/** Names the item, such as "Remove Billing", because a page can hold many x buttons. */
+		actionAriaLabel: string;
 		icon?: IconName;
 		disabled?: boolean;
+		/** Hides the x while the chip stays usable, for a user who can open the item but not change it. */
+		removable?: boolean;
 		invalid?: boolean;
 		invalidReasons?: string[];
 		warning?: boolean;
@@ -27,6 +30,7 @@ const props = withDefaults(
 	{
 		icon: undefined,
 		disabled: false,
+		removable: true,
 		invalid: false,
 		invalidReasons: () => [],
 		warning: false,
@@ -37,7 +41,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ open: []; remove: [] }>();
 
-const i18n = useI18n();
+const showAction = computed(() => props.removable && !props.disabled);
 const attrs = useAttrs();
 const chipAttrs = computed(() => {
 	const { class: _class, ...rest } = attrs;
@@ -46,7 +50,7 @@ const chipAttrs = computed(() => {
 </script>
 
 <template>
-	<div :class="[$style.removableChip, { [$style.removable]: !props.disabled }, attrs.class]">
+	<div :class="[$style.removableChip, { [$style.removable]: showAction }, attrs.class]">
 		<AgentChipButton
 			v-bind="chipAttrs"
 			:icon="props.icon"
@@ -62,15 +66,13 @@ const chipAttrs = computed(() => {
 			{{ props.name }}
 		</AgentChipButton>
 		<!-- A sibling of the chip, because a button cannot hold another button. -->
-		<span v-if="!props.disabled" :class="$style.remove">
-			<N8nTooltip :content="props.removeLabel" placement="top" as-child>
+		<span v-if="showAction" :class="$style.remove">
+			<N8nTooltip :content="props.actionLabel" placement="top" as-child>
 				<N8nIconButton
 					icon="x"
 					variant="ghost"
 					size="small"
-					:aria-label="
-						i18n.baseText('agents.pillField.remove', { interpolate: { name: props.name } })
-					"
+					:aria-label="props.actionAriaLabel"
 					:data-testid="props.testId ? `${props.testId}-remove` : undefined"
 					@click="emit('remove')"
 				/>

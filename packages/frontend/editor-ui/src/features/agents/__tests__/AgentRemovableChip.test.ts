@@ -1,29 +1,26 @@
 import { configure } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import AgentRemovableChip from '@/features/agents/components/AgentRemovableChip.vue';
 
 configure({ testIdAttribute: 'data-testid' });
 
-vi.mock('@n8n/i18n', () => {
-	const i18n = {
-		baseText: (key: string, options?: { interpolate?: Record<string, string> }) =>
-			[key, ...Object.values(options?.interpolate ?? {})].join(' '),
-	};
-	return { useI18n: () => i18n, i18n, i18nInstance: { install: vi.fn() } };
-});
-
 const renderChip = createComponentRenderer(AgentRemovableChip, {
-	props: { name: 'Billing', removeLabel: 'Remove from agent', testId: 'agent-collections-chip' },
+	props: {
+		name: 'Billing',
+		actionLabel: 'Remove from agent',
+		actionAriaLabel: 'Remove Billing',
+		testId: 'agent-collections-chip',
+	},
 });
 
 describe('AgentRemovableChip', () => {
 	it('removes the item from the x without opening it', async () => {
 		const { getByRole, getByTestId, emitted } = renderChip();
 
-		const remove = getByRole('button', { name: 'agents.pillField.remove Billing' });
+		const remove = getByRole('button', { name: 'Remove Billing' });
 		expect(remove).toBe(getByTestId('agent-collections-chip-remove'));
 		await userEvent.click(remove);
 
@@ -43,6 +40,15 @@ describe('AgentRemovableChip', () => {
 	it('offers no x when the chip is disabled', () => {
 		const { queryByRole } = renderChip({ props: { disabled: true } });
 
-		expect(queryByRole('button', { name: 'agents.pillField.remove Billing' })).toBeNull();
+		expect(queryByRole('button', { name: 'Remove Billing' })).toBeNull();
+	});
+
+	it('keeps the chip usable but offers no x when the item cannot be removed', async () => {
+		const { getByRole, queryByRole, emitted } = renderChip({ props: { removable: false } });
+
+		await userEvent.click(getByRole('button', { name: 'Billing' }));
+
+		expect(emitted('open')).toEqual([[]]);
+		expect(queryByRole('button', { name: 'Remove Billing' })).toBeNull();
 	});
 });
