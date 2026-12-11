@@ -1074,6 +1074,33 @@ describe('N8nDataTableServer', () => {
 			expect(screen.getByTestId('data-table-select-page')).toBeDisabled();
 		});
 
+		it('disables the checkbox of a row that cannot be selected', () => {
+			renderTable({
+				rowLabel: (item: Item) => item.firstName,
+				itemSelectable: (item: Item) => item.id !== items[0].id,
+			});
+
+			expect(screen.getByRole('checkbox', { name: `Select ${items[0].firstName}` })).toBeDisabled();
+			expect(screen.getByRole('checkbox', { name: `Select ${items[1].firstName}` })).toBeEnabled();
+		});
+
+		it('hides the checkbox of a row that cannot be selected when the screen asks for it', async () => {
+			const { emitted } = renderTable({
+				rowLabel: (item: Item) => item.firstName,
+				itemSelectable: (item: Item) => item.id !== items[0].id,
+				unselectableCheckbox: 'hidden',
+			});
+
+			expect(
+				screen.queryByRole('checkbox', { name: `Select ${items[0].firstName}` }),
+			).not.toBeInTheDocument();
+			expect(screen.getByRole('checkbox', { name: `Select ${items[1].firstName}` })).toBeEnabled();
+
+			// The header checkbox selects only the rows that can be selected.
+			await userEvent.click(screen.getByRole('checkbox', { name: 'Select all rows on this page' }));
+			expect(emitted('update:selection').at(-1)).toEqual([[items[1].id, items[2].id]]);
+		});
+
 		describe('focusPageCheckbox', () => {
 			const mountTable = (props: Record<string, unknown> = {}) =>
 				mount(N8nDataTableServer<Item>, {

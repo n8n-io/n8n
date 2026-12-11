@@ -77,6 +77,13 @@ const props = withDefaults(
 
 		itemSelectable?: boolean | DeepKeys<T> | ((row: T) => boolean);
 		/**
+		 * What the select column shows for a row that `itemSelectable` excludes: a disabled
+		 * checkbox, or nothing. Use `hidden` when the row can never be selected, such as a row
+		 * with nothing to act on.
+		 * @default 'disabled'
+		 */
+		unselectableCheckbox?: 'disabled' | 'hidden';
+		/**
 		 * The name of a row, for the accessible name of its checkbox: "Select {name}".
 		 * Without it, each row checkbox is named "Select row".
 		 */
@@ -146,6 +153,7 @@ const props = withDefaults(
 	}>(),
 	{
 		itemSelectable: undefined,
+		unselectableCheckbox: 'disabled',
 		// Undefined, not false: without the prop, the table uses the size of the selection.
 		allSelected: undefined,
 		itemValue: 'id',
@@ -528,6 +536,7 @@ const selectColumn: ColumnDef<T> = {
 		});
 	},
 	cell: ({ row }) => {
+		if (!row.getCanSelect() && props.unselectableCheckbox === 'hidden') return null;
 		return h(N8nCheckbox, {
 			modelValue: row.getIsSelected(),
 			disabled: !row.getCanSelect(),
