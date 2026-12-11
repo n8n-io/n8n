@@ -113,6 +113,7 @@ export interface ViewStack {
 	connectionType?: NodeConnectionType;
 	sections?: string[] | NodeViewItemSection[];
 	communityNodeDetails?: CommunityNodeDetails;
+	showRestrictedNodes?: boolean;
 }
 
 const nodePopularityMap = Object.values(nodePopularity).reduce((acc, node) => {
@@ -183,17 +184,23 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		}
 
 		// baselineItems stays unfiltered: it is also the search base, where restricted types stay findable.
-		const browseItems = withoutRestrictedNodes(stack.baselineItems, isNodeItemRestricted);
+		const browseItems = stack.showRestrictedNodes
+			? stack.baselineItems
+			: withoutRestrictedNodes(stack.baselineItems, isNodeItemRestricted);
+		const sinkRestricted = (items: INodeCreateElement[]) =>
+			stack.showRestrictedNodes ? sinkRestrictedNodesLast(items, isNodeItemRestricted) : items;
 
 		// Surface n8n Connect-powered nodes in a dedicated section at the top,
 		// extracted before grouping so they don't also land in the AI sections
 		if (showsAiGatewaySection(stack)) {
 			const extracted = extractAiGatewaySection(browseItems);
 			if (extracted) {
-				return finalizeItems([extracted.section, ...groupIfAiNodes(extracted.rest, stack, true)]);
+				return finalizeItems(
+					sinkRestricted([extracted.section, ...groupIfAiNodes(extracted.rest, stack, true)]),
+				);
 			}
 		}
-		return finalizeItems(groupIfAiNodes(browseItems, stack, true));
+		return finalizeItems(sinkRestricted(groupIfAiNodes(browseItems, stack, true)));
 	});
 
 	const activeViewStack = computed<ViewStack>(() => {
@@ -322,7 +329,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 	// above the registry-derived servers, with a divider in between.
 	function withMcpClientToolFirst(items: INodeCreateElement[]): INodeCreateElement[] {
 		const clientTool = items.find((item) => item.key === AI_MCP_TOOL_NODE_TYPE);
-		if (!clientTool) return items;
+		if (!clientTool || isNodeItemRestricted(AI_MCP_TOOL_NODE_TYPE)) return items;
 
 		const rest = items.filter((item) => item.key !== AI_MCP_TOOL_NODE_TYPE);
 		const clientToolSection: SectionCreateElement = {
@@ -512,6 +519,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 					: undefined,
 				panelClass: relatedAIView?.properties.panelClass,
 				connectionType,
+				showRestrictedNodes: true,
 				baseFilter: (i: INodeCreateElement) => {
 					const displayNode = nodesByConnectionType[connectionType].includes(i.key);
 
