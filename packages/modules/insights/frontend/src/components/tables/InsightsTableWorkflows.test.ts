@@ -1,5 +1,6 @@
 import type { InsightsByWorkflow } from '@n8n/api-types';
 import { createComponentRenderer, useEmitters } from '@n8n/frontend-test-utils';
+import { loadLanguage, setLanguage, type LocaleMessages } from '@n8n/i18n';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { screen, within } from '@testing-library/vue';
@@ -134,9 +135,18 @@ describe('InsightsTableWorkflows', () => {
 
 	afterEach(() => {
 		vi.clearAllMocks();
+		setLanguage('en');
 	});
 
 	describe('basic rendering', () => {
+		it('should show the workflow name header in the active locale', () => {
+			loadLanguage('fr', { 'insights.dashboard.table.name': 'Nom' } as unknown as LocaleMessages);
+
+			renderComponent();
+
+			expect(screen.getByTestId('sort-workflowName')).toHaveTextContent('Nom');
+		});
+
 		it('should display the correct heading', () => {
 			renderComponent();
 
