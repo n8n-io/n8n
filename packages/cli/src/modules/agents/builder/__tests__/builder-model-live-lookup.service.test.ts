@@ -24,6 +24,11 @@ vi.mock('@/workflow-execute-additional-data', () => ({
 	getBase: async (...args: unknown[]) => await getBaseMock(...args),
 }));
 
+const listChatModelNodeModels = vi.fn();
+vi.mock('../../json-config/chat-model-node', () => ({
+	listChatModelNodeModels: (...args: unknown[]) => listChatModelNodeModels(...args) as unknown,
+}));
+
 const user = mock<User>({ id: 'user-1' });
 const projectId = 'project-1';
 
@@ -66,6 +71,40 @@ describe('BuilderModelLiveLookupService', () => {
 		listModelsForProvider.mockReset();
 		getBaseMock.mockReset();
 		getBaseMock.mockResolvedValue(additionalData);
+	});
+
+	describe('list for an installed chat model node', () => {
+		it('lists the models of the node for a usable credential of any type', async () => {
+			const { service, credentialsService } = makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(
+				usable('cred-1', 'gatewayApi'),
+			);
+			listChatModelNodeModels.mockResolvedValue([
+				{ name: 'Gateway Large', value: 'gateway-large' },
+			]);
+
+			const result = await service.lookupChatModelNodeModels(user, projectId, 'cred-1');
+
+			expect(result).toEqual({
+				status: 'success',
+				policy: 'endpoint-only',
+				models: [{ name: 'Gateway Large', value: 'gateway-large' }],
+			});
+			expect(listChatModelNodeModels).toHaveBeenCalledWith({
+				userId: 'user-1',
+				credential: { id: 'cred-1', name: 'My Credential', type: 'gatewayApi' },
+			});
+		});
+
+		it('refuses a credential that the user cannot use in the project', async () => {
+			const { service, credentialsService } = makeService();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+
+			await expect(service.lookupChatModelNodeModels(user, projectId, 'cred-1')).rejects.toThrow(
+				'Credential cred-1 not found or not accessible',
+			);
+			expect(listChatModelNodeModels).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('list for Microsoft Foundry', () => {

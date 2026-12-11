@@ -17,6 +17,7 @@ import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 
 import type { ModelChoice } from './model-lookup.types';
 import { AzureFoundryDeploymentsService } from '../azure-foundry-deployments.service';
+import { listChatModelNodeModels } from '../json-config/chat-model-node';
 import { LLM_PROVIDER_DEFAULTS } from '../llm-provider-defaults';
 import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
 
@@ -131,6 +132,20 @@ export class BuilderModelLiveLookupService {
 	}
 
 	/**
+	 * Lists the models of the installed chat model node that the credential type selects.
+	 * The node's own list is authoritative, so there is no static catalog fallback.
+	 */
+	async lookupChatModelNodeModels(
+		user: User,
+		projectId: string,
+		credentialId: string,
+	): Promise<LiveModelLookupResult> {
+		const usable = await this.findUsableCredential(user, projectId, credentialId);
+		const models = await listChatModelNodeModels({ userId: user.id, credential: usable });
+		return { status: 'success', models, policy: 'endpoint-only' };
+	}
+
+	/**
 	 * Lists the deployments of the Microsoft Foundry project on an Azure OpenAI
 	 * credential. The deployment names are the exact model ids, so the list is
 	 * authoritative (`endpoint-only`) and has no static catalog fallback.
@@ -178,14 +193,14 @@ export class BuilderModelLiveLookupService {
 		user: User,
 		projectId: string,
 		credentialId: string,
-		credentialTypes: readonly string[],
+		credentialTypes?: readonly string[],
 	) {
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,
 			{ projectId, excludePersonalRoute: true, excludeResolvable: true },
 		);
 		const usable = usableCredentials.find((c) => c.id === credentialId);
-		if (!usable || !credentialTypes.includes(usable.type)) {
+		if (!usable || (credentialTypes && !credentialTypes.includes(usable.type))) {
 			throw new Error(`Credential ${credentialId} not found or not accessible`);
 		}
 		return usable;
