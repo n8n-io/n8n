@@ -2,6 +2,7 @@ import type { ICredentialType, INodeProperties, INodeTypeDescription } from 'n8n
 
 import {
 	DescriptionTranslator,
+	parsePackageTranslationFile,
 	toNodeTranslationFile,
 	type CredentialTranslationFile,
 } from '../node-translations';
@@ -354,5 +355,34 @@ describe('DescriptionTranslator', () => {
 		});
 		expect(credential).toEqual(source);
 		expect(translator.getSummary().unmatchedFiles).toEqual([]);
+	});
+});
+
+describe('parsePackageTranslationFile', () => {
+	it('returns the entries of each node and each credential type', () => {
+		const files = parsePackageTranslationFile({
+			nodes: { example: { header: { displayName: 'Ejemplo' } } },
+			credentials: { demoApi: { 'secret.displayName': 'Secreto' } },
+		});
+
+		expect(files).toEqual({
+			nodes: new Map([['example', { header: { displayName: 'Ejemplo' }, nodeView: {} }]]),
+			credentials: new Map([['demoApi', { 'secret.displayName': 'Secreto' }]]),
+		});
+	});
+
+	it('accepts a file that has no section', () => {
+		expect(parsePackageTranslationFile({})).toEqual({ nodes: new Map(), credentials: new Map() });
+	});
+
+	it.each([
+		[{ nodes: ['example'] }, '"nodes" is not an object'],
+		[{ credentials: 'demoApi' }, '"credentials" is not an object'],
+		[{ nodes: { example: 'Ejemplo' } }, '"nodes.example" is not an object'],
+		[{ credentials: { demoApi: ['Secreto'] } }, '"credentials.demoApi" is not an object'],
+		[{ nodes: { example: { header: 'Ejemplo' } } }, '"nodes.example.header" is not an object'],
+		[{ nodes: { example: { nodeView: [] } } }, '"nodes.example.nodeView" is not an object'],
+	])('names the part of %j that does not have the expected shape', (content, reason) => {
+		expect(parsePackageTranslationFile(content)).toBe(reason);
 	});
 });

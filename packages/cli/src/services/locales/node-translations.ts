@@ -35,6 +35,53 @@ export const toNodeTranslationFile = (content: Record<string, unknown>): NodeTra
 	nodeView: isRecord(content.nodeView) ? content.nodeView : {},
 });
 
+/**
+ * Reads the translation file of a node package, which holds one entry for each node and each
+ * credential type of the package. The keys are names without the package name.
+ *
+ * @returns The entries, or the reason why the content does not have the expected shape.
+ */
+export function parsePackageTranslationFile(
+	content: Record<string, unknown>,
+): LocaleTranslationFiles | string {
+	const files: LocaleTranslationFiles = { nodes: new Map(), credentials: new Map() };
+
+	for (const section of ['nodes', 'credentials'] as const) {
+		const entries = content[section] ?? {};
+		if (!isRecord(entries)) return `"${section}" is not an object`;
+
+		for (const [name, entry] of Object.entries(entries)) {
+			if (!isRecord(entry)) return `"${section}.${name}" is not an object`;
+
+			if (section === 'credentials') {
+				files.credentials.set(name, entry);
+				continue;
+			}
+
+			for (const part of ['header', 'nodeView'] as const) {
+				if (entry[part] !== undefined && !isRecord(entry[part])) {
+					return `"${section}.${name}.${part}" is not an object`;
+				}
+			}
+			files.nodes.set(name, toNodeTranslationFile(entry));
+		}
+	}
+
+	return files;
+}
+
+/**
+ * Returns the files of the operator and of the node packages for one language. A file of the
+ * operator replaces the entry of a package for the same type as a whole.
+ */
+export const mergeTranslationFiles = (
+	operator: LocaleTranslationFiles,
+	packages: LocaleTranslationFiles,
+): LocaleTranslationFiles => ({
+	nodes: new Map([...packages.nodes, ...operator.nodes]),
+	credentials: new Map([...packages.credentials, ...operator.credentials]),
+});
+
 /** Looks up the translations of one file section and records which entries a text used. */
 class TextTranslations {
 	private readonly usedKeys = new Set<string>();

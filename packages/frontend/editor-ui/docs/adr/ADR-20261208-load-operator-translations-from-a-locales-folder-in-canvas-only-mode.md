@@ -159,10 +159,20 @@ the languages.
 **Translations in a node package.** A node package can ship one file for each language at the
 fixed path `dist/translations/<locale>.json`. The file holds one entry for each node and each
 credential type of the package, in the format of the operator files. `package.json` has no field
-for translations. n8n loads a package file only for a language that has a folder in the locales
-folder. n8n ignores an entry for a node that the package does not declare. If the operator has a
-file for the same node type and language, n8n uses the file of the operator and ignores the entry
-of the package.
+for translations. The name of a file follows the rule for the name of a language folder. n8n
+loads a package file only for a language that has a folder in the locales folder. The keys of the
+node entries are node names without the package name, so the same file works for each type of
+installation.
+
+A custom folder (`~/.n8n/custom` or an entry of `N8N_CUSTOM_EXTENSIONS`) can hold more than one
+package, and n8n keeps no package name for its nodes. There, the translations of a node or a
+credential type are in the `translations` folder of the closest `dist` folder above its file, and
+the files that share one `dist` folder are one package. A file with no `dist` folder above it in
+the custom folder has no package translations.
+
+n8n ignores an entry for a node or a credential type that the package does not declare. If the
+operator has a file for the same type and language, n8n uses the file of the operator and ignores
+the entry of the package.
 
 **Language of a user.** The public API is the only way to set the language of a user:
 `PATCH /api/v1/users/{userId}/locale`, guarded by the scope `user:changeLocale`. The endpoint
