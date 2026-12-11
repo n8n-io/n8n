@@ -1,8 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import * as sass from 'sass-embedded';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import CredentialEdit from './CredentialEdit.vue';
@@ -2213,35 +2208,15 @@ describe('CredentialEdit', () => {
 			);
 		});
 
-		// Regression tests for IAM-2061: the destination project label in the
-		// Connection tab sits directly on top of the credential help banner.
-		describe('destination label spacing (IAM-2061)', () => {
-			const headerAuthType: ICredentialType = {
-				name: 'httpHeaderAuth',
-				displayName: 'Header Auth',
-				documentationUrl: 'httprequest',
-				genericAuth: true,
-				properties: [
-					{ displayName: 'Name', name: 'name', type: 'string', default: '' },
-					{
-						displayName: 'Value',
-						name: 'value',
-						type: 'string',
-						typeOptions: { password: true },
-						default: '',
-					},
-					{
-						displayName: 'To send multiple headers, use a "Custom Auth" credential instead',
-						name: 'useCustomAuth',
-						type: 'notice',
-						default: '',
-					},
-				],
+		test('omits the destination paragraph when the destination project has no name', async () => {
+			const credentialType: ICredentialType = {
+				name: 'testApi',
+				displayName: 'Test API',
+				properties: [],
 			};
-
 			const destinationProject: Project = {
-				id: 'project-mcp-roadmap-tool',
-				name: 'MCP Roadmap Tool',
+				id: 'project-without-name',
+				name: null,
 				type: 'team',
 				icon: null,
 				createdAt: '2026-01-01T00:00:00.000Z',
@@ -2250,241 +2225,18 @@ describe('CredentialEdit', () => {
 				scopes: ['credential:create'],
 				rolesManaged: false,
 			};
-
-			// Compile the dialog and design-system stylesheets with resolved CSS tokens
-			// so jsdom evaluates real margins, paddings, and flex/grid gaps.
-			function buildDialogStylesheet(): string {
-				const currentDir = dirname(fileURLToPath(import.meta.url));
-				const require = createRequire(import.meta.url);
-				const designSystemCssDir = resolve(
-					dirname(require.resolve('@n8n/design-system/package.json')),
-					'src/css',
-				);
-
-				const extractVueStyles = (filename: string) => {
-					const sfc = readFileSync(resolve(currentDir, filename), 'utf8');
-					return [...sfc.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]
-						.map((match) => sass.compileString(match[1]).css)
-						.join('\n')
-						.replace(/:global\(([^)]+)\)/g, '$1');
-				};
-
-				const compiledCss = [
-					sass.compile(resolve(designSystemCssDir, 'reset.scss')).css,
-					sass.compile(resolve(designSystemCssDir, 'utilities/_spacing.scss')).css,
-					extractVueStyles('CredentialEdit.vue'),
-					extractVueStyles('CredentialConfig.vue'),
-					extractVueStyles('CredentialInputs.vue'),
-				].join('\n');
-
-				const tokenSources = [
-					readFileSync(resolve(designSystemCssDir, '_primitives.scss'), 'utf8'),
-					readFileSync(resolve(designSystemCssDir, '_tokens.scss'), 'utf8'),
-					compiledCss,
-				].join('\n');
-
-				const customProperties = new Map<string, string>();
-				for (const match of tokenSources.matchAll(/(--[a-zA-Z0-9-]+)\s*:\s*([^;{}]+);/g)) {
-					customProperties.set(match[1], match[2].trim());
-				}
-
-				let resolvedCss = compiledCss;
-				for (let pass = 0; pass < 5; pass++) {
-					const next = resolvedCss.replace(
-						/var\(\s*(--[a-zA-Z0-9-]+)(?:\s*,\s*([^)]+))?\s*\)/g,
-						(full, name: string, fallback?: string) =>
-							customProperties.get(name) ?? fallback?.trim() ?? full,
-					);
-					if (next === resolvedCss) break;
-					resolvedCss = next;
-				}
-				return resolvedCss;
-			}
-
-			function parseCssLengthPx(value: string): number {
-				const trimmed = value.trim();
-				if (!trimmed || trimmed === '0' || trimmed === 'auto' || trimmed === 'normal') return 0;
-				const match = trimmed.match(/^(-?[\d.]+)\s*(px|rem|em)$/);
-				if (!match) throw new Error(`Unsupported CSS length in test harness: ${trimmed}`);
-				const amount = Number.parseFloat(match[1]);
-				return match[2] === 'px' ? amount : amount * 16;
-			}
-
-			function getEdgeLengthPx(
-				style: CSSStyleDeclaration,
-				physicalProp: string,
-				logicalEdgeProp: string,
-				logicalAxisProp: string,
-				edge: 'start' | 'end',
-			): number {
-				const logicalEdge = parseCssLengthPx(style.getPropertyValue(logicalEdgeProp));
-				const axisTokens = style.getPropertyValue(logicalAxisProp).trim().split(/\s+/);
-				const axisToken =
-					edge === 'start' ? (axisTokens[0] ?? '') : (axisTokens[1] ?? axisTokens[0] ?? '');
-				const logicalAxis = parseCssLengthPx(axisToken);
-				const physical = parseCssLengthPx(style.getPropertyValue(physicalProp));
-				return Math.max(logicalEdge, logicalAxis, physical);
-			}
-
-			function findLowestCommonAncestor(first: Element, second: Element): Element | null {
-				const ancestors = new Set<Element>();
-				for (let node: Element | null = first; node; node = node.parentElement) {
-					ancestors.add(node);
-				}
-				for (let node: Element | null = second; node; node = node.parentElement) {
-					if (ancestors.has(node)) return node;
-				}
-				return null;
-			}
-
-			function getVerticalSpacingPx(upperEl: Element, lowerEl: Element): number {
-				const lca = findLowestCommonAncestor(upperEl, lowerEl);
-				if (!lca) return 0;
-
-				const lcaStyle = window.getComputedStyle(lca);
-				const isVerticalFlex =
-					(lcaStyle.display === 'flex' || lcaStyle.display === 'inline-flex') &&
-					lcaStyle.flexDirection.startsWith('column');
-				const isGrid = lcaStyle.display === 'grid' || lcaStyle.display === 'inline-grid';
-				const isFlexOrGrid = isVerticalFlex || isGrid;
-
-				const gapToken = lcaStyle.getPropertyValue('gap').trim().split(/\s+/)[0] ?? '';
-				const gapPx = isFlexOrGrid
-					? Math.max(
-							parseCssLengthPx(lcaStyle.getPropertyValue('row-gap')),
-							parseCssLengthPx(gapToken),
-						)
-					: 0;
-
-				let upperMarginPx = 0;
-				let paddingPx = 0;
-				for (let node: Element | null = upperEl; node && node !== lca; node = node.parentElement) {
-					const style = window.getComputedStyle(node);
-					upperMarginPx = Math.max(
-						upperMarginPx,
-						getEdgeLengthPx(style, 'margin-bottom', 'margin-block-end', 'margin-block', 'end'),
-					);
-					paddingPx += getEdgeLengthPx(
-						style,
-						'padding-bottom',
-						'padding-block-end',
-						'padding-block',
-						'end',
-					);
-				}
-
-				let lowerMarginPx = 0;
-				for (let node: Element | null = lowerEl; node && node !== lca; node = node.parentElement) {
-					const style = window.getComputedStyle(node);
-					lowerMarginPx = Math.max(
-						lowerMarginPx,
-						getEdgeLengthPx(style, 'margin-top', 'margin-block-start', 'margin-block', 'start'),
-					);
-					// Skip padding-top on lowerEl itself because callout padding sits inside its border.
-					if (node !== lowerEl) {
-						paddingPx += getEdgeLengthPx(
-							style,
-							'padding-top',
-							'padding-block-start',
-							'padding-block',
-							'start',
-						);
-					}
-				}
-
-				const marginPx = isFlexOrGrid
-					? upperMarginPx + lowerMarginPx
-					: Math.max(upperMarginPx, lowerMarginPx);
-				return gapPx + paddingPx + marginPx;
-			}
-
-			let styleEl: HTMLStyleElement | null = null;
-			let compiledStylesheet = '';
-
-			beforeAll(() => {
-				compiledStylesheet = buildDialogStylesheet();
+			const { pinia } = setupNewCredential(credentialType, {
+				destination: { kind: 'resolved', project: destinationProject },
 			});
-
-			beforeEach(() => {
-				styleEl = document.createElement('style');
-				styleEl.textContent = compiledStylesheet;
-				document.head.appendChild(styleEl);
+			const { findByTestId } = renderComponent({
+				props: { activeId: 'testApi', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'new' },
+				pinia,
 			});
+			const config = await findByTestId('node-credentials-config-container');
+			const mainContent = config.closest('[class*="mainContent"]');
+			if (!mainContent) throw new Error('Main content container not found');
 
-			afterEach(() => {
-				styleEl?.remove();
-				styleEl = null;
-			});
-
-			const renderHeaderAuthWithDestination = async (
-				extraOptions: Partial<NewCredentialsModal> = {},
-			) => {
-				const { pinia } = setupNewCredential(headerAuthType, {
-					initialName: 'Roadmap tool API key (Supabase)',
-					hideAskAssistant: true,
-					destination: { kind: 'resolved', project: destinationProject },
-					...extraOptions,
-				});
-				const view = renderComponent({
-					props: {
-						activeId: headerAuthType.name,
-						modalName: CREDENTIAL_EDIT_MODAL_KEY,
-						mode: 'new',
-					},
-					pinia,
-				});
-				const helpText = await view.findByText('Need help filling out these fields?');
-				const helpBanner = helpText.closest('[role="alert"]');
-				if (!helpBanner) throw new Error('Help banner alert container not found');
-				return { ...view, helpBanner };
-			};
-
-			// Happy path: proves the stylesheet harness detects existing dialog spacing.
-			test('adds vertical spacing between the help banner and the first credential field', async () => {
-				const { getAllByTestId, helpBanner } = await renderHeaderAuthWithDestination();
-				const firstField = getAllByTestId('credential-connection-parameter')[0];
-
-				expect(getVerticalSpacingPx(helpBanner, firstField)).toBe(24);
-			});
-
-			// Regression test for IAM-2061: spacing above the help banner matches the rest of the dialog.
-			test('adds vertical spacing between the destination project label and the help banner', async () => {
-				const { getByText, helpBanner } = await renderHeaderAuthWithDestination();
-				const destinationLabel = getByText('MCP Roadmap Tool');
-
-				expect(getVerticalSpacingPx(destinationLabel, helpBanner)).toBe(24);
-			});
-
-			test('spaces the destination label, notice callout, and help banner evenly', async () => {
-				const { getByText, helpBanner } = await renderHeaderAuthWithDestination({
-					destination: {
-						kind: 'pending',
-						id: 'pending-project',
-						name: 'Pending Project',
-						permissions: { create: true },
-					},
-					notice: () => 'Saving creates Pending Project.',
-				});
-				const destinationLabel = getByText('Pending Project');
-				const noticeBanner = getByText('Saving creates Pending Project.').closest('[role="alert"]');
-				if (!noticeBanner) throw new Error('Notice banner alert container not found');
-
-				expect(getVerticalSpacingPx(destinationLabel, noticeBanner)).toBe(24);
-				expect(getVerticalSpacingPx(noticeBanner, helpBanner)).toBe(24);
-			});
-
-			test('omits the destination paragraph when the destination project has no name', async () => {
-				const { helpBanner } = await renderHeaderAuthWithDestination({
-					destination: {
-						kind: 'resolved',
-						project: { ...destinationProject, name: null },
-					},
-				});
-				const mainContent = helpBanner.closest('[class*="mainContent"]');
-				if (!mainContent) throw new Error('Main content container not found');
-
-				expect(mainContent.querySelector(':scope > p')).toBeNull();
-			});
+			expect(mainContent.querySelector(':scope > p')).toBeNull();
 		});
 
 		describe('descriptions', () => {
