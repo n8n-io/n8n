@@ -627,9 +627,24 @@ export class Session {
 		this.renderStatus();
 	}
 
+	/** In attach, adds the components that started to run after the attach as targets. */
+	private addStartedTargets(): void {
+		if (this.options.mode !== 'attach') return;
+		const names = new Set(this.targets.map((t) => t.name));
+		const started = this.env
+			.components()
+			.filter((c) => !names.has(c.name) && liveState(this.env.paths, c.name));
+		if (started.length === 0) return;
+		this.targets.push(...started);
+		this.printer.register(started.map((c) => c.name));
+		for (const component of started) this.supervisor.follow(component.name, false);
+		this.renderStatus();
+	}
+
 	/** Reports components that exited or that another terminal restarted. */
 	private monitor(): void {
 		if (this.quitting) return;
+		this.addStartedTargets();
 		for (const target of this.targets) {
 			if (this.supervisor.isStopping(target.name) || this.restarting.has(target.name)) continue;
 			const previous = this.lastPid.get(target.name);

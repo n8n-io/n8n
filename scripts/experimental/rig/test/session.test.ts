@@ -171,6 +171,32 @@ describe('attached session', () => {
 		expect(output.join('\n')).toContain('Ctrl+C to detach');
 	});
 
+	it('should add a component that starts after the attach, and restart it with R', async () => {
+		interactive();
+		const env = makeEnv('att-new');
+		writeState(env.paths, liveMain());
+		const { fake, supervisor } = fakeSupervisor();
+		const main = env.components().filter((c) => c.name === 'main-1');
+
+		const running = session(env, supervisor, {
+			mode: 'attach',
+			targets: main,
+			withRunners: false,
+		}).run();
+		await vi.waitFor(() => expect(fake.follow).toHaveBeenCalledWith('main-1', true));
+		expect(fake.follow).not.toHaveBeenCalledWith('launcher@main-1', expect.anything());
+		writeState(env.paths, { ...liveMain(), component: 'launcher@main-1' });
+		await vi.waitFor(() => expect(fake.follow).toHaveBeenCalledWith('launcher@main-1', false), {
+			timeout: 3000,
+		});
+		process.stdin.emit('data', Buffer.from('R'));
+		await vi.waitFor(() => expect(fake.start).toHaveBeenCalledTimes(2));
+		process.emit('SIGHUP', 'SIGHUP');
+		await running;
+
+		expect(fake.start.mock.calls.map(([c]) => c.name)).toEqual(['main-1', 'launcher@main-1']);
+	});
+
 	it('should follow the logs of a target that does not run yet', async () => {
 		const env = makeEnv('att-later');
 		const { fake, supervisor } = fakeSupervisor();
