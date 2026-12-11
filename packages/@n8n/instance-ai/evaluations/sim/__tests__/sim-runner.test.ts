@@ -34,6 +34,19 @@ describe('caseNames', () => {
 		expect(caseNames(caseInfo, 'status.acme-shop.test')).toBe(true);
 		expect(caseNames(caseInfo, 'www.flightaware.com')).toBe(false);
 	});
+
+	it('matches the whole host only', () => {
+		const caseInfo = {
+			userRequest:
+				'Poll api.acme-shop.test.evil and x.api.acme-shop.test.\nThen status.acme-shop.test.',
+			scenarios: [],
+		};
+		expect(caseNames(caseInfo, 'api.acme-shop.test')).toBe(false);
+		expect(caseNames(caseInfo, 'status.acme-shop.test')).toBe(true);
+		expect(
+			caseNames({ ...caseInfo, userRequest: 'Line\napi.acme-shop.test' }, 'api.acme-shop.test'),
+		).toBe(true);
+	});
 });
 
 describe('httpRequestLine', () => {

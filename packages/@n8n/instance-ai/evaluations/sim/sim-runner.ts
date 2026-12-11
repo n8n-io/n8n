@@ -189,9 +189,12 @@ const emptyAccountNote = (slugs: string[]) =>
  * built or seeded, has no answers that the case defines: routes written for it would be a guess.
  */
 export function caseNames(caseInfo: SimCaseInfo, host: string): boolean {
-	return JSON.stringify([caseInfo.userRequest, caseInfo.scenarios])
+	const text = JSON.stringify([caseInfo.userRequest, caseInfo.scenarios])
 		.toLowerCase()
-		.includes(host.toLowerCase());
+		.replace(/\\[nrt]/g, ' ');
+	const name = host.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	// The whole host only: `api.acme.test` does not name `x.api.acme.test` or `api.acme.test.io`.
+	return new RegExp(`(?<![a-z0-9.-])${name}(?![a-z0-9-]|\\.[a-z0-9])`).test(text);
 }
 
 /**

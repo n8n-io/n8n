@@ -243,6 +243,9 @@ describe('classifyNode', () => {
 			kind: 'service',
 			service: parallel,
 		});
+		expect(
+			classifyNode(task('{"input":"Explain what output_schema does"}'), nodeTypes, withParallel),
+		).toEqual({ kind: 'service', service: parallel });
 	});
 
 	describe('an HTTP Request with a generic credential on a simulated host', () => {
@@ -332,6 +335,24 @@ describe('a credential type that several services issue', () => {
 		);
 		expect(shared.credentialSource('aws', { services: ['s3'] })?.service.slug).toBe('s3');
 		expect(shared.credentialSource('aws')?.service.slug).toBe('aws-transcribe');
+	});
+
+	it('leaves an HTTP Request with a computed URL to the request guard unless the case has data for one of them', () => {
+		const http = {
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: {
+				url: '={{ $json.url }}',
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'aws',
+			},
+		};
+		expect(classifyNode(http, nodeTypes, shared)).toEqual({ kind: 'internal' });
+		expect(classifyNode(http, nodeTypes, shared, ['s3'])).toMatchObject({
+			kind: 'service',
+			service: { slug: 's3' },
+			credentialType: 'aws',
+		});
 	});
 
 	it('classifies the node on its own service', () => {

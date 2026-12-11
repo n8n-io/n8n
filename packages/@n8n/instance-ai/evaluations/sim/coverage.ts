@@ -154,6 +154,8 @@ export interface SimCatalog {
 	 */
 	serviceForHost(host: string, preferred?: string[], issues?: string): SimService | undefined;
 	credentialSource(type: string, hint?: CredentialSourceHint): CredentialSource | undefined;
+	/** The services that issue a credential type, in ranked order. */
+	issuers(type: string): SimService[];
 	/** The service that answers a host from seeded routes when no vendor service covers the host. */
 	generic?: SimService;
 }
@@ -193,6 +195,7 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 			);
 			return matches.find((s) => preferred?.includes(s.slug)) ?? matches[0];
 		},
+		issuers: (type) => (sources.get(type) ?? []).map((s) => s.service),
 		// Several services can issue one type: every AWS service issues `aws`. The node says
 		// which one it calls. The fewest hosts alone would give an S3 node to another service.
 		credentialSource: (type, hint) => {
@@ -306,10 +309,13 @@ export function classifyNode(
 	if (host === null) {
 		const type =
 			params.authentication === 'predefinedCredentialType' ? params.nodeCredentialType : undefined;
-		const source =
-			typeof type === 'string' ? catalog.credentialSource(type, { services: withData }) : undefined;
-		return source && typeof type === 'string' && !source.service.modelProvider
-			? { kind: 'service', service: source.service, credentialType: type }
+		const issuers = typeof type === 'string' ? catalog.issuers(type) : [];
+		// Every AWS service issues `aws`: without data for one of them, only the URL says which.
+		const service =
+			issuers.find((s) => withData.includes(s.slug)) ??
+			(issuers.length === 1 ? issuers[0] : undefined);
+		return service && typeof type === 'string' && !service.modelProvider
+			? { kind: 'service', service, credentialType: type }
 			: { kind: 'internal' };
 	}
 	if (host !== undefined) {
@@ -322,7 +328,7 @@ export function classifyNode(
 		}
 		if (service.modelProvider) return { kind: 'mocked', reason: 'the eval answers AI model calls' };
 		// No data written before the build has the result fields that the workflow asks for.
-		if (service.slug === 'parallel' && JSON.stringify(params).includes('output_schema')) {
+		if (service.slug === 'parallel' && /\boutput_schema\W*:/.test(JSON.stringify(params))) {
 			return {
 				kind: 'mocked',
 				reason: 'the workflow defines the result fields of the research task',
