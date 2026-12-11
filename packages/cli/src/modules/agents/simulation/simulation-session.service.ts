@@ -78,6 +78,11 @@ export const SAVED_WORLD_MAX_BYTES = 2 * 1024 * 1024;
 /** The most worlds that one main holds open. A test chat past it runs with every tool blocked. */
 export const MAX_OPEN_WORLDS_PER_MAIN = 500;
 
+/** The claim of a held action replay. `token` is absent when the mains share no store. */
+export interface HeldActionClaim {
+	token?: string;
+}
+
 export interface WorldStoreLimits {
 	maxSavedWorldBytes?: number;
 	maxOpenWorlds?: number;
@@ -115,9 +120,6 @@ export class SimulationSessionService {
 
 	/** Worlds that open or restore now, and count for the cap before they are cached. */
 	private reservedWorlds = 0;
-
-	/** The store token of each held action claim of this main, to give the claim back. */
-	private readonly claimTokens = new TtlMap<string, string>(HELD_ACTIONS_MAX_SESSION_LIFETIME_MS);
 
 	constructor(
 		private readonly logger: Logger,
@@ -307,7 +309,6 @@ export class SimulationSessionService {
 	@OnShutdown()
 	async shutdown(): Promise<void> {
 		this.sessions.dispose();
-		this.claimTokens.dispose();
 		// The sweep closes the expired entries, so the loop closes only the live ones.
 		this.sessions.sweep();
 		const sessions = [...this.sessions].map(([, cached]) => cached.session);
@@ -500,24 +501,30 @@ export class SimulationSessionService {
 	 * run one action twice. `true` without a store: the claim of the session is enough. The claim
 	 * lives as long as a saved copy of the world from before the replay can.
 	 */
-	async claimHeldAction(owner: SessionOwner, actionId: string): Promise<boolean> {
-		if (!this.worldStore) return true;
+	async claimHeldAction(
+		owner: SessionOwner,
+		actionId: string,
+	): Promise<HeldActionClaim | undefined> {
+		if (!this.worldStore) return {};
 		const key = sessionKey(owner);
 		const cached = this.sessions.get(key);
 		const ttlMs = cached ? this.savedWorldTtlMs(cached) : HELD_ACTIONS_MAX_SESSION_LIFETIME_MS;
 		const token = await this.worldStore.claimAction(key, actionId, ttlMs);
-		if (token === undefined) return false;
-		this.claimTokens.set(claimKey(key, actionId), token);
-		return true;
+		return token === undefined ? undefined : { token };
 	}
 
-	/** Gives back the claim of a replay that did not start. Never fails the commit. */
-	async releaseHeldAction(owner: SessionOwner, actionId: string): Promise<void> {
+	/**
+	 * Gives back the claim of a replay that did not start. Only this claim: a newer claim of the
+	 * action stays. Never fails the commit.
+	 */
+	async releaseHeldAction(
+		owner: SessionOwner,
+		actionId: string,
+		claim: HeldActionClaim,
+	): Promise<void> {
+		if (!this.worldStore || claim.token === undefined) return;
 		const key = sessionKey(owner);
-		const token = this.claimTokens.get(claimKey(key, actionId));
-		this.claimTokens.delete(claimKey(key, actionId));
-		if (!this.worldStore || token === undefined) return;
-		await this.worldStore.releaseAction(key, actionId, token).catch((error: unknown) => {
+		await this.worldStore.releaseAction(key, actionId, claim.token).catch((error: unknown) => {
 			this.logger.warn('[SafeTesting] Failed to release a held action claim', {
 				error: error instanceof Error ? error.message : String(error),
 			});
@@ -952,10 +959,6 @@ const OPEN_WORLDS_FULL =
 
 /** A restore that keeps losing to newer saves gives up, and the turn opens a new world. */
 const MAX_RESTORE_ATTEMPTS = 3;
-
-function claimKey(key: string, actionId: string): string {
-	return `${key}\u0000${actionId}`;
-}
 
 const SAVED_TEST_CHAT_FORMAT = 'n8n-test-chat-world';
 

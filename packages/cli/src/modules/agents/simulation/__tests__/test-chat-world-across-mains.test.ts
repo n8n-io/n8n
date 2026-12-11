@@ -537,10 +537,16 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		const mainA = startMain('main-a');
 		const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId: newTestChat() };
 
-		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBe(true);
-		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBe(false);
-		await mainA.sessions.releaseHeldAction(owner, 'tc-x');
-		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBe(true);
+		const first = await mainA.sessions.claimHeldAction(owner, 'tc-x');
+		expect(first?.token).toEqual(expect.any(String));
+		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBeUndefined();
+		await mainA.sessions.releaseHeldAction(owner, 'tc-x', first!);
+		const second = await mainA.sessions.claimHeldAction(owner, 'tc-x');
+		expect(second).toBeDefined();
+
+		// A late release of the first claim keeps the second one.
+		await mainA.sessions.releaseHeldAction(owner, 'tc-x', first!);
+		await expect(mainA.sessions.claimHeldAction(owner, 'tc-x')).resolves.toBeUndefined();
 	});
 
 	it('keeps each world to its main without a shared store', async () => {
