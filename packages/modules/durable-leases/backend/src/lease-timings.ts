@@ -100,7 +100,7 @@ export function assertClaimSettings(settings: ClaimSettings): void {
 	}
 	if (handoverSeconds < disarmGraceSeconds) {
 		throw new UserError(
-			`N8N_LEASES_HANDOVER_SECONDS (${handoverSeconds}) must be at least N8N_LEASES_DISARM_GRACE_SECONDS, got ${disarmGraceSeconds}`,
+			`N8N_LEASES_HANDOVER_SECONDS must be at least N8N_LEASES_DISARM_GRACE_SECONDS (${disarmGraceSeconds}), got ${handoverSeconds}`,
 		);
 	}
 }
