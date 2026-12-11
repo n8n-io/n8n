@@ -351,6 +351,9 @@ function buildModelHook(
 		...(approval
 			? {
 					routeApproval: (value, result) => {
+						// The model path reports the review as sent, then routes it.
+						// The route result arrives later and does not change this notice.
+						notice?.({ code, outcome: 'approval' });
 						routeModelApproval(approval, guardrail, ctx, stage, value, result);
 					},
 				}

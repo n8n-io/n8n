@@ -285,7 +285,7 @@ export function createGuardrailRunner(
 		return async (spendCallId, value, rc) =>
 			await decide(
 				buildModelCheck(
-					guardrail as ModelToolGuardrailConfig,
+					guardrail,
 					model,
 					deps.spend ? { ...deps.spend, callId: spendCallId } : undefined,
 				),

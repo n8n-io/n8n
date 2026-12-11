@@ -100,7 +100,7 @@ const isEditing = computed(() => props.guardrail !== null);
  * edit keeps the target fixed — moving a guardrail between arrays is not
  * supported.
  */
-const target = ref<GuardrailTarget>('tool');
+const selectedTarget = ref<GuardrailTarget>('tool');
 
 const name = ref('');
 const selectedKind = ref<AgentToolGuardrailKind>('keywords');
@@ -158,7 +158,7 @@ watch(
 		if (!open) return;
 		initializing = true;
 		submitted.value = false;
-		target.value = props.target;
+		selectedTarget.value = props.target;
 		const guardrail = props.guardrail;
 		name.value = guardrail?.name ?? '';
 		selectedKind.value = guardrail?.kind ?? props.kind;
@@ -278,7 +278,7 @@ const responseOptions = computed(() =>
 );
 
 const stageOptions = computed(() =>
-	guardrailStageOptions(selectedKind.value, target.value).map(({ value, labelKey }) => ({
+	guardrailStageOptions(selectedKind.value, selectedTarget.value).map(({ value, labelKey }) => ({
 		value,
 		label: i18n.baseText(labelKey),
 	})),
@@ -286,7 +286,7 @@ const stageOptions = computed(() =>
 
 /** A saved stage that equals the kind default shows as the default option. */
 const stageSelectValue = computed(() => {
-	const defaults = guardrailDefaultStages(selectedKind.value, target.value);
+	const defaults = guardrailDefaultStages(selectedKind.value, selectedTarget.value);
 	if (stage.value === undefined) return 'default';
 	return defaults.length === 1 && defaults[0] === stage.value ? 'default' : stage.value;
 });
@@ -299,7 +299,7 @@ function onStageSelect(value: string) {
 const stageInvalid = computed(
 	() =>
 		stage.value !== undefined &&
-		!guardrailAllowedStages(selectedKind.value, target.value).includes(stage.value),
+		!guardrailAllowedStages(selectedKind.value, selectedTarget.value).includes(stage.value),
 );
 const responseInvalid = computed(
 	() => !guardrailAllowedResponses(selectedKind.value).some((value) => value === response.value),
@@ -344,7 +344,11 @@ const piiEntityOptions = computed(() =>
 /** Light client checks; the backend schema stays the authority on save. */
 const canSave = computed(() => {
 	if (stageInvalid.value || responseInvalid.value) return false;
-	if (target.value === 'tool' && toolScope.value === 'selected' && selectedTools.value.length === 0)
+	if (
+		selectedTarget.value === 'tool' &&
+		toolScope.value === 'selected' &&
+		selectedTools.value.length === 0
+	)
 		return false;
 	if (selectedKind.value === 'keywords' && keywords.value.length === 0) return false;
 	if (selectedKind.value === 'pii' && !(piiType.value === 'all' || piiEntities.value.length > 0))
@@ -385,7 +389,7 @@ const approvalTargetError = computed(
 );
 const toolsError = computed(
 	() =>
-		target.value === 'tool' &&
+		selectedTarget.value === 'tool' &&
 		submitted.value &&
 		toolScope.value === 'selected' &&
 		selectedTools.value.length === 0,
@@ -444,7 +448,7 @@ function buildConfig(): AgentToolGuardrailConfig {
 			: {}),
 		// A model guardrail has no tool selection; the array membership puts it
 		// in `guardrails.main` instead of `guardrails.tools`.
-		...(target.value === 'tool' && toolScope.value === 'selected'
+		...(selectedTarget.value === 'tool' && toolScope.value === 'selected'
 			? { tools: selectedTools.value }
 			: {}),
 	};
@@ -507,7 +511,7 @@ function onSave() {
 		focusFirstInvalid();
 		return;
 	}
-	emit('save', buildConfig(), target.value);
+	emit('save', buildConfig(), selectedTarget.value);
 	emit('update:open', false);
 }
 
@@ -566,19 +570,22 @@ function onRemove() {
 					<div :class="$style.targetToggle">
 						<button
 							type="button"
-							:class="[$style.targetOption, target === 'tool' && $style.targetOptionActive]"
+							:class="[$style.targetOption, selectedTarget === 'tool' && $style.targetOptionActive]"
 							:disabled="disabled"
 							data-testid="agent-guardrail-target-tool"
-							@click="target = 'tool'"
+							@click="selectedTarget = 'tool'"
 						>
 							{{ i18n.baseText('agents.builder.guardrails.target.tool') }}
 						</button>
 						<button
 							type="button"
-							:class="[$style.targetOption, target === 'model' && $style.targetOptionActive]"
+							:class="[
+								$style.targetOption,
+								selectedTarget === 'model' && $style.targetOptionActive,
+							]"
 							:disabled="disabled"
 							data-testid="agent-guardrail-target-model"
-							@click="target = 'model'"
+							@click="selectedTarget = 'model'"
 						>
 							{{ i18n.baseText('agents.builder.guardrails.target.model') }}
 						</button>
@@ -942,7 +949,7 @@ function onRemove() {
 					</N8nText>
 				</div>
 
-				<div v-if="target === 'tool'" :class="$style.field">
+				<div v-if="selectedTarget === 'tool'" :class="$style.field">
 					<div :class="$style.switchRow">
 						<div :class="$style.switchLabel">
 							<N8nText size="medium" bold>
@@ -954,7 +961,7 @@ function onRemove() {
 							</N8nText>
 						</div>
 						<!-- On, the guardrail covers every tool. Off narrows to the picked list below. -->
-						<N8nSwitch2
+						<N8nSwitch
 							:model-value="toolScope === 'all'"
 							:disabled="disabled"
 							size="small"
@@ -1002,7 +1009,7 @@ function onRemove() {
 				</div>
 
 				<N8nCallout
-					v-if="target === 'tool'"
+					v-if="selectedTarget === 'tool'"
 					theme="info"
 					slim
 					data-testid="agent-guardrail-tools-callout"

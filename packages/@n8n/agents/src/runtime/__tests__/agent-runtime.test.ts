@@ -1969,9 +1969,18 @@ describe('AgentRuntime — guardrails', () => {
 		code,
 	});
 
+	/** Hook methods are spies. `checksInput` and `checksOutput` stay booleans. */
+	type GuardrailMethodName = {
+		[K in keyof Required<ModelGuardrail>]: Required<ModelGuardrail>[K] extends (
+			...args: never[]
+		) => unknown
+			? K
+			: never;
+	}[keyof Required<ModelGuardrail>];
+
 	type GuardrailSpies = {
-		[K in keyof Required<ModelGuardrail>]: MockedFunction<NonNullable<ModelGuardrail[K]>>;
-	};
+		[K in GuardrailMethodName]: MockedFunction<NonNullable<ModelGuardrail[K]>>;
+	} & Pick<ModelGuardrail, 'checksInput' | 'checksOutput'>;
 
 	/** A hook whose every method is a spy. `before`/`beforeTool` allow unless overridden. */
 	function makeGuardrail(overrides: Partial<GuardrailSpies> = {}): GuardrailSpies {
