@@ -140,6 +140,21 @@ export function findTeam(context: ServiceContext, ref: string): StoredRecord | u
 	);
 }
 
+/** A user by ID, email, name or display name, or the viewer for `me`. */
+export function findUser(context: ServiceContext, ref: string): StoredRecord | undefined {
+	if (!ref) return undefined;
+	if (ref === 'me') return viewer(context);
+	const byId = context.store.get(KIND.user, ref);
+	if (byId) return byId;
+	const wanted = ref.toLowerCase();
+	const users = context.store.list(KIND.user);
+	for (const field of ['email', 'name', 'displayName']) {
+		const user = users.find((candidate) => str(candidate[field]).toLowerCase() === wanted);
+		if (user) return user;
+	}
+	return undefined;
+}
+
 /** An issue by ID or identifier. Both ignore case, as a UUID does. */
 export function findIssue(context: ServiceContext, ref: string): StoredRecord | undefined {
 	if (!ref) return undefined;
@@ -147,6 +162,36 @@ export function findIssue(context: ServiceContext, ref: string): StoredRecord | 
 	if (byId) return byId;
 	const id = issueIndex(context).byIdentifier.get(ref.toUpperCase());
 	return id === undefined ? undefined : context.store.get(KIND.issue, id);
+}
+
+/**
+ * A label by ID, or by name: a label of the team wins over a label of the workspace, as in the
+ * reference Gym. `assignable` leaves out a label group, which an issue cannot carry.
+ */
+export function findLabelId(
+	context: ServiceContext,
+	teamId: unknown,
+	ref: string,
+	assignable: boolean,
+): string | undefined {
+	if (!ref) return undefined;
+	let found: StoredRecord | undefined;
+	const labels = context.store.list(KIND.label);
+	for (let at = labels.length - 1; at >= 0; at--) {
+		const label = labels[at];
+		if (str(label.archivedAt)) continue;
+		if (label.id === ref) {
+			found = label;
+			break;
+		}
+		if (str(label.name).toLowerCase() !== ref.toLowerCase()) continue;
+		const ownTeam = str(label.teamId) !== '' && label.teamId === teamId;
+		if (!ownTeam && (str(label.teamId) !== '' || found)) continue;
+		found = label;
+		if (ownTeam) break;
+	}
+	if (!found || (assignable && found.isGroup === true)) return undefined;
+	return str(found.id);
 }
 
 export function viewer(context: ServiceContext): StoredRecord | undefined {
