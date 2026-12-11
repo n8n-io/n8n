@@ -252,12 +252,8 @@ catalog:
   mermaid: ^11.17.0
   mime-types: 3.0.2
   mocha: ^11.8.0
-<<<<<<< HEAD
   moment-timezone: 0.5.48
-=======
-  moment-timezone: 0.6.5
   mongodb: 7.9.1
->>>>>>> 025bab17a (fix!: Upgrade the mongodb driver to 7.9.1 (#45289))
   mqtt-packet: 9.0.0
   ms: 2.1.3
   mysql2: 3.26.1

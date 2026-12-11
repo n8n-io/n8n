@@ -4,8 +4,6 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
-<<<<<<< HEAD
-=======
 ## MongoDB nodes
 
 The MongoDB, MongoDB Chat Memory, and MongoDB Atlas Vector Store nodes now use version 7.9.1 of the MongoDB Node.js driver.
@@ -14,17 +12,6 @@ Connections to these servers fail with `MongoServerSelectionError`.
 Upgrade your MongoDB server to version 4.4 or later before you upgrade n8n.
 MongoDB 4.2 reached end of life in April 2023.
 
-## Design system package
-
-`@n8n/design-system` no longer exports components and composables that use Element Plus from its root entry.
-Import them from `@n8n/design-system/legacy`.
-This change applies to `N8nSelect`, `N8nOption`, `N8nLoading`, `N8nColorPicker`, `N8nDataTableServer`, `N8nNodeCreatorNode`, `useMessage`, and the `TableHeader`, `TableOptions`, and `MessageBoxConfirmResult` types.
-The root entry declarations no longer load Element Plus types.
-
-`@n8n/design-system` no longer exports `N8nNavigationDropdown`.
-Use `N8nDropdownMenu` instead. It supports nested items with `children`.
-
->>>>>>> 025bab17a (fix!: Upgrade the mongodb driver to 7.9.1 (#45289))
 ## SAML
 
 n8n now checks that each SAML response is for this instance.
