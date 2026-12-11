@@ -91,6 +91,7 @@ export class ExecutionLevelTracer {
 			);
 			const links = this.buildContinuationLinks(params.linkTo);
 			const customAttributes = {
+				...this.buildCustomAttributes('instance', params.instance?.customAttributes),
 				...this.buildCustomAttributes('project', params.project?.customAttributes),
 				...this.buildCustomAttributes('workflow', params.workflow?.customAttributes),
 			};
@@ -204,6 +205,7 @@ export class ExecutionLevelTracer {
 			{
 				startTime: params.startedAt,
 				attributes: {
+					...this.buildCustomAttributes('instance', params.instance?.customAttributes),
 					...this.buildCustomAttributes('project', params.project?.customAttributes),
 					...this.buildCustomAttributes('workflow', params.workflow?.customAttributes),
 					...(params.workflowName && { [ATTR.WORKFLOW_NAME]: params.workflowName }),

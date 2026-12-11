@@ -29,6 +29,7 @@ export type StartWorkflowParams = {
 	savedIdentity?: ExecutionIdentity;
 	workflow: WorkflowContext;
 	project?: ProjectContext;
+	instance?: { customAttributes?: CustomAttributes };
 	emitStartSpan?: boolean;
 };
 
@@ -54,6 +55,7 @@ export type EndCrashedWorkflowParams = {
 	tracingContext?: TracingContext;
 	workflow?: { customAttributes?: CustomAttributes };
 	project?: ProjectContext;
+	instance?: { customAttributes?: CustomAttributes };
 };
 
 type NodeTracingParams = Pick<INode, 'id' | 'name' | 'type' | 'typeVersion'>;

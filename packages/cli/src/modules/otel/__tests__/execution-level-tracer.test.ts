@@ -65,12 +65,17 @@ describe('ExecutionLevelTracer', () => {
 	const runSingleNodeExecution = (
 		executionId: string,
 		project?: { id: string; customAttributes?: Record<string, string> },
-		custom: { workflow?: Record<string, string>; node?: Record<string, string> } = {},
+		custom: {
+			instance?: Record<string, string>;
+			workflow?: Record<string, string>;
+			node?: Record<string, string>;
+		} = {},
 	) => {
 		tracer.startWorkflow({
 			executionId,
 			workflow: { ...defaultWorkflow, customAttributes: custom.workflow },
 			project,
+			instance: { customAttributes: custom.instance },
 		});
 		const node = { id: 'n1', name: 'MyNode', type: 'test', typeVersion: 1 };
 		tracer.startNode({ executionId, node });
@@ -1730,6 +1735,15 @@ describe('ExecutionLevelTracer', () => {
 			});
 		});
 
+		it('should give both markers the instance tags', () => {
+			runSegment(true, { instance: { customAttributes: { region: 'eu' } } });
+
+			const [workflowMarker] = spansNamed('workflow.execute.started');
+			const [nodeMarker] = spansNamed('node.execute.started');
+			expect(workflowMarker.attributes['n8n.instance.custom.region']).toBe('eu');
+			expect(nodeMarker.attributes['n8n.instance.custom.region']).toBe('eu');
+		});
+
 		it('should emit one zero-duration node marker as a child of each node span', () => {
 			runSegment(true);
 
@@ -1810,14 +1824,77 @@ describe('ExecutionLevelTracer', () => {
 			});
 
 			const { workflowSpan, nodeSpan } = runSingleNodeExecution('exec-prefixes', project, {
+				instance: { region: 'instance' },
 				workflow: { team: 'workflow' },
 				node: { model: 'node' },
 			});
 
+			expect(workflowSpan.attributes['i.region']).toBe('instance');
 			expect(workflowSpan.attributes['p.env']).toBe('project');
 			expect(workflowSpan.attributes['w.team']).toBe('workflow');
+			expect(nodeSpan.attributes['i.region']).toBe('instance');
 			expect(nodeSpan.attributes['p.env']).toBe('project');
 			expect(nodeSpan.attributes['n.model']).toBe('node');
+		});
+
+		it('should let project, workflow and node tags win over instance tags', () => {
+			tracer = makeTracer({ prefixes: noPrefixes });
+
+			const { workflowSpan, nodeSpan } = runSingleNodeExecution(
+				'exec-prefixes',
+				{ id: 'proj-1', customAttributes: { b: 'project' } },
+				{
+					instance: { a: 'instance', b: 'instance', c: 'instance', d: 'instance' },
+					workflow: { c: 'workflow' },
+					node: { d: 'node' },
+				},
+			);
+
+			expect(nodeSpan.attributes).toMatchObject({
+				a: 'instance',
+				b: 'project',
+				c: 'workflow',
+				d: 'node',
+			});
+			expect(workflowSpan.attributes).toMatchObject({
+				a: 'instance',
+				b: 'project',
+				c: 'workflow',
+				d: 'instance',
+			});
+		});
+
+		it('should add instance tags to a reconstructed crash span, under project tags', () => {
+			tracer = makeTracer({ prefixes: noPrefixes });
+
+			tracer.endCrashedWorkflow({
+				executionId: 'exec-crash-instance',
+				workflowId: 'wf-1',
+				mode: 'trigger',
+				detector: 'queue-recovery',
+				stoppedAt: new Date(),
+				instance: { customAttributes: { env: 'instance', region: 'eu' } },
+				project,
+			});
+
+			const span = otel.getFinishedSpans().find((s) => s.name === 'workflow.execute')!;
+			expect(span.attributes.env).toBe('project');
+			expect(span.attributes.region).toBe('eu');
+		});
+
+		it('should keep built-in attributes when instance tags use the same keys', () => {
+			tracer = makeTracer({ prefixes: noPrefixes });
+			logger.warn.mockClear();
+
+			const { workflowSpan } = runSingleNodeExecution('exec-prefixes', undefined, {
+				instance: { 'n8n.execution.id': 'forged' },
+			});
+
+			expect(workflowSpan.attributes['n8n.execution.id']).toBe('exec-prefixes');
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Dropped the instance custom telemetry tag "n8n.execution.id" because the key matches a built-in attribute key. n8n keeps the built-in value.',
+				{ level: 'instance', key: 'n8n.execution.id' },
+			);
 		});
 
 		it('should let the more specific level win when keys collide', () => {
