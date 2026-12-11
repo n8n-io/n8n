@@ -307,6 +307,122 @@ describe('readSpec', () => {
 		]);
 	});
 
+	describe('a body with a discriminator', () => {
+		const variant = (type: string, properties: Record<string, unknown>, required: string[]) => ({
+			type: 'object',
+			properties: { type: { type: 'string', enum: [type] }, ...properties },
+			required: ['type', ...required],
+		});
+
+		const readUnion = (...variants: unknown[]) =>
+			readOperation({
+				requestBody: {
+					required: true,
+					content: {
+						'application/json': {
+							schema: { oneOf: variants, discriminator: { propertyName: 'type' } },
+						},
+					},
+				},
+			});
+
+		it('should read the discriminator as a required choice of the variant values', () => {
+			const operation = readUnion(variant('webhook', {}, []), variant('sentry', {}, []));
+
+			expect(operation.parameters).toEqual([
+				{
+					name: 'type',
+					location: 'body',
+					required: true,
+					deprecated: false,
+					schema: { type: 'string', enum: ['webhook', 'sentry'], default: 'webhook' },
+				},
+			]);
+			expect(operation.blockers).toEqual([]);
+		});
+
+		it('should read the fields of each variant with the values that show them', () => {
+			const label = { type: 'string' };
+			const operation = readUnion(
+				variant(
+					'webhook',
+					{ url: { type: 'string' }, label, id: { type: 'string', readOnly: true } },
+					['url'],
+				),
+				variant('syslog', { host: { type: 'string' }, label }, ['host']),
+				variant('sentry', { dsn: { type: 'string' } }, ['dsn']),
+			);
+
+			expect(
+				operation.parameters.map(({ name, required, variantOf }) => ({
+					name,
+					required,
+					variantOf,
+				})),
+			).toEqual([
+				{ name: 'type', required: true, variantOf: undefined },
+				{ name: 'url', required: true, variantOf: { property: 'type', values: ['webhook'] } },
+				{
+					name: 'label',
+					required: false,
+					variantOf: { property: 'type', values: ['webhook', 'syslog'] },
+				},
+				{ name: 'host', required: true, variantOf: { property: 'type', values: ['syslog'] } },
+				{ name: 'dsn', required: true, variantOf: { property: 'type', values: ['sentry'] } },
+			]);
+		});
+
+		it('should show a field that every variant has the same way for all variants', () => {
+			const label = { type: 'string' };
+			const operation = readUnion(
+				variant('webhook', { label }, []),
+				variant('sentry', { label }, []),
+			);
+
+			expect(operation.parameters[1]).toEqual({
+				name: 'label',
+				location: 'body',
+				required: false,
+				deprecated: false,
+				schema: label,
+			});
+		});
+
+		it('should block variants that give one field different schemas', () => {
+			const operation = readUnion(
+				variant('webhook', { port: { type: 'string' } }, []),
+				variant('syslog', { port: { type: 'number' } }, []),
+			);
+
+			expect(operation.blockers).toEqual(['variant field "port"']);
+		});
+
+		it('should block a variant without a value for the discriminator', () => {
+			const operation = readUnion(variant('webhook', {}, []), {
+				type: 'object',
+				properties: { dsn: { type: 'string' } },
+			});
+
+			expect(operation.blockers).toEqual(['variant without "type"']);
+		});
+
+		it('should read a union without a discriminator as one parameter', () => {
+			const operation = readOperation({
+				requestBody: {
+					content: {
+						'application/json': {
+							schema: { oneOf: [variant('webhook', {}, []), variant('sentry', {}, [])] },
+						},
+					},
+				},
+			});
+
+			expect(operation.parameters.map(({ name, location }) => ({ name, location }))).toEqual([
+				{ name: 'body', location: 'wholeBody' },
+			]);
+		});
+	});
+
 	it.each([
 		['no summary', { summary: undefined }],
 		[
