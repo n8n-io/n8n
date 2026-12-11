@@ -1,4 +1,4 @@
-import type { ExpressionKind, SpreadElementKind, namedTypes } from '@n8n/tournament';
+import type { ExpressionKind, SpreadElementKind, namedTypes } from '@n8n/tournament/transform';
 
 import {
 	BINARY_OPS,
