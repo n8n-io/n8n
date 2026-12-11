@@ -5,6 +5,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import { mock } from 'vitest-mock-extended';
 
+import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { ActiveExecutions } from '@/active-executions';
 import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { EphemeralNodeExecutor } from '@/node-execution';
@@ -88,6 +89,7 @@ function makeService(sandboxFilesEnabled = true) {
 		mock<AgentSandboxFilesService>({
 			isEnabled: vi.fn().mockResolvedValue(sandboxFilesEnabled),
 		}),
+		mock<WorkflowsInSkillsFlagGate>(),
 	);
 
 	return { service, workspaceService };
@@ -115,6 +117,30 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
+	});
+
+	it('gives the build a model from outside the config', async () => {
+		const { service } = makeService();
+		const model = { id: 'openai/gpt-4o', apiKey: 'host-key' };
+
+		await service.reconstructFromResolvedSource({
+			config,
+			memoryOwnerAgentId: 'child-agent-1',
+			projectId: 'project-1',
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+			model,
+		});
+
+		expect(buildFromJsonMock).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({ model }),
+		);
 	});
 
 	it('attaches the parent-scoped workspace for sub-agent runs instead of acquiring a sandbox', async () => {

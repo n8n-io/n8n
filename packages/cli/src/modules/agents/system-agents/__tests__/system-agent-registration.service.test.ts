@@ -1,3 +1,4 @@
+import type { StoredAgentConfig } from '@n8n/api-types';
 import type { OperationContext, ServiceAccount, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
@@ -32,6 +33,7 @@ describe('SystemAgentRegistrationService', () => {
 		const provider = {
 			agentId: 'other-agent',
 			name: 'Other Agent',
+			authorizeUser: vi.fn(async () => true),
 			authorize: vi.fn(async () => true),
 			prepareTurn: vi.fn(),
 		} satisfies SystemAgentProvider;
@@ -46,23 +48,48 @@ describe('SystemAgentRegistrationService', () => {
 		};
 	}
 
+	const config: StoredAgentConfig = {
+		name: 'Other Agent',
+		model: '',
+		instructions: 'Do the task.',
+	};
+
 	describe('register', () => {
 		it('makes sure the instance agent row exists before it registers the provider', async () => {
 			const { service, agentRepository, registry, provider } = setup();
-			agentRepository.renameInstanceAgentIfExists.mockResolvedValue(true);
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(true);
 
 			await service.register(provider);
 
-			expect(agentRepository.renameInstanceAgentIfExists).toHaveBeenCalledWith(
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledWith(
 				'other-agent',
 				'Other Agent',
+				undefined,
 			);
 			expect(registry.get('other-agent')).toBe(provider);
 		});
 
+		it('makes sure the row of each sub-agent exists, with its config', async () => {
+			const { service, agentRepository, registry, provider } = setup();
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(true);
+			const withSubAgent = {
+				...provider,
+				subAgents: [{ id: 'other-agent-helper', name: 'Helper', config }],
+			};
+
+			await service.register(withSubAgent);
+
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledWith(
+				'other-agent-helper',
+				'Helper',
+				config,
+			);
+			expect(registry.get('other-agent')).toBe(withSubAgent);
+		});
+
 		it('does not register a provider whose agent row cannot be seeded', async () => {
 			const { service, agentRepository, registry, provider } = setup();
-			agentRepository.renameInstanceAgentIfExists.mockRejectedValue(new Error('project agent'));
+			agentRepository.updateInstanceAgentIfExists.mockRejectedValue(new Error('project agent'));
 
 			await expect(service.register(provider)).rejects.toThrow('project agent');
 			expect(registry.has('other-agent')).toBe(false);
@@ -72,7 +99,7 @@ describe('SystemAgentRegistrationService', () => {
 	describe('ensureInstanceAgent', () => {
 		it('only renames an agent that exists', async () => {
 			const { service, agentRepository, serviceAccountService } = setup();
-			agentRepository.renameInstanceAgentIfExists.mockResolvedValue(true);
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(true);
 
 			await service.ensureInstanceAgent('other-agent', 'Other Agent');
 
@@ -83,7 +110,7 @@ describe('SystemAgentRegistrationService', () => {
 		it('inserts a new agent with a new service account in one transaction', async () => {
 			const { service, agentRepository, serviceAccountService, agentServiceAccount, txCtx } =
 				setup();
-			agentRepository.renameInstanceAgentIfExists.mockResolvedValue(false);
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(false);
 			agentRepository.insertInstanceAgent.mockResolvedValue(true);
 
 			await service.ensureInstanceAgent('other-agent', 'Other Agent');
@@ -94,8 +121,9 @@ describe('SystemAgentRegistrationService', () => {
 				'Other Agent',
 				'sa-1',
 				txCtx,
+				undefined,
 			);
-			expect(agentRepository.renameInstanceAgentIfExists).toHaveBeenCalledTimes(1);
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledTimes(1);
 			expect(agentServiceAccount.reportCreated).toHaveBeenCalledWith(
 				{ id: 'other-agent', identityId: 'sa-1', projectId: null },
 				{ kind: 'system', reason: 'startup' },
@@ -104,26 +132,71 @@ describe('SystemAgentRegistrationService', () => {
 
 		it('rolls back, renames and reports nothing when another main inserted the agent first', async () => {
 			const { service, agentRepository, agentServiceAccount } = setup();
-			agentRepository.renameInstanceAgentIfExists.mockResolvedValue(false);
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(false);
 			agentRepository.insertInstanceAgent.mockResolvedValue(false);
 
 			await expect(
 				service.ensureInstanceAgent('other-agent', 'Other Agent'),
 			).resolves.toBeUndefined();
 
-			expect(agentRepository.renameInstanceAgentIfExists).toHaveBeenCalledTimes(2);
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledTimes(2);
 			expect(agentServiceAccount.reportCreated).not.toHaveBeenCalled();
+		});
+
+		it('passes the config to the update of an agent that exists', async () => {
+			const { service, agentRepository } = setup();
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(true);
+
+			await service.ensureInstanceAgent('other-agent', 'Other Agent', config);
+
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledWith(
+				'other-agent',
+				'Other Agent',
+				config,
+			);
+			expect(agentRepository.insertInstanceAgent).not.toHaveBeenCalled();
+		});
+
+		it('inserts a new agent with its config', async () => {
+			const { service, agentRepository, txCtx } = setup();
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(false);
+			agentRepository.insertInstanceAgent.mockResolvedValue(true);
+
+			await service.ensureInstanceAgent('other-agent', 'Other Agent', config);
+
+			expect(agentRepository.insertInstanceAgent).toHaveBeenCalledWith(
+				'other-agent',
+				'Other Agent',
+				'sa-1',
+				txCtx,
+				config,
+			);
+		});
+
+		it('passes the config to the update when another main inserted the agent first', async () => {
+			const { service, agentRepository } = setup();
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(false);
+			agentRepository.insertInstanceAgent.mockResolvedValue(false);
+
+			await service.ensureInstanceAgent('other-agent', 'Other Agent', config);
+
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledTimes(2);
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenLastCalledWith(
+				'other-agent',
+				'Other Agent',
+				config,
+			);
 		});
 
 		it('throws other errors', async () => {
 			const { service, agentRepository } = setup();
-			agentRepository.renameInstanceAgentIfExists.mockResolvedValue(false);
+			agentRepository.updateInstanceAgentIfExists.mockResolvedValue(false);
 			agentRepository.insertInstanceAgent.mockRejectedValue(new Error('db down'));
 
 			await expect(service.ensureInstanceAgent('other-agent', 'Other Agent')).rejects.toThrow(
 				'db down',
 			);
-			expect(agentRepository.renameInstanceAgentIfExists).toHaveBeenCalledTimes(1);
+			expect(agentRepository.updateInstanceAgentIfExists).toHaveBeenCalledTimes(1);
 		});
 	});
 });

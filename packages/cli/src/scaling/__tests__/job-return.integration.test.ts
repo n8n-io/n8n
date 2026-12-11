@@ -336,10 +336,11 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('job return on shutdown (real Redis)
 			const worker = createQueue();
 			const handled: JobId[] = [];
 			let stopping = false;
+			let paused: Promise<void> | undefined;
 			const returned = once(worker, 'failed') as Promise<[Job, Error]>;
 			worker.on('completed', () => {
 				stopping = true;
-				void worker.pause(true, true);
+				paused = worker.pause(true, true);
 			});
 			void worker.process(JOB_TYPE_NAME, 1, async (activeJob: Job) => {
 				handled.push(activeJob.id);
@@ -347,6 +348,8 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('job return on shutdown (real Redis)
 			});
 
 			await returned;
+			// Wait for the pause reconnect to finish before afterEach closes the queue.
+			await paused;
 
 			expect(handled).toEqual([job1.id, job2.id]);
 			expect(await stateOf(producer, job1.id)).toBe('completed');
@@ -361,6 +364,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('job return on shutdown (real Redis)
 
 			const worker = createQueue();
 			let stopping = false;
+			let paused: Promise<void> | undefined;
 			let currentJobsFinished: Promise<unknown> | undefined;
 			let returned = false;
 			worker.on('failed', () => {
@@ -368,7 +372,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('job return on shutdown (real Redis)
 			});
 			worker.on('completed', () => {
 				stopping = true;
-				void worker.pause(true, true);
+				paused = worker.pause(true, true);
 				currentJobsFinished = Promise.all(
 					Object.values(Reflect.get(worker, 'processing') as Record<string, Promise<unknown>>),
 				);
@@ -379,8 +383,11 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('job return on shutdown (real Redis)
 
 			await once(worker, 'completed');
 			await currentJobsFinished;
+			const returnedWhenCurrentJobsFinished = returned;
+			// Wait for the pause reconnect to finish before afterEach closes the queue.
+			await paused;
 
-			expect(returned).toBe(true);
+			expect(returnedWhenCurrentJobsFinished).toBe(true);
 			expect(await stateOf(producer, job2.id)).toBe('waiting');
 			expect(await control.exists(job2.lockKey())).toBe(0);
 		});

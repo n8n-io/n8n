@@ -9,12 +9,14 @@ import path from 'node:path';
 import { z } from 'zod';
 
 import { BadRequestError, InternalServerError } from '@n8n/errors';
+import { entityIdOfSegment, PACKAGE_ENTITY_LAYOUT } from '@/modules/n8n-packages/io/manifest-entry';
 import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { ManifestEntry, PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import { containerMoves, isUnder, projectHolding, staleWorkflowTargets } from './branch-placement';
 import type { BranchLayout, ContainerMove } from './branch-placement';
-import { writeImportManifest } from './import-manifest-bridge';
+import { rewriteImportManifestAfterRemoval, writeImportManifest } from './import-manifest-bridge';
+import { isMissingDirectory } from './promotion-working-directory.service';
 import { PromotionsWorkflowsMovedCrossProjectError } from './promotions-selective-push.error';
 
 const selectivePushOptionsSchema = z.object({
@@ -22,6 +24,8 @@ const selectivePushOptionsSchema = z.object({
 	workflowIds: z.array(z.string().min(1)),
 	deletedWorkflowIds: z.array(z.string().min(1)),
 	folderIds: z.array(z.string().min(1)),
+	/** Credentials of the project to write although no selected workflow uses them. */
+	credentialIds: z.array(z.string().min(1)).optional(),
 });
 
 export type SelectivePushOptions = z.infer<typeof selectivePushOptionsSchema>;
@@ -95,6 +99,10 @@ export class WorkingCopyUpdater {
 		if (new Set(selection.folderIds).size !== selection.folderIds.length) {
 			throw new BadRequestError('folderIds contains duplicates');
 		}
+		const credentialIds = selection.credentialIds ?? [];
+		if (new Set(credentialIds).size !== credentialIds.length) {
+			throw new BadRequestError('credentialIds contains duplicates');
+		}
 
 		const overlap = selection.deletedWorkflowIds.filter((id) => addSet.has(id));
 		if (overlap.length > 0) {
@@ -111,9 +119,11 @@ export class WorkingCopyUpdater {
 		const stagedIds = new Set((staging.workflows ?? []).map((workflow) => workflow.id));
 		const selectedIds = new Set(selection.workflowIds);
 		const stagedFolderIds = new Set((staging.folders ?? []).map((folder) => folder.id));
+		const stagedCredentialIds = new Set((staging.credentials ?? []).map(({ id }) => id));
 		const missing = [
 			...selection.workflowIds.filter((id) => !stagedIds.has(id)),
 			...selection.folderIds.filter((id) => !stagedFolderIds.has(id)),
+			...(selection.credentialIds ?? []).filter((id) => !stagedCredentialIds.has(id)),
 		];
 		const extra = [...stagedIds].filter((id) => !selectedIds.has(id));
 		if (missing.length === 0 && extra.length === 0) return;
@@ -130,6 +140,52 @@ export class WorkingCopyUpdater {
 	 */
 	async readBranchLayout(exportFolder: string): Promise<BranchLayout> {
 		return (await this.scanBranch(exportFolder)).state;
+	}
+
+	/**
+	 * Removes the folders that the branch names for the project ID, whatever the project is
+	 * called now, then writes the import manifest again. False when the branch does not hold
+	 * the project. `beforeWrite` runs just before the first removal and can stop it by throwing.
+	 */
+	async removeProjectFolder(
+		exportFolder: string,
+		projectId: string,
+		beforeWrite: () => void,
+	): Promise<boolean> {
+		const { directory } = PACKAGE_ENTITY_LAYOUT.projects;
+		const projectsFolder = await this.resolveContained(exportFolder, directory);
+		const entries = await fs
+			.readdir(projectsFolder, { withFileTypes: true })
+			.catch((error: unknown) => {
+				if (isMissingDirectory(error)) return null;
+				throw error;
+			});
+		// A symbolic link stays in the list, so the scan refuses it.
+		const folders = (entries ?? []).filter(
+			(entry) =>
+				(entry.isDirectory() || entry.isSymbolicLink()) &&
+				entityIdOfSegment(entry.name) === projectId,
+		);
+		if (folders.length === 0) return false;
+
+		const { state } = await this.scanBranch(exportFolder);
+		const targets = folders.map(({ name }) => `${directory}/${name}`);
+		const other = state.projects?.find(
+			({ id, target }) =>
+				id !== projectId && targets.some((t) => target === t || isUnder(target, t)),
+		);
+		if (other) {
+			throw new BadRequestError(
+				`"${other.target}" on the branch holds another project. Remove it and retry.`,
+			);
+		}
+
+		beforeWrite();
+		for (const folder of folders) {
+			await fs.rm(path.join(projectsFolder, folder.name), { recursive: true });
+		}
+		await rewriteImportManifestAfterRemoval(exportFolder, this.instanceSettings.instanceId);
+		return true;
 	}
 
 	private async scanBranch(exportFolder: string): Promise<ScannedBranch> {

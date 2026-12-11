@@ -182,6 +182,29 @@ describe('Telemetry — redaction wrapping', () => {
 		expect(onDecideEnd).toHaveBeenCalledWith({ safe: 'ok' });
 	});
 
+	it('redacts experimental_durable.captureContext events', async () => {
+		const captureContext = vi.fn().mockReturnValue({ traceId: 't1' });
+		const integration: AiSdkTelemetry = {
+			experimental_durable: { captureContext },
+		};
+		const built = await new Telemetry()
+			.redact((data) => {
+				const filtered = { ...data };
+				delete filtered.secret;
+				return filtered;
+			})
+			.integration(integration)
+			.build();
+
+		const result = built.integrations[0].experimental_durable?.captureContext({
+			secret: 'hidden',
+			safe: 'ok',
+		} as never);
+
+		expect(result).toEqual({ traceId: 't1' });
+		expect(captureContext).toHaveBeenCalledWith({ safe: 'ok' });
+	});
+
 	it('preserves executor control fields while redacting their event data', async () => {
 		let modelOptions: Record<string, unknown> | undefined;
 		let toolOptions: Record<string, unknown> | undefined;

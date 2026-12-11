@@ -35,6 +35,7 @@ import { NodeClassDescriptionIconMissingRule } from './node-class-description-ic
 import { NodeConnectionTypeLiteralRule } from './node-connection-type-literal.js';
 import { NodeRegistrationCompleteRule } from './node-registration-complete.js';
 import { NodeUsableAsToolRule } from './node-usable-as-tool.js';
+import { NonRequiredFieldsInCollectionRule } from './non-required-fields-in-collection.js';
 import { OpenEndedNodeFieldsRule } from './open-ended-node-fields.js';
 import { OperationNameRepeatsResourceRule } from './operation-name-repeats-resource.js';
 import { OperationStandardActionRule } from './operation-standard-action.js';
@@ -48,6 +49,7 @@ import { ResourceOperationPatternRule } from './resource-operation-pattern.js';
 import { SingleCredentialPerNodeRule } from './single-credential-per-node.js';
 import { TriggerNodeConventionsRule } from './trigger-node-conventions.js';
 import { ValidAuthorRule } from './valid-author.js';
+import { ValidCodexFileRule } from './valid-codex-file.js';
 import { ValidCredentialReferencesRule } from './valid-credential-references.js';
 import { ValidDescriptionRule } from './valid-description.js';
 import { ValidNodeCategoriesRule } from './valid-node-categories.js';
@@ -84,6 +86,7 @@ export const rules = {
 	'icon-prefer-themed-variants': IconPreferThemedVariantsRule,
 	'icon-contrast': IconContrastRule,
 	'resource-operation-pattern': ResourceOperationPatternRule,
+	'non-required-fields-in-collection': NonRequiredFieldsInCollectionRule,
 	'single-credential-per-node': SingleCredentialPerNodeRule,
 	'trigger-node-conventions': TriggerNodeConventionsRule,
 	'credential-documentation-url': CredentialDocumentationUrlRule,
@@ -101,6 +104,7 @@ export const rules = {
 	'require-node-description-fields': RequireNodeDescriptionFieldsRule,
 	'require-version': RequireVersionRule,
 	'valid-author': ValidAuthorRule,
+	'valid-codex-file': ValidCodexFileRule,
 	'valid-credential-references': ValidCredentialReferencesRule,
 	'valid-description': ValidDescriptionRule,
 	'valid-node-categories': ValidNodeCategoriesRule,

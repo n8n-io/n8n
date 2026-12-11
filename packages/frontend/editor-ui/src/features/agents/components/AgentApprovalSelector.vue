@@ -8,7 +8,8 @@
  * server, a channel takes them from the integration catalog.
  */
 import { computed, ref, watch } from 'vue';
-import { N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import type { AgentApproval } from '@n8n/api-types';
 

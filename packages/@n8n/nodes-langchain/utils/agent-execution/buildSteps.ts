@@ -1,4 +1,6 @@
-import { AIMessage } from '@langchain/core/messages';
+import type { SerializedConstructor } from '@langchain/core/load/serializable';
+import { AIMessage, coerceMessageLikeToMessage } from '@langchain/core/messages';
+import { isRecord } from '@n8n/utils/is-record';
 import omit from 'lodash/omit';
 import { nodeNameToToolName } from 'n8n-workflow';
 import type { EngineResponse, EngineResult, IDataObject } from 'n8n-workflow';
@@ -411,6 +413,35 @@ function buildObservation(toolData: {
 	return JSON.stringify('');
 }
 
+const SERIALIZED_AI_MESSAGE_ID = ['langchain_core', 'messages', 'AIMessage'];
+
+/**
+ * Checks for the shape that `JSON.stringify` gives a LangChain `AIMessage`.
+ */
+function isSerializedAIMessage(value: unknown): value is SerializedConstructor {
+	if (!isRecord(value)) return false;
+	const { lc, type, id, kwargs } = value;
+	return (
+		lc === 1 &&
+		type === 'constructor' &&
+		Array.isArray(id) &&
+		id.length === SERIALIZED_AI_MESSAGE_ID.length &&
+		SERIALIZED_AI_MESSAGE_ID.every((part, index) => id[index] === part) &&
+		isRecord(kwargs)
+	);
+}
+
+/**
+ * Turns a JSON-serialized `AIMessage` back into a live instance.
+ * Engine v2 stores the request metadata as JSON between rounds, so the messages
+ * in `previousRequests` arrive as plain objects. Other entries pass through unchanged.
+ */
+function reviveAIMessage<T>(message: T): T | AIMessage {
+	if (!isSerializedAIMessage(message)) return message;
+	const revived = coerceMessageLikeToMessage(message);
+	return AIMessage.isInstance(revived) ? revived : message;
+}
+
 /**
  * Rebuilds the agent steps from previous tool call responses.
  * This is used to continue agent execution after tool calls have been made.
@@ -443,7 +474,15 @@ export function buildSteps(
 		steps.push(
 			...response.metadata.previousRequests
 				.filter((step) => step.itemIndex === undefined || step.itemIndex === itemIndex)
-				.map((step) => ({ ...step, action: { ...step.action } })),
+				.map((step) => ({
+					...step,
+					action: {
+						...step.action,
+						...(Array.isArray(step.action.messageLog) && {
+							messageLog: step.action.messageLog.map(reviveAIMessage),
+						}),
+					},
+				})),
 		);
 	}
 

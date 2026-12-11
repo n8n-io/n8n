@@ -3,6 +3,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
 import { useAgentsN8nChatFlag } from '../../composables/useAgentsN8nChatFlag';
+import { n8nChatChannelLabelKey } from '../../composables/useAgentsN8nChatVariantC';
 
 /**
  * n8n Chat is an internal integration: the catalog endpoint never lists it, so
@@ -14,7 +15,7 @@ export function useN8nChatChannel() {
 	const isEnabled = useAgentsN8nChatFlag();
 	const descriptor = computed<ChatIntegrationDescriptor>(() => ({
 		type: N8N_CHAT_INTEGRATION_TYPE,
-		label: i18n.baseText('agents.channels.n8nChat.label'),
+		label: i18n.baseText(n8nChatChannelLabelKey()),
 		icon: 'message-square',
 		credentialTypes: [],
 	}));

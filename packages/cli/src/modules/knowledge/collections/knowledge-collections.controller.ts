@@ -1,6 +1,20 @@
-import { CreateKnowledgeCollectionDto, type KnowledgeCollectionDto } from '@n8n/api-types';
+import {
+	type AgentKnowledgeCollectionDto,
+	CreateKnowledgeCollectionDto,
+	type KnowledgeCollectionDto,
+	UpdateKnowledgeCollectionDto,
+} from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
+import {
+	Body,
+	Delete,
+	Get,
+	Param,
+	Patch,
+	Post,
+	ProjectScope,
+	RestController,
+} from '@n8n/decorators';
 import type { Response } from 'express';
 
 import { KnowledgeCollectionCatalogService } from './knowledge-collection-catalog.service';
@@ -13,6 +27,17 @@ import { KnowledgeCollectionCatalogService } from './knowledge-collection-catalo
 export class KnowledgeCollectionsController {
 	constructor(private readonly catalogService: KnowledgeCollectionCatalogService) {}
 
+	/** In the shape of an agent's list, for an agent that is not saved yet: none is used. */
+	@Get('/')
+	@ProjectScope('agent:read')
+	async list(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+	): Promise<AgentKnowledgeCollectionDto[]> {
+		return await this.catalogService.listForAgent(req.user, projectId);
+	}
+
 	@Post('/')
 	@ProjectScope('agent:update')
 	async create(
@@ -22,5 +47,39 @@ export class KnowledgeCollectionsController {
 		@Body payload: CreateKnowledgeCollectionDto,
 	): Promise<KnowledgeCollectionDto> {
 		return await this.catalogService.create(req.user, projectId, payload);
+	}
+
+	@Get('/:collectionId')
+	@ProjectScope('agent:read')
+	async get(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+	): Promise<KnowledgeCollectionDto> {
+		return await this.catalogService.get(req.user, { projectId, collectionId });
+	}
+
+	@Patch('/:collectionId')
+	@ProjectScope('agent:update')
+	async update(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+		@Body payload: UpdateKnowledgeCollectionDto,
+	): Promise<KnowledgeCollectionDto> {
+		return await this.catalogService.update(req.user, projectId, collectionId, payload);
+	}
+
+	@Delete('/:collectionId')
+	@ProjectScope('agent:update')
+	async delete(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+	): Promise<{ success: true }> {
+		return await this.catalogService.delete(req.user, projectId, collectionId);
 	}
 }

@@ -1,6 +1,7 @@
-import { computed, ref, watch } from 'vue';
-import type { InstanceAiAttachment } from '@n8n/api-types';
+import { computed, reactive, ref, watch } from 'vue';
+import type { AssistantArtifactType, InstanceAiAttachment } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
+import { useSeenAppPreviewVersions } from '@n8n/frontend-module-apps';
 import { useI18n } from '@n8n/i18n';
 import { useRecentWorkflowsStore } from '@/app/stores/recentWorkflows.store';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
@@ -12,8 +13,11 @@ import {
 	getLatestDeletedDataTableIds,
 	getLatestAgentArtifactResult,
 	getLatestSkillArtifactResult,
-	getLatestAppArtifactResult,
+	getLatestAppPreviewResult,
+	getAppVersionWrites,
+	getMcpServerMutationEvents,
 	getExecutionResultsByWorkflow,
+	isAppInLiveTurn,
 } from './canvasPreview.utils';
 import { useAgentMutationRefresh } from './composables/useAgentMutationRefresh';
 import { useBuildingArtifactIds } from './composables/useBuildingArtifactIds';
@@ -26,6 +30,7 @@ import {
 } from './composables/useOpenArtifactTabs';
 import type { ArtifactThread } from './artifactThread';
 import type { ArtifactTurn } from './artifactTurns';
+import type { BuildTarget } from './composables/useWorkflowStaging';
 import {
 	draftTabId,
 	getDraftWorkflowId,
@@ -35,7 +40,7 @@ import {
 
 export interface ArtifactTab {
 	id: string;
-	type: 'workflow' | 'data-table' | 'agent' | 'skill' | 'app';
+	type: AssistantArtifactType;
 	name: string;
 	icon: IconName;
 	projectId?: string;
@@ -43,6 +48,8 @@ export interface ArtifactTab {
 	pending?: boolean;
 	/** The AI is actively mutating this artifact right now. */
 	building?: boolean;
+	/** The run that builds this artifact waits on the user. Only a draft tab sets it. */
+	waiting?: boolean;
 	/** An unsaved workflow from the builder's source file. Never stored with the thread's tabs. */
 	draft?: boolean;
 }
@@ -55,7 +62,7 @@ export interface BrowserTab {
 	icon: IconName;
 	taskId: string;
 	/** Set while the task waits for the user to do a step in the browser. */
-	userAction?: { reason: string };
+	userAction?: CloudBrowserTask['userAction'];
 }
 
 /** A tab in the preview tab bar. */
@@ -81,14 +88,21 @@ interface UseCanvasPreviewOptions {
 	threadId: () => string;
 	initialAgentId?: () => string | undefined;
 	initialAppId?: () => string | undefined;
+	initialMcpServerId?: () => string | undefined;
 	/** Saves the open tabs. Without it, the tabs reset when the thread loads again. */
 	tabsStorage?: ThreadTabsStorage;
 	/** The cloud browser tasks of the thread. A runtime without the cloud browser leaves it out. */
 	cloudBrowserTasks?: () => CloudBrowserTask[];
 	/** Unsaved workflows the builder wrote, by source file. */
 	workflowDrafts?: () => WorkflowDraftsByFilePath;
+	/** The canvas of a new workflow before its first draft, while the agent researches. */
+	stagingDraft?: () => WorkflowDraft | undefined;
+	/** The saved workflow that a running build works on. */
+	buildTarget?: () => BuildTarget | undefined;
 	/** Drops the drafts that a saved workflow replaced. */
 	dismissWorkflowDrafts?: (workflowId: string) => void;
+	/** The active run waits on the user, for an answer or an approval. */
+	isAwaitingUser?: () => boolean;
 }
 
 interface LinkedAgentTarget {
@@ -111,13 +125,14 @@ function fileName(filePath: string): string {
 	return filePath.split('/').pop() ?? filePath;
 }
 
-function toDraftTab(draft: WorkflowDraft, building: boolean): ArtifactTab {
+function toDraftTab(draft: WorkflowDraft, building: boolean, waiting: boolean): ArtifactTab {
 	return {
 		id: draftTabId(draft.filePath),
 		type: 'workflow',
 		name: draft.workflow.name || fileName(draft.filePath),
 		icon: ARTIFACT_TAB_ICONS.workflow,
 		building,
+		waiting: building && waiting,
 		draft: true,
 	};
 }
@@ -126,12 +141,29 @@ export function useCanvasPreview({
 	thread,
 	initialAgentId,
 	initialAppId,
+	initialMcpServerId,
 	tabsStorage,
 	cloudBrowserTasks: getCloudBrowserTasks,
 	workflowDrafts = () => ({}),
+	stagingDraft = () => undefined,
+	buildTarget = () => undefined,
 	dismissWorkflowDrafts,
+	isAwaitingUser = () => false,
 }: UseCanvasPreviewOptions) {
 	const i18n = useI18n();
+	/**
+	 * A staging canvas that ended because the run read a saved workflow. It stays
+	 * on screen until the tab of that workflow arrives with the result of the read.
+	 */
+	const heldStaging = ref<WorkflowDraft>();
+
+	/** The drafts, with the staging canvas as one more draft. */
+	function draftsWithStaging(): WorkflowDraft[] {
+		const staging = stagingDraft() ?? heldStaging.value;
+		const drafts = Object.values(workflowDrafts());
+		return staging ? [...drafts, staging] : drafts;
+	}
+
 	const recentWorkflowsStore = useRecentWorkflowsStore();
 	const skillsStore = useSkillsStore();
 
@@ -161,6 +193,9 @@ export function useCanvasPreview({
 		if (!working) userTabId.value = undefined;
 	});
 
+	/** The server names that open custom MCP server tabs loaded, so a rename shows at once. */
+	const mcpServerNameOverrides = reactive(new Map<string, string>());
+
 	// All previewable artifacts in the current thread, derived from resource registry.
 	const artifactTabs = computed((): ArtifactTab[] => {
 		const result: ArtifactTab[] = [];
@@ -171,12 +206,15 @@ export function useCanvasPreview({
 				entry.type === 'data-table' ||
 				entry.type === 'agent' ||
 				entry.type === 'skill' ||
-				entry.type === 'app'
+				entry.type === 'app' ||
+				entry.type === 'mcp-server'
 			) {
+				const mcpNameOverride =
+					entry.type === 'mcp-server' ? mcpServerNameOverrides.get(entry.id) : undefined;
 				result.push({
 					id: entry.id,
 					type: entry.type,
-					name: entry.name,
+					name: mcpNameOverride ?? entry.name,
 					icon: ARTIFACT_TAB_ICONS[entry.type],
 					projectId:
 						entry.projectId ??
@@ -190,9 +228,9 @@ export function useCanvasPreview({
 		}
 
 		// A new workflow shows as a draft tab until its saved workflow joins the registry.
-		for (const draft of Object.values(workflowDrafts())) {
+		for (const draft of draftsWithStaging()) {
 			if (draft.savedWorkflowId || draft.workflowId) continue;
-			result.push(toDraftTab(draft, isAgentWorking.value));
+			result.push(toDraftTab(draft, isAgentWorking.value, isAwaitingUser()));
 		}
 
 		if (linkedAgent && !result.some((tab) => tab.id === linkedAgent.agentId)) {
@@ -299,7 +337,7 @@ export function useCanvasPreview({
 		const tabId = activeTabId.value;
 		if (tabId === undefined) return undefined;
 		let latest: WorkflowDraft | undefined;
-		for (const draft of Object.values(workflowDrafts())) {
+		for (const draft of draftsWithStaging()) {
 			if (draftTargetTabId(draft) !== tabId || isAbandonedEdit(draft)) continue;
 			if (!latest || draft.revision > latest.revision) latest = draft;
 		}
@@ -341,6 +379,18 @@ export function useCanvasPreview({
 		return tab?.type === 'app' && tab.projectId ? { id: tab.id, projectId: tab.projectId } : null;
 	});
 
+	const activeMcpServer = computed(() => {
+		const tab = openTabs.value.find((t) => t.id === activeTabId.value);
+		return tab?.type === 'mcp-server' && tab.projectId
+			? { id: tab.id, projectId: tab.projectId }
+			: null;
+	});
+
+	// The preview of an app that has no build yet shows the build state while this is true.
+	const isActiveAppInLiveTurn = computed(() =>
+		activeApp.value ? isAppInLiveTurn(thread.artifactTurns, activeApp.value.id) : false,
+	);
+
 	const executionResultsByWorkflow = computed(() =>
 		getExecutionResultsByWorkflow(thread.artifactTurns),
 	);
@@ -356,6 +406,7 @@ export function useCanvasPreview({
 		() => skillRefreshKeys.value.get(activeSkillId.value ?? '') ?? 0,
 	);
 	const appRefreshKey = ref(0);
+	const mcpServerRefreshKey = ref(0);
 
 	const isPreviewVisible = computed(
 		() =>
@@ -389,12 +440,19 @@ export function useCanvasPreview({
 		return artifactTabs.value.find((tab) => tab.type === 'agent' && tab.id === agentId)?.id;
 	});
 
+	const initialMcpServerTabId = computed(() => {
+		const serverId = initialMcpServerId?.();
+		if (!serverId) return undefined;
+		return openTabs.value.find((tab) => tab.type === 'mcp-server' && tab.id === serverId)?.id;
+	});
+
 	const initialArtifactId = computed(
 		() =>
 			firstAttachedArtifactId.value ??
 			pendingAgentTabId.value ??
 			initialAgentTabId.value ??
 			initialAppId?.() ??
+			initialMcpServerTabId.value ??
 			thread.pendingWorkflowAttachment?.id,
 	);
 
@@ -608,12 +666,45 @@ export function useCanvasPreview({
 		return true;
 	}
 
+	/**
+	 * Open or switch the preview to a custom MCP server. Opens a new tab if the
+	 * server is known in the thread (e.g. from a list call or link path).
+	 */
+	function openMcpServerPreview(serverId: string, projectId?: string): boolean {
+		if (tabs.hasTab(serverId)) {
+			if (activeTabId.value === serverId && isPreviewOpen.value) return false;
+			selectTab(serverId);
+			return true;
+		}
+		const indexed = [...thread.resourceNameIndex.values()].find(
+			(entry) => entry.type === 'mcp-server' && entry.id === serverId,
+		);
+		const serverProjectId = projectId ?? indexed?.projectId;
+		if (!serverProjectId) return false;
+		openTab({
+			type: 'mcp-server',
+			id: serverId,
+			name: indexed?.name ?? serverId,
+			icon: ARTIFACT_TAB_ICONS['mcp-server'],
+			projectId: serverProjectId,
+		});
+		return true;
+	}
+
+	function renameMcpServerTab(serverId: string, name: string) {
+		mcpServerNameOverrides.set(serverId, name);
+	}
+
 	// --- Guard: fall back if active tab is removed from registry ---
 	// Only acts when there ARE tabs but the selected one is missing (i.e. it was removed).
 	// Skips when tabs are empty to avoid a race where the registry hasn't been populated yet.
 
+	/** The staging canvas the staging watcher last saw. It picks the next tab when staging ends. */
+	let lastStaging: WorkflowDraft | undefined;
+
 	watch(openTabs, (currentTabs) => {
 		if (activeTabId.value === undefined || currentTabs.length === 0) return;
+		if (lastStaging && activeTabId.value === draftTabId(lastStaging.filePath)) return;
 		const stillExists = currentTabs.some((t) => t.id === activeTabId.value);
 		if (!stillExists) {
 			activeTabId.value = currentTabs[0].id;
@@ -737,9 +828,9 @@ export function useCanvasPreview({
 		{ flush: 'sync' },
 	);
 
-	// --- Auto-open the tab of a skill or app that the assistant wrote ---
-	// Only a successful write counts: a skill create or update, an app create or
-	// commit. Reading, listing or mentioning one does not open it.
+	// --- Auto-open the tab of a skill or app that the assistant works on ---
+	// Only a skill create or update, or an app open or commit, counts. Reading,
+	// listing or mentioning one does not open it.
 
 	function showLatestToolArtifact<T extends { toolCallId: string }>(
 		getLatest: (turns: readonly ArtifactTurn[]) => T | undefined,
@@ -772,11 +863,76 @@ export function useCanvasPreview({
 		},
 	);
 	showLatestToolArtifact(
-		getLatestAppArtifactResult,
+		getLatestAppPreviewResult,
 		(result) => result.appId,
 		(id) => {
 			if (activeTabId.value === id) appRefreshKey.value++;
 		},
+	);
+
+	// A version that the assistant wrote contains the draft it started from. It is
+	// marked as seen only when the user saw that draft, or when there was no draft.
+	const { hasSeen: hasSeenAppVersion, markSeen: markAppVersionSeen } = useSeenAppPreviewVersions();
+	watch(
+		() => getAppVersionWrites(thread.artifactTurns),
+		(writes) => {
+			for (const { versionId, baseVersionId } of writes) {
+				if (baseVersionId === null || (baseVersionId && hasSeenAppVersion(baseVersionId))) {
+					markAppVersionSeen(versionId);
+				}
+			}
+		},
+		{ immediate: true, flush: 'sync' },
+	);
+
+	// --- Auto-open and refresh custom MCP server tabs on live changes ---
+	// Approvals can finish in any order, so track every seen toolCallId instead of only the last.
+	const mcpServerEvents = computed(() => getMcpServerMutationEvents(thread.artifactTurns));
+	const seenMcpServerToolCallIds = new Set<string>();
+	let seededMcpServerEvents = false;
+
+	watch(
+		mcpServerEvents,
+		(events) => {
+			const unseen = events.filter((event) => !seenMcpServerToolCallIds.has(event.toolCallId));
+			for (const event of unseen) seenMcpServerToolCallIds.add(event.toolCallId);
+			if (unseen.length === 0 || !seededMcpServerEvents || thread.isHydratingThread) {
+				seededMcpServerEvents = true;
+				return;
+			}
+			for (const event of unseen) {
+				if (event.kind === 'deleted') {
+					mcpServerNameOverrides.delete(event.serverId);
+					if (tabs.hasTab(event.serverId)) closeTab(event.serverId);
+					continue;
+				}
+				mcpServerNameOverrides.delete(event.serverId);
+				showAgentArtifact(event.serverId);
+				if (activeTabId.value === event.serverId) {
+					mcpServerRefreshKey.value++;
+				}
+			}
+		},
+		{ immediate: true, flush: 'sync' },
+	);
+
+	// A server deleted while no browser showed the thread still has its stored tab.
+	// The live watcher above skips past events, so close such a tab once the stored tabs load.
+	const deletedMcpServerIds = computed(() =>
+		mcpServerEvents.value.filter((event) => event.kind === 'deleted').map((e) => e.serverId),
+	);
+	watch(
+		[deletedMcpServerIds, tabs.isLoaded],
+		([serverIds, isLoaded]) => {
+			if (!isLoaded) return;
+			for (const serverId of serverIds) {
+				const isOpen = openTabs.value.some(
+					(tab) => tab.type === 'mcp-server' && tab.id === serverId,
+				);
+				if (isOpen) closeTab(serverId);
+			}
+		},
+		{ immediate: true },
 	);
 
 	// --- Close data table preview if the active table is deleted ---
@@ -839,6 +995,82 @@ export function useCanvasPreview({
 		{ flush: 'sync' },
 	);
 
+	// --- Build on a saved workflow: show its tab as soon as the build names it ---
+
+	/** The workflow whose tab the build opens. An earlier turn is only a guess, so it does not count. */
+	const openedTargetId = computed(() => {
+		const target = buildTarget();
+		return target && target.source !== 'thread' ? target.workflowId : undefined;
+	});
+
+	/** Leave the staging tab for the next tab, or close the preview when there is none. */
+	function leaveStagingTab(stagingTabId: string, nextTabId: string | undefined, keepPick: boolean) {
+		if (userTabId.value === stagingTabId) userTabId.value = keepPick ? nextTabId : undefined;
+		if (activeTabId.value !== stagingTabId) return;
+		activeTabId.value = nextTabId;
+		if (nextTabId === undefined) setPreviewOpen(false);
+	}
+
+	function releaseHeldStaging(nextTabId: string | undefined) {
+		const held = heldStaging.value;
+		if (!held) return;
+		heldStaging.value = undefined;
+		leaveStagingTab(draftTabId(held.filePath), nextTabId, nextTabId !== undefined);
+	}
+
+	// Registered before the staging watcher, so that a staging canvas that ends
+	// with the tab of its workflow already there goes straight to that tab.
+	watch(
+		() => {
+			const id = openedTargetId.value;
+			return id && tabs.hasTab(id) ? id : undefined;
+		},
+		(tabId) => {
+			if (!tabId) return;
+			releaseHeldStaging(tabId);
+			if (!thread.isHydratingThread) showAgentArtifact(tabId);
+		},
+	);
+
+	watch(openedTargetId, (id) => {
+		if (!id) releaseHeldStaging(openTabs.value.at(-1)?.id);
+	});
+
+	// --- Staging: show the canvas of a new workflow, hand it to the run's first draft ---
+
+	// Not sync: the staging canvas ends in the same update that adds the run's draft.
+	watch(
+		() => stagingDraft()?.filePath,
+		(filePath) => {
+			const previous = lastStaging;
+			lastStaging = stagingDraft();
+			if (filePath && !previous) {
+				if (!thread.isHydratingThread) showAgentArtifact(draftTabId(filePath));
+				return;
+			}
+			if (!previous || filePath) return;
+
+			const stagingTabId = draftTabId(previous.filePath);
+			const runDraft = Object.values(workflowDrafts()).find(
+				(draft) => draft.runId === previous.runId && !draft.savedWorkflowId && !draft.workflowId,
+			);
+			if (runDraft) {
+				leaveStagingTab(stagingTabId, draftTabId(runDraft.filePath), true);
+				return;
+			}
+			const targetId = openedTargetId.value;
+			if (targetId && activeTabId.value === stagingTabId) {
+				// The run reads a saved workflow. Its tab comes with the result of the read.
+				if (tabs.hasTab(targetId)) leaveStagingTab(stagingTabId, targetId, true);
+				else heldStaging.value = previous;
+				return;
+			}
+			leaveStagingTab(stagingTabId, openTabs.value.at(-1)?.id, false);
+		},
+		// A view that opens during the run shows the staging canvas that is there.
+		{ immediate: true },
+	);
+
 	// --- Signal persisted builder config mutations onto the agents event bus ---
 	useAgentMutationRefresh(thread);
 
@@ -860,10 +1092,13 @@ export function useCanvasPreview({
 		cloudBrowserTasks,
 		activeSkillId,
 		activeApp,
+		activeMcpServer,
+		isActiveAppInLiveTurn,
 		activeWorkflowExecutionResult,
 		dataTableRefreshKey,
 		skillRefreshKey,
 		appRefreshKey,
+		mcpServerRefreshKey,
 		isPreviewVisible,
 		workflowRefreshKey,
 		selectTab,
@@ -878,5 +1113,7 @@ export function useCanvasPreview({
 		openCloudBrowserTab,
 		openSkillPreview: openArtifactPreview,
 		openAppPreview: openArtifactPreview,
+		openMcpServerPreview,
+		renameMcpServerTab,
 	};
 }

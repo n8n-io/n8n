@@ -25,6 +25,7 @@ const agentDto = {
 	skillHashes: {},
 	outdatedSkillIds: [],
 	skillVersions: {},
+	collectTraces: false,
 };
 
 describe('UpdateAgentDto', () => {
@@ -86,6 +87,31 @@ describe('AgentDto', () => {
 });
 
 describe('AgentListItemDto', () => {
+	const listRow = {
+		id: 'agent-1',
+		name: 'Support',
+		projectId: 'project-1',
+		project: null,
+		availableInMCP: false,
+		isArchived: false,
+		versionId: null,
+		activeVersionId: null,
+		createdAt: '2026-01-01T00:00:00.000Z',
+		updatedAt: '2026-01-02T00:00:00.000Z',
+		personalisation: null,
+		hasConfig: false,
+	};
+
+	it('treats publishedIncludesN8nChat as optional and boolean', () => {
+		expect(AgentListItemDto.safeParse(listRow).success).toBe(true);
+		expect(AgentListItemDto.safeParse({ ...listRow, publishedIncludesN8nChat: true }).success).toBe(
+			true,
+		);
+		expect(
+			AgentListItemDto.safeParse({ ...listRow, publishedIncludesN8nChat: 'yes' }).success,
+		).toBe(false);
+	});
+
 	it('accepts a list row without config', () => {
 		expect(
 			AgentListItemDto.safeParse({

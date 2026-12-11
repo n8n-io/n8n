@@ -1,18 +1,20 @@
 import { isZodSchema, type BuiltTool } from '@n8n/agents';
 import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import {
+	APP_TOOL_ACTIONS,
+	APP_TOOL_NAMES,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
-	type AppResponse,
 	type AppBlueprint,
+	type AppToolAction,
 } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 
 import { executeTool, parseToolInput } from '../../../__tests__/tool-test-utils';
 import { AppNamespaceTakenError } from '../../../errors/app-namespace-taken.error';
 import type { ThreadRecord } from '../../../storage/thread-patch';
-import type { InstanceAiAppService, InstanceAiContext } from '../../../types';
-import { createAppsTool } from '../apps.tool';
+import type { InstanceAiApp, InstanceAiAppService, InstanceAiContext } from '../../../types';
+import { createAppTool } from '../apps.tool';
 import {
 	checkOutDraft,
 	installSdk,
@@ -59,7 +61,7 @@ function createThread(metadata: Record<string, unknown> = {}) {
 }
 
 function app(id: string, projectId = 'project-1') {
-	return mock<AppResponse>({
+	return mock<InstanceAiApp>({
 		id,
 		name: 'Todos',
 		projectId,
@@ -71,7 +73,6 @@ const ARCHIVE = Buffer.from('archive');
 const BLUEPRINT: AppBlueprint = {
 	name: 'Todos',
 	namespace: 'todos',
-	visibility: 'project',
 	description: 'Track tasks and mark them complete.',
 	theme: 'both',
 	bindings: [
@@ -92,11 +93,14 @@ const BLUEPRINT: AppBlueprint = {
 };
 
 function createInput(blueprint: AppBlueprint = BLUEPRINT) {
-	return { action: 'create' as const, blueprint };
+	return { blueprint };
 }
 
-async function approveCreate(tool: BuiltTool, approvedBlueprint: AppBlueprint = BLUEPRINT) {
-	return await executeTool(tool, createInput(), {
+async function approveCreate(
+	tool: (action: AppToolAction) => BuiltTool,
+	approvedBlueprint: AppBlueprint = BLUEPRINT,
+) {
+	return await executeTool(tool('create'), createInput(), {
 		resumeData: { approved: true, blueprint: approvedBlueprint },
 	});
 }
@@ -107,6 +111,7 @@ function setup(metadata: Record<string, unknown> = {}) {
 	const trackTelemetry = vi.fn();
 	const onArtifactChanged = vi.fn();
 	const logger = { warn: vi.fn() };
+	const sessionApprovedToolKeys = new Set<string>();
 	const context = {
 		userId: 'user-1',
 		threadId: 'thread-1',
@@ -117,12 +122,17 @@ function setup(metadata: Record<string, unknown> = {}) {
 		trackTelemetry,
 		onArtifactChanged,
 		logger,
+		sessionApprovedToolKeys,
+		grantSessionToolApproval: vi.fn(async (key: string) => {
+			sessionApprovedToolKeys.add(key);
+			await Promise.resolve();
+		}),
 	} as unknown as InstanceAiContext;
 	vi.mocked(readBaseVersion).mockResolvedValue(undefined);
 	vi.mocked(checkOutDraft).mockResolvedValue(null);
 	vi.mocked(packAppFolder).mockResolvedValue(ARCHIVE);
 	return {
-		tool: createAppsTool(context),
+		tool: (action: AppToolAction) => createAppTool(context, action),
 		appService,
 		thread,
 		trackTelemetry,
@@ -131,14 +141,14 @@ function setup(metadata: Record<string, unknown> = {}) {
 	};
 }
 
-describe('apps tool', () => {
+describe('app tools', () => {
 	beforeEach(() => vi.clearAllMocks());
 
 	it('suspends with the proposed blueprint before creating an app', async () => {
 		const { tool, appService } = setup();
 		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
 
-		await executeTool(tool, createInput(), { suspend });
+		await executeTool(tool('create'), createInput(), { suspend });
 
 		expect(suspend).toHaveBeenCalledWith({
 			requestId: expect.any(String),
@@ -153,7 +163,7 @@ describe('apps tool', () => {
 	it('does not let the model prefill additional instructions', () => {
 		const { tool } = setup();
 		const parsed = parseToolInput(
-			tool,
+			tool('create'),
 			createInput({ ...BLUEPRINT, additionalInstructions: 'Use compact cards.' }),
 		);
 
@@ -164,7 +174,7 @@ describe('apps tool', () => {
 	it('cancels without creating an app', async () => {
 		const { tool, appService } = setup();
 
-		const result = await executeTool(tool, createInput(), {
+		const result = await executeTool(tool('create'), createInput(), {
 			resumeData: { approved: false, blueprint: BLUEPRINT },
 		});
 
@@ -180,7 +190,7 @@ describe('apps tool', () => {
 		appService.createApp.mockResolvedValue(app(SERVER_ID));
 		const blueprint = { ...BLUEPRINT, additionalInstructions: 'Use compact cards.' };
 
-		const result = await executeTool(tool, createInput(), {
+		const result = await executeTool(tool('create'), createInput(), {
 			resumeData: {
 				approved: true,
 				blueprint,
@@ -207,7 +217,6 @@ describe('apps tool', () => {
 		expect(appService.createApp).toHaveBeenCalledWith({
 			name: 'Todos',
 			namespace: 'todos',
-			visibility: 'project',
 			id: PENDING_ID,
 		});
 		expect(readBaseVersion).not.toHaveBeenCalled();
@@ -230,7 +239,7 @@ describe('apps tool', () => {
 		});
 		vi.mocked(checkOutDraft).mockRejectedValue(new Error('Sandbox command failed'));
 
-		const result = await executeTool(tool, { action: 'open', appId: PENDING_ID });
+		const result = await executeTool(tool('open'), { appId: PENDING_ID });
 
 		expect(result).toEqual({ error: 'Sandbox command failed' });
 
@@ -249,7 +258,7 @@ describe('apps tool', () => {
 		});
 		appService.getApp.mockResolvedValue(app(PENDING_ID));
 
-		const result = await executeTool(tool, { action: 'open', appId: PENDING_ID });
+		const result = await executeTool(tool('open'), { appId: PENDING_ID });
 
 		expect(result).toEqual({ path: `apps/${PENDING_ID}`, baseVersionId: null });
 		expect(checkOutDraft).toHaveBeenCalledWith({}, appService, PENDING_ID);
@@ -274,13 +283,11 @@ describe('apps tool', () => {
 			...BLUEPRINT,
 			name: 'Admin',
 			namespace: 'admin',
-			visibility: 'instance',
 		});
 
 		expect(appService.createApp).toHaveBeenCalledWith({
 			name: 'Admin',
 			namespace: 'admin',
-			visibility: 'instance',
 			id: undefined,
 		});
 		expect(thread.metadata?.[INSTANCE_AI_APP_TARGETS_METADATA_KEY]).toEqual([
@@ -327,29 +334,23 @@ describe('apps tool', () => {
 		expect(appService.createApp).not.toHaveBeenCalled();
 	});
 
-	it('shows the edited blueprint again with a namespace error when the namespace is taken', async () => {
+	it('returns a taken namespace to the model instead of showing the blueprint again', async () => {
 		const { tool, appService, thread, onArtifactChanged } = setup();
 		appService.createApp.mockRejectedValue(new AppNamespaceTakenError('taken-name'));
-		const blueprint = {
-			...BLUEPRINT,
-			namespace: 'taken-name',
-			additionalInstructions: 'Use compact cards.',
-		};
-		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+		const blueprint = { ...BLUEPRINT, namespace: 'taken-name' };
+		const suspend = vi.fn();
 
-		await executeTool(tool, createInput(), {
+		const result = await executeTool(tool('create'), createInput(), {
 			resumeData: { approved: true, blueprint },
 			suspend,
 		});
 
-		expect(suspend).toHaveBeenCalledWith({
-			requestId: expect.any(String),
-			message: 'Review the blueprint for Todos',
-			severity: 'info',
-			inputType: 'app-blueprint',
-			appBlueprint: blueprint,
-			appBlueprintErrors: { namespace: 'taken' },
+		expect(result).toEqual({
+			approved: true,
+			blueprint,
+			error: 'An app already uses the namespace "taken-name".',
 		});
+		expect(suspend).not.toHaveBeenCalled();
 		expect(thread.metadata).toEqual({});
 		expect(onArtifactChanged).not.toHaveBeenCalled();
 	});
@@ -359,7 +360,7 @@ describe('apps tool', () => {
 		appService.createApp.mockRejectedValue(new Error('Database unavailable'));
 		const suspend = vi.fn();
 
-		const result = await executeTool(tool, createInput(), {
+		const result = await executeTool(tool('create'), createInput(), {
 			resumeData: { approved: true, blueprint: BLUEPRINT },
 			suspend,
 		});
@@ -373,7 +374,7 @@ describe('apps tool', () => {
 		vi.mocked(readBaseVersion).mockResolvedValue('v1');
 		appService.getApp.mockResolvedValue(app(SERVER_ID));
 
-		const result = await executeTool(tool, { action: 'open', appId: SERVER_ID });
+		const result = await executeTool(tool('open'), { appId: SERVER_ID });
 
 		expect(result).toEqual({ path: `apps/${SERVER_ID}`, baseVersionId: 'v1', alreadyOpen: true });
 		expect(checkOutDraft).not.toHaveBeenCalled();
@@ -392,7 +393,7 @@ describe('apps tool', () => {
 	it('installs the app SDK before it checks out a new app', async () => {
 		const { tool, appService } = setup();
 
-		await executeTool(tool, { action: 'open', appId: SERVER_ID });
+		await executeTool(tool('open'), { appId: SERVER_ID });
 
 		expect(installSdk).toHaveBeenCalledWith({}, appService);
 		expect(vi.mocked(installSdk).mock.invocationCallOrder[0]).toBeLessThan(
@@ -426,17 +427,102 @@ describe('apps tool', () => {
 			return ctx;
 		}
 
+		const approved = { resumeData: { approved: true } };
+
+		it.each([
+			{ name: 'by its name', described: { name: 'Tasks' }, shown: '"Tasks"' },
+			{ name: 'by its ID when it has no name', described: null, shown: '"t1"' },
+		])(
+			'asks the user before it binds a resource, $name, and saves nothing until then',
+			async ({ described, shown }) => {
+				const { tool, appService } = withBindings();
+				appService.describeBinding.mockResolvedValue(described);
+				const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+				await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, { suspend });
+
+				expect(suspend).toHaveBeenCalledWith({
+					requestId: expect.any(String),
+					message: `Give the app access to data table ${shown} (read)`,
+					resourceName: 'Todos',
+					severity: 'warning',
+				});
+				expect(appService.describeBinding).toHaveBeenCalledWith(tasks);
+				expect(appService.setBindings).not.toHaveBeenCalled();
+			},
+		);
+
+		it('reports a resource that the user cannot bind before it asks', async () => {
+			const { tool, appService } = withBindings();
+			appService.describeBinding.mockRejectedValue(new Error('You cannot use data table "t1".'));
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: tasks },
+				{ suspend },
+			);
+
+			expect(result).toEqual({ error: 'You cannot use data table "t1".' });
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('saves nothing when the user denies the binding', async () => {
+			const { tool, appService } = withBindings();
+
+			const result = await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: tasks },
+				{ resumeData: { approved: false } },
+			);
+
+			expect(result).toEqual({ denied: true, reason: 'User denied the action' });
+			expect(appService.setBindings).not.toHaveBeenCalled();
+		});
+
+		it('binds the same resource again without asking after an always-allow approval', async () => {
+			const { tool, appService } = withBindings();
+			const suspend = vi.fn();
+
+			await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: tasks },
+				{ resumeData: { approved: true, scope: 'session' } },
+			);
+			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, { suspend });
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(appService.setBindings).toHaveBeenCalledTimes(2);
+		});
+
+		it.each([
+			{ name: 'once', resumeData: { approved: true }, binding: tasks },
+			{
+				name: 'for other permissions',
+				resumeData: { approved: true, scope: 'session' },
+				binding: { ...tasks, permissions: ['read' as const, 'delete' as const] },
+			},
+		])('asks again after an approval $name', async ({ resumeData, binding }) => {
+			const { tool } = withBindings();
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+			await executeTool(tool('bind'), { appId: SERVER_ID, binding }, { resumeData });
+			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, { suspend });
+
+			expect(suspend).toHaveBeenCalled();
+		});
+
 		it('replaces the binding with the same key and keeps the others', async () => {
 			const { tool, appService, onArtifactChanged } = withBindings();
 			const writable = { ...tasks, permissions: ['read' as const, 'insert' as const] };
 
-			const result = await executeTool(tool, {
-				action: 'bind',
-				appId: SERVER_ID,
-				binding: writable,
-			});
+			const result = await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: writable },
+				approved,
+			);
 
-			expect(result).toEqual(saved);
+			expect(result).toEqual({ ...saved, baseVersionId: 'v1' });
 			expect(appService.setBindings).toHaveBeenCalledWith(SERVER_ID, 'v1', [submit, writable]);
 			expect(onArtifactChanged).toHaveBeenCalledWith(
 				expect.objectContaining({ type: 'app', id: SERVER_ID }),
@@ -453,15 +539,20 @@ describe('apps tool', () => {
 			});
 			appService.setBindings.mockResolvedValue(saved);
 
-			await executeTool(tool, { action: 'bind', appId: SERVER_ID, binding: tasks });
+			const result = await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: tasks },
+				approved,
+			);
 
 			expect(appService.setBindings).toHaveBeenCalledWith(SERVER_ID, null, [tasks]);
+			expect(result).toEqual({ ...saved, baseVersionId: null });
 		});
 
 		it('removes a binding by its key', async () => {
 			const { tool, appService } = withBindings();
 
-			await executeTool(tool, { action: 'unbind', appId: SERVER_ID, key: 'tasks' });
+			await executeTool(tool('unbind'), { appId: SERVER_ID, key: 'tasks' });
 
 			expect(appService.setBindings).toHaveBeenCalledWith(SERVER_ID, 'v1', [submit]);
 		});
@@ -469,7 +560,7 @@ describe('apps tool', () => {
 		it('reports an unknown key and saves nothing', async () => {
 			const { tool, appService } = withBindings();
 
-			const result = await executeTool(tool, { action: 'unbind', appId: SERVER_ID, key: 'other' });
+			const result = await executeTool(tool('unbind'), { appId: SERVER_ID, key: 'other' });
 
 			expect(result).toEqual({ error: 'The app has no binding with the key "other".' });
 			expect(appService.setBindings).not.toHaveBeenCalled();
@@ -479,7 +570,7 @@ describe('apps tool', () => {
 			const { tool } = withBindings();
 			vi.mocked(readBaseVersion).mockResolvedValue('v1');
 
-			await executeTool(tool, { action: 'unbind', appId: SERVER_ID, key: 'tasks' });
+			await executeTool(tool('unbind'), { appId: SERVER_ID, key: 'tasks' });
 
 			expect(writeBaseVersion).toHaveBeenCalledWith({}, SERVER_ID, 'v2');
 		});
@@ -491,7 +582,7 @@ describe('apps tool', () => {
 			const { tool } = withBindings();
 			vi.mocked(readBaseVersion).mockResolvedValue(base);
 
-			await executeTool(tool, { action: 'unbind', appId: SERVER_ID, key: 'tasks' });
+			await executeTool(tool('unbind'), { appId: SERVER_ID, key: 'tasks' });
 
 			expect(writeBaseVersion).not.toHaveBeenCalled();
 		});
@@ -500,9 +591,9 @@ describe('apps tool', () => {
 			const { tool, logger } = withBindings();
 			vi.mocked(readBaseVersion).mockRejectedValue(new Error('Sandbox unavailable'));
 
-			const result = await executeTool(tool, { action: 'unbind', appId: SERVER_ID, key: 'tasks' });
+			const result = await executeTool(tool('unbind'), { appId: SERVER_ID, key: 'tasks' });
 
-			expect(result).toEqual(saved);
+			expect(result).toEqual({ ...saved, baseVersionId: 'v1' });
 			expect(logger.warn).toHaveBeenCalled();
 		});
 
@@ -510,8 +601,7 @@ describe('apps tool', () => {
 			const { tool } = setup();
 
 			expect(
-				parseToolInput(tool, {
-					action: 'bind',
+				parseToolInput(tool('bind'), {
 					appId: SERVER_ID,
 					binding: { ...submit, key: 'Not valid' },
 				}).success,
@@ -524,9 +614,7 @@ describe('apps tool', () => {
 		])('accepts the permissions of a $kind binding in the input', (binding) => {
 			const { tool } = setup();
 
-			expect(parseToolInput(tool, { action: 'bind', appId: SERVER_ID, binding }).success).toBe(
-				true,
-			);
+			expect(parseToolInput(tool('bind'), { appId: SERVER_ID, binding }).success).toBe(true);
 		});
 	});
 
@@ -548,7 +636,7 @@ describe('apps tool', () => {
 		};
 		appService.getBindings.mockResolvedValue(bindings);
 
-		const result = await executeTool(tool, { action: 'bindings', appId: SERVER_ID });
+		const result = await executeTool(tool('bindings'), { appId: SERVER_ID });
 
 		expect(result).toEqual(bindings);
 		expect(appService.getBindings).toHaveBeenCalledWith(SERVER_ID);
@@ -557,10 +645,10 @@ describe('apps tool', () => {
 	it('refuses to commit an app that is not open', async () => {
 		const { tool, appService } = setup();
 
-		const result = await executeTool(tool, { action: 'commit', appId: SERVER_ID, label: 'x' });
+		const result = await executeTool(tool('commit'), { appId: SERVER_ID, label: 'x' });
 
 		expect(result).toEqual({
-			error: 'The app is not open in the workspace. Open it with the `open` action first.',
+			error: 'The app is not open in the workspace. Open it with `open_app` first.',
 		});
 		expect(appService.commit).not.toHaveBeenCalled();
 	});
@@ -579,13 +667,15 @@ describe('apps tool', () => {
 
 		const result = await executeTool<{
 			app: unknown;
+			baseVersionId: string | null;
 			buildStatus: string;
 			diagnostics: { log: string; message: string };
-		}>(tool, { action: 'commit', appId: SERVER_ID, label: 'Add list' });
+		}>(tool('commit'), { appId: SERVER_ID, label: 'Add list' });
 
 		expect(appService.commit).toHaveBeenCalledWith(SERVER_ID, 'v1', ARCHIVE, 'Add list');
 		expect(writeBaseVersion).toHaveBeenCalledWith({}, SERVER_ID, 'v2');
 		expect(result.app).toEqual({ id: SERVER_ID, name: 'Todos', projectId: 'project-1' });
+		expect(result.baseVersionId).toBe('v1');
 		expect(result.buildStatus).toBe('failed');
 		expect(result.diagnostics.log).toHaveLength(4000);
 		expect(result.diagnostics.log.endsWith('END')).toBe(true);
@@ -613,9 +703,14 @@ describe('apps tool', () => {
 		});
 		appService.getApp.mockRejectedValue(new Error('Database unavailable'));
 
-		const result = await executeTool(tool, { action: 'commit', appId: SERVER_ID, label: 'Edit' });
+		const result = await executeTool(tool('commit'), { appId: SERVER_ID, label: 'Edit' });
 
-		expect(result).toEqual({ app: { id: SERVER_ID }, versionId: 'v2', buildStatus: 'succeeded' });
+		expect(result).toEqual({
+			app: { id: SERVER_ID },
+			baseVersionId: 'v1',
+			versionId: 'v2',
+			buildStatus: 'succeeded',
+		});
 		expect(writeBaseVersion).toHaveBeenCalledWith({}, SERVER_ID, 'v2');
 		expect(onArtifactChanged).not.toHaveBeenCalled();
 		expect(logger.warn).toHaveBeenCalledWith('Failed to report the changed app', {
@@ -629,7 +724,7 @@ describe('apps tool', () => {
 		appService.getApp.mockResolvedValue(app(SERVER_ID));
 		onArtifactChanged.mockRejectedValue(new Error('Event bus unavailable'));
 
-		const result = await executeTool(tool, { action: 'open', appId: SERVER_ID });
+		const result = await executeTool(tool('open'), { appId: SERVER_ID });
 
 		expect(result).toEqual({ path: `apps/${SERVER_ID}`, baseVersionId: null });
 		expect(logger.warn).toHaveBeenCalled();
@@ -640,7 +735,7 @@ describe('apps tool', () => {
 		vi.mocked(readBaseVersion).mockResolvedValue('v1');
 		appService.commit.mockRejectedValue(new Error('The draft changed. Reload it and try again.'));
 
-		const result = await executeTool(tool, { action: 'commit', appId: SERVER_ID, label: 'x' });
+		const result = await executeTool(tool('commit'), { appId: SERVER_ID, label: 'x' });
 
 		expect(result).toEqual({ error: 'The draft changed. Reload it and try again.' });
 		expect(writeBaseVersion).not.toHaveBeenCalled();
@@ -650,7 +745,7 @@ describe('apps tool', () => {
 		const { tool, appService } = setup();
 		vi.mocked(checkOutDraft).mockResolvedValue('v2');
 
-		const result = await executeTool(tool, { action: 'discard', appId: SERVER_ID });
+		const result = await executeTool(tool('discard'), { appId: SERVER_ID });
 
 		expect(result).toEqual({ path: `apps/${SERVER_ID}`, baseVersionId: 'v2' });
 		expect(checkOutDraft).toHaveBeenCalledWith({}, appService, SERVER_ID);
@@ -663,14 +758,14 @@ describe('apps tool', () => {
 				{
 					...app(SERVER_ID),
 					namespace: 'todos',
-					visibility: 'project',
+					url: 'https://todos.example.com',
 					publishedUrl: 'https://todos.example.com',
 				},
 			],
 			count: 1,
 		});
 
-		const result = await executeTool(tool, { action: 'list', search: 'Todo' });
+		const result = await executeTool(tool('list'), { search: 'Todo' });
 
 		expect(appService.listApps).toHaveBeenCalledWith({ name: 'Todo' });
 		expect(result).toEqual({
@@ -679,7 +774,7 @@ describe('apps tool', () => {
 					id: SERVER_ID,
 					name: 'Todos',
 					namespace: 'todos',
-					visibility: 'project',
+					url: 'https://todos.example.com',
 					publishedUrl: 'https://todos.example.com',
 				},
 			],
@@ -690,24 +785,33 @@ describe('apps tool', () => {
 	it('rejects an app id that is not a UUID', () => {
 		const { tool } = setup();
 
-		expect(parseToolInput(tool, { action: 'open', appId: "x'; rm -rf /" }).success).toBe(false);
+		expect(parseToolInput(tool('open'), { appId: "x'; rm -rf /" }).success).toBe(false);
 	});
 
 	it('rejects an invalid namespace in the input', () => {
 		const { tool } = setup();
 
 		expect(
-			parseToolInput(tool, {
-				action: 'create',
+			parseToolInput(tool('create'), {
 				blueprint: { ...BLUEPRINT, namespace: 'Todo App' },
 			}).success,
 		).toBe(false);
 	});
 
-	it('exposes an object input schema to the model', () => {
-		const { inputSchema } = setup().tool as { inputSchema: unknown };
+	it.each(APP_TOOL_ACTIONS)('exposes an object input schema for %s', (action) => {
+		const { inputSchema } = setup().tool(action);
 		if (!isZodSchema(inputSchema)) throw new Error('expected a Zod input schema');
 
 		expect(zodToJsonSchema(inputSchema)).toMatchObject({ type: 'object' });
+	});
+
+	it('names each tool after its action and lets only create_app and bind_app_resource suspend', () => {
+		const { tool } = setup();
+		const suspending = APP_TOOL_ACTIONS.map(tool)
+			.filter(({ suspendSchema }) => suspendSchema !== undefined)
+			.map(({ name }) => name);
+
+		expect(APP_TOOL_ACTIONS.map((action) => tool(action).name)).toEqual(APP_TOOL_NAMES);
+		expect(suspending).toEqual(['create_app', 'bind_app_resource']);
 	});
 });

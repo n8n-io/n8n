@@ -184,7 +184,7 @@ export class AgentTaskService {
 			await this.taskRepository.saveDefinitions(tasks, ctx);
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);
@@ -239,7 +239,7 @@ export class AgentTaskService {
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 			return savedTask;
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);
@@ -269,7 +269,7 @@ export class AgentTaskService {
 			await this.taskRepository.deleteForAgent(agentId, [taskId], ctx);
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);

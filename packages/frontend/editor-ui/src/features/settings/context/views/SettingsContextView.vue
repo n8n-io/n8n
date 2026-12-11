@@ -14,9 +14,11 @@ import {
 } from '@n8n/design-system';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 import { useContextStore } from '../context.store';
 import {
 	canManageContextPreferences,
@@ -24,16 +26,19 @@ import {
 	isContextSkillsEnabled,
 } from '../context.utils';
 import { useSkillsStore } from '../skills.store';
+import { skillNavigationQuery } from '@/features/settings/context/skills.telemetry';
 
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
 const contextStore = useContextStore();
 const skillsStore = useSkillsStore();
+const collectionsStore = useCollectionsStore();
 const skillsEnabled = isContextSkillsEnabled();
 const preferencesEnabled = isContextPreferencesEnabled();
 const canManagePreferences = canManageContextPreferences();
 const collectionsEnabled = useIsCollectionsEnabled();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 const { showError } = useToast();
 
 const preferenceCount = computed(() =>
@@ -50,8 +55,20 @@ const skillCount = computed(() =>
 	}),
 );
 
+const collectionStatus = computed(() =>
+	sandboxConfigured.value
+		? i18n.baseText('settings.context.collections.count', {
+				interpolate: { count: collectionsStore.count },
+				adjustToNumber: collectionsStore.count,
+			})
+		: i18n.baseText('settings.context.collections.sandboxOff.status'),
+);
+
 async function openSkills() {
-	await router.push({ name: VIEWS.SETTINGS_CONTEXT_SKILLS });
+	await router.push({
+		name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+		query: skillNavigationQuery('context_settings'),
+	});
 }
 
 async function openPreferences() {
@@ -83,6 +100,12 @@ onMounted(async () => {
 			loadCount(
 				async () => await skillsStore.fetchSkillCount(),
 				'settings.context.skills.error.load',
+			),
+		collectionsEnabled.value &&
+			sandboxConfigured.value &&
+			loadCount(
+				async () => await collectionsStore.fetchCollections(),
+				'settings.context.collections.error.load',
 			),
 	]);
 });
@@ -154,8 +177,7 @@ onMounted(async () => {
 				@click="openCollections"
 			>
 				<template #action>
-					<!-- No count: there is no endpoint that lists collections yet. -->
-					<N8nSettingsRowConfigure value="" />
+					<N8nSettingsRowConfigure :value="collectionStatus" />
 				</template>
 			</N8nSettingsRow>
 		</N8nSettingsRowGroup>

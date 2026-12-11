@@ -7,6 +7,7 @@ import {
 	TransactionRunner,
 	chunkIds,
 	escapeLike,
+	parseDbTime,
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -22,10 +23,10 @@ import {
 import type {
 	AssistantSkillSummary,
 	ResolvedSkillRow,
+	SkillFileReadOptions,
 	SkillTarget,
 } from '../../utils/skill-content';
 import { SkillFile } from '../entities/skill-file.entity';
-import { SkillSourceConnection } from '../entities/skill-source-connection.entity';
 import { SkillSourceLink } from '../entities/skill-source-link.entity';
 import { SkillVersion } from '../entities/skill-version.entity';
 import { Skill, type SkillSource } from '../entities/skill.entity';
@@ -72,6 +73,16 @@ export type SkillMatchFilter = Omit<SkillListFilter, 'skip' | 'take'>;
 
 /** Name sorts by the latest version, without case. */
 export type SkillListSort = { by: 'name' | 'updatedAt'; order: 'ASC' | 'DESC' };
+
+/** The matching skills of one source, or of no source when `sourceId` is null. */
+export type SkillGroupSize = {
+	sourceId: string | null;
+	count: number;
+	/** Epoch milliseconds. Use it to order groups. */
+	firstUpdatedAt: number;
+	/** Epoch milliseconds. Use it to order groups. */
+	lastUpdatedAt: number;
+};
 
 /** Latest version of a skill without its content. */
 export type SkillSummary = { name: string; description: string; version: number };
@@ -168,27 +179,36 @@ export class SkillRepository {
 		return skills;
 	}
 
-	/** Matching group sizes in table order. Local skills have `sourceId` null and come last. */
+	/**
+	 * Matching group sizes, with the first and the last update of each group in epoch
+	 * milliseconds. Local skills have `sourceId` null. The service orders the groups.
+	 */
 	async findSourceGroupSizes(
 		visibility: SkillVisibility,
 		filter: SkillMatchFilter,
 		ctx: OperationContext = {},
-	): Promise<Array<{ sourceId: string | null; count: number }>> {
+	): Promise<SkillGroupSize[]> {
 		const query = this.filteredQuery(visibility, filter, ctx);
 		if (!query) return [];
 		const rows = await query
 			.leftJoin(SkillSourceLink, 'groupLink', 'groupLink.skillId = skill.id')
-			.leftJoin(SkillSourceConnection, 'groupSource', 'groupSource.id = groupLink.sourceId')
 			.select('groupLink.sourceId', 'sourceId')
 			.addSelect('COUNT(*)', 'count')
+			.addSelect('MIN(skill.updatedAt)', 'firstUpdatedAt')
+			.addSelect('MAX(skill.updatedAt)', 'lastUpdatedAt')
 			.groupBy('groupLink.sourceId')
-			.addGroupBy('groupSource.identityKey')
-			.orderBy('CASE WHEN groupLink.sourceId IS NULL THEN 1 ELSE 0 END', 'ASC')
-			.addOrderBy('groupSource.identityKey', 'ASC')
-			// Two sources of one repository in two scopes stay apart.
-			.addOrderBy('groupLink.sourceId', 'ASC')
-			.getRawMany<{ sourceId: string | null; count: string | number }>();
-		return rows.map((row) => ({ sourceId: row.sourceId ?? null, count: Number(row.count) }));
+			.getRawMany<{
+				sourceId: string | null;
+				count: string | number;
+				firstUpdatedAt: Date | string;
+				lastUpdatedAt: Date | string;
+			}>();
+		return rows.map((row) => ({
+			sourceId: row.sourceId ?? null,
+			count: Number(row.count),
+			firstUpdatedAt: parseDbTime(row.firstUpdatedAt).getTime(),
+			lastUpdatedAt: parseDbTime(row.lastUpdatedAt).getTime(),
+		}));
 	}
 
 	/** The visible skills that match the filter, without an order or a page cut. */
@@ -343,7 +363,7 @@ export class SkillRepository {
 			availableToAssistant: Boolean(scope.assistantAvailableToAssistant),
 		};
 		const files = await this.table.manager.find(SkillFile, {
-			where: { skillVersionId: version.id },
+			where: { skillVersionId: version.id, isBinary: false },
 			select: { path: true },
 		});
 		files.sort((left, right) => compareSkillFilePaths(left.path, right.path));
@@ -365,6 +385,7 @@ export class SkillRepository {
 			.innerJoin(Skill, 'skill', 'skill.id = version.skillId')
 			.where('version.id = :versionId AND skill.id = :skillId', { versionId, skillId })
 			.andWhere('file.path = :path', { path })
+			.andWhere('file.isBinary = :isBinary', { isBinary: false })
 			.andWhere('skill.availableToAssistant = :enabled', { enabled: true })
 			.andWhere('(skill.projectId IS NULL OR skill.projectId = :projectId)', { projectId })
 			.addSelect('skill.projectId', 'assistantProjectId')
@@ -401,13 +422,14 @@ export class SkillRepository {
 	async findLatestSaved(
 		skillIds: string[],
 		ctx: OperationContext = {},
+		options: SkillFileReadOptions = {},
 	): Promise<Map<string, ResolvedSkillRow>> {
 		const manager = this.table.managerFor(ctx);
 		const versions = await inChunks(
 			skillIds,
 			async (chunk) => await latestVersionsQuery(manager, chunk).getMany(),
 		);
-		return await this.resolveBySkill(versions, ctx);
+		return await this.resolveBySkill(versions, ctx, options);
 	}
 
 	/** Name, description and number of the latest version, without its content. */
@@ -447,6 +469,22 @@ export class SkillRepository {
 		return new Map(versions.map((version) => [version.skillId, version.id]));
 	}
 
+	/** One file of the latest version of a skill, with the name of that version. */
+	async findLatestFile(
+		skillId: string,
+		path: string,
+	): Promise<{ name: string; file: SkillFile } | null> {
+		const { manager } = this.table;
+		const [version] = await latestVersionsQuery(manager, [skillId])
+			.select(['version.id', 'version.skillId', 'version.name'])
+			.getMany();
+		if (!version) return null;
+		const file = await manager.findOne(SkillFile, {
+			where: { skillVersionId: version.id, path },
+		});
+		return file ? { name: version.name, file } : null;
+	}
+
 	/**
 	 * The name of the latest version of every skill in one target: the same project or the
 	 * instance. For the name check.
@@ -471,13 +509,38 @@ export class SkillRepository {
 	async findVersionsByIds(
 		versionIds: string[],
 		ctx: OperationContext = {},
+		options: SkillFileReadOptions = {},
 	): Promise<Map<string, ResolvedSkillRow>> {
 		if (versionIds.length === 0) return new Map();
 		const versions = await this.table.managerFor(ctx).find(SkillVersion, {
 			where: { id: In(unique(versionIds)) },
 		});
-		const rows = await this.resolve(versions, ctx);
+		const rows = await this.resolve(versions, ctx, options);
 		return new Map(rows.map((row) => [row.version.id, row]));
+	}
+
+	/** Match retained identities, or native UUIDs on a return transfer, within one Skill. */
+	async findImportSnapshots(
+		skillId: string,
+		originVersionIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<Pick<SkillVersion, 'id' | 'originVersionId' | 'version' | 'contentHash'>>> {
+		return await inChunks(
+			originVersionIds,
+			async (ids) =>
+				await this.table
+					.managerFor(ctx)
+					.createQueryBuilder(SkillVersion, 'snapshot')
+					.select([
+						'snapshot.id',
+						'snapshot.originVersionId',
+						'snapshot.version',
+						'snapshot.contentHash',
+					])
+					.where('snapshot.skillId = :skillId', { skillId })
+					.andWhere('COALESCE(snapshot.originVersionId, snapshot.id) IN (:...ids)', { ids })
+					.getMany(),
+		);
 	}
 
 	/** The next version number of a skill: the highest version plus one, or 1. */
@@ -502,6 +565,7 @@ export class SkillRepository {
 		},
 		content: SkillContent,
 		ctx: OperationContext = {},
+		metadata?: Pick<SkillVersion, 'originVersionId' | 'versionNote'>,
 	): Promise<string> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			await manager.insert(Skill, {
@@ -511,7 +575,7 @@ export class SkillRepository {
 				createdById: skill.createdById,
 			});
 			const { id, createdById, sourceRevision = null } = skill;
-			return await insertVersion(manager, id, 1, content, createdById, sourceRevision);
+			return await insertVersion(manager, id, 1, content, createdById, sourceRevision, metadata);
 		});
 	}
 
@@ -523,6 +587,7 @@ export class SkillRepository {
 		createdById: string | null,
 		ctx: OperationContext = {},
 		sourceRevision: string | null = null,
+		metadata?: Pick<SkillVersion, 'originVersionId' | 'versionNote'>,
 	): Promise<string> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const id = await insertVersion(
@@ -532,6 +597,7 @@ export class SkillRepository {
 				content,
 				createdById,
 				sourceRevision,
+				metadata,
 			);
 			await manager.update(Skill, { id: skillId }, { updatedAt: new Date() });
 			return id;
@@ -559,9 +625,11 @@ export class SkillRepository {
 	async findVersionList(
 		skillId: string,
 		ctx: OperationContext = {},
-	): Promise<Array<Pick<SkillVersion, 'id' | 'version' | 'createdById' | 'createdAt'>>> {
+	): Promise<
+		Array<Pick<SkillVersion, 'id' | 'version' | 'createdById' | 'createdAt' | 'versionNote'>>
+	> {
 		return await this.table.managerFor(ctx).find(SkillVersion, {
-			select: ['id', 'version', 'createdById', 'createdAt'],
+			select: ['id', 'version', 'createdById', 'createdAt', 'versionNote'],
 			where: { skillId },
 			order: { version: 'DESC' },
 		});
@@ -621,6 +689,17 @@ export class SkillRepository {
 				{ name: project.name, type: project.type, icon: project.icon },
 			]),
 		);
+	}
+
+	/** Skill IDs in the selected projects, in a fixed order. */
+	async findIdsInProjects(projectIds: string[]): Promise<string[]> {
+		if (projectIds.length === 0) return [];
+		const rows = await this.table.find({
+			select: ['id'],
+			where: { projectId: In(projectIds) },
+			order: { id: 'ASC' },
+		});
+		return rows.map(({ id }) => id);
 	}
 
 	/** Ids of every skill, optionally of one source, in id order. For test fixtures. */
@@ -695,8 +774,9 @@ export class SkillRepository {
 	private async resolveBySkill(
 		versions: SkillVersion[],
 		ctx: OperationContext,
+		options: SkillFileReadOptions,
 	): Promise<Map<string, ResolvedSkillRow>> {
-		const rows = await this.resolve(versions, ctx);
+		const rows = await this.resolve(versions, ctx, options);
 		return new Map(rows.map((row) => [row.skill.id, row]));
 	}
 
@@ -704,6 +784,7 @@ export class SkillRepository {
 	private async resolve(
 		versions: SkillVersion[],
 		ctx: OperationContext,
+		{ textOnly = false }: SkillFileReadOptions = {},
 	): Promise<ResolvedSkillRow[]> {
 		if (versions.length === 0) return [];
 		const manager = this.table.managerFor(ctx);
@@ -713,7 +794,10 @@ export class SkillRepository {
 		);
 		const files = await inChunks(
 			versions.map((version) => version.id),
-			async (chunk) => await manager.find(SkillFile, { where: { skillVersionId: In(chunk) } }),
+			async (chunk) =>
+				await manager.find(SkillFile, {
+					where: { skillVersionId: In(chunk), ...(textOnly ? { isBinary: false } : {}) },
+				}),
 		);
 		const skillById = new Map(skills.map((skill) => [skill.id, skill]));
 		const filesByVersion = new Map<string, SkillFile[]>();
@@ -785,6 +869,10 @@ async function insertVersion(
 	content: SkillContent,
 	createdById: string | null,
 	sourceRevision: string | null,
+	metadata: Pick<SkillVersion, 'originVersionId' | 'versionNote'> = {
+		originVersionId: null,
+		versionNote: null,
+	},
 ): Promise<string> {
 	const id = randomUUID();
 	// `save`, not `insert`: the partial-entity type of `insert` rejects free-form JSON.
@@ -800,6 +888,7 @@ async function insertVersion(
 			contentHash: skillContentHash(content),
 			createdById,
 			sourceRevision,
+			...metadata,
 		}),
 	);
 	await insertFiles(manager, id, content.files);
@@ -818,6 +907,7 @@ async function insertFiles(
 			skillVersionId,
 			path: file.path,
 			content: file.content,
+			isBinary: file.isBinary ?? false,
 		})),
 	);
 }

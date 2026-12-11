@@ -51,11 +51,16 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   json data
   varchar_64_ dataHash
+  integer failedStartAttempts
   bigint fencingToken
   varchar_255_ key
+  varchar_2048_ lastError
+  timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
   uuid leaseSessionId
+  timestamp_3__with_time_zone nextStartAttemptAt
   timestamp_3__with_time_zone readyAt
+  timestamp_3__with_time_zone removedAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt
 }

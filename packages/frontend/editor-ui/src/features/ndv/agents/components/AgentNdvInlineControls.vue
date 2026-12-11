@@ -93,6 +93,8 @@ function onInstructionsUpdate(instructions: string) {
 			agent-id=""
 			:is-published="false"
 			:sections="['tools', 'skills']"
+			:show-skill-workflows="false"
+			row-variant="chipRow"
 			@add-tool="actions?.onOpenAddToolModal"
 			@open-tool="actions?.onOpenToolFromList"
 			@remove-tool="actions?.onRemoveTool"

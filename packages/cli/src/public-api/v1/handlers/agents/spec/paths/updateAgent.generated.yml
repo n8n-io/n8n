@@ -51,6 +51,7 @@ requestBody:
           skillHashes: {}
           outdatedSkillIds: {}
           skillVersions: {}
+          collectTraces: {}
           adopted: {}
         required:
           - config

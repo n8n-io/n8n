@@ -1,9 +1,13 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
+import { mount } from '@vue/test-utils';
 import { useZIndex } from 'element-plus';
+import { TooltipProvider } from 'reka-ui';
+import { h } from 'vue';
 
 // eslint-disable-next-line import-x/no-duplicates -- ?raw imports the source as a string
 import Tooltip from './Tooltip.vue';
+import N8nTooltipProvider from './TooltipProvider.vue';
 // eslint-disable-next-line import-x/no-duplicates -- ?raw imports the source as a string
 import tooltipSource from './Tooltip.vue?raw';
 import N8nButton from '../N8nButton/Button.vue';
@@ -37,6 +41,42 @@ function hoverTooltipTrigger(element: Element) {
 }
 
 describe('components/N8nTooltip', () => {
+	describe('provider', () => {
+		it('creates a fallback provider for standalone use', () => {
+			const wrapper = mount(Tooltip, {
+				slots: { default: '<button>Hover me</button>' },
+			});
+
+			expect(wrapper.findAllComponents(TooltipProvider)).toHaveLength(1);
+			wrapper.unmount();
+		});
+
+		it('reuses an existing provider without creating another one', () => {
+			const wrapper = mount({
+				render() {
+					return h(
+						N8nTooltipProvider,
+						{},
+						{
+							default: () =>
+								h(
+									Tooltip,
+									{},
+									{
+										default: () => h('button', 'Hover me'),
+									},
+								),
+						},
+					);
+				},
+			});
+
+			expect(wrapper.findComponent(Tooltip).findAllComponents(TooltipProvider)).toHaveLength(0);
+			expect(wrapper.findComponent(Tooltip).find('button').text()).toBe('Hover me');
+			wrapper.unmount();
+		});
+	});
+
 	describe('disabled button explanations', () => {
 		const reason = 'Add a credential before you run this workflow';
 		const renderExplainedButton = () =>
@@ -294,6 +334,43 @@ describe('components/N8nTooltip', () => {
 				tooltipContent = document.querySelector('[data-dismissable-layer]');
 				expect(tooltipContent).toBeInTheDocument();
 			});
+		});
+
+		it('should emit before-show and hide when visible prop changes', async () => {
+			const wrapper = render(Tooltip, {
+				props: {
+					content: 'Test tooltip',
+					visible: false,
+				},
+				slots: {
+					default: '<button>Click me</button>',
+				},
+			});
+
+			expect(wrapper.emitted('before-show')).toBeUndefined();
+
+			await wrapper.rerender({ visible: true });
+			await waitFor(() => expect(wrapper.emitted('before-show')).toHaveLength(1));
+			expect(wrapper.emitted('hide')).toBeUndefined();
+
+			await wrapper.rerender({ visible: false });
+			await waitFor(() => expect(wrapper.emitted('hide')).toHaveLength(1));
+			expect(wrapper.emitted('before-show')).toHaveLength(1);
+		});
+
+		it('should emit before-show once when mounted with visible true', async () => {
+			const wrapper = render(Tooltip, {
+				props: {
+					content: 'Test tooltip',
+					visible: true,
+				},
+				slots: {
+					default: '<button>Click me</button>',
+				},
+			});
+
+			await waitFor(() => expect(wrapper.emitted('before-show')).toHaveLength(1));
+			expect(wrapper.emitted('hide')).toBeUndefined();
 		});
 	});
 
@@ -650,6 +727,7 @@ describe('components/N8nTooltip', () => {
 				expect(document.querySelector('[data-dismissable-layer]')).toBeInTheDocument();
 			});
 			expect(document.querySelector('[data-dismissable-layer]')).toHaveTextContent('Test tooltip');
+			expect(wrapper.emitted('before-show')).toHaveLength(1);
 		});
 
 		it('should not show tooltip on hover when disabled', async () => {

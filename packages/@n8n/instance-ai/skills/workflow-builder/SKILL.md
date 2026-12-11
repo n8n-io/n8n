@@ -113,6 +113,8 @@ topology. Never solicit secrets through `ask_user`.
    `node-types/index.txt` (searchable node catalog)
 2. A matching runtime skill (`data-table-manager`, `debugging-executions`, …).
 3. Official n8n docs: load `n8n-docs-assistant` and call `n8n-docs`.
+4. If no source answers it and `send_feedback` is available, call it once.
+   Then continue with your best attempt and tell the user what you assumed.
 
 For workflows with several external systems or effects, digests, non-trivial
 branching or Code nodes, read
@@ -171,8 +173,12 @@ unsolicited `sticky()`. Fix every reported finding, then build again.
 - Native node first: shape, compute and format fields with **Edit Fields (Set)**
   and expressions; use **Filter**, **IF** / **Switch**, **Sort**, **Remove
   Duplicates**, **Aggregate**, **Split Out**, **Limit** and **Merge** for the
-  rest. A Code node is only for multi-pass algorithms, `$getWorkflowStaticData`
-  state, or a step that would need three or more nodes.
+  rest. A Code node is only for multi-pass algorithms or a step that would need
+  three or more nodes.
+- Keep state between runs in a Data Table, or use **Remove Duplicates** with
+  previous executions to skip items already handled. Use
+  `$getWorkflowStaticData` only when the user asks for it: manual runs do not
+  save it.
 - Write Code nodes in JavaScript unless the user explicitly asks for Python.
 - SDK source builds a static graph and does not run. Build strings with
   template literals, not `.map()` or `.join()`. Do runtime joining,

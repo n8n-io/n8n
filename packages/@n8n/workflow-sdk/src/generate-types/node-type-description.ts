@@ -217,90 +217,90 @@ export function narrowDisplayOptionsByDisabled(prop: NodeProperty): {
 // =============================================================================
 
 /**
- * Extract all discriminator combinations from a node's properties
- * Handles resource/operation, agent, promptType, mode, authentication patterns
+ * Extract all discriminator combinations from a node's properties.
+ * Handles resource/operation, operation without resource, and mode.
  */
 export function extractDiscriminatorCombinations(
 	node: NodeTypeDescription,
 ): DiscriminatorCombination[] {
-	const combinations: DiscriminatorCombination[] = [];
+	return (
+		extractResourceOperationCombinations(node) ??
+		extractOperationOnlyCombinations(node) ??
+		extractModeCombinations(node) ??
+		[]
+	);
+}
 
-	// Find discriminator properties
-	const resourceProp = node.properties.find((p) => p.name === 'resource' && p.type === 'options');
+function findOptionsProperty(node: NodeTypeDescription, name: string): NodeProperty | undefined {
+	return node.properties.find((p) => p.name === name && p.type === 'options');
+}
+
+/** Undefined when the node has no resource/operation pair. */
+function extractResourceOperationCombinations(
+	node: NodeTypeDescription,
+): DiscriminatorCombination[] | undefined {
+	const resourceProp = findOptionsProperty(node, 'resource');
 	const operationProps = node.properties.filter(
 		(p) => p.name === 'operation' && p.type === 'options',
 	);
+	if (!resourceProp || operationProps.length === 0) return undefined;
 
-	// Check for resource/operation pattern (most common)
-	if (resourceProp && operationProps.length > 0) {
-		// Extract resource values
-		const resources = resourceProp.options?.map((o) => String(o.value)) ?? [];
-
-		// For each resource, find its operations
-		for (const resource of resources) {
-			// Find operation prop that shows for this resource
-			const opProp = operationProps.find((op) => {
-				const showResource = op.displayOptions?.show?.resource;
-				return showResource?.includes(resource);
-			});
-
-			if (opProp?.options) {
-				for (const opOption of opProp.options) {
-					combinations.push({
-						resource,
-						operation: String(opOption.value),
-					});
-				}
-			}
-		}
-
-		return combinations;
-	}
-
-	// Check for other single-discriminator patterns
-	// Only 'mode' benefits from splitting - other fields like 'authentication', 'promptType', 'agent'
-	// should be treated as regular properties with union types, not as discriminators
-	const otherDiscriminators = ['mode'];
-	for (const discName of otherDiscriminators) {
-		const discProp = node.properties.find(
-			(p) => p.name === discName && p.type === 'options' && p.options && p.options.length > 1,
+	const combinations: DiscriminatorCombination[] = [];
+	const resources = resourceProp.options?.map((o) => String(o.value)) ?? [];
+	for (const resource of resources) {
+		const opProp = operationProps.find((op) =>
+			op.displayOptions?.show?.resource?.includes(resource),
 		);
-
-		// Skip if this discriminator has displayOptions (it's conditionally shown)
-		// Exception: @version displayOptions are fine since version filtering is handled separately
-		if (discProp?.displayOptions) {
-			/* eslint-disable @typescript-eslint/prefer-nullish-coalescing -- Logical OR for boolean combination */
-			const hasNonVersionDisplayOptions =
-				(discProp.displayOptions.show &&
-					Object.keys(discProp.displayOptions.show).some((k) => k !== '@version')) ||
-				(discProp.displayOptions.hide &&
-					Object.keys(discProp.displayOptions.hide).some((k) => k !== '@version'));
-			/* eslint-enable @typescript-eslint/prefer-nullish-coalescing */
-			if (hasNonVersionDisplayOptions) {
-				continue;
-			}
-		}
-
-		if (discProp?.options) {
-			// Check if any properties depend on this discriminator
-			const hasDependentProps = node.properties.some(
-				(p) =>
-					p.displayOptions?.show?.[discName] !== undefined ||
-					p.displayOptions?.hide?.[discName] !== undefined,
-			);
-
-			if (hasDependentProps) {
-				for (const opt of discProp.options) {
-					combinations.push({
-						[discName]: String(opt.value),
-					});
-				}
-				return combinations;
-			}
+		for (const opOption of opProp?.options ?? []) {
+			combinations.push({ resource, operation: String(opOption.value) });
 		}
 	}
+	return combinations;
+}
 
-	return [];
+/**
+ * A discriminator that other parameters can hide splits the node only by accident,
+ * so skip it. `@version` conditions are fine: version filtering handles them.
+ */
+function hasNonVersionDisplayOptions(prop: NodeProperty): boolean {
+	const { show, hide } = prop.displayOptions ?? {};
+	const keys = [...Object.keys(show ?? {}), ...Object.keys(hide ?? {})];
+	return keys.some((key) => key !== '@version');
+}
+
+/**
+ * `operation` without `resource` (for example Jwt sign/decode/verify). The runtime
+ * reads these schemas from `__schema__/v<X>/<operation>.json`, so each operation
+ * gets its own file, even when the node has one operation only.
+ */
+function extractOperationOnlyCombinations(
+	node: NodeTypeDescription,
+): DiscriminatorCombination[] | undefined {
+	if (findOptionsProperty(node, 'resource')) return undefined;
+	const operationProp = findOptionsProperty(node, 'operation');
+	if (!operationProp?.options?.length || hasNonVersionDisplayOptions(operationProp)) {
+		return undefined;
+	}
+	return operationProp.options.map((opt) => ({ operation: String(opt.value) }));
+}
+
+/**
+ * Only `mode` of the other single discriminators benefits from splitting. Fields such as
+ * `authentication`, `promptType` and `agent` stay regular properties with union types.
+ */
+function extractModeCombinations(
+	node: NodeTypeDescription,
+): DiscriminatorCombination[] | undefined {
+	const modeProp = node.properties.find(
+		(p) => p.name === 'mode' && p.type === 'options' && p.options && p.options.length > 1,
+	);
+	if (!modeProp?.options || hasNonVersionDisplayOptions(modeProp)) return undefined;
+
+	const hasDependentProps = node.properties.some(
+		(p) => p.displayOptions?.show?.mode !== undefined || p.displayOptions?.hide?.mode !== undefined,
+	);
+	if (!hasDependentProps) return undefined;
+	return modeProp.options.map((opt) => ({ mode: String(opt.value) }));
 }
 
 /**
@@ -319,8 +319,9 @@ export function getPropertiesForCombination(
 	const result: NodeProperty[] = [];
 
 	for (const prop of node.properties) {
-		// Skip discriminator fields themselves
-		if (DISCRIMINATOR_FIELDS.includes(prop.name)) {
+		// Skip only the fields this combination splits on. Other discriminator names
+		// (for example `mode` in an operation-only split) are regular parameters here.
+		if (combination[prop.name] !== undefined) {
 			continue;
 		}
 

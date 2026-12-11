@@ -23,6 +23,7 @@ import {
 	N8nIcon,
 	N8nSelect2,
 	N8nText,
+	type SelectOptionBase,
 } from '@n8n/design-system';
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
@@ -54,12 +55,18 @@ const scopeLabelId = useId();
 const credentialLabelId = useId();
 const NONE = '__none__';
 
-const scopeItems = computed(() =>
-	props.scopeOptions.filter(
-		(option) =>
-			option.value !==
-			(props.source.projectId ? `${PROJECT_SCOPE_PREFIX}${props.source.projectId}` : 'instance'),
-	),
+const scopeItems = computed<SelectOptionBase[]>(() =>
+	props.scopeOptions
+		.filter(
+			(option) =>
+				option.value !==
+				(props.source.projectId ? `${PROJECT_SCOPE_PREFIX}${props.source.projectId}` : 'instance'),
+		)
+		.map((option) => ({
+			value: option.value,
+			label: option.label,
+			icon: { type: 'icon', value: option.icon },
+		})),
 );
 const destinationLabel = computed(
 	() => scopeItems.value.find(({ value }) => value === scope.value)?.label ?? scope.value,

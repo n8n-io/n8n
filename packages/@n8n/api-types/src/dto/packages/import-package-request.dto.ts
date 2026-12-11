@@ -13,6 +13,10 @@ const packageFileSchema = publicApiUploadedFileSchema.openapi(
 
 /** Multipart text field names validated by {@link ImportPackageRequestDto}. */
 export const IMPORT_PACKAGE_REQUEST_FORM_FIELDS = [
+	'preferenceConflictPolicy',
+	'deletedPreferenceIds',
+	'skillIds',
+	'deletedSkillIds',
 	'projectId',
 	'folderId',
 	'credentialMatchingMode',
@@ -100,9 +104,32 @@ const bindingsSchema = z
 		return result.data;
 	});
 
+function preferenceIdArray() {
+	return z
+		.string()
+		.optional()
+		.transform((value, ctx) => {
+			if (value === undefined || !value.trim()) return undefined;
+			return parseIdArray(value, ctx, 'Preference IDs must be a JSON array of UUIDs.');
+		})
+		.pipe(z.array(z.string().uuid()).optional());
+}
+
 export class ImportPackageRequestDto extends Z.class(
 	{
+		preferenceConflictPolicy: optionalEnumNoDefault(['fail', 'skip', 'replace']).openapi(
+			importPackageRequestFieldDocs.preferenceConflictPolicy,
+		),
+		deletedPreferenceIds: preferenceIdArray().openapi(
+			importPackageRequestFieldDocs.deletedPreferenceIds,
+		),
 		package: packageFileSchema,
+		skillIds: optionalJsonStringIdArray('skillIds must be a JSON array of Skill IDs').openapi(
+			importPackageRequestFieldDocs.skillIds,
+		),
+		deletedSkillIds: optionalJsonStringIdArray(
+			'deletedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageRequestFieldDocs.deletedSkillIds),
 		projectId: optionalFormId.openapi(importPackageRequestFieldDocs.projectId),
 		folderId: optionalFormId.openapi(importPackageRequestFieldDocs.folderId),
 		credentialMatchingMode: optionalEnum(
@@ -173,6 +200,11 @@ export class ImportPackageRequestDto extends Z.class(
 
 /** Multipart text field names validated by {@link ImportPackageSelectionRequestDto}. */
 export const IMPORT_PACKAGE_SELECTION_REQUEST_FORM_FIELDS = [
+	'preferenceConflictPolicy',
+	'selectedPreferenceIds',
+	'deletedPreferenceIds',
+	'selectedSkillIds',
+	'deletedSkillIds',
 	'selectedProjectId',
 	'selectedWorkflowIds',
 	'deletedWorkflowIds',
@@ -217,18 +249,34 @@ const requiredJsonStringIdArray = (errorMessage: string) =>
 	});
 
 /** Treat blank or omitted fields as `undefined`. */
-const optionalJsonStringIdArray = (errorMessage: string) =>
-	z
+function optionalJsonStringIdArray(errorMessage: string) {
+	return z
 		.string()
 		.optional()
 		.transform((value, ctx): string[] | undefined => {
 			if (value === undefined || value.trim().length === 0) return undefined;
 			return parseIdArray(value, ctx, errorMessage);
 		});
+}
 
 export class ImportPackageSelectionRequestDto extends Z.class(
 	{
+		preferenceConflictPolicy: optionalEnumNoDefault(['fail', 'skip', 'replace']).openapi(
+			importPackageRequestFieldDocs.preferenceConflictPolicy,
+		),
+		deletedPreferenceIds: preferenceIdArray().openapi(
+			importPackageRequestFieldDocs.deletedPreferenceIds,
+		),
 		package: packageFileSchema,
+		selectedPreferenceIds: preferenceIdArray().openapi(
+			importPackageSelectionRequestFieldDocs.selectedPreferenceIds,
+		),
+		selectedSkillIds: optionalJsonStringIdArray(
+			'selectedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageSelectionRequestFieldDocs.selectedSkillIds),
+		deletedSkillIds: optionalJsonStringIdArray(
+			'deletedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageSelectionRequestFieldDocs.deletedSkillIds),
 		selectedProjectId: z
 			.string()
 			.trim()

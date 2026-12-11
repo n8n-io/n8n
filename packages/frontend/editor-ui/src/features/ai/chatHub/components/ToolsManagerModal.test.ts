@@ -3,7 +3,10 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
-import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
+import {
+	contactAdminModalStub,
+	mockRestrictedNodeTypes,
+} from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { mockedStore } from '@/__tests__/utils';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -144,18 +147,16 @@ const dialogPartStub = { template: '<div><slot /></div>' };
 const MODAL_NAME = 'ToolsManagerModal';
 const onConfirmMock = vi.fn();
 
-const renderComponent = createComponentRenderer(ToolsManagerModal, {
-	global: {
-		stubs: {
-			Dialog: DialogStub,
-			DialogHeader: dialogPartStub,
-			DialogTitle: dialogPartStub,
-			DialogFooter: dialogPartStub,
-			NodeToolSettingsContent: createToolSettingsStub(true),
-			NodeIcon: { template: '<div />' },
-		},
-	},
-});
+const stubs = {
+	Dialog: DialogStub,
+	DialogHeader: dialogPartStub,
+	DialogTitle: dialogPartStub,
+	DialogFooter: dialogPartStub,
+	NodeToolSettingsContent: createToolSettingsStub(true),
+	NodeIcon: { template: '<div />' },
+};
+
+const renderComponent = createComponentRenderer(ToolsManagerModal, { global: { stubs } });
 
 function getConfiguredItems() {
 	return Array.from(document.body.querySelectorAll('.item.configured'));
@@ -196,6 +197,9 @@ describe('ToolsManagerModal', () => {
 		nodeTypesStore.visibleNodeTypesByOutputConnectionTypeNames = {
 			[NodeConnectionTypes.AiTool]: ['n8n-nodes-base.toolA', 'n8n-nodes-base.toolB'],
 		};
+		// The node types are in the store by default. The node types tests below empty it.
+		nodeTypesStore.hasNodeTypes = true;
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockResolvedValue(undefined);
 
 		chatStore.configuredTools = [];
 		chatStore.customAgents = {};
@@ -279,6 +283,53 @@ describe('ToolsManagerModal', () => {
 		expect(availableItems).toHaveLength(1);
 		expect(getByText('Tool A')).toBeTruthy();
 		expect(queryByText('Tool With Inputs')).toBeNull();
+	});
+
+	describe('node types that load after the modal opens', () => {
+		it('shows the loading state until the node types are loaded, then the configured tools', async () => {
+			nodeTypesStore.hasNodeTypes = false;
+			const { promise, resolve } = Promise.withResolvers<void>();
+			nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockReturnValue(promise);
+			chatStore.configuredTools = [createMockToolDto()];
+
+			const { getByTestId, queryByTestId, getByText } = renderComponent({
+				props: defaultProps(),
+			});
+			await flushPromises();
+
+			expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalled();
+			expect(getByTestId('chat-tools-manager-loading')).toBeTruthy();
+			expect(getConfiguredItems()).toHaveLength(0);
+
+			resolve();
+			await flushPromises();
+
+			expect(queryByTestId('chat-tools-manager-loading')).toBeNull();
+			expect(getByText('Configured Tool A')).toBeTruthy();
+		});
+
+		it('stops loading when the node types fail to load', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			nodeTypesStore.hasNodeTypes = false;
+			nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockRejectedValue(new Error('node types'));
+
+			const { queryByTestId } = renderComponent({ props: defaultProps() });
+			await flushPromises();
+
+			expect(queryByTestId('chat-tools-manager-loading')).toBeNull();
+		});
+
+		it('leaves out a configured tool whose node type is not in the store', async () => {
+			nodeTypesStore.getNodeType = vi.fn().mockReturnValue(null);
+			nodeTypesStore.visibleNodeTypesByOutputConnectionTypeNames = {};
+			chatStore.configuredTools = [createMockToolDto()];
+
+			const { getByText } = renderComponent({ props: defaultProps() });
+			await flushPromises();
+
+			expect(getConfiguredItems()).toHaveLength(0);
+			expect(getByText('chatHub.toolsManager.noResults')).toBeTruthy();
+		});
 	});
 
 	describe('role restrictions', () => {
@@ -715,6 +766,24 @@ describe('ToolsManagerModal', () => {
 			expect(saveButton).toBeDisabled();
 			await userEvent.click(saveButton);
 			expect(chatStore.updateConfiguredTool).not.toHaveBeenCalled();
+		});
+
+		it('reports the tools manager as the source of a contact admin request from the callout', async () => {
+			mockRestrictedNodeTypes({ 'n8n-nodes-base.toolA': 'instance' });
+			chatStore.configuredTools = [createMockToolDto()];
+
+			const { findByTestId } = renderComponent({
+				props: defaultProps(),
+				global: { stubs: { ...stubs, ContactAdminModal: contactAdminModalStub } },
+			});
+
+			await userEvent.click(getActionButtons(getConfiguredItems()[0])[0]);
+			await userEvent.click(await findByTestId('restricted-chatTool-contact-admin'));
+
+			expect(await findByTestId('contact-admin-modal')).toHaveAttribute(
+				'data-telemetry-source',
+				'chat_hub_tools_manager',
+			);
 		});
 
 		it('removes a restricted configured tool', async () => {

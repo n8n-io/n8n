@@ -917,7 +917,7 @@ describe('chatHub', () => {
 			it('should respond and persist generated response chunks sent from workflow execution', async () => {
 				// First call: main message execution with stream
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -987,7 +987,7 @@ describe('chatHub', () => {
 			it('should respond and persist an error chunk sent from workflow execution', async () => {
 				// First call: main message execution with stream
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -1054,7 +1054,7 @@ describe('chatHub', () => {
 			it('should respond and persist an error set in the workflow execution', async () => {
 				// First call: main message execution with stream
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -1239,7 +1239,7 @@ describe('chatHub', () => {
 			it('should not include the last human message in restored memory history', async () => {
 				// Step 1: Send a human message and get an AI response
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -1301,7 +1301,7 @@ describe('chatHub', () => {
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
 					capturedWorkflowData = workflowData;
 
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						finished: false,
 						mode: 'chat',
 						status: 'running',
@@ -1427,7 +1427,7 @@ describe('chatHub', () => {
 
 					// Mock the execution to return lastNode output
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -1566,7 +1566,7 @@ describe('chatHub', () => {
 
 					// Mock the execution to return an error
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -1682,7 +1682,7 @@ describe('chatHub', () => {
 
 					// Mock the execution to return text field instead of output
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -1822,7 +1822,7 @@ describe('chatHub', () => {
 
 					// Mock initial execution - returns waiting status
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2018,7 +2018,7 @@ describe('chatHub', () => {
 
 					// Mock execution - returns waiting status
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2159,7 +2159,7 @@ describe('chatHub', () => {
 
 					// First message: workflow goes into waiting state
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2418,7 +2418,7 @@ describe('chatHub', () => {
 
 					// First message: workflow goes into waiting state
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2619,7 +2619,7 @@ describe('chatHub', () => {
 					);
 
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2757,7 +2757,7 @@ describe('chatHub', () => {
 					);
 
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -2894,7 +2894,7 @@ describe('chatHub', () => {
 					);
 
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',
@@ -3012,7 +3012,7 @@ describe('chatHub', () => {
 					);
 
 					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData) => {
-						const executionId = await executionPersistence.create({
+						const executionId = await executionPersistence.createRecordWithoutRun({
 							finished: false,
 							mode: 'webhook',
 							status: 'running',

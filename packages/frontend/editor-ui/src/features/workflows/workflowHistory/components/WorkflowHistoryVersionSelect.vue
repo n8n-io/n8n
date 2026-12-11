@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, unref } from 'vue';
 import { ElOption, ElOptionGroup } from 'element-plus';
-import { N8nSelect } from '@n8n/design-system';
+import { N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import WorkflowVersionStatusIndicator from './WorkflowVersionStatusIndicator.vue';
 import WorkflowHistoryPublishedTooltip from './WorkflowHistoryPublishedTooltip.vue';

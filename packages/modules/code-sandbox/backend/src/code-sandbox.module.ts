@@ -4,6 +4,7 @@ import { CodeSandboxConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 
 import { CodeSandboxBackend } from './code-sandbox-backend';
+import { MAX_INLINE_RESULT_BYTES } from './task-result';
 import { validateCodeSandboxConfig } from './validate-code-sandbox-config';
 
 /**
@@ -23,7 +24,7 @@ export class CodeSandboxModule {
 		Container.set(CodeExecutionBackend, Container.get(CodeSandboxBackend));
 
 		this.logger.warn(
-			'The code sandbox backend is experimental and cannot run code tasks yet. Code nodes fail until it is complete.',
+			`The code sandbox backend is experimental. It runs only JavaScript code, and a result over ${MAX_INLINE_RESULT_BYTES / 1024 / 1024} MiB fails.`,
 		);
 	}
 }

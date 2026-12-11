@@ -10,10 +10,12 @@ import {
 	Project,
 	ExecutionRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createExecution } from '@test-integration/db/executions';
 import { createUser } from '@test-integration/db/users';
+import { admissionFor } from '@test/admission';
 import { setupTestServer } from '@test-integration/utils';
 import type { Response } from 'express';
 import { DirectedGraph, StorageConfig, WorkflowExecute } from 'n8n-core';
@@ -42,7 +44,7 @@ import {
 	createRunExecutionData,
 } from 'n8n-workflow';
 import PCancelable from 'p-cancelable';
-import type { MockInstance } from 'vitest';
+import type { Mock, MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
@@ -62,8 +64,10 @@ import { OwnershipService } from '@/services/ownership.service';
 import { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
+import { InProcessRunLeases } from '@/scaling/in-process-run-leases';
 import type { Job, JobFinishedProps } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
+import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
 // `@/scaling/scaling.service` is dynamically imported by `enqueueExecution`.
 // Define the mock at module top-level so the `vi.mock` factory (hoisted) can
@@ -144,7 +148,7 @@ describe('processError', () => {
 			redactedWorkflow,
 		);
 		const activeExecutions = Container.get(ActiveExecutions);
-		await activeExecutions.add(
+		await activeExecutions.addExistingRun(
 			{ executionMode: 'webhook', workflowData: redactedWorkflow },
 			{ executionId: redactedExecution.id, expectedStatus: 'waiting' },
 		);
@@ -184,7 +188,7 @@ describe('processError', () => {
 		const execution = await createExecution({ status: 'waiting', finished: false }, workflow);
 		const activeExecutions = Container.get(ActiveExecutions);
 
-		await activeExecutions.add(
+		await activeExecutions.addExistingRun(
 			{ executionMode: 'webhook', workflowData: workflow },
 			{ executionId: execution.id, expectedStatus: 'waiting' },
 		);
@@ -246,7 +250,7 @@ describe('processError', () => {
 		const execution = await createExecution({ status: 'waiting', finished: false }, workflow);
 		const activeExecutions = Container.get(ActiveExecutions);
 
-		await activeExecutions.add(
+		await activeExecutions.addExistingRun(
 			{ executionMode: 'webhook', workflowData: workflow },
 			{ executionId: execution.id, expectedStatus: 'waiting' },
 		);
@@ -302,7 +306,7 @@ describe('processError', () => {
 		const execution = await createExecution({ status: 'waiting', finished: false }, workflow);
 		const activeExecutions = Container.get(ActiveExecutions);
 
-		await activeExecutions.add(
+		await activeExecutions.addExistingRun(
 			{ executionMode: 'manual', workflowData: workflow },
 			{ executionId: execution.id, expectedStatus: 'waiting' },
 		);
@@ -362,7 +366,7 @@ describe('processError', () => {
 		const execution = await createExecution({ status: 'waiting', finished: false }, workflow);
 		const activeExecutions = Container.get(ActiveExecutions);
 
-		await activeExecutions.add(
+		await activeExecutions.addExistingRun(
 			{ executionMode: 'webhook', workflowData: workflow },
 			{ executionId: execution.id, expectedStatus: 'waiting' },
 		);
@@ -428,7 +432,7 @@ describe('processError', () => {
 		const execution = await createExecution({ status: 'waiting', finished: false }, workflow);
 		const activeExecutions = Container.get(ActiveExecutions);
 
-		await activeExecutions.add(
+		await activeExecutions.addExistingRun(
 			{ executionMode: 'webhook', workflowData: workflow },
 			{ executionId: execution.id, expectedStatus: 'waiting' },
 		);
@@ -546,7 +550,7 @@ describe('processError', () => {
 	test('processError runs the after hook with a crashed run when a stalled-count error claims the execution', async () => {
 		const workflow = await createWorkflow({}, owner);
 		const execution = await createExecution({ status: 'new', finished: false }, workflow);
-		await Container.get(ActiveExecutions).add(
+		await Container.get(ActiveExecutions).addExistingRun(
 			{ executionMode: 'webhook', workflowData: workflow },
 			{ executionId: execution.id, expectedStatus: 'new' },
 		);
@@ -820,7 +824,7 @@ describe('processError', () => {
 			},
 			workflow,
 		);
-		await Container.get(ActiveExecutions).add(
+		await Container.get(ActiveExecutions).addExistingRun(
 			{ executionMode: 'webhook', workflowData: workflow },
 			{ executionId: execution.id, expectedStatus: 'waiting' },
 		);
@@ -841,16 +845,21 @@ describe('run', () => {
 		globalConfig.executions.mode = 'queue';
 		try {
 			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
-			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue(mock<Workflow>());
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue({
+				admission: mock(),
+				workflow: mock<Workflow>(),
+			});
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
 			});
-			vi.spyOn(Container.get(ActiveExecutions), 'add').mockResolvedValue('1');
+			vi.spyOn(Container.get(ActiveExecutions), 'addNewRun').mockResolvedValue('1');
 			const enqueueExecution = vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
 
 			const data = mock<IWorkflowExecutionDataProcess>({
 				executionMode: 'trigger',
 				workflowData: { id: 'workflow-id', nodes: [], staticData: {} },
+				// A deep mock would invent this hook, and a run with it stays on main.
+				configureAdditionalData: undefined,
 			});
 
 			await runner.run(data, true);
@@ -872,11 +881,14 @@ describe('run', () => {
 		globalConfig.executions.mode = 'queue';
 		try {
 			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
-			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue(mock<Workflow>());
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue({
+				admission: mock(),
+				workflow: mock<Workflow>(),
+			});
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 2,
 			});
-			vi.spyOn(Container.get(ActiveExecutions), 'add').mockResolvedValue('1');
+			vi.spyOn(Container.get(ActiveExecutions), 'addNewRun').mockResolvedValue('1');
 			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
 
 			const data: IWorkflowExecutionDataProcess = {
@@ -904,11 +916,14 @@ describe('run', () => {
 		globalConfig.executions.mode = 'queue';
 		try {
 			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
-			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue(mock<Workflow>());
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue({
+				admission: mock(),
+				workflow: mock<Workflow>(),
+			});
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
 			});
-			vi.spyOn(Container.get(ActiveExecutions), 'add').mockResolvedValue('1');
+			vi.spyOn(Container.get(ActiveExecutions), 'addNewRun').mockResolvedValue('1');
 			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
 
 			const data: IWorkflowExecutionDataProcess = {
@@ -929,10 +944,91 @@ describe('run', () => {
 		}
 	});
 
+	it('records how the run started in its telemetry metadata', async () => {
+		globalConfig.executions.mode = 'queue';
+		try {
+			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue({
+				admission: mock(),
+				workflow: mock<Workflow>(),
+			});
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(Container.get(ActiveExecutions), 'addNewRun').mockResolvedValue('1');
+			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
+
+			const data: IWorkflowExecutionDataProcess = {
+				executionMode: 'webhook',
+				workflowData: mock<IWorkflowExecutionDataProcess['workflowData']>({
+					id: 'workflow-id',
+					nodes: [],
+					staticData: {},
+				}),
+				executionData: createRunExecutionData({
+					parentAgentRun: {
+						agentId: 'agent1',
+						projectId: 'project1',
+						threadId: 'thread1',
+						runId: 'run1',
+						toolCallId: 'toolCall1',
+					},
+				}),
+			};
+
+			await runner.run(data, true);
+
+			expect(data.telemetryMetadata).toEqual({
+				origin: { caller: 'agent' },
+				personalCredentialsCount: 0,
+			});
+		} finally {
+			globalConfig.executions.mode = 'regular';
+		}
+	});
+
+	it('replaces the caller of an earlier run', async () => {
+		globalConfig.executions.mode = 'queue';
+		try {
+			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined);
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValue({
+				admission: mock(),
+				workflow: mock<Workflow>(),
+			});
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValue({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(Container.get(ActiveExecutions), 'addNewRun').mockResolvedValue('1');
+			vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
+
+			const data: IWorkflowExecutionDataProcess = {
+				executionMode: 'webhook',
+				workflowData: mock<IWorkflowExecutionDataProcess['workflowData']>({
+					id: 'workflow-id',
+					nodes: [],
+					staticData: {},
+				}),
+				executionData: createRunExecutionData({
+					parentExecution: { executionId: 'parent1', workflowId: 'parentWorkflow1' },
+				}),
+			};
+
+			await runner.run(data, true);
+			expect(data.telemetryMetadata?.origin).toEqual({ caller: 'workflow' });
+
+			data.executionData = createRunExecutionData({});
+			await runner.run(data, true);
+
+			expect(data.telemetryMetadata?.origin).toBeUndefined();
+		} finally {
+			globalConfig.executions.mode = 'regular';
+		}
+	});
+
 	it('uses recreateNodeExecutionStack to create a partial execution if a triggerToStartFrom with data is sent', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
 		vi.spyOn(permissionChecker, 'check').mockResolvedValueOnce({ personalCredentialsCount: 0 });
@@ -972,7 +1068,7 @@ describe('run', () => {
 	it('does not use recreateNodeExecutionStack to create a partial execution if a triggerToStartFrom without data is sent', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
 		vi.spyOn(permissionChecker, 'check').mockResolvedValueOnce({ personalCredentialsCount: 0 });
@@ -1003,13 +1099,13 @@ describe('run', () => {
 	});
 
 	it.each([
-		{ existingExecution: undefined },
 		{ existingExecution: { executionId: '42', expectedStatus: 'waiting' as const } },
 		{ existingExecution: { executionId: '42', expectedStatus: 'new' as const } },
-	])('forwards $existingExecution to activeExecutions.add', async ({ existingExecution }) => {
+	])('claims $existingExecution without a new row', async ({ existingExecution }) => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
-		const addSpy = vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		const addNewRun = vi.spyOn(activeExecutions, 'addNewRun');
+		const addExistingRun = vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
 		vi.spyOn(permissionChecker, 'check').mockResolvedValueOnce({ personalCredentialsCount: 0 });
@@ -1030,13 +1126,46 @@ describe('run', () => {
 		await runner.run(data, undefined, false, existingExecution);
 
 		// ASSERT
-		expect(addSpy).toHaveBeenCalledWith(data, existingExecution);
+		expect(addExistingRun).toHaveBeenCalledWith(data, existingExecution);
+		expect(addNewRun).not.toHaveBeenCalled();
+	});
+
+	it('creates a new run with the admission token from preExecute', async () => {
+		// ARRANGE
+		const activeExecutions = Container.get(ActiveExecutions);
+		const addNewRun = vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
+		const admission = mock<PolicyCleared<'executionAdmission'>>();
+		vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce({ admission });
+		vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
+			personalCredentialsCount: 0,
+		});
+		vi.spyOn(WorkflowExecute.prototype, 'run').mockReturnValueOnce(
+			new PCancelable(() => mock<IRun>()),
+		);
+
+		const data = mock<IWorkflowExecutionDataProcess>({
+			triggerToStartFrom: undefined,
+			workflowData: { nodes: [], staticData: {} },
+			executionData: undefined,
+			startNodes: undefined,
+			destinationNode: undefined,
+			runData: undefined,
+		});
+
+		// ACT
+		await runner.run(data);
+
+		// ASSERT
+		// No lease callback: outside queue mode, queue recovery does not run.
+		expect(addNewRun).toHaveBeenCalledWith(data, admission, undefined);
 	});
 
 	describe('storedAt', () => {
 		function arrangeRun() {
 			const activeExecutions = Container.get(ActiveExecutions);
-			vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+			vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
+			vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValue('1');
 			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
@@ -1094,13 +1223,94 @@ describe('run', () => {
 		});
 	});
 
+	describe('static data of a new execution that waits for a concurrency slot', () => {
+		// These spies have persistent implementations. Restore them so that later tests use the real ones.
+		const spies: Array<MockInstance<(...args: never[]) => unknown>> = [];
+
+		afterEach(() => {
+			for (const spy of spies.splice(0)) spy.mockRestore();
+		});
+
+		function arrangeRun() {
+			// Another execution of the workflow saves its static data while the run waits for its slot.
+			let storedStaticData: IDataObject = { global: { counter: 1 } };
+			const activeExecutions = Container.get(ActiveExecutions);
+			spies.push(
+				vi
+					.spyOn(Container.get(WorkflowStaticDataService), 'getStaticDataById')
+					.mockImplementation(async () => storedStaticData),
+				vi.spyOn(activeExecutions, 'addNewRun').mockImplementation(async () => {
+					storedStaticData = { global: { counter: 2 } };
+					return '1';
+				}),
+				vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValue(undefined),
+			);
+			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
+			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
+				personalCredentialsCount: 0,
+			});
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+				mock<IWorkflowExecuteAdditionalData>(),
+			);
+
+			const processRunExecutionData = vi
+				.spyOn(WorkflowExecute.prototype, 'processRunExecutionData')
+				.mockReturnValueOnce(new PCancelable(() => mock<IRun>()));
+
+			const data = mock<IWorkflowExecutionDataProcess>({
+				executionMode: 'webhook',
+				workflowData: { nodes: [], id: 'workflow-id', settings: undefined, staticData: {} },
+				executionData: createRunExecutionData({}),
+				triggerToStartFrom: undefined,
+				startNodes: undefined,
+				destinationNode: undefined,
+			});
+
+			return {
+				data,
+				getExecutedWorkflow: () => processRunExecutionData.mock.calls[0][0],
+			};
+		}
+
+		it('runs with the static data saved during the wait', async () => {
+			const { data, getExecutedWorkflow } = arrangeRun();
+
+			await runner.run(data, true);
+
+			expect(getExecutedWorkflow().staticData).toMatchObject({ global: { counter: 2 } });
+		});
+
+		it('replaces the static data of the workflow built before the wait without marking it as changed', async () => {
+			const { data, getExecutedWorkflow } = arrangeRun();
+			const prebuiltWorkflow = new Workflow({
+				id: 'workflow-id',
+				nodes: [],
+				connections: {},
+				active: true,
+				nodeTypes: mock(),
+				staticData: { global: { counter: 1 } },
+			});
+			vi.spyOn(Container.get(WorkflowPreExecute), 'run').mockResolvedValueOnce({
+				admission: mock(),
+				workflow: prebuiltWorkflow,
+			});
+
+			await runner.run(data, true);
+
+			const executedWorkflow = getExecutedWorkflow();
+			expect(executedWorkflow).toBe(prebuiltWorkflow);
+			expect(executedWorkflow.staticData).toMatchObject({ global: { counter: 2 } });
+			expect(executedWorkflow.staticData.__dataChanged).toBeFalsy();
+		});
+	});
+
 	describe('engine v2 dispatch', () => {
 		it('hands the run to the dispatcher without registering a control-plane execution', async () => {
 			// ARRANGE
 			const dispatcher = Container.get(EngineV2Dispatcher);
 			vi.spyOn(dispatcher, 'routesToEngineV2').mockReturnValueOnce(true);
 			const startSpy = vi.spyOn(dispatcher, 'start').mockResolvedValueOnce('dp-uuid');
-			const addSpy = vi.spyOn(Container.get(ActiveExecutions), 'add');
+			const addSpy = vi.spyOn(Container.get(ActiveExecutions), 'addNewRun');
 
 			const data = mock<IWorkflowExecutionDataProcess>();
 
@@ -1118,7 +1328,7 @@ describe('run', () => {
 			const dispatcher = Container.get(EngineV2Dispatcher);
 			vi.spyOn(dispatcher, 'routesToEngineV2').mockReturnValueOnce(false);
 			const resumeSpy = vi.spyOn(dispatcher, 'resume').mockResolvedValueOnce('dp-uuid');
-			const addSpy = vi.spyOn(Container.get(ActiveExecutions), 'add');
+			const addSpy = vi.spyOn(Container.get(ActiveExecutions), 'addNewRun');
 			const data = mock<IWorkflowExecutionDataProcess>();
 			const existingExecution = {
 				executionId: 'dp-uuid',
@@ -1141,7 +1351,7 @@ describe('run', () => {
 			vi.spyOn(dispatcher, 'routesToEngineV2').mockReturnValueOnce(false);
 			const startSpy = vi.spyOn(dispatcher, 'start');
 			const activeExecutions = Container.get(ActiveExecutions);
-			const addSpy = vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+			const addSpy = vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
@@ -1165,14 +1375,14 @@ describe('run', () => {
 			// ASSERT
 			expect(executionId).toBe('1');
 			expect(startSpy).not.toHaveBeenCalled();
-			expect(addSpy).toHaveBeenCalledWith(data, undefined);
+			expect(addSpy).toHaveBeenCalledWith(data, expect.anything(), undefined);
 		});
 	});
 
 	it('run partial execution with additional data', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
 		vi.spyOn(permissionChecker, 'check').mockResolvedValueOnce({ personalCredentialsCount: 0 });
@@ -1230,7 +1440,13 @@ describe('run', () => {
 	describe('configureAdditionalData hook', () => {
 		function arrangeRunDeps(executionData?: IRunExecutionData) {
 			const activeExecutions = Container.get(ActiveExecutions);
-			vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+			// Like the insert: `onInserted` runs before the row is saved.
+			vi.spyOn(activeExecutions, 'addNewRun').mockImplementation(
+				async (_data, _admission, onInserted) => {
+					await onInserted?.('1');
+					return '1';
+				},
+			);
 			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
@@ -1299,13 +1515,185 @@ describe('run', () => {
 
 			await expect(runner.run(data)).resolves.toBe('1');
 		});
+
+		describe('in queue mode', () => {
+			const leases = mockInstance(InProcessRunLeases);
+
+			beforeEach(() => {
+				globalConfig.executions.mode = 'queue';
+			});
+
+			afterEach(() => {
+				globalConfig.executions.mode = 'regular';
+			});
+
+			it.each(['manual', 'integrated'] as const)(
+				'keeps a %s run with the callback on this main instead of a worker',
+				async (executionMode) => {
+					const { data, additionalData } = arrangeRunDeps();
+					data.executionMode = executionMode;
+					const configureAdditionalData = vi.fn();
+					data.configureAdditionalData = configureAdditionalData;
+					const enqueueExecution = vi.spyOn(runner, 'enqueueExecution');
+
+					await runner.run(data);
+
+					// A queue job carries no closure, so a worker would run without the hooks.
+					expect(enqueueExecution).not.toHaveBeenCalled();
+					expect(configureAdditionalData).toHaveBeenCalledExactlyOnceWith(additionalData);
+				},
+			);
+
+			it('holds a lease for a run on this main until the run settles', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const postExecute = createDeferredPromise<IRun | undefined>();
+				vi.spyOn(Container.get(ActiveExecutions), 'getPostExecutePromise').mockReturnValue(
+					postExecute.promise,
+				);
+
+				const executionId = await runner.run(data);
+
+				// Queue recovery on the leader skips a run with a lease.
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith(executionId);
+				expect(leases.release).not.toHaveBeenCalled();
+
+				postExecute.resolve(undefined);
+
+				await vi.waitFor(() => expect(leases.release).toHaveBeenCalledExactlyOnceWith(executionId));
+			});
+
+			it('releases the lease when the run fails to start', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.spyOn(runner, 'runMainProcess').mockRejectedValueOnce(new Error('start failed'));
+
+				await expect(runner.run(data)).rejects.toThrow('start failed');
+
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('releases the lease when the row fails to save after the lease', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.mocked(Container.get(ActiveExecutions).addNewRun).mockImplementationOnce(
+					async (_data, _admission, onInserted) => {
+						await onInserted?.('1');
+						throw new Error('insert rolled back');
+					},
+				);
+
+				await expect(runner.run(data)).rejects.toThrow('insert rolled back');
+
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('does not start a new run when the lease is not saved', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+
+				// The error leaves the insert callback, so the insert rolls back.
+				await expect(runner.run(data)).rejects.toBe(leaseError);
+
+				expect(runMainProcess).not.toHaveBeenCalled();
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('fails a claimed run instead of starting it when the lease is not saved', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const existingExecution = { executionId: '1', expectedStatus: 'waiting' as const };
+				const activeExecutions = Container.get(ActiveExecutions);
+				vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValueOnce('1');
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				const failExecution = vi
+					.spyOn(runner as unknown as { failExecution: () => Promise<void> }, 'failExecution')
+					.mockResolvedValueOnce();
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				await expect(
+					runner.run(data, undefined, false, existingExecution, responsePromise),
+				).rejects.toBe(leaseError);
+
+				// The claim moved the row to `running`, so it must end here and not wait for recovery.
+				expect(failExecution).toHaveBeenCalledExactlyOnceWith(
+					data,
+					'1',
+					leaseError,
+					'startFailed',
+					responsePromise,
+					existingExecution,
+				);
+				expect(runMainProcess).not.toHaveBeenCalled();
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('still ends a claimed run when the lease is not saved and a hook fails', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const existingExecution = { executionId: '1', expectedStatus: 'waiting' as const };
+				const activeExecutions = Container.get(ActiveExecutions);
+				vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValueOnce('1');
+				const finalizeExecution = vi
+					.spyOn(activeExecutions, 'finalizeExecution')
+					.mockReturnValueOnce();
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForRegularMain').mockReturnValueOnce(
+					mock<core.ExecutionLifecycleHooks>({
+						runHook: vi.fn().mockRejectedValue(new Error('execution not saved')),
+					}),
+				);
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				await expect(
+					runner.run(data, undefined, false, existingExecution, responsePromise),
+				).rejects.toBe(leaseError);
+
+				// Otherwise the run stays in activeExecutions and its caller waits for ever.
+				expect(finalizeExecution).toHaveBeenCalledExactlyOnceWith('1');
+				await expect(responsePromise.promise).rejects.toBe(leaseError);
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('takes no lease when the run is blocked before its row exists', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.spyOn(runner, 'prepareNewExecution').mockRejectedValueOnce(new Error('blocked'));
+
+				await expect(runner.run(data)).rejects.toThrow('blocked');
+
+				expect(leases.acquire).not.toHaveBeenCalled();
+				expect(leases.release).not.toHaveBeenCalled();
+			});
+
+			it('still sends a run without the callback to a worker', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = undefined;
+				const enqueueExecution = vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
+
+				await runner.run(data);
+
+				expect(enqueueExecution).toHaveBeenCalledOnce();
+				expect(WorkflowExecute.prototype.processRunExecutionData).not.toHaveBeenCalled();
+				// The Bull job is what queue recovery looks for.
+				expect(leases.acquire).not.toHaveBeenCalled();
+			});
+		});
 	});
 
 	describe('user of the pushRef', () => {
 		it('binds sendDataToUI to the user of the pushRef', async () => {
 			const push = mockInstance(Push);
 			const activeExecutions = Container.get(ActiveExecutions);
-			vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+			vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
@@ -1341,7 +1729,7 @@ describe('run', () => {
 		it('rejects on startup errors', async () => {
 			const error = new Error('boom');
 			const activeExecutions = Container.get(ActiveExecutions);
-			vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+			vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
 			});
@@ -1471,7 +1859,7 @@ describe('enqueueExecution', () => {
 		});
 	});
 
-	it('keeps failedBeforeStart when it rebuilds the run from the job result', async () => {
+	it('keeps the recorded trigger and failedBeforeStart in the job result', async () => {
 		const activeExecutions = Container.get(ActiveExecutions);
 		let workflowExecution: PCancelable<IRun> | undefined;
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockImplementation((_, execution) => {
@@ -1495,6 +1883,7 @@ describe('enqueueExecution', () => {
 			startedAt: new Date(),
 			stoppedAt: new Date(),
 			failedBeforeStart: 'startFailed',
+			triggerNodeType: 'n8n-nodes-base.scheduleTrigger',
 		} satisfies JobFinishedProps);
 
 		// @ts-expect-error Private method
@@ -1503,6 +1892,7 @@ describe('enqueueExecution', () => {
 
 		const [, run] = finalize.mock.calls.at(-1)!;
 		expect(run?.data.resultData.failedBeforeStart).toBe('startFailed');
+		expect(run?.data.startData?.triggerNodeType).toBe('n8n-nodes-base.scheduleTrigger');
 	});
 
 	it.each([
@@ -1756,7 +2146,7 @@ describe('enqueueExecution', () => {
 			executionMode: 'trigger',
 			workflowData: workflow,
 		};
-		const executionId = await activeExecutions.add(data);
+		const executionId = await activeExecutions.addNewRun(data, await admissionFor(workflow.id));
 
 		const job = mock<Job>({ id: '1', data: { executionId, workflowId: workflow.id } });
 		addJob.mockResolvedValueOnce(job);
@@ -1787,7 +2177,7 @@ describe('workflow timeout with startedAt', () => {
 	it('should calculate timeout based on startedAt date when provided', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
 		vi.spyOn(permissionChecker, 'check').mockResolvedValueOnce({ personalCredentialsCount: 0 });
@@ -1842,7 +2232,7 @@ describe('workflow timeout with startedAt', () => {
 	it('should stop execution immediately when timeout has already elapsed', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
 		vi.spyOn(permissionChecker, 'check').mockResolvedValueOnce({ personalCredentialsCount: 0 });
@@ -1888,7 +2278,7 @@ describe('workflow timeout with startedAt', () => {
 	it('should use original timeout logic when startedAt is not provided', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
 		vi.spyOn(permissionChecker, 'check').mockResolvedValueOnce({ personalCredentialsCount: 0 });
@@ -1933,7 +2323,7 @@ describe('workflow timeout with startedAt', () => {
 	it('should call stopExecution when the timeout callback is executed', async () => {
 		// ARRANGE
 		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
 		vi.spyOn(permissionChecker, 'check').mockResolvedValueOnce({ personalCredentialsCount: 0 });
@@ -2016,7 +2406,8 @@ describe('needsFullExecutionData', () => {
 describe('pre-persist context establishment', () => {
 	const callOrder: string[] = [];
 	let establishSpy: MockInstance;
-	let addSpy: MockInstance;
+	let addSpy: Mock<(data: IWorkflowExecutionDataProcess) => Promise<string>>;
+	let registrationSpies: MockInstance[];
 	let gateSpy: MockInstance | undefined;
 	let capturedAddData: IWorkflowExecutionDataProcess | undefined;
 
@@ -2092,18 +2483,22 @@ describe('pre-persist context establishment', () => {
 			});
 
 		const activeExecutions = Container.get(ActiveExecutions);
-		addSpy = vi
-			.spyOn(activeExecutions, 'add')
-			.mockImplementation(async (data: IWorkflowExecutionDataProcess) => {
-				capturedAddData = data;
-				callOrder.push('activeExecutions.add');
-				throw new Error('short-circuit for test');
-			});
+		addSpy = vi.fn(async (data: IWorkflowExecutionDataProcess) => {
+			capturedAddData = data;
+			callOrder.push('activeExecutions.add');
+			throw new Error('short-circuit for test');
+		});
+		const register = async (data: IWorkflowExecutionDataProcess) => await addSpy(data);
+		registrationSpies = [
+			vi.spyOn(activeExecutions, 'addNewRun').mockImplementation(register),
+			vi.spyOn(activeExecutions, 'addExistingRun').mockImplementation(register),
+			vi.spyOn(activeExecutions, 'addFailedStart').mockImplementation(register),
+		];
 	});
 
 	afterEach(() => {
 		establishSpy.mockRestore();
-		addSpy.mockRestore();
+		for (const spy of registrationSpies) spy.mockRestore();
 		gateSpy?.mockRestore();
 		gateSpy = undefined;
 	});
@@ -2156,6 +2551,34 @@ describe('pre-persist context establishment', () => {
 		expect(addSpy).not.toHaveBeenCalled();
 	});
 
+	it('passes the project id and type of the run to preExecute', async () => {
+		const workflowPreExecute = Container.get(WorkflowPreExecute);
+		gateSpy = vi.spyOn(workflowPreExecute, 'run').mockRejectedValue(new Error('blocked'));
+
+		const data = buildRunData(buildExecutionDataWithHeader());
+		data.projectId = 'project-1';
+		data.projectType = 'personal';
+
+		await expect(runner.run(data)).rejects.toThrow('blocked');
+
+		expect(gateSpy.mock.calls[0][4]).toBe('project-1');
+		expect(gateSpy.mock.calls[0][5]).toBe('personal');
+	});
+
+	it('passes no project id or type to preExecute on an error workflow run', async () => {
+		const workflowPreExecute = Container.get(WorkflowPreExecute);
+		gateSpy = vi.spyOn(workflowPreExecute, 'run').mockRejectedValue(new Error('blocked'));
+
+		const data = buildRunData(buildExecutionDataWithHeader(), 'error');
+		data.projectId = 'project-1';
+		data.projectType = 'personal';
+
+		await expect(runner.run(data)).rejects.toThrow('blocked');
+
+		expect(gateSpy.mock.calls[0][4]).toBeUndefined();
+		expect(gateSpy.mock.calls[0][5]).toBeUndefined();
+	});
+
 	it('does not run preExecute when credential authorization fails', async () => {
 		const unauthorized = new Error('unauthorized');
 		const permissionChecker = Container.get(CredentialsPermissionChecker);
@@ -2173,6 +2596,8 @@ describe('pre-persist context establishment', () => {
 		await expect(runner.run(data)).resolves.toBe('exec-1');
 
 		expect(gateSpy).not.toHaveBeenCalled();
+		expect(Container.get(ActiveExecutions).addFailedStart).toHaveBeenCalledWith(data);
+		expect(Container.get(ActiveExecutions).addNewRun).not.toHaveBeenCalled();
 		expect(failExecution).toHaveBeenCalledWith(
 			data,
 			'exec-1',
@@ -2215,7 +2640,7 @@ describe('pre-persist context establishment', () => {
 		).rejects.toThrow('short-circuit for test');
 
 		expect(gateSpy).not.toHaveBeenCalled();
-		expect(addSpy).toHaveBeenCalled();
+		expect(Container.get(ActiveExecutions).addExistingRun).toHaveBeenCalled();
 	});
 
 	it('skips establishExecutionContext when data.executionData is undefined', async () => {
@@ -2228,7 +2653,7 @@ describe('pre-persist context establishment', () => {
 	});
 
 	it('skips establishExecutionContext when nodeExecutionStack has not been populated yet', async () => {
-		// Queue mode with OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS=true creates
+		// Queue mode creates
 		// the outer IRunExecutionData with `executionData: null`, which
 		// `createRunExecutionData` normalises to an object whose inner
 		// `.executionData` is undefined. The worker establishes context
@@ -2309,6 +2734,7 @@ describe('pre-persist context establishment', () => {
 			await runner.run(data);
 
 			expect(gateSpy).not.toHaveBeenCalled();
+			expect(Container.get(ActiveExecutions).addFailedStart).toHaveBeenCalledWith(data);
 		});
 
 		const finishedRun = () => {
@@ -2367,7 +2793,7 @@ describe('streaming functionality', () => {
 		// ARRANGE
 		vi.useFakeTimers();
 		const activeExecutions = Container.get(ActiveExecutions);
-		vi.spyOn(activeExecutions, 'add').mockResolvedValue('1');
+		vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
 		vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 		vi.spyOn(activeExecutions, 'getPostExecutePromise').mockReturnValue(new Promise(() => {}));
 		const permissionChecker = Container.get(CredentialsPermissionChecker);

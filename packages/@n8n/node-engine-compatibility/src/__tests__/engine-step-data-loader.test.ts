@@ -33,7 +33,7 @@ describe('createEngineStepDataLoader', () => {
 		const stepStore = {
 			// the trigger's completed step carries its payload as output slot 0, and
 			// `a` ran twice, once per pass of a loop
-			loadAllSteps: vi.fn().mockResolvedValue([
+			loadAllGraphSteps: vi.fn().mockResolvedValue([
 				{
 					nodeId: 't',
 					iteration: 0,
@@ -50,7 +50,7 @@ describe('createEngineStepDataLoader', () => {
 		const stepData = await loadStepData(context);
 
 		expect(executionStore.loadExecution).toHaveBeenCalledWith('exec-1');
-		expect(stepStore.loadAllSteps).toHaveBeenCalledWith('exec-1');
+		expect(stepStore.loadAllGraphSteps).toHaveBeenCalledWith('exec-1');
 		expect(stepData.graph).toBe(graph);
 		// keyed by iteration, so a loop member's passes stay apart. Incomplete steps
 		// are omitted, not mapped to null, so expressions referencing them fail as
@@ -70,7 +70,7 @@ describe('createEngineStepDataLoader', () => {
 			loadExecution: vi.fn().mockResolvedValue({ id: 'exec-1', graph }),
 		} as unknown as ExecutionStore;
 		const stepStore = {
-			loadAllSteps: vi.fn().mockResolvedValue([
+			loadAllGraphSteps: vi.fn().mockResolvedValue([
 				{
 					nodeId: '__proto__',
 					iteration: 0,

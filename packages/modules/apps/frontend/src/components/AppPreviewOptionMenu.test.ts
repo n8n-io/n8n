@@ -10,7 +10,7 @@ const renderComponent = createComponentRenderer(AppPreviewOptionMenu, {
 		modelValue: 'desktop',
 		options: [
 			{ value: 'desktop', label: 'Desktop', icon: 'monitor' },
-			{ value: 'mobile', label: 'Mobile', icon: 'smartphone' },
+			{ value: 'mobile', label: 'Mobile', icon: 'device-mobile' },
 		],
 	},
 });

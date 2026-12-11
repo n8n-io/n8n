@@ -40,6 +40,11 @@
 			"reason": "Per-project worker-pool config; scoped to the deleted project and dropped via FK cascade."
 		},
 		{
+			"name": "ProjectWorkflowReviewSettings",
+			"path": "packages/@n8n/db/src/entities/project-workflow-review-settings.ee.ts",
+			"reason": "Per-project workflow review config; scoped to the deleted project and dropped via FK cascade."
+		},
+		{
 			"name": "RoleMappingRule",
 			"path": "packages/@n8n/db/src/entities/role-mapping-rule.ts",
 			"reason": "SSO role-mapping config attached to the project, not user data."
@@ -50,9 +55,9 @@
 			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. Transferring it could not work anyway: a destination project may already own a scope of the same kind, which uq_type_availability_policy_scope_project rejects."
 		},
 		{
-			"name": "ProjectExecutionLimit",
-			"path": "packages/modules/execution-limits/backend/src/project-execution-limit.entity.ts",
-			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. Transferring it could not work anyway: a destination project may already have its own cap, which the primary key rejects."
+			"name": "ExecutionLimitPolicyAssignment",
+			"path": "packages/modules/execution-limits/backend/src/execution-limit-policy-assignment.entity.ts",
+			"reason": "Governance config attached to the project, not user data; dropped via FK cascade. An admin assigns a policy to the destination project."
 		},
 		{
 			"name": "Variables",
@@ -68,6 +73,11 @@
 			"name": "App",
 			"path": "packages/modules/apps/backend/src/app.entity.ts",
 			"reason": "Apps stay in their source project. The project FK cascade deletes apps and their versions."
+		},
+		{
+			"name": "McpServer",
+			"path": "packages/modules/mcp-servers/backend/src/database/entities/mcp-server.entity.ts",
+			"reason": "Custom MCP servers stay in their source project. The project FK cascade deletes the servers, their tools, connections, and blocks. A user delete removes the personal project and its servers, also when the workflows move to another user."
 		},
 		{
 			"name": "AgentExecutionThread",
@@ -98,6 +108,11 @@
 			"name": "PromotionEnvironmentProject",
 			"path": "packages/cli/src/modules/promotions.ee/database/entities/promotion-environment-project.entity.ts",
 			"reason": "Promotion configuration for the project (which environment it uses for each direction), not user data. Dropped via the projectId FK cascade when the source project is deleted, as in ownership-transfer flows."
+		},
+		{
+			"name": "PromotionReview",
+			"path": "packages/cli/src/modules/promotions.ee/database/entities/promotion-review.entity.ts",
+			"reason": "A review holds the changes of the source project on the Git host. Moving it would let the approvers of another project approve those changes. When the source project is deleted, the projectId FK sets NULL, so only instance owners and admins can see, approve, or close the review."
 		},
 		{
 			"name": "Skill",
@@ -168,6 +183,11 @@
 			"name": "ExecutionLimitAudit",
 			"path": "packages/modules/execution-limits/backend/src/execution-limit-audit.entity.ts",
 			"reason": "History of the limit changes of the project at the time they happened; re-homing rows would misstate which project a limit belonged to. Rows are never updated, and no foreign key ties them to the project."
+		},
+		{
+			"name": "AssistantUsageEvent",
+			"path": "packages/cli/src/modules/instance-ai/assistant-usage/database/assistant-usage-event.entity.ts",
+			"reason": "Append-only record of n8n Assistant usage; re-homing entries would misstate where the usage happened. The project reference is set to NULL when the project is deleted."
 		}
 	]
 }

@@ -65,9 +65,17 @@ function sharedSettings(
 			model: { provider: false, apiKey: false, baseUrl: false, model: false },
 			sandbox: { provider: false, serviceUrl: false, apiKey: false },
 			search: { provider: false, apiKey: false, url: false },
+			enabled: false,
+			sandboxEnabled: false,
+			browserUseEnabled: false,
+			cloudBrowserEnabled: false,
+			mcpAccessEnabled: false,
+			permissions: [],
 		},
 		browserUseEnabled: false,
 		cloudBrowserEnabled: false,
+		cloudBrowserSavedLoginsMode: 'all',
+		cloudBrowserSavedLoginSites: [],
 		...overrides,
 	};
 }

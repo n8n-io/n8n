@@ -14,6 +14,7 @@ import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionSt
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -25,7 +26,8 @@ import { useReadyToRunWorkflowsStore } from '@/experiments/readyToRunWorkflows/s
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useExecutionDebugging } from '@/features/execution/executions/composables/useExecutionDebugging';
 import { getSampleWorkflowByTemplateId } from '@/features/workflows/templates/utils/workflowSamples';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { IWorkflowDb } from '@/Interface';
 import {
 	useWorkflowDocumentStore,
@@ -247,9 +249,9 @@ export function useWorkflowInitialization(
 			return promises;
 		})();
 
-		if (nodeTypesStore.allNodeTypes.length === 0) {
-			loadPromises.push(nodeTypesStore.getNodeTypes());
-		}
+		// Joins the node types load that startup began, so the canvas sends no second request.
+		// A new instance on each call retries a load that failed.
+		loadPromises.push(useNodeTypesLoad().whenLoaded());
 
 		try {
 			// important to load community nodes to render them correctly

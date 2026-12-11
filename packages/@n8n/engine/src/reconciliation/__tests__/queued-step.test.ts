@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { StepStore } from '../../execution';
-import type { StepMessage, WorkQueue } from '../../queue';
+import type { StepMessage, WorkQueuePublisher } from '../../queue';
 import { QueuedStepDetector } from '../queued-step-detector';
 import { QueuedStepRepair } from '../queued-step-repair';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const at = new Date('2026-01-01T00:10:00.000Z');
 const staleAfter = new Date('2026-01-01T00:00:00.000Z');
@@ -16,8 +17,8 @@ function makeStepStore() {
 	};
 }
 
-function makeStepQueue(): WorkQueue<StepMessage> {
-	return { publish: vi.fn(), start: vi.fn(), stop: vi.fn() };
+function makeStepQueue(): WorkQueuePublisher<StepMessage> {
+	return fakeWorkQueuePublisher();
 }
 
 describe('QueuedStepDetector', () => {

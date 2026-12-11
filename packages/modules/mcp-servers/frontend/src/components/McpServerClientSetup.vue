@@ -1,0 +1,396 @@
+<script setup lang="ts">
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import {
+	N8nButton,
+	N8nCodeBlock,
+	N8nDropdownMenu,
+	N8nIcon,
+	N8nSettingsRow,
+	N8nSettingsRowGroup,
+	N8nText,
+	type DropdownMenuItemProps,
+} from '@n8n/design-system';
+import {
+	claudeAddConnectorUrl,
+	getMcpClientCatalog,
+	type McpClientId,
+	type McpClientSetup,
+	type McpSetupCategory,
+} from '@n8n/frontend-utils/mcpClients';
+import { useI18n } from '@n8n/i18n';
+import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
+import { computed, ref, type Component } from 'vue';
+
+import McpServerCopyField from './McpServerCopyField.vue';
+import AntigravityIcon from '../assets/client-icons/antigravity.svg?component';
+import ClaudeIcon from '../assets/client-icons/claude.svg?component';
+import CodexIcon from '../assets/client-icons/codex.svg?component';
+import CursorIcon from '../assets/client-icons/cursor.svg?component';
+import DevinIcon from '../assets/client-icons/devin.svg?component';
+import GeminiIcon from '../assets/client-icons/gemini.svg?component';
+import MistralIcon from '../assets/client-icons/mistral.svg?component';
+import OpenAiIcon from '../assets/client-icons/openai.svg?component';
+import VsCodeIcon from '../assets/client-icons/vscode.svg?component';
+
+const SHARE_PAGE_CLICKED =
+	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
+const CONNECT_MODAL_CLICKED =
+	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_IN_CUSTOM_MCP_SERVER_CONNECT_MODAL;
+type ClientClickMethod = InferTelemetryProps<typeof CONNECT_MODAL_CLICKED>['method'];
+
+const ICONS: Record<McpClientId, Component> = {
+	'claude-code': ClaudeIcon,
+	codex: CodexIcon,
+	'gemini-cli': GeminiIcon,
+	'claude-ai': ClaudeIcon,
+	chatgpt: OpenAiIcon,
+	'mistral-vibe': MistralIcon,
+	antigravity: AntigravityIcon,
+	cursor: CursorIcon,
+	devin: DevinIcon,
+	vscode: VsCodeIcon,
+};
+
+const props = withDefaults(
+	defineProps<{
+		server: { id: string; name: string; slug: string; serverUrl: string };
+		surface: 'share_page' | 'connect_modal';
+		signedIn?: boolean;
+	}>(),
+	{
+		signedIn: true,
+	},
+);
+
+const emit = defineEmits<{
+	publicClick: [payload: { client: McpClientId; method: ClientClickMethod }];
+}>();
+
+const i18n = useI18n();
+const telemetry = useTelemetry();
+
+const catalog = computed(() =>
+	getMcpClientCatalog(props.server.serverUrl, { serverName: props.server.slug }),
+);
+
+const activeClientId = ref<McpClientId>('claude-ai');
+const clients = computed(() => catalog.value.flatMap((group) => group.clients));
+const activeClient = computed(() =>
+	clients.value.find((client) => client.id === activeClientId.value),
+);
+
+const categoryLabels = computed<Record<McpSetupCategory, string>>(() => ({
+	cli: i18n.baseText('mcpServers.share.category.cli'),
+	web: i18n.baseText('mcpServers.share.category.web'),
+	ide: i18n.baseText('mcpServers.share.category.ide'),
+}));
+
+const menuItems = computed<Array<DropdownMenuItemProps<string, McpClientSetup>>>(() =>
+	catalog.value.flatMap((group, index) => [
+		{
+			id: `header:${group.id}`,
+			label: categoryLabels.value[group.id],
+			header: true,
+			divided: index > 0,
+		},
+		...group.clients.map((client) => ({
+			id: client.id,
+			label: client.name,
+			checked: client.id === activeClientId.value,
+			data: client,
+		})),
+	]),
+);
+
+function onSelectClient(id: string) {
+	const client = clients.value.find((item) => item.id === id);
+	if (client) activeClientId.value = client.id;
+}
+
+const oneClickLink = computed(() => {
+	const client = activeClient.value;
+	if (client?.id === 'claude-ai') {
+		return props.server.serverUrl.startsWith('https://')
+			? claudeAddConnectorUrl(props.server.name, props.server.serverUrl)
+			: undefined;
+	}
+	return client?.deepLink;
+});
+
+const installTitle = computed(() =>
+	i18n.baseText('mcpServers.share.install.title', {
+		interpolate: { client: activeClient.value?.name ?? '' },
+	}),
+);
+
+const oneClickDescription = computed(() =>
+	activeClient.value?.id === 'claude-ai'
+		? i18n.baseText('mcpServers.share.oneClick.claude')
+		: i18n.baseText('mcpServers.share.oneClick.ide', {
+				interpolate: { client: activeClient.value?.name ?? '' },
+			}),
+);
+
+const serverUrlDescription = computed(() => {
+	const client = activeClient.value;
+	if (client?.id === 'claude-ai') return i18n.baseText('mcpServers.share.claude.steps');
+	if (client?.id === 'chatgpt') return i18n.baseText('mcpServers.share.chatgpt.steps');
+	if (client?.id === 'mistral-vibe') return i18n.baseText('mcpServers.share.mistral.steps');
+	return i18n.baseText('mcpServers.share.serverUrl.ide', {
+		interpolate: { client: client?.name ?? '' },
+	});
+});
+
+const signInCommand = computed(() => {
+	const client = activeClient.value;
+	if (client?.authCommand) return client.authCommand;
+	return client?.id === 'gemini-cli' ? `/mcp auth ${props.server.slug}` : '/mcp';
+});
+
+const authDescription = computed(() => {
+	const client = activeClient.value;
+	if (client?.authCommand) return i18n.baseText('mcpServers.share.auth.description.command');
+	if (client?.id === 'claude-code') {
+		return i18n.baseText('mcpServers.share.auth.description.claudeCode');
+	}
+	return i18n.baseText('mcpServers.share.auth.description.inClient', {
+		interpolate: { client: client?.name ?? '' },
+	});
+});
+
+const configDescription = computed(() => {
+	const client = activeClient.value;
+	if (client?.id === 'antigravity') return i18n.baseText('mcpServers.share.configure.antigravity');
+	if (client?.id === 'devin') return i18n.baseText('mcpServers.share.configure.devin');
+	return i18n.baseText('mcpServers.share.configure.description', {
+		interpolate: { client: client?.name ?? '' },
+	});
+});
+
+function track(client: McpClientId, method: ClientClickMethod) {
+	if (props.surface === 'connect_modal') {
+		telemetry.track(CONNECT_MODAL_CLICKED, {
+			server_id: props.server.id,
+			client,
+			method,
+		});
+		return;
+	}
+	if (!props.signedIn) {
+		emit('publicClick', { client, method });
+		return;
+	}
+	telemetry.track(SHARE_PAGE_CLICKED, {
+		server_id: props.server.id,
+		client,
+		method,
+		signed_in: true,
+	});
+}
+</script>
+
+<template>
+	<N8nSettingsRowGroup data-test-id="mcp-client-setup">
+		<N8nSettingsRow
+			:title="i18n.baseText('mcpServers.share.client.title')"
+			:description="i18n.baseText('mcpServers.share.client.description')"
+		>
+			<template #action>
+				<N8nDropdownMenu
+					:items="menuItems"
+					placement="bottom-end"
+					data-test-id="mcp-client-setup-picker"
+					@select="onSelectClient"
+				>
+					<template #trigger>
+						<N8nButton
+							variant="outline"
+							size="medium"
+							data-test-id="mcp-client-setup-picker-trigger"
+						>
+							<span :class="$style.pickerTrigger">
+								<component
+									:is="ICONS[activeClientId]"
+									:class="$style.brandIcon"
+									aria-hidden="true"
+								/>
+								{{ activeClient?.name }}
+								<N8nIcon icon="chevron-down" size="small" />
+							</span>
+						</N8nButton>
+					</template>
+					<template #item-leading="{ item }">
+						<component
+							:is="ICONS[item.data.id]"
+							v-if="item.data"
+							:class="$style.brandIcon"
+							aria-hidden="true"
+						/>
+					</template>
+				</N8nDropdownMenu>
+			</template>
+		</N8nSettingsRow>
+
+		<template v-if="activeClient?.category === 'cli'">
+			<N8nSettingsRow
+				layout="vertical"
+				:show-divider="false"
+				:title="installTitle"
+				:description="
+					i18n.baseText('mcpServers.share.install.description', {
+						interpolate: { client: activeClient.name },
+					})
+				"
+				data-test-id="mcp-client-setup-install"
+			>
+				<template #action>
+					<McpServerCopyField
+						:key="activeClient.id"
+						:class="$style.field"
+						:value="activeClient.installCommand ?? ''"
+						:label="installTitle"
+						@copy="track(activeClient.id, 'copy_command')"
+					/>
+				</template>
+			</N8nSettingsRow>
+			<N8nSettingsRow
+				layout="vertical"
+				:show-divider="false"
+				:title="i18n.baseText('mcpServers.share.configure.manualTitle')"
+				:description="configDescription"
+			>
+				<template #action>
+					<N8nCodeBlock
+						:key="activeClient.id"
+						:class="$style.field"
+						:code="activeClient.configSnippet ?? ''"
+						:language="activeClient.id === 'codex' ? 'ini' : 'json'"
+						data-test-id="mcp-client-setup-config"
+						@copy="track(activeClient.id, 'copy_config')"
+					/>
+				</template>
+			</N8nSettingsRow>
+			<N8nSettingsRow
+				layout="vertical"
+				:show-divider="false"
+				:title="i18n.baseText('mcpServers.share.auth.title')"
+				:description="authDescription"
+				data-test-id="mcp-client-setup-sign-in"
+			>
+				<template #action>
+					<McpServerCopyField
+						:key="activeClient.id"
+						:class="$style.field"
+						:value="signInCommand"
+						:label="i18n.baseText('mcpServers.share.auth.title')"
+						@copy="track(activeClient.id, 'copy_sign_in_command')"
+					/>
+				</template>
+			</N8nSettingsRow>
+		</template>
+
+		<template v-else-if="activeClient">
+			<N8nSettingsRow
+				v-if="oneClickLink"
+				:show-divider="false"
+				:title="i18n.baseText('mcpServers.share.oneClick.title')"
+				:description="oneClickDescription"
+			>
+				<template #action>
+					<N8nButton
+						variant="outline"
+						size="medium"
+						:href="oneClickLink"
+						:target="activeClient.id === 'claude-ai' ? '_blank' : undefined"
+						data-test-id="mcp-client-setup-one-click"
+						data-attr="mcp-client-setup-one-click"
+						@click="track(activeClient.id, 'deep_link')"
+					>
+						<component :is="ICONS[activeClient.id]" :class="$style.brandIcon" aria-hidden="true" />
+						{{
+							i18n.baseText('mcpServers.share.addTo', {
+								interpolate: { client: activeClient.name },
+							})
+						}}
+					</N8nButton>
+				</template>
+			</N8nSettingsRow>
+			<N8nSettingsRow
+				layout="vertical"
+				:show-divider="false"
+				:title="i18n.baseText('mcpServers.share.serverUrl')"
+				:description="serverUrlDescription"
+				:max-description-lines="3"
+				data-test-id="mcp-client-setup-steps"
+			>
+				<template #action>
+					<McpServerCopyField
+						:key="activeClient.id"
+						:class="$style.field"
+						:value="server.serverUrl"
+						:label="i18n.baseText('mcpServers.share.serverUrl')"
+						@copy="track(activeClient.id, 'copy_url')"
+					/>
+				</template>
+			</N8nSettingsRow>
+			<N8nSettingsRow
+				v-if="activeClient.category === 'ide'"
+				layout="vertical"
+				:show-divider="false"
+				:title="i18n.baseText('mcpServers.share.configure.title')"
+				:description="configDescription"
+			>
+				<template #action>
+					<N8nCodeBlock
+						:key="activeClient.id"
+						:class="$style.field"
+						:code="activeClient.configSnippet ?? ''"
+						language="json"
+						data-test-id="mcp-client-setup-config"
+						@copy="track(activeClient.id, 'copy_config')"
+					/>
+				</template>
+			</N8nSettingsRow>
+			<div :class="$style.notes">
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('mcpServers.share.oneClick.afterAdd') }}
+				</N8nText>
+				<N8nText v-if="activeClient.id === 'claude-ai'" size="small" color="text-light">
+					{{ i18n.baseText('mcpServers.share.claude.plans') }}
+				</N8nText>
+				<N8nText v-if="activeClient.id === 'chatgpt'" size="small" color="text-light">
+					{{ i18n.baseText('mcpServers.share.chatgpt.plans') }}
+				</N8nText>
+				<N8nText v-if="activeClient.id === 'mistral-vibe'" size="small" color="text-light">
+					{{ i18n.baseText('mcpServers.share.mistral.plans') }}
+				</N8nText>
+			</div>
+		</template>
+	</N8nSettingsRowGroup>
+</template>
+
+<style lang="scss" module>
+.pickerTrigger {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.brandIcon {
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
+	flex-shrink: 0;
+}
+
+.field {
+	width: 100%;
+}
+
+.notes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	padding-inline: var(--spacing--sm);
+	padding-bottom: var(--spacing--sm);
+}
+</style>

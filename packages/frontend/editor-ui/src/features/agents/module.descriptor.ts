@@ -1,4 +1,4 @@
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { i18n } from '@n8n/i18n';
 import { hasPermission } from '@/app/utils/rbac/permissions';
@@ -14,9 +14,13 @@ import {
 	AGENT_VIEW,
 	AGENT_SESSIONS_LIST_VIEW,
 	AGENT_SESSION_DETAIL_VIEW,
+	AGENT_MODEL_COMPARISON_LIST_VIEW,
+	AGENT_MODEL_COMPARISON_REPORT_VIEW,
 	PROJECT_AGENTS,
 } from '@/features/agents/constants';
+import { isAgentsModelComparisonFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import { isAgentsN8nChatFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import { isAgentsN8nChatVariantCOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import { AGENTS_MODALS } from '@/features/agents/modals';
 
 const AgentsListView = async (): Promise<unknown> =>
@@ -29,6 +33,16 @@ const AgentSessionsListView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionsListView.vue');
 const AgentSessionTimelineView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionTimelineView.vue');
+const AgentModelComparisonListView = async (): Promise<unknown> =>
+	await import('@/features/agents/views/AgentModelComparisonListView.vue');
+const AgentModelComparisonReportView = async (): Promise<unknown> =>
+	await import('@/features/agents/views/AgentModelComparisonReportView.vue');
+// A flag-off user who opens a comparison link lands on the agent instead.
+const modelComparisonRouteGuard = async (to: { params: Record<string, string | string[]> }) =>
+	(await isAgentsModelComparisonFlagEnabledOnceEvaluated())
+		? true
+		: { name: AGENT_BUILDER_VIEW, params: to.params };
+
 const AgentN8nChatView = async (): Promise<unknown> =>
 	await import('@/features/agents/n8nChatPage/AgentN8nChatView.vue');
 const N8nChatAgentLibraryView = async (): Promise<unknown> =>
@@ -39,6 +53,14 @@ const N8nChatAgentLibraryView = async (): Promise<unknown> =>
 const n8nChatRouteGuard = async () => {
 	if (!useInstanceAiAvailable().value) return { name: VIEWS.HOMEPAGE };
 	return (await isAgentsN8nChatFlagEnabledOnceEvaluated()) ? true : { name: INSTANCE_AI_VIEW };
+};
+
+// The agents library lives on the New chat page; variant C takes agents out of Chat.
+const n8nChatLibraryRouteGuard = async () => {
+	// Availability first: no waiting for flags, and no double redirect, when it would go home.
+	if (!useInstanceAiAvailable().value) return { name: VIEWS.HOMEPAGE };
+	if (await isAgentsN8nChatVariantCOnceEvaluated()) return { name: INSTANCE_AI_VIEW };
+	return await n8nChatRouteGuard();
 };
 
 export const AgentsModule = defineFrontendModule({
@@ -107,6 +129,18 @@ export const AgentsModule = defineFrontendModule({
 					path: 'sessions/:threadId',
 					component: AgentSessionTimelineView,
 				},
+				{
+					name: AGENT_MODEL_COMPARISON_LIST_VIEW,
+					path: 'comparisons',
+					component: AgentModelComparisonListView,
+					beforeEnter: modelComparisonRouteGuard,
+				},
+				{
+					name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
+					path: 'comparisons/:comparisonId',
+					component: AgentModelComparisonReportView,
+					beforeEnter: modelComparisonRouteGuard,
+				},
 			],
 		},
 		{
@@ -118,7 +152,7 @@ export const AgentsModule = defineFrontendModule({
 				layout: 'instanceAi',
 				middleware: ['authenticated', 'custom'],
 			},
-			beforeEnter: n8nChatRouteGuard,
+			beforeEnter: n8nChatLibraryRouteGuard,
 		},
 		{
 			name: AGENT_N8N_CHAT_VIEW,
@@ -140,7 +174,7 @@ export const AgentsModule = defineFrontendModule({
 			{
 				label: 'Agents',
 				value: AGENTS_LIST_VIEW,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: VIEWS.WORKFLOWS,
 				to: {
 					name: AGENTS_LIST_VIEW,
@@ -151,7 +185,7 @@ export const AgentsModule = defineFrontendModule({
 			{
 				label: 'Agents',
 				value: PROJECT_AGENTS,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: VIEWS.PROJECTS_WORKFLOWS,
 				dynamicRoute: {
 					name: PROJECT_AGENTS,

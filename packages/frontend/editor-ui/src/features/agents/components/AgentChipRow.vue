@@ -9,17 +9,26 @@ const props = withDefaults(
 		addButtonTestId?: string;
 		disabled?: boolean;
 		showLabel?: boolean;
+		/** Hides the add button, for when the parent supplies its own. */
+		hideAdd?: boolean;
+		/** Disables only the add button and shows this reason in its tooltip. The chips stay usable. */
+		addDisabledReason?: string;
 	}>(),
 	{
 		addButtonTestId: undefined,
+		addDisabledReason: undefined,
 		disabled: false,
 		showLabel: true,
+		hideAdd: false,
 	},
 );
 
 defineSlots<{
 	default?: () => unknown;
 	extra?: () => unknown;
+	add?: () => unknown;
+	/** Renders after the add button, for empty-state suggestions. */
+	suggestions?: () => unknown;
 }>();
 
 const emit = defineEmits<{
@@ -39,13 +48,20 @@ const emit = defineEmits<{
 					<slot />
 				</div>
 
-				<N8nTooltip v-if="props.itemCount > 0" as-child :content="props.addLabel" placement="top">
+				<slot v-if="$slots.add" name="add" />
+				<template v-else-if="props.hideAdd" />
+				<N8nTooltip
+					v-else-if="props.itemCount > 0"
+					as-child
+					:content="props.addDisabledReason ?? props.addLabel"
+					placement="top"
+				>
 					<N8nButton
 						variant="ghost"
 						size="medium"
 						icon-only
 						:aria-label="props.addLabel"
-						:disabled="props.disabled"
+						:disabled="props.disabled || !!props.addDisabledReason"
 						focusable-when-disabled
 						:data-testid="props.addButtonTestId"
 						@click="emit('add')"
@@ -56,20 +72,30 @@ const emit = defineEmits<{
 					</N8nButton>
 				</N8nTooltip>
 
-				<N8nButton
+				<N8nTooltip
 					v-else
-					:class="$style.emptyAddButton"
-					variant="ghost"
-					size="medium"
-					:disabled="props.disabled"
-					:data-testid="props.addButtonTestId"
-					@click="emit('add')"
+					as-child
+					:content="props.addDisabledReason"
+					:disabled="!props.addDisabledReason"
+					placement="top"
 				>
-					<template #icon>
-						<N8nIcon icon="plus" :size="16" />
-					</template>
-					{{ props.addLabel }}
-				</N8nButton>
+					<N8nButton
+						:class="$style.emptyAddButton"
+						variant="ghost"
+						size="medium"
+						:disabled="props.disabled || !!props.addDisabledReason"
+						:focusable-when-disabled="!!props.addDisabledReason"
+						:data-testid="props.addButtonTestId"
+						@click="emit('add')"
+					>
+						<template #icon>
+							<N8nIcon icon="plus" :size="16" />
+						</template>
+						{{ props.addLabel }}
+					</N8nButton>
+				</N8nTooltip>
+
+				<slot v-if="$slots.suggestions" name="suggestions" />
 			</div>
 
 			<div v-if="$slots.extra" :class="$style.extra" :inert="props.disabled || undefined">

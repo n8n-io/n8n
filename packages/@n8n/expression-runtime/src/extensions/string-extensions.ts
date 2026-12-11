@@ -1,13 +1,17 @@
-import { toBase64, fromBase64 } from 'js-base64';
+import { extractUrl as extractUrlFromText } from '@n8n/utils/string/extract-url';
+import { toBase64 } from 'js-base64';
 import SHA from 'jssha';
 import { DateTime } from 'luxon';
 import MD5 from 'md5';
 import { titleCase } from 'title-case';
 
+import { decodeBase64 } from './base64';
 import type { Extension, ExtensionMap } from './extensions';
 import { ExpressionExtensionError } from './expression-extension-error';
 import { toDateTime as numberToDateTime } from './number-extensions';
 import { toAscii } from './to-ascii';
+import { urlPathname } from './url-pathname';
+import { decodeUtf8, toWellFormed } from './utf8';
 
 export const SupportedHashAlgorithms = [
 	'md5',
@@ -37,9 +41,6 @@ const EMAIL_REGEXP_EXACT = new RegExp(`^\\s*(?:${EMAIL_REGEXP.source})\\s*$`);
 
 const URL_REGEXP_EXACT =
 	/^(?:(?:https?|ftp):\/\/)(?:www\.)?((?:(?:[-\w]+\.)+(?:[a-zA-Z]{2,}|xn--[a-zA-Z0-9]+)|localhost|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}))(?::\d+)?(?:\/[^\s?#]*)?(?:\?[^\s#]*)?(?=([^\s]+#.*)?)#?[^\s]*$/i;
-
-const URL_REGEXP =
-	/(?:(?:https?|ftp):\/\/)(?:www\.)?((?:(?:[-\w]+\.)+(?:[a-zA-Z]{2,}|xn--[a-zA-Z0-9]+)|localhost|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}))(?::\d+)?(?:\/[^\s?#]*)?(?:\?[^\s#]*)?(?=([^\s]+#.*)?)#?[^\s]*/i;
 
 const CHAR_TEST_REGEXP = /\p{L}/u;
 const PUNC_TEST_REGEXP = /[!?.]/;
@@ -91,7 +92,7 @@ function hash(value: string, extraArgs: string[]): string {
 	const algorithm = extraArgs[0]?.toLowerCase() ?? 'md5';
 	switch (algorithm) {
 		case 'base64':
-			return toBase64(value);
+			return base64Encode(value);
 		case 'md5':
 			return MD5(value);
 		case 'sha1':
@@ -176,8 +177,12 @@ function removeMarkdown(value: string): string {
 	return output;
 }
 
+// A tag starts with `<` and a letter, `_`, `:`, `/`, `!` or `?`.
+const TAG_REGEX = /<[\p{L}_:/!?][^>]*>?/gu;
+
+// The output never contains `<`, so joined outputs cannot form a new tag.
 function removeTags(value: string): string {
-	return value.replace(/<[^>]*>?/gm, '');
+	return value.replace(TAG_REGEX, '').replace(/</g, '');
 }
 
 function toDate(value: string): Date {
@@ -353,64 +358,11 @@ function extractDomain(value: string) {
 }
 
 function extractUrl(value: string) {
-	const matched = URL_REGEXP.exec(value);
-	if (!matched) {
-		return undefined;
-	}
-	return matched[0];
+	return extractUrlFromText(value);
 }
 
-function isLetter(ch: number): boolean {
-	return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122);
-}
-
-function isDigit(ch: number): boolean {
-	return ch >= 48 && ch <= 57;
-}
-
-// DIVERGENCE from packages/workflow/src/extensions/string-extensions.ts:
-// The original uses the URL constructor which is a Web API unavailable inside
-// the V8 isolate. A simple imperative parser extracts the pathname instead.
-// It requires a scheme (e.g. "https://") followed by a non-empty host, then
-// returns everything from the first "/" up to "?" or "#" (or "/" if no path).
 function extractUrlPath(value: string) {
-	const protoEnd = value.indexOf('://');
-	if (protoEnd < 1) return undefined;
-
-	// Validate scheme per RFC 3986: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )
-	if (!isLetter(value.charCodeAt(0))) return undefined;
-	for (let i = 1; i < protoEnd; i++) {
-		const ch = value.charCodeAt(i);
-		if (!isLetter(ch) && !isDigit(ch) && ch !== 43 && ch !== 45 && ch !== 46) {
-			// 43 = '+', 45 = '-', 46 = '.'
-			return undefined;
-		}
-	}
-
-	const hostStart = protoEnd + 3;
-	if (hostStart >= value.length) return undefined;
-
-	// Find where host ends (first /, ?, or #)
-	let pathStart = hostStart;
-	while (
-		pathStart < value.length &&
-		value[pathStart] !== '/' &&
-		value[pathStart] !== '?' &&
-		value[pathStart] !== '#'
-	) {
-		pathStart++;
-	}
-
-	// No path segment found
-	if (pathStart >= value.length || value[pathStart] !== '/') return '/';
-
-	// Find where path ends (first ? or #)
-	let pathEnd = pathStart;
-	while (pathEnd < value.length && value[pathEnd] !== '?' && value[pathEnd] !== '#') {
-		pathEnd++;
-	}
-
-	return value.slice(pathStart, pathEnd) || '/';
+	return urlPathname(value);
 }
 
 function parseJson(value: string): unknown {
@@ -430,12 +382,17 @@ function toBoolean(value: string): boolean {
 	return normalized.length > 0 && !FALSY.has(normalized);
 }
 
+// DIVERGENCE from packages/workflow/src/extensions/string-extensions.ts:
+// js-base64 relies on Buffer, TextEncoder and TextDecoder, which the isolate
+// does not have. Its fallback keeps lone surrogates and invalid UTF-8 bytes,
+// where the original gives U+FFFD. It also throws on characters that are not
+// base64, where the original skips them.
 function base64Encode(value: string): string {
-	return toBase64(value);
+	return toBase64(toWellFormed(value));
 }
 
 function base64Decode(value: string): string {
-	return fromBase64(value);
+	return decodeUtf8(decodeBase64(value));
 }
 
 removeMarkdown.doc = {

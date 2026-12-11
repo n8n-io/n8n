@@ -4,9 +4,11 @@ import { z } from 'zod';
 
 import {
 	promotionBindingProjectSchema,
-	promotionCredentialExpressionValueRef,
+	promotionCredentialDataValueRef,
 	promotionDataTableChangeSchema,
+	promotionDependencyWarningSchema,
 	promotionInstanceProjectSchema,
+	promotionMissingDependencySchema,
 	promotionPreviewCheckSchema,
 } from './promotion-apply-check.dto';
 import { promotionProviderTypeSchema } from './promotion-provider.dto';
@@ -73,12 +75,13 @@ export const promotionResourceSchema = z
 				'How the operation changes the resource. `unchanged` resources give context, such as a parent folder or a workflow that uses a changed credential.',
 		}),
 		/**
-		 * Whether the user can select the resource directly: a workflow, or a project or folder that
-		 * is added or modified. Dependencies come with the workflows that use them.
+		 * Whether the user can select the resource directly: a workflow, a project or folder that is
+		 * added or modified, or on Promote a credential that the project owns and that is added or
+		 * modified. Other dependencies come with the workflows that use them.
 		 */
 		selectable: z.boolean().openapi({
 			description:
-				'Whether the resource can be selected for Promote or Apply: a workflow, or a project or folder that is added or modified. Credentials, data tables, variables and tags come with the workflows that use them.',
+				'Whether the resource can be selected for Promote or Apply: a workflow, a project or folder that is added or modified, or on Promote a credential that the project owns and that is added or modified. Other credentials, data tables, variables and tags come with the workflows that use them.',
 		}),
 		/**
 		 * Only for deleted workflows on Promote: the project that owns the workflow on this instance now.
@@ -112,6 +115,10 @@ export type PromotionResourceDependency = z.infer<typeof promotionResourceDepend
 export const promotionBlockerSchema = z.object({
 	code: z.literal('reviewOpen'),
 	reviewId: z.string(),
+	viewerCanRead: z.boolean().openapi({
+		description:
+			'Whether the user, or the owner of the API key, can read the open review in the Inbox. Reading it through the API also needs the `promotions:readReviews` key scope. A review of a whole-instance promotion can block a project, and only instance owners and admins can read it.',
+	}),
 });
 
 export type PromotionBlocker = z.infer<typeof promotionBlockerSchema>;
@@ -143,6 +150,19 @@ export const promotionPreviewSchema = z.object({
 	/** Apply only: what stops the Apply of each workflow, from the same plan as the resources. */
 	check: promotionPreviewCheckSchema.optional(),
 	/**
+	 * Promote only: what the workflows of the project use from other projects, and what the branch
+	 * does not hold after the Promote.
+	 */
+	missingDependencies: z.array(promotionMissingDependencySchema).optional().openapi({
+		description:
+			'Promote only. The credentials, sub-workflows and error workflows of other projects that the workflows of this project use, and that are not on the branch after the Promote. Use `consumers` to find the entries of a selection.',
+	}),
+	/** Promote only: references to something that does not exist on this instance. */
+	warnings: z.array(promotionDependencyWarningSchema).optional().openapi({
+		description:
+			'Promote only. References from the workflows of this project to a credential, workflow or variable that does not exist on this instance.',
+	}),
+	/**
 	 * A hash of what this preview shows. Promote and Apply compare it with a fresh preview and
 	 * stop when the project or its branch changed after the preview was loaded.
 	 */
@@ -156,9 +176,25 @@ export type PromotionPreview = z.infer<typeof promotionPreviewSchema>;
 
 export class PromotionPreviewDto extends Z.class(promotionPreviewSchema.shape) {}
 
+/**
+ * What an instance Promote leaves out, read before the Promote. An instance Promote has no
+ * preview of its changes.
+ */
+export const promotionPromoteCheckSchema = z.object({
+	missingDependencies: z.array(promotionMissingDependencySchema),
+	warnings: z.array(promotionDependencyWarningSchema),
+	revision: z.string().openapi({
+		description: 'A hash of the two lists. It changes when one of them changes.',
+	}),
+});
+
+export type PromotionPromoteCheck = z.infer<typeof promotionPromoteCheckSchema>;
+
+export class PromotionPromoteCheckDto extends Z.class(promotionPromoteCheckSchema.shape) {}
+
 /** The preview of a whole-instance Apply. It always has a commit, a check and a revision. */
 export const promotionInstanceApplyPreviewSchema = promotionPreviewSchema
-	.omit({ blocker: true })
+	.omit({ blocker: true, missingDependencies: true, warnings: true })
 	.extend({
 		commitSha: z.string(),
 		check: promotionPreviewCheckSchema,
@@ -220,7 +256,7 @@ export const promotionResourceDetailSchema = z
 				// The generator cannot read the recursive schema. Describe it, and keep its validation.
 				data: serializedCredentialDataSchema.optional().openapi({
 					type: 'object',
-					additionalProperties: promotionCredentialExpressionValueRef,
+					additionalProperties: promotionCredentialDataValueRef,
 				}),
 			}),
 		),

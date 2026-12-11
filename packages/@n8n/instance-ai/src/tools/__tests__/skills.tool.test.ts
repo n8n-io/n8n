@@ -2,7 +2,7 @@ import type { InstanceAiPermissions, SkillDetail, SkillListItem } from '@n8n/api
 import type { Mock } from 'vitest';
 import type { z } from 'zod';
 
-import { executeTool } from '../../__tests__/tool-test-utils';
+import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import type { InstanceAiContext, InstanceAiSkillService } from '../../types';
 import { createSkillsTool } from '../skills.tool';
 
@@ -61,9 +61,11 @@ const syncedDetail: SkillDetail = {
 	},
 };
 
+type SkillServiceFlags = 'assistantSkillsEnabled' | 'workflowsInSkillsEnabled' | 'sources';
+
 type SkillServiceMock = {
-	[K in Exclude<keyof InstanceAiSkillService, 'assistantSkillsEnabled' | 'sources'>]: Mock;
-} & Pick<InstanceAiSkillService, 'assistantSkillsEnabled' | 'sources'>;
+	[K in Exclude<keyof InstanceAiSkillService, SkillServiceFlags>]: Mock;
+} & Pick<InstanceAiSkillService, SkillServiceFlags>;
 
 function createSkillService(assistantSkillsEnabled = true): SkillServiceMock {
 	return {
@@ -112,7 +114,26 @@ describe('skills tool', () => {
 		service = createSkillService();
 	});
 
+	it('prompts the assistant to list and reuse existing skills before creating a new one', () => {
+		const tool = createSkillsTool(createContext(service));
+
+		expect(tool.description).toContain('attachableToAgentId');
+		expect(tool.description).toMatch(/list existing skills/i);
+		expect(tool.description).toMatch(/reuse a matching skill/i);
+	});
+
 	describe('list', () => {
+		it('keeps list and get available on a protected instance', async () => {
+			const tool = createSkillsTool(createContext(service, { branchReadOnly: true }));
+
+			expect(await executeTool(tool, { action: 'list' })).toMatchObject({ count: 1 });
+			expect(await executeTool(tool, { action: 'get', skillId: 'skill_a' })).toMatchObject({
+				id: 'skill_a',
+			});
+			expect(tool.description).toContain('This instance is protected.');
+			expect(tool.description).not.toContain('Before creating');
+		});
+
 		it('lists skills with the filters the model sent', async () => {
 			const tool = createSkillsTool(createContext(service));
 
@@ -164,6 +185,70 @@ describe('skills tool', () => {
 
 		expect(service.get).toHaveBeenCalledWith('skill_a');
 		expect(result).toMatchObject({ id: 'skill_a', skill: detail.skill, skillHash: 'hash-2' });
+	});
+
+	it('lists a binary file without its content', async () => {
+		service.get.mockResolvedValue({
+			...detail,
+			skill: {
+				...detail.skill,
+				references: [{ path: 'assets/logo.png', content: 'AP8=', isBinary: true }],
+			},
+		});
+		const tool = createSkillsTool(createContext(service));
+
+		const result = await executeTool<{ skill: { references: unknown[] } }>(tool, {
+			action: 'get',
+			skillId: 'skill_a',
+		});
+
+		expect(result.skill.references).toEqual([
+			{ path: 'assets/logo.png', isBinary: true, characterCount: 4 },
+		]);
+	});
+
+	it('refuses a referenceOffset without a referencePath', async () => {
+		const tool = createSkillsTool(createContext(service));
+
+		const result = await executeTool(tool, {
+			action: 'get',
+			skillId: 'skill_a',
+			referenceOffset: 10,
+		});
+
+		expect(result).toEqual({
+			success: false,
+			refused: true,
+			reason: 'Pass referencePath with referenceOffset.',
+		});
+		expect(service.get).not.toHaveBeenCalled();
+	});
+
+	it('reads the next part of a reference on request', async () => {
+		const referencePath = 'reference/guide.md';
+		const fullContent = `${'x'.repeat(50 * 1024)}End`;
+		service.get.mockResolvedValue({
+			...detail,
+			skill: { ...detail.skill, references: [{ path: referencePath, content: fullContent }] },
+		});
+		const tool = createSkillsTool(createContext(service));
+		const input = { action: 'get', skillId: 'skill_a', referencePath };
+
+		const start = (await executeTool(tool, input)) as {
+			skill: {
+				references: Array<{ content?: string; nextOffset?: number; contentTruncated?: boolean }>;
+			};
+		};
+		const firstRef = start.skill.references[0];
+		expect(firstRef.contentTruncated).toBe(true);
+		expect(firstRef.nextOffset).toBeGreaterThan(0);
+		expect(firstRef.content).toBe(fullContent.slice(0, firstRef.nextOffset));
+
+		const end = await executeTool(tool, { ...input, referenceOffset: firstRef.nextOffset });
+		expect(end).toMatchObject({
+			skill: { references: [{ content: fullContent.slice(firstRef.nextOffset) }] },
+		});
+		expect(end).not.toHaveProperty('skill.references.0.nextOffset');
 	});
 
 	describe('synced skills', () => {
@@ -219,7 +304,7 @@ describe('skills tool', () => {
 			revision: 'commit',
 		};
 		const check = {
-			source: { label: 'acme/skills', ref: 'main', path: 'skills' },
+			source: { label: 'acme/skills / skills', ref: 'main', path: 'skills' },
 			importable: [{ key: 'brand-voice', name: 'Brand voice' }],
 			failed: [],
 		};
@@ -244,6 +329,31 @@ describe('skills tool', () => {
 			expect((tool.inputSchema as z.ZodType).safeParse({ action: 'list-sources' }).success).toBe(
 				false,
 			);
+		});
+
+		it.each([
+			{ action: 'create', scope: 'instance', skill },
+			{ action: 'update', skillId: 'skill_a', baseSkillHash: 'hash-2', skill },
+			{ action: 'delete', skillId: 'skill_a' },
+			input,
+		])('omits $action from the tool on a protected instance', (input) => {
+			const writable = sourceTool();
+			const protectedTool = sourceTool({ branchReadOnly: true });
+
+			expect(parseToolInput(writable, input).success).toBe(true);
+			expect(parseToolInput(protectedTool, input).success).toBe(false);
+			expect(protectedTool.description).not.toContain('import-from-source');
+		});
+
+		it('keeps source reads available on a protected instance', async () => {
+			const tool = sourceTool({ branchReadOnly: true });
+			list.mockResolvedValue([]);
+			discover.mockResolvedValue({ skills: [] });
+
+			expect(await executeTool(tool, { action: 'list-sources' })).toEqual({ sources: [] });
+			expect(await executeTool(tool, { action: 'discover-source', ...target })).toEqual({
+				skills: [],
+			});
 		});
 
 		it('lists the sources that the user can see', async () => {
@@ -287,7 +397,7 @@ describe('skills tool', () => {
 			});
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
-					resourceName: 'acme/skills · main · skills',
+					resourceName: 'acme/skills / skills · main',
 					message:
 						'Connect this source and import 1 synced skill for every project on this instance: Brand voice.',
 				}),
@@ -410,6 +520,24 @@ describe('skills tool', () => {
 			expect(checkImport).not.toHaveBeenCalled();
 			expect(suspend).not.toHaveBeenCalled();
 			expect(connect).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('workflow mention hint', () => {
+		const hint =
+			"To make a project skill run an n8n workflow, link the workflow in the instructions as [Workflow name](n8n://workflow/<workflow-id>). Instance skills can't use workflows.";
+
+		function toolDescription(workflowsInSkillsEnabled: boolean) {
+			const skillService = { ...createSkillService(), workflowsInSkillsEnabled };
+			return createSkillsTool(createContext(skillService)).description;
+		}
+
+		it('tells the assistant how to mention a workflow when the flag is on', () => {
+			expect(toolDescription(true)).toContain(hint);
+		});
+
+		it('says nothing about workflow mentions when the flag is off', () => {
+			expect(toolDescription(false)).not.toContain('n8n://workflow');
 		});
 	});
 

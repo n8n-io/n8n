@@ -27,11 +27,13 @@ import type { PrometheusRouteMetricsService } from '../prometheus/route-metrics.
 import type { PrometheusSchedulerMetricsService } from '../prometheus/scheduler-metrics.service';
 import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.service';
 import type { PrometheusExecutionLedgerMetricsService } from '../prometheus/execution-ledger-metrics.service';
+import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/execution-limits-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../prometheus/token-exchange-metrics.service';
 import type { PrometheusVersionMetricsService } from '../prometheus/version-metrics.service';
 import type { PrometheusWebhookAndFormMetricsService } from '../prometheus/webhook-and-form-metrics.service';
+import type { PrometheusWorkflowEngineMetricsService } from '../prometheus/workflow-engine-metrics.service';
 import type { PrometheusWorkflowExecutionDurationMetricsService } from '../prometheus/workflow-execution-duration-metrics.service';
 import type { PrometheusWorkflowInfoMetricsService } from '../prometheus/workflow-info-metrics.service';
 import type { PrometheusWorkflowPublicationMetricsService } from '../prometheus/workflow-publication-metrics.service';
@@ -49,6 +51,7 @@ describe('PrometheusMetricsService', () => {
 	let route: Mocked<PrometheusRouteMetricsService>;
 	let roleInstance: Mocked<PrometheusInstanceRoleMetricsService>;
 	let activeWorkflow: Mocked<PrometheusActiveWorkflowMetricsService>;
+	let workflowEngine: Mocked<PrometheusWorkflowEngineMetricsService>;
 	let workflowExecutionDuration: Mocked<PrometheusWorkflowExecutionDurationMetricsService>;
 	let workflowStatistics: Mocked<PrometheusWorkflowStatisticsMetricsService>;
 	let executionData: Mocked<PrometheusExecutionDataMetricsService>;
@@ -71,6 +74,7 @@ describe('PrometheusMetricsService', () => {
 	let systemTask: Mocked<PrometheusSystemTaskMetricsService>;
 	let memoryGuard: Mocked<PrometheusMemoryGuardMetricsService>;
 	let executionLedger: Mocked<PrometheusExecutionLedgerMetricsService>;
+	let executionLimits: Mocked<PrometheusExecutionLimitsMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
 	let service: PrometheusMetricsService;
@@ -84,6 +88,7 @@ describe('PrometheusMetricsService', () => {
 			route,
 			roleInstance,
 			activeWorkflow,
+			workflowEngine,
 			workflowExecutionDuration,
 			workflowStatistics,
 			executionData,
@@ -106,6 +111,7 @@ describe('PrometheusMetricsService', () => {
 			systemTask,
 			memoryGuard,
 			executionLedger,
+			executionLimits,
 			databaseIndependentRoutes,
 		);
 
@@ -124,6 +130,7 @@ describe('PrometheusMetricsService', () => {
 		route = mock<PrometheusRouteMetricsService>({ enabled: true });
 		roleInstance = mock<PrometheusInstanceRoleMetricsService>({ enabled: true });
 		activeWorkflow = mock<PrometheusActiveWorkflowMetricsService>({ enabled: true });
+		workflowEngine = mock<PrometheusWorkflowEngineMetricsService>({ enabled: true });
 		workflowExecutionDuration = mock<PrometheusWorkflowExecutionDurationMetricsService>({
 			enabled: true,
 		});
@@ -148,6 +155,7 @@ describe('PrometheusMetricsService', () => {
 		systemTask = mock<PrometheusSystemTaskMetricsService>({ enabled: true });
 		memoryGuard = mock<PrometheusMemoryGuardMetricsService>({ enabled: true });
 		executionLedger = mock<PrometheusExecutionLedgerMetricsService>({ enabled: true });
+		executionLimits = mock<PrometheusExecutionLimitsMetricsService>({ enabled: true });
 
 		service = buildService();
 	});
@@ -166,6 +174,7 @@ describe('PrometheusMetricsService', () => {
 			expect(route.init).toHaveBeenCalledWith(app);
 			expect(roleInstance.init).toHaveBeenCalledWith(app);
 			expect(activeWorkflow.init).toHaveBeenCalledWith(app);
+			expect(workflowEngine.init).toHaveBeenCalledWith(app);
 			expect(workflowExecutionDuration.init).toHaveBeenCalledWith(app);
 			expect(workflowStatistics.init).toHaveBeenCalledWith(app);
 			expect(executionData.init).toHaveBeenCalledWith(app);
@@ -188,6 +197,7 @@ describe('PrometheusMetricsService', () => {
 			expect(systemTask.init).toHaveBeenCalledWith(app);
 			expect(memoryGuard.init).toHaveBeenCalledWith(app);
 			expect(executionLedger.init).toHaveBeenCalledWith(app);
+			expect(executionLimits.init).toHaveBeenCalledWith(app);
 		});
 
 		it('should NOT call init on disabled collectors', () => {

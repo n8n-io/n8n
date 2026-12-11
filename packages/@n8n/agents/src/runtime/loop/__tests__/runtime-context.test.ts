@@ -1,3 +1,5 @@
+import { MockLanguageModelV3 } from 'ai/test';
+
 import type { BuiltMemory, BuiltTool } from '../../../types';
 import type { ModelConfig } from '../../../types/sdk/agent';
 import { READ_HISTORY_TOOL_NAME } from '../../memory/history-recall-tool';
@@ -157,6 +159,25 @@ describe('Vertex thinking options', () => {
 		expect(builder.buildStaticLoopContext().providerOptions).toEqual(expected);
 		expect(builder.modelId).toBe(modelId);
 	});
+
+	it('maps thinking options for a pre-built Vertex Claude model', () => {
+		const builder = new RuntimeContextBuilder(
+			{
+				name: 'test',
+				model: new MockLanguageModelV3({
+					provider: 'googleVertex.anthropic.messages',
+					modelId: 'claude-sonnet-4-5',
+				}),
+				instructions: '',
+				thinking: { budgetTokens: 4096 },
+			},
+			undefined,
+		);
+
+		expect(builder.buildStaticLoopContext().providerOptions).toEqual({
+			anthropic: { thinking: { type: 'enabled', budgetTokens: 4096 } },
+		});
+	});
 });
 
 describe('Foundry reasoning', () => {
@@ -190,4 +211,50 @@ describe('Foundry reasoning', () => {
 			expect(builder.buildStaticLoopContext().reasoning).toBe(expected);
 		},
 	);
+});
+
+describe('output token limit', () => {
+	const alias = { id: 'anthropic/my-gateway-alias', apiKey: 'key', url: 'https://gateway.test/v1' };
+	const thinking = { mode: 'adaptive' as const };
+	const agentLimit = 5_000;
+
+	it.each([
+		{
+			name: 'keeps the thinking budget inside the limit of the agent',
+			config: { model: alias, thinking, maxOutputTokens: agentLimit },
+			expected: { maxOutputTokens: 2_500, budgetTokens: 2_500, outputLimit: agentLimit },
+		},
+		{
+			name: 'sends the limit of the run unchanged, before the limit of the agent',
+			config: { model: alias, thinking, maxOutputTokens: agentLimit },
+			execOptions: { maxOutputTokens: 7_000 },
+			expected: { maxOutputTokens: 7_000, budgetTokens: 10_000, outputLimit: undefined },
+		},
+		{
+			name: 'sends the default of the model unchanged',
+			config: { model: { ...alias, id: 'anthropic/kimi-k3' }, thinking },
+			expected: { maxOutputTokens: 65_536, budgetTokens: 10_000, outputLimit: undefined },
+		},
+		{
+			name: 'sets no limit for an unknown model id without a limit on the agent',
+			config: { model: alias, thinking },
+			expected: { maxOutputTokens: undefined, budgetTokens: 10_000, outputLimit: undefined },
+		},
+	])('$name', ({ config, execOptions, expected }) => {
+		const builder = new RuntimeContextBuilder(
+			{ name: 'test', instructions: '', ...config },
+			undefined,
+		);
+
+		const { maxOutputTokens, providerOptions, outputLimit } =
+			builder.buildStaticLoopContext(execOptions);
+
+		expect({ maxOutputTokens, outputLimit }).toEqual({
+			maxOutputTokens: expected.maxOutputTokens,
+			outputLimit: expected.outputLimit,
+		});
+		expect(providerOptions).toMatchObject({
+			anthropic: { thinking: { type: 'enabled', budgetTokens: expected.budgetTokens } },
+		});
+	});
 });

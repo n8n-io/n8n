@@ -114,10 +114,12 @@ import type { IHttpRequestOptions, INode } from 'n8n-workflow';
 
 import {
 	buildDateAnchors,
+	cloneMockResponse,
 	createLlmMockHandler,
 	extractDateFilterConstraints,
 	findDateFilterViolations,
 	formatWriteLedger,
+	isMockErrorSentinel,
 	isPlaceholderHost,
 } from '../mock-handler';
 import { extractNodeConfig } from '../node-config';
@@ -305,6 +307,21 @@ describe('createLlmMockHandler', () => {
 		const result = await callHandler(handler);
 
 		expect((result.body as Buffer).length).toBeGreaterThanOrEqual(64 * 1024);
+	});
+
+	it('should keep a binary response at the largest size the run allows', async () => {
+		llmSubmits({
+			type: 'binary',
+			contentType: 'image/png',
+			filename: 'big.png',
+			sizeHint: 'large',
+		});
+		const handler = createLlmMockHandler({ largestBinary: 'medium' });
+		const result = await callHandler(handler);
+
+		const size = (result.body as Buffer).length;
+		expect(size).toBeGreaterThanOrEqual(64 * 1024);
+		expect(size).toBeLessThan(96 * 1024);
 	});
 
 	it('should use default filename and content-type for binary when omitted', async () => {
@@ -534,6 +551,23 @@ describe('createLlmMockHandler', () => {
 		// … but the first caller's mutation must not leak into it.
 		expect(second.body).toEqual({ items: [{ id: 1 }] });
 		expect(second.body).not.toBe(first.body);
+	});
+
+	it('keeps a header list of the cached response when a caller changes its copy', () => {
+		const cached = {
+			body: { ok: true },
+			headers: { 'content-type': 'application/json', 'set-cookie': ['a=1', 'b=2'] },
+			statusCode: 200,
+		};
+
+		const copy = cloneMockResponse(cached);
+		const cookies = copy.headers['set-cookie'];
+		if (!Array.isArray(cookies)) throw new Error('set-cookie must stay a list');
+		cookies.push('c=3');
+
+		expect(copy.headers['set-cookie']).toEqual(['a=1', 'b=2', 'c=3']);
+		expect(cached.headers['set-cookie']).toEqual(['a=1', 'b=2']);
+		expect(cloneMockResponse(cached).headers['set-cookie']).toEqual(['a=1', 'b=2']);
 	});
 
 	it('lets timers run before it serves a cached repeat, like a real request', async () => {
@@ -949,6 +983,70 @@ describe('earlier writes ledger', () => {
 // Provider-shape normalization — deterministic backstop wired into the handler
 // ---------------------------------------------------------------------------
 
+describe('endless page loops', () => {
+	const driveRequest = {
+		url: 'https://www.googleapis.com/drive/v3/files',
+		method: 'GET',
+	} as IHttpRequestOptions;
+	const driveNode = { name: 'Drive', type: 'n8n-nodes-base.googleDrive' } as INode;
+
+	it('leaves out a null nextPageToken in a Google answer, as Google does on the last page', async () => {
+		llmSubmits({ type: 'json', body: { files: [{ id: 'f1' }], nextPageToken: null } });
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(handler, driveRequest, driveNode);
+
+		expect(result.body).toEqual({ files: [{ id: 'f1' }] });
+	});
+
+	it('keeps a null nextPageToken in an answer from a host that is not Google', async () => {
+		llmSubmits({ type: 'json', body: { items: [], nextPageToken: null } });
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(handler, {
+			url: 'https://api.mygoogleapis.com/v1/items',
+			method: 'GET',
+		} as IHttpRequestOptions);
+
+		expect(result.body).toEqual({ items: [], nextPageToken: null });
+	});
+
+	it('stops serving one cached answer after 200 repeats, with a mock error', async () => {
+		llmSubmits({ type: 'json', body: { files: [] } });
+		const handler = createLlmMockHandler();
+		await callHandler(handler, driveRequest, driveNode);
+
+		const repeats = await Promise.all(
+			Array.from({ length: 201 }, async () => await callHandler(handler, driveRequest, driveNode)),
+		);
+
+		expect(repeats.slice(0, 200).every((r) => !isMockErrorSentinel(r))).toBe(true);
+		expect(repeats[200].body).toMatchObject({ _evalMockError: true });
+		expect((repeats[200].body as { message: string }).message).toContain('200');
+	});
+
+	it('starts the repeat count again when the node sends a different request', async () => {
+		llmSubmits({ type: 'json', body: { files: [] } });
+		llmSubmits({ type: 'json', body: { files: [] } });
+		const handler = createLlmMockHandler();
+		const otherRequest = { ...driveRequest, qs: { q: 'other' } } as IHttpRequestOptions;
+		const repeat = async (times: number) =>
+			await Promise.all(
+				Array.from(
+					{ length: times },
+					async () => await callHandler(handler, driveRequest, driveNode),
+				),
+			);
+
+		await callHandler(handler, driveRequest, driveNode);
+		const before = await repeat(150);
+		await callHandler(handler, otherRequest, driveNode);
+		const after = await repeat(150);
+
+		expect([...before, ...after].every((r) => !isMockErrorSentinel(r))).toBe(true);
+	});
+});
+
 describe('provider-shape normalization', () => {
 	const geminiRequest = {
 		url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent',
@@ -1067,6 +1165,27 @@ describe('prompt construction', () => {
 		expect(prompt.lastIndexOf('## Date anchors')).toBeGreaterThan(
 			prompt.lastIndexOf('## API documentation'),
 		);
+	});
+
+	it('should anchor the dates to the clock the run pins', async () => {
+		llmSubmits({ type: 'json', body: {} });
+		const handler = createLlmMockHandler({ now: new Date('2027-09-13T07:00:00Z') });
+
+		await handler(baseRequest, baseNode);
+
+		expect(mockGenerate.mock.calls[0][0]).toContain('- today: 2027-09-13');
+	});
+
+	it('should take today in the time zone the run pins', async () => {
+		llmSubmits({ type: 'json', body: {} });
+		const handler = createLlmMockHandler({
+			now: new Date('2027-09-13T00:00:00Z'),
+			timeZone: 'America/New_York',
+		});
+
+		await handler(baseRequest, baseNode);
+
+		expect(mockGenerate.mock.calls[0][0]).toContain('- today: 2027-09-12');
 	});
 
 	it('should add GraphQL format guidance for /graphql endpoints', async () => {
@@ -1235,7 +1354,6 @@ describe('placeholder API hosts', () => {
 	it.each([
 		'n8n-nodes-base.httpRequest',
 		'n8n-nodes-base.httpRequestTool',
-		'@n8n/n8n-nodes-langchain.toolHttpRequest',
 		'n8n-nodes-base.graphql',
 	])('applies the Placeholder API section to the generic HTTP client %s', async (type) => {
 		llmSubmits({ type: 'json', body: [] });
@@ -1448,6 +1566,21 @@ describe('date-filter validation helpers', () => {
 		it('ignores dates far outside the present (not test windows)', () => {
 			const body = { since: '2019-01-01T00:00:00.000Z' };
 			expect(extractDateFilterConstraints(body)).toHaveLength(0);
+		});
+
+		it('reads the present from a pinned clock when one is given', () => {
+			const pinned = new Date('2019-01-15T00:00:00.000Z');
+			const body = { since: '2019-01-01T00:00:00.000Z' };
+
+			const constraints = extractDateFilterConstraints(body, undefined, pinned);
+
+			expect(constraints.map((c) => c.label)).toEqual(['since']);
+		});
+
+		it('ignores dates far from a pinned clock, even near the real one', () => {
+			const pinned = new Date('2019-01-15T00:00:00.000Z');
+
+			expect(extractDateFilterConstraints({ since: iso(-14) }, undefined, pinned)).toHaveLength(0);
 		});
 	});
 
@@ -1693,5 +1826,161 @@ describe('substituteBinaryMimeParts (gmail raw attachments)', () => {
 
 		const decoded = Buffer.from((result.body as { raw: string }).raw, 'base64url').toString('utf8');
 		expect(decoded).toContain('Content-Transfer-Encoding: base64');
+	});
+});
+
+describe('createLlmMockHandler for a chat', () => {
+	const createTask = {
+		url: 'https://api.tasks.test/v1/tasks',
+		method: 'POST',
+		body: { title: 'Buy milk' },
+	} as IHttpRequestOptions;
+	const taskNode = { name: 'Tasks', type: 'n8n-nodes-base.httpRequest' } as INode;
+
+	const abortSignalOfCall = (index: number) =>
+		(mockGenerate.mock.calls[index] as unknown as [string, { abortSignal: AbortSignal }])[1]
+			.abortSignal;
+
+	it('gives a second identical write a new answer and a second ledger entry', async () => {
+		llmSubmits({ type: 'json', body: { id: 'task-1' } });
+		llmSubmits({ type: 'json', body: { id: 'task-2' } });
+		const handler = createLlmMockHandler({ chat: true });
+
+		const first = await callHandler(handler, createTask, taskNode);
+		const second = await callHandler(handler, createTask, taskNode);
+
+		expect(first.body).toEqual({ id: 'task-1' });
+		expect(second.body).toEqual({ id: 'task-2' });
+		expect(mockGenerate).toHaveBeenCalledTimes(2);
+	});
+
+	it('serves a second identical write from the cache outside a chat', async () => {
+		llmSubmits({ type: 'json', body: { id: 'task-1' } });
+		const handler = createLlmMockHandler();
+
+		await callHandler(handler, createTask, taskNode);
+		await callHandler(handler, createTask, taskNode);
+
+		expect(mockGenerate).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads the node config again for each call, and does not serve an answer of the old config', async () => {
+		vi.mocked(extractNodeConfig).mockReturnValueOnce('{"operation":"old"}');
+		vi.mocked(extractNodeConfig).mockReturnValueOnce('{"operation":"new"}');
+		llmSubmits({ type: 'json', body: { ok: 'old' } });
+		llmSubmits({ type: 'json', body: { ok: 'new' } });
+		const handler = createLlmMockHandler({ chat: true });
+		const read = { url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions;
+
+		await callHandler(handler, read, taskNode);
+		const second = await callHandler(handler, read, taskNode);
+
+		expect(extractNodeConfig).toHaveBeenCalledTimes(2);
+		expect(mockGenerate).toHaveBeenCalledTimes(2);
+		expect(mockGenerate.mock.calls[1][0]).toContain('"operation":"new"');
+		expect(second.body).toEqual({ ok: 'new' });
+	});
+
+	it('forgets the oldest cached answers when the cache is full', async () => {
+		const handler = createLlmMockHandler({ chat: true });
+		const read = (n: number) =>
+			({ url: `https://api.tasks.test/v1/tasks/${n}`, method: 'GET' }) as IHttpRequestOptions;
+		for (let n = 0; n < 301; n++) {
+			llmSubmits({ type: 'json', body: { n } });
+			await callHandler(handler, read(n), taskNode);
+		}
+		llmSubmits({ type: 'json', body: { n: 'again' } });
+
+		await callHandler(handler, read(0), taskNode);
+
+		expect(mockGenerate).toHaveBeenCalledTimes(302);
+	});
+
+	it('gives the signal of the caller to the model call', async () => {
+		llmSubmits({ type: 'json', body: { ok: true } });
+		const handler = createLlmMockHandler({ chat: true });
+		const abort = new AbortController();
+
+		await handler(createTask, taskNode, abort.signal);
+
+		expect(abortSignalOfCall(0).aborted).toBe(false);
+	});
+
+	describe('when two callers share one generation', () => {
+		function slowGeneration() {
+			const finishers: Array<() => void> = [];
+			generateOverride.fn = async () => {
+				await new Promise<void>((resolve) => {
+					finishers.push(resolve);
+				});
+				if (submitCapture.handler)
+					await submitCapture.handler({ type: 'json', body: { ok: true } });
+				return { messages: [], finishReason: 'tool-calls' };
+			};
+			return { finish: () => finishers.forEach((finish) => finish()) };
+		}
+
+		it('keeps the generation when only the first caller gives up', async () => {
+			const slow = slowGeneration();
+			const handler = createLlmMockHandler({ chat: true });
+			const first = new AbortController();
+			const read = { url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions;
+
+			const firstCall = handler(read, taskNode, first.signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(1));
+			const secondCall = handler(read, taskNode, new AbortController().signal);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			first.abort();
+			slow.finish();
+
+			expect((await firstCall)?.body).toEqual(
+				expect.objectContaining({ message: 'Mock generation was cancelled' }),
+			);
+			expect((await secondCall)?.body).toEqual({ ok: true });
+			expect(abortSignalOfCall(0).aborted).toBe(false);
+		});
+
+		it('starts a new generation for a request that comes after every caller gave up', async () => {
+			const slow = slowGeneration();
+			const handler = createLlmMockHandler({ chat: true });
+			const first = new AbortController();
+			const read = { url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions;
+
+			const firstCall = handler(read, taskNode, first.signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(1));
+			first.abort();
+			const lateCall = handler(read, taskNode, new AbortController().signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(2));
+			slow.finish();
+
+			await firstCall;
+			expect((await lateCall)?.body).toEqual({ ok: true });
+			expect(abortSignalOfCall(1).aborted).toBe(false);
+		});
+
+		it('stops the generation when every caller gave up, and records no write', async () => {
+			const slow = slowGeneration();
+			const handler = createLlmMockHandler({ chat: true });
+			const first = new AbortController();
+			const second = new AbortController();
+
+			const firstCall = handler(createTask, taskNode, first.signal);
+			await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(1));
+			const secondCall = handler(createTask, taskNode, second.signal);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			first.abort();
+			second.abort();
+			expect(abortSignalOfCall(0).aborted).toBe(true);
+			slow.finish();
+			await Promise.all([firstCall, secondCall]);
+
+			generateOverride.fn = undefined;
+			llmSubmits({ type: 'json', body: { values: [] } });
+			await handler(
+				{ url: 'https://api.tasks.test/v1/tasks', method: 'GET' } as IHttpRequestOptions,
+				taskNode,
+			);
+			expect(mockGenerate.mock.calls[1][0]).not.toContain('Buy milk');
+		});
 	});
 });

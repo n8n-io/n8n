@@ -4,7 +4,6 @@ export type EngineV2EligibilityWorkflow = Pick<IWorkflowBase, 'nodes' | 'connect
 
 /** Stable identifiers. Consumers key messages and metrics on them, so never rename one. */
 export type EngineV2ReasonCode =
-	| 'ERROR_WORKFLOW'
 	| 'REDACTION_POLICY'
 	| 'END_USER_CREDENTIALS'
 	| 'TRIGGER_EXTERNAL_IDENTITY'
@@ -21,7 +20,6 @@ export type EngineV2ReasonCode =
 	| 'COMMUNITY_NODE'
 	| 'CONTINUE_ERROR_OUTPUT'
 	| 'RETRY_ON_FAIL'
-	| 'ALWAYS_OUTPUT_DATA'
 	| 'EXECUTE_ONCE'
 	| 'MERGE_CHOOSE_BRANCH'
 	| 'MERGE_MODE_EXPRESSION'
@@ -29,6 +27,7 @@ export type EngineV2ReasonCode =
 	| 'SPLIT_IN_BATCHES_OPTIONS_EXPRESSION'
 	| 'SPLIT_IN_BATCHES_RESET'
 	| 'SPLIT_IN_BATCHES_BATCH_SIZE'
+	| 'SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA'
 	| 'NON_MAIN_CONNECTION'
 	| 'SUB_WORKFLOW_FOR_EACH_ITEM'
 	| 'SUB_WORKFLOW_NOT_IN_DATABASE'

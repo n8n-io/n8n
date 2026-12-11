@@ -1,4 +1,10 @@
-import type { JsonObject, StepExecutionRequest, StepSlots, WorkflowGraph } from '@n8n/engine';
+import type {
+	JsonObject,
+	StepExecutionRequest,
+	StepInputSources,
+	StepSlots,
+	WorkflowGraph,
+} from '@n8n/engine';
 import { noopResponseEmitter } from '@n8n/engine';
 import type { ExecuteContext } from 'n8n-core';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
@@ -122,6 +128,24 @@ class NewStyleEcho extends Node {
 	}
 }
 
+class ReturnsNothing implements INodeType {
+	description = {
+		displayName: 'Returns Nothing',
+		name: 'returnsNothing',
+		group: ['transform'],
+		version: 1,
+		description: 'Emits no items whatever it receives',
+		defaults: { name: 'Returns Nothing' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[]]);
+	}
+}
+
 class TwoOutputs implements INodeType {
 	description = {
 		displayName: 'Two Outputs',
@@ -141,6 +165,61 @@ class TwoOutputs implements INodeType {
 			items,
 			items.map((item) => ({ json: { ...item.json, second: true } })),
 		]);
+	}
+}
+
+class SecondOutputOnly implements INodeType {
+	description = {
+		displayName: 'Second Output Only',
+		name: 'secondOutputOnly',
+		group: ['transform'],
+		version: 1,
+		description: 'Emits its input items on the second of two output slots',
+		defaults: { name: 'Second Output Only' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], this.getInputData()]);
+	}
+}
+
+class TwoEmptyOutputs implements INodeType {
+	description = {
+		displayName: 'Two Empty Outputs',
+		name: 'twoEmptyOutputs',
+		group: ['transform'],
+		version: 1,
+		description: 'Emits no items on either of two output slots',
+		defaults: { name: 'Two Empty Outputs' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], []]);
+	}
+}
+
+class ReturnsUndeclaredSlot implements INodeType {
+	description = {
+		displayName: 'Returns Undeclared Slot',
+		name: 'returnsUndeclaredSlot',
+		group: ['transform'],
+		version: 1,
+		description:
+			'Declares one output, and returns its input items in a second slot, as Filter does',
+		defaults: { name: 'Returns Undeclared Slot' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[], this.getInputData()]);
 	}
 }
 
@@ -449,14 +528,40 @@ class AsksForReply implements INodeType {
 	}
 }
 
+/** Returns its input with a fresh link per item, as Set does. */
+class LinksToInput implements INodeType {
+	description = {
+		displayName: 'Links To Input',
+		name: 'linksToInput',
+		group: ['transform'],
+		version: 1,
+		description: 'Passes items through, each linked to its input position',
+		defaults: { name: 'Links To Input' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([
+			this.getInputData().map((item, i) => ({ json: item.json, pairedItem: { item: i } })),
+		]);
+	}
+}
+
 const registry = new Map<string, INodeType>([
 	['n8n-nodes-base.noOp', new NoOp()],
 	['test.echoParam', new EchoParam()],
+	['test.linksToInput', new LinksToInput()],
 	['test.alwaysFails', new AlwaysFails()],
 	['test.failsWithDescription', new FailsWithDescription()],
 	['test.noExecute', new NoExecute()],
 	['test.newStyleEcho', new NewStyleEcho() as unknown as INodeType],
 	['test.twoOutputs', new TwoOutputs()],
+	['test.secondOutputOnly', new SecondOutputOnly()],
+	['test.twoEmptyOutputs', new TwoEmptyOutputs()],
+	['test.returnsUndeclaredSlot', new ReturnsUndeclaredSlot()],
+	['test.returnsNothing', new ReturnsNothing()],
 	['test.succeedsWithFailingCleanup', new SucceedsWithFailingCleanup()],
 	['test.failsWithFailingCleanup', new FailsWithFailingCleanup()],
 	['test.returnsEngineRequest', new ReturnsEngineRequest() as unknown as INodeType],
@@ -530,13 +635,31 @@ export const v1Workflow = (
 		connections,
 	}) as unknown as IWorkflowBase;
 
+/**
+ * A request for one step. Unless given, `inputSources` reports one source per
+ * slot, the first graph edge into it, with the slot's item count.
+ */
 export const stepRequest = (
 	graph: WorkflowGraph,
 	nodeId: string,
 	inputs: StepSlots,
+	inputSources: StepInputSources = inputs.map((slot, inputIndex) => {
+		const edge = graph.edges.find((e) => e.to === nodeId && e.inputIndex === inputIndex);
+		if (!edge || slot === null) return [];
+		return [
+			{
+				nodeId: edge.from,
+				outputIndex: edge.outputIndex,
+				iteration: 0,
+				offset: 0,
+				itemCount: Array.isArray(slot) ? slot.length : 1,
+			},
+		];
+	}),
 ): StepExecutionRequest => ({
 	node: graph.nodes.find((n) => n.id === nodeId)!,
 	inputs,
+	inputSources,
 	context: {
 		executionId: 'exec-1',
 		stepId: nodeId,

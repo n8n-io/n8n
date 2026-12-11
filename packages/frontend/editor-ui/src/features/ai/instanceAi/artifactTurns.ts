@@ -14,11 +14,15 @@ export interface ArtifactToolCall {
 	result?: unknown;
 	error?: string;
 	isLoading: boolean;
+	/** Set only where the call order is not the time order, as with sub-agent calls. */
+	completedAt?: string;
 }
 
 /** One message of the thread. */
 export interface ArtifactTurn {
 	id: string;
+	/** The backend run of the turn, when the runtime has one. The workflow drafts of a run name it. */
+	runId?: string;
 	role: 'user' | 'assistant';
 	/** The agent still works on this turn. */
 	isLive: boolean;

@@ -48,6 +48,7 @@ function expectationAggregation(
 		expectation,
 		runs: [],
 		evaluatedCount,
+		notTestedCount: 0,
 		passCount,
 		passRate: evaluatedCount > 0 ? passCount / evaluatedCount : 0,
 		passAtK: [],

@@ -307,6 +307,24 @@ describe('createContextCueProvider', () => {
 		expect(withNode.map((cue) => cue.id)).toEqual([contextCueId('builder', 'a')]);
 	});
 
+	it('opens a gate whatever the letter case of the mention', async () => {
+		const gated: ContextCueSet[] = [
+			{
+				id: 'builder',
+				cues: [{ id: 'a', requiresAny: ['add another'], text: 'Rule A', appliesWhen: 'alpha' }],
+			},
+		];
+		const provider = createContextCueProvider({
+			sets: gated,
+			embeddingModel: model,
+			threshold: 0.8,
+		});
+		const cues = await provider(
+			request({ messages: [user('Add Another receipt after each upload'), user('about alpha')] }),
+		);
+		expect(cues.map((cue) => cue.id)).toEqual([contextCueId('builder', 'a')]);
+	});
+
 	it('holds a phase cue back until detectPhases reports its phase', async () => {
 		const phased: ContextCueSet[] = [
 			{

@@ -1,6 +1,6 @@
 import type { RouterMiddleware } from '@/app/types/router';
 import type { RolePermissionOptions } from '@/app/types/rbac';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { hasRole } from '@/app/utils/rbac/checks';
 
 export const roleMiddleware: RouterMiddleware<RolePermissionOptions> = async (

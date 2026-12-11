@@ -210,8 +210,16 @@ export class UserService {
 	/** The fields of the account without its secrets. */
 	private publicFields(user: User): Omit<PublicUser, 'role' | 'isOwner'> {
 		if (isPerson(user)) {
-			const { password, updatedAt, authIdentities, mfaRecoveryCodes, mfaSecret, role, ...rest } =
-				user;
+			const {
+				password,
+				updatedAt,
+				authIdentities,
+				mfaRecoveryCodes,
+				mfaSecret,
+				sessionGeneration,
+				role,
+				...rest
+			} = user;
 			return { ...rest, signInType: authIdentities?.[0]?.providerType ?? 'email' };
 		}
 
@@ -811,15 +819,20 @@ export class UserService {
 
 		await owner?.cleanUp();
 
-		await this.txRunner.run({}, async (ctx) => {
+		const afterUserDeleted = await this.txRunner.run({}, async (ctx) => {
 			await owner?.deleteInTransaction(ctx);
-			await ownershipTransferService.finalizeUserDeletion(
+			const afterCommit = await ownershipTransferService.finalizeUserDeletion(
 				userToDelete.id,
 				personalProjectToDelete.id,
 				ctx,
 			);
 			await this.userRepository.deleteAccount(userToDelete.id, personalProjectToDelete.id, ctx);
+
+			return afterCommit;
 		});
+
+		// Module work that must wait for the commit, such as a file delete outside the database.
+		await afterUserDeleted();
 
 		this.eventService.emit('user-deleted', {
 			// No user acts in a system deletion, so the event names the system.

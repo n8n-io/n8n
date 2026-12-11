@@ -1,8 +1,12 @@
 import userEvent from '@testing-library/user-event';
-import { render, waitFor, within } from '@testing-library/vue';
-import { defineComponent, ref } from 'vue';
+import { fireEvent, render, waitFor, within } from '@testing-library/vue';
+import { defineComponent, nextTick, ref } from 'vue';
 
 import N8nSelect from './Select.vue';
+import {
+	getWebkitScrollbarDisplay,
+	mountDesignSystemThemeStyle,
+} from '../../__tests__/themeStyles';
 import { removeDynamicAttributes } from '../../utils';
 import { insideDialogBodyKey } from '../N8nDialog/dialogContext';
 import N8nOption from '../N8nOption/Option.vue';
@@ -145,5 +149,275 @@ describe('components', () => {
 				);
 			},
 		);
+
+		it('should highlight and select reordered options in visual order after filter-method runs', async () => {
+			const allOptions = [
+				{ value: 'lineNotifyOAuth2Api', label: 'Line Notify OAuth2 API' },
+				{ value: 'nocoDb', label: 'NocoDB' },
+				{ value: 'notionApi', label: 'Notion API' },
+				{ value: 'slackApi', label: 'Slack' },
+			];
+
+			const host = defineComponent({
+				components: { N8nSelect, N8nOption },
+				setup() {
+					const selected = ref('');
+					const filtered = ref(allOptions);
+					const onFilter = (q: string) => {
+						const lower = q.trim().toLowerCase();
+						filtered.value = lower
+							? allOptions
+									.filter((o) => o.label.toLowerCase().includes(lower))
+									.toSorted(
+										(a, b) =>
+											(a.label.toLowerCase().startsWith(lower) ? 0 : 1) -
+											(b.label.toLowerCase().startsWith(lower) ? 0 : 1),
+									)
+							: allOptions;
+					};
+					return { selected, filtered, onFilter };
+				},
+				template: `
+					<N8nSelect
+						v-model="selected"
+						filterable
+						default-first-option
+						:teleported="false"
+						:filter-method="onFilter"
+					>
+						<N8nOption
+							v-for="o in filtered"
+							:key="o.value"
+							:value="o.value"
+							:label="o.label"
+						/>
+					</N8nSelect>
+					<div data-test-id="selected">{{ selected }}</div>
+				`,
+			});
+
+			const { container, getByTestId } = render(host);
+			const input = container.querySelector('input')!;
+			await userEvent.click(input);
+			await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+			await userEvent.keyboard('NO');
+			await waitFor(() => {
+				const items = Array.from(container.querySelectorAll('.el-select-dropdown__item')).map(
+					(el) => el.textContent?.trim(),
+				);
+				expect(items).toEqual(['NocoDB', 'Notion API', 'Line Notify OAuth2 API']);
+			});
+
+			expect(container.querySelector('.el-select-dropdown__item.hover')?.textContent?.trim()).toBe(
+				'NocoDB',
+			);
+
+			// ArrowDown must advance in the reordered visual order (NocoDB -> Notion API).
+			await userEvent.keyboard('{ArrowDown}{Enter}');
+			expect(getByTestId('selected').textContent).toBe('notionApi');
+		});
+
+		it('should highlight the first reordered option when non-matching options unmount on a single input update', async () => {
+			const allOptions = [
+				{ value: 'lineNotifyOAuth2Api', label: 'Line Notify OAuth2 API' },
+				{ value: 'nocoDb', label: 'NocoDB' },
+				{ value: 'notionApi', label: 'Notion API' },
+				{ value: 'slackApi', label: 'Slack' },
+			];
+
+			const host = defineComponent({
+				components: { N8nSelect, N8nOption },
+				setup() {
+					const selected = ref('');
+					const filtered = ref(allOptions);
+					const onFilter = (q: string) => {
+						const lower = q.trim().toLowerCase();
+						filtered.value = lower
+							? allOptions
+									.filter((o) => o.label.toLowerCase().includes(lower))
+									.toSorted(
+										(a, b) =>
+											(a.label.toLowerCase().startsWith(lower) ? 0 : 1) -
+											(b.label.toLowerCase().startsWith(lower) ? 0 : 1),
+									)
+							: allOptions;
+					};
+					return { selected, filtered, onFilter };
+				},
+				template: `
+					<N8nSelect
+						v-model="selected"
+						filterable
+						default-first-option
+						:teleported="false"
+						:filter-method="onFilter"
+					>
+						<N8nOption
+							v-for="o in filtered"
+							:key="o.value"
+							:value="o.value"
+							:label="o.label"
+						/>
+					</N8nSelect>
+					<div data-test-id="selected">{{ selected }}</div>
+				`,
+			});
+
+			const { container, getByTestId } = render(host);
+			const input = container.querySelector<HTMLInputElement>('input')!;
+			await userEvent.click(input);
+			await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+			await fireEvent.update(input, 'NO');
+			await waitFor(() => {
+				const items = Array.from(container.querySelectorAll('.el-select-dropdown__item')).map(
+					(el) => el.textContent?.trim(),
+				);
+				expect(items).toEqual(['NocoDB', 'Notion API', 'Line Notify OAuth2 API']);
+			});
+
+			await waitFor(() => {
+				expect(
+					container.querySelector('.el-select-dropdown__item.hover')?.textContent?.trim(),
+				).toBe('NocoDB');
+			});
+
+			await userEvent.keyboard('{Enter}');
+			expect(getByTestId('selected').textContent).toBe('nocoDb');
+		});
+
+		it('should keep caller-hovered option selected on Enter when a new option mounts ahead of existing ones', async () => {
+			const host = defineComponent({
+				components: { N8nSelect, N8nOption },
+				setup() {
+					const selected = ref<string[]>([]);
+					const filter = ref('');
+					const createRef = ref<InstanceType<typeof N8nOption>>();
+					const onFilter = (q: string) => {
+						filter.value = q;
+						void nextTick(() => {
+							createRef.value?.$el?.dispatchEvent(new Event('mouseenter'));
+						});
+					};
+					return { selected, filter, createRef, onFilter };
+				},
+				template: `
+					<N8nSelect
+						v-model="selected"
+						filterable
+						multiple
+						:teleported="false"
+						:filter-method="onFilter"
+					>
+						<N8nOption v-if="filter" key="__create" ref="createRef" value="__create">
+							Create "{{ filter }}"
+						</N8nOption>
+						<N8nOption v-else value="message" disabled>
+							Type to create
+						</N8nOption>
+						<N8nOption key="__manage" value="__manage">
+							Manage
+						</N8nOption>
+					</N8nSelect>
+					<div data-test-id="selected">{{ selected.join(',') }}</div>
+				`,
+			});
+
+			const { container, getByTestId } = render(host);
+			const input = container.querySelector<HTMLInputElement>('input')!;
+			await userEvent.click(input);
+			await fireEvent.update(input, 'new-tag');
+			await waitFor(() => {
+				expect(
+					container.querySelector('.el-select-dropdown__item.hover')?.textContent?.trim(),
+				).toBe('Create "new-tag"');
+			});
+
+			await userEvent.keyboard('{Enter}');
+			expect(getByTestId('selected').textContent).toBe('__create');
+		});
+
+		describe('dropdown scrollbar', () => {
+			// Regression tests for DS-745: N8nSelect renders its option list in ElScrollbar.
+			// ElScrollbar draws a custom overlay scrollbar and adds `el-scrollbar__wrap--hidden-default`.
+			// The theme stylesheet must hide the native scrollbar on that wrapper.
+			let themeStyle: HTMLStyleElement | null = null;
+
+			beforeAll(async () => {
+				themeStyle = await mountDesignSystemThemeStyle();
+			}, 60_000);
+
+			afterAll(() => {
+				themeStyle?.remove();
+				themeStyle = null;
+			});
+
+			async function renderOpenLongSelect() {
+				const options = Array.from({ length: 12 }, (_, index) => ({
+					value: `option-${index + 1}`,
+					label: `Option ${index + 1}`,
+				}));
+
+				const host = defineComponent({
+					components: { N8nSelect, N8nOption },
+					setup() {
+						const selected = ref('');
+						return { options, selected };
+					},
+					template: `
+						<N8nSelect v-model="selected" :teleported="false">
+							<N8nOption
+								v-for="option in options"
+								:key="option.value"
+								:value="option.value"
+								:label="option.label"
+							/>
+						</N8nSelect>
+					`,
+				});
+
+				const { container } = render(host);
+				await userEvent.click(container.querySelector('input')!);
+
+				const popper = await waitFor(() => {
+					const el = container.querySelector<HTMLElement>('.el-select__popper');
+					expect(el).not.toBeNull();
+					return el!;
+				});
+
+				const wrap = popper.querySelector<HTMLElement>('.el-scrollbar__wrap');
+				const verticalBar = popper.querySelector<HTMLElement>('.el-scrollbar__bar.is-vertical');
+				expect(wrap).not.toBeNull();
+				expect(verticalBar).not.toBeNull();
+
+				return { wrap: wrap!, verticalBar: verticalBar! };
+			}
+
+			it('styles the dropdown scroll area with the Element Plus custom scrollbar', async () => {
+				const { wrap, verticalBar } = await renderOpenLongSelect();
+
+				expect(wrap).toHaveClass('el-scrollbar__wrap--hidden-default');
+				expect(getComputedStyle(wrap).overflow).toBe('auto');
+				expect(getComputedStyle(verticalBar).position).toBe('absolute');
+			});
+
+			it('hides the native scrollbar via scrollbar-width on the dropdown list wrapper', async () => {
+				const { wrap } = await renderOpenLongSelect();
+
+				expect(
+					getComputedStyle(wrap).getPropertyValue('scrollbar-width').trim(),
+					'el-scrollbar__wrap--hidden-default must set scrollbar-width: none so the native scrollbar does not appear next to the Element Plus scrollbar',
+				).toBe('none');
+			});
+
+			it('hides the native WebKit scrollbar on the dropdown list wrapper', async () => {
+				const { wrap } = await renderOpenLongSelect();
+
+				expect(themeStyle?.sheet).not.toBeNull();
+				expect(
+					getWebkitScrollbarDisplay(wrap, themeStyle!.sheet!),
+					'el-scrollbar__wrap--hidden-default::-webkit-scrollbar must set display: none so WebKit browsers do not render a second scrollbar',
+				).toBe('none');
+			});
+		});
 	});
 });

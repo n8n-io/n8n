@@ -1,4 +1,4 @@
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 
@@ -9,6 +9,7 @@ export function createAgentCredentialProvider(
 	projectId: string,
 	user?: User,
 	agentId?: string,
+	ctx?: OperationContext,
 ): AgentsCredentialProvider {
-	return new AgentsCredentialProvider(credentialsService, projectId, user, agentId);
+	return new AgentsCredentialProvider(credentialsService, projectId, user, agentId, ctx);
 }

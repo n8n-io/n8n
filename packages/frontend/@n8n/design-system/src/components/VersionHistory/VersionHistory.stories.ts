@@ -4,7 +4,6 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import N8nButton from '../N8nButton';
 import N8nCard from '../N8nCard';
-import N8nHeading from '../N8nHeading/Heading.vue';
 import N8nIcon from '../N8nIcon/Icon.vue';
 import N8nInput from '../N8nInput/Input.vue';
 import N8nInputLabel from '../N8nInputLabel';
@@ -980,7 +979,7 @@ export const InPanel: Story = {
 		},
 	},
 	render: (args) => ({
-		components: { VersionHistory, N8nSidebar, N8nHeading, N8nSwitch, N8nCard, N8nText },
+		components: { VersionHistory, N8nSidebar, N8nSwitch, N8nCard, N8nText },
 		setup() {
 			const namedOnly = ref(false);
 			const history = useHistory('v40');
@@ -1013,7 +1012,7 @@ export const InPanel: Story = {
 		template: `
 			<div style="${layoutStyle}">
 				<section style="${contentStyle}">
-					<N8nHeading tag="h2" size="medium">Support agent</N8nHeading>
+					<N8nText tag="h2" size="large" bold>Support agent</N8nText>
 					<N8nCard>
 						<N8nText bold>{{ selectedTitle }}</N8nText>
 						<N8nText size="small" color="text-light">{{ selectedMeta }}</N8nText>
@@ -1031,7 +1030,7 @@ export const InPanel: Story = {
 				>
 					<template #header>
 						<header style="${panelHeaderStyle}">
-							<N8nHeading tag="h2" size="small" bold>Versions</N8nHeading>
+							<N8nText tag="h2" size="small" bold>Versions</N8nText>
 							<N8nSwitch v-model="namedOnly" label="Named versions" size="small" />
 						</header>
 					</template>

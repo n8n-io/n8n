@@ -35,7 +35,7 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track: mocks.track }) }));
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: () => ({
-		setMcpDiscoveryEligible: vi.fn(),
+		setExperimentEligible: vi.fn(),
 		getVariant: () => reactive(mocks.flags).variant,
 	}),
 }));
