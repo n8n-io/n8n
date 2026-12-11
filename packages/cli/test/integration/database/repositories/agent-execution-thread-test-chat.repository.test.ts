@@ -7,6 +7,9 @@ import { createAgent } from '@test-integration/db/agents';
 
 import { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
+import type { TestChatSimulatorChoice } from '@/modules/agents/types/test-chat-simulator';
+
+const llmMock = { simulator: 'llm-mock' } as const;
 
 describe('AgentExecutionThreadRepository test chat marker', () => {
 	let db: DataSource;
@@ -49,30 +52,55 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 	it('reports an existing thread as not a test chat until it is marked', async () => {
 		const thread = await createThread();
 
-		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({ testChat: false });
+		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
+			testChat: false,
+			simulator: null,
+		});
 	});
 
 	it('reports nothing for a thread that does not exist yet', async () => {
 		await expect(repository.findTestChatState(randomUUID())).resolves.toBeUndefined();
 	});
 
-	it('marks an existing thread, and the marker is read back', async () => {
+	it('marks an existing thread, and the marker and the simulator are read back', async () => {
+		const thread = await createThread();
+		const gym: TestChatSimulatorChoice = { simulator: 'gym', providers: ['slack'] };
+
+		await expect(repository.markTestChat(thread.id, gym)).resolves.toEqual(gym);
+		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
+			testChat: true,
+			simulator: gym,
+		});
+	});
+
+	it('keeps the first saved simulator when a later turn marks the thread again', async () => {
 		const thread = await createThread();
 
-		await expect(repository.markTestChat(thread.id)).resolves.toBe(true);
-		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({ testChat: true });
+		await repository.markTestChat(thread.id, { simulator: 'gym' });
+
+		// The later turn learns the saved simulator, not its own.
+		await expect(repository.markTestChat(thread.id, llmMock)).resolves.toEqual({
+			simulator: 'gym',
+		});
+		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
+			testChat: true,
+			simulator: { simulator: 'gym' },
+		});
 	});
 
 	it('marks only the given thread', async () => {
 		const marked = await createThread();
 		const other = await createThread();
 
-		await repository.markTestChat(marked.id);
+		await repository.markTestChat(marked.id, llmMock);
 
-		await expect(repository.findTestChatState(other.id)).resolves.toEqual({ testChat: false });
+		await expect(repository.findTestChatState(other.id)).resolves.toEqual({
+			testChat: false,
+			simulator: null,
+		});
 	});
 
-	it('reports false when the thread to mark does not exist', async () => {
-		await expect(repository.markTestChat(randomUUID())).resolves.toBe(false);
+	it('reports nothing when the thread to mark does not exist', async () => {
+		await expect(repository.markTestChat(randomUUID(), llmMock)).resolves.toBeUndefined();
 	});
 });

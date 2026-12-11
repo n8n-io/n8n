@@ -118,11 +118,12 @@ function makeController() {
 	goalBasedTelemetry.isEnabled.mockReturnValue(true);
 	const agentTestScenariosService = mock<AgentTestScenariosService>();
 	const agentTaskService = mock<AgentTaskService>();
+	const agentTestChatService = mock<AgentTestChatService>();
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,
 		agentTestRunService,
-		mock<AgentTestChatService>(),
+		agentTestChatService,
 		checkpointStorage,
 		mock<CredentialsService>(),
 		agentsService as unknown as AgentsService,
@@ -140,6 +141,7 @@ function makeController() {
 
 	return {
 		plans,
+		agentTestChatService,
 		agentTestScenariosService,
 		agentTaskService,
 		taskCancellation,
@@ -804,6 +806,66 @@ describe('AgentChatController chat message history', () => {
 		);
 
 		expect(result.testTaskId).toBe('task-1');
+	});
+
+	it.each([
+		{ testChat: true, testChatSimulator: { simulator: 'gym' as const }, simulator: 'gym' },
+		{
+			testChat: true,
+			testChatSimulator: { simulator: 'llm-mock' as const },
+			simulator: 'llm-mock',
+		},
+		{ testChat: true, testChatSimulator: null, simulator: undefined },
+		{ testChat: false, testChatSimulator: null, simulator: undefined },
+	])(
+		'reports the simulator $simulator of a chat with testChat $testChat',
+		async ({ testChat, testChatSimulator, simulator }) => {
+			const { controller, agentsService, agentExecutionService } = makeController();
+			agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+			agentsService.getConversationHistory.mockResolvedValue({
+				messages: [],
+				activeExecutionId: null,
+			});
+			agentExecutionService.findThreadById.mockResolvedValue(
+				mock<AgentExecutionThread>({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					accessScope: 'user',
+					ownerId: 'user-1',
+					testTaskId: null,
+					testChat,
+					testChatSimulator,
+				}),
+			);
+			agentExecutionService.canUseDraftThread.mockResolvedValue(true);
+
+			const result = await controller.getChatMessages(
+				{
+					user: { id: 'user-1' },
+					params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+				} as never,
+				mock<express.Response>(),
+			);
+
+			expect(result.simulator).toBe(simulator);
+		},
+	);
+
+	it('reports the simulator of the current test chat with its messages', async () => {
+		const { controller, agentsService, agentExecutionService, agentTestChatService } =
+			makeController();
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		agentTestChatService.getTestChatMessages.mockResolvedValue([]);
+		agentExecutionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({ testChat: true, testChatSimulator: { simulator: 'gym' } }),
+		);
+
+		const result = await controller.getTestChatMessages({
+			user: { id: 'user-1' },
+			params: { projectId: 'project-1', agentId: 'agent-1' },
+		} as never);
+
+		expect(result.simulator).toBe('gym');
 	});
 
 	it('reads one page of turns when the query has a limit', async () => {

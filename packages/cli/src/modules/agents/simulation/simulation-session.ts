@@ -134,6 +134,8 @@ interface ActiveToolCall {
 	actionMode: ToolActionMode;
 	blocked?: ToolCallSimulation;
 	readThrough?: boolean;
+	/** Aborts when the run stops. */
+	signal?: AbortSignal;
 }
 
 type ToolClassification =
@@ -315,7 +317,10 @@ export class SimulationSession {
 		this.committingActions.delete(actionId);
 	}
 
-	readonly interceptor: ToolCallInterceptor = async ({ tool, toolCallId, input }, run) => {
+	readonly interceptor: ToolCallInterceptor = async (
+		{ tool, toolCallId, input, abortSignal },
+		run,
+	) => {
 		const classification = classifyTool(tool);
 		if (classification.type === 'local') {
 			this.recordLocalCall(toolCallId);
@@ -336,6 +341,7 @@ export class SimulationSession {
 			evidence: new Set(),
 			actionMode,
 			readThrough: this.allowReadThrough && actionMode === 'read_through',
+			...(abortSignal ? { signal: abortSignal } : {}),
 		};
 		let output: unknown;
 		try {
@@ -382,8 +388,15 @@ export class SimulationSession {
 			webSearch: this.webSearch,
 			disableProviderTools: true,
 			configureToolAdditionalData: (additionalData, context) => {
+				const { world } = this;
 				additionalData.credentialsHelper = new TestRunCredentialsHelper(
 					additionalData.credentialsHelper,
+					world?.credentialValues
+						? async (credentialType) => {
+								const signal = this.activeCalls.getStore()?.signal;
+								return await world.credentialValues?.(credentialType, signal ? { signal } : {});
+							}
+						: undefined,
 				);
 				additionalData.evalLlmMockHandler = this.createHttpHandler(context.toolName);
 				additionalData.evalNodeMockHandler = this.nodeGuard;

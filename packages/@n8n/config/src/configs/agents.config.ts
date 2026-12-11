@@ -131,12 +131,13 @@ export class AgentsConfig {
 	serviceAccountsEnabled: boolean = false;
 
 	/**
-	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.
-	 * `gym` serves it from the in-process AI Gym, so a later read sees an earlier write; it needs
-	 * a module that binds the Gym, and without one every simulated call is blocked.
+	 * Which simulator answers the tools of a new agent test chat. One of `llm-mock` or `gym`.
+	 * `llm-mock` invents each reply. `gym` serves it from the AI Gym in the n8n process, so a later
+	 * read sees an earlier write. When unset, n8n picks the simulator for each user and uses
+	 * `llm-mock` by default. A test chat keeps the simulator it started with.
 	 */
 	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
-	simulationBackend: 'llm-mock' | 'gym' = 'llm-mock';
+	simulationBackend?: 'llm-mock' | 'gym';
 
 	/** Enable sandbox-backed agent knowledge base operations. */
 	@Env('N8N_AGENTS_AI_SANDBOX_ENABLED')

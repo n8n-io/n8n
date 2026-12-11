@@ -1120,6 +1120,7 @@ export class AgentChatController {
 		return {
 			...threadMessagesResponse(history, isOlderChatHistoryPage(page) ? null : checkpoint),
 			...(thread?.testTaskId ? { testTaskId: thread.testTaskId } : {}),
+			...testChatSimulatorField(thread),
 		};
 	}
 
@@ -1146,10 +1147,16 @@ export class AgentChatController {
 			agentId,
 			chatThreadId(agentId, req.user.id),
 		);
-		return withOpenSuspensions(
-			messagesToDto(messages),
-			ownCheckpoint(checkpoint, draftChatMemoryResourceId(req.user.id)),
+		const thread = await this.agentExecutionService.findThreadById(
+			chatThreadId(agentId, req.user.id),
 		);
+		return {
+			...withOpenSuspensions(
+				messagesToDto(messages),
+				ownCheckpoint(checkpoint, draftChatMemoryResourceId(req.user.id)),
+			),
+			...testChatSimulatorField(thread),
+		};
 	}
 
 	@Get('/:agentId/chat/:threadId/files')
@@ -1242,4 +1249,13 @@ export class AgentChatController {
 			payload,
 		);
 	}
+}
+
+/** The simulator of a test chat, so the editor can show text that depends on it. */
+function testChatSimulatorField(
+	thread: Pick<AgentExecutionThread, 'testChat' | 'testChatSimulator'> | null | undefined,
+): Pick<AgentChatMessagesResponse, 'simulator'> {
+	return thread?.testChat && thread.testChatSimulator
+		? { simulator: thread.testChatSimulator.simulator }
+		: {};
 }
