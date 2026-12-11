@@ -166,6 +166,9 @@ function createSpreadsheet(
 		const sheetTitle = isRecord(item) && isRecord(item.properties) ? item.properties.title : '';
 		const name = fitting(sheetTitle, MAX_TITLE);
 		if (!name) continue;
+		if (sheets.some((sheet) => sheet.title === name)) {
+			return invalid(`A sheet with the name "${name}" already exists. Please enter another name.`);
+		}
 		sheets.push(newSheet(sheets.length, sheets.length, name));
 	}
 	if (sheets.length === 0) sheets.push(newSheet(0, 0, 'Sheet1'));

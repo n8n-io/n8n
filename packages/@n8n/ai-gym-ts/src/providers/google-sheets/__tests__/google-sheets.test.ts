@@ -220,6 +220,15 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		expect((await append([['i', 'j']])).updatedRow).toBe(4);
 	});
 
+	it('refuses two sheets with one title in a new spreadsheet', async () => {
+		const sheet = { properties: { title: 'Data' } };
+
+		const refused = await api('POST', SHEETS, { sheets: [sheet, sheet] });
+
+		expect(refused?.statusCode).toBe(400);
+		expect(bodyOf(refused).error?.message).toContain('"Data" already exists');
+	});
+
 	it('reads a sheet whose title holds an exclamation mark', async () => {
 		const created = await api('POST', SHEETS, { sheets: [{ properties: { title: 'Hi!' } }] });
 		const at = `${SHEETS}/${bodyOf(created).spreadsheetId}/values/${encodeURIComponent("'Hi!'!A1")}`;
