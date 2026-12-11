@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { N8nIcon, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nIcon, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
 
 interface DatasetOption {
 	id: string;
 	label: string;
 }
 
-defineProps<{
+const props = defineProps<{
 	options: DatasetOption[];
 	selectedId: string | null;
 	matchingVersionsCount: number;
@@ -20,6 +20,14 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+
+const items = computed(() =>
+	props.options.map((option) => ({ value: option.id, label: option.label })),
+);
+
+function onSelect(value: string | number | undefined) {
+	if (typeof value === 'string') emit('update:selectedId', value);
+}
 </script>
 
 <template>
@@ -28,15 +36,14 @@ const i18n = useI18n();
 			<span :class="$style.datasetIcon" aria-hidden="true">
 				<N8nIcon icon="database" size="small" />
 			</span>
-			<N8nSelect
+			<N8nSelect2
 				:class="$style.select"
-				:model-value="selectedId ?? ''"
+				:model-value="selectedId ?? undefined"
+				:items="items"
 				:placeholder="i18n.baseText('evaluation.setup.dataset.placeholder')"
 				size="medium"
-				@update:model-value="emit('update:selectedId', $event)"
-			>
-				<N8nOption v-for="opt in options" :key="opt.id" :value="opt.id" :label="opt.label" />
-			</N8nSelect>
+				@update:model-value="onSelect"
+			/>
 		</div>
 
 		<div v-if="hasSelection" :class="$style.helper">
