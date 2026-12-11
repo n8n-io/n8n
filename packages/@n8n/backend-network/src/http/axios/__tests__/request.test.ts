@@ -511,11 +511,13 @@ describe('httpRequest', () => {
 	});
 
 	describe('redirects', () => {
-		test.each([[true]])(
-			'should forward authorization header but not cookie on cross-origin redirects when sendCredentialsOnCrossOriginRedirect is %s',
-			async (sendCredentialsOnCrossOriginRedirect) => {
-				nock(baseUrl).get('/redirect').reply(301, '', { Location: 'https://otherdomain.com/test' });
-				nock('https://otherdomain.com')
+		test.each([['https://otherdomain.com'], ['https://api.example.com']])(
+			'should forward authorization header but not cookie on cross-origin redirect to %s when sendCredentialsOnCrossOriginRedirect is true',
+			async (targetOrigin) => {
+				nock(baseUrl)
+					.get('/redirect')
+					.reply(301, '', { Location: `${targetOrigin}/test` });
+				nock(targetOrigin)
 					.get('/test')
 					.reply(200, function () {
 						return this.req.headers;
@@ -531,7 +533,7 @@ describe('httpRequest', () => {
 						Cookie: 'session=secret',
 						'X-Other-Header': 'otherHeaderContent',
 					},
-					sendCredentialsOnCrossOriginRedirect,
+					sendCredentialsOnCrossOriginRedirect: true,
 				})) as { authorization: string; cookie?: string; 'x-other-header': string };
 
 				expect(response.authorization).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
@@ -652,6 +654,34 @@ describe('httpRequest', () => {
 
 				expect(response.authorization).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
 				expect(response['x-other-header']).toBe('otherHeaderContent');
+			},
+		);
+
+		test.each([
+			['https://example.com', 'https://example.com'],
+			['http://example.com', 'https://example.com'],
+		])(
+			'should keep axios-sanitized credential headers on redirect from %s to %s',
+			async (fromOrigin, toOrigin) => {
+				nock(fromOrigin)
+					.get('/redirect')
+					.reply(301, '', { Location: `${toOrigin}/test` });
+				nock(toOrigin)
+					.get('/test')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = (await httpRequest({
+					url: `${fromOrigin}/redirect`,
+					headers: {
+						Authorization: 'Bearer secret\n',
+						Cookie: 'session=abc\n',
+					},
+				})) as Record<string, string | undefined>;
+
+				expect(response.authorization).toBe('Bearer secret');
+				expect(response.cookie).toBe('session=abc');
 			},
 		);
 	});

@@ -290,6 +290,39 @@ describe('getBeforeRedirectFn', () => {
 		});
 	});
 
+	test('should restore sanitized credential headers from requestDetails instead of raw axiosConfig', () => {
+		const rawConfig: AxiosRequestConfig = {
+			url: 'http://example.com/api',
+			headers: {
+				Authorization: 'Bearer secret\n',
+				Cookie: 'session=abc\n',
+			},
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, rawConfig, undefined, false);
+		const redirectedRequest: Record<string, unknown> = {
+			href: 'https://example.com/api',
+			hostname: 'example.com',
+			headers: {} as Record<string, string>,
+			agents: {},
+		};
+		const requestDetails = {
+			url: 'http://example.com/api',
+			method: 'GET',
+			headers: {
+				Host: 'example.com',
+				Authorization: 'Bearer secret',
+				Cookie: 'session=abc',
+			},
+		};
+
+		beforeRedirect(redirectedRequest, {}, requestDetails);
+
+		expect(redirectedRequest.headers).toEqual({
+			Authorization: 'Bearer secret',
+			Cookie: 'session=abc',
+		});
+	});
+
 	test('should call ssrfBridge.validateRedirectSync when provided', () => {
 		const ssrfBridge = {
 			validateRedirectSync: vi.fn(),
