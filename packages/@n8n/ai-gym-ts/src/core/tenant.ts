@@ -9,9 +9,11 @@ export class CapacityExceededError extends Error {
 }
 
 /**
- * One isolated world. Each test chat gets its own tenant, and a tenant shares no state with
- * another tenant. A service gets its state in the tenant on the first call to it, so a tenant
- * costs nothing for a service that its chat does not use.
+ * One isolated world. Each test chat gets its own tenant. A tenant does not see or change the
+ * records of another tenant, and a write over a shared seed record makes its own copy. The
+ * tenants of a Gym share one byte budget (`maxBytes`), so a full Gym refuses writes in each
+ * tenant. A service gets its state in the tenant on the first call to it, so a tenant costs
+ * nothing for a service that its chat does not use.
  */
 export class Tenant {
 	private destroyed = false;
