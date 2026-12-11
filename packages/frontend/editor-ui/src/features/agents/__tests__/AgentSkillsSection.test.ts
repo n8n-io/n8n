@@ -1,4 +1,4 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -143,6 +143,24 @@ describe('AgentSkillsSection', () => {
 				.map((note) => note.text())
 				.filter((text) => text.startsWith('agents.builder.skills.workflowsAlreadyAttached'));
 			expect(notes).toEqual(['agents.builder.skills.workflowsAlreadyAttached Send report']);
+		});
+
+		it('shows the note when the skill chip gets keyboard focus', async () => {
+			workflowsInSkillsEnabled.value = true;
+			const wrapper = mount(AgentSkillsSection, {
+				props: { skills: [{ id: 'weekly-ops', skill: weeklyOps }], tools },
+				attachTo: document.body,
+			});
+
+			const chip = wrapper.get<HTMLButtonElement>('[data-testid="agent-capabilities-skill-row"]');
+			chip.element.focus();
+			await flushPromises();
+
+			const noteId = chip.attributes('aria-describedby');
+			expect(noteId).toBeTruthy();
+			expect(document.getElementById(noteId!)?.textContent).toBe(
+				'agents.builder.skills.workflowsAlreadyAttached Send report',
+			);
 		});
 
 		it('shows no note when the feature flag is off', () => {

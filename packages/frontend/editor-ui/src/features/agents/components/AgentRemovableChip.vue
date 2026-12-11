@@ -2,8 +2,13 @@
 import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { computed, useAttrs } from 'vue';
 
 import AgentChipButton from './AgentChipButton.vue';
+
+// A wrapping tooltip passes its focus handlers and `aria-describedby`; they must reach the
+// focusable chip, not the wrapper. The class stays on the wrapper for layout.
+defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(
 	defineProps<{
@@ -33,11 +38,17 @@ const props = withDefaults(
 const emit = defineEmits<{ open: []; remove: [] }>();
 
 const i18n = useI18n();
+const attrs = useAttrs();
+const chipAttrs = computed(() => {
+	const { class: _class, ...rest } = attrs;
+	return rest;
+});
 </script>
 
 <template>
-	<div :class="[$style.removableChip, { [$style.removable]: !props.disabled }]">
+	<div :class="[$style.removableChip, { [$style.removable]: !props.disabled }, attrs.class]">
 		<AgentChipButton
+			v-bind="chipAttrs"
 			:icon="props.icon"
 			:disabled="props.disabled"
 			:invalid="props.invalid"
