@@ -447,6 +447,10 @@ and writes an underscore for each character that is not a letter, a digit or an 
 several files adds "_0", "_1" and so on, one for each file. An entry has "fileName", "mimeType" and "text": the name of
 the file and its readable content, as the scenario gives them. The run turns each entry into a real file.`;
 
+/** The writer sometimes gives a whole n8n item: its fields are then under `json`. */
+const itemFields = (item: unknown): unknown =>
+	isRecord(item) && isRecord(item.json) && Object.keys(item).length === 1 ? item.json : item;
+
 export async function writeTriggerInput(input: {
 	workflow: WorkflowResponse;
 	triggerNodes: string[];
@@ -496,7 +500,7 @@ export async function writeTriggerInput(input: {
 	}
 	const items = trigger.data.items.map((item): unknown => {
 		try {
-			return JSON.parse(item);
+			return itemFields(JSON.parse(item));
 		} catch {
 			return undefined;
 		}
