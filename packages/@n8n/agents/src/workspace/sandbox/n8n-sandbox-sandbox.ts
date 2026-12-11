@@ -197,19 +197,12 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 
 	private async createSandbox() {
 		const existingId = this.sandboxId;
-<<<<<<< HEAD
-		const creation = this.client.createSandbox({
-			id: existingId,
-			ephemeral: this.options.ephemeral,
-			egress: 'public',
-			...(this.options.volumes?.length ? { volumes: this.options.volumes } : {}),
-=======
 		const { volumes } = this.options;
 		const create = async (withVolumes: boolean) =>
 			await this.client.createSandbox({
 				id: existingId,
 				ephemeral: this.options.ephemeral,
-				egress: this.options.egress ?? 'public',
+				egress: 'public',
 				...(withVolumes && volumes?.length ? { volumes } : {}),
 			});
 		const creation = create(true).catch(async (error: unknown) => {
@@ -225,7 +218,6 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 				return await create(false);
 			}
 			throw error;
->>>>>>> 99c83ee3 (fix(ai-builder): Keep existing sandboxes on their volume when it changes (no-changelog) (#46618))
 		});
 		try {
 			return await this.withLifecycleTimeout(creation);
