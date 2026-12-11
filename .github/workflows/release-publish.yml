@@ -264,16 +264,11 @@ jobs:
         create-github-release,
         move-track-tag,
         generate-and-attach-sbom,
-<<<<<<< HEAD
-        merge-release-tag-to-2x,
-=======
         build-assistant-amd64-volume,
         build-assistant-arm64-volume,
         upload-assistant-amd64-volume,
         upload-assistant-arm64-volume,
-        merge-release-tag-to-master,
-        merge-release-tag-to-rc-branch,
->>>>>>> 9e763656 (ci: Add recipe-based release volume packaging (#46042))
+        merge-release-tag-to-2x,
         post-release,
       ]
     if: |
