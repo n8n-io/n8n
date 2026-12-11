@@ -1,3 +1,4 @@
+import { Logger } from '@n8n/backend-common';
 import { CodeSandboxConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
@@ -16,12 +17,7 @@ import {
 	type CodeTaskDone,
 	type CodeTaskOutcome,
 } from './task-outcome';
-import { MAX_INLINE_RESULT_BYTES, readTaskResult } from './task-result';
-
-/** Returns the finished task with the valid content of its result file. */
-function collectResult(done: CodeTaskDoneEvent): CodeTaskDone {
-	return { type: 'done', result: readTaskResult(done) };
-}
+import { MAX_INLINE_RESULT_BYTES, readTaskResult, taskOutputsOf } from './task-result';
 
 @Service()
 export class CodeSandboxClient {
@@ -29,7 +25,10 @@ export class CodeSandboxClient {
 
 	private readonly taskTimeoutMs: number;
 
-	constructor(config: CodeSandboxConfig) {
+	constructor(
+		config: CodeSandboxConfig,
+		private readonly logger: Logger,
+	) {
 		this.client = new SandboxClient({ baseUrl: config.url, apiKey: config.apiKey });
 		this.taskTimeoutMs = config.taskTimeoutSeconds * Time.seconds.toMilliseconds;
 	}
@@ -49,7 +48,8 @@ export class CodeSandboxClient {
 	}
 
 	/**
-	 * Runs the task and returns its outcome. A finished task has the valid content of its result file.
+	 * Runs the task and returns its outcome. A finished task has the valid content of its
+	 * result file, and its outputs are deleted from the sandbox.
 	 *
 	 * @throws {CodeTaskOutcomeUnknownError} when the sandbox may have run the task, but sent no outcome
 	 * @throws {CodeTaskResultTooLargeError} when the result file exceeds the inline limit
@@ -81,6 +81,33 @@ export class CodeSandboxClient {
 		}
 
 		const event = await readTaskOutcome(events, signal);
-		return event.type === 'done' ? collectResult(event) : event;
+		return event.type === 'done' ? this.collectResult(sandboxId, event) : event;
+	}
+
+	/** Returns the finished task with the valid content of its result file, and starts the delete of its outputs. */
+	private collectResult(sandboxId: string, done: CodeTaskDoneEvent): CodeTaskDone {
+		try {
+			return { type: 'done', result: readTaskResult(done) };
+		} finally {
+			void this.deleteOutputs(sandboxId, done);
+		}
+	}
+
+	/**
+	 * Deletes the outputs that the sandbox keeps for a finished task. A failed delete is
+	 * only logged, because the sandbox deletes the outputs when they expire.
+	 */
+	private async deleteOutputs(sandboxId: string, done: CodeTaskDoneEvent): Promise<void> {
+		try {
+			if (taskOutputsOf(done).length > 0) {
+				await this.client.deleteCodeTaskOutputs(sandboxId, done.taskId);
+			}
+		} catch (error) {
+			this.logger.warn('Failed to delete the outputs of a code task', {
+				sandboxId,
+				taskId: done.taskId,
+				error,
+			});
+		}
 	}
 }

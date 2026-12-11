@@ -1,3 +1,4 @@
+import { mockLogger } from '@n8n/backend-test-utils';
 import { CODE_TASK_CONTRACT_VERSION, type CodeTaskResult } from '@n8n/code-task-contract';
 import type { CodeSandboxConfig } from '@n8n/config';
 import {
@@ -6,6 +7,7 @@ import {
 	type CodeTaskDoneEvent,
 	type CodeTaskEvent,
 } from '@n8n/sandbox-client';
+import type { MockInstance } from 'vitest';
 
 import { CodeSandboxClient } from '../code-sandbox-client';
 import { CodeTaskOutcomeUnknownError } from '../task-outcome';
@@ -21,7 +23,7 @@ describe('CodeSandboxClient deletes', () => {
 			.spyOn(SandboxClient.prototype, 'deleteCodeSandbox')
 			.mockResolvedValue();
 
-		await new CodeSandboxClient(config).deleteSandbox('sbx');
+		await new CodeSandboxClient(config, mockLogger()).deleteSandbox('sbx');
 
 		expect(deleteCodeSandbox).toHaveBeenCalledExactlyOnceWith('sbx');
 	});
@@ -31,7 +33,7 @@ describe('CodeSandboxClient deletes', () => {
 			.spyOn(SandboxClient.prototype, 'deleteCodeSandboxByName')
 			.mockResolvedValue();
 
-		await new CodeSandboxClient(config).deleteSandboxesByName('scope-1');
+		await new CodeSandboxClient(config, mockLogger()).deleteSandboxesByName('scope-1');
 
 		expect(deleteCodeSandboxByName).toHaveBeenCalledExactlyOnceWith('scope-1');
 	});
@@ -40,7 +42,7 @@ describe('CodeSandboxClient deletes', () => {
 		const badGateway = new SandboxServiceError('runner did not delete the sandbox', 502);
 		vi.spyOn(SandboxClient.prototype, 'deleteCodeSandbox').mockRejectedValue(badGateway);
 		vi.spyOn(SandboxClient.prototype, 'deleteCodeSandboxByName').mockRejectedValue(badGateway);
-		const client = new CodeSandboxClient(config);
+		const client = new CodeSandboxClient(config, mockLogger());
 
 		await expect(client.deleteSandbox('sbx')).rejects.toBe(badGateway);
 		await expect(client.deleteSandboxesByName('scope-1')).rejects.toBe(badGateway);
@@ -70,6 +72,8 @@ describe('CodeSandboxClient.runTask', () => {
 		result: success,
 		outputs: [{ path: 'result.json', size: content.length }],
 	};
+	let logger: ReturnType<typeof mockLogger>;
+	let deleteCodeTaskOutputs: MockInstance<SandboxClient['deleteCodeTaskOutputs']>;
 
 	function mockTaskEvents(...taskEvents: CodeTaskEvent[]) {
 		async function* events(): AsyncGenerator<CodeTaskEvent, void, undefined> {
@@ -78,10 +82,17 @@ describe('CodeSandboxClient.runTask', () => {
 		return vi.spyOn(SandboxClient.prototype, 'runCodeTask').mockResolvedValue(events());
 	}
 
+	beforeEach(() => {
+		logger = mockLogger();
+		deleteCodeTaskOutputs = vi
+			.spyOn(SandboxClient.prototype, 'deleteCodeTaskOutputs')
+			.mockResolvedValue();
+	});
+
 	it('asks the sandbox for the configured timeout and an inline result up to the max size that n8n reads', async () => {
 		const runCodeTask = mockTaskEvents(inlineDone);
 
-		await new CodeSandboxClient(config).runTask('sbx', 't1', taskInput);
+		await new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput);
 
 		expect(runCodeTask).toHaveBeenCalledExactlyOnceWith(
 			'sbx',
@@ -91,15 +102,63 @@ describe('CodeSandboxClient.runTask', () => {
 		);
 	});
 
-	it('returns the inline result of a finished task', async () => {
+	it('returns the inline result of a finished task, and deletes the outputs', async () => {
 		mockTaskEvents(inlineDone);
 
-		const outcome = await new CodeSandboxClient(config).runTask('sbx', 't1', taskInput);
+		const outcome = await new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput);
 
 		expect(outcome).toEqual({ type: 'done', result: success });
+		expect(deleteCodeTaskOutputs).toHaveBeenCalledExactlyOnceWith('sbx', 't1');
 	});
 
-	it('returns the error event of a failed task', async () => {
+	it('returns the outcome before the delete of the outputs ends', async () => {
+		mockTaskEvents(inlineDone);
+		deleteCodeTaskOutputs.mockReturnValue(new Promise(() => {}));
+
+		await expect(
+			new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput),
+		).resolves.toEqual({ type: 'done', result: success });
+	});
+
+	it('logs a failed delete of the outputs and returns the outcome', async () => {
+		mockTaskEvents(inlineDone);
+		const badGateway = new SandboxServiceError('bad gateway', 502);
+		deleteCodeTaskOutputs.mockRejectedValue(badGateway);
+
+		const outcome = await new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput);
+
+		expect(outcome).toEqual({ type: 'done', result: success });
+		await vi.waitFor(() =>
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Failed to delete the outputs of a code task',
+				{ sandboxId: 'sbx', taskId: 't1', error: badGateway },
+			),
+		);
+	});
+
+	it('deletes nothing when a finished task has no outputs', async () => {
+		mockTaskEvents({ ...inlineDone, outputs: [] });
+
+		await new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput);
+
+		expect(deleteCodeTaskOutputs).not.toHaveBeenCalled();
+	});
+
+	it('returns the outcome and deletes nothing when a finished task has no list of outputs', async () => {
+		mockTaskEvents({ ...inlineDone, outputs: null } as unknown as CodeTaskDoneEvent);
+		const onUnhandledRejection = vi.fn();
+		process.once('unhandledRejection', onUnhandledRejection);
+
+		const outcome = await new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput);
+		await new Promise((resolve) => setImmediate(resolve));
+		process.off('unhandledRejection', onUnhandledRejection);
+
+		expect(outcome).toEqual({ type: 'done', result: success });
+		expect(onUnhandledRejection).not.toHaveBeenCalled();
+		expect(deleteCodeTaskOutputs).not.toHaveBeenCalled();
+	});
+
+	it('returns the error event of a failed task, and deletes nothing', async () => {
 		const failure: CodeTaskEvent = {
 			type: 'error',
 			taskId: 't1',
@@ -108,24 +167,26 @@ describe('CodeSandboxClient.runTask', () => {
 		};
 		mockTaskEvents(failure);
 
-		await expect(new CodeSandboxClient(config).runTask('sbx', 't1', taskInput)).resolves.toBe(
-			failure,
-		);
+		await expect(
+			new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput),
+		).resolves.toBe(failure);
+		expect(deleteCodeTaskOutputs).not.toHaveBeenCalled();
 	});
 
-	it('fails when the result of a finished task is not valid', async () => {
+	it('deletes the outputs when the result of a finished task is not valid', async () => {
 		mockTaskEvents({ ...inlineDone, result: { status: 'success' } });
 
-		await expect(new CodeSandboxClient(config).runTask('sbx', 't1', taskInput)).rejects.toThrow(
-			'Invalid code task result file',
-		);
+		await expect(
+			new CodeSandboxClient(config, logger).runTask('sbx', 't1', taskInput),
+		).rejects.toThrow('Invalid code task result file');
+		expect(deleteCodeTaskOutputs).toHaveBeenCalledExactlyOnceWith('sbx', 't1');
 	});
 
 	it('fails with an unknown outcome when the request gets no response', async () => {
 		const lost = new SandboxServiceError('socket hang up', 0);
 		vi.spyOn(SandboxClient.prototype, 'runCodeTask').mockRejectedValue(lost);
 
-		const error: unknown = await new CodeSandboxClient(config)
+		const error: unknown = await new CodeSandboxClient(config, mockLogger())
 			.runTask('sbx', 't1', taskInput)
 			.catch((e: unknown) => e);
 
@@ -137,6 +198,8 @@ describe('CodeSandboxClient.runTask', () => {
 		const full = new SandboxServiceError('sandbox is full', 429);
 		vi.spyOn(SandboxClient.prototype, 'runCodeTask').mockRejectedValue(full);
 
-		await expect(new CodeSandboxClient(config).runTask('sbx', 't1', taskInput)).rejects.toBe(full);
+		await expect(
+			new CodeSandboxClient(config, mockLogger()).runTask('sbx', 't1', taskInput),
+		).rejects.toBe(full);
 	});
 });
