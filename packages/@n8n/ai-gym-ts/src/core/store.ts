@@ -82,9 +82,6 @@ export class TenantStore {
 
 	private bytes = 0;
 
-	/** `false` when neither budget has a bound, so a write does not measure its record. */
-	private readonly counts: boolean;
-
 	constructor(
 		private readonly maxRecords: number,
 		private readonly maxBytes: number = Number.POSITIVE_INFINITY,
@@ -92,9 +89,7 @@ export class TenantStore {
 			maxBytes: Number.POSITIVE_INFINITY,
 			usedBytes: 0,
 		},
-	) {
-		this.counts = Number.isFinite(maxBytes) || Number.isFinite(gymBudget.maxBytes);
-	}
+	) {}
 
 	get size(): number {
 		return this.records;
@@ -136,7 +131,8 @@ export class TenantStore {
 		const own = rows?.get(key);
 		// A write over a shared seed record makes a copy for this tenant.
 		const previous = own ?? this.seedEntry(kind, key);
-		const bytes = this.counts ? Buffer.byteLength(key, 'utf8') + jsonBytes(record) : 0;
+		// Each write is measured, also without a byte limit, so a record that holds itself is refused.
+		const bytes = Buffer.byteLength(key, 'utf8') + jsonBytes(record);
 		const growth = bytes - (previous?.bytes ?? 0);
 		if (!previous && this.records >= this.maxRecords) return false;
 		if (
