@@ -44,11 +44,13 @@ import {
 	getProviderAttachmentCapabilities,
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
+<<<<<<< HEAD
 	AGENT_SAFE_TESTING_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
+=======
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { usePostHog } from '@/app/stores/posthog.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
@@ -143,6 +145,11 @@ const props = withDefaults(
 		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
+		/**
+		 * Shows the session files list. Set it when the backend gives this agent
+		 * sandbox files, so that the list can show the files the agent made.
+		 */
+		sessionFilesEnabled?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
 		channel?: AgentChatChannel;
 		/**
@@ -1788,11 +1795,9 @@ function handleChipRemove(id: string) {
 	emit('composer-attachment-removed', id);
 }
 
-// Session files: every channel has the list route.
-const posthog = usePostHog();
+// Session files: every channel has the list route. The host decides if the agent has them.
 const showSessionFilesToggle = computed(
-	() =>
-		posthog.isFeatureEnabled(AGENT_SANDBOX_FILES_FLAG) === true && Boolean(props.continueSessionId),
+	() => props.sessionFilesEnabled && Boolean(props.continueSessionId),
 );
 
 const isSafeTestingEnabled = computed(

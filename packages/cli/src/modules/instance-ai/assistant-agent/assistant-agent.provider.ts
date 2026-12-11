@@ -2,6 +2,7 @@ import type { AgentMessage, JSONObject, SideCallUsageReport, TokenUsage } from '
 import {
 	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	InstanceAiConfirmRequestDto,
 	type AiPreferencesAppliedPayload,
 	type InstanceAiAgentAttachment,
@@ -47,8 +48,13 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
+<<<<<<< HEAD
 import { TelemetryProxy } from '@n8n/backend-services';
 import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
+=======
+import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
@@ -193,9 +199,22 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly telemetry: TelemetryProxy,
 		private readonly runDebug: AssistantRunDebugService,
 		private readonly turnEvents: SystemAgentTurnEventsService,
+<<<<<<< HEAD
+=======
+		private readonly usageService: AssistantUsageService,
+		private readonly eventService: EventService,
+		private readonly postHogClient: PostHogClient,
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
+	}
+
+	/** The sandbox files have their own rollout flag for the Assistant. Off by default. */
+	async usesSandboxFiles(): Promise<boolean> {
+		return (
+			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_SANDBOX_FILES_FLAG)) === true
+		);
 	}
 
 	/**

@@ -15,6 +15,7 @@ import {
 } from '../constants';
 import { getN8nChatAgent } from '../composables/useAgentApi';
 import { useAgentPermissions } from '../composables/useAgentPermissions';
+import { useAgentSandboxFilesFlag } from '../composables/useAgentSandboxFilesFlag';
 import { useAgentProjectBreadcrumb } from '../composables/useAgentProjectBreadcrumb';
 import { isNotFoundError } from '../utils/errors';
 import AgentChatPanel from '../components/AgentChatPanel.vue';
@@ -35,6 +36,7 @@ const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
 const threadsStore = useAgentN8nChatThreadsStore();
+const sessionFilesEnabled = useAgentSandboxFilesFlag();
 
 const agent = ref<AgentN8nChatAgentDetails | null>(null);
 const isLoading = ref(true);
@@ -230,6 +232,7 @@ const agentPageRoute = computed(() => {
 			:connected-triggers="[]"
 			channel="n8n-chat"
 			:background-jobs-active="true"
+			:session-files-enabled="sessionFilesEnabled"
 			center-empty-state
 			@session-created="onSessionCreated"
 			@update:streaming="onStreamingChange"

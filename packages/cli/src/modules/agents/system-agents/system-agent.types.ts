@@ -94,7 +94,7 @@ interface SystemAgentTurnBase<TLease> {
 	readFile(fileId: string): Promise<SystemAgentFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
-	 * the sandbox files flag is on.
+	 * `usesSandboxFiles` of the provider gives `true`.
 	 */
 	sandboxFiles?: SystemAgentSandboxFiles;
 }
@@ -375,6 +375,23 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * runtime calls this only after its floor check and `authorizeUser` passed.
 	 */
 	authorize(user: User, projectId: string): Promise<boolean>;
+<<<<<<< HEAD
+=======
+	/**
+	 * Whether the OTel spans of the turns record inputs and outputs. The agent
+	 * tracing record settings still apply. Without it, the spans record none:
+	 * a system agent sees data from the whole instance. A provider that sets
+	 * its own `telemetry` in the run options replaces these spans.
+	 */
+	recordsTraceContent?(): boolean;
+	/**
+	 * Whether the turns get the sandbox files of project agents: copy thread
+	 * files into the sandbox, store its output files and list the thread files.
+	 * The runtime asks before each turn, so a provider can read a feature flag.
+	 * Without it, the turns get no sandbox files.
+	 */
+	usesSandboxFiles?(): Promise<boolean>;
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 	prepareTurn(turn: SystemAgentTurn<TLease>): Promise<SystemAgentTurnHandle>;
 	/**
 	 * The user-facing text and code of an error that `prepareTurn` threw. The

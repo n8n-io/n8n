@@ -731,8 +731,14 @@ export class SystemAgentExecutionService {
 						...this.turnStateOf(thread),
 						emitHostEvent: hostEvents.emit,
 						emitTransientHostEvent: hostEvents.emitTransient,
+<<<<<<< HEAD
 						readFile: async (fileId) => await this.readThreadFile(thread, resourceId, fileId),
 						...(await this.sandboxFilesOf(thread, resourceId)),
+=======
+						...this.threadFilesOf(thread, resourceId),
+						...(await this.sandboxFilesOf(provider, thread, resourceId)),
+						...this.backgroundJobsOf(provider, thread, user, resourceId, turnExecution),
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 						executionId: admission.executionId,
 						message: payload.message,
 						attachments,
@@ -830,8 +836,14 @@ export class SystemAgentExecutionService {
 					...this.turnStateOf(thread),
 					emitHostEvent: hostEvents.emit,
 					emitTransientHostEvent: hostEvents.emitTransient,
+<<<<<<< HEAD
 					readFile: async (fileId) => await this.readThreadFile(thread, resourceId, fileId),
 					...(await this.sandboxFilesOf(thread, resourceId)),
+=======
+					...this.threadFilesOf(thread, resourceId),
+					...(await this.sandboxFilesOf(provider, thread, resourceId)),
+					...this.backgroundJobsOf(provider, thread, params.user, resourceId, turnExecution),
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 					runId,
 					toolCallId: pending.toolCallId,
 					checkpointHostMetadata,
@@ -1001,12 +1013,79 @@ export class SystemAgentExecutionService {
 		};
 	}
 
+<<<<<<< HEAD
 	/** The sandbox files of project agents, with the same flag and caps. Set only when the flag is on. */
+=======
+	/**
+	 * Starts background jobs of the turn with the runner that project agents use.
+	 * Only a sub-agent that the provider declares can start.
+	 */
+	private backgroundJobsOf(
+		provider: SystemAgentProvider,
+		thread: AgentExecutionThread,
+		user: User,
+		resourceId: string,
+		turnExecution: TurnExecution,
+	): Pick<SystemAgentStartTurn, 'startBackgroundJob'> {
+		return {
+			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
+				const isDeclared = provider.subAgents?.some((subAgent) => subAgent.id === subAgentId);
+				if (!isDeclared) {
+					throw new NotFoundError(`"${subAgentId}" is not a sub-agent of this agent`);
+				}
+
+				const agent = await this.agentRepository.findInstanceAgentById(subAgentId);
+				if (!agent) {
+					throw new NotFoundError(`Sub-agent "${subAgentId}" not found`);
+				}
+				if (!agent.schema) {
+					throw new UserError(`Sub-agent "${subAgentId}" has no config`);
+				}
+
+				return await this.backgroundRunner.spawn(
+					{
+						subAgentId,
+						source: { agentId: subAgentId },
+						taskName: title,
+						goal,
+						...(context !== undefined ? { context } : {}),
+						parentThreadId: thread.id,
+						parentResourceId: resourceId,
+						// A sandbox of the sub-agent belongs to this thread only.
+						parentSandboxPrincipalHash: hashAgentSandboxPrincipal({
+							type: 'project-session',
+							projectId: thread.projectId,
+							sessionId: thread.id,
+						}),
+						...(turnExecution.id !== undefined
+							? { sourceExecutionId: turnExecution.id, parentExecutionId: turnExecution.id }
+							: {}),
+					},
+					{
+						projectId: thread.projectId,
+						parentAgentId: thread.agentId,
+						credentialProvider: createAgentCredentialProvider(
+							this.credentialsService,
+							thread.projectId,
+							user,
+							subAgentId,
+						),
+						runType: 'production',
+						user,
+					},
+				);
+			},
+		};
+	}
+
+	/** The sandbox files of project agents, with the same caps. Set only when the provider uses them. */
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 	private async sandboxFilesOf(
+		provider: SystemAgentProvider,
 		thread: AgentExecutionThread,
 		resourceId: string,
 	): Promise<Pick<SystemAgentStartTurn, 'sandboxFiles'>> {
-		if (!(await this.sandboxFiles.isEnabled())) return {};
+		if (!(await provider.usesSandboxFiles?.())) return {};
 		return {
 			sandboxFiles: {
 				maxImportBytes: this.sandboxFiles.maxImportBytes,

@@ -19,7 +19,11 @@ import type {
 	SystemAgentStartTurn,
 } from '@/modules/agents/system-agents/system-agent.types';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
+<<<<<<< HEAD
 import type { TelemetryProxy } from '@n8n/backend-services';
+=======
+import type { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
@@ -116,6 +120,13 @@ function setup() {
 	runDebug.stepHooksForTurn.mockReturnValue(undefined);
 	const turnEvents = mock<SystemAgentTurnEventsService>();
 	turnEvents.readRecentHostEvents.mockResolvedValue([]);
+<<<<<<< HEAD
+=======
+	const usageService = mock<AssistantUsageService>();
+	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
+	const eventService = mock<EventService>();
+	const postHogClient = mock<PostHogClient>();
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 	const provider = new AssistantAgentProvider(
 		logger,
 		mock<GlobalConfig>({ ai: {} }),
@@ -134,8 +145,19 @@ function setup() {
 		telemetry,
 		runDebug,
 		turnEvents,
+<<<<<<< HEAD
 	);
 	return {
+=======
+		usageService,
+		eventService,
+		postHogClient,
+	);
+	return {
+		postHogClient,
+		globalConfig,
+		eventService,
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 		turnEvents,
 		userRepository,
 		provider,
@@ -251,6 +273,35 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+<<<<<<< HEAD
+=======
+	describe('recordsTraceContent', () => {
+		it('follows the Assistant record setting of agent tracing', () => {
+			const { provider, globalConfig } = setup();
+			expect(provider.recordsTraceContent()).toBe(false);
+
+			globalConfig.agents.tracingRecordAssistant = true;
+
+			expect(provider.recordsTraceContent()).toBe(true);
+		});
+	});
+
+	describe('usesSandboxFiles', () => {
+		it('follows the Assistant sandbox files flag, not the flag of project agents', async () => {
+			const { provider, postHogClient } = setup();
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				async (flag) => flag === '137_agent_sandbox_files',
+			);
+			await expect(provider.usesSandboxFiles()).resolves.toBe(false);
+
+			postHogClient.getFeatureFlagForInstance.mockImplementation(
+				async (flag) => flag === '170_assistant_sandbox_files',
+			);
+			await expect(provider.usesSandboxFiles()).resolves.toBe(true);
+		});
+	});
+
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 	describe('readMessageReferences', () => {
 		it('reads the resources that the stored model input of a user turn attached', () => {
 			const { provider } = setup();

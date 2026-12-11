@@ -10,6 +10,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
+import { usePostHog } from '@/app/stores/posthog.store';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
 import {
@@ -150,6 +151,26 @@ describe('AssistantAgentPanelThread', () => {
 		expect(extensions.map((extension) => extension.key)).toContain('assistant_auto_approval');
 	});
 
+<<<<<<< HEAD
+=======
+	it.each([
+		{ flag: '170_assistant_sandbox_files', enabled: true },
+		{ flag: '137_agent_sandbox_files', enabled: false },
+	])('shows session files only with the Assistant flag ($flag on)', async (input) => {
+		vi.spyOn(usePostHog(), 'isFeatureEnabled').mockImplementation((flag) => flag === input.flag);
+
+		await render();
+
+		expect(panelProps.current['session-files-enabled']).toBe(input.enabled);
+	});
+
+	it('keeps the composer from steering a card that waits for an answer', async () => {
+		await render();
+
+		expect(panelProps.current['steer-open-cards']).toBe(false);
+	});
+
+>>>>>>> 2c96b5c5 (feat(ai-builder, editor): Gate the Assistant sandbox files on their own flag (no-changelog) (#47050))
 	it('passes the preview ref to the composer without reading its frames', async () => {
 		const placeholderPreview = ref<string | undefined>('Build');
 		const Host = defineComponent({
