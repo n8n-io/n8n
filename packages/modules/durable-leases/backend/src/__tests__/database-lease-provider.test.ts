@@ -7,7 +7,7 @@ import type {
 	NewLeaseSession,
 	TransactionRunner,
 } from '@n8n/db';
-import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
 import type { LeaseKindOptions, LeaseSource } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
@@ -113,7 +113,7 @@ describe('DatabaseLeaseProvider', () => {
 	it('rejects a kind whose start timeout is above the timer limit, and starts no session', async () => {
 		await expect(
 			provider.registerHolder('test-kind', { ...options, startTimeoutSeconds: 2_147_484 }, hold),
-		).rejects.toThrow(UserError);
+		).rejects.toThrow(InvalidLeaseKindOptionsError);
 		await vi.advanceTimersByTimeAsync(10_000);
 
 		expect(sessions.insertSession).not.toHaveBeenCalled();

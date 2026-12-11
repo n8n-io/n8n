@@ -80,8 +80,15 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		const { config } = this.deps;
 		const leaseSeconds = options.leaseSeconds ?? config.leaseSeconds;
 		if (options.startTimeoutSeconds > MAX_START_TIMEOUT_SECONDS) {
-			throw new UserError(
-				`The startTimeoutSeconds option of lease kind "${kind}" must be at most ${MAX_START_TIMEOUT_SECONDS} seconds, got ${options.startTimeoutSeconds}`,
+			throw new InvalidLeaseKindOptionsError(
+				kind,
+				'startTimeoutSeconds',
+				options.startTimeoutSeconds,
+				{
+					cause: new UserError(
+						`The startTimeoutSeconds option of lease kind "${kind}" must be at most ${MAX_START_TIMEOUT_SECONDS} seconds, got ${options.startTimeoutSeconds}`,
+					),
+				},
 			);
 		}
 		try {
