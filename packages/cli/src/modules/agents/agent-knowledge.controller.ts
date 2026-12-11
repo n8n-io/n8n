@@ -12,6 +12,10 @@ import { BadRequestError, NotFoundError } from '@n8n/errors';
 import type { KnowledgeFileUploadResult } from '@/modules/knowledge/files/knowledge-file.service';
 import { KnowledgeUploadError } from '@/modules/knowledge/files/knowledge-upload.error';
 import {
+	toUploadedFilesTelemetry,
+	uploadFailureReason,
+} from '@/modules/knowledge/files/knowledge-upload-telemetry';
+import {
 	KnowledgeUploadMiddleware,
 	cleanupUploadedTempFiles,
 	multerFailureReason,
@@ -180,21 +184,11 @@ export class AgentKnowledgeController {
 		agentId: string,
 		uploadedFiles: KnowledgeFileUploadResult[],
 	) {
-		const files = uploadedFiles.map(({ file, contentHash }) => ({
-			...(contentHash === undefined ? {} : { content_hash: contentHash }),
-			mime_type: file.mimeType,
-			size_bytes: file.fileSizeBytes,
-		}));
-
-		const totalBytes = files.reduce((sum, file) => sum + file.size_bytes, 0);
-
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_UPLOADED_AGENT_KNOWLEDGE_FILES, {
 			agent_id: agentId,
 			project_id: projectId,
 			user_id: userId,
-			file_count: files.length,
-			total_bytes: totalBytes,
-			files,
+			...toUploadedFilesTelemetry(uploadedFiles),
 		});
 	}
 
@@ -205,12 +199,8 @@ export class AgentKnowledgeController {
 		fileCount: number,
 		error: unknown,
 	) {
-		// A disabled knowledge base or a missing agent is not a rejected upload.
-		if (error instanceof NotFoundError) {
-			return;
-		}
-
-		const reason = error instanceof KnowledgeUploadError ? error.reason : 'unknown';
+		const reason = uploadFailureReason(error);
+		if (reason === undefined) return;
 
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_FAILED_AGENT_KNOWLEDGE_UPLOAD, {
 			stage: 'server',

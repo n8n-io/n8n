@@ -5,7 +5,7 @@ import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import multer from 'multer';
 
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
@@ -324,6 +324,17 @@ describe('AgentKnowledgeController upload telemetry', () => {
 			await expect(
 				controller.uploadFiles(fakeUploadRequest(), mock<Response>(), 'project-1', 'agent-1'),
 			).rejects.toThrow(NotFoundError);
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('does not report a missing permission', async () => {
+			const { controller, agentKnowledgeService, telemetry } = makeController();
+			agentKnowledgeService.uploadFiles.mockRejectedValue(new ForbiddenError('Forbidden'));
+
+			await expect(
+				controller.uploadFiles(fakeUploadRequest(), mock<Response>(), 'project-1', 'agent-1'),
+			).rejects.toThrow(ForbiddenError);
 
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});

@@ -7,7 +7,7 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Delete, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { BadRequestError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Response } from 'express';
 import multer from 'multer';
@@ -18,6 +18,7 @@ import {
 	cleanupUploadedTempFiles,
 	multerFailureReason,
 } from '../files/knowledge-upload.middleware';
+import { toUploadedFilesTelemetry, uploadFailureReason } from '../files/knowledge-upload-telemetry';
 import {
 	KnowledgeCollectionFileService,
 	type KnowledgeCollectionFileUploadResult,
@@ -133,19 +134,11 @@ export class KnowledgeCollectionFilesController {
 		collectionId: string,
 		uploadedFiles: KnowledgeCollectionFileUploadResult[],
 	) {
-		const files = uploadedFiles.map(({ file, contentHash }) => ({
-			...(contentHash === undefined ? {} : { content_hash: contentHash }),
-			mime_type: file.mimeType,
-			size_bytes: file.fileSizeBytes,
-		}));
-
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_UPLOADED_KNOWLEDGE_COLLECTION_FILES, {
 			collection_id: collectionId,
 			project_id: projectId,
 			user_id: userId,
-			file_count: files.length,
-			total_bytes: files.reduce((sum, file) => sum + file.size_bytes, 0),
-			files,
+			...toUploadedFilesTelemetry(uploadedFiles),
 		});
 	}
 
@@ -156,10 +149,8 @@ export class KnowledgeCollectionFilesController {
 		fileCount: number,
 		error: unknown,
 	) {
-		// A missing collection or a missing permission is not a rejected upload.
-		if (error instanceof NotFoundError || error instanceof ForbiddenError) {
-			return;
-		}
+		const reason = uploadFailureReason(error);
+		if (reason === undefined) return;
 
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD, {
 			stage: 'server',
@@ -167,7 +158,7 @@ export class KnowledgeCollectionFilesController {
 			project_id: projectId,
 			user_id: userId,
 			file_count: fileCount,
-			reason: error instanceof KnowledgeUploadError ? error.reason : 'unknown',
+			reason,
 		});
 	}
 }
