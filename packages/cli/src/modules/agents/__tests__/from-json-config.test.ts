@@ -265,12 +265,19 @@ describe('buildFromJson()', () => {
 		);
 
 		const instructions = agent.snapshot.instructions ?? '';
-		expect(instructions).toContain('n8n Assistant');
+		const policyStart = instructions.indexOf('### Preview chat policy');
+		expect(policyStart).toBeGreaterThan(-1);
+		const policy = instructions.slice(policyStart);
+		const editInstruction = policy
+			.split('\n')
+			.find((line) => line.includes('suggest asking the n8n Assistant'));
+
 		expect(instructions).not.toMatch(/\bAI Assistant\b/i);
-		expect(instructions).toContain('suggest asking the n8n Assistant');
-		expect(instructions).toContain('Do not say the n8n Assistant is the only way to edit you');
-		expect(instructions).toContain('n8n editor');
-		expect(instructions).toMatch(/\bMCP\b/);
+		expect(editInstruction).toContain('suggest asking the n8n Assistant to edit the agent');
+		expect(editInstruction).toContain('Do not say the n8n Assistant is the only way to edit you');
+		expect(editInstruction).toContain(
+			'if asked how to edit your setup, also mention that the user can edit you in the n8n editor or through MCP',
+		);
 	});
 
 	it('handles multi-slash model string for aggregator providers', async () => {
