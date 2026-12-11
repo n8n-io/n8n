@@ -41,6 +41,13 @@ describe('TenantStore', () => {
 		expect(one.size).toBe(3);
 	});
 
+	it('refuses a second seed template with a kind that a seed already has', () => {
+		const store = new TenantStore(10);
+		store.attach(seed());
+		expect(() => store.attach(seed())).toThrow('Two seed templates have the kind notes.note.');
+		expect(store.size).toBe(2);
+	});
+
 	it('hides a deleted seed record from its store only', () => {
 		const template = seed();
 		const one = new TenantStore(10);
@@ -77,6 +84,14 @@ describe('TenantStore', () => {
 		expect(store.byteSize).toBe(used);
 		expect(store.get('k', 'a')).toBe(record);
 		expect(store.get('k', 'b')).toBeUndefined();
+	});
+
+	it('counts a key in UTF-8 bytes', () => {
+		const store = new TenantStore(10, 1_000);
+		store.put('k', 'ключ', { id: 1 });
+		expect(store.byteSize).toBe(Buffer.byteLength('ключ') + jsonBytes({ id: 1 }));
+		const template = new SeedTemplate([['k', 'ключ', { id: 1 }]]);
+		expect(template.bytes).toBe(store.byteSize);
 	});
 
 	it('gives the bytes of a deleted or smaller record back to the Gym budget', () => {
@@ -128,6 +143,9 @@ describe('jsonBytes', () => {
 			{},
 			[1, 'two', { three: [3] }],
 			{ a: 1, b: { c: 'd' }, e: [null, true] },
+			'line\nbreak "quoted" \\ \u0001\u001f',
+			{ 'ключ "q"': 'значение', '\n': ['\t'] },
+			'emoji 😀 and a lone \ud800 surrogate',
 		]) {
 			expect(jsonBytes(value)).toBe(Buffer.byteLength(JSON.stringify(value)));
 		}

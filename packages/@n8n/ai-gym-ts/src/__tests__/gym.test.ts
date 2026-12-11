@@ -1,5 +1,12 @@
 import type { TenantStore } from '../core/store';
-import { builtInProviders, Gym, type Tenant } from '../index';
+import {
+	builtInProviders,
+	DEFAULT_LIMITS,
+	Gym,
+	type GymLimits,
+	jsonBytes,
+	type Tenant,
+} from '../index';
 
 /** The store of a tenant, which the tests fill as a service would. */
 function storeOf(tenant: Tenant): TenantStore {
@@ -25,6 +32,20 @@ describe('Gym', () => {
 		await expect(gym.tenant('three')).rejects.toThrow('tenant three does not exist');
 	});
 
+	it('accepts odd tenant IDs as plain keys, and refuses an empty or very long ID', async () => {
+		gym = await Gym.create();
+		for (const id of ['__proto__', 'constructor', 'hasOwnProperty', '../x', 'x'.repeat(256)]) {
+			const tenant = await gym.createTenant({ id });
+			expect(await gym.tenant(id)).toBe(tenant);
+		}
+		expect(gym.tenantCount).toBe(5);
+		for (const id of ['', 'x'.repeat(257)]) {
+			await expect(gym.createTenant({ id })).rejects.toThrow(
+				'A tenant ID has 1 to 256 characters.',
+			);
+		}
+	});
+
 	it('refuses a tenant past the tenant limit until a tenant is destroyed', async () => {
 		gym = await Gym.create({ limits: { maxTenants: 2 } });
 		const one = await gym.createTenant();
@@ -33,6 +54,21 @@ describe('Gym', () => {
 		expect(await one.destroy()).toEqual({ deleted: true });
 		expect(await one.destroy()).toEqual({ deleted: false });
 		await expect(gym.createTenant()).resolves.toBeDefined();
+	});
+
+	it('keeps the default of a limit that is undefined, and refuses a limit that is not a positive number', async () => {
+		gym = await Gym.create({ limits: { maxTenants: undefined, maxBytes: 10 } });
+		expect(gym.limits.maxTenants).toBe(DEFAULT_LIMITS.maxTenants);
+		expect(gym.limits.maxBytes).toBe(10);
+		for (const maxTenants of [Number.NaN, 0, -1]) {
+			expect(() => new Gym({ limits: { maxTenants } })).toThrow(
+				'The Gym limit maxTenants must be a positive number or Infinity.',
+			);
+		}
+		expect(() => new Gym({ limits: { maxTenant: 1 } as Partial<GymLimits> })).toThrow(
+			'The Gym has no limit maxTenant.',
+		);
+		expect(Object.isFrozen(DEFAULT_LIMITS)).toBe(true);
 	});
 
 	it('keeps the state of two tenants apart', async () => {
@@ -50,7 +86,8 @@ describe('Gym', () => {
 		expect(storeOf(tenant).put('notes.note', 'a', { text: 'x'.repeat(60) })).toBe(false);
 		expect(storeOf(tenant).put('notes.note', 'a', { id: 'a' })).toBe(true);
 		expect(storeOf(tenant).put('notes.note', 'b', { id: 'b' })).toBe(false);
-		expect(tenant.usedBytes).toBe(storeOf(tenant).byteSize);
+		expect(tenant.usedBytes).toBe(Buffer.byteLength('a') + jsonBytes({ id: 'a' }));
+		expect(tenant.usedBytes).toBeLessThanOrEqual(50);
 	});
 
 	it('shares one byte budget between the tenants of a Gym', async () => {
