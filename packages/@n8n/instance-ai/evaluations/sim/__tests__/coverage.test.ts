@@ -185,7 +185,7 @@ describe('classifyNode', () => {
 		const http = (parameters: Record<string, unknown>) => ({
 			name: 'HTTP',
 			type: 'n8n-nodes-base.httpRequest',
-			parameters: { url: "={{ 'https://slack.com/api/' + $json.method }}", ...parameters },
+			parameters: { url: '={{ $json.base + $json.method }}', ...parameters },
 		});
 		expect(
 			classifyNode(
@@ -450,6 +450,27 @@ describe('staticHost', () => {
 			'api.notion.com',
 		);
 		expect(staticHost(node('={{ $json.url }}'))).toBeNull();
+		expect(staticHost(node('https://{{ $json.subdomain }}.zendesk.com/api/v2/tickets'))).toBeNull();
+	});
+
+	it('reads the host of one expression that starts with the URL as a text', () => {
+		const node = (url: string) => ({
+			name: 'n',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url },
+		});
+		expect(
+			staticHost(
+				node(
+					"={{ 'https://api.hubapi.com/crm/v3/objects/contacts/' + encodeURIComponent($json.email) }}",
+				),
+			),
+		).toBe('api.hubapi.com');
+		expect(staticHost(node('={{ `https://api.hubapi.com/crm/v3/lists/` + $json.id }}'))).toBe(
+			'api.hubapi.com',
+		);
+		expect(staticHost(node("={{ 'https://' + $json.host + '/v1' }}"))).toBeNull();
+		expect(staticHost(node("={{ 'https://api.acme.com' + $json.path }}"))).toBe('api.acme.com');
 	});
 
 	it('reads no host from a node whose `url` parameter is data', () => {

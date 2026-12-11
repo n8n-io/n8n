@@ -242,10 +242,9 @@ export function staticHost(node: WorkflowNodeResponse): string | undefined | nul
 	const raw = typeof params.url === 'string' ? params.url : params.endpoint;
 	if (typeof raw !== 'string' || raw.trim() === '') return undefined;
 	const url = raw.trim().replace(/^=/, '');
-	const match = /^https?:\/\/([^/?#]+)/i.exec(url);
-	if (!match) return null;
-	if (match[1].includes('{{') || match[1].includes('$')) return null;
-	return match[1].replace(/:\d+$/, '').toLowerCase();
+	// Also one expression that starts with the URL as a text: {{ 'https://api.acme.com/v1/' + $json.id }}
+	const match = /^(?:\{\{\s*['"`])?https?:\/\/([a-z0-9.-]+)(?=[:/?#'"`]|$)/i.exec(url);
+	return match ? match[1].toLowerCase() : null;
 }
 
 const GENERIC_AUTH_TYPES = new Set([
