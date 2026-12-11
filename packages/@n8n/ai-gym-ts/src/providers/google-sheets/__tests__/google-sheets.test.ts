@@ -143,6 +143,29 @@ describe.each(['google', 'google-sheets'])('Google Sheets through %s', (service)
 		]);
 	});
 
+	it('writes values given by columns', async () => {
+		const id = await create();
+		const at = (path: string) => `${SHEETS}/${id}${path}`;
+
+		await api('PUT', at('/values/Sheet1!A1'), {
+			majorDimension: 'COLUMNS',
+			values: [
+				['name', 'Ann'],
+				['age', 31],
+			],
+		});
+		await api('POST', at('/values/Sheet1!A:B:append'), {
+			majorDimension: 'COLUMNS',
+			values: [['Bob'], [40]],
+		});
+
+		expect(bodyOf(await api('GET', at('/values/Sheet1'))).values).toEqual([
+			['name', 'age'],
+			['Ann', '31'],
+			['Bob', '40'],
+		]);
+	});
+
 	it('reads a quoted sheet name', async () => {
 		const id = await create();
 		await api('PUT', `${SHEETS}/${id}/values/${encodeURIComponent("'Other Tab'!B2")}`, {

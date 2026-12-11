@@ -152,6 +152,17 @@ function toCell(value: unknown): Cell | undefined {
 	return JSON.stringify(value);
 }
 
+/** The values of a write body as rows. `majorDimension: COLUMNS` gives each column as an array. */
+function bodyRows(fields: Record<string, unknown>): unknown {
+	const { values, majorDimension } = fields;
+	if (majorDimension !== 'COLUMNS' || !Array.isArray(values)) return values;
+	const columns = values.map((column) => (Array.isArray(column) ? column : []));
+	const height = Math.max(0, ...columns.map((column) => column.length));
+	return Array.from({ length: height }, (_, row) =>
+		columns.map((column) => (row < column.length ? column[row] : null)),
+	);
+}
+
 function hasBody(request: ParsedRequest): request is ParsedRequest & {
 	fields: Record<string, unknown>;
 } {
@@ -168,7 +179,8 @@ export function putValues(
 	if ('response' in resolved) return resolved;
 	if (!hasBody(request)) return invalid('Invalid JSON body');
 	if (!('values' in request.fields)) return invalid('values must not be empty');
-	const refused = checkMatrix(request.fields.values);
+	const values = bodyRows(request.fields);
+	const refused = checkMatrix(values);
 	if (refused) return refused;
 	const { sheet, range } = resolved;
 	const counts = writeMatrix(
@@ -177,7 +189,7 @@ export function putValues(
 		sheet.sid,
 		Math.max(range.rowStart, 1),
 		Math.max(range.colStart, 1),
-		request.fields.values,
+		values,
 		false,
 	);
 	if (counts.rows === 0) return invalid('values must not be empty');
@@ -201,7 +213,8 @@ export function appendValues(
 	const resolved = resolveRange(doc, raw);
 	if ('response' in resolved) return resolved;
 	if (!hasBody(request)) return invalid('Invalid JSON body');
-	const refused = checkMatrix(request.fields.values);
+	const values = bodyRows(request.fields);
+	const refused = checkMatrix(values);
 	if (refused) return refused;
 	const { sheet, range } = resolved;
 	const bounds = sheetBounds(context, doc.id, sheet.sid);
@@ -215,7 +228,7 @@ export function appendValues(
 		sheet.sid,
 		startRow,
 		Math.max(range.colStart, 1),
-		request.fields.values,
+		values,
 		true,
 	);
 	changed(context, doc);
